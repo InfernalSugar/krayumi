@@ -471,6 +471,9 @@ pub fn tweaks_of(myb: &str) -> Map<String, Value> {
     let full = clamp(opaque + curve_at(op, 1.0), 0.0, 1.0);
     let light = clamp(opaque + curve_at(op, 0.0), 0.0, 1.0);
     let speed = input("radius_logarithmic", "speed1");
+    let speed_op = input("opaque", "speed1");
+    // (Krayumi's own: the colour dynamics, kept under "krayumi")
+    let own = |k: &str, hi: f64| clamp(doc["krayumi"][k].as_f64().unwrap_or(0.0), 0.0, hi);
     let tilt = input("radius_logarithmic", "tilt_declination");
     let some = |p: Option<&Vec<(f64, f64)>>| p.is_some_and(|p| !p.is_empty());
     let v = json!({
@@ -489,6 +492,11 @@ pub fn tweaks_of(myb: &str) -> Map<String, Value> {
         "speedSize": if some(speed) { clamp((curve_at(speed, 4.0) - curve_at(speed, 0.0)) / 2.0, -1.0, 1.0) } else { 0.0 },
         "tiltSize": if some(tilt) { clamp((curve_at(tilt, 0.0) - curve_at(tilt, 90.0)) / 1.2, 0.0, 1.0) } else { 0.0 },
         "opacity": full,
+        "speedOpacity": if some(speed_op) && full > 0.0 { clamp(-curve_at(speed_op, 4.0) / full, 0.0, 1.0) } else { 0.0 },
+        "pressureColour": own("pressureColour", 1.0),
+        "tiltColour": own("tiltColour", 1.0),
+        "strokeHueJitter": own("strokeHueJitter", 0.5),
+        "strokeShadeJitter": own("strokeShadeJitter", 0.5),
         "smudge": clamp(base("smudge", 0.0) + curve_at(input("smudge", "pressure"), 1.0), 0.0, 1.0),
         "smudgeLength": clamp(base("smudge_length", 0.5), 0.0, 1.0),
         "hueJitter": clamp(span(input("change_color_h", "random")) / 2.0, 0.0, 0.5),
@@ -635,6 +643,18 @@ pub fn apply_tweaks(myb: &str, t: &Map<String, Value>) -> String {
         put(s, "smudge_length", clamp(v, 0.0, 1.0));
         curve(s, "smudge_length", "stroke", None);
     }
+    if let Some(v) = num("speedOpacity") {
+        let v = clamp(v, 0.0, 1.0);
+        let o = num("opacity")
+            .or_else(|| was().get("opacity")?.as_f64())
+            .unwrap_or(1.0);
+        curve(
+            s,
+            "opaque",
+            "speed1",
+            (v > 0.0).then(|| json!([[0, 0], [4, -v * o]])),
+        );
+    }
     for (k, setting_name) in [
         ("hueJitter", "change_color_h"),
         ("shadeJitter", "change_color_v"),
@@ -647,6 +667,25 @@ pub fn apply_tweaks(myb: &str, t: &Map<String, Value>) -> String {
                 "random",
                 (v > 0.0).then(|| json!([[0, -v], [1, v]])),
             );
+        }
+    }
+    for (k, hi) in [
+        ("pressureColour", 1.0),
+        ("tiltColour", 1.0),
+        ("strokeHueJitter", 0.5),
+        ("strokeShadeJitter", 0.5),
+    ] {
+        if let Some(v) = num(k) {
+            if !root.get("krayumi").is_some_and(Value::is_object) {
+                root.insert("krayumi".into(), json!({}));
+            }
+            let own = root["krayumi"].as_object_mut().expect("an object");
+            let v = clamp(v, 0.0, hi);
+            if v > 0.0 {
+                own.insert(k.into(), json!(v));
+            } else {
+                own.remove(k);
+            }
         }
     }
     serde_json::to_string(&doc).unwrap_or_else(|_| myb.to_string())
@@ -690,6 +729,39 @@ mod tests {
         let a: Value = serde_json::from_str(src).unwrap();
         let o: Value = serde_json::from_str(&out).unwrap();
         assert_eq!(a["settings"]["smudge"], o["settings"]["smudge"]);
+    }
+
+    /// S18-T19/T22: the creator's speed → opacity and colour dynamics keep in the brush
+    /// file (the colour dynamics under "krayumi"), and 0 takes them out again.
+    #[test]
+    fn speed_opacity_and_colour_dynamics_keep() {
+        let src = super::super::bundled("deevad-liner").unwrap().myb;
+        let t = json!({"speedOpacity": 0.5, "pressureColour": 0.8, "tiltColour": 0.3,
+            "strokeHueJitter": 0.1, "strokeShadeJitter": 0.2})
+        .as_object()
+        .unwrap()
+        .clone();
+        let out = apply_tweaks(src, &t);
+        let back = tweaks_of(&out);
+        for (k, v) in [
+            ("speedOpacity", 0.5),
+            ("pressureColour", 0.8),
+            ("tiltColour", 0.3),
+            ("strokeHueJitter", 0.1),
+            ("strokeShadeJitter", 0.2),
+        ] {
+            assert!(
+                (back[k].as_f64().unwrap() - v).abs() < 1e-3,
+                "{k}: {back:?}"
+            );
+        }
+        let off = json!({"pressureColour": 0.0}).as_object().unwrap().clone();
+        let back = tweaks_of(&apply_tweaks(&out, &off));
+        assert_eq!(back["pressureColour"].as_f64(), Some(0.0));
+        assert!(
+            back["tiltColour"].as_f64().unwrap() > 0.2,
+            "the others kept"
+        );
     }
 
     #[test]

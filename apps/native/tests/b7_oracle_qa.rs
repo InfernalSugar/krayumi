@@ -426,6 +426,7 @@ fn stroke_of(v: &Value) -> LineStroke {
             .as_array()
             .map(|a| a.iter().map(stroke_of).collect())
             .unwrap_or_default(),
+        feel: None,
     }
 }
 fn strokes_of(v: &Value) -> Vec<LineStroke> {

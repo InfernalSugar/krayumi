@@ -366,6 +366,20 @@ struct Queued {
     strands: Option<Strands>,
     span: Option<(u32, u32)>,
     clips: Vec<Clip>,
+    /// how the pen met the brush, and its twist at each point (`lines_feel`)
+    feel: crate::Feel,
+    twist: Option<Vec<f32>>,
+}
+
+impl Queued {
+    /// The feel at point `i`: the stroke's, with the pen's twist there.
+    fn feel_at(&self, i: usize) -> crate::Feel {
+        let mut f = self.feel;
+        if let Some(t) = self.twist.as_ref().and_then(|t| t.get(i)) {
+            f.barrel = *t;
+        }
+        f
+    }
 }
 
 /// An eraser stroke that erases only the stroke carrying it (see `lines_clip`).
@@ -648,7 +662,9 @@ fn record_stroke(q: &Queued, only: Option<Box<Area>>) -> Dabs {
         .as_chunks::<6>()
         .0
         .iter()
-        .map(|p| {
+        .enumerate()
+        .map(|(i, p)| {
+            st.feel(&q.feel_at(i));
             st.stroke_to(&q.brush, &mut s, p);
             s.record.replace(Vec::new()).unwrap_or_default()
         })
@@ -673,6 +689,7 @@ fn replay_queue(queue: &[Queued], s: &mut UndoSurface) {
                 };
                 s.style = q.style.clone();
                 (s.span, s.dab_no) = (q.span, counts[k]);
+                st.feel(&q.feel_at(i));
                 st.stroke_to(&q.brush, s, p);
                 counts[k] = s.dab_no;
             }
@@ -698,7 +715,8 @@ impl Redraw {
         };
         let mut st = Pen::new(q.seed, q.strands);
         own.span = q.span;
-        for p in q.pts.as_chunks::<6>().0 {
+        for (i, p) in q.pts.as_chunks::<6>().0.iter().enumerate() {
+            st.feel(&q.feel_at(i));
             st.stroke_to(&q.brush, &mut own, p);
         }
         st.finish(&q.brush, &mut own);
@@ -1256,7 +1274,18 @@ impl Painter {
             strands,
             span: None,
             clips: Vec::new(),
+            feel: crate::Feel::default(),
+            twist: None,
         });
+    }
+
+    /// The stroke just given (`lines_stroke`) was drawn with this feel (the view's zoom, a
+    /// second colour…) and the pen's twist at each point (None: none): drawn again so.
+    pub fn lines_feel(&mut self, feel: crate::Feel, twist: Option<Vec<f32>>) {
+        if let Some(q) = self.line_redraw.as_mut().and_then(|r| r.queue.last_mut()) {
+            q.feel = feel;
+            q.twist = twist;
+        }
     }
 
     /// The stroke just given (`lines_stroke`) is a piece of a stroke the eraser cut:

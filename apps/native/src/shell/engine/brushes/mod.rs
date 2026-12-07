@@ -777,6 +777,76 @@ pub fn set_glaze(s: &mut State, on: bool) {
     }
 }
 
+/// How much wider than its own size brush `id` paints at pressure `p` (its pressure →
+/// size curve; 1 for a brush whose size doesn't follow pressure).
+pub fn pressure_size(id: &str, p: f32) -> f32 {
+    let Some(b) = parsed(id) else {
+        return 1.0;
+    };
+    let r = b.get(BrushSetting::Radius);
+    let off: f32 = r
+        .inputs
+        .iter()
+        .filter(|m| m.input == hokusai::BrushInput::Pressure)
+        .map(|m| m.eval(p.clamp(0.0, 1.0)))
+        .sum();
+    off.exp().clamp(0.05, 20.0)
+}
+
+/// A brush's colour dynamics (S18-T19), kept in its file under "krayumi": how much its
+/// dabs blend to the second colour as the pen presses harder or leans over, and how far
+/// each stroke's colour strays (hue, shade: 0–0.5), once a stroke.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ColourDyn {
+    pub pressure_mix: f32,
+    pub tilt_mix: f32,
+    pub stroke_hue: f32,
+    pub stroke_shade: f32,
+}
+
+impl ColourDyn {
+    pub fn mixes(&self) -> bool {
+        self.pressure_mix > 0.0 || self.tilt_mix > 0.0
+    }
+}
+
+pub fn colour_dynamics(id: &str) -> ColourDyn {
+    let Some(v) = source(id).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    else {
+        return ColourDyn::default();
+    };
+    let k = &v["krayumi"];
+    let n = |key: &str, hi: f64| k[key].as_f64().unwrap_or(0.0).clamp(0.0, hi) as f32;
+    ColourDyn {
+        pressure_mix: n("pressureColour", 1.0),
+        tilt_mix: n("tiltColour", 1.0),
+        stroke_hue: n("strokeHueJitter", 0.5),
+        stroke_shade: n("strokeShadeJitter", 0.5),
+    }
+}
+
+/// The colour a stroke paints in: `c`, strayed once for the stroke as `d` says (`seed`
+/// picks how far: the same seed, the same colour).
+pub fn stroke_colour(c: [f32; 4], d: &ColourDyn, seed: u32) -> [f32; 4] {
+    if d.stroke_hue <= 0.0 && d.stroke_shade <= 0.0 {
+        return c;
+    }
+    let r = |k: u32| {
+        let mut x = seed.wrapping_mul(0x9E37_79B9) ^ k.wrapping_mul(0x85EB_CA6B);
+        x ^= x >> 15;
+        x = x.wrapping_mul(0x2C1B_3C6D);
+        x ^= x >> 12;
+        (x % 10_000) as f32 / 10_000.0 * 2.0 - 1.0
+    };
+    let [h, sat, v] = crate::shell::tools::rgb_to_hsv(c);
+    // (hue in degrees: the jitter's a share of the circle)
+    let h = (h + r(1) * d.stroke_hue * 360.0).rem_euclid(360.0);
+    let v = (v + r(2) * d.stroke_shade).clamp(0.0, 1.0);
+    let mut out = crate::shell::tools::hsv_to_rgb(h, sat, v);
+    out[3] = c[3];
+    out
+}
+
 /// Checks only: `KRAYUMI_BRUSH` (a brush's id) is the brush to paint with, at the size
 /// `KRAYUMI_BRUSH_SIZE` (a multiple of its own) when given, whatever the project says.
 pub fn check_override(s: &mut State) {
@@ -1028,6 +1098,32 @@ pub fn tip_outline(px: &[u8], w: u32, h: u32) -> Option<Vec<(f32, f32)>> {
     let mut out = super::quickshape::simplify(&ring, 0.02);
     out.pop();
     (out.len() >= 3).then_some(out)
+}
+
+#[cfg(test)]
+mod dynamics_tests {
+    use super::*;
+
+    /// S18-T19: a stroke's colour strays once, by its seed: the same seed the same colour,
+    /// other seeds others; a brush without the jitter paints the colour as it is.
+    #[test]
+    fn a_strokes_colour_strays_once_by_its_seed() {
+        let c = [0.2, 0.6, 0.3, 1.0];
+        assert_eq!(stroke_colour(c, &ColourDyn::default(), 5), c);
+        let d = ColourDyn {
+            stroke_hue: 0.1,
+            stroke_shade: 0.1,
+            ..ColourDyn::default()
+        };
+        assert_eq!(stroke_colour(c, &d, 5), stroke_colour(c, &d, 5));
+        let all: Vec<[f32; 4]> = (0..8).map(|k| stroke_colour(c, &d, k * 7919)).collect();
+        assert!(all.windows(2).any(|w| w[0] != w[1]), "seeds stray: {all:?}");
+        assert!(
+            all.iter()
+                .all(|x| (0..3).all(|i| (x[i] - c[i]).abs() < 0.4)),
+            "near the colour: {all:?}"
+        );
+    }
 }
 
 #[cfg(test)]

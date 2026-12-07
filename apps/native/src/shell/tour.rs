@@ -1984,6 +1984,20 @@ fn practice_around() -> Vec<Step> {
             "Mode is above Size in the Brushes tab: Glaze: one even opacity.",
         ),
         task(
+            "Shade to a second colour",
+            "In the brush creator, set Press harder → second colour, then draw light and hard strokes.",
+            Wait::Drew,
+            "brush.dynamics",
+            "Edit… in the Brushes tab opens the creator; the slider is under Colour.",
+        ),
+        task(
+            "Two colours",
+            "Click the small swatch beside your colour in the Colour tab to swap to the second colour, then back.",
+            Wait::Did(&["act:Second colour"]),
+            "colour.second",
+            "The second colour is the small round swatch right of the colour you paint with.",
+        ),
+        task(
             "Your pen's feel",
             "In Settings › Pen and canvas, bend the pressure curve, then draw and watch the red dot follow your pen.",
             Wait::Drew,

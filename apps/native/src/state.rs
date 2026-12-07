@@ -262,6 +262,8 @@ pub struct State {
     pub smudge_id: String,
     /// the tool whose size `brush_scale` is ("brush", "eraser" or "smudge")
     pub sized_for: &'static str,
+    /// the second colour (a brush's colour dynamics blend to it; the Colour tab swaps it)
+    pub colour2: [f32; 4],
     /// the size, as a multiple of the brush's own (the current app's size: 1 = as the brush
     /// is made, ¼ to 64)
     pub brush_scale: f32,
@@ -651,6 +653,7 @@ impl State {
             eraser_id: crate::shell::engine::brushes::DEFAULT_ERASER.into(),
             smudge_id: crate::shell::engine::brushes::DEFAULT_BRUSH.into(),
             sized_for: "brush",
+            colour2: [1.0, 1.0, 1.0, 1.0],
             brush_scale: 1.0,
 
             panel_tab: [0; Workspace::ALL.len()],

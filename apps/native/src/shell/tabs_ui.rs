@@ -319,6 +319,7 @@ pub fn carry(from: &State, to: &mut State) {
     to.eraser_id = from.eraser_id.clone();
     to.smudge_id = from.smudge_id.clone();
     to.sized_for = from.sized_for;
+    to.colour2 = from.colour2;
     to.brush_scale = from.brush_scale;
     to.help = from.help.clone();
     to.guide = from.guide.clone();

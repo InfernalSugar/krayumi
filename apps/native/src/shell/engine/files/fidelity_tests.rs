@@ -546,6 +546,7 @@ fn line(id: &str, seed: u32, pts: Vec<f32>) -> LineStroke {
         span: None,
         dabs: None,
         clip: Vec::new(),
+        feel: None,
     }
 }
 

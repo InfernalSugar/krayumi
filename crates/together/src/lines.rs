@@ -175,6 +175,28 @@ pub struct LineStroke {
     pub dabs: Option<(u32, u32)>,
     /// erase marks that erase only this stroke
     pub clip: Vec<LineStroke>,
+    /// how the pen met the brush beyond its points (None: plainly)
+    pub feel: Option<StrokeFeel>,
+}
+
+/// How a stroke's pen met its brush beyond its points, kept so it's drawn again the same:
+/// the view's zoom (speeds are measured on screen), the pen's twist at each point, and a
+/// second colour its dabs blend towards by pressure and tilt.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StrokeFeel {
+    /// screen pixels per canvas pixel (1: none)
+    pub zoom: f64,
+    /// degrees at each point (empty: no twist)
+    pub twist: Vec<f32>,
+    pub mix: Option<StrokeMix>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StrokeMix {
+    /// `#rrggbb`
+    pub to: String,
+    pub pressure: f64,
+    pub tilt: f64,
 }
 
 impl LineStroke {
@@ -398,6 +420,32 @@ fn meta_of(s: &LineStroke) -> J {
     if !s.clip.is_empty() {
         o.push(("clip", J::A(s.clip.iter().map(meta_of).collect())));
     }
+    if let Some(f) = &s.feel {
+        let mut fo = Vec::new();
+        if f.zoom.is_finite() && f.zoom != 1.0 {
+            fo.push(("zoom", J::N(f.zoom)));
+        }
+        if !f.twist.is_empty() {
+            let t = f
+                .twist
+                .iter()
+                .map(|d| J::N((*d as f64 * 10.0).round() / 10.0));
+            fo.push(("twist", J::A(t.collect())));
+        }
+        if let Some(m) = &f.mix {
+            fo.push((
+                "mix",
+                J::O(vec![
+                    ("to", J::S(m.to.clone())),
+                    ("pressure", J::N(m.pressure)),
+                    ("tilt", J::N(m.tilt)),
+                ]),
+            ));
+        }
+        if !fo.is_empty() {
+            o.push(("feel", J::O(fo)));
+        }
+    }
     J::O(o)
 }
 
@@ -425,6 +473,30 @@ pub fn encode_lines(strokes: &[LineStroke]) -> Vec<u8> {
         }
     }
     out
+}
+
+/// A stroke's feel (`n` points), as `meta_of` writes it; None when there's none to keep.
+fn read_feel(v: Option<&Value>, n: usize) -> Option<StrokeFeel> {
+    let m = v?.as_object()?;
+    let zoom = num_in(m.get("zoom"), 0.01, 100.0).unwrap_or(1.0);
+    let twist: Vec<f32> = m
+        .get("twist")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().map(|d| d.as_f64().unwrap_or(0.0) as f32).collect())
+        .filter(|t: &Vec<f32>| t.len() == n)
+        .unwrap_or_default();
+    let mix = m.get("mix").and_then(Value::as_object).and_then(|x| {
+        let to = x.get("to")?.as_str()?;
+        let ok =
+            to.len() == 7 && to.starts_with('#') && to[1..].bytes().all(|c| c.is_ascii_hexdigit());
+        ok.then(|| StrokeMix {
+            to: to.to_ascii_lowercase(),
+            pressure: num_in(x.get("pressure"), 0.0, 1.0).unwrap_or(0.0),
+            tilt: num_in(x.get("tilt"), 0.0, 1.0).unwrap_or(0.0),
+        })
+    });
+    let f = StrokeFeel { zoom, twist, mix };
+    (f.zoom != 1.0 || !f.twist.is_empty() || f.mix.is_some()).then_some(f)
 }
 
 fn num_in(v: Option<&Value>, lo: f64, hi: f64) -> Option<f64> {
@@ -725,6 +797,7 @@ impl Reader<'_> {
             span: if cut.is_some() { span } else { None },
             dabs: cut,
             clip,
+            feel: read_feel(m.get("feel"), n),
         })
     }
 }
@@ -1225,5 +1298,58 @@ mod shape_tests {
         })
         .write(&mut text);
         assert!(text.contains(r#""kind":"arc""#), "{text}");
+    }
+}
+
+#[cfg(test)]
+mod feel_tests {
+    use super::*;
+
+    fn stroke(feel: Option<StrokeFeel>) -> LineStroke {
+        LineStroke {
+            id: "a1".into(),
+            pts: vec![
+                0.0, 0.0, 0.5, 0.0, 0.0, 0.01, 10.0, 0.0, 0.6, 0.0, 0.0, 0.01, 20.0, 0.0, 0.7, 0.0,
+                0.0, 0.01,
+            ],
+            brush: "deevad-liner".into(),
+            color: "#112233".into(),
+            size: 1.0,
+            opacity: 1.0,
+            radius: 3.0,
+            seed: 7,
+            texture: None,
+            shape: None,
+            link: None,
+            reach: None,
+            smudge: false,
+            erase: false,
+            span: None,
+            dabs: None,
+            clip: Vec::new(),
+            feel,
+        }
+    }
+
+    /// S18-T19/T21/T22: a stroke's feel (zoom, twist, second colour) keeps through saving
+    /// and reading; a stroke without one is written as before.
+    #[test]
+    fn a_strokes_feel_keeps_through_saving_and_reading() {
+        let feel = StrokeFeel {
+            zoom: 2.5,
+            twist: vec![0.0, 45.5, 90.0],
+            mix: Some(StrokeMix {
+                to: "#aabbcc".into(),
+                pressure: 0.75,
+                tilt: 0.25,
+            }),
+        };
+        let s = stroke(Some(feel.clone()));
+        let back = decode_lines(&encode_lines(std::slice::from_ref(&s))).unwrap();
+        assert_eq!(back[0].feel.as_ref(), Some(&feel));
+        let plain = stroke(None);
+        let bytes = encode_lines(std::slice::from_ref(&plain));
+        assert!(!String::from_utf8_lossy(&bytes).contains("feel"));
+        assert_eq!(decode_lines(&bytes).unwrap()[0].feel, None);
     }
 }

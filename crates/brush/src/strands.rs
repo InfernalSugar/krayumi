@@ -323,7 +323,60 @@ pub(crate) enum Pen {
     Strands(Box<StrandPen>),
 }
 
+/// How the pen meets the brush beyond its points (S18-T19, T21, T22): the view's zoom
+/// (speeds measured on screen), the pen's twist, and a second colour the dabs blend
+/// towards by pressure and tilt. The default: none of them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Feel {
+    /// screen pixels per canvas pixel
+    pub view_zoom: f32,
+    /// the pen's twist, degrees (0: none)
+    pub barrel: f32,
+    /// the second colour (straight RGB 0–1), and how much pressure and tilt blend to it
+    pub mix_to: Option<[f32; 3]>,
+    pub mix_by_pressure: f32,
+    pub mix_by_tilt: f32,
+}
+
+impl Default for Feel {
+    fn default() -> Self {
+        Feel {
+            view_zoom: 1.0,
+            barrel: 0.0,
+            mix_to: None,
+            mix_by_pressure: 0.0,
+            mix_by_tilt: 0.0,
+        }
+    }
+}
+
+impl Feel {
+    pub(crate) fn put(&self, st: &mut BrushState) {
+        st.view_zoom = self.view_zoom;
+        st.barrel = self.barrel;
+        st.mix_to = self.mix_to;
+        st.mix_by_pressure = self.mix_by_pressure;
+        st.mix_by_tilt = self.mix_by_tilt;
+    }
+}
+
+impl StrandPen {
+    pub(crate) fn feel(&mut self, f: &Feel) {
+        for s in &mut self.strands {
+            f.put(&mut s.state);
+        }
+    }
+}
+
 impl Pen {
+    /// The pen's feel for the points that follow.
+    pub fn feel(&mut self, f: &Feel) {
+        match self {
+            Pen::Plain(st) => f.put(st),
+            Pen::Strands(sp) => sp.feel(f),
+        }
+    }
+
     pub fn new(seed: u32, strands: Option<Strands>) -> Self {
         match strands {
             Some(cfg) => Pen::Strands(Box::new(StrandPen::new(cfg, seed))),

@@ -1608,3 +1608,23 @@ fn a_glazing_brush_stays_even_where_its_stroke_crosses() {
     let (_, built) = cross(false);
     assert!(built > crossed + 20, "build-up darker: {built} / {crossed}");
 }
+/// S18-T21/T22: a line stroke keeps the zoom it was drawn at (speeds are measured on
+/// screen) and the pen's twist at each point, so it's drawn again the same; a plain one
+/// keeps none.
+#[test]
+fn a_line_stroke_keeps_its_zoom_and_twist() {
+    let (mut e, mut s, l) = line_layer();
+    s.view.zoom = 2.0;
+    s.tooling.twist = 30.0;
+    stroke(&mut e, &mut s, &run((40.0, 100.0), (200.0, 100.0)));
+    let st = lines_tool::strokes_of(&mut e, l);
+    let f = st[0].feel.as_ref().expect("its feel kept");
+    assert_eq!(f.zoom, 2.0);
+    assert_eq!(f.twist.len(), st[0].pts.len() / 6);
+    assert!(f.twist.iter().all(|t| *t == 30.0));
+    assert!(f.mix.is_none());
+    // at 1×, untwisted: nothing to keep
+    let (mut e, mut s, l) = line_layer();
+    stroke(&mut e, &mut s, &run((40.0, 100.0), (200.0, 100.0)));
+    assert!(lines_tool::strokes_of(&mut e, l)[0].feel.is_none());
+}

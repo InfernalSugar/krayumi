@@ -1272,7 +1272,15 @@ pub fn cursor_quads(
         s.paint_brush(),
         crate::shell::engine::tools::paint_scale(s),
     );
-    let r = painted / 2.0 * s.view.zoom;
+    // hovering with a pen: the size the next dab paints at, at the pressure it's been
+    // drawing with lately (S18-T21)
+    let hover = s.tooling.hovering && s.settings.pen_pressure;
+    let at_pressure = if hover {
+        crate::shell::engine::brushes::pressure_size(s.paint_brush(), s.tooling.usual_pressure)
+    } else {
+        1.0
+    };
+    let r = painted / 2.0 * s.view.zoom * at_pressure;
     let small = r < 3.0;
     let look = match s.settings.cursor {
         Cursor::Outline if small => {
@@ -1293,6 +1301,18 @@ pub fn cursor_quads(
             .radius(r)
             .border(w, c)
     };
+    // (the dab to come, filled faintly with the colour, under its outline: a round tip)
+    if hover
+        && look == Cursor::Outline
+        && matches!(
+            crate::shell::engine::brushes::tip_shape(s.paint_brush()),
+            crate::shell::engine::brushes::TipShape::Round
+        )
+        && s.tool != crate::state::Tool::Eraser
+    {
+        let [cr, cg, cb, _] = s.colour;
+        out.push(Quad::rect(cx - r, cy - r, 2.0 * r, 2.0 * r, [cr, cg, cb, 0.35]).radius(r));
+    }
     match look {
         Cursor::Outline => {
             // (a ring at most as big as the card can show)
@@ -1304,7 +1324,8 @@ pub fn cursor_quads(
             let shape: Option<Vec<(f32, f32)>> = match tip_shape(s.paint_brush()) {
                 TipShape::Round => None,
                 TipShape::Ellipse { ratio, angle } => {
-                    let a = angle.to_radians() + turn;
+                    // (a flat tip turns with the pen's twist too)
+                    let a = (angle + s.tooling.twist).to_radians() + turn;
                     let (c, sn) = (a.cos(), a.sin());
                     Some(
                         (0..=48)

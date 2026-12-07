@@ -223,3 +223,55 @@ keywords = [
   "even",
   "wash",
 ]
+
+[[feature]]
+id = "brush.dynamics"
+title = "Brush dynamics"
+area = "brushes"
+summary = "Brushes can change as you draw: lighter on fast strokes, a new colour each stroke, blending to the second colour as you press or lean, and a flat tip that turns as you twist the pen."
+where = [
+  "window:Brush creator",
+  "panel:Brushes",
+]
+about = [
+  "Speed: Draw faster → lighter fades fast strokes. Speed is measured on screen, so a stroke at the same hand speed looks the same zoomed in or out.",
+  "Colour: Colour wobble, per stroke gives each stroke one slightly different colour all the way through (good for leaves and grass), as Light and dark wobble, per stroke does for shade. Press harder → second colour and Lean the pen → second colour blend each dab to the second colour in the Colour tab.",
+  "Twist: pens that read their twist (such as an art pen) turn a flat tip as you twist them, and the brush outline turns with it.",
+  "Hover: with a pen held just above the tablet, the outline shows the size the next dab will paint at (at the pressure you've been drawing with), filled faintly with your colour.",
+  "Each stroke keeps how it was drawn (the zoom, the twist, the second colour), so it looks the same when you open the drawing again.",
+]
+how = [
+  "Open the brush creator (Edit… or New in the Brushes tab).",
+  "Under Pressure and speed, or Colour, drag the slider you want.",
+  "Draw on the try-out pad, then save the brush.",
+]
+uses = [
+  "Foliage and grass brushes whose strokes each come out a little different.",
+  "Brushes that shade from a light colour to a dark one as you press.",
+  "Calligraphy with a flat tip that turns with an art pen.",
+]
+notes = [
+  "Blending to the second colour and the colour wobble work with the Brush, not the Eraser or Smudge.",
+]
+tips = [
+  "Set the second colour to a darker, cooler version of your colour, then press harder for the shadows.",
+]
+demo = "brush"
+practice = "In the brush creator, set Press harder → second colour, then draw light and hard strokes."
+related = [
+  "brush.creator",
+  "colour.second",
+  "tool.brush",
+]
+keywords = [
+  "dynamics",
+  "speed",
+  "jitter",
+  "per stroke",
+  "second colour",
+  "twist",
+  "barrel",
+  "rotation",
+  "art pen",
+  "hover",
+]

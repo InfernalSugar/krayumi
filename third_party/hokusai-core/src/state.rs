@@ -162,6 +162,23 @@ pub struct BrushState {
     /// `stroke_to` only seeds the position; no dabs are emitted. Mirrors
     /// libmypaint's "fresh stroke" handling.
     pub started: bool,
+
+    /// The view's zoom (screen pixels per canvas pixel), libmypaint 2's `viewzoom`: speeds
+    /// are measured on screen (so the same hand speed paints the same at any zoom) and the
+    /// `viewzoom` input is `ln(view_zoom)`. Kept across [`BrushState::reset`].
+    pub view_zoom: f32,
+    /// The pen's barrel rotation (twist) in degrees, 0 when the pen has none: the
+    /// `barrel_rotation` input, and added to an elliptical dab's angle so a flat tip turns
+    /// with the pen. Kept across [`BrushState::reset`].
+    pub barrel: f32,
+    /// A second colour each dab's colour is blended towards (Krayumi's colour dynamics),
+    /// by `mix_by_pressure` × the dab's pressure plus `mix_by_tilt` × how far the pen
+    /// leans (0 upright, 1 flat), 0–1 in all. Kept across [`BrushState::reset`].
+    pub mix_to: Option<[f32; 3]>,
+    pub mix_by_pressure: f32,
+    pub mix_by_tilt: f32,
+    /// the pressure of the dab being drawn (interpolated along the event)
+    pub dab_pressure: f32,
 }
 
 impl BrushState {
@@ -231,6 +248,12 @@ impl BrushState {
             last_pressure: 0.0,
             random_input: 0.0,
             started: false,
+            view_zoom: 1.0,
+            barrel: 0.0,
+            mix_to: None,
+            mix_by_pressure: 0.0,
+            mix_by_tilt: 0.0,
+            dab_pressure: 0.0,
         }
     }
 }
@@ -243,6 +266,11 @@ impl BrushState {
         // Move the existing RNG into `fresh` so it survives the `*self =
         // fresh` assignment — no clone of the lagged-Fibonacci buffer.
         std::mem::swap(&mut fresh.rng, &mut self.rng);
+        fresh.view_zoom = self.view_zoom;
+        fresh.barrel = self.barrel;
+        fresh.mix_to = self.mix_to;
+        fresh.mix_by_pressure = self.mix_by_pressure;
+        fresh.mix_by_tilt = self.mix_by_tilt;
         *self = fresh;
     }
 }

@@ -233,11 +233,12 @@ impl Brush {
         // `update_states_and_setting_values` call.
         let mut dab_inputs = InputValues::new();
         dab_inputs.set(BrushInput::Tilt, tilt_mag);
-        // `viewzoom = log(scale)` in libmypaint; with the app feeding no
-        // zoom information we sit at the neutral value (1.0× → 0).
-        dab_inputs.set(BrushInput::Viewzoom, 0.0);
-        // No barrel/twist on a plain stroke_to API, so always 0°.
-        dab_inputs.set(BrushInput::BarrelRotation, 0.0);
+        // `viewzoom = log(scale)` in libmypaint 2 (1.0× → 0, the neutral value).
+        let view_zoom = if state.view_zoom > 0.0 { state.view_zoom } else { 1.0 };
+        dab_inputs.set(BrushInput::Viewzoom, view_zoom.ln());
+        // the pen's twist, 0–360° (0 when it reports none)
+        let barrel = state.barrel.rem_euclid(360.0);
+        dab_inputs.set(BrushInput::BarrelRotation, barrel);
         // libmypaint feeds `BASEVAL(RADIUS_LOGARITHMIC)` directly (`ln(r)`).
         dab_inputs.set(
             BrushInput::BrushRadius,
@@ -399,6 +400,7 @@ impl Brush {
             cur_y += step_dy;
             // libmypaint: `if (STATE(PRESSURE) <= 0.0) STATE(PRESSURE) = 0.0`.
             cur_pressure = (cur_pressure + step_dpressure).max(0.0);
+            state.dab_pressure = cur_pressure;
 
             // STATE.DABS_PER_* ← the *previous* evaluation's SETTING values
             // (mypaint-brush.c:628-630) — count_dabs_to sees them one step
@@ -416,9 +418,9 @@ impl Brush {
                 state.stroke_started = false;
             }
 
-            // Per-step velocity, libmypaint style (viewzoom = 1).
-            let norm_dx = step_dx / step_dtime_c;
-            let norm_dy = step_dy / step_dtime_c;
+            // Per-step velocity, libmypaint 2 style: on screen (× viewzoom).
+            let norm_dx = step_dx / step_dtime_c * view_zoom;
+            let norm_dy = step_dy / step_dtime_c * view_zoom;
             let norm_speed = norm_dx.hypot(norm_dy);
             let norm_dist = {
                 let ndx = step_dx / step_dtime_c / base_radius;
@@ -662,8 +664,11 @@ impl Brush {
             // 180°-symmetric so the fold itself is harmless, but the
             // carried values must match libmypaint's.
             state.actual_elliptical_ratio = dab_sv.get(BrushSetting::EllipticalDabRatio);
-            state.actual_elliptical_angle =
-                mod_arith_c(dab_sv.get(BrushSetting::EllipticalDabAngle) + 180.0, 180.0) - 180.0;
+            // (a flat tip turns with the pen's twist)
+            state.actual_elliptical_angle = mod_arith_c(
+                dab_sv.get(BrushSetting::EllipticalDabAngle) + barrel + 180.0,
+                180.0,
+            ) - 180.0;
 
             // Mirror of libmypaint's `settings_value[]`: keep the full
             // evaluation for the next step's delayed reads (DABS_PER_*,
@@ -1061,11 +1066,22 @@ fn build_dab(
     let base_h = brush.get(BrushSetting::ColorH).base_value;
     let base_s = brush.get(BrushSetting::ColorS).base_value;
     let base_v = brush.get(BrushSetting::ColorV).base_value;
-    let base = hsv_to_rgb(Hsv {
+    let mut base = hsv_to_rgb(Hsv {
         h: base_h,
         s: base_s,
         v: base_v,
     });
+    // (Krayumi: blended towards a second colour by pressure and tilt)
+    if let Some(to) = state.mix_to {
+        let lean = (1.0 - state.declination / 90.0).clamp(0.0, 1.0);
+        let k = (state.mix_by_pressure * state.dab_pressure.min(1.0) + state.mix_by_tilt * lean)
+            .clamp(0.0, 1.0);
+        if k > 0.0 {
+            base.r += (to[0] - base.r) * k;
+            base.g += (to[1] - base.g) * k;
+            base.b += (to[2] - base.b) * k;
+        }
+    }
 
     // 1) apply_smudge: derive eraser_target_alpha + mix the brush
     //    colour with the smudge bucket. See the libmypaint
