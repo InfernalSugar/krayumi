@@ -89,6 +89,10 @@ pub fn picture(id: &str) -> Option<std::sync::Arc<mine::Picture>> {
 
 /// The brush a new start paints with (the current app's `DEFAULT_BRUSH`).
 pub const DEFAULT_BRUSH: &str = "deevad-2b-pencil";
+
+/// The brush a new project starts with when Settings doesn't choose one: the round nib (the
+/// owner's choice, 2026-12-07).
+pub const STARTING_BRUSH: &str = "aotz-006-ink-maru";
 /// The Eraser tool's brush until another is picked for it: solid, so it erases cleanly.
 pub const DEFAULT_ERASER: &str = "deevad-large-hard-eraser";
 /// The size, as a multiple of the brush's own (the current app's slider: ¼× to 64×,
@@ -656,6 +660,7 @@ mod tests {
         }
         assert_eq!(in_category("fx").count(), 58);
         assert_eq!(bundled(DEFAULT_BRUSH).unwrap().name, "2B pencil");
+        assert_eq!(bundled(STARTING_BRUSH).unwrap().name, "Round nib");
         assert_eq!(bundled(DEFAULT_ERASER).unwrap().category, "erasers");
         // ids are unique
         let ids: std::collections::HashSet<_> = BRUSHES.iter().map(|b| b.id).collect();

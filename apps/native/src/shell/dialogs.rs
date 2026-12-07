@@ -988,9 +988,9 @@ fn slider_row(
 
 fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
     use crate::shell::engine::brushes as br;
-    // the brush a new project starts with: the one in use now, or the usual pencil
+    // the brush a new project starts with: the one in use now, or the usual round nib
     let current = if st.default_brush.is_empty() {
-        br::DEFAULT_BRUSH.to_string()
+        br::STARTING_BRUSH.to_string()
     } else {
         st.default_brush.clone()
     };
@@ -1011,13 +1011,13 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
                 Kind::Secondary,
                 current != now_brush,
             ) {
-                st.default_brush = if now_brush == br::DEFAULT_BRUSH {
+                st.default_brush = if now_brush == br::STARTING_BRUSH {
                     String::new()
                 } else {
                     now_brush.to_string()
                 };
             }
-            let b = "The 2B pencil";
+            let b = "The round nib";
             let wb = kit::pill_width(f, b);
             if kit::pill(
                 f,

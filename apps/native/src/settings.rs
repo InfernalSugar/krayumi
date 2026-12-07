@@ -380,7 +380,7 @@ pub struct Settings {
     /// ask before deleting one of My brushes (the current app's `askToDelete`)
     pub ask_to_delete: bool,
     /// the brush a new project starts with (a library or own brush's id; empty: the
-    /// usual 2B pencil), the current app's `defaultBrush`
+    /// usual round nib), the current app's `defaultBrush`
     pub default_brush: String,
     /// the painter's own drawings kept out of it (compressed) up to this many MB, the rest
     /// on disk in `frames_folder` (empty: the app's cache), the current app's
