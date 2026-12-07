@@ -137,6 +137,9 @@ pub(crate) fn clone_dab(s: &mut UndoSurface, dab: &Dab, src: &CloneSource) -> bo
     // the brush's grain / tip / dual brush thin the copy as they thin paint
     let style = s.style.clone();
     let stamps = style.as_ref().map(|st| st.stamps(dab)).unwrap_or_default();
+    let grain = style
+        .as_ref()
+        .and_then(|st| st.grain_at(dab, s.heading, s.pressure));
     let ts = TILE_SIZE as i64;
     let mut changed = false;
     for (&(tx, ty), tile) in &cover.tiles {
@@ -158,7 +161,14 @@ pub(crate) fn clone_dab(s: &mut UndoSurface, dab: &Dab, src: &CloneSource) -> bo
                 }
                 let mut a = p[3] as f32 / 32768.0;
                 if let Some(st) = &style {
-                    a *= st.factor(dab, &stamps, s.heading, x as f32 + 0.5, y as f32 + 0.5);
+                    a *= st.factor(
+                        dab,
+                        &stamps,
+                        s.heading,
+                        grain.as_ref(),
+                        x as f32 + 0.5,
+                        y as f32 + 0.5,
+                    );
                     if a <= 0.0 {
                         continue;
                     }

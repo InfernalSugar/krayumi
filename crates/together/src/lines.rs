@@ -42,6 +42,22 @@ pub struct BrushTexture {
     pub dual_scatter: f64,
     pub dual_count: f64,
     pub strands: Option<BrushStrands>,
+    /// how the grain moves and varies (None: fixed to the canvas, the same everywhere)
+    pub grain_motion: Option<GrainMotion>,
+}
+
+/// A grain that moves with the dabs or varies (S18-T18), as a stroke keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct GrainMotion {
+    pub moving: bool,
+    /// degrees
+    pub rotation: f64,
+    pub depth_jitter: f64,
+    pub offset_jitter: f64,
+    /// harder, more broken grain
+    pub subtract: bool,
+    /// pressing harder fills the grain in
+    pub pressure: f64,
 }
 
 /// A QuickShape a stroke was made as (its corners or axes come back to edit).
@@ -373,6 +389,19 @@ fn meta_of(s: &LineStroke) -> J {
             ("dualScatter", J::N(t.dual_scatter)),
             ("dualCount", J::N(t.dual_count)),
         ];
+        if let Some(g) = &t.grain_motion {
+            to.push((
+                "grainMotion",
+                J::O(vec![
+                    ("moving", J::B(g.moving)),
+                    ("rotation", J::N(g.rotation)),
+                    ("depthJitter", J::N(g.depth_jitter)),
+                    ("offsetJitter", J::N(g.offset_jitter)),
+                    ("subtract", J::B(g.subtract)),
+                    ("pressure", J::N(g.pressure)),
+                ]),
+            ));
+        }
         if let Some(st) = &t.strands {
             to.push((
                 "strands",
@@ -565,6 +594,17 @@ fn read_texture(v: Option<&Value>) -> Option<BrushTexture> {
         dual_scatter: n("dualScatter", 0.0),
         dual_count: n("dualCount", 1.0),
         strands: read_strands(t.get("strands")),
+        grain_motion: t.get("grainMotion").and_then(Value::as_object).map(|g| {
+            let n = |k: &str, lo: f64, hi: f64| num_in(g.get(k), lo, hi).unwrap_or(0.0);
+            GrainMotion {
+                moving: g.get("moving") == Some(&Value::Bool(true)),
+                rotation: n("rotation", -360.0, 360.0),
+                depth_jitter: n("depthJitter", 0.0, 1.0),
+                offset_jitter: n("offsetJitter", 0.0, 1.0),
+                subtract: g.get("subtract") == Some(&Value::Bool(true)),
+                pressure: n("pressure", 0.0, 1.0),
+            }
+        }),
     })
 }
 

@@ -62,6 +62,12 @@ const D_STAMP_N: u32 = 30u; // u32
 const D_GRAIN: u32 = 31u; // u32
 const D_GRAIN_SCALE: u32 = 32u;
 const D_GRAIN_STRENGTH: u32 = 33u;
+// the grain's origin and turn on the canvas, and its mode (u32: 1 subtract)
+const D_GRAIN_OX: u32 = 35u;
+const D_GRAIN_OY: u32 = 36u;
+const D_GRAIN_CS: u32 = 37u;
+const D_GRAIN_SN: u32 = 38u;
+const D_GRAIN_MODE: u32 = 39u;
 
 // the passes (`D_FLAGS`), as `draw_dab_default` decides them
 const F_NORMAL: u32 = 1u;
@@ -504,8 +510,17 @@ fn factor(d: u32, x: f32, y: f32) -> f32 {
     let grain = wd(d, D_GRAIN);
     if grain != NONE {
         let s = fd(d, D_GRAIN_SCALE);
-        let t = tex_wrap(grain, x / s, y / s);
-        f *= 1.0 - fd(d, D_GRAIN_STRENGTH) * (1.0 - t);
+        let dx = x - fd(d, D_GRAIN_OX);
+        let dy = y - fd(d, D_GRAIN_OY);
+        let cs = fd(d, D_GRAIN_CS);
+        let sn = fd(d, D_GRAIN_SN);
+        let t = tex_wrap(grain, (dx * cs + dy * sn) / s, (-dx * sn + dy * cs) / s);
+        let k = fd(d, D_GRAIN_STRENGTH);
+        if wd(d, D_GRAIN_MODE) == 1u {
+            f *= clamp(1.0 - 2.0 * k * (1.0 - t), 0.0, 1.0);
+        } else {
+            f *= 1.0 - k * (1.0 - t);
+        }
     }
     return f;
 }

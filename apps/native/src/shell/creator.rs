@@ -361,6 +361,31 @@ fn groups() -> &'static [(&'static str, Vec<Row>)] {
                     )),
                 ],
             ),
+            (
+                "Wet mix",
+                vec![
+                    Row::S(sl(
+                        "wetCharge",
+                        "Paint runs out",
+                        "Never",
+                        "Soon",
+                        0.0,
+                        1.0,
+                        pct,
+                        "A loaded brush paints strongly at first and runs dry along a long stroke.",
+                    )),
+                    Row::S(sl(
+                        "wetDilution",
+                        "Dilution",
+                        "Pure paint",
+                        "Mostly water",
+                        0.0,
+                        1.0,
+                        pct,
+                        "Thinner, paler paint. Blend and Carry under Colour pull the paint underneath along.",
+                    )),
+                ],
+            ),
             ("Grain and tip picture", vec![Row::Textures]),
             ("Strands", vec![Row::Strands]),
             ("Watercolour", vec![Row::Wash]),
@@ -1490,8 +1515,13 @@ pub fn texture_picker(
     };
     // (the three grids share what the headings and the sliders leave, rather than a fixed
     // little each: the sliders show for a grain or a dual brush picked)
-    let sliders =
-        if tex.grain.is_some() { 68.0 } else { 0.0 } + if tex.dual.is_some() { 102.0 } else { 0.0 };
+    // (a grain's: its strength and scale, its switches, its turn and wobbles)
+    let grain_rows = 2.0 + 1.0 + 3.0 + if tex.grain_motion.moving { 1.0 } else { 0.0 };
+    let sliders = if tex.grain.is_some() {
+        34.0 * grain_rows
+    } else {
+        0.0
+    } + if tex.dual.is_some() { 102.0 } else { 0.0 };
     let box_h = ((area.h - 120.0 - sliders) / 3.0).clamp(60.0, 420.0);
     let mut y = area.y;
     head(f, &mut y, "Tip", "(the brush's shape)");
@@ -1556,6 +1586,80 @@ pub fn texture_picker(
             format!("{:.1}×", tex.grain_scale),
         ) {
             tex.grain_scale = (v * 10.0).round() / 10.0;
+            changed = true;
+        }
+        // moving with the brush, or fixed to the paper; soft or hard (S18-T18)
+        let gm = &mut tex.grain_motion;
+        let half = area.w / 2.0;
+        for (k, (label, on)) in [
+            ("Moves with the brush", &mut gm.moving),
+            ("Harder grain", &mut gm.subtract),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let x = area.x + k as f32 * half;
+            if crate::shell::kit::switch(
+                f,
+                &format!("{name}/grain-{k}"),
+                Rect::new(x, y, 44.0, 28.0),
+                on,
+            ) {
+                changed = true;
+            }
+            let l = f.lay_out(label, &Style::body(13.0, t.ink).weight(600), None);
+            f.put_text(&l, x + 52.0, y + (28.0 - l.height) / 2.0);
+        }
+        y += 34.0;
+        let deg = |v: f32| format!("{}°", v.round());
+        if let Some(v) = small(
+            f,
+            &mut y,
+            "Turn",
+            gm.rotation,
+            -180.0,
+            180.0,
+            deg(gm.rotation),
+        ) {
+            gm.rotation = (v / 5.0).round() * 5.0;
+            changed = true;
+        }
+        if let Some(v) = small(
+            f,
+            &mut y,
+            "Depth wobble",
+            gm.depth_jitter,
+            0.0,
+            1.0,
+            pct(gm.depth_jitter),
+        ) {
+            gm.depth_jitter = (v * 20.0).round() / 20.0;
+            changed = true;
+        }
+        if gm.moving
+            && let Some(v) = small(
+                f,
+                &mut y,
+                "Place wobble",
+                gm.offset_jitter,
+                0.0,
+                1.0,
+                pct(gm.offset_jitter),
+            )
+        {
+            gm.offset_jitter = (v * 20.0).round() / 20.0;
+            changed = true;
+        }
+        if let Some(v) = small(
+            f,
+            &mut y,
+            "Press → fills in",
+            gm.pressure,
+            0.0,
+            1.0,
+            pct(gm.pressure),
+        ) {
+            gm.pressure = (v * 20.0).round() / 20.0;
             changed = true;
         }
     }

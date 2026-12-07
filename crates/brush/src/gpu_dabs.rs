@@ -54,6 +54,11 @@ const D_GRAIN: usize = 31;
 const D_GRAIN_SCALE: usize = 32;
 const D_GRAIN_STRENGTH: usize = 33;
 const D_SMUDGE: usize = 34;
+const D_GRAIN_OX: usize = 35;
+const D_GRAIN_OY: usize = 36;
+const D_GRAIN_CS: usize = 37;
+const D_GRAIN_SN: usize = 38;
+const D_GRAIN_MODE: usize = 39;
 
 /// A smudging dab's smudging's words (the shader's `SMUDGE_WORDS`, `S_*` there).
 pub const SMUDGE_WORDS: usize = 24;
@@ -390,10 +395,15 @@ fn words(
             w[D_STAMP_N] = s.len() as u32;
             stamps.extend(s.iter().map(|&(x, y, r)| [x, y, r]));
         }
-        if let Some(g) = &st.grain {
+        if let (Some(g), Some(at)) = (&st.grain, st.grain_at(dab, r.heading, r.pressure)) {
             w[D_GRAIN] = pic(&g.tex);
             w[D_GRAIN_SCALE] = f(g.scale.max(0.05));
-            w[D_GRAIN_STRENGTH] = f(g.strength.clamp(0.0, 1.0));
+            w[D_GRAIN_STRENGTH] = f(at.strength);
+            w[D_GRAIN_OX] = f(at.ox);
+            w[D_GRAIN_OY] = f(at.oy);
+            w[D_GRAIN_CS] = f(at.cs);
+            w[D_GRAIN_SN] = f(at.sn);
+            w[D_GRAIN_MODE] = at.subtract as u32;
         }
     }
     w[D_FLAGS] = flags;

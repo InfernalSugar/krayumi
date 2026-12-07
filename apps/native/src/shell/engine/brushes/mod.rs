@@ -389,6 +389,43 @@ pub struct Texture {
     pub stamp: bool,
     /// the tip turns with the pen's heading, this many degrees off it
     pub heading: Option<f32>,
+    /// how the grain moves and varies (S18-T18)
+    pub grain_motion: GrainMotion,
+}
+
+/// A grain that moves with the dabs (instead of staying on the paper), turned, varied
+/// at random dab by dab, harder, filled in by pressure: each 0 is off.
+#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GrainMotion {
+    pub moving: bool,
+    pub rotation: f32,
+    pub depth_jitter: f32,
+    pub offset_jitter: f32,
+    pub subtract: bool,
+    pub pressure: f32,
+}
+
+impl GrainMotion {
+    pub fn plain(&self) -> bool {
+        *self == GrainMotion::default()
+    }
+
+    pub fn engine(&self) -> brush::texture::GrainMore {
+        use brush::texture::{GrainMode, GrainMore};
+        GrainMore::new(
+            self.moving,
+            self.rotation,
+            self.depth_jitter,
+            self.offset_jitter,
+            if self.subtract {
+                GrainMode::Subtract
+            } else {
+                GrainMode::Multiply
+            },
+            self.pressure,
+        )
+    }
 }
 
 /// Watercolour (the engine's `wash`), each 0–1: how much paler the middle dries than the
@@ -415,6 +452,7 @@ impl Default for Texture {
             wash: None,
             stamp: false,
             heading: None,
+            grain_motion: GrainMotion::default(),
         }
     }
 }
@@ -454,6 +492,17 @@ impl Texture {
                     taper: s.taper as f64,
                 }
             }),
+            grain_motion: (!self.grain_motion.plain()).then(|| {
+                let g = self.grain_motion;
+                krayumi_together::lines::GrainMotion {
+                    moving: g.moving,
+                    rotation: g.rotation as f64,
+                    depth_jitter: g.depth_jitter as f64,
+                    offset_jitter: g.offset_jitter as f64,
+                    subtract: g.subtract,
+                    pressure: g.pressure as f64,
+                }
+            }),
         })
     }
 
@@ -477,6 +526,16 @@ impl Texture {
                 wobble: s.wobble as f32,
                 taper: s.taper as f32,
             }),
+            grain_motion: t
+                .grain_motion
+                .map_or(GrainMotion::default(), |g| GrainMotion {
+                    moving: g.moving,
+                    rotation: g.rotation as f32,
+                    depth_jitter: g.depth_jitter as f32,
+                    offset_jitter: g.offset_jitter as f32,
+                    subtract: g.subtract,
+                    pressure: g.pressure as f32,
+                }),
             ..Texture::default()
         }
     }
@@ -556,6 +615,14 @@ fn manifest_texture(id: &str) -> Option<Texture> {
                     wash,
                     stamp: t.get("stamp").and_then(|v| v.as_bool()) == Some(true),
                     heading: num("heading", -360.0, 360.0),
+                    grain_motion: GrainMotion {
+                        moving: t.get("grainMoving").and_then(|v| v.as_bool()) == Some(true),
+                        rotation: num("grainRotation", -360.0, 360.0).unwrap_or(0.0),
+                        depth_jitter: num("grainDepthJitter", 0.0, 1.0).unwrap_or(0.0),
+                        offset_jitter: num("grainOffsetJitter", 0.0, 1.0).unwrap_or(0.0),
+                        subtract: t.get("grainMode").and_then(|v| v.as_str()) == Some("subtract"),
+                        pressure: num("grainPressure", 0.0, 1.0).unwrap_or(0.0),
+                    },
                 },
             );
         }
@@ -620,6 +687,7 @@ pub fn style(p: &mut Painter, t: &Texture, ids: &mut HashMap<String, u32>) {
         n
     };
     let (grain, tip, dual) = (engine_id(&t.grain), engine_id(&t.tip), engine_id(&t.dual));
+    p.set_grain_more(t.grain_motion.engine());
     p.set_dab_style(
         grain,
         t.grain_scale,

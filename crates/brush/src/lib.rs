@@ -284,6 +284,8 @@ pub struct UndoSurface {
     dab_before: Vec<[u16; 4]>,
     /// where the pen drawing these dabs is heading (radians; see `DabStyle::heading`)
     heading: Option<f32>,
+    /// the pen's pressure now (a grain's depth can follow it: `GrainMore`)
+    pub(crate) pressure: f32,
     /// the dabs that would be drawn, kept and not drawn (see `lines`: a redraw's strokes
     /// worked out on every core, then laid down in their order)
     pub(crate) record: Option<Vec<Recorded>>,
@@ -327,6 +329,8 @@ pub(crate) struct Recorded {
     pub(crate) dab: hokusai::Dab,
     pub(crate) style: Option<std::sync::Arc<texture::DabStyle>>,
     pub(crate) heading: Option<f32>,
+    /// the pen's pressure as it was drawn (its grain's depth)
+    pub(crate) pressure: f32,
     /// a smudging dab whose smudging the GPU does (see [`gpu_dabs`])
     pub(crate) smudge: Option<Box<Smudged>>,
 }
@@ -351,6 +355,7 @@ impl UndoSurface {
         }
         self.style = r.style.clone();
         self.heading = r.heading;
+        self.pressure = r.pressure;
         self.paint(&r.dab)
     }
 
@@ -615,6 +620,7 @@ impl UndoSurface {
                 dab: *dab,
                 style: self.style.clone(),
                 heading: self.heading,
+                pressure: self.pressure,
                 smudge: None,
             });
             return true;
@@ -624,6 +630,7 @@ impl UndoSurface {
                 dab: *dab,
                 style: self.style.clone(),
                 heading: self.heading,
+                pressure: self.pressure,
                 smudge,
             });
             return true;
@@ -674,6 +681,7 @@ impl UndoSurface {
             return false;
         }
         let stamps = style.stamps(dab);
+        let grain = style.grain_at(dab, self.heading, self.pressure);
         for ty in ty0..=ty1 {
             for tx in tx0..=tx1 {
                 let Some(tile) = self.tiles.get_mut(&(tx as i32, ty as i32)) else {
@@ -694,6 +702,7 @@ impl UndoSurface {
                             dab,
                             &stamps,
                             self.heading,
+                            grain.as_ref(),
                             x as f32 + 0.5,
                             y as f32 + 0.5,
                         );
@@ -942,6 +951,7 @@ impl Clone for UndoSurface {
             taper: None,
             dab_before: Vec::new(),
             heading: None,
+            pressure: 0.5,
             record: None,
             gpu: None,
             gpu_sent: 0,
@@ -1246,6 +1256,8 @@ pub struct Painter {
     sym_states: Vec<BrushState>,
     /// how the next strokes are split into strands (see `set_strands`; None: they aren't)
     strands: Option<strands::Strands>,
+    /// the next dab style's grain movement (`set_grain_more`)
+    grain_more: texture::GrainMore,
     /// the current stroke in strands: the stroke, then its symmetry copies (empty: plain)
     strand_pens: Vec<strands::StrandPen>,
     /// how the next strokes settle as watercolour (see `set_wash`; None: they don't)
@@ -1368,6 +1380,7 @@ impl Painter {
             nearest: false,
             sym_states: Vec::new(),
             strands: None,
+            grain_more: texture::GrainMore::default(),
             strand_pens: Vec::new(),
             wash: None,
             paint_blend: Blend::Normal,
@@ -1620,6 +1633,7 @@ impl Painter {
                     tex: t,
                     scale: grain_scale,
                     strength: grain_strength,
+                    more: self.grain_more,
                 }),
             tip: tex(tip),
             dual: tex(dual).map(|t| texture::Dual {
@@ -1632,6 +1646,11 @@ impl Painter {
             heading: None,
         };
         self.style = (!style.is_plain()).then(|| std::sync::Arc::new(style));
+    }
+
+    /// How the next `set_dab_style`'s grain moves and varies (S18-T18): set before it.
+    pub fn set_grain_more(&mut self, more: texture::GrainMore) {
+        self.grain_more = more;
     }
 
     /// Paint the next strokes as `count` strands (fewer than 2: plain strokes): see
@@ -3055,6 +3074,7 @@ impl Painter {
         }
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
+            l.surface.pressure = pressure;
             l.surface.blend_paint_begin();
             let turns = self.tip_heading.is_some();
             if turns {
