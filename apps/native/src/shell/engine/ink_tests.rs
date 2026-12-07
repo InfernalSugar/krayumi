@@ -948,18 +948,26 @@ fn a_snapped_rectangle_becomes_a_box_and_flat_again() {
     assert!(st[1].shape.is_none(), "the back isn't a shape of its own");
     assert!(names(&s).contains(&("Box", true)) && names(&s).contains(&("Flat", false)));
     assert_eq!(s.tooling.shape_handles.len(), handles + 1, "a depth handle");
-    // the depth handle dragged deeper
+    // the depth handle (the far face's middle) dragged farther out: deeper
     let h = *s.tooling.shape_handles.last().unwrap();
-    let before = lines_tool::back_depth(&mut e, l, &id).unwrap();
+    let depth = |e: &mut Engine| {
+        lines_tool::strokes_of(e, l)[0]
+            .shape
+            .as_ref()
+            .and_then(|x| x.solid())
+            .unwrap()
+            .depth
+    };
+    let before = depth(&mut e);
+    let mid =
+        quickshape::solid_origin(&lines_tool::strokes_of(&mut e, l)[0].shape.clone().unwrap());
+    let out = (mid.0 + (h.0 - mid.0) * 1.5, mid.1 + (h.1 - mid.1) * 1.5);
     at(&mut e, &mut s, Phase::Down, h, 2000);
-    at(&mut e, &mut s, Phase::Move, (h.0 + 40.0, h.1 - 20.0), 2010);
-    at(&mut e, &mut s, Phase::Up, (h.0 + 40.0, h.1 - 20.0), 2020);
+    at(&mut e, &mut s, Phase::Move, out, 2010);
+    at(&mut e, &mut s, Phase::Up, out, 2020);
     e.tick(&mut s, Instant::now());
-    let after = lines_tool::back_depth(&mut e, l, &id).unwrap();
-    assert!(
-        (after.0 - before.0 - 40.0).abs() < 4.0 && (after.1 - before.1 + 20.0).abs() < 4.0,
-        "{before:?} → {after:?}"
-    );
+    let after = depth(&mut e);
+    assert!((after / before - 1.5).abs() < 0.1, "{before} → {after}");
     // Square: still a box
     e.apply(
         &mut s,
@@ -1452,5 +1460,68 @@ fn a_held_shape_follows_the_pen_every_few_milliseconds() {
     assert!(
         (last.0 - 345.0).hypot(last.1 - 133.0) < 1.0,
         "it ends under the pen: {last:?}"
+    );
+}
+
+/// The owner's report: a box missed an edge and couldn't be turned. A star made 3D is a real
+/// solid: with Move on, a drag on it turns it round in 3D (one step), its edges drawn as
+/// strokes of their own; it's kept turned when the drawing is saved and read again.
+#[test]
+fn a_3d_star_turns_round_with_move() {
+    use crate::shell::engine::quickshape::EditShape;
+    use crate::shell::engine::solid;
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    let star: Vec<(f32, f32)> = (0..=10)
+        .map(|i| {
+            let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::TAU / 10.0;
+            let r = if i % 2 == 0 { 120.0 } else { 50.0 };
+            (300.0 + r * a.cos(), 250.0 + r * a.sin())
+        })
+        .collect();
+    let mut pts = Vec::new();
+    for w in star.windows(2) {
+        pts.extend(run(w[0], w[1]).into_iter().skip(1));
+    }
+    at(&mut e, &mut s, Phase::Down, star[0], 0);
+    for (i, p) in pts.iter().enumerate() {
+        at(&mut e, &mut s, Phase::Move, *p, i as u32 * 8);
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    at(&mut e, &mut s, Phase::Up, star[0], 2000);
+    e.tick(&mut s, Instant::now());
+    let shape = lines_tool::strokes_of(&mut e, l)[0].shape.clone().unwrap();
+    assert_eq!(solid::name(&shape), Some("3D star"), "{shape:?}");
+    e.apply(&mut s, &crate::state::Action::Other("Shape: solid".into()));
+    let st = lines_tool::strokes_of(&mut e, l);
+    let sd = st[0].shape.as_ref().and_then(EditShape::solid).expect("3D");
+    assert!(
+        st.len() >= 2,
+        "its edges in more than one stroke: {}",
+        st.len()
+    );
+    // Move on: a drag across its middle turns it round
+    e.apply(&mut s, &crate::state::Action::Other("Shape: edit".into()));
+    let before = steps(&e);
+    at(&mut e, &mut s, Phase::Down, (300.0, 250.0), 3000);
+    at(&mut e, &mut s, Phase::Move, (360.0, 270.0), 3010);
+    at(&mut e, &mut s, Phase::Up, (360.0, 270.0), 3020);
+    let st = lines_tool::strokes_of(&mut e, l);
+    let turned = st[0].shape.as_ref().and_then(EditShape::solid).unwrap();
+    assert!(
+        (turned.yaw - (sd.yaw - 0.6)).abs() < 1e-6,
+        "{sd:?} → {turned:?}"
+    );
+    assert!((turned.pitch - (sd.pitch + 0.2)).abs() < 1e-6);
+    assert_eq!(steps(&e), before + 1, "one step");
+    // saved and read again: still turned
+    let bytes = krayumi_together::lines::encode_lines(&st);
+    let back = krayumi_together::lines::decode_lines(&bytes).unwrap();
+    assert_eq!(
+        back[0].shape.as_ref().and_then(EditShape::solid),
+        Some(turned)
     );
 }

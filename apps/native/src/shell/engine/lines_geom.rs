@@ -402,6 +402,7 @@ fn transform_shape(sh: &EditShape, m: Affine) -> EditShape {
             pressure,
             smooth,
             rect,
+            solid,
         } => EditShape::Poly {
             pts: pts.iter().map(|p| map_pt(m, *p)).collect(),
             closed: *closed,
@@ -413,6 +414,7 @@ fn transform_shape(sh: &EditShape, m: Affine) -> EditShape {
                 (mm[0] * mm[2] + mm[1] * mm[3]).abs()
                     < 1e-6 * (mm[0].hypot(mm[1]) * mm[2].hypot(mm[3])).max(1e-12)
             },
+            solid: *solid,
         },
         EditShape::Curve {
             nodes,
@@ -441,6 +443,7 @@ fn transform_shape(sh: &EditShape, m: Affine) -> EditShape {
             pressure,
             start,
             sweep,
+            solid,
         } => {
             let mm = m.map(|v| v as f64);
             let (cs, sn) = (theta.cos(), theta.sin());
@@ -464,6 +467,7 @@ fn transform_shape(sh: &EditShape, m: Affine) -> EditShape {
                 pressure: *pressure,
                 start: *start,
                 sweep: *sweep,
+                solid: *solid,
             }
         }
     }
@@ -917,6 +921,7 @@ pub mod tests {
             pressure: 0.5,
             start: 0.0,
             sweep: std::f64::consts::TAU,
+            solid: None,
         };
         let maps: [Affine; 5] = [
             [2.0, 0.0, 0.0, 1.0, 3.0, -4.0],   // off-axis non-uniform scale
@@ -980,6 +985,7 @@ pub mod tests {
             pressure: 0.5,
             start: 0.0,
             sweep: std::f64::consts::TAU,
+            solid: None,
         });
         let moved = transform(&a, [1.0, 0.0, 0.0, 1.0, 5.0, 7.0]);
         assert_eq!((moved.pts[0], moved.pts[1]), (15.0, 17.0));

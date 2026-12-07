@@ -61,6 +61,8 @@ pub enum EditShape {
         /// a rectangle (4 corners at right angles): its corners keep it one as they're
         /// dragged; a quadrilateral without it moves its corners freely
         rect: bool,
+        /// made 3D (a box, prism or pyramid of it)
+        solid: Option<Solid>,
     },
     /// An ellipse about `c`, half-axes `a` along `theta` and `b` across it, drawn from the
     /// angle `start` (in its own turn: `c + a cos t + b sin t`, axes turned by `theta`) round
@@ -75,6 +77,8 @@ pub enum EditShape {
         pressure: f64,
         start: f64,
         sweep: f64,
+        /// made 3D (a cylinder of it)
+        solid: Option<Solid>,
     },
     /// A chain of cubic Béziers: anchors, each but the last followed by the two controls of
     /// the span it starts (a closed one's last anchor is its first again); each anchor's way
@@ -87,7 +91,35 @@ pub enum EditShape {
     },
 }
 
+/// A flat QuickShape made a 3D solid: as deep as `depth` (document px), turned by `yaw` about
+/// the up axis and then `pitch` about the across axis (radians). Saved as the shape's
+/// `"solid": [depth, yaw, pitch]`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Solid {
+    pub depth: f64,
+    pub yaw: f64,
+    pub pitch: f64,
+}
+
 impl EditShape {
+    /// Its 3D form, if it's been made one.
+    pub fn solid(&self) -> Option<Solid> {
+        match self {
+            EditShape::Poly { solid, .. } | EditShape::Ellipse { solid, .. } => *solid,
+            EditShape::Curve { .. } => None,
+        }
+    }
+
+    /// It with another 3D form (or flat).
+    pub fn with_solid(&self, to: Option<Solid>) -> EditShape {
+        let mut out = self.clone();
+        match &mut out {
+            EditShape::Poly { solid, .. } | EditShape::Ellipse { solid, .. } => *solid = to,
+            EditShape::Curve { .. } => {}
+        }
+        out
+    }
+
     /// Whether it's an ellipse drawn all the way round.
     pub fn is_whole(&self) -> bool {
         match self {
@@ -203,6 +235,19 @@ fn opt_s(s: &Option<String>) -> J {
     s.as_ref().map_or(J::Null, |s| J::S(s.clone()))
 }
 
+fn write_solid(s: &Solid) -> J {
+    J::A(vec![J::N(s.depth), J::N(s.yaw), J::N(s.pitch)])
+}
+
+fn read_solid(v: Option<&Value>) -> Option<Solid> {
+    let a = v?.as_array().filter(|a| a.len() == 3)?;
+    Some(Solid {
+        depth: num_in(a.first(), 0.0, 1e6)?,
+        yaw: num_in(a.get(1), -100.0, 100.0)?,
+        pitch: num_in(a.get(2), -100.0, 100.0)?,
+    })
+}
+
 /// A QuickShape as saved (see [`EditShape`]).
 fn write_shape(sh: &EditShape) -> J {
     let pt = |p: &[f64; 2]| J::A(vec![J::N(p[0]), J::N(p[1])]);
@@ -213,6 +258,7 @@ fn write_shape(sh: &EditShape) -> J {
             pressure,
             smooth,
             rect,
+            solid,
         } => {
             let mut v = vec![
                 ("kind", J::S("poly".into())),
@@ -228,6 +274,9 @@ fn write_shape(sh: &EditShape) -> J {
             if *closed && pts.len() == 4 {
                 v.push(("rect", J::B(*rect)));
             }
+            if let Some(sd) = solid {
+                v.push(("solid", write_solid(sd)));
+            }
             J::O(v)
         }
         EditShape::Ellipse {
@@ -239,6 +288,7 @@ fn write_shape(sh: &EditShape) -> J {
             pressure,
             start,
             sweep,
+            solid,
         } => {
             let whole = sh.is_whole();
             let mut v = vec![
@@ -255,6 +305,9 @@ fn write_shape(sh: &EditShape) -> J {
             }
             if *sweep != std::f64::consts::TAU {
                 v.push(("sweep", J::N(*sweep)));
+            }
+            if let Some(sd) = solid {
+                v.push(("solid", write_solid(sd)));
             }
             J::O(v)
         }
@@ -483,6 +536,7 @@ fn read_shape(v: Option<&Value>) -> Option<EditShape> {
                 pressure,
                 smooth: js::truthy(s.get("smooth")),
                 rect,
+                solid: read_solid(s.get("solid")),
             })
         }
         Some(kind @ ("ellipse" | "arc")) => {
@@ -507,6 +561,7 @@ fn read_shape(v: Option<&Value>) -> Option<EditShape> {
                 pressure,
                 start,
                 sweep,
+                solid: read_solid(s.get("solid")),
             })
         }
         Some("curve") => {
@@ -1065,6 +1120,7 @@ mod shape_tests {
                 pressure: 0.5,
                 smooth: false,
                 rect: false,
+                solid: None,
             },
             EditShape::Poly {
                 pts: vec![[0.0, 0.0], [200.0, 0.0], [200.0, 100.0], [0.0, 100.0]],
@@ -1072,6 +1128,7 @@ mod shape_tests {
                 pressure: 0.5,
                 smooth: false,
                 rect: true,
+                solid: None,
             },
             EditShape::Ellipse {
                 c: [100.0, 80.0],
@@ -1082,6 +1139,7 @@ mod shape_tests {
                 pressure: 0.7,
                 start: 1.2,
                 sweep: tau,
+                solid: None,
             },
             EditShape::Ellipse {
                 c: [100.0, 80.0],
@@ -1092,6 +1150,7 @@ mod shape_tests {
                 pressure: 0.7,
                 start: -0.4,
                 sweep: -2.1,
+                solid: None,
             },
             EditShape::Ellipse {
                 c: [100.0, 80.0],
@@ -1102,6 +1161,7 @@ mod shape_tests {
                 pressure: 0.7,
                 start: 0.0,
                 sweep: 1.3 * tau,
+                solid: None,
             },
             EditShape::Curve {
                 nodes: vec![
@@ -1120,6 +1180,13 @@ mod shape_tests {
         ];
         for sh in &shapes {
             assert_eq!(round_trip(sh).as_ref(), Some(sh));
+            // and made 3D, turned
+            let solid = sh.with_solid(Some(Solid {
+                depth: 80.0,
+                yaw: 0.6,
+                pitch: -0.3,
+            }));
+            assert_eq!(round_trip(&solid), Some(solid.clone()));
         }
     }
 
@@ -1154,6 +1221,7 @@ mod shape_tests {
             pressure: 0.5,
             start: 0.5,
             sweep: 2.0,
+            solid: None,
         })
         .write(&mut text);
         assert!(text.contains(r#""kind":"arc""#), "{text}");
