@@ -427,6 +427,9 @@ pub struct ProjectUi {
     pub recovery: Option<PathBuf>,
     /// a file to open once the engine is up (`krayumi path.ppstudio`)
     pub startup: Option<PathBuf>,
+    /// a recovery copy to open once the engine is up, as its project (after the
+    /// graphics device was lost)
+    pub recover_on_start: Option<PathBuf>,
     /// where the question's buttons are, when it shows (in its `buttons` order)
     pub ask_buttons: Vec<Rect>,
     /// File › Versions…: showing, and the open project's versions (read off the thread)
@@ -482,6 +485,7 @@ impl Default for ProjectUi {
             note: String::new(),
             recovery: None,
             startup: None,
+            recover_on_start: None,
             ask_buttons: Vec::new(),
             saving: false,
             versions_open: false,
@@ -2327,7 +2331,15 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         recovery::clear_unfinished();
         // changes not saved last time, kept in recovery copies: offered (the start page
         // lists them all when it shows; otherwise a question)
-        let found = if offers_recovery() && !s.home.shown {
+        // (the copy to reopen after a lost device: opened, no question; after a crash, its
+        // window offers the copies)
+        if let Some(rec) = s.project.recover_on_start.take() {
+            let of = recovery::of(&rec);
+            if recover(e, s, &rec, of) {
+                s.home.hide();
+            }
+        }
+        let found = if offers_recovery() && !s.home.shown && !s.crash.open {
             find_recovery()
         } else {
             Vec::new()

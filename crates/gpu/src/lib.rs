@@ -38,6 +38,28 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+impl Error {
+    /// Whether the graphics device was lost (the driver reset, or the card went away):
+    /// everything made on it is gone, and a new device is needed.
+    pub fn device_lost(&self) -> bool {
+        matches!(self, Error::Vk(_, vk::Result::ERROR_DEVICE_LOST))
+    }
+
+    /// A device lost on purpose (checks, and `KRAYUMI_LOSE_DEVICE_AFTER`: the app's way
+    /// back is tried without a driver reset).
+    pub fn simulated_device_lost() -> Error {
+        Error::Vk("a simulated device loss", vk::Result::ERROR_DEVICE_LOST)
+    }
+
+    /// Any other Vulkan failure (checks).
+    pub fn simulated_out_of_memory() -> Error {
+        Error::Vk(
+            "a simulated failure",
+            vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+        )
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 trait Ctx<T> {

@@ -584,6 +584,7 @@ pub const WATCHED: &[&str] = &[
     "dialog/about",
     "dialog/brush-creator",
     "dialog/bug",
+    "dialog/crash",
     "dialog/canvas",
     "dialog/cut",
     "dialog/new",
@@ -606,7 +607,10 @@ const DID_KEPT: usize = 128;
 pub fn did(s: &mut State, what: impl Into<String>) {
     s.did.n += 1;
     let n = s.did.n;
-    s.did.log.push_back((n, what.into()));
+    let what = what.into();
+    // (and for a crash report: the last things done)
+    crate::crash::note(&what);
+    s.did.log.push_back((n, what));
     while s.did.log.len() > DID_KEPT {
         s.did.log.pop_front();
     }
@@ -930,6 +934,13 @@ fn practice_files() -> Vec<Step> {
             Wait::Did(&["file:New…", "key:new", "open:dialog/new"]),
             "file.new",
             "File › New… (Ctrl+N).",
+        ),
+        task(
+            "If it ever crashes",
+            "Open Help › Crash reports… to see what Krayumi keeps if it closes unexpectedly.",
+            Wait::Did(&["open:dialog/crash"]),
+            "file.crash",
+            "It's near the bottom of the Help menu, above About Krayumi.",
         ),
         task(
             "A replay",

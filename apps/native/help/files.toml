@@ -558,6 +558,59 @@ keywords = [
 ]
 
 [[feature]]
+id = "file.crash"
+title = "If Krayumi closes unexpectedly"
+area = "files"
+summary = "If Krayumi crashes, the next start says what happened, offers back the work you hadn't saved, and lets you report it. If the graphics card stops responding, Krayumi opens its window again with your work, without closing."
+where = [
+  "help:Crash reports…",
+]
+about = [
+  "While a project has unsaved changes, Krayumi copies it every few seconds (Settings › Files sets how often). If the app crashes, those recovery copies are still there.",
+  "A crash also writes a crash report on this computer: what went wrong and where, the names of the last few things you did (such as Save or a tool picked), and technical details for the team. It never holds your drawing, your file names or your name.",
+  "At the next start, a window explains what happened. Recover my work shows the recovered copies on the start page. Report it… opens the bug report with the crash report filled in: you can read and change it, and nothing is sent until you press Send. Show the report opens the folder the reports are kept in (the last ten).",
+  "If the graphics card stops responding (a driver reset, or the card's power), Krayumi doesn't close: it opens its window again on the card and reopens your project from its last recovery copy, then says so. If the card keeps failing, it stops after three tries in two minutes.",
+]
+how = [
+  "After a crash, start Krayumi again: the window explains what happened.",
+  "Press Recover my work to get back what you hadn't saved.",
+  "Press Report it… to send the crash to the team, if you want to: check what it says, then Send.",
+  "Help › Crash reports… shows the last crash at any time.",
+]
+uses = [
+  "Getting back work after a crash.",
+  "Helping the team fix a crash by sending its report.",
+]
+notes = [
+  "After the graphics card stopped responding, the last few seconds of work may be missing: check the last strokes and save.",
+  "Only the project you were working on is reopened after a graphics card problem; other open tabs are on the start page under unsaved work.",
+]
+tips = [
+  "Save often (Ctrl+S): a saved project never needs recovering.",
+]
+demo = "crash-recovery"
+way = [
+  "Help",
+  "Crash reports…",
+]
+practice = "Open Help › Crash reports… to see where crash reports are kept."
+related = [
+  "file.bug",
+  "file.save",
+  "file.versions",
+]
+keywords = [
+  "crash",
+  "closed",
+  "recover",
+  "recovery",
+  "lost work",
+  "graphics card",
+  "gpu",
+  "freeze",
+]
+
+[[feature]]
 id = "file.replay"
 title = "Interactive replays"
 area = "files"

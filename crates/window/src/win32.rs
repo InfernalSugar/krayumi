@@ -72,6 +72,13 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+impl Error {
+    /// Whether the graphics device was lost ([`krayumi_gpu::Error::device_lost`]).
+    pub fn device_lost(&self) -> bool {
+        matches!(self, Error::Gpu(e) if e.device_lost())
+    }
+}
+
 impl From<krayumi_gpu::Error> for Error {
     fn from(e: krayumi_gpu::Error) -> Self {
         Error::Gpu(e)
