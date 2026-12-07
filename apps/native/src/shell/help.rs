@@ -313,6 +313,8 @@ pub const PANEL_MENU_ITEMS: &[(&str, &[&str])] = &[
             "New live copy",
             "Motion keys…",
             "New line layer",
+            "Add shadow layer",
+            "Add highlight layer",
             "New group",
             "Leave group",
             "Reference",
@@ -367,6 +369,13 @@ pub const PANEL_MENU_ITEMS: &[(&str, &[&str])] = &[
             "Sort layers into stages",
         ],
     ),
+];
+
+/// The tools' settings (the gear on the pill at the canvas's top left): buttons and
+/// switches that are features of their own, by tool (`fill`, `wand`).
+pub const TOOL_SETTINGS_ITEMS: &[(&str, &[&str])] = &[
+    ("fill", &["Set up colour layers", "Fill all regions"]),
+    ("wand", &["Lines from reference"]),
 ];
 
 /// The windows and cards the app opens (by their heading).
@@ -466,6 +475,16 @@ pub fn offered() -> BTreeSet<Offer> {
             offer(&mut set, kind, item, area);
         }
     }
+    for (kind, items) in TOOL_SETTINGS_ITEMS {
+        let area = if *kind == "wand" {
+            "selections"
+        } else {
+            "colour"
+        };
+        for item in *items {
+            offer(&mut set, kind, item, area);
+        }
+    }
     for w in WINDOWS {
         offer(&mut set, "window", w, "files");
     }
@@ -507,6 +526,8 @@ pub fn where_chip(key: &str, keys: &crate::shell::shortcuts::Keymap) -> Option<S
         "palette" => format!("Colour panel › palette menu › {label}"),
         "note" => format!("Review › right-click a note › {label}"),
         "stage" => format!("Layer panel › a layer's stage › {label}"),
+        "fill" => format!("Fill tool › its settings ⚙ › {label}"),
+        "wand" => format!("Magic wand › its settings ⚙ › {label}"),
         "settings" => format!("File › Settings… › {label}"),
         "panel" => format!("Panel › {label} tab"),
         "workspace" => format!("Workspace tab › {label}"),

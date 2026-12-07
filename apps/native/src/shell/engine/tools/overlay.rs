@@ -61,6 +61,9 @@ pub struct Memo {
     pub(super) transform_asked: bool,
     /// the rest of a press of Ctrl+Shift+V (the toolkit's Ctrl keys don't tell Shift)
     paste_in_place: bool,
+    /// the layer picked as of the last pass (another picked: its tone, if it has one, is
+    /// painted with; `colour::tone_follow`)
+    pub tone_layer: u32,
 }
 
 /// Lines and dots in screen space, kept inside the card.
@@ -1114,6 +1117,60 @@ fn keys(f: &mut Frame, s: &mut State) {
 /// The fill's gaps: don't close them, or close small, medium or large ones, or your own
 /// size (a percentage, with a circle as big as the gap shows at this zoom). Kept in
 /// Settings for next time.
+/// Set up colour layers' Shadow or (`light`) Highlight tone: its name and swatch, a click
+/// the next (after the presets, the colour painted with); for the Highlight, Screen or Add.
+fn tone_choice(f: &mut Frame, s: &mut State, light: bool) {
+    use super::colour::{HIGHLIGHT_TONES, SHADOW_TONES, next_tone, tone_name, tone_of};
+    let (list, now, what, key) = if light {
+        (
+            HIGHLIGHT_TONES,
+            s.tooling.light_tone,
+            "Highlight tone",
+            "canvas/settings/light-tone",
+        )
+    } else {
+        (
+            SHADOW_TONES,
+            s.tooling.shade_tone,
+            "Shadow tone",
+            "canvas/settings/shade-tone",
+        )
+    };
+    let t = f.theme();
+    let l = f.lay_out(what, &Style::body(13.0, t.ink).weight(600), None);
+    let r = f.alloc(0.0, l.height);
+    f.put_text(&l, r.x, r.y);
+    // (its swatch at the row's end)
+    let d = l.height;
+    let c = now.map(|v| v as f32 / 255.0);
+    f.put(
+        Quad::rect(r.right() - d, r.y, d, d, [c[0], c[1], c[2], 1.0])
+            .radius(d / 2.0)
+            .border(1.0, alpha(t.ink, 0.25)),
+    );
+    let name = tone_name(list, now);
+    if f.button(key, &format!("{name} ›"), Kind::Secondary).clicked {
+        let next = next_tone(list, now, tone_of(s.colour));
+        if light {
+            s.tooling.light_tone = next;
+        } else {
+            s.tooling.shade_tone = next;
+        }
+    }
+    if light {
+        let mut add = s.tooling.light_add;
+        if f.toggle(
+            "canvas/settings/light-add",
+            "Highlight adds light (Add)",
+            &mut add,
+        )
+        .changed
+        {
+            s.tooling.light_add = add;
+        }
+    }
+}
+
 fn gap_choice(f: &mut Frame, s: &mut State, w: f32) {
     use crate::settings::FILL_GAPS;
     // (a click: the next choice)
@@ -1310,7 +1367,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     // (the eraser on a line layer: whole lines or not)
     let on_lines = s.tool == Tool::Eraser && s.layers.get(s.active_layer).is_some_and(|l| l.lines);
     let h = if fill {
-        228.0 + 170.0 + 40.0 + if s.tooling.fill_ref != 0 { 40.0 } else { 0.0 }
+        228.0 + 170.0 + 40.0 + 200.0 + if s.tooling.fill_ref != 0 { 40.0 } else { 0.0 }
     } else {
         330.0 + if on_lines { 40.0 } else { 0.0 } + if s.tool == Tool::Brush { 80.0 } else { 0.0 }
     };
@@ -1437,6 +1494,18 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
                     tl.fill_across = across;
                 }
             }
+            if f.button(
+                "canvas/settings/fill-all",
+                "Fill all regions",
+                Kind::Secondary,
+            )
+            .clicked
+            {
+                s.actions.push(Action::Other("Fill all regions".into()));
+            }
+            // the tones Set up colour layers gives Shadow and Highlight
+            tone_choice(f, s, false);
+            tone_choice(f, s, true);
             if f.button(
                 "canvas/settings/setup-colour",
                 "Set up colour layers",
@@ -2577,7 +2646,7 @@ fn transform_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
 fn selection_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     let w = 320.0;
     let wand = s.tool == Tool::Wand;
-    let h = if wand { 516.0 } else { 426.0 };
+    let h = if wand { 556.0 } else { 426.0 };
     f.popup_fit(SETTINGS, x, y, w, h, 22.0, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
@@ -2635,6 +2704,17 @@ fn selection_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 .changed
             {
                 tl.wand_all_layers = all;
+            }
+            // the area the reference's lines close round (the Fill's gaps), whatever colour
+            let mut lines = tl.wand_lines_ref;
+            if f.toggle(
+                "canvas/settings/wand-lines",
+                "Lines from reference",
+                &mut lines,
+            )
+            .changed
+            {
+                tl.wand_lines_ref = lines;
             }
         }
         label(f, "Feather", &format!("{} px", tl.feather_px.round()));

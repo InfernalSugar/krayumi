@@ -26,6 +26,9 @@ pub mod vision;
 /// Mixing colours as paint does (S14-T07).
 pub mod pigment;
 
+/// Shadow and highlight tints in Oklab (S20-T02), and flats' colours (S20-T03).
+pub mod shade;
+
 use serde::{Deserialize, Serialize};
 
 /// A project's colour space.

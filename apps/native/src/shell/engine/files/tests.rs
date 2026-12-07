@@ -1547,6 +1547,51 @@ fn stages_are_saved_and_opened_again() {
     assert_eq!(s2.stages.len(), 1);
 }
 
+/// A shading layer's tone (S20-T01) goes into the file (`timeline.layerTones`) and comes
+/// back with it; a file without any opens with none.
+#[test]
+fn layer_tones_are_saved_and_opened_again() {
+    let d = dir("tones");
+    let (mut e, mut s) = engine();
+    let id = s.sheet.tracks[1].layer;
+    let name = s.layers[1].name.clone();
+    s.tones.insert(id, [0xa8, 0x9b, 0xd9]);
+    let out = d.join("toned.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p = ppstudio::Project::open(&out).unwrap();
+    assert_eq!(
+        p.manifest
+            .timeline
+            .layer_tones
+            .values()
+            .cloned()
+            .collect::<Vec<_>>(),
+        ["#a89bd9"]
+    );
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    let i = s2.layers.iter().position(|l| l.name == name).unwrap();
+    let id = s2.sheet.tracks[i].layer;
+    assert_eq!(s2.tones.get(&id), Some(&[0xa8, 0x9b, 0xd9]));
+    assert_eq!(s2.tones.len(), 1);
+    // none: none written, none read
+    let (mut e3, mut s3) = engine();
+    let plain = d.join("plain.ppstudio");
+    assert!(save_to(&mut e3, &mut s3, &plain), "{}", s3.project.note);
+    assert!(
+        ppstudio::Project::open(&plain)
+            .unwrap()
+            .manifest
+            .timeline
+            .layer_tones
+            .is_empty()
+    );
+    let (mut e4, mut s4) = engine();
+    s4.tones.insert(1, [1, 2, 3]);
+    assert!(open_path(&mut e4, &mut s4, &plain), "{}", s4.project.note);
+    assert!(s4.tones.is_empty());
+}
+
 /// The guides and drawing assist go into the file as the current app keeps them
 /// (`extra.guides`, `extra.assistLayers`) and come back with it.
 #[test]

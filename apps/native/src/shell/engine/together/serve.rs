@@ -21,6 +21,7 @@ use krayumi_together::{GroupSettings, LayerPatch, Look, PortGroup, PortLayer, Ti
 
 use super::super::Engine;
 use super::super::frames::store::Kept;
+use super::super::tools::colour::{tone_hex, tone_of_hex};
 use super::port::{Pixels, Req, Resp};
 use crate::state::State;
 
@@ -64,6 +65,7 @@ pub fn sheet_sig(e: &Engine, s: &State) -> u64 {
     (s.cuts.rev, s.cuts.scene, s.cuts.cut).hash(&mut h);
     // (a layer's stage is the timeline's too, and its colorize masks)
     s.stages.hash(&mut h);
+    s.tones.hash(&mut h);
     for (k, c) in &s.colorize {
         (k, c.lines, c.flats, c.gap.to_bits()).hash(&mut h);
     }
@@ -241,6 +243,15 @@ fn timeline_built(e: &Engine, s: &State) -> Timeline {
                 tl.stages.remove(&t.layer);
             }
         }
+        // and its tone
+        match s.tones.get(&t.layer) {
+            Some(c) => {
+                tl.tones.insert(t.layer, tone_hex(*c));
+            }
+            None => {
+                tl.tones.remove(&t.layer);
+            }
+        }
     }
     // keyframes, as this app has them
     tl.motion = s
@@ -382,6 +393,11 @@ fn from_file(e: &mut Engine, s: &State) -> Option<Timeline> {
     for (f, st) in &m.timeline.layer_stages {
         if let Some(p) = f.parse::<u32>().ok().and_then(|f| pl.get(&f)) {
             tl.stages.insert(*p, st.clone());
+        }
+    }
+    for (f, hex) in &m.timeline.layer_tones {
+        if let Some(p) = f.parse::<u32>().ok().and_then(|f| pl.get(&f)) {
+            tl.tones.insert(*p, hex.clone());
         }
     }
     for (l, keys) in &m.timeline.motion {
@@ -639,6 +655,12 @@ fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
         .iter()
         .filter(|(_, st)| ppstudio::STAGES.contains(&st.as_str()))
         .map(|(l, st)| (*l, st.clone()))
+        .collect();
+    // and its tones
+    s.tones = tl
+        .tones
+        .iter()
+        .filter_map(|(l, hex)| Some((*l, tone_of_hex(hex)?)))
         .collect();
     // and its keyframes
     s.motion = tl

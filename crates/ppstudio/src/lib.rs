@@ -293,6 +293,14 @@ pub struct Timeline {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub layer_stages: BTreeMap<String, String>,
+    /// shading layers' tones (S20-T01): layer id → `#rrggbb`, the colour the brush takes
+    /// when the layer is picked (a Shadow layer's violet). Older files have none.
+    #[serde(
+        default,
+        rename = "layerTones",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub layer_tones: BTreeMap<String, String>,
     /// character palettes: named colours (a character's skin, hair…), most often from
     /// its model sheet
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -803,6 +811,7 @@ impl Project {
                     rigs: Vec::new(),
                     drawing_kinds: BTreeMap::new(),
                     layer_stages: BTreeMap::new(),
+                    layer_tones: BTreeMap::new(),
                     palettes: Vec::new(),
                     colorize: BTreeMap::new(),
                     motion: BTreeMap::new(),
@@ -1239,6 +1248,15 @@ impl Project {
                 return Err(Error::Invalid(format!("layer stage {layer}: {stage}")));
             }
         }
+        for (layer, hex) in &m.timeline.layer_tones {
+            if !layer
+                .parse::<u32>()
+                .is_ok_and(|id| m.layers.iter().any(|l| l.id == id))
+                || !is_hex_colour(hex)
+            {
+                return Err(Error::Invalid(format!("layer tone {layer}: {hex}")));
+            }
+        }
         for (layer, keys) in &m.timeline.motion {
             let there = layer
                 .parse::<u32>()
@@ -1660,6 +1678,10 @@ impl Project {
         manifest.timeline.layer_stages.retain(|layer, stage| {
             layer.parse::<u32>().is_ok_and(|id| layer_ids.contains(&id))
                 && STAGES.contains(&stage.as_str())
+        });
+        // (and tones: ones for layers that aren't there, or that aren't `#rrggbb`)
+        manifest.timeline.layer_tones.retain(|layer, hex| {
+            layer.parse::<u32>().is_ok_and(|id| layer_ids.contains(&id)) && is_hex_colour(hex)
         });
         // (colorize masks too: ones whose layers aren't all there go; gaps kept sensible)
         manifest.timeline.colorize.retain(|hints, c| {
@@ -2273,6 +2295,36 @@ mod tests {
         q.write(&mut buf).unwrap();
         let back = Project::read(std::io::Cursor::new(buf.into_inner())).unwrap();
         assert!(back.manifest.timeline.layer_stages.is_empty());
+
+        // layer tones: kept; ones for a layer that isn't there, or not `#rrggbb`, dropped;
+        // a file with none (an older one) has none
+        let mut q = p.clone();
+        q.manifest
+            .timeline
+            .layer_tones
+            .insert("1".into(), "#a89bd9".into());
+        q.validate().unwrap();
+        let mut buf = std::io::Cursor::new(Vec::new());
+        q.write(&mut buf).unwrap();
+        let back = Project::read(std::io::Cursor::new(buf.into_inner())).unwrap();
+        assert_eq!(
+            back.manifest
+                .timeline
+                .layer_tones
+                .get("1")
+                .map(String::as_str),
+            Some("#a89bd9")
+        );
+        let tones = &mut q.manifest.timeline.layer_tones;
+        tones.insert("9".into(), "#000000".into());
+        tones.insert("1".into(), "violet".into());
+        assert!(q.validate().is_err());
+        let mut buf = std::io::Cursor::new(Vec::new());
+        q.write(&mut buf).unwrap();
+        let back = Project::read(std::io::Cursor::new(buf.into_inner())).unwrap();
+        assert!(back.manifest.timeline.layer_tones.is_empty());
+        let json = serde_json::to_string(&p.manifest.timeline).unwrap();
+        assert!(!json.contains("layerTones"), "none: not written");
 
         // colorize masks: kept when all their layers are there; dropped when not
         let mut q = p.clone();

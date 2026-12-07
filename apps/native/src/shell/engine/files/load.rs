@@ -527,6 +527,16 @@ pub fn open_bytes(
         .filter_map(|(f, st)| Some((*painter_of.get(&f.parse::<u32>().ok()?)?, st.clone())))
         .filter(|(_, st)| ppstudio::STAGES.contains(&st.as_str()))
         .collect();
+    // each shading layer's tone (an older file has none)
+    s.tones = m
+        .timeline
+        .layer_tones
+        .iter()
+        .filter_map(|(f, hex)| {
+            let p = *painter_of.get(&f.parse::<u32>().ok()?)?;
+            Some((p, crate::shell::engine::tools::colour::tone_of_hex(hex)?))
+        })
+        .collect();
     // layer comps, by the painter's ids
     s.comps = crate::shell::engine::comps::from_json(m.extra.get("layerComps"), |f| {
         painter_of.get(&f).copied()

@@ -31,6 +31,8 @@ pub struct Snap {
     clips: Vec<SoundClip>,
     /// each layer's production stage
     stages: BTreeMap<u32, String>,
+    /// each shading layer's tone
+    tones: BTreeMap<u32, [u8; 3]>,
     /// the mouth charts (lip-sync's, kept in the timeline)
     mouths: std::collections::BTreeMap<u32, crate::shell::engine::lipsync::Chart>,
     /// the drawing library
@@ -51,6 +53,7 @@ impl Snap {
     fn same(&self, o: &Snap) -> bool {
         self.tracks == o.tracks
             && self.stages == o.stages
+            && self.tones == o.tones
             && self.palettes == o.palettes
             && self.mouths == o.mouths
             && self.library == o.library
@@ -99,6 +102,7 @@ fn snap(e: &Engine, s: &State) -> Snap {
         loop_range: s.sheet.loop_range,
         clips: s.sound.clips.clone(),
         stages: s.stages.clone(),
+        tones: s.tones.clone(),
         mouths: s.mouths.clone(),
         library: s.library.clone(),
         rigs: s.rigs.clone(),
@@ -312,6 +316,7 @@ fn put(e: &mut Engine, s: &mut State, to: &Snap) {
     }
     s.sheet.loop_range = to.loop_range;
     s.stages = to.stages.clone();
+    s.tones = to.tones.clone();
     s.palettes = to.palettes.clone();
     s.mouths = to.mouths.clone();
     s.library = to.library.clone();

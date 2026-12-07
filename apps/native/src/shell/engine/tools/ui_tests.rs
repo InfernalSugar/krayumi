@@ -2777,6 +2777,13 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
                 },
             );
         }
+        Wait::ShadeToned => s.tone_strokes += 1,
+        Wait::ShadeTint => s.shade_picks += 1,
+        Wait::Flatted => s.flatted += 1,
+        Wait::WandLines => {
+            s.tooling.selection = Some([0.0, 0.0, 10.0, 10.0]);
+            s.wand_line_picks += 1;
+        }
         Wait::Together => s.together.open = true,
         Wait::SettingsAt(n) => {
             s.dialogs.settings.open = true;

@@ -75,6 +75,7 @@ This crate (`krayumi-ppstudio`) reads and writes it.
     "staticLayers": [ 2 ],       // optional: layers that show one drawing all cut long
     "drawingKinds": { "D1": "key", "D3": "breakdown" },  // optional: key / breakdown / inbetween
     "layerStages": { "1": "rough", "2": "clean" },  // optional: each layer's production stage
+    "layerTones": { "4": "#a89bd9" },  // optional: shading layers' tones
     "palettes": [                // optional: character palettes
       { "name": "Mina", "colours": [ { "name": "Skin", "hex": "#f2c9a8" } ] } ],
     "mouthCharts": [             // optional: lip-sync, which drawing is each mouth shape
@@ -192,6 +193,10 @@ exported files (a PNG's `pHYs`, a PSD's resolution).
   (colour), `shade` (shading) or `comp` (compositing). Apps use them to show or export one stage at a time;
   a layer with none belongs to every stage. They don't change what a frame is. A reader
   may drop stages for layers that aren't there or that it doesn't know.
+- **Layer tones** (`layerTones`) are shading layers' colours: layer id → `#rrggbb`. A
+  Shadow or Highlight layer (clipped, on Multiply, Screen or Add) keeps the tone it's shaded
+  in, and apps paint with it when the layer is picked. Only a nicety: a reader may drop
+  tones for layers that aren't there or that aren't `#rrggbb`, and older files have none.
 - **Colorize masks** (`colorize`) flat a line layer from rough colour hints: hints layer
   id → `lines` (the line layer), `flats` (the layer the flat colours go on) and `gap` (px,
   0–64: line gaps up to this wide hold the colour back). The hints layer is an ordinary

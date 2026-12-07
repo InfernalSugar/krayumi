@@ -1225,3 +1225,60 @@ say …shading in a group set to Multiply darkens them as one
 stroke 700 60,80 300,130
 wait 1400
 end
+
+demo cel-shading
+tool Brush
+colour #16161A
+size 5
+stroke 1000 180,30 270,70 280,160 180,195 90,160 85,70 180,30
+wait 200
+say Set up colour layers: Colour under the lines, Shadow and Highlight over it
+act Set up colour layers
+colour #F2C9A8
+click 180,110
+wait 300
+say Pick the Shadow layer: the brush takes its violet tone
+layer active 1
+tool Brush
+size 30
+stroke 800 120,80 135,150 200,185
+wait 900
+end
+
+demo shading-tints
+workspace Colour
+tool Brush
+size 60
+colour #F2C9A8
+stroke 700 60,110 160,100 300,120
+wait 200
+say A skin tone's shadow tint: darker, turned towards violet, not grey
+colour #CD919A
+size 30
+stroke 600 80,140 200,135 280,145
+wait 200
+say And its highlight: lighter, turned towards yellow
+colour #FCDEBE
+size 14
+stroke 500 90,95 200,90
+wait 900
+end
+
+demo fill-all
+tool Brush
+colour #16161A
+size 4
+line 400 40,30 320,30 320,190 40,190 40,30
+line 300 130,30 130,190
+line 300 230,30 230,190
+line 300 40,110 320,110
+wait 200
+say Fill all regions: every closed area its own colour, at once
+act Fill all regions
+wait 600
+say Then click an area with the Fill to give it its colour
+tool Fill
+colour #F2C9A8
+click 85,70
+wait 900
+end

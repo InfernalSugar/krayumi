@@ -176,6 +176,10 @@ impl<R: Read + Seek> Opened<R> {
             layer.parse::<u32>().is_ok_and(|id| layer_ids.contains(&id))
                 && STAGES.contains(&stage.as_str())
         });
+        manifest.timeline.layer_tones.retain(|layer, hex| {
+            layer.parse::<u32>().is_ok_and(|id| layer_ids.contains(&id))
+                && crate::is_hex_colour(hex)
+        });
         let pals = &mut manifest.timeline.palettes;
         pals.truncate(PALETTES_MAX);
         for p in pals.iter_mut() {

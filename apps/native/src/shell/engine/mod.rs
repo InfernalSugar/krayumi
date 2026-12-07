@@ -1447,6 +1447,8 @@ impl Engine {
             });
             self.shape_now_due()
         };
+        // a shading layer picked: its tone is painted with (once the layers are synced)
+        tools::colour::tone_follow(self, s);
         // (each layer as its keys say on the frame on show)
         motion::show(self, s);
         let a = krayumi_probe::measure("tick.adjust.tick", || adjust::tick(self, s))
@@ -1477,6 +1479,13 @@ impl Engine {
         krayumi_probe::measure("tick.shapes.tick", || shapes::tick(self, s));
         let linked = krayumi_probe::measure("tick.link.tick", || link::tick(self, s, now));
         if let Some(c) = self.painted_colour.take() {
+            // (a stroke on a shading layer in its tone)
+            let on = s.sheet.tracks.get(s.active_layer).map(|t| t.layer);
+            if s.tool == Tool::Brush
+                && on.and_then(|l| s.tones.get(&l)) == Some(&tools::colour::tone_of(c))
+            {
+                s.tone_strokes += 1;
+            }
             remember_colour(s, c);
         }
         screen_picked(s);

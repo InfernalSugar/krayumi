@@ -4070,27 +4070,7 @@ impl Painter {
         if self.layers[li].props.locked || !self.shown(li) {
             return false;
         }
-        let mut refs: Vec<usize> = reference
-            .iter()
-            .filter_map(|&id| self.index_of(id))
-            .collect();
-        refs.sort_unstable();
-        refs.dedup();
-        let source = match refs.as_slice() {
-            [] => self.sample_source(li, all_layers),
-            [ri] => self.sample_source(*ri, false),
-            many => {
-                // bottom to top, each over what's under it
-                let mut out = self.sample_source(many[0], false);
-                for &ri in &many[1..] {
-                    let top = self.sample_source(ri, false);
-                    for (o, t) in out.iter_mut().zip(&top) {
-                        *o = over_rgba8(*t, *o);
-                    }
-                }
-                out
-            }
-        };
+        let source = self.lines_source(li, all_layers, reference);
         let tol = (tolerance.clamp(0.0, 1.0) * 255.0) as i32;
         let flood = flood_closed(
             &source,
@@ -4182,6 +4162,179 @@ impl Painter {
             snap,
         });
         true
+    }
+
+    /// What a fill's region is found in: the `reference` layers' own pixels (several seen
+    /// together, bottom to top, each over what's under it), or with none of them there,
+    /// layer `li`'s (what you see with `all_layers`).
+    fn lines_source(&mut self, li: usize, all_layers: bool, reference: &[u32]) -> Vec<[u8; 4]> {
+        let mut refs: Vec<usize> = reference
+            .iter()
+            .filter_map(|&id| self.index_of(id))
+            .collect();
+        refs.sort_unstable();
+        refs.dedup();
+        match refs.as_slice() {
+            [] => self.sample_source(li, all_layers),
+            [ri] => self.sample_source(*ri, false),
+            many => {
+                let mut out = self.sample_source(many[0], false);
+                for &ri in &many[1..] {
+                    let top = self.sample_source(ri, false);
+                    for (o, t) in out.iter_mut().zip(&top) {
+                        *o = over_rgba8(*t, *o);
+                    }
+                }
+                out
+            }
+        }
+    }
+
+    /// Every closed area of the lines filled at once on the active layer, each in its own
+    /// colour (`colour(k)` for the `k`th, top to bottom, left to right), as a fill clicked
+    /// in each would be: its lines from the `reference` layers (none: the active layer's
+    /// own pixels), gaps up to `gap` px closed, the colour grown `grow` px under the lines.
+    /// Left out: the lines themselves, the area round the drawing (any area touching the
+    /// canvas's edge) and specks under `min` px. Opaque, within the selection. One undo
+    /// step; how many areas were filled (0: nothing changed).
+    // pixel loops index tiles by (row, col) and map them to canvas coordinates
+    #[allow(clippy::too_many_arguments, clippy::needless_range_loop)]
+    pub fn fill_regions(
+        &mut self,
+        tolerance: f32,
+        grow: u32,
+        gap: u32,
+        min: u32,
+        reference: &[u32],
+        colour: &dyn Fn(usize) -> [u8; 3],
+    ) -> usize {
+        let (w, h) = (self.width as usize, self.height as usize);
+        if self.stroking.is_some() || w == 0 || h == 0 {
+            return 0;
+        }
+        let active = self.active;
+        let Some(li) = self.index_of(active) else {
+            return 0;
+        };
+        if self.layers[li].props.locked || !self.shown(li) {
+            return 0;
+        }
+        let source = self.lines_source(li, false, reference);
+        // 1. the lines: what a click on an empty spot wouldn't take, thickened by the gap
+        let tol = (tolerance.clamp(0.0, 1.0) * 255.0) as i32;
+        let line: Vec<bool> = source
+            .iter()
+            .map(|p| p.iter().any(|&v| v as i32 > tol))
+            .collect();
+        let wall = grow_mask(&line, w, h, gap as usize);
+        // 2. the areas between them
+        let (mut labels, sizes) = label_areas(&wall, w);
+        // the ones kept, numbered in the order found (0: not filled)
+        let mut outside = vec![false; sizes.len()];
+        for x in 0..w {
+            outside[labels[x] as usize] = true;
+            outside[labels[(h - 1) * w + x] as usize] = true;
+        }
+        for y in 0..h {
+            outside[labels[y * w] as usize] = true;
+            outside[labels[y * w + w - 1] as usize] = true;
+        }
+        let mut index = vec![0u32; sizes.len()];
+        let mut fills: Vec<[u16; 4]> = vec![[0; 4]];
+        for l in 1..sizes.len() {
+            if !outside[l] && sizes[l] >= min {
+                let c = colour(fills.len() - 1);
+                index[l] = fills.len() as u32;
+                fills.push(premul_fix15(
+                    [
+                        c[0] as f32 / 255.0,
+                        c[1] as f32 / 255.0,
+                        c[2] as f32 / 255.0,
+                    ],
+                    1.0,
+                ));
+            }
+        }
+        if fills.len() == 1 {
+            return 0;
+        }
+        // 3. each area grown back to its lines (by the gap) and under them (by `grow`), the
+        // nearest area taking each pixel (as far as squares go, as `grow_mask`); `reach` is
+        // how far it grew (0 inside)
+        let reach = grow_labels(
+            &mut labels,
+            w,
+            h,
+            (gap + grow).min(u16::MAX as u32 - 1) as u16,
+        );
+        let soft = self.selection.clone();
+        let alpha_lock = self.layers[li].props.alpha_lock;
+        let ts = TILE_SIZE;
+        let mut snap = Snapshot::new();
+        let l = &mut self.layers[li];
+        for ty in 0..h.div_ceil(ts) {
+            for tx in 0..w.div_ceil(ts) {
+                let key = (tx as i32, ty as i32);
+                let mut tile: Option<Box<TilePixels>> = None;
+                for py in 0..ts {
+                    let cy = ty * ts + py;
+                    if cy >= h {
+                        break;
+                    }
+                    for px in 0..ts {
+                        let cx = tx * ts + px;
+                        if cx >= w {
+                            break;
+                        }
+                        let i = cy * w + cx;
+                        let k = index[labels[i] as usize];
+                        if k == 0 || soft.as_ref().is_some_and(|s| s[i] == 0) {
+                            continue;
+                        }
+                        let t = tile.get_or_insert_with(|| {
+                            l.surface
+                                .tiles
+                                .get(&key)
+                                .cloned()
+                                .unwrap_or_else(empty_tile)
+                        });
+                        let d = t[py][px];
+                        if alpha_lock && d[3] == 0 {
+                            continue;
+                        }
+                        let fill = fills[k as usize];
+                        // inside and up to the lines the fill takes it; under them it goes
+                        // behind, as `fill_from`
+                        let out = if alpha_lock {
+                            premul_fix15(unpremul_srgb(fill).0, unpremul_srgb(d).1)
+                        } else if reach[i] as u32 <= gap {
+                            merge_pixel(d, fill, 1.0, Blend::Normal)
+                        } else {
+                            merge_pixel(fill, d, 1.0, Blend::Normal)
+                        };
+                        let out = soft
+                            .as_ref()
+                            .map_or(out, |s| lerp_px(d, out, s[i] as f32 / 255.0));
+                        t[py][px] = out;
+                    }
+                }
+                if let Some(t) = tile
+                    && l.surface.tiles.get(&key).is_none_or(|was| **was != *t)
+                {
+                    snap.insert(key, Some(t));
+                }
+            }
+        }
+        if snap.is_empty() {
+            return 0;
+        }
+        self.perform(Edit::Tiles {
+            drawing: 0,
+            layer: active,
+            mask: self.editing_mask(active),
+            snap,
+        });
+        fills.len() - 1
     }
 
     /// Paint `rgb` at `opacity` over the active layer wherever `coverage`
@@ -4514,6 +4667,41 @@ impl Painter {
         let tol = (tolerance.clamp(0.0, 1.0) * 255.0) as i32;
         // the same gap closing as fill, so grainy pencil outlines hold the selection in
         let m = flood_closed(&src, w, h, x as usize, y as usize, tol, 3, self.wrap);
+        self.combine_selection(m, op)
+    }
+
+    /// The magic wand with its lines from the `reference` layers (a line-art layer and its
+    /// tone lines, as the Fill takes them): the area they close round (x, y), gaps up to
+    /// `gap` px closed, up to the lines. None of them there: as [`Self::select_wand`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn select_wand_from(
+        &mut self,
+        x: u32,
+        y: u32,
+        tolerance: f32,
+        gap: u32,
+        reference: &[u32],
+        op: u8,
+    ) -> bool {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let Some(li) = self.index_of(self.active) else {
+            return false;
+        };
+        if x as usize >= w || y as usize >= h {
+            return false;
+        }
+        let src = self.lines_source(li, true, reference);
+        let tol = (tolerance.clamp(0.0, 1.0) * 255.0) as i32;
+        let m = flood_closed(
+            &src,
+            w,
+            h,
+            x as usize,
+            y as usize,
+            tol,
+            gap as usize,
+            self.wrap,
+        );
         self.combine_selection(m, op)
     }
 
@@ -9606,6 +9794,107 @@ fn flood_closed(
     grow_mask(&flood(&open, x, y, 0), w, h, gap)
 }
 
+/// The areas between the walls (4-connected): each pixel's area (0: a wall), numbered in
+/// the order they're met (top to bottom, left to right), and each area's size.
+fn label_areas(wall: &[bool], w: usize) -> (Vec<u32>, Vec<u32>) {
+    let n = wall.len();
+    let mut labels = vec![0u32; n];
+    let mut sizes = vec![0u32];
+    let mut stack: Vec<usize> = Vec::new();
+    for start in 0..n {
+        if wall[start] || labels[start] != 0 {
+            continue;
+        }
+        let next = sizes.len() as u32;
+        labels[start] = next;
+        stack.push(start);
+        let mut count = 0;
+        while let Some(i) = stack.pop() {
+            count += 1;
+            let x = i % w;
+            let mut visit = |j: usize| {
+                if !wall[j] && labels[j] == 0 {
+                    labels[j] = next;
+                    stack.push(j);
+                }
+            };
+            if x > 0 {
+                visit(i - 1);
+            }
+            if x + 1 < w {
+                visit(i + 1);
+            }
+            if i >= w {
+                visit(i - w);
+            }
+            if i + w < n {
+                visit(i + w);
+            }
+        }
+        sizes.push(count);
+    }
+    (labels, sizes)
+}
+
+/// The areas grown `r` px over the walls (square steps, as [`grow_mask`]), the first to
+/// reach a pixel taking it. How far each pixel is from its area (0: in it; `u16::MAX`:
+/// out of reach).
+fn grow_labels(labels: &mut [u32], w: usize, h: usize, r: u16) -> Vec<u16> {
+    let n = w * h;
+    let mut reach: Vec<u16> = labels
+        .iter()
+        .map(|&l| if l != 0 { 0 } else { u16::MAX })
+        .collect();
+    let neighbours = |i: usize, out: &mut [usize; 8]| -> usize {
+        let (x, y) = (i % w, i / w);
+        let mut k = 0;
+        for dy in [-1i64, 0, 1] {
+            for dx in [-1i64, 0, 1] {
+                let (nx, ny) = (x as i64 + dx, y as i64 + dy);
+                if (dx, dy) != (0, 0)
+                    && nx >= 0
+                    && ny >= 0
+                    && (nx as usize) < w
+                    && (ny as usize) < h
+                {
+                    out[k] = ny as usize * w + nx as usize;
+                    k += 1;
+                }
+            }
+        }
+        k
+    };
+    let mut near = [0usize; 8];
+    // (only an area's edge can grow)
+    let mut front: Vec<usize> = (0..n)
+        .filter(|&i| {
+            labels[i] != 0 && {
+                let k = neighbours(i, &mut near);
+                near[..k].iter().any(|&j| labels[j] == 0)
+            }
+        })
+        .collect();
+    let mut next = Vec::new();
+    for d in 1..=r {
+        if front.is_empty() {
+            break;
+        }
+        for &i in &front {
+            let k = neighbours(i, &mut near);
+            for &j in &near[..k] {
+                if reach[j] == u16::MAX {
+                    reach[j] = d;
+                    labels[j] = labels[i];
+                    next.push(j);
+                }
+            }
+        }
+        std::mem::swap(&mut front, &mut next);
+        next.clear();
+    }
+    reach
+}
+
 /// Grow a mask by `r` pixels (square neighbourhood, two separable passes; each a running
 /// count, so a wide `r` costs no more than a narrow one).
 fn grow_mask(m: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
@@ -12201,6 +12490,153 @@ mod tests {
             px(&p, 200, 60)
         );
         assert!(px(&p, 80, 60)[1] > 150, "the inside keeps its green");
+    }
+
+    /// Lines drawn as solid bars (x0, y0, x1, y1) on the active layer, in black.
+    fn bars(p: &mut Painter, bars: &[(u32, u32, u32, u32)]) {
+        let (w, h) = (p.width(), p.height());
+        let mut cov = vec![0u8; (w * h) as usize];
+        for &(x0, y0, x1, y1) in bars {
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    cov[(y * w + x) as usize] = 255;
+                }
+            }
+        }
+        assert!(p.fill_mask(&cov, [0, 0, 0], 1.0));
+    }
+
+    /// A box split in two by a wall down its middle, with a 2 px gap in the wall.
+    fn split_box(p: &mut Painter) {
+        bars(
+            p,
+            &[
+                (20, 20, 180, 23),
+                (20, 97, 180, 100),
+                (20, 20, 23, 100),
+                (177, 20, 180, 100),
+                (99, 20, 102, 58),
+                (99, 60, 102, 100),
+            ],
+        );
+    }
+
+    fn alpha_at(p: &Painter, id: u32, x: u32, y: u32) -> u8 {
+        p.layer_rgba(id)[((y * p.width() + x) * 4 + 3) as usize]
+    }
+
+    fn rgb_at(p: &Painter, id: u32, x: u32, y: u32) -> [u8; 3] {
+        let i = ((y * p.width() + x) * 4) as usize;
+        let l = p.layer_rgba(id);
+        [l[i], l[i + 1], l[i + 2]]
+    }
+
+    #[test]
+    fn fill_regions_fills_each_closed_area_its_own_colour() {
+        let mut p = Painter::new(200, 120);
+        split_box(&mut p);
+        let lines = p.active_layer();
+        let colour = p.add_layer("Colour");
+        let pick = |k: usize| [[200, 40, 40], [40, 200, 40], [40, 40, 200]][k % 3];
+        // no gap closing: the gap joins the two halves, one area
+        let depth = p.undo_depth();
+        assert_eq!(p.fill_regions(0.1, 2, 0, 4, &[lines], &pick), 1);
+        assert_eq!(p.undo_depth(), depth + 1, "one undo step");
+        assert_eq!(rgb_at(&p, colour, 60, 60), rgb_at(&p, colour, 140, 60));
+        assert!(p.undo());
+        // the gap closed: two areas, two colours, the outside left out
+        assert_eq!(p.fill_regions(0.1, 2, 2, 4, &[lines], &pick), 2);
+        assert_eq!(rgb_at(&p, colour, 60, 60), [200, 40, 40]);
+        assert_eq!(rgb_at(&p, colour, 140, 60), [40, 200, 40]);
+        assert_eq!(alpha_at(&p, colour, 10, 10), 0, "the outside isn't filled");
+        assert_eq!(alpha_at(&p, colour, 190, 110), 0);
+        // up to the lines and tucked 2 px under them, but not through a thick line
+        assert!(alpha_at(&p, colour, 24, 60) > 250 && alpha_at(&p, colour, 22, 60) > 250);
+        assert_eq!(alpha_at(&p, colour, 19, 60), 0, "not past the outline");
+        // each pixel under the wall goes to one side only
+        assert_ne!(rgb_at(&p, colour, 99, 40), rgb_at(&p, colour, 101, 40));
+        // the lines layer is untouched
+        assert_eq!(alpha_at(&p, lines, 60, 60), 0);
+        // filled again over what's there: it takes the new colours
+        let other = |_: usize| [9, 9, 9];
+        assert_eq!(p.fill_regions(0.1, 2, 2, 4, &[lines], &other), 2);
+        assert_eq!(rgb_at(&p, colour, 60, 60), [9, 9, 9]);
+        // nothing closed: nothing filled, no step
+        let mut q = Painter::new(64, 64);
+        let l = q.active_layer();
+        q.add_layer("Colour");
+        let d = q.undo_depth();
+        assert_eq!(q.fill_regions(0.1, 2, 2, 4, &[l], &pick), 0);
+        assert_eq!(q.undo_depth(), d);
+    }
+
+    #[test]
+    fn fill_regions_keeps_to_the_selection_and_the_lines_layer_itself() {
+        let mut p = Painter::new(200, 120);
+        split_box(&mut p);
+        // no reference: the active layer's own lines, painted behind them
+        assert_eq!(p.fill_regions(0.1, 2, 2, 4, &[], &|_| [0, 0, 250]), 2);
+        let l = p.active_layer();
+        assert_eq!(rgb_at(&p, l, 60, 60), [0, 0, 250]);
+        assert_eq!(rgb_at(&p, l, 21, 60), [0, 0, 0], "the lines stay on top");
+        assert!(p.undo());
+        // a selection over the left half only
+        let colour = p.add_layer("Colour");
+        p.set_selection(&rect_mask(&p, 0, 0, 100, 120), 0);
+        assert_eq!(p.fill_regions(0.1, 2, 2, 4, &[l], &|_| [0, 0, 250]), 2);
+        assert!(alpha_at(&p, colour, 60, 60) > 250);
+        assert_eq!(alpha_at(&p, colour, 140, 60), 0);
+    }
+
+    #[test]
+    fn the_wand_takes_its_lines_from_a_reference_and_closes_gaps() {
+        let mut p = Painter::new(200, 120);
+        split_box(&mut p);
+        let lines = p.active_layer();
+        let colour = p.add_layer("Colour");
+        // the colour layer has colour all over: by itself, the wand would take it all
+        assert!(p.fill_mask(&vec![255; 200 * 120], [250, 250, 0], 1.0));
+        assert_eq!(p.active_layer(), colour);
+        assert!(p.select_wand_from(60, 60, 0.1, 2, &[lines], 0));
+        let sel = p.selection_mask();
+        assert_eq!(sel[60 * 200 + 60], 255);
+        assert_eq!(sel[60 * 200 + 140], 0, "the gap is closed: one area only");
+        assert_eq!(sel[10 * 200 + 10], 0);
+        // no gap closing: it leaks through to the other half
+        assert!(p.select_wand_from(60, 60, 0.1, 0, &[lines], 0));
+        assert_eq!(p.selection_mask()[60 * 200 + 140], 255);
+    }
+
+    /// A 1080p page of about 40 closed areas, flatted at once: the time it takes. Run in
+    /// a release build: `cargo test -p krayumi-brush --release fill_regions_at_1080p --
+    /// --ignored --nocapture` (S20-T03 asks under a second).
+    #[test]
+    #[ignore = "a timing: run in release"]
+    fn fill_regions_at_1080p() {
+        let (w, h) = (1920u32, 1080u32);
+        let mut p = Painter::new(w, h);
+        // a frame, and a 8 × 5 grid of cells inside it, each line 3 px with a 2 px gap
+        let mut b = vec![(100, 100, 1820, 104), (100, 976, 1820, 980)];
+        b.extend([(100, 100, 104, 980), (1816, 100, 1820, 980)]);
+        for k in 1..8 {
+            let x = 100 + k * 215;
+            b.extend([(x, 104, x + 3, 500), (x, 502, x + 3, 976)]);
+        }
+        for k in 1..5 {
+            let y = 100 + k * 175;
+            b.extend([(104, y, 900, y + 3), (902, y, 1816, y + 3)]);
+        }
+        bars(&mut p, &b);
+        let lines = p.active_layer();
+        p.add_layer("Colour");
+        let t = std::time::Instant::now();
+        let n = p.fill_regions(0.12, 2, 2, 8, &[lines], &|k| [k as u8, 100, 200]);
+        let took = t.elapsed();
+        println!("Fill all regions, 1920 × 1080, {n} areas: {took:?}");
+        assert_eq!(n, 40);
+        if !cfg!(debug_assertions) {
+            assert!(took.as_secs_f64() < 1.0, "{took:?}");
+        }
     }
 
     #[test]

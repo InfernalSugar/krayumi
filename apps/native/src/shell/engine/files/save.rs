@@ -13,6 +13,7 @@ use ppstudio::{Cut, Drawing, Exposure, Layer, Manifest, Palette, PaletteColour, 
 use rayon::prelude::*;
 
 use super::super::Engine;
+use super::super::tools::colour::tone_hex;
 use super::Doc;
 use super::load::{colour_hex, mark_name, name_of, status_name};
 use crate::state::State;
@@ -433,6 +434,15 @@ pub fn project(
             (f != 0 && here.contains(&f)).then(|| (f.to_string(), st.clone()))
         })
         .collect();
+    // each shading layer's tone, likewise
+    m.timeline.layer_tones = s
+        .tones
+        .iter()
+        .filter_map(|(p, c)| {
+            let f = fid(*p);
+            (f != 0 && here.contains(&f)).then(|| (f.to_string(), tone_hex(*c)))
+        })
+        .collect();
     // keyframes, by the file's layer ids
     m.timeline.motion = s
         .motion
@@ -618,6 +628,11 @@ pub fn project(
             .stages
             .iter()
             .filter_map(|(p, st)| Some((lay(*p)?.to_string(), st.clone())))
+            .collect();
+        m.timeline.layer_tones = tl
+            .tones
+            .iter()
+            .filter_map(|(p, hex)| Some((lay(*p)?.to_string(), hex.clone())))
             .collect();
         m.timeline.motion = tl
             .motion

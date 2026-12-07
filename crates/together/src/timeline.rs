@@ -120,6 +120,19 @@ pub struct Timeline {
     pub colorize: BTreeMap<u32, (u32, u32, f32)>,
     /// keyframed properties: layer → its keys (as `motion.ts` reads them)
     pub motion: BTreeMap<u32, Vec<Value>>,
+    /// shading layers' tones: layer → `#rrggbb` (the colour the brush takes on it)
+    pub tones: BTreeMap<u32, String>,
+}
+
+/// A colour as `#rrggbb` in lower case, if it is one.
+fn hex_colour(v: Option<&Value>) -> Option<String> {
+    let hex = v.and_then(Value::as_str)?.to_lowercase();
+    (hex.len() == 7
+        && hex.starts_with('#')
+        && hex[1..]
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+    .then_some(hex)
 }
 
 /// `readKeys`: a layer's keys from anywhere, checked, sorted, one a frame.
@@ -417,6 +430,12 @@ pub fn to_shared(
             );
         }
     }
+    let mut tones = Map::new();
+    for (l, hex) in &tl.tones {
+        if let Some(lid) = lid_of(*l) {
+            tones.insert(lid, hex.clone().into());
+        }
+    }
     let mut out = js::object(vec![
         ("scenes", scenes.into()),
         ("statics", statics.into()),
@@ -439,6 +458,10 @@ pub fn to_shared(
         && let Value::Object(o) = &mut out
     {
         o.insert("library".into(), library.into());
+    }
+    // (only when there are some: an app without tones sends what it always did)
+    if !tones.is_empty() {
+        out["tones"] = Value::Object(tones);
     }
     out
 }
@@ -745,6 +768,20 @@ pub fn from_shared(
             motion.insert(*l, keys.clone());
         }
     }
+    // shading layers' tones: the session's, and this app's own unshared ones (an app that
+    // sends none leaves them all)
+    let mut tones = BTreeMap::new();
+    let sent = s.get("tones").filter(|v| v.is_object());
+    for (lid, hex) in entries(sent) {
+        if let (Some(l), Some(hex)) = (id_of(&lid), hex_colour(Some(hex))) {
+            tones.insert(l, hex);
+        }
+    }
+    for (l, hex) in &local.tones {
+        if !is_shared(*l) || sent.is_none() {
+            tones.insert(*l, hex.clone());
+        }
+    }
     Timeline {
         scenes: if scenes.is_empty() {
             local.scenes.clone()
@@ -759,5 +796,6 @@ pub fn from_shared(
         palettes,
         colorize,
         motion,
+        tones,
     }
 }
