@@ -1240,6 +1240,69 @@ fn the_quick_ring_picks_tools_and_opens_the_colours_beside_it() {
     assert_ne!(sh.s.colour, before, "picked there");
 }
 
+/// A shortcut action put on the quick ring (S18-T31) runs from it: the ring closes and the
+/// action is pressed as its key; the last colours round its foot (S18-T35) paint with one
+/// tap.
+#[test]
+fn the_quick_ring_runs_any_action_and_offers_the_last_colours() {
+    use crate::shell::ring::{self, Spot};
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.settings.ring = vec![
+        "colour".into(),
+        "action:onion".into(),
+        "tool:Eraser".into(),
+        "more".into(),
+    ];
+    sh.s.settings.recent_colours = vec![
+        "#16161a".into(),
+        "#2f6fe8".into(),
+        "#e8492f".into(),
+        "#ffd84d".into(),
+    ];
+    sh.s.colour = [
+        0x16 as f32 / 255.0,
+        0x16 as f32 / 255.0,
+        0x1a as f32 / 255.0,
+        1.0,
+    ];
+    let at = sh.screen((200.0, 200.0));
+    let spots = ring::spots(&sh.s);
+    let n = spots.len();
+    assert!(spots.contains(&Spot::Action("onion")));
+    let c = ring::middle(Rect::new(0.0, 0.0, W, H), at, n);
+    let onion = sh.s.onion;
+    sh.right_click(at);
+    sh.save("tools-quick-ring-actions");
+    sh.click(ring::spot_at(
+        c,
+        spots
+            .iter()
+            .position(|x| *x == Spot::Action("onion"))
+            .unwrap(),
+        n,
+    ));
+    assert!(!sh.ui.overlay_open(), "the action closes the ring");
+    assert_eq!(sh.s.key_taps, ["onion"], "waiting to be pressed as its key");
+    // (the shell presses it as the keymap's key for it)
+    for a in std::mem::take(&mut sh.s.key_taps) {
+        let (name, ctrl, shift, _) = crate::devices::map::key_for(&sh.s.settings.keys, a).unwrap();
+        sh.key(&name, None, ctrl, shift);
+    }
+    assert_ne!(sh.s.onion, onion, "the onion skin toggled");
+    // the colours: the one in use left out, newest first
+    let cols = ring::recent_colours(&sh.s);
+    assert_eq!(cols.len(), 3);
+    sh.right_click(at);
+    sh.click(ring::swatch_at(c, 1, cols.len()));
+    assert!(!sh.ui.overlay_open(), "a colour closes the ring");
+    assert_eq!(crate::shell::panel::hex_name(sh.s.colour), "#E8492F");
+    // none, when Settings says none
+    sh.s.settings.ring_colours = 0;
+    assert!(ring::recent_colours(&sh.s).is_empty());
+}
+
 /// Everything (after Colour): the timeline below, every tool in the column, every tab in
 /// the panel; its tab is in the header between Colour and Review.
 #[test]

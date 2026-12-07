@@ -1,7 +1,8 @@
 //! The canvas's quick ring: a right-click (or a pen's side button) on the canvas opens a
 //! ring of buttons round the pointer: the colour (its pop-up opens beside the ring), the
 //! brush, the eraser, the eyedropper and fill, undo and redo, and "More", the canvas menu
-//! with everything else, where the ring was.
+//! with everything else, where the ring was. Any keyboard-shortcut action can be a button
+//! too ([`Spot::Action`]), and the last colours painted with sit round its foot.
 
 use krayumi_gpu::Quad;
 use krayumi_ui::text::Style;
@@ -28,6 +29,8 @@ pub enum Spot {
     Undo,
     Redo,
     More,
+    /// a keyboard-shortcut action (`shortcuts::ACTIONS`' id): pressed as its key
+    Action(&'static str),
 }
 
 /// The buttons as they come, clockwise from the top (Settings' "Quick ring" changes them).
@@ -57,7 +60,232 @@ pub fn all() -> Vec<Spot> {
             .iter()
             .map(|t| Spot::Tool(*t)),
     );
+    v.extend(ring_actions().map(|a| Spot::Action(a.id)));
     v
+}
+
+/// The shortcut actions a ring button can be: every one but those the ring has its own
+/// buttons for (the tools, Undo, Redo) and those that only work held (flipping).
+pub fn ring_actions() -> impl Iterator<Item = &'static crate::shell::shortcuts::Shortcut> {
+    crate::shell::shortcuts::ACTIONS
+        .iter()
+        .filter(|a| !NOT_ON_RING.contains(&a.id))
+}
+
+/// The actions [`ring_actions`] leaves out.
+const NOT_ON_RING: &[&str] = &[
+    "brush",
+    "eraser",
+    "picker",
+    "fill",
+    "lasso-fill",
+    "smudge",
+    "clone",
+    "pen",
+    "transform",
+    "liquify",
+    "select-rect",
+    "select-wand",
+    "gradient",
+    "text",
+    "lines",
+    "measure",
+    "shape",
+    "undo",
+    "redo",
+    "flip",
+    "flip-keys",
+];
+
+/// Each action's name on the ring (short: it has a wedge's room) and its icon.
+const ACTION_LOOKS: &[(&str, &str, &str)] = &[
+    (
+        "pick-screen",
+        "Screen colour",
+        "M3 4h18v12H3Z M8 20h8 M12 16v4 M14 8l-4 4",
+    ),
+    (
+        "select-lasso",
+        "Lasso select",
+        "M7 18c-3-1-4-4-3-7 2-5 10-7 14-4 3 2 2 6-2 8-3 1-6 1-7 0 M7 18l-1 3",
+    ),
+    (
+        "smaller",
+        "Smaller",
+        "M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M10 12h4",
+    ),
+    (
+        "bigger",
+        "Bigger",
+        "M12 12m-8 0a8 8 0 1 0 16 0a8 8 0 1 0 -16 0 M8 12h8 M12 8v8",
+    ),
+    ("copy", "Copy", "M8 8h12v12H8Z M4 16V4h12"),
+    (
+        "cut",
+        "Cut",
+        "M6 6m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M6 18m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M20 4 8.1 15.9 M14.5 14.5 20 20 M8.1 8.1 12 12",
+    ),
+    (
+        "copy-to-layer",
+        "To a layer",
+        "M12 3 3 8l9 5 9-5Z M3 13l9 5 4-2.2 M19 14v6 M16 17h6",
+    ),
+    (
+        "select-all",
+        "Select all",
+        "M4 4h4 M10 4h4 M16 4h4v4 M20 10v4 M20 16v4h-4 M14 20h-4 M8 20H4v-4 M4 14v-4 M4 8V4",
+    ),
+    (
+        "deselect",
+        "Deselect",
+        "M4 4h4 M16 4h4v4 M20 16v4h-4 M8 20H4v-4 M8 8l8 8 M16 8l-8 8",
+    ),
+    (
+        "quick-mask",
+        "Quick mask",
+        "M3 5h18v14H3Z M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0",
+    ),
+    (
+        "snap-last-stroke",
+        "Snap shape",
+        "M3 17c3-6 6 0 8-5 M13 4h8v8h-8Z",
+    ),
+    ("invert-selection", "Invert", "M4 4h16v16H4Z M4 20 20 4"),
+    (
+        "clear-selected",
+        "Clear",
+        "M4 7h16 M10 11v6 M14 11v6 M6 7l1 13h10l1-13 M9 7V4h6v3",
+    ),
+    (
+        "zoom-in",
+        "Zoom in",
+        "M11 11m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0 M21 21l-5-5 M8 11h6 M11 8v6",
+    ),
+    (
+        "zoom-out",
+        "Zoom out",
+        "M11 11m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0 M21 21l-5-5 M8 11h6",
+    ),
+    ("fit", "Fit", "M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5"),
+    (
+        "actual-size",
+        "100%",
+        "M4 4h16v16H4Z M9 9v6 M15 9v6 M12 10v.01 M12 14v.01",
+    ),
+    (
+        "rotate-left",
+        "Turn left",
+        "M3 12a9 9 0 1 0 3-6.7L3 8 M3 3v5h5",
+    ),
+    (
+        "rotate-right",
+        "Turn right",
+        "M21 12a9 9 0 1 1-3-6.7L21 8 M21 3v5h-5",
+    ),
+    (
+        "rotate-reset",
+        "Straighten",
+        "M4 20h16 M12 4v16 M8 8l4-4 4 4",
+    ),
+    ("mirror", "Mirror", "M12 3v18 M8 7 3 12l5 5Z M16 7l5 5-5 5Z"),
+    (
+        "grey-view",
+        "Grey view",
+        "M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0 M12 3v18",
+    ),
+    (
+        "reference",
+        "References",
+        "M3 5h18v14H3Z M8 10m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M21 15l-5-5-9 9",
+    ),
+    (
+        "full-screen",
+        "Full screen",
+        "M8 3H3v5 M16 3h5v5 M21 16v5h-5 M3 16v5h5",
+    ),
+    ("check", "Check", "M4 12l5 5L20 6"),
+    ("prev-frame", "Previous", "M15 18l-6-6 6-6"),
+    ("next-frame", "Next", "M9 18l6-6-6-6"),
+    (
+        "new-drawing",
+        "New drawing",
+        "M14 3H6v18h12V7Z M14 3v4h4 M12 11v6 M9 14h6",
+    ),
+    ("insert-key", "Key", "M12 3l7 9-7 9-7-9Z M12 9v6 M9 12h6"),
+    ("insert-blank-key", "Blank key", "M12 3l7 9-7 9-7-9Z"),
+    (
+        "extend-frame",
+        "Hold longer",
+        "M3 6h8v12H3Z M15 12h6 M18 9l3 3-3 3",
+    ),
+    ("remove-frame", "Remove frame", "M3 6h8v12H3Z M15 12h6"),
+    ("remove-key", "Remove key", "M12 3l7 9-7 9-7-9Z M9 12h6"),
+    ("mark-kind", "Mark", "M3 3h8l10 10-8 8L3 11Z M7.5 7.5h.01"),
+    ("add-marker", "Marker", "M5 21V4 M5 4h12l-3 4 3 4H5"),
+    ("set-in", "Loop from", "M9 4H6v16h3 M13 12h7"),
+    ("set-out", "Loop to", "M15 4h3v16h-3 M4 12h7"),
+    (
+        "copy-frames",
+        "Copy frames",
+        "M8 8h12v12H8Z M4 16V4h12 M12 8v12 M16 8v12",
+    ),
+    (
+        "paste-frames",
+        "Paste frames",
+        "M8 4h8v3H8Z M6 5H4v16h16V5h-2",
+    ),
+    (
+        "duplicate-frames",
+        "Duplicate",
+        "M3 7h8v10H3Z M13 7h8v10h-8Z M17 10v4 M15 12h4",
+    ),
+    ("play", "Play", "M7 4l13 8-13 8Z"),
+    (
+        "onion",
+        "Onion skin",
+        "M8 12m-5 0a5 5 0 1 0 10 0a5 5 0 1 0 -10 0 M16 12m-5 0a5 5 0 1 0 10 0a5 5 0 1 0 -10 0",
+    ),
+    ("pin-frame", "Pin frame", "M12 17v5 M9 3h6l-1 6 3 4H7l3-4Z"),
+    ("new", "New", "M12 5v14 M5 12h14"),
+    ("open", "Open", "M3 6h6l2 2h10v11H3Z"),
+    ("save", "Save", "M5 3h11l5 5v13H5Z M8 3v6h8 M8 21v-7h8v7"),
+    (
+        "save-as",
+        "Save as",
+        "M5 3h11l5 5v6 M8 3v6h8 M5 3v18h7 M16 21l5-5-2-2-5 5v2Z",
+    ),
+    ("import", "Import", "M12 3v12 M7 10l5 5 5-5 M4 21h16"),
+    (
+        "settings",
+        "Settings",
+        "M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1 7 17 M17 7l2.1-2.1",
+    ),
+    ("quit", "Quit", "M9 21H5V3h4 M16 17l5-5-5-5 M21 12H9"),
+    (
+        "new-tab",
+        "New tab",
+        "M3 6h18v14H3Z M3 10h18 M12 13v5 M9.5 15.5h5",
+    ),
+    (
+        "close-tab",
+        "Close tab",
+        "M3 6h18v14H3Z M3 10h18 M10 13l4 4 M14 13l-4 4",
+    ),
+];
+
+/// An action's look on the ring: its short name and icon (any not in the table: its
+/// shortcut's label and a key).
+fn action_look(id: &str) -> (&'static str, &'static str) {
+    ACTION_LOOKS
+        .iter()
+        .find(|l| l.0 == id)
+        .map(|l| (l.1, l.2))
+        .unwrap_or_else(|| {
+            (
+                crate::shell::shortcuts::action(id).map_or("Action", |a| a.label),
+                "M3 6h18v12H3Z M7 10h.01 M11 10h.01 M15 10h.01 M7 14h10",
+            )
+        })
 }
 
 impl Spot {
@@ -70,10 +298,18 @@ impl Spot {
             Spot::Redo => "redo".into(),
             Spot::More => "more".into(),
             Spot::Tool(t) => format!("tool:{t:?}"),
+            Spot::Action(a) => format!("action:{a}"),
         }
     }
     pub fn from_key(k: &str) -> Option<Spot> {
         all().into_iter().find(|s| s.key() == k)
+    }
+    /// What Settings' list calls it (an action: its whole shortcut label).
+    pub fn long_name(self) -> &'static str {
+        match self {
+            Spot::Action(a) => crate::shell::shortcuts::action(a).map_or("Action", |x| x.label),
+            other => other.name(),
+        }
     }
     pub fn name(self) -> &'static str {
         match self {
@@ -83,6 +319,7 @@ impl Spot {
             Spot::Undo => "Undo",
             Spot::Redo => "Redo",
             Spot::More => "More…",
+            Spot::Action(a) => action_look(a).0,
         }
     }
     pub fn icon(self) -> &'static str {
@@ -95,6 +332,7 @@ impl Spot {
             Spot::Undo => header::UNDO,
             Spot::Redo => header::REDO,
             Spot::More => "M5 12h.01 M12 12h.01 M19 12h.01",
+            Spot::Action(a) => action_look(a).1,
         }
     }
 }
@@ -138,6 +376,34 @@ const HALO_IN: f32 = 186.0;
 const HALO_OUT: f32 = 208.0;
 /// How many of the last brushes the ring shows.
 pub const RECENT: usize = 5;
+/// The last colours' chips, in an arc round the ring's foot, outside the halo.
+const SWATCH_R: f32 = HALO_OUT + 18.0;
+const SWATCH: f32 = 11.0;
+const SWATCH_STEP: f32 = 0.118;
+/// How far out the ring reaches (its colours' chips included).
+const OUTER: f32 = SWATCH_R + SWATCH + 3.0;
+/// The most colours Settings lets the ring show.
+pub const COLOURS_MAX: u32 = 10;
+
+/// The colours the ring offers: the last ones painted with, newest first, not the one in
+/// use, as many as Settings says.
+pub fn recent_colours(s: &State) -> Vec<[f32; 4]> {
+    let now = crate::shell::panel::hex_name(s.colour).to_lowercase();
+    s.settings
+        .recent_colours
+        .iter()
+        .filter(|h| h.to_lowercase() != now)
+        .filter_map(|h| crate::settings::parse_hex(h))
+        .map(|c| [c[0], c[1], c[2], 1.0])
+        .take(s.settings.ring_colours.min(COLOURS_MAX) as usize)
+        .collect()
+}
+
+/// Colour chip `k` of `m`'s middle round the middle `c` (newest on the left).
+pub fn swatch_at(c: (f32, f32), k: usize, m: usize) -> (f32, f32) {
+    let a = std::f32::consts::PI + ((m as f32 - 1.0) / 2.0 - k as f32) * SWATCH_STEP;
+    at_angle(c, a, SWATCH_R)
+}
 
 /// From the middle to the buttons' middles (`n` buttons: their wedges share the ring).
 pub fn radius(_n: usize) -> f32 {
@@ -147,7 +413,7 @@ pub fn radius(_n: usize) -> f32 {
 /// The ring's middle for a press at `at` (`n` buttons): moved in so the whole ring is in
 /// the window.
 pub fn middle(win: Rect, at: (f32, f32), _n: usize) -> (f32, f32) {
-    let r = HALO_OUT + 8.0;
+    let r = OUTER + 6.0;
     (
         at.0.clamp(win.x + r, (win.right() - r).max(win.x + r)),
         at.1.clamp(win.y + r, (win.bottom() - r).max(win.y + r)),
@@ -233,11 +499,22 @@ enum Part {
     Centre,
     Brush(usize),
     Button(usize),
+    /// a recent colour
+    Swatch(usize),
 }
 
-fn part_at(c: (f32, f32), p: (f32, f32), n: usize) -> Option<Part> {
+/// What's at `p` on a ring round `c` with `n` buttons and `m` colours.
+fn part_at(c: (f32, f32), p: (f32, f32), n: usize, m: usize) -> Option<Part> {
     let (a, d) = polar(c, p);
     let tau = std::f32::consts::TAU;
+    if (SWATCH_R - SWATCH - 3.0..=SWATCH_R + SWATCH + 3.0).contains(&d)
+        && let Some(k) = (0..m).find(|k| {
+            let q = swatch_at(c, *k, m);
+            (p.0 - q.0).hypot(p.1 - q.1) <= SWATCH + 3.0
+        })
+    {
+        return Some(Part::Swatch(k));
+    }
     if (HALO_IN - 4.0..=HALO_OUT + 6.0).contains(&d) {
         return Some(Part::Halo);
     }
@@ -296,12 +573,9 @@ pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
     let tau = std::f32::consts::TAU;
     let hex = krayumi_ui::theme::hex;
     // the whole ring is one widget: what's under the pointer says which part
-    let whole = Rect::new(
-        c.0 - HALO_OUT,
-        c.1 - HALO_OUT,
-        2.0 * HALO_OUT,
-        2.0 * HALO_OUT,
-    );
+    let swatches = recent_colours(s);
+    let m = swatches.len();
+    let whole = Rect::new(c.0 - OUTER, c.1 - OUTER, 2.0 * OUTER, 2.0 * OUTER);
     let mut picked: Option<Part> = None;
     let mut over: Option<Part> = None;
     let recent = recent_brushes(s);
@@ -311,7 +585,7 @@ pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
         f.block(whole);
         let res = f.interact(id(&format!("{RING}/all")), whole);
         let p = f.pointer();
-        over = res.hovered.then(|| part_at(c, (p.x, p.y), n)).flatten();
+        over = res.hovered.then(|| part_at(c, (p.x, p.y), n, m)).flatten();
         let dragging = f.value(DRAG, 0.0);
         if res.held && p.pressed {
             let d = match over {
@@ -349,11 +623,12 @@ pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
             f.set_value(DRAG, 0.0);
         }
         if res.clicked && dragging == 0.0 {
-            picked = part_at(c, (p.x, p.y), n);
+            picked = part_at(c, (p.x, p.y), n, m);
         }
-        // the pen's side button let go out on a button or a brush: that's picked
+        // the pen's side button let go out on a button, a brush or a colour: that's picked
         if let Some(q) = s.ring_flick.take()
-            && let Some(part @ (Part::Button(_) | Part::Brush(_))) = part_at(c, q, n)
+            && let Some(part @ (Part::Button(_) | Part::Brush(_) | Part::Swatch(_))) =
+                part_at(c, q, n, m)
         {
             picked = Some(part);
         }
@@ -380,6 +655,18 @@ pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
                 .radius(11.0)
                 .border(4.0, hex(0xFFFFFF)),
         );
+        // the last colours, round the foot: one tap paints with one
+        for (k, col) in swatches.iter().enumerate() {
+            let q = swatch_at(c, k, m);
+            let hot = over == Some(Part::Swatch(k));
+            let r = if hot { SWATCH + 2.0 } else { SWATCH };
+            f.put(
+                Quad::rect(q.0 - r, q.1 - r, 2.0 * r, 2.0 * r, *col)
+                    .radius(r)
+                    .border(if hot { 3.0 } else { 2.0 }, hex(0xFFFFFF))
+                    .shadow(4.0),
+            );
+        }
         // the dark disc and the buttons' wedges
         let d = 2.0 * (TOOLS_OUT + 3.0);
         f.put(
@@ -555,8 +842,10 @@ pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
         // what's under the pointer, or the size, in the middle
         let text = match over {
             Some(Part::Button(i)) => list[i].name().to_string(),
-            Some(Part::Brush(k)) => br::name(&recent[k]),
+            // (a brush's place with no brush in it yet: the size)
+            Some(Part::Brush(k)) if k < recent.len() => br::name(&recent[k]),
             Some(Part::Halo) => "Colour".into(),
+            Some(Part::Swatch(k)) => crate::shell::panel::hex_name(swatches[k]),
             _ => br::size_text(s.brush_px()),
         };
         let l = f.lay_out(&text, &Style::body(11.0, t.on_dark).weight(700), None);
@@ -582,6 +871,14 @@ pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
         Part::Brush(k) => {
             if let Some(b) = recent.get(k) {
                 br::pick(s, b);
+            }
+            f.close();
+        }
+        Part::Swatch(k) => {
+            if let Some(col) = swatches.get(k) {
+                s.colour = [col[0], col[1], col[2], s.colour[3]];
+                s.colour_name = crate::shell::panel::hex_name(s.colour);
+                crate::shell::tour::did(s, "ring:colour");
             }
             f.close();
         }
@@ -618,6 +915,12 @@ pub fn draw(f: &mut Frame, s: &mut State, menu: &str) {
             Spot::Undo => s.actions.push(Action::Undo),
             Spot::Redo => s.actions.push(Action::Redo),
             Spot::More => f.open(menu, at.0, at.1),
+            // (pressed as its key, once the ring is away: the key's handler does it)
+            Spot::Action(a) => {
+                f.close();
+                s.key_taps.push(a);
+                crate::shell::tour::did(s, format!("ring:action:{a}"));
+            }
         },
         _ => {}
     }
@@ -888,5 +1191,44 @@ mod tests {
         let n = MAX_SPOTS;
         let (a, b) = (spot_at((0.0, 0.0), 0, n), spot_at((0.0, 0.0), 1, n));
         assert!(((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt() >= BUTTON);
+    }
+
+    #[test]
+    fn every_action_the_ring_offers_has_a_short_name_and_an_icon() {
+        let ids: Vec<&str> = ring_actions().map(|a| a.id).collect();
+        assert!(ids.len() > 40, "most shortcut actions: {}", ids.len());
+        for id in &ids {
+            assert!(
+                ACTION_LOOKS.iter().any(|l| l.0 == *id),
+                "{id}: no name and icon for the ring"
+            );
+            assert!(Spot::from_key(&format!("action:{id}")).is_some());
+        }
+        for l in ACTION_LOOKS {
+            assert!(ids.contains(&l.0), "{}: not an action the ring offers", l.0);
+            assert!(l.1.chars().count() <= 13, "{}: too long for a wedge", l.1);
+        }
+        // tools and Undo/Redo have their own buttons; flipping only works held
+        for id in ["brush", "undo", "redo", "flip"] {
+            assert!(!ids.contains(&id));
+        }
+    }
+
+    #[test]
+    fn a_colour_chip_is_found_where_it_is_drawn() {
+        let c = (400.0, 400.0);
+        for m in 1..=COLOURS_MAX as usize {
+            for k in 0..m {
+                assert_eq!(part_at(c, swatch_at(c, k, m), 9, m), Some(Part::Swatch(k)));
+            }
+            // (chips apart, and clear of the halo)
+            if m > 1 {
+                let (a, b) = (swatch_at(c, 0, m), swatch_at(c, 1, m));
+                assert!((a.0 - b.0).hypot(a.1 - b.1) >= 2.0 * SWATCH + 2.0);
+            }
+        }
+        assert_eq!(part_at(c, halo_at(c, 180.0), 9, 5), Some(Part::Halo));
+        // newest on the left
+        assert!(swatch_at(c, 0, 5).0 < swatch_at(c, 4, 5).0);
     }
 }

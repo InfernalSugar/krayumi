@@ -1657,6 +1657,14 @@ fn practice_symmetry() -> Vec<Step> {
 fn practice_colour() -> Vec<Step> {
     vec![
         task(
+            "Colours at hand",
+            "Paint with two colours, then right-click the canvas and pick the first one again from the chips under the ring.",
+            Wait::Did(&["ring:colour"]),
+            "colour.ring-colours",
+            "The chips sit in an arc under the ring's colour halo, newest on the left.",
+        )
+        .in_ws(Workspace::Draw),
+        task(
             "Your colour",
             "Pick a colour you like and paint with it.",
             Wait::Colour,
@@ -1870,6 +1878,14 @@ fn practice_around() -> Vec<Step> {
             "view.tabs",
             "Press Ctrl+T, start a new project, then Ctrl+Tab (or click its tab over the canvas).",
         ),
+        task(
+            "Your quick ring",
+            "Put an action such as Fit on the quick ring (Settings › Pen and canvas › Quick ring), then right-click the canvas and run it from there.",
+            Wait::Did(&["ring:action:*"]),
+            "view.quick-ring",
+            "Ctrl+, opens Settings. Under Quick ring, type fit in the search and click Fit the canvas.",
+        )
+        .in_ws(Workspace::Draw),
         task(
             "Buttons of your own",
             "Open Settings › Input devices and see what your controller's or tablet's buttons do.",
@@ -2780,6 +2796,14 @@ mod tests {
                             .iter()
                             .any(|a| a.id == what),
                         "open" => WATCHED.contains(&what),
+                        // (the quick ring: a colour chip, or any action on it)
+                        "ring" => {
+                            what == "colour"
+                                || what == "action:*"
+                                || what.strip_prefix("action:").is_some_and(|a| {
+                                    crate::shell::ring::ring_actions().any(|x| x.id == a)
+                                })
+                        }
                         "act" => named(what.strip_prefix("File: ").unwrap_or(what)),
                         k if kinds.contains(&k) => named(what),
                         _ => false,

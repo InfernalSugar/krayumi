@@ -449,3 +449,53 @@ keywords = [
   "pureref",
   "inspiration",
 ]
+
+[[feature]]
+id = "view.quick-ring"
+title = "Quick ring"
+area = "view"
+summary = "A right-click on the canvas (or the pen's side button) opens a ring of buttons round the pointer. Any keyboard-shortcut action can be one of its buttons."
+where = [
+  "settings:Pen and canvas",
+]
+way = [
+  "Right-click the canvas",
+  "The quick ring",
+]
+about = [
+  "The quick ring keeps what you reach for most under your hand. Round the middle are the colour and the brush size (drag round the small ring to size the brush), then your last brushes, then the buttons, then a halo of hues (drag round it to change the colour's hue). More… opens the canvas menu with everything else.",
+  "The buttons are yours to choose, up to twelve, in Settings › Pen and canvas › Quick ring. As well as the colour, the brush type, the tools, Undo and Redo, a button can be any action that has a keyboard shortcut: Fit, Mirror, Zoom, Save, Play, Onion skin, New drawing, Select all and many more. Type part of its name in the search under Add a button to find one.",
+  "A button that runs an action closes the ring and does exactly what the action's key does, so it follows any key you've changed it to in Keyboard shortcuts.",
+]
+how = [
+  "Open File › Settings… › Pen and canvas and scroll to Quick ring.",
+  "Type part of an action's name in the search (fit, save, onion…) and click it to add it as a button.",
+  "Use ↑ and ↓ to put the buttons in the order you want, and × to take one off.",
+  "Right-click the canvas (or press the pen's side button) and click the button, or with the pen's side button, flick towards it and let go.",
+]
+uses = [
+  "Working with the pen alone: the actions you use most a flick away, no keyboard needed.",
+  "Animating with a tablet: New drawing, Onion skin and Play on the ring.",
+]
+notes = [
+  "Actions that only work while their key is held (flipping drawings) can't be ring buttons.",
+  "More… is always on the ring: it's the way to everything else.",
+]
+tips = [
+  "As it came puts the ring back the way it was.",
+  "With the pen's side button: press it, flick towards a button and let go. No click needed.",
+]
+demo = "quick-ring-actions"
+practice = "Put an action such as Fit on the quick ring, then right-click the canvas and run it from there."
+related = [
+  "colour.ring-colours",
+  "settings.shortcuts",
+]
+keywords = [
+  "quick menu",
+  "radial menu",
+  "pie menu",
+  "ring",
+  "right-click",
+  "pen button",
+]
