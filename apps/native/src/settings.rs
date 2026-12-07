@@ -321,6 +321,15 @@ pub struct Settings {
     pub brush_sizes: std::collections::BTreeMap<String, BrushSize>,
     /// each brush's taper: how long its strokes' pointed ends are (screen px, 0–200)
     pub brush_tapers: std::collections::BTreeMap<String, f32>,
+    /// the brushes that glaze: a stroke keeps one even opacity where it crosses itself,
+    /// instead of building up darker
+    pub brush_glazes: std::collections::BTreeSet<String>,
+    /// the Eraser's and Smudge's own brushes ("eraser", "smudge": brush ids), kept
+    /// between runs (a missing one: the Eraser's default; Smudge, the Brush's brush)
+    pub tool_brushes: std::collections::BTreeMap<String, String>,
+    /// each tool's own size ("brush", "eraser", "smudge": a multiple of its brush's own),
+    /// as it was when another tool was picked
+    pub tool_sizes: std::collections::BTreeMap<String, f32>,
     /// a mouse's strokes taper with a brush that has none of its own (a mouse has no
     /// pressure to make points with), this long (screen px)
     pub mouse_taper: f32,
@@ -485,6 +494,9 @@ impl Default for Settings {
             keys: crate::shell::shortcuts::defaults(),
             brush_sizes: Default::default(),
             brush_tapers: Default::default(),
+            brush_glazes: Default::default(),
+            tool_brushes: Default::default(),
+            tool_sizes: Default::default(),
             mouse_taper: 0.0,
             favourite_brushes: Vec::new(),
             recent_brushes: Vec::new(),

@@ -227,6 +227,8 @@ pub struct ToolsUi {
     pub shift: bool,
     /// the stroke's drawn with a pen (else a mouse or a finger: no pressure of its own)
     pub pen_input: bool,
+    /// a colour being picked (S18-T28): the loupe the canvas shows under the pointer
+    pub loupe: Option<Loupe>,
     pub alt: bool,
     /// Ctrl held at the press (a transform's corner dragged on its own: Distort)
     pub ctrl: bool,
@@ -390,6 +392,7 @@ impl Default for ToolsUi {
             has_clip: false,
             shift: false,
             pen_input: false,
+            loupe: None,
             ctrl: false,
             liquify_size: 60.0,
             liquify_at: None,
@@ -778,6 +781,10 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
             pick(e, s, at);
         }
         (Tool::Eyedropper, Phase::Move) if matches!(e.tools.drag, Drag::Pick) => pick(e, s, at),
+        (Tool::Eyedropper, Phase::Up) => {
+            e.tools.drag = Drag::None;
+            pick_done(s);
+        }
         (Tool::Select, Phase::Down) => {
             let from = snap(s, at);
             // (Shift at the press adds to a selection; with none yet, it just shapes the box)
@@ -1729,6 +1736,11 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         n if n == overlay::QUICK_MASK => {
             quick_mask(e, s);
         }
+        // a colour being picked: the pick's let go, the colour as it was
+        "Escape" if s.tooling.loupe.is_some() => {
+            s.tooling.loupe = None;
+            e.tools.drag = Drag::None;
+        }
         "Escape" if e.painter.quick_mask_layer() != 0 => {
             quick_mask_end(e, s, false);
         }
@@ -1882,43 +1894,89 @@ pub(super) fn fill_at(e: &mut Engine, s: &State, at: (f32, f32)) -> bool {
 #[cfg(test)]
 pub(crate) fn pick_at(e: &mut Engine, s: &mut State, at: (f32, f32)) {
     pick(e, s, at);
+    pick_done(s);
 }
 
+/// The loupe shown while a colour is picked: the colour under the pointer (`new`), the one
+/// painted with until the pick ends (`old`), and the pixels round it ([`LOUPE_CELLS`] a
+/// side, row by row) to magnify.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Loupe {
+    pub new: [f32; 4],
+    pub old: [f32; 4],
+    pub cells: Vec<[u8; 3]>,
+}
+
+/// The loupe's magnified pixels, a side (odd: the one picked in the middle).
+pub const LOUPE_CELLS: usize = 11;
+
+/// A pick goes on: the loupe shows the colour under `at` (the colour is set when it ends:
+/// [`pick_done`]).
 fn pick(e: &mut Engine, s: &mut State, at: (f32, f32)) {
-    // a sketchbook: the colour as its page shows it there, wherever that is
-    if e.sketch.is_some() {
-        e.painter.flush();
-        let ts = viewport::TILE as i64;
-        let (x, y) = (at.0.floor() as i64, at.1.floor() as i64);
-        let key = (x.div_euclid(ts) as i32, y.div_euclid(ts) as i32);
-        let px = e.painter.tile_picture(key).map_or([255, 255, 255], |t| {
-            let i = ((y.rem_euclid(ts) * ts + x.rem_euclid(ts)) * 4) as usize;
-            [t[i], t[i + 1], t[i + 2]]
-        });
-        s.colour = [
+    let Some((new, cells)) = sample(e, at) else {
+        return;
+    };
+    let old = s.tooling.loupe.as_ref().map_or(s.colour, |l| l.old);
+    s.tooling.loupe = Some(Loupe { new, old, cells });
+}
+
+/// The pick ends (the pen lifted): the colour the loupe shows is the one painted with.
+fn pick_done(s: &mut State) {
+    if let Some(l) = s.tooling.loupe.take() {
+        s.colour = l.new;
+        s.colour_name = "Picked".into();
+    }
+}
+
+/// The colour under `at` and the pixels round it (white off the canvas).
+fn sample(e: &mut Engine, at: (f32, f32)) -> Option<([f32; 4], Vec<[u8; 3]>)> {
+    let n = LOUPE_CELLS as i64;
+    let (x, y) = (at.0.floor() as i64, at.1.floor() as i64);
+    let around = |get: &dyn Fn(i64, i64) -> [u8; 3]| -> Vec<[u8; 3]> {
+        let mut v = Vec::with_capacity((n * n) as usize);
+        for dy in -n / 2..=n / 2 {
+            for dx in -n / 2..=n / 2 {
+                v.push(get(x + dx, y + dy));
+            }
+        }
+        v
+    };
+    let colour = |px: [u8; 3]| {
+        [
             px[0] as f32 / 255.0,
             px[1] as f32 / 255.0,
             px[2] as f32 / 255.0,
             1.0,
-        ];
-        s.colour_name = "Picked".into();
-        return;
+        ]
+    };
+    // a sketchbook: the colour as its page shows it there, wherever that is
+    if e.sketch.is_some() {
+        e.painter.flush();
+        let ts = viewport::TILE as i64;
+        let painter = &e.painter;
+        let get = |x: i64, y: i64| {
+            let key = (x.div_euclid(ts) as i32, y.div_euclid(ts) as i32);
+            painter.tile_picture(key).map_or([255, 255, 255], |t| {
+                let i = ((y.rem_euclid(ts) * ts + x.rem_euclid(ts)) * 4) as usize;
+                [t[i], t[i + 1], t[i + 2]]
+            })
+        };
+        return Some((colour(get(x, y)), around(&get)));
     }
     let (w, h) = (e.painter.width() as i64, e.painter.height() as i64);
-    let (x, y) = (at.0.floor() as i64, at.1.floor() as i64);
     if x < 0 || y < 0 || x >= w || y >= h {
-        return;
+        return None;
     }
     e.painter.flush();
-    let i = ((y * w + x) * 4) as usize;
-    let px = &e.painter.rgba()[i..i + 4];
-    s.colour = [
-        px[0] as f32 / 255.0,
-        px[1] as f32 / 255.0,
-        px[2] as f32 / 255.0,
-        1.0,
-    ];
-    s.colour_name = "Picked".into();
+    let rgba = e.painter.rgba();
+    let get = |x: i64, y: i64| {
+        if x < 0 || y < 0 || x >= w || y >= h {
+            return [255, 255, 255];
+        }
+        let i = ((y * w + x) * 4) as usize;
+        [rgba[i], rgba[i + 1], rgba[i + 2]]
+    };
+    Some((colour(get(x, y)), around(&get)))
 }
 
 // ---- the selection ----
@@ -2014,6 +2072,7 @@ pub fn alt_pick(e: &mut Engine, s: &mut State, phase: Phase, at: (f32, f32)) -> 
         }
         Phase::Up if picking => {
             e.tools.drag = Drag::None;
+            pick_done(s);
             true
         }
         _ => false,

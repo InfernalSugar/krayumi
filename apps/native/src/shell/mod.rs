@@ -3007,6 +3007,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         // (the selection badge isn't the brush's outline: the system's arrow stays)
         let badge_only = outline_quads.is_empty();
         outline_quads.extend(select_badge);
+        // a colour being picked: the loupe over the rest
+        outline_quads.extend(canvas::loupe_quads(&s, cursor_at, ui.scale));
         // (the left-right arrows over a timeline cel's edge)
         win.set_cursor_resize(ui.resize_cursor());
         win.set_cursor_hidden(

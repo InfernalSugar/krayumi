@@ -258,6 +258,10 @@ pub struct State {
     /// the Brush's brush and the Eraser's (ids in the brush library: `shell/engine/brushes`)
     pub brush_id: String,
     pub eraser_id: String,
+    /// Smudge's own brush (its own size too: [`State::sync_tool_brush`])
+    pub smudge_id: String,
+    /// the tool whose size `brush_scale` is ("brush", "eraser" or "smudge")
+    pub sized_for: &'static str,
     /// the size, as a multiple of the brush's own (the current app's size: 1 = as the brush
     /// is made, ¼ to 64)
     pub brush_scale: f32,
@@ -493,10 +497,41 @@ pub struct State {
 impl State {
     /// The brush the current tool paints with (the Eraser's own; the Brush's otherwise).
     pub fn paint_brush(&self) -> &str {
-        if self.tool == Tool::Eraser {
-            &self.eraser_id
-        } else {
-            &self.brush_id
+        match self.tool {
+            Tool::Eraser => &self.eraser_id,
+            Tool::Smudge => &self.smudge_id,
+            _ => &self.brush_id,
+        }
+    }
+
+    /// Which of the three brushes the current tool paints with: "eraser", "smudge" or
+    /// "brush" (every other tool).
+    pub fn brush_slot(&self) -> &'static str {
+        match self.tool {
+            Tool::Eraser => "eraser",
+            Tool::Smudge => "smudge",
+            _ => "brush",
+        }
+    }
+
+    /// Each of the Brush, the Eraser and Smudge keeps its own size: when the tool picked
+    /// paints with another of them, the size goes with the one left and comes back with
+    /// the one picked. The Eraser's and Smudge's brushes are kept in Settings (every frame,
+    /// before the engine paints).
+    pub fn sync_tool_brush(&mut self) {
+        let slot = self.brush_slot();
+        if slot != self.sized_for {
+            let sizes = &mut self.settings.tool_sizes;
+            sizes.insert(self.sized_for.to_string(), self.brush_scale);
+            if let Some(&k) = sizes.get(slot) {
+                self.brush_scale = k;
+            }
+            self.sized_for = slot;
+        }
+        for (k, id) in [("eraser", &self.eraser_id), ("smudge", &self.smudge_id)] {
+            if self.settings.tool_brushes.get(k) != Some(id) {
+                self.settings.tool_brushes.insert(k.to_string(), id.clone());
+            }
         }
     }
 
@@ -558,6 +593,19 @@ impl State {
         } else {
             crate::shell::engine::brushes::STARTING_BRUSH.to_string()
         };
+        // the Eraser's and Smudge's own brushes, as they were last (Smudge, before it had
+        // its own: the Brush's, so nobody's smudging changes)
+        let kept = |k: &str| {
+            settings
+                .tool_brushes
+                .get(k)
+                .filter(|id| crate::shell::engine::brushes::parsed(id).is_some())
+                .cloned()
+        };
+        if let Some(id) = kept("eraser") {
+            s.eraser_id = id;
+        }
+        s.smudge_id = kept("smudge").unwrap_or_else(|| s.brush_id.clone());
         // a new canvas's grid: Settings' size (0: an eighth of the canvas)
         s.tooling.guides = crate::shell::engine::tools::guides::default_guides(
             s.view.doc_w as f32,
@@ -601,6 +649,8 @@ impl State {
             ],
             brush_id: crate::shell::engine::brushes::DEFAULT_BRUSH.into(),
             eraser_id: crate::shell::engine::brushes::DEFAULT_ERASER.into(),
+            smudge_id: crate::shell::engine::brushes::DEFAULT_BRUSH.into(),
+            sized_for: "brush",
             brush_scale: 1.0,
 
             panel_tab: [0; Workspace::ALL.len()],

@@ -598,6 +598,9 @@ pub fn menu_picked(s: &mut State, bid: &str, item: &str) {
             if s.eraser_id == bid {
                 s.eraser_id = br::DEFAULT_ERASER.into();
             }
+            if s.smudge_id == bid {
+                s.smudge_id = br::DEFAULT_BRUSH.into();
+            }
         }
         _ => {}
     }

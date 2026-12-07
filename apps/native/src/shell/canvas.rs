@@ -1371,6 +1371,56 @@ pub fn cursor_quads(
         .collect()
 }
 
+/// The loupe while a colour is picked (S18-T28), centred on the pointer `at` (logical):
+/// the pixels round it magnified in the middle, the picked one outlined, and round them a
+/// band, its top half the colour picked and its bottom half the colour painted with until
+/// now. In device pixels (`scale`), drawn with the newest input like the brush's outline.
+pub fn loupe_quads(s: &State, at: Option<(f32, f32)>, scale: f32) -> Vec<Quad> {
+    use crate::shell::engine::tools::LOUPE_CELLS;
+    let (Some((cx, cy)), Some(l)) = (at, s.tooling.loupe.as_ref()) else {
+        return Vec::new();
+    };
+    // (above and to the side of the pointer, so the pen's tip doesn't hide it)
+    let (outer, inner) = (62.0f32, 44.0f32);
+    let (cx, cy) = (cx, cy - outer - 18.0);
+    let mut out = Vec::new();
+    let disc = |r: f32, c: [f32; 4]| Quad::rect(cx - r, cy - r, 2.0 * r, 2.0 * r, c).radius(r);
+    out.push(disc(outer + 1.5, [0.09, 0.09, 0.1, 0.55]).shadow(10.0));
+    let big = 4096.0;
+    out.push(disc(outer, l.new).clip([cx - big, cy - big, cx + big, cy]));
+    out.push(disc(outer, l.old).clip([cx - big, cy, cx + big, cy + big]));
+    out.push(disc(inner + 1.5, [1.0, 1.0, 1.0, 0.95]));
+    // the pixels, each a square, kept inside the inner circle
+    let n = LOUPE_CELLS;
+    let cell = 2.0 * inner / (n as f32 - 1.0);
+    let half = n as i32 / 2;
+    for (i, px) in l.cells.iter().enumerate() {
+        let (dx, dy) = ((i % n) as i32 - half, (i / n) as i32 - half);
+        let (x, y) = (cx + dx as f32 * cell, cy + dy as f32 * cell);
+        let far = (dx as f32).hypot(dy as f32) * cell;
+        if far > inner - cell * 0.3 {
+            continue;
+        }
+        let c = [
+            px[0] as f32 / 255.0,
+            px[1] as f32 / 255.0,
+            px[2] as f32 / 255.0,
+            1.0,
+        ];
+        out.push(Quad::rect(x - cell / 2.0, y - cell / 2.0, cell, cell, c));
+    }
+    // the picked pixel, outlined dark and light
+    let m = cell / 2.0;
+    out.push(
+        Quad::rect(cx - m - 1.5, cy - m - 1.5, cell + 3.0, cell + 3.0, [0.0; 4])
+            .border(1.5, [0.09, 0.09, 0.1, 0.9]),
+    );
+    out.push(Quad::rect(cx - m, cy - m, cell, cell, [0.0; 4]).border(1.0, [1.0, 1.0, 1.0, 0.95]));
+    // the band's edges
+    out.push(disc(outer, [0.0; 4]).border(1.5, [1.0, 1.0, 1.0, 0.9]));
+    out.into_iter().map(|q| q.scaled(scale)).collect()
+}
+
 /// A selection tool is in hand (its +/− badge shows by the pointer).
 pub fn selecting(s: &State) -> bool {
     matches!(s.tool, Tool::Select | Tool::Lasso | Tool::Wand)
