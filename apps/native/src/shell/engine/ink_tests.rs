@@ -805,8 +805,20 @@ fn the_edit_shape_bars_straight_makes_a_curve_a_line_and_curved_brings_it_back()
     e.apply(&mut s, &crate::state::Action::Other("Shape: curved".into()));
     let st = lines_tool::strokes_of(&mut e, l);
     assert!(
-        matches!(&st[0].shape, Some(EditShape::Poly { smooth: true, pts, .. }) if pts.len() >= 3),
-        "the curve again"
+        matches!(&st[0].shape, Some(EditShape::Curve { nodes, .. }) if nodes.len() >= 7),
+        "the curve again: {:?}",
+        st[0].shape
+    );
+    // and straight pieces between its bends
+    e.apply(
+        &mut s,
+        &crate::state::Action::Other("Shape: straight".into()),
+    );
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert!(
+        matches!(&st[0].shape, Some(EditShape::Poly { smooth: false, pts, .. }) if pts.len() >= 3),
+        "corners: {:?}",
+        st[0].shape
     );
 }
 
@@ -1022,4 +1034,87 @@ fn a_snapped_shape_keeps_its_strokes_pressure_and_the_hold_leaves_no_blob() {
     // (each point's time as the stroke went: not a fixed 8 ms)
     let dts: Vec<f32> = st[0].pts.chunks(6).skip(1).map(|c| c[5]).collect();
     assert!(dts.iter().all(|d| (0.0..0.01).contains(d)), "{dts:?}");
+}
+
+/// S18-T03: a held S snaps to a chain of Béziers through its bends; dragging a control of a
+/// smooth anchor takes the one the other side with it (mirrored), and a tap on the anchor
+/// goes round its ways (broken: the controls free; corner: each along its own span).
+#[test]
+fn an_s_snaps_to_a_curve_whose_anchors_can_be_edited() {
+    use crate::shell::engine::quickshape::EditShape;
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    let wave: Vec<(f32, f32)> = (0..=80)
+        .map(|i| {
+            let u = i as f32 / 80.0;
+            (
+                60.0 + 320.0 * u,
+                200.0 + 70.0 * (u * std::f32::consts::TAU).sin(),
+            )
+        })
+        .collect();
+    at(&mut e, &mut s, Phase::Down, wave[0], 0);
+    for (i, p) in wave.iter().enumerate().skip(1) {
+        at(&mut e, &mut s, Phase::Move, *p, i as u32 * 8);
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    at(&mut e, &mut s, Phase::Up, wave[80], 700);
+    e.tick(&mut s, Instant::now());
+    let st = lines_tool::strokes_of(&mut e, l);
+    let Some(EditShape::Curve { nodes, anchors, .. }) = st[0].shape.clone() else {
+        panic!("a curve: {:?}", st[0].shape)
+    };
+    assert!(nodes.len() >= 7 && (nodes.len() - 1) % 3 == 0, "{nodes:?}");
+    assert!(
+        anchors.iter().all(|a| *a == 0),
+        "smooth throughout: {anchors:?}"
+    );
+    let h = s.tooling.shape_handles.clone();
+    assert_eq!(h.len(), nodes.len(), "every anchor and control");
+    // drag the control after anchor 1 (node 4): the one before it (node 2) mirrors it
+    let (c, a) = (h[4], h[3]);
+    let to = (c.0 + 20.0, c.1 - 15.0);
+    at(&mut e, &mut s, Phase::Down, c, 800);
+    for k in 1..=5 {
+        let t = k as f32 / 5.0;
+        at(
+            &mut e,
+            &mut s,
+            Phase::Move,
+            (c.0 + 20.0 * t, c.1 - 15.0 * t),
+            800 + k * 8,
+        );
+    }
+    at(&mut e, &mut s, Phase::Up, to, 860);
+    e.tick(&mut s, Instant::now());
+    let h = s.tooling.shape_handles.clone();
+    let mirrored = (2.0 * a.0 - to.0, 2.0 * a.1 - to.1);
+    assert!((h[4].0 - to.0).hypot(h[4].1 - to.1) < 0.5, "{:?}", h[4]);
+    assert!(
+        (h[2].0 - mirrored.0).hypot(h[2].1 - mirrored.1) < 0.5,
+        "{:?} {mirrored:?}",
+        h[2]
+    );
+    // a tap on anchor 1: broken; again: a corner
+    for want in [1u8, 2] {
+        let a = s.tooling.shape_handles[3];
+        at(&mut e, &mut s, Phase::Down, a, 900);
+        at(&mut e, &mut s, Phase::Up, a, 910);
+        e.tick(&mut s, Instant::now());
+        let st = lines_tool::strokes_of(&mut e, l);
+        let Some(EditShape::Curve { anchors, .. }) = &st[0].shape else {
+            panic!()
+        };
+        assert_eq!(anchors[1], want);
+    }
+    // a corner's controls point along their own spans, at the anchors either side
+    let h = s.tooling.shape_handles.clone();
+    let along = |from: (f32, f32), c: (f32, f32), to: (f32, f32)| {
+        let (u, v) = ((c.0 - from.0, c.1 - from.1), (to.0 - from.0, to.1 - from.1));
+        (u.0 * v.1 - u.1 * v.0).abs() / (u.0.hypot(u.1) * v.0.hypot(v.1)).max(1e-6)
+    };
+    assert!(along(h[3], h[2], h[0]) < 1e-3 && along(h[3], h[4], h[6]) < 1e-3);
 }

@@ -45,7 +45,8 @@ if usd:
             lines.extend(textwrap.wrap(line.rstrip(), 96) or [""])
 # source code ported into the app's own files (its notice kept there too)
 lines += ["", "## Code ported from ProCraft (MIT OR Apache-2.0)", "",
-    "QuickShape's fitting (apps/native/src/shell/engine/quickshape.rs) is ported from ProCraft,",
+    "QuickShape's fitting (apps/native/src/shell/engine/quickshape.rs and shape_curves.rs) is",
+    "ported from ProCraft,",
     "https://github.com/bearcraft-studios/procraft, used here under the MIT licence:", "",
     "Copyright (c) 2026 ArtCraft Team and the ProCraft contributors.", "",
     "Permission is hereby granted, free of charge, to any person obtaining a copy of this software",

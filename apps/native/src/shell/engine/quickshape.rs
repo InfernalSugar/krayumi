@@ -748,16 +748,16 @@ pub fn recognise(raw: &[Pt], hook: f32) -> Option<Shape> {
 /// The shapes a held stroke could be, best first (the bar offers the others as choices);
 /// empty if it's too small or unclear.
 pub fn candidates(raw: &[Pt], hook: f32) -> Vec<Shape> {
-    let all: Vec<Pt> = raw.iter().copied().filter(|p| finite(*p)).collect();
-    let found = fitted(raw, hook);
-    // (a scribble is nothing: the best fit still strays far from it)
-    match found.first() {
-        Some(best) if outline_error(&best.points, &all) <= 0.06 => found,
-        _ => Vec::new(),
-    }
+    candidates_with(raw, hook, false)
 }
 
-fn fitted(raw: &[Pt], hook: f32) -> Vec<Shape> {
+/// As [`candidates`]; `curved` (Settings' Curved shapes): a stroke with corners comes out as
+/// a curve too (its corners kept as corners of the curve), not only one bending smoothly.
+pub fn candidates_with(raw: &[Pt], hook: f32, curved: bool) -> Vec<Shape> {
+    fitted(raw, hook, curved)
+}
+
+fn fitted(raw: &[Pt], hook: f32, curved: bool) -> Vec<Shape> {
     let all: Vec<Pt> = raw.iter().copied().filter(|p| finite(*p)).collect();
     if all.len() < 4 {
         return Vec::new();
@@ -777,10 +777,107 @@ fn fitted(raw: &[Pt], hook: f32) -> Vec<Shape> {
     if widest <= STRAIGHT * chord.max(1.0) {
         return vec![line_of(&pts)];
     }
-    if chord > CLOSED * length {
+    let mut found = if chord > CLOSED * length {
         open_shapes(&pts)
     } else {
         closed_shapes(&pts)
+    };
+    // (a scribble is nothing: the best plain shape still strays far from it)
+    if found
+        .first()
+        .is_none_or(|best| outline_error(&best.points, &pts) > 0.06)
+    {
+        return Vec::new();
+    }
+    // a curve through the stroke's bends, when it bends more than once (ProCraft's QuickShape
+    // curves): first when it bends smoothly (or, `curved`, with corners too), else a choice
+    if let Some(best) = found.first()
+        && !matches!(best.kind, Kind::Line)
+        && let Some(curve) = curve_of(&pts, Some(best.kind))
+    {
+        let smooth = !has_corners(&curve.edit);
+        // (bending smoothly: when the curve fits clearly better than straight pieces; a
+        // stroke with real corners fits them as well as any curve does)
+        let better = outline_error(&curve.points, &pts) < 0.7 * outline_error(&best.points, &pts);
+        let closes = matches!(curve.edit, EditShape::Curve { closed: true, .. });
+        let lead = match best.kind {
+            Kind::Polyline => (smooth && better) || curved,
+            // (a loop bending in and out, a cloud: the curve with Curved shapes on, else the
+            // ellipse, a wobbly hand's circle staying one; a spiral or a loop left open,
+            // which no ellipse is, the open curve)
+            Kind::Ellipse | Kind::Circle => !closes || curved,
+            // (an S taken for an arc)
+            _ => true,
+        };
+        if lead {
+            found.insert(0, curve);
+        } else {
+            found.insert(1, curve);
+        }
+    }
+    found
+}
+
+/// The curve through a stroke's bends (see [`super::shape_curves::offer`]): `found`, what
+/// QuickShape made of it first (None: asked for by name).
+fn curve_of(pts: &[Pt], found: Option<Kind>) -> Option<Shape> {
+    let nodes = super::shape_curves::offer(pts, found)?;
+    let closed = nodes.first() == nodes.last() && nodes.len() >= 7;
+    let n: Vec<[f64; 2]> = nodes.iter().map(|q| [q.0 as f64, q.1 as f64]).collect();
+    let count = (n.len() - 1) / 3 + 1;
+    let mut edit = EditShape::Curve {
+        anchors: vec![0; count],
+        nodes: n,
+        closed,
+        pressure: 1.0,
+    };
+    // (an anchor its controls don't leave in line: a corner, its controls its own)
+    let corners: Vec<u8> = (0..count)
+        .map(|k| if corner_at(&edit, k) { 2 } else { 0 })
+        .collect();
+    if let EditShape::Curve { anchors, .. } = &mut edit {
+        *anchors = corners;
+    }
+    Some(Shape::of(Kind::Curve, edit))
+}
+
+/// Whether a curve's anchor `k` is a corner: the controls either side of it don't line up
+/// (more than about 10° off).
+fn corner_at(s: &EditShape, k: usize) -> bool {
+    let EditShape::Curve { nodes, closed, .. } = s else {
+        return false;
+    };
+    let last = nodes.len() - 1;
+    let i = 3 * k;
+    let before = if i > 0 {
+        Some(i - 1)
+    } else if *closed {
+        Some(last - 1)
+    } else {
+        None
+    };
+    let after = if i < last {
+        Some(i + 1)
+    } else if *closed {
+        Some(1)
+    } else {
+        None
+    };
+    let (Some(b), Some(a)) = (before, after) else {
+        return false;
+    };
+    let (into, out) = (
+        sub(pt(nodes[i]), pt(nodes[b])),
+        sub(pt(nodes[a]), pt(nodes[i])),
+    );
+    len(into) > 1e-3 && len(out) > 1e-3 && dot(unit(into), unit(out)) < 0.985
+}
+
+/// Whether a curve has a corner anywhere (its fit kept a hard turn).
+fn has_corners(s: &EditShape) -> bool {
+    match s {
+        EditShape::Curve { anchors, .. } => anchors.contains(&2),
+        _ => false,
     }
 }
 
@@ -831,48 +928,12 @@ fn open_shapes(pts: &[Pt]) -> Vec<Shape> {
     let cornered =
         sharp_corner(pts, &corners) && arc_error > 2.0 * outline_error(&polyline.points, pts);
     if corners.len() >= 3 && (arc_error > 0.04 || cornered) {
-        // bending smoothly more than once: a smooth curve through the bends, when it fits
-        // clearly better than straight pieces (real corners it rounds off, and doesn't)
-        if let Some(c) = smooth_curve(pts, &corners) {
-            return vec![c, polyline, line_of(pts)];
-        }
         return vec![polyline, line_of(pts)];
     }
     match arc {
         Some((_, a)) => vec![a, line_of(pts)],
         None => vec![polyline, line_of(pts)],
     }
-}
-
-/// A smooth curve through an open stroke's bends, when it fits clearly better than straight
-/// pieces between them (Catmull–Rom through evenly spaced, smoothed points: a stand-in until
-/// fitted Béziers).
-fn smooth_curve(pts: &[Pt], corners: &[Pt]) -> Option<Shape> {
-    let diag = size(pts);
-    let points = curve_points(pts, ((corners.len() - 1) * 2).clamp(3, 8));
-    let c = mean_dist(pts, &curve_through(&points, false, 16));
-    let p = mean_dist(pts, corners);
-    (c < 0.035 * diag && c < 0.7 * p)
-        .then(|| Shape::of(Kind::Curve, poly(points, false, true, false)))
-}
-
-/// Points for a smooth curve along a stroke: `pieces` + 1 of them, evenly along it, the hand's
-/// wobble smoothed out (its ends where it ends).
-fn curve_points(raw: &[Pt], pieces: usize) -> Vec<Pt> {
-    let fine = resample(raw, (path_length(raw) / 200.0).max(0.5));
-    let m = fine.len();
-    let w = (m / 40).max(1);
-    let at = |i: usize| -> Pt {
-        if i == 0 || i == m - 1 {
-            return fine[i];
-        }
-        let w = w.min(i).min(m - 1 - i);
-        let s = &fine[i - w..=i + w];
-        centroid(s)
-    };
-    (0..=pieces)
-        .map(|k| at(((k * (m - 1)) as f32 / pieces as f32).round() as usize))
-        .collect()
 }
 
 /// A closed stroke: the ellipse nearest it, against the polygon its corners make (a polygon
@@ -1033,12 +1094,7 @@ pub fn as_kind(kind: Kind, stroke: &[Pt]) -> Option<Shape> {
         Kind::Arc => open_shapes(&pts)
             .into_iter()
             .find(|s| matches!(s.edit, EditShape::Ellipse { .. })),
-        Kind::Curve => {
-            let corners = simplify(&pts, CORNER_TOLERANCE * size(&pts));
-            (corners.len() >= 3)
-                .then(|| smooth_curve(&pts, &corners))
-                .flatten()
-        }
+        Kind::Curve => curve_of(&pts, None),
         Kind::Polygon => None,
     }
 }
@@ -1422,6 +1478,18 @@ fn snap_angle(from: Pt, p: Pt) -> Pt {
 /// proportions, a line's point turns in 15° steps from the point before it, an ellipse
 /// keeps its proportions and turns in 15° steps.
 pub fn move_handle(s: &EditShape, i: usize, p: Pt, shift: bool) -> EditShape {
+    let out = moved_handle(s, i, p, shift);
+    // (a curve's corners point their controls at the anchors either side, wherever those are)
+    match &out {
+        EditShape::Curve { anchors, .. } => {
+            let corners: Vec<usize> = (0..anchors.len()).filter(|&k| anchors[k] == 2).collect();
+            corners.into_iter().fold(out, |o, k| set_anchor(&o, k, 2))
+        }
+        _ => out,
+    }
+}
+
+fn moved_handle(s: &EditShape, i: usize, p: Pt, shift: bool) -> EditShape {
     let q = [p.0 as f64, p.1 as f64];
     if !s.is_whole() && matches!(s, EditShape::Ellipse { .. }) {
         return move_arc_handle(s, i, p);
@@ -1617,6 +1685,94 @@ pub fn move_handle(s: &EditShape, i: usize, p: Pt, shift: bool) -> EditShape {
         }
     }
     out
+}
+
+/// A curve's anchor `k` in another of its ways (ProCraft's `set_anchor`), its controls
+/// following: broken leaves them where they are; a corner turns each along its own span, a
+/// third of the way to the next anchor; smooth sets them mirrored either side again, along the
+/// way through.
+pub fn set_anchor(s: &EditShape, k: usize, way: u8) -> EditShape {
+    let mut out = s.clone();
+    let EditShape::Curve {
+        nodes,
+        anchors,
+        closed,
+        ..
+    } = &mut out
+    else {
+        return out;
+    };
+    let last = nodes.len() - 1;
+    let count = anchors.len();
+    let k = if *closed && k == count - 1 { 0 } else { k };
+    if k >= count {
+        return out;
+    }
+    let at = 3 * k;
+    let (before_at, back_at) = if *closed && at == 0 {
+        (last.checked_sub(3), last.checked_sub(1))
+    } else {
+        (at.checked_sub(3), at.checked_sub(1))
+    };
+    let here = pt(nodes[at]);
+    let before = before_at.map_or(here, |i| pt(nodes[i]));
+    let after = nodes.get(at + 3).map_or(here, |q| pt(*q));
+    anchors[k] = way;
+    if *closed && k == 0 {
+        anchors[count - 1] = way;
+    }
+    let (back, ahead) = match way {
+        1 => return out,
+        2 => (
+            add(here, mul(unit(sub(before, here)), dist(here, before) / 3.0)),
+            add(here, mul(unit(sub(after, here)), dist(here, after) / 3.0)),
+        ),
+        _ => {
+            let was_back = back_at.map_or(here, |i| pt(nodes[i]));
+            let was_ahead = nodes.get(at + 1).map_or(here, |q| pt(*q));
+            let mut way = unit(add(unit(sub(was_ahead, here)), unit(sub(here, was_back))));
+            let mut reach = (dist(here, was_ahead) + dist(here, was_back)) * 0.5;
+            if len(way) <= 0.5 || reach <= 0.5 {
+                // folded onto the anchor: along the anchors either side instead
+                way = unit(sub(after, before));
+                reach = dist(here, after).max(dist(here, before)) / 3.0;
+            }
+            if len(way) <= 0.5 || reach <= 0.5 {
+                return out;
+            }
+            (sub(here, mul(way, reach)), add(here, mul(way, reach)))
+        }
+    };
+    let q = |p: Pt| [p.0 as f64, p.1 as f64];
+    if let Some(i) = back_at {
+        nodes[i] = q(back);
+    }
+    if at < last {
+        nodes[at + 1] = q(ahead);
+    }
+    out
+}
+
+/// A tap on a curve's anchor (node `i`): its way goes round, smooth → broken → corner →
+/// smooth. None for a node that's no anchor.
+pub fn cycle_anchor(s: &EditShape, i: usize) -> Option<EditShape> {
+    let EditShape::Curve {
+        anchors, closed, ..
+    } = s
+    else {
+        return None;
+    };
+    if !i.is_multiple_of(3) {
+        return None;
+    }
+    let k = i / 3;
+    let k = if *closed && k == anchors.len() - 1 {
+        0
+    } else {
+        k
+    };
+    let now = *anchors.get(k)?;
+    Some(set_anchor(s, k, (now + 1) % 3))
 }
 
 /// An arc's handle dragged (ProCraft's): its start or end takes the whole arc with it, turned
@@ -1872,6 +2028,12 @@ pub fn bar_choices(
             v.push((loose, "Shape: free", !*circle && !is_perfect));
             v.push((round, "Shape: perfect", *circle || is_perfect));
         }
+        // a curve: one straight line, straight between its bends, or the curve
+        EditShape::Curve { closed: false, .. } => {
+            v.push(("Straight", "Shape: line", false));
+            v.push(("Corners", "Shape: straight", false));
+            v.push(("Curved", "Shape: curved", true));
+        }
         EditShape::Curve { .. } => {}
         EditShape::Poly {
             pts,
@@ -1927,6 +2089,18 @@ pub fn bar_choices(
 /// "Straight" on an open stroke: one straight line from its first point to its last.
 pub fn as_line(s: &EditShape) -> Option<EditShape> {
     match s {
+        EditShape::Curve {
+            nodes,
+            closed: false,
+            pressure,
+            ..
+        } if nodes.len() >= 4 => Some(EditShape::Poly {
+            pts: vec![nodes[0], nodes[nodes.len() - 1]],
+            closed: false,
+            smooth: false,
+            pressure: *pressure,
+            rect: false,
+        }),
         EditShape::Poly {
             pts,
             closed: false,

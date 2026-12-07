@@ -442,9 +442,27 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             let pts = [to((x0, y0)), to((x1, y0)), to((x1, y1)), to((x0, y1))];
             pen.path(&pts, true, 1.5, DARK, true);
         }
-        // Edit Shape: the last snapped shape's handles
-        for q in &s.tooling.shape_handles {
-            pen.handle(to(*q), true);
+        // Edit Shape: the last snapped shape's handles (a curve's: each control joined to its
+        // anchor, the controls smaller)
+        if let Some(crate::shell::engine::quickshape::EditShape::Curve { .. }) =
+            &s.tooling.shape_now
+        {
+            let h = &s.tooling.shape_handles;
+            for (i, q) in h.iter().enumerate() {
+                if i % 3 != 0 {
+                    let a = if i % 3 == 1 { i - 1 } else { i + 1 };
+                    if let Some(anchor) = h.get(a) {
+                        pen.line(to(*anchor), to(*q), 1.0, DARK, true, 0.0);
+                    }
+                }
+            }
+            for (i, q) in h.iter().enumerate() {
+                pen.handle(to(*q), i % 3 == 0);
+            }
+        } else {
+            for q in &s.tooling.shape_handles {
+                pen.handle(to(*q), true);
+            }
         }
         // Shift held: the straight line a click draws from the last stroke's end
         if let Some([x0, y0, x1, y1]) = s.tooling.line_hover {

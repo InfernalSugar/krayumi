@@ -64,6 +64,7 @@ pub mod replay;
 pub mod rive;
 pub mod saved_sel;
 pub mod sel_stroke;
+pub mod shape_curves;
 pub mod shapes;
 pub mod sketch;
 #[cfg(test)]
@@ -189,6 +190,9 @@ struct ShapeEdit {
     loose: Option<quickshape::EditShape>,
     /// made 3D (the bar's Box, Pyramid, Cylinder, Prism): the back's offset from the front
     solid: Option<(f64, f64)>,
+    /// a handle pressed and not moved yet: let go so, it's a tap (a curve's anchor goes round
+    /// its ways, smooth → broken → corner)
+    tapped: Option<usize>,
     /// the stroke as drawn (fitted), which the bar's other kinds are fitted to again, and
     /// those kinds
     stroke: Vec<(f32, f32)>,
@@ -1381,6 +1385,7 @@ impl Engine {
                 match hit {
                     Some(i) => {
                         ed.dragging = Some(i);
+                        ed.tapped = Some(i);
                         true
                     }
                     None => {
@@ -1391,6 +1396,16 @@ impl Engine {
             }
             Phase::Move => {
                 let Some(i) = ed.dragging else { return false };
+                // (a little way first: a tap's tremor is no drag)
+                if ed.tapped.is_some() {
+                    let h = edit_handles(ed);
+                    if h.get(i).is_some_and(|q| {
+                        (q.0 - at.0).hypot(q.1 - at.1) < 3.0 / s.view.zoom.max(1e-3)
+                    }) {
+                        return true;
+                    }
+                    ed.tapped = None;
+                }
                 // (past the shape's own handles: the 3D form's depth)
                 if let Some(d) = ed.solid
                     && i == quickshape::handles(&ed.shape).len()
@@ -1412,6 +1427,15 @@ impl Engine {
             Phase::Up => {
                 if ed.dragging.take().is_none() {
                     return false;
+                }
+                // a tap on a curve's anchor: its next way
+                if let Some(i) = ed.tapped.take()
+                    && let Some(next) = quickshape::cycle_anchor(&ed.shape, i)
+                {
+                    ed.shape = next.clone();
+                    let (layer, id) = (ed.layer, ed.id.clone());
+                    let back = back_of(ed);
+                    tools::lines_tool::reshape_live(self, layer, &id, &next, back);
                 }
                 tools::lines_tool::reshape_end(self);
                 true
@@ -1510,7 +1534,11 @@ impl Engine {
             return false;
         };
         // (Straight / Curved on an open stroke is kept for the next ones)
-        let open = matches!(&ed.shape, quickshape::EditShape::Poly { closed: false, .. });
+        let open = matches!(
+            &ed.shape,
+            quickshape::EditShape::Poly { closed: false, .. }
+                | quickshape::EditShape::Curve { closed: false, .. }
+        );
         match what {
             "straight" if open => s.settings.shape_curve = false,
             "curved" if open => s.settings.shape_curve = true,
@@ -1543,6 +1571,24 @@ impl Engine {
                 };
                 ed.kept = Some(ed.shape.clone());
                 l
+            }
+            // corners or a curve, fitted again to the stroke as drawn (a Bézier through its
+            // bends, or straight pieces between them)
+            "straight" | "curved" if open && !ed.stroke.is_empty() => {
+                let kind = if what == "curved" {
+                    quickshape::Kind::Curve
+                } else {
+                    quickshape::Kind::Polyline
+                };
+                let Some(shape) = quickshape::as_kind(kind, &ed.stroke) else {
+                    return false;
+                };
+                let now = quickshape::kind_of(&ed.shape);
+                if now == kind {
+                    return false;
+                }
+                ed.kept = None;
+                quickshape::editable(&shape, quickshape::pressure(&ed.shape))
             }
             // back from the straight line: the curve it was, corners or smooth
             "straight" | "curved"
@@ -2213,6 +2259,7 @@ impl Engine {
                 kept: None,
                 loose: None,
                 solid: None,
+                tapped: None,
                 stroke: std::mem::take(&mut self.shape.fitted),
                 alts: std::mem::take(&mut self.shape.alts),
             }),
