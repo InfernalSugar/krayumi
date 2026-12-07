@@ -27,6 +27,7 @@ notes = [
 ]
 tips = [
   "Per brush size (Settings) remembers a size for each brush.",
+  "The outline under the pointer has the brush tip's own shape: an oval for a flat brush, the picture's outline for a brush with a picture tip, turned as it will paint.",
 ]
 practice = "Make the brush bigger with ], then smaller with [."
 related = [
@@ -131,4 +132,48 @@ keywords = [
   "gih",
   "pipe",
   "sparkles",
+]
+
+[[feature]]
+id = "brush.taper"
+title = "Tapers"
+area = "brushes"
+summary = "A brush's taper gives its strokes pointed ends: each stroke starts thin, swells to full, and thins out again as you lift the pen. It works with a mouse too."
+where = [
+  "panel:Brushes",
+  "settings:Brushes",
+]
+about = [
+  "Taper, under Steady lines in the Brushes tab, sets how long each brush's pointed ends are, on screen. Each brush keeps its own: 0 is off. The start eases in as you draw; the end waits until you lift the pen (only then is it known to be the end), so the last bit of a stroke appears as you lift.",
+  "A taper works through pressure: it presses lighter near each end. A brush whose size or opacity follows pressure tapers; one that doesn't (some textured brushes) stays the same.",
+  "A mouse has no pressure, so its strokes come out blunt. Settings › Brushes › Mouse strokes taper gives every brush without a taper of its own one when you draw with a mouse.",
+]
+how = [
+  "Pick a brush in the Brushes tab.",
+  "Drag Taper (under Steady lines) to the length you want.",
+  "Draw a stroke: it starts and ends in a point.",
+]
+uses = [
+  "Inking with lines that start and end like a real pen's.",
+  "Hair, grass and fur strokes that come to a point.",
+  "Clean ends with a mouse, which has no pressure.",
+]
+notes = [
+  "The taper is kept with the stroke, so it looks the same when you open the drawing again or share it.",
+]
+tips = [
+  "Short tapers (10–20 px) for inking, long ones (60 px and up) for brushy, calligraphic strokes.",
+]
+demo = "brush"
+practice = "Set the brush's Taper and draw a stroke: it starts and ends in a point."
+related = [
+  "tool.brush",
+  "brush.size",
+  "settings.pen-feel",
+]
+keywords = [
+  "taper",
+  "pointed",
+  "ends",
+  "mouse",
 ]

@@ -329,3 +329,47 @@ keywords = [
   "loading",
   "launch",
 ]
+
+[[feature]]
+id = "settings.pen-feel"
+title = "Pen feel: pressure curve and smoothing"
+area = "settings"
+summary = "Shape how your pen's pressure becomes the brush's with a curve you can bend, and even out a shaky hand or a shaky pen with motion filtering and pressure smoothing."
+where = [
+  "settings:Pen and canvas",
+]
+about = [
+  "The pressure curve (Settings › Pen and canvas) maps how hard you press, across, to how hard the brush paints, up. Drag a point to bend it; click on the graph to add one; drag one off the graph to take it away. A flat start makes light touches draw nothing, a steep start makes a light hand draw strong lines. The red dot shows your pen's pressure right now, so you can see where you are on the curve. Light touch, Normal and Heavy hand start you off with a curve to bend.",
+  "Motion filtering takes the tremor out of your lines without them trailing behind the pen or cutting corners: each point is evened out with the points either side of it. Pressure smoothing evens out a pen whose pressure jitters, letting real changes through.",
+  "Steady lines, beside them, is different: it pulls the line along behind the pen on a string, for long smooth curves.",
+]
+how = [
+  "Open Settings › Pen and canvas.",
+  "Pick Light touch, Normal or Heavy hand, then drag the curve's points to make it yours.",
+  "Turn up Motion filtering or Pressure smoothing if your lines or their thickness wobble.",
+]
+uses = [
+  "Making a heavy-handed or light-handed pen feel right.",
+  "Smoother inking on a tablet that jitters.",
+]
+notes = [
+  "The curve is the whole app's: every brush follows it.",
+]
+tips = [
+  "Watch the red dot as you press: it shows exactly how the curve treats your pen.",
+]
+practice = "In Settings › Pen and canvas, bend the pressure curve, then draw and watch the red dot."
+related = [
+  "settings.pen-test",
+  "brush.taper",
+  "tool.brush",
+]
+keywords = [
+  "pressure",
+  "curve",
+  "firmness",
+  "smoothing",
+  "stabilizer",
+  "jitter",
+  "tremor",
+]

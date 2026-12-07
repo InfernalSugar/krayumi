@@ -1525,3 +1525,59 @@ fn a_3d_star_turns_round_with_move() {
         Some(turned)
     );
 }
+
+/// S18-T10: a brush with a taper draws pointed ends, with a mouse (no pressure of its own)
+/// as with a pen: its first and last points light, its middle at full pressure; the end
+/// tapered as the pen lifts.
+#[test]
+fn a_tapered_brush_draws_pointed_ends_with_a_mouse() {
+    let (mut e, mut s, l) = line_layer();
+    crate::shell::engine::brushes::set_taper(&mut s, 40.0);
+    s.tooling.pen_input = false;
+    stroke(&mut e, &mut s, &run((40.0, 100.0), (340.0, 100.0)));
+    let st = lines_tool::strokes_of(&mut e, l);
+    let p: Vec<f32> = st[0].pts.chunks(6).map(|c| c[2]).collect();
+    let (first, last) = (p[0], p[p.len() - 1]);
+    let mid = p[p.len() / 2];
+    assert!(first < 0.15 && last < 0.15, "pointed: {first} … {last}");
+    assert!((mid - 0.8).abs() < 0.01, "full in the middle: {mid}");
+    // eased in and out, no jumps
+    assert!(p.windows(2).all(|w| (w[1] - w[0]).abs() < 0.2));
+    // no taper: as the mouse gave it
+    let (mut e, mut s, l) = line_layer();
+    stroke(&mut e, &mut s, &run((40.0, 100.0), (340.0, 100.0)));
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert!(st[0].pts.chunks(6).all(|c| (c[2] - 0.8).abs() < 1e-4));
+}
+
+/// S18-T16: motion filtering takes a shaky line's tremor out, leaves its ends where the pen
+/// put them, and is all drawn when the pen lifts (nothing left behind).
+#[test]
+fn motion_filtering_smooths_without_leaving_the_pen_behind() {
+    let shaky: Vec<(f32, f32)> = (0..=120)
+        .map(|i| {
+            (
+                40.0 + i as f32 * 2.5,
+                100.0 + if i % 2 == 0 { 3.0 } else { -3.0 },
+            )
+        })
+        .collect();
+    let wobble = |filter: f32| {
+        let (mut e, mut s, l) = line_layer();
+        s.settings.motion_filter = filter;
+        stroke(&mut e, &mut s, &shaky);
+        let st = lines_tool::strokes_of(&mut e, l);
+        let ys: Vec<(f32, f32)> = st[0].pts.chunks(6).map(|c| (c[0], c[1])).collect();
+        let inner = &ys[ys.len() / 4..3 * ys.len() / 4];
+        let off = inner.iter().map(|q| (q.1 - 100.0).abs()).sum::<f32>() / inner.len() as f32;
+        (off, ys)
+    };
+    let (raw, _) = wobble(0.0);
+    let (smooth, ys) = wobble(0.6);
+    assert!(smooth < raw * 0.3, "the tremor: {raw} → {smooth}");
+    let end = ys[ys.len() - 1];
+    assert!(
+        (end.0 - 340.0).abs() < 1.0,
+        "drawn to where the pen lifted: {end:?}"
+    );
+}

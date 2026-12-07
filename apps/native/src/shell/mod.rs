@@ -625,6 +625,60 @@ pub fn screen_state(name: &str) -> Option<State> {
 
 /// The shell drawn off-screen at `width` × `height` (logical) and `scale`, as PNG: for
 /// screenshots and checks, with no window anywhere.
+/// The pen's end near the tablet (S18-T14): its eraser end makes the tool the Eraser, the
+/// tool it was kept in `flipped`; the drawing end puts that back (unless another tool was
+/// picked meanwhile). Whether the tool changed.
+pub fn pen_end(
+    tool: &mut crate::state::Tool,
+    flipped: &mut Option<crate::state::Tool>,
+    eraser_end: bool,
+) -> bool {
+    use crate::state::Tool;
+    match (eraser_end, *flipped) {
+        (true, None) if *tool != Tool::Eraser => {
+            *flipped = Some(*tool);
+            *tool = Tool::Eraser;
+            true
+        }
+        (false, Some(t)) => {
+            *flipped = None;
+            if *tool == Tool::Eraser {
+                *tool = t;
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod pen_end_tests {
+    use super::pen_end;
+    use crate::state::Tool;
+
+    #[test]
+    fn turning_the_pen_over_erases_and_turning_it_back_draws() {
+        let (mut tool, mut was) = (Tool::Brush, None);
+        assert!(pen_end(&mut tool, &mut was, true));
+        assert_eq!(tool, Tool::Eraser);
+        // (the eraser end stays near: nothing more)
+        assert!(!pen_end(&mut tool, &mut was, true));
+        assert!(pen_end(&mut tool, &mut was, false));
+        assert_eq!(tool, Tool::Brush);
+        // the Eraser picked already: turning over changes nothing, and turning back neither
+        let (mut tool, mut was) = (Tool::Eraser, None);
+        assert!(!pen_end(&mut tool, &mut was, true));
+        assert!(!pen_end(&mut tool, &mut was, false));
+        assert_eq!(tool, Tool::Eraser);
+        // another tool picked while turned over: kept
+        let (mut tool, mut was) = (Tool::Smudge, None);
+        pen_end(&mut tool, &mut was, true);
+        tool = Tool::Fill;
+        pen_end(&mut tool, &mut was, false);
+        assert_eq!(tool, Tool::Fill);
+    }
+}
+
 pub fn render_png(
     s: &mut State,
     width: u32,
@@ -1543,6 +1597,8 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     // the pen's side buttons as last read (a press while hovering opens the quick ring; let
     // go away from its middle, it picks what's there)
     let mut pen_buttons = 0u32;
+    // the pen turned over, its eraser end near: the tool it had, back when it's turned again
+    let mut flipped_from: Option<crate::state::Tool> = None;
     let mut ring_by_button: Option<(f32, f32)> = None;
     // the touch screen's fingers
     let mut touches = touch::Touches::default();
@@ -2019,6 +2075,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                     let p = sample(&s, x, y, 0.5, (0.0, 0.0), time_ms);
                                     (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
                                         (shift, alt, ctrl);
+                                    s.tooling.pen_input = false;
                                     e.pointer(&mut s, engine::Phase::Down, p);
                                     drew = true;
                                     drag = Drag::Engine;
@@ -2105,6 +2162,13 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 dirty = true;
                             }
                             let (x, y) = (p.sample.x, p.sample.y);
+                            // the pen's eraser end: the Eraser (its own brush and size) while
+                            // it's the end near the tablet, the tool before when turned back
+                            // (not in the middle of a stroke)
+                            if drag == Drag::None {
+                                let eraser_end = p.tool == krayumi_window::PenTool::Eraser;
+                                dirty |= pen_end(&mut s.tool, &mut flipped_from, eraser_end);
+                            }
                             pointer_at(&mut s, x, y);
                             cursor_at =
                                 (p.phase != PenPhase::Leave).then_some((x as f32, y as f32));
@@ -2114,10 +2178,13 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             let (tilt, pressure) = if s.settings.pen_pressure {
                                 (
                                     (p.sample.tilt_x / 90.0, p.sample.tilt_y / 90.0),
-                                    engine::brushes::pressure_curve(
-                                        p.sample.pressure,
-                                        s.settings.pressure_firmness,
-                                    ),
+                                    {
+                                        engine::brushes::LAST_PEN_PRESSURE.store(
+                                            p.sample.pressure.to_bits(),
+                                            std::sync::atomic::Ordering::Relaxed,
+                                        );
+                                        engine::brushes::pressure_of(p.sample.pressure, &s.settings)
+                                    },
                                 )
                             } else {
                                 ((0.0, 0.0), 0.5)
@@ -2199,6 +2266,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                         if phase == engine::Phase::Down {
                                             (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
                                                 (shift, alt, ctrl);
+                                            s.tooling.pen_input = true;
                                         } else {
                                             // (Shift pressed during a stroke straightens it)
                                             s.tooling.shift = shift;

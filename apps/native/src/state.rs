@@ -551,11 +551,13 @@ impl State {
         s.view.doc_h = settings.new_height;
         s.together.name = settings.share_name.clone();
         s.onion = settings.onion.on;
-        // a new project's brush: Settings' (one that's there)
+        // a new project's brush: Settings' (one that's there), else the round nib
         let b = settings.default_brush.trim();
-        if !b.is_empty() && crate::shell::engine::brushes::parsed(b).is_some() {
-            s.brush_id = b.to_string();
-        }
+        s.brush_id = if !b.is_empty() && crate::shell::engine::brushes::parsed(b).is_some() {
+            b.to_string()
+        } else {
+            crate::shell::engine::brushes::STARTING_BRUSH.to_string()
+        };
         // a new canvas's grid: Settings' size (0: an eighth of the canvas)
         s.tooling.guides = crate::shell::engine::tools::guides::default_guides(
             s.view.doc_w as f32,

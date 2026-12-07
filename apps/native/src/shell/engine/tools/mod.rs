@@ -225,6 +225,8 @@ pub struct ToolsUi {
     /// selection, keeps a shape square and a scale even, turns in 15° steps, moves along
     /// one axis; Alt takes away from the selection
     pub shift: bool,
+    /// the stroke's drawn with a pen (else a mouse or a finger: no pressure of its own)
+    pub pen_input: bool,
     pub alt: bool,
     /// Ctrl held at the press (a transform's corner dragged on its own: Distort)
     pub ctrl: bool,
@@ -387,6 +389,7 @@ impl Default for ToolsUi {
             timelapse: true,
             has_clip: false,
             shift: false,
+            pen_input: false,
             ctrl: false,
             liquify_size: 60.0,
             liquify_at: None,

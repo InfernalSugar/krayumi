@@ -267,8 +267,16 @@ pub struct Settings {
     /// Pen feel: how hard the pen has to press (the pressure's curve: below 1 a light touch
     /// draws strong lines), 0.3–3
     pub pressure_firmness: f32,
+    /// Pen feel's curve (S18-T15): points (pen's pressure, the brush's), 0–1, the first at 0
+    /// and the last at 1 across; none: the firmness's curve
+    pub pressure_points: Vec<[f32; 2]>,
     /// steady lines, per painting tool
     pub smoothing: Smoothing,
+    /// motion filtering (S18-T16): the hand's tremor taken out of the stroke's path without
+    /// it trailing behind or cutting corners, 0–1
+    pub motion_filter: f32,
+    /// pressure smoothing: the pen's pressure jitter evened out, 0–1
+    pub pressure_smoothing: f32,
     /// the onion skin
     pub onion: Onion,
     /// the pointer over the canvas; kept while a stroke is drawn; a brush too small to
@@ -311,6 +319,11 @@ pub struct Settings {
     /// the keyboard shortcuts, by action (the current app's `keys`: `shell/shortcuts.rs`)
     pub keys: std::collections::BTreeMap<String, String>,
     pub brush_sizes: std::collections::BTreeMap<String, BrushSize>,
+    /// each brush's taper: how long its strokes' pointed ends are (screen px, 0–200)
+    pub brush_tapers: std::collections::BTreeMap<String, f32>,
+    /// a mouse's strokes taper with a brush that has none of its own (a mouse has no
+    /// pressure to make points with), this long (screen px)
+    pub mouse_taper: f32,
     /// the picker's favourite brushes, and those picked lately (newest first)
     pub favourite_brushes: Vec<String>,
     pub recent_brushes: Vec<String>,
@@ -380,7 +393,7 @@ pub struct Settings {
     /// ask before deleting one of My brushes (the current app's `askToDelete`)
     pub ask_to_delete: bool,
     /// the brush a new project starts with (a library or own brush's id; empty: the
-    /// usual 2B pencil), the current app's `defaultBrush`
+    /// usual round nib), the current app's `defaultBrush`
     pub default_brush: String,
     /// the painter's own drawings kept out of it (compressed) up to this many MB, the rest
     /// on disk in `frames_folder` (empty: the app's cache), the current app's
@@ -448,7 +461,10 @@ impl Default for Settings {
             zoom_to_pointer: true,
             zoom_speed: 1.0,
             pressure_firmness: 1.0,
+            pressure_points: Vec::new(),
             smoothing: Smoothing::default(),
+            motion_filter: 0.0,
+            pressure_smoothing: 0.0,
             onion: Onion::default(),
             cursor: Cursor::Outline,
             cursor_while_painting: true,
@@ -468,6 +484,8 @@ impl Default for Settings {
             tap_gestures: true,
             keys: crate::shell::shortcuts::defaults(),
             brush_sizes: Default::default(),
+            brush_tapers: Default::default(),
+            mouse_taper: 0.0,
             favourite_brushes: Vec::new(),
             recent_brushes: Vec::new(),
             recent_colours: Vec::new(),
@@ -805,6 +823,7 @@ impl Settings {
         self.ui_scale = nearest(finite(self.ui_scale, d.ui_scale), &UI_SCALES);
         self.zoom_speed = nearest(finite(self.zoom_speed, d.zoom_speed), &ZOOM_SPEEDS);
         use crate::shell::engine::brushes as br;
+        self.pressure_points = crate::shell::engine::brushes::clean_points(&self.pressure_points);
         self.pressure_firmness = finite(self.pressure_firmness, d.pressure_firmness)
             .clamp(br::FIRMNESS.0, br::FIRMNESS.1);
         for v in [
@@ -831,6 +850,18 @@ impl Settings {
         }
         self.editable_strokes = self.editable_strokes.min(2000);
         self.shape_hold_ms = self.shape_hold_ms.clamp(200, 1500);
+        for v in [
+            &mut self.motion_filter,
+            &mut self.pressure_smoothing,
+            &mut self.mouse_taper,
+        ] {
+            if !v.is_finite() {
+                *v = 0.0;
+            }
+        }
+        self.motion_filter = self.motion_filter.clamp(0.0, 1.0);
+        self.pressure_smoothing = self.pressure_smoothing.clamp(0.0, 1.0);
+        self.mouse_taper = self.mouse_taper.clamp(0.0, 100.0);
         self.undo_steps = self.undo_steps.clamp(10, 500);
         self.layout = self.layout.clean();
         self.workspaces = WorkspaceDef::clean(&self.workspaces);

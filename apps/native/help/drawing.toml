@@ -65,6 +65,7 @@ where = [
 about = [
   "The Eraser works like the Brush in reverse: wherever it passes, the paint on the layer you're on becomes see-through. It has a brush of its own, separate from the Brush's. While the Eraser is picked, the brush you choose in the Brushes tab is the Eraser's, so you can erase with a hard round, a soft airbrush or a textured pencil and switch back to the Brush without losing your painting brush. Pen pressure works the same way as for painting.",
   "On a line layer, or on strokes kept editable, the Eraser keeps the strokes editable: what it rubs out is kept as an erase mark on them. With Erase whole lines on in its settings, it takes away every stroke it touches, whole, which is often quicker for cleaning up line art.",
+  "Turn your pen over: its eraser end erases with the Eraser's own brush and size, and turning it back paints again with the tool you had.",
   "Erasing can't be taken back except with Undo. When you might want something back later, hide it with a layer mask instead.",
 ]
 how = [

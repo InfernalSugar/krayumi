@@ -1969,6 +1969,20 @@ fn practice_around() -> Vec<Step> {
             "start.start-page",
             "File › Start page; your project is the first tile.",
         ),
+        task(
+            "Pointed ends",
+            "Set the brush's Taper in the Brushes tab, then draw a stroke: it starts and ends in a point.",
+            Wait::Drew,
+            "brush.taper",
+            "Taper is under Steady lines in the Brushes tab; 0 is off.",
+        ),
+        task(
+            "Your pen's feel",
+            "In Settings › Pen and canvas, bend the pressure curve, then draw and watch the red dot follow your pen.",
+            Wait::Drew,
+            "settings.pen-feel",
+            "Drag a point of the curve; click to add one, drag one off to take it away.",
+        ),
     ]
 }
 

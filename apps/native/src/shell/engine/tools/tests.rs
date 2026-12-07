@@ -2428,7 +2428,7 @@ fn a_new_project_starts_with_settings_brush_and_grid() {
         .iter()
         .map(|b| b.id)
         .find(|b| {
-            *b != crate::shell::engine::brushes::DEFAULT_BRUSH
+            *b != crate::shell::engine::brushes::STARTING_BRUSH
                 && crate::shell::engine::brushes::parsed(b).is_some()
         })
         .expect("another brush");
@@ -2440,7 +2440,8 @@ fn a_new_project_starts_with_settings_brush_and_grid() {
     set.default_brush = "no-such-brush".into();
     set.grid_size = 0;
     let s = State::blank(set);
-    assert_eq!(s.brush_id, crate::shell::engine::brushes::DEFAULT_BRUSH);
+    // (none, or none there: the round nib)
+    assert_eq!(s.brush_id, crate::shell::engine::brushes::STARTING_BRUSH);
     assert_eq!(
         s.tooling.guides.grid.size,
         (s.view.doc_w.min(s.view.doc_h) as f32 / 8.0).round()

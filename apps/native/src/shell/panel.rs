@@ -1249,7 +1249,7 @@ const BRUSHES_LIBRARY_MIN: f32 = 238.0;
 
 fn brushes_in(f: &mut Frame, body: Rect, s: &mut State) {
     use crate::shell::engine::brushes as br;
-    // from the foot: the hint, then the three sliders, then the library above them
+    // from the foot: the hint, then the four sliders, then the library above them
     let foot = footer(
         f,
         body,
@@ -1258,6 +1258,10 @@ fn brushes_in(f: &mut Frame, body: Rect, s: &mut State) {
     let sh = slider_height(f);
     let sliders_y = foot - GAP - 3.0 * sh - 2.0 * GAP;
     let at = |k: f32| Rect::new(body.x, sliders_y + k * (sh + GAP), body.w, sh);
+    // steady lines and the taper share the third row, side by side
+    let half = (body.w - GAP) / 2.0;
+    let steady_r = Rect::new(body.x, at(2.0).y, half, sh);
+    let taper_r = Rect::new(body.x + half + GAP, at(2.0).y, half, sh);
     // the brush's blend mode, above the sliders
     let mode_h = 32.0;
     let mode_y = sliders_y - GAP - mode_h;
@@ -1307,9 +1311,9 @@ fn brushes_in(f: &mut Frame, body: Rect, s: &mut State) {
     if slider(
         f,
         "panel/steady",
-        at(2.0),
+        steady_r,
         if s.tool == crate::state::Tool::Eraser {
-            "Steady lines (eraser)"
+            "Steady (eraser)"
         } else {
             "Steady lines"
         },
@@ -1320,6 +1324,27 @@ fn brushes_in(f: &mut Frame, body: Rect, s: &mut State) {
         5.0,
     ) {
         br::set_smoothing(s, st / 100.0);
+    }
+    // the brush's taper: how long its strokes' pointed ends are (off: a mouse's own)
+    let mut tp = br::own_taper(s);
+    let shown = if tp <= 0.0 {
+        "Off".to_string()
+    } else {
+        format!("{} px", tp.round())
+    };
+    hit!(s, taper_r, "taper");
+    if slider(
+        f,
+        "panel/taper",
+        taper_r,
+        "Taper",
+        &shown,
+        &mut tp,
+        0.0,
+        200.0,
+        5.0,
+    ) {
+        br::set_taper(s, tp);
     }
 }
 

@@ -148,6 +148,7 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("panel/brush", "tool.brush"),
         ("panel/opacity", "tool.brush"),
         ("panel/steady", "tool.brush"),
+        ("panel/taper", "brush.taper"),
         ("panel/swatch/", "colour.swatch"),
         ("panel/named/", "colour.swatch"),
         ("panel/palette", "colour.palettes"),

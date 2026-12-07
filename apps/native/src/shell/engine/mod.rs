@@ -242,6 +242,145 @@ struct ShapeEdit {
     alts: Vec<quickshape::Kind>,
 }
 
+/// A stroke's tapers (S18-T10): its pressure eased in over its first `len` (document px)
+/// and out over its last, so a brush whose size or opacity follows pressure draws pointed
+/// ends (a mouse's too). The last stretch waits until the pen lifts: only then is it known to
+/// be the last. The pressure eased is what the stroke keeps, so it's drawn again the same.
+/// A stroke point as the filter and the taper pass it on: x, y, pressure, tilt, time.
+type StrokePoint = (f32, f32, f32, (f32, f32), f64);
+/// A point the taper holds back: a stroke point and the length drawn up to it.
+type HeldPoint = (f32, f32, f32, (f32, f32), f64, f32);
+
+#[derive(Debug, Default)]
+struct Taper {
+    len: f32,
+    gone: f32,
+    last: Option<(f32, f32)>,
+    held: std::collections::VecDeque<HeldPoint>,
+}
+
+impl Taper {
+    fn new(len: f32) -> Taper {
+        Taper {
+            len: len.max(0.0),
+            ..Default::default()
+        }
+    }
+
+    /// How much of its pressure a point `along` (document px) from an end keeps.
+    fn ease(&self, along: f32) -> f32 {
+        if self.len <= 0.0 {
+            return 1.0;
+        }
+        let t = (along / self.len).clamp(0.0, 1.0);
+        // (quick at first, then gently up to full: a point, not a blunt stub)
+        0.04 + 0.96 * (1.0 - (1.0 - t) * (1.0 - t))
+    }
+}
+
+/// Motion filtering and pressure smoothing (S18-T16). The path: each point a Gaussian
+/// average of the points either side of it, the same weight each way, so the hand's tremor
+/// goes and the line neither trails behind nor cuts inside a curve (a few points are held
+/// back for the ones after: at most 12, about 25 ms of a pen). The pressure: eased toward
+/// each new reading, more as the amount is higher, a big change let through quicker.
+#[derive(Debug, Default)]
+struct Filter {
+    /// points either side averaged, and their weights (index 0: the point itself)
+    reach: usize,
+    weights: Vec<f32>,
+    /// pressure smoothing: how much of the last pressure each reading keeps
+    keep: f32,
+    pressure: Option<f32>,
+    /// the points not drawn yet, and how many have been drawn
+    pts: std::collections::VecDeque<StrokePoint>,
+    first: usize,
+    out: usize,
+}
+
+impl Filter {
+    fn new(motion: f32, pressure: f32) -> Filter {
+        let motion = motion.clamp(0.0, 1.0);
+        let reach = (motion * 12.0).round() as usize;
+        let sigma = (reach as f32 / 2.0).max(0.5);
+        let weights = (0..=reach)
+            .map(|k| (-(k as f32 * k as f32) / (2.0 * sigma * sigma)).exp())
+            .collect();
+        Filter {
+            reach,
+            weights,
+            keep: 0.85 * pressure.clamp(0.0, 1.0),
+            ..Default::default()
+        }
+    }
+
+    /// A point in; those it lets out (each once the points after it it needs are in).
+    fn push(&mut self, x: f32, y: f32, p: f32, tilt: (f32, f32), dt: f64) -> Vec<StrokePoint> {
+        // the pressure: eased, a jump of more than a quarter let through half way at once
+        let p = match self.pressure {
+            Some(was) if self.keep > 0.0 => {
+                let keep = if (p - was).abs() > 0.25 {
+                    self.keep * 0.5
+                } else {
+                    self.keep
+                };
+                was * keep + p * (1.0 - keep)
+            }
+            _ => p,
+        };
+        self.pressure = Some(p);
+        self.pts.push_back((x, y, p, tilt, dt));
+        let mut out = Vec::new();
+        while self.out + self.reach < self.first + self.pts.len() {
+            out.push(self.at(self.out));
+            self.out += 1;
+        }
+        self.trim();
+        out
+    }
+
+    /// The stroke's end: the points still held, each averaged with what's there.
+    fn end(&mut self) -> Vec<StrokePoint> {
+        let mut out = Vec::new();
+        while self.out < self.first + self.pts.len() {
+            out.push(self.at(self.out));
+            self.out += 1;
+        }
+        self.pts.clear();
+        self.first = self.out;
+        out
+    }
+
+    /// Point `i` (counting from the stroke's start), averaged with those either side that
+    /// are here (the ends: with what's there, the stroke's own ends kept where they were).
+    fn at(&self, i: usize) -> StrokePoint {
+        let get = |k: usize| self.pts[k - self.first];
+        let last = self.first + self.pts.len() - 1;
+        let (x, y, p, tilt, dt) = get(i);
+        if self.reach == 0 || i == 0 {
+            return (x, y, p, tilt, dt);
+        }
+        // (as far each way as there are points both ways: the same on each side)
+        let r = self.reach.min(i).min(last - i);
+        let (mut sx, mut sy, mut sw) = (0.0, 0.0, 0.0);
+        for (k, &w) in self.weights.iter().enumerate().take(r + 1) {
+            let both = [i - k, i + k];
+            for &j in if k == 0 { &both[..1] } else { &both[..] } {
+                let q = get(j);
+                (sx, sy, sw) = (sx + q.0 * w, sy + q.1 * w, sw + w);
+            }
+        }
+        (sx / sw, sy / sw, p, tilt, dt)
+    }
+
+    /// The points no longer needed: those drawn and out of reach behind.
+    fn trim(&mut self) {
+        while self.first + self.reach < self.out && !self.pts.is_empty() {
+            self.pts.pop_front();
+            self.first += 1;
+        }
+    }
+}
+
 /// The pen pressed on a stroke that can be picked up: if it stays put, it picks it up.
 #[derive(Debug, Clone)]
 struct Hold {
@@ -318,6 +457,11 @@ pub struct Engine {
     /// id, shape
     shape_due: Option<(u32, String, quickshape::EditShape)>,
     shape: ShapeHold,
+    /// the stroke's tapers: its start eased in, its last stretch held back to be eased out
+    /// when the pen lifts
+    taper: Taper,
+    /// motion filtering and pressure smoothing (S18-T16), before the tapers
+    filter: Filter,
     /// the last snapped shape, still editable
     shape_edit: Option<ShapeEdit>,
     stroking: Option<hokusai::Brush>,
@@ -526,6 +670,8 @@ impl Engine {
             grabbed: false,
             letting_go: false,
             shape: ShapeHold::default(),
+            taper: Taper::default(),
+            filter: Filter::default(),
             shape_due: None,
             shape_edit: None,
             painter: Painter::new(width, height),
@@ -1903,6 +2049,18 @@ impl Engine {
     /// The stroke under way painted again along `edit` (the hand-drawn one, or the shape it
     /// snapped to before, dropped; the others in a session told so), at its pressure.
     fn paint_shape(&mut self, edit: quickshape::EditShape) -> bool {
+        // (the stroke as drawn, its held end too, before it's dropped for the shape; the
+        // shape's own ends follow the stroke's pressure, so no taper of its own)
+        if !self.shape.snapped
+            && let Some(b) = self.stroking.clone()
+        {
+            for (x, y, p, tilt, dt) in self.filter.end() {
+                self.taper_point(&b, x, y, p, tilt, dt);
+            }
+            self.taper_end(&b);
+        }
+        self.filter = Filter::default();
+        self.taper = Taper::default();
         let pressure = quickshape::pressure(&edit);
         // (along the shape with the pen as the stroke went: its pressure, lean and pace)
         let along = self.shape.along.clone().unwrap_or_default();
@@ -2174,6 +2332,19 @@ impl Engine {
         self.stab.length = brushes::stabilizer::string_length(amount) / s.view.zoom.max(0.01);
         self.stab.reset(None);
         self.painted_ms = Some(ms);
+        // the tapers: the brush's (a mouse's when it has none), on screen, for the Brush and
+        // the Eraser (none for a straight line the pen didn't draw)
+        self.filter = if self.no_steady {
+            Filter::default()
+        } else {
+            Filter::new(s.settings.motion_filter, s.settings.pressure_smoothing)
+        };
+        self.taper = Taper::new(match s.tool {
+            Tool::Brush | Tool::Eraser if !self.no_steady => {
+                brushes::taper_of(s) / s.view.zoom.max(0.01)
+            }
+            _ => 0.0,
+        });
         // the stroke log (the Brush's, the Eraser's, Clone's: those a replay can draw)
         if matches!(s.tool, Tool::Brush | Tool::Eraser | Tool::Clone) {
             let layer = self.painter.active_layer();
@@ -2195,7 +2366,7 @@ impl Engine {
             });
         }
         if let Some(tip) = self.stab.push(x, y, pressure) {
-            self.stroke_point(&b, tip.x, tip.y, tip.p, tilt, 0.0);
+            self.filtered_point(&b, tip.x, tip.y, tip.p, tilt, 0.0);
         }
         together::stroke_begins(self, s);
         self.together.live_out.point(x, y, pressure, 4.0);
@@ -2264,7 +2435,7 @@ impl Engine {
                 .painted_ms
                 .map_or(0.0, |l| (ms.wrapping_sub(l) as i32).max(0) as f64 / 1000.0);
             self.painted_ms = Some(ms);
-            self.stroke_point(&b, tip.x, tip.y, tip.p, tilt, dt);
+            self.filtered_point(&b, tip.x, tip.y, tip.p, tilt, dt);
             self.together
                 .live_out
                 .point(tip.x, tip.y, tip.p, dt * 1000.0);
@@ -2486,9 +2657,14 @@ impl Engine {
         if let Some(b) = self.stroking.take() {
             // steady lines: the line carries on to where the pen stopped
             for q in self.stab.catch_up(4.0) {
-                self.stroke_point(&b, q.x, q.y, q.p, (0.0, 0.0), 0.004);
+                self.filtered_point(&b, q.x, q.y, q.p, (0.0, 0.0), 0.004);
                 self.together.live_out.point(q.x, q.y, q.p, 4.0);
             }
+            // the filter's last points, then the tapered end, now it's known
+            for (x, y, p, tilt, dt) in self.filter.end() {
+                self.taper_point(&b, x, y, p, tilt, dt);
+            }
+            self.taper_end(&b);
             // a tap: a dot where it landed (a brush lays down nothing without moving), a
             // little there and back
             if let Some(t) = self.tap
@@ -2626,6 +2802,62 @@ impl Engine {
             ed.step = Some(depth);
         }
         true
+    }
+
+    /// A point of the stroke through the motion filter and pressure smoothing, then the tapers.
+    fn filtered_point(
+        &mut self,
+        b: &hokusai::Brush,
+        x: f32,
+        y: f32,
+        p: f32,
+        tilt: (f32, f32),
+        dt: f64,
+    ) {
+        for (x, y, p, tilt, dt) in self.filter.push(x, y, p, tilt, dt) {
+            self.taper_point(b, x, y, p, tilt, dt);
+        }
+    }
+
+    /// A point of the stroke, its start tapered in; held back while it may be in the end's
+    /// taper (see [`Taper`]).
+    #[allow(clippy::too_many_arguments)]
+    fn taper_point(
+        &mut self,
+        b: &hokusai::Brush,
+        x: f32,
+        y: f32,
+        p: f32,
+        tilt: (f32, f32),
+        dt: f64,
+    ) {
+        if self.taper.len <= 0.0 {
+            self.stroke_point(b, x, y, p, tilt, dt);
+            return;
+        }
+        if let Some(l) = self.taper.last {
+            self.taper.gone += (x - l.0).hypot(y - l.1);
+        }
+        self.taper.last = Some((x, y));
+        let p = p * self.taper.ease(self.taper.gone);
+        let gone = self.taper.gone;
+        self.taper.held.push_back((x, y, p, tilt, dt, gone));
+        while let Some(&(hx, hy, hp, ht, hd, at)) = self.taper.held.front() {
+            if at > gone - self.taper.len {
+                break;
+            }
+            self.taper.held.pop_front();
+            self.stroke_point(b, hx, hy, hp, ht, hd);
+        }
+    }
+
+    /// The stroke's end: the points held back, their pressure eased out toward the last.
+    fn taper_end(&mut self, b: &hokusai::Brush) {
+        let end = self.taper.gone;
+        while let Some((x, y, p, tilt, dt, at)) = self.taper.held.pop_front() {
+            let p = p * self.taper.ease(end - at);
+            self.stroke_point(b, x, y, p, tilt, dt);
+        }
     }
 
     /// The stroke under way, snapped to a shape, painted again as it was drawn (its points
