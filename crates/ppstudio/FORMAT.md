@@ -239,6 +239,25 @@ exported files (a PNG's `pHYs`, a PSD's resolution).
 - Its drawing holds the fill's pixels as usual (and its mask says where it shows), so a
   reader that doesn't know fill layers shows it as a plain layer. A fill layer is static:
   one drawing all cut long.
+- **Speed lines and focus lines** (added within version 1) are two more kinds, the lines
+  see-through between them. `{"kind": "speed", "colour", "seed", "count", "width",
+  "taper", "length", "angle", "spacing"}`: parallel lines across the canvas along `angle`
+  (degrees, 0 = left to right, 90 = bottom to top). `{"kind": "focus", "colour", "seed",
+  "count", "width", "taper", "length", "x", "y", "rx", "ry", "turn", "jitter", "filled",
+  "edge"}`: lines closing in on (`x`, `y`) (px), stopping at an empty ellipse there of radii
+  `rx`, `ry` (px) turned `turn` degrees anticlockwise. `seed` is 0–2³²−1 and `count` 1–1000;
+  `width` (a line's widest, 0.5–200 px), `taper`, `length` (how much the lengths vary),
+  `spacing` and `jitter` (how unevenly they're spaced or go round) are 0–1; `filled`
+  (true: filled wedges, false: their outlines `edge` px wide, 0.5–20). Numbers are kept to
+  a hundredth. Every field is optional (a missing one takes the app's default; one out of
+  range is brought into it).
+- The lines come from these numbers and `seed` alone (the app's own fixed random sequence),
+  so the same description draws the same lines; the drawing holds them too, as for every
+  fill. A reader that knows fill layers but not these kinds shows the drawing's pixels and
+  should leave `fill` as it is. (The app now refuses to change a fill of a kind it doesn't
+  know. Versions from before these kinds open the file and show the lines, but their
+  Change the fill… window reads them as a white colour fill: Cancel there keeps the lines,
+  Done replaces them.)
 
 ## Shape layers
 

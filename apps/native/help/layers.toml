@@ -615,6 +615,7 @@ practice = "Add a gradient fill layer under your drawing."
 related = [
   "layers.masks",
   "tool.gradient",
+  "layers.speed-lines",
 ]
 keywords = [
   "solid colour",
@@ -674,6 +675,61 @@ keywords = [
   "comic",
   "screen tone",
   "1-bit",
+]
+
+[[feature]]
+id = "layers.speed-lines"
+title = "Speed lines and focus lines"
+area = "layers"
+summary = "Speed lines and focus lines are made for you on a layer of their own and stay editable: drag their handles on the canvas and they're drawn again as you go."
+where = [
+  "window:Fill layer",
+  "layer:New speed lines…",
+  "layer:Change the fill…",
+]
+about = [
+  "Speed lines and focus lines are the classic manga and anime effects for movement and impact. Here they're a kind of fill layer: the lines are worked out from a few settings, so you never draw them one by one, and you can change them at any time.",
+  "Focus lines close in on a point and stop at an empty ellipse round it, where your subject goes. Set how many lines there are, how uneven their angles and lengths are, how wide they are and how much they taper, and whether they're filled wedges or just outlines (for a white 'flash' look over a colour).",
+  "Speed lines are parallel and cross the whole canvas along one direction. Set their angle, how many there are, how uneven their spacing and lengths are, their width and how much they taper to their ends.",
+  "The lines come from a seed kept with the layer, so they stay the same each time you open the file and for everyone drawing together. New lines picks another seed: the same settings, different lines.",
+  "They're drawn as smooth shapes at the canvas's own resolution, not with a brush. Change the canvas size with Scale on and they're drawn again at the new size, so a page at 600 dpi gets sharp lines at 600 dpi.",
+]
+how = [
+  "Right-click a layer in the Layer tab › New speed lines…. The Fill layer window opens on Focus lines, with the lines round the middle of the canvas.",
+  "Pick Focus lines or Speed lines, and set the lines up: their colour, how many, how uneven, their width and taper. Click Done.",
+  "On the canvas, with the lines' layer active, drag the handles: for focus lines the middle handle moves the centre and the empty ellipse, the round ones size and turn the ellipse; for speed lines the round handle turns them. The lines are drawn again as you drag, and each drag is one undo step.",
+  "To change the settings later, right-click the layer › Change the fill….",
+  "To hide the lines over part of the picture, paint black on the layer's mask (the brush paints on it already).",
+]
+uses = [
+  "Impact panels: focus lines round a face or a punch.",
+  "Movement: speed lines behind a running figure or a car.",
+  "A white flash: focus lines as outlines in white over a dark background.",
+]
+notes = [
+  "Painting directly on the lines turns the layer into plain pixels. Paint on the mask instead, or use Convert to pixels when you want to draw into them.",
+  "On an animation the lines are the same on every frame (a static layer).",
+]
+tips = [
+  "Taper at 100% gives the sharp, pointed lines of printed manga; lower it for blunter brush-like lines.",
+  "Give the layer a screentone or a lower opacity for softer, grey speed lines.",
+]
+practice = "Add focus lines and drag their centre onto your subject."
+demo = "speed-lines"
+related = [
+  "layers.fill",
+  "layers.masks",
+  "layers.screentone",
+]
+keywords = [
+  "speed lines",
+  "focus lines",
+  "concentration lines",
+  "action lines",
+  "manga",
+  "anime",
+  "radial lines",
+  "flash",
 ]
 
 [[feature]]

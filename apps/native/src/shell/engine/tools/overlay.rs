@@ -471,6 +471,41 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
                 pen.handle(to(*q), true);
             }
         }
+        // speed or focus lines (the active layer's): the empty middle's edge, or the
+        // direction's arrow, and their handles
+        if let Some(set) = &s.tooling.lines {
+            use crate::shell::engine::fill as fl;
+            let (w, h) = (v.doc_w as f32, v.doc_h as f32);
+            let l = set.lines.checked();
+            if set.kind == fl::FOCUS {
+                let (ex, ey) = l.axes();
+                let pts: Vec<(f32, f32)> = (0..64)
+                    .map(|i| {
+                        let t = i as f32 / 64.0 * std::f32::consts::TAU;
+                        let (a, b) = (t.cos() * l.rx, t.sin() * l.ry);
+                        to((
+                            l.centre[0] + ex[0] * a + ey[0] * b,
+                            l.centre[1] + ex[1] * a + ey[1] * b,
+                        ))
+                    })
+                    .collect();
+                pen.path(&pts, true, 1.5, DARK, true);
+            }
+            let hs = fl::handles(set, w, h, fl::arm(w, h, z));
+            for (k, q) in &hs {
+                if *k == fl::Handle::Angle {
+                    pen.line(
+                        to((w / 2.0, h / 2.0)),
+                        to((q[0], q[1])),
+                        1.5,
+                        DARK,
+                        true,
+                        0.0,
+                    );
+                }
+                pen.handle(to((q[0], q[1])), *k != fl::Handle::Centre);
+            }
+        }
         // Shift held: the straight line a click draws from the last stroke's end
         if let Some([x0, y0, x1, y1]) = s.tooling.line_hover {
             pen.line(to((x0, y0)), to((x1, y1)), 1.5, DARK, true, 0.0);

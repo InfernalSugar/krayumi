@@ -618,6 +618,8 @@ pub struct Engine {
     pub last_end: Option<ink::LastEnd>,
     /// the line ends Snap to ink snaps to, kept while the drawing doesn't change
     ink_ends: ink::EndsCache,
+    /// speed or focus lines' handle being dragged ([`fill::pointer`])
+    pub lines_edit: fill::LinesEdit,
 }
 
 /// The layer style window and the layer: its style read in when it opens, each change shown
@@ -787,6 +789,7 @@ impl Engine {
             ink: Default::default(),
             last_end: None,
             ink_ends: Default::default(),
+            lines_edit: Default::default(),
         }
     }
 
@@ -1023,6 +1026,11 @@ impl Engine {
         }
         // Move guides: a press on a guide's point drags it, whatever the tool
         if !self.is_stroking() && tools::guide_pointer(self, s, phase, (p.x, p.y)) {
+            return;
+        }
+        // speed or focus lines: a press on the active one's handle drags it, whatever the
+        // tool
+        if !self.is_stroking() && fill::pointer(self, s, phase, (p.x, p.y)) {
             return;
         }
         // Alt+click with a painting tool: the eyedropper

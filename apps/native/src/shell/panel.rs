@@ -3512,6 +3512,7 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             items.push(("-".into(), String::new()));
             items.push(("New line layer".into(), String::new()));
             items.push((FILL_NEW.into(), String::new()));
+            items.push((LINES_NEW.into(), String::new()));
             items.push((TONE_NEW.into(), String::new()));
             if l.group != 0 && s.groups.iter().any(|g| g.id == l.group) {
                 items.push(("Leave group".into(), String::new()));
@@ -3620,6 +3621,8 @@ pub(crate) const TONE_NEW: &str = "New screentone layer";
 /// The Layers menu's fill layer items.
 const FILL_NEW: &str = "New fill layer…";
 const FILL_CHANGE: &str = "Change the fill…";
+/// The Layers menu's speed and focus lines item (the fill window, on Focus lines).
+pub(crate) const LINES_NEW: &str = "New speed lines…";
 
 /// The Layers menu's live copy item.
 const LIVE_COPY_ITEM: &str = "New live copy";
@@ -3768,6 +3771,13 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
         FILL_NEW => {
             let c = [s.colour[0], s.colour[1], s.colour[2]];
             s.dialogs.fill.show_new(c);
+        }
+        LINES_NEW => {
+            let c = [s.colour[0], s.colour[1], s.colour[2]];
+            let (w, h) = (s.view.doc_w as f32, s.view.doc_h as f32);
+            s.dialogs
+                .fill
+                .show_new_lines(crate::shell::engine::fill::FOCUS, c, w, h);
         }
         SHAPE_CHANGE => {
             if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {

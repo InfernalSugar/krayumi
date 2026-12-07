@@ -40,6 +40,7 @@ mod shape;
 pub use sel_stroke::EdgeAt;
 pub mod shift;
 pub mod smart;
+pub mod speed_lines;
 pub mod strands;
 pub mod style;
 mod text;

@@ -2606,6 +2606,7 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         Wait::TextLayer => s.layers[0].text = true,
         Wait::ShapeLayer => s.layers[0].shape = true,
         Wait::FillLayer => s.layers[0].fill = true,
+        Wait::SpeedLines => s.layers[0].speed_lines = true,
         Wait::LineLayer => s.layers[0].lines = true,
         Wait::Artboards(k) => {
             for _ in 0..k {

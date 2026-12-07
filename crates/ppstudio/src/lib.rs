@@ -184,7 +184,8 @@ pub struct Layer {
     /// its pixels from them; its drawings hold those pixels too
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lines: bool,
-    /// a fill layer: its fill (the app's JSON: a colour, gradient or pattern); its
+    /// a fill layer: its fill (the app's JSON: a colour, gradient, pattern, or speed or
+    /// focus lines); its
     /// drawings hold the fill's pixels too, so a reader that doesn't know fills shows them
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<String>,

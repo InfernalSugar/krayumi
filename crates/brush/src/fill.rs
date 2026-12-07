@@ -1,5 +1,5 @@
-//! Fill layers: a solid colour, a gradient or a pattern over the whole canvas, kept
-//! editable. The app describes the fill (`LayerProps::fill`, kept as given) and hands the
+//! Fill layers: a solid colour, a gradient, a pattern, or speed or focus lines
+//! ([`crate::speed_lines`]) over the whole canvas, kept editable. The app describes the fill (`LayerProps::fill`, kept as given) and hands the
 //! engine its numbers ([`Fill`]); the engine draws the layer's pixels from them. The
 //! layer has a mask, which tools paint on, so the fill can be shown in places only.
 //! Painting on its colour any other way turns it into a plain layer (undo brings the fill
@@ -9,6 +9,7 @@ use hokusai::TILE_SIZE;
 use hokusai::tile::empty_tile;
 
 use crate::layers::premul_fix15;
+use crate::speed_lines::{SpeedLines, lines_tiles};
 use crate::style::PatternKind;
 use crate::{Edit, Layer, LayerProps, Painter, Snapshot, TileKey, TileMap, UndoSurface};
 
@@ -32,6 +33,8 @@ pub enum Fill {
         colour: [f32; 3],
         back: Option<[f32; 3]>,
     },
+    /// speed or focus lines in `colour`, see-through between them
+    Lines { lines: SpeedLines, colour: [f32; 3] },
 }
 
 impl Fill {
@@ -70,12 +73,17 @@ impl Fill {
                     None => (colour, k),
                 }
             }
+            // (drawn as shapes: `fill_tiles`)
+            Fill::Lines { colour, .. } => (colour, 0.0),
         }
     }
 }
 
 /// The fill's tiles over a `w`×`h` canvas.
 pub fn fill_tiles(fill: &Fill, w: u32, h: u32) -> TileMap {
+    if let Fill::Lines { lines, colour } = fill {
+        return lines_tiles(lines, *colour, w, h);
+    }
     let ts = TILE_SIZE as i32;
     let (cols, rows) = ((w as i32 + ts - 1) / ts, (h as i32 + ts - 1) / ts);
     let (fw, fh) = (w as f32, h as f32);
@@ -446,5 +454,49 @@ mod tests {
         assert_eq!(px(&p, id, 3, 3), before);
         assert!(p.undo());
         assert_eq!(p.layers[p.index_of(id).unwrap()].props.fill, "red");
+    }
+
+    #[test]
+    fn speed_lines_are_drawn_again_as_they_change_and_rasterize_keeps_them() {
+        use crate::speed_lines::SpeedLines;
+        let tiles = |p: &Painter, id: u32| p.layers[p.index_of(id).unwrap()].colour().tiles.clone();
+        let mut p = Painter::new(300, 200);
+        let lines = SpeedLines {
+            centre: [150.0, 100.0],
+            rx: 50.0,
+            ry: 30.0,
+            count: 60,
+            width: 8.0,
+            ..Default::default()
+        };
+        let f = Fill::Lines {
+            lines,
+            colour: [0.0; 3],
+        };
+        let id = p.add_fill_layer("Focus", &f, "a");
+        // the layer is the lines as drawn on their own, see-through between them
+        assert_eq!(tiles(&p, id), fill_tiles(&f, 300, 200));
+        assert_eq!(px(&p, id, 150, 100)[3], 0, "the empty middle");
+        // a handle dragged: drawn again each move, kept as one step
+        let moved = |x: f32| Fill::Lines {
+            lines: SpeedLines {
+                centre: [x, 100.0],
+                ..lines
+            },
+            colour: [0.0; 3],
+        };
+        assert!(p.fill_preview(id, &moved(170.0), "b"));
+        assert!(p.fill_preview(id, &moved(190.0), "c"));
+        assert_eq!(tiles(&p, id), fill_tiles(&moved(190.0), 300, 200));
+        assert_ne!(tiles(&p, id), fill_tiles(&f, 300, 200));
+        assert!(p.fill_commit());
+        assert!(p.undo());
+        assert_eq!(tiles(&p, id), fill_tiles(&f, 300, 200));
+        assert!(p.redo());
+        // made plain pixels: exactly what was shown
+        let shown = tiles(&p, id);
+        assert!(p.rasterize_fill(id));
+        assert!(p.layers[p.index_of(id).unwrap()].props.fill.is_empty());
+        assert_eq!(tiles(&p, id), shown);
     }
 }

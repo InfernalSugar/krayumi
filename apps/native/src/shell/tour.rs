@@ -49,6 +49,8 @@ pub enum Wait {
     TextLayer,
     ShapeLayer,
     FillLayer,
+    /// a layer of speed or focus lines
+    SpeedLines,
     LineLayer,
     /// at least this many artboards
     Artboards(usize),
@@ -1377,6 +1379,13 @@ fn practice_layers() -> Vec<Step> {
             "Right-click a layer in the Layer tab › New screentone layer.",
         ),
         task(
+            "Focus lines",
+            "Add focus lines, then drag the handles on the canvas to move them onto your subject.",
+            Wait::SpeedLines,
+            "layers.speed-lines",
+            "Right-click a layer in the Layer tab › New speed lines….",
+        ),
+        task(
             "A mask",
             "Add a mask to a layer and hide part of it with black.",
             Wait::Masked,
@@ -2386,6 +2395,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::TextLayer => any(|l| l.text),
         Wait::ShapeLayer => any(|l| l.shape),
         Wait::FillLayer => any(|l| l.fill),
+        Wait::SpeedLines => any(|l| l.speed_lines),
         Wait::LineLayer => any(|l| l.lines),
         Wait::Artboards(n) => s.artboards.len() >= *n,
         Wait::Model(with) => s.paint3d.open && (!with || s.paint3d.source.is_some()),

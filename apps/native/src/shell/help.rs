@@ -296,6 +296,7 @@ pub const PANEL_MENU_ITEMS: &[(&str, &[&str])] = &[
             "Change the adjustment…",
             "Change the fill…",
             "New fill layer…",
+            "New speed lines…",
             "Change the shape…",
             "Export shapes as SVG…",
             "Convert to pixels",

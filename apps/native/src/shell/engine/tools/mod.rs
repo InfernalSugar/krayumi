@@ -350,6 +350,8 @@ pub struct ToolsUi {
     /// Edit Shape: the last snapped shape's handles (its corners, or a circle's middle and
     /// axes), to drag
     pub shape_handles: Vec<(f32, f32)>,
+    /// the active layer's speed or focus lines, for their handles (`engine::fill`)
+    pub lines: Option<crate::shell::engine::fill::FillSet>,
     /// Edit Shape: the last snapped shape itself (its bar offers its other forms)
     pub shape_now: Option<super::quickshape::EditShape>,
     /// the curve a snapped stroke was before the bar's Straight made it a line
@@ -387,6 +389,7 @@ impl Default for ToolsUi {
             outline: Vec::new(),
             stamp_view: Vec::new(),
             shape_handles: Vec::new(),
+            lines: None,
             shape_solid: false,
             shape_now: None,
             shape_kept: None,
@@ -1495,6 +1498,11 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                     }
                 }
             }
+        }
+        // speed or focus lines: the active layer's set, or a new layer with them
+        n if n.starts_with(super::fill::LINES_OP) => {
+            text_commit(e, s);
+            super::fill::act(e, s, &n[super::fill::LINES_OP.len()..]);
         }
         "Rasterize: no" => s.tooling.rasterize_ask = None,
         "Rasterize: yes" => {

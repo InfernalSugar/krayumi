@@ -116,6 +116,8 @@ pub struct Layer {
     pub lines: bool,
     /// a fill layer (a colour, gradient or pattern, kept editable)
     pub fill: bool,
+    /// a fill layer of speed or focus lines
+    pub speed_lines: bool,
     /// a smart layer (keeps the pixels it was made from: transforms don't blur it)
     pub smart: bool,
     /// a live copy of another layer
@@ -145,6 +147,7 @@ impl Default for Layer {
             text: false,
             lines: false,
             fill: false,
+            speed_lines: false,
             smart: false,
             live_copy: false,
             linked: false,

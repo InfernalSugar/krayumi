@@ -1,11 +1,12 @@
-//! The fill layer window (Layers menu → New fill layer… / Change the fill…): a colour, a
-//! gradient or a pattern over the whole canvas, shown on the canvas as it changes. Done
-//! keeps it as one undo step; Cancel puts it back (a new fill layer goes again).
+//! The fill layer window (Layers menu → New fill layer… / New speed lines… / Change the
+//! fill…): a colour, a gradient, a pattern, or speed or focus lines over the whole canvas,
+//! shown on the canvas as it changes. Done keeps it as one undo step; Cancel puts it back
+//! (a new fill layer goes again).
 //! (The engine makes, shows and keeps it: [`crate::shell::engine::fill::tick`].)
 
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
-use super::engine::fill::{FillSet, KINDS, PATTERNS};
+use super::engine::fill::{FOCUS, FillSet, KINDS, PATTERNS, SPEED, next_seed};
 use super::kit;
 use super::style_ui::{ROW, colour_row_named, slide};
 use crate::state::State;
@@ -48,9 +49,165 @@ impl FillWin {
             ..Default::default()
         };
     }
+
+    /// Open for a new speed lines (`kind` [`SPEED`]) or focus lines ([`FOCUS`]) layer in
+    /// colour `c` over a `w`×`h` canvas.
+    pub fn show_new_lines(&mut self, kind: usize, c: [f32; 3], w: f32, h: f32) {
+        *self = FillWin {
+            open: true,
+            set: FillSet::new_lines(kind, c, w, h),
+            ..Default::default()
+        };
+    }
 }
 
-const SIZE: (f32, f32) = (520.0, 560.0);
+const SIZE: (f32, f32) = (560.0, 560.0);
+/// Speed and focus lines have more settings.
+const LINES_SIZE: (f32, f32) = (560.0, 720.0);
+
+fn percent(v: f32) -> String {
+    format!("{}%", (v * 100.0).round())
+}
+
+fn count(v: f32) -> String {
+    format!("{}", v.round())
+}
+
+/// Speed or focus lines' settings (the handles on the canvas move them too).
+fn lines_settings(f: &mut Frame, y: &mut f32, top: Rect, set: &mut FillSet, now: [f32; 3]) {
+    colour_row_named(f, y, top, "fill/colour", "Colour", &mut set.colour, now);
+    let l = &mut set.lines;
+    let focus = set.kind == FOCUS;
+    if !focus {
+        slide(
+            f,
+            y,
+            top,
+            "fill/angle",
+            "Angle",
+            &mut l.angle,
+            0.0,
+            359.0,
+            deg,
+        );
+    }
+    let mut n = l.count as f32;
+    let most = if focus { 400.0 } else { 300.0 };
+    slide(f, y, top, "fill/count", "Lines", &mut n, 1.0, most, count);
+    l.count = n.round().max(1.0) as u32;
+    if focus {
+        slide(
+            f,
+            y,
+            top,
+            "fill/jitter",
+            "Uneven angles",
+            &mut l.angle_jitter,
+            0.0,
+            1.0,
+            percent,
+        );
+    } else {
+        slide(
+            f,
+            y,
+            top,
+            "fill/spacing",
+            "Uneven spacing",
+            &mut l.spacing_jitter,
+            0.0,
+            1.0,
+            percent,
+        );
+    }
+    slide(
+        f,
+        y,
+        top,
+        "fill/length",
+        "Uneven lengths",
+        &mut l.length_jitter,
+        0.0,
+        1.0,
+        percent,
+    );
+    slide(
+        f,
+        y,
+        top,
+        "fill/width",
+        "Width",
+        &mut l.width,
+        1.0,
+        100.0,
+        px,
+    );
+    slide(
+        f,
+        y,
+        top,
+        "fill/taper",
+        "Taper",
+        &mut l.taper,
+        0.0,
+        1.0,
+        percent,
+    );
+    let t = f.theme();
+    if focus {
+        let r = Rect::new(top.x, *y, top.w - 12.0, ROW);
+        kit::put_line(f, "Filled wedges", r.x, r.y + 12.0, 13.0, t.ink, 600, None);
+        kit::switch(
+            f,
+            "fill/filled",
+            Rect::new(r.right() - 48.0, r.y, 48.0, ROW),
+            &mut l.filled,
+        );
+        *y += ROW;
+        if !l.filled {
+            slide(
+                f,
+                y,
+                top,
+                "fill/edge",
+                "Outline",
+                &mut l.edge,
+                1.0,
+                20.0,
+                px,
+            );
+        }
+    }
+    let label = "New lines";
+    let bw = kit::pill_width(f, label);
+    if kit::pill(
+        f,
+        "fill/new-lines",
+        Rect::new(top.x, *y + 4.0, bw, 36.0),
+        label,
+        Kind::Ghost,
+        true,
+    ) {
+        l.seed = next_seed(l.seed);
+    }
+    let note = if focus {
+        "On the canvas: drag the middle handle to move them, the others to size and turn the empty middle."
+    } else {
+        "On the canvas: drag the handle to turn them."
+    };
+    let x = top.x + bw + 12.0;
+    kit::put_line(
+        f,
+        note,
+        x,
+        *y + 2.0,
+        12.0,
+        kit::subtle(),
+        500,
+        Some(top.right() - 12.0 - x),
+    );
+    *y += ROW;
+}
 
 fn px(v: f32) -> String {
     format!("{} px", v.round())
@@ -64,9 +221,11 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     let mut open = s.dialogs.fill.open;
     let mut was = s.dialogs.fill.was;
     let colour = [s.colour[0], s.colour[1], s.colour[2]];
+    let doc = (s.view.doc_w as f32, s.view.doc_h as f32);
     let mut done: Option<bool> = None;
     let w = &mut s.dialogs.fill;
-    let inner = kit::modal_content(win, SIZE);
+    let size = if w.set.lines_kind() { LINES_SIZE } else { SIZE };
+    let inner = kit::modal_content(win, size);
     let title = if w.name.is_empty() {
         "Fill layer".to_string()
     } else {
@@ -78,7 +237,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         &mut open,
         &mut was,
         win,
-        SIZE,
+        size,
         &title,
         |f| {
             let _ = f.alloc(0.0, inner.h);
@@ -93,10 +252,11 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 &KINDS,
                 &mut k,
             ) {
-                set.kind = k;
+                set.set_kind(k, doc.0, doc.1);
             }
             y += ROW + 8.0;
             match set.kind {
+                SPEED | FOCUS => lines_settings(f, &mut y, top, set, colour),
                 1 => {
                     colour_row_named(f, &mut y, top, "fill/from", "From", &mut set.colour, colour);
                     colour_row_named(f, &mut y, top, "fill/to", "To", &mut set.to, colour);
