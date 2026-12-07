@@ -129,6 +129,7 @@ pub fn set(s: &mut State, mask: Option<Mask>) {
     }
     if s.gamut.is_some() {
         s.settings.colour_wheel = true;
+        s.settings.colour_values = false;
     }
 }
 
@@ -146,16 +147,26 @@ pub fn turn(s: &mut State, deg: f32) {
 /// The Colour tab's first row: Square / Wheel, and the Mask menu. Returns its height.
 pub fn mode_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     let h = 32.0;
-    let cw = (w * 0.5).min(170.0);
-    let mut k = usize::from(s.settings.colour_wheel);
+    let cw = (w * 0.66).min(240.0);
+    let mut k = if s.settings.colour_values {
+        2
+    } else {
+        usize::from(s.settings.colour_wheel)
+    };
     if kit::choices(
         f,
         "panel/colour-mode",
         Rect::new(x, y, cw, h),
-        &["Square", "Wheel"],
+        &["Square", "Wheel", "Values"],
         &mut k,
     ) {
-        s.settings.colour_wheel = k == 1;
+        s.settings.colour_values = k == 2;
+        if k < 2 {
+            s.settings.colour_wheel = k == 1;
+        }
+        if k == 2 {
+            crate::shell::tour::did(s, "act:Colour values");
+        }
     }
     let label = match &s.gamut {
         Some(m) => format!("{} ▾", m.name),

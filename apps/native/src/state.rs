@@ -266,6 +266,10 @@ pub struct State {
     /// the tool whose size `brush_scale` is ("brush", "eraser" or "smudge")
     pub sized_for: &'static str,
     /// the second colour (a brush's colour dynamics blend to it; the Colour tab swaps it)
+    /// the colour before this one (X swaps back to it), and the colour as last settled
+    /// (a drag on a slider or the field settles when it's let go)
+    pub colour_before: [f32; 4],
+    pub colour_settled: [f32; 4],
     pub colour2: [f32; 4],
     /// the size, as a multiple of the brush's own (the current app's size: 1 = as the brush
     /// is made, ¼ to 64)
@@ -662,6 +666,8 @@ impl State {
             smudge_id: crate::shell::engine::brushes::DEFAULT_BRUSH.into(),
             sized_for: "brush",
             colour2: [1.0, 1.0, 1.0, 1.0],
+            colour_before: [1.0, 1.0, 1.0, 1.0],
+            colour_settled: hex(0x16161A),
             brush_scale: 1.0,
 
             panel_tab: [0; Workspace::ALL.len()],

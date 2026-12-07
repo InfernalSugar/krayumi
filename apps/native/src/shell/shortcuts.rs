@@ -107,6 +107,13 @@ pub const ACTIONS: &[Shortcut] = &[
         shift("i"),
     ),
     a("fill", "Fill", "Tools", "G", k("g")),
+    a(
+        "previous-colour",
+        "Swap to the previous colour",
+        "Brush",
+        "X",
+        k("x"),
+    ),
     a("lasso-fill", "Lasso fill", "Tools", "F", k("f")),
     a("smudge", "Smudge", "Tools", "S", k("s")),
     a("clone", "Clone / heal", "Tools", "J", k("j")),

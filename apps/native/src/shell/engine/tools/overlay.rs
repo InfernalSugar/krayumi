@@ -975,6 +975,10 @@ fn keys(f: &mut Frame, s: &mut State) {
     if f.take_ctrl_shift_key("i") {
         push(s, "Invert selection");
     }
+    // X: back to the colour before this one (again: forth)
+    if f.take_plain_key("x") {
+        crate::shell::colour_values::swap_previous(s);
+    }
     // Shift+I: a colour picked from anywhere on the screen
     if f.take_shift_key("i") {
         crate::shell::engine::pick_from_screen(s);

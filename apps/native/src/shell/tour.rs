@@ -1675,6 +1675,14 @@ fn practice_symmetry() -> Vec<Step> {
 fn practice_colour() -> Vec<Step> {
     vec![
         task(
+            "Colour by numbers",
+            "Open Values in the Colour tab, set a colour by number, then press X to swap back to the one before.",
+            Wait::Did(&["act:Previous colour", "key:previous-colour"]),
+            "colour.values",
+            "Values is beside Square and Wheel above the colour square. X swaps back.",
+        )
+        .in_ws(Workspace::Draw),
+        task(
             "Colours at hand",
             "Paint with two colours, then right-click the canvas and pick the first one again from the chips under the ring.",
             Wait::Did(&["ring:colour"]),

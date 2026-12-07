@@ -110,6 +110,11 @@ const ACTION_LOOKS: &[(&str, &str, &str)] = &[
         "M7 18c-3-1-4-4-3-7 2-5 10-7 14-4 3 2 2 6-2 8-3 1-6 1-7 0 M7 18l-1 3",
     ),
     (
+        "previous-colour",
+        "Last colour",
+        "M7 4 3 8l4 4 M3 8h12a5 5 0 0 1 0 10h-4 M17 20l4-4-4-4",
+    ),
+    (
         "smaller",
         "Smaller",
         "M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M10 12h4",
