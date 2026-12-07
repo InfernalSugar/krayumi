@@ -129,7 +129,7 @@ about = [
   "In most apps, changing a stroke you drew a while ago means undoing everything since. Here every stroke is kept with its points and brush, so the layer can be drawn again with one stroke changed and every later stroke exactly as you drew it.",
   "The Strokes side of the History tab lists the active layer's strokes, newest at the top, each with a small picture, its brush, size and opacity. Click one to pick it: the canvas marks it, and its card opens. A stroke picked on the canvas with Select line (Shift+V) opens the same card.",
   "Each change is one undo step; dragging a slider is one step too. Pressure makes the whole stroke lighter or firmer, always from the pressure it was drawn with, so you can go back to As drawn.",
-  "When other paint goes over strokes (a filter, a transform, liquify…), those strokes become plain pixels: they can't be drawn again exactly any more. The tab says how many. The rest stay editable, and undoing that paint makes them editable again.",
+  "When other paint goes over strokes (a filter, a distort or warp, liquify…), those strokes become plain pixels: they can't be drawn again exactly any more. The tab says how many. The rest stay editable, and undoing that paint makes them editable again.",
 ]
 how = [
   "Open the History tab in the panel and click Strokes at its top.",
@@ -145,11 +145,11 @@ uses = [
 ]
 notes = [
   "Strokes are kept editable as set in Settings › Editable strokes per layer (200 by default). With it off, strokes are plain pixels and can't be changed later.",
-  "Strokes painted over by a filter or transform become plain pixels. A fill goes under the strokes instead: they stay editable, and lines drawn again stay on top of the fill.",
+  "Strokes painted over by a filter, distort or warp become plain pixels. A fill goes under the strokes instead, and moving, scaling, turning or flipping takes them along: either way they stay editable.",
   "Washes, stamps and strokes in a blend mode are always plain pixels.",
 ]
 tips = [
-  "Keep line art on its own layer and colour on another: filters and transforms on the colour layer never make your lines plain pixels.",
+  "Keep line art on its own layer and colour on another: filters on the colour layer never make your lines plain pixels.",
 ]
 practice = "Draw three crossing strokes, then make the first one red from History › Strokes."
 related = [

@@ -212,11 +212,21 @@ fn deleting_an_old_stroke_leaves_the_others() {
     assert_eq!(s.tooling.past.picked, None);
 }
 
+/// The layer made lighter (Adjust the layer › Colour, applied): a filter over its strokes.
+fn filtered(e: &mut Engine, s: &mut State) {
+    act(e, s, super::adjust::OPEN);
+    if let Some(a) = s.adjust.as_mut() {
+        a.kind = 0;
+        a.brightness = 0.4;
+    }
+    act(e, s, super::adjust::APPLY);
+}
+
 #[test]
-fn a_flip_over_strokes_makes_them_plain_pixels_and_says_so() {
+fn a_filter_over_strokes_makes_them_plain_pixels_and_says_so() {
     let (mut e, mut s) = three();
-    // (a transform changes the strokes' own pixels: they can't stay editable)
-    act(&mut e, &mut s, "Flip horizontally");
+    // (a filter changes the strokes' own pixels: they can't stay editable)
+    filtered(&mut e, &mut s);
     let v = &s.tooling.past;
     let n = v.baked;
     assert!(n >= 1, "said: {n}");
@@ -279,7 +289,7 @@ fn recolouring_a_stroke_200_strokes_back_on_a_4k_layer_is_quick() {
 #[test]
 fn the_plain_pixels_note_stays_after_later_steps() {
     let (mut e, mut s) = three();
-    act(&mut e, &mut s, "Flip horizontally");
+    filtered(&mut e, &mut s);
     let n = s.tooling.past.baked;
     assert!(n >= 1);
     s.tool = Tool::Brush;
@@ -372,4 +382,56 @@ fn a_fill_goes_under_the_strokes_and_they_stay_editable() {
     s.colour = [1.0, 0.0, 0.0, 1.0];
     act(&mut e, &mut s, "Past: colour");
     assert!(px(&e, 200, 60)[1] > 150, "the fill kept");
+}
+
+#[test]
+fn moving_the_layer_takes_its_strokes_along_and_they_stay_editable() {
+    let (mut e, mut s) = three();
+    let layer = e.painter.active_layer();
+    let d = e.painter.layer_drawing(layer);
+    let before = lines_tool::strokes_of_drawing(&mut e, d);
+    // the whole layer moved 30 across, 20 down with the Transform tool
+    s.tool = Tool::Transform;
+    act(&mut e, &mut s, "Transform");
+    at(&mut e, &mut s, Phase::Down, (200.0, 150.0), 0);
+    at(&mut e, &mut s, Phase::Move, (215.0, 160.0), 10);
+    at(&mut e, &mut s, Phase::Move, (230.0, 170.0), 20);
+    at(&mut e, &mut s, Phase::Up, (230.0, 170.0), 30);
+    act(&mut e, &mut s, "Transform: commit");
+    s.tool = Tool::Brush;
+    e.tick(&mut s, Instant::now());
+    e.painter.flush();
+    // still three editable strokes, none made plain pixels, each moved by (30, 20)
+    assert_eq!(s.tooling.past.baked, 0, "none made plain pixels");
+    assert_eq!(s.tooling.past.rows.len(), 3);
+    let d = e.painter.layer_drawing(layer);
+    let after = lines_tool::strokes_of_drawing(&mut e, d);
+    assert_eq!(after.len(), 3);
+    for (a, b) in after.iter().zip(&before) {
+        assert_eq!(a.id, b.id);
+        assert!(
+            (a.pts[0] - b.pts[0] - 30.0).abs() < 0.5 && (a.pts[1] - b.pts[1] - 20.0).abs() < 0.5
+        );
+    }
+    // the picture moved: the long line now at y 170, nothing left at 150
+    assert!(px(&e, 250, 170)[3] > 200);
+    assert_eq!(px(&e, 250, 150)[3], 0);
+    // and they can still be changed: deleted, the line's gone, the others stay
+    let first = s.tooling.past.rows[0].id.clone();
+    act(&mut e, &mut s, &format!("Past: pick {first}"));
+    act(&mut e, &mut s, "Past: delete");
+    assert_eq!(px(&e, 250, 170)[3], 0);
+    assert!(
+        px(&e, 130, 100)[3] > 200,
+        "an upright line, moved, still there"
+    );
+    // undone twice: back where it was, all editable
+    e.apply(&mut s, &Action::Undo);
+    e.tick(&mut s, Instant::now());
+    e.apply(&mut s, &Action::Undo);
+    e.tick(&mut s, Instant::now());
+    e.painter.flush();
+    assert!(px(&e, 250, 150)[3] > 200, "the move undone");
+    assert_eq!(s.tooling.past.rows.len(), 3);
+    assert_eq!(lines_tool::strokes_of_drawing(&mut e, d), before);
 }

@@ -480,6 +480,27 @@ pub fn reshape_end(e: &mut Engine) {
 /// drawing, count, x, y…): the strokes there (and the older ones under them) become plain
 /// pixels, the others stay editable (the current app's `tainted`). Joins the last step.
 pub fn bake_tainted(e: &mut Engine, runs: &[i32]) {
+    for (d, keys) in parse_runs(runs) {
+        let before = strokes_of_drawing(e, d);
+        let start = g::strokes_on_keys(&before, &keys);
+        if start.is_empty() {
+            continue;
+        }
+        let Some((keep, baked)) = bake_some(e, d, &before, &start, &keys) else {
+            continue;
+        };
+        let count = baked.len();
+        let note = e.lines.edited(d, Some(before), keep);
+        if note != 0 && e.painter.push_note(note) {
+            e.painter.join_last_edits();
+            e.lines.baked.insert(note, (d, count, true));
+        }
+    }
+}
+
+/// The painter's tainted runs (`take_tainted`): each drawing and its tiles.
+fn parse_runs(runs: &[i32]) -> Vec<(u32, HashSet<(i32, i32)>)> {
+    let mut out = Vec::new();
     let mut at = 0;
     while at + 1 < runs.len() {
         let d = runs[at] as u32;
@@ -490,38 +511,181 @@ pub fn bake_tainted(e: &mut Engine, runs: &[i32]) {
             .map(|c| (c[0], c[1]))
             .collect();
         at += 2 + 2 * n;
-        let ids: Vec<u32> = e.painter.layers().iter().map(|l| l.id).collect();
-        let layer = ids
-            .into_iter()
-            .find(|&id| e.painter.layer_drawing(id) == d)
-            .unwrap_or(e.painter.active_layer());
-        let before = strokes_of_drawing(e, d);
-        let start = g::strokes_on_keys(&before, &keys);
-        if start.is_empty() {
-            continue;
+        out.push((d, keys));
+    }
+    out
+}
+
+/// The layer showing drawing `d` (the active one if none does).
+fn layer_showing(e: &Engine, d: u32) -> u32 {
+    e.painter
+        .layers()
+        .iter()
+        .map(|l| l.id)
+        .find(|&id| e.painter.layer_drawing(id) == d)
+        .unwrap_or(e.painter.active_layer())
+}
+
+/// Strokes `start` of drawing `d` (and those the plan takes with them) made plain pixels in
+/// its base: the strokes still editable and those baked; None if none were.
+fn bake_some(
+    e: &mut Engine,
+    d: u32,
+    before: &[LineStroke],
+    start: &[usize],
+    keys: &HashSet<(i32, i32)>,
+) -> Option<(Vec<LineStroke>, Vec<LineStroke>)> {
+    let layer = layer_showing(e, d);
+    // (a stroke that smudged paint now gone can't be replayed as it was)
+    let (keep, baked, replay, drop) = g::bake_plan(before, start, |s| {
+        brush_for(s).is_some() && !(s.smudge && g::stroke_tiles(s).iter().any(|t| keys.contains(t)))
+    });
+    if baked.is_empty() {
+        return None;
+    }
+    if !replay.is_empty() {
+        let all: Vec<i32> = replay.iter().chain(&drop).copied().collect();
+        if e.painter.base_begin(d, layer, &all) {
+            replay_into(&mut e.painter, &baked, &all, &mut e.tex_ids);
+            e.painter.lines_commit();
         }
-        // (a stroke that smudged paint now gone can't be replayed as it was)
-        let (keep, baked, replay, drop) = g::bake_plan(&before, &start, |s| {
-            brush_for(s).is_some()
-                && !(s.smudge && g::stroke_tiles(s).iter().any(|t| keys.contains(t)))
-        });
-        if baked.is_empty() {
-            continue;
-        }
-        if !replay.is_empty() {
-            let all: Vec<i32> = replay.iter().chain(&drop).copied().collect();
-            if e.painter.base_begin(d, layer, &all) {
-                replay_into(&mut e.painter, &baked, &all, &mut e.tex_ids);
-                e.painter.lines_commit();
+    }
+    if !drop.is_empty() {
+        e.painter.base_drop(d, &drop);
+    }
+    Some((keep, baked))
+}
+
+// ---- strokes following a transform ----
+
+/// The editable strokes a move, scale, turn or flip of `layer` takes along (their ids):
+/// every one, or with a selection those wholly inside it. None: the layer's strokes
+/// aren't kept editable (a line layer's go their own way), or there are none.
+pub fn strokes_following(e: &mut Engine, layer: u32) -> Option<HashSet<String>> {
+    if is_line_layer(e, layer) {
+        return None;
+    }
+    let d = e.painter.layer_drawing(layer);
+    if d == 0 || !e.lines.plain.contains(&d) || e.lines.tainted.contains(&d) {
+        return None;
+    }
+    let list = strokes_of_drawing(e, d);
+    if list.is_empty() {
+        return None;
+    }
+    let (w, h) = (e.painter.width() as i64, e.painter.height() as i64);
+    let sel = e
+        .painter
+        .has_selection()
+        .then(|| e.painter.selection_mask())
+        .filter(|m| m.len() == (w * h) as usize);
+    let inside = |st: &LineStroke| {
+        let Some(m) = &sel else { return true };
+        st.pts.chunks(krayumi_together::lines::STRIDE).all(|p| {
+            let (x, y) = (p[0].round() as i64, p[1].round() as i64);
+            x >= 0 && y >= 0 && x < w && y < h && m[(y * w + x) as usize] > 0
+        })
+    };
+    let ids: HashSet<String> = list
+        .iter()
+        .filter(|s| inside(s))
+        .map(|s| s.id.clone())
+        .collect();
+    (!ids.is_empty()).then_some(ids)
+}
+
+/// A move, scale, turn or flip by `m` was just kept on `layer` (the painter kept what it
+/// did: `xf_*`): the strokes `follow` move along and stay editable, drawn again where they
+/// land over the pixels that were under them, moved the same way; others it changed
+/// become plain pixels. All in the transform's undo step.
+pub fn follow_transform(e: &mut Engine, layer: u32, m: g::Affine, follow: &HashSet<String>) {
+    let d = e.painter.layer_drawing(layer);
+    let runs = parse_runs(&e.painter.take_tainted());
+    // other drawings the transform painted on: as any paint does
+    let mut keys = HashSet::new();
+    let mut others = Vec::new();
+    for (rd, k) in runs {
+        if rd == d {
+            keys.extend(k);
+        } else {
+            others.push(rd as i32);
+            others.push(k.len() as i32);
+            for (x, y) in k {
+                others.extend([x, y]);
             }
         }
-        if !drop.is_empty() {
-            e.painter.base_drop(d, &drop);
+    }
+    if !others.is_empty() {
+        bake_tainted(e, &others);
+    }
+    if d == 0 || e.painter.xf_drawing() != d {
+        // (nothing kept to follow: the strokes it painted on become plain pixels)
+        let mut back = vec![d as i32, keys.len() as i32];
+        for (x, y) in &keys {
+            back.extend([*x, *y]);
         }
-        let count = baked.len();
-        let note = e.lines.edited(d, Some(before), keep);
-        if note != 0 && e.painter.push_note(note) {
-            e.painter.join_last_edits();
+        bake_tainted(e, &back);
+        e.painter.xf_forget();
+        return;
+    }
+    let before = strokes_of_drawing(e, d);
+    // strokes the transform changed but didn't move whole: plain pixels
+    let start: Vec<usize> = g::strokes_on_keys(&before, &keys)
+        .into_iter()
+        .filter(|&i| !follow.contains(&before[i].id))
+        .collect();
+    let (keep, baked) = if start.is_empty() {
+        (before.clone(), Vec::new())
+    } else {
+        bake_some(e, d, &before, &start, &keys).unwrap_or((before.clone(), Vec::new()))
+    };
+    let (w, h) = (e.painter.width(), e.painter.height());
+    let moving: Vec<&LineStroke> = keep.iter().filter(|s| follow.contains(&s.id)).collect();
+    let after: Vec<LineStroke> = if moving.is_empty() {
+        keep.clone()
+    } else {
+        // the layer as it was without its editable strokes (but those just baked)…
+        if e.painter.xf_without_begin() {
+            let all: Vec<i32> = g::tiles_of(&baked.iter().map(g::bounds).collect::<Vec<_>>(), w, h);
+            replay_into(&mut e.painter, &baked, &all, &mut e.tex_ids);
+            e.painter.lines_commit();
+        }
+        // …moved as the transform moved it: under the strokes where they land
+        let after: Vec<LineStroke> = keep
+            .iter()
+            .map(|s| {
+                if follow.contains(&s.id) {
+                    g::transform(s, m)
+                } else {
+                    s.clone()
+                }
+            })
+            .collect();
+        let moved: Vec<g::Box4> = after
+            .iter()
+            .filter(|s| follow.contains(&s.id))
+            .map(g::bounds)
+            .collect();
+        let tiles = g::smudge_area(&after, g::tiles_of(&moved, w, h), w, h);
+        e.painter.xf_base(&tiles);
+        if !tiles.is_empty() && e.painter.lines_begin(layer, &tiles) {
+            replay_into(&mut e.painter, &after, &tiles, &mut e.tex_ids);
+            e.painter.lines_commit();
+            if e.painter.lines_push() {
+                e.painter.join_last_edits();
+            }
+        }
+        after
+    };
+    e.painter.xf_forget();
+    if after == before {
+        return;
+    }
+    let count = baked.len();
+    let note = e.lines.edited(d, Some(before), after);
+    if note != 0 && e.painter.push_note(note) {
+        e.painter.join_last_edits();
+        if count > 0 {
             e.lines.baked.insert(note, (d, count, true));
         }
     }

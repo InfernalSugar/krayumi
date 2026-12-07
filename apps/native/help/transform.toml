@@ -184,7 +184,7 @@ where = [
 ]
 about = [
   "Making a picture bigger in most apps stretches its pixels, so lines go soft. Krayumi remembers every stroke you paint, so it can paint them all again at the new size instead, with each brush scaled up: a drawing made at 1080p can become 4K or 8K and stay sharp, like vector art but with real brushes.",
-  "Anything that wasn't painted as strokes is stretched like a picture: imported images, and strokes that a filter or a transform turned into plain pixels (a fill doesn't: it goes under the strokes, and they still redraw). The window lists every layer and says which will be drawn again and which will be stretched, and why. Text, fill and shape layers are drawn again by themselves.",
+  "Anything that wasn't painted as strokes is stretched like a picture: imported images, and strokes that a filter, a distort or a warp turned into plain pixels (a fill doesn't: it goes under the strokes; a move, scale, turn or flip takes them along; either way they still redraw). The window lists every layer and says which will be drawn again and which will be stretched, and why. Text, fill and shape layers are drawn again by themselves.",
   "Every frame of every layer changes, the guides and cameras move with the drawing, and the whole thing is one undo step.",
 ]
 how = [
