@@ -75,6 +75,11 @@
 			"id": "studio-stamps",
 			"name": "Stamps",
 			"pack": true
+		},
+		{
+			"id": "studio-manga",
+			"name": "Manga & anime",
+			"pack": true
 		}
 	],
 	"brushes": [
@@ -782,6 +787,97 @@
 				"tip": "tip-stamp-butterfly",
 				"stamp": true
 			}
+		},
+		{
+			"id": "studio-manga-eye-oval",
+			"name": "Eye shine oval",
+			"author": "Krayumi",
+			"category": "studio-manga",
+			"pack": "studio-manga",
+			"preview": false,
+			"texture": {
+				"tip": "studio-manga-eye-oval",
+				"stamp": true
+			}
+		},
+		{
+			"id": "studio-manga-eye-crescent",
+			"name": "Eye shine crescent",
+			"author": "Krayumi",
+			"category": "studio-manga",
+			"pack": "studio-manga",
+			"preview": false,
+			"texture": {
+				"tip": "studio-manga-eye-crescent",
+				"stamp": true
+			}
+		},
+		{
+			"id": "studio-manga-eye-dots",
+			"name": "Eye shine dots",
+			"author": "Krayumi",
+			"category": "studio-manga",
+			"pack": "studio-manga",
+			"preview": false,
+			"texture": {
+				"tip": "studio-manga-eye-dots",
+				"stamp": true
+			}
+		},
+		{
+			"id": "studio-manga-twinkle-star",
+			"name": "Twinkle star",
+			"author": "Krayumi",
+			"category": "studio-manga",
+			"pack": "studio-manga",
+			"preview": false,
+			"texture": {
+				"tip": "studio-manga-twinkle-star",
+				"stamp": true
+			}
+		},
+		{
+			"id": "studio-manga-cross-glint",
+			"name": "Cross glint",
+			"author": "Krayumi",
+			"category": "studio-manga",
+			"pack": "studio-manga",
+			"preview": false,
+			"texture": {
+				"tip": "studio-manga-cross-glint",
+				"stamp": true
+			}
+		},
+		{
+			"id": "studio-manga-flare-rings",
+			"name": "Flare rings",
+			"author": "Krayumi",
+			"category": "studio-manga",
+			"pack": "studio-manga",
+			"preview": false,
+			"texture": {
+				"tip": "studio-manga-flare-rings",
+				"stamp": true
+			}
+		},
+		{
+			"id": "studio-manga-sparkle-scatter",
+			"name": "Sparkle scatter",
+			"author": "Krayumi",
+			"category": "studio-manga",
+			"pack": "studio-manga",
+			"preview": false,
+			"texture": {
+				"tip": "studio-manga-sparkle"
+			}
+		},
+		{
+			"id": "studio-manga-tone-scrape",
+			"name": "Tone scrape",
+			"author": "Krayumi",
+			"category": "studio-manga",
+			"pack": "studio-manga",
+			"preview": false
 		},
 		{
 			"id": "classic-blend-paint",
@@ -2955,6 +3051,12 @@
 			"name": "Stamps",
 			"description": "Sixteen everyday stamps: tap to place, drag to size and turn.",
 			"brushes": 16
+		},
+		{
+			"id": "studio-manga",
+			"name": "Manga & anime",
+			"description": "Eye shines, twinkles, a sparkle scatter and a tone scrape for manga and anime.",
+			"brushes": 8
 		}
 	]
 }

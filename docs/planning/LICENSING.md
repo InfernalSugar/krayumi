@@ -51,7 +51,7 @@ shipped).
 **Brush library** (`tools/brush-pack/library`): the same rules. Every brush is a CC0 MyPaint
 brush with new settings. Every picture it uses is either drawn from maths in its pack's file
 or one of the credited picture textures above. No letters, logos, characters or brand names.
-- The **Studio sets** (50 brushes in 6 sets, `packs/studio.ts`, pictures in
+- The **Studio sets** (58 brushes in 7 sets, `packs/studio.ts`, pictures in
   `apps/web/static/brushes/gen/`) are free and open source like the rest of the app.
 - The **brush packs** (1,449 brushes in 39 packs) are Krayumi's own and **not open source**:
   their recipes live in a private repo (`krayumi-brush-packs`, all rights reserved), cloned

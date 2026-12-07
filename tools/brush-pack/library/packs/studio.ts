@@ -1,9 +1,11 @@
 /**
  * The Studio sets (the first 50 library brushes, merged in #374): watercolour washes,
- * gouache, dry media, lettering, shaders and stamps. Their ids (`studio-…`) predate the
- * `<pack>-<name>` rule and stay as they are, so saved settings keep working.
+ * gouache, dry media, lettering, shaders and stamps; and Manga & anime (#659). Their ids
+ * (`studio-…`) predate the `<pack>-<name>` rule and stay as they are, so saved settings
+ * keep working.
  */
-import type { BrushDef, PackDef, Setting } from '../recipes.ts';
+import { brush, stamp as recipeStamp, type BrushDef, type PackDef, type Setting } from '../recipes.ts';
+import { MANGA_PICTURES } from '../stamps-manga.ts';
 
 type Curve = [number, number][];
 
@@ -18,7 +20,8 @@ export const STUDIO_CATEGORIES: [string, string][] = [
 	['studio-dry', 'Charcoal, pastel & crayon'],
 	['studio-lettering', 'Lettering'],
 	['studio-texture', 'Texture & shading'],
-	['studio-stamps', 'Stamps']
+	['studio-stamps', 'Stamps'],
+	['studio-manga', 'Manga & anime']
 ];
 
 const press = (...pts: Curve) => ({ pressure: pts });
@@ -79,6 +82,65 @@ function stamp(id: string, name: string): StudioBrush {
 		},
 		texture: { tip: `tip-stamp-${id}`, stamp: true }
 	};
+}
+
+/**
+ * Manga & anime (#659): the brushes that need neither tapers (#583) nor glaze (#586).
+ * (No school pen: an even ink line is already here, as the Animation set's Tone line,
+ * deevad's Liner and Monoline, and every version tried came out their twin.)
+ * (A function: STUDIO_BRUSHES below is built when this module loads.)
+ */
+function MANGA_BRUSHES(): StudioBrush[] {
+	const P = 'studio-manga';
+	const pic = (name: string, slug: string, description: string): StudioBrush => ({
+		...recipeStamp(P, slug, name, `${P}-${slug}`, 24, description),
+		category: P
+	});
+	return [
+		pic('Eye shine oval', 'eye-oval', 'The big tilted highlight in an anime eye: tap it on in white over the iris.'),
+		pic(
+			'Eye shine crescent',
+			'eye-crescent',
+			'A thin crescent of light reflected low in the iris; drag to turn it to the eye’s curve.'
+		),
+		pic('Eye shine dots', 'eye-dots', 'One round shine with a few smaller ones beside it, for bright, wet-looking eyes.'),
+		pic('Twinkle star', 'twinkle-star', 'A tall, slender four-pointed twinkle for glints on eyes, metal and stars in the sky.'),
+		pic('Cross glint', 'cross-glint', 'A lens glint of long hairline rays and a bright dot, for shine on glass and chrome.'),
+		pic('Flare rings', 'flare-rings', 'A hot spot in thin rings, like light caught in a lens: for magic, sunlight and sparkle.'),
+		{
+			...brush({
+				pack: P,
+				slug: 'sparkle-scatter',
+				name: 'Sparkle scatter',
+				description:
+					'Sparkles of every size scattered along the stroke: for shining eyes, magic and starry backdrops.',
+				size: 7,
+				hardness: 1,
+				spacing: 0.6,
+				scatter: 2.6,
+				sizeRandom: 0.8,
+				texture: { tip: `${P}-sparkle` }
+			}),
+			category: P
+		},
+		{
+			...brush({
+				pack: P,
+				slug: 'tone-scrape',
+				name: 'Tone scrape',
+				description:
+					'A hard, flat blade that scrapes screentone and ink away cleanly: for highlights cut out of tone.',
+				size: 5,
+				sizePressure: 0.6,
+				hardness: 1,
+				ratio: 2.4,
+				angle: 40,
+				smoothing: 0.6,
+				eraser: true
+			}),
+			category: P
+		}
+	];
 }
 
 export const STUDIO_BRUSHES: StudioBrush[] = [
@@ -656,7 +718,10 @@ export const STUDIO_BRUSHES: StudioBrush[] = [
 	stamp('bubble', 'Bubble'),
 	stamp('paw', 'Paw print'),
 	stamp('snowflake', 'Snowflake'),
-	stamp('butterfly', 'Butterfly')
+	stamp('butterfly', 'Butterfly'),
+
+	// ---- manga & anime (#659; its pictures: stamps-manga.ts) ----
+	...MANGA_BRUSHES()
 ];
 
 const ABOUT: Record<string, string> = {
@@ -665,12 +730,15 @@ const ABOUT: Record<string, string> = {
 	'studio-dry': 'Charcoal, pastel, crayon and graphite that catch the paper’s grain.',
 	'studio-lettering': 'Monoline, brush lettering, chisel and pointed nibs for hand lettering.',
 	'studio-texture': 'Grainy and noisy shaders, screentones, hatching, spray, spatter and stipple.',
-	'studio-stamps': 'Sixteen everyday stamps: tap to place, drag to size and turn.'
+	'studio-stamps': 'Sixteen everyday stamps: tap to place, drag to size and turn.',
+	'studio-manga':
+		'Eye shines, twinkles, a sparkle scatter and a tone scrape for manga and anime.'
 };
 
 export const PACKS: PackDef[] = STUDIO_CATEGORIES.map(([id, name]) => ({
 	id,
 	name,
 	description: ABOUT[id],
-	brushes: STUDIO_BRUSHES.filter((b) => b.category === id).map(({ category: _, ...b }) => b)
+	brushes: STUDIO_BRUSHES.filter((b) => b.category === id).map(({ category: _, ...b }) => b),
+	...(id === 'studio-manga' ? { textures: MANGA_PICTURES } : {})
 }));

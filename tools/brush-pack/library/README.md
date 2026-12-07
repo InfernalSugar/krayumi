@@ -5,7 +5,7 @@ draws any pictures they need from maths. `build.mjs` turns the packs into the ap
 files, and `qa.mjs` draws every brush with the real paint engine and checks it against the
 budgets.
 
-- **Free:** the six Studio sets, `packs/studio.ts` (50 brushes), open source with the app.
+- **Free:** the seven Studio sets, `packs/studio.ts` (58 brushes), open source with the app.
 - **Private:** the brush packs (1,449 brushes in 39 packs), part of the subscription. They
   live in their own private repo, cloned here as `private/` (git-ignored); each pack is
   `private/packs/<id>.ts` and `private/packs/index.ts` gives their order. They build into

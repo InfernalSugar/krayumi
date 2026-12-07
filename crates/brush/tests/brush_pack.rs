@@ -52,9 +52,9 @@ fn every_brush_in_the_pack_loads_and_paints() {
     };
     assert_eq!(
         count,
-        362 + private,
+        370 + private,
         "expected the 312 free brushes (the mypaint-brushes v2.0.2 pack, Hair strands, the \
-         Animation set, Aotz, Dirty and Concept Design), the 50 Studio-set brushes and, where \
+         Animation set, Aotz, Dirty and Concept Design), the 58 Studio-set brushes and, where \
          they are built, the 1,449 of the private packs"
     );
     // Smudge/blend/eraser brushes leave nothing on a blank canvas; the rest must paint.
