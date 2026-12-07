@@ -23,6 +23,7 @@ pub mod colorize_ui;
 pub mod compose_ui;
 pub mod comps_ui;
 pub mod creator;
+pub mod creator_advanced;
 pub mod demo;
 pub mod devices_ui;
 pub mod dialog;

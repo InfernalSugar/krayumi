@@ -881,7 +881,10 @@ fn imports_read_and_draw_as_in_the_current_app() {
                     ));
                 }
                 // kept as My brushes, then drawn
-                let kept = brushes::import::keep(list.clone());
+                let kept: Vec<_> = brushes::import::keep(list.clone())
+                    .into_iter()
+                    .map(|(c, _)| c)
+                    .collect();
                 for (i, ((b, k), w)) in list.iter().zip(&kept).zip(want).enumerate() {
                     if k.name != w["name"].as_str().unwrap() {
                         problems.push(format!(
@@ -944,7 +947,8 @@ fn imports_read_and_draw_as_in_the_current_app() {
         })
         .collect();
     paths.sort();
-    let (added, errors) = brushes::import::import_files(&paths);
+    let r = brushes::import::import_files(&paths);
+    let (added, errors) = (r.added, r.errors);
     let note = brushes::import::note(added.len(), &errors);
     let r = serde_json::json!({"files": rows, "problems": problems, "importFiles": {
         "added": added.len(), "errors": errors, "note": note}});

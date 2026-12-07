@@ -2,8 +2,9 @@
 //! A category (Favourites, Recent, My brushes, then the library's eleven) and a search over
 //! every brush (name or author); a grid of the brushes, each a stroke drawn with it
 //! ([`preview`]: drawn off the window's thread, kept), a star to keep it in Favourites, a
-//! right-click menu (favourite, duplicate into My brushes; mine also rename and delete);
-//! Import brushes… (`.myb`, `.abr`, `.brush`, `.brushset`, a picture); then the size (¼× to
+//! right-click menu (favourite, duplicate into My brushes, combine two into a dual brush, reset,
+//! your own sets; mine also rename and delete); Import brushes… (`.myb`, `.abr`, `.brush`,
+//! `.brushset`, `.gbr`, `.vbr`, `.kpp`, `.bundle`, a set file, a picture); then the size (¼× to
 //! Settings' largest, shown in pixels), the opacity and the tool's steady lines.
 //!
 //! Only the pictures of brushes on screen are asked for, so opening the tab draws a dozen,
@@ -39,7 +40,7 @@ const PIC: f32 = 56.0;
 const TILE_GAP: f32 = 6.0;
 
 /// An import running off the window's thread: its answer once done.
-type Importing = Arc<Mutex<Option<(Vec<mine::Custom>, Vec<String>)>>>;
+type Importing = Arc<Mutex<Option<br::import::Imports>>>;
 
 /// The picker's own state.
 #[derive(Debug, Clone, Default)]
@@ -62,6 +63,10 @@ pub struct Picker {
     /// the file dialog asked, an import reading
     asked: Option<Arc<Mutex<Asked>>>,
     importing: Option<Importing>,
+    /// a brush picked to combine with the next one picked (a dual brush)
+    pub combining: Option<String>,
+    /// a set being exported: where to (the file dialog), and the file
+    export_asked: Option<(Arc<Mutex<Asked>>, Vec<u8>)>,
     /// where each tile was drawn this pass (tests aim at them)
     #[cfg(test)]
     pub hits: Vec<(String, Rect)>,
@@ -112,8 +117,37 @@ pub(crate) fn in_kind(s: &State, kind: &str) -> Vec<String> {
             .cloned()
             .collect(),
         "mine" => mine::list().into_iter().map(|b| b.id).collect(),
+        c if c.starts_with("set:") => set_of(s, c)
+            .map(|set| {
+                set.brushes
+                    .iter()
+                    .filter(|id| br::exists(id))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default(),
         c => br::in_category(c).map(|b| b.id.to_string()).collect(),
     }
+}
+
+/// The set a category ("set:2") is, if it's one.
+fn set_of<'a>(s: &'a State, kind: &str) -> Option<&'a br::sets::BrushSet> {
+    let i: usize = kind.strip_prefix("set:")?.parse().ok()?;
+    s.settings.brush_sets.get(i)
+}
+
+/// A set's place, if the category open is one.
+fn open_set(s: &State) -> Option<usize> {
+    let k = &s.panel.picker.category;
+    k.strip_prefix("set:")?
+        .parse::<usize>()
+        .ok()
+        .filter(|&i| i < s.settings.brush_sets.len())
+}
+
+/// A set as its menus name it.
+fn set_label(name: &str) -> String {
+    format!("◆ {name}")
 }
 
 /// The category to open on: Favourites if there are any, else the picked brush's.
@@ -130,11 +164,12 @@ fn first_category(s: &State) -> String {
         .to_string()
 }
 
-fn category_name(c: &str) -> String {
+fn category_name(s: &State, c: &str) -> String {
     match c {
         "favourites" => "Favourites".into(),
         "recent" => "Recent".into(),
         "mine" => "My brushes".into(),
+        c if c.starts_with("set:") => set_of(s, c).map_or_else(|| "Set".into(), |x| x.name.clone()),
         c => br::CATEGORIES
             .iter()
             .find(|x| x.0 == c)
@@ -151,6 +186,7 @@ pub fn library(f: &mut Frame, body: Rect, grid_bottom: f32, s: &mut State) {
         s.panel.picker.category = first_category(s);
     }
     poll_import(s);
+    poll_export(s);
     let h = 36.0;
     // the category: a button opening its menu
     let cw = 118.0;
@@ -159,7 +195,7 @@ pub fn library(f: &mut Frame, body: Rect, grid_bottom: f32, s: &mut State) {
     let label = if searching {
         "Every category".to_string()
     } else {
-        category_name(&s.panel.picker.category)
+        category_name(s, &s.panel.picker.category)
     };
     let res = f.interact(id("panel/brush-category-button"), cr);
     f.put(
@@ -331,16 +367,35 @@ fn category_menu(f: &mut Frame, s: &mut State) {
                 String::new()
             },
         );
+        // your own sets, a new one, and what can be done to the one open
+        for set in &s.settings.brush_sets {
+            m.item(&set_label(&set.name), &set.brushes.len().to_string());
+        }
+        m.item(NEW_SET, "");
+        if open_set(s).is_some() {
+            m.item(RENAME_SET, "");
+            m.item(EXPORT_SET, "");
+            m.danger(DELETE_SET, "");
+        }
         m.separator();
         for (c, name) in br::CATEGORIES {
             m.item(name, &br::in_category(c).count().to_string());
         }
     });
     if let Some(p) = picked {
+        if set_action(s, &p) {
+            return;
+        }
         s.panel.picker.category = match p.as_str() {
             "Favourites" => "favourites".into(),
             "Recent" => "recent".into(),
             "My brushes" => "mine".into(),
+            name if name.starts_with("◆ ") => s
+                .settings
+                .brush_sets
+                .iter()
+                .position(|x| set_label(&x.name) == name)
+                .map_or_else(|| s.panel.picker.category.clone(), |i| format!("set:{i}")),
             name => br::CATEGORIES
                 .iter()
                 .find(|c| c.1 == name)
@@ -500,7 +555,12 @@ fn grid_of(f: &mut Frame, area: Rect, s: &mut State) {
         br::toggle_favourite(s, &b);
     }
     if let Some(b) = pick {
-        br::pick(s, &b);
+        match s.panel.picker.combining.take() {
+            // (combining: the brush picked runs along the first; the first again stops)
+            Some(first) if first != b => combine(s, &first, &b),
+            Some(_) => s.panel.picker.note.clear(),
+            None => br::pick(s, &b),
+        }
     }
     if let Some((b, (x, y))) = menu {
         s.panel.picker.menu_for = b;
@@ -515,22 +575,173 @@ fn grid_of(f: &mut Frame, area: Rect, s: &mut State) {
 }
 
 /// The brush menu's items for brush `bid`.
-pub fn menu_items(s: &State, bid: &str) -> Vec<&'static str> {
-    let mut items = vec![if br::is_favourite(s, bid) {
-        "Remove from favourites"
-    } else {
-        "Add to favourites"
-    }];
-    items.push(if br::is_custom(bid) {
-        "Edit…"
-    } else {
-        "Adjust and save as mine…"
-    });
-    items.push("Duplicate");
+pub fn menu_items(s: &State, bid: &str) -> Vec<String> {
+    let mut items: Vec<String> = vec![
+        if br::is_favourite(s, bid) {
+            "Remove from favourites"
+        } else {
+            "Add to favourites"
+        }
+        .into(),
+    ];
+    items.push(
+        if br::is_custom(bid) {
+            "Edit…"
+        } else {
+            "Adjust and save as mine…"
+        }
+        .into(),
+    );
+    items.push("Duplicate".into());
+    items.push(COMBINE.into());
+    items.push(RESET.into());
+    // your sets: into one it isn't in; in the set open, its place and out of it
+    let open = open_set(s);
+    for (i, set) in s.settings.brush_sets.iter().enumerate() {
+        if Some(i) != open && !set.brushes.iter().any(|b| b == bid) {
+            items.push(format!("Add to {}", set_label(&set.name)));
+        }
+    }
+    if open.is_some() {
+        items.extend([
+            MOVE_EARLIER.into(),
+            MOVE_LATER.into(),
+            REMOVE_FROM_SET.into(),
+        ]);
+    }
     if br::is_custom(bid) {
-        items.extend(["Rename…", "-", "Delete"]);
+        items.extend(["Rename…".into(), "-".into(), "Delete".into()]);
     }
     items
+}
+
+const COMBINE: &str = "Combine with…";
+const RESET: &str = "Reset to how it came";
+const MOVE_EARLIER: &str = "Move earlier in the set";
+const MOVE_LATER: &str = "Move later in the set";
+const REMOVE_FROM_SET: &str = "Remove from this set";
+const NEW_SET: &str = "New set";
+const RENAME_SET: &str = "Rename this set…";
+const EXPORT_SET: &str = "Export this set…";
+const DELETE_SET: &str = "Delete this set";
+
+/// The category menu's set actions (a new set, the open one renamed, exported, deleted).
+/// Whether `item` was one.
+fn set_action(s: &mut State, item: &str) -> bool {
+    match item {
+        NEW_SET => {
+            let set = br::sets::new_set(&s.settings.brush_sets, "My set");
+            s.settings.brush_sets.push(set);
+            let i = s.settings.brush_sets.len() - 1;
+            s.panel.picker.category = format!("set:{i}");
+            s.panel.picker.query.clear();
+            s.panel.picker.note =
+                "A new set: right-click a brush and pick Add to it to put the brush in.".into();
+            crate::shell::tour::did(s, format!("act:{NEW_SET}"));
+        }
+        RENAME_SET => {
+            if let Some(i) = open_set(s) {
+                s.panel.picker.draft = s.settings.brush_sets[i].name.clone();
+                s.panel.picker.renaming = Some(format!("set:{i}"));
+                s.panel.picker.focus = true;
+            }
+        }
+        EXPORT_SET => {
+            if let Some(i) = open_set(s) {
+                let set = &s.settings.brush_sets[i];
+                let bytes = br::sets::export(set, &s.settings);
+                let a = dialog::ask(Ask {
+                    title: "Export the brush set".into(),
+                    save: true,
+                    name: Some(format!("{}.{}", set.name, br::sets::EXTENSION)),
+                    filters: vec![(
+                        "Brush sets".into(),
+                        vec![format!("*.{}", br::sets::EXTENSION)],
+                    )],
+                });
+                s.panel.picker.export_asked = Some((Arc::new(Mutex::new(a)), bytes));
+            }
+        }
+        DELETE_SET => {
+            if let Some(i) = open_set(s) {
+                s.settings.brush_sets.remove(i);
+                s.panel.picker.category = "mine".into();
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// A set exported: written where the file dialog said.
+fn poll_export(s: &mut State) {
+    let answer = s
+        .panel
+        .picker
+        .export_asked
+        .as_ref()
+        .and_then(|(a, _)| a.lock().ok().and_then(|a| a.answer()));
+    let Some(answer) = answer else { return };
+    let Some((_, bytes)) = s.panel.picker.export_asked.take() else {
+        return;
+    };
+    if let Some(mut path) = answer {
+        if path.extension().is_none_or(|e| e != br::sets::EXTENSION) {
+            path.set_extension(br::sets::EXTENSION);
+        }
+        s.panel.picker.note = match std::fs::write(&path, bytes) {
+            Ok(()) => format!(
+                "Exported the set to {}: Import… brings it in on another computer.",
+                path.file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+            ),
+            Err(e) => format!("Couldn't export the set: {e}"),
+        };
+    }
+}
+
+/// Two brushes combined: a copy of `first` (in My brushes) with `second` as its dual
+/// brush, picked.
+fn combine(s: &mut State, first: &str, second: &str) {
+    let Some(c) = mine::duplicate(first) else {
+        return;
+    };
+    let mut t = br::texture(first);
+    t.dual_brush = Some(br::DualBrush {
+        id: second.to_string(),
+        ..br::DualBrush::default()
+    });
+    mine::set_texture_of(&c.id, Some(t));
+    let name: String = format!("{} + {}", br::name(first), br::name(second))
+        .chars()
+        .take(40)
+        .collect();
+    mine::rename(&c.id, &name);
+    br::pick(s, &c.id);
+    s.panel.picker.category = "mine".into();
+    s.panel.picker.query.clear();
+    s.panel.picker.note = format!(
+        "Made “{name}”: {} along the stroke with {} (Second brush in its creator changes how).",
+        br::name(first),
+        br::name(second)
+    );
+}
+
+/// A brush back as it came: its own size, taper and glaze let go; a library brush's texture
+/// changes, one of My brushes' setting changes.
+fn reset(s: &mut State, bid: &str) {
+    s.settings.brush_sizes.remove(bid);
+    s.settings.brush_tapers.remove(bid);
+    s.settings.brush_glazes.remove(bid);
+    if br::is_custom(bid) {
+        if let Some(mut c) = mine::get(bid) {
+            c.tweaks.clear();
+            mine::save(c);
+        }
+    } else {
+        mine::set_texture_of(bid, None);
+    }
+    s.panel.picker.note = format!("“{}” is back as it came.", br::name(bid));
 }
 
 /// The brush menu, when open.
@@ -543,7 +754,7 @@ pub fn brush_menu(f: &mut Frame, s: &mut State) {
     let picked = f.menu(BRUSH_MENU, |m| {
         m.head(&br::name(&bid));
         for it in &items {
-            match *it {
+            match it.as_str() {
                 "-" => m.separator(),
                 "Delete" => {
                     m.danger(it, "");
@@ -570,6 +781,42 @@ pub fn brush_menu(f: &mut Frame, s: &mut State) {
 pub fn menu_picked(s: &mut State, bid: &str, item: &str) {
     match item {
         "Add to favourites" | "Remove from favourites" => br::toggle_favourite(s, bid),
+        COMBINE => {
+            s.panel.picker.combining = Some(bid.to_string());
+            s.panel.picker.note = format!(
+                "Now pick the brush to run along with “{}” (pick it again to stop).",
+                br::name(bid)
+            );
+        }
+        RESET => reset(s, bid),
+        MOVE_EARLIER | MOVE_LATER | REMOVE_FROM_SET => {
+            if let Some(i) = open_set(s) {
+                let set = &mut s.settings.brush_sets[i].brushes;
+                if let Some(at) = set.iter().position(|b| b == bid) {
+                    match item {
+                        MOVE_EARLIER if at > 0 => set.swap(at, at - 1),
+                        MOVE_LATER if at + 1 < set.len() => set.swap(at, at + 1),
+                        REMOVE_FROM_SET => {
+                            set.remove(at);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        it if it.starts_with("Add to ◆ ") => {
+            let label = &it["Add to ".len()..];
+            if let Some(set) = s
+                .settings
+                .brush_sets
+                .iter_mut()
+                .find(|x| set_label(&x.name) == label)
+                && !set.brushes.iter().any(|b| b == bid)
+            {
+                set.brushes.push(bid.to_string());
+                s.panel.picker.note = format!("Added “{}” to {}.", br::name(bid), set.name);
+            }
+        }
         "Edit…" | "Adjust and save as mine…" => {
             s.panel.picker.creator = Some(crate::shell::creator::Creator::new(Some(bid)));
         }
@@ -673,7 +920,19 @@ fn rename(f: &mut Frame, s: &mut State, bid: &str, r: Rect) -> f32 {
         f.unfocus();
         let keep = done || !f.escaped();
         if keep && !draft.trim().is_empty() {
-            mine::rename(bid, &draft);
+            match bid
+                .strip_prefix("set:")
+                .and_then(|i| i.parse::<usize>().ok())
+            {
+                Some(i) => {
+                    if let Some(set) = s.settings.brush_sets.get_mut(i) {
+                        set.name = draft.trim().chars().take(40).collect();
+                    }
+                }
+                None => {
+                    mine::rename(bid, &draft);
+                }
+            }
         }
         s.panel.picker.renaming = None;
     } else {
@@ -740,17 +999,107 @@ fn poll_import(s: &mut State) {
         .importing
         .as_ref()
         .and_then(|i| i.lock().ok().and_then(|mut i| i.take()));
-    if let Some((added, errors)) = done {
+    if let Some(r) = done {
         s.panel.picker.importing = None;
-        s.panel.picker.note = br::import::note(added.len(), &errors);
-        if let Some(first) = added.first() {
+        s.panel.picker.note = br::import::note(r.added.len(), &r.errors);
+        // (each one's taper and glaze, kept in Settings)
+        br::import::keep_extras(&mut s.settings, &r.added);
+        // the sets it brought: kept, the last one shown
+        let mut shown_set = None;
+        for (name, ids) in r.sets {
+            let mut set = br::sets::new_set(&s.settings.brush_sets, &name);
+            set.brushes = ids;
+            s.panel.picker.note = format!("{} Added the set “{}”.", s.panel.picker.note, set.name)
+                .trim()
+                .to_string();
+            s.settings.brush_sets.push(set);
+            shown_set = Some(s.settings.brush_sets.len() - 1);
+        }
+        let first =
+            r.added.first().map(|(c, _)| c.id.clone()).or_else(|| {
+                shown_set.and_then(|i| s.settings.brush_sets[i].brushes.first().cloned())
+            });
+        if let Some(first) = first {
             // (imported brushes paint with the Brush)
             if s.tool == Tool::Eraser {
                 s.tool = Tool::Brush;
             }
-            br::pick(s, &first.id);
-            s.panel.picker.category = "mine".into();
+            br::pick(s, &first);
+            s.panel.picker.category = match shown_set {
+                Some(i) => format!("set:{i}"),
+                None => "mine".into(),
+            };
             s.panel.picker.query.clear();
         }
+    }
+}
+
+#[cfg(test)]
+mod set_tests {
+    use super::*;
+
+    /// S18-T20: a set made, brushes put in it, moved and taken out; two brushes combined
+    /// into a dual brush; a brush reset to how it came.
+    #[test]
+    fn sets_combine_and_reset() {
+        let home =
+            crate::paths::test_root().join(format!("bsets-{:?}", std::thread::current().id()));
+        let _ = std::fs::remove_dir_all(&home);
+        crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(home));
+        let mut s = State::demo();
+        assert!(set_action(&mut s, NEW_SET));
+        assert_eq!(s.settings.brush_sets[0].name, "My set");
+        assert_eq!(s.panel.picker.category, "set:0");
+        // from another category: put two brushes in it
+        s.panel.picker.category = "pencils".into();
+        for b in ["deevad-2b-pencil", "deevad-4h-pencil"] {
+            let items = menu_items(&s, b);
+            let add = items
+                .iter()
+                .find(|i| i.starts_with("Add to ◆"))
+                .unwrap()
+                .clone();
+            menu_picked(&mut s, b, &add);
+        }
+        s.panel.picker.category = "set:0".into();
+        assert_eq!(
+            in_kind(&s, "set:0"),
+            ["deevad-2b-pencil", "deevad-4h-pencil"]
+        );
+        assert_eq!(category_name(&s, "set:0"), "My set");
+        menu_picked(&mut s, "deevad-4h-pencil", MOVE_EARLIER);
+        assert_eq!(
+            in_kind(&s, "set:0"),
+            ["deevad-4h-pencil", "deevad-2b-pencil"]
+        );
+        menu_picked(&mut s, "deevad-2b-pencil", REMOVE_FROM_SET);
+        assert_eq!(in_kind(&s, "set:0"), ["deevad-4h-pencil"]);
+        // combine: a dual brush in My brushes
+        menu_picked(&mut s, "deevad-liner", COMBINE);
+        assert_eq!(s.panel.picker.combining.as_deref(), Some("deevad-liner"));
+        let first = s.panel.picker.combining.take().unwrap();
+        combine(&mut s, &first, "studio-spatter");
+        let made = s.brush_id.clone();
+        assert!(br::is_custom(&made));
+        assert_eq!(br::name(&made), "Liner + Paint spatter");
+        assert_eq!(
+            br::texture(&made).dual_brush.map(|d| d.id),
+            Some("studio-spatter".to_string())
+        );
+        // reset: its taper, glaze and setting changes let go
+        s.settings.brush_tapers.insert(made.clone(), 30.0);
+        s.settings.brush_glazes.insert(made.clone());
+        let mut c = mine::get(&made).unwrap();
+        c.tweaks.insert("hardness".into(), 0.2.into());
+        mine::save(c);
+        reset(&mut s, &made);
+        assert!(!s.settings.brush_tapers.contains_key(&made));
+        assert!(!s.settings.brush_glazes.contains(&made));
+        assert!(mine::get(&made).unwrap().tweaks.is_empty());
+        // deleting the set
+        s.panel.picker.category = "set:0".into();
+        assert!(set_action(&mut s, DELETE_SET));
+        assert!(s.settings.brush_sets.is_empty());
+        crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
     }
 }

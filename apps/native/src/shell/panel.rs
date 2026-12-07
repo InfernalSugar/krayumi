@@ -487,7 +487,7 @@ fn footer(f: &mut Frame, body: Rect, text: &str) -> f32 {
 
 /// A list in `area`, `content_h(width)` tall: drawn as is when it fits, in a scroll area
 /// when not. `draw` gets the list's rectangle (moved by the scroll).
-fn list(
+pub(crate) fn list(
     f: &mut Frame,
     name: &str,
     area: Rect,
@@ -5131,8 +5131,15 @@ mod tests {
         let items = crate::shell::brushes_ui::menu_items(&h.s, "deevad-4h-pencil");
         assert_eq!(
             items,
-            ["Add to favourites", "Adjust and save as mine…", "Duplicate"]
+            [
+                "Add to favourites",
+                "Adjust and save as mine…",
+                "Duplicate",
+                "Combine with…",
+                "Reset to how it came"
+            ]
         );
+        let items: Vec<&str> = items.iter().map(String::as_str).collect();
         h.click_at(mx + 30.0, entry_y(my, &items, "Add to favourites"));
         assert!(!h.ui.overlay_open(), "picking closed it");
         assert_eq!(h.s.settings.favourite_brushes, ["deevad-4h-pencil"]);

@@ -53,7 +53,7 @@ where = [
 about = [
   "Every brush is a set of settings. The Brush creator shows them in groups: Shape (size, size wobble, the tip from round to flat, tip angle, soft or hard edge), Stroke (smoothing, scatter, spacing and more), Pressure and speed (what pressing harder and drawing faster change), Colour, and the brush's textures: a grain that shows through the stroke, and a picture tip.",
   "A sample stroke is drawn again every time you change a setting, and a small test canvas lets you try the brush by hand before saving. Nothing changes in your brushes until you click Save: then it's kept in My brushes.",
-  "You can also bring brushes in from other apps: Import… in the Brushes tab reads Procreate brushes (.brush, .brushset), Photoshop brushes (.abr) and MyPaint brushes (.myb), and pictures to use as brush tips.",
+  "You can also bring brushes in from other apps: Import… in the Brushes tab reads Procreate brushes (.brush, .brushset), Photoshop brushes (.abr), MyPaint brushes (.myb), GIMP brushes (.gbr, .vbr), Krita presets and bundles (.kpp, .bundle), and pictures to use as brush tips. Brushes keep their settings where Krayumi has a match: size, spacing, StreamLine, pressure and speed, taper, glaze, grain, wet mix, scattering and jitter.",
 ]
 how = [
   "In the Brushes tab, pick a brush and click Edit… to change it, or click New to start one.",
@@ -404,3 +404,93 @@ keywords = [
   "water",
   "runs out",
 ]
+
+[[feature]]
+id = "brush.advanced"
+title = "Advanced brush settings"
+area = "brushes"
+summary = "The brush creator's Advanced page has every setting the brush engine has, and lets you shape how pressure, speed, tilt, pen twist and more change each one."
+where = [
+  "window:Brush creator",
+  "panel:Brushes",
+]
+about = [
+  "The simple pages cover what most brushes need. Advanced lists every setting, in groups (Shape, Stroke path, Stabilisation, Rendering, Colour, Wet mix, Inputs), each with a slider for its base value. ⤳ shows how many inputs already change it.",
+  "Click a setting to open its curves. Pick an input (Pressure, Fine speed, Random, Lean, Pen twist… More… shows them all), then shape its curve: drag a point, click to add one, drag one off the graph to take it away. Across is the input, up is how much it changes the setting.",
+  "A setting changed here is marked • and wins over the simple sliders. Reset gives it back to them; No curve takes away the input's curve. Try it out on the pad, then save to My brushes.",
+]
+how = [
+  "Open the brush creator (Edit… or New in the Brushes tab) and go to Advanced.",
+  "Click a setting (Size, say), then pick an input (Pressure).",
+  "Drag the curve's points, draw on the try-out pad, and save the brush.",
+]
+uses = [
+  "Fine-tuning an imported or bundled brush exactly.",
+  "Brushes whose spacing, scatter or colour follow speed, tilt or twist.",
+]
+notes = [
+  "Back to the brush's own name (at the foot of the creator) puts every setting back as the brush came.",
+]
+tips = [
+  "Most brushes only need Pressure and Fine speed curves; start there.",
+]
+demo = "brush"
+practice = "In the brush creator's Advanced page, give a setting a pressure curve, then draw on the try-out pad."
+related = [
+  "brush.creator",
+  "brush.dynamics",
+]
+keywords = [
+  "advanced",
+  "settings",
+  "curve",
+  "dynamics",
+  "mypaint",
+  "input",
+]
+
+[[feature]]
+id = "brush.sets"
+title = "Brush sets"
+area = "brushes"
+summary = "Make sets of your own brushes in any order, take them to another computer as a file, combine two brushes into one, and put a brush back as it came."
+where = [
+  "panel:Brushes",
+]
+about = [
+  "Open the category menu in the Brushes tab (the button left of the search) and pick New set. Your sets show in that menu with a ◆. Right-click any brush and pick Add to ◆ your set to put it in; in the set, right-click a brush to move it earlier or later, or take it out.",
+  "With a set open, the category menu can rename it, export it (a .krayumibrushes file) or delete it. Import… brings a set file in on another computer: My brushes in it come with their settings, pictures, taper and glaze; library brushes come by name.",
+  "Combine with… makes a dual brush: right-click a brush, pick Combine with…, then pick the second brush. The new brush in My brushes runs the second along every stroke (change how on its creator's Second brush page).",
+  "Reset to how it came lets go of everything you changed for a brush: its own size, taper and glaze, and (for one of My brushes) its setting changes.",
+]
+how = [
+  "Open the category menu in the Brushes tab and pick New set.",
+  "Right-click a brush and pick Add to ◆ My set.",
+  "With the set open, pick Export this set… in the category menu to save it as a file.",
+]
+uses = [
+  "Your go-to inking, sketching and painting brushes together.",
+  "Taking your brushes to another computer, or sharing them.",
+]
+notes = [
+  "Deleting a set keeps its brushes: it's only the set that goes.",
+]
+tips = [
+  "Put your favourite brushes for one job (inking a comic, say) in a set of their own.",
+]
+demo = "brush"
+practice = "Make a brush set, then put a brush in it."
+related = [
+  "brush.creator",
+  "brush.dual",
+]
+keywords = [
+  "brush set",
+  "set",
+  "export",
+  "share",
+  "combine",
+  "reset",
+  "library",
+]
+

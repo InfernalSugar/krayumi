@@ -33,6 +33,7 @@ Never commit API keys. Use `.env` locally (git-ignored) and GitHub Actions secre
 | What | Source | Licence |
 |---|---|---|
 | Brush engine | [hokusai](https://github.com/reearth/hokusai) 0.3, a pure-Rust port of [libmypaint](https://github.com/mypaint/libmypaint) | MIT OR Apache-2.0 |
+| Brush file readers (`apps/native/src/shell/engine/brushes/{plist,keyed,abr_desc}.rs`; the `.brush` keys in `procreate.rs`) | Ported from [ProCraft](https://github.com/bearcraft-studios/procraft) (© 2026 ArtCraft Team and the ProCraft contributors); each file keeps its notice | MIT OR Apache-2.0 |
 | Brush pack (196 `.myb` brushes + preview images in `apps/web/static/brushes/`) | [mypaint-brushes](https://github.com/mypaint/mypaint-brushes) v2.0.2 | CC0-1.0 (per the pack's `Licenses.dep5`). Artists: the MyPaint team, David Revoy, Brien Dieterle, Guillaume Loussarévian, Ramón Miranda, Marcelo “Tanda” Cerviño |
 
 The pack's build scripts are GPL-2+ and are **not** vendored. Regenerate the brush folder with
