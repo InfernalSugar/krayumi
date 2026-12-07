@@ -311,6 +311,12 @@ pub enum Back {
     Set(Vec<(f32, f32)>),
 }
 
+/// Whether `x` is one of stroke `id`'s 3D form's other strokes (`<id>.3d`, `<id>.3d2`…).
+pub fn is_back_of(x: &str, id: &str) -> bool {
+    x.strip_prefix(&back_id(id))
+        .is_some_and(|rest| rest.is_empty() || rest.chars().all(|c| c.is_ascii_digit()))
+}
+
 /// The id of stroke `id`'s 3D back.
 pub fn back_id(id: &str) -> String {
     format!("{id}.3d")
@@ -440,7 +446,50 @@ fn reshape_now(e: &mut Engine, layer: u32, id: &str, shape: &g_shape::EditShape,
             None => along(path),
         }
     };
+    // a 3D form: the edges you'd see of it, the first drawn by the shape's own stroke, the
+    // others by strokes after it (`<id>.3d`, `<id>.3d2`…), any it had before gone
+    if shape.solid().is_some() {
+        let lines = super::super::solid::paths(shape);
+        let mut next: Vec<LineStroke> = Vec::with_capacity(list.len() + lines.len());
+        for x in list {
+            if is_back_of(&x.id, id) {
+                continue;
+            }
+            if x.id != id {
+                next.push(x);
+                continue;
+            }
+            let mut n = x.clone();
+            n.pts = lines.first().map(|l| along(l)).unwrap_or_default();
+            n.shape = Some(shape.clone());
+            let template = n.clone();
+            next.push(n);
+            for (k, l) in lines.iter().enumerate().skip(1) {
+                let mut b = template.clone();
+                b.id = if k == 1 {
+                    back_id(id)
+                } else {
+                    format!("{}{k}", back_id(id))
+                };
+                b.pts = along(l);
+                b.shape = None;
+                b.link = None;
+                b.clip = Vec::new();
+                b.dabs = None;
+                b.span = None;
+                next.push(b);
+            }
+        }
+        preview(e, layer, next, None);
+        return;
+    }
+    // (made flat, or no 3D form: a 3D form's extra strokes go; its first, `<id>.3d`, as
+    // `back` says)
     let bid = back_id(id);
+    let list: Vec<LineStroke> = list
+        .into_iter()
+        .filter(|x| x.id == bid || !is_back_of(&x.id, id) || matches!(back, Back::Keep))
+        .collect();
     let mut next: Vec<LineStroke> = Vec::with_capacity(list.len() + 1);
     let mut placed = false;
     for x in list {
@@ -1136,7 +1185,11 @@ pub fn point_handles(e: &mut Engine, s: &State) -> Option<(String, Vec<usize>, V
     let sel = selected(e, s);
     let [one] = sel.as_slice() else { return None };
     if let Some(shape) = &one.shape {
-        return Some((one.id.clone(), Vec::new(), g_shape::handles(shape)));
+        return Some((
+            one.id.clone(),
+            Vec::new(),
+            super::super::solid::handles(shape),
+        ));
     }
     let hs = g::handles(one, 24);
     let pts = hs
@@ -1512,11 +1565,12 @@ fn moved(e: &mut Engine, s: &mut State, layer: u32, at: g::Pt, shift: bool) {
             shape,
             depth,
         } => {
-            let next = g_shape::move_handle(&shape, h, at, shift);
-            // (a 3D form's back follows its front, as deep as it was)
+            // (a 3D form's: its handles on its face, its depth last; drawn from it whole)
+            let next = super::super::solid::move_handle(&shape, h, at, shift);
+            // (an older 3D form's back, kept with no turn: follows its front, as deep)
             let back = match depth {
-                Some(d) => Back::Set(g_shape::solid_back(&next, d)),
-                None => Back::Keep,
+                Some(d) if next.solid().is_none() => Back::Set(g_shape::solid_back(&next, d)),
+                _ => Back::Keep,
             };
             reshape_live(e, layer, &id, &next, back);
             e.tools.lines.drag = Some(LineDrag::Shape {

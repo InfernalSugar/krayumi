@@ -586,6 +586,7 @@ fn oval_shape(oval: Oval, from: f32, sweep: f32) -> EditShape {
         pressure: 1.0,
         start: start as f64,
         sweep: sweep as f64,
+        solid: None,
     }
 }
 
@@ -852,6 +853,7 @@ fn poly(pts: Vec<Pt>, closed: bool, smooth: bool, rect: bool) -> EditShape {
         pressure: 1.0,
         smooth,
         rect,
+        solid: None,
     }
 }
 
@@ -1581,6 +1583,7 @@ pub fn ellipse_mapped(s: &EditShape, f: impl Fn(Pt) -> Pt) -> EditShape {
         pressure,
         start,
         sweep,
+        solid,
     } = s
     else {
         return s.clone();
@@ -1600,6 +1603,7 @@ pub fn ellipse_mapped(s: &EditShape, f: impl Fn(Pt) -> Pt) -> EditShape {
         pressure: *pressure,
         start: ns as f64,
         sweep: nw as f64,
+        solid: *solid,
     }
 }
 
@@ -2266,7 +2270,7 @@ pub fn bar_choices(
         }
     }
     // its 3D form (Box, Pyramid, Cylinder, Prism), and Flat to go back
-    if let Some(name) = solid_name(s) {
+    if let Some(name) = super::solid::name(s) {
         if solid {
             v.push(("Flat", "Shape: flat", false));
         }
@@ -2289,6 +2293,7 @@ pub fn as_line(s: &EditShape) -> Option<EditShape> {
             smooth: false,
             pressure: *pressure,
             rect: false,
+            solid: None,
         }),
         EditShape::Poly {
             pts,
@@ -2301,6 +2306,7 @@ pub fn as_line(s: &EditShape) -> Option<EditShape> {
             smooth: false,
             pressure: *pressure,
             rect: false,
+            solid: None,
         }),
         _ => None,
     }
@@ -2336,6 +2342,7 @@ pub fn loosen(s: &EditShape, kept: Option<&EditShape>) -> Option<EditShape> {
         circle,
         start,
         sweep,
+        solid,
     } = *s
     {
         // (an ellipse already: only its circle mark goes)
@@ -2361,6 +2368,7 @@ pub fn loosen(s: &EditShape, kept: Option<&EditShape>) -> Option<EditShape> {
             pressure,
             start,
             sweep,
+            solid,
         });
     }
     let EditShape::Poly { pts, closed, .. } = s else {
@@ -2678,6 +2686,7 @@ mod tests {
             smooth: false,
             pressure: 0.5,
             rect: closed && p.len() == 4,
+            solid: None,
         };
         // a stretched hexagon, a lopsided star, a rectangle, a triangle, a line
         let mut hex = regular(6, 100.0, None);
@@ -2745,6 +2754,7 @@ mod tests {
                 smooth: false,
                 pressure: 0.5,
                 rect: false,
+                solid: None,
             });
             let h = handles(&s)[0];
             let moved = move_handle(&s, 0, (h.0 + 40.0, h.1 - 30.0), false);
@@ -2761,6 +2771,7 @@ mod tests {
             smooth: false,
             pressure: 0.5,
             rect: false,
+            solid: None,
         };
         let rect = poly(&[(0.0, 0.0), (200.0, 0.0), (200.0, 100.0), (0.0, 100.0)]);
         assert_eq!(solid_name(&rect), Some("Box"));
@@ -2795,6 +2806,7 @@ mod tests {
             pressure: 0.5,
             start: 0.0,
             sweep: std::f64::consts::TAU,
+            solid: None,
         };
         assert_eq!(solid_name(&e), Some("Cylinder"));
         let d = solid_depth(&e);
@@ -2818,6 +2830,7 @@ mod tests {
                 smooth: false,
                 pressure: 0.5,
                 rect: false,
+                solid: None,
             }),
             None
         );
@@ -2842,6 +2855,7 @@ mod tests {
             pressure: 0.5,
             start: 0.0,
             sweep: std::f64::consts::TAU,
+            solid: None,
         };
         // Circle, then the circle moved; Ellipse: the drawn proportions and turn, where it is
         let EditShape::Ellipse { a, b, .. } = perfect(&drawn) else {
@@ -2856,6 +2870,7 @@ mod tests {
             pressure: 0.5,
             start: 0.0,
             sweep: std::f64::consts::TAU,
+            solid: None,
         };
         let Some(EditShape::Ellipse {
             c,
@@ -2882,6 +2897,7 @@ mod tests {
             pressure: 0.5,
             start: 0.0,
             sweep: std::f64::consts::TAU,
+            solid: None,
         };
         let Some(EditShape::Ellipse { a, b, circle, .. }) = loosen(&round, None) else {
             panic!("an ellipse")
@@ -2903,6 +2919,7 @@ mod tests {
             smooth: false,
             pressure: 0.5,
             rect: true,
+            solid: None,
         };
         // corner 2 dragged out: the opposite corner (0) stays, still a rectangle
         let EditShape::Poly { pts, .. } = move_handle(&rect, 2, (260.0, 150.0), false) else {
@@ -2929,6 +2946,7 @@ mod tests {
             smooth: false,
             pressure: 0.5,
             rect: false,
+            solid: None,
         });
         let EditShape::Poly { pts, .. } = move_handle(&tri, 0, (-80.0, -60.0), false) else {
             panic!()
@@ -2952,6 +2970,7 @@ mod tests {
             smooth: false,
             pressure: 0.5,
             rect: false,
+            solid: None,
         };
         let pv = pivot(&line);
         assert_eq!(pv, (0.0, 0.0));
@@ -2979,6 +2998,7 @@ mod tests {
             pressure: 0.5,
             start: 0.0,
             sweep: std::f64::consts::TAU,
+            solid: None,
         };
         let t = transform(&e, pivot(&e), 2.0, 0.5);
         let EditShape::Ellipse { c, a, b, theta, .. } = t else {
@@ -3709,6 +3729,7 @@ mod tests {
                 pressure: 0.5,
                 start: 0.0,
                 sweep: std::f64::consts::TAU,
+                solid: None,
             };
             let before = handles(&shape);
             for index in 1..=4 {
@@ -3843,6 +3864,7 @@ mod tests {
             smooth: false,
             pressure: 0.5,
             rect: true,
+            solid: None,
         };
         let h = handles(&rect);
         assert_eq!(h.len(), 8);
@@ -3862,6 +3884,7 @@ mod tests {
             smooth: false,
             pressure: 0.5,
             rect: false,
+            solid: None,
         };
         let EditShape::Poly { pts, .. } = move_handle(&tri, 3, (100.0, -20.0), false) else {
             panic!()

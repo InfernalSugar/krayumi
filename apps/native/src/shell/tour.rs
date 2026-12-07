@@ -1207,6 +1207,13 @@ fn practice_drawing() -> Vec<Step> {
             "Keep the pen on the canvas at the end of the stroke; the Edit shape bar shows at the top.",
         ),
         task(
+            "Turn a box in 3D",
+            "Snap a rectangle, make it a Box, tap Move, then drag across the box to turn it round.",
+            Wait::Did(&["act:Shape: solid", "act:Shape: edit"]),
+            "drawing.quickshape",
+            "Box is on the Edit shape bar; with Move on, a drag on the box turns it, off it moves it.",
+        ),
+        task(
             "Move a snapped shape",
             "Snap a circle, tap Move on the bar, then drag it somewhere else and turn it by its outline.",
             Wait::Did(&["act:Shape: edit"]),
