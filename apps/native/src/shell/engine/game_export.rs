@@ -705,4 +705,52 @@ mod tests {
             s.game_export.note
         );
     }
+
+    /// Writes sample exports for the engines themselves to open (CI's game export check):
+    /// `KRAYUMI_GAME_OUT=dir cargo test -p krayumi-native writes_samples -- --ignored`.
+    #[test]
+    #[ignore]
+    fn writes_samples_for_the_engines() {
+        use std::time::Instant;
+        let out =
+            std::path::PathBuf::from(std::env::var("KRAYUMI_GAME_OUT").expect("KRAYUMI_GAME_OUT"));
+        std::fs::create_dir_all(&out).unwrap();
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        let mut e = Engine::new(96, 64);
+        e.tick(&mut s, Instant::now());
+        let li = s.sheet.tracks.iter().position(|t| t.kind == 'C').unwrap();
+        let ds: Vec<u32> = s.sheet.tracks[li]
+            .cels
+            .iter()
+            .map(|c| c.drawing)
+            .filter(|d| *d != 0)
+            .collect();
+        for (k, d) in ds.iter().enumerate() {
+            let mut px = vec![0u8; 96 * 64 * 4];
+            for y in 20..30 {
+                for x in (10 + k * 8)..(20 + k * 8).min(96) {
+                    let i = (y * 96 + x) * 4;
+                    px[i..i + 4].copy_from_slice(&[200, 40, 40, 255]);
+                }
+            }
+            crate::shell::engine::frames::load_drawings(&mut e, &[*d]);
+            e.painter.put_drawing(*d, &px);
+        }
+        s.game_export.scale = 2;
+        for t in 0..3 {
+            write(&mut e, &mut s, t, &out, "hero").unwrap();
+        }
+        let sheet = render(&mut e, &s, 2).unwrap();
+        let names: Vec<String> = sheet
+            .anims
+            .iter()
+            .map(|a| format!("{} {}", a.name, a.frames.len()))
+            .collect();
+        std::fs::write(
+            out.join("expected.txt"),
+            format!("{} {}\n{}\n", sheet.fw, sheet.fh, names.join("\n")),
+        )
+        .unwrap();
+    }
 }

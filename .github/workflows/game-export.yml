@@ -1,0 +1,63 @@
+name: Game export check
+
+# Krayumi's exports opened in the engines themselves: the Godot export in Godot 4
+# (headless), the Rive export in Rive's own web runtime. Unity needs a licence to run, so
+# its files are checked by the unit tests only.
+on:
+  pull_request:
+    paths:
+      - "apps/native/src/shell/engine/game_export.rs"
+      - "apps/native/src/shell/engine/rive.rs"
+      - "apps/native/src/shell/engine/lottie.rs"
+      - "tools/godot/**"
+      - "tools/rive/**"
+      - ".github/workflows/game-export.yml"
+  push:
+    branches: [dev]
+    paths:
+      - "apps/native/src/shell/engine/game_export.rs"
+      - "apps/native/src/shell/engine/rive.rs"
+      - "tools/godot/**"
+      - "tools/rive/**"
+
+concurrency:
+  group: game-export-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  godot:
+    name: Godot opens the export
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Sample exports (the app's own code)
+        run: KRAYUMI_GAME_OUT="$RUNNER_TEMP/game" cargo test -p krayumi-native --lib writes_samples_for_the_engines -- --ignored --nocapture
+      - name: Godot 4.3 (official build)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          echo "GODOT=$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64" >> "$GITHUB_ENV"
+      - name: Opened in Godot
+        run: tools/godot/check.sh "$RUNNER_TEMP/game"
+
+  rive:
+    name: Rive's runtime opens the export
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Rive's web runtime
+        run: |
+          mkdir -p "$RUNNER_TEMP/rive"
+          cp tools/rive/check.mjs "$RUNNER_TEMP/rive/"
+          cd "$RUNNER_TEMP/rive" && npm init -y >/dev/null && npm install --ignore-scripts --no-audit --no-fund @rive-app/canvas-advanced@2.57.1
+      - name: Opened in Rive
+        run: KRAYUMI_RIVE_CHECK="$RUNNER_TEMP/rive" cargo test -p krayumi-native --lib rives_runtime_reads_it -- --ignored --nocapture
