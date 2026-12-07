@@ -19,6 +19,11 @@ const NAMES: &[(&str, Role, &str)] = &[
     ("panel/size", Role::Slider, "Brush size"),
     ("panel/opacity", Role::Slider, "Brush opacity"),
     (
+        "panel/colour2",
+        Role::Button,
+        "Second colour: swap it with the colour you paint with",
+    ),
+    (
         "panel/taper",
         Role::Slider,
         "Brush taper: pointed stroke ends",

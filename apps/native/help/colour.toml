@@ -461,3 +461,42 @@ keywords = [
   "kubelka munk",
   "mixing colours",
 ]
+
+[[feature]]
+id = "colour.second"
+title = "The second colour"
+area = "colour"
+summary = "A second colour waits beside the one you paint with: click it to swap the two. Brushes with colour dynamics blend to it as you press harder or lean the pen."
+where = [
+  "panel:Colour",
+]
+about = [
+  "In the Colour tab, the small swatch beside the colour you paint with is the second colour. Click it and the two swap places, so you can go back and forth between two colours with one click.",
+  "Some brushes blend to the second colour as you press harder or lean the pen over (set in the brush creator: Press harder → second colour, Lean the pen → second colour). Light strokes come out in your colour and hard ones in the second, with every mix in between.",
+]
+how = [
+  "Pick a colour to paint with.",
+  "Click the small swatch beside it: the two swap, and the one you had becomes the second colour.",
+  "Pick another colour; click the small swatch again to swap back.",
+]
+uses = [
+  "Going back and forth between a light and a shadow colour.",
+  "Brushes that shade from one colour to another with pressure: foliage, skin, fire.",
+]
+notes = [
+  "The second colour is kept with the project's other settings while it's open.",
+]
+tips = [
+  "Keep a shadow colour as the second colour and swap to it while you shade.",
+]
+practice = "Swap to the second colour and back with the small swatch in the Colour tab."
+related = [
+  "colour.palettes",
+  "brush.dynamics",
+]
+keywords = [
+  "second colour",
+  "secondary",
+  "swap",
+  "two colours",
+]

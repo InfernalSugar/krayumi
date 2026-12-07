@@ -82,6 +82,8 @@ impl Lines {
         if drawing == 0 || r.stroke.pts.is_empty() {
             return 0;
         }
+        let mut r = r;
+        plain_feel(&mut r.stroke);
         // (a drawing edited here: the stroke joins its list)
         if let Some(list) = self.store.get(&drawing) {
             let before = list.clone();
@@ -229,6 +231,7 @@ pub fn new_stroke(
         span: None,
         dabs: None,
         clip: Vec::new(),
+        feel: None,
     }
 }
 
@@ -288,6 +291,9 @@ pub fn replays(strokes: &[&LineStroke], rgba: &[u8], w: u32, h: u32) -> Option<b
         let t = super::brushes::Texture::of_line(s.texture.as_ref());
         super::brushes::style(&mut p, &t, &mut pictures);
         p.lines_stroke(b, s.seed, &s.pts, 0);
+        if let Some((f, t)) = feel_of(s) {
+            p.lines_feel(f, t);
+        }
     }
     p.lines_commit();
     let got = p.layer_rgba(id);
@@ -331,4 +337,51 @@ pub fn encode(strokes: &[LineStroke], base: Option<&[u8]>) -> Vec<u8> {
         out.extend_from_slice(b);
     }
     out
+}
+
+/// A stroke's feel as it's kept (its twist added point by point as it's drawn).
+pub fn feel_kept(f: &brush::Feel) -> krayumi_together::lines::StrokeFeel {
+    use krayumi_together::lines::{StrokeFeel, StrokeMix};
+    StrokeFeel {
+        zoom: ((f.view_zoom as f64) * 1000.0).round() / 1000.0,
+        twist: Vec::new(),
+        mix: f.mix_to.map(|c| StrokeMix {
+            to: {
+                let [r, g, b] = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+                format!("#{r:02x}{g:02x}{b:02x}")
+            },
+            pressure: f.mix_by_pressure as f64,
+            tilt: f.mix_by_tilt as f64,
+        }),
+    }
+}
+
+/// A finished stroke's feel, its plain parts left out (no twist, zoom 1, no mix): None
+/// when nothing's left.
+pub fn plain_feel(s: &mut LineStroke) {
+    if let Some(f) = s.feel.as_mut() {
+        if f.twist.iter().all(|t| *t == 0.0) || f.twist.len() != s.pts.len() / 6 {
+            f.twist.clear();
+        }
+        if f.zoom == 1.0 && f.twist.is_empty() && f.mix.is_none() {
+            s.feel = None;
+        }
+    }
+}
+
+/// How a kept stroke is drawn again: its feel, and its twist at each point.
+pub fn feel_of(s: &LineStroke) -> Option<(brush::Feel, Option<Vec<f32>>)> {
+    let f = s.feel.as_ref()?;
+    let mix_to = f.mix.as_ref().and_then(|m| {
+        let c = crate::settings::parse_hex(&m.to)?;
+        Some([c[0], c[1], c[2]])
+    });
+    let feel = brush::Feel {
+        view_zoom: (f.zoom as f32).max(0.01),
+        barrel: 0.0,
+        mix_to,
+        mix_by_pressure: f.mix.as_ref().map_or(0.0, |m| m.pressure as f32),
+        mix_by_tilt: f.mix.as_ref().map_or(0.0, |m| m.tilt as f32),
+    };
+    Some((feel, (!f.twist.is_empty()).then(|| f.twist.clone())))
 }

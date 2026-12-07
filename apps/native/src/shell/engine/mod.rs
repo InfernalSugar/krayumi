@@ -489,6 +489,11 @@ pub struct Engine {
     /// linked pictures being read, and when their files were last looked at
     pub links: link::Links,
     lifts: u64,
+    /// the colour this stroke paints in (the brush's per-stroke jitter put in), and how
+    /// the pen meets the brush (zoom, a second colour); the pen's twist now
+    stroke_rgb: [f32; 4],
+    feel: brush::Feel,
+    twist_now: f32,
     /// Clone, aligned: the first stroke's offset (source − brush), kept for later strokes
     pub clone_kept: Option<(f32, f32)>,
     /// a pixel-art stroke in progress (`pixel_art`)
@@ -683,6 +688,9 @@ impl Engine {
             frames: frames::Frames::default(),
             float: None,
             lifts: 0,
+            stroke_rgb: [0.0, 0.0, 0.0, 1.0],
+            feel: brush::Feel::default(),
+            twist_now: 0.0,
             clone_kept: None,
             pixel_stroke: None,
             hose_stroke: None,
@@ -820,6 +828,8 @@ impl Engine {
     /// the other tools are [`tools`]'.
     pub fn pointer(&mut self, s: &mut State, phase: Phase, p: Sample) {
         self.frames.gpu.input_at = Some(std::time::Instant::now());
+        // (the pen's twist, for the points it paints)
+        self.twist_now = s.tooling.twist;
         // a sketchbook: the card's picture is its view; framing drags a frame; tools that
         // need edges aren't there yet
         let mut p = p;
@@ -1469,6 +1479,27 @@ impl Engine {
 
     pub fn down(&mut self, s: &State, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) {
         frames::catch_up(self, s);
+        // the stroke's colour (strayed once, as the brush says) and feel: the view's zoom
+        // (speeds on screen), the second colour to blend to by pressure and tilt
+        let dynamics = brushes::colour_dynamics(s.paint_brush());
+        let brushing = s.tool == Tool::Brush;
+        let seed = (std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos()))
+            ^ (self.lifts as u32).wrapping_mul(2_246_822_519);
+        self.stroke_rgb = if brushing {
+            brushes::stroke_colour(s.colour, &dynamics, seed)
+        } else {
+            s.colour
+        };
+        self.feel = brush::Feel {
+            view_zoom: s.view.zoom.max(0.01),
+            barrel: s.tooling.twist,
+            mix_to: (brushing && dynamics.mixes())
+                .then(|| [s.colour2[0], s.colour2[1], s.colour2[2]]),
+            mix_by_pressure: dynamics.pressure_mix,
+            mix_by_tilt: dynamics.tilt_mix,
+        };
         // (a tool laying the colour: it's one of the recent colours)
         if matches!(
             s.tool,
@@ -1551,6 +1582,12 @@ impl Engine {
                     if let Some(src) = brushes::parsed(s.paint_brush()) {
                         brush::set_opacity(&mut b, src.get(BrushSetting::Opaque), 1.0);
                     }
+                }
+                if self.stroke_rgb != s.colour {
+                    let [r, g, bl, _] = self
+                        .stroke_rgb
+                        .map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+                    brush::set_brush_rgb(&mut b, r, g, bl);
                 }
                 // (x, y, the reference, the gap: its gaps closed as the fill's are)
                 let gap = if s.panel.close_gaps {
@@ -2361,7 +2398,9 @@ impl Engine {
         // the stroke log (the Brush's, the Eraser's, Clone's: those a replay can draw)
         if matches!(s.tool, Tool::Brush | Tool::Eraser | Tool::Clone) {
             let layer = self.painter.active_layer();
-            let [r, g, bl, _] = s.colour.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+            let [r, g, bl, _] = self
+                .stroke_rgb
+                .map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
             let clone = (s.tool == Tool::Clone).then(|| {
                 let (dx, dy) = self.clone_kept.unwrap_or_default();
                 (dx, dy, s.tooling.clone_heal, s.tooling.clone_all_layers)
@@ -2471,9 +2510,15 @@ impl Engine {
     ) {
         self.painted.push(ink::Painted { x, y, p, tilt, dt });
         self.strokelog.point(x, y, p);
+        let mut feel = self.feel;
+        feel.barrel = self.twist_now;
+        self.painter.set_feel(feel);
         match &mut self.lines.recording {
             Some(r) => {
                 let dt = dt as f32;
+                if let Some(f) = r.stroke.feel.as_mut() {
+                    f.twist.push(self.twist_now);
+                }
                 r.stroke.pts.extend([x, y, p, tilt.0, tilt.1, dt]);
                 self.painter
                     .stroke_to(b, x, y, p, tilt.0, tilt.1, dt as f64);
@@ -2574,7 +2619,7 @@ impl Engine {
         let size = tools::paint_scale(s);
         let opacity = tools::stroke_opacity(s);
         let rgb = {
-            let [r, g, b, _] = s.colour.map(|c| (c * 255.0).round() as u8);
+            let [r, g, b, _] = self.stroke_rgb.map(|c| (c * 255.0).round() as u8);
             [r, g, b]
         };
         let mut b = lines::replay_brush(&src, size, opacity, rgb);
@@ -2610,6 +2655,9 @@ impl Engine {
         }
         // (its texture with it: drawn again, it's textured as it was painted)
         stroke.texture = brushes::texture(id).for_line();
+        // (its feel with it: drawn again at the zoom it was drawn at, twisted as the pen
+        // was, blended to the same second colour; left out at the end when plain)
+        stroke.feel = Some(lines::feel_kept(&self.feel));
         stroke.erase = eraser;
         Some((
             b,

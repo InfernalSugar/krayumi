@@ -603,6 +603,7 @@ pub fn stroke(id: &str, x: f32) -> LineStroke {
         span: None,
         dabs: None,
         clip: vec![],
+        feel: None,
     }
 }
 

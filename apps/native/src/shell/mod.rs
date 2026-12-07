@@ -1978,6 +1978,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                     match ev {
                         InputEvent::Pointer(PointerEvent::Move { x, y, time_ms }) => {
                             pointer_at(&mut s, x, y);
+                            s.tooling.hovering = false;
                             cursor_at = Some((x as f32, y as f32));
                             cursor_moved = true;
                             match drag {
@@ -2076,6 +2077,7 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                     (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
                                         (shift, alt, ctrl);
                                     s.tooling.pen_input = false;
+                                    s.tooling.twist = 0.0;
                                     e.pointer(&mut s, engine::Phase::Down, p);
                                     drew = true;
                                     drag = Drag::Engine;
@@ -2162,6 +2164,12 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                                 dirty = true;
                             }
                             let (x, y) = (p.sample.x, p.sample.y);
+                            // the pen's twist (pens that read it turn a flat tip with it)
+                            s.tooling.twist = if s.settings.pen_pressure {
+                                p.sample.rotation
+                            } else {
+                                0.0
+                            };
                             // the pen's eraser end: the Eraser (its own brush and size) while
                             // it's the end near the tablet, the tool before when turned back
                             // (not in the middle of a stroke)
@@ -2189,6 +2197,13 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             } else {
                                 ((0.0, 0.0), 0.5)
                             };
+                            // hovering: the outline shows the next dab, at the pressure the pen's
+                            // been drawing with lately
+                            s.tooling.hovering = matches!(p.phase, PenPhase::Hover | PenPhase::Enter);
+                            if p.phase == PenPhase::Move && pressure > 0.02 {
+                                let u = &mut s.tooling.usual_pressure;
+                                *u += (pressure - *u) * 0.02;
+                            }
                             // the side buttons while hovering: a press opens the quick ring at
                             // the pen (over the canvas); let go after moving out to a button
                             // or a brush, that's picked (a flick), else the ring stays to tap

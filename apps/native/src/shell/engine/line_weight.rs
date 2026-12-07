@@ -524,6 +524,7 @@ mod tests {
             span: None,
             dabs: None,
             clip: Vec::new(),
+            feel: None,
         }
     }
 

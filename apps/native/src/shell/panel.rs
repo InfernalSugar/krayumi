@@ -869,12 +869,35 @@ fn palette_heading(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 
 fn hex_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     let t = f.theme();
     let h = t.control_height;
-    // the colour now
-    let chip = Rect::new(x, y + (h - 28.0) / 2.0, 28.0, 28.0);
+    // the colour now, and the second colour tucked behind it
+    let chip = Rect::new(x, y + (h - 29.0) / 2.0, 24.0, 24.0);
+    // the second colour, tucked under the colour's bottom right: a click swaps the two (brushes with colour
+    // dynamics blend to the second colour as you press or lean)
+    let two = Rect::new(chip.x + 13.0, chip.y + 11.0, 18.0, 18.0);
+    hit!(s, two, "colour2");
+    let wid = id("panel/colour2");
+    let res = f.interact(wid, two);
+    f.put(
+        Quad::rect(two.x, two.y, two.w, two.h, s.colour2)
+            .radius(9.0)
+            .border(if res.hovered { 2.0 } else { 1.0 }, alpha(t.ink, 0.3)),
+    );
+    if res.hovered {
+        f.tooltip(
+            wid,
+            "The second colour: click to swap it with the colour you paint with",
+            two,
+        );
+    }
+    if res.clicked {
+        std::mem::swap(&mut s.colour, &mut s.colour2);
+        s.colour_name = hex_name(s.colour);
+        crate::shell::tour::did(s, "act:Second colour");
+    }
     f.put(
         Quad::rect(chip.x, chip.y, chip.w, chip.h, s.colour)
-            .radius(14.0)
-            .border(1.0, alpha(t.ink, 0.25)),
+            .radius(12.0)
+            .border(1.5, t.card),
     );
     let name = "panel/hex";
     if !f.has_focus(name) {
@@ -882,7 +905,7 @@ fn hex_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     }
     let mut v = std::mem::take(&mut s.panel.hex);
     let fw = 100.0;
-    let fr = Rect::new(chip.right() + 8.0, y, fw, h);
+    let fr = Rect::new(two.right() + 5.0, y, fw, h);
     hit!(s, fr, "hex");
     let mut changed = false;
     f.row_in(fr, 0.0, |f| {

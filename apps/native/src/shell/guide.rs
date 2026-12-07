@@ -154,6 +154,7 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("panel/palette", "colour.palettes"),
         ("panel/field", "colour.palettes"),
         ("panel/hex", "colour.palettes"),
+        ("panel/colour2", "colour.second"),
         ("panel/harmony", "colour.palettes"),
         ("panel/recent/", "colour.palettes"),
         ("panel/note", "review.notes"),

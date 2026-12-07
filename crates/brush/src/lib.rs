@@ -54,6 +54,7 @@ use layers::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use lines::GpuRedraw;
 pub use lines::{paint_reach, set_opacity, smudge_reach};
+pub use strands::Feel;
 
 pub(crate) type TileKey = (i32, i32);
 pub(crate) type TileMap = HashMap<TileKey, Box<TilePixels>>;
@@ -1255,6 +1256,8 @@ pub struct Painter {
     /// the layer at this opacity (so a stroke doesn't build up where it crosses itself);
     /// for the next stroke only: it's back to None when a stroke ends or is cancelled
     glaze: Option<f32>,
+    /// how the pen meets the brush beyond its points (zoom, twist, a second colour)
+    feel: Feel,
     /// the current stroke paints in a blend mode (decided at its first sample)
     blend_stroke: bool,
     /// the next strokes are stamps (see `set_stamp`)
@@ -1369,6 +1372,7 @@ impl Painter {
             wash: None,
             paint_blend: Blend::Normal,
             glaze: None,
+            feel: Feel::default(),
             blend_stroke: false,
             stamp: false,
             stamp_from: None,
@@ -1667,6 +1671,11 @@ impl Painter {
     /// The opacity the next strokes glaze at (None: they build up).
     pub fn glaze(&self) -> Option<f32> {
         self.glaze
+    }
+    /// How the pen meets the brush from the next point on: the view's zoom (speeds on
+    /// screen), the pen's twist, a second colour to blend towards.
+    pub fn set_feel(&mut self, feel: Feel) {
+        self.feel = feel;
     }
 
     /// The blend mode the next strokes paint in.
@@ -3036,6 +3045,14 @@ impl Painter {
         } else {
             Vec::new()
         };
+        let feel = self.feel;
+        feel.put(&mut self.state);
+        for st in &mut self.sym_states {
+            feel.put(st);
+        }
+        for pen in &mut self.strand_pens {
+            pen.feel(&feel);
+        }
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
             l.surface.blend_paint_begin();
@@ -3237,6 +3254,7 @@ impl Painter {
         self.alpha_lock_stroke = false;
         self.blend_stroke = false;
         self.glaze = None;
+        self.feel = Feel::default();
         let mask = self.editing_mask(id);
         // an editable stroke on a plain layer: the pixels it went over join the base
         let under = if line && !mask {
@@ -3291,6 +3309,7 @@ impl Painter {
         self.alpha_lock_stroke = false;
         self.blend_stroke = false;
         self.glaze = None;
+        self.feel = Feel::default();
         self.line_stroke = false;
         for l in &mut self.layers {
             l.surface.fixed_sampling = false;
@@ -9341,6 +9360,117 @@ mod tests {
             b_crossed > crossed + 30 && b_crossed >= b_once,
             "build-up darkens: {b_once} → {b_crossed}"
         );
+    }
+
+    /// S18-T22: speed is measured on screen: the same hand speed at 4× zoom (a quarter as
+    /// fast across the canvas) paints as it does at 1×; a speed → opacity brush fades fast.
+    #[test]
+    fn speed_is_measured_on_screen() {
+        use hokusai::{BrushInput, InputMapping};
+        let mut b = pen();
+        b.get_mut(BrushSetting::Opaque).inputs = vec![InputMapping {
+            input: BrushInput::Speed1,
+            points: vec![(0.0, 0.0), (1.5, -1.0)],
+        }];
+        let run = |zoom: f32, step: f32| {
+            let mut p = Painter::new(400, 100);
+            let id = p.layers[0].id;
+            p.set_feel(Feel {
+                view_zoom: zoom,
+                ..Feel::default()
+            });
+            p.begin_stroke();
+            for i in 0..=60 {
+                p.stroke_to(&b, 20.0 + i as f32 * step, 50.0, 1.0, 0.0, 0.0, 0.01);
+            }
+            p.end_stroke(&b);
+            let v = p.layer_rgba(id);
+            let x = (20.0 + 40.0 * step) as usize;
+            v[(50 * 400 + x) * 4 + 3]
+        };
+        let slow = run(1.0, 0.5);
+        let fast = run(1.0, 5.0);
+        assert!(
+            fast as i32 + 60 < slow as i32,
+            "faster is lighter: {slow} / {fast}"
+        );
+        // a quarter as fast on the canvas at 4× is the same on screen
+        let zoomed = run(4.0, 1.25);
+        assert!(
+            zoomed.abs_diff(fast) <= 12,
+            "same screen speed: {fast} / {zoomed}"
+        );
+        // (and not as it would be at 1×, that slow on the canvas)
+        let unzoomed = run(1.0, 1.25);
+        assert!(
+            unzoomed as i32 > zoomed as i32 + 60,
+            "{unzoomed} / {zoomed}"
+        );
+    }
+
+    /// S18-T21: the pen's twist turns a flat tip.
+    #[test]
+    fn the_pen_twist_turns_a_flat_tip() {
+        let mut b = pen();
+        b.get_mut(BrushSetting::Radius).base_value = 3.0; // 20 px
+        b.get_mut(BrushSetting::EllipticalDabRatio).base_value = 6.0;
+        b.get_mut(BrushSetting::EllipticalDabAngle).base_value = 0.0;
+        let spread = |barrel: f32| {
+            let mut p = Painter::new(120, 120);
+            let id = p.layers[0].id;
+            p.set_feel(Feel {
+                barrel,
+                ..Feel::default()
+            });
+            // (a short stroke across: the tip's height is the line's)
+            p.begin_stroke();
+            for i in 0..=20 {
+                p.stroke_to(&b, 40.0 + i as f32 * 2.0, 60.0, 1.0, 0.0, 0.0, 0.01);
+            }
+            p.end_stroke(&b);
+            let v = p.layer_rgba(id);
+            (0..120).filter(|&y| v[(y * 120 + 60) * 4 + 3] > 60).count()
+        };
+        let (flat, upright) = (spread(0.0), spread(90.0));
+        assert!(
+            flat > 0 && upright > 3 * flat,
+            "twisted upright: {flat} → {upright}"
+        );
+    }
+
+    /// S18-T19: pressure blends the dabs to the second colour.
+    #[test]
+    fn pressure_blends_to_the_second_colour() {
+        let mut b = pen();
+        set_brush_rgb(&mut b, 230, 30, 30);
+        let mut p = Painter::new(300, 60);
+        let id = p.layers[0].id;
+        p.set_feel(Feel {
+            mix_to: Some([0.1, 0.2, 0.95]),
+            mix_by_pressure: 1.0,
+            ..Feel::default()
+        });
+        p.begin_stroke();
+        for i in 0..=50 {
+            p.stroke_to(
+                &b,
+                20.0 + i as f32 * 5.0,
+                30.0,
+                i as f32 / 50.0,
+                0.0,
+                0.0,
+                0.01,
+            );
+        }
+        p.end_stroke(&b);
+        let v = p.layer_rgba(id);
+        let px = |x: usize| {
+            let i = (30 * 300 + x) * 4;
+            [v[i], v[i + 1], v[i + 2]]
+        };
+        let (light, hard) = (px(40), px(260));
+        assert!(light[0] > light[2], "light: the colour: {light:?}");
+        assert!(hard[2] > hard[0] + 100, "hard: the second colour: {hard:?}");
     }
 
     /// Alpha lock: the mode recolours the band and paints nothing off it.

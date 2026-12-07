@@ -288,6 +288,9 @@ fn replay_into(
         // (textured as it was painted)
         brushes::style(p, &brushes::Texture::of_line(s.texture.as_ref()), ids);
         p.lines_stroke(&b, s.seed, &s.pts, grp);
+        if let Some((f, t)) = super::super::lines::feel_of(s) {
+            p.lines_feel(f, t);
+        }
         if let Some((a, z)) = s.dabs {
             p.lines_span(a, z);
         }

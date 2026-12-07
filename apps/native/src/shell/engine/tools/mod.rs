@@ -229,6 +229,12 @@ pub struct ToolsUi {
     pub pen_input: bool,
     /// a colour being picked (S18-T28): the loupe the canvas shows under the pointer
     pub loupe: Option<Loupe>,
+    /// the pen's twist now (degrees; 0 for a mouse, or a pen that reads none)
+    pub twist: f32,
+    /// the pen is over the canvas, not touching (the outline then shows the next dab: its
+    /// size at the pressure the pen's been drawing with lately, `usual_pressure`)
+    pub hovering: bool,
+    pub usual_pressure: f32,
     pub alt: bool,
     /// Ctrl held at the press (a transform's corner dragged on its own: Distort)
     pub ctrl: bool,
@@ -393,6 +399,9 @@ impl Default for ToolsUi {
             shift: false,
             pen_input: false,
             loupe: None,
+            twist: 0.0,
+            hovering: false,
+            usual_pressure: 0.5,
             ctrl: false,
             liquify_size: 60.0,
             liquify_at: None,
