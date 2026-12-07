@@ -22,6 +22,7 @@ pub mod coach_ui;
 pub mod colorize_ui;
 pub mod compose_ui;
 pub mod comps_ui;
+pub mod crash_ui;
 pub mod creator;
 pub mod creator_advanced;
 pub mod demo;
@@ -209,6 +210,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         dialogs::build(f, win, s);
         // (the first time: the tour offered over the start page)
         tour::build(f, win, s);
+        crash_ui::window(f, win, s);
         bug_ui::window(f, win, s);
         files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
         update_ui::card(f, win, s);
@@ -319,6 +321,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     together_ui::build(f, s);
     tabs_ui::confirm(f, win, s);
     dialogs::build(f, win, s);
+    crash_ui::window(f, win, s);
     bug_ui::window(f, win, s);
     update_ui::card(f, win, s);
     // guide mode, then Help's Show me: over everything
@@ -1351,6 +1354,19 @@ pub struct RunOptions {
     pub name: Option<String>,
     /// a check that starts on the start page (checks otherwise start on the demo project)
     pub start_page: bool,
+    /// open this recovery copy once started, as the project it's a copy of (the window
+    /// opened again after the graphics device was lost)
+    pub recover: Option<std::path::PathBuf>,
+    /// the window was opened again after the graphics device was lost (it says so)
+    pub lost_device: bool,
+}
+
+/// What the window reopens if its graphics device is lost: the open project's latest
+/// recovery copy, or its file.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Reopen {
+    pub recovery: Option<std::path::PathBuf>,
+    pub path: Option<std::path::PathBuf>,
 }
 
 /// A pointer event moved from the window's logical pixels into the interface's (Settings'
@@ -1422,7 +1438,11 @@ pub fn first_state(opts: &RunOptions, check: bool) -> State {
     } else {
         crate::settings::load()
     };
-    let mut s = if let Some(p) = &opts.open {
+    let mut s = if let Some(rec) = &opts.recover {
+        let mut s = State::blank(settings);
+        s.project.recover_on_start = Some(rec.clone());
+        s
+    } else if let Some(p) = &opts.open {
         let mut s = State::blank(settings);
         s.project.startup = Some(std::path::PathBuf::from(p));
         s
@@ -1449,6 +1469,14 @@ pub fn first_state(opts: &RunOptions, check: bool) -> State {
     }
     if check {
         engine::brushes::check_override(&mut s);
+    } else {
+        // the last run crashed: said once, at this start
+        s.crash.found = crate::crash::pending();
+        s.crash.open = s.crash.found.is_some();
+    }
+    if opts.lost_device {
+        s.crash.lost_device = true;
+        s.crash.open = true;
     }
     s
 }
@@ -1491,12 +1519,77 @@ struct FrameRec {
     held_ns: u64,
 }
 
+/// Runs the window until it's closed. A lost graphics device (the driver reset, the card
+/// went away) doesn't end the app: the window opens again on a new device and reopens the
+/// project from its latest recovery copy (a few times; a card that keeps failing ends it).
 pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
+    let mut opts = opts;
+    let mut lost_at = Vec::new();
+    loop {
+        let mut reopen = Reopen::default();
+        match run_window_once(opts.clone(), &mut reopen) {
+            Err(e)
+                if crate::crash::is_device_lost(e.as_ref())
+                    && crate::crash::may_restart(&mut lost_at, std::time::Instant::now()) =>
+            {
+                eprintln!("krayumi: {e}: the graphics device was lost; opening the window again");
+                crate::crash::note("the graphics device was lost: the window opens again");
+                opts = reopened(opts, reopen);
+            }
+            r => return r,
+        }
+    }
+}
+
+/// The options to open the window again with after the device was lost: the project's
+/// recovery copy if there is one, else its file, else as it started.
+pub fn reopened(mut opts: RunOptions, reopen: Reopen) -> RunOptions {
+    opts.lost_device = true;
+    opts.together = None;
+    match (reopen.recovery.filter(|p| p.is_file()), reopen.path) {
+        (Some(rec), _) => {
+            opts.recover = Some(rec);
+            opts.open = None;
+        }
+        (None, Some(p)) => {
+            opts.recover = None;
+            opts.open = Some(p.to_string_lossy().into_owned());
+        }
+        (None, None) => {
+            opts.recover = None;
+            opts.open = None;
+        }
+    }
+    opts
+}
+
+/// Seconds from the environment variable `name` (checks of the crash handling).
+fn env_secs(name: &str) -> Option<f64> {
+    std::env::var(name).ok().and_then(|v| v.parse::<f64>().ok())
+}
+
+/// When a check loses the device on purpose (`KRAYUMI_LOSE_DEVICE_AFTER`, seconds: once a
+/// run).
+fn lose_device_now(after: Option<f64>, started: std::time::Instant) -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static DONE: AtomicBool = AtomicBool::new(false);
+    after.is_some_and(|a| started.elapsed().as_secs_f64() >= a)
+        && !DONE.swap(true, Ordering::AcqRel)
+}
+
+fn run_window_once(
+    opts: RunOptions,
+    reopen: &mut Reopen,
+) -> Result<(), Box<dyn std::error::Error>> {
     let (quit_after, stats) = (opts.quit_after, opts.stats.as_deref());
     use krayumi_window::{InputEvent, PenPhase, PointerEvent, Window};
 
     use crate::state::Action;
     let started = std::time::Instant::now();
+    let (lose_after, panic_after) = (
+        env_secs("KRAYUMI_LOSE_DEVICE_AFTER"),
+        env_secs("KRAYUMI_PANIC_AFTER"),
+    );
     let mut first_shown: Option<f64> = None;
     let (mut presented, mut drawn) = (0u64, 0u64);
     let check = quit_after.is_some() || stats.is_some();
@@ -1628,6 +1721,13 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let mut handed_at = 0u64;
     let mut slept_for: Option<u64> = None;
     while win.is_open() && deadline.is_none_or(|d| std::time::Instant::now() < d) {
+        // (checks of the crash handling: a lost device, a crash, on purpose)
+        if lose_device_now(lose_after, started) {
+            return Err(Box::new(krayumi_gpu::Error::simulated_device_lost()));
+        }
+        if panic_after.is_some_and(|a| started.elapsed().as_secs_f64() >= a) {
+            panic!("a crash on purpose (KRAYUMI_PANIC_AFTER)");
+        }
         // playback goes by when frames are shown: a frame started now shows after about
         // `show_delay`; half a refresh more picks the refresh nearest each frame's time.
         // While playing, frames are made a little ahead (as long as the slowest recent one
@@ -3093,6 +3193,11 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
             play_work.clear();
         }
         last_sheet_frame = play_frame;
+        // (what to reopen, should the device be lost)
+        if reopen.recovery != s.project.recovery || reopen.path != s.project.path {
+            reopen.recovery = s.project.recovery.clone();
+            reopen.path = s.project.path.clone();
+        }
         let frame = win.present()?;
         handed_at = krayumi_window::clock::now_ns();
         (view_moved, drew) = (false, false);

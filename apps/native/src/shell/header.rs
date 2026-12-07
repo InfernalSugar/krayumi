@@ -127,6 +127,7 @@ pub const HELP_ITEMS: &[(&str, &str)] = &[
     (crate::shell::check_ui::ITEM, "Ctrl+Shift+K"),
     (SHORTCUTS, ""),
     ("", ""),
+    (crate::shell::crash_ui::ITEM, ""),
     (ABOUT, ""),
 ];
 pub const HELP: &str = "Help…";
@@ -602,6 +603,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             s.dialogs.settings.section = 3;
         }
         Some(ABOUT) => s.dialogs.about.open = true,
+        Some(crate::shell::crash_ui::ITEM) => crate::shell::crash_ui::open_latest(s),
         _ => {}
     }
     s.header.layout = l;

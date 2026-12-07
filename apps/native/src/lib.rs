@@ -4,6 +4,7 @@
 pub mod a11y;
 pub mod ai;
 pub mod bug_report;
+pub mod crash;
 pub mod devices;
 pub mod packs;
 pub mod paths;

@@ -860,3 +860,18 @@ colour #E8492F
 stroke 700 60,200 180,30 300,200
 wait 1400
 end
+
+demo crash-recovery
+tool Brush
+colour #16161A
+size 6
+say While there are unsaved changes, a copy is kept every few seconds
+stroke 900 40,160 120,60 200,150 300,50
+wait 300
+colour #E8492F
+size 14
+stroke 700 60,190 320,180
+wait 300
+say If Krayumi closes unexpectedly, the next start offers it all back
+wait 1600
+end

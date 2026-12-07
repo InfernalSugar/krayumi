@@ -1303,6 +1303,45 @@ fn the_quick_ring_runs_any_action_and_offers_the_last_colours() {
     assert!(ring::recent_colours(&sh.s).is_empty());
 }
 
+/// After a crash (S18-T30) the start says so: the reason, and a bug report with the crash
+/// in it only if asked (the report shows in the bug window before anything is sent).
+#[test]
+fn a_crash_is_explained_at_the_next_start_and_reported_only_if_asked() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.crash.found = Some(crate::crash::Crash {
+        what: "index out of bounds: the len is 3 but the index is 5".into(),
+        text: "Krayumi closed unexpectedly\nWhere: src/shell/ring.rs:845\n".into(),
+        ..Default::default()
+    });
+    sh.s.crash.open = true;
+    sh.pass();
+    sh.pass();
+    assert!(sh.ui.overlay_open(), "the window");
+    sh.save("crash-window");
+    let r = sh.ui.rect_of("dialog/crash/report").expect("Report it…");
+    assert!(!sh.s.bug.open);
+    sh.click((r.x + r.w / 2.0, r.y + r.h / 2.0));
+    sh.pass();
+    assert!(!sh.s.crash.open, "put away");
+    assert!(sh.s.bug.open, "the bug window, to look at before sending");
+    assert!(sh.s.bug.what.contains("ring.rs:845"), "{}", sh.s.bug.what);
+    assert!(sh.s.bug.sending.is_none(), "nothing sent");
+    // after a lost device: what happened, and Close
+    sh.s.bug.open = false;
+    sh.pass();
+    sh.s.crash.lost_device = true;
+    sh.s.crash.open = true;
+    sh.pass();
+    sh.pass();
+    sh.save("crash-lost-device");
+    let r = sh.ui.rect_of("dialog/crash/close").expect("Close");
+    sh.click((r.x + r.w / 2.0, r.y + r.h / 2.0));
+    sh.pass();
+    assert!(!sh.s.crash.open && !sh.s.crash.lost_device);
+}
+
 /// Everything (after Colour): the timeline below, every tool in the column, every tab in
 /// the panel; its tab is in the header between Colour and Review.
 #[test]

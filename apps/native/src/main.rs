@@ -99,6 +99,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "linux")]
     krayumi_window::memory::share_freed_memory();
     old_settings_names();
+    // a panic writes a crash report; the next start shows it
+    krayumi_native::crash::install();
     krayumi_native::paths::move_old_folders();
     // (drawings a crashed run left on disk past its memory for frames)
     {
@@ -192,6 +194,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         together,
         name: val("--name"),
         start_page: a.iter().any(|x| x == "--start-page"),
+        ..Default::default()
     })
 }
 
