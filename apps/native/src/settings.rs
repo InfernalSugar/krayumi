@@ -435,6 +435,8 @@ pub struct Settings {
     /// the quick ring's buttons (a right-click on the canvas), clockwise from the top
     /// ("colour", "brush-type", "undo", "redo", "more", "tool:Eraser", …)
     pub ring: Vec<String>,
+    /// how many of the last colours the quick ring shows round its foot (0–10)
+    pub ring_colours: u32,
     /// recorded actions (filters and adjustments played back: `engine::actions`)
     pub actions: Vec<crate::shell::engine::actions::SavedAction>,
 }
@@ -545,6 +547,7 @@ impl Default for Settings {
             palettes_shown: 3,
             panel_tabs: Default::default(),
             ring: crate::shell::ring::SPOTS.iter().map(|x| x.key()).collect(),
+            ring_colours: 5,
         }
     }
 }
@@ -888,6 +891,7 @@ impl Settings {
         }
         self.recent_colours.retain(|c| parse_hex(c).is_some());
         self.recent_colours.truncate(12);
+        self.ring_colours = self.ring_colours.min(crate::shell::ring::COLOURS_MAX);
         self.keys = crate::shell::shortcuts::clean(&self.keys);
         // (an old top of 6.06× is the new top, as the current app moves it)
         self.max_brush_size = if self.max_brush_size == 6.06 {

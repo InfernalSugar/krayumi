@@ -243,6 +243,9 @@ pub struct State {
     pub canvas_ui: Vec<krayumi_ui::ui::Rect>,
     /// the pen's side button let go over the quick ring (where): it picks what's there
     pub ring_flick: Option<(f32, f32)>,
+    /// shortcut actions pressed from the quick ring, waiting to be pressed as their keys
+    /// (the shell takes them at its next pass)
+    pub key_taps: Vec<&'static str>,
     pub tool: Tool,
     /// the current colour (straight RGBA) and its name
     pub colour: [f32; 4],
@@ -628,6 +631,7 @@ impl State {
             workspace: Workspace::Animate,
             canvas_ui: Vec::new(),
             ring_flick: None,
+            key_taps: Vec::new(),
             tool: Tool::Brush,
             colour: hex(0x16161A),
             colour_name: "Ink".into(),

@@ -109,6 +109,8 @@ pub struct SettingsWin {
     refused: String,
     taken: Option<(&'static str, String, Vec<&'static str>)>,
     swapped: String,
+    /// what's typed in Quick ring's action search
+    ring_query: String,
 }
 
 /// The About window.
@@ -484,7 +486,7 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                         let top = f.alloc(0.0, 0.0).y;
                         match sw.section {
                             0 => general(f, st, &now),
-                            1 => pen(f, st, &now),
+                            1 => pen(f, st, &now, sw),
                             2 => brushes_section(f, st, &now_brush),
                             4 => files_section(f, st, sw),
                             6 => crate::shell::devices_ui::section(f, st, devs),
@@ -768,7 +770,7 @@ fn colour_options(presets: &[&str], now: &str) -> Vec<String> {
     v
 }
 
-fn pen(f: &mut Frame, st: &mut Settings, now: &str) {
+fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
     // the guides: the grid's size on a new canvas, their colours
     kit::setting(
         f,
@@ -974,7 +976,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str) {
         (0.0, 1.0),
         |v| format!("{}%", (v * 100.0).round()),
     );
-    ring_setting(f, st);
+    ring_setting(f, st, sw);
 }
 
 thread_local! {
@@ -2731,7 +2733,7 @@ pub fn open_project_settings(s: &mut State) {
 
 /// Settings' "Quick ring": the right-click ring's buttons in order (up, down, take out),
 /// then those that can be added; "More…" always stays (everything else is in its menu).
-fn ring_setting(f: &mut Frame, st: &mut Settings) {
+fn ring_setting(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
     use crate::shell::ring::{self, Spot};
     let t = f.theme();
     f.alloc(0.0, 8.0);
@@ -2793,10 +2795,10 @@ fn ring_setting(f: &mut Frame, st: &mut Settings) {
             change = Some(v);
         }
     }
-    // those that can be added, as pills that wrap
+    // those that can be added, as pills that wrap (the actions: searched, below)
     let absent: Vec<Spot> = ring::all()
         .into_iter()
-        .filter(|x| !list.contains(x))
+        .filter(|x| !list.contains(x) && !matches!(x, Spot::Action(_)))
         .collect();
     if n < ring::MAX_SPOTS && !absent.is_empty() {
         kit::text(f, "Add a button:", 12.0, alpha(t.ink, 0.6), 600);
@@ -2833,6 +2835,86 @@ fn ring_setting(f: &mut Frame, st: &mut Settings) {
                 x += pw + 6.0;
             }
         }
+    }
+    if n < ring::MAX_SPOTS {
+        // any keyboard-shortcut action, found by its name
+        kit::text(
+            f,
+            "Or any shortcut action (type to find one):",
+            12.0,
+            alpha(t.ink, 0.6),
+            600,
+        );
+        let w = f.remaining().w.min(420.0);
+        f.text_field(
+            "settings/ring/search",
+            &mut sw.ring_query,
+            "Search actions: fit, save, onion…",
+            w,
+        );
+        let q = sw.ring_query.trim().to_lowercase();
+        let found: Vec<Spot> = ring::ring_actions()
+            .map(|a| Spot::Action(a.id))
+            .filter(|x| !list.contains(x))
+            .filter(|x| {
+                q.is_empty()
+                    || x.long_name().to_lowercase().contains(&q)
+                    || x.name().to_lowercase().contains(&q)
+                    || matches!(x, Spot::Action(a) if crate::shell::shortcuts::action(a)
+                        .is_some_and(|s| s.group.to_lowercase().contains(&q)))
+            })
+            .collect();
+        const SHOWN: usize = 8;
+        for spot in found.iter().take(SHOWN) {
+            let r = f.alloc(0.0, 34.0);
+            let r = Rect::new(r.x, r.y, w, r.h);
+            let res = f.interact(id(&format!("settings/ring/add/{}", spot.key())), r);
+            if res.hovered {
+                f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.ink, 0.06)).radius(10.0));
+            }
+            f.icon(spot.icon(), r.x + 10.0, r.y + 8.0, 18.0, t.ink);
+            let group = match spot {
+                Spot::Action(a) => crate::shell::shortcuts::action(a).map_or("", |s| s.group),
+                _ => "",
+            };
+            let gl = f.lay_out(
+                group,
+                &Style::body(11.0, alpha(t.ink, 0.5)).weight(600),
+                None,
+            );
+            kit::put_line(
+                f,
+                spot.long_name(),
+                r.x + 38.0,
+                r.y + 9.0,
+                13.0,
+                t.ink,
+                600,
+                Some(r.w - 60.0 - gl.width),
+            );
+            f.put_text(
+                &gl,
+                r.right() - 10.0 - gl.width,
+                r.y + (r.h - gl.height) / 2.0,
+            );
+            if res.clicked {
+                let mut v = list.clone();
+                let at = v.iter().position(|y| *y == Spot::More).unwrap_or(v.len());
+                v.insert(at, *spot);
+                change = Some(v);
+            }
+        }
+        if found.len() > SHOWN {
+            kit::text(
+                f,
+                &format!("{} more: type to narrow them down.", found.len() - SHOWN),
+                12.0,
+                alpha(t.ink, 0.5),
+                500,
+            );
+        } else if found.is_empty() {
+            kit::text(f, "No action by that name.", 12.0, alpha(t.ink, 0.5), 500);
+        }
     } else if n >= ring::MAX_SPOTS {
         kit::text(
             f,
@@ -2858,6 +2940,20 @@ fn ring_setting(f: &mut Frame, st: &mut Settings) {
     if let Some(v) = change {
         st.ring = v.iter().map(|x| x.key()).collect();
     }
+    let mut colours = st.ring_colours as f32;
+    slider_row(
+        f,
+        "Colours on the ring",
+        "The last colours you painted with, round the ring's foot: one tap paints with one",
+        "settings/ring-colours",
+        &mut colours,
+        (0.0, ring::COLOURS_MAX as f32),
+        |v| match v.round() as u32 {
+            0 => "None".into(),
+            n => n.to_string(),
+        },
+    );
+    st.ring_colours = (colours.round() as u32).min(ring::COLOURS_MAX);
 }
 
 #[cfg(test)]

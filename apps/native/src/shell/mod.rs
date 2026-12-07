@@ -1867,6 +1867,11 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                             }
                         }
                     }
+                    // the quick ring's actions: pressed as their keys
+                    for action in std::mem::take(&mut s.key_taps) {
+                        key(&mut items, &mut s, action, true);
+                        key(&mut items, &mut s, action, false);
+                    }
                 }
                 for item in items {
                     let ev = match item {

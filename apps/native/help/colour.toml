@@ -500,3 +500,49 @@ keywords = [
   "swap",
   "two colours",
 ]
+
+[[feature]]
+id = "colour.ring-colours"
+title = "Recent colours on the quick ring"
+area = "colour"
+summary = "The quick ring shows the last colours you painted with round its foot. One tap paints with one."
+where = [
+  "settings:Pen and canvas",
+]
+way = [
+  "Right-click the canvas",
+  "The chips under the ring",
+]
+about = [
+  "Every colour you paint with is remembered, newest first. The quick ring shows the last few as round chips in an arc under its hue halo, newest on the left, leaving out the colour you're using now. Clicking one (or flicking to it with the pen's side button) makes it your colour and closes the ring.",
+  "How many it shows is up to you: Settings › Pen and canvas › Colours on the ring, from none to ten. Five is the start.",
+]
+how = [
+  "Paint with a few colours.",
+  "Right-click the canvas: the colours you used are the chips under the ring.",
+  "Click one to paint with it again.",
+]
+uses = [
+  "Going back and forth between a few colours while colouring or shading.",
+  "Getting back a colour you mixed by eye without finding it again.",
+]
+notes = [
+  "A colour is remembered when you paint with it, not when you just pick it.",
+  "The same colours are under Recent in the Colour tab.",
+]
+tips = [
+  "Hover a chip: its hex code shows in the middle of the ring.",
+]
+demo = "ring-colours"
+practice = "Paint with two colours, then pick the first one again from the chips under the quick ring."
+related = [
+  "view.quick-ring",
+  "colour.swatch",
+]
+keywords = [
+  "recent colours",
+  "last colours",
+  "colour history",
+  "quick ring",
+  "swatches",
+]

@@ -826,3 +826,37 @@ say Fit all shows everything you drew
 wait 1200
 end
 
+
+demo quick-ring-actions
+tool Brush
+colour #16161A
+size 6
+stroke 900 40,170 120,60 200,150 300,50
+colour #E8492F
+size 16
+stroke 700 60,190 320,180
+wait 300
+say A ring button can be any shortcut: here, Grey view
+look grey
+wait 900
+say Tap it again: back to colour
+look colour
+wait 1200
+end
+
+demo ring-colours
+tool Brush
+size 18
+colour #E8492F
+say Paint with a few colours…
+stroke 600 30,60 320,60
+colour #2F6FE8
+stroke 600 30,110 320,110
+colour #FFD84D
+stroke 600 30,160 320,160
+wait 300
+say …the ring keeps them: one tap and red is back
+colour #E8492F
+stroke 700 60,200 180,30 300,200
+wait 1400
+end
