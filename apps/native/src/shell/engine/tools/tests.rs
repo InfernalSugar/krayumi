@@ -1161,6 +1161,61 @@ fn clone_copies_from_its_source_aligned_or_not() {
     );
 }
 
+/// Clone straight after the first stroke on an empty cel (the stroke starts its drawing),
+/// with no frame drawn between: it copies that stroke's paint, not an empty layer (#341,
+/// seen in the old app, where the stroke was still being put on the timeline).
+#[test]
+fn clone_right_after_the_first_stroke_on_an_empty_cel_copies_its_paint() {
+    for all_layers in [false, true] {
+        let (mut e, mut s) = sheet_engine();
+        e.apply(&mut s, &Action::NewLayer);
+        let layer = e.painter.active_layer();
+        assert_eq!(e.painter.layer_drawing(layer), 0, "an empty cel");
+        assert!(e.painter.layer_rgba(layer).chunks(4).all(|p| p[3] == 0));
+        s.tool = Tool::Brush;
+        s.brush_id = "deevad-liner".into();
+        s.set_brush_px(14.0);
+        s.colour = [0.1, 0.1, 0.8, 1.0];
+        stroke_along(&mut e, &mut s, &[(40.0, 80.0), (160.0, 80.0)]);
+        assert_ne!(
+            e.painter.layer_drawing(layer),
+            0,
+            "the stroke started a drawing"
+        );
+        let ink = |e: &Engine| {
+            e.painter
+                .layer_rgba(layer)
+                .chunks(4)
+                .filter(|p| p[3] > 128)
+                .count()
+        };
+        let first = ink(&e);
+        assert!(first > 500, "the first stroke: {first} px");
+        // at once: the Clone tool, Alt+click on the stroke, a stroke 120 px below it
+        s.tool = Tool::Clone;
+        s.tooling.clone_all_layers = all_layers;
+        s.set_brush_px(20.0);
+        s.tooling.alt = true;
+        click(&mut e, &mut s, (40.0, 80.0));
+        s.tooling.alt = false;
+        stroke_along(&mut e, &mut s, &[(40.0, 200.0), (160.0, 200.0)]);
+        let copied = e
+            .painter
+            .layer_rgba(layer)
+            .chunks(4)
+            .enumerate()
+            .filter(|(i, p)| i / 400 >= 150 && p[3] > 128)
+            .count();
+        assert!(
+            copied * 2 > first,
+            "all layers {all_layers}: copied {copied} px of the first stroke's {first}"
+        );
+        // and undo takes only the copy
+        assert!(e.apply(&mut s, &Action::Undo));
+        assert_eq!(ink(&e), first);
+    }
+}
+
 #[test]
 fn a_gradient_drag_lays_one_undo_step() {
     let (mut e, mut s) = engine();

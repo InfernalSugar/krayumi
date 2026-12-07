@@ -228,11 +228,12 @@ pub fn new_stroke(
 
 /// Whether `strokes`, drawn again as the current app draws a line layer's drawing (from
 /// nothing, in order), make `rgba` (straight RGBA8, `w`×`h`), within the file's rounding.
-/// None when one can't be drawn here (a brush this app hasn't, a texture, a cut piece).
+/// None when one can't be drawn here (a brush this app hasn't, a cut piece). A textured
+/// stroke is drawn textured, as the live stroke and the redraw texture it.
 pub fn replays(strokes: &[&LineStroke], rgba: &[u8], w: u32, h: u32) -> Option<bool> {
     let mut brushes = Vec::new();
     for s in strokes {
-        if s.texture.is_some() || s.dabs.is_some() || s.span.is_some() || !s.clip.is_empty() {
+        if s.dabs.is_some() || s.span.is_some() || !s.clip.is_empty() {
             return None;
         }
         let src = super::brush_by_id(&s.brush)?;
@@ -247,16 +248,36 @@ pub fn replays(strokes: &[&LineStroke], rgba: &[u8], w: u32, h: u32) -> Option<b
     let mut p = brush::Painter::new(w, h);
     let id = p.layers()[0].id;
     p.set_lines_silent(id, true);
+    // (the canvas, and past its edges as far as the strokes reach, as they were painted: a
+    // brush that smudges picks up the paint it laid past the edge)
+    let (cols, rows) = (w.div_ceil(64) as i32, h.div_ceil(64) as i32);
+    let (mut x0, mut y0, mut x1, mut y1) = (0, 0, cols - 1, rows - 1);
+    for s in strokes {
+        let b = super::lines_geom::bounds(s);
+        if b[0] > b[2] {
+            continue;
+        }
+        let at = |v: f32| (v / 64.0).floor() as i32;
+        // (a canvas's width past each edge at most)
+        x0 = x0.min(at(b[0]).max(-cols));
+        y0 = y0.min(at(b[1]).max(-rows));
+        x1 = x1.max(at(b[2]).min(2 * cols));
+        y1 = y1.max(at(b[3]).min(2 * rows));
+    }
     let mut tiles = Vec::new();
-    for y in 0..h.div_ceil(64) as i32 {
-        for x in 0..w.div_ceil(64) as i32 {
+    for y in y0..=y1 {
+        for x in x0..=x1 {
             tiles.extend([x, y]);
         }
     }
     if !p.lines_begin(id, &tiles) {
         return None;
     }
+    let mut pictures = HashMap::new();
     for (s, b) in strokes.iter().zip(&brushes) {
+        // (textured as it was painted)
+        let t = super::brushes::Texture::of_line(s.texture.as_ref());
+        super::brushes::style(&mut p, &t, &mut pictures);
         p.lines_stroke(b, s.seed, &s.pts, 0);
     }
     p.lines_commit();
