@@ -963,6 +963,10 @@ fn keys(f: &mut Frame, s: &mut State) {
             push(s, action);
         }
     }
+    // Shift+Q: the last stroke snapped to its shape (QuickShape after the fact)
+    if f.take_shift_key("q") {
+        push(s, crate::shell::engine::quickshape::SNAP_LAST);
+    }
     // Ctrl+Shift+I: the selection inverted (as the current app's)
     if f.take_ctrl_shift_key("i") {
         push(s, "Invert selection");

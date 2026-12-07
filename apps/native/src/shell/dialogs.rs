@@ -1164,6 +1164,19 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
             kit::switch(f, "settings/quick-shape", r, &mut st.quick_shape);
         },
     );
+    {
+        let mut ms = st.shape_hold_ms as f32;
+        slider_row(
+            f,
+            "Hold to snap",
+            "How long to rest at a stroke's end",
+            "settings/shape-hold",
+            &mut ms,
+            (200.0, 1500.0),
+            |v| format!("{:.2} s", (v / 50.0).round() * 0.05),
+        );
+        st.shape_hold_ms = ((ms / 50.0).round() * 50.0) as u32;
+    }
     kit::setting(
         f,
         "Curved shapes",

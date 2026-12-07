@@ -141,6 +141,8 @@ const CLOSED: f32 = 0.18;
 const ROUND_COVERS: f32 = 0.5;
 /// Simplifying a stroke into corners keeps points this far off (a share of its size).
 const CORNER_TOLERANCE: f32 = 0.08;
+/// The action that snaps the last stroke to its shape after the fact (no hold).
+pub const SNAP_LAST: &str = "Snap the last stroke to a shape";
 /// How far a hook at a stroke's end is looked for, at most: screen pixels.
 pub const END_HOOK_PX: f32 = 30.0;
 

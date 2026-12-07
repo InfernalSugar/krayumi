@@ -288,6 +288,8 @@ pub struct Settings {
     /// holding the pen still at the end of a stroke snaps it to the shape it was trying to
     /// be (a line, a circle, a rectangle…: the current app's Snap shapes)
     pub quick_shape: bool,
+    /// how long the pen rests at a stroke's end before it snaps (ms, 200–1500)
+    pub shape_hold_ms: u32,
     /// snapped shapes with corners come out as a smooth curve through them (the current
     /// app's Edit shape › Curved, kept for the next shapes)
     pub shape_curve: bool,
@@ -456,6 +458,7 @@ impl Default for Settings {
             editable_strokes: 200,
             hold_to_move: true,
             quick_shape: true,
+            shape_hold_ms: 550,
             shape_curve: false,
             close_fill: false,
             ink_snap: false,
@@ -827,6 +830,7 @@ impl Settings {
             o.layers = "active".into();
         }
         self.editable_strokes = self.editable_strokes.min(2000);
+        self.shape_hold_ms = self.shape_hold_ms.clamp(200, 1500);
         self.undo_steps = self.undo_steps.clamp(10, 500);
         self.layout = self.layout.clean();
         self.workspaces = WorkspaceDef::clean(&self.workspaces);

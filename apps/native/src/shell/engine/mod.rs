@@ -132,8 +132,14 @@ pub const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 /// How long the pen rests on a stroke before it picks it up ([`Engine::tick`]).
 const HOLD: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// How long the pen rests at the end of a stroke before it snaps to a shape.
-const SHAPE_HOLD: std::time::Duration = std::time::Duration::from_millis(550);
+/// The pen's place for the hold is its average over this long (ms) ...
+const HOLD_AVERAGE_MS: u32 = 30;
+/// ... it rests while that stays this near where the rest began (screen px), and moves under
+/// this (screen px) don't count at all; a hold can begin only after this much stroke (screen
+/// px): ProCraft's stillness test.
+const HOLD_TRAVEL_PX: f32 = 3.0;
+const HOLD_DEAD_PX: f32 = 0.6;
+const HOLD_AFTER_PX: f32 = 15.0;
 
 /// The stroke in progress, for Snap shapes: its points as they came (x, y, pressure), where
 /// and since when the pen rests, how far it may wander (document px), and whether it's on.
@@ -171,6 +177,17 @@ struct ShapeHold {
     /// the stroke as it was drawn before it snapped (a line stroke's points): kept as a step
     /// of its own when the pen lifts, so undo gives it back
     drawn: Vec<f32>,
+    /// how long a rest snaps it (Settings' Hold to snap); a screen pixel in document px; the
+    /// pen's last 30 ms (x, y, ms), its average last counted, and how far the stroke has gone
+    wait: std::time::Duration,
+    px: f32,
+    recent: std::collections::VecDeque<(f32, f32, u32)>,
+    steady_at: Option<(f32, f32)>,
+    gone: f32,
+    /// Shift made it perfect while held: the shape as it was, for a second Shift to go back to
+    loose: Option<quickshape::EditShape>,
+    /// Shift as it was last told (a press is a change to down)
+    shift_was: bool,
 }
 
 /// The Edit shape bar's choices (`Shape: <word>`).
@@ -857,6 +874,14 @@ impl Engine {
             s.tooling.shape_handles.clear();
             s.tooling.shape_now = None;
         }
+        // QuickShape after the fact: the last stroke snapped to its shape (one step)
+        if let Action::Other(n) = a
+            && n == quickshape::SNAP_LAST
+        {
+            let done = self.snap_last(s);
+            self.mirror_shape(s);
+            return done;
+        }
         // the Edit shape bar: the last snapped shape in another of its forms (one step)
         // (only the bar's own words: the Shape tool's "Shape: next", "Shape: layer"… go on
         // to the tools)
@@ -1012,7 +1037,7 @@ impl Engine {
         let snapped = reshaped
             | match self.shape.rest {
                 Some((t, _))
-                    if now.duration_since(t) >= SHAPE_HOLD
+                    if now.duration_since(t) >= self.shape.wait
                         && self.stroking.is_some()
                         && !self.shape.snapped =>
                 {
@@ -1135,7 +1160,7 @@ impl Engine {
             self.shape
                 .rest
                 .filter(|_| self.stroking.is_some() && !self.shape.snapped)
-                .map(|(t, _)| t + SHAPE_HOLD),
+                .map(|(t, _)| t + self.shape.wait),
             tools::lines_tool::reshape_due(self),
             files::next_tick_at(self, s),
             export::next_tick_at(self, s),
@@ -1380,6 +1405,13 @@ impl Engine {
             pen: vec![(x, y, pressure, tilt, ms)],
             along: None,
             drawn: Vec::new(),
+            wait: std::time::Duration::from_millis(s.settings.shape_hold_ms.clamp(200, 1500) as u64),
+            px: 1.0 / s.view.zoom.max(1e-3),
+            recent: std::collections::VecDeque::from([(x, y, ms)]),
+            steady_at: Some((x, y)),
+            gone: 0.0,
+            loose: None,
+            shift_was: s.tooling.shift,
         };
         // pressed on a stroke that can be picked up: held there, it is ([`Engine::tick`])
         self.hold = None;
@@ -1474,6 +1506,43 @@ impl Engine {
                 self.join_shape_step(before);
                 true
             }
+        }
+    }
+
+    /// Whether the pen rests at the stroke's end (ProCraft's stillness test): its place
+    /// averaged over the last 30 ms, moves of it under 0.6 screen px left out, resting while
+    /// it stays within 3 screen px of where the rest began, and only once the stroke has gone
+    /// 15 screen px (a dab never snaps). The rest starts again from where it went past.
+    fn shape_rest(&mut self, x: f32, y: f32, ms: u32) {
+        let h = &mut self.shape;
+        h.recent.push_back((x, y, ms));
+        while h
+            .recent
+            .front()
+            .is_some_and(|q| ms.wrapping_sub(q.2) > HOLD_AVERAGE_MS && h.recent.len() > 1)
+        {
+            h.recent.pop_front();
+        }
+        let n = h.recent.len() as f32;
+        let avg = h
+            .recent
+            .iter()
+            .fold((0.0, 0.0), |a, q| (a.0 + q.0 / n, a.1 + q.1 / n));
+        // (jitter under the dead zone: the average as it was)
+        let at = match h.steady_at {
+            Some(a) if (avg.0 - a.0).hypot(avg.1 - a.1) < HOLD_DEAD_PX * h.px => a,
+            _ => avg,
+        };
+        h.steady_at = Some(at);
+        if h.gone < HOLD_AFTER_PX * h.px {
+            h.rest = None;
+            return;
+        }
+        let still = h
+            .rest
+            .is_some_and(|(_, a)| (at.0 - a.0).hypot(at.1 - a.1) <= HOLD_TRAVEL_PX * h.px);
+        if !still {
+            h.rest = Some((std::time::Instant::now(), at));
         }
     }
 
@@ -1706,15 +1775,29 @@ impl Engine {
     /// a stroke snapped to a shape and still held goes perfect, as the current app's. Whether
     /// the picture changed.
     pub fn shift_changed(&mut self, s: &mut State) -> bool {
-        if !s.tooling.shift || !self.shape.snapped || self.stroking.is_none() {
+        // (each press once: told again with no change between, nothing)
+        let pressed = s.tooling.shift && !self.shape.shift_was;
+        self.shape.shift_was = s.tooling.shift;
+        if !pressed || !self.shape.snapped || self.stroking.is_none() {
             return false;
         }
         let Some(edit) = self.shape.edit.clone() else {
             return false;
         };
+        // (perfect already: a second Shift goes back to the shape as it snapped)
         if quickshape::is_perfect(&edit) {
-            return false;
+            let Some(loose) = self.shape.loose.take() else {
+                return false;
+            };
+            if let Some((b, _)) = &mut self.shape.held {
+                *b = loose.clone();
+            }
+            let held = self.shape.held.take();
+            let done = self.paint_shape(loose);
+            self.shape.held = held;
+            return done;
         }
+        self.shape.loose = Some(edit.clone());
         let perfect = quickshape::perfect(&edit);
         // (the held drag goes on from the perfect form)
         if let Some((b, _)) = &mut self.shape.held {
@@ -2071,15 +2154,12 @@ impl Engine {
         self.last_ms = Some(ms);
         // Snap shapes: the point kept; the pen resting starts the wait again from here
         if self.shape.on {
+            if let Some(&(px, py, _)) = self.shape.pts.last() {
+                self.shape.gone += (x - px).hypot(y - py);
+            }
             self.shape.pts.push((x, y, pressure));
             self.shape.pen.push((x, y, pressure, tilt, ms));
-            let still = self
-                .shape
-                .rest
-                .is_some_and(|(_, a)| (x - a.0).hypot(y - a.1) < self.shape.tol);
-            if !still {
-                self.shape.rest = Some((std::time::Instant::now(), (x, y)));
-            }
+            self.shape_rest(x, y, ms);
         }
         if let Some(t) = &mut self.tap
             && ((x - t.x).abs() > 0.5 || (y - t.y).abs() > 0.5)
@@ -2381,6 +2461,62 @@ impl Engine {
         // the timeline's step: that one's the stroke's, not the shape's)
         self.shape_due = reshape;
         self.shape.drawn.clear();
+    }
+
+    /// QuickShape after the fact (S18-T08): the active layer's last stroke snapped to the shape
+    /// it was trying to be, without a hold, drawn with its own pressure, lean and pace; open to
+    /// edit, one undo step back to it as drawn. Whether it snapped.
+    fn snap_last(&mut self, s: &mut State) -> bool {
+        if self.stroking.is_some() {
+            return false;
+        }
+        self.put_shape_down();
+        let layer = self.painter.active_layer();
+        let list = tools::lines_tool::strokes_of(self, layer);
+        let Some(last) = list.last().filter(|x| x.shape.is_none() && !x.erase) else {
+            return false;
+        };
+        let pen: Vec<quickshape::PenSample> = {
+            let mut ms = 0f64;
+            last.pts
+                .as_chunks::<6>()
+                .0
+                .iter()
+                .map(|c| {
+                    ms += c[5] as f64 * 1000.0;
+                    (c[0], c[1], c[2], (c[3], c[4]), ms as u32)
+                })
+                .collect()
+        };
+        let pts: Vec<(f32, f32)> = pen.iter().map(|p| (p.0, p.1)).collect();
+        let hook = quickshape::END_HOOK_PX / s.view.zoom.max(1e-3);
+        let mut found = quickshape::candidates_with(&pts, hook, s.settings.shape_curve);
+        if found.is_empty() {
+            return false;
+        }
+        let shape = found.remove(0);
+        let pressure = pen.iter().map(|p| p.2).sum::<f32>() / pen.len().max(1) as f32;
+        let edit = quickshape::editable(&shape, pressure);
+        let id = last.id.clone();
+        self.tools.lines.shape_pen = Some(quickshape::Along::of(&pen));
+        tools::lines_tool::reshape_now_once(self, layer, &id, &edit, tools::lines_tool::Back::Keep);
+        tools::lines_tool::reshape_end(self);
+        let depth = self.undo_depth();
+        self.shape_edit = Some(ShapeEdit {
+            layer,
+            id,
+            shape: edit,
+            dragging: None,
+            kept: None,
+            loose: None,
+            solid: None,
+            tapped: None,
+            step: Some(depth),
+            steps: 0,
+            stroke: pts,
+            alts: found.iter().map(|c| c.kind).collect(),
+        });
+        true
     }
 
     /// The snapped stroke kept as drawn when the pen lifted made its shape: a step of its own

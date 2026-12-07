@@ -1195,3 +1195,137 @@ fn undo_gives_back_the_stroke_as_drawn_after_the_snap_and_its_edits() {
     e.apply(&mut s, &crate::state::Action::Redo);
     assert_eq!(lines_tool::strokes_of(&mut e, l), squared);
 }
+
+/// S18-T08: draw a rough circle, lift without holding, then "Snap the last stroke to a
+/// shape" (Shift+Q): it becomes the ellipse, open to edit; undo gives the stroke back.
+#[test]
+fn the_last_stroke_snaps_after_the_fact() {
+    use crate::shell::engine::quickshape::{self, EditShape};
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    let ring: Vec<(f32, f32)> = (0..=72)
+        .map(|i| {
+            let t = std::f32::consts::TAU * i as f32 / 72.0;
+            let r = 90.0 + 4.0 * (t * 5.0).sin();
+            (220.0 + r * t.cos(), 180.0 + 0.7 * r * t.sin())
+        })
+        .collect();
+    stroke(&mut e, &mut s, &ring);
+    let drawn = lines_tool::strokes_of(&mut e, l);
+    assert!(drawn[0].shape.is_none(), "no hold: as drawn");
+    let before = steps(&e);
+    assert!(e.apply(
+        &mut s,
+        &crate::state::Action::Other(quickshape::SNAP_LAST.into())
+    ));
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert!(
+        matches!(&st[0].shape, Some(EditShape::Ellipse { .. })),
+        "{:?}",
+        st[0].shape
+    );
+    assert_eq!(st.len(), 1, "the same stroke, made its shape");
+    assert_eq!(steps(&e), before + 1, "one step");
+    assert!(!s.tooling.shape_handles.is_empty(), "open to edit");
+    // nothing more to snap: it has its shape
+    assert!(!e.apply(
+        &mut s,
+        &crate::state::Action::Other(quickshape::SNAP_LAST.into())
+    ));
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(
+        lines_tool::strokes_of(&mut e, l),
+        drawn,
+        "the stroke as drawn"
+    );
+}
+
+/// S18-T09: Shift while a snapped shape is held goes perfect; let go and pressed again, it
+/// goes back to the shape as it snapped (a toggle, as ProCraft's).
+#[test]
+fn a_second_shift_takes_the_perfect_form_back() {
+    use crate::shell::engine::quickshape::{self, EditShape};
+    let (mut e, mut s, _l) = line_layer();
+    s.settings.quick_shape = true;
+    let corners = [
+        (100.0, 60.0),
+        (300.0, 60.0),
+        (300.0, 180.0),
+        (100.0, 180.0),
+        (100.0, 62.0),
+    ];
+    at(&mut e, &mut s, Phase::Down, corners[0], 0);
+    let mut ms = 0;
+    for w in corners.windows(2) {
+        for p in run(w[0], w[1]).into_iter().skip(1) {
+            ms += 8;
+            at(&mut e, &mut s, Phase::Move, p, ms);
+        }
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    let snapped = e.shape.edit.clone().expect("snapped");
+    s.tooling.shift = true;
+    assert!(e.shift_changed(&mut s), "perfect");
+    assert!(quickshape::is_perfect(e.shape.edit.as_ref().unwrap()));
+    s.tooling.shift = false;
+    assert!(!e.shift_changed(&mut s), "let go: nothing");
+    s.tooling.shift = true;
+    assert!(e.shift_changed(&mut s), "pressed again");
+    assert_eq!(
+        e.shape.edit.as_ref(),
+        Some(&snapped),
+        "the rectangle as it snapped"
+    );
+    assert!(matches!(snapped, EditShape::Poly { rect: true, .. }));
+}
+
+/// S18-T09: the pen's jitter while resting doesn't start the wait again, and a dab never
+/// snaps (a hold counts only after 15 screen px of stroke).
+#[test]
+fn jitter_neither_cancels_a_hold_nor_a_dab_snaps() {
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    // a line, then resting with a 1 px tremor for 600 ms: it snaps
+    let pts = run((60.0, 100.0), (300.0, 100.0));
+    at(&mut e, &mut s, Phase::Down, pts[0], 0);
+    let mut ms = 0;
+    for p in pts.iter().skip(1) {
+        ms += 8;
+        at(&mut e, &mut s, Phase::Move, *p, ms);
+    }
+    let t0 = Instant::now();
+    for k in 0..75 {
+        ms += 8;
+        let j = if k % 2 == 0 { 1.0 } else { -1.0 };
+        at(&mut e, &mut s, Phase::Move, (300.0 + j, 100.0 - j), ms);
+    }
+    e.tick(&mut s, t0 + std::time::Duration::from_millis(600));
+    at(&mut e, &mut s, Phase::Up, (300.0, 100.0), ms + 8);
+    e.tick(&mut s, Instant::now());
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert!(st[0].shape.is_some(), "snapped through the tremor");
+    // a dab of 6 px, held: nothing
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    at(&mut e, &mut s, Phase::Down, (100.0, 100.0), 0);
+    for k in 1..=6 {
+        at(
+            &mut e,
+            &mut s,
+            Phase::Move,
+            (100.0 + k as f32, 100.0),
+            k * 8,
+        );
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(900),
+    );
+    at(&mut e, &mut s, Phase::Up, (106.0, 100.0), 900);
+    e.tick(&mut s, Instant::now());
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert!(st.iter().all(|x| x.shape.is_none()), "a dab stays a dab");
+}

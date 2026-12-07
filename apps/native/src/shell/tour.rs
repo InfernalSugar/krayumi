@@ -1207,6 +1207,13 @@ fn practice_drawing() -> Vec<Step> {
             "Keep the pen on the canvas at the end of the stroke; the Edit shape bar shows at the top.",
         ),
         task(
+            "Snap it afterwards",
+            "Draw a rough circle and lift without holding still, then press Shift+Q: it snaps all the same.",
+            Wait::Did(&["act:Snap the last stroke to a shape"]),
+            "drawing.quickshape",
+            "Shift+Q (Settings › Keyboard shortcuts can change it).",
+        ),
+        task(
             "Snap an arc",
             "Draw one even curve and hold still until it snaps to an arc; pick Line on the bar, then Arc to have it back.",
             Wait::Did(&["act:Shape: as line", "act:Shape: as arc"]),

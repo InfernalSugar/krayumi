@@ -429,6 +429,7 @@ summary = "Hold the pen still at the end of a Brush stroke and it snaps to the c
 where = [
   "tool:Brush",
   "settings:Brushes",
+  "key:snap-last-stroke",
 ]
 about = [
   "Draw a line, a curve, a rectangle, a triangle, a circle, a polygon (five to eight sides) or a star, and keep the pen still on the canvas at the end for a moment: the stroke is drawn again as that shape, with your brush, pressed as hard, leaning and as quick as you drew it along the way (a tapering brush keeps its taper; holding still to snap adds nothing). A little flick as you lift the pen is left off.",
@@ -440,7 +441,7 @@ about = [
   "Drag the shape's handles to change it. An ellipse has one at each end of its axes: drag one and the opposite end stays put. An arc has three: its ends turn and size it, its middle bends it. A curve has an anchor at each bend and two controls beside it: drag a control and the one across from it follows, tap the anchor to break them apart, tap again for a sharp corner, and again for smooth. A rectangle or polygon also has a handle in the middle of each side: drag it to move that side. A square or even shape stays even as you drag. While you're still changing it, each change is one undo step; once you draw on, undo takes the shape and all its changes back at once, and undo again gives you the stroke as you drew it.",
 ]
 how = [
-  "Pick the Brush and draw a shape; keep the pen still at the end until it snaps.",
+  "Pick the Brush and draw a shape; keep the pen still at the end until it snaps (or lift, then press Shift+Q).",
   "Pick another shape at the start of the Edit shape bar (Quad, Rectangle, Ellipse, Line, Arc…) if it snapped to the wrong one.",
   "Pick the partner on the Edit shape bar (Square, Circle, Even triangle…), and the first one to go back.",
   "Pick Box (or Pyramid, Cylinder, Prism) for 3D, and drag its back handle to set the depth.",
@@ -453,12 +454,13 @@ uses = [
   "Smooth arcs and curves for hair, cloth and motion lines.",
 ]
 notes = [
-  "It's on in Settings › Brushes › Snap shapes.",
+  "It's on in Settings › Brushes › Snap shapes; Hold to snap, beside it, sets how long you rest before it snaps. A small tremor while you rest doesn't start the wait again, and a tiny dab never snaps.",
   "The 3D part is a stroke of its own on the same layer; Select line can still pick the front and change it, and the back follows.",
   "Stars and lines have no 3D form.",
 ]
 tips = [
-  "Hold Shift as it snaps for the even form straight away.",
+  "Forgot to hold still? Press Shift+Q and the stroke you just drew snaps all the same (Settings › Keyboard shortcuts can give it another key, or a pen button).",
+  "Press Shift while you still hold the pen after it snaps for the even form (a circle, a square…); press Shift again for the shape as it snapped.",
   "To close a circle, finish where you started: one you stop short of stays open, as you drew it.",
 ]
 demo = "quickshape"

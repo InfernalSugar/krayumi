@@ -144,6 +144,13 @@ pub const ACTIONS: &[Shortcut] = &[
     a("deselect", "Deselect", "Selection", "Ctrl+D", ctrl("d")),
     a("quick-mask", "Quick mask", "Selection", "Q", k("q")),
     a(
+        "snap-last-stroke",
+        "Snap the last stroke to a shape",
+        "Brush",
+        "Shift+Q",
+        shift("q"),
+    ),
+    a(
         "invert-selection",
         "Invert the selection",
         "Selection",
