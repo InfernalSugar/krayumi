@@ -134,6 +134,8 @@ const HOLD: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// The pen's place for the hold is its average over this long (ms) ...
 const HOLD_AVERAGE_MS: u32 = 30;
+/// A held snapped shape is painted again at most this often.
+const HELD_GAP: std::time::Duration = std::time::Duration::from_millis(4);
 /// ... it rests while that stays this near where the rest began (screen px), and moves under
 /// this (screen px) don't count at all; a hold can begin only after this much stroke (screen
 /// px): ProCraft's stillness test.
@@ -156,7 +158,9 @@ struct ShapeHold {
     /// held after the snap: the shape as it snapped and where the pen was then (dragging
     /// turns and grows it, as in Procreate), and when it was last painted again
     held: Option<(quickshape::EditShape, (f32, f32))>,
-    held_painted: Option<std::time::Instant>,
+    held_painted: Option<(std::time::Instant, std::time::Duration)>,
+    /// a place the pen moved to that isn't painted yet (the tick paints it when due)
+    held_due: bool,
     /// Shift held: the held turn goes in 15° steps
     steps: bool,
     /// where the pen was last while held (a lift paints the shape there, past the 30 ms)
@@ -1044,7 +1048,7 @@ impl Engine {
             paint3d::tick_live(self, s);
         }
         // Edit Shape with a slow brush: the handle's latest place, drawn once it's time
-        let reshaped = tools::lines_tool::reshape_catch_up(self);
+        let reshaped = tools::lines_tool::reshape_catch_up(self) | self.held_catch_up();
         // the pen rested at the end of a stroke: it snaps to a shape
         let snapped = reshaped
             | match self.shape.rest {
@@ -1174,6 +1178,11 @@ impl Engine {
                 .filter(|_| self.stroking.is_some() && !self.shape.snapped)
                 .map(|(t, _)| t + self.shape.wait),
             tools::lines_tool::reshape_due(self),
+            // (a held shape's latest place, when its time comes)
+            self.shape
+                .held_painted
+                .filter(|_| self.shape.held_due)
+                .map(|(t, cost)| t + cost.max(HELD_GAP)),
             files::next_tick_at(self, s),
             export::next_tick_at(self, s),
             sound::next_tick_at(self, s),
@@ -1408,6 +1417,7 @@ impl Engine {
             edit: None,
             held: None,
             held_painted: None,
+            held_due: false,
             steps: false,
             last: None,
             steady: vec![(x, y)],
@@ -1796,7 +1806,7 @@ impl Engine {
     }
 
     /// A held snapped shape following the pen (see [`Engine::pointer`]'s moves).
-    fn follow_held(&mut self, x: f32, y: f32) {
+    pub(crate) fn follow_held(&mut self, x: f32, y: f32) {
         let Some((base, from)) = self.shape.held.clone() else {
             return;
         };
@@ -1805,13 +1815,17 @@ impl Engine {
         }
         self.shape.last = Some((x, y));
         let now = std::time::Instant::now();
+        // (again as soon as the last one's cost has gone by, at most every 4 ms: a heavy
+        // brush keeps up, a light one follows every move; the tick catches up the last)
         if self
             .shape
             .held_painted
-            .is_some_and(|t| now.duration_since(t) < std::time::Duration::from_millis(30))
+            .is_some_and(|(t, cost)| now.duration_since(t) < cost.max(HELD_GAP))
         {
+            self.shape.held_due = true;
             return;
         }
+        self.shape.held_due = false;
         let pv = quickshape::pivot(&base);
         let (k, r) = quickshape::follow(pv, from, (x, y), self.shape.steps);
         let next = quickshape::transform(&base, pv, k, r);
@@ -1821,7 +1835,27 @@ impl Engine {
         let held = self.shape.held.take();
         self.paint_shape(next);
         self.shape.held = held;
-        self.shape.held_painted = Some(now);
+        self.shape.held_painted = Some((now, now.elapsed()));
+    }
+
+    /// A held snapped shape's latest place, painted once its time comes (the tick asks), when
+    /// the pen stopped before it was. Whether it painted.
+    fn held_catch_up(&mut self) -> bool {
+        if !self.shape.held_due {
+            return false;
+        }
+        let Some(at) = self.shape.last else {
+            return false;
+        };
+        let due = self
+            .shape
+            .held_painted
+            .is_none_or(|(t, cost)| t.elapsed() >= cost.max(HELD_GAP));
+        if !due {
+            return false;
+        }
+        self.follow_held(at.0, at.1);
+        true
     }
 
     /// Shift pressed or let go (the shell says when it changes, the pen maybe held still):
