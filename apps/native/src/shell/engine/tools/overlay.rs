@@ -2349,7 +2349,7 @@ fn selection_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
 
 /// After a stroke snaps to a shape (Snap shapes), its other forms at the top of the canvas
 /// The Edit shape bar's Edit: the shape moved and turned by dragging it, not drawn over.
-pub const EDIT_LABEL: &str = "Edit";
+pub const EDIT_LABEL: &str = "Move";
 pub const EDIT_ACTION: &str = "Shape: edit";
 
 /// (the current app's Edit shape bar): Straight / Curved for one with corners, and Ellipse /
@@ -2420,6 +2420,23 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
             .shadow(10.0),
     );
     f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(h / 2.0));
+    // Move on: what a drag does now, under the bar
+    if s.tooling.shape_moving {
+        let hint = f.lay_out(
+            "Drag to move it · drag its outline to turn and size it · Esc to draw",
+            &Style::body(12.5, t.ink).weight(600),
+            None,
+        );
+        let hr = Rect::new(
+            r.x + (r.w - hint.width - 24.0) / 2.0,
+            r.bottom() + 8.0,
+            hint.width + 24.0,
+            hint.height + 12.0,
+        );
+        s.canvas_ui.push(hr);
+        f.put(Quad::rect(hr.x, hr.y, hr.w, hr.h, t.card).radius(hr.h / 2.0));
+        f.put_text(&hint, hr.x + 12.0, hr.y + 6.0);
+    }
     f.put_text(&title, r.x + 16.0, r.y + (h - title.height) / 2.0);
     let mut bx = r.x + 16.0 + title.width + 12.0;
     for (i, ((name, action, on), bw)) in choices.iter().zip(&pw).enumerate() {
