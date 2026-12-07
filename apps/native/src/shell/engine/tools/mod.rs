@@ -323,6 +323,8 @@ pub struct ToolsUi {
     pub shape_kept: Option<super::quickshape::EditShape>,
     /// the other kinds it could be (the bar offers them, fitted again to the stroke)
     pub shape_alts: Vec<super::quickshape::Kind>,
+    /// the shape's Edit is on (the bar's): drags move and turn it
+    pub shape_moving: bool,
     /// the last snapped shape made 3D (the bar shows Flat and its 3D form picked)
     pub shape_solid: bool,
     /// Snap to ink: where a stroke would join ink now (a small ring shows there)
@@ -356,6 +358,7 @@ impl Default for ToolsUi {
             shape_now: None,
             shape_kept: None,
             shape_alts: Vec::new(),
+            shape_moving: false,
             ink_mark: None,
             line_hover: None,
             refs: Default::default(),

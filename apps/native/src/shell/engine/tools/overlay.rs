@@ -963,6 +963,14 @@ fn keys(f: &mut Frame, s: &mut State) {
             push(s, action);
         }
     }
+    // Escape: out of the shape's Edit, back to drawing
+    if s.tooling.shape_moving && f.take_key("Escape", false) {
+        push(s, EDIT_ACTION);
+    }
+    // Shift+Q: the last stroke snapped to its shape (QuickShape after the fact)
+    if f.take_shift_key("q") {
+        push(s, crate::shell::engine::quickshape::SNAP_LAST);
+    }
     // Ctrl+Shift+I: the selection inverted (as the current app's)
     if f.take_ctrl_shift_key("i") {
         push(s, "Invert selection");
@@ -2340,6 +2348,10 @@ fn selection_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
 }
 
 /// After a stroke snaps to a shape (Snap shapes), its other forms at the top of the canvas
+/// The Edit shape bar's Edit: the shape moved and turned by dragging it, not drawn over.
+pub const EDIT_LABEL: &str = "Edit";
+pub const EDIT_ACTION: &str = "Shape: edit";
+
 /// (the current app's Edit shape bar): Straight / Curved for one with corners, and Ellipse /
 /// Circle, Rectangle / Square, Triangle / Even triangle, Line / Line at 15°. The one now
 /// shows picked; a click draws the shape again that way (one step).
@@ -2352,12 +2364,15 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
         return;
     };
     // (the other kinds it could be first, a thin line after them)
-    let (choices, kinds) = quickshape::all_bar_choices(
+    let (mut choices, kinds) = quickshape::all_bar_choices(
         &sh,
         s.tooling.shape_kept.as_ref(),
         s.tooling.shape_solid,
         &s.tooling.shape_alts,
     );
+    // (and Edit last: on, a drag on the outline turns and sizes it, anywhere else moves it)
+    let edit_at = choices.len();
+    choices.push((EDIT_LABEL, EDIT_ACTION, s.tooling.shape_moving));
     let split_kinds = (kinds > 0 && kinds < choices.len()).then_some(kinds);
     if choices.is_empty() {
         return;
@@ -2393,6 +2408,7 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
         } else {
             0.0
         }
+        + 13.0
         + 6.0;
     let x = card.x + (card.w - w) / 2.0;
     let y = card.y + 14.0;
@@ -2407,13 +2423,15 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
     f.put_text(&title, r.x + 16.0, r.y + (h - title.height) / 2.0);
     let mut bx = r.x + 16.0 + title.width + 12.0;
     for (i, ((name, action, on), bw)) in choices.iter().zip(&pw).enumerate() {
-        if split == Some(i) || split3d == Some(i) || split_kinds == Some(i) {
+        if split == Some(i) || split3d == Some(i) || split_kinds == Some(i) || i == edit_at {
             f.put(Quad::rect(bx + 2.0, r.y + 12.0, 1.0, 20.0, t.line));
             bx += 9.0;
         }
         let b = Rect::new(bx, r.y + 6.0, *bw, 32.0);
         let kind = if *on { Kind::Primary } else { Kind::Ghost };
-        if crate::shell::kit::pill(f, &format!("canvas/shape-bar/{i}"), b, name, kind, true) && !on
+        // (Edit goes on and off; the others are picked)
+        if crate::shell::kit::pill(f, &format!("canvas/shape-bar/{i}"), b, name, kind, true)
+            && (!on || i == edit_at)
         {
             s.actions.push(Action::Other((*action).to_string()));
         }

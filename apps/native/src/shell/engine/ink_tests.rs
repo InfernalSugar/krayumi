@@ -582,7 +582,7 @@ fn shift_during_a_smudge_stroke() {
 }
 
 /// Snap shapes on: Shift pressed during the stroke, then the pen resting: a straight line (at
-/// a 15° step), nothing of the wobble; one step.
+/// a 15° step), nothing of the wobble.
 #[test]
 fn shift_during_a_stroke_then_resting_snaps_to_a_straight_line() {
     let (mut e, mut s, l) = line_layer();
@@ -594,11 +594,12 @@ fn shift_during_a_stroke_then_resting_snaps_to_a_straight_line() {
     assert!(st[0].shape.is_some(), "snapped");
     assert!(st[0].pts.chunks(6).all(|p| (p[1] - 150.0).abs() < 1.5));
     assert_eq!(wobble_ink(&e, l, (20.0, 150.0)), 0, "no wobble left");
-    assert_eq!(steps(&e), before + 1, "one step");
+    // (two steps: the stroke as drawn, then made its shape; undo gives the drawn one back)
+    assert_eq!(steps(&e), before + 2, "the stroke, then its shape");
 }
 
 /// Shift pressed while the pen rests on a snapped shape (no move after it): it goes perfect
-/// at once, as the current app's: a rectangle a square. One step.
+/// at once, as the current app's: a rectangle a square.
 #[test]
 fn shift_pressed_while_holding_a_snapped_shape_makes_it_perfect() {
     let (mut e, mut s, l) = line_layer();
@@ -630,13 +631,14 @@ fn shift_pressed_while_holding_a_snapped_shape_makes_it_perfect() {
     s.tooling.shift = false;
     e.tick(&mut s, Instant::now());
     let h = s.tooling.shape_handles.clone();
-    assert_eq!(h.len(), 4, "its corners");
+    assert_eq!(h.len(), 8, "its corners and its sides' middles");
     let side = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
     let (a, b) = (side(h[0], h[1]), side(h[1], h[2]));
     assert!((a - b).abs() < 1.0, "a square: {a} × {b}");
     let st = lines_tool::strokes_of(&mut e, l);
     assert_eq!(st.len(), 1);
-    assert_eq!(steps(&e), before + 1, "one step");
+    // (two steps: the stroke as drawn, then made its shape; undo gives the drawn one back)
+    assert_eq!(steps(&e), before + 2, "the stroke, then its shape");
 }
 
 /// The user's report: a curve held still at its end came out as straight pieces. One even
@@ -698,11 +700,14 @@ fn curved_shapes_curves_shapes_with_corners() {
         Instant::now() + std::time::Duration::from_millis(700),
     );
     at(&mut e, &mut s, Phase::Up, *pts.last().unwrap(), 2000);
+    e.tick(&mut s, Instant::now());
     let st = lines_tool::strokes_of(&mut e, l);
-    assert!(matches!(
-        st[0].shape,
-        Some(quickshape::EditShape::Poly { smooth: true, .. })
-    ));
+    // (a curve through its bend, that keeps the corner a corner)
+    assert!(
+        matches!(&st[0].shape, Some(quickshape::EditShape::Curve { anchors, .. }) if anchors.contains(&2)),
+        "{:?}",
+        st[0].shape
+    );
 }
 
 /// Procreate's QuickShape: still holding after the snap, the pen drags the shape round its
@@ -1117,4 +1122,285 @@ fn an_s_snaps_to_a_curve_whose_anchors_can_be_edited() {
         (u.0 * v.1 - u.1 * v.0).abs() / (u.0.hypot(u.1) * v.0.hypot(v.1)).max(1e-6)
     };
     assert!(along(h[3], h[2], h[0]) < 1e-3 && along(h[3], h[4], h[6]) < 1e-3);
+}
+
+/// S18-T07: undo after a snap. While the shape is open each edit is a step of its own; once
+/// it's put down (the next stroke), the snap and all its edits undo as one, and the next undo
+/// gives back the stroke as it was drawn. Redo brings them back in order.
+#[test]
+fn undo_gives_back_the_stroke_as_drawn_after_the_snap_and_its_edits() {
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    // a wobbly box, held still at its end
+    let corners = [
+        (100.0, 60.0),
+        (300.0, 60.0),
+        (300.0, 180.0),
+        (100.0, 180.0),
+        (100.0, 62.0),
+    ];
+    at(&mut e, &mut s, Phase::Down, corners[0], 0);
+    let mut ms = 0;
+    for w in corners.windows(2) {
+        for (k, p) in run(w[0], w[1]).into_iter().skip(1).enumerate() {
+            ms += 8;
+            let wob = (k as f32 * 1.3).sin() * 2.0;
+            at(&mut e, &mut s, Phase::Move, (p.0 + wob, p.1 - wob), ms);
+        }
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    at(&mut e, &mut s, Phase::Up, (100.0, 62.0), ms + 8);
+    e.tick(&mut s, Instant::now());
+    let snapped = lines_tool::strokes_of(&mut e, l);
+    assert!(snapped[0].shape.is_some(), "snapped");
+    // two edits: a corner dragged, then Square
+    let c = s.tooling.shape_handles[2];
+    at(&mut e, &mut s, Phase::Down, c, 2000);
+    at(&mut e, &mut s, Phase::Move, (c.0 + 30.0, c.1 + 20.0), 2010);
+    at(&mut e, &mut s, Phase::Up, (c.0 + 30.0, c.1 + 20.0), 2020);
+    e.apply(
+        &mut s,
+        &crate::state::Action::Other("Shape: perfect".into()),
+    );
+    let squared = lines_tool::strokes_of(&mut e, l);
+    // the next stroke, elsewhere: the shape is put down
+    stroke(&mut e, &mut s, &run((40.0, 300.0), (200.0, 300.0)));
+    assert_eq!(lines_tool::strokes_of(&mut e, l).len(), 2);
+    // undo: the next stroke; undo: the snap and its edits; undo: the stroke as drawn
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(lines_tool::strokes_of(&mut e, l), squared, "the square");
+    e.apply(&mut s, &crate::state::Action::Undo);
+    let drawn = lines_tool::strokes_of(&mut e, l);
+    assert_eq!(drawn.len(), 1);
+    assert!(drawn[0].shape.is_none(), "the stroke as drawn, no shape");
+    let wobbly = drawn[0]
+        .pts
+        .chunks(6)
+        .filter(|p| {
+            (p[1] - 60.0).abs() > 0.8
+                && (p[1] - 180.0).abs() > 0.8
+                && (p[0] - 100.0).abs() > 0.8
+                && (p[0] - 300.0).abs() > 0.8
+        })
+        .count();
+    assert!(wobbly > 10, "its wobble: {wobbly} points off the box");
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert!(lines_tool::strokes_of(&mut e, l).is_empty(), "nothing");
+    // redo: the drawn stroke, then the square with its edits
+    e.apply(&mut s, &crate::state::Action::Redo);
+    assert_eq!(lines_tool::strokes_of(&mut e, l), drawn);
+    e.apply(&mut s, &crate::state::Action::Redo);
+    assert_eq!(lines_tool::strokes_of(&mut e, l), squared);
+}
+
+/// S18-T08: draw a rough circle, lift without holding, then "Snap the last stroke to a
+/// shape" (Shift+Q): it becomes the ellipse, open to edit; undo gives the stroke back.
+#[test]
+fn the_last_stroke_snaps_after_the_fact() {
+    use crate::shell::engine::quickshape::{self, EditShape};
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    let ring: Vec<(f32, f32)> = (0..=72)
+        .map(|i| {
+            let t = std::f32::consts::TAU * i as f32 / 72.0;
+            let r = 90.0 + 4.0 * (t * 5.0).sin();
+            (220.0 + r * t.cos(), 180.0 + 0.7 * r * t.sin())
+        })
+        .collect();
+    stroke(&mut e, &mut s, &ring);
+    let drawn = lines_tool::strokes_of(&mut e, l);
+    assert!(drawn[0].shape.is_none(), "no hold: as drawn");
+    let before = steps(&e);
+    assert!(e.apply(
+        &mut s,
+        &crate::state::Action::Other(quickshape::SNAP_LAST.into())
+    ));
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert!(
+        matches!(&st[0].shape, Some(EditShape::Ellipse { .. })),
+        "{:?}",
+        st[0].shape
+    );
+    assert_eq!(st.len(), 1, "the same stroke, made its shape");
+    assert_eq!(steps(&e), before + 1, "one step");
+    assert!(!s.tooling.shape_handles.is_empty(), "open to edit");
+    // nothing more to snap: it has its shape
+    assert!(!e.apply(
+        &mut s,
+        &crate::state::Action::Other(quickshape::SNAP_LAST.into())
+    ));
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(
+        lines_tool::strokes_of(&mut e, l),
+        drawn,
+        "the stroke as drawn"
+    );
+}
+
+/// S18-T09: Shift while a snapped shape is held goes perfect; let go and pressed again, it
+/// goes back to the shape as it snapped (a toggle, as ProCraft's).
+#[test]
+fn a_second_shift_takes_the_perfect_form_back() {
+    use crate::shell::engine::quickshape::{self, EditShape};
+    let (mut e, mut s, _l) = line_layer();
+    s.settings.quick_shape = true;
+    let corners = [
+        (100.0, 60.0),
+        (300.0, 60.0),
+        (300.0, 180.0),
+        (100.0, 180.0),
+        (100.0, 62.0),
+    ];
+    at(&mut e, &mut s, Phase::Down, corners[0], 0);
+    let mut ms = 0;
+    for w in corners.windows(2) {
+        for p in run(w[0], w[1]).into_iter().skip(1) {
+            ms += 8;
+            at(&mut e, &mut s, Phase::Move, p, ms);
+        }
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    let snapped = e.shape.edit.clone().expect("snapped");
+    s.tooling.shift = true;
+    assert!(e.shift_changed(&mut s), "perfect");
+    assert!(quickshape::is_perfect(e.shape.edit.as_ref().unwrap()));
+    s.tooling.shift = false;
+    assert!(!e.shift_changed(&mut s), "let go: nothing");
+    s.tooling.shift = true;
+    assert!(e.shift_changed(&mut s), "pressed again");
+    assert_eq!(
+        e.shape.edit.as_ref(),
+        Some(&snapped),
+        "the rectangle as it snapped"
+    );
+    assert!(matches!(snapped, EditShape::Poly { rect: true, .. }));
+}
+
+/// S18-T09: the pen's jitter while resting doesn't start the wait again, and a dab never
+/// snaps (a hold counts only after 15 screen px of stroke).
+#[test]
+fn jitter_neither_cancels_a_hold_nor_a_dab_snaps() {
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    // a line, then resting with a 1 px tremor for 600 ms: it snaps
+    let pts = run((60.0, 100.0), (300.0, 100.0));
+    at(&mut e, &mut s, Phase::Down, pts[0], 0);
+    let mut ms = 0;
+    for p in pts.iter().skip(1) {
+        ms += 8;
+        at(&mut e, &mut s, Phase::Move, *p, ms);
+    }
+    let t0 = Instant::now();
+    for k in 0..75 {
+        ms += 8;
+        let j = if k % 2 == 0 { 1.0 } else { -1.0 };
+        at(&mut e, &mut s, Phase::Move, (300.0 + j, 100.0 - j), ms);
+    }
+    e.tick(&mut s, t0 + std::time::Duration::from_millis(600));
+    at(&mut e, &mut s, Phase::Up, (300.0, 100.0), ms + 8);
+    e.tick(&mut s, Instant::now());
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert!(st[0].shape.is_some(), "snapped through the tremor");
+    // a dab of 6 px, held: nothing
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    at(&mut e, &mut s, Phase::Down, (100.0, 100.0), 0);
+    for k in 1..=6 {
+        at(
+            &mut e,
+            &mut s,
+            Phase::Move,
+            (100.0 + k as f32, 100.0),
+            k * 8,
+        );
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(900),
+    );
+    at(&mut e, &mut s, Phase::Up, (106.0, 100.0), 900);
+    e.tick(&mut s, Instant::now());
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert!(st.iter().all(|x| x.shape.is_none()), "a dab stays a dab");
+}
+
+/// S18-T06 (the owner's choice): the bar's Edit makes drags move and turn the snapped shape
+/// instead of drawing: anywhere off the outline moves it, on the outline turns and sizes it
+/// about its middle; Edit again (or Escape) and a press draws as before.
+#[test]
+fn the_bars_edit_moves_and_turns_the_shape() {
+    use crate::shell::engine::quickshape::{self, EditShape};
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    let corners = [
+        (100.0, 60.0),
+        (300.0, 60.0),
+        (300.0, 180.0),
+        (100.0, 180.0),
+        (100.0, 62.0),
+    ];
+    at(&mut e, &mut s, Phase::Down, corners[0], 0);
+    let mut ms = 0;
+    for w in corners.windows(2) {
+        for p in run(w[0], w[1]).into_iter().skip(1) {
+            ms += 8;
+            at(&mut e, &mut s, Phase::Move, p, ms);
+        }
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    at(&mut e, &mut s, Phase::Up, (100.0, 62.0), ms + 8);
+    e.tick(&mut s, Instant::now());
+    e.apply(&mut s, &crate::state::Action::Other("Shape: edit".into()));
+    assert!(s.tooling.shape_moving, "Edit on");
+    let corner = |e: &mut Engine| {
+        let st = lines_tool::strokes_of(e, l);
+        let Some(EditShape::Poly { pts, .. }) = &st[0].shape else {
+            panic!()
+        };
+        (pts.clone(), st.len())
+    };
+    let (was, _) = corner(&mut e);
+    // a drag inside (off the outline): it moves
+    at(&mut e, &mut s, Phase::Down, (200.0, 120.0), 3000);
+    at(&mut e, &mut s, Phase::Move, (240.0, 150.0), 3010);
+    at(&mut e, &mut s, Phase::Up, (240.0, 150.0), 3020);
+    let (now, n) = corner(&mut e);
+    assert_eq!(n, 1, "moved, nothing drawn");
+    for (a, b) in was.iter().zip(&now) {
+        assert!((b[0] - a[0] - 40.0).abs() < 0.5 && (b[1] - a[1] - 30.0).abs() < 0.5);
+    }
+    // a drag on its top side, a quarter along (no handle there): it turns about its middle
+    let (a, b) = (now[0], now[1]);
+    let on = (
+        (a[0] * 0.75 + b[0] * 0.25) as f32,
+        (a[1] * 0.75 + b[1] * 0.25) as f32,
+    );
+    let mid = quickshape::pivot(&lines_tool::strokes_of(&mut e, l)[0].shape.clone().unwrap());
+    let turned = {
+        let (dx, dy) = (on.0 - mid.0, on.1 - mid.1);
+        let (c, sn) = (30f32.to_radians().cos(), 30f32.to_radians().sin());
+        (mid.0 + dx * c - dy * sn, mid.1 + dx * sn + dy * c)
+    };
+    at(&mut e, &mut s, Phase::Down, on, 4000);
+    at(&mut e, &mut s, Phase::Move, turned, 4010);
+    at(&mut e, &mut s, Phase::Up, turned, 4020);
+    let (t, _) = corner(&mut e);
+    let side = ((t[1][1] - t[0][1]) as f32)
+        .atan2((t[1][0] - t[0][0]) as f32)
+        .to_degrees();
+    assert!((side - 30.0).abs() < 1.0, "turned 30°: {side}");
+    // Edit off: a press draws again
+    e.apply(&mut s, &crate::state::Action::Other("Shape: edit".into()));
+    assert!(!s.tooling.shape_moving);
+    stroke(&mut e, &mut s, &run((40.0, 300.0), (200.0, 300.0)));
+    assert_eq!(lines_tool::strokes_of(&mut e, l).len(), 2, "a new stroke");
 }

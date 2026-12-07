@@ -404,6 +404,19 @@ fn reshape_gap(cost: std::time::Duration) -> std::time::Duration {
     cost.max(std::time::Duration::from_millis(8))
 }
 
+/// The stroke `id` made `shape` at once (no waiting on the last drawing's cost).
+pub fn reshape_now_once(
+    e: &mut Engine,
+    layer: u32,
+    id: &str,
+    shape: &g_shape::EditShape,
+    back: Back,
+) {
+    e.tools.lines.reshape_wait = None;
+    reshape_now(e, layer, id, shape, &back);
+    e.tools.lines.reshape_last = Some((Instant::now(), std::time::Duration::ZERO));
+}
+
 fn reshape_now(e: &mut Engine, layer: u32, id: &str, shape: &g_shape::EditShape, back: &Back) {
     let list = match &e.tools.lines.live {
         Some(l) => l.shown.clone(),
