@@ -963,3 +963,63 @@ fn a_snapped_rectangle_becomes_a_box_and_flat_again() {
         "undone: the box"
     );
 }
+
+/// S18-T02: a snapped shape is drawn with the stroke's own pressure along it (a line pressed
+/// harder and harder keeps its swell), the hold that snapped it leaves nothing at the end
+/// (pressed hard while held: no blob), and the shaped stroke is drawn exactly along its shape.
+#[test]
+fn a_snapped_shape_keeps_its_strokes_pressure_and_the_hold_leaves_no_blob() {
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    let pen = |x: f32, y: f32, pressure: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    e.pointer(&mut s, Phase::Down, pen(60.0, 120.0, 0.1, 0));
+    for i in 1..=60 {
+        let u = i as f32 / 60.0;
+        e.pointer(
+            &mut s,
+            Phase::Move,
+            pen(
+                60.0 + 300.0 * u,
+                120.0 + 2.0 * (u * 9.0).sin(),
+                0.1 + 0.7 * u,
+                i * 8,
+            ),
+        );
+    }
+    // held still, pressed right down
+    for k in 1..=10 {
+        e.pointer(&mut s, Phase::Move, pen(360.0, 120.0, 1.0, 480 + k * 8));
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    e.pointer(&mut s, Phase::Up, pen(360.0, 120.0, 1.0, 700));
+    e.tick(&mut s, Instant::now());
+    let st = lines_tool::strokes_of(&mut e, l);
+    assert!(
+        matches!(&st[0].shape, Some(quickshape::EditShape::Poly { pts, .. }) if pts.len() == 2),
+        "a line: {:?}",
+        st[0].shape
+    );
+    let p: Vec<f32> = st[0].pts.chunks(6).map(|c| c[2]).collect();
+    let (first, last) = (p[0], p[p.len() - 1]);
+    assert!(first < 0.2, "light where it began: {first}");
+    assert!(
+        (0.7..0.9).contains(&last),
+        "as hard as the stroke ended, not the hold: {last}"
+    );
+    assert!(
+        p.windows(2).all(|w| w[1] >= w[0] - 0.02),
+        "swelling along it"
+    );
+    // (each point's time as the stroke went: not a fixed 8 ms)
+    let dts: Vec<f32> = st[0].pts.chunks(6).skip(1).map(|c| c[5]).collect();
+    assert!(dts.iter().all(|d| (0.0..0.01).contains(d)), "{dts:?}");
+}
