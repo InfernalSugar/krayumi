@@ -21,6 +21,7 @@ pub mod mine;
 mod plist;
 pub mod preview;
 pub mod procreate;
+pub mod sets;
 pub mod stabilizer;
 
 use std::collections::HashMap;

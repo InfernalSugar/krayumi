@@ -45,9 +45,30 @@ pub struct Extras {
 }
 
 /// The files Import brushes… offers.
-pub const EXTENSIONS: [&str; 12] = [
-    "myb", "abr", "brush", "brushset", "gbr", "vbr", "kpp", "bundle", "png", "jpg", "jpeg", "webp",
+pub const EXTENSIONS: [&str; 13] = [
+    "myb",
+    "abr",
+    "brush",
+    "brushset",
+    "gbr",
+    "vbr",
+    "kpp",
+    "bundle",
+    super::sets::EXTENSION,
+    "png",
+    "jpg",
+    "jpeg",
+    "webp",
 ];
+
+/// What an import brought: the brushes added to My brushes (with their tapers and glazes),
+/// a line for each file that failed, and the brush sets it brought (name, brushes in order).
+#[derive(Debug, Default)]
+pub struct Imports {
+    pub added: Vec<(Custom, Extras)>,
+    pub errors: Vec<String>,
+    pub sets: Vec<(String, Vec<String>)>,
+}
 
 const MAX_TIP: u32 = 256;
 /// The most brushes taken from one file (the current app's).
@@ -675,9 +696,8 @@ pub fn keep_extras(s: &mut crate::settings::Settings, added: &[(Custom, Extras)]
 
 /// Reads brush files into My brushes: the brushes added, and a line for each file that
 /// failed (the current app's `importBrushFiles`).
-pub fn import_files(paths: &[std::path::PathBuf]) -> (Vec<(Custom, Extras)>, Vec<String>) {
-    let mut added = Vec::new();
-    let mut errors = Vec::new();
+pub fn import_files(paths: &[std::path::PathBuf]) -> Imports {
+    let mut out = Imports::default();
     for p in paths {
         let name = p
             .file_name()
@@ -692,12 +712,26 @@ pub fn import_files(paths: &[std::path::PathBuf]) -> (Vec<(Custom, Extras)>, Vec
                     std::fs::read(p).map_err(|e| e.to_string())
                 }
             });
+        // a brush set of Krayumi's own: its brushes, and the set
+        let set = name
+            .to_lowercase()
+            .ends_with(&format!(".{}", super::sets::EXTENSION));
+        if set {
+            match read.and_then(|b| super::sets::import(&b)) {
+                Ok((set_name, added, ids)) => {
+                    out.added.extend(added);
+                    out.sets.push((set_name, ids));
+                }
+                Err(e) => out.errors.push(format!("{name}: {e}")),
+            }
+            continue;
+        }
         match read.and_then(|b| read_file(&name, &b)) {
-            Ok(list) => added.extend(keep(list)),
-            Err(e) => errors.push(format!("{name}: {e}")),
+            Ok(list) => out.added.extend(keep(list)),
+            Err(e) => out.errors.push(format!("{name}: {e}")),
         }
     }
-    (added, errors)
+    out
 }
 
 /// One line saying how an import went (the current app's `importNote`).

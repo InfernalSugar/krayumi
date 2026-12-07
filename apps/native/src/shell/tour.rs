@@ -1977,6 +1977,13 @@ fn practice_around() -> Vec<Step> {
             "Taper is under Steady lines in the Brushes tab; 0 is off.",
         ),
         task(
+            "A set of your own",
+            "Make a brush set from the Brushes tab's category menu.",
+            Wait::Did(&["act:New set"]),
+            "brush.sets",
+            "The category menu is the button left of the search in the Brushes tab: New set.",
+        ),
+        task(
             "Shape a curve",
             "In the brush creator's Advanced page, give a setting a pressure curve, then draw on the try-out pad.",
             Wait::Drew,

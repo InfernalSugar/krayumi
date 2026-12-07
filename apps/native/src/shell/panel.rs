@@ -5131,8 +5131,15 @@ mod tests {
         let items = crate::shell::brushes_ui::menu_items(&h.s, "deevad-4h-pencil");
         assert_eq!(
             items,
-            ["Add to favourites", "Adjust and save as mine…", "Duplicate"]
+            [
+                "Add to favourites",
+                "Adjust and save as mine…",
+                "Duplicate",
+                "Combine with…",
+                "Reset to how it came"
+            ]
         );
+        let items: Vec<&str> = items.iter().map(String::as_str).collect();
         h.click_at(mx + 30.0, entry_y(my, &items, "Add to favourites"));
         assert!(!h.ui.overlay_open(), "picking closed it");
         assert_eq!(h.s.settings.favourite_brushes, ["deevad-4h-pencil"]);

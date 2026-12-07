@@ -449,3 +449,48 @@ keywords = [
   "input",
 ]
 
+[[feature]]
+id = "brush.sets"
+title = "Brush sets"
+area = "brushes"
+summary = "Make sets of your own brushes in any order, take them to another computer as a file, combine two brushes into one, and put a brush back as it came."
+where = [
+  "panel:Brushes",
+]
+about = [
+  "Open the category menu in the Brushes tab (the button left of the search) and pick New set. Your sets show in that menu with a ◆. Right-click any brush and pick Add to ◆ your set to put it in; in the set, right-click a brush to move it earlier or later, or take it out.",
+  "With a set open, the category menu can rename it, export it (a .krayumibrushes file) or delete it. Import… brings a set file in on another computer: My brushes in it come with their settings, pictures, taper and glaze; library brushes come by name.",
+  "Combine with… makes a dual brush: right-click a brush, pick Combine with…, then pick the second brush. The new brush in My brushes runs the second along every stroke (change how on its creator's Second brush page).",
+  "Reset to how it came lets go of everything you changed for a brush: its own size, taper and glaze, and (for one of My brushes) its setting changes.",
+]
+how = [
+  "Open the category menu in the Brushes tab and pick New set.",
+  "Right-click a brush and pick Add to ◆ My set.",
+  "With the set open, pick Export this set… in the category menu to save it as a file.",
+]
+uses = [
+  "Your go-to inking, sketching and painting brushes together.",
+  "Taking your brushes to another computer, or sharing them.",
+]
+notes = [
+  "Deleting a set keeps its brushes: it's only the set that goes.",
+]
+tips = [
+  "Put your favourite brushes for one job (inking a comic, say) in a set of their own.",
+]
+demo = "brush"
+practice = "Make a brush set, then put a brush in it."
+related = [
+  "brush.creator",
+  "brush.dual",
+]
+keywords = [
+  "brush set",
+  "set",
+  "export",
+  "share",
+  "combine",
+  "reset",
+  "library",
+]
+
