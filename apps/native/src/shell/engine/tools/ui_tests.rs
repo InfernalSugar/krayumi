@@ -1678,7 +1678,11 @@ fn the_edit_shape_bar_makes_a_snapped_rectangle_a_square() {
     // a box: Flat beside it, a depth handle more
     press(&mut sh, "Box");
     assert!(picked(&sh, "Box") && sh.s.tooling.shape_solid);
-    assert_eq!(sh.s.tooling.shape_handles.len(), 5);
+    assert_eq!(
+        sh.s.tooling.shape_handles.len(),
+        9,
+        "corners, sides and the depth"
+    );
     sh.save("tools-edit-shape-bar-box");
     press(&mut sh, "Flat");
     assert!(!sh.s.tooling.shape_solid);

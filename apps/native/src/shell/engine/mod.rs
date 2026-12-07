@@ -168,6 +168,9 @@ struct ShapeHold {
     /// (the hold left off): the shape is drawn with them
     pen: Vec<quickshape::PenSample>,
     along: Option<quickshape::Along>,
+    /// the stroke as it was drawn before it snapped (a line stroke's points): kept as a step
+    /// of its own when the pen lifts, so undo gives it back
+    drawn: Vec<f32>,
 }
 
 /// The Edit shape bar's choices (`Shape: <word>`).
@@ -193,6 +196,12 @@ struct ShapeEdit {
     /// a handle pressed and not moved yet: let go so, it's a tap (a curve's anchor goes round
     /// its ways, smooth → broken → corner)
     tapped: Option<usize>,
+    /// the undo history's depth after the shape's last step, and how many of its edits have
+    /// been steps since the snap's own (each undoes on its own while it's edited; once it's
+    /// put down, they join the snap's: undo takes the snap and its edits back together, then
+    /// gives the stroke as drawn)
+    step: Option<usize>,
+    steps: u32,
     /// the stroke as drawn (fitted), which the bar's other kinds are fitted to again, and
     /// those kinds
     stroke: Vec<(f32, f32)>,
@@ -271,6 +280,9 @@ pub struct Engine {
     /// current app's tap away)
     letting_go: bool,
     /// Snap shapes for the stroke in progress
+    /// a snapped stroke kept as drawn, to be made its shape at the next tick: its layer,
+    /// id, shape
+    shape_due: Option<(u32, String, quickshape::EditShape)>,
     shape: ShapeHold,
     /// the last snapped shape, still editable
     shape_edit: Option<ShapeEdit>,
@@ -480,6 +492,7 @@ impl Engine {
             grabbed: false,
             letting_go: false,
             shape: ShapeHold::default(),
+            shape_due: None,
             shape_edit: None,
             painter: Painter::new(width, height),
             stroking: None,
@@ -1044,6 +1057,12 @@ impl Engine {
         let f = files::tick(self, s, now);
         let x = export::tick(self, s, now);
         let p = frames::tick(self, s, now);
+        // a snapped stroke kept as drawn: its shape now, a step after the stroke's (and after
+        // the timeline's note of a frame it began, which joins the stroke's)
+        let shaped = self.shape_due.is_some() && {
+            frames::history::record(self, s, false);
+            self.shape_now_due()
+        };
         // (each layer as its keys say on the frame on show)
         motion::show(self, s);
         let a = adjust::tick(self, s)
@@ -1078,7 +1097,19 @@ impl Engine {
         let n = sound::tick(self, s, now);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         frames::history::record(self, s, false);
-        p | f | x | n | t | a | carrying | grabbed | held | coloured | linked | followed | checked
+        p | f
+            | x
+            | n
+            | t
+            | a
+            | carrying
+            | grabbed
+            | held
+            | coloured
+            | linked
+            | followed
+            | checked
+            | shaped
     }
 
     /// When [`Engine::tick`] next has something to do (the shell sleeps until then).
@@ -1348,6 +1379,7 @@ impl Engine {
             alts: Vec::new(),
             pen: vec![(x, y, pressure, tilt, ms)],
             along: None,
+            drawn: Vec::new(),
         };
         // pressed on a stroke that can be picked up: held there, it is ([`Engine::tick`])
         self.hold = None;
@@ -1373,7 +1405,7 @@ impl Engine {
             return false;
         };
         if s.tool != Tool::Brush {
-            self.shape_edit = None;
+            self.put_shape_down();
             return false;
         }
         match phase {
@@ -1389,7 +1421,7 @@ impl Engine {
                         true
                     }
                     None => {
-                        self.shape_edit = None;
+                        self.put_shape_down();
                         false
                     }
                 }
@@ -1437,7 +1469,9 @@ impl Engine {
                     let back = back_of(ed);
                     tools::lines_tool::reshape_live(self, layer, &id, &next, back);
                 }
+                let before = self.undo_depth();
                 tools::lines_tool::reshape_end(self);
+                self.join_shape_step(before);
                 true
             }
         }
@@ -1457,7 +1491,7 @@ impl Engine {
         {
             pts.push((x, y));
         }
-        let mut found = quickshape::candidates(&pts, self.shape.hook);
+        let mut found = quickshape::candidates_with(&pts, self.shape.hook, curved);
         if found.is_empty() {
             return false;
         }
@@ -1483,19 +1517,6 @@ impl Engine {
         let n = self.shape.pts.len().max(1) as f32;
         let pressure = self.shape.pts.iter().map(|p| p.2).sum::<f32>() / n;
         let mut edit = quickshape::editable(&shape, pressure);
-        // (Curved: open strokes only; a rectangle or a triangle keeps its corners)
-        if let quickshape::EditShape::Poly {
-            pts,
-            smooth,
-            closed,
-            ..
-        } = &mut edit
-            && curved
-            && !*closed
-            && pts.len() >= 3
-        {
-            *smooth = true;
-        }
         // (Shift held: its perfect form, a circle, a square, an even triangle, a line at 15°)
         if perfect {
             edit = quickshape::perfect(&edit);
@@ -1646,7 +1667,9 @@ impl Engine {
         let (layer, id) = (ed.layer, ed.id.clone());
         let back = back_of(ed);
         tools::lines_tool::reshape_live(self, layer, &id, &next, back);
+        let before = self.undo_depth();
         tools::lines_tool::reshape_end(self);
+        self.join_shape_step(before);
         true
     }
 
@@ -1730,6 +1753,10 @@ impl Engine {
         self.painter.set_gpu_strokes(false);
         let again = match &mut self.lines.recording {
             Some(r) => {
+                // (the stroke as drawn, the first time it snaps: given back by undo)
+                if !self.shape.snapped {
+                    self.shape.drawn = std::mem::take(&mut r.stroke.pts);
+                }
                 r.stroke.pts.clear();
                 let seed = r.stroke.seed;
                 self.painter.begin_line_stroke(seed)
@@ -2260,6 +2287,8 @@ impl Engine {
                 loose: None,
                 solid: None,
                 tapped: None,
+                step: None,
+                steps: 0,
                 stroke: std::mem::take(&mut self.shape.fitted),
                 alts: std::mem::take(&mut self.shape.alts),
             }),
@@ -2270,6 +2299,17 @@ impl Engine {
         // (a short stroke that never chose a direction: drawn as it went)
         if self.stroking.is_some() {
             self.release_held();
+        }
+        // a snapped editable stroke: kept first as it was drawn (a step of its own), then made
+        // its shape (another): undo takes the shape and its edits back, then the stroke
+        let reshape = match (&self.shape_edit, self.shape.snapped) {
+            (Some(ed), true) if !self.shape.drawn.is_empty() && self.stroking.is_some() => {
+                Some((ed.layer, ed.id.clone(), ed.shape.clone()))
+            }
+            _ => None,
+        };
+        if reshape.is_some() {
+            self.redraw_as_drawn();
         }
         if let Some(b) = self.stroking.take() {
             // steady lines: the line carries on to where the pen stopped
@@ -2337,6 +2377,101 @@ impl Engine {
             together::stroke_ended(self);
         }
         self.tap = None;
+        // (made its shape at the next tick, once a frame the stroke began has been noted as
+        // the timeline's step: that one's the stroke's, not the shape's)
+        self.shape_due = reshape;
+        self.shape.drawn.clear();
+    }
+
+    /// The snapped stroke kept as drawn when the pen lifted made its shape: a step of its own
+    /// ([`Engine::up`]).
+    fn shape_now_due(&mut self) -> bool {
+        let Some((layer, id, shape)) = self.shape_due.take() else {
+            return false;
+        };
+        let back = tools::lines_tool::Back::Keep;
+        tools::lines_tool::reshape_now_once(self, layer, &id, &shape, back);
+        tools::lines_tool::reshape_end(self);
+        let depth = self.undo_depth();
+        if let Some(ed) = &mut self.shape_edit {
+            ed.step = Some(depth);
+        }
+        true
+    }
+
+    /// The stroke under way, snapped to a shape, painted again as it was drawn (its points
+    /// as they came, through the brush as it was): the pen lifts on that, and the shape is made
+    /// of it as a step after.
+    fn redraw_as_drawn(&mut self) {
+        let Some(b) = self.stroking.take() else {
+            return;
+        };
+        let drawn = std::mem::take(&mut self.shape.drawn);
+        self.painter.cancel_stroke();
+        if let Some(link) = &self.gpu_link
+            && let Ok(mut c) = link.comp.try_borrow_mut()
+            && let Some(c) = c.as_mut()
+        {
+            c.drop_dabs();
+        }
+        let again = match &mut self.lines.recording {
+            Some(r) => {
+                r.stroke.pts.clear();
+                r.stroke.shape = None;
+                let seed = r.stroke.seed;
+                self.painter.begin_line_stroke(seed)
+            }
+            None => false,
+        };
+        if !again {
+            self.stroking = Some(b);
+            return;
+        }
+        if let Some(c) = &mut self.strokelog.current {
+            c.points.clear();
+        }
+        self.stab.reset(None);
+        self.tap = None;
+        for c in drawn.as_chunks::<6>().0 {
+            self.stroke_point(&b, c[0], c[1], c[2], (c[3], c[4]), c[5] as f64);
+        }
+        self.stroking = Some(b);
+    }
+
+    /// How many steps undo can take back now.
+    fn undo_depth(&self) -> usize {
+        self.painter.history_steps().0.len()
+    }
+
+    /// After a step of the shape being edited (`before`: the undo depth before it): counted,
+    /// while nothing else has made a step between.
+    fn join_shape_step(&mut self, before: usize) {
+        let now = self.undo_depth();
+        let Some(ed) = &mut self.shape_edit else {
+            return;
+        };
+        if now <= before {
+            return;
+        }
+        ed.steps = if ed.step == Some(before) {
+            ed.steps + (now - before) as u32
+        } else {
+            0
+        };
+        ed.step = Some(now);
+    }
+
+    /// The shape put down (the pen pressed elsewhere, another tool): its edits join the snap's
+    /// step, when nothing else has made one since.
+    fn put_shape_down(&mut self) {
+        let Some(ed) = self.shape_edit.take() else {
+            return;
+        };
+        if ed.step == Some(self.undo_depth()) {
+            for _ in 0..ed.steps {
+                self.painter.join_last_edits();
+            }
+        }
     }
 }
 

@@ -582,7 +582,7 @@ fn shift_during_a_smudge_stroke() {
 }
 
 /// Snap shapes on: Shift pressed during the stroke, then the pen resting: a straight line (at
-/// a 15° step), nothing of the wobble; one step.
+/// a 15° step), nothing of the wobble.
 #[test]
 fn shift_during_a_stroke_then_resting_snaps_to_a_straight_line() {
     let (mut e, mut s, l) = line_layer();
@@ -594,11 +594,12 @@ fn shift_during_a_stroke_then_resting_snaps_to_a_straight_line() {
     assert!(st[0].shape.is_some(), "snapped");
     assert!(st[0].pts.chunks(6).all(|p| (p[1] - 150.0).abs() < 1.5));
     assert_eq!(wobble_ink(&e, l, (20.0, 150.0)), 0, "no wobble left");
-    assert_eq!(steps(&e), before + 1, "one step");
+    // (two steps: the stroke as drawn, then made its shape; undo gives the drawn one back)
+    assert_eq!(steps(&e), before + 2, "the stroke, then its shape");
 }
 
 /// Shift pressed while the pen rests on a snapped shape (no move after it): it goes perfect
-/// at once, as the current app's: a rectangle a square. One step.
+/// at once, as the current app's: a rectangle a square.
 #[test]
 fn shift_pressed_while_holding_a_snapped_shape_makes_it_perfect() {
     let (mut e, mut s, l) = line_layer();
@@ -630,13 +631,14 @@ fn shift_pressed_while_holding_a_snapped_shape_makes_it_perfect() {
     s.tooling.shift = false;
     e.tick(&mut s, Instant::now());
     let h = s.tooling.shape_handles.clone();
-    assert_eq!(h.len(), 4, "its corners");
+    assert_eq!(h.len(), 8, "its corners and its sides' middles");
     let side = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
     let (a, b) = (side(h[0], h[1]), side(h[1], h[2]));
     assert!((a - b).abs() < 1.0, "a square: {a} × {b}");
     let st = lines_tool::strokes_of(&mut e, l);
     assert_eq!(st.len(), 1);
-    assert_eq!(steps(&e), before + 1, "one step");
+    // (two steps: the stroke as drawn, then made its shape; undo gives the drawn one back)
+    assert_eq!(steps(&e), before + 2, "the stroke, then its shape");
 }
 
 /// The user's report: a curve held still at its end came out as straight pieces. One even
@@ -698,11 +700,14 @@ fn curved_shapes_curves_shapes_with_corners() {
         Instant::now() + std::time::Duration::from_millis(700),
     );
     at(&mut e, &mut s, Phase::Up, *pts.last().unwrap(), 2000);
+    e.tick(&mut s, Instant::now());
     let st = lines_tool::strokes_of(&mut e, l);
-    assert!(matches!(
-        st[0].shape,
-        Some(quickshape::EditShape::Poly { smooth: true, .. })
-    ));
+    // (a curve through its bend, that keeps the corner a corner)
+    assert!(
+        matches!(&st[0].shape, Some(quickshape::EditShape::Curve { anchors, .. }) if anchors.contains(&2)),
+        "{:?}",
+        st[0].shape
+    );
 }
 
 /// Procreate's QuickShape: still holding after the snap, the pen drags the shape round its
@@ -1117,4 +1122,76 @@ fn an_s_snaps_to_a_curve_whose_anchors_can_be_edited() {
         (u.0 * v.1 - u.1 * v.0).abs() / (u.0.hypot(u.1) * v.0.hypot(v.1)).max(1e-6)
     };
     assert!(along(h[3], h[2], h[0]) < 1e-3 && along(h[3], h[4], h[6]) < 1e-3);
+}
+
+/// S18-T07: undo after a snap. While the shape is open each edit is a step of its own; once
+/// it's put down (the next stroke), the snap and all its edits undo as one, and the next undo
+/// gives back the stroke as it was drawn. Redo brings them back in order.
+#[test]
+fn undo_gives_back_the_stroke_as_drawn_after_the_snap_and_its_edits() {
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    // a wobbly box, held still at its end
+    let corners = [
+        (100.0, 60.0),
+        (300.0, 60.0),
+        (300.0, 180.0),
+        (100.0, 180.0),
+        (100.0, 62.0),
+    ];
+    at(&mut e, &mut s, Phase::Down, corners[0], 0);
+    let mut ms = 0;
+    for w in corners.windows(2) {
+        for (k, p) in run(w[0], w[1]).into_iter().skip(1).enumerate() {
+            ms += 8;
+            let wob = (k as f32 * 1.3).sin() * 2.0;
+            at(&mut e, &mut s, Phase::Move, (p.0 + wob, p.1 - wob), ms);
+        }
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    at(&mut e, &mut s, Phase::Up, (100.0, 62.0), ms + 8);
+    e.tick(&mut s, Instant::now());
+    let snapped = lines_tool::strokes_of(&mut e, l);
+    assert!(snapped[0].shape.is_some(), "snapped");
+    // two edits: a corner dragged, then Square
+    let c = s.tooling.shape_handles[2];
+    at(&mut e, &mut s, Phase::Down, c, 2000);
+    at(&mut e, &mut s, Phase::Move, (c.0 + 30.0, c.1 + 20.0), 2010);
+    at(&mut e, &mut s, Phase::Up, (c.0 + 30.0, c.1 + 20.0), 2020);
+    e.apply(
+        &mut s,
+        &crate::state::Action::Other("Shape: perfect".into()),
+    );
+    let squared = lines_tool::strokes_of(&mut e, l);
+    // the next stroke, elsewhere: the shape is put down
+    stroke(&mut e, &mut s, &run((40.0, 300.0), (200.0, 300.0)));
+    assert_eq!(lines_tool::strokes_of(&mut e, l).len(), 2);
+    // undo: the next stroke; undo: the snap and its edits; undo: the stroke as drawn
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(lines_tool::strokes_of(&mut e, l), squared, "the square");
+    e.apply(&mut s, &crate::state::Action::Undo);
+    let drawn = lines_tool::strokes_of(&mut e, l);
+    assert_eq!(drawn.len(), 1);
+    assert!(drawn[0].shape.is_none(), "the stroke as drawn, no shape");
+    let wobbly = drawn[0]
+        .pts
+        .chunks(6)
+        .filter(|p| {
+            (p[1] - 60.0).abs() > 0.8
+                && (p[1] - 180.0).abs() > 0.8
+                && (p[0] - 100.0).abs() > 0.8
+                && (p[0] - 300.0).abs() > 0.8
+        })
+        .count();
+    assert!(wobbly > 10, "its wobble: {wobbly} points off the box");
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert!(lines_tool::strokes_of(&mut e, l).is_empty(), "nothing");
+    // redo: the drawn stroke, then the square with its edits
+    e.apply(&mut s, &crate::state::Action::Redo);
+    assert_eq!(lines_tool::strokes_of(&mut e, l), drawn);
+    e.apply(&mut s, &crate::state::Action::Redo);
+    assert_eq!(lines_tool::strokes_of(&mut e, l), squared);
 }

@@ -834,8 +834,8 @@ fn a_snapped_rectangle_s_corner_drags() {
     e.tick(&mut s, Instant::now());
     assert_eq!(
         s.tooling.shape_handles.len(),
-        4,
-        "a rectangle's four corners"
+        8,
+        "a rectangle's four corners, and its sides' middles"
     );
     let c = s.tooling.shape_handles[2];
     // drag the far corner out by (60, 40)

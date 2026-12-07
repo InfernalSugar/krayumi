@@ -1399,6 +1399,18 @@ fn curve_path(nodes: &[[f64; 2]]) -> Vec<Pt> {
 /// Where its drag handles sit.
 pub fn handles(s: &EditShape) -> Vec<Pt> {
     match s {
+        // its corners, then (a closed one with straight sides) the middle of each side
+        EditShape::Poly {
+            pts,
+            closed: true,
+            smooth: false,
+            ..
+        } if pts.len() >= 3 => {
+            let n = pts.len();
+            let mut h: Vec<Pt> = pts.iter().map(|q| pt(*q)).collect();
+            h.extend((0..n).map(|i| lerp(pt(pts[i]), pt(pts[(i + 1) % n]), 0.5)));
+            h
+        }
         EditShape::Poly { pts, .. } => pts.iter().map(|q| pt(*q)).collect(),
         EditShape::Ellipse {
             c,
@@ -1497,9 +1509,32 @@ fn moved_handle(s: &EditShape, i: usize, p: Pt, shift: bool) -> EditShape {
     let mut out = s.clone();
     match &mut out {
         EditShape::Poly {
-            pts, closed, rect, ..
+            pts,
+            closed,
+            rect,
+            smooth,
+            ..
         } => {
             let n = pts.len();
+            // a side's middle: the side moves (a rectangle's straight out or in, so it stays one)
+            if *closed && !*smooth && n >= 3 && (n..2 * n).contains(&i) {
+                let side = i - n;
+                let (a, b) = (pts[side], pts[(side + 1) % n]);
+                let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+                let mut by = [q[0] - mid[0], q[1] - mid[1]];
+                if *rect && n == 4 {
+                    // (along the side's normal only)
+                    let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
+                    let l = ex.hypot(ey).max(1e-9);
+                    let (nx, ny) = (-ey / l, ex / l);
+                    let k = by[0] * nx + by[1] * ny;
+                    by = [nx * k, ny * k];
+                }
+                for k in [side, (side + 1) % n] {
+                    pts[k] = [pts[k][0] + by[0], pts[k][1] + by[1]];
+                }
+                return out;
+            }
             if i >= n {
                 return out;
             }
@@ -3642,5 +3677,41 @@ mod tests {
         let pts = along_outline(&shape, &Along::of(&stroke), 1.0);
         let longest = pts.iter().map(|p| p.4).fold(0.0f64, f64::max);
         assert!(longest < 0.01, "a step of {longest} s");
+    }
+
+    /// S18-T06: a closed shape's sides have a handle at their middle: dragged, the side moves
+    /// (a rectangle's straight out, so it stays a rectangle).
+    #[test]
+    fn a_sides_middle_drags_the_side() {
+        let rect = EditShape::Poly {
+            pts: vec![[0.0, 0.0], [200.0, 0.0], [200.0, 100.0], [0.0, 100.0]],
+            closed: true,
+            smooth: false,
+            pressure: 0.5,
+            rect: true,
+        };
+        let h = handles(&rect);
+        assert_eq!(h.len(), 8);
+        assert_eq!(h[5], (200.0, 50.0), "the right side's middle");
+        // dragged out to the right (and a little up, which a rectangle ignores)
+        let EditShape::Poly { pts, .. } = move_handle(&rect, 5, (260.0, 40.0), false) else {
+            panic!()
+        };
+        assert_eq!(
+            pts,
+            vec![[0.0, 0.0], [260.0, 0.0], [260.0, 100.0], [0.0, 100.0]]
+        );
+        // a triangle's side goes where it's dragged
+        let tri = EditShape::Poly {
+            pts: vec![[0.0, 0.0], [200.0, 0.0], [100.0, 150.0]],
+            closed: true,
+            smooth: false,
+            pressure: 0.5,
+            rect: false,
+        };
+        let EditShape::Poly { pts, .. } = move_handle(&tri, 3, (100.0, -20.0), false) else {
+            panic!()
+        };
+        assert_eq!(pts, vec![[0.0, -20.0], [200.0, -20.0], [100.0, 150.0]]);
     }
 }
