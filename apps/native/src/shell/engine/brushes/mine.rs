@@ -459,6 +459,24 @@ fn settings_of(doc: &Value) -> Settings {
     out
 }
 
+/// Wet mix (S18-T25): full dilution leaves this share of the opacity off; a full paint
+/// load runs out over `CHARGE_LONG` of the brush's radii, the least over `CHARGE_SHORT`.
+const DILUTE: f64 = 0.8;
+const CHARGE_LONG: f64 = 400.0;
+const CHARGE_SHORT: f64 = 15.0;
+/// Full dilution evens out the dabs' overlap this much (MyPaint's `opaque_linearize`).
+const DILUTE_EVEN: f64 = 0.9;
+
+/// A brush file's own `opaque_linearize`, before dilution changed it.
+fn own_linearize(myb: &str) -> f64 {
+    let v: Value = serde_json::from_str(myb).unwrap_or(Value::Null);
+    v["krayumi"]["ownLinearize"]
+        .as_f64()
+        .or_else(|| v["settings"]["opaque_linearize"]["base_value"].as_f64())
+        .unwrap_or(0.0)
+        .clamp(0.0, 2.0)
+}
+
 /// The brush editor's settings for a brush file (the current app's `tweaksOf`): what the
 /// brush really draws with.
 pub fn tweaks_of(myb: &str) -> Map<String, Value> {
@@ -472,6 +490,14 @@ pub fn tweaks_of(myb: &str) -> Map<String, Value> {
     let light = clamp(opaque + curve_at(op, 0.0), 0.0, 1.0);
     let speed = input("radius_logarithmic", "speed1");
     let speed_op = input("opaque", "speed1");
+    let charge = input("opaque", "stroke");
+    // (wet mix: dilution thins the paint, kept as a factor on the opacity)
+    let dilution = clamp(
+        doc["krayumi"]["wetDilution"].as_f64().unwrap_or(0.0),
+        0.0,
+        1.0,
+    );
+    let thinned = 1.0 - DILUTE * dilution;
     // (Krayumi's own: the colour dynamics, kept under "krayumi")
     let own = |k: &str, hi: f64| clamp(doc["krayumi"][k].as_f64().unwrap_or(0.0), 0.0, hi);
     let tilt = input("radius_logarithmic", "tilt_declination");
@@ -491,7 +517,9 @@ pub fn tweaks_of(myb: &str) -> Map<String, Value> {
         "pressureOpacity": if full > 0.0 { clamp((full - light) / full, 0.0, 1.0) } else { 0.0 },
         "speedSize": if some(speed) { clamp((curve_at(speed, 4.0) - curve_at(speed, 0.0)) / 2.0, -1.0, 1.0) } else { 0.0 },
         "tiltSize": if some(tilt) { clamp((curve_at(tilt, 0.0) - curve_at(tilt, 90.0)) / 1.2, 0.0, 1.0) } else { 0.0 },
-        "opacity": full,
+        "opacity": clamp(full / thinned, 0.0, 1.0),
+        "wetDilution": dilution,
+        "wetCharge": if some(charge) { clamp((CHARGE_LONG.ln() - base("stroke_duration_logarithmic", 4.0)) / (CHARGE_LONG.ln() - CHARGE_SHORT.ln()), 0.0, 1.0) } else { 0.0 },
         "speedOpacity": if some(speed_op) && full > 0.0 { clamp(-curve_at(speed_op, 4.0) / full, 0.0, 1.0) } else { 0.0 },
         "pressureColour": own("pressureColour", 1.0),
         "tiltColour": own("tiltColour", 1.0),
@@ -616,13 +644,39 @@ pub fn apply_tweaks(myb: &str, t: &Map<String, Value>) -> String {
             (v > 0.0).then(|| json!([[0, 1.2 * v], [90, 0]])),
         );
     }
-    if num("opacity").is_some() || num("pressureOpacity").is_some() {
-        let w = (num("opacity").is_none() || num("pressureOpacity").is_none()).then(was);
+    // (dilution thins the opacity: any of the three changed writes it again)
+    let wet_keys = ["opacity", "pressureOpacity", "wetDilution", "wetCharge"];
+    if wet_keys.iter().any(|k| num(k).is_some()) {
+        let w = wet_keys.iter().any(|k| num(k).is_none()).then(was);
         let get = |k: &str| {
             num(k).unwrap_or_else(|| w.as_ref().and_then(|m| m.get(k)?.as_f64()).unwrap_or(0.0))
         };
-        let o = clamp(get("opacity"), 0.0, 1.0);
+        let o =
+            clamp(get("opacity"), 0.0, 1.0) * (1.0 - DILUTE * clamp(get("wetDilution"), 0.0, 1.0));
         let p = clamp(get("pressureOpacity"), 0.0, 1.0);
+        // (dilution: the dabs' overlap evened out, so thinner paint shows thinner; the
+        // brush's own evening kept to go back to)
+        let d = clamp(get("wetDilution"), 0.0, 1.0);
+        let own = own_linearize(myb);
+        put(
+            s,
+            "opaque_linearize",
+            own + (DILUTE_EVEN - own).max(0.0) * d,
+        );
+        // the paint load: it runs out along the stroke (the stroke input, held at the end)
+        let c = clamp(get("wetCharge"), 0.0, 1.0);
+        if c > 0.0 {
+            // (evenly on a log scale: the slider's middle runs out over ~77 radii)
+            let ln = CHARGE_LONG.ln() + (CHARGE_SHORT.ln() - CHARGE_LONG.ln()) * c;
+            put(s, "stroke_duration_logarithmic", ln);
+            put(s, "stroke_holdtime", 10.0);
+        }
+        curve(
+            s,
+            "opaque",
+            "stroke",
+            (c > 0.0).then(|| json!([[0, 0], [1, -o]])),
+        );
         put(s, "opaque", o * (1.0 - p));
         curve(
             s,
@@ -645,9 +699,13 @@ pub fn apply_tweaks(myb: &str, t: &Map<String, Value>) -> String {
     }
     if let Some(v) = num("speedOpacity") {
         let v = clamp(v, 0.0, 1.0);
+        let dil = num("wetDilution")
+            .or_else(|| was().get("wetDilution")?.as_f64())
+            .unwrap_or(0.0);
         let o = num("opacity")
             .or_else(|| was().get("opacity")?.as_f64())
-            .unwrap_or(1.0);
+            .unwrap_or(1.0)
+            * (1.0 - DILUTE * clamp(dil, 0.0, 1.0));
         curve(
             s,
             "opaque",
@@ -669,7 +727,21 @@ pub fn apply_tweaks(myb: &str, t: &Map<String, Value>) -> String {
             );
         }
     }
+    // (the brush's own evening of overlaps, kept while dilution changes it)
+    if let Some(d) = num("wetDilution") {
+        if !root.get("krayumi").is_some_and(Value::is_object) {
+            root.insert("krayumi".into(), json!({}));
+        }
+        let own = own_linearize(myb);
+        let k = root["krayumi"].as_object_mut().expect("an object");
+        if d > 0.0 {
+            k.insert("ownLinearize".into(), json!(own));
+        } else {
+            k.remove("ownLinearize");
+        }
+    }
     for (k, hi) in [
+        ("wetDilution", 1.0),
         ("pressureColour", 1.0),
         ("tiltColour", 1.0),
         ("strokeHueJitter", 0.5),
@@ -729,6 +801,41 @@ mod tests {
         let a: Value = serde_json::from_str(src).unwrap();
         let o: Value = serde_json::from_str(&out).unwrap();
         assert_eq!(a["settings"]["smudge"], o["settings"]["smudge"]);
+    }
+
+    /// S18-T25: a loaded brush paints strongly at first and runs dry along a long stroke;
+    /// dilution thins it; both keep in the file and read back.
+    #[test]
+    fn a_loaded_brush_runs_dry_and_dilution_thins_it() {
+        let src = super::super::bundled("deevad-liner").unwrap().myb;
+        let draw = |t: Value| {
+            let myb = apply_tweaks(src, t.as_object().unwrap());
+            let b = hokusai::myb::from_str(&myb).unwrap();
+            let b = super::super::setup(&b, 2.0, 1.0, [0, 0, 0], false);
+            let mut p = brush::Painter::new(900, 60);
+            let id = p.layers()[0].id;
+            p.begin_stroke();
+            for i in 0..=400 {
+                p.stroke_to(&b, 20.0 + i as f32 * 2.0, 30.0, 0.8, 0.0, 0.0, 0.01);
+            }
+            p.end_stroke(&b);
+            let v = p.layer_rgba(id);
+            let a = |x: usize| {
+                (0..60)
+                    .map(|y| v[(y * 900 + x) * 4 + 3] as u32)
+                    .max()
+                    .unwrap()
+            };
+            (a(60), a(780), myb)
+        };
+        let (start, end, myb) = draw(json!({"wetCharge": 0.9}));
+        assert!(start > 150 && end < start / 3, "runs dry: {start} → {end}");
+        assert!((tweaks_of(&myb)["wetCharge"].as_f64().unwrap() - 0.9).abs() < 0.02);
+        let (plain, _, _) = draw(json!({}));
+        let (thin, thin_end, myb) = draw(json!({"wetDilution": 0.8}));
+        assert!(thin + 40 < plain, "thinner: {plain} → {thin}");
+        assert!(thin_end.abs_diff(thin) < 20, "no load: it doesn't run dry");
+        assert!((tweaks_of(&myb)["wetDilution"].as_f64().unwrap() - 0.8).abs() < 1e-6);
     }
 
     /// S18-T19/T22: the creator's speed → opacity and colour dynamics keep in the brush

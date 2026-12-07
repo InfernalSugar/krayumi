@@ -1977,6 +1977,27 @@ fn practice_around() -> Vec<Step> {
             "Taper is under Steady lines in the Brushes tab; 0 is off.",
         ),
         task(
+            "Moving grain",
+            "In the brush creator, give a brush a grain, switch on Moves with the brush, and draw.",
+            Wait::Drew,
+            "brush.grain",
+            "Pick a grain under Grain and tip picture, then open Grain movement.",
+        ),
+        task(
+            "Two brushes in one",
+            "In the brush creator, give a brush a second brush and draw a stroke.",
+            Wait::Drew,
+            "brush.dual",
+            "Second brush is a page of its own in the brush creator.",
+        ),
+        task(
+            "Run out of paint",
+            "In the brush creator, set Paint runs out, then draw a long stroke until it runs dry.",
+            Wait::Drew,
+            "brush.wet",
+            "Paint runs out is under Wet mix in the brush creator.",
+        ),
+        task(
             "An even glaze",
             "Set the brush to Glaze in its Mode menu, lower its opacity, then scribble over one spot in one stroke.",
             Wait::Drew,

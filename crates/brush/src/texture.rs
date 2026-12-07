@@ -1,7 +1,8 @@
 //! Brush textures, painted on top of what libmypaint draws:
 //!
 //! - **Grain**: a paper texture fixed to the canvas (Procreate's "texturized"
-//!   grain, Photoshop's Texture); the paint thins out in its low spots.
+//!   grain, Photoshop's Texture), or moving with each dab (Procreate's "moving"
+//!   grain); the paint thins out in its low spots. See [`GrainMore`].
 //! - **Tip**: a picture as the dab's shape (Photoshop sampled brushes, Procreate
 //!   shapes), turned with the dab's angle and squashed by its aspect ratio.
 //! - **Dual brush**: a second tip, stamped a few times at random inside each
@@ -85,6 +86,71 @@ pub struct Grain {
     pub scale: f32,
     /// 0 (no grain) … 1 (the low spots get no paint)
     pub strength: f32,
+    pub more: GrainMore,
+}
+
+/// How a grain meets the paint beyond its size and strength (S18-T18).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum GrainMode {
+    /// the low spots get less paint, softly
+    #[default]
+    Multiply,
+    /// the low spots get none sooner: a harder, more broken grain
+    Subtract,
+}
+
+/// A grain's movement and variety (the default: fixed to the canvas, the same everywhere).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct GrainMore {
+    /// the grain goes with each dab (turned with it) instead of staying on the canvas
+    pub moving: bool,
+    /// the grain turned, degrees
+    pub rotation: f32,
+    /// how much each dab's grain depth varies at random, 0–1
+    pub depth_jitter: f32,
+    /// moving grain: how far each dab's grain is shifted at random, 0–1 of the picture
+    pub offset_jitter: f32,
+    pub mode: GrainMode,
+    /// pressing harder fills the grain in (0: pressure doesn't change it, 1: full
+    /// pressure leaves no grain)
+    pressure_depth: f32,
+}
+
+impl GrainMore {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        moving: bool,
+        rotation: f32,
+        depth_jitter: f32,
+        offset_jitter: f32,
+        mode: GrainMode,
+        pressure_depth: f32,
+    ) -> Self {
+        GrainMore {
+            moving,
+            rotation: if rotation.is_finite() { rotation } else { 0.0 },
+            depth_jitter: depth_jitter.clamp(0.0, 1.0),
+            offset_jitter: offset_jitter.clamp(0.0, 1.0),
+            mode,
+            pressure_depth: pressure_depth.clamp(0.0, 1.0),
+        }
+    }
+
+    pub fn pressure_depth(&self) -> f32 {
+        self.pressure_depth
+    }
+}
+
+/// Where a dab's grain lies: the picture's origin and turn on the canvas, and its depth
+/// there (see [`DabStyle::grain_at`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GrainAt {
+    pub ox: f32,
+    pub oy: f32,
+    pub cs: f32,
+    pub sn: f32,
+    pub strength: f32,
+    pub subtract: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -110,6 +176,22 @@ pub struct DabStyle {
     /// the tip turns with the pen's heading (0–360°, so a picture that points one way
     /// keeps pointing ahead): its angle from the heading, in degrees
     pub heading: Option<f32>,
+}
+
+/// How much paint a grain lets through at (x, y), lying as `at` says.
+pub(crate) fn grain_factor(g: &Grain, at: &GrainAt, x: f32, y: f32) -> f32 {
+    let s = g.scale.max(0.05);
+    let (dx, dy) = (x - at.ox, y - at.oy);
+    let t = g.tex.wrap(
+        (dx * at.cs + dy * at.sn) / s,
+        (-dx * at.sn + dy * at.cs) / s,
+    );
+    let k = at.strength;
+    if at.subtract {
+        (1.0 - 2.0 * k * (1.0 - t)).clamp(0.0, 1.0)
+    } else {
+        1.0 - k * (1.0 - t)
+    }
 }
 
 /// A small integer hash → 0–1 (the dual brush's stamp positions).
@@ -144,13 +226,57 @@ impl DabStyle {
             .collect()
     }
 
+    /// Where this dab's grain lies and how deep (`pressure`: the pen's, 0–1): fixed to the
+    /// canvas, or moving with the dab (centred on it, turned with it, shifted at random);
+    /// its depth varied at random and by pressure. None without a grain.
+    pub fn grain_at(&self, dab: &Dab, heading: Option<f32>, pressure: f32) -> Option<GrainAt> {
+        let g = self.grain.as_ref()?;
+        let m = g.more;
+        let seed = ((dab.x * 8.0) as i32 as u32).wrapping_mul(83_492_791)
+            ^ ((dab.y * 8.0) as i32 as u32).wrapping_mul(2_654_435_761);
+        let rnd = |k: u32| hash01(seed.wrapping_add(k.wrapping_mul(7919)).wrapping_add(101));
+        let mut k = g.strength.clamp(0.0, 1.0);
+        if m.depth_jitter > 0.0 {
+            k *= 1.0 - m.depth_jitter * rnd(1);
+        }
+        if m.pressure_depth > 0.0 {
+            k *= 1.0 - m.pressure_depth * pressure.clamp(0.0, 1.0);
+        }
+        let mut a = m.rotation.to_radians();
+        let (ox, oy) = if m.moving {
+            // (turned with the dab: its heading, or an oval dab's angle)
+            a += match heading {
+                Some(h) => h,
+                None if dab.aspect_ratio > 1.01 => dab.angle.to_radians(),
+                None => 0.0,
+            };
+            let span = g.scale.max(0.05) * g.tex.w.max(g.tex.h) as f32 * m.offset_jitter;
+            (
+                dab.x + (rnd(2) * 2.0 - 1.0) * span,
+                dab.y + (rnd(3) * 2.0 - 1.0) * span,
+            )
+        } else {
+            (0.0, 0.0)
+        };
+        Some(GrainAt {
+            ox,
+            oy,
+            cs: a.cos(),
+            sn: a.sin(),
+            strength: k,
+            subtract: m.mode == GrainMode::Subtract,
+        })
+    }
+
     /// How much of the dab's paint lands at canvas point (x, y): 0–1.
-    /// `heading`: where the pen is going (radians), for a tip that turns with it.
+    /// `heading`: where the pen is going (radians), for a tip that turns with it; `grain`:
+    /// where the dab's grain lies ([`DabStyle::grain_at`]).
     pub fn factor(
         &self,
         dab: &Dab,
         stamps: &[(f32, f32, f32)],
         heading: Option<f32>,
+        grain: Option<&GrainAt>,
         x: f32,
         y: f32,
     ) -> f32 {
@@ -192,10 +318,8 @@ impl DabStyle {
                 return 0.0;
             }
         }
-        if let Some(g) = &self.grain {
-            let s = g.scale.max(0.05);
-            let t = g.tex.wrap(x / s, y / s);
-            f *= 1.0 - g.strength.clamp(0.0, 1.0) * (1.0 - t);
+        if let (Some(g), Some(at)) = (&self.grain, grain) {
+            f *= grain_factor(g, at, x, y);
         }
         f
     }
@@ -243,12 +367,96 @@ mod tests {
                 tex: Arc::new(g),
                 scale: 10.0,
                 strength: 1.0,
+                more: GrainMore::default(),
             }),
             ..Default::default()
         };
         let d = dab(0.0, 0.0, 5.0);
-        assert!(s.factor(&d, &[], None, 5.0, 5.0) < 0.01);
-        assert!(s.factor(&d, &[], None, 15.0, 5.0) > 0.99);
+        let ga = s.grain_at(&d, None, 0.0);
+        assert!(s.factor(&d, &[], None, ga.as_ref(), 5.0, 5.0) < 0.01);
+        assert!(s.factor(&d, &[], None, ga.as_ref(), 15.0, 5.0) > 0.99);
+    }
+
+    /// S18-T18: moving grain goes with each dab (the same spot of the picture under each
+    /// dab's centre); canvas grain stays put; depth wobble varies it dab by dab; the
+    /// harder mode lets less through; pressing harder fills it in.
+    #[test]
+    fn moving_grain_goes_with_the_dab_and_varies() {
+        // a 16×1 ramp, dark to light
+        let g = Gray::new(16, 1, (0..16).map(|i| (i * 17) as u8).collect()).unwrap();
+        let style = |more: GrainMore| DabStyle {
+            grain: Some(Grain {
+                tex: Arc::new(g.clone()),
+                scale: 3.0,
+                strength: 0.8,
+                more,
+            }),
+            ..Default::default()
+        };
+        let at = |s: &DabStyle, d: &Dab, p: f32| {
+            let ga = s.grain_at(d, None, p);
+            s.factor(d, &[], None, ga.as_ref(), d.x + 2.0, d.y)
+        };
+        let (a, b) = (dab(10.0, 10.0, 6.0), dab(31.0, 10.0, 6.0));
+        let canvas = style(GrainMore::default());
+        assert!(
+            (at(&canvas, &a, 0.5) - at(&canvas, &b, 0.5)).abs() > 0.05,
+            "stays put"
+        );
+        let moving = style(GrainMore::new(
+            true,
+            0.0,
+            0.0,
+            0.0,
+            GrainMode::Multiply,
+            0.0,
+        ));
+        assert!(
+            (at(&moving, &a, 0.5) - at(&moving, &b, 0.5)).abs() < 1e-4,
+            "goes with it"
+        );
+        let wobbly = style(GrainMore::new(
+            true,
+            0.0,
+            1.0,
+            0.0,
+            GrainMode::Multiply,
+            0.0,
+        ));
+        let depths: Vec<f32> = (0..6)
+            .map(|k| {
+                wobbly
+                    .grain_at(&dab(10.0 + k as f32 * 7.0, 10.0, 6.0), None, 0.5)
+                    .unwrap()
+                    .strength
+            })
+            .collect();
+        assert!(
+            depths.windows(2).any(|w| (w[0] - w[1]).abs() > 0.05),
+            "{depths:?}"
+        );
+        let hard = style(GrainMore::new(
+            true,
+            0.0,
+            0.0,
+            0.0,
+            GrainMode::Subtract,
+            0.0,
+        ));
+        assert!(
+            at(&hard, &a, 0.5) < at(&moving, &a, 0.5),
+            "harder lets less through"
+        );
+        let pressed = style(GrainMore::new(
+            true,
+            0.0,
+            0.0,
+            0.0,
+            GrainMode::Multiply,
+            1.0,
+        ));
+        assert!(at(&pressed, &a, 1.0) > 0.99, "full pressure fills it in");
+        assert!(at(&pressed, &a, 0.2) < at(&pressed, &a, 1.0));
     }
 
     #[test]
@@ -266,17 +474,21 @@ mod tests {
             ..Default::default()
         };
         let mut d = dab(50.0, 50.0, 10.0);
-        assert!(s.factor(&d, &[], None, 44.0, 50.0) > 0.9, "left");
-        assert!(s.factor(&d, &[], None, 56.0, 50.0) < 0.1, "right");
-        assert_eq!(s.factor(&d, &[], None, 80.0, 50.0), 0.0, "outside the dab");
+        assert!(s.factor(&d, &[], None, None, 44.0, 50.0) > 0.9, "left");
+        assert!(s.factor(&d, &[], None, None, 56.0, 50.0) < 0.1, "right");
+        assert_eq!(
+            s.factor(&d, &[], None, None, 80.0, 50.0),
+            0.0,
+            "outside the dab"
+        );
         d.angle = 180.0;
         assert!(
-            s.factor(&d, &[], None, 56.0, 50.0) < 0.1,
+            s.factor(&d, &[], None, None, 56.0, 50.0) < 0.1,
             "a round dab's angle is ignored"
         );
         d.aspect_ratio = 2.0;
         assert!(
-            s.factor(&d, &[], None, 56.0, 50.0) > 0.9,
+            s.factor(&d, &[], None, None, 56.0, 50.0) > 0.9,
             "an oval one turns the tip"
         );
     }
@@ -302,6 +514,6 @@ mod tests {
         }
         // paint only on (or next to) a stamp
         let (sx, sy, _) = st[0];
-        assert!(s.factor(&d, &st, None, sx, sy) > 0.9);
+        assert!(s.factor(&d, &st, None, None, sx, sy) > 0.9);
     }
 }

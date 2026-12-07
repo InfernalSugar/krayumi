@@ -1628,3 +1628,40 @@ fn a_line_stroke_keeps_its_zoom_and_twist() {
     stroke(&mut e, &mut s, &run((40.0, 100.0), (200.0, 100.0)));
     assert!(lines_tool::strokes_of(&mut e, l)[0].feel.is_none());
 }
+
+/// S18-T24: a brush with a second brush paints only where both paint (the second's own
+/// spacing leaves gaps), and its strokes stay pixels.
+#[test]
+fn a_dual_brush_paints_where_its_second_brush_does() {
+    use crate::shell::engine::brushes as br;
+    let home = crate::paths::test_root().join(format!("dual-{:?}", std::thread::current().id()));
+    crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(home));
+    let paint = |second: bool| {
+        let (mut e, mut s) = sheet();
+        e.apply(&mut s, &Action::NewLayer);
+        let l = e.painter.active_layer();
+        e.tick(&mut s, Instant::now());
+        s.set_brush_px(14.0);
+        // (a brush no other check paints with: My brushes' textures are kept app-wide)
+        s.brush_id = "tanda-charcoal-04".into();
+        s.set_brush_px(14.0);
+        let mut t = br::texture("tanda-charcoal-04");
+        t.dual_brush = second.then(|| br::DualBrush {
+            id: "studio-stipple".into(),
+            ..br::DualBrush::default()
+        });
+        assert_eq!(t.pixels_only(), second);
+        br::mine::set_texture_of("tanda-charcoal-04", Some(t));
+        stroke(&mut e, &mut s, &run((40.0, 150.0), (360.0, 150.0)));
+        let v = e.painter.layer_rgba(l);
+        (60..340)
+            .filter(|&x| v[(150 * 400 + x) * 4 + 3] > 100)
+            .count()
+    };
+    let plain = paint(false);
+    let dual = paint(true);
+    br::mine::set_texture_of("tanda-charcoal-04", None);
+    crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
+    assert!(plain > 120, "plain: {plain}");
+    assert!(dual > 5 && dual < plain * 3 / 4, "dual: {dual} of {plain}");
+}

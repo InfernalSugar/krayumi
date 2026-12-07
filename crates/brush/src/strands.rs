@@ -388,6 +388,7 @@ impl Pen {
     pub fn stroke_to(&mut self, brush: &Brush, s: &mut UndoSurface, p: &[f32]) {
         match self {
             Pen::Plain(st) => {
+                s.pressure = p[2];
                 brush.stroke_to(st, s, p[0], p[1], p[2], p[3], p[4], p[5] as f64);
             }
             Pen::Strands(sp) => sp.stroke_to(brush, s, p),
