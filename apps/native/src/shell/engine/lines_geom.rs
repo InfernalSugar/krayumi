@@ -425,16 +425,57 @@ fn transform_shape(sh: &EditShape, m: Affine) -> EditShape {
                 -mm[0] * b * sn + mm[2] * b * cs,
                 -mm[1] * b * sn + mm[3] * b * cs,
             ];
-            let (na, nb) = (u[0].hypot(u[1]), v[0].hypot(v[1]));
+            // u, v are conjugate half-axes of the new ellipse, perpendicular
+            // only under a similarity: its real axes come from [u v]·[u v]ᵀ
+            let (na, nb, nt) = principal_axes(u, v);
             EditShape::Ellipse {
                 c: map_pt(m, *c),
                 a: na,
                 b: nb,
-                theta: u[1].atan2(u[0]),
+                theta: nt,
                 circle: *circle && (na - nb).abs() < 0.01 * na.max(nb).max(1.0),
                 pressure: *pressure,
             }
         }
+    }
+}
+
+/// The half-axes and angle of the ellipse with conjugate half-axes `u`, `v`
+/// (the eigenvectors of M·Mᵀ, M = [u v]). Keeps `u`'s side as `a` when the
+/// map is a similarity, so a plain move, turn or zoom changes nothing else.
+fn principal_axes(u: [f64; 2], v: [f64; 2]) -> (f64, f64, f64) {
+    let p = u[0] * u[0] + v[0] * v[0];
+    let q = u[0] * u[1] + v[0] * v[1];
+    let r = u[1] * u[1] + v[1] * v[1];
+    let mid = (p + r) / 2.0;
+    let d = (((p - r) / 2.0).powi(2) + q * q).sqrt();
+    let (big, small) = ((mid + d).max(0.0).sqrt(), (mid - d).max(0.0).sqrt());
+    if d <= 1e-9 * mid.max(1e-12) {
+        // a circle: any axes will do, keep u's direction
+        return (big, small, u[1].atan2(u[0]));
+    }
+    let t_big = 0.5 * (2.0 * q).atan2(p - r);
+    let ua = u[1].atan2(u[0]);
+    let off = |t: f64| {
+        let x = (ua - t).rem_euclid(std::f64::consts::PI);
+        x.min(std::f64::consts::PI - x)
+    };
+    // the axis nearer u stays `a`
+    if off(t_big) <= off(t_big + std::f64::consts::FRAC_PI_2) {
+        let t = if (ua - t_big).cos() < 0.0 {
+            t_big + std::f64::consts::PI
+        } else {
+            t_big
+        };
+        (big, small, t)
+    } else {
+        let t2 = t_big + std::f64::consts::FRAC_PI_2;
+        let t = if (ua - t2).cos() < 0.0 {
+            t2 + std::f64::consts::PI
+        } else {
+            t2
+        };
+        (small, big, t)
     }
 }
 
@@ -833,6 +874,67 @@ pub mod tests {
         assert_eq!(hit_test(&list, 100.0, 20.0, 2.0), None);
         assert!(in_box(&list, [90.0, 0.0, 110.0, 30.0]).is_empty());
         assert!(erase_whole(&list, (100.0, 10.0), (100.0, 20.0), 3.0).is_empty());
+    }
+
+    #[test]
+    fn ellipse_under_any_map() {
+        use super::super::quickshape::shape_path;
+        let s = EditShape::Ellipse {
+            c: [100.0, 80.0],
+            a: 40.0,
+            b: 20.0,
+            theta: std::f64::consts::FRAC_PI_4,
+            circle: false,
+            pressure: 0.5,
+        };
+        let maps: [Affine; 5] = [
+            [2.0, 0.0, 0.0, 1.0, 3.0, -4.0],   // off-axis non-uniform scale
+            [1.0, 0.0, 0.7, 1.0, 0.0, 0.0],    // shear
+            [-1.0, 0.0, 0.0, 1.0, 200.0, 0.0], // mirror
+            [0.5, 1.3, -0.9, 0.4, 10.0, 20.0], // anything
+            [0.0, -1.0, 1.0, 0.0, 0.0, 0.0],   // a plain turn
+        ];
+        // distance from p to the nearest point of a dense outline
+        let near = |path: &[super::super::quickshape::Pt], p: (f32, f32)| {
+            path.windows(2)
+                .map(|w| {
+                    let (a, b) = (w[0], w[1]);
+                    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                    let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / (dx * dx + dy * dy).max(1e-9))
+                        .clamp(0.0, 1.0);
+                    (a.0 + t * dx - p.0).hypot(a.1 + t * dy - p.1)
+                })
+                .fold(f32::MAX, f32::min)
+        };
+        for m in maps {
+            let got = shape_path(&transform_shape(&s, m));
+            let want: Vec<_> = shape_path(&s)
+                .into_iter()
+                .map(|p| {
+                    let q = map_pt(m, [p.0 as f64, p.1 as f64]);
+                    (q[0] as f32, q[1] as f32)
+                })
+                .collect();
+            for p in &want {
+                assert!(
+                    near(&got, *p) < 0.5,
+                    "{m:?}: {p:?} is {} off",
+                    near(&got, *p)
+                );
+            }
+            for p in &got {
+                assert!(
+                    near(&want, *p) < 0.5,
+                    "{m:?}: {p:?} is {} off",
+                    near(&want, *p)
+                );
+            }
+        }
+        // a plain turn keeps a as a
+        let EditShape::Ellipse { a, b, .. } = transform_shape(&s, maps[4]) else {
+            unreachable!()
+        };
+        assert!((a - 40.0).abs() < 1e-6 && (b - 20.0).abs() < 1e-6);
     }
 
     #[test]
