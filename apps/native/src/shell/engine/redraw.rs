@@ -248,7 +248,7 @@ fn layer_drawings(e: &Engine, s: &State) -> BTreeMap<u32, BTreeSet<u32>> {
 /// The size ×`k`, if it fits.
 pub fn size_at(e: &Engine, k: u32) -> Option<(u32, u32)> {
     let (w, h) = (e.painter.width() * k, e.painter.height() * k);
-    (w.max(h) <= canvas_size::MOST).then_some((w, h))
+    (w.max(h) <= canvas_size::most()).then_some((w, h))
 }
 
 /// The canvas ×`k`, every drawing that can be drawn again from its strokes at the new size:
@@ -258,7 +258,7 @@ pub fn apply(e: &mut Engine, s: &mut State, k: u32) -> Result<usize, String> {
     let to = size_at(e, k).ok_or_else(|| {
         format!(
             "×{k} would be bigger than {0} × {0}, the largest canvas.",
-            canvas_size::MOST
+            canvas_size::most()
         )
     })?;
     super::frames::catch_up(e, s);

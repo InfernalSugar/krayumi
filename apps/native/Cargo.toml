@@ -78,6 +78,8 @@ windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_System_Registry",
   "Win32_System_Threading",
+  # (how much memory the computer has: the layers' budget)
+  "Win32_System_SystemInformation",
   "Win32_UI_Controls_Dialogs",
   # (the colour picked from the screen: its capture and magnifier window)
   "Win32_Graphics_Gdi",

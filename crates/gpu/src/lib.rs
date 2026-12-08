@@ -155,6 +155,14 @@ pub struct Gpu {
 impl Gpu {
     /// The best GPU here (a discrete one first) that can do what the platform's presentation
     /// needs (on Linux: export images to the compositor).
+    /// The widest picture (texture) side the device takes, px.
+    pub fn max_image_side(&self) -> u32 {
+        // SAFETY: the instance and the physical device live as long as `self`
+        unsafe { self.instance.get_physical_device_properties(self.physical) }
+            .limits
+            .max_image_dimension2_d
+    }
+
     pub fn new() -> Result<Gpu> {
         // SAFETY: the loader is the system's; every call below follows the Vulkan spec
         let entry = unsafe { ash::Entry::load() }.map_err(|e| Error::NoLoader(e.to_string()))?;

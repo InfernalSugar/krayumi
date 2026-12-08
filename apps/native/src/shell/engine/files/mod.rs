@@ -1130,11 +1130,12 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
 
 /// `<width>x<height>@<fps>`, each within what a new project takes.
 pub fn parse_size(t: &str) -> Option<(u32, u32, u32)> {
-    use crate::settings::{FPS_MAX, SIDE_MAX, SIDE_MIN};
+    use crate::settings::{FPS_MAX, SIDE_MIN};
     let (size, fps) = t.split_once('@')?;
     let (w, h) = size.split_once('x')?;
     let (w, h, fps): (u32, u32, u32) = (w.parse().ok()?, h.parse().ok()?, fps.parse().ok()?);
-    let side = SIDE_MIN..=SIDE_MAX;
+    // (as big as this computer's graphics card takes: up to 16K)
+    let side = SIDE_MIN..=super::canvas_size::most();
     (side.contains(&w) && side.contains(&h) && (1..=FPS_MAX).contains(&fps)).then_some((w, h, fps))
 }
 
@@ -1882,13 +1883,19 @@ fn open_file(e: &mut Engine, s: &mut State, path: &Path, listed: bool) -> bool {
             s.project.name = stem(path);
             s.project.path = Some(path.to_path_buf());
             s.project.note.clear();
-            // (the painter holds so many layers: the rest aren't opened, and the person is told)
+            // (every layer opens; more than the memory budget comfortably holds: said, and
+            // new layers wait until some go)
             let all = e.files.doc.base.as_ref().map_or(0, |m| m.layers.len());
+            let cap = e.painter.layer_cap();
             if all > brush::MAX_LAYERS {
                 let left = all - brush::MAX_LAYERS;
                 s.project.note = format!(
-                    "{left} of its {all} layers weren't opened: this version holds {} at most.",
+                    "{left} of its {all} layers weren't opened: a project holds {} at most.",
                     brush::MAX_LAYERS
+                );
+            } else if all >= cap {
+                s.project.note = format!(
+                    "All {all} layers are open. That's as many as this computer's memory comfortably holds for this canvas ({cap}): merge some before adding more."
                 );
             }
             s.project.recovery = None;

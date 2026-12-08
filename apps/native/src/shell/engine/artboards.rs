@@ -8,7 +8,7 @@
 use serde_json::{Value, json};
 
 use super::Engine;
-use super::canvas_size::{MOST, Plan};
+use super::canvas_size::{Plan, most};
 use crate::state::State;
 
 /// Most artboards a project keeps.
@@ -124,8 +124,8 @@ fn add(e: &mut Engine, s: &mut State) {
         (b.x + b.w as i32).max(cw as i32),
         (b.y + b.h as i32).max(ch as i32),
     );
-    if need.0 > MOST as i32 || need.1 > MOST as i32 {
-        s.project.note = format!("No room: the canvas can be at most {MOST} px across.");
+    if need.0 > most() as i32 || need.1 > most() as i32 {
+        s.project.note = format!("No room: the canvas can be at most {} px across.", most());
         return;
     }
     let need = (need.0 as u32, need.1 as u32);
@@ -187,13 +187,13 @@ pub fn from_json(v: Option<&Value>) -> Vec<Artboard> {
             let side = |k: &str| {
                 a.get(k)?
                     .as_u64()
-                    .filter(|&n| (1..=MOST as u64).contains(&n))
+                    .filter(|&n| (1..=most() as u64).contains(&n))
                     .map(|n| n as u32)
             };
             let at = |k: &str| {
                 a.get(k)?
                     .as_i64()
-                    .filter(|n| n.abs() <= 4 * MOST as i64)
+                    .filter(|n| n.abs() <= 4 * most() as i64)
                     .map(|n| n as i32)
             };
             Some(Artboard {

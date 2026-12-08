@@ -190,7 +190,7 @@ pub fn read(path: &std::path::Path) -> Result<ReplayFile, String> {
     let r: ReplayFile = serde_json::from_slice(&b).map_err(|x| format!("replay.json: {x}"))?;
     if r.width == 0
         || r.height == 0
-        || r.width.max(r.height) > super::canvas_size::MOST
+        || r.width.max(r.height) > super::canvas_size::most()
         || r.strokes.len() > STROKES_MAX
         || r.layers.len() > 1000
     {

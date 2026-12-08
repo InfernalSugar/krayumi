@@ -35,8 +35,21 @@ pub const ANCHORS: [(f32, f32); 9] = [
     (1.0, 1.0),
 ];
 
-/// The largest side a canvas can have.
-pub const MOST: u32 = 8192;
+/// The largest side a canvas can ever have (16K), where the graphics card allows it.
+pub const LIMIT: u32 = 16384;
+
+/// The graphics card's widest picture side (until it's known: 8K, as every card takes).
+static DEVICE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(8192);
+
+/// The graphics card's widest picture side, once it's known (the window's start).
+pub fn set_device_most(px: u32) {
+    DEVICE.store(px.max(4096), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The largest side a canvas can have on this computer: 16K where the card takes it.
+pub fn most() -> u32 {
+    DEVICE.load(std::sync::atomic::Ordering::Relaxed).min(LIMIT)
+}
 
 /// The plan for going from one size to another.
 pub fn plan_resize(from: (u32, u32), to: (u32, u32), scale: bool, anchor: (f32, f32)) -> Plan {
@@ -99,8 +112,8 @@ impl Plan {
         if w == 0 || h == 0 {
             return Err("A canvas needs some width and height.".into());
         }
-        if w > MOST || h > MOST {
-            return Err(format!("A canvas is {MOST} px across or down at most."));
+        if w > most() || h > most() {
+            return Err(format!("A canvas is {} px across or down at most.", most()));
         }
         if !self.changes() {
             return Err("That's the size it is.".into());
@@ -224,8 +237,8 @@ pub fn apply_action(e: &mut Engine, s: &mut State, name: &str) -> bool {
         Plan {
             from,
             to: (
-                w.clamp(0, MOST as i64 + 1) as u32,
-                h.clamp(0, MOST as i64 + 1) as u32,
+                w.clamp(0, most() as i64 + 1) as u32,
+                h.clamp(0, most() as i64 + 1) as u32,
             ),
             scale: scale != 0,
             dx: dx as i32,

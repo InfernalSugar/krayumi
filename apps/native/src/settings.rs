@@ -175,7 +175,9 @@ pub const ZOOM_SPEEDS: [f32; 5] = [0.5, 0.75, 1.0, 1.5, 2.0];
 pub const VERSIONS_MAX: u32 = 100;
 /// New projects' sides (as the paint engine takes them) and frame rates.
 pub const SIDE_MIN: u32 = 64;
-pub const SIDE_MAX: u32 = 8192;
+/// (16K: the largest any canvas can be; this computer's graphics card may allow less,
+/// `canvas_size::most`)
+pub const SIDE_MAX: u32 = 16384;
 pub const FPS_MAX: u32 = 60;
 /// The most recent projects the start page may show (as the current app).
 pub const RECENT_MAX: u32 = 50;

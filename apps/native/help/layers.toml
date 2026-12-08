@@ -913,3 +913,47 @@ keywords = [
   "solo",
   "several layers",
 ]
+
+[[feature]]
+id = "layers.how-many"
+title = "How many layers, and how big a canvas"
+area = "layers"
+summary = "A drawing can have as many layers as your computer's memory comfortably holds (hundreds on most canvases), and files open with every layer. Canvases go up to 16K where your graphics card allows."
+where = [
+  "panel:Layer",
+]
+about = [
+  "There's no fixed limit of 32 layers any more. How many you can add depends on the canvas's size and your computer's memory: Krayumi lets the layers use up to half of it, counting each layer as partly painted. On a 4K canvas that's hundreds of layers; on a 16K canvas, at least 32.",
+  "A PSD, Krita or Procreate file always opens with all its layers (up to 1000), even past that. If it's already at the limit, Krayumi says so, and you can merge layers before adding more.",
+  "Canvases can be up to 16384 px a side when your graphics card can show pictures that big; New shows the largest your computer takes. A file bigger than that says why it can't open.",
+  "With more than 32 layers the picture is put together by the processor instead of the graphics card, which is a little slower on very big canvases. Merging layers you've finished with keeps it quick.",
+]
+how = [
+  "Add layers as usual with New layer.",
+  "Open big PSD, Krita or Procreate files: every layer comes in.",
+  "For a very big canvas, type its size in New (File › New…).",
+]
+uses = [
+  "Opening Procreate animations, whose frames come in as layers.",
+  "Large prints and posters at 16K.",
+]
+notes = [
+  "A file with more than 1000 layers opens with the first 1000 and says how many it left out.",
+]
+tips = [
+  "Merge or flatten layers you've finished with to keep big projects quick.",
+]
+demo = "layers-many"
+practice = "Open New (File › New…) and see the largest canvas your computer allows."
+related = [
+  "layers.basics",
+  "file.new",
+]
+keywords = [
+  "layer limit",
+  "32 layers",
+  "many layers",
+  "16k",
+  "big canvas",
+  "canvas size limit",
+]

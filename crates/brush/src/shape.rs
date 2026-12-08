@@ -4,7 +4,7 @@
 //! its colour any other way (or moving it) makes it a plain layer (undo brings the shape
 //! back), as for text.
 
-use crate::{Edit, Layer, LayerProps, MAX_LAYERS, Painter, Snapshot, TileKey, TileMap};
+use crate::{Edit, Layer, LayerProps, Painter, Snapshot, TileKey, TileMap};
 
 /// A shape layer being changed: the layer, and its tiles and settings from before.
 pub(crate) struct ShapeEdit {
@@ -27,7 +27,10 @@ impl Painter {
         h: u32,
         rgba: &[u8],
     ) -> u32 {
-        if !self.idle() || self.layers.len() >= MAX_LAYERS || rgba.len() != (w * h * 4) as usize {
+        if !self.idle()
+            || self.layers.len() >= self.layer_cap()
+            || rgba.len() != (w * h * 4) as usize
+        {
             return 0;
         }
         self.stop_mask_editing();

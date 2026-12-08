@@ -1441,6 +1441,13 @@ fn practice_layers() -> Vec<Step> {
             "Ctrl+click a second layer's row: the bar under the list shows Merge, Group and Duplicate.",
         )
         .in_ws(Workspace::Draw),
+        task(
+            "How big",
+            "Open New (File › New…) and see the largest canvas your computer allows.",
+            Wait::Did(&["open:dialog/new"]),
+            "layers.how-many",
+            "The note under the sizes says the largest side.",
+        ),
     ]
 }
 

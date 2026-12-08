@@ -13,4 +13,5 @@ pub mod screen_pick;
 pub mod settings;
 pub mod shell;
 pub mod state;
+pub mod sysmem;
 pub mod update;

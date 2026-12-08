@@ -811,8 +811,34 @@ pub struct LayerComposite {
     pub plain: bool,
 }
 
-/// Most layers a drawing can have.
-pub const MAX_LAYERS: usize = 32;
+/// The largest side a canvas can have (16K; the app may allow less: the graphics card).
+pub const SIDE_LIMIT: u32 = 16384;
+
+/// Most layers a drawing can ever have (a file with this many still opens whole); new
+/// layers stop sooner, at [`Painter::layer_cap`]: what the memory budget holds.
+pub const MAX_LAYERS: usize = 1000;
+/// New layers are always allowed up to this many, whatever the budget.
+pub const MIN_LAYER_CAP: usize = 32;
+/// The memory budget when the app gives none (bytes).
+pub const DEFAULT_MEMORY_BUDGET: u64 = 4 << 30;
+
+static BUDGET: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(DEFAULT_MEMORY_BUDGET);
+
+/// The memory budget every painter made from now on starts with (the app's share of the
+/// computer's memory), bytes.
+pub fn set_default_memory_budget(bytes: u64) {
+    BUDGET.store(bytes.max(1 << 28), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// How many layers a `width` × `height` drawing may have in `budget` bytes: each layer
+/// counted as a quarter painted (tiles nobody painted cost nothing), from
+/// [`MIN_LAYER_CAP`] to [`MAX_LAYERS`].
+pub fn layer_cap_for(width: u32, height: u32, budget: u64) -> usize {
+    // (a painted pixel is 8 bytes: 15-bit linear RGBA)
+    let per = (width as u64 * height as u64 * 8 / 4).max(1);
+    ((budget / per) as usize).clamp(MIN_LAYER_CAP, MAX_LAYERS)
+}
 
 /// One layer: its id, its properties and its pixels.
 #[derive(Clone)]
@@ -1241,6 +1267,8 @@ pub struct Painter {
     redo: Vec<Edit>,
     /// undo steps kept (the oldest go past it)
     undo_limit: usize,
+    /// the memory the layers may take (bytes): what [`Painter::layer_cap`] goes by
+    memory_budget: u64,
     /// The oldest step the last one pushed out (kept back in if those two are joined, so a
     /// step done in two parts doesn't cost one more).
     dropped: Option<Edit>,
@@ -1403,6 +1431,7 @@ impl Painter {
             undo: Vec::new(),
             redo: Vec::new(),
             undo_limit: UNDO_LIMIT,
+            memory_budget: BUDGET.load(std::sync::atomic::Ordering::Relaxed),
             dropped: None,
             edits: 0,
             sel_fill_at: None,
@@ -2463,6 +2492,17 @@ impl Painter {
         self.layers.first().map_or(0, |l| l.id)
     }
 
+    /// How many layers new ones can be added up to: what the memory budget holds for this
+    /// canvas ([`layer_cap_for`]).
+    pub fn layer_cap(&self) -> usize {
+        layer_cap_for(self.width, self.height, self.memory_budget)
+    }
+
+    /// The memory the layers may take (the app's share of the computer's), bytes.
+    pub fn set_memory_budget(&mut self, bytes: u64) {
+        self.memory_budget = bytes.max(1 << 28);
+    }
+
     /// Move a layer to `to` (0 = bottom) and into `group` (0 = none), as one step.
     pub fn move_layer_to(&mut self, id: u32, to: usize, group: u32) -> bool {
         let Some(from) = self.index_of(id) else {
@@ -2819,7 +2859,7 @@ impl Painter {
 
     /// Add an empty layer above the active one and make it active. Returns its id (0 = limit reached).
     pub fn add_layer(&mut self, name: &str) -> u32 {
-        if self.stroking.is_some() || self.layers.len() >= MAX_LAYERS {
+        if self.stroking.is_some() || self.layers.len() >= self.layer_cap() {
             return 0;
         }
         let id = self.next_id;
@@ -2848,7 +2888,7 @@ impl Painter {
 
     /// Copy a layer (pixels and settings) just above it. Returns the copy's id.
     pub fn duplicate_layer(&mut self, id: u32) -> u32 {
-        if self.stroking.is_some() || self.layers.len() >= MAX_LAYERS {
+        if self.stroking.is_some() || self.layers.len() >= self.layer_cap() {
             return 0;
         }
         let Some(idx) = self.index_of(id) else {
@@ -4349,7 +4389,7 @@ impl Painter {
         {
             return false;
         }
-        if !self.idle() || width == 0 || height == 0 || width > 8192 || height > 8192 {
+        if !self.idle() || width == 0 || height == 0 || width > SIDE_LIMIT || height > SIDE_LIMIT {
             return false;
         }
         if width == self.width && height == self.height && (scale || (dx == 0 && dy == 0)) {
@@ -4533,7 +4573,13 @@ impl Painter {
         dy: i32,
         scale: bool,
     ) -> bool {
-        if to == 0 || to == from || width == 0 || height == 0 || width > 8192 || height > 8192 {
+        if to == 0
+            || to == from
+            || width == 0
+            || height == 0
+            || width > SIDE_LIMIT
+            || height > SIDE_LIMIT
+        {
             return false;
         }
         if self.layers.iter().any(|l| l.drawing == to) {
@@ -5637,7 +5683,7 @@ impl Painter {
     }
 
     fn add_pixels_layer(&mut self, name: String, rgba: &[u8], imported: bool) -> u32 {
-        if !self.idle() || self.layers.len() >= MAX_LAYERS {
+        if !self.idle() || self.layers.len() >= self.layer_cap() {
             return 0;
         }
         let Some(tiles) = self.picture_tiles(rgba) else {
@@ -5860,7 +5906,7 @@ impl Painter {
         adj: adjust::ColourAdjust,
         spec: &str,
     ) -> u32 {
-        if !self.idle() || self.layers.len() >= MAX_LAYERS {
+        if !self.idle() || self.layers.len() >= self.layer_cap() {
             return 0;
         }
         self.stop_mask_editing();
@@ -6144,6 +6190,7 @@ impl Painter {
 
     /// Add a layer without an undo step (e.g. a layer for another person). Returns its id.
     pub fn add_layer_silent(&mut self, name: &str) -> u32 {
+        // (opening a file: every layer, up to the ceiling, whatever the budget)
         if self.layers.len() >= MAX_LAYERS {
             return 0;
         }
@@ -6746,7 +6793,7 @@ impl Painter {
         adj: adjust::ColourAdjust,
         spec: &str,
     ) -> u32 {
-        if !self.idle() || self.layers.len() >= MAX_LAYERS {
+        if !self.idle() || self.layers.len() >= self.layer_cap() {
             return 0;
         }
         let id = self.next_id;

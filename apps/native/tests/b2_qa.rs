@@ -424,7 +424,10 @@ fn templates_and_limits_match_the_current_app() {
         .collect();
     assert_eq!(ours, studio_templates());
     assert_eq!(settings::SIDE_MIN, studio_const("SIDE_MIN"));
-    assert_eq!(settings::SIDE_MAX, studio_const("SIDE_MAX"));
+    // (the native app goes up to 16K where the graphics card allows, S18-T36; the old
+    // studio app stops at 8K)
+    assert_eq!(studio_const("SIDE_MAX"), 8192);
+    assert_eq!(settings::SIDE_MAX, 16384);
     assert_eq!(settings::FPS_MAX, 60);
     for t in home::TEMPLATES {
         let a = t.action();
@@ -600,7 +603,10 @@ fn settings_out_of_range_as_the_current_app_cleans_them() {
     // (the ones that matter for someone's files: never more versions than asked, never a
     // project bigger than the limits)
     let s = Settings::parse(r#"{"versionsKept": 500, "newWidth": 99999, "newFps": 0}"#);
-    assert_eq!((s.versions_kept, s.new_width, s.new_fps), (100, 8192, 1));
+    assert_eq!(
+        (s.versions_kept, s.new_width, s.new_fps),
+        (100, settings::SIDE_MAX, 1)
+    );
     if !differ.is_empty() {
         eprintln!("differences from the current app's cleaning: {differ:#?}");
     }
