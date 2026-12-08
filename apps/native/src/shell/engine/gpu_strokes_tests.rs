@@ -2072,6 +2072,10 @@ fn shape_drag_costs() {
     let (mut e, mut s) = engine(g.as_ref());
     s.settings.editable_strokes = 200;
     s.settings.quick_shape = true;
+    if let Ok(b) = std::env::var("PROBE_BRUSH") {
+        brushes::pick(&mut s, &b);
+        s.brush_scale = std::env::var("PROBE_SCALE").map_or(1.0, |v| v.parse().unwrap());
+    }
     let smp = |x: f32, y: f32, ms: u32| Sample {
         x,
         y,
@@ -2131,4 +2135,171 @@ fn shape_drag_costs() {
         avg(&moved),
         moved.iter().cloned().fold(0.0, f64::max)
     );
+}
+
+/// A ring drawn with `brush`, held still to snap, dragged while still held (it turns and
+/// grows), then let go; or with `edit`, let go, Edit on, and dragged by its middle. `slide`:
+/// a drag's drawing counts as slow at once (it slides as pixels), else never. The layer's
+/// pixels at the end, the stroke's kept shape, whether pixels slid, and how many pixels
+/// differ from its strokes drawn again.
+fn drag_a_shape(
+    gpu: Option<&Rc<Gpu>>,
+    brush: &str,
+    eraser: bool,
+    edit: bool,
+    slide: bool,
+) -> (
+    Vec<u8>,
+    Option<crate::shell::engine::quickshape::EditShape>,
+    bool,
+    u32,
+) {
+    let (mut e, mut s) = engine(gpu);
+    s.settings.editable_strokes = 200;
+    s.settings.quick_shape = true;
+    brushes::pick(&mut s, brush);
+    s.brush_scale = 2.0;
+    e.slide_after = if slide {
+        std::time::Duration::ZERO
+    } else {
+        std::time::Duration::MAX
+    };
+    if eraser {
+        // (something to erase)
+        line(&mut e, &s, 200.0, 800.0, 300.0);
+        s.tool = Tool::Eraser;
+    }
+    let smp = |x: f32, y: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.6,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    let ring = |i: u32| {
+        let t = i as f32 / 90.0 * std::f32::consts::TAU;
+        (500.0 + 180.0 * t.cos(), 300.0 + 170.0 * t.sin())
+    };
+    let (x, y) = ring(0);
+    e.pointer(&mut s, Phase::Down, smp(x, y, 0));
+    for i in 1..=90 {
+        let (x, y) = ring(i);
+        e.pointer(&mut s, Phase::Move, smp(x, y, i * 8));
+        if i % 4 == 0 {
+            frame(&mut e, &s);
+        }
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(1500),
+    );
+    frame(&mut e, &s);
+    let mut slid = false;
+    let (ex, ey) = ring(90);
+    if edit {
+        e.pointer(&mut s, Phase::Up, smp(ex, ey, 1000));
+        e.tick(&mut s, Instant::now());
+        frame(&mut e, &s);
+        e.apply(&mut s, &crate::state::Action::Other("Shape: edit".into()));
+        e.pointer(&mut s, Phase::Down, smp(500.0, 300.0, 2000));
+        for k in 1..=20u32 {
+            e.tools.lines.reshape_last = None;
+            e.pointer(
+                &mut s,
+                Phase::Move,
+                smp(500.0 + k as f32 * 6.0, 300.0 + k as f32 * 2.0, 2000 + k * 8),
+            );
+            e.tick(&mut s, Instant::now());
+            frame(&mut e, &s);
+            slid |= e.float.is_some();
+        }
+        e.pointer(&mut s, Phase::Up, smp(620.0, 340.0, 2400));
+    } else {
+        for k in 1..=20u32 {
+            e.pointer(
+                &mut s,
+                Phase::Move,
+                smp(ex + k as f32 * 3.0, ey + k as f32 * 5.0, 1000 + k * 8),
+            );
+            e.tick(
+                &mut s,
+                Instant::now() + std::time::Duration::from_millis(50),
+            );
+            frame(&mut e, &s);
+            slid |= e.float.is_some();
+        }
+        e.pointer(&mut s, Phase::Up, smp(ex + 60.0, ey + 100.0, 1400));
+    }
+    e.tick(&mut s, Instant::now());
+    frame(&mut e, &s);
+    assert!(e.float.is_none(), "nothing left floating once let go");
+    let layer = e.painter.active_layer();
+    let d = e.painter.layer_drawing(layer);
+    let kept = tools::lines_tool::strokes_of_drawing(&mut e, d)
+        .into_iter()
+        .rev()
+        .find_map(|x| x.shape);
+    let px = e.painter.layer_rgba(layer);
+    let diff = tools::lines_tool::redraw_diff(&mut e, layer);
+    (px, kept, slid, diff)
+}
+
+/// Heavy brushes painted again at every move of a held or edited shape held the window up
+/// (seconds with a big chalk: "not responding"). Slow ones slide as pixels instead, painted
+/// once where they're let go: the same shape in the same place as painting at every move
+/// (the grain differs: each stroke is seeded afresh), and the canvas exactly its stroke.
+fn slow_shapes_slide(gpu: Option<&Rc<Gpu>>) {
+    let w = W as usize;
+    let look = |v: &[u8]| {
+        let (mut n, mut b) = (0usize, [usize::MAX, usize::MAX, 0, 0]);
+        for (i, p) in v.as_chunks::<4>().0.iter().enumerate() {
+            if p[3] > 0 {
+                let (x, y) = (i % w, i / w);
+                n += 1;
+                b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+            }
+        }
+        (n, b)
+    };
+    for brush in ["aotz-039-chalk", "aotz-006-ink-maru", "deevad-2b-pencil"] {
+        for edit in [false, true] {
+            let what = format!("{brush} (edit {edit})");
+            let (painted, shape_a, slid_a, diff_a) = drag_a_shape(gpu, brush, false, edit, false);
+            let (slid_px, shape_b, slid_b, diff_b) = drag_a_shape(gpu, brush, false, edit, true);
+            // (Edit Shape slides a smudging brush's at once, however fast)
+            assert!(edit || !slid_a, "{what}: fast enough, drawn at every move");
+            assert!(slid_b, "{what}: slow, slid as pixels");
+            assert!(shape_a.is_some(), "{what}: still an editable shape");
+            assert_eq!(shape_a, shape_b, "{what}: the same shape kept");
+            assert!(
+                diff_b < 50,
+                "{what}: the canvas is its strokes drawn ({diff_b} px off)"
+            );
+            assert!(diff_a < 50, "{what}: ({diff_a} px off drawn at every move)");
+            let ((na, ba), (nb, bb)) = (look(&painted), look(&slid_px));
+            assert!(na > 500, "{what}: painted ({na} px)");
+            assert!(
+                na.abs_diff(nb) < na / 10,
+                "{what}: as much paint ({na} against {nb})"
+            );
+            assert!(
+                ba.iter().zip(&bb).all(|(a, b)| a.abs_diff(*b) <= 8),
+                "{what}: in the same place ({ba:?} against {bb:?})"
+            );
+        }
+    }
+    // the Eraser's never slides (its pixels are what it took away)
+    let (_, _, slid, _) = drag_a_shape(gpu, "aotz-039-chalk", true, false, true);
+    assert!(!slid, "an erasing shape is never slid");
+}
+
+#[test]
+fn slow_held_and_edited_shapes_slide_as_pixels() {
+    slow_shapes_slide(None);
+}
+
+#[test]
+fn slow_held_and_edited_shapes_slide_as_pixels_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    slow_shapes_slide(Some(&g));
 }

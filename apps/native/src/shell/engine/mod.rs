@@ -194,6 +194,41 @@ struct ShapeHold {
     loose: Option<quickshape::EditShape>,
     /// Shift as it was last told (a press is a change to down)
     shift_was: bool,
+    /// a held shape whose brush is slow to paint: painted once, then slid and turned on the
+    /// screen as pixels while the pen drags it, and painted again only where it's let go
+    slide: Option<Slide>,
+    /// the Eraser's: never slid (its pixels are what it took away)
+    erasing: bool,
+}
+
+/// A held shape sliding as pixels ([`ShapeHold::slide`]): the pivot it turns and grows
+/// about, the scale and turn it was painted at, and where it's going (painted on the lift).
+#[derive(Debug, Clone)]
+struct Slide {
+    pv: (f32, f32),
+    k0: f32,
+    r0: f32,
+    to: Option<quickshape::EditShape>,
+}
+
+/// A held shape that took longer than this to paint slides as pixels from then on: a heavy
+/// brush painted again at every move would hold the window up (seconds with a big chalk).
+const SLIDE_AFTER: std::time::Duration = std::time::Duration::from_millis(12);
+
+/// The map taking what was painted at scale `k0`, turn `r0` (about `pv`) to scale `k`,
+/// turn `r`: `[a, b, c, d, e, f]` as [`Float::m`].
+pub(crate) fn slide_map(pv: (f32, f32), k0: f32, r0: f32, k: f32, r: f32) -> [f32; 6] {
+    let s = k.max(0.02) / k0.max(0.02);
+    let (sn, cs) = (r - r0).sin_cos();
+    let (a, b, c, d) = (s * cs, s * sn, -s * sn, s * cs);
+    [
+        a,
+        b,
+        c,
+        d,
+        pv.0 - a * pv.0 - c * pv.1,
+        pv.1 - b * pv.0 - d * pv.1,
+    ]
 }
 
 /// The Edit shape bar's choices (`Shape: <word>`).
@@ -241,6 +276,22 @@ struct ShapeEdit {
     /// those kinds
     stroke: Vec<(f32, f32)>,
     alts: Vec<quickshape::Kind>,
+    /// the shape as it was when the handle being dragged was pressed (a drag that only
+    /// shifts it whole slides a slow brush's stroke as pixels)
+    from: Option<quickshape::EditShape>,
+}
+
+/// A handle drag that took `from` to `to` without changing its form (it shifted whole, as an
+/// ellipse's centre handle does): the shift, as a map ([`Float::m`]).
+fn shifted_whole(from: &quickshape::EditShape, to: &quickshape::EditShape) -> Option<[f32; 6]> {
+    let (a, b) = (quickshape::shape_path(from), quickshape::shape_path(to));
+    let (p, q) = (a.first()?, b.first()?);
+    let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+    let same = a.len() == b.len()
+        && a.iter()
+            .zip(&b)
+            .all(|(p, q)| (p.0 + dx - q.0).abs() < 0.05 && (p.1 + dy - q.1).abs() < 0.05);
+    same.then_some([1.0, 0.0, 0.0, 1.0, dx, dy])
 }
 
 /// A stroke's tapers (S18-T10): its pressure eased in over its first `len` (document px)
@@ -465,6 +516,9 @@ pub struct Engine {
     filter: Filter,
     /// the last snapped shape, still editable
     shape_edit: Option<ShapeEdit>,
+    /// a drag's drawing slower than this: what it moves slides as pixels instead of being
+    /// drawn again at every move (a held shape, Edit Shape, a picked-up stroke)
+    pub(crate) slide_after: std::time::Duration,
     stroking: Option<hokusai::Brush>,
     last_ms: Option<u32>,
     /// how the stroke started (a tap paints a dot)
@@ -681,6 +735,7 @@ impl Engine {
             shape_due: None,
             shape_edit: None,
             painter: Painter::new(width, height),
+            slide_after: SLIDE_AFTER,
             stroking: None,
             last_ms: None,
             tap: None,
@@ -1650,6 +1705,8 @@ impl Engine {
             held: None,
             held_painted: None,
             held_due: false,
+            slide: None,
+            erasing: s.tool == Tool::Eraser,
             steps: false,
             last: None,
             steady: vec![(x, y)],
@@ -1704,6 +1761,7 @@ impl Engine {
                     Some(i) => {
                         ed.dragging = Some(i);
                         ed.tapped = Some(i);
+                        ed.from = Some(ed.shape.clone());
                         true
                     }
                     // Edit on: the outline turns and sizes it, anywhere else moves it
@@ -1730,14 +1788,20 @@ impl Engine {
                 }
             }
             Phase::Move if ed.grab.is_some() => {
+                // (moved or turned whole: the map from where it began, so a slow brush's
+                // stroke can slide as pixels; an orbit draws it anew)
+                let mut m = None;
                 let next = match ed.grab.as_ref().unwrap() {
                     ShapeGrab::Turn(base, from) => {
                         let pv = quickshape::pivot(base);
                         let (k, rot) = quickshape::follow(pv, *from, at, s.tooling.shift);
+                        m = Some(slide_map(pv, 1.0, 0.0, k, rot));
                         quickshape::transform(base, pv, k, rot)
                     }
                     ShapeGrab::Move(base, from) => {
-                        quickshape::translated(base, at.0 - from.0, at.1 - from.1)
+                        let (dx, dy) = (at.0 - from.0, at.1 - from.1);
+                        m = Some([1.0, 0.0, 0.0, 1.0, dx, dy]);
+                        quickshape::translated(base, dx, dy)
                     }
                     ShapeGrab::Orbit(base, from) => match base.solid() {
                         Some(sd) => solid::orbit(base, &sd, at.0 - from.0, at.1 - from.1),
@@ -1747,6 +1811,7 @@ impl Engine {
                 ed.shape = next.clone();
                 let (layer, id) = (ed.layer, ed.id.clone());
                 let back = back_of(ed);
+                self.tools.lines.reshape_m = m;
                 tools::lines_tool::reshape_live(self, layer, &id, &next, back);
                 true
             }
@@ -1773,6 +1838,8 @@ impl Engine {
                 ed.shape = solid::move_handle(&ed.shape, i, at, s.tooling.shift);
                 let (layer, id, next) = (ed.layer, ed.id.clone(), ed.shape.clone());
                 let back = back_of(ed);
+                // (shifted whole, not reshaped: a slow brush's stroke can slide as pixels)
+                self.tools.lines.reshape_m = ed.from.as_ref().and_then(|f| shifted_whole(f, &next));
                 tools::lines_tool::reshape_live(self, layer, &id, &next, back);
                 true
             }
@@ -2049,6 +2116,15 @@ impl Engine {
             return;
         }
         self.shape.last = Some((x, y));
+        // (a slow brush, sliding: the pixels follow, nothing is painted)
+        if let Some(sl) = self.shape.slide.as_mut() {
+            let (k, r) = quickshape::follow(sl.pv, from, (x, y), self.shape.steps);
+            sl.to = Some(quickshape::transform(&base, sl.pv, k, r));
+            let m = slide_map(sl.pv, sl.k0, sl.r0, k, r);
+            self.float_move(m);
+            self.shape.held_due = false;
+            return;
+        }
         let now = std::time::Instant::now();
         // (again as soon as the last one's cost has gone by, at most every 4 ms: a heavy
         // brush keeps up, a light one follows every move; the tick catches up the last)
@@ -2070,7 +2146,93 @@ impl Engine {
         let held = self.shape.held.take();
         self.paint_shape(next);
         self.shape.held = held;
-        self.shape.held_painted = Some((now, now.elapsed()));
+        let cost = now.elapsed();
+        self.shape.held_painted = Some((now, cost));
+        // (too slow to paint at every move: slides as pixels from now on)
+        if cost > self.slide_after && !self.shape.erasing {
+            self.slide_begin(pv, k, r);
+        }
+    }
+
+    /// The held shape just painted (at scale `k`, turn `r` about `pv`) lifted as pixels: the
+    /// layer without it, it floating over, moved by [`Engine::follow_held`] from now on.
+    fn slide_begin(&mut self, pv: (f32, f32), k: f32, r: f32) {
+        if self.float.is_some() || self.painter.transforming() {
+            return;
+        }
+        // (where it was painted: its points and the brush's reach; a plain stroke's isn't
+        // kept, so a small canvas is read whole and a big one goes on painting)
+        let (w, h) = (self.painter.width() as i32, self.painter.height() as i32);
+        let reach = self
+            .lines
+            .recording
+            .as_ref()
+            .map(|r| tools::lines_tool::stroke_box(&r.stroke))
+            .filter(|b| b[0] <= b[2]);
+        let [x0, y0, x1, y1] = match reach {
+            Some(b) => [
+                (b[0].floor() as i32 - 2).max(0),
+                (b[1].floor() as i32 - 2).max(0),
+                (b[2].ceil() as i32 + 2).min(w),
+                (b[3].ceil() as i32 + 2).min(h),
+            ],
+            None if (w as i64) * (h as i64) <= 4096 * 4096 => [0, 0, w, h],
+            None => return,
+        };
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        let layer = self.painter.active_layer();
+        let with = self.painter.layer_rgba_box(layer, x0, y0, x1, y1);
+        self.painter.cancel_stroke();
+        let without = self.painter.layer_rgba_box(layer, x0, y0, x1, y1);
+        // (its pixels: what painting it changed, the rest clear)
+        let mut crop = vec![0u8; with.len()];
+        for ((o, a), b) in crop
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(with.as_chunks::<4>().0)
+            .zip(without.as_chunks::<4>().0)
+        {
+            if a != b {
+                *o = *a;
+            }
+        }
+        self.float_pixels(
+            crop,
+            (x1 - x0) as u32,
+            (y1 - y0) as u32,
+            (x0 as f32, y0 as f32),
+        );
+        self.shape.slide = Some(Slide {
+            pv,
+            k0: k,
+            r0: r,
+            to: None,
+        });
+    }
+
+    /// A sliding held shape put down: the pixels go, and the shape is painted where they
+    /// were taken to (once, with the brush). Whether there was one.
+    fn slide_end(&mut self) -> bool {
+        let Some(sl) = self.shape.slide.take() else {
+            return false;
+        };
+        self.float = None;
+        if let Some(next) = sl.to.or_else(|| self.shape.edit.clone()) {
+            let held = self.shape.held.take();
+            self.paint_shape(next);
+            self.shape.held = held;
+        }
+        true
+    }
+
+    /// A sliding held shape dropped with its stroke (nothing painted).
+    fn slide_drop(&mut self) {
+        if self.shape.slide.take().is_some() {
+            self.float = None;
+        }
     }
 
     /// A held snapped shape's latest place, painted once its time comes (the tick asks), when
@@ -2103,6 +2265,8 @@ impl Engine {
         if !pressed || !self.shape.snapped || self.stroking.is_none() {
             return false;
         }
+        // (sliding as pixels: put down where it is first)
+        self.slide_end();
         let Some(edit) = self.shape.edit.clone() else {
             return false;
         };
@@ -2214,6 +2378,7 @@ impl Engine {
         if self.stroking.is_none() {
             return false;
         }
+        self.slide_drop();
         self.painter.cancel_stroke();
         if let Some(link) = &self.gpu_link
             && let Ok(mut c) = link.comp.try_borrow_mut()
@@ -2237,6 +2402,7 @@ impl Engine {
         if self.stroking.is_none() {
             return false;
         }
+        self.slide_drop();
         self.painter.cancel_stroke();
         if let Some(link) = &self.gpu_link
             && let Ok(mut c) = link.comp.try_borrow_mut()
@@ -2714,6 +2880,8 @@ impl Engine {
             self.shape.held_painted = None;
             self.follow_held(at.0, at.1);
         }
+        // (slid as pixels: painted where it was let go, once)
+        self.slide_end();
         self.shape.held = None;
         // a snapped editable stroke stays editable: its shape's handles drag it
         self.shape_edit = match (self.shape.edit.take(), &self.lines.recording) {
@@ -2731,6 +2899,7 @@ impl Engine {
                 grab: None,
                 stroke: std::mem::take(&mut self.shape.fitted),
                 alts: std::mem::take(&mut self.shape.alts),
+                from: None,
             }),
             _ => None,
         };
@@ -2881,6 +3050,7 @@ impl Engine {
             grab: None,
             stroke: pts,
             alts: found.iter().map(|c| c.kind).collect(),
+            from: None,
         });
         true
     }
