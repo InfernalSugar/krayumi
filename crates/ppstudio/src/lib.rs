@@ -213,12 +213,23 @@ pub struct Smart {
     pub matrix: [f32; 9],
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Group {
     pub id: u32,
     pub name: String,
     pub visible: bool,
     pub opacity: f32,
+    /// the group it's in (0: none; groups nest)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub parent: u32,
+    /// a blend mode of its own (its layers put together first, then blended as one);
+    /// none: pass-through
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blend: Option<String>,
+}
+
+fn is_zero(v: &u32) -> bool {
+    *v == 0
 }
 
 /// One frame: which drawing each layer shows (a layer missing here is empty).

@@ -418,8 +418,8 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
             / 255.0
     };
     let visible_of = |t: &str| attr(t, "visible").as_deref() != Some("0");
-    // every group's settings; only the outermost become the canvas's groups (they don't
-    // nest): `top[g]` is its 1-based index there, 0 for a group inside another
+    // every group, nested as Krita nests them: `top[g]` is its 1-based index in `groups`
+    // (a group's tag comes before the ones inside it, so its parent's is known)
     let mut top = vec![0usize; group_tags.len()];
     let mut groups: Vec<ReadGroup> = Vec::new();
     let mut g = 0;
@@ -428,22 +428,29 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
             continue;
         }
         let name = attr(&n.tag, "name").unwrap_or_else(|| "Group".into());
-        if n.groups.is_empty() {
-            groups.push(ReadGroup {
-                name: name.clone(),
-                opacity: opacity_of(&n.tag),
-                visible: visible_of(&n.tag),
-            });
-            top[g] = groups.len();
-        } else {
-            note("Groups inside groups became part of the group around them".into());
-        }
+        // pass-through, or its own blending (Krita's groups are their own unless asked)
         let op = attr(&n.tag, "compositeop").unwrap_or_default();
-        if !matches!(op.as_str(), "" | "normal" | "pass through")
-            && attr(&n.tag, "passthrough").as_deref() != Some("1")
-        {
-            note(format!("Group “{name}”: its blending is shown as Normal"));
-        }
+        let blend = if attr(&n.tag, "passthrough").as_deref() == Some("1") {
+            None
+        } else {
+            Some(match blend_of(&op) {
+                Some(b) => b.to_string(),
+                None => {
+                    if !matches!(op.as_str(), "" | "normal") {
+                        note(format!("Group “{name}”: its blending is shown as Normal"));
+                    }
+                    "normal".to_string()
+                }
+            })
+        };
+        groups.push(ReadGroup {
+            name: name.clone(),
+            opacity: opacity_of(&n.tag),
+            visible: visible_of(&n.tag),
+            parent: n.groups.last().map_or(0, |&p| top[p]),
+            blend,
+        });
+        top[g] = groups.len();
         if !n.masks.is_empty() {
             note(format!("Group “{name}”: its masks were left out"));
         }
@@ -602,13 +609,8 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
             }
             _ => None,
         };
-        let mut opacity = opacity_of(&n.tag);
-        let mut visible = visible_of(&n.tag);
-        // groups inside the outermost: their settings go onto the layer
-        for &gi in n.groups.iter().skip(1) {
-            opacity *= opacity_of(&group_tags[gi]);
-            visible &= visible_of(&group_tags[gi]);
-        }
+        let opacity = opacity_of(&n.tag);
+        let visible = visible_of(&n.tag);
         // (its own profile, other than light-linear: its colours turned into sRGB's here,
         // not by the document's below)
         let mut rgba = rgba;
@@ -631,7 +633,8 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
             visible,
             clip,
             mask,
-            group: n.groups.first().map_or(0, |&gi| top[gi]),
+            // (the innermost group it's in)
+            group: n.groups.last().map_or(0, |&gi| top[gi]),
             style,
         });
     }

@@ -173,6 +173,9 @@ pub struct Group {
     pub visible: bool,
     /// 0–1
     pub opacity: f32,
+    /// the group it's in (0: none) and its own blend mode (none: pass-through)
+    pub parent: u32,
+    pub blend: Option<brush::Blend>,
 }
 
 /// A note pinned to a frame (or the whole project), with its replies (`notes_ui`).

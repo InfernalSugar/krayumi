@@ -274,7 +274,8 @@ impl Doc {
         // a group's layers sit next to each other: consecutive layers of one group, a folder
         let mut items: Vec<PsdItem> = Vec::new();
         let mut order: Vec<usize> = Vec::new();
-        let mut open: Option<u32> = None;
+        // the folders open (group id, its place in the folder it's in), outermost first
+        let mut open: Vec<(u32, usize)> = Vec::new();
         for (i, (props, g)) in self.meta.iter().enumerate() {
             let layer = if props.adjust.is_some() {
                 // an adjustment isn't written as one: the flattened picture shows it, the
@@ -302,27 +303,41 @@ impl Doc {
                 }
             };
             order.push(i);
-            let info = self.groups.iter().find(|x| x.id == *g).filter(|_| *g != 0);
-            match info {
-                None => {
-                    open = None;
-                    items.push(PsdItem::Layer(layer));
-                }
-                Some(_) if open == Some(*g) => {
-                    if let Some(PsdItem::Group { children, .. }) = items.last_mut() {
-                        children.push(layer);
-                    }
-                }
-                Some(gi) => {
-                    open = Some(*g);
-                    items.push(PsdItem::Group {
-                        name: gi.name.clone(),
-                        opacity: decimal(gi.opacity),
-                        visible: gi.visible,
-                        children: vec![layer],
-                    });
-                }
+            // the groups round it, outermost first (groups nest)
+            let mut chain: Vec<u32> = Vec::new();
+            let mut at = *g;
+            while at != 0 && chain.len() < 64 && !chain.contains(&at) {
+                chain.push(at);
+                at = self
+                    .groups
+                    .iter()
+                    .find(|x| x.id == at)
+                    .map_or(0, |x| x.parent);
             }
+            chain.reverse();
+            // the folders open now that it's still in stay open; the rest close
+            let keep = open
+                .iter()
+                .zip(&chain)
+                .take_while(|(a, b)| a.0 == **b)
+                .count();
+            open.truncate(keep);
+            for &gid in &chain[keep..] {
+                let Some(gi) = self.groups.iter().find(|x| x.id == gid) else {
+                    break;
+                };
+                let into = folder(&mut items, &open);
+                into.push(PsdItem::Group {
+                    name: gi.name.clone(),
+                    opacity: decimal(gi.opacity),
+                    visible: gi.visible,
+                    blend: gi.blend.map(|b| b.as_str().to_string()),
+                    children: Vec::new(),
+                });
+                let k = into.len() - 1;
+                open.push((gid, k));
+            }
+            folder(&mut items, &open).push(PsdItem::Layer(layer));
         }
         let n = (fw * fh) as usize;
         let mask = |id: u32| -> Option<Vec<u8>> {
@@ -359,4 +374,15 @@ impl Doc {
 fn mask_of(p: &Painter, id: u32, w: u32, h: u32) -> Option<Vec<u8>> {
     let m = p.mask_thumbnail(id, w, h);
     (!m.is_empty()).then(|| m.as_chunks::<4>().0.iter().map(|px| px[0]).collect())
+}
+/// The folder `open` leads to (its places, outermost first): where the next item goes.
+fn folder<'a>(items: &'a mut Vec<PsdItem>, open: &[(u32, usize)]) -> &'a mut Vec<PsdItem> {
+    let mut at = items;
+    for &(_, k) in open {
+        at = match &mut at[k] {
+            PsdItem::Group { children, .. } => children,
+            PsdItem::Layer(_) => unreachable!("a folder's place holds a folder"),
+        };
+    }
+    at
 }

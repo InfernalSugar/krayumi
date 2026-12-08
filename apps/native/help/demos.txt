@@ -1036,3 +1036,16 @@ wait 600
 act Transform: commit
 wait 1400
 end
+
+demo nested-groups
+tool Brush
+size 20
+colour #FFD84D
+say Colours on one layer…
+stroke 700 30,100 320,100
+newlayer
+colour #2F6FE8
+say …shading in a group set to Multiply darkens them as one
+stroke 700 60,80 300,130
+wait 1400
+end

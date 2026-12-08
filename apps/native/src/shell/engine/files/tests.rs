@@ -1954,9 +1954,10 @@ fn a_photoshop_file_opens_as_a_new_project_with_its_layers() {
                 name: "Hero".into(),
                 opacity: 0.75,
                 visible: true,
+                blend: None,
                 children: vec![
-                    layer("Lines", 1.0, "normal", true, false),
-                    layer("Shadow", 0.5, "multiply", false, true),
+                    PsdItem::Layer(layer("Lines", 1.0, "normal", true, false)),
+                    PsdItem::Layer(layer("Shadow", 0.5, "multiply", false, true)),
                 ],
             },
         ],
@@ -3435,4 +3436,68 @@ fn make_16k() {
     let mut p = Project::new("Krayumi 0.1.0", "2026-12-08T10:00:00Z", 16384, 16384, 24);
     p.manifest.layers = vec![layer(1, "Paper"), layer(2, "Ink")];
     p.save(std::path::Path::new(&out)).unwrap();
+}
+
+/// S18-T39: a PSD with a group inside a group and a Multiply group opens as it was: the
+/// groups nest, the Multiply group darkens what's under it as one, and it all comes back
+/// the same from the project file.
+#[test]
+fn nested_groups_and_a_multiply_group_open_and_save() {
+    use krayumi_export::psd::{PsdDoc, PsdItem, PsdLayer};
+    let d = dir("nested-groups");
+    let (w, h) = (32u32, 24u32);
+    let n = (w * h) as usize;
+    let layer = |name: &str, blend: &str| PsdLayer {
+        name: name.into(),
+        opacity: 1.0,
+        blend: blend.into(),
+        visible: true,
+        clip: false,
+    };
+    let red: Vec<u8> = [255, 0, 0, 255].repeat(n);
+    let blue: Vec<u8> = [0, 0, 255, 255].repeat(n);
+    let doc = PsdDoc {
+        width: w,
+        height: h,
+        composite: vec![255; n * 4],
+        items: vec![
+            PsdItem::Layer(layer("Paper", "normal")),
+            PsdItem::Group {
+                name: "Shade".into(),
+                opacity: 1.0,
+                visible: true,
+                blend: Some("multiply".into()),
+                children: vec![PsdItem::Group {
+                    name: "Inner".into(),
+                    opacity: 1.0,
+                    visible: true,
+                    blend: None,
+                    children: vec![PsdItem::Layer(layer("Blue", "normal"))],
+                }],
+            },
+        ],
+        pixels: vec![(red, None), (blue, None)],
+    };
+    let psd = d.join("nested.psd");
+    std::fs::write(&psd, doc.to_bytes()).unwrap();
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &psd), "{}", s.project.note);
+    let check = |e: &mut Engine| {
+        let g = e.painter.groups().to_vec();
+        assert_eq!(g.len(), 2, "{g:?}");
+        let outer = g.iter().find(|x| x.name == "Shade").unwrap();
+        let inner = g.iter().find(|x| x.name == "Inner").unwrap();
+        assert_eq!(outer.blend, Some(brush::Blend::Multiply));
+        assert_eq!(inner.parent, outer.id, "nested");
+        e.painter.flush();
+        let px = e.painter.rgba();
+        // blue multiplied onto red: black
+        assert_eq!(&px[..3], &[0, 0, 0]);
+    };
+    check(&mut e);
+    let saved = d.join("nested.ppstudio");
+    assert!(save_to(&mut e, &mut s, &saved));
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &saved), "{}", s2.project.note);
+    check(&mut e2);
 }

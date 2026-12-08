@@ -327,6 +327,7 @@ pub const PANEL_MENU_ITEMS: &[(&str, &[&str])] = &[
             "Move group down",
             "Ungroup",
             "Merge group",
+            crate::shell::panel::GROUP_BLEND_ITEM,
             "Delete group",
         ],
     ),

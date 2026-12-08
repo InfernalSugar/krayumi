@@ -147,6 +147,8 @@ pub mod ops {
     pub const UNGROUP: &str = "Ungroup: ";
     pub const MERGE_GROUP: &str = "Merge group: ";
     pub const DELETE_GROUP: &str = "Delete group: ";
+    /// a group's own blend mode: this, then "<group id> <mode>" ("pass": pass-through)
+    pub const GROUP_BLEND: &str = "Group blend: ";
     pub const GROUP_UP: &str = "Move group up: ";
     pub const GROUP_DOWN: &str = "Move group down: ";
     /// a layer dragged in the list: this, then "<layer id> <index from the bottom> <group>"
@@ -612,6 +614,8 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
             name: g.name.clone(),
             visible: g.visible,
             opacity: g.opacity,
+            parent: g.parent,
+            blend: g.blend,
         })
         .collect();
     s.active_layer = active_id
@@ -1901,6 +1905,14 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
             return Some(None);
         };
         e.painter.group_layers(&[a, b]);
+        derive(s);
+        return Some(None);
+    }
+    if let Some(rest) = name.strip_prefix(ops::GROUP_BLEND) {
+        let (gid, mode) = rest.split_once(' ').unwrap_or((rest, "pass"));
+        if let Ok(gid) = gid.parse::<u32>() {
+            e.painter.set_group_blend(gid, brush::Blend::parse(mode));
+        }
         derive(s);
         return Some(None);
     }

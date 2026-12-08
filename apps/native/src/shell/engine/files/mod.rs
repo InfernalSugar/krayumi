@@ -1800,6 +1800,9 @@ pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Ve
             name: g.name.chars().take(60).collect(),
             visible: g.visible,
             opacity: g.opacity.clamp(0.0, 1.0),
+            // (the reader's 1-based indices are these ids)
+            parent: g.parent as u32,
+            blend: g.blend.clone(),
         })
         .collect();
     p.manifest.active_layer = layers.len() as u32;

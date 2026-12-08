@@ -28,11 +28,15 @@ pub struct ReadLayer {
     pub style: Option<serde_json::Value>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ReadGroup {
     pub name: String,
     pub opacity: f32,
     pub visible: bool,
+    /// the group it's in: 1-based index into `groups` (0: none)
+    pub parent: usize,
+    /// a blend mode of its own (the app's name); none: pass-through
+    pub blend: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -807,22 +811,19 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
     // outermost first
     let mut folders: Vec<Folder> = Vec::new();
     let mut open: Vec<usize> = Vec::new();
-    // layers inside folders within a group: those folders' settings go onto them
-    let mut inner: Vec<(usize, Vec<usize>)> = Vec::new();
     for r in &records {
         if r.section == 3 {
-            // the end of a folder (layers are listed bottom-up: this opens it as we read)
-            let group = if open.is_empty() {
-                groups.push(ReadGroup {
-                    name: "Group".into(),
-                    opacity: 1.0,
-                    visible: true,
-                });
-                groups.len()
-            } else {
-                note("Groups inside groups became part of the group around them.");
-                0
-            };
+            // the end of a folder (layers are listed bottom-up: this opens it as we read);
+            // inside another, it's that one's
+            let parent = open.last().map_or(0, |&f| folders[f].group);
+            groups.push(ReadGroup {
+                name: "Group".into(),
+                opacity: 1.0,
+                visible: true,
+                parent,
+                blend: None,
+            });
+            let group = groups.len();
             folders.push(Folder {
                 group,
                 opacity: 1.0,
@@ -837,6 +838,16 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             folders[f].visible = r.visible;
             let g = folders[f].group;
             if g > 0 {
+                // its blend: "pass" (through) is none; a mode of its own puts it together first
+                let rev: String = r.blend.chars().rev().collect();
+                let blend = if r.blend == "pass" || rev == "pass" {
+                    None
+                } else {
+                    blend_of(&r.blend)
+                        .or_else(|| blend_of(&rev))
+                        .map(str::to_string)
+                };
+                let parent = groups[g - 1].parent;
                 groups[g - 1] = ReadGroup {
                     name: if r.name.is_empty() {
                         "Group".into()
@@ -845,6 +856,8 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
                     },
                     opacity: r.opacity,
                     visible: r.visible,
+                    parent,
+                    blend,
                 };
             }
             continue;
@@ -893,18 +906,10 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             visible: r.visible,
             clip: r.clip,
             mask: mask_of(r, w, h),
-            group: open.first().map_or(0, |&f| folders[f].group),
+            // (the innermost folder it's in: the others are that one's parents)
+            group: open.last().map_or(0, |&f| folders[f].group),
             style,
         });
-        if open.len() > 1 {
-            inner.push((layers.len() - 1, open[1..].to_vec()));
-        }
-    }
-    for (i, fs) in inner {
-        for f in fs {
-            layers[i].opacity *= folders[f].opacity;
-            layers[i].visible &= folders[f].visible;
-        }
     }
 
     if records.is_empty() {
@@ -1062,7 +1067,14 @@ mod tests {
                     name: "Colours".into(),
                     opacity: 0.8,
                     visible: true,
-                    children: vec![layer("Colour ünïcode", 0.5, "multiply", false, true)],
+                    blend: None,
+                    children: vec![PsdItem::Layer(layer(
+                        "Colour ünïcode",
+                        0.5,
+                        "multiply",
+                        false,
+                        true,
+                    ))],
                 },
             ],
             pixels: vec![(a.clone(), None), (b.clone(), Some(mask.clone()))],
@@ -1124,6 +1136,73 @@ mod tests {
         r.layers[layer].rgba[o..o + 4].try_into().unwrap()
     }
 
+    /// S18-T39: a group inside a group, and a Multiply group, round-trip unchanged.
+    #[test]
+    fn nested_groups_and_a_groups_blend_round_trip() {
+        use crate::psd::{PsdDoc, PsdItem, PsdLayer};
+        let layer = |name: &str, opacity: f64, blend: &str, visible: bool, clip: bool| PsdLayer {
+            name: name.into(),
+            opacity,
+            blend: blend.into(),
+            visible,
+            clip,
+        };
+        let (w, h) = (8u32, 8u32);
+        let n = (w * h) as usize;
+        let red: Vec<u8> = [255, 0, 0, 255].repeat(n);
+        let doc = PsdDoc {
+            width: w,
+            height: h,
+            composite: vec![255; n * 4],
+            items: vec![
+                PsdItem::Layer(layer("Paper", 1.0, "normal", true, false)),
+                PsdItem::Group {
+                    name: "Shading".into(),
+                    opacity: 0.8,
+                    visible: true,
+                    blend: Some("multiply".into()),
+                    children: vec![
+                        PsdItem::Layer(layer("Shadow", 1.0, "normal", true, false)),
+                        PsdItem::Group {
+                            name: "Inner".into(),
+                            opacity: 1.0,
+                            visible: false,
+                            blend: None,
+                            children: vec![PsdItem::Layer(layer(
+                                "Glint", 0.5, "screen", true, false,
+                            ))],
+                        },
+                    ],
+                },
+            ],
+            pixels: vec![(red.clone(), None), (red.clone(), None), (red, None)],
+        };
+        let r = read_psd(&doc.to_bytes()).expect("read");
+        assert_eq!(r.groups.len(), 2);
+        let (outer, inner) = (&r.groups[0], &r.groups[1]);
+        assert_eq!(
+            (outer.name.as_str(), outer.parent, outer.blend.as_deref()),
+            ("Shading", 0, Some("multiply"))
+        );
+        assert!((outer.opacity - 0.8).abs() < 0.01);
+        assert_eq!(
+            (
+                inner.name.as_str(),
+                inner.parent,
+                inner.blend.as_deref(),
+                inner.visible
+            ),
+            ("Inner", 1, None, false)
+        );
+        let groups: Vec<(&str, usize)> = r
+            .layers
+            .iter()
+            .map(|l| (l.name.as_str(), l.group))
+            .collect();
+        assert_eq!(groups, [("Paper", 0), ("Shadow", 1), ("Glint", 2)]);
+        assert_eq!(r.layers[2].blend, "screen");
+    }
+
     #[test]
     fn a_file_krita_wrote_reads_as_krita_shows_it() {
         // (tests/psd/krita-*.psd: saved by Krita 6.0.5, their colour profiles taken out)
@@ -1138,12 +1217,15 @@ mod tests {
             [
                 ("Background", 0),
                 ("Red", 0),
-                ("Blue", 1),
+                ("Blue", 2),
                 ("Green", 1),
                 ("Hidden", 0)
             ]
         );
         assert_eq!(r.groups[0].name, "Outer");
+        // (S18-T39: the group inside Outer stays a group of its own, in Outer)
+        assert_eq!(r.groups[1].parent, 1, "nested in Outer");
+        assert_eq!(r.groups[0].parent, 0);
         let red = &r.layers[1];
         assert_eq!(
             (red.blend.as_str(), (red.opacity * 100.0).round()),

@@ -871,6 +871,15 @@ pub fn serve(e: &mut Engine, s: &mut State, r: Req) -> Resp {
                 g.opacity.clamp(0.0, 1.0) as f32,
                 false,
             );
+            // (its blend: from someone else's copy, kept as theirs)
+            let blend = g.blend.as_deref().and_then(brush::Blend::parse);
+            if e.painter
+                .groups()
+                .iter()
+                .any(|x| x.id == id && x.blend != blend)
+            {
+                e.painter.set_group_blend(id, blend);
+            }
             Resp::Unit
         }
         Req::Ungroup(id) => {
@@ -910,6 +919,7 @@ pub fn serve(e: &mut Engine, s: &mut State, r: Req) -> Resp {
                         name: g.name.clone(),
                         visible: g.visible,
                         opacity: g.opacity as f64,
+                        blend: g.blend.map(|b| b.as_str().to_string()),
                     },
                 })
                 .collect(),

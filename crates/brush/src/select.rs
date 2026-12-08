@@ -572,3 +572,78 @@ mod multi_transform_tests {
         assert!(at(&p, a, 2, 2) > 0 && at(&p, c, 42, 2) > 0);
     }
 }
+
+#[cfg(test)]
+mod group_blend_tests {
+    use crate::{Blend, Painter};
+
+    fn fill(p: &mut Painter, id: u32, rgb: [u8; 3]) {
+        let (w, h) = (p.width() as usize, p.height() as usize);
+        p.set_active_layer(id);
+        p.set_selection(&vec![255u8; w * h], 0);
+        assert!(p.fill_selection(rgb, 1.0));
+        p.deselect();
+    }
+
+    fn shown(p: &mut Painter) -> [u8; 3] {
+        p.flush();
+        let px = p.rgba();
+        [px[0], px[1], px[2]]
+    }
+
+    /// S18-T39: a group with a blend of its own puts its layers together first (a Multiply
+    /// layer inside it has nothing under it there), then blends as one; pass-through, its
+    /// layers blend straight onto what's under the group. Groups nest: the outer group's
+    /// eye and opacity reach the inner one's layers.
+    #[test]
+    fn isolated_and_nested_groups_composite_as_photoshop_does() {
+        let mut p = Painter::new(64, 64);
+        let base = p.layers()[0].id;
+        fill(&mut p, base, [255, 0, 0]);
+        let top = p.add_layer("Blue");
+        fill(&mut p, top, [0, 0, 255]);
+        let mut props = p
+            .layers()
+            .iter()
+            .find(|l| l.id == top)
+            .unwrap()
+            .props
+            .clone();
+        props.blend = Blend::Multiply;
+        assert!(p.set_layer_props(top, props, true));
+        // no group: blue multiplied onto red: black
+        assert_eq!(shown(&mut p), [0, 0, 0]);
+        let g = p.add_group(top);
+        // pass-through: the same
+        assert_eq!(shown(&mut p), [0, 0, 0]);
+        // its own blend (Normal): the Multiply has nothing under it inside: blue shows
+        assert!(p.set_group_blend(g, Some(Blend::Normal)));
+        assert_eq!(shown(&mut p), [0, 0, 255]);
+        // the group itself Multiply: blue multiplied onto red again
+        assert!(p.set_group_blend(g, Some(Blend::Multiply)));
+        assert_eq!(shown(&mut p), [0, 0, 0]);
+        assert!(p.undo());
+        assert_eq!(shown(&mut p), [0, 0, 255], "undo: Normal again");
+        // nested: an outer group round it; its eye hides the inner group's layers
+        let outer = p.add_group(top);
+        let gi = p.groups().iter().find(|x| x.id == outer).unwrap().clone();
+        assert_eq!(gi.parent, g, "made inside the group the layer was in");
+        assert!(p.set_group(g, "Outer", false, 1.0, true));
+        assert_eq!(
+            shown(&mut p),
+            [255, 0, 0],
+            "the outer group hidden: only red"
+        );
+        assert!(p.undo());
+        assert_eq!(shown(&mut p), [0, 0, 255]);
+        // merged: it looks the same
+        let before = shown(&mut p);
+        let m = p.merge_group(g);
+        assert_ne!(m, 0);
+        assert_eq!(shown(&mut p), before, "merging keeps the look");
+        assert!(
+            p.groups().is_empty(),
+            "the group and the one inside it gone"
+        );
+    }
+}

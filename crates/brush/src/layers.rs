@@ -593,6 +593,45 @@ pub fn composite_pixel_f(
     dst.map(|v| v.clamp(0.0, 1.0))
 }
 
+/// The sources for one pixel put together onto transparency (premultiplied fix15): a
+/// group with a blend mode of its own, before it blends with what's under it.
+pub fn composite_pixel_alpha(sources: &[TileSource<'_>], row: usize, col: usize) -> [u16; 4] {
+    let mut dst = [0u16; 4];
+    let mut base = 0.0f32;
+    for s in sources {
+        let m = match s.mask {
+            Some(Some(t)) => mask_value(t[row][col]),
+            _ => 1.0,
+        };
+        if let Some(adj) = s.adjust {
+            let a = s.opacity * m * if s.clip { base } else { 1.0 };
+            if s.visible && a > 0.0 && dst[3] > 0 {
+                let (cb, ab) = unpremul_srgb(dst);
+                let c = crate::adjust::colour_op(adj, cb);
+                let mut mixed = cb;
+                for i in 0..3 {
+                    mixed[i] += (c[i] - cb[i]) * a;
+                }
+                dst = premul_fix15(mixed, ab);
+            }
+            continue;
+        }
+        let p = s.tile.map_or([0; 4], |t| t[row][col]);
+        let (_, a0) = unpremul_srgb(p);
+        let mut a = s.opacity * m;
+        if s.clip {
+            a *= base;
+        } else {
+            base = if s.visible { a0 * a } else { 0.0 };
+        }
+        if !s.visible || a <= 0.0 || p[3] == 0 {
+            continue;
+        }
+        dst = merge_pixel(dst, p, a, s.blend);
+    }
+    dst
+}
+
 /// How much a layer mask pixel lets through (0–1): white paint shows, black
 /// hides, greys in between; unpainted mask (transparent) shows everything.
 pub fn mask_value(px: [u16; 4]) -> f32 {

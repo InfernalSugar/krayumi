@@ -423,6 +423,7 @@ fn together(r: &mut Real, st: &Value) {
                 name: s(&st["name"]).into(),
                 visible: st["visible"].as_bool().unwrap(),
                 opacity: f(&st["opacity"]),
+                blend: None,
             };
             t.change_group(
                 c,
@@ -557,6 +558,7 @@ fn canvas(r: &mut Real, what: &str, st: &Value) {
                     name: s(&st["name"]).into(),
                     visible: st["visible"].as_bool().unwrap(),
                     opacity: f(&st["opacity"]),
+                    blend: None,
                 },
             );
         }

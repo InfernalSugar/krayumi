@@ -25,12 +25,14 @@ pub struct PsdLayer {
 #[derive(Debug, Clone, PartialEq)]
 pub enum PsdItem {
     Layer(PsdLayer),
-    /// a folder of layers (bottom → top)
+    /// a folder of layers and folders (bottom → top); `blend`: its own blend mode (none:
+    /// pass-through)
     Group {
         name: String,
         opacity: f64,
         visible: bool,
-        children: Vec<PsdLayer>,
+        blend: Option<String>,
+        children: Vec<PsdItem>,
     },
 }
 
@@ -311,38 +313,42 @@ enum Entry<'a> {
         name: &'a str,
         opacity: f64,
         visible: bool,
+        blend: Option<&'a str>,
     },
 }
 
 fn entries(items: &[PsdItem]) -> Vec<Entry<'_>> {
-    let mut v = Vec::new();
-    let mut n = 0;
-    for it in items {
-        match it {
-            PsdItem::Layer(l) => {
-                v.push(Entry::Layer(n, l));
-                n += 1;
-            }
-            PsdItem::Group {
-                name,
-                opacity,
-                visible,
-                children,
-            } => {
-                // a folder: its end marker, its layers, then the folder itself (bottom → top)
-                v.push(Entry::End);
-                for c in children {
-                    v.push(Entry::Layer(n, c));
-                    n += 1;
+    fn walk<'a>(items: &'a [PsdItem], v: &mut Vec<Entry<'a>>, n: &mut usize) {
+        for it in items {
+            match it {
+                PsdItem::Layer(l) => {
+                    v.push(Entry::Layer(*n, l));
+                    *n += 1;
                 }
-                v.push(Entry::Folder {
+                PsdItem::Group {
                     name,
-                    opacity: *opacity,
-                    visible: *visible,
-                });
+                    opacity,
+                    visible,
+                    blend,
+                    children,
+                } => {
+                    // a folder: its end marker, what's in it, then the folder itself (bottom →
+                    // top); folders inside it nest the same way
+                    v.push(Entry::End);
+                    walk(children, v, n);
+                    v.push(Entry::Folder {
+                        name,
+                        opacity: *opacity,
+                        visible: *visible,
+                        blend: blend.as_deref(),
+                    });
+                }
             }
         }
     }
+    let mut v = Vec::new();
+    let mut n = 0;
+    walk(items, &mut v, &mut n);
     v
 }
 
@@ -469,13 +475,15 @@ pub fn write_psd_in<W: Write>(
                 name,
                 opacity,
                 visible,
+                blend,
             } => {
                 blocks_len += 8;
                 Record {
                     name,
                     rect: Rect::default(),
                     channels: EMPTY_CHANNELS.to_vec(),
-                    blend: b"pass",
+                    // pass-through, or its own blend mode
+                    blend: blend.map_or(b"pass", blend_key),
                     opacity: *opacity,
                     clip: false,
                     visible: *visible,

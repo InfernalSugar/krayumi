@@ -318,6 +318,8 @@ pub fn project(
                 name: g.name.clone(),
                 visible: g.visible,
                 opacity: g.opacity,
+                parent: g.parent,
+                blend: g.blend.map(|b| b.as_str().to_string()),
             })
             .collect();
     }

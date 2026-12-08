@@ -398,6 +398,7 @@ impl CanvasPort for FakeCanvas {
                 name: format!("Group {id}"),
                 visible: true,
                 opacity: 1.0,
+                blend: None,
             },
         });
         self.layer(layer).group = id;

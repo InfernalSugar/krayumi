@@ -1454,6 +1454,13 @@ fn practice_layers() -> Vec<Step> {
             Wait::Did(&["act:Transform: commit"]),
             "transform.several",
             "Ctrl+click a second layer's row, press V, drag the box, then Done.",
+        ),
+        task(
+            "A group's own blend",
+            "Give a group a blend mode of its own: right-click the group › Blend mode….",
+            Wait::Did(&["act:Group blend: *"]),
+            "layers.nested-groups",
+            "Make a group first (right-click a layer › New group), then right-click the group's name.",
         )
     ]
 }

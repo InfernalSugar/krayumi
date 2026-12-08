@@ -957,3 +957,46 @@ keywords = [
   "big canvas",
   "canvas size limit",
 ]
+
+[[feature]]
+id = "layers.nested-groups"
+title = "Groups inside groups, and a group's own blend mode"
+area = "layers"
+summary = "Groups can hold other groups. A group can have a blend mode of its own: its layers are put together first, then blended with what's under it as one, as in Photoshop."
+where = [
+  "group:Blend mode…",
+]
+about = [
+  "Make a group of layers that are already in a group (New group on a layer in it, or Group with picked layers) and the new group sits inside the first. The Layer tab shows each group in from the one it's in; folding an outer group folds everything inside it, and hiding it or lowering its opacity hides or fades everything inside too.",
+  "A group starts as Pass through: its layers blend straight onto what's under the group, as if it weren't there. Pick another mode (right-click the group › Blend mode…) and the group's layers are first put together on their own; that picture then blends onto what's under the group, at the group's opacity. So a Multiply group darkens what's below it as one, and a Multiply layer inside a Normal group only multiplies with the other layers in that group.",
+  "PSD, Krita and Procreate files keep their nested groups and their groups' blend modes when they're opened, and a PSD export writes them back the same way.",
+]
+how = [
+  "Right-click a group's name in the Layer tab and pick Blend mode….",
+  "Pick a mode, or Pass through to go back.",
+  "To nest a group, pick layers inside a group and press Group (or New group on one of them).",
+]
+uses = [
+  "A shading group set to Multiply over a character's colours.",
+  "Keeping a big painting organised: a character group with groups for its lines, colours and shading.",
+]
+notes = [
+  "A group with its own blend mode is put together by the processor rather than the graphics card, which can be a little slower on very big canvases.",
+  "In Draw together, everyone sees a group's blend mode; groups inside groups show as separate groups to others.",
+]
+tips = [
+  "Merge group keeps how it looks: the merged layer takes the group's blend mode.",
+]
+demo = "nested-groups"
+practice = "Give a group a blend mode of its own: right-click the group › Blend mode…."
+related = [
+  "layers.groups",
+  "layers.blend",
+]
+keywords = [
+  "nested groups",
+  "group blend",
+  "pass through",
+  "folder",
+  "isolated group",
+]
