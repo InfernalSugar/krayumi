@@ -1142,8 +1142,17 @@ impl Engine {
             return true;
         }
         let done = match a {
-            Action::Undo => return frames::history::undo(self, s),
-            Action::Redo => return frames::history::redo(self, s),
+            // (a selection step undone or redone: its outline follows)
+            Action::Undo => {
+                let done = frames::history::undo(self, s);
+                tools::refresh_selection(self, s);
+                return done;
+            }
+            Action::Redo => {
+                let done = frames::history::redo(self, s);
+                tools::refresh_selection(self, s);
+                return done;
+            }
             _ => {
                 if together::apply(self, s, a) {
                     true
@@ -1167,6 +1176,11 @@ impl Engine {
                 }
             }
         };
+        // a change of the selection is an undo step (with the action's own, when it made one)
+        let painted = self.painter.edits() != edits;
+        if self.painter.note_selection() && painted {
+            self.painter.join_last_edits();
+        }
         // a timeline change is an undo step (with the painter's, when the action made one)
         frames::history::record(self, s, self.painter.edits() != edits);
         done
@@ -1245,6 +1259,8 @@ impl Engine {
         }
         // (a numbered palette's colour changed: every pixel of it)
         pixel_art::tick(self, s);
+        // (a selection a tool made, let go of: its step)
+        self.painter.note_selection();
         frames::history::record(self, s, false);
         // the History panel's Strokes tab
         past::publish(self, s);

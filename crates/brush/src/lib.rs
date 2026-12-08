@@ -1160,6 +1160,9 @@ enum Edit {
     /// A step of the app's own (the animation timeline changed): no pixels, just its
     /// place in the history, so undo and redo come back to the app in order.
     Note(u32),
+    /// Swap the selection (packed: none = nothing selected). Every change of the selection
+    /// is one ([`Painter::note_selection`]).
+    Selection(Option<PackedMask>),
 }
 
 /// What a liquify stroke does (Procreate's Liquify modes).
@@ -1270,6 +1273,10 @@ pub struct Painter {
     view_hidden: HashSet<u32>,
     /// the selection: 255 = selected, per canvas pixel (None = no selection)
     selection: Option<Vec<u8>>,
+    /// the selection as the history last has it ([`Painter::note_selection`]), and the
+    /// last one let go of (Reselect)
+    sel_mark: Option<Vec<u8>>,
+    last_selection: Option<Vec<u8>>,
     /// an adjustment / gradient being previewed: (layer, its tiles before)
     adjusting: Option<(u32, TileMap)>,
     /// which adjust session this is (a preview made for another is left), and its original
@@ -1411,6 +1418,8 @@ impl Painter {
             stale: HashSet::new(),
             view_hidden: HashSet::new(),
             selection: None,
+            sel_mark: None,
+            last_selection: None,
             adjusting: None,
             adjust_session: 0,
             adjust_src: None,
@@ -2474,6 +2483,13 @@ impl Painter {
     /// Apply an edit and return its inverse.
     fn apply(&mut self, e: Edit) -> Edit {
         match e {
+            Edit::Selection(p) => {
+                let n = (self.width * self.height) as usize;
+                let now = self.selection.take().map(|m| PackedMask::pack(&m));
+                self.selection = p.and_then(|p| p.unpack(n));
+                self.sel_mark = self.selection.clone();
+                Edit::Selection(now)
+            }
             Edit::Tiles {
                 layer,
                 snap,
@@ -2634,6 +2650,9 @@ impl Painter {
                 self.height = height;
                 self.rgba = vec![255; (width * height * 4) as usize];
                 self.selection = None;
+                // (a selection of the old size can't come back)
+                self.sel_mark = None;
+                self.last_selection = None;
                 for l in &mut self.layers {
                     l.styled = None;
                 }
@@ -6900,6 +6919,7 @@ impl Painter {
         let inv = self.apply(e);
         self.note_edited(&inv);
         self.redo.push(inv);
+        self.sel_mark = self.selection.clone();
         true
     }
 
@@ -6924,7 +6944,58 @@ impl Painter {
         let inv = self.apply(e);
         self.note_edited(&inv);
         self.undo.push(inv);
+        self.sel_mark = self.selection.clone();
         true
+    }
+
+    /// Makes a change of the selection since the last one noted an undo step (the app calls
+    /// it once each action or stroke has finished: a drag is one step). Not while the quick
+    /// mask is on (its strokes aren't steps; leaving it is). Returns whether it made one.
+    pub fn note_selection(&mut self) -> bool {
+        if self.quick_mask.is_some() || self.stroking.is_some() || self.selection == self.sel_mark {
+            return false;
+        }
+        let n = (self.width * self.height) as usize;
+        let before = std::mem::replace(&mut self.sel_mark, self.selection.clone());
+        // (let go of: Reselect brings it back)
+        if self.selection.is_none()
+            && let Some(b) = &before
+            && b.len() == n
+        {
+            self.last_selection = before.clone();
+        }
+        let packed = before
+            .filter(|b| b.len() == n)
+            .map(|b| PackedMask::pack(&b));
+        if self.selection_fill_live() {
+            // (a colour fill made with it is still the latest edit, following the colour:
+            // the selection's step goes under it, and the fill stays live)
+            let at = self.undo.len().saturating_sub(1);
+            self.undo.insert(at, Edit::Selection(packed));
+            self.redo.clear();
+        } else {
+            self.push_step(Edit::Selection(packed));
+        }
+        true
+    }
+
+    /// Reselect: the last selection let go of, back (an undo step). False if there's a
+    /// selection now, or none to bring back.
+    pub fn reselect(&mut self) -> bool {
+        let n = (self.width * self.height) as usize;
+        if self.selection.is_some() {
+            return false;
+        }
+        let Some(last) = self.last_selection.clone().filter(|m| m.len() == n) else {
+            return false;
+        };
+        self.selection = Some(last);
+        self.note_selection()
+    }
+
+    /// Whether Reselect has a selection to bring back.
+    pub fn can_reselect(&self) -> bool {
+        self.selection.is_none() && self.last_selection.is_some()
     }
 
     /// Whether nothing visible is painted (hidden or fully transparent layers don't count).
@@ -8119,6 +8190,35 @@ fn swap_tiles(tiles: &mut TileMap, snap: Snapshot) -> Snapshot {
 }
 
 /// The drawing an undo step changes (the first one, for a batch; 0 for none).
+/// A selection mask kept small for the history: runs of the same value.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PackedMask(Vec<(u8, u32)>);
+
+impl PackedMask {
+    pub fn pack(m: &[u8]) -> PackedMask {
+        let mut runs: Vec<(u8, u32)> = Vec::new();
+        for &v in m {
+            match runs.last_mut() {
+                Some((x, n)) if *x == v && *n < u32::MAX => *n += 1,
+                _ => runs.push((v, 1)),
+            }
+        }
+        PackedMask(runs)
+    }
+    /// The mask, if it's `n` long (a canvas of another size: none).
+    pub fn unpack(&self, n: usize) -> Option<Vec<u8>> {
+        let total: usize = self.0.iter().map(|r| r.1 as usize).sum();
+        if total != n {
+            return None;
+        }
+        let mut m = Vec::with_capacity(n);
+        for &(v, k) in &self.0 {
+            m.extend(std::iter::repeat_n(v, k as usize));
+        }
+        m.iter().any(|&v| v > 0).then_some(m)
+    }
+}
+
 fn edit_notes(e: &Edit) -> Vec<u32> {
     match e {
         Edit::Note(id) => vec![*id],
@@ -8143,8 +8243,9 @@ fn edit_kind(e: &Edit) -> &'static str {
         Edit::Canvas { .. } => "Canvas size",
         Edit::Base { .. } => "Editable strokes",
         Edit::Note(_) => "Timeline",
+        Edit::Selection(_) => "Selection",
         Edit::Batch(list) => {
-            const ORDER: [&str; 10] = [
+            const ORDER: [&str; 11] = [
                 "Canvas size",
                 "Delete layer",
                 "New layer",
@@ -8155,6 +8256,7 @@ fn edit_kind(e: &Edit) -> &'static str {
                 "Layer settings",
                 "Editable strokes",
                 "Timeline",
+                "Selection",
             ];
             let kinds: Vec<&'static str> = list.iter().map(edit_kind).collect();
             ORDER

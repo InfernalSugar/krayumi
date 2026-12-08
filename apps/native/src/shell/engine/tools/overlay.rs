@@ -12,7 +12,7 @@ use krayumi_ui::text::Style;
 use krayumi_ui::theme::{alpha, hex};
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
-use super::{ROTATE_ARM, shape_points, text};
+use super::{RESELECT, ROTATE_ARM, shape_points, text};
 use crate::state::{Action, State, Tool};
 
 // (the theme's colours: light or dark, as Settings says)
@@ -950,6 +950,10 @@ fn keys(f: &mut Frame, s: &mut State) {
         .keys()
         .iter()
         .any(|k| k.ctrl && k.shift && k.name.eq_ignore_ascii_case("v"));
+    // Ctrl+Shift+D: the last selection back (before Ctrl+D takes it as Deselect)
+    if f.take_ctrl_shift_key("d") {
+        push(s, RESELECT);
+    }
     for (key, ctrl, action) in [
         ("c", true, "Copy"),
         ("x", true, "Cut"),

@@ -1250,6 +1250,12 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             e.painter.deselect();
             refresh_selection(e, s);
         }
+        RESELECT => {
+            xf_commit(e, s);
+            if e.painter.reselect() {
+                refresh_selection(e, s);
+            }
+        }
         // the selection kept with the project, or a kept one made the selection again
         n if n == super::saved_sel::SAVE => {
             xf_commit(e, s);
@@ -2087,8 +2093,11 @@ pub fn alt_pick(e: &mut Engine, s: &mut State, phase: Phase, at: (f32, f32)) -> 
     }
 }
 
+/// Reselect (Ctrl+Shift+D): the last selection let go of, back.
+pub const RESELECT: &str = "Reselect";
+
 /// The outline and box the interface shows follow the painter's selection.
-fn refresh_selection(e: &Engine, s: &mut State) {
+pub(crate) fn refresh_selection(e: &Engine, s: &mut State) {
     let mask = e.painter.selection_mask();
     if mask.is_empty() {
         s.tooling.outline.clear();

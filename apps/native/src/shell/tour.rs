@@ -1439,6 +1439,14 @@ fn practice_layers() -> Vec<Step> {
 fn practice_selections() -> Vec<Step> {
     vec![
         task(
+            "Get it back",
+            "Make a selection, deselect it (Ctrl+D), then bring it back with Ctrl+Shift+D or Ctrl+Z.",
+            Wait::Did(&["key:reselect", "act:Reselect", "key:undo"]),
+            "sel.undo",
+            "Every selection change is an undo step: Ctrl+Z goes back to the one before.",
+        )
+        .in_ws(Workspace::Draw),
+        task(
             "Select",
             "Select part of your drawing with Select (M).",
             Wait::Selection,
