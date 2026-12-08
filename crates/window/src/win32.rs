@@ -439,13 +439,80 @@ impl Window {
         Waker(self.wake.clone())
     }
 
-    /// Puts `text` on the system's clipboard.
     /// Dragging files out of the window: not on Windows yet (false: the caller offers
     /// another way, such as showing the file in its folder).
     pub fn start_file_drag(&mut self, _paths: &[std::path::PathBuf]) -> bool {
         false
     }
 
+    /// Puts a picture on the system's clipboard, transparency kept: as a `CF_DIBV5` bitmap
+    /// (straight RGBA `rgba`, `w` × `h`) and as the registered "PNG" format (`png`), which
+    /// apps that keep transparency read first.
+    pub fn set_clipboard_picture(&mut self, rgba: &[u8], w: u32, h: u32, png: Vec<u8>) -> bool {
+        use windows_sys::Win32::Graphics::Gdi::{BI_BITFIELDS, BITMAPV5HEADER};
+        if rgba.len() != (w * h * 4) as usize || w == 0 || h == 0 {
+            return false;
+        }
+        // the bitmap: its header, then BGRA rows from the bottom up
+        let mut head: BITMAPV5HEADER = unsafe { std::mem::zeroed() };
+        head.bV5Size = std::mem::size_of::<BITMAPV5HEADER>() as u32;
+        head.bV5Width = w as i32;
+        head.bV5Height = h as i32;
+        head.bV5Planes = 1;
+        head.bV5BitCount = 32;
+        head.bV5Compression = BI_BITFIELDS;
+        head.bV5SizeImage = w * h * 4;
+        head.bV5RedMask = 0x00FF_0000;
+        head.bV5GreenMask = 0x0000_FF00;
+        head.bV5BlueMask = 0x0000_00FF;
+        head.bV5AlphaMask = 0xFF00_0000;
+        // LCS_sRGB
+        head.bV5CSType = 0x7352_4742;
+        let mut dib = Vec::with_capacity(head.bV5Size as usize + rgba.len());
+        // SAFETY: the header is plain data
+        dib.extend_from_slice(unsafe {
+            std::slice::from_raw_parts(
+                &head as *const BITMAPV5HEADER as *const u8,
+                std::mem::size_of::<BITMAPV5HEADER>(),
+            )
+        });
+        for y in (0..h as usize).rev() {
+            for p in rgba[y * w as usize * 4..(y + 1) * w as usize * 4]
+                .as_chunks::<4>()
+                .0
+            {
+                dib.extend_from_slice(&[p[2], p[1], p[0], p[3]]);
+            }
+        }
+        let png_format: Vec<u16> = "PNG\0".encode_utf16().collect();
+        // SAFETY: the clipboard opened, filled with moveable global copies, closed
+        unsafe {
+            if OpenClipboard(self.hwnd) == 0 {
+                return false;
+            }
+            EmptyClipboard();
+            let put = |format: u32, bytes: &[u8]| -> bool {
+                let h = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
+                if h.is_null() {
+                    return false;
+                }
+                let p = GlobalLock(h) as *mut u8;
+                if p.is_null() {
+                    return false;
+                }
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
+                GlobalUnlock(h);
+                !SetClipboardData(format, h).is_null()
+            };
+            let a = put(windows_sys::Win32::System::Ole::CF_DIBV5 as u32, &dib);
+            let pf = RegisterClipboardFormatW(png_format.as_ptr());
+            let b = pf != 0 && put(pf, &png);
+            CloseClipboard();
+            a || b
+        }
+    }
+
+    /// Puts `text` on the system's clipboard.
     pub fn set_clipboard(&mut self, text: &str) -> bool {
         let w = wide(text);
         // SAFETY: the clipboard opened, filled with a moveable global copy, closed

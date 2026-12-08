@@ -426,6 +426,15 @@ impl Window {
         ok
     }
 
+    /// Puts a picture on the system's clipboard, transparency kept, for pasting into any
+    /// app: as `image/png` (`png`; Windows also takes the straight RGBA `rgba`, `w` × `h`).
+    /// False when the compositor offers no clipboard.
+    pub fn set_clipboard_picture(&mut self, _rgba: &[u8], _w: u32, _h: u32, png: Vec<u8>) -> bool {
+        let ok = clipboard::set_png(&mut self.st, self.data.as_ref(), &self.qh, png);
+        let _ = self.conn.flush();
+        ok
+    }
+
     /// Asks for the clipboard's text: it comes as [`InputEvent::Paste`] (false: nothing to
     /// paste).
     pub fn request_paste(&mut self) -> bool {

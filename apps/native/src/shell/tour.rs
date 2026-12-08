@@ -1583,6 +1583,13 @@ fn practice_selections() -> Vec<Step> {
             "canvas.crop",
             "File › Crop to selection.",
         ),
+        task(
+            "Into other apps",
+            "Copy your picture with Ctrl+Shift+C (Copy canvas), then paste it into another app.",
+            Wait::Did(&["key:copy-canvas", "act:Copy canvas"]),
+            "sel.copy-out",
+            "Copy (Ctrl+C) puts a selection on the clipboard as a picture too.",
+        )
     ]
 }
 

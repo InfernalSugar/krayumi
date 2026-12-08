@@ -1,7 +1,8 @@
 //! Text on the system's clipboard (`wl_data_device`: what Ctrl+C and Ctrl+V share between
 //! apps), and waking the window from another thread.
 //!
-//! - **Copy:** [`crate::Window::set_clipboard`] offers the text as the selection; the
+//! - **Copy:** [`crate::Window::set_clipboard`] offers the text as the selection, and
+//!   [`crate::Window::set_clipboard_picture`] a picture (`image/png`, transparency kept); the
 //!   compositor asks for it when another app pastes, and it's written then.
 //! - **Paste:** [`crate::Window::request_paste`] asks the selection's owner for its text; it
 //!   arrives later as [`crate::InputEvent::Paste`] (read on its own thread, so the window
@@ -106,7 +107,7 @@ pub(crate) type Drop = (Vec<std::path::PathBuf>, f64, f64);
 pub(crate) struct Clip {
     pub(crate) device: Option<wl_data_device::WlDataDevice>,
     /// the text this app offers, and its source
-    pub(crate) mine: Option<(wl_data_source::WlDataSource, String)>,
+    pub(crate) mine: Option<(wl_data_source::WlDataSource, Offer)>,
     /// offers being described (their text types so far)
     pub(crate) offers: Vec<(wl_data_offer::WlDataOffer, Vec<String>)>,
     /// the selection now (another app's, or this one's), and its text types
@@ -126,6 +127,14 @@ pub(crate) struct Clip {
     pub(crate) waker: Option<Waker>,
     /// this app's files being dragged out: the drag's source and the list it gives
     pub(crate) drag_out: Option<(wl_data_source::WlDataSource, String)>,
+}
+
+/// What this app offers as the selection.
+#[derive(Debug, Clone)]
+pub(crate) enum Offer {
+    Text(String),
+    /// a PNG's bytes
+    Png(std::sync::Arc<Vec<u8>>),
 }
 
 impl Clip {
@@ -149,7 +158,30 @@ pub(crate) fn set(
         src.offer(t.into());
     }
     dev.set_selection(Some(&src), st.clip.serial);
-    if let Some((old, _)) = st.clip.mine.replace((src, text.to_string())) {
+    if let Some((old, _)) = st.clip.mine.replace((src, Offer::Text(text.to_string()))) {
+        old.destroy();
+    }
+    true
+}
+
+/// Offers a picture (PNG bytes) as the selection, for pasting into any app.
+pub(crate) fn set_png(
+    st: &mut State,
+    manager: Option<&wl_data_device_manager::WlDataDeviceManager>,
+    qh: &QueueHandle<State>,
+    png: Vec<u8>,
+) -> bool {
+    let (Some(m), Some(dev)) = (manager, st.clip.device.as_ref()) else {
+        return false;
+    };
+    let src = m.create_data_source(qh, ());
+    src.offer(PNG.into());
+    dev.set_selection(Some(&src), st.clip.serial);
+    if let Some((old, _)) = st
+        .clip
+        .mine
+        .replace((src, Offer::Png(std::sync::Arc::new(png))))
+    {
         old.destroy();
     }
     true
@@ -269,9 +301,14 @@ pub fn uri_list_paths(list: &str) -> Vec<std::path::PathBuf> {
 /// Asks for the selection's text: it arrives as a paste (true), or there's none.
 pub(crate) fn request(st: &mut State, waker: Waker) -> bool {
     // this app's own text (until another app takes the selection): no need to ask
-    if let Some((_, text)) = &st.clip.mine {
-        st.input.push(crate::InputEvent::Paste(text.clone()));
-        return true;
+    match &st.clip.mine {
+        Some((_, Offer::Text(text))) => {
+            st.input.push(crate::InputEvent::Paste(text.clone()));
+            return true;
+        }
+        // (a picture of this app's: no text to paste)
+        Some((_, Offer::Png(_))) => return false,
+        None => {}
     }
     let Some((offer, types)) = &st.clip.selection else {
         return false;
@@ -443,15 +480,25 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for State {
         _: &QueueHandle<Self>,
     ) {
         match e {
-            wl_data_source::Event::Send { fd, .. } => {
-                if let Some((mine, text)) = &s.clip.mine
+            wl_data_source::Event::Send { fd, mime_type } => {
+                if let Some((mine, offer)) = &s.clip.mine
                     && mine == src
                 {
-                    write_out(fd, text.clone());
+                    match offer {
+                        Offer::Text(text) => write_out(fd, text.clone().into_bytes()),
+                        Offer::Png(png) if mime_type == PNG => {
+                            let png = png.clone();
+                            std::thread::spawn(move || {
+                                let mut f = std::fs::File::from(fd);
+                                let _ = f.write_all(&png);
+                            });
+                        }
+                        Offer::Png(_) => {}
+                    }
                 } else if let Some((out, list)) = &s.clip.drag_out
                     && out == src
                 {
-                    write_out(fd, list.clone());
+                    write_out(fd, list.clone().into_bytes());
                 }
             }
             wl_data_source::Event::Cancelled => {
@@ -476,10 +523,10 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for State {
 }
 
 /// Writes the text to the pasting app (on its own thread: the other app may read slowly).
-fn write_out(fd: OwnedFd, text: String) {
+fn write_out(fd: OwnedFd, bytes: Vec<u8>) {
     std::thread::spawn(move || {
         let mut f = std::fs::File::from(fd);
-        let _ = f.write_all(text.as_bytes());
+        let _ = f.write_all(&bytes);
     });
 }
 

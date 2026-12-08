@@ -459,6 +459,9 @@ pub struct State {
     pub look: crate::shell::view::Look,
     /// text for the clipboard (the app puts it there after the pass)
     pub copy_text: Option<String>,
+    /// a picture for the system's clipboard (straight RGBA, width, height): what Copy took,
+    /// or the whole canvas (Copy canvas), for pasting into other apps
+    pub copy_picture: Option<(Vec<u8>, u32, u32)>,
     /// the timelapse player, while it's up
     pub player: Option<crate::shell::player_ui::PlayerUi>,
     /// the Pen test, while it's up
@@ -825,6 +828,7 @@ impl State {
             view: Default::default(),
             look: Default::default(),
             copy_text: None,
+            copy_picture: None,
             player: None,
             pen_test: None,
             composer: Default::default(),

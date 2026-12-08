@@ -139,6 +139,13 @@ pub const ACTIONS: &[Shortcut] = &[
     ),
     a("redo", "Redo", "Edit", "Ctrl+Shift+Z", ctrl_shift("z")),
     a("copy", "Copy", "Edit", "Ctrl+C", ctrl("c")),
+    a(
+        "copy-canvas",
+        "Copy canvas (the whole picture, for other apps)",
+        "Edit",
+        "Ctrl+Shift+C",
+        ctrl_shift("c"),
+    ),
     a("cut", "Cut", "Edit", "Ctrl+X", ctrl("x")),
     a(
         "copy-to-layer",

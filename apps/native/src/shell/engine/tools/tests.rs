@@ -3937,3 +3937,36 @@ fn selection_changes_are_undo_steps_with_painting_and_reselect() {
     assert_eq!(e.painter.selection_mask(), grown);
     assert!(s.tooling.selection.is_some());
 }
+
+/// S18-T45: Copy puts what it took on the system's clipboard as a picture with its
+/// transparency, and Copy canvas the whole picture (on transparency).
+#[test]
+fn copy_and_copy_canvas_hand_a_picture_to_other_apps() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Brush;
+    drag(&mut e, &mut s, (60.0, 60.0), (140.0, 110.0));
+    other(&mut e, &mut s, "Copy");
+    let (px, w, h) = s.copy_picture.take().expect("a picture for the clipboard");
+    assert!(
+        w > 0 && w < 400 && h > 0 && h < 300,
+        "the stroke's box: {w} × {h}"
+    );
+    assert_eq!(px.len(), (w * h * 4) as usize);
+    assert!(px.chunks(4).any(|c| c[3] == 0), "transparency kept");
+    assert!(px.chunks(4).any(|c| c[3] > 200));
+    other(&mut e, &mut s, COPY_CANVAS);
+    let (px, w, h) = s.copy_picture.take().expect("the whole canvas");
+    assert_eq!((w, h), (400, 300));
+    assert_eq!(
+        px[3], 0,
+        "no paper under it: transparent where nothing's painted"
+    );
+    let png = crate::shell::png_bytes(&px, w, h).unwrap();
+    let mut d = png::Decoder::new(std::io::Cursor::new(png))
+        .read_info()
+        .unwrap();
+    let mut back = vec![0; d.output_buffer_size().unwrap()];
+    d.next_frame(&mut back).unwrap();
+    assert_eq!(back, px, "the PNG is the picture");
+}

@@ -1589,6 +1589,10 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             xf_commit(e, s);
             copy(e, s);
         }
+        COPY_CANVAS => {
+            xf_commit(e, s);
+            copy_canvas(e, s);
+        }
         "Cut" => {
             xf_commit(e, s);
             if copy(e, s) {
@@ -2308,9 +2312,28 @@ fn copy(e: &mut Engine, s: &mut State) -> bool {
         y: y0 as i32,
         w: cw,
         h: ch,
-        rgba,
+        rgba: rgba.clone(),
     });
     s.tooling.has_clip = true;
+    // (and on the system's clipboard, for other apps: a PNG, transparency kept)
+    s.copy_picture = Some((rgba, cw as u32, ch as u32));
+    true
+}
+
+/// Copy canvas (Ctrl+Shift+C): the whole picture as it shows on this frame, on
+/// transparency, onto the system's clipboard for other apps.
+pub const COPY_CANVAS: &str = "Copy canvas";
+
+fn copy_canvas(e: &mut Engine, s: &mut State) -> bool {
+    let (w, h) = (e.painter.width(), e.painter.height());
+    let pairs = super::frames::cuts::pairs_at(s, (s.cuts.scene, s.cuts.cut, s.frame));
+    let ds: Vec<u32> = pairs.chunks(2).filter_map(|c| c.get(1).copied()).collect();
+    super::frames::load_drawings(e, &ds);
+    let px = e.painter.render_frame_alpha(&pairs, 1, &[]);
+    if px.len() != (w * h * 4) as usize {
+        return false;
+    }
+    s.copy_picture = Some((px, w, h));
     true
 }
 

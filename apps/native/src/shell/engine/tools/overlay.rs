@@ -950,6 +950,10 @@ fn keys(f: &mut Frame, s: &mut State) {
         .keys()
         .iter()
         .any(|k| k.ctrl && k.shift && k.name.eq_ignore_ascii_case("v"));
+    // Ctrl+Shift+C: the whole picture onto the system's clipboard (before Ctrl+C takes it)
+    if f.take_ctrl_shift_key("c") {
+        push(s, super::COPY_CANVAS);
+    }
     // Ctrl+Shift+D: the last selection back (before Ctrl+D takes it as Deselect)
     if f.take_ctrl_shift_key("d") {
         push(s, RESELECT);
