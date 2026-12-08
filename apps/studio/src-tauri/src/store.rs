@@ -458,6 +458,7 @@ mod tests {
                 height: 32,
                 space: Default::default(),
                 depth: 8,
+                dpi: None,
             },
             fps: 24,
             layers: vec![PacketLayer {

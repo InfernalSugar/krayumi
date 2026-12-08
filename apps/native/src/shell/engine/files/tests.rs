@@ -3501,3 +3501,65 @@ fn nested_groups_and_a_multiply_group_open_and_save() {
     assert!(open_path(&mut e2, &mut s2, &saved), "{}", s2.project.note);
     check(&mut e2);
 }
+
+/// S18-T40: the drawing's print resolution is set (Canvas size's Resolution), kept in the
+/// project, and read from a PSD that says one.
+#[test]
+fn the_print_resolution_is_kept_and_read_from_a_psd() {
+    use crate::state::Action;
+    let d = dir("print-dpi");
+    let (mut e, mut s) = engine();
+    assert_eq!(s.print_dpi, None);
+    assert_eq!(s.dpi(), s.settings.ppi as f64, "none set: the app's own");
+    e.apply(
+        &mut s,
+        &Action::Other(format!("{}350", crate::shell::dialogs::PRINT_DPI)),
+    );
+    assert_eq!(s.print_dpi, Some(350));
+    assert_eq!(s.dpi(), 350.0);
+    // nonsense is let go
+    e.apply(
+        &mut s,
+        &Action::Other(format!("{}0", crate::shell::dialogs::PRINT_DPI)),
+    );
+    assert_eq!(s.print_dpi, Some(350));
+    let saved = d.join("dpi.ppstudio");
+    assert!(save_to(&mut e, &mut s, &saved));
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &saved), "{}", s2.project.note);
+    assert_eq!(s2.print_dpi, Some(350), "kept in the project");
+    // a PSD saying 300 an inch opens at 300
+    let doc = krayumi_export::psd::PsdDoc {
+        width: 8,
+        height: 8,
+        composite: vec![255; 8 * 8 * 4],
+        items: vec![krayumi_export::psd::PsdItem::Layer(
+            krayumi_export::psd::PsdLayer {
+                name: "Paper".into(),
+                opacity: 1.0,
+                blend: "normal".into(),
+                visible: true,
+                clip: false,
+            },
+        )],
+        pixels: vec![(vec![255; 8 * 8 * 4], None)],
+    };
+    let mut bytes = Vec::new();
+    let mut px = |i: usize| doc.pixels[i].clone();
+    krayumi_export::psd::write_psd_at(
+        &mut bytes,
+        8,
+        8,
+        &doc.composite,
+        &doc.items,
+        &mut px,
+        krayumi_export::Space::Srgb,
+        Some(300.0),
+    )
+    .unwrap();
+    let psd = d.join("dpi.psd");
+    std::fs::write(&psd, bytes).unwrap();
+    let (mut e3, mut s3) = engine();
+    assert!(open_path(&mut e3, &mut s3, &psd), "{}", s3.project.note);
+    assert_eq!(s3.print_dpi, Some(300), "read from the PSD");
+}

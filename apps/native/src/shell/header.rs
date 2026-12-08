@@ -505,7 +505,10 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             SETTINGS => s.dialogs.settings.open = true,
             ABOUT => s.dialogs.about.open = true,
             PROJECT_SETTINGS => crate::shell::dialogs::open_project_settings(s),
-            CANVAS_SIZE => s.dialogs.canvas.show(s.view.doc_w, s.view.doc_h),
+            CANVAS_SIZE => {
+                let dpi = s.dpi();
+                s.dialogs.canvas.show(s.view.doc_w, s.view.doc_h, dpi)
+            }
             crate::shell::engine::redraw::ITEM => s.actions.push(Action::Other(item)),
             "Crop to selection" => s.actions.push(Action::Other(
                 crate::shell::engine::canvas_size::CROP.into(),

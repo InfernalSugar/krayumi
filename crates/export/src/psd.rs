@@ -352,10 +352,24 @@ fn entries(items: &[PsdItem]) -> Vec<Entry<'_>> {
     v
 }
 
-/// The image resources section (with its length): the ICC profile of a space other than
-/// sRGB (resource 1039), or nothing.
-fn image_resources(space: crate::Space) -> Vec<u8> {
+/// The image resources section (with its length): the print resolution (resource 1005,
+/// pixels an inch) when there's one, and the ICC profile of a space other than sRGB
+/// (resource 1039).
+fn image_resources(space: crate::Space, dpi: Option<f64>) -> Vec<u8> {
     let mut res = Vec::new();
+    if let Some(d) = dpi.filter(|d| d.is_finite() && *d > 0.0) {
+        res.extend_from_slice(b"8BIM");
+        res.extend_from_slice(&1005u16.to_be_bytes());
+        res.extend_from_slice(&[0, 0]);
+        res.extend_from_slice(&16u32.to_be_bytes());
+        // (16.16 fixed point; then: shown as pixels an inch, sizes shown in inches)
+        let fixed = ((d * 65536.0).round() as u32).to_be_bytes();
+        for _ in 0..2 {
+            res.extend_from_slice(&fixed);
+            res.extend_from_slice(&1u16.to_be_bytes());
+            res.extend_from_slice(&1u16.to_be_bytes());
+        }
+    }
     if !space.is_srgb() {
         let icc = space.icc();
         res.extend_from_slice(b"8BIM");
@@ -400,6 +414,20 @@ pub fn write_psd<W: Write>(
 /// [`write_psd`] for a document in `space`: one in another space than sRGB carries its
 /// ICC profile (image resource 1039), as Photoshop's own files do.
 pub fn write_psd_in<W: Write>(
+    w: W,
+    width: u32,
+    height: u32,
+    composite: &[u8],
+    items: &[PsdItem],
+    pixels: &mut dyn FnMut(usize) -> LayerPixels,
+    space: crate::Space,
+) -> io::Result<()> {
+    write_psd_at(w, width, height, composite, items, pixels, space, None)
+}
+
+/// [`write_psd_in`] saying the print resolution, `dpi` pixels an inch (resource 1005).
+#[allow(clippy::too_many_arguments)]
+pub fn write_psd_at<W: Write>(
     mut w: W,
     width: u32,
     height: u32,
@@ -407,6 +435,7 @@ pub fn write_psd_in<W: Write>(
     items: &[PsdItem],
     pixels: &mut dyn FnMut(usize) -> LayerPixels,
     space: crate::Space,
+    dpi: Option<f64>,
 ) -> io::Result<()> {
     let (wu, hu) = (width as usize, height as usize);
     if composite.len() < wu * hu * 4 {
@@ -506,7 +535,7 @@ pub fn write_psd_in<W: Write>(
     head.extend_from_slice(&3u16.to_be_bytes());
     // colour mode data (none), image resources
     head.extend_from_slice(&[0; 4]);
-    head.extend_from_slice(&image_resources(space));
+    head.extend_from_slice(&image_resources(space, dpi));
     // the layers' section: its length, the layer info's (padded to even), the records
     let li = 2 + recs.len() as u64 + blocks_len;
     let li_padded = li + li % 2;

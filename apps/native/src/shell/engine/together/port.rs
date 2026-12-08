@@ -79,6 +79,7 @@ pub enum Req {
     Place(u32, u32, bool, u32),
     AddGroup(u32),
     SetGroup(u32, GroupSettings),
+    SetGroupParent(u32, u32),
     Ungroup(u32),
     MergeDown(u32),
     MergeGroup(u32),
@@ -401,6 +402,9 @@ impl CanvasPort for RemotePort {
     }
     fn set_group(&mut self, id: u32, s: &GroupSettings) {
         self.call(Req::SetGroup(id, s.clone()));
+    }
+    fn set_group_parent(&mut self, id: u32, parent: u32) {
+        self.call(Req::SetGroupParent(id, parent));
     }
     fn ungroup(&mut self, id: u32) -> bool {
         self.bool(Req::Ungroup(id))

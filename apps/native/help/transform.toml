@@ -110,12 +110,14 @@ where = [
 about = [
   "Canvas size changes how big the picture is in pixels. There are two ways, picked by one switch. With it off, the drawing keeps its size and the canvas grows or shrinks round it: more empty room, or the edges cut off. The anchor (a 3×3 grid) says where the drawing sits, such as in the middle or the top-left corner. With it on, the drawing is stretched to fill the new size, like resizing an image.",
   "Width and height can be typed in pixels, inches or centimetres. Every layer, mask, frame and the camera change together, in one step that Undo can take back. Fill, text and shape layers are redrawn at the new size.",
+  "Resolution is how many pixels make an inch when the drawing is printed (300 unless you change it). It's kept with the drawing: centimetres and inches here and on the rulers use it, and exported PNG and PSD files say it. Changing only the resolution leaves the pixels as they are. Opening a PSD, Krita or Procreate file brings its resolution in.",
 ]
 how = [
   "Open File › Canvas size….",
   "Type the new width and height, choosing pixels, inches or centimetres.",
   "Pick whether the drawing stretches with the canvas.",
   "If it doesn't stretch, click a square of the anchor grid to say where the drawing sits.",
+  "To print at another resolution, type it in Resolution.",
   "Click to apply.",
 ]
 uses = [
@@ -138,6 +140,10 @@ keywords = [
   "resize canvas",
   "image size",
   "document size",
+  "dpi",
+  "ppi",
+  "resolution",
+  "print size",
 ]
 
 [[feature]]
@@ -287,6 +293,7 @@ how = [
   "Ctrl+click the layers you want (or click a group's name) in the Layer tab.",
   "Pick Transform (V) and drag the box: inside to move, its handles to size, the round handle to turn.",
   "Or open its settings and type a width, a height or an angle.",
+  "Changed your mind about the last drag, size or turn? Ctrl+Z takes back just that, and the box stays up (Ctrl+Shift+Z puts it again).",
   "Press Done (or Enter) to keep it, Escape to put everything back.",
 ]
 uses = [
@@ -298,6 +305,7 @@ notes = [
 ]
 tips = [
   "Shift while dragging: no snapping (and moves along one direction).",
+  "Undo while the box is up steps back through its own changes; once they're all undone, Undo puts the box away.",
 ]
 demo = "transform-several"
 practice = "Pick two layers with Ctrl+click and move them together with Transform."

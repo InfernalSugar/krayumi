@@ -97,7 +97,7 @@ fn screens() -> Vec<(String, State)> {
         ),
         ("canvas size", |s| {
             let (a, b) = (s.view.doc_w, s.view.doc_h);
-            s.dialogs.canvas.show(a, b)
+            s.dialogs.canvas.show(a, b, 300.0)
         }),
         ("workspaces", |s| s.dialogs.workspaces.open = true),
         ("layer style", |s| s.dialogs.style.show(1, "Layer 1")),

@@ -199,6 +199,12 @@ pub struct ToolsUi {
     /// the layers a transform carries (S18-T38: picked together, or the group picked in the
     /// panel); empty: the active layer only (moved on the GPU)
     pub transform_layers: Vec<u32>,
+    /// the transform's own undo (S18-T38): the box as it was before each change (a drag, a
+    /// typed size, Fit…), and the ones undone; Undo while transforming steps through these
+    pub xf_past: Vec<XfBox>,
+    pub xf_next: Vec<XfBox>,
+    /// the box as a press on it found it (a drag's change is kept when it lets go)
+    pub xf_down: Option<XfBox>,
     /// Transform's pixels kept sharp (the nearest, no smoothing) rather than smooth
     pub xf_nearest: bool,
     /// Transform's typed width, height and angle (as typed)
@@ -393,6 +399,9 @@ impl Default for ToolsUi {
             lasso: Vec::new(),
             transform: None,
             transform_layers: Vec::new(),
+            xf_past: Vec::new(),
+            xf_next: Vec::new(),
+            xf_down: None,
             xf_nearest: false,
             xf_typed: Default::default(),
             snap_boxes: Vec::new(),
@@ -761,6 +770,7 @@ fn sync(e: &mut Engine, s: &mut State) {
         s.tooling.transform = None;
         refresh_selection(e, s);
     }
+    xf_forget(s);
     if s.tooling.text.is_some() && e.painter.text_layer() == 0 {
         s.tooling.text = None;
     }
@@ -947,6 +957,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
             let Some(mut b) = s.tooling.transform else {
                 return;
             };
+            s.tooling.xf_down = Some(b);
             let reach = HANDLE_REACH / s.view.zoom.max(1e-3);
             let near = |q: (f32, f32)| (q.0 - at.0).hypot(q.1 - at.1) <= reach;
             // Ctrl+drag a corner: distorting from here (as the current app's)
@@ -1010,6 +1021,9 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
             }
             if phase == Phase::Up {
                 e.tools.drag = Drag::None;
+                if let Some(before) = s.tooling.xf_down.take() {
+                    xf_changed(s, before);
+                }
             }
         }
         // Liquify: each move pushes the pixels by how far the pointer went (one undo step a
@@ -1251,6 +1265,74 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
 /// changed.
 pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     sync(e, s);
+    // (a change to the box made here, a typed size or Fit…, is one transform undo step)
+    let before = s.tooling.transform;
+    let done = apply_named(e, s, a);
+    if let Some(b) = before {
+        xf_changed(s, b);
+    }
+    xf_forget(s);
+    done
+}
+
+/// The transform's box changed from `before` (if it did, and it's still up): one step
+/// its own Undo takes back.
+fn xf_changed(s: &mut State, before: XfBox) {
+    if s.tooling.transform.is_some_and(|b| b != before) {
+        s.tooling.xf_past.push(before);
+        s.tooling.xf_next.clear();
+    }
+}
+
+/// No transform up: its own undo steps go with it.
+fn xf_forget(s: &mut State) {
+    if s.tooling.transform.is_none() {
+        s.tooling.xf_past.clear();
+        s.tooling.xf_next.clear();
+        s.tooling.xf_down = None;
+    }
+}
+
+/// Undo (or Redo, `back` false) while transforming: the box as it was before its last
+/// change (or again after it). Whether there was one: with none, Undo goes on to the
+/// painter (which puts the transform away).
+pub fn xf_step(e: &mut Engine, s: &mut State, back: bool) -> bool {
+    let Some(now) = s.tooling.transform else {
+        return false;
+    };
+    if !matches!(e.tools.drag, Drag::None) {
+        return true;
+    }
+    let to = if back {
+        s.tooling.xf_past.pop()
+    } else {
+        s.tooling.xf_next.pop()
+    };
+    let Some(b) = to else {
+        return false;
+    };
+    if back {
+        s.tooling.xf_next.push(now);
+    } else {
+        s.tooling.xf_past.push(now);
+    }
+    match b.shape {
+        MoveShape::Plain => {
+            xf_set_shape(e, s, MoveShape::Plain);
+            xf_set(e, s, b.m);
+        }
+        shape => {
+            xf_set(e, s, b.m);
+            xf_set_shape(e, s, shape);
+        }
+    }
+    if let Some(x) = &mut s.tooling.transform {
+        *x = b;
+    }
+    true
+}
+
+fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     let Action::Other(name) = a else {
         return false;
     };

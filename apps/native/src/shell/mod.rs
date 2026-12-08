@@ -3114,7 +3114,12 @@ fn run_window_once(
         }
         let mut undo_changed = false;
         if let Some(e) = &eng {
-            let now = (e.painter.can_undo(), e.painter.can_redo());
+            // (while transforming, the box's own steps count too)
+            let xf = s.tooling.transform.is_some();
+            let now = (
+                e.painter.can_undo() || (xf && !s.tooling.xf_past.is_empty()),
+                e.painter.can_redo() || (xf && !s.tooling.xf_next.is_empty()),
+            );
             if now != (s.can_undo, s.can_redo) {
                 (s.can_undo, s.can_redo) = now;
                 undo_changed = true;

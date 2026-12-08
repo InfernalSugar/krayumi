@@ -1149,6 +1149,9 @@ impl Engine {
         }
         let done = match a {
             // (a selection step undone or redone: its outline follows)
+            // (while transforming: the box's own last change first)
+            Action::Undo if tools::xf_step(self, s, true) => return true,
+            Action::Redo if tools::xf_step(self, s, false) => return true,
             Action::Undo => {
                 let done = frames::history::undo(self, s);
                 tools::refresh_selection(self, s);
@@ -1177,6 +1180,7 @@ impl Engine {
                         || matches!(a, Action::Other(n) if sel_stroke::apply(self, s, n))
                         || matches!(a, Action::Other(n) if colours::apply(self, s, n))
                         || matches!(a, Action::Other(n) if files::depth_action(self, s, n))
+                        || matches!(a, Action::Other(n) if files::dpi_action(s, n))
                         || export::apply(self, s, a)
                         || tools::apply(self, s, a)
                         || frames::apply(self, s, a)

@@ -114,6 +114,10 @@ pub struct Canvas {
     /// tiles twice the size)
     #[serde(default = "eight", skip_serializing_if = "is_eight")]
     pub depth: u8,
+    /// how many pixels make an inch when it's printed (left out: none set; the app's own
+    /// is used, 300 unless changed)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dpi: Option<u32>,
 }
 
 fn eight() -> u8 {
@@ -783,6 +787,7 @@ impl Project {
                     height,
                     space: Space::Srgb,
                     depth: 8,
+                    dpi: None,
                 },
                 layers: Vec::new(),
                 groups: Vec::new(),

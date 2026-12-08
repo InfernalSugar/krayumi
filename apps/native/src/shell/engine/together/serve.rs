@@ -882,6 +882,12 @@ pub fn serve(e: &mut Engine, s: &mut State, r: Req) -> Resp {
             }
             Resp::Unit
         }
+        Req::SetGroupParent(id, parent) => {
+            if !e.is_stroking() && e.painter.set_group_parent(id, parent) {
+                layers_changed(e, s);
+            }
+            Resp::Unit
+        }
         Req::Ungroup(id) => {
             let ok = e.painter.ungroup(id);
             if ok {
@@ -920,7 +926,9 @@ pub fn serve(e: &mut Engine, s: &mut State, r: Req) -> Resp {
                         visible: g.visible,
                         opacity: g.opacity as f64,
                         blend: g.blend.map(|b| b.as_str().to_string()),
+                        parent: None,
                     },
+                    parent: g.parent,
                 })
                 .collect(),
         ),

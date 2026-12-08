@@ -26,6 +26,8 @@ pub struct LayerSetup {
 /// What to write.
 pub struct Job {
     pub format: Format,
+    /// the drawing's print resolution, pixels an inch (None: none set)
+    pub dpi: Option<f64>,
     pub path: PathBuf,
     /// the document's size, and the file's
     pub doc: (u32, u32),
@@ -277,6 +279,10 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
         audio: None,
         quality: job.quality,
         meta: job.meta.clone(),
+        // (the pictures' own pixels an inch: the drawing's, scaled with them)
+        dpi: job
+            .dpi
+            .map(|d| d * job.out.0 as f64 / job.doc.0.max(1) as f64),
         lean: job.lean,
         yuv,
         background: true,

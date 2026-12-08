@@ -290,6 +290,9 @@ pub struct State {
     pub frame: u32,
     pub frames: u32,
     pub fps: u32,
+    /// the drawing's print resolution, pixels an inch (None: none set, the app's own:
+    /// [`State::dpi`])
+    pub print_dpi: Option<u32>,
     pub playing: bool,
     pub onion: bool,
     /// shift & trace: the onion skin's drawings moved to line them up (only how they show)
@@ -513,7 +516,19 @@ pub struct State {
     pub strips: crate::shell::strips::StripsState,
 }
 
+/// The most pixels an inch a drawing's print resolution can be.
+pub const MOST_DPI: u32 = 9600;
+
 impl State {
+    /// The drawing's print resolution, pixels an inch: its own, else the app's (Settings'
+    /// rulers, 300 unless changed).
+    pub fn dpi(&self) -> f64 {
+        match self.print_dpi {
+            Some(d) => d as f64,
+            None => self.settings.ppi as f64,
+        }
+    }
+
     /// The brush the current tool paints with (the Eraser's own; the Brush's otherwise).
     pub fn paint_brush(&self) -> &str {
         match self.tool {
@@ -593,6 +608,7 @@ impl State {
         s.frames = 1;
         s.frame = 0;
         s.fps = settings.new_fps;
+        s.print_dpi = None;
         s.active_layer = 0;
         s.cut_name = "Cut 1".into();
         s.cuts = Default::default();
@@ -713,6 +729,7 @@ impl State {
             frame: 14,
             frames: 48,
             fps: 24,
+            print_dpi: None,
             playing: false,
             onion: true,
             shift: Default::default(),

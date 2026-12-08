@@ -982,7 +982,7 @@ uses = [
 ]
 notes = [
   "A group with its own blend mode is put together by the processor rather than the graphics card, which can be a little slower on very big canvases.",
-  "In Draw together, everyone sees a group's blend mode; groups inside groups show as separate groups to others.",
+  "In Draw together, everyone sees groups inside groups just as you made them, and each group's blend mode.",
 ]
 tips = [
   "Merge group keeps how it looks: the merged layer takes the group's blend mode.",

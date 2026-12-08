@@ -358,6 +358,10 @@ pub fn open_bytes(
     s.frames = cut_len;
     s.frame = extra.get("frame").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
     s.fps = m.timeline.fps.max(1);
+    s.print_dpi = m
+        .canvas
+        .dpi
+        .filter(|d| (1..=crate::state::MOST_DPI).contains(d));
     s.active_layer = file_ids
         .iter()
         .position(|&id| id == m.active_layer)

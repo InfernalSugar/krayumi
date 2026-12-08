@@ -636,6 +636,18 @@ mod group_blend_tests {
         );
         assert!(p.undo());
         assert_eq!(shown(&mut p), [0, 0, 255]);
+        // a group put inside another, as Draw together does; never into itself or one
+        // within it
+        let solo = p.add_group(base);
+        assert!(p.set_group_parent(solo, outer));
+        assert_eq!(
+            p.groups().iter().find(|x| x.id == solo).unwrap().parent,
+            outer
+        );
+        assert!(!p.set_group_parent(outer, solo), "no loops");
+        assert!(!p.set_group_parent(g, g));
+        assert!(p.set_group_parent(solo, 0));
+        assert!(p.ungroup(solo));
         // merged: it looks the same
         let before = shown(&mut p);
         let m = p.merge_group(g);

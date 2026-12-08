@@ -237,7 +237,7 @@ fn rulers(f: &mut Frame, card: Rect, s: &State) {
     let (x1, y1) = v.to_screen(inner, 1.0, 1.0);
     let (sx, sy) = (x1 - x0, y1 - y0);
     const W: f32 = 20.0;
-    let (unit, ppi) = (s.settings.units.as_str(), s.settings.ppi);
+    let (unit, ppi) = (s.settings.units.as_str(), s.dpi() as f32);
     let bg = krayumi_ui::theme::alpha(t.card, 0.92);
     f.put(Quad::rect(inner.x, inner.y, inner.w, W, bg));
     f.put(Quad::rect(inner.x, inner.y, W, inner.h, bg));

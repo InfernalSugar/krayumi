@@ -51,6 +51,8 @@ pub struct ReadPsd {
     /// the colour space its pixels are in (a file with a Display P3 profile: P3; one in
     /// another profile comes turned into sRGB: see [`crate::profile`])
     pub space: crate::Space,
+    /// its print resolution, pixels an inch (resource 1005), if it says one
+    pub dpi: Option<f64>,
 }
 
 /// The largest side a file may have here (a canvas's).
@@ -737,6 +739,8 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
     let mut profile: Option<Vec<u8>> = None;
     // the global light's angle (1037), for effects that follow it
     let mut global_angle = 120.0;
+    // the print resolution (1005): pixels an inch (16.16), whatever unit it shows
+    let mut dpi: Option<f64> = None;
     while s.p + 12 <= res_end {
         if s.str(4)? != "8BIM" {
             break;
@@ -749,6 +753,9 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
         if id == 1039 {
             profile_linear = is_linear(data);
             profile = Some(data.to_vec());
+        } else if id == 1005 && data.len() >= 4 {
+            let d = u32::from_be_bytes([data[0], data[1], data[2], data[3]]) as f64 / 65536.0;
+            dpi = (d.is_finite() && d >= 1.0).then_some(d);
         } else if id == 1037 && data.len() >= 4 {
             global_angle = i32::from_be_bytes([data[0], data[1], data[2], data[3]]) as f64;
         }
@@ -978,6 +985,7 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
         groups,
         notes,
         space: crate::Space::Srgb,
+        dpi,
     };
     // (a light-linear profile's colours were turned into sRGB's as they were read)
     if matches!(model, Model::Rgb) && !linear {

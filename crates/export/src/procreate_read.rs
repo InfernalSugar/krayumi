@@ -655,6 +655,10 @@ pub fn read_procreate(bytes: &[u8]) -> R<ReadPsd> {
         groups,
         notes,
         space: crate::Space::Srgb,
+        // (its print resolution: pixels an inch)
+        dpi: a
+            .num(&doc, "SilicaDocumentArchiveDPIKey")
+            .filter(|d| d.is_finite() && *d >= 1.0),
     };
     // its colour profile (Procreate's canvases are sRGB or Display P3)
     let icc = a
