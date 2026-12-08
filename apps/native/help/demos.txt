@@ -1020,3 +1020,19 @@ wait 600
 act Crop: apply
 wait 1400
 end
+
+demo transform-several
+tool Brush
+colour #E8492F
+size 14
+say Several layers, moved and turned as one
+stroke 700 60,60 280,60
+newlayer
+colour #2F6FE8
+stroke 700 60,110 280,110
+wait 400
+act Transform: angle 15
+wait 600
+act Transform: commit
+wait 1400
+end

@@ -269,3 +269,47 @@ keywords = [
   "mirror canvas",
   "aspect ratio",
 ]
+
+[[feature]]
+id = "transform.several"
+title = "Transform several layers, snapping and typed sizes"
+area = "transform"
+summary = "Transform moves, scales and turns the picked layers, or a whole group, together as one undo step. The box snaps to the canvas and to other layers, and you can type its size and angle."
+where = [
+  "tool:Transform",
+]
+about = [
+  "Ctrl+click layers in the Layer tab to pick two or more, or click a group's name, then use Transform: every one of them moves, scales and turns together, and Done keeps them all as one undo step. Distort works on them too; Warp is for one layer at a time.",
+  "While you drag the box, its edges and middle are pulled onto the canvas's edges and middle and onto the other layers' edges, and turning it is pulled to every 15°. Hold Shift to drag freely.",
+  "Transform's settings (the gear on the tool's pill) have the box's Width, Height and Angle to type, Fit to canvas (as big as fits, upright, in the middle) and Sharp edges, which keeps every pixel crisp instead of smoothing them: for pixel art and hard-edged shapes.",
+]
+how = [
+  "Ctrl+click the layers you want (or click a group's name) in the Layer tab.",
+  "Pick Transform (V) and drag the box: inside to move, its handles to size, the round handle to turn.",
+  "Or open its settings and type a width, a height or an angle.",
+  "Press Done (or Enter) to keep it, Escape to put everything back.",
+]
+uses = [
+  "Moving a character drawn on several layers in one go.",
+  "Lining a drawing up with the canvas's middle or another layer.",
+]
+notes = [
+  "Several layers are drawn moving by the processor, so on a very big canvas the box can trail a little.",
+]
+tips = [
+  "Shift while dragging: no snapping (and moves along one direction).",
+]
+demo = "transform-several"
+practice = "Pick two layers with Ctrl+click and move them together with Transform."
+related = [
+  "tool.transform",
+  "layers.several",
+]
+keywords = [
+  "transform layers",
+  "move several layers",
+  "snap",
+  "rotate",
+  "scale",
+  "fit to canvas",
+]

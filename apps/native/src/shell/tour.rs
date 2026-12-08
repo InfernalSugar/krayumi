@@ -1448,6 +1448,13 @@ fn practice_layers() -> Vec<Step> {
             "layers.how-many",
             "The note under the sizes says the largest side.",
         ),
+        task(
+            "Move them together",
+            "Pick two layers with Ctrl+click and move them together with Transform.",
+            Wait::Did(&["act:Transform: commit"]),
+            "transform.several",
+            "Ctrl+click a second layer's row, press V, drag the box, then Done.",
+        )
     ]
 }
 

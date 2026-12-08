@@ -509,3 +509,66 @@ mod batch_tests {
         assert_eq!(ids(&p).len(), 4);
     }
 }
+
+#[cfg(test)]
+mod multi_transform_tests {
+    use crate::Painter;
+
+    fn paint(p: &mut Painter, id: u32, r: [usize; 4]) {
+        let (w, h) = (p.width() as usize, p.height() as usize);
+        let mut m = vec![0u8; w * h];
+        for y in r[1]..r[3] {
+            for x in r[0]..r[2] {
+                m[y * w + x] = 255;
+            }
+        }
+        p.set_active_layer(id);
+        p.set_selection(&m, 0);
+        assert!(p.fill_selection([0, 0, 255], 1.0));
+        p.deselect();
+    }
+
+    fn at(p: &Painter, id: u32, x: usize, y: usize) -> u8 {
+        p.layer_rgba(id)[(y * p.width() as usize + x) * 4 + 3]
+    }
+
+    /// S18-T38: three layers lifted together, moved by one map, kept as one undo step.
+    #[test]
+    fn three_layers_move_as_one_step() {
+        let mut p = Painter::new(120, 80);
+        let a = p.layers()[0].id;
+        let b = p.add_layer("B");
+        let c = p.add_layer("C");
+        paint(&mut p, a, [0, 0, 10, 10]);
+        paint(&mut p, b, [20, 0, 30, 10]);
+        paint(&mut p, c, [40, 0, 50, 10]);
+        // (a selection doesn't limit it: whole layers)
+        let w = 120usize;
+        let mut sel = vec![0u8; w * 80];
+        sel[0] = 255;
+        p.set_selection(&sel, 0);
+        p.set_active_layer(b);
+        let steps = p.history_steps().0.len();
+        let bx = p.transform_begin_layers(&[a, b, c]);
+        assert_eq!(bx, vec![0.0, 0.0, 50.0, 10.0], "the box round all three");
+        assert_eq!(p.transform_layer_count(), 3);
+        assert!(p.transform_preview([1.0, 0.0, 0.0, 1.0, 5.0, 40.0]));
+        assert!(p.transform_commit());
+        assert_eq!(p.transform_layer_count(), 0);
+        for (id, x) in [(a, 2usize), (b, 22), (c, 42)] {
+            assert_eq!(at(&p, id, x, 2), 0, "moved away");
+            assert!(at(&p, id, x + 5, 42) > 0, "moved to");
+        }
+        assert_eq!(p.history_steps().0.len(), steps + 1, "one step");
+        assert!(p.undo());
+        for (id, x) in [(a, 2usize), (b, 22), (c, 42)] {
+            assert!(at(&p, id, x, 2) > 0, "back");
+        }
+        assert_eq!(p.layer_bounds(c), Some([40.0, 0.0, 50.0, 10.0]));
+        // cancelled: all as they were
+        p.transform_begin_layers(&[a, c]);
+        p.transform_preview([1.0, 0.0, 0.0, 1.0, 30.0, 30.0]);
+        p.transform_cancel();
+        assert!(at(&p, a, 2, 2) > 0 && at(&p, c, 42, 2) > 0);
+    }
+}

@@ -3970,3 +3970,79 @@ fn copy_and_copy_canvas_hand_a_picture_to_other_apps() {
     d.next_frame(&mut back).unwrap();
     assert_eq!(back, px, "the PNG is the picture");
 }
+
+/// S18-T38: three picked layers scaled and turned by typed values, kept as one undo step;
+/// Fit to canvas; a moved box snaps onto the canvas's middle.
+#[test]
+fn picked_layers_transform_together_with_typed_values_and_snapping() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    // three layers, a stroke on each
+    let mut ids = Vec::new();
+    for (k, y) in [60.0f32, 120.0, 180.0].into_iter().enumerate() {
+        if k > 0 {
+            e.apply(&mut s, &Action::NewLayer);
+            e.tick(&mut s, std::time::Instant::now());
+        }
+        s.tool = Tool::Brush;
+        drag(&mut e, &mut s, (100.0, y), (200.0, y));
+        e.tick(&mut s, std::time::Instant::now());
+        ids.push(e.painter.active_layer());
+    }
+    s.panel.layer_picks = ids.clone();
+    s.tool = Tool::Transform;
+    let steps = e.painter.history_steps().0.len();
+    let before: Vec<[f32; 4]> = ids
+        .iter()
+        .map(|&i| e.painter.layer_bounds(i).unwrap())
+        .collect();
+    other(&mut e, &mut s, &format!("{}{} {}", XF_SIZE, 200, 240));
+    assert_eq!(e.painter.transform_layer_count(), 3, "all three lifted");
+    other(&mut e, &mut s, &format!("{}{}", XF_ANGLE, 15));
+    let b = s.tooling.transform.unwrap();
+    let (sx, sy, a) = decompose(b.m);
+    assert!(
+        (a.to_degrees() - 15.0).abs() < 0.01 && sx > 1.5 && sy > 1.5,
+        "{sx} {sy} {a}"
+    );
+    other(&mut e, &mut s, "Transform: commit");
+    assert_eq!(e.painter.transform_layer_count(), 0);
+    assert_eq!(
+        e.painter.history_steps().0.len(),
+        steps + 1,
+        "one step for all three"
+    );
+    for (k, &i) in ids.iter().enumerate() {
+        let now = e.painter.layer_bounds(i).unwrap();
+        assert_ne!(now, before[k], "layer {k} changed");
+    }
+    assert!(e.painter.undo());
+    for (k, &i) in ids.iter().enumerate() {
+        assert_eq!(e.painter.layer_bounds(i).unwrap(), before[k], "back");
+    }
+    // Fit to canvas: the box fills the canvas's width or height, in its middle
+    other(&mut e, &mut s, XF_FIT);
+    let b = s.tooling.transform.unwrap();
+    let c = b.corners();
+    let (x0, x1) = (c[0].0.min(c[3].0), c[1].0.max(c[2].0));
+    assert!((x1 - x0 - 400.0).abs() < 1.0 || (c[2].1 - c[0].1 - 300.0).abs() < 1.0);
+    let mid = b.point(0, 0);
+    assert!((mid.0 - 200.0).abs() < 0.5 && (mid.1 - 150.0).abs() < 0.5);
+    other(&mut e, &mut s, "Escape");
+    // a move near the middle snaps onto it
+    s.tooling.transform = Some(XfBox {
+        rect: [10.0, 10.0, 50.0, 30.0],
+        m: geom::translate(167.0, 126.0),
+        shape: crate::shell::view::MoveShape::Plain,
+    });
+    s.tooling.snap_boxes.clear();
+    (s.view.doc_w, s.view.doc_h, s.view.zoom) = (400, 300, 1.0);
+    s.tooling.shift = false;
+    let m = snapped(&s, Grab::Move, s.tooling.transform.unwrap().m);
+    let b = XfBox {
+        m,
+        ..s.tooling.transform.unwrap()
+    };
+    assert_eq!(b.point(0, 0), (200.0, 150.0), "the canvas's middle");
+    s.tooling.transform = None;
+}
