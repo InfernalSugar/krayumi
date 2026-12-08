@@ -579,7 +579,11 @@ fn add(e: &mut Engine, s: &mut State, sh: &ShapeSpec) -> u32 {
 pub fn moved(sh: &ShapeSpec, p: &super::canvas_size::Plan) -> ShapeSpec {
     let (kx, ky) = p.stretch();
     let (kx, ky) = (kx as f32, ky as f32);
-    let at = |q: Pt| (q.0 * kx + p.dx as f32, q.1 * ky + p.dy as f32);
+    let at = |q: Pt| {
+        let (x, y) = p.point(q.0 as f64, q.1 as f64);
+        (x as f32, y as f32)
+    };
+    let _ = (kx, ky);
     let mut out = sh.clone();
     out.a = at(sh.a);
     out.b = at(sh.b);

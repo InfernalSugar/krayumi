@@ -306,6 +306,8 @@ pub struct ToolsUi {
     pub fill_across: bool,
     /// colour fill: each selection fills with the colour as it's made
     pub select_fill: bool,
+    /// the crop frame, while it's up (`engine::crop`)
+    pub crop: Option<super::crop::CropFrame>,
     /// the last colour fill can still change (its colour, opacity)
     pub fill_live: Option<([u8; 3], f32)>,
     /// a colour dropped on the drawing, its spread still adjustable; "Continue filling":
@@ -440,6 +442,7 @@ impl Default for ToolsUi {
             paint_inside: 0,
             fill_across: false,
             select_fill: false,
+            crop: None,
             fill_live: None,
             dropped: None,
             drop_continue: None,

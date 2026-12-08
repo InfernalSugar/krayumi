@@ -296,6 +296,7 @@ fn align(
             scale: false,
             dx,
             dy,
+            map: None,
         };
         let props = e
             .painter

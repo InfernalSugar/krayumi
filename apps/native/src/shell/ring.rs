@@ -115,6 +115,11 @@ const ACTION_LOOKS: &[(&str, &str, &str)] = &[
         "M8 8h12v12H8Z M4 16V4h12 M11 16l3-3 2 2 2-2",
     ),
     (
+        "crop",
+        "Crop",
+        "M6 2v14a2 2 0 0 0 2 2h14 M18 22V8a2 2 0 0 0-2-2H2",
+    ),
+    (
         "reselect",
         "Reselect",
         "M4 4h4 M16 4h4v4 M20 16v4h-4 M8 20H4v-4 M15 9a4 4 0 1 0 1 4 M16 6v4h-4",

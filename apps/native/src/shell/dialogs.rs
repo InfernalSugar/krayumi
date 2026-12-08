@@ -2479,7 +2479,7 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
 
 // ---- Canvas size ----
 
-const CANVAS_SIZE: (f32, f32) = (760.0, 740.0);
+const CANVAS_SIZE: (f32, f32) = (760.0, 796.0);
 
 /// Canvas size…: a new width and height (pixels, cm or inches), the New project sizes, a
 /// locked aspect, and either where the drawing sits on the new canvas (the anchor: more room,
@@ -2489,6 +2489,7 @@ fn canvas_window(f: &mut Frame, win: Rect, s: &mut State) {
     let mut open = s.dialogs.canvas.open;
     let mut was = s.dialogs.canvas.was;
     let mut apply: Option<canvas_size::Plan> = None;
+    let mut other: Option<&str> = None;
     let c = &mut s.dialogs.canvas;
     kit::modal(
         f,
@@ -2701,6 +2702,30 @@ fn canvas_window(f: &mut Frame, win: Rect, s: &mut State) {
                 );
                 f.put_text(&l, pr.right() + 20.0, pr.y);
             }
+            // the whole canvas, other ways: a frame on the canvas, or mirrored
+            let row = f.alloc(0.0, 44.0);
+            let mut x = row.x;
+            for (k, (label, act)) in [
+                ("Crop on the canvas…", crate::shell::engine::crop::START),
+                ("Flip horizontally", crate::shell::engine::crop::FLIP_H),
+                ("Flip vertically", crate::shell::engine::crop::FLIP_V),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let w = kit::pill_width(f, label);
+                if kit::pill(
+                    f,
+                    &format!("canvas/other/{k}"),
+                    Rect::new(x, row.y, w, 44.0),
+                    label,
+                    Kind::Secondary,
+                    true,
+                ) {
+                    other = Some(act);
+                }
+                x += w + 8.0;
+            }
             // why it can't, or Apply
             let check = c
                 .plan()
@@ -2727,6 +2752,11 @@ fn canvas_window(f: &mut Frame, win: Rect, s: &mut State) {
         f.close();
         s.actions
             .push(Action::Other(canvas_size::resize_action(&p)));
+    } else if let Some(act) = other {
+        open = false;
+        was = false;
+        f.close();
+        s.actions.push(Action::Other(act.into()));
     }
     s.dialogs.canvas.open = open;
     s.dialogs.canvas.was = was;

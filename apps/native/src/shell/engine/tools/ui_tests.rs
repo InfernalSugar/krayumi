@@ -1342,6 +1342,45 @@ fn a_crash_is_explained_at_the_next_start_and_reported_only_if_asked() {
     assert!(!sh.s.crash.open && !sh.s.crash.lost_device);
 }
 
+/// S18-T44: Shift+C puts the crop frame up; its bar shows; turned by typing an angle and
+/// cropped with Enter, the canvas is the frame's size, in one undo step.
+#[test]
+fn the_crop_frame_turns_and_crops_in_one_step() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    let (w, h) = (sh.s.view.doc_w, sh.s.view.doc_h);
+    sh.key("c", Some("C"), false, true);
+    sh.pass();
+    assert!(sh.s.tooling.crop.is_some(), "the frame is up");
+    // a smaller frame, turned 5°
+    {
+        let fr = sh.s.tooling.crop.as_mut().unwrap();
+        fr.size = (w as f32 * 0.6, h as f32 * 0.6);
+    }
+    sh.s.actions.push(Action::Other(format!(
+        "{}5",
+        crate::shell::engine::crop::ANGLE
+    )));
+    sh.pass();
+    sh.pass();
+    assert_eq!(sh.s.tooling.crop.as_ref().unwrap().angle, 5.0);
+    sh.save("crop-frame");
+    assert!(sh.ui.rect_of("canvas/crop/2").is_some(), "Crop on its bar");
+    let steps = sh.e.painter.history_steps().0.len();
+    sh.key("Return", None, false, false);
+    sh.pass();
+    assert!(sh.s.tooling.crop.is_none());
+    assert_eq!(
+        (sh.e.painter.width(), sh.e.painter.height()),
+        (
+            (w as f32 * 0.6).round() as u32,
+            (h as f32 * 0.6).round() as u32
+        )
+    );
+    assert_eq!(sh.e.painter.history_steps().0.len(), steps + 1, "one step");
+}
+
 /// Everything (after Colour): the timeline below, every tool in the column, every tab in
 /// the panel; its tab is in the header between Colour and Review.
 #[test]

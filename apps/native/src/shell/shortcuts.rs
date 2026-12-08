@@ -156,6 +156,7 @@ pub const ACTIONS: &[Shortcut] = &[
     ),
     a("select-all", "Select all", "Selection", "Ctrl+A", ctrl("a")),
     a("deselect", "Deselect", "Selection", "Ctrl+D", ctrl("d")),
+    a("crop", "Crop on the canvas", "Edit", "Shift+C", shift("c")),
     a(
         "reselect",
         "Reselect (the last selection back)",
