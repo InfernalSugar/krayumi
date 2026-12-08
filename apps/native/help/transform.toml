@@ -293,6 +293,7 @@ how = [
   "Ctrl+click the layers you want (or click a group's name) in the Layer tab.",
   "Pick Transform (V) and drag the box: inside to move, its handles to size, the round handle to turn.",
   "Or open its settings and type a width, a height or an angle.",
+  "Changed your mind about the last drag, size or turn? Ctrl+Z takes back just that, and the box stays up (Ctrl+Shift+Z puts it again).",
   "Press Done (or Enter) to keep it, Escape to put everything back.",
 ]
 uses = [
@@ -304,6 +305,7 @@ notes = [
 ]
 tips = [
   "Shift while dragging: no snapping (and moves along one direction).",
+  "Undo while the box is up steps back through its own changes; once they're all undone, Undo puts the box away.",
 ]
 demo = "transform-several"
 practice = "Pick two layers with Ctrl+click and move them together with Transform."

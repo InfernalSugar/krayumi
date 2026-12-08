@@ -4046,3 +4046,91 @@ fn picked_layers_transform_together_with_typed_values_and_snapping() {
     assert_eq!(b.point(0, 0), (200.0, 150.0), "the canvas's middle");
     s.tooling.transform = None;
 }
+
+/// S18-T38: Undo while transforming takes back the box's last change (a typed size, a
+/// turn, a drag), Redo puts it again; the transform stays up, and Done is still one step.
+#[test]
+fn undo_while_transforming_steps_back_through_the_box() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    let mut ids = Vec::new();
+    for (k, y) in [60.0f32, 120.0].into_iter().enumerate() {
+        if k > 0 {
+            e.apply(&mut s, &Action::NewLayer);
+            e.tick(&mut s, std::time::Instant::now());
+        }
+        s.tool = Tool::Brush;
+        drag(&mut e, &mut s, (100.0, y), (200.0, y));
+        e.tick(&mut s, std::time::Instant::now());
+        ids.push(e.painter.active_layer());
+    }
+    s.panel.layer_picks = ids.clone();
+    s.tool = Tool::Transform;
+    let steps = e.painter.history_steps().0.len();
+    other(&mut e, &mut s, &format!("{}{} {}", XF_SIZE, 200, 240));
+    let sized = s.tooling.transform.unwrap();
+    other(&mut e, &mut s, &format!("{}{}", XF_ANGLE, 15));
+    let turned = s.tooling.transform.unwrap();
+    assert_ne!(sized, turned);
+    // a drag moves it
+    drag(&mut e, &mut s, sized.point(0, 0), {
+        let p = sized.point(0, 0);
+        (p.0 + 30.0, p.1 + 20.0)
+    });
+    let dragged = s.tooling.transform.unwrap();
+    assert_ne!(dragged, turned, "moved");
+    // (the typed size put the box up: the turn and the drag are its steps)
+    assert_eq!(s.tooling.xf_past.len(), 2);
+    // Undo: back through the drag, the turn
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert_eq!(s.tooling.transform, Some(turned), "the drag undone");
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert_eq!(s.tooling.transform, Some(sized), "the turn undone");
+    assert_eq!(e.painter.transform_layer_count(), 2, "still transforming");
+    // Redo: the turn again
+    assert!(e.apply(&mut s, &Action::Redo));
+    assert_eq!(s.tooling.transform, Some(turned));
+    // a new change drops what was undone
+    other(&mut e, &mut s, &format!("{}{}", XF_ANGLE, 30));
+    assert!(s.tooling.xf_next.is_empty());
+    other(&mut e, &mut s, "Transform: commit");
+    assert_eq!(
+        e.painter.history_steps().0.len(),
+        steps + 1,
+        "Done: one step"
+    );
+    assert!(s.tooling.xf_past.is_empty(), "its own steps gone with it");
+    // and Undo now is the painter's: the whole transform back
+    let moved: Vec<_> = ids.iter().map(|&i| e.painter.layer_bounds(i)).collect();
+    assert!(e.apply(&mut s, &Action::Undo));
+    let back: Vec<_> = ids.iter().map(|&i| e.painter.layer_bounds(i)).collect();
+    assert_ne!(moved, back);
+}
+
+/// The same with one layer (moved on the GPU): a drag undone puts the box back.
+#[test]
+fn undo_while_transforming_one_layer() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Brush;
+    drag(&mut e, &mut s, (100.0, 100.0), (200.0, 140.0));
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Transform;
+    other(&mut e, &mut s, "Transform");
+    let start = s.tooling.transform.expect("up");
+    let c = start.point(0, 0);
+    drag(&mut e, &mut s, c, (c.0 + 40.0, c.1 + 10.0));
+    let moved = s.tooling.transform.unwrap();
+    assert_ne!(moved, start);
+    other(&mut e, &mut s, "Transform: distort");
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert_eq!(s.tooling.transform, Some(moved), "distort undone");
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert_eq!(s.tooling.transform, Some(start), "the drag undone");
+    assert!(
+        e.float
+            .as_ref()
+            .is_some_and(|f| f.m == start.m && f.shape == start.shape)
+    );
+    other(&mut e, &mut s, "Transform: commit");
+}
