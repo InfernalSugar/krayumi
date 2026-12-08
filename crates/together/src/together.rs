@@ -47,11 +47,16 @@ pub struct GroupSettings {
     pub name: String,
     pub visible: bool,
     pub opacity: f64,
+    /// a blend mode of its own (none: pass-through)
+    pub blend: Option<String>,
 }
 
 impl GroupSettings {
     fn same(&self, o: &GroupSettings) -> bool {
-        self.name == o.name && self.visible == o.visible && (self.opacity - o.opacity).abs() < 1e-3
+        self.name == o.name
+            && self.visible == o.visible
+            && (self.opacity - o.opacity).abs() < 1e-3
+            && self.blend == o.blend
     }
 }
 
@@ -643,6 +648,7 @@ impl Together {
                     name: g.settings.name,
                     visible: g.settings.visible,
                     opacity: g.settings.opacity,
+                    blend: g.settings.blend.clone(),
                 }
                 .to_json(),
             );
@@ -691,6 +697,7 @@ impl Together {
                         name: g.name.clone(),
                         visible: g.visible,
                         opacity: g.opacity,
+                        blend: g.blend.clone(),
                     },
                 );
             }
@@ -1419,11 +1426,13 @@ impl Together {
                 name,
                 visible,
                 opacity,
+                blend,
             } => {
                 let s = GroupSettings {
                     name,
                     visible,
                     opacity,
+                    blend,
                 };
                 self.group_sent.insert(lid.clone(), s.clone());
                 if let Some(g) = self.gids.get(&lid)
@@ -1543,6 +1552,7 @@ impl Together {
             name: g.name.clone(),
             visible: g.visible,
             opacity: g.opacity,
+            blend: g.blend.clone(),
         };
         let Some(first) = self
             .shared
@@ -1760,6 +1770,7 @@ impl Together {
                 name: sg.name.clone(),
                 visible: sg.visible,
                 opacity: sg.opacity,
+                blend: sg.blend.clone(),
             };
             if let Some(g) = self.gids.get(&gid).copied() {
                 c.set_group(g, &s);
@@ -2011,6 +2022,7 @@ impl Together {
                     name: g.settings.name,
                     visible: g.settings.visible,
                     opacity: g.settings.opacity,
+                    blend: g.settings.blend.clone(),
                 }
                 .to_json(),
             );

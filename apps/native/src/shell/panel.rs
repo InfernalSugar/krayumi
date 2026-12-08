@@ -48,6 +48,10 @@ const NOTE_MENU: &str = "panel/note-menu";
 const LAYER_MENU: &str = "panel/layer-menu";
 const GROUP_MENU: &str = "panel/group-menu";
 const BLEND_MENU: &str = "panel/blend-menu";
+/// A group's own blend mode (its menu's item, the menu, pass-through's name).
+const GROUP_BLEND_MENU: &str = "panel/group-blend-menu";
+pub const GROUP_BLEND_ITEM: &str = "Blend mode…";
+const PASS_THROUGH: &str = "Pass through";
 /// A layer's menu: make it the reference (its lines keep colouring inside them), or not.
 const REFERENCE_ITEM: &str = "Reference: colour inside its lines";
 /// the blend modes the brush paints in (the Brushes panel's Mode)
@@ -1582,17 +1586,42 @@ enum Row {
 /// The layer list's rows: each group's header above its layers (left out when collapsed).
 fn layer_rows(s: &State) -> Vec<Row> {
     let mut rows = Vec::new();
+    let mut before: Vec<u32> = Vec::new();
     for (i, l) in s.layers.iter().enumerate() {
-        let g = l.group;
-        let known = g != 0 && s.groups.iter().any(|x| x.id == g);
-        if known && (i == 0 || s.layers[i - 1].group != g) {
-            rows.push(Row::Group(g));
+        // the groups round it, outermost first: a header for each one it's just come into
+        let chain = group_chain(s, l.group);
+        let same = before
+            .iter()
+            .zip(&chain)
+            .take_while(|(a, b)| a == b)
+            .count();
+        for (k, &g) in chain.iter().enumerate().skip(same) {
+            // (inside a folded group: not shown)
+            if !chain[..k].iter().any(|x| s.panel.collapsed.contains(x)) {
+                rows.push(Row::Group(g));
+            }
         }
-        if !(known && s.panel.collapsed.contains(&g)) {
+        if !chain.iter().any(|g| s.panel.collapsed.contains(g)) {
             rows.push(Row::Layer(i));
         }
+        before = chain;
     }
     rows
+}
+
+/// Group `g` and the groups it's in, outermost first (groups nest).
+pub fn group_chain(s: &State, g: u32) -> Vec<u32> {
+    let mut v = Vec::new();
+    let mut at = g;
+    while at != 0 && v.len() < 64 && !v.contains(&at) {
+        let Some(x) = s.groups.iter().find(|x| x.id == at) else {
+            break;
+        };
+        v.push(at);
+        at = x.parent;
+    }
+    v.reverse();
+    v
 }
 
 /// What's being renamed in the list: a layer (its painter id) or a group.
@@ -2165,6 +2194,9 @@ fn group_row(f: &mut Frame, s: &mut State, g: u32, gr: Rect) {
     let Some(gi) = s.groups.iter().position(|x| x.id == g) else {
         return;
     };
+    // (a group inside another sits in from it)
+    let depth = group_chain(s, g).len().saturating_sub(1) as f32;
+    let gr = Rect::new(gr.x + 12.0 * depth, gr.y, gr.w - 12.0 * depth, gr.h);
     hit!(s, gr, "group/{g}");
     let res = f.interact(id(&format!("panel/group/{g}")), gr);
     context_menu(f, s, GROUP_MENU, gr, g as usize, res.context);
@@ -2251,8 +2283,8 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     let layer = s.layers[i].clone();
     let lid = s.sheet.tracks.get(i).map_or(0, |t| t.layer);
     // a group's layers sit in from its header; a clipped one further, with an arrow
-    let member = layer.group != 0 && s.groups.iter().any(|g| g.id == layer.group);
-    let inset = if member { 12.0 } else { 0.0 };
+    // (in from each group round it)
+    let inset = 12.0 * group_chain(s, layer.group).len() as f32;
     let lr = Rect::new(lr.x + inset, lr.y, lr.w - inset, lr.h);
     hit!(s, lr, "layer/{i}");
     let res = f.interact(id(&format!("panel/layer/{i}")), lr);
@@ -3171,6 +3203,7 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 ("Rename…", ""),
                 ("Move group up", ""),
                 ("Move group down", ""),
+                (GROUP_BLEND_ITEM, ""),
                 ("-", ""),
                 ("Ungroup", ""),
                 ("Merge group", ""),
@@ -3211,6 +3244,23 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 }
             }
             Some(("The brush paints in".to_string(), items))
+        }
+        GROUP_BLEND_MENU => {
+            let g = s.groups.iter().find(|g| g.id as usize == i)?;
+            let mut items = vec![(
+                PASS_THROUGH.to_string(),
+                if g.blend.is_none() { "✓" } else { "" }.to_string(),
+            )];
+            for group in brush::Blend::GROUPS.iter() {
+                items.push(("-".into(), String::new()));
+                for b in group.iter() {
+                    items.push((
+                        b.label().to_string(),
+                        if g.blend == Some(*b) { "✓" } else { "" }.to_string(),
+                    ));
+                }
+            }
+            Some((format!("Group blend · {}", g.name), items))
         }
         BLEND_MENU => {
             let l = s.layers.get(i)?;
@@ -3271,6 +3321,21 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
             "Ungroup" => op(s, &ops::group_op(ops::UNGROUP, g)),
             "Merge group" => op(s, &ops::group_op(ops::MERGE_GROUP, g)),
             "Delete group" => op(s, &ops::group_op(ops::DELETE_GROUP, g)),
+            GROUP_BLEND_ITEM => {
+                // the blend modes, where this menu was (as a layer's)
+                let p = f.pointer();
+                s.panel.menu_for = g as usize;
+                let sc = s.panel.screen;
+                let full = 12.0 + 26.0 + 32.0 * (brush::Blend::ALL.len() + 1) as f32 + 9.0 * 6.0;
+                let (w, h) = (220.0, full.min(sc.h - 16.0));
+                let x = p.x.min(sc.right() - 8.0 - w).max(sc.x);
+                let y = p.y.min(sc.bottom() - 8.0 - h).max(sc.y);
+                f.open(GROUP_BLEND_MENU, x, y);
+                #[cfg(test)]
+                {
+                    s.panel.menu_at = Rect::new(x, y, w, h);
+                }
+            }
             _ => {}
         }
         return;
@@ -3488,6 +3553,7 @@ fn menus(f: &mut Frame, s: &mut State) {
         LAYER_MENU,
         GROUP_MENU,
         BLEND_MENU,
+        GROUP_BLEND_MENU,
         PAINT_BLEND_MENU,
         STAGE_MENU,
     ] {
@@ -3500,7 +3566,7 @@ fn menus(f: &mut Frame, s: &mut State) {
         };
         let Some(item) = f.menu(name, |m| {
             // (the blend modes: 27 of them, so a short list that scrolls with the wheel)
-            if name == BLEND_MENU || name == PAINT_BLEND_MENU {
+            if name == BLEND_MENU || name == PAINT_BLEND_MENU || name == GROUP_BLEND_MENU {
                 m.max_height(300.0);
             }
             m.head(&head);
@@ -3521,6 +3587,22 @@ fn menus(f: &mut Frame, s: &mut State) {
                 crate::shell::engine::brushes::set_glaze(s, item == GLAZE);
             } else if let Some(b) = brush::Blend::ALL.into_iter().find(|b| b.label() == item) {
                 s.panel.paint_blend = b;
+            }
+        } else if name == GROUP_BLEND_MENU {
+            let mode = if item == PASS_THROUGH {
+                Some("pass")
+            } else {
+                brush::Blend::ALL
+                    .into_iter()
+                    .find(|b| b.label() == item)
+                    .map(|b| b.as_str())
+            };
+            if let Some(mode) = mode {
+                s.actions.push(Action::Other(format!(
+                    "{}{} {mode}",
+                    crate::shell::engine::frames::ops::GROUP_BLEND,
+                    i
+                )));
             }
         } else if [LAYER_MENU, GROUP_MENU, BLEND_MENU, STAGE_MENU].contains(&name) {
             layer_menu_picked(f, s, name, i, &item);
@@ -4754,6 +4836,8 @@ mod tests {
             name: "G".into(),
             visible: true,
             opacity: 1.0,
+            parent: 0,
+            blend: None,
         }];
         let mut keys = std::collections::BTreeSet::new();
         let mut take = |s: &State, menu: &str, kind: &str, i: usize| {
@@ -5849,6 +5933,8 @@ mod tests {
             name: "Character".into(),
             visible: true,
             opacity: 0.5,
+            parent: 0,
+            blend: None,
         }];
         h.s.layers[0].group = 7;
         h.s.layers[1].group = 7;
@@ -5877,6 +5963,7 @@ mod tests {
             "Rename…",
             "Move group up",
             "Move group down",
+            GROUP_BLEND_ITEM,
             "-",
             "Ungroup",
         ];

@@ -595,17 +595,23 @@ pub fn read_procreate(bytes: &[u8]) -> R<ReadPsd> {
                 name,
                 opacity: a.num(item, "opacity").unwrap_or(1.0).clamp(0.0, 1.0) as f32,
                 visible: !hidden(item),
+                parent: 0,
+                blend: None,
             });
             let g = groups.len();
             for child in a.list(item, "children").iter().rev() {
                 if a.class(child) == "SilicaGroup" {
-                    note("Groups inside groups became part of the group around them".into());
-                    let vis = (
-                        a.num(child, "opacity").unwrap_or(1.0) as f32,
-                        !hidden(child),
-                    );
+                    // a group inside it: its own, in this one
+                    groups.push(ReadGroup {
+                        name: a.string(child, "name").unwrap_or_else(|| "Group".into()),
+                        opacity: a.num(child, "opacity").unwrap_or(1.0).clamp(0.0, 1.0) as f32,
+                        visible: !hidden(child),
+                        parent: g,
+                        blend: None,
+                    });
+                    let gi = groups.len();
                     for inner in a.list(child, "children").iter().rev() {
-                        one(inner, g, vis, &mut layers, &mut note)?;
+                        one(inner, gi, (1.0, true), &mut layers, &mut note)?;
                     }
                 } else {
                     one(child, g, (1.0, true), &mut layers, &mut note)?;

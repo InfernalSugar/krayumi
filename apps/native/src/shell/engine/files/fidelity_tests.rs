@@ -211,12 +211,14 @@ fn fx_project() -> Project {
             name: "Colour".into(),
             visible: true,
             opacity: 0.7,
+            ..Default::default()
         },
         Group {
             id: 8,
             name: "Off".into(),
             visible: false,
             opacity: 1.0,
+            ..Default::default()
         },
     ];
     let tracks = [
@@ -928,12 +930,14 @@ fn make_fx_4k() {
             name: "Stills".into(),
             visible: true,
             opacity: 0.8,
+            ..Default::default()
         },
         Group {
             id: 2,
             name: "Animation".into(),
             visible: true,
             opacity: 1.0,
+            ..Default::default()
         },
     ];
     for l in &mut p.manifest.layers {

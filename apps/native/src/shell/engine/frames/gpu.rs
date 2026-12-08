@@ -303,6 +303,8 @@ fn can(e: &Engine) -> bool {
             .enumerate()
             .all(|(i, l)| l.plain || adjust_only(i))
         && !e.painter.is_editing_mask()
+        // (a group with a blend of its own is put together first: the painter does that)
+        && !e.painter.has_isolated_groups()
         && std::env::var_os("KRAYUMI_CPU_LAYERS").is_none()
 }
 

@@ -910,13 +910,19 @@ impl StyleJob {
     }
 }
 
-/// A layer group ("pass-through": its visibility and opacity apply to each of its layers).
-#[derive(Clone, Debug, PartialEq)]
+/// A layer group. Pass-through (no `blend`): its visibility and opacity apply to each of
+/// its layers, which blend with what's under the group as they would outside it. With a
+/// blend mode, its layers are put together on their own first, and that blends with
+/// what's under it at the group's opacity (S18-T39). Groups nest: `parent` is the group
+/// it's in (0: none).
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct Group {
     pub id: u32,
     pub name: String,
     pub visible: bool,
     pub opacity: f32,
+    pub parent: u32,
+    pub blend: Option<Blend>,
 }
 
 impl Layer {
@@ -2054,10 +2060,52 @@ impl Painter {
 
     /// A layer's group's (visible, opacity); (true, 1) outside a group.
     fn group_of(&self, l: &Layer) -> (bool, f32) {
-        self.groups
+        self.chain(l.group)
             .iter()
-            .find(|g| g.id == l.group)
-            .map_or((true, 1.0), |g| (g.visible, g.opacity))
+            .fold((true, 1.0), |(v, o), g| (v && g.visible, o * g.opacity))
+    }
+
+    /// Group `gid` and the groups it's in, innermost first (a loop in a damaged file stops).
+    fn chain(&self, gid: u32) -> Vec<&Group> {
+        let mut out: Vec<&Group> = Vec::new();
+        let mut at = gid;
+        while at != 0 && out.len() < 64 {
+            let Some(g) = self.groups.iter().find(|g| g.id == at) else {
+                break;
+            };
+            if out.iter().any(|x| x.id == g.id) {
+                break;
+            }
+            out.push(g);
+            at = g.parent;
+        }
+        out
+    }
+
+    /// Whether any group puts its layers together on its own (a blend mode of its own): the
+    /// GPU's compositor doesn't, so the painter composites then.
+    pub fn has_isolated_groups(&self) -> bool {
+        self.groups.iter().any(|g| g.blend.is_some())
+    }
+
+    /// Whether `gid` is `inside` or one of the groups in it.
+    fn within(&self, gid: u32, inside: u32) -> bool {
+        self.chain(gid).iter().any(|g| g.id == inside)
+    }
+
+    /// Give a group a blend mode of its own (`None`: pass-through again). One undo step.
+    pub fn set_group_blend(&mut self, gid: u32, blend: Option<Blend>) -> bool {
+        let Some(i) = self.groups.iter().position(|g| g.id == gid) else {
+            return false;
+        };
+        if !self.idle() || self.groups[i].blend == blend {
+            return false;
+        }
+        let mut list = self.groups.clone();
+        list[i].blend = blend;
+        self.perform(Edit::Groups(list));
+        self.mark_all();
+        true
     }
 
     /// Shown on the canvas (its own eye, its group's, and the view's).
@@ -2113,7 +2161,16 @@ impl Painter {
     /// Indices of a group's layers (bottom → top, next to each other).
     fn members(&self, gid: u32) -> Vec<usize> {
         (0..self.layers.len())
-            .filter(|&i| gid != 0 && self.layers[i].group == gid)
+            .filter(|&i| gid != 0 && self.within(self.layers[i].group, gid))
+            .collect()
+    }
+
+    /// The groups inside `gid` (any depth), and `gid`.
+    fn and_inside(&self, gid: u32) -> Vec<u32> {
+        self.groups
+            .iter()
+            .filter(|g| self.within(g.id, gid))
+            .map(|g| g.id)
             .collect()
     }
 
@@ -2125,11 +2182,15 @@ impl Painter {
         let gid = self.next_group;
         self.next_group += 1;
         let mut list = self.groups.clone();
+        // (inside the group the layer's in: groups nest)
+        let parent = self.index_of(id).map_or(0, |i| self.layers[i].group);
         list.push(Group {
             id: gid,
             name: format!("Group {gid}"),
             visible: true,
             opacity: 1.0,
+            parent,
+            blend: None,
         });
         self.perform(Edit::Batch(vec![
             Edit::Groups(list),
@@ -2193,12 +2254,19 @@ impl Painter {
         if !self.idle() || !self.groups.iter().any(|g| g.id == gid) {
             return false;
         }
+        // its layers and groups go to the group it was in
+        let parent = self
+            .groups
+            .iter()
+            .find(|g| g.id == gid)
+            .map_or(0, |g| g.parent);
         let mut edits: Vec<Edit> = self
-            .members(gid)
-            .into_iter()
-            .map(|i| Edit::Member {
-                layer: self.layers[i].id,
-                group: 0,
+            .layers
+            .iter()
+            .filter(|l| l.group == gid)
+            .map(|l| Edit::Member {
+                layer: l.id,
+                group: parent,
             })
             .collect();
         edits.push(Edit::Groups(
@@ -2206,6 +2274,12 @@ impl Painter {
                 .iter()
                 .filter(|g| g.id != gid)
                 .cloned()
+                .map(|mut g| {
+                    if g.parent == gid {
+                        g.parent = parent;
+                    }
+                    g
+                })
                 .collect(),
         ));
         self.perform(Edit::Batch(edits));
@@ -2225,10 +2299,11 @@ impl Painter {
             .rev()
             .map(|&index| Edit::Remove { index })
             .collect();
+        let gone = self.and_inside(gid);
         edits.push(Edit::Groups(
             self.groups
                 .iter()
-                .filter(|g| g.id != gid)
+                .filter(|g| !gone.contains(&g.id))
                 .cloned()
                 .collect(),
         ));
@@ -2250,40 +2325,21 @@ impl Painter {
             return 0;
         }
         self.stop_mask_editing();
-        // composite the members onto transparency
-        let mut out: TileMap = TileMap::new();
-        let mut base: Option<TileMap> = None;
+        // its layers (and the groups in it) put together onto transparency, as the canvas
+        // shows them, tile by tile
+        let mut keys: HashSet<TileKey> = HashSet::new();
         for &i in &m {
             let l = &self.layers[i];
-            let baked = self.styled_tiles(l, &l.surface.tiles);
-            if !l.props.clip {
-                base = Some(baked.clone());
+            keys.extend(l.surface.tiles.keys().copied());
+            if let Some(st) = &l.styled {
+                keys.extend(st.tiles.keys().copied());
             }
-            if !l.props.visible || l.props.opacity <= 0.0 {
-                continue;
-            }
-            if let Some(adj) = l.props.adjust.as_deref() {
-                out = Self::adjusted(
-                    &out,
-                    adj,
-                    l.props.opacity,
-                    l.mask.as_ref().map(|m| &m.tiles),
-                );
-                continue;
-            }
-            for (key, src) in &baked {
-                let o = out.entry(*key).or_insert_with(empty_tile);
-                let bt = base.as_ref().and_then(|b| b.get(key));
-                for (r, (orow, srow)) in o.iter_mut().zip(src.iter()).enumerate() {
-                    for (c, (op, sp)) in orow.iter_mut().zip(srow.iter()).enumerate() {
-                        let k = if l.props.clip {
-                            bt.map_or(0.0, |t| t[r][c][3] as f32 / 32768.0)
-                        } else {
-                            1.0
-                        };
-                        *op = merge_pixel(*op, *sp, l.props.opacity * k, l.props.blend);
-                    }
-                }
+        }
+        let mut out: TileMap = TileMap::new();
+        let none = HashSet::new();
+        for k in keys {
+            if let Some(tile) = self.scope_tile(gid, k, None, None, &none) {
+                out.insert(k, tile);
             }
         }
         let bottom = &self.layers[m[0]];
@@ -2295,6 +2351,7 @@ impl Painter {
         let mut props = LayerProps::named(g.name.clone());
         props.opacity = g.opacity;
         props.visible = g.visible;
+        props.blend = g.blend.unwrap_or(Blend::Normal);
         props.imported = m.iter().any(|&i| self.layers[i].props.imported);
         let mut edits = vec![Edit::Tiles {
             drawing: 0,
@@ -2314,13 +2371,14 @@ impl Painter {
         });
         edits.push(Edit::Member {
             layer: bottom_id,
-            group: 0,
+            group: g.parent,
         });
         edits.extend(m[1..].iter().rev().map(|&index| Edit::Remove { index }));
+        let gone = self.and_inside(gid);
         edits.push(Edit::Groups(
             self.groups
                 .iter()
-                .filter(|x| x.id != gid)
+                .filter(|x| !gone.contains(&x.id))
                 .cloned()
                 .collect(),
         ));
@@ -7305,6 +7363,165 @@ impl Painter {
     /// One tile composited over a paper of colour `paper` (white for the canvas).
     /// `restyled`: styled pixels for layers showing other drawings (layer id → them).
     /// `hidden`: layers left out (as if their eye were off).
+    /// One layer as a tile's source (its eye and opacity as given: its groups' applied).
+    #[allow(clippy::too_many_arguments)]
+    fn layer_source<'a>(
+        &'a self,
+        l: &'a Layer,
+        key: TileKey,
+        over: Option<&HashMap<u32, Option<&'a TileMap>>>,
+        restyled: Option<&'a HashMap<u32, TileMap>>,
+        opacity: f32,
+        visible: bool,
+        clipping: bool,
+    ) -> Option<TileSource<'a>> {
+        let adjust = l.props.adjust.as_deref();
+        // a styled layer shows its styled pixels (its mask is in them)
+        let styled = if adjust.is_some() || !l.props.style.any() {
+            None
+        } else {
+            restyled
+                .and_then(|r| r.get(&l.id))
+                .or(l.styled.as_ref().map(|st| &st.tiles))
+        };
+        let tile = if adjust.is_some() {
+            None
+        } else if let Some(st) = styled {
+            st.get(&key)
+        } else {
+            match over.and_then(|o| o.get(&l.id)) {
+                Some(tiles) => tiles.and_then(|t| t.get(&key)),
+                None => l.colour().tiles.get(&key),
+            }
+        };
+        (clipping || (visible && (tile.is_some() || adjust.is_some()))).then(|| TileSource {
+            adjust,
+            tile: tile.map(|t| &**t),
+            opacity,
+            blend: l.props.blend,
+            visible,
+            clip: l.props.clip,
+            mask: if styled.is_some() {
+                None
+            } else {
+                l.mask_surface().map(|m| m.tiles.get(&key).map(|t| &**t))
+            },
+        })
+    }
+
+    /// The sources of one tile at `scope` (0: the canvas; a group's id: inside it), bottom
+    /// first. Pass-through groups' layers come one by one, their groups' eyes and opacities
+    /// applied; a group with a blend mode of its own comes as one source, its layers put
+    /// together already (in `made`).
+    #[allow(clippy::too_many_arguments)]
+    fn scope_sources<'a>(
+        &'a self,
+        scope: u32,
+        key: TileKey,
+        over: Option<&HashMap<u32, Option<&'a TileMap>>>,
+        restyled: Option<&'a HashMap<u32, TileMap>>,
+        hidden: &HashSet<u32>,
+        made: &'a HashMap<u32, Box<TilePixels>>,
+        clipping: bool,
+    ) -> Vec<TileSource<'a>> {
+        let mut out = Vec::new();
+        let mut done: HashSet<u32> = HashSet::new();
+        for l in &self.layers {
+            // the groups between the layer and the scope, innermost first
+            let chain = self.chain(l.group);
+            let path: Vec<&Group> = if scope == 0 {
+                chain
+            } else {
+                match chain.iter().position(|g| g.id == scope) {
+                    Some(p) => chain[..p].to_vec(),
+                    None => continue,
+                }
+            };
+            // inside a group with its own blend (the outermost such below the scope): it
+            // comes as one, where its first layer is
+            if let Some(k) = path.iter().rposition(|g| g.blend.is_some()) {
+                let x = path[k];
+                if !done.insert(x.id) {
+                    continue;
+                }
+                let outer = &path[k + 1..];
+                let visible = x.visible && outer.iter().all(|g| g.visible);
+                let opacity = x.opacity * outer.iter().map(|g| g.opacity).product::<f32>();
+                let tile = made.get(&x.id).map(|t| &**t);
+                if clipping || (visible && tile.is_some()) {
+                    out.push(TileSource {
+                        tile,
+                        opacity,
+                        blend: x.blend.unwrap_or_default(),
+                        visible: visible && opacity > 0.0,
+                        clip: false,
+                        mask: None,
+                        adjust: None,
+                    });
+                }
+                continue;
+            }
+            let gv = path.iter().all(|g| g.visible);
+            let go: f32 = path.iter().map(|g| g.opacity).product();
+            let opacity = l.props.opacity * go;
+            let visible = l.props.visible && gv && opacity > 0.0 && !hidden.contains(&l.id);
+            if let Some(s) = self.layer_source(l, key, over, restyled, opacity, visible, clipping) {
+                out.push(s);
+            }
+        }
+        out
+    }
+
+    /// The groups with a blend of their own inside `scope` (0: every one), each put
+    /// together in tile `key` onto transparency: the innermost first, so each finds the
+    /// ones inside it made.
+    fn make_isolated(
+        &self,
+        scope: u32,
+        key: TileKey,
+        over: Option<&HashMap<u32, Option<&TileMap>>>,
+        restyled: Option<&HashMap<u32, TileMap>>,
+        hidden: &HashSet<u32>,
+    ) -> HashMap<u32, Box<TilePixels>> {
+        let clipping = self.layers.iter().any(|l| l.props.clip);
+        let mut inside: Vec<(usize, u32)> = self
+            .groups
+            .iter()
+            .filter(|g| {
+                g.blend.is_some() && g.id != scope && (scope == 0 || self.within(g.id, scope))
+            })
+            .map(|g| (self.chain(g.id).len(), g.id))
+            .collect();
+        inside.sort_by(|a, b| b.cmp(a));
+        let mut made: HashMap<u32, Box<TilePixels>> = HashMap::new();
+        for (_, gid) in inside {
+            let tile = {
+                let sources = self.scope_sources(gid, key, over, restyled, hidden, &made, clipping);
+                composite_tile_alpha(&sources)
+            };
+            if let Some(t) = tile {
+                made.insert(gid, t);
+            }
+        }
+        made
+    }
+
+    /// Group `gid`'s layers (and the groups in it) put together in tile `key` onto
+    /// transparency, as the canvas would show them (none: nothing there).
+    fn scope_tile(
+        &self,
+        gid: u32,
+        key: TileKey,
+        over: Option<&HashMap<u32, Option<&TileMap>>>,
+        restyled: Option<&HashMap<u32, TileMap>>,
+        hidden: &HashSet<u32>,
+    ) -> Option<Box<TilePixels>> {
+        let clipping = self.layers.iter().any(|l| l.props.clip);
+        let made = self.make_isolated(gid, key, over, restyled, hidden);
+        let sources = self.scope_sources(gid, key, over, restyled, hidden, &made, clipping);
+        composite_tile_alpha(&sources)
+    }
+
     fn composite_tile_on(
         &self,
         (tx, ty): TileKey,
@@ -7329,55 +7546,14 @@ impl Painter {
         // with clipping masks every layer matters (a hidden or empty base hides
         // what's clipped to it); otherwise only visible layers with paint here
         let clipping = self.layers.iter().any(|l| l.props.clip);
-        let groups = &self.groups;
-        let sources: Vec<TileSource<'_>> = self
-            .layers
-            .iter()
-            .filter_map(|l| {
-                // pass-through groups: their eye and opacity apply to each layer
-                let (gv, go) = groups
-                    .iter()
-                    .find(|g| g.id == l.group)
-                    .map_or((true, 1.0), |g| (g.visible, g.opacity));
-                let opacity = l.props.opacity * go;
-                let visible = l.props.visible && gv && opacity > 0.0 && !hidden.contains(&l.id);
-                let adjust = l.props.adjust.as_deref();
-                // a styled layer shows its styled pixels (its mask is in them)
-                let styled = if adjust.is_some() || !l.props.style.any() {
-                    None
-                } else {
-                    restyled
-                        .and_then(|r| r.get(&l.id))
-                        .or(l.styled.as_ref().map(|st| &st.tiles))
-                };
-                let tile = if adjust.is_some() {
-                    None
-                } else if let Some(st) = styled {
-                    st.get(&(tx, ty))
-                } else {
-                    match over.and_then(|o| o.get(&l.id)) {
-                        Some(tiles) => tiles.and_then(|t| t.get(&(tx, ty))),
-                        None => l.colour().tiles.get(&(tx, ty)),
-                    }
-                };
-                (clipping || (visible && (tile.is_some() || adjust.is_some()))).then(|| {
-                    TileSource {
-                        adjust,
-                        tile: tile.map(|t| &**t),
-                        opacity,
-                        blend: l.props.blend,
-                        visible,
-                        clip: l.props.clip,
-                        mask: if styled.is_some() {
-                            None
-                        } else {
-                            l.mask_surface()
-                                .map(|m| m.tiles.get(&(tx, ty)).map(|t| &**t))
-                        },
-                    }
-                })
-            })
-            .collect();
+        // groups with a blend mode of their own: put together first, innermost first
+        let made = if self.has_isolated_groups() {
+            self.make_isolated(0, (tx, ty), over, restyled, hidden)
+        } else {
+            HashMap::new()
+        };
+        let sources: Vec<TileSource<'_>> =
+            self.scope_sources(0, (tx, ty), over, restyled, hidden, &made, clipping);
         let paper = sources
             .iter()
             .all(|s| s.tile.is_none() && s.adjust.is_none());
@@ -8503,6 +8679,23 @@ impl PackedMask {
 pub struct BatchMark {
     len: usize,
     limit: usize,
+}
+
+/// Sources put together onto transparency (premultiplied), a whole tile; none when
+/// nothing shows.
+fn composite_tile_alpha(sources: &[TileSource<'_>]) -> Option<Box<TilePixels>> {
+    if sources.iter().all(|s| s.tile.is_none()) {
+        return None;
+    }
+    let mut out = empty_tile();
+    let mut any = false;
+    for (r, row) in out.iter_mut().enumerate() {
+        for (c, p) in row.iter_mut().enumerate() {
+            *p = layers::composite_pixel_alpha(sources, r, c);
+            any |= p[3] > 0;
+        }
+    }
+    any.then_some(out)
 }
 
 fn edit_notes(e: &Edit) -> Vec<u32> {

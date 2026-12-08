@@ -50,9 +50,10 @@ fn fixture() -> PsdDoc {
                 name: "Folder".into(),
                 opacity: 0.5,
                 visible: false,
+                blend: None,
                 children: vec![
-                    layer("Masked", "overlay", 1.0, true, false),
-                    layer("Empty", "lighten", 1.0, true, false),
+                    PsdItem::Layer(layer("Masked", "overlay", 1.0, true, false)),
+                    PsdItem::Layer(layer("Empty", "lighten", 1.0, true, false)),
                 ],
             },
             PsdItem::Layer(layer("Top add", "add", 0.9, false, false)),
@@ -357,14 +358,16 @@ fn it_reads_back_as_it_was_written() {
     assert_eq!(back[8].name.encode_utf16().count(), 255);
     let layers: Vec<&Back> = back.iter().filter(|b| b.section.is_none()).collect();
     assert_eq!(layers.len(), doc.pixels.len());
-    let all: Vec<&PsdLayer> = doc
-        .items
-        .iter()
-        .flat_map(|i| match i {
-            PsdItem::Layer(l) => vec![l],
-            PsdItem::Group { children, .. } => children.iter().collect(),
-        })
-        .collect();
+    fn flat<'a>(items: &'a [PsdItem], out: &mut Vec<&'a PsdLayer>) {
+        for i in items {
+            match i {
+                PsdItem::Layer(l) => out.push(l),
+                PsdItem::Group { children, .. } => flat(children, out),
+            }
+        }
+    }
+    let mut all: Vec<&PsdLayer> = Vec::new();
+    flat(&doc.items, &mut all);
     for ((b, l), (rgba, mask)) in layers.iter().zip(&all).zip(&doc.pixels) {
         assert_eq!(&b.rgba, rgba, "{}", l.name);
         assert_eq!(&b.mask, mask, "{}", l.name);

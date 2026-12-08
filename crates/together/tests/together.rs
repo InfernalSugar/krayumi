@@ -172,6 +172,7 @@ fn lets_groups_change_only_with_their_owners_leave_and_layers_join_only_if_drawa
         name: "Mine".into(),
         visible: true,
         opacity: 0.5,
+        blend: None,
     };
     let place = |to, gid: &str| Edit::Place {
         lid: lb.into(),
@@ -408,6 +409,7 @@ fn shares_groups_and_groups_and_merges_others_layers_with_their_leave() {
                 name: "Land".into(),
                 visible: true,
                 opacity: 0.8,
+                blend: None,
             },
         );
         hc.paint(hc.by_name("Sky").id, 0, 0, 10);
@@ -459,6 +461,7 @@ fn shares_groups_and_groups_and_merges_others_layers_with_their_leave() {
             name: "Land".into(),
             visible: true,
             opacity: 0.3,
+            blend: None,
         },
     );
     s.with(B, |t, c| t.local_changed(c));

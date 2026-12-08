@@ -807,6 +807,8 @@ pub enum Edit {
         name: String,
         visible: bool,
         opacity: f64,
+        /// a blend mode of its own (none: pass-through; older versions leave it out)
+        blend: Option<String>,
     },
     /// A layer to `to` in the shared order, and into a group (`gid` empty: none).
     Place {
@@ -1035,6 +1037,11 @@ pub fn parse_edit(body: &Value) -> Option<Edit> {
             },
             visible: b.get("visible") != Some(&Value::Bool(false)),
             opacity: finite(b.get("opacity"))?.clamp(0.0, 1.0),
+            blend: b
+                .get("blend")
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty() && v.len() <= 40)
+                .map(str::to_string),
         },
         "place" => {
             let gid = match b.get("gid") {
@@ -1244,14 +1251,22 @@ impl Edit {
                 name,
                 visible,
                 opacity,
+                blend,
                 ..
-            } => js::object(vec![
-                k,
-                lid,
-                ("name", s(name)),
-                ("visible", (*visible).into()),
-                ("opacity", num(*opacity)),
-            ]),
+            } => {
+                let mut v = vec![
+                    k,
+                    lid,
+                    ("name", s(name)),
+                    ("visible", (*visible).into()),
+                    ("opacity", num(*opacity)),
+                ];
+                // (left out when pass-through: what older versions send)
+                if let Some(b) = blend {
+                    v.push(("blend", s(b)));
+                }
+                js::object(v)
+            }
             Edit::Place { to, gid, .. } => {
                 js::object(vec![k, lid, ("to", (*to).into()), ("gid", s(gid))])
             }

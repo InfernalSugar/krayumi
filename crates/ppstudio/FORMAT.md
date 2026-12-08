@@ -46,7 +46,11 @@ This crate (`krayumi-ppstudio`) reads and writes it.
       "copyOf": null             // optional: a live copy's source layer (its id)
     }
   ],
-  "groups": [ { "id": 1, "name": "Character", "visible": true, "opacity": 1.0 } ],
+  "groups": [ { "id": 1, "name": "Character", "visible": true, "opacity": 1.0 },
+              // optional: "parent" (the group it's in; groups nest) and "blend" (a blend
+              // mode of its own, as layers' names below: its layers are put together first,
+              // then blended as one; left out: pass-through)
+              { "id": 2, "name": "Shading", "visible": true, "opacity": 0.8, "parent": 1, "blend": "multiply" } ],
   "activeLayer": 1,
   "timeline": {
     "fps": 24,

@@ -976,7 +976,7 @@ fn restore_layers<R: Read + Seek + Clone>(
             e.painter.set_live_copy_silent(*pid, *src);
         }
     }
-    // groups, bottom first
+    // groups, bottom first; a nested one inside the group it's in (outermost made first)
     let mut made: HashMap<u32, u32> = HashMap::new();
     for (i, fid) in file_ids.iter().enumerate().rev() {
         let Some(l) = m.layers.iter().find(|l| l.id == *fid) else {
@@ -986,21 +986,34 @@ fn restore_layers<R: Read + Seek + Clone>(
             continue;
         }
         let id = s.sheet.tracks[i].layer;
-        match made.get(&l.group) {
-            None => {
-                let gid = e.painter.add_group(id);
-                if gid == 0 {
-                    continue;
+        // the file's groups round the layer, outermost first
+        let mut chain: Vec<u32> = Vec::new();
+        let mut at = l.group;
+        while at != 0 && chain.len() < 64 && !chain.contains(&at) {
+            chain.push(at);
+            at = m.groups.iter().find(|g| g.id == at).map_or(0, |g| g.parent);
+        }
+        chain.reverse();
+        for fg in chain {
+            match made.get(&fg) {
+                None => {
+                    let gid = e.painter.add_group(id);
+                    if gid == 0 {
+                        break;
+                    }
+                    made.insert(fg, gid);
+                    if let Some(g) = m.groups.iter().find(|g| g.id == fg) {
+                        e.painter
+                            .set_group(gid, &g.name, g.visible, g.opacity, false);
+                        if let Some(b) = g.blend.as_deref().and_then(Blend::parse) {
+                            e.painter.set_group_blend(gid, Some(b));
+                        }
+                    }
                 }
-                made.insert(l.group, gid);
-                if let Some(g) = m.groups.iter().find(|g| g.id == l.group) {
-                    e.painter
-                        .set_group(gid, &g.name, g.visible, g.opacity, false);
-                }
-            }
-            Some(&gid) => {
-                if let Some(at) = e.painter.layers().iter().position(|p| p.id == id) {
-                    e.painter.move_layer_to(id, at, gid);
+                Some(&gid) => {
+                    if let Some(at) = e.painter.layers().iter().position(|p| p.id == id) {
+                        e.painter.move_layer_to(id, at, gid);
+                    }
                 }
             }
         }

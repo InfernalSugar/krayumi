@@ -37,6 +37,8 @@ pub struct SharedGroup {
     pub visible: bool,
     /// 0–1
     pub opacity: f64,
+    /// a blend mode of its own (none: pass-through)
+    pub blend: Option<String>,
 }
 
 /// An ask waiting for a layer's (or group's) owner.
@@ -78,14 +80,18 @@ impl SharedLayer {
 
 impl SharedGroup {
     pub fn to_json(&self) -> Value {
-        js::object(vec![
+        let mut v = vec![
             ("gid", self.gid.clone().into()),
             ("owner", self.owner.clone().into()),
             ("name", self.name.clone().into()),
             ("writers", self.writers.clone().into()),
             ("visible", self.visible.into()),
             ("opacity", num(self.opacity)),
-        ])
+        ];
+        if let Some(b) = &self.blend {
+            v.push(("blend", b.clone().into()));
+        }
+        js::object(v)
     }
 }
 
@@ -379,6 +385,7 @@ impl Shared {
                         writers: vec![from.into()],
                         visible: true,
                         opacity: 1.0,
+                        blend: None,
                     },
                 );
                 for x in &seen {
@@ -392,6 +399,7 @@ impl Shared {
                 name,
                 visible,
                 opacity,
+                blend,
             } => {
                 let Some(g) = self
                     .groups
@@ -403,6 +411,7 @@ impl Shared {
                 g.name = name.clone();
                 g.visible = *visible;
                 g.opacity = *opacity;
+                g.blend = blend.clone();
                 true
             }
             Edit::Place { lid, to, gid } => {
@@ -492,6 +501,11 @@ impl Shared {
                     writers: writers.iter().map(|w| js::string(Some(w))).collect(),
                     visible: g.get("visible") != Some(&Value::Bool(false)),
                     opacity: js::finite(g.get("opacity")).map_or(1.0, |o| o.clamp(0.0, 1.0)),
+                    blend: g
+                        .get("blend")
+                        .and_then(Value::as_str)
+                        .filter(|v| !v.is_empty())
+                        .map(str::to_string),
                 },
             );
         }
