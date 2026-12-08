@@ -101,8 +101,10 @@ pub fn start(
     transparent: bool,
     hidden: &[u32],
     meta: Vec<(String, String)>,
+    dpi: Option<f64>,
 ) -> EachRun {
-    let layers: Layers = super::psd::copy_layers(e, hidden);
+    let mut layers: Layers = super::psd::copy_layers(e, hidden);
+    layers.dpi = dpi;
     let total = plan.total();
     let mut last_use = HashMap::new();
     for (i, f) in plan.frames.iter().enumerate() {

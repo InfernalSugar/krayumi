@@ -477,6 +477,24 @@ pub fn depth_action(e: &mut Engine, s: &mut State, name: &str) -> bool {
     true
 }
 
+/// Carries out a print resolution change (Canvas size's Resolution); whether `name` was
+/// one. Only what the pixels mean in print changes: cm and inches, the rulers, the
+/// resolution exported files carry.
+pub fn dpi_action(s: &mut State, name: &str) -> bool {
+    let Some(v) = name.strip_prefix(crate::shell::dialogs::PRINT_DPI) else {
+        return false;
+    };
+    if let Ok(d) = v.trim().parse::<u32>()
+        && (1..=crate::state::MOST_DPI).contains(&d)
+        && s.print_dpi != Some(d)
+    {
+        s.print_dpi = Some(d);
+        s.project.unsaved = true;
+        s.project.note = format!("Prints at {d} pixels an inch");
+    }
+    true
+}
+
 impl Default for ProjectUi {
     /// The demo's project (the design's).
     fn default() -> Self {
@@ -1740,6 +1758,10 @@ pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Ve
     let mut p = ppstudio::Project::new(&app, &save::now_rfc3339(), r.width, r.height, fps.max(1));
     // (a file with a Display P3 profile opens as a P3 project)
     p.manifest.canvas.space = r.space;
+    p.manifest.canvas.dpi = r
+        .dpi
+        .map(|d| d.round() as u32)
+        .filter(|d| (1..=crate::state::MOST_DPI).contains(d));
     let mut frame = ppstudio::Frame {
         cels: Default::default(),
         hold: 1,

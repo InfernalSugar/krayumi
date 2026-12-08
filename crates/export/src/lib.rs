@@ -483,6 +483,10 @@ pub struct Spec {
     /// what to write into the file about the work: (key, text), e.g. ("Author", "Ana")
     #[serde(default)]
     pub meta: Vec<(String, String)>,
+    /// pictures (PNG): how many of their pixels make an inch in print, written into them
+    /// (None: nothing said)
+    #[serde(default)]
+    pub dpi: Option<f64>,
     /// Videos: encode faster and with far less memory. MP4: x264's medium preset, sliced
     /// threads, two B-frames and references, a 5-frame lookahead (past 1080p: one reference,
     /// no B-frames or lookahead; 4K from YUV: 22 ms a frame and 0.33 GB in our exports,
@@ -590,6 +594,27 @@ fn png_text(key: &str, text: &str) -> Option<(String, String)> {
 
 /// A PNG encoder's colour and text: sRGB (other spaces are tagged by [`png_header`]),
 /// and the work's metadata.
+/// Says in a PNG how many of its pixels make an inch (its `pHYs`, pixels a metre).
+fn png_dpi<W: Write>(enc: &mut png::Encoder<'_, W>, dpi: Option<f64>) {
+    if let Some(d) = dpi.filter(|d| d.is_finite() && *d > 0.0) {
+        let ppm = (d / 0.0254).round() as u32;
+        enc.set_pixel_dims(Some(png::PixelDimensions {
+            xppu: ppm,
+            yppu: ppm,
+            unit: png::Unit::Meter,
+        }));
+    }
+}
+
+/// How many pixels make an inch, as a PNG says (its `pHYs` in metres), if it does.
+pub fn png_dpi_of(bytes: &[u8]) -> Option<f64> {
+    let r = png::Decoder::new(std::io::Cursor::new(bytes))
+        .read_info()
+        .ok()?;
+    let d = r.info().pixel_dims?;
+    (d.unit == png::Unit::Meter && d.xppu > 0).then(|| d.xppu as f64 * 0.0254)
+}
+
 fn tag_png<W: Write>(enc: &mut png::Encoder<'_, W>, meta: &[(String, String)], space: Space) {
     if space.is_srgb() {
         enc.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
@@ -658,7 +683,7 @@ pub fn write_png16(
     meta: &[(String, String)],
     space: Space,
 ) -> Result<(), String> {
-    std::fs::write(path, png16_bytes(rgba16, w, h, meta, space)?).map_err(|e| e.to_string())
+    std::fs::write(path, png16_bytes(rgba16, w, h, meta, space, None)?).map_err(|e| e.to_string())
 }
 
 /// A 16-bit PNG's bytes (PNG keeps samples big-endian).
@@ -668,6 +693,7 @@ fn png16_bytes(
     h: u32,
     meta: &[(String, String)],
     space: Space,
+    dpi: Option<f64>,
 ) -> Result<Vec<u8>, String> {
     if rgba16.len() != (w * h * 8) as usize {
         return Err(format!("a picture of {} bytes for {w}×{h}", rgba16.len()));
@@ -685,6 +711,7 @@ fn png16_bytes(
         enc.set_depth(png::BitDepth::Sixteen);
         enc.set_compression(png::Compression::Fast);
         tag_png(&mut enc, meta, space);
+        png_dpi(&mut enc, dpi);
         let mut wr = png_header(enc, space)?;
         wr.write_image_data(&be).map_err(|e| e.to_string())?;
     }
@@ -1061,6 +1088,7 @@ impl Job {
                 enc.set_color(png::ColorType::Rgba);
                 enc.set_depth(png::BitDepth::Eight);
                 tag_png(&mut enc, &spec.meta, spec.space);
+                png_dpi(&mut enc, spec.dpi);
                 enc.set_animated(spec.frames, if spec.once { 1 } else { 0 })
                     .map_err(|e| e.to_string())?;
                 let w = png_header(enc, spec.space)?;
@@ -1134,7 +1162,14 @@ impl Job {
         self.sent += 1;
         let (bytes, ext) = match self.spec.format {
             Format::Png => (
-                png16_bytes(rgba16, w, h, &self.spec.meta, self.spec.space)?,
+                png16_bytes(
+                    rgba16,
+                    w,
+                    h,
+                    &self.spec.meta,
+                    self.spec.space,
+                    self.spec.dpi,
+                )?,
                 "png",
             ),
             _ => (tiff_rgba16(rgba16, w, h, self.spec.space), "tif"),
@@ -1216,6 +1251,7 @@ impl Job {
                     enc.set_depth(png::BitDepth::Eight);
                     enc.set_compression(png::Compression::Fast);
                     tag_png(&mut enc, &self.spec.meta, self.spec.space);
+                    png_dpi(&mut enc, self.spec.dpi);
                     let mut wr = png_header(enc, self.spec.space)?;
                     wr.write_image_data(rgba).map_err(|e| e.to_string())?;
                 }
@@ -1515,6 +1551,7 @@ mod tests {
             audio: None,
             quality: Quality::Best,
             meta: Vec::new(),
+            dpi: None,
             lean: false,
             yuv: false,
             background: false,
@@ -2070,6 +2107,7 @@ mod job_still_tests {
             audio: None,
             quality: Quality::Good,
             meta: Vec::new(),
+            dpi: None,
             lean: false,
             yuv: false,
             background: false,

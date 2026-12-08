@@ -1447,7 +1447,14 @@ fn a_one_bit_png_is_twice_the_size_at_600_dpi() {
         ..Default::default()
     });
     e.painter.set_layer_props(id, p, false);
-    assert_eq!(canvas_dpi(&e), 300);
+    assert_eq!(canvas_dpi(&e, &s), 300);
+    s.print_dpi = Some(350);
+    assert_eq!(
+        canvas_dpi(&e, &s),
+        350,
+        "the drawing's own resolution first"
+    );
+    s.print_dpi = None;
     s.sheet.loop_range = Some((1, 1));
     s.export.loop_only = true;
     s.export.format = Format::Png;
@@ -1482,4 +1489,42 @@ fn a_one_bit_png_is_twice_the_size_at_600_dpi() {
     assert!(!s.export.one_bit_on());
     s.export.print = false;
     assert!(s.export.one_bit_on());
+}
+
+/// S18-T40: the drawing's print resolution goes into what it exports: a PSD's resolution
+/// (resource 1005) and a PNG's pixels a metre (pHYs).
+#[test]
+fn exports_say_the_print_resolution() {
+    let (mut e, mut s) = demo();
+    s.print_dpi = Some(350);
+    let d = tmp("dpi");
+    let wait = |e: &mut Engine, s: &mut State| {
+        let t = Instant::now();
+        while !matches!(s.export.status, Status::Done(_) | Status::Failed(_))
+            && t.elapsed() < Duration::from_secs(60)
+        {
+            e.tick(s, Instant::now());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    s.export.format = Format::Psd;
+    start(&mut e, &mut s, d.join("frame.psd"));
+    wait(&mut e, &mut s);
+    assert_eq!(s.export.status, Status::Done(d.join("frame.psd")));
+    let r =
+        krayumi_export::psd_read::read_psd(&std::fs::read(d.join("frame.psd")).unwrap()).unwrap();
+    assert_eq!(r.dpi.map(|x| x.round()), Some(350.0));
+    // a PNG of one frame
+    s.sheet.loop_range = Some((1, 1));
+    s.export.loop_only = true;
+    s.export.format = Format::Png;
+    s.export.status = Status::Idle;
+    start(&mut e, &mut s, d.join("frame.png"));
+    wait(&mut e, &mut s);
+    let Status::Done(p) = s.export.status.clone() else {
+        panic!("{:?}", s.export.status)
+    };
+    let dpi = krayumi_export::png_dpi_of(&std::fs::read(&p).unwrap()).unwrap();
+    assert!((dpi - 350.0).abs() < 0.5, "{dpi}");
+    let _ = std::fs::remove_dir_all(d);
 }

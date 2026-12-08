@@ -678,7 +678,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     match a {
         Action::File(n) if n == "Export…" => {
             s.export.open = true;
-            s.export.canvas_dpi = canvas_dpi(e);
+            s.export.canvas_dpi = canvas_dpi(e, s);
             if !s.export.busy() {
                 s.export.status = Status::Idle;
                 // it starts on the format Settings names
@@ -809,7 +809,7 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         {
             path.set_extension("psd");
         }
-        e.exporter.psd = Some(psd::start(e, path));
+        e.exporter.psd = Some(psd::start(e, path, s.print_dpi.map(f64::from)));
         s.export.status = Status::Running { done: 0, total: 1 };
         s.export_progress = Some((0, 1));
         return;
@@ -853,7 +853,18 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
     let out = out_size(x.size, bw, bh, is_video(x.format));
     if let Some(kind) = kind {
         let transparent = x.transparent && x.can_be_transparent();
-        let run = each::start(e, kind, &path, plan, out, transparent, &hidden, credits(s));
+        let dpi = s.print_dpi.map(f64::from);
+        let run = each::start(
+            e,
+            kind,
+            &path,
+            plan,
+            out,
+            transparent,
+            &hidden,
+            credits(s),
+            dpi,
+        );
         s.export.status = Status::Running {
             done: 0,
             total: run.total,
@@ -881,6 +892,7 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
     let runs = static_runs(&layers, &plan);
     let job = worker::Job {
         format: x.format,
+        dpi: s.print_dpi.map(f64::from),
         path,
         doc: (dw, dh),
         out,
@@ -917,7 +929,7 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         one_bit: x.one_bit_on().then(|| krayumi_export::one_bit::OneBit {
             dpi: x.one_bit_dpi,
             // (frames come at the size chosen: back to canvas pixels, then to the printer's)
-            scale: x.one_bit_dpi as f32 / canvas_dpi(e) as f32 * bw as f32 / out.0.max(1) as f32,
+            scale: x.one_bit_dpi as f32 / canvas_dpi(e, s) as f32 * bw as f32 / out.0.max(1) as f32,
         }),
         cycle: super::pixel_art::export_cycle(s),
         deep: e.files.doc.deep,
@@ -1343,13 +1355,17 @@ pub fn next_tick_at(e: &Engine, _s: &State) -> Option<Instant> {
     .then(|| Instant::now() + POLL)
 }
 
-/// How many canvas pixels make an inch: the page resolution a screentone says (the first
-/// layer with one), else 600 (a 1-bit export then keeps the canvas's pixels at 600 dpi).
-pub fn canvas_dpi(e: &Engine) -> u32 {
-    e.painter
-        .layers()
-        .iter()
-        .find_map(|l| l.props.style.tone)
-        .map_or(600, |t| t.dpi.round() as u32)
+/// How many canvas pixels make an inch: the drawing's own print resolution (Canvas size),
+/// else the page resolution a screentone says (the first layer with one), else 600 (a
+/// 1-bit export then keeps the canvas's pixels at 600 dpi).
+pub fn canvas_dpi(e: &Engine, s: &State) -> u32 {
+    s.print_dpi
+        .unwrap_or_else(|| {
+            e.painter
+                .layers()
+                .iter()
+                .find_map(|l| l.props.style.tone)
+                .map_or(600, |t| t.dpi.round() as u32)
+        })
         .max(1)
 }

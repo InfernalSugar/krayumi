@@ -26,7 +26,8 @@ This crate (`krayumi-ppstudio`) reads and writes it.
   "modified": "2026-11-21T10:05:12Z",
   "canvas": { "width": 1920, "height": 1080,      // 1–8192 a side
               "space": "display-p3",              // optional: "srgb" (left out) or "display-p3"
-              "depth": 16 },                      // optional: 8 (left out) or 16 bits a channel
+              "depth": 16,                        // optional: 8 (left out) or 16 bits a channel
+              "dpi": 300 },                       // optional: print resolution, pixels an inch
   "layers": [                    // bottom → top
     {
       "id": 1, "name": "Sketch", "visible": true, "opacity": 0.6,
@@ -130,6 +131,13 @@ gradients and soft brushes keep their steps; files are about twice the size. Suc
 **version 2**, so a reader that only knows 8-bit tiles says to update rather than calling
 it damaged. A drawing's tiles are all one depth; a reader may meet 8-bit tiles in a 16-bit
 project (copied from an older file) and widens them.
+
+## Print resolution
+
+`canvas.dpi` (optional, 1–9600) is how many of the canvas's pixels make an inch in print.
+Left out, none was set: a reader uses its own (Krayumi: 300, or the rulers' setting). It
+changes nothing about the pixels; it says what centimetres and inches mean, and goes into
+exported files (a PNG's `pHYs`, a PSD's resolution).
 
 ## Tiles
 

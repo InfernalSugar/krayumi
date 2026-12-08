@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 
 use brush::{DrawingCopy, LayerProps, Painter};
-use krayumi_export::psd::{LayerPixels, PsdItem, PsdLayer, write_psd_in};
+use krayumi_export::psd::{LayerPixels, PsdItem, PsdLayer, write_psd_at};
 
 use super::super::Engine;
 
@@ -57,6 +57,8 @@ pub(super) struct Layers {
     groups: Vec<brush::Group>,
     /// the project's colour space (files are tagged with it)
     space: krayumi_export::Space,
+    /// the drawing's print resolution, pixels an inch (files say it)
+    pub dpi: Option<f64>,
 }
 
 /// The layers copied off the window's painter; `hidden` ones (a stage left out) written
@@ -94,13 +96,19 @@ pub(super) fn copy_layers(e: &Engine, hidden: &[u32]) -> Layers {
         layers,
         groups: p.groups().to_vec(),
         space: e.space(),
+        dpi: None,
     }
 }
 
 /// Starts writing the frame showing to `path`; the result comes back once.
-pub fn start(e: &Engine, path: PathBuf) -> mpsc::Receiver<Result<PathBuf, String>> {
+pub fn start(
+    e: &Engine,
+    path: PathBuf,
+    dpi: Option<f64>,
+) -> mpsc::Receiver<Result<PathBuf, String>> {
     let p = &e.painter;
-    let layers = copy_layers(e, &[]);
+    let mut layers = copy_layers(e, &[]);
+    layers.dpi = dpi;
     let mut pairs = Vec::new();
     let mut drawings = Vec::new();
     for l in p.layers() {
@@ -156,6 +164,7 @@ pub(super) struct Doc {
     w: u32,
     h: u32,
     pub space: krayumi_export::Space,
+    pub dpi: Option<f64>,
 }
 
 impl Doc {
@@ -209,6 +218,7 @@ impl Doc {
             w,
             h,
             space: src.space,
+            dpi: src.dpi,
         }
     }
 
@@ -365,8 +375,19 @@ impl Doc {
             }
             (self.placed(p.layer_rgba(id), place, true).0, mask(id))
         };
-        write_psd_in(out, fw, fh, &composite, &items, &mut pixels, self.space)
-            .map_err(|e| e.to_string())
+        // (the resolution of the pixels written: a placed, scaled frame's own)
+        let dpi = self.dpi.map(|d| d * fw as f64 / self.w.max(1) as f64);
+        write_psd_at(
+            out,
+            fw,
+            fh,
+            &composite,
+            &items,
+            &mut pixels,
+            self.space,
+            dpi,
+        )
+        .map_err(|e| e.to_string())
     }
 }
 

@@ -4220,7 +4220,7 @@ mod tests {
             return;
         };
         let win = Rect::new(0.0, 0.0, W, H);
-        h.s.dialogs.canvas.show(1920, 1080);
+        h.s.dialogs.canvas.show(1920, 1080, 300.0);
         h.s.dialogs.canvas.width = "2400".into();
         h.s.dialogs.canvas.height = "1200".into();
         h.s.dialogs.canvas.anchor = 0;
@@ -4239,6 +4239,12 @@ mod tests {
         h.s.dialogs.canvas.width = "2".into();
         h.s.dialogs.canvas.height = "4".into();
         assert_eq!(h.s.dialogs.canvas.size(), Some((600, 1200)));
+        // its own resolution: 150 an inch, the same 2 × 4 inches are fewer pixels
+        h.s.dialogs.canvas.dpi = "150".into();
+        assert_eq!(h.s.dialogs.canvas.size(), Some((300, 600)));
+        assert_eq!(h.s.dialogs.canvas.typed_dpi(), Some(150));
+        h.s.dialogs.canvas.dpi = "lots".into();
+        assert_eq!(h.s.dialogs.canvas.typed_dpi(), None);
     }
 
     /// Shift & trace's card: a drag on its pad moves the side picked.

@@ -1177,6 +1177,7 @@ impl Engine {
                         || matches!(a, Action::Other(n) if sel_stroke::apply(self, s, n))
                         || matches!(a, Action::Other(n) if colours::apply(self, s, n))
                         || matches!(a, Action::Other(n) if files::depth_action(self, s, n))
+                        || matches!(a, Action::Other(n) if files::dpi_action(s, n))
                         || export::apply(self, s, a)
                         || tools::apply(self, s, a)
                         || frames::apply(self, s, a)

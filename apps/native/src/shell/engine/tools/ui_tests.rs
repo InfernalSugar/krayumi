@@ -1983,7 +1983,7 @@ fn nothing_shows_outside_its_pop_up_or_window() {
         ("project", crate::shell::dialogs::open_project_settings),
         ("canvas", |s| {
             let (a, b) = (s.view.doc_w, s.view.doc_h);
-            s.dialogs.canvas.show(a, b)
+            s.dialogs.canvas.show(a, b, 300.0)
         }),
         ("workspaces", |s| s.dialogs.workspaces.open = true),
         ("style", |s| s.dialogs.style.show(1, "Layer 1")),

@@ -138,14 +138,15 @@ pub struct CanvasWin {
     pub scale: bool,
     /// one of [`canvas_size::ANCHORS`]
     pub anchor: usize,
+    /// the print resolution (pixels an inch) as typed, and as it opened
+    pub dpi: String,
+    pub dpi_from: u32,
 }
 
-/// Pixels per inch for cm and inches (the current app's print quality).
-const PPI: f64 = 300.0;
-
 impl CanvasWin {
-    /// Opened on the canvas as it is.
-    pub fn show(&mut self, w: u32, h: u32) {
+    /// Opened on the canvas as it is, printing at `dpi` pixels an inch.
+    pub fn show(&mut self, w: u32, h: u32, dpi: f64) {
+        let d = (dpi.round() as u32).clamp(1, crate::state::MOST_DPI);
         *self = CanvasWin {
             open: true,
             from: (w, h),
@@ -153,8 +154,21 @@ impl CanvasWin {
             height: h.to_string(),
             locked: true,
             anchor: 4,
+            dpi: d.to_string(),
+            dpi_from: d,
             ..Default::default()
         };
+    }
+
+    /// The print resolution typed (1 to [`crate::state::MOST_DPI`]), if it's a number.
+    pub fn typed_dpi(&self) -> Option<u32> {
+        let v: f64 = self.dpi.trim().replace(',', ".").parse().ok()?;
+        (v.is_finite() && v >= 1.0 && v <= crate::state::MOST_DPI as f64).then(|| v.round() as u32)
+    }
+
+    /// Pixels an inch for cm and inches: the resolution typed, else the one it opened on.
+    fn ppi(&self) -> f64 {
+        self.typed_dpi().unwrap_or(self.dpi_from.max(1)) as f64
     }
 
     fn to_px(&self, v: &str) -> Option<u32> {
@@ -163,8 +177,8 @@ impl CanvasWin {
             return None;
         }
         let px = match self.unit {
-            1 => v / 2.54 * PPI,
-            2 => v * PPI,
+            1 => v / 2.54 * self.ppi(),
+            2 => v * self.ppi(),
             _ => v,
         };
         Some(px.round().max(1.0) as u32)
@@ -172,8 +186,8 @@ impl CanvasWin {
 
     fn shown_px(&self, px: u32) -> String {
         match self.unit {
-            1 => format!("{:.2}", px as f64 / PPI * 2.54),
-            2 => format!("{:.2}", px as f64 / PPI),
+            1 => format!("{:.2}", px as f64 / self.ppi() * 2.54),
+            2 => format!("{:.2}", px as f64 / self.ppi()),
             _ => px.to_string(),
         }
     }
@@ -2473,13 +2487,17 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
         s.dialogs.project.open = false;
         s.dialogs.project.was = false;
         f.close();
-        s.dialogs.canvas.show(w, h);
+        let dpi = s.dpi();
+        s.dialogs.canvas.show(w, h, dpi);
     }
 }
 
 // ---- Canvas size ----
 
-const CANVAS_SIZE: (f32, f32) = (760.0, 796.0);
+/// The action setting the drawing's print resolution: this and the pixels an inch.
+pub const PRINT_DPI: &str = "Print resolution: ";
+
+const CANVAS_SIZE: (f32, f32) = (760.0, 848.0);
 
 /// Canvas size…: a new width and height (pixels, cm or inches), the New project sizes, a
 /// locked aspect, and either where the drawing sits on the new canvas (the anchor: more room,
@@ -2559,10 +2577,34 @@ fn canvas_window(f: &mut Frame, win: Rect, s: &mut State) {
                     None => {}
                 }
             }
+            // the print resolution: what cm and inches mean, kept with the drawing
+            kit::setting(
+                f,
+                "Resolution",
+                "Pixels an inch when it's printed",
+                ROW,
+                |f, r| {
+                    let px = c.size();
+                    f.column_in(
+                        Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, 140.0, 44.0),
+                        0.0,
+                        |f| {
+                            if f.text_field("canvas/dpi", &mut c.dpi, "300", 140.0).changed
+                                && c.unit != 0
+                                && let Some((w, h)) = px
+                            {
+                                // the pixels stay: the print size they make changes
+                                c.width = c.shown_px(w);
+                                c.height = c.shown_px(h);
+                            }
+                        },
+                    );
+                },
+            );
             kit::setting(
                 f,
                 "In",
-                "Centimetres and inches at 300 per inch",
+                "Pixels, or centimetres and inches at the resolution",
                 ROW,
                 |f, r| {
                     let mut u = c.unit;
@@ -2727,10 +2769,21 @@ fn canvas_window(f: &mut Frame, win: Rect, s: &mut State) {
                 x += w + 8.0;
             }
             // why it can't, or Apply
+            let dpi_to = c.typed_dpi();
+            let dpi_changed = dpi_to.is_some_and(|d| d != c.dpi_from);
             let check = c
                 .plan()
                 .ok_or_else(|| "Type a width and a height.".to_string())
-                .and_then(|p| p.check().map(|_| p));
+                .and_then(|p| match p.check() {
+                    // the same size at another resolution: only that changes
+                    Err(_) if dpi_changed && !p.changes() => Ok(p),
+                    r => r.map(|_| p),
+                })
+                .and_then(|p| {
+                    dpi_to
+                        .map(|_| p)
+                        .ok_or_else(|| "Type a resolution from 1 to 9600.".to_string())
+                });
             let row = f.alloc(0.0, 44.0);
             if let Err(why) = &check {
                 let l = f.lay_out(
@@ -2750,8 +2803,15 @@ fn canvas_window(f: &mut Frame, win: Rect, s: &mut State) {
         open = false;
         was = false;
         f.close();
-        s.actions
-            .push(Action::Other(canvas_size::resize_action(&p)));
+        if let Some(d) = s.dialogs.canvas.typed_dpi()
+            && d != s.dialogs.canvas.dpi_from
+        {
+            s.actions.push(Action::Other(format!("{PRINT_DPI}{d}")));
+        }
+        if p.changes() {
+            s.actions
+                .push(Action::Other(canvas_size::resize_action(&p)));
+        }
     } else if let Some(act) = other {
         open = false;
         was = false;

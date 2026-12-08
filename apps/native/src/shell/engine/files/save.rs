@@ -254,6 +254,7 @@ pub fn project(
         height: h,
         space: e.painter.space(),
         depth: if doc.deep { 16 } else { 8 },
+        dpi: s.print_dpi,
     };
     m.timeline.fps = s.fps.clamp(1, 120);
 

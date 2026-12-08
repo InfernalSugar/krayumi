@@ -395,6 +395,10 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
         .and_then(|a| xml[a..].find('>').map(|b| &xml[a..a + b + 1]))
         .ok_or("no image in maindoc.xml")?;
     let doc = attr(image, "name").unwrap_or_default();
+    // (its print resolution: pixels an inch)
+    let dpi = attr(image, "x-res")
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|d| d.is_finite() && *d >= 1.0);
     let w: u32 = attr(image, "width")
         .and_then(|v| v.parse().ok())
         .ok_or("no width")?;
@@ -670,6 +674,7 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
         groups,
         notes,
         space: crate::Space::Srgb,
+        dpi,
     };
     // the document's profile (a light-linear one's colours were turned into sRGB's already)
     if !image_linear {
