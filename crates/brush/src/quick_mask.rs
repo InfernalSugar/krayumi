@@ -7,7 +7,7 @@ use hokusai::TILE_SIZE;
 use hokusai::tile::empty_tile;
 
 use crate::layers::premul_fix15;
-use crate::{Edit, Layer, LayerProps, MAX_LAYERS, Painter, TileMap};
+use crate::{Edit, Layer, LayerProps, Painter, TileMap};
 
 /// The quick mask under way: its layer, and the layer active before it.
 pub(crate) struct QuickMask {
@@ -33,7 +33,7 @@ impl Painter {
     /// (none: empty), made the active one. Returns its id (0: busy, already on, or no
     /// room for another layer).
     pub fn quick_mask_begin(&mut self) -> u32 {
-        if !self.idle() || self.quick_mask.is_some() || self.layers.len() >= MAX_LAYERS {
+        if !self.idle() || self.quick_mask.is_some() || self.layers.len() >= self.layer_cap() {
             return 0;
         }
         self.stop_mask_editing();

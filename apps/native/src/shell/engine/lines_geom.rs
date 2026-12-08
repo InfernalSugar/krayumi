@@ -720,7 +720,7 @@ pub fn stroke_tiles(s: &LineStroke) -> Vec<(i32, i32)> {
         return Vec::new();
     }
     // (cut to the biggest canvas and the ring round it)
-    let most = (8192.0 / TILE).ceil() as i32;
+    let most = (brush::SIDE_LIMIT as f32 / TILE).ceil() as i32;
     let at = |v: f32| ((v / TILE).floor() as i32).clamp(-1, most);
     let mut out = Vec::new();
     for ty in at(b[1])..=at(b[3]) {

@@ -54,7 +54,7 @@ const RGBA_TILE: usize = (TILE * TILE * 4) as usize;
 const RGBA16_TILE: usize = (TILE * TILE * 8) as usize;
 const MASK_TILE: usize = (TILE * TILE) as usize;
 /// Largest canvas side accepted (matches the paint engine).
-pub const SIDE_MAX: u32 = 8192;
+pub const SIDE_MAX: u32 = 16384;
 
 #[derive(Debug)]
 pub enum Error {

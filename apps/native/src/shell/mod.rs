@@ -450,10 +450,10 @@ pub fn screen_state(name: &str) -> Option<State> {
                 sizes: [2u32, 3, 4]
                     .iter()
                     .map(|k| {
-                        (
-                            *k,
-                            (w * k <= 8192 && h * k <= 8192).then_some((w * k, h * k)),
-                        )
+                        (*k, {
+                            let most = engine::canvas_size::most();
+                            (w * k <= most && h * k <= most).then_some((w * k, h * k))
+                        })
                     })
                     .collect(),
                 layers: vec![
@@ -1619,6 +1619,8 @@ fn run_window_once(
     // (the start page's lists are read meanwhile, off this thread)
     // (shared with the engine, which paints strokes on it)
     let gpu = std::rc::Rc::new(Gpu::new()?);
+    // (canvases as big as this card's pictures go: 16K where it takes them)
+    engine::canvas_size::set_device_most(gpu.max_image_side());
     // the window's size as it last closed (checks: the default, as before)
     let place = (!check)
         .then(crate::settings::WindowPlace::load)

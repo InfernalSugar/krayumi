@@ -50,7 +50,7 @@ pub struct ReadPsd {
 }
 
 /// The largest side a file may have here (a canvas's).
-pub const SIDE_MAX: u32 = 8192;
+pub const SIDE_MAX: u32 = 16384;
 
 pub(crate) fn blend_of(key: &str) -> Option<&'static str> {
     Some(match key {
@@ -703,7 +703,7 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
     }
     if width > SIDE_MAX || height > SIDE_MAX {
         return Err(format!(
-            "it's {width} × {height} px, and canvases go up to {SIDE_MAX} px a side (8K)"
+            "it's {width} × {height} px, and canvases go up to {SIDE_MAX} px a side (16K)"
         ));
     }
     let n = s.u32()? as usize;

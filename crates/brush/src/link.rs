@@ -4,7 +4,7 @@
 //! changes and hands the engine its pixels. Painting on its colour any other way (or
 //! moving it) makes it a plain picture (undo brings the link back), as for text.
 
-use crate::{Edit, Layer, LayerProps, MAX_LAYERS, Painter, Snapshot, TileKey};
+use crate::{Edit, Layer, LayerProps, Painter, Snapshot, TileKey};
 
 impl Painter {
     /// A new layer above the active one holding `rgba` (straight-alpha sRGB, `w`×`h`)
@@ -21,7 +21,10 @@ impl Painter {
         h: u32,
         rgba: &[u8],
     ) -> u32 {
-        if !self.idle() || self.layers.len() >= MAX_LAYERS || rgba.len() != (w * h * 4) as usize {
+        if !self.idle()
+            || self.layers.len() >= self.layer_cap()
+            || rgba.len() != (w * h * 4) as usize
+        {
             return 0;
         }
         self.stop_mask_editing();

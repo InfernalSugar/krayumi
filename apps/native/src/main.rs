@@ -101,6 +101,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     old_settings_names();
     // a panic writes a crash report; the next start shows it
     krayumi_native::crash::install();
+    // the layers may take half the computer's memory
+    brush::set_default_memory_budget(krayumi_native::sysmem::layer_budget());
     krayumi_native::paths::move_old_folders();
     // (drawings a crashed run left on disk past its memory for frames)
     {

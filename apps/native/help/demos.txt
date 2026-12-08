@@ -975,3 +975,21 @@ say …pick them and merge, group or duplicate them in one step
 act Flatten
 wait 1400
 end
+
+demo layers-many
+tool Brush
+size 12
+say Layer after layer, as many as your memory holds…
+colour #E8492F
+stroke 500 30,40 320,40
+newlayer
+colour #FFD84D
+stroke 500 30,80 320,80
+newlayer
+colour #2F6FE8
+stroke 500 30,120 320,120
+newlayer
+colour #16161A
+stroke 500 30,160 320,160
+wait 1400
+end

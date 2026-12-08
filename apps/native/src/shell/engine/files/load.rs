@@ -156,6 +156,14 @@ pub fn open_bytes(
     let o = Opened::read(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
     times.read_ms = t.elapsed().as_secs_f64() * 1e3;
     let m = o.manifest.clone();
+    // (bigger than this graphics card's pictures: it can't be shown here)
+    let most = super::super::canvas_size::most();
+    if m.canvas.width > most || m.canvas.height > most {
+        return Err(format!(
+            "it's {} × {} px, and this computer's graphics card shows canvases up to {most} px a side",
+            m.canvas.width, m.canvas.height
+        ));
+    }
     // (a project always has a layer: a file with none isn't one this app made)
     if m.layers.is_empty() {
         return Err("the project has no layers".into());

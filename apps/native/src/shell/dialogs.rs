@@ -9,7 +9,7 @@ use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::settings::{
-    AUTOSAVE_CHOICES, FPS_MAX, SIDE_MAX, SIDE_MIN, Settings, Theme, UI_SCALES, VERSIONS_MAX, Wheel,
+    AUTOSAVE_CHOICES, FPS_MAX, SIDE_MIN, Settings, Theme, UI_SCALES, VERSIONS_MAX, Wheel,
     ZOOM_SPEEDS,
 };
 use crate::shell::engine::canvas_size;
@@ -387,7 +387,10 @@ fn new_project(f: &mut Frame, win: Rect, s: &mut State) {
                 let why = if ok.is_some() {
                     String::new()
                 } else {
-                    format!("Sides {SIDE_MIN}–{SIDE_MAX} px, 1–{FPS_MAX} frames a second.")
+                    format!(
+                        "Sides {SIDE_MIN}–{} px, 1–{FPS_MAX} frames a second.",
+                        crate::shell::engine::canvas_size::most()
+                    )
                 };
                 kit::text(f, &why, 12.0, t.coral, 600);
             }
@@ -1646,7 +1649,10 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
     } else {
         kit::text(
             f,
-            &format!("Sides {SIDE_MIN}–{SIDE_MAX} px, 1–{FPS_MAX} frames a second."),
+            &format!(
+                "Sides {SIDE_MIN}–{} px, 1–{FPS_MAX} frames a second.",
+                crate::shell::engine::canvas_size::most()
+            ),
             12.0,
             t.coral,
             600,

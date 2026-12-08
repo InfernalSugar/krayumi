@@ -10,9 +10,7 @@ use hokusai::tile::empty_tile;
 
 use crate::layers::premul_fix15;
 use crate::style::PatternKind;
-use crate::{
-    Edit, Layer, LayerProps, MAX_LAYERS, Painter, Snapshot, TileKey, TileMap, UndoSurface,
-};
+use crate::{Edit, Layer, LayerProps, Painter, Snapshot, TileKey, TileMap, UndoSurface};
 
 /// What a fill layer fills with. Colours are the project's (sRGB or Display P3), 0–1.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -121,7 +119,7 @@ impl Painter {
     /// `spec` is the app's own description of `fill`, kept as given. Returns its id (0:
     /// busy or no room for another layer). One undo step.
     pub fn add_fill_layer(&mut self, name: &str, fill: &Fill, spec: &str) -> u32 {
-        if !self.idle() || self.layers.len() >= MAX_LAYERS {
+        if !self.idle() || self.layers.len() >= self.layer_cap() {
             return 0;
         }
         self.stop_mask_editing();

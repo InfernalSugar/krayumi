@@ -7,14 +7,14 @@
 use std::collections::HashSet;
 
 use crate::layers::mask_value;
-use crate::{Edit, Layer, LayerProps, MAX_LAYERS, Painter, TileKey, TileMap};
+use crate::{Edit, Layer, LayerProps, Painter, TileKey, TileMap};
 
 impl Painter {
     /// Add a live copy of layer `src` just above it (one undo step). Returns its id (0:
     /// busy, no room, or a layer that can't be copied: an adjustment layer, or a copy's
     /// own copy).
     pub fn add_live_copy(&mut self, src: u32) -> u32 {
-        if !self.idle() || self.layers.len() >= MAX_LAYERS {
+        if !self.idle() || self.layers.len() >= self.layer_cap() {
             return 0;
         }
         let Some(si) = self.index_of(src) else {

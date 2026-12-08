@@ -7,7 +7,7 @@ use hokusai::TILE_SIZE;
 use hokusai::tile::empty_tile;
 
 use crate::layers::premul_fix15;
-use crate::{Edit, Layer, LayerProps, MAX_LAYERS, Painter, Snapshot, TileKey, TileMap};
+use crate::{Edit, Layer, LayerProps, Painter, Snapshot, TileKey, TileMap};
 
 /// Text being typed: the layer, and its tiles and settings from before (none: the layer
 /// was made for this text and goes again if it's cancelled).
@@ -44,7 +44,7 @@ impl Painter {
             self.active = id;
             return id;
         }
-        if self.layers.len() >= MAX_LAYERS {
+        if self.layers.len() >= self.layer_cap() {
             return 0;
         }
         let id = self.next_id;

@@ -1417,6 +1417,67 @@ fn too_many_layers_are_said() {
     assert_eq!(s.project.subtitle("Cut 1"), s.project.note);
 }
 
+/// S18-T36: a 200-layer project opens with every layer (no more 32), each with its
+/// drawing, a stroke on the top one paints, and new layers stop at the memory budget.
+#[test]
+fn two_hundred_layers_open_whole_and_paint() {
+    let d = dir("200-layers");
+    let path = d.join("many.ppstudio");
+    let (w, h) = (256, 192);
+    let mut p = Project::new("Krayumi 0.1.0", "2026-12-08T10:00:00Z", w, h, 24);
+    let n = 200u32;
+    p.manifest.layers = (1..=n).map(|i| layer(i, &format!("L{i}"))).collect();
+    // a dot of paint on every layer, each in its own place
+    let mut frame = ppstudio::Frame {
+        cels: Default::default(),
+        hold: 1,
+    };
+    for i in 1..=n {
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        let (x, y) = ((i * 7) % (w - 2), (i * 13) % (h - 2));
+        let k = ((y * w + x) * 4) as usize;
+        px[k..k + 4].copy_from_slice(&[200, 30, 30, 255]);
+        p.put_drawing(&format!("D{i}"), &px, None).unwrap();
+        frame.cels.insert(i, format!("D{i}"));
+    }
+    p.manifest.timeline.frames = vec![frame];
+    p.save(&path).unwrap();
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path), "{}", s.project.note);
+    assert_eq!(e.painter.layers().len(), n as usize, "every layer");
+    assert_eq!(s.layers.len(), n as usize);
+    assert!(
+        s.project.note.is_empty(),
+        "nothing left out: {}",
+        s.project.note
+    );
+    // every layer's dot is there
+    let painted = e
+        .painter
+        .layers()
+        .iter()
+        .filter(|l| e.painter.layer_rgba(l.id).chunks(4).any(|c| c[3] > 0))
+        .count();
+    assert_eq!(painted, n as usize);
+    // a stroke on the top layer, in reasonable time
+    let t0 = std::time::Instant::now();
+    stroke(&mut e, &s, 100.0, 100.0);
+    settled(&mut e, &mut s);
+    assert!(
+        t0.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        t0.elapsed()
+    );
+    // more can be added (a small canvas: far from the budget)
+    assert!(e.painter.layer_cap() > n as usize);
+    assert_ne!(e.painter.add_layer("one more"), 0);
+    // (on a 4K canvas, a small budget would stop them sooner, never below 32)
+    assert_eq!(
+        brush::layer_cap_for(3840, 2160, 1 << 28),
+        brush::MIN_LAYER_CAP
+    );
+}
+
 /// The window's part of a recovery copy (the project made, the changed tiles read) on a big
 /// project: `PP_FX_4K=<layers20-4k.ppstudio> cargo test --release -p krayumi-native
 /// recovery_copy_window_part -- --ignored --nocapture`.
@@ -3360,4 +3421,17 @@ fn a_dropped_palette_file_is_imported() {
     assert!(dropped(&mut e, &mut s, vec![f]));
     assert_eq!(s.settings.app_palettes.len(), 1);
     assert!(s.project.note.contains("Leaves"), "{}", s.project.note);
+}
+
+/// A 16K project for a live check (S18-T36): `PP_16K_OUT=<file> cargo test -p
+/// krayumi-native make_16k -- --ignored`.
+#[test]
+#[ignore = "makes a file for a live check"]
+fn make_16k() {
+    let Ok(out) = std::env::var("PP_16K_OUT") else {
+        return;
+    };
+    let mut p = Project::new("Krayumi 0.1.0", "2026-12-08T10:00:00Z", 16384, 16384, 24);
+    p.manifest.layers = vec![layer(1, "Paper"), layer(2, "Ink")];
+    p.save(std::path::Path::new(&out)).unwrap();
 }
