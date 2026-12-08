@@ -1,7 +1,7 @@
 //! More ways to make and change the selection: grow / shrink it (Photoshop's
 //! Select > Modify > Expand / Contract), select a colour wherever it is
 //! (Color Range with a chosen colour) and select a layer's contents (Ctrl+click
-//! a layer's thumbnail). Like the other selection changes they aren't undo steps.
+//! a layer's thumbnail). Each change is an undo step once noted ([`Painter::note_selection`]).
 
 use crate::Painter;
 
@@ -372,5 +372,70 @@ mod refine_tests {
         let mut p = square();
         assert!(!p.refine_selection(0.0, -40.0, 0.0, 0.0));
         assert!(!p.has_selection());
+    }
+}
+
+#[cfg(test)]
+mod undo_tests {
+    use crate::{PackedMask, Painter};
+
+    fn rect(w: u32, h: u32, r: [u32; 4]) -> Vec<u8> {
+        let mut m = vec![0u8; (w * h) as usize];
+        for y in r[1]..r[3] {
+            for x in r[0]..r[2] {
+                m[(y * w + x) as usize] = 255;
+            }
+        }
+        m
+    }
+
+    /// Every change of the selection, once noted, is an undo step in the same history as
+    /// painting; Reselect brings back the last one let go of.
+    #[test]
+    fn selection_changes_undo_and_redo_and_reselect() {
+        let mut p = Painter::new(64, 48);
+        assert!(!p.note_selection(), "nothing changed");
+        p.set_selection(&rect(64, 48, [4, 4, 20, 20]), 0);
+        assert!(p.note_selection());
+        let first = p.selection_mask();
+        p.grow_selection(3);
+        assert!(p.note_selection());
+        let grown = p.selection_mask();
+        assert_ne!(first, grown);
+        p.deselect();
+        assert!(p.note_selection());
+        assert!(p.selection_mask().is_empty());
+        assert_eq!(p.history_steps().0.last().unwrap().0, "Selection");
+        // Ctrl+Z: back to the grown one, then the first
+        assert!(p.undo());
+        assert_eq!(p.selection_mask(), grown);
+        assert!(!p.note_selection(), "an undo isn't a new step");
+        assert!(p.undo());
+        assert_eq!(p.selection_mask(), first);
+        assert!(p.redo());
+        assert_eq!(p.selection_mask(), grown);
+        // Reselect: after a deselect, the one let go of comes back (a step of its own)
+        p.deselect();
+        p.note_selection();
+        assert!(p.can_reselect());
+        assert!(p.reselect());
+        assert_eq!(p.selection_mask(), grown);
+        assert!(!p.reselect(), "there's a selection already");
+        assert!(p.undo());
+        assert!(p.selection_mask().is_empty());
+    }
+
+    #[test]
+    fn a_mask_packs_small_and_back() {
+        let m = rect(640, 480, [10, 10, 300, 200]);
+        let pk = PackedMask::pack(&m);
+        assert!(pk.0.len() < 600, "runs, not pixels: {}", pk.0.len());
+        assert_eq!(pk.unpack(m.len()), Some(m.clone()));
+        assert_eq!(pk.unpack(m.len() - 1), None, "another size");
+        assert_eq!(
+            PackedMask::pack(&[0; 10]).unpack(10),
+            None,
+            "nothing selected"
+        );
     }
 }

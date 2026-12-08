@@ -2814,10 +2814,13 @@ fn quick_mask_paints_the_selection() {
     };
     s.tool = Tool::Select;
     drag(&mut e, &mut s, (20.0, 20.0), (120.0, 120.0));
+    // (as the app does after each action: the marquee's step)
+    e.painter.note_selection();
     let first = n(&e);
     assert!(first > 9000);
     let layers = e.painter.layers().len();
-    let undo = e.painter.can_undo();
+    let steps = e.painter.history_steps().0.len();
+    let first_mask = e.painter.selection_mask();
     other(&mut e, &mut s, QUICK_MASK);
     let q = e.painter.quick_mask_layer();
     assert_ne!(q, 0);
@@ -2836,7 +2839,22 @@ fn quick_mask_paints_the_selection() {
     assert!(sel[150 * 400 + 300] > 0, "the stroke is selected");
     assert!(sel[50 * 400 + 50] > 0, "and what was before");
     assert!(n(&e) > first);
-    assert_eq!(e.painter.can_undo(), undo, "its strokes left the undo list");
+    // its strokes left the undo list; leaving it is one selection step (S18-T37)
+    assert_eq!(
+        e.painter.history_steps().0.len(),
+        steps + 1,
+        "its strokes left the undo list"
+    );
+    assert_eq!(e.painter.history_steps().0.last().unwrap().0, "Selection");
+    let after = e.painter.selection_mask();
+    assert!(e.painter.undo());
+    assert_eq!(
+        e.painter.selection_mask(),
+        first_mask,
+        "undo: the selection before it"
+    );
+    assert!(e.painter.redo());
+    assert_eq!(e.painter.selection_mask(), after);
     assert!(s.tooling.selection.is_some());
     // Escape: as it was
     let before = e.painter.selection_mask();
@@ -3866,4 +3884,56 @@ fn a_new_screentone_layer_shows_grey_paint_as_dots_and_cancel_puts_it_back() {
     s.dialogs.style.cancelled = true;
     crate::shell::engine::layer_style_tick(&mut e, &mut s);
     assert_eq!(e.painter.layers().len(), n);
+}
+
+/// S18-T37: a marquee, Grow and Deselect are undo steps, in the same history as painting:
+/// Ctrl+Z brings each selection back (with its outline); Reselect brings back the last.
+#[test]
+fn selection_changes_are_undo_steps_with_painting_and_reselect() {
+    let (mut e, mut s) = engine();
+    let act = |e: &mut Engine, s: &mut State, n: &str| {
+        e.apply(s, &Action::Other(n.into()));
+        e.tick(s, std::time::Instant::now());
+    };
+    s.tool = Tool::Select;
+    drag(&mut e, &mut s, (50.0, 50.0), (150.0, 120.0));
+    e.tick(&mut s, std::time::Instant::now());
+    let first = e.painter.selection_mask();
+    assert!(!first.is_empty() && s.tooling.selection.is_some());
+    // a stroke inside it (painting stays in the same history)
+    s.tool = Tool::Brush;
+    drag(&mut e, &mut s, (60.0, 60.0), (140.0, 110.0));
+    e.tick(&mut s, std::time::Instant::now());
+    s.tooling.grow_px = 6.0;
+    act(&mut e, &mut s, "Grow selection");
+    let grown = e.painter.selection_mask();
+    assert_ne!(grown, first);
+    act(&mut e, &mut s, "Deselect");
+    assert!(s.tooling.selection.is_none());
+    // undo: grown, then the first, then the stroke
+    e.apply(&mut s, &Action::Undo);
+    assert_eq!(e.painter.selection_mask(), grown);
+    assert!(s.tooling.selection.is_some(), "its outline back");
+    e.apply(&mut s, &Action::Undo);
+    assert_eq!(e.painter.selection_mask(), first);
+    let painted_before = e.painter.history_steps().0.len();
+    e.apply(&mut s, &Action::Undo);
+    assert_eq!(
+        e.painter.history_steps().0.len(),
+        painted_before - 1,
+        "then the stroke"
+    );
+    assert_eq!(
+        e.painter.selection_mask(),
+        first,
+        "the stroke's undo leaves the selection"
+    );
+    e.apply(&mut s, &Action::Redo);
+    e.apply(&mut s, &Action::Redo);
+    e.apply(&mut s, &Action::Redo);
+    assert!(s.tooling.selection.is_none(), "redone up to the deselect");
+    // Reselect: the grown one back
+    act(&mut e, &mut s, super::RESELECT);
+    assert_eq!(e.painter.selection_mask(), grown);
+    assert!(s.tooling.selection.is_some());
 }

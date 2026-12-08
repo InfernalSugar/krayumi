@@ -558,3 +558,45 @@ keywords = [
   "edge",
   "sticker",
 ]
+
+[[feature]]
+id = "sel.undo"
+title = "Undo a selection, and Reselect"
+area = "selections"
+summary = "Every change to the selection is an undo step, in the same history as your painting: Ctrl+Z brings back a selection you lost. Reselect (Ctrl+Shift+D) brings back the last one you let go of."
+where = [
+  "key:reselect",
+]
+about = [
+  "Making a selection, adding to it or taking from it, Deselect, Invert, Feather, Grow and Shrink, Refine edge, a colour range and a layer's contents each make an undo step. They sit in the same history as your strokes, so Ctrl+Z goes back through both in the order you did them. A drag with a selection tool is one step, however long it takes.",
+  "Reselect brings back the last selection you let go of, as long as nothing is selected now. It's an undo step too.",
+]
+how = [
+  "Make a selection, then change it or deselect it.",
+  "Press Ctrl+Z to go back to the selection before, and Ctrl+Shift+Z to go forward again.",
+  "After a Deselect (Ctrl+D), press Ctrl+Shift+D to bring the selection back.",
+]
+uses = [
+  "Getting back a detailed lasso after a stray click let it go.",
+  "Trying Feather or Grow and stepping back if it went too far.",
+]
+notes = [
+  "Strokes inside the quick mask aren't steps; leaving the quick mask is.",
+  "Changing the canvas size lets go of the selection for good: Reselect can't bring back one of the old size.",
+]
+tips = [
+  "Reselect can go on the quick ring like any shortcut.",
+]
+demo = "sel-undo"
+practice = "Make a selection, deselect it with Ctrl+D, then bring it back with Ctrl+Shift+D or Ctrl+Z."
+related = [
+  "tool.select",
+  "sel.all",
+  "start.undo",
+]
+keywords = [
+  "reselect",
+  "undo selection",
+  "lost selection",
+  "ctrl+shift+d",
+]

@@ -149,6 +149,13 @@ pub const ACTIONS: &[Shortcut] = &[
     ),
     a("select-all", "Select all", "Selection", "Ctrl+A", ctrl("a")),
     a("deselect", "Deselect", "Selection", "Ctrl+D", ctrl("d")),
+    a(
+        "reselect",
+        "Reselect (the last selection back)",
+        "Selection",
+        "Ctrl+Shift+D",
+        ctrl_shift("d"),
+    ),
     a("quick-mask", "Quick mask", "Selection", "Q", k("q")),
     a(
         "snap-last-stroke",

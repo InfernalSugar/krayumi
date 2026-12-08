@@ -941,3 +941,19 @@ size 10
 stroke 700 40,190 320,180
 wait 1400
 end
+
+demo sel-undo
+tool Brush
+colour #16161A
+size 8
+stroke 900 40,160 120,60 200,150 300,50
+wait 300
+say A selection you let go of…
+act Select all
+wait 500
+act Deselect
+wait 500
+say …comes back with Reselect (Ctrl+Shift+D) or Ctrl+Z
+act Reselect
+wait 1400
+end
