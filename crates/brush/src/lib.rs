@@ -1314,6 +1314,9 @@ pub struct Painter {
     adjust_src: Option<AdjustSource>,
     /// a transform in progress (see `transform_begin`)
     transform: Option<Box<TransformSession>>,
+    /// the other layers a transform carries along (picked together, or a group's): each
+    /// lifted the same way and moved by the same map ([`Painter::transform_begin_layers`])
+    transform_more: Vec<TransformSession>,
     /// a liquify stroke in progress: (layer, its tiles before the stroke)
     liquify: Option<(u32, TileMap)>,
     /// the liquify mode and its distortion and momentum (see `set_liquify_mode`)
@@ -1454,6 +1457,7 @@ impl Painter {
             adjust_session: 0,
             adjust_src: None,
             transform: None,
+            transform_more: Vec::new(),
             liquify: None,
             liquify_mode: (LiquifyMode::Push, 0.0, 0.0),
             liquify_base: None,
@@ -4766,6 +4770,80 @@ impl Painter {
         self.transform_lift(true)
     }
 
+    /// Several layers transformed as one (S18-T38): each of `ids`' paint (whole layers: the
+    /// selection isn't used) lifted, the active one first if it's among them. Every preview
+    /// moves them all by the same map, and committing them is one undo step. Returns the
+    /// box round all of them (x0, y0, x1, y1), empty when there's nothing to lift.
+    pub fn transform_begin_layers(&mut self, ids: &[u32]) -> Vec<f32> {
+        if self.transform.is_some() || ids.is_empty() {
+            return Vec::new();
+        }
+        let was = self.active;
+        let sel = self.selection.take();
+        let mut order: Vec<u32> = ids.to_vec();
+        if let Some(k) = order.iter().position(|&i| i == was) {
+            order.swap(0, k);
+        }
+        let mut lifted: Vec<TransformSession> = Vec::new();
+        let mut boxes: Vec<[f32; 4]> = Vec::new();
+        for id in order {
+            self.active = id;
+            let b = self.transform_lift(true);
+            if b.len() == 4
+                && let Some(t) = self.transform.take()
+            {
+                lifted.push(*t);
+                boxes.push([b[0], b[1], b[2], b[3]]);
+            }
+        }
+        self.active = was;
+        self.selection = sel;
+        if lifted.is_empty() {
+            return Vec::new();
+        }
+        let main = lifted.remove(0);
+        self.transform = Some(Box::new(main));
+        self.transform_more = lifted;
+        let u = boxes
+            .iter()
+            .fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |a, b| {
+                [
+                    a[0].min(b[0]),
+                    a[1].min(b[1]),
+                    a[2].max(b[2]),
+                    a[3].max(b[3]),
+                ]
+            });
+        u.to_vec()
+    }
+
+    /// How many layers the transform carries (0: none going on).
+    pub fn transform_layer_count(&self) -> usize {
+        self.transform
+            .as_ref()
+            .map_or(0, |_| 1 + self.transform_more.len())
+    }
+
+    /// The box round a layer's paint (x0, y0, x1, y1, exclusive), whole (the selection
+    /// left out of it): what snapping lines up with. None when it's empty.
+    pub fn layer_bounds(&self, id: u32) -> Option<[f32; 4]> {
+        let li = self.index_of(id)?;
+        let ts = TILE_SIZE as i64;
+        let l = &self.layers[li];
+        let mut b = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
+        for (&(tx, ty), tile) in &l.surface.tiles {
+            for (py, row) in tile.iter().enumerate() {
+                for (px, p) in row.iter().enumerate() {
+                    if p[3] > 0 {
+                        let (x, y) = (tx as i64 * ts + px as i64, ty as i64 * ts + py as i64);
+                        b = [b[0].min(x), b[1].min(y), b[2].max(x + 1), b[3].max(y + 1)];
+                    }
+                }
+            }
+        }
+        (b[0] <= b[2]).then(|| b.map(|v| v as f32))
+    }
+
     /// `transform_begin` for pixels shown moving elsewhere (on the GPU): the layer shows
     /// without them, and they're not drawn back in until `transform_preview` (at commit).
     /// Much quicker for a large area.
@@ -4973,6 +5051,12 @@ impl Painter {
         };
         let ok = self.preview_float(&mut t, hm);
         self.transform = Some(t);
+        // (the layers carried along: the same map)
+        let mut more = std::mem::take(&mut self.transform_more);
+        for x in &mut more {
+            self.preview_float(x, hm);
+        }
+        self.transform_more = more;
         ok
     }
 
@@ -5238,6 +5322,18 @@ impl Painter {
     /// by the app, see `lines`). Either way, what the transform did is kept for the
     /// editable strokes to follow (`xf_*`).
     pub fn transform_commit_keeping(&mut self, lines: bool) -> bool {
+        // several layers: each kept, all one step
+        if !self.transform_more.is_empty() {
+            let more = std::mem::take(&mut self.transform_more);
+            let m = self.begin_batch();
+            let mut any = self.transform_commit_keeping(false);
+            for t in more {
+                self.transform = Some(Box::new(t));
+                any |= self.transform_commit_keeping(false);
+            }
+            self.end_batch(m);
+            return any;
+        }
         let Some(t) = self.transform.take() else {
             return false;
         };
@@ -5327,6 +5423,14 @@ impl Painter {
 
     /// Put everything back as it was before `transform_begin`.
     pub fn transform_cancel(&mut self) {
+        for t in std::mem::take(&mut self.transform_more) {
+            if let Some(li) = self.index_of(t.layer) {
+                let tiles = &mut self.layers[li].surface.tiles;
+                self.dirty.extend(tiles.keys().copied());
+                *tiles = t.original;
+                self.dirty.extend(tiles.keys().copied());
+            }
+        }
         let Some(t) = self.transform.take() else {
             return;
         };

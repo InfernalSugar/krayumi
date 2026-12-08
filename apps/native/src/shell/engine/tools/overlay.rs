@@ -2212,9 +2212,78 @@ fn transform_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     use crate::shell::view::MoveShape;
     let w = 300.0;
     let shape = s.tooling.transform.map(|b| b.shape);
-    f.popup_fit(SETTINGS, x, y, w, 430.0, 22.0, 16.0, 1.0, |f| {
+    f.popup_fit(SETTINGS, x, y, w, 690.0, 22.0, 16.0, 1.0, |f| {
         f.heading("Transform");
         let push = |s: &mut State, a: &str| s.actions.push(Action::Other(a.into()));
+        // its size and angle, typed (several layers picked: they all go)
+        if let Some(b) = s.tooling.transform {
+            let t = f.theme();
+            let (sx, sy, ang) = super::decompose(b.m);
+            let [x0, y0, x1, y1] = b.rect;
+            let now = [
+                format!("{}", ((x1 - x0) * sx.abs()).round()),
+                format!("{}", ((y1 - y0) * sy.abs()).round()),
+                format!("{:.1}", ang.to_degrees()),
+            ];
+            let n = s.tooling.transform_layers.len().max(1);
+            if n > 1 {
+                let l = f.lay_out(
+                    &format!("{n} layers together"),
+                    &Style::body(12.0, subtle()).weight(600),
+                    None,
+                );
+                let r = f.alloc(0.0, l.height);
+                f.put_text(&l, r.x, r.y);
+            }
+            for (k, label) in ["Width (px)", "Height (px)", "Angle (°)"]
+                .into_iter()
+                .enumerate()
+            {
+                let name = format!("canvas/settings/xf-typed/{k}");
+                let mut v = std::mem::take(&mut s.tooling.xf_typed[k]);
+                if !f.has_focus(&name) {
+                    v = now[k].clone();
+                }
+                let row = f.alloc(0.0, t.control_height);
+                let l = f.lay_out(label, &Style::body(13.0, t.ink).weight(600), None);
+                f.put_text(&l, row.x, row.y + (row.h - l.height) / 2.0);
+                let fw = 110.0;
+                let mut typed = false;
+                f.row_in(Rect::new(row.right() - fw, row.y, fw, row.h), 0.0, |f| {
+                    typed = f.text_field(&name, &mut v, "", fw).changed;
+                });
+                let enter = f.has_focus(&name)
+                    && (f.take_key("Return", false) || f.take_key("KP_Enter", false));
+                if (typed || enter) && v.trim().parse::<f32>().is_ok() {
+                    // (a side typed: the other as it is now)
+                    let act = match k {
+                        0 => format!("{}{} {}", super::XF_SIZE, v.trim(), now[1]),
+                        1 => format!("{}{} {}", super::XF_SIZE, now[0], v.trim()),
+                        _ => format!("{}{}", super::XF_ANGLE, v.trim()),
+                    };
+                    if enter {
+                        f.unfocus();
+                    }
+                    push(s, &act);
+                }
+                s.tooling.xf_typed[k] = v;
+            }
+            let mut sharp = s.tooling.xf_nearest;
+            if f.toggle(
+                "canvas/settings/xf-sharp",
+                "Sharp edges (no smoothing)",
+                &mut sharp,
+            )
+            .changed
+            {
+                push(s, super::XF_SHARP);
+            }
+        }
+        if f.button("canvas/settings/xf-fit", "Fit to canvas", Kind::Secondary)
+            .clicked
+        {
+            push(s, super::XF_FIT);
+        }
         for (name, label, kind) in [
             ("turn", "Turn 90°", Kind::Secondary),
             ("flip-h", "Flip horizontally", Kind::Secondary),

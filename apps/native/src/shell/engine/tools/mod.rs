@@ -196,6 +196,15 @@ pub struct ToolsUi {
     pub marquee: Option<[f32; 4]>,
     pub lasso: Vec<(f32, f32)>,
     pub transform: Option<XfBox>,
+    /// the layers a transform carries (S18-T38: picked together, or the group picked in the
+    /// panel); empty: the active layer only (moved on the GPU)
+    pub transform_layers: Vec<u32>,
+    /// Transform's pixels kept sharp (the nearest, no smoothing) rather than smooth
+    pub xf_nearest: bool,
+    /// Transform's typed width, height and angle (as typed)
+    pub xf_typed: [String; 3],
+    /// what a transform's box snaps to besides the canvas: the other layers' boxes
+    pub snap_boxes: Vec<[f32; 4]>,
     /// a shape being dragged out (from, to), and the kind the Shape tool draws
     pub shape: Option<[(f32, f32); 2]>,
     pub shape_kind: ShapeKind,
@@ -383,6 +392,10 @@ impl Default for ToolsUi {
             marquee: None,
             lasso: Vec::new(),
             transform: None,
+            transform_layers: Vec::new(),
+            xf_nearest: false,
+            xf_typed: Default::default(),
+            snap_boxes: Vec::new(),
             shape: None,
             shape_kind: ShapeKind::default(),
             shape_layer: false,
@@ -990,7 +1003,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                         xf_set_shape(e, s, MoveShape::Warp(g.map(moved)));
                     }
                     _ => {
-                        let m = drag_map(s, grab, from, m0, at);
+                        let m = snapped(s, grab, drag_map(s, grab, from, m0, at));
                         xf_set(e, s, m);
                     }
                 }
@@ -1680,6 +1693,62 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             }
         }
         // back to where it was lifted, as it was (the current app's Reset)
+        // the box fitted to the canvas (upright, as big as fits, in the middle)
+        XF_FIT => {
+            if xf_begin(e, s)
+                && let Some(b) = s.tooling.transform
+            {
+                let [x0, y0, x1, y1] = b.rect;
+                let (bw, bh) = ((x1 - x0).max(1.0), (y1 - y0).max(1.0));
+                let (cw, ch) = (e.painter.width() as f32, e.painter.height() as f32);
+                let k = (cw / bw).min(ch / bh);
+                let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+                xf_set(e, s, [k, 0.0, 0.0, k, cw / 2.0 - k * cx, ch / 2.0 - k * cy]);
+            }
+        }
+        // a typed size ("W H", px) or angle (degrees): the rest as it is
+        n if n.starts_with(XF_SIZE) || n.starts_with(XF_ANGLE) => {
+            if xf_begin(e, s)
+                && let Some(b) = s.tooling.transform
+            {
+                let (sx, sy, ang) = decompose(b.m);
+                let [x0, y0, x1, y1] = b.rect;
+                let (rw, rh) = ((x1 - x0).max(1.0), (y1 - y0).max(1.0));
+                let (mut kx, mut ky, mut a) = (sx, sy, ang);
+                if let Some(rest) = n.strip_prefix(XF_SIZE) {
+                    let v: Vec<f32> = rest
+                        .split_whitespace()
+                        .filter_map(|x| x.parse().ok())
+                        .collect();
+                    if let [w, h] = v[..]
+                        && w > 0.0
+                        && h > 0.0
+                    {
+                        (kx, ky) = (w / rw * sx.signum(), h / rh * sy.signum());
+                    }
+                } else if let Ok(d) = n[XF_ANGLE.len()..]
+                    .trim()
+                    .trim_end_matches('°')
+                    .parse::<f32>()
+                {
+                    a = d.to_radians();
+                }
+                let c = b.point(0, 0);
+                let (rcx, rcy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+                let m = geom::compose(
+                    geom::translate(c.0, c.1),
+                    geom::compose(
+                        geom::rotate_about(0.0, 0.0, a),
+                        geom::compose(
+                            geom::scale_about(0.0, 0.0, kx, ky),
+                            geom::translate(-rcx, -rcy),
+                        ),
+                    ),
+                );
+                xf_set(e, s, m);
+            }
+        }
+        XF_SHARP => s.tooling.xf_nearest = !s.tooling.xf_nearest,
         "Transform: reset" => {
             if s.tooling.transform.is_some() {
                 xf_set(e, s, geom::IDENTITY);
@@ -2681,6 +2750,41 @@ fn xf_begin(e: &mut Engine, s: &mut State) -> bool {
         return true;
     }
     text_commit(e, s);
+    // (the other layers' boxes, to snap to)
+    let moving = {
+        let ids = multi_ids(e, s);
+        if ids.is_empty() {
+            vec![e.painter.active_layer()]
+        } else {
+            ids
+        }
+    };
+    s.tooling.snap_boxes = e
+        .painter
+        .layers()
+        .iter()
+        .filter(|l| !moving.contains(&l.id) && l.props.visible)
+        .filter_map(|l| e.painter.layer_bounds(l.id))
+        .collect();
+    // several layers (picked together, or a group): lifted together, moved on the CPU
+    let ids = multi_ids(e, s);
+    if ids.len() > 1 {
+        let b = e.painter.transform_begin_layers(&ids);
+        if b.len() != 4 {
+            return false;
+        }
+        s.tooling.transform_layers = ids;
+        let m = s.tooling.transform.map_or(geom::IDENTITY, |x| x.m);
+        s.tooling.transform = Some(XfBox {
+            rect: [b[0], b[1], b[2], b[3]],
+            m,
+            shape: MoveShape::Plain,
+        });
+        if m != geom::IDENTITY {
+            preview_multi(e, s, m);
+        }
+        return true;
+    }
     let b = e.lift();
     if b.len() != 4 {
         // (lifted, but no picture for the GPU: put it back)
@@ -2703,6 +2807,29 @@ fn xf_show(e: &mut Engine, s: &mut State) {
         return;
     }
     text_commit(e, s);
+    // several layers: the box round all of them
+    let ids = multi_ids(e, s);
+    if ids.len() > 1 {
+        let all = ids
+            .iter()
+            .filter_map(|&id| e.painter.layer_bounds(id))
+            .reduce(|a, b| {
+                [
+                    a[0].min(b[0]),
+                    a[1].min(b[1]),
+                    a[2].max(b[2]),
+                    a[3].max(b[3]),
+                ]
+            });
+        if let Some(rect) = all {
+            s.tooling.transform = Some(XfBox {
+                rect,
+                m: geom::IDENTITY,
+                shape: MoveShape::Plain,
+            });
+        }
+        return;
+    }
     if let Some(rect) = e.painter.lift_bounds() {
         s.tooling.transform = Some(XfBox {
             rect,
@@ -2712,8 +2839,128 @@ fn xf_show(e: &mut Engine, s: &mut State) {
     }
 }
 
+/// Transform's own actions: fit to the canvas, a typed size or angle, sharp or smooth.
+pub const XF_FIT: &str = "Transform: fit to canvas";
+pub const XF_SIZE: &str = "Transform: size ";
+pub const XF_ANGLE: &str = "Transform: angle ";
+pub const XF_SHARP: &str = "Transform: sharp";
+
+/// An upright scale and turn read back from `m` (no shear): (width scale, height scale,
+/// angle in radians).
+pub fn decompose(m: Affine) -> (f32, f32, f32) {
+    let [a, b, c, d, _, _] = m;
+    let sx = a.hypot(b);
+    let ang = b.atan2(a);
+    let det = a * d - b * c;
+    let sy = if sx > 1e-6 { det / sx } else { 1.0 };
+    (sx, sy, ang)
+}
+
+/// A drag's map pulled in: moving, the box's middle onto the canvas's middle and its edges
+/// onto the canvas's and the other layers' edges; turning, onto every 15° (within 2°).
+fn snapped(s: &State, grab: Grab, m: Affine) -> Affine {
+    let Some(b) = s.tooling.transform else {
+        return m;
+    };
+    if s.tooling.shift {
+        return m;
+    }
+    let tol = 8.0 / s.view.zoom.max(0.01);
+    let b = XfBox { m, ..b };
+    match grab {
+        Grab::Move => {
+            let c = b.corners();
+            let (x0, y0) = c
+                .iter()
+                .fold((f32::MAX, f32::MAX), |a, p| (a.0.min(p.0), a.1.min(p.1)));
+            let (x1, y1) = c
+                .iter()
+                .fold((f32::MIN, f32::MIN), |a, p| (a.0.max(p.0), a.1.max(p.1)));
+            let (cw, ch) = (s.view.doc_w as f32, s.view.doc_h as f32);
+            let mid = b.point(0, 0);
+            // (what each side could meet: the canvas's edges and middle, the other boxes)
+            let mut xs = vec![0.0, cw / 2.0, cw];
+            let mut ys = vec![0.0, ch / 2.0, ch];
+            for o in &s.tooling.snap_boxes {
+                xs.extend([o[0], (o[0] + o[2]) / 2.0, o[2]]);
+                ys.extend([o[1], (o[1] + o[3]) / 2.0, o[3]]);
+            }
+            let best = |mine: [f32; 3], lines: &[f32]| -> f32 {
+                let mut d = f32::MAX;
+                for &v in &mine {
+                    for &l in lines {
+                        if (l - v).abs() < d.abs() {
+                            d = l - v;
+                        }
+                    }
+                }
+                if d.abs() <= tol { d } else { 0.0 }
+            };
+            let dx = best([x0, mid.0, x1], &xs);
+            let dy = best([y0, mid.1, y1], &ys);
+            geom::compose(geom::translate(dx, dy), m)
+        }
+        Grab::Rotate => {
+            let (_, _, a) = decompose(m);
+            let step = 15f32.to_radians();
+            let near = (a / step).round() * step;
+            let d = near - a;
+            if d.abs() <= 2f32.to_radians() {
+                let c = b.point(0, 0);
+                geom::compose(geom::rotate_about(c.0, c.1, d), m)
+            } else {
+                m
+            }
+        }
+        _ => m,
+    }
+}
+
+/// The layers a transform carries now: those picked together in the Layers panel (two or
+/// more), or the group picked there's; none: the active layer alone.
+pub fn multi_ids(e: &Engine, s: &State) -> Vec<u32> {
+    if !s.tooling.transform_layers.is_empty() {
+        return s.tooling.transform_layers.clone();
+    }
+    let picked = crate::shell::panel::picked_layers(s);
+    if picked.len() > 1 {
+        return picked;
+    }
+    if let Some(g) = s.panel.group {
+        let ids: Vec<u32> = e
+            .painter
+            .layers()
+            .iter()
+            .filter(|l| l.group() == g && !l.props.locked)
+            .map(|l| l.id)
+            .collect();
+        if !ids.is_empty() {
+            return ids;
+        }
+    }
+    Vec::new()
+}
+
+/// Several layers shown moved by `m` (the painter draws each; sharp or smooth as asked).
+fn preview_multi(e: &mut Engine, s: &State, m: Affine) {
+    e.painter.set_nearest(s.pixel.on || s.tooling.xf_nearest);
+    e.painter.transform_preview(m);
+    e.painter.set_nearest(s.pixel.on);
+}
+
 /// The transform is distorted or warped as `shape` now (the GPU shows it in pieces).
 fn xf_set_shape(e: &mut Engine, s: &mut State, shape: MoveShape) {
+    if !s.tooling.transform_layers.is_empty() {
+        // several layers: a distort is drawn by the painter; a warp is one layer's only
+        if let (MoveShape::Distort(q), Some(b)) = (shape, s.tooling.transform.as_mut()) {
+            b.shape = shape;
+            let h = geom::box_to_quad(b.rect, q);
+            e.painter.set_nearest(s.pixel.on || s.tooling.xf_nearest);
+            e.painter.transform_preview_h(h);
+            e.painter.set_nearest(s.pixel.on);
+        }
+        return;
+    }
     if let Some(f) = &mut e.float {
         f.shape = shape;
     }
@@ -2724,6 +2971,13 @@ fn xf_set_shape(e: &mut Engine, s: &mut State, shape: MoveShape) {
 
 /// The transform's map is now `m` (the GPU moves the pixels; the box follows).
 fn xf_set(e: &mut Engine, s: &mut State, m: Affine) {
+    if !s.tooling.transform_layers.is_empty() {
+        preview_multi(e, s, m);
+        if let Some(b) = &mut s.tooling.transform {
+            b.m = m;
+        }
+        return;
+    }
     e.float_move(m);
     if let Some(b) = &mut s.tooling.transform {
         b.m = m;
@@ -2735,6 +2989,23 @@ fn xf_commit(e: &mut Engine, s: &mut State) {
     let Some(b) = s.tooling.transform.take() else {
         return;
     };
+    // several layers: the painter keeps them all, one step
+    if !std::mem::take(&mut s.tooling.transform_layers).is_empty() {
+        e.painter.set_nearest(s.pixel.on || s.tooling.xf_nearest);
+        match b.shape {
+            MoveShape::Distort(q) => {
+                e.painter.transform_preview_h(geom::box_to_quad(b.rect, q));
+            }
+            _ => {
+                e.painter.transform_preview(b.m);
+            }
+        }
+        e.painter.transform_commit();
+        e.painter.set_nearest(s.pixel.on);
+        e.tools.drag = Drag::None;
+        refresh_selection(e, s);
+        return;
+    }
     if b.shape != MoveShape::Plain {
         xf_commit_shaped(e, s, b);
         return;
@@ -2790,6 +3061,11 @@ fn xf_commit_shaped(e: &mut Engine, s: &mut State, b: XfBox) {
 
 fn xf_cancel(e: &mut Engine, s: &mut State) {
     if s.tooling.transform.take().is_none() {
+        return;
+    }
+    if !std::mem::take(&mut s.tooling.transform_layers).is_empty() {
+        e.painter.transform_cancel();
+        e.tools.drag = Drag::None;
         return;
     }
     if std::mem::take(&mut e.tools.pasting) {
