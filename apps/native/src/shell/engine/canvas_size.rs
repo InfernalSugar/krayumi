@@ -20,6 +20,9 @@ pub struct Plan {
     pub scale: bool,
     pub dx: i32,
     pub dy: i32,
+    /// the whole canvas through this instead (Flip canvas, a turned crop): `scale`, `dx`
+    /// and `dy` aren't used
+    pub map: Option<brush::canvas_map::CanvasMap>,
 }
 
 /// The anchors of the 3×3 grid, row by row (0–1 across and down: which part stays put).
@@ -60,6 +63,7 @@ pub fn plan_resize(from: (u32, u32), to: (u32, u32), scale: bool, anchor: (f32, 
             scale,
             dx: 0,
             dy: 0,
+            map: None,
         };
     }
     Plan {
@@ -68,6 +72,7 @@ pub fn plan_resize(from: (u32, u32), to: (u32, u32), scale: bool, anchor: (f32, 
         scale,
         dx: ((to.0 as f32 - from.0 as f32) * anchor.0).round() as i32,
         dy: ((to.1 as f32 - from.1 as f32) * anchor.1).round() as i32,
+        map: None,
     }
 }
 
@@ -79,12 +84,17 @@ pub fn plan_crop(from: (u32, u32), r: (i32, i32, u32, u32)) -> Plan {
         scale: false,
         dx: -r.0,
         dy: -r.1,
+        map: None,
     }
 }
 
 impl Plan {
     /// How much it stretches across and down (1, 1 when not scaling).
     pub fn stretch(&self) -> (f64, f64) {
+        if let Some(m) = &self.map {
+            let k = m.stretch();
+            return (k, k);
+        }
         if self.scale {
             (
                 self.to.0 as f64 / self.from.0.max(1) as f64,
@@ -97,13 +107,18 @@ impl Plan {
 
     /// A point on the old canvas, on the new one.
     pub fn point(&self, x: f64, y: f64) -> (f64, f64) {
+        if let Some(m) = &self.map {
+            return m.point(x, y);
+        }
         let (kx, ky) = self.stretch();
         (x * kx + self.dx as f64, y * ky + self.dy as f64)
     }
 
     /// Whether it changes anything.
     pub fn changes(&self) -> bool {
-        self.from != self.to || (!self.scale && (self.dx != 0 || self.dy != 0))
+        self.map.is_some()
+            || self.from != self.to
+            || (!self.scale && (self.dx != 0 || self.dy != 0))
     }
 
     /// Why it can't be done, if it can't.
@@ -243,6 +258,7 @@ pub fn apply_action(e: &mut Engine, s: &mut State, name: &str) -> bool {
             scale: scale != 0,
             dx: dx as i32,
             dy: dy as i32,
+            map: None,
         }
     } else {
         return false;
@@ -335,10 +351,13 @@ pub fn apply(e: &mut Engine, s: &mut State, p: &Plan) -> Result<(), String> {
         .filter(|l| !l.props.text.is_empty())
         .filter_map(|l| Some((l.id, move_text(&l.props.text, p)?)))
         .collect();
-    if !e
-        .painter
-        .resize_canvas(p.to.0, p.to.1, p.dx, p.dy, p.scale, &texts)
-    {
+    let done = match &p.map {
+        Some(m) => e.painter.map_canvas(p.to.0, p.to.1, m, &texts),
+        None => e
+            .painter
+            .resize_canvas(p.to.0, p.to.1, p.dx, p.dy, p.scale, &texts),
+    };
+    if !done {
         return Err("the canvas is busy (finish the transform or adjustment first)".into());
     }
     for (d, before, after) in strokes {

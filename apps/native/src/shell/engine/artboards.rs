@@ -136,6 +136,7 @@ fn add(e: &mut Engine, s: &mut State) {
             scale: false,
             dx: 0,
             dy: 0,
+            map: None,
         };
         if let Err(why) = super::canvas_size::apply(e, s, &plan) {
             s.project.note = format!("Couldn't make room for an artboard: {why}");
@@ -157,6 +158,32 @@ pub fn moved(list: &[Artboard], p: &Plan) -> Vec<Artboard> {
     } else {
         (1.0, 1.0)
     };
+    // (a turned or mirrored canvas: each board where its corners went, upright)
+    if p.map.is_some() {
+        return list
+            .iter()
+            .map(|a| {
+                let c = [
+                    (a.x as f64, a.y as f64),
+                    ((a.x + a.w as i32) as f64, a.y as f64),
+                    (a.x as f64, (a.y + a.h as i32) as f64),
+                    ((a.x + a.w as i32) as f64, (a.y + a.h as i32) as f64),
+                ]
+                .map(|(x, y)| p.point(x, y));
+                let x0 = c.iter().map(|q| q.0).fold(f64::MAX, f64::min);
+                let y0 = c.iter().map(|q| q.1).fold(f64::MAX, f64::min);
+                let x1 = c.iter().map(|q| q.0).fold(f64::MIN, f64::max);
+                let y1 = c.iter().map(|q| q.1).fold(f64::MIN, f64::max);
+                Artboard {
+                    name: a.name.clone(),
+                    x: x0.round() as i32,
+                    y: y0.round() as i32,
+                    w: ((x1 - x0).round() as u32).max(1),
+                    h: ((y1 - y0).round() as u32).max(1),
+                }
+            })
+            .collect();
+    }
     list.iter()
         .map(|a| Artboard {
             name: a.name.clone(),
@@ -290,6 +317,7 @@ mod tests {
             scale: true,
             dx: 0,
             dy: 0,
+            map: None,
         };
         let m = moved(&list, &p);
         assert_eq!((m[1].x, m[1].w, m[1].h), (328, 200, 400));
@@ -299,6 +327,7 @@ mod tests {
             scale: false,
             dx: 36,
             dy: 0,
+            map: None,
         };
         assert_eq!(moved(&list, &p)[0].x, 36);
         assert_eq!(list[1].on_canvas(200, 100), Some((164, 0, 36, 100)));

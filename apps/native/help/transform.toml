@@ -222,3 +222,50 @@ keywords = [
   "bigger",
   "sharp",
 ]
+
+[[feature]]
+id = "canvas.crop-frame"
+title = "Crop on the canvas, and Flip canvas"
+area = "transform"
+summary = "Crop with a frame right on the canvas: drag, size and turn it, keep a shape, and resample if you like. Flip canvas mirrors every layer and frame left to right or top to bottom."
+where = [
+  "key:crop",
+  "window:Canvas size",
+]
+about = [
+  "Shift+C (or Crop on the canvas… in File › Canvas size…) puts a frame over the drawing. Drag inside it to move it, its edges and corners to size it, and the round handle above it to turn it; it snaps to the canvas's middle and, upright, to its edges, and turning pulls it to every 15°. Its bar has the angle to type, the shape (free, the canvas's own, square, 4:3, 16:9, 3:2), Resample (a pixel size for the new canvas: what's inside is stretched to it) and Crop / Cancel. Enter crops, Escape puts the frame away.",
+  "Cropping changes every frame of every layer, the masks, the editable strokes, the guides, the cameras, the text and the shapes together, as one undo step.",
+  "Flip horizontally and Flip vertically (File › Canvas size…) mirror the whole drawing the same way: every layer, every frame, the guides and the cameras, as one undo step. Text stays readable: its box moves, its letters aren't mirrored.",
+]
+how = [
+  "Press Shift+C.",
+  "Drag the frame's edges to what you want to keep, and the round handle to turn it.",
+  "Pick a shape in its bar if you want one, or type an angle.",
+  "Press Crop (or Enter).",
+  "To mirror everything, open File › Canvas size… and press Flip horizontally or Flip vertically.",
+]
+uses = [
+  "Straightening a scan or a photo you painted over.",
+  "Framing a drawing for a post in a fixed shape.",
+  "Checking a drawing's balance by mirroring it for real (View's mirror only flips the view).",
+]
+notes = [
+  "A turned crop smooths the pixels a little (they no longer sit on the grid); a crop that isn't turned keeps them exactly.",
+]
+tips = [
+  "Mirror the view (View) to check, Flip canvas to keep it.",
+]
+demo = "crop-frame"
+practice = "Put the crop frame up with Shift+C, turn it a little and crop."
+related = [
+  "canvas.size",
+  "canvas.crop",
+]
+keywords = [
+  "crop",
+  "straighten",
+  "rotate canvas",
+  "flip canvas",
+  "mirror canvas",
+  "aspect ratio",
+]

@@ -2952,6 +2952,7 @@ fn shape_layers_follow_the_canvas_size() {
         scale: false,
         dx: 100,
         dy: 50,
+        map: None,
     };
     apply(&mut e, &mut s, &plan).unwrap();
     let l = e.painter.layers().iter().find(|l| l.id == id).unwrap();

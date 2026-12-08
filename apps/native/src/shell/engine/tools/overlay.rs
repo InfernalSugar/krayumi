@@ -788,6 +788,7 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
     }
 
     shape_bar(f, card, s);
+    crop_frame(f, card, s);
     selection_menu(f, card, s);
     keys(f, s);
     transform_follows_the_tool(s);
@@ -953,6 +954,17 @@ fn keys(f: &mut Frame, s: &mut State) {
     // Ctrl+Shift+C: the whole picture onto the system's clipboard (before Ctrl+C takes it)
     if f.take_ctrl_shift_key("c") {
         push(s, super::COPY_CANVAS);
+    }
+    // the crop frame: Enter crops, Escape puts it away; Shift+C puts one up
+    if s.tooling.crop.is_some() {
+        if f.take_key("Return", false) || f.take_key("KP_Enter", false) {
+            push(s, crate::shell::engine::crop::APPLY);
+        }
+        if f.take_key("Escape", false) {
+            push(s, crate::shell::engine::crop::CANCEL);
+        }
+    } else if f.take_shift_key("c") {
+        push(s, crate::shell::engine::crop::START);
     }
     // Ctrl+Shift+D: the last selection back (before Ctrl+D takes it as Deselect)
     if f.take_ctrl_shift_key("d") {
@@ -2465,6 +2477,199 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
             s.actions.push(Action::Other((*action).to_string()));
         }
         bx += bw + 4.0;
+    }
+}
+
+/// The crop frame over the canvas, while it's up: the page outside it shaded, its edges,
+/// thirds, corner handles and the turn handle; and its bar at the top of the canvas.
+fn crop_frame(f: &mut Frame, card: Rect, s: &mut State) {
+    use crate::shell::engine::crop::{self, ASPECTS};
+    let Some(fr) = s.tooling.crop.clone() else {
+        return;
+    };
+    let t = f.theme();
+    let inner = card.inset(12.0);
+    let v = s.view;
+    let to = |p: (f32, f32)| v.to_screen(inner, p.0, p.1);
+    let c = fr.corners().map(to);
+    // the page outside: shaded (four bands round the frame's box, then its own edges)
+    let shade = [0.09, 0.09, 0.1, 0.45];
+    let (x0, y0) = c
+        .iter()
+        .fold((f32::MAX, f32::MAX), |a, p| (a.0.min(p.0), a.1.min(p.1)));
+    let (x1, y1) = c
+        .iter()
+        .fold((f32::MIN, f32::MIN), |a, p| (a.0.max(p.0), a.1.max(p.1)));
+    for r in [
+        Rect::new(card.x, card.y, card.w, (y0 - card.y).max(0.0)),
+        Rect::new(card.x, y1, card.w, (card.bottom() - y1).max(0.0)),
+        Rect::new(card.x, y0, (x0 - card.x).max(0.0), y1 - y0),
+        Rect::new(x1, y0, (card.right() - x1).max(0.0), y1 - y0),
+    ] {
+        if r.w > 0.0 && r.h > 0.0 {
+            f.put(Quad::rect(r.x, r.y, r.w, r.h, shade));
+        }
+    }
+    let white = [1.0, 1.0, 1.0, 0.95];
+    // (dark with a light core: it shows on paper and on paint alike)
+    for k in 0..4 {
+        f.put(Quad::segment(c[k], c[(k + 1) % 4], 4.0, t.ink));
+        f.put(Quad::segment(c[k], c[(k + 1) % 4], 1.5, white));
+    }
+    // thirds
+    let lerp =
+        |a: (f32, f32), b: (f32, f32), u: f32| (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u);
+    for u in [1.0 / 3.0, 2.0 / 3.0] {
+        f.put(Quad::segment(
+            lerp(c[0], c[1], u),
+            lerp(c[3], c[2], u),
+            1.0,
+            [1.0, 1.0, 1.0, 0.5],
+        ));
+        f.put(Quad::segment(
+            lerp(c[0], c[3], u),
+            lerp(c[1], c[2], u),
+            1.0,
+            [1.0, 1.0, 1.0, 0.5],
+        ));
+    }
+    for p in c.iter().chain(
+        [
+            lerp(c[0], c[1], 0.5),
+            lerp(c[1], c[2], 0.5),
+            lerp(c[2], c[3], 0.5),
+            lerp(c[3], c[0], 0.5),
+        ]
+        .iter(),
+    ) {
+        f.put(
+            Quad::rect(p.0 - 6.0, p.1 - 6.0, 12.0, 12.0, white)
+                .radius(3.0)
+                .border(1.5, t.coral),
+        );
+    }
+    let th = to(fr.turn_handle(v.zoom));
+    f.put(Quad::segment(lerp(c[0], c[1], 0.5), th, 1.5, t.ink));
+    f.put(
+        Quad::rect(th.0 - 8.0, th.1 - 8.0, 16.0, 16.0, t.coral)
+            .radius(8.0)
+            .border(2.0, white),
+    );
+    // the bar
+    let h = 44.0;
+    let (ow, oh) = fr.out_size();
+    let mut bar_w = 0.0f32;
+    let title = f.lay_out("Crop", &Style::body(13.0, subtle()).weight(700), None);
+    bar_w += 16.0 + title.width + 12.0;
+    let shape_label = format!("Shape: {}", ASPECTS.get(fr.aspect).map_or("Free", |a| a.0));
+    let resample_label = if fr.resample.is_some() {
+        "Resample: on"
+    } else {
+        "Resample: off"
+    };
+    let size_label = format!("{ow} × {oh}");
+    let labels = [shape_label.as_str(), resample_label, "Crop", "Cancel"];
+    let widths: Vec<f32> = labels
+        .iter()
+        .map(|l| crate::shell::kit::pill_width(f, l) - 8.0)
+        .collect();
+    let size_l = f.lay_out(&size_label, &Style::body(13.0, t.ink).weight(600), None);
+    let field_w = 64.0;
+    bar_w += 70.0
+        + field_w
+        + 12.0
+        + widths.iter().sum::<f32>()
+        + 4.0 * 4.0
+        + size_l.width.max(2.0 * field_w + 20.0)
+        + 16.0;
+    let r = Rect::new(card.x + (card.w - bar_w) / 2.0, card.y + 14.0, bar_w, h);
+    s.canvas_ui.push(r);
+    f.put(
+        Quad::rect(r.x, r.y + 4.0, r.w, r.h, [0.09, 0.09, 0.1, 0.12])
+            .radius(h / 2.0)
+            .shadow(10.0),
+    );
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(h / 2.0));
+    f.put_text(&title, r.x + 16.0, r.y + (h - title.height) / 2.0);
+    let mut x = r.x + 16.0 + title.width + 12.0;
+    // the angle, typed
+    let al = f.lay_out("Angle", &Style::body(13.0, subtle()).weight(600), None);
+    f.put_text(&al, x, r.y + (h - al.height) / 2.0);
+    x += 70.0 - 20.0;
+    let mut typed = fr.typed.clone();
+    let name = "canvas/crop/angle";
+    if !f.has_focus(name) {
+        typed[0] = format!("{:.1}°", fr.angle);
+    }
+    let mut angle_changed = false;
+    f.row_in(Rect::new(x, r.y + 4.0, field_w, 36.0), 0.0, |f| {
+        angle_changed = f.text_field(name, &mut typed[0], "0", field_w).changed;
+    });
+    if angle_changed && let Ok(a) = typed[0].trim().trim_end_matches('°').trim().parse::<f32>() {
+        s.actions.push(Action::Other(format!("{}{a}", crop::ANGLE)));
+    }
+    x += field_w + 12.0;
+    // the shape (a click: the next one), Resample and its size
+    let mut bx = x;
+    let pill = |f: &mut Frame, i: usize, bx: &mut f32, kind: Kind| -> bool {
+        let b = Rect::new(*bx, r.y + 6.0, widths[i], 32.0);
+        *bx += widths[i] + 4.0;
+        crate::shell::kit::pill(f, &format!("canvas/crop/{i}"), b, labels[i], kind, true)
+    };
+    if pill(f, 0, &mut bx, Kind::Ghost) {
+        s.actions.push(Action::Other(format!(
+            "{}{}",
+            crop::ASPECT,
+            (fr.aspect + 1) % ASPECTS.len()
+        )));
+    }
+    if pill(
+        f,
+        1,
+        &mut bx,
+        if fr.resample.is_some() {
+            Kind::Primary
+        } else {
+            Kind::Ghost
+        },
+    ) {
+        s.actions.push(Action::Other(if fr.resample.is_some() {
+            crop::RESAMPLE.to_string()
+        } else {
+            format!("{} {ow} {oh}", crop::RESAMPLE)
+        }));
+    }
+    if fr.resample.is_some() {
+        // the new canvas's pixels, typed
+        for (k, val) in [(1usize, ow), (2, oh)] {
+            let name = format!("canvas/crop/size/{k}");
+            if !f.has_focus(&name) {
+                typed[k] = val.to_string();
+            }
+            let mut ch = false;
+            f.row_in(Rect::new(bx, r.y + 4.0, field_w, 36.0), 0.0, |f| {
+                ch = f.text_field(&name, &mut typed[k], "", field_w).changed;
+            });
+            bx += field_w + if k == 1 { 20.0 } else { 4.0 };
+            if ch {
+                let w: u32 = typed[1].trim().parse().unwrap_or(ow);
+                let hh: u32 = typed[2].trim().parse().unwrap_or(oh);
+                s.actions
+                    .push(Action::Other(format!("{} {w} {hh}", crop::RESAMPLE)));
+            }
+        }
+    } else {
+        f.put_text(&size_l, bx, r.y + (h - size_l.height) / 2.0);
+        bx += size_l.width.max(2.0 * field_w + 20.0) + 4.0;
+    }
+    if pill(f, 2, &mut bx, Kind::Primary) {
+        s.actions.push(Action::Other(crop::APPLY.into()));
+    }
+    if pill(f, 3, &mut bx, Kind::Ghost) {
+        s.actions.push(Action::Other(crop::CANCEL.into()));
+    }
+    if let Some(fr) = s.tooling.crop.as_mut() {
+        fr.typed = typed;
     }
 }
 

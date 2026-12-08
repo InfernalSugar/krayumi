@@ -21,6 +21,7 @@ use hokusai::tile::empty_tile;
 use hokusai::{Brush, BrushSetting, BrushState, TILE_SIZE, TilePixels, TiledSurface};
 
 pub mod adjust;
+pub mod canvas_map;
 mod clone;
 pub mod colorize;
 pub mod fill;

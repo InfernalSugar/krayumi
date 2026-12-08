@@ -29,6 +29,7 @@ pub mod coach;
 pub mod colorize;
 pub mod colours;
 pub mod comps;
+pub mod crop;
 pub mod export;
 pub mod files;
 pub mod fill;
@@ -833,6 +834,11 @@ impl Engine {
         // a sketchbook: the card's picture is its view; framing drags a frame; tools that
         // need edges aren't there yet
         let mut p = p;
+        // the crop frame, while it's up: presses move, size and turn it
+        if s.tooling.crop.is_some() {
+            crop::pointer(s, phase, (p.x, p.y));
+            return;
+        }
         if self.sketch.is_some() {
             if s.sketch.framing {
                 sketch::frame_pointer(self, s, phase, p.x, p.y);
@@ -1164,6 +1170,7 @@ impl Engine {
                     adjusted
                         || matches!(a, Action::Other(n) if crate::shell::palettes::apply(s, n))
                         || files::apply(self, s, a)
+                        || matches!(a, Action::Other(n) if crop::apply(self, s, n))
                         || matches!(a, Action::Other(n) if canvas_size::apply_action(self, s, n))
                         || matches!(a, Action::Other(n) if redraw::apply_action(self, s, n))
                         || matches!(a, Action::Other(n) if align::apply(self, s, n))
