@@ -25,7 +25,7 @@ on:
         type: boolean
         default: true
       whats_new:
-        description: Only if there's no notes file - what's new (apps/native/release-notes/<version>.md is what's shown)
+        description: Only if there's no notes file - what's new (docs/releases/native-<version>.md is what's shown)
         default: ''
 
 permissions:
@@ -74,14 +74,14 @@ jobs:
           echo "TAG=$tag" >> "$GITHUB_ENV"
           # what's new: the version's notes file (## headings, - bullets: the app's pop-up
           # shows them, scrolling), else the typed text; one of them is needed
-          if gh api "repos/$GH_REPO/contents/apps/native/release-notes/$version.md?ref=$sha" --jq .content \
+          if gh api "repos/$GH_REPO/contents/docs/releases/native-$version.md?ref=$sha" --jq .content \
               2>/dev/null | base64 -d > whats_new.md && [ -s whats_new.md ]; then
-            echo "What's new from apps/native/release-notes/$version.md"
+            echo "What's new from docs/releases/native-$version.md"
           elif [ -n "${{ inputs.whats_new }}" ]; then
             printf '%s\n' "${{ inputs.whats_new }}" > whats_new.md
-            echo "::warning::No apps/native/release-notes/$version.md: the typed text is shown"
+            echo "::warning::No docs/releases/native-$version.md: the typed text is shown"
           else
-            echo "::error::Write apps/native/release-notes/$version.md (what's new, in full) first"
+            echo "::error::Write docs/releases/native-$version.md (what's new, in full) first"
             exit 1
           fi
           mkdir out

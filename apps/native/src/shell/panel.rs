@@ -3783,7 +3783,7 @@ mod tests {
         let Some(mut h) = harness(Workspace::Draw) else {
             return;
         };
-        let notes = include_str!("../../release-notes/0.1.0-beta.9.md");
+        let notes = include_str!("../../../../docs/releases/native-0.1.0-beta.9.md");
         assert!(notes.lines().filter(|l| l.starts_with("## ")).count() >= 5);
         h.s.update.now = crate::update::Stage::Offered(crate::update::Offer {
             version: "0.1.0-beta.9".into(),
