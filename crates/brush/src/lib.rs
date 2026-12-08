@@ -8550,6 +8550,49 @@ impl Painter {
     }
 
     /// Tiles at full canvas size (straight-alpha sRGB RGBA8).
+    /// A layer's own pixels in the box `x0..x1` × `y0..y1` (canvas pixels, row by row,
+    /// straight-alpha sRGB RGBA8 as [`Painter::layer_rgba`]); outside the canvas reads 0.
+    /// Only the tiles under the box are read: a part of a big canvas, never all of it.
+    pub fn layer_rgba_box(&self, id: u32, x0: i32, y0: i32, x1: i32, y1: i32) -> Vec<u8> {
+        let (bw, bh) = ((x1 - x0).max(0) as usize, (y1 - y0).max(0) as usize);
+        let mut out = vec![0u8; bw * bh * 4];
+        let Some(l) = self.layers.iter().find(|l| l.id == id) else {
+            return out;
+        };
+        let tiles = &l.colour().tiles;
+        let ts = TILE_SIZE as i32;
+        let (cx0, cy0) = (x0.max(0), y0.max(0));
+        let (cx1, cy1) = (x1.min(self.width as i32), y1.min(self.height as i32));
+        if cx0 >= cx1 || cy0 >= cy1 {
+            return out;
+        }
+        for ty in cy0.div_euclid(ts)..=(cy1 - 1).div_euclid(ts) {
+            for tx in cx0.div_euclid(ts)..=(cx1 - 1).div_euclid(ts) {
+                let Some(tile) = tiles.get(&(tx, ty)) else {
+                    continue;
+                };
+                let (ya, yb) = ((ty * ts).max(cy0), ((ty + 1) * ts).min(cy1));
+                let (xa, xb) = ((tx * ts).max(cx0), ((tx + 1) * ts).min(cx1));
+                for y in ya..yb {
+                    let row = &tile[(y - ty * ts) as usize];
+                    for x in xa..xb {
+                        let p = row[(x - tx * ts) as usize];
+                        if p[3] == 0 {
+                            continue;
+                        }
+                        let (c, a) = unpremul_srgb(p);
+                        let i = (((y - y0) as usize) * bw + (x - x0) as usize) * 4;
+                        out[i] = (c[0] * 255.0).round() as u8;
+                        out[i + 1] = (c[1] * 255.0).round() as u8;
+                        out[i + 2] = (c[2] * 255.0).round() as u8;
+                        out[i + 3] = (a * 255.0).round() as u8;
+                    }
+                }
+            }
+        }
+        out
+    }
+
     fn tiles_rgba(&self, tiles: &TileMap) -> Vec<u8> {
         let (w, h) = (self.width as i64, self.height as i64);
         let ts = TILE_SIZE as i64;

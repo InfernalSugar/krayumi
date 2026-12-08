@@ -20,8 +20,6 @@ use crate::state::State;
 
 /// How close a tap must come (screen px, past a stroke's half width).
 const SEL_TOL: f32 = 6.0;
-/// A drag's redraw slower than this (ms): its strokes are lifted.
-const LIFT_AFTER_MS: f64 = 12.0;
 /// A drag of this many strokes lifts them at once.
 const LIFT_COUNT: usize = 200;
 
@@ -139,6 +137,10 @@ pub struct LineTool {
     /// last was drawn and how long it took
     reshape_wait: Option<(u32, String, g_shape::EditShape, Back)>,
     pub(crate) reshape_last: Option<(Instant, std::time::Duration)>,
+    /// Edit Shape moving or turning the whole shape: the map from where it was when the
+    /// drag began (a slow brush's strokes then slide as pixels instead of being drawn again
+    /// at every move). None: a handle reshapes it.
+    pub(crate) reshape_m: Option<g::Affine>,
     /// the shape being edited: the pen as its stroke went, so it's drawn again with the
     /// stroke's own pressure, lean and pace
     pub shape_pen: Option<g_shape::Along>,
@@ -483,7 +485,7 @@ fn reshape_now(e: &mut Engine, layer: u32, id: &str, shape: &g_shape::EditShape,
                 next.push(b);
             }
         }
-        preview(e, layer, next, None);
+        reshape_preview(e, layer, id, next);
         return;
     }
     // (made flat, or no 3D form: a 3D form's extra strokes go; its first, `<id>.3d`, as
@@ -550,7 +552,25 @@ fn reshape_now(e: &mut Engine, layer: u32, id: &str, shape: &g_shape::EditShape,
             keep
         });
     }
-    preview(e, layer, next, None);
+    reshape_preview(e, layer, id, next);
+}
+
+/// Edit Shape's `next` shown live: moved or turned whole ([`LineTool::reshape_m`]), stroke
+/// `id` and its 3D back are taken along as pixels if drawing them is slow (a heavy brush
+/// drawn again at every move would hold the window up).
+fn reshape_preview(e: &mut Engine, layer: u32, id: &str, next: Vec<LineStroke>) {
+    let m = e.tools.lines.reshape_m;
+    match (m, e.tools.lines.live.as_ref().map(|l| l.before.clone())) {
+        (Some(m), Some(from)) => {
+            let ids: HashSet<String> = from
+                .iter()
+                .filter(|x| x.id == id || is_back_of(&x.id, id))
+                .map(|x| x.id.clone())
+                .collect();
+            preview(e, layer, next, Some((&ids, m, &from)));
+        }
+        _ => preview(e, layer, next, None),
+    }
 }
 
 /// Edit Shape: the reshaped stroke kept, one undo step.
@@ -773,6 +793,11 @@ pub fn follow_transform(e: &mut Engine, layer: u32, m: g::Affine, follow: &HashS
     }
 }
 
+/// Where a stroke paints: its points' box grown by the brush's reach (document px).
+pub(crate) fn stroke_box(s: &LineStroke) -> g::Box4 {
+    g::bounds(s)
+}
+
 /// A drawing's editable strokes, as they are now.
 pub(crate) fn strokes_of_drawing(e: &mut Engine, d: u32) -> Vec<LineStroke> {
     if let Some(l) = e.lines.store.get(&d) {
@@ -927,7 +952,7 @@ fn preview(
         l.shown = next;
     }
     if let Some((ids, m, from)) = lift
-        && t0.elapsed().as_secs_f64() * 1e3 > LIFT_AFTER_MS
+        && t0.elapsed() > e.slide_after
     {
         lift_strokes(e, layer, ids, m, from);
     }
@@ -1110,6 +1135,7 @@ fn finish(e: &mut Engine) {
         reshape_now(e, layer, &id, &shape, &back);
     }
     e.tools.lines.reshape_last = None;
+    e.tools.lines.reshape_m = None;
     let Some(live) = e.tools.lines.live.take() else {
         return;
     };
@@ -1139,6 +1165,7 @@ pub fn cancel(e: &mut Engine, s: &mut State) {
     e.tools.lines.drag = None;
     e.tools.lines.reshape_wait = None;
     e.tools.lines.reshape_last = None;
+    e.tools.lines.reshape_m = None;
     s.tooling.line_marquee = None;
     e.tools.lines.pending = None;
     if e.tools.lines.live.take().is_some_and(|l| l.lifted) {
