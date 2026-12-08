@@ -110,6 +110,11 @@ const ACTION_LOOKS: &[(&str, &str, &str)] = &[
         "M7 18c-3-1-4-4-3-7 2-5 10-7 14-4 3 2 2 6-2 8-3 1-6 1-7 0 M7 18l-1 3",
     ),
     (
+        "copy-canvas",
+        "Copy canvas",
+        "M8 8h12v12H8Z M4 16V4h12 M11 16l3-3 2 2 2-2",
+    ),
+    (
         "reselect",
         "Reselect",
         "M4 4h4 M16 4h4v4 M20 16v4h-4 M8 20H4v-4 M15 9a4 4 0 1 0 1 4 M16 6v4h-4",

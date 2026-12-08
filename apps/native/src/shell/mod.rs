@@ -800,6 +800,20 @@ pub fn render_png(
 }
 
 /// Straight RGBA8 as a PNG file.
+/// Straight RGBA8 as PNG bytes (for the system's clipboard).
+pub fn png_bytes(rgba: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, w, h);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        // (quick: the clipboard's copy, not a file to keep)
+        enc.set_compression(png::Compression::Fast);
+        enc.write_header().ok()?.write_image_data(rgba).ok()?;
+    }
+    Some(out)
+}
+
 fn save_png(path: &str, rgba: &[u8], w: u32, h: u32) -> Result<(), Box<dyn std::error::Error>> {
     let file = std::io::BufWriter::new(std::fs::File::create(path)?);
     let mut enc = png::Encoder::new(file, w, h);
@@ -3034,6 +3048,12 @@ fn run_window_once(
         }
         if let Some(text) = s.copy_text.take() {
             win.set_clipboard(&text);
+        }
+        // a picture copied: on the system's clipboard too, as a PNG (other apps paste it)
+        if let Some((rgba, w, h)) = s.copy_picture.take()
+            && let Some(png) = png_bytes(&rgba, w, h)
+        {
+            win.set_clipboard_picture(&rgba, w, h, png);
         }
         // the start-up logo: loaded once the engine is made (a project to reopen opened)
         // and the start page's lists are read

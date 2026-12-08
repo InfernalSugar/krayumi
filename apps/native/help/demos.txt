@@ -993,3 +993,15 @@ colour #16161A
 stroke 500 30,160 320,160
 wait 1400
 end
+
+demo copy-out
+tool Brush
+colour #E8492F
+size 14
+say Copy, or Copy canvas, and paste it into any app…
+stroke 900 40,160 120,60 200,150 300,50
+wait 300
+say …with its transparency kept
+act Copy canvas
+wait 1400
+end

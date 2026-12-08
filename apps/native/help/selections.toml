@@ -600,3 +600,43 @@ keywords = [
   "lost selection",
   "ctrl+shift+d",
 ]
+
+[[feature]]
+id = "sel.copy-out"
+title = "Copy a picture into other apps"
+area = "selections"
+summary = "Copy (Ctrl+C) also puts what you copied on your computer's clipboard as a picture, and Copy canvas (Ctrl+Shift+C) puts the whole picture there, so you can paste them into other apps with their transparency."
+where = [
+  "key:copy-canvas",
+]
+about = [
+  "When you copy a selection (or a whole layer, with nothing selected), Krayumi keeps it for pasting back in Krayumi and also hands it to your computer's clipboard as a PNG picture. Paste it into GIMP, Photoshop, a browser, a chat or a document: the parts that were see-through stay see-through.",
+  "Copy canvas copies everything you see on the canvas on this frame, every visible layer together, onto a transparent background (no paper).",
+]
+how = [
+  "Select what you want, or select nothing to take the whole layer, and press Ctrl+C.",
+  "Or press Ctrl+Shift+C to copy the whole picture.",
+  "Switch to the other app and paste (Ctrl+V).",
+]
+uses = [
+  "Sending a quick sketch in a chat.",
+  "Bringing a character into another painting or a document.",
+]
+notes = [
+  "Some apps don't keep transparency when they paste; they show the see-through parts as white or black.",
+]
+tips = [
+  "Copy canvas can go on the quick ring like any shortcut.",
+]
+demo = "copy-out"
+practice = "Copy your picture with Ctrl+Shift+C (Copy canvas), then paste it into another app."
+related = [
+  "sel.clipboard",
+]
+keywords = [
+  "copy to clipboard",
+  "paste into",
+  "copy canvas",
+  "png",
+  "share",
+]
