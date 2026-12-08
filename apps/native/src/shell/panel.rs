@@ -3776,6 +3776,46 @@ mod tests {
         );
     }
 
+    /// The update pop-up shows a release's notes in full (the real notes files): headings
+    /// and bullets laid out, longer than the card, and the wheel scrolls them.
+    #[test]
+    fn the_update_card_scrolls_the_full_release_notes() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let notes = include_str!("../../release-notes/0.1.0-beta.9.md");
+        assert!(notes.lines().filter(|l| l.starts_with("## ")).count() >= 5);
+        h.s.update.now = crate::update::Stage::Offered(crate::update::Offer {
+            version: "0.1.0-beta.9".into(),
+            notes: notes.into(),
+            package: None,
+        });
+        h.s.update.hidden = false;
+        let win = Rect::new(0.0, 0.0, W, H);
+        let card = |h: &mut Harness| {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| crate::shell::update_ui::card(f, win, s));
+        };
+        for _ in 0..3 {
+            card(&mut h);
+        }
+        h.save("update-notes-top");
+        // the notes are taller than their room: there's something to scroll to
+        let content = h.ui.kept("update/notes/height").unwrap_or(0.0);
+        assert!(content > 700.0 && content < 9000.0, "{content}");
+        h.ui.smooth_scroll = false;
+        // the wheel over the notes scrolls them
+        let (cx, cy) = (W / 2.0, H / 2.0);
+        h.ui.pointer_moved(cx, cy);
+        h.ui.scrolled(600.0);
+        for _ in 0..3 {
+            card(&mut h);
+        }
+        h.save("update-notes-scrolled");
+        let off = h.ui.kept("update/notes/scroll").unwrap_or(0.0);
+        assert!(off > 100.0, "scrolled: {off}");
+    }
+
     /// The panel alone in a 1440 × 900 window, driven with simulated input.
     struct Harness {
         r: Renderer2d,
