@@ -392,6 +392,8 @@ impl CanvasPort for FakeCanvas {
         }
         let id = self.next_group;
         self.next_group += 1;
+        // (inside the group the layer's in: groups nest)
+        let parent = self.layer(layer).group;
         self.group_list.push(PortGroup {
             id,
             settings: GroupSettings {
@@ -399,10 +401,17 @@ impl CanvasPort for FakeCanvas {
                 visible: true,
                 opacity: 1.0,
                 blend: None,
+                parent: None,
             },
+            parent,
         });
         self.layer(layer).group = id;
         id
+    }
+    fn set_group_parent(&mut self, id: u32, parent: u32) {
+        if let Some(g) = self.group_list.iter_mut().find(|g| g.id == id) {
+            g.parent = parent;
+        }
     }
     fn set_group(&mut self, id: u32, s: &GroupSettings) {
         if let Some(g) = self.group_list.iter_mut().find(|g| g.id == id) {
@@ -413,12 +422,23 @@ impl CanvasPort for FakeCanvas {
         if self.busy {
             return false;
         }
+        // its layers and groups go to the group it was in
+        let parent = self
+            .group_list
+            .iter()
+            .find(|g| g.id == id)
+            .map_or(0, |g| g.parent);
         for l in &mut self.layer_list {
             if l.group == id {
-                l.group = 0;
+                l.group = parent;
             }
         }
         self.group_list.retain(|g| g.id != id);
+        for g in &mut self.group_list {
+            if g.parent == id {
+                g.parent = parent;
+            }
+        }
         true
     }
     /// (the upper layer's tiles over the lower's)

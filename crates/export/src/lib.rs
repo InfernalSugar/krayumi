@@ -612,7 +612,7 @@ pub fn png_dpi_of(bytes: &[u8]) -> Option<f64> {
         .read_info()
         .ok()?;
     let d = r.info().pixel_dims?;
-    (d.unit == png::Unit::Meter && d.xppu > 0).then(|| d.xppu as f64 * 0.0254)
+    (d.unit == png::Unit::Meter && d.xppu > 0).then_some(d.xppu as f64 * 0.0254)
 }
 
 fn tag_png<W: Write>(enc: &mut png::Encoder<'_, W>, meta: &[(String, String)], space: Space) {

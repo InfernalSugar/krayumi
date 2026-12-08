@@ -173,6 +173,7 @@ fn lets_groups_change_only_with_their_owners_leave_and_layers_join_only_if_drawa
         visible: true,
         opacity: 0.5,
         blend: None,
+        parent: None,
     };
     let place = |to, gid: &str| Edit::Place {
         lid: lb.into(),
@@ -410,6 +411,7 @@ fn shares_groups_and_groups_and_merges_others_layers_with_their_leave() {
                 visible: true,
                 opacity: 0.8,
                 blend: None,
+                parent: None,
             },
         );
         hc.paint(hc.by_name("Sky").id, 0, 0, 10);
@@ -462,6 +464,7 @@ fn shares_groups_and_groups_and_merges_others_layers_with_their_leave() {
             visible: true,
             opacity: 0.3,
             blend: None,
+            parent: None,
         },
     );
     s.with(B, |t, c| t.local_changed(c));
@@ -2026,4 +2029,104 @@ fn shares_motion_keys_by_shared_layer_keeping_unshared_ones() {
     );
     assert_eq!(got[&2], local.motion[&2]);
     assert_eq!(back(None), local.motion);
+}
+
+/// Groups inside groups: shared as they are (an outer group holding only a group too),
+/// made inside one another live, and an inner group's ungrouping leaves its layers and
+/// groups in the one it was in, for everyone.
+#[test]
+fn nested_groups_are_shared_nested() {
+    let mut s = hosted(&["Sky", "Hills"], |hc| {
+        // Land holds only Forest, which holds the Hills
+        let hills = hc.by_name("Hills").id;
+        let land = hc.add_group(hills);
+        let forest = hc.add_group(hills);
+        assert_eq!(hc.group_list[1].parent, land);
+        for (id, name) in [(land, "Land"), (forest, "Forest")] {
+            hc.set_group_settings(
+                id,
+                GroupSettings {
+                    name: name.into(),
+                    visible: true,
+                    opacity: 1.0,
+                    blend: None,
+                    parent: None,
+                },
+            );
+        }
+        hc.paint(hc.by_name("Sky").id, 0, 0, 10);
+    });
+    join(&mut s, B, "Bo", FakeCanvas::new(&["Layer 1"]));
+    fn group(c: &FakeCanvas, name: &str) -> krayumi_together::PortGroup {
+        c.group_list
+            .iter()
+            .find(|g| g.settings.name == name)
+            .unwrap_or_else(|| panic!("no {name}: {:?}", c.group_list))
+            .clone()
+    }
+    let (land, forest) = (group(s.c(B), "Land"), group(s.c(B), "Forest"));
+    assert_eq!(forest.parent, land.id, "Forest inside Land, for Bo too");
+    assert_eq!(land.parent, 0);
+    assert_eq!(s.c(B).by_name("Hills").group, forest.id);
+
+    // Ana makes a group round the Hills inside Forest: Bo has it inside Forest too
+    let hills = s.c(A).by_name("Hills").id;
+    assert_eq!(s.with(A, |t, c| t.add_group(c, hills)), Some(vec![]));
+    s.with(A, |t, c| t.local_changed(c));
+    s.settle();
+    let a_forest = group(s.c(A), "Forest").id;
+    let grove_a = s.c(A).by_name("Hills").group;
+    assert_ne!(grove_a, a_forest);
+    assert_eq!(
+        s.c(A)
+            .group_list
+            .iter()
+            .find(|g| g.id == grove_a)
+            .unwrap()
+            .parent,
+        a_forest
+    );
+    let grove_b = s.c(B).by_name("Hills").group;
+    assert_ne!(grove_b, forest.id, "Bo's Hills in the new group");
+    assert_eq!(
+        s.c(B)
+            .group_list
+            .iter()
+            .find(|g| g.id == grove_b)
+            .unwrap()
+            .parent,
+        forest.id,
+        "inside Forest for Bo"
+    );
+
+    // Ana ungroups Forest: the new group is in Land then, for both
+    assert_eq!(s.with(A, |t, c| t.ungroup(c, a_forest)), Some(vec![]));
+    s.with(A, |t, c| t.local_changed(c));
+    s.settle();
+    assert!(
+        s.c(B)
+            .group_list
+            .iter()
+            .all(|g| g.settings.name != "Forest")
+    );
+    let land_b = group(s.c(B), "Land").id;
+    assert_eq!(
+        s.c(B)
+            .group_list
+            .iter()
+            .find(|g| g.id == grove_b)
+            .unwrap()
+            .parent,
+        land_b
+    );
+    let land_a = group(s.c(A), "Land").id;
+    assert_eq!(
+        s.c(A)
+            .group_list
+            .iter()
+            .find(|g| g.id == grove_a)
+            .unwrap()
+            .parent,
+        land_a
+    );
 }

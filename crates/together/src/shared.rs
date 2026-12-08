@@ -39,6 +39,8 @@ pub struct SharedGroup {
     pub opacity: f64,
     /// a blend mode of its own (none: pass-through)
     pub blend: Option<String>,
+    /// the group it's in (None: none): groups nest, and a layer is in the innermost
+    pub parent: Option<String>,
 }
 
 /// An ask waiting for a layer's (or group's) owner.
@@ -90,6 +92,9 @@ impl SharedGroup {
         ];
         if let Some(b) = &self.blend {
             v.push(("blend", b.clone().into()));
+        }
+        if let Some(p) = &self.parent {
+            v.push(("parent", p.clone().into()));
         }
         js::object(v)
     }
@@ -169,16 +174,51 @@ impl Shared {
             .collect()
     }
 
-    /// Groups left with no layers go.
+    /// Whether group `gid` is `inside` or one of the groups within it (itself included).
+    pub fn within(&self, gid: &str, inside: &str) -> bool {
+        let mut at = Some(gid.to_string());
+        // (a loop in bad data ends at the groups' count)
+        for _ in 0..=self.groups.len() {
+            match at {
+                Some(g) if g == inside => return true,
+                Some(g) => at = self.groups.get(&g).and_then(|x| x.parent.clone()),
+                None => return false,
+            }
+        }
+        false
+    }
+
+    /// Every layer in a group or in the groups within it, in the shared order.
+    pub fn members_deep(&self, gid: &str) -> Vec<String> {
+        self.order
+            .iter()
+            .filter(|x| {
+                self.layers
+                    .get(*x)
+                    .and_then(|l| l.group.as_deref())
+                    .is_some_and(|g| self.within(g, gid))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Groups left with no layers (in them or in the groups within them) go; the groups
+    /// that were in one are in its parent then.
     fn drop_empty(&mut self) {
         let empty: Vec<String> = self
             .groups
             .keys()
-            .filter(|g| self.members(g).is_empty())
+            .filter(|g| self.members_deep(g).is_empty())
             .cloned()
             .collect();
         for gid in empty {
+            let parent = self.groups.get(&gid).and_then(|g| g.parent.clone());
             self.groups.shift_remove(&gid);
+            for g in self.groups.values_mut() {
+                if g.parent.as_deref() == Some(gid.as_str()) {
+                    g.parent = parent.clone();
+                }
+            }
             self.asks.retain(|a| a.lid != gid);
         }
     }
@@ -376,6 +416,16 @@ impl Shared {
                         return false;
                     }
                 }
+                // (made inside the group its layers were in, when they were all in one)
+                let was: Vec<Option<String>> = seen
+                    .iter()
+                    .map(|x| self.layers.get(x).and_then(|l| l.group.clone()))
+                    .collect();
+                let parent = was
+                    .first()
+                    .cloned()
+                    .flatten()
+                    .filter(|p| was.iter().all(|w| w.as_deref() == Some(p.as_str())));
                 self.groups.insert(
                     gid.clone(),
                     SharedGroup {
@@ -386,6 +436,7 @@ impl Shared {
                         visible: true,
                         opacity: 1.0,
                         blend: None,
+                        parent,
                     },
                 );
                 for x in &seen {
@@ -400,18 +451,32 @@ impl Shared {
                 visible,
                 opacity,
                 blend,
+                parent,
             } => {
-                let Some(g) = self
+                if !self
                     .groups
-                    .get_mut(lid)
-                    .filter(|g| g.writers.iter().any(|w| w == from))
-                else {
+                    .get(lid)
+                    .is_some_and(|g| g.writers.iter().any(|w| w == from))
+                {
                     return false;
-                };
+                }
+                // into another group: one that's there, that they may change, not itself
+                // or one within it
+                if let Some(p) = parent.as_deref().filter(|p| !p.is_empty())
+                    && (!self.groups.contains_key(p)
+                        || !self.can_draw(p, from)
+                        || self.within(p, lid))
+                {
+                    return false;
+                }
+                let g = self.groups.get_mut(lid).expect("there");
                 g.name = name.clone();
                 g.visible = *visible;
                 g.opacity = *opacity;
                 g.blend = blend.clone();
+                if let Some(p) = parent {
+                    g.parent = (!p.is_empty()).then(|| p.clone());
+                }
                 true
             }
             Edit::Place { lid, to, gid } => {
@@ -437,10 +502,17 @@ impl Shared {
                 if self.groups.get(lid).is_none_or(|g| g.owner != from) {
                     return false;
                 }
+                // its layers and groups go to the group it was in
+                let parent = self.groups.get(lid).and_then(|g| g.parent.clone());
                 for x in self.members(lid) {
-                    self.layers.get_mut(&x).unwrap().group = None;
+                    self.layers.get_mut(&x).unwrap().group = parent.clone();
                 }
                 self.groups.shift_remove(lid);
+                for g in self.groups.values_mut() {
+                    if g.parent.as_deref() == Some(lid.as_str()) {
+                        g.parent = parent.clone();
+                    }
+                }
                 self.asks.retain(|a| a.lid != *lid);
                 true
             }
@@ -452,7 +524,8 @@ impl Shared {
                 {
                     return false;
                 }
-                let m = self.members(lid);
+                // (with the groups within it)
+                let m = self.members_deep(lid);
                 let mut rest: Vec<String> = self
                     .order
                     .iter()
@@ -506,6 +579,7 @@ impl Shared {
                         .and_then(Value::as_str)
                         .filter(|v| !v.is_empty())
                         .map(str::to_string),
+                    parent: js::str_if(g.get("parent"), is_lid).map(str::to_string),
                 },
             );
         }

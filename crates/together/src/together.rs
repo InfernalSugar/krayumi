@@ -49,6 +49,11 @@ pub struct GroupSettings {
     pub opacity: f64,
     /// a blend mode of its own (none: pass-through)
     pub blend: Option<String>,
+    /// the shared group it's in (None: none, or not said, as by older versions; "" in
+    /// an edit takes it out of any).
+    /// An app is told its own group's parent by [`CanvasPort::set_group_parent`] and
+    /// says it by [`PortGroup::parent`]; this is the session's side.
+    pub parent: Option<String>,
 }
 
 impl GroupSettings {
@@ -57,6 +62,7 @@ impl GroupSettings {
             && self.visible == o.visible
             && (self.opacity - o.opacity).abs() < 1e-3
             && self.blend == o.blend
+            && self.parent == o.parent
     }
 }
 
@@ -65,6 +71,8 @@ impl GroupSettings {
 pub struct PortGroup {
     pub id: u32,
     pub settings: GroupSettings,
+    /// the app's group it's in (0: none): groups nest
+    pub parent: u32,
 }
 
 /// A change to a layer's settings (what's `None` stays as it is).
@@ -116,6 +124,9 @@ pub trait CanvasPort {
     /// A new group holding a layer: its id (0: busy); clears undo.
     fn add_group(&mut self, layer: u32) -> u32;
     fn set_group(&mut self, id: u32, s: &GroupSettings);
+    /// Put a group inside another (`parent`, the app's; 0: none). An app without nested
+    /// groups leaves it as it is.
+    fn set_group_parent(&mut self, _id: u32, _parent: u32) {}
     /// Take a group's layers out and remove it; clears undo.
     fn ungroup(&mut self, id: u32) -> bool;
     /// Merge a layer into the one below (false: couldn't); clears undo.
@@ -618,13 +629,38 @@ impl Together {
         self.answer(c);
     }
 
-    /// This app's groups, shared (hosting): each with its layers, then its settings.
+    /// This app's groups, shared (hosting): each with its layers (those in the groups
+    /// within it too), then its settings; outer groups first, so the layers end up in
+    /// the innermost and each group inside the one it was made in.
     fn share_groups(&mut self, c: &mut dyn CanvasPort) {
         let layers = c.layers();
-        for g in c.groups() {
+        let mut groups = c.groups();
+        let parents: HashMap<u32, u32> = groups.iter().map(|g| (g.id, g.parent)).collect();
+        let depth = |mut id: u32| {
+            let mut n = 0;
+            while let Some(&p) = parents.get(&id).filter(|_| n <= parents.len()) {
+                id = p;
+                n += 1;
+            }
+            n
+        };
+        let within = |mut g: u32, inside: u32| {
+            for _ in 0..=parents.len() {
+                if g == inside {
+                    return true;
+                }
+                match parents.get(&g) {
+                    Some(&p) if p != 0 => g = p,
+                    _ => return false,
+                }
+            }
+            false
+        };
+        groups.sort_by_key(|g| depth(g.id));
+        for g in groups {
             let lids: Vec<String> = layers
                 .iter()
-                .filter(|l| l.group == g.id)
+                .filter(|l| l.group != 0 && within(l.group, g.id))
                 .filter_map(|l| self.lid_of(l.id))
                 .collect();
             if lids.is_empty() {
@@ -641,17 +677,72 @@ impl Together {
                 }
                 .to_json(),
             );
-            self.group_sent.insert(gid.clone(), g.settings.clone());
+            let st = self.settings_here(&g);
+            self.group_sent.insert(gid.clone(), st.clone());
             self.edit(
                 Edit::GroupSet {
                     lid: gid,
-                    name: g.settings.name,
-                    visible: g.settings.visible,
-                    opacity: g.settings.opacity,
-                    blend: g.settings.blend.clone(),
+                    name: st.name,
+                    visible: st.visible,
+                    opacity: st.opacity,
+                    blend: st.blend,
+                    parent: st.parent,
                 }
                 .to_json(),
             );
+        }
+    }
+
+    /// A group's settings as this app has them, with the group it's in as the session
+    /// knows it (one the session has that isn't made here yet: as the session has it).
+    fn settings_here(&self, g: &PortGroup) -> GroupSettings {
+        let shared_parent = self
+            .gid_of(g.id)
+            .and_then(|gid| self.shared.groups.get(&gid))
+            .and_then(|sg| sg.parent.clone());
+        let parent = match shared_parent {
+            Some(p) if !self.gids.contains_key(&p) => Some(p),
+            // (in no group: left out, as older versions send it; a group only leaves
+            // another when that one goes, which the session already says)
+            _ if g.parent == 0 => None,
+            _ => self.gid_of(g.parent),
+        };
+        GroupSettings {
+            parent,
+            ..g.settings.clone()
+        }
+    }
+
+    /// The session's settings for a shared group.
+    fn shared_settings(&self, gid: &str) -> Option<GroupSettings> {
+        let sg = self.shared.groups.get(gid)?;
+        Some(GroupSettings {
+            name: sg.name.clone(),
+            visible: sg.visible,
+            opacity: sg.opacity,
+            blend: sg.blend.clone(),
+            parent: sg.parent.clone(),
+        })
+    }
+
+    /// Each shared group made here put inside the group the session says it's in (once
+    /// that one is made here too).
+    fn fix_parents(&mut self, c: &mut dyn CanvasPort) {
+        let here: HashMap<u32, u32> = c.groups().iter().map(|g| (g.id, g.parent)).collect();
+        for (gid, &id) in &self.gids {
+            let Some(sg) = self.shared.groups.get(gid) else {
+                continue;
+            };
+            let want = match &sg.parent {
+                None => 0,
+                Some(p) => match self.gids.get(p) {
+                    Some(&l) => l,
+                    None => continue,
+                },
+            };
+            if here.get(&id).is_some_and(|&now| now != want) {
+                c.set_group_parent(id, want);
+            }
         }
     }
 
@@ -690,16 +781,8 @@ impl Together {
             .collect();
         for gid in self.gids.keys() {
             self.groups_seen.insert(gid.clone());
-            if let Some(g) = self.shared.groups.get(gid) {
-                self.group_sent.insert(
-                    gid.clone(),
-                    GroupSettings {
-                        name: g.name.clone(),
-                        visible: g.visible,
-                        opacity: g.opacity,
-                        blend: g.blend.clone(),
-                    },
-                );
+            if let Some(st) = self.shared_settings(gid) {
+                self.group_sent.insert(gid.clone(), st);
             }
         }
         for (did, d) in &saved.dids {
@@ -1427,18 +1510,23 @@ impl Together {
                 visible,
                 opacity,
                 blend,
+                parent,
             } => {
+                // (its parent as the session has it now: older versions leave it out)
+                let parent = parent.or_else(|| self.shared_settings(&lid).and_then(|x| x.parent));
                 let s = GroupSettings {
                     name,
                     visible,
                     opacity,
                     blend,
+                    parent,
                 };
                 self.group_sent.insert(lid.clone(), s.clone());
                 if let Some(g) = self.gids.get(&lid)
                     && !mine
                 {
                     c.set_group(*g, &s);
+                    self.fix_parents(c);
                 }
             }
             Edit::Tiles {
@@ -1545,18 +1633,14 @@ impl Together {
         if self.gids.contains_key(gid) {
             return;
         }
-        let Some(g) = self.shared.groups.get(gid) else {
+        let Some(s) = self.shared_settings(gid) else {
             return;
         };
-        let s = GroupSettings {
-            name: g.name.clone(),
-            visible: g.visible,
-            opacity: g.opacity,
-            blend: g.blend.clone(),
-        };
+        // (a layer in it or in a group within it: the group is made round it, then each
+        // layer put in its own group)
         let Some(first) = self
             .shared
-            .members(gid)
+            .members_deep(gid)
             .into_iter()
             .find(|l| self.ids.contains_key(l))
         else {
@@ -1765,12 +1849,8 @@ impl Together {
         // groups: those this app has (back from a break) put right, the others made
         self.drop_groups(c);
         for gid in self.shared.groups.keys().cloned().collect::<Vec<_>>() {
-            let sg = &self.shared.groups[gid.as_str()];
-            let s = GroupSettings {
-                name: sg.name.clone(),
-                visible: sg.visible,
-                opacity: sg.opacity,
-                blend: sg.blend.clone(),
+            let Some(s) = self.shared_settings(&gid) else {
+                continue;
             };
             if let Some(g) = self.gids.get(&gid).copied() {
                 c.set_group(g, &s);
@@ -1781,6 +1861,7 @@ impl Together {
                 self.make_group(c, &gid);
             }
         }
+        self.fix_parents(c);
         for lid in self.ids.keys().cloned().collect::<Vec<_>>() {
             if self
                 .shared
@@ -2000,7 +2081,8 @@ impl Together {
                 .to_json(),
             );
         }
-        // group settings changed here, on groups this app may change
+        // group settings changed here (the group it's in too), on groups this app may
+        // change
         for g in c.groups() {
             let Some(gid) = self.gid_of(g.id) else {
                 continue;
@@ -2008,21 +2090,19 @@ impl Together {
             if !self.shared.can_draw(&gid, &self.me) {
                 continue;
             }
-            if self
-                .group_sent
-                .get(&gid)
-                .is_some_and(|w| w.same(&g.settings))
-            {
+            let st = self.settings_here(&g);
+            if self.group_sent.get(&gid).is_some_and(|w| w.same(&st)) {
                 continue;
             }
-            self.group_sent.insert(gid.clone(), g.settings.clone());
+            self.group_sent.insert(gid.clone(), st.clone());
             self.edit(
                 Edit::GroupSet {
                     lid: gid,
-                    name: g.settings.name,
-                    visible: g.settings.visible,
-                    opacity: g.settings.opacity,
-                    blend: g.settings.blend.clone(),
+                    name: st.name,
+                    visible: st.visible,
+                    opacity: st.opacity,
+                    blend: st.blend,
+                    parent: st.parent,
                 }
                 .to_json(),
             );
@@ -2425,9 +2505,10 @@ impl Together {
                 self.gids.insert(gid.clone(), local);
                 c.set_group(local, s);
                 self.group_sent.insert(gid.clone(), s.clone());
-                for lid in self.shared.members(gid) {
+                for lid in self.shared.members_deep(gid) {
                     self.place(c, &lid);
                 }
+                self.fix_parents(c);
                 true
             }
         }

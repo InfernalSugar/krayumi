@@ -2108,6 +2108,26 @@ impl Painter {
         true
     }
 
+    /// Put group `gid` inside group `parent` (0: in no group): one undo step. Not into
+    /// itself or a group within it.
+    pub fn set_group_parent(&mut self, gid: u32, parent: u32) -> bool {
+        let Some(i) = self.groups.iter().position(|g| g.id == gid) else {
+            return false;
+        };
+        if !self.idle()
+            || self.groups[i].parent == parent
+            || (parent != 0
+                && (!self.groups.iter().any(|g| g.id == parent) || self.within(parent, gid)))
+        {
+            return false;
+        }
+        let mut list = self.groups.clone();
+        list[i].parent = parent;
+        self.perform(Edit::Groups(list));
+        self.mark_all();
+        true
+    }
+
     /// Shown on the canvas (its own eye, its group's, and the view's).
     fn shown(&self, idx: usize) -> bool {
         let l = &self.layers[idx];
