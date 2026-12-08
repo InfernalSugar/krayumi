@@ -283,6 +283,8 @@ pub const PANEL_MENU_ITEMS: &[(&str, &[&str])] = &[
             "Rename…",
             "Duplicate",
             "Merge down",
+            crate::shell::engine::frames::ops::COMBINE_DOWN,
+            crate::shell::engine::frames::ops::FLATTEN,
             "Delete layer",
             "Blend mode",
             "Clip to below",

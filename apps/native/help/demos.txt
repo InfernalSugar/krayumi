@@ -957,3 +957,21 @@ say …comes back with Reselect (Ctrl+Shift+D) or Ctrl+Z
 act Reselect
 wait 1400
 end
+
+demo layers-several
+tool Brush
+size 16
+say Paint on a few layers…
+colour #E8492F
+stroke 600 30,60 320,60
+newlayer
+colour #2F6FE8
+stroke 600 30,110 320,110
+newlayer
+colour #FFD84D
+stroke 600 30,160 320,160
+wait 300
+say …pick them and merge, group or duplicate them in one step
+act Flatten
+wait 1400
+end

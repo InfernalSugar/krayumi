@@ -1433,6 +1433,14 @@ fn practice_layers() -> Vec<Step> {
             "layers.copy-to-layer",
             "Ctrl+J copies what's selected to a new layer.",
         ),
+        task(
+            "Several at once",
+            "Pick two layers with Ctrl+click, then merge or group them with the bar under the list.",
+            Wait::Did(&["act:Merge layers: *", "act:Group layers: *", "act:Duplicate layers: *"]),
+            "layers.several",
+            "Ctrl+click a second layer's row: the bar under the list shows Merge, Group and Duplicate.",
+        )
+        .in_ws(Workspace::Draw),
     ]
 }
 

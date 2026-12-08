@@ -439,3 +439,73 @@ mod undo_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod batch_tests {
+    use crate::Painter;
+
+    /// A square of `rgb` painted on layer `id` (by filling a selection).
+    fn paint(p: &mut Painter, id: u32, r: [usize; 4], rgb: [u8; 3]) {
+        let (w, h) = (p.width() as usize, p.height() as usize);
+        let mut m = vec![0u8; w * h];
+        for y in r[1]..r[3] {
+            for x in r[0]..r[2] {
+                m[y * w + x] = 255;
+            }
+        }
+        p.set_active_layer(id);
+        p.set_selection(&m, 0);
+        assert!(p.fill_selection(rgb, 1.0));
+        p.deselect();
+    }
+
+    fn ids(p: &Painter) -> Vec<u32> {
+        p.layers().iter().map(|l| l.id).collect()
+    }
+
+    fn at(p: &Painter, id: u32, x: usize, y: usize) -> u8 {
+        p.layer_rgba(id)[(y * p.width() as usize + x) * 4 + 3]
+    }
+
+    /// Picked layers merged, grouped, and everything flattened: each one undo step.
+    #[test]
+    fn merge_group_and_flatten_are_one_step_each() {
+        let mut p = Painter::new(40, 30);
+        let a = p.layers()[0].id;
+        let b = p.add_layer("B");
+        let c = p.add_layer("C");
+        let d = p.add_layer("D");
+        paint(&mut p, a, [0, 0, 5, 5], [255, 0, 0]);
+        paint(&mut p, b, [10, 0, 15, 5], [0, 255, 0]);
+        paint(&mut p, d, [20, 0, 25, 5], [0, 0, 255]);
+        assert_eq!(ids(&p), [a, b, c, d]);
+        let steps = p.history_steps().0.len();
+        // A and D merged: into A, C stays where it was
+        assert_eq!(p.merge_layers(&[d, a]), a);
+        assert_eq!(ids(&p), [a, b, c]);
+        assert!(at(&p, a, 22, 2) > 0 && at(&p, a, 2, 2) > 0, "both in A");
+        assert_eq!(p.history_steps().0.len(), steps + 1, "one step");
+        assert!(p.undo());
+        assert_eq!(ids(&p), [a, b, c, d], "all back");
+        // B and D grouped: together, where D is
+        let g = p.group_layers(&[b, d]);
+        assert_ne!(g, 0);
+        let l = p.layers();
+        let (ib, id_) = (
+            l.iter().position(|x| x.id == b).unwrap(),
+            l.iter().position(|x| x.id == d).unwrap(),
+        );
+        assert_eq!(id_, ib + 1, "next to each other");
+        assert!(l[ib].group() == g && l[id_].group() == g);
+        assert_eq!(p.history_steps().0.len(), steps + 1, "one step");
+        assert!(p.undo());
+        assert!(p.layers().iter().all(|x| x.group() == 0));
+        assert_eq!(ids(&p), [a, b, c, d]);
+        // Flatten: one layer with everything (C, empty, too)
+        let one = p.flatten();
+        assert_eq!(ids(&p), [one]);
+        assert!(at(&p, one, 2, 2) > 0 && at(&p, one, 12, 2) > 0 && at(&p, one, 22, 2) > 0);
+        assert!(p.undo());
+        assert_eq!(ids(&p).len(), 4);
+    }
+}

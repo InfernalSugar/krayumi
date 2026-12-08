@@ -330,3 +330,74 @@ fn moving_a_layer_takes_the_group_it_passes() {
     assert_eq!(s.layers[0].name, "Clean");
     assert_eq!(s.layers[0].group, 0);
 }
+
+/// S18-T42: picked layers merged, grouped and duplicated, Combine down and Flatten: each
+/// one undo step; Alt+click on an eye solos a layer and again brings the eyes back.
+#[test]
+fn several_layers_merged_grouped_duplicated_flattened_and_soloed() {
+    let (mut e, mut s) = plain();
+    // three layers, each with a stroke
+    stroke(&mut e, &mut s, 20.0);
+    e.apply(&mut s, &Action::NewLayer);
+    tick(&mut e, &mut s, Instant::now());
+    stroke(&mut e, &mut s, 60.0);
+    e.apply(&mut s, &Action::NewLayer);
+    tick(&mut e, &mut s, Instant::now());
+    stroke(&mut e, &mut s, 100.0);
+    let n = s.layers.len();
+    let ids: Vec<u32> = s.sheet.tracks.iter().map(|t| t.layer).collect();
+    let before = shown(&mut e, &s);
+    let steps = e.painter.history_steps().0.len();
+    // the top and the bottom one merged: one fewer, the picture the same, one step
+    let (top, bottom) = (ids[0], ids[n - 1]);
+    op(
+        &mut e,
+        &mut s,
+        &format!("{}{top} {bottom}", ops::MERGE_LAYERS),
+    );
+    assert_eq!(s.layers.len(), n - 1);
+    assert_eq!(e.painter.history_steps().0.len(), steps + 1, "one step");
+    assert_eq!(
+        ink(&shown(&mut e, &s), 0, H),
+        ink(&before, 0, H),
+        "the picture as it was"
+    );
+    undo(&mut e, &mut s);
+    assert_eq!(s.layers.len(), n);
+    // grouped
+    op(
+        &mut e,
+        &mut s,
+        &format!("{}{top} {bottom}", ops::GROUP_LAYERS),
+    );
+    assert_eq!(s.groups.len(), 1);
+    assert_eq!(e.painter.history_steps().0.len(), steps + 1);
+    undo(&mut e, &mut s);
+    assert!(s.groups.is_empty());
+    // duplicated: two more layers, one step
+    op(
+        &mut e,
+        &mut s,
+        &format!("{}{top} {bottom}", ops::DUPLICATE_LAYERS),
+    );
+    assert_eq!(s.layers.len(), n + 2);
+    assert_eq!(e.painter.history_steps().0.len(), steps + 1);
+    undo(&mut e, &mut s);
+    assert_eq!(s.layers.len(), n);
+    // Combine down: the active one and the one below, in a group
+    s.active_layer = 0;
+    op(&mut e, &mut s, ops::COMBINE_DOWN);
+    assert_eq!(s.groups.len(), 1);
+    undo(&mut e, &mut s);
+    // Flatten: one layer, the picture the same
+    op(&mut e, &mut s, ops::FLATTEN);
+    assert_eq!(s.layers.len(), 1);
+    assert_eq!(ink(&shown(&mut e, &s), 0, H), ink(&before, 0, H));
+    undo(&mut e, &mut s);
+    assert_eq!(s.layers.len(), n);
+    // solo: only that one shown, then every eye back
+    crate::shell::panel::solo(&mut s, 1);
+    assert!(s.layers[1].visible && !s.layers[0].visible && !s.layers[2].visible);
+    crate::shell::panel::solo(&mut s, 1);
+    assert!(s.layers.iter().all(|l| l.visible));
+}

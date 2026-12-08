@@ -111,6 +111,8 @@ pub struct PanelState {
     pub draft: String,
     /// layers picked together with Ctrl+click (their painter ids; the active one too)
     pub layer_picks: Vec<u32>,
+    /// a layer shown alone (Alt+click on its eye), and every layer's eye before
+    pub solo: Option<(u32, Vec<(u32, bool)>)>,
     /// Review's comment mode (its button on the drawing): a click on the drawing leaves a
     /// note right there
     pub commenting: bool,
@@ -170,6 +172,7 @@ impl Default for PanelState {
             note: None,
             draft: String::new(),
             layer_picks: Vec::new(),
+            solo: None,
             commenting: false,
             comment_at: None,
             comment_draft: String::new(),
@@ -611,6 +614,13 @@ fn dark_button(f: &mut Frame, name: &str, r: Rect, text: &str) -> bool {
 pub const PAL_IMPORT: &str = "Import a palette file…";
 pub const PAL_EXPORT: &str = "Export this palette…";
 pub const PAL_TO_APP: &str = "Keep in app palettes";
+
+fn ops_combine() -> &'static str {
+    crate::shell::engine::frames::ops::COMBINE_DOWN
+}
+fn ops_flatten() -> &'static str {
+    crate::shell::engine::frames::ops::FLATTEN
+}
 
 // ---- Colour ----
 
@@ -1797,6 +1807,41 @@ fn layer_note(s: &State, i: usize) -> String {
     parts.join(" · ")
 }
 
+/// Alt+click on layer `i`'s eye: it alone is shown; again, every eye as it was.
+pub fn solo(s: &mut State, i: usize) {
+    let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) else {
+        return;
+    };
+    if let Some((was, before)) = s.panel.solo.take()
+        && was == id
+    {
+        for (l, vis) in before {
+            if let Some(k) = s.sheet.tracks.iter().position(|t| t.layer == l)
+                && let Some(x) = s.layers.get_mut(k)
+            {
+                x.visible = vis;
+            }
+        }
+        return;
+    }
+    // (another layer soloed meanwhile: the eyes from before that one)
+    let before: Vec<(u32, bool)> = s
+        .sheet
+        .tracks
+        .iter()
+        .zip(&s.layers)
+        .map(|(t, l)| (t.layer, l.visible))
+        .collect();
+    for (k, l) in s.layers.iter_mut().enumerate() {
+        l.visible = k == i;
+    }
+    s.panel.solo = Some((id, before));
+    crate::shell::tour::did(s, format!("act:{SOLO}"));
+}
+
+/// What showing a layer alone is called (practice checks it).
+pub const SOLO: &str = "Solo layer";
+
 /// The layers picked together (Ctrl+click), while there are two or more still there.
 pub fn picked_layers(s: &State) -> Vec<u32> {
     let there: Vec<u32> = s
@@ -1809,8 +1854,10 @@ pub fn picked_layers(s: &State) -> Vec<u32> {
     if there.len() > 1 { there } else { Vec::new() }
 }
 
-/// With layers picked together: show or hide, lock or unlock, delete them all, or Done.
+/// With layers picked together: merge, group or duplicate them, align, show or hide, lock
+/// or unlock, delete them all, or Done. Two rows (`PICKED_BAR_H` tall).
 fn picked_bar(f: &mut Frame, s: &mut State, r: Rect) {
+    use crate::shell::engine::frames::ops;
     let picks = picked_layers(s);
     let rows: Vec<usize> = s
         .sheet
@@ -1826,29 +1873,50 @@ fn picked_bar(f: &mut Frame, s: &mut State, r: Rect) {
     let locked = rows
         .iter()
         .all(|&i| s.layers.get(i).is_some_and(|l| l.locked));
+    let ids: Vec<String> = picks.iter().map(|l| l.to_string()).collect();
+    let ids = ids.join(" ");
     let labels = [
-        if hidden { "Show all" } else { "Hide all" },
-        if locked { "Unlock all" } else { "Lock all" },
-        "Align",
-        "Delete",
-        "Done",
+        ["Merge", "Group", "Duplicate", "Align"],
+        [
+            if hidden { "Show all" } else { "Hide all" },
+            if locked { "Unlock all" } else { "Lock all" },
+            "Delete",
+            "Done",
+        ],
     ];
-    let w = (r.w - 4.0 * 6.0) / 5.0;
-    for (k, label) in labels.iter().enumerate() {
-        let br = Rect::new(r.x + k as f32 * (w + 6.0), r.y, w, r.h);
-        hit!(s, br, "picked/{k}");
-        if dark_button(f, &format!("panel/picked/{k}"), br, label) {
-            match k {
-                0 => rows.iter().for_each(|&i| s.layers[i].visible = hidden),
-                1 => rows.iter().for_each(|&i| s.layers[i].locked = !locked),
-                2 => s.dialogs.align.show(true),
-                3 => {
-                    let ids: Vec<String> = picks.iter().map(|l| l.to_string()).collect();
-                    s.actions.push(Action::Other(format!(
-                        "{}{}",
-                        crate::shell::engine::frames::ops::DELETE_LAYERS,
-                        ids.join(" ")
-                    )));
+    let row_h = (r.h - 6.0) / 2.0;
+    let w = (r.w - 3.0 * 6.0) / 4.0;
+    for (ri, row) in labels.iter().enumerate() {
+        for (k, label) in row.iter().enumerate() {
+            let n = ri * 4 + k;
+            let br = Rect::new(
+                r.x + k as f32 * (w + 6.0),
+                r.y + ri as f32 * (row_h + 6.0),
+                w,
+                row_h,
+            );
+            hit!(s, br, "picked/{n}");
+            if !dark_button(f, &format!("panel/picked/{n}"), br, label) {
+                continue;
+            }
+            let push = |s: &mut State, op: &str| {
+                s.actions.push(Action::Other(format!("{op}{ids}")));
+            };
+            match (ri, k) {
+                (0, 0) => {
+                    push(s, ops::MERGE_LAYERS);
+                    s.panel.layer_picks.clear();
+                }
+                (0, 1) => {
+                    push(s, ops::GROUP_LAYERS);
+                    s.panel.layer_picks.clear();
+                }
+                (0, 2) => push(s, ops::DUPLICATE_LAYERS),
+                (0, 3) => s.dialogs.align.show(true),
+                (1, 0) => rows.iter().for_each(|&i| s.layers[i].visible = hidden),
+                (1, 1) => rows.iter().for_each(|&i| s.layers[i].locked = !locked),
+                (1, 2) => {
+                    push(s, ops::DELETE_LAYERS);
                     s.panel.layer_picks.clear();
                 }
                 _ => s.panel.layer_picks.clear(),
@@ -1856,6 +1924,9 @@ fn picked_bar(f: &mut Frame, s: &mut State, r: Rect) {
         }
     }
 }
+
+/// The picked-layers bar's height (two rows of buttons).
+pub const PICKED_BAR_H: f32 = 86.0;
 
 fn layers(f: &mut Frame, body: Rect, s: &mut State) {
     use crate::shell::engine::frames::ops;
@@ -1884,7 +1955,8 @@ fn layers(f: &mut Frame, body: Rect, s: &mut State) {
         count(n, "layer")
     };
     y += heading(f, body.x, y, body.w, "Layers", &tally) + GAP;
-    let b = Rect::new(body.x, body.bottom() - 40.0, body.w, 40.0);
+    let bh = if picks > 1 { PICKED_BAR_H } else { 40.0 };
+    let b = Rect::new(body.x, body.bottom() - bh, body.w, bh);
     if picks > 1 {
         picked_bar(f, s, b);
     } else {
@@ -2395,7 +2467,11 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
         (EYE_OFF, "Show layer")
     };
     if layer_icon(f, &format!("panel/eye/{i}"), eye, path, layer.visible, tip) {
-        s.layers[i].visible = !layer.visible;
+        if f.mods().alt {
+            solo(s, i);
+        } else {
+            s.layers[i].visible = !layer.visible;
+        }
     }
     let shared = s.together.access.get(i).cloned().flatten();
     match shared {
@@ -2974,6 +3050,13 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             if i + 1 < n && !s.layers[i + 1].adjust {
                 items.push(("Merge down".into(), String::new()));
             }
+            // (it and the one below, into a new group)
+            if i + 1 < n {
+                items.push((ops_combine().into(), String::new()));
+            }
+            if n > 1 {
+                items.push((ops_flatten().into(), String::new()));
+            }
             items.push(("-".into(), String::new()));
             items.push((
                 format!("Blend mode: {}…", blend_name(l.blend)),
@@ -3222,6 +3305,8 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
             }
         }
         "Duplicate" => op(s, ops::DUPLICATE_LAYER),
+        ops::COMBINE_DOWN => op(s, ops::COMBINE_DOWN),
+        ops::FLATTEN => op(s, ops::FLATTEN),
         THICK_ITEM => {
             use crate::shell::engine::impasto as im;
             let lid = s.sheet.tracks.get(i).map_or(0, |t| t.layer);
@@ -5371,11 +5456,11 @@ mod tests {
         assert_eq!(picked_layers(&h.s), vec![ids(&h, 0), ids(&h, 2)]);
         assert_eq!(h.s.active_layer, 2);
         h.pass();
-        assert!(h.shown("picked/0"), "the bar for the picked layers");
+        assert!(h.shown("picked/4"), "the bar for the picked layers");
         h.save("panel-layers-picked");
         assert!(!h.shown("new-layer"));
         // Hide all: both hidden, the one between not
-        h.click("picked/0");
+        h.click("picked/4");
         assert!(!h.s.layers[0].visible && !h.s.layers[2].visible);
         assert!(h.s.layers[1].visible);
         // Ctrl+click again takes one out: one left is no picking
@@ -5388,12 +5473,12 @@ mod tests {
         h.s.actions.clear();
         h.pass();
         // Align opens its window, against each other
-        h.click("picked/2");
+        h.click("picked/3");
         assert!(h.s.dialogs.align.open);
         assert_eq!(h.s.dialogs.align.against, 0);
         h.s.dialogs.align = Default::default();
         h.pass();
-        h.click("picked/3");
+        h.click("picked/6");
         assert_eq!(
             h.s.actions,
             vec![Action::Other(format!(
@@ -5620,6 +5705,8 @@ mod tests {
             "Rename…",
             "Duplicate",
             "Merge down",
+            "Combine down",
+            "Flatten",
             "-",
             "Blend mode: Normal…",
         ];
@@ -5643,6 +5730,8 @@ mod tests {
             "Rename…",
             "Duplicate",
             "Merge down",
+            "Combine down",
+            "Flatten",
             "-",
             "Blend mode: Multiply…",
             "Stage: none…",

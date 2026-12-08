@@ -117,6 +117,15 @@ pub mod ops {
     /// (layers picked together) these layers deleted: this, then their ids (never every one)
     pub const DELETE_LAYERS: &str = "Delete layers: ";
     pub const DUPLICATE_LAYER: &str = "Duplicate layer";
+    /// (layers picked together) merged into the lowest, put in a new group, duplicated:
+    /// this, then their ids; each one undo step
+    pub const MERGE_LAYERS: &str = "Merge layers: ";
+    pub const GROUP_LAYERS: &str = "Group layers: ";
+    pub const DUPLICATE_LAYERS: &str = "Duplicate layers: ";
+    /// every layer into one (the hidden ones let go of)
+    pub const FLATTEN: &str = "Flatten";
+    /// the active layer and the one below it, into a new group
+    pub const COMBINE_DOWN: &str = "Combine down";
     pub const LAYER_UP: &str = "Move layer up";
     pub const LAYER_DOWN: &str = "Move layer down";
     pub const LOOP_FROM: &str = "Loop from here";
@@ -1812,11 +1821,88 @@ fn new_cel(s: &mut State, cel: Cel) -> bool {
     true
 }
 
+/// Every drawing layer `id`'s track shows (to have them at hand before a merge).
+fn drawings_of(s: &State, id: u32) -> Vec<u32> {
+    s.sheet
+        .tracks
+        .iter()
+        .find(|t| t.layer == id)
+        .map(|t| t.drawings())
+        .unwrap_or_default()
+}
+
 /// The named actions. None: not one of them; Some(layer): done, and that layer is to be
 /// made active (if any).
 fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u32>> {
     if let Some(st) = name.strip_prefix(ops::TRACE) {
         return Some(trace_layer(e, s, id, st));
+    }
+    let ids_of = |list: &str| -> Vec<u32> {
+        list.split_whitespace()
+            .filter_map(|x| x.parse().ok())
+            .collect()
+    };
+    if let Some(list) = name.strip_prefix(ops::MERGE_LAYERS) {
+        let ids = ids_of(list);
+        for &l in &ids {
+            load_drawings(e, &drawings_of(s, l));
+        }
+        let into = e.painter.merge_layers(&ids);
+        if into == 0 {
+            return Some(None);
+        }
+        let d = e.painter.layer_drawing(into);
+        if d != 0 {
+            e.frames.mark(d);
+        }
+        derive(s);
+        return Some(Some(into));
+    }
+    if let Some(list) = name.strip_prefix(ops::GROUP_LAYERS) {
+        e.painter.group_layers(&ids_of(list));
+        derive(s);
+        return Some(None);
+    }
+    if let Some(list) = name.strip_prefix(ops::DUPLICATE_LAYERS) {
+        // each as Duplicate layer does it (its own copy of every drawing), one step
+        let m = e.painter.begin_batch();
+        for id in ids_of(list) {
+            let Some(i) = s.sheet.tracks.iter().position(|t| t.layer == id) else {
+                continue;
+            };
+            let was = s.active_layer;
+            s.active_layer = i;
+            other(e, s, ops::DUPLICATE_LAYER, id);
+            s.active_layer = was;
+        }
+        e.painter.end_batch(m);
+        derive(s);
+        return Some(None);
+    }
+    if name == ops::FLATTEN {
+        let all: Vec<u32> = s.sheet.tracks.iter().map(|t| t.layer).collect();
+        for l in all {
+            load_drawings(e, &drawings_of(s, l));
+        }
+        let one = e.painter.flatten();
+        let d = e.painter.layer_drawing(one);
+        if d != 0 {
+            e.frames.mark(d);
+        }
+        derive(s);
+        return Some((one != 0).then_some(one));
+    }
+    if name == ops::COMBINE_DOWN {
+        let li = s.active_layer;
+        let (Some(a), Some(b)) = (
+            s.sheet.tracks.get(li).map(|t| t.layer),
+            s.sheet.tracks.get(li + 1).map(|t| t.layer),
+        ) else {
+            return Some(None);
+        };
+        e.painter.group_layers(&[a, b]);
+        derive(s);
+        return Some(None);
     }
     if let Some(ids) = name.strip_prefix(ops::DELETE_LAYERS) {
         let ids: Vec<u32> = ids

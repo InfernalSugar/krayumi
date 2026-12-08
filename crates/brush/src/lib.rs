@@ -2336,6 +2336,133 @@ impl Painter {
         true
     }
 
+    /// Starts gathering edits into one undo step ([`Self::end_batch`] joins them).
+    pub fn begin_batch(&mut self) -> BatchMark {
+        let m = BatchMark {
+            len: self.undo.len(),
+            limit: self.undo_limit,
+        };
+        // (nothing let go of meanwhile: the steps since `len` are the batch's)
+        self.undo_limit = usize::MAX;
+        m
+    }
+
+    /// The edits since [`Self::begin_batch`] as one undo step. Whether there were any.
+    pub fn end_batch(&mut self, m: BatchMark) -> bool {
+        self.undo_limit = m.limit;
+        let n = self.undo.len().saturating_sub(m.len);
+        if n >= 2 {
+            let tail: Vec<Edit> = self.undo.drain(m.len..).rev().collect();
+            self.undo.push(Edit::Batch(tail));
+        }
+        while self.undo.len() > self.undo_limit {
+            self.undo.remove(0);
+        }
+        n > 0
+    }
+
+    /// Layer `id` moved to just above `anchor`, into `group`.
+    fn place_above(&mut self, id: u32, anchor: u32, group: u32) -> bool {
+        let (Some(from), Some(b)) = (self.index_of(id), self.index_of(anchor)) else {
+            return false;
+        };
+        let to = if from > b { b + 1 } else { b };
+        self.move_layer_to(id, to, group) || (from == to)
+    }
+
+    /// Layer `id` moved to just below `anchor`, into `group`.
+    fn place_below(&mut self, id: u32, anchor: u32, group: u32) -> bool {
+        let (Some(from), Some(b)) = (self.index_of(id), self.index_of(anchor)) else {
+            return false;
+        };
+        let to = if from > b { b } else { b.saturating_sub(1) };
+        self.move_layer_to(id, to, group) || (from == to)
+    }
+
+    /// The layers `ids` merged into the lowest of them, in their order (those between them
+    /// stay as they are, above): one undo step. Returns the merged layer's id (0: couldn't).
+    pub fn merge_layers(&mut self, ids: &[u32]) -> u32 {
+        let mut at: Vec<(usize, u32)> = ids
+            .iter()
+            .filter_map(|&id| self.index_of(id).map(|i| (i, id)))
+            .collect();
+        at.sort();
+        at.dedup();
+        if at.len() < 2 || !self.idle() {
+            return 0;
+        }
+        let base = at[0].1;
+        let group = self.layers[at[0].0].group;
+        let m = self.begin_batch();
+        for &(_, id) in &at[1..] {
+            if self.place_above(id, base, group) {
+                self.merge_down(id);
+            }
+        }
+        self.end_batch(m);
+        base
+    }
+
+    /// The layers `ids` put in a new group, together where the top one of them is: one
+    /// undo step. Returns the group's id (0: couldn't).
+    pub fn group_layers(&mut self, ids: &[u32]) -> u32 {
+        let mut at: Vec<(usize, u32)> = ids
+            .iter()
+            .filter_map(|&id| self.index_of(id).map(|i| (i, id)))
+            .collect();
+        at.sort();
+        at.dedup();
+        if at.is_empty() || !self.idle() {
+            return 0;
+        }
+        let m = self.begin_batch();
+        let top = at.last().expect("one").1;
+        let gid = self.add_group(top);
+        let mut lowest = top;
+        for &(_, id) in at.iter().rev().skip(1) {
+            if gid != 0 && self.place_below(id, lowest, gid) {
+                lowest = id;
+            }
+        }
+        self.end_batch(m);
+        gid
+    }
+
+    /// Every layer flattened into one: the hidden ones let go of, groups merged, then each
+    /// layer merged down into the bottom one. One undo step. Returns the layer's id.
+    pub fn flatten(&mut self) -> u32 {
+        if !self.idle() || self.layers.is_empty() {
+            return 0;
+        }
+        let m = self.begin_batch();
+        // hidden layers and groups go (as Photoshop's Flatten Image), one always stays
+        let hidden: Vec<u32> = self
+            .layers
+            .iter()
+            .filter(|l| !l.props.visible)
+            .map(|l| l.id)
+            .collect();
+        for id in hidden {
+            if self.layers.len() > 1 {
+                self.delete_layer(id);
+            }
+        }
+        let groups: Vec<u32> = self.groups.iter().map(|g| g.id).collect();
+        for g in groups {
+            if !self.members(g).is_empty() {
+                self.merge_group(g);
+            }
+        }
+        while self.layers.len() > 1 {
+            let top = self.layers[self.layers.len() - 1].id;
+            if !self.merge_down(top) {
+                break;
+            }
+        }
+        self.end_batch(m);
+        self.layers.first().map_or(0, |l| l.id)
+    }
+
     /// Move a layer to `to` (0 = bottom) and into `group` (0 = none), as one step.
     pub fn move_layer_to(&mut self, id: u32, to: usize, group: u32) -> bool {
         let Some(from) = self.index_of(id) else {
@@ -8217,6 +8344,13 @@ impl PackedMask {
         }
         m.iter().any(|&v| v > 0).then_some(m)
     }
+}
+
+/// Where a batch of edits began ([`Painter::begin_batch`]).
+#[derive(Debug, Clone, Copy)]
+pub struct BatchMark {
+    len: usize,
+    limit: usize,
 }
 
 fn edit_notes(e: &Edit) -> Vec<u32> {

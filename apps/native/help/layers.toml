@@ -865,3 +865,51 @@ keywords = [
   "contour",
   "outline",
 ]
+
+[[feature]]
+id = "layers.several"
+title = "Merge, group or duplicate several layers; Flatten; solo"
+area = "layers"
+summary = "Ctrl+click layers to pick several, then merge, group or duplicate them in one step. Flatten makes every layer one. Combine down puts a layer and the one below in a group. Alt+click an eye to see that layer alone."
+where = [
+  "panel:Layer",
+  "layer:Combine down",
+  "layer:Flatten",
+]
+about = [
+  "With two or more layers picked (Ctrl+click their rows), the bar at the bottom of the Layer tab shows what you can do to them together. Merge paints them all into the lowest of them, in their order; layers in between stay as they are, above. Group puts them in a new group, together where the top one was. Duplicate copies each one with its own drawings. Align, Hide or Show all, Lock or Unlock all and Delete work on them too, and Done stops picking.",
+  "Each of these is one undo step, however many layers it changes.",
+  "In a layer's menu (right-click it), Combine down puts that layer and the one below it into a new group, and Flatten makes every layer one, letting go of hidden layers as Photoshop's Flatten Image does.",
+  "Alt+click a layer's eye to show that layer alone (solo); Alt+click it again and every eye goes back as it was.",
+]
+how = [
+  "Ctrl+click the layers you want in the Layer tab.",
+  "Press Merge, Group or Duplicate in the bar under the list.",
+  "To flatten, right-click any layer and pick Flatten.",
+  "Alt+click an eye to see one layer alone; Alt+click it again to see them all.",
+]
+uses = [
+  "Tidying a painting with many layers into a few.",
+  "Checking what's on one layer without hiding the others one by one.",
+]
+notes = [
+  "Merging and flattening paint the drawing shown on each layer now; on an animation, other frames' drawings of the layers merged in aren't kept.",
+  "Flatten lets go of hidden layers. Ctrl+Z brings everything back.",
+]
+tips = [
+  "Merging into the lowest layer keeps that layer's name and place.",
+]
+demo = "layers-several"
+practice = "Pick two layers with Ctrl+click and merge or group them."
+related = [
+  "layers.groups",
+  "layers.basics",
+]
+keywords = [
+  "merge layers",
+  "group layers",
+  "flatten",
+  "combine down",
+  "solo",
+  "several layers",
+]
