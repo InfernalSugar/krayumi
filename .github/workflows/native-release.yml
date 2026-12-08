@@ -25,7 +25,7 @@ on:
         type: boolean
         default: true
       whats_new:
-        description: What's new, as the app's pop-up shows it
+        description: Only if there's no notes file - what's new (docs/releases/native-<version>.md is what's shown)
         default: ''
 
 permissions:
@@ -72,6 +72,18 @@ jobs:
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "TAG=$tag" >> "$GITHUB_ENV"
+          # what's new: the version's notes file (## headings, - bullets: the app's pop-up
+          # shows them, scrolling), else the typed text; one of them is needed
+          if gh api "repos/$GH_REPO/contents/docs/releases/native-$version.md?ref=$sha" --jq .content \
+              2>/dev/null | base64 -d > whats_new.md && [ -s whats_new.md ]; then
+            echo "What's new from docs/releases/native-$version.md"
+          elif [ -n "${{ inputs.whats_new }}" ]; then
+            printf '%s\n' "${{ inputs.whats_new }}" > whats_new.md
+            echo "::warning::No docs/releases/native-$version.md: the typed text is shown"
+          else
+            echo "::error::Write docs/releases/native-$version.md (what's new, in full) first"
+            exit 1
+          fi
           mkdir out
           find dl -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*-setup.exe' -o -name '*-portable.zip' \) -exec mv {} out/ \;
           ls -la out
@@ -100,9 +112,8 @@ jobs:
 
           This is a beta: save often, and tell us what breaks.
           NOTES
-          if [ -n "${{ inputs.whats_new }}" ]; then
-            printf '\n**What'"'"'s new:** %s\n' "${{ inputs.whats_new }}" >> notes.md
-          fi
+          printf '\n## What'"'"'s new in %s\n\n' "$VERSION" >> notes.md
+          cat whats_new.md >> notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$SHA" -F force=true
             gh release upload "$TAG" out/* --clobber
@@ -113,8 +124,6 @@ jobs:
           fi
       - name: Offer it to the installed betas (the channel's latest.json)
         if: inputs.offer
-        env:
-          WHATS_NEW: ${{ inputs.whats_new }}
         run: |
           base="https://github.com/$GH_REPO/releases/download/$TAG"
           appimage=$(basename out/*.AppImage)
@@ -123,7 +132,7 @@ jobs:
           const fs = require('fs');
           const [version, base, appimage, setup] = process.argv.slice(2);
           const sig = (f) => fs.readFileSync(`out/${f}.sig`, 'utf8').trim();
-          const notes = (process.env.WHATS_NEW || '').trim() || 'Fixes and improvements.';
+          const notes = fs.readFileSync('whats_new.md', 'utf8').trim();
           process.stdout.write(JSON.stringify({
             version,
             notes,

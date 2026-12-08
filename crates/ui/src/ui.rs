@@ -529,6 +529,11 @@ impl Ui {
         self.last_input = Instant::now();
         self.pointer.context = true;
     }
+    /// A value kept between passes by name ([`Frame::value`]), if there is one.
+    pub fn kept(&self, name: &str) -> Option<f32> {
+        self.values.get(&id(name)).copied()
+    }
+
     pub fn scrolled(&mut self, dy: f32) {
         self.last_input = Instant::now();
         self.pointer.scroll += dy;
