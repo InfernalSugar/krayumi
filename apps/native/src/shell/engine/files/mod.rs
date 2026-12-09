@@ -1616,6 +1616,7 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
                         group: 0,
                         style: None,
                         adjust: None,
+                        text: None,
                     }],
                     groups: Vec::new(),
                     notes: Vec::new(),
