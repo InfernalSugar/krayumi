@@ -104,6 +104,16 @@ export const variables = defineEnvVars({
 		description:
 			"The site's Ed25519 key that signs community packs (PKCS#8 PEM; scripts/brush-signing-key.mjs). Nothing is published without it"
 	},
+	BRUSH_ALARM_SITE_PER_HOUR: {
+		schema: optional,
+		description:
+			'Tell the owner when the site gets this many brush upload tries in an hour. Default: 120'
+	},
+	BRUSH_ALARM_ACCOUNT_PER_HOUR: {
+		schema: optional,
+		description:
+			'Tell the owner when one account tries this many brush uploads in an hour. Default: 12'
+	},
 	R2_ACCOUNT_ID: {
 		schema: optional,
 		description:

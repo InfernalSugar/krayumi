@@ -248,7 +248,24 @@ const MIGRATIONS: string[] = [
 	);`,
 	// each pack's signature (S21-T12, lib/server/pack-sign.ts)
 	`ALTER TABLE brush_packs ADD COLUMN signature TEXT;
-	ALTER TABLE brush_packs ADD COLUMN key_id TEXT;`
+	ALTER TABLE brush_packs ADD COLUMN key_id TEXT;`,
+	// watching community brushes (S21-T13, lib/server/brush-watch.ts): every upload try, and a
+	// log of every moderation action (no foreign keys: it outlives what it names)
+	`CREATE TABLE brush_attempts (
+		user_id TEXT NOT NULL,
+		at INTEGER NOT NULL
+	);
+	CREATE INDEX attempts_at ON brush_attempts(at);
+	CREATE INDEX attempts_user ON brush_attempts(user_id, at);
+	CREATE TABLE moderation_log (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		at INTEGER NOT NULL,
+		actor TEXT NOT NULL,
+		action TEXT NOT NULL,
+		target TEXT NOT NULL,
+		reason TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX modlog_at ON moderation_log(at);`
 ];
 
 export function openDb(path: string): DB {

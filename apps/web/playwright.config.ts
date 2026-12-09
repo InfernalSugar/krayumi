@@ -59,7 +59,9 @@ export default defineConfig({
 				CLAMD_PORT: '8798',
 				CSAM_HASH_LIST: HASH_LIST,
 				ADMIN_EMAILS: E2E_ADMIN,
-				BRUSH_SIGNING_KEY_FILE: SIGNING_KEY
+				BRUSH_SIGNING_KEY_FILE: SIGNING_KEY,
+				// (low, so a test's burst raises the alarm: S21-T13)
+				BRUSH_ALARM_ACCOUNT_PER_HOUR: '6'
 			}
 		},
 		{ command: 'node e2e/fake-ref-service.mjs', url: 'http://127.0.0.1:8799/api/health' },

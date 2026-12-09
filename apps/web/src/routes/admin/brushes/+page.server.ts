@@ -14,6 +14,7 @@ import {
 } from '#lib/server/brush-publish.js';
 import { tierOf } from '#lib/server/brush-quota.js';
 import { BANNED, type Severity } from '#lib/community/brush-rules.js';
+import { logAction, readLog, volume } from '#lib/server/brush-watch.js';
 import type { Actions, PageServerLoad } from './$types';
 
 /** Held uploads shown at once, each with its blurred previews. */
@@ -42,6 +43,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 		more: Math.max(0, q.held.length - SHOWN),
 		reported: q.reported,
 		takedowns: q.takedowns,
+		volume: volume(db),
+		log: readLog(db, 50),
 		rules: BANNED.map((b) => ({ id: b.id, what: b.what }))
 	};
 };
@@ -55,7 +58,7 @@ const field = async (request: Request, k: string) =>
 
 export const actions: Actions = {
 	approve: async ({ request, locals }) => {
-		admin(locals);
+		const me = admin(locals);
 		const id = await field(request, 'id');
 		const bin = converterPath(BRUSH_CONVERT_BIN);
 		if (!bin) return fail(503, { message: 'The converter isn’t available.' });
@@ -65,10 +68,11 @@ export const actions: Actions = {
 		const r = await publishUpload(db, getBrushStore(), bin, id, tierOf(db, owner?.user_id ?? ''));
 		if (r.status !== 'published')
 			return fail(400, { message: r.status === 'refused' ? r.message : 'Not published.' });
+		logAction(db, `owner:${me.email}`, 'approve', `upload:${id}`, `published as pack:${r.packId}`);
 		return { done: 'Published.' };
 	},
 	refuse: async ({ request, locals }) => {
-		admin(locals);
+		const me = admin(locals);
 		const f = await request.formData();
 		const id = String(f.get('id') ?? '');
 		const rule = String(f.get('rule') ?? '');
@@ -80,29 +84,38 @@ export const actions: Actions = {
 			banned ? (banned.severity as Severity) : null,
 			banned ? `upload refused in review: ${banned.id}` : 'refused in review'
 		);
+		logAction(
+			getDb(),
+			`owner:${me.email}`,
+			'refuse',
+			`upload:${id}`,
+			banned?.id ?? 'no rule broken'
+		);
 		return { done: 'Refused.' };
 	},
 	restore: async ({ request, locals }) => {
-		admin(locals);
-		restorePack(getDb(), await field(request, 'id'));
+		const me = admin(locals);
+		const id = await field(request, 'id');
+		restorePack(getDb(), id);
+		logAction(getDb(), `owner:${me.email}`, 'restore', `pack:${id}`, 'reports cleared');
 		return { done: 'Restored.' };
 	},
 	takedown: async ({ request, locals }) => {
-		admin(locals);
+		const me = admin(locals);
 		const f = await request.formData();
-		const ok = takeDownPack(
-			getDb(),
-			getBrushStore(),
-			String(f.get('id') ?? ''),
-			String(f.get('rule') ?? 'other')
-		);
+		const id = String(f.get('id') ?? '');
+		const rule = String(f.get('rule') ?? 'other');
+		const ok = takeDownPack(getDb(), getBrushStore(), id, rule);
+		if (ok) logAction(getDb(), `owner:${me.email}`, 'takedown', `pack:${id}`, rule);
 		return ok ? { done: 'Taken down.' } : fail(404, { message: 'No such pack.' });
 	},
 	closeTakedown: async ({ request, locals }) => {
-		admin(locals);
+		const me = admin(locals);
 		const f = await request.formData();
 		const outcome = f.get('outcome') === 'removed' ? 'removed' : 'rejected';
-		closeTakedown(getDb(), String(f.get('id') ?? ''), outcome);
+		const id = String(f.get('id') ?? '');
+		closeTakedown(getDb(), id, outcome);
+		logAction(getDb(), `owner:${me.email}`, `takedown-${outcome}`, `takedown:${id}`);
 		return { done: 'Takedown request closed.' };
 	}
 };

@@ -24,6 +24,7 @@ import type { DB } from './db';
 import type { ObjectStore } from './brush-store/objects';
 import { invalidateUserSessions } from './auth';
 import { addStrike } from './takedown';
+import { logAction } from './brush-watch';
 
 export type HashList = ReadonlySet<string>;
 
@@ -121,6 +122,7 @@ export async function openCase(
 		);
 		addStrike(db, c.userId, 'illegal', `known child-abuse material (case ${id})`, now);
 		invalidateUserSessions(db, c.userId);
+		logAction(db, 'system', 'case', `user:${c.userId}`, `known child-abuse match, case ${id}`, now);
 		db.prepare('DELETE FROM app_tokens WHERE user_id = ?').run(c.userId);
 	})();
 	console.error(

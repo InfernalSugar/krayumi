@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { E2E_ADMIN, E2E_DB, E2E_PACK_KEY } from '../playwright.config';
 
@@ -15,18 +16,28 @@ async function signUp(page: Page, email = `e2e-${Date.now()}-${Math.random()}@ex
 	return email;
 }
 
-/** The owner: a Google-only account with the listed email (set up here: no Google in e2e). */
+/** The owner: a Google-only account with the listed email, made and signed in straight in
+ * the database (no Google in e2e; and no sign-up, which counts against the site's limit on
+ * sign-ins from one address). */
 async function owner(browser: Browser) {
-	const page = await (await browser.newContext()).newPage();
-	// (a retry starts the owner afresh)
 	const db = new Database(E2E_DB);
-	db.prepare('DELETE FROM users WHERE email = ?').run(E2E_ADMIN);
-	await signUp(page, E2E_ADMIN);
-	db.prepare("UPDATE users SET google_id = 'e2e-google', password_hash = NULL WHERE email = ?").run(
-		E2E_ADMIN
+	const user = db.prepare('SELECT id FROM users WHERE email = ?').get(E2E_ADMIN) as
+		{ id: string } | undefined;
+	const id = user?.id ?? `u_e2eowner${Date.now()}`;
+	if (!user)
+		db.prepare(
+			"INSERT INTO users (id, email, name, google_id, created_at) VALUES (?, ?, 'Owner', 'e2e-google', ?)"
+		).run(id, E2E_ADMIN, Date.now());
+	const token = randomBytes(20).toString('hex');
+	db.prepare('INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)').run(
+		createHash('sha256').update(token).digest('hex'),
+		id,
+		Date.now() + 86_400_000
 	);
 	db.close();
-	return page;
+	const context = await browser.newContext();
+	await context.addCookies([{ name: 'pp_session', value: token, url: 'http://localhost:4173' }]);
+	return context.newPage();
 }
 
 const png4 = Buffer.from(
@@ -115,6 +126,46 @@ test('upload → held for review → approved from blurred previews → shown �
 	await reported.getByRole('button', { name: 'Nothing wrong: show it' }).click();
 	await expect(boss.getByRole('status')).toHaveText('Restored.');
 	expect((await other.goto(packUrl))?.status()).toBe(200);
+
+	// then it turns out to be stolen: taken down, and the log has it (S21-T13)
+	await boss.goto(packUrl);
+	await boss.getByLabel('What’s wrong?').selectOption('stolen');
+	await boss.getByRole('button', { name: 'Report this pack' }).click();
+	await expect(boss.getByRole('status')).toContainText('your report is in');
+	await boss.goto('/admin/brushes');
+	const again = boss.getByRole('region', { name: 'Reported Dry tips' });
+	await again.getByLabel('Rule broken').selectOption('stolen');
+	await again.getByRole('button', { name: 'Take it down' }).click();
+	await expect(boss.getByRole('status')).toHaveText('Taken down.');
+	const log = boss.getByRole('table', { name: 'Moderation log' });
+	await expect(log).toContainText(`owner:${E2E_ADMIN}takedown`);
+	await expect(log).toContainText('strike');
+	await expect(log).toContainText('restore');
+	await expect(log).toContainText('approve');
+	await expect(log).toContainText('reportshide');
+	expect((await other.goto(packUrl))?.status()).toBe(404);
+});
+
+test('a burst of uploads from one account raises an alarm the owner sees', async ({
+	page,
+	browser
+}) => {
+	const email = await signUp(page);
+	for (let i = 0; i < 6; i++) {
+		const r = await page.request.post(`/api/community/brushes/upload?name=junk${i}.exe`, {
+			data: Buffer.from('MZ'),
+			headers: { 'content-type': 'application/octet-stream' }
+		});
+		expect(r.status()).toBe(422);
+	}
+	const boss = await owner(browser);
+	await boss.goto('/admin/brushes');
+	await expect(boss.getByRole('list', { name: 'Busiest accounts' })).toContainText(
+		`${email}: 6 tries`
+	);
+	await expect(boss.getByRole('table', { name: 'Moderation log' })).toContainText(
+		`One account (${email}) tried 6 brush uploads in the last hour`
+	);
 });
 
 test('favourites follow the account, and a linked app gets them with its own token', async ({

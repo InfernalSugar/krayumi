@@ -23,6 +23,7 @@ import { convertUpload } from './brush-convert';
 import { checkPack } from './pack-check';
 import { addStrike } from './takedown';
 import { removePack } from './brush-removal';
+import { logAction } from './brush-watch';
 import { listing, siteSigner, type ListedFile } from './pack-sign';
 import {
 	BANNED,
@@ -223,7 +224,17 @@ export function reportPack(
 	).n;
 	const urgent = reason === 'csam';
 	const hide = urgent || reports >= REPORTS_TO_HIDE;
-	if (hide) db.prepare("UPDATE brush_packs SET status = 'hidden' WHERE id = ?").run(packId);
+	if (hide && pack.status !== 'hidden') {
+		db.prepare("UPDATE brush_packs SET status = 'hidden' WHERE id = ?").run(packId);
+		logAction(
+			db,
+			'reports',
+			'hide',
+			`pack:${packId}`,
+			urgent ? 'reported as child abuse: hidden at once' : `${reports} reports`,
+			now
+		);
+	}
 	return { hidden: hide, urgent };
 }
 
