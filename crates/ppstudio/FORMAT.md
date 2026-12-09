@@ -75,6 +75,7 @@ This crate (`krayumi-ppstudio`) reads and writes it.
     "staticLayers": [ 2 ],       // optional: layers that show one drawing all cut long
     "drawingKinds": { "D1": "key", "D3": "breakdown" },  // optional: key / breakdown / inbetween
     "layerStages": { "1": "rough", "2": "clean" },  // optional: each layer's production stage
+    "layerTones": { "4": "#a89bd9" },  // optional: shading layers' tones
     "palettes": [                // optional: character palettes
       { "name": "Mina", "colours": [ { "name": "Skin", "hex": "#f2c9a8" } ] } ],
     "mouthCharts": [             // optional: lip-sync, which drawing is each mouth shape
@@ -192,6 +193,10 @@ exported files (a PNG's `pHYs`, a PSD's resolution).
   (colour), `shade` (shading) or `comp` (compositing). Apps use them to show or export one stage at a time;
   a layer with none belongs to every stage. They don't change what a frame is. A reader
   may drop stages for layers that aren't there or that it doesn't know.
+- **Layer tones** (`layerTones`) are shading layers' colours: layer id → `#rrggbb`. A
+  Shadow or Highlight layer (clipped, on Multiply, Screen or Add) keeps the tone it's shaded
+  in, and apps paint with it when the layer is picked. Only a nicety: a reader may drop
+  tones for layers that aren't there or that aren't `#rrggbb`, and older files have none.
 - **Colorize masks** (`colorize`) flat a line layer from rough colour hints: hints layer
   id → `lines` (the line layer), `flats` (the layer the flat colours go on) and `gap` (px,
   0–64: line gaps up to this wide hold the colour back). The hints layer is an ordinary
@@ -239,6 +244,25 @@ exported files (a PNG's `pHYs`, a PSD's resolution).
 - Its drawing holds the fill's pixels as usual (and its mask says where it shows), so a
   reader that doesn't know fill layers shows it as a plain layer. A fill layer is static:
   one drawing all cut long.
+- **Speed lines and focus lines** (added within version 1) are two more kinds, the lines
+  see-through between them. `{"kind": "speed", "colour", "seed", "count", "width",
+  "taper", "length", "angle", "spacing"}`: parallel lines across the canvas along `angle`
+  (degrees, 0 = left to right, 90 = bottom to top). `{"kind": "focus", "colour", "seed",
+  "count", "width", "taper", "length", "x", "y", "rx", "ry", "turn", "jitter", "filled",
+  "edge"}`: lines closing in on (`x`, `y`) (px), stopping at an empty ellipse there of radii
+  `rx`, `ry` (px) turned `turn` degrees anticlockwise. `seed` is 0–2³²−1 and `count` 1–1000;
+  `width` (a line's widest, 0.5–200 px), `taper`, `length` (how much the lengths vary),
+  `spacing` and `jitter` (how unevenly they're spaced or go round) are 0–1; `filled`
+  (true: filled wedges, false: their outlines `edge` px wide, 0.5–20). Numbers are kept to
+  a hundredth. Every field is optional (a missing one takes the app's default; one out of
+  range is brought into it).
+- The lines come from these numbers and `seed` alone (the app's own fixed random sequence),
+  so the same description draws the same lines; the drawing holds them too, as for every
+  fill. A reader that knows fill layers but not these kinds shows the drawing's pixels and
+  should leave `fill` as it is. (The app now refuses to change a fill of a kind it doesn't
+  know. Versions from before these kinds open the file and show the lines, but their
+  Change the fill… window reads them as a white colour fill: Cancel there keeps the lines,
+  Done replaces them.)
 
 ## Shape layers
 

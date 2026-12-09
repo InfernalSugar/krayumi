@@ -298,6 +298,9 @@ pub struct ToolsUi {
     pub wand_tolerance: f32,
     pub wand_contiguous: bool,
     pub wand_all_layers: bool,
+    /// the wand's area from the reference's lines (the Fill's Lines from), its gaps closed
+    /// as the Fill's
+    pub wand_lines_ref: bool,
     pub feather_px: f32,
     pub grow_px: f32,
     /// the lasso clicked point by point (each click a corner; the first point or Enter
@@ -322,6 +325,11 @@ pub struct ToolsUi {
     /// strokes on other layers stay inside the shape of its lines they start in (0: none)
     pub paint_inside: u32,
     pub fill_across: bool,
+    /// Set up colour layers' tones: the Shadow's (on Multiply), the Highlight's, and whether
+    /// the Highlight adds its light (Add) rather than screening it
+    pub shade_tone: [u8; 3],
+    pub light_tone: [u8; 3],
+    pub light_add: bool,
     /// colour fill: each selection fills with the colour as it's made
     pub select_fill: bool,
     /// the crop frame, while it's up (`engine::crop`)
@@ -350,6 +358,8 @@ pub struct ToolsUi {
     /// Edit Shape: the last snapped shape's handles (its corners, or a circle's middle and
     /// axes), to drag
     pub shape_handles: Vec<(f32, f32)>,
+    /// the active layer's speed or focus lines, for their handles (`engine::fill`)
+    pub lines: Option<crate::shell::engine::fill::FillSet>,
     /// Edit Shape: the last snapped shape itself (its bar offers its other forms)
     pub shape_now: Option<super::quickshape::EditShape>,
     /// the curve a snapped stroke was before the bar's Straight made it a line
@@ -387,6 +397,7 @@ impl Default for ToolsUi {
             outline: Vec::new(),
             stamp_view: Vec::new(),
             shape_handles: Vec::new(),
+            lines: None,
             shape_solid: false,
             shape_now: None,
             shape_kept: None,
@@ -457,6 +468,7 @@ impl Default for ToolsUi {
             wand_tolerance: 0.15,
             wand_contiguous: true,
             wand_all_layers: true,
+            wand_lines_ref: false,
             feather_px: 16.0,
             grow_px: 4.0,
             poly: false,
@@ -470,6 +482,9 @@ impl Default for ToolsUi {
             fill_ref: 0,
             paint_inside: 0,
             fill_across: false,
+            shade_tone: colour::SHADOW_TONES[0].1,
+            light_tone: colour::HIGHLIGHT_TONES[0].1,
+            light_add: false,
             select_fill: false,
             crop: None,
             fill_live: None,
@@ -861,12 +876,26 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                 let (x, y) = (at.0 as u32, at.1 as u32);
                 let t = &s.tooling;
                 let (tol, all, op) = (t.wand_tolerance, t.wand_all_layers, op(s));
-                let done = if t.wand_contiguous {
+                let joined = t.wand_contiguous;
+                // its lines from the reference: the one area they close round (the Fill's
+                // gaps), whatever colour is there
+                let lines = wand_lines(e, s);
+                let done = if let Some(refs) = &lines {
+                    let gap = if s.panel.close_gaps {
+                        s.settings.fill_gap_engine()
+                    } else {
+                        0
+                    };
+                    e.painter.select_wand_from(x, y, tol, gap, refs, op)
+                } else if joined {
                     e.painter.select_wand(x, y, tol, all, op)
                 } else {
                     e.painter.select_colour_range(x, y, tol, all, op)
                 };
                 if done {
+                    if lines.is_some() {
+                        s.wand_line_picks += 1;
+                    }
                     selected(e, s, op);
                 }
             }
@@ -1420,6 +1449,12 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         // the point-by-point lasso closed (Enter)
         "Lasso: close" => lasso_close(e, s),
         "Set up colour layers" => colour::setup_colour(e, s),
+        "Fill all regions" => {
+            xf_commit(e, s);
+            colour::fill_all(e, s);
+        }
+        "Add shadow layer" => colour::add_shade(e, s, false),
+        "Add highlight layer" => colour::add_shade(e, s, true),
         "Lip-sync: start" => super::lipsync::start(e, s),
         "Film: cancel" => super::film::cancel(e),
         "Film: close" => {
@@ -1495,6 +1530,11 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                     }
                 }
             }
+        }
+        // speed or focus lines: the active layer's set, or a new layer with them
+        n if n.starts_with(super::fill::LINES_OP) => {
+            text_commit(e, s);
+            super::fill::act(e, s, &n[super::fill::LINES_OP.len()..]);
         }
         "Rasterize: no" => s.tooling.rasterize_ask = None,
         "Rasterize: yes" => {
@@ -2118,6 +2158,26 @@ pub(super) fn fill_at(e: &mut Engine, s: &State, at: (f32, f32)) -> bool {
         gap,
         &reference,
     )
+}
+
+/// The magic wand's lines with "Lines from reference" on: the Fill's Lines from layer (or
+/// else the reference layer) and, on a shade layer, its tone lines. None: off, or no
+/// reference (then it's the usual wand, and the note says why).
+fn wand_lines(e: &Engine, s: &mut State) -> Option<Vec<u32>> {
+    if !s.tooling.wand_lines_ref {
+        return None;
+    }
+    let there = |id: u32| id != 0 && e.painter.layers().iter().any(|l| l.id == id);
+    let r = [s.tooling.fill_ref, s.tooling.paint_inside]
+        .into_iter()
+        .find(|&r| there(r));
+    let Some(r) = r else {
+        s.project.note = "Lines from reference needs a reference: right-click your line layer › Reference, or pick it in the Fill's Lines from.".into();
+        return None;
+    };
+    let mut refs = vec![r];
+    refs.extend(colour::tone_layers(e, s, e.painter.active_layer(), r));
+    Some(refs)
 }
 
 /// The colour under `at` (document px) picked (as Alt+click: a finger held still, checks).

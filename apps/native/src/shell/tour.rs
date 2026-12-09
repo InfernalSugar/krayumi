@@ -49,6 +49,8 @@ pub enum Wait {
     TextLayer,
     ShapeLayer,
     FillLayer,
+    /// a layer of speed or focus lines
+    SpeedLines,
     LineLayer,
     /// at least this many artboards
     Artboards(usize),
@@ -129,6 +131,14 @@ pub enum Wait {
     Locked,
     /// a colorize mask made
     Colorized,
+    /// a stroke on a shading layer (Shadow, Highlight) in its tone
+    ShadeToned,
+    /// a shading tint from the Colour tab used, or kept in the palette
+    ShadeTint,
+    /// Fill all regions filled some areas
+    Flatted,
+    /// an area selected with the wand's Lines from reference
+    WandLines,
     /// Draw together open
     Together,
     /// Settings open at this section (`dialogs::SECTIONS`)
@@ -1377,6 +1387,13 @@ fn practice_layers() -> Vec<Step> {
             "Right-click a layer in the Layer tab › New screentone layer.",
         ),
         task(
+            "Focus lines",
+            "Add focus lines, then drag the handles on the canvas to move them onto your subject.",
+            Wait::SpeedLines,
+            "layers.speed-lines",
+            "Right-click a layer in the Layer tab › New speed lines….",
+        ),
+        task(
             "A mask",
             "Add a mask to a layer and hide part of it with black.",
             Wait::Masked,
@@ -1530,6 +1547,13 @@ fn practice_selections() -> Vec<Step> {
             Wait::Tool(Tool::Wand),
             "tool.wand",
             "Click inside a filled area with the wand.",
+        ),
+        task(
+            "Wand by the lines",
+            "Mark your line art as the reference, then select one of its areas with the wand's Lines from reference.",
+            Wait::WandLines,
+            "sel.wand-lines",
+            "Right-click the line layer › Reference. Then Magic wand › settings ⚙ › Lines from reference, and click inside an area.",
         ),
         task(
             "Outline it",
@@ -1913,6 +1937,27 @@ fn practice_colour() -> Vec<Step> {
             "colour.colorize",
             "Pick the Fill tool, open its settings ⚙ and choose Colorize mask.",
         ),
+        task(
+            "Cel shading",
+            "Set up colour layers on a line drawing, then paint a shadow on the Shadow layer in its tone.",
+            Wait::ShadeToned,
+            "colour.cel-shading",
+            "On your line layer: Fill tool › settings ⚙ › Set up colour layers. Then pick Shadow in the Layer tab and paint with the Brush.",
+        ),
+        task(
+            "Shading tints",
+            "Pick a skin colour, then paint with one of its suggested shadow tints.",
+            Wait::ShadeTint,
+            "colour.shading-tints",
+            "The Colour tab's Shading row, under the harmony: click a shadow tint.",
+        ),
+        task(
+            "Flat it all",
+            "Draw a few closed shapes, then flat them all at once with Fill all regions.",
+            Wait::Flatted,
+            "colour.fill-all",
+            "Fill tool › settings ⚙ › Fill all regions.",
+        ),
     ]
 }
 
@@ -2258,6 +2303,10 @@ struct Snap {
     sel_strokes: u32,
     screen_picks: u32,
     gamut_picks: u32,
+    shade_picks: u32,
+    flatted: u32,
+    wand_line_picks: u32,
+    tone_strokes: u32,
     mixer_picks: u32,
     check_runs: u32,
     past_changes: u32,
@@ -2289,6 +2338,10 @@ impl Snap {
             sel_strokes: s.sel_strokes,
             screen_picks: s.screen_picks,
             gamut_picks: s.gamut_picks,
+            shade_picks: s.shade_picks,
+            flatted: s.flatted,
+            wand_line_picks: s.wand_line_picks,
+            tone_strokes: s.tone_strokes,
             mixer_picks: s.mixer.picks,
             check_runs: s.check.runs,
             past_changes: s.tooling.past_changes,
@@ -2386,6 +2439,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::TextLayer => any(|l| l.text),
         Wait::ShapeLayer => any(|l| l.shape),
         Wait::FillLayer => any(|l| l.fill),
+        Wait::SpeedLines => any(|l| l.speed_lines),
         Wait::LineLayer => any(|l| l.lines),
         Wait::Artboards(n) => s.artboards.len() >= *n,
         Wait::Model(with) => s.paint3d.open && (!with || s.paint3d.source.is_some()),
@@ -2441,6 +2495,10 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Styled => any(|l| l.styled),
         Wait::Locked => any(|l| l.locked),
         Wait::Colorized => !s.colorize.is_empty(),
+        Wait::ShadeToned => s.tone_strokes > was.tone_strokes,
+        Wait::ShadeTint => s.shade_picks > was.shade_picks,
+        Wait::Flatted => s.flatted > was.flatted,
+        Wait::WandLines => s.wand_line_picks > was.wand_line_picks && s.tooling.selection.is_some(),
         Wait::Together => s.together.open,
         Wait::SettingsAt(n) => s.dialogs.settings.open && s.dialogs.settings.section == *n,
         Wait::ReduceMotion => s.settings.reduce_motion != was.reduce_motion,

@@ -618,6 +618,8 @@ pub struct Engine {
     pub last_end: Option<ink::LastEnd>,
     /// the line ends Snap to ink snaps to, kept while the drawing doesn't change
     ink_ends: ink::EndsCache,
+    /// speed or focus lines' handle being dragged ([`fill::pointer`])
+    pub lines_edit: fill::LinesEdit,
 }
 
 /// The layer style window and the layer: its style read in when it opens, each change shown
@@ -787,6 +789,7 @@ impl Engine {
             ink: Default::default(),
             last_end: None,
             ink_ends: Default::default(),
+            lines_edit: Default::default(),
         }
     }
 
@@ -1023,6 +1026,11 @@ impl Engine {
         }
         // Move guides: a press on a guide's point drags it, whatever the tool
         if !self.is_stroking() && tools::guide_pointer(self, s, phase, (p.x, p.y)) {
+            return;
+        }
+        // speed or focus lines: a press on the active one's handle drags it, whatever the
+        // tool
+        if !self.is_stroking() && fill::pointer(self, s, phase, (p.x, p.y)) {
             return;
         }
         // Alt+click with a painting tool: the eyedropper
@@ -1439,6 +1447,8 @@ impl Engine {
             });
             self.shape_now_due()
         };
+        // a shading layer picked: its tone is painted with (once the layers are synced)
+        tools::colour::tone_follow(self, s);
         // (each layer as its keys say on the frame on show)
         motion::show(self, s);
         let a = krayumi_probe::measure("tick.adjust.tick", || adjust::tick(self, s))
@@ -1469,6 +1479,13 @@ impl Engine {
         krayumi_probe::measure("tick.shapes.tick", || shapes::tick(self, s));
         let linked = krayumi_probe::measure("tick.link.tick", || link::tick(self, s, now));
         if let Some(c) = self.painted_colour.take() {
+            // (a stroke on a shading layer in its tone)
+            let on = s.sheet.tracks.get(s.active_layer).map(|t| t.layer);
+            if s.tool == Tool::Brush
+                && on.and_then(|l| s.tones.get(&l)) == Some(&tools::colour::tone_of(c))
+            {
+                s.tone_strokes += 1;
+            }
             remember_colour(s, c);
         }
         screen_picked(s);

@@ -747,3 +747,58 @@ fn notes_go_round_while_drawing_together() {
         !a[1].s.notes.iter().any(|n| n.id == id)
     });
 }
+
+/// Focus lines made by the host reach the guest as the same picture, and so does a drag of
+/// their handle (the lines drawn again there, kept as one step).
+#[test]
+fn speed_lines_go_round_while_drawing_together() {
+    let _one = one_at_a_time();
+    use crate::shell::engine::fill::{FOCUS, FillSet, LINES_OP};
+    let (mut host, mut guest) = host_and_guest();
+    let (w, h) = (
+        host.e.painter.width() as f32,
+        host.e.painter.height() as f32,
+    );
+    let mut set = FillSet::new_lines(FOCUS, [0.0; 3], w, h);
+    set.lines.seed = 11;
+    host.s
+        .actions
+        .push(Action::Other(format!("{LINES_OP}{}", set.spec())));
+    host.tick();
+    let id = host.e.painter.active_layer();
+    assert!(
+        host.e
+            .painter
+            .layers()
+            .iter()
+            .any(|l| l.id == id && !l.props.fill.is_empty()),
+        "{}",
+        host.s.project.note
+    );
+    same(&mut host, &mut guest, "the focus lines on the guest");
+    // the centre dragged on the host
+    let c = set.lines.centre;
+    let at = |x: f32, y: f32| Sample {
+        x,
+        y,
+        pressure: 0.5,
+        tilt: (0.0, 0.0),
+        ms: 0,
+    };
+    host.tick();
+    host.e.pointer(&mut host.s, Phase::Down, at(c[0], c[1]));
+    host.e
+        .pointer(&mut host.s, Phase::Move, at(c[0] + 60.0, c[1] + 30.0));
+    host.e
+        .pointer(&mut host.s, Phase::Up, at(c[0] + 60.0, c[1] + 30.0));
+    let moved = host
+        .e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == id)
+        .and_then(|l| FillSet::parse(&l.props.fill))
+        .unwrap();
+    assert_eq!(moved.lines.centre, [c[0] + 60.0, c[1] + 30.0]);
+    same(&mut host, &mut guest, "the moved lines on the guest");
+}

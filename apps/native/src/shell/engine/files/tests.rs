@@ -1547,6 +1547,51 @@ fn stages_are_saved_and_opened_again() {
     assert_eq!(s2.stages.len(), 1);
 }
 
+/// A shading layer's tone (S20-T01) goes into the file (`timeline.layerTones`) and comes
+/// back with it; a file without any opens with none.
+#[test]
+fn layer_tones_are_saved_and_opened_again() {
+    let d = dir("tones");
+    let (mut e, mut s) = engine();
+    let id = s.sheet.tracks[1].layer;
+    let name = s.layers[1].name.clone();
+    s.tones.insert(id, [0xa8, 0x9b, 0xd9]);
+    let out = d.join("toned.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let p = ppstudio::Project::open(&out).unwrap();
+    assert_eq!(
+        p.manifest
+            .timeline
+            .layer_tones
+            .values()
+            .cloned()
+            .collect::<Vec<_>>(),
+        ["#a89bd9"]
+    );
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    let i = s2.layers.iter().position(|l| l.name == name).unwrap();
+    let id = s2.sheet.tracks[i].layer;
+    assert_eq!(s2.tones.get(&id), Some(&[0xa8, 0x9b, 0xd9]));
+    assert_eq!(s2.tones.len(), 1);
+    // none: none written, none read
+    let (mut e3, mut s3) = engine();
+    let plain = d.join("plain.ppstudio");
+    assert!(save_to(&mut e3, &mut s3, &plain), "{}", s3.project.note);
+    assert!(
+        ppstudio::Project::open(&plain)
+            .unwrap()
+            .manifest
+            .timeline
+            .layer_tones
+            .is_empty()
+    );
+    let (mut e4, mut s4) = engine();
+    s4.tones.insert(1, [1, 2, 3]);
+    assert!(open_path(&mut e4, &mut s4, &plain), "{}", s4.project.note);
+    assert!(s4.tones.is_empty());
+}
+
 /// The guides and drawing assist go into the file as the current app keeps them
 /// (`extra.guides`, `extra.assistLayers`) and come back with it.
 #[test]
@@ -2371,6 +2416,83 @@ fn a_fill_layer_is_made_changed_saved_and_opened() {
     assert!(spec(&e).unwrap().contains("colour"));
     assert!(e.painter.undo());
     assert!(spec(&e).is_none());
+}
+
+/// Focus lines made in the fill window, saved and opened again: the same description and
+/// the same pixels come back (the lines are the seed's), still editable; a reader that
+/// knows nothing of them has the pixels in the drawing.
+#[test]
+fn speed_lines_are_saved_and_opened_the_same() {
+    use crate::shell::engine::fill::{FOCUS, FillSet, tick};
+    /// A layer's tiles, in order.
+    type Pixels = Vec<((i32, i32), Vec<[u16; 4]>)>;
+    let d = dir("speed-lines");
+    let (mut e, mut s) = engine();
+    let (w, h) = (s.view.doc_w as f32, s.view.doc_h as f32);
+    s.dialogs.fill.show_new_lines(FOCUS, [0.1, 0.1, 0.2], w, h);
+    s.dialogs.fill.set.lines.seed = 77;
+    s.dialogs.fill.set.lines.filled = false;
+    tick(&mut e, &mut s);
+    let id = s.dialogs.fill.layer;
+    assert_ne!(id, 0);
+    s.dialogs.fill.open = false;
+    tick(&mut e, &mut s);
+    let tiles = |e: &Engine, id: u32| {
+        let mut v: Pixels = e
+            .painter
+            .layer_tiles(id)
+            .into_iter()
+            .map(|(k, t)| (k, t.iter().flatten().copied().collect()))
+            .collect();
+        v.sort_by_key(|(k, _)| *k);
+        v
+    };
+    let made = tiles(&e, id);
+    assert!(!made.is_empty());
+    let spec = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == id)
+        .map(|l| l.props.fill.clone())
+        .unwrap();
+    assert!(
+        spec.contains(r#""kind":"focus""#) && spec.contains(r#""seed":77"#),
+        "{spec}"
+    );
+    let out = d.join("lines.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    // in the file: the description as kept, and the pixels in its drawing as usual
+    let p = ppstudio::Project::open(&out).unwrap();
+    let fl = p.manifest.layers.iter().find(|l| l.fill.is_some()).unwrap();
+    assert_eq!(fl.fill.as_deref(), Some(spec.as_str()));
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    let i = s2.layers.iter().position(|l| l.speed_lines).expect("lines");
+    let id2 = s2.sheet.tracks[i].layer;
+    let l = e2.painter.layers().iter().find(|l| l.id == id2).unwrap();
+    assert_eq!(l.props.fill, spec);
+    // the same pixels (as near as the file's 8 bits keep them)
+    let near = |a: &Pixels, b: &Pixels| {
+        a.len() == b.len()
+            && a.iter().zip(b).all(|((ka, pa), (kb, pb))| {
+                ka == kb
+                    && pa
+                        .iter()
+                        .zip(pb)
+                        .all(|(x, y)| x.iter().zip(y).all(|(u, v)| u.abs_diff(*v) <= 160))
+            })
+    };
+    assert!(near(&tiles(&e2, id2), &made), "the same pixels");
+    // and the description draws exactly those pixels again (nothing hangs on the file's)
+    let set = FillSet::parse(&spec).unwrap();
+    let again = brush::fill::fill_tiles(&set.fill(), e2.painter.width(), e2.painter.height());
+    let mut again: Pixels = again
+        .into_iter()
+        .map(|(k, t)| (k, t.iter().flatten().copied().collect()))
+        .collect();
+    again.sort_by_key(|(k, _)| *k);
+    assert_eq!(again, made);
 }
 
 /// Cancel on a new fill layer takes the layer away again; on a kept one it puts the fill back.

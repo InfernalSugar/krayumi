@@ -116,6 +116,8 @@ pub struct Layer {
     pub lines: bool,
     /// a fill layer (a colour, gradient or pattern, kept editable)
     pub fill: bool,
+    /// a fill layer of speed or focus lines
+    pub speed_lines: bool,
     /// a smart layer (keeps the pixels it was made from: transforms don't blur it)
     pub smart: bool,
     /// a live copy of another layer
@@ -145,6 +147,7 @@ impl Default for Layer {
             text: false,
             lines: false,
             fill: false,
+            speed_lines: false,
             smart: false,
             live_copy: false,
             linked: false,
@@ -304,6 +307,9 @@ pub struct State {
     /// each layer's production stage (the painter's layer id → one of
     /// `ppstudio::STAGES`); a layer with none belongs to every stage
     pub stages: std::collections::BTreeMap<u32, String>,
+    /// shading layers' tones (painter's layer id → sRGB): picking the layer makes it the
+    /// colour painted with (Set up colour layers' Shadow and Highlight; `tools::colour`)
+    pub tones: std::collections::BTreeMap<u32, [u8; 3]>,
     /// colorize masks: the hints layer (painter id) → the mask (see
     /// `engine::colorize`)
     pub colorize: std::collections::BTreeMap<u32, ColorizeMask>,
@@ -397,6 +403,13 @@ pub struct State {
     pub gamut: Option<crate::shell::gamut::Mask>,
     /// picks made on the wheel through a mask (practice counts them)
     pub gamut_picks: u32,
+    /// shading tints used or kept from the Colour panel, Fill all regions done, wand
+    /// selections from the reference's lines (for practice)
+    pub shade_picks: u32,
+    pub flatted: u32,
+    pub wand_line_picks: u32,
+    /// strokes begun on a shading layer in its tone (for practice)
+    pub tone_strokes: u32,
     /// selections kept with the project (`engine::saved_sel`)
     pub selections: Vec<crate::shell::engine::saved_sel::SavedSel>,
     /// the ease new keys get
@@ -740,6 +753,7 @@ impl State {
             pins: Vec::new(),
             pins_in: (0, 0),
             stages: Default::default(),
+            tones: Default::default(),
             colorize: Default::default(),
             motion: Default::default(),
             motion_ui: None,
@@ -760,6 +774,10 @@ impl State {
             guide_sets: Vec::new(),
             gamut: None,
             gamut_picks: 0,
+            shade_picks: 0,
+            flatted: 0,
+            wand_line_picks: 0,
+            tone_strokes: 0,
             artboards: Vec::new(),
             paint3d: Default::default(),
             mannequin: Default::default(),

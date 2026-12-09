@@ -593,6 +593,7 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
             text: !pl.props.text.is_empty(),
             lines: pl.props.lines,
             fill: !pl.props.fill.is_empty(),
+            speed_lines: super::fill::is_lines(&pl.props.fill),
             smart: pl.props.smart.is_some(),
             live_copy: pl.props.copy_of != 0,
             linked: !pl.props.link.is_empty(),

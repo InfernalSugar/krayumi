@@ -836,6 +836,25 @@ stroke 600 80,40 90,180
 wait 1400
 end
 
+demo speed-lines
+tool Brush
+colour #16161A
+size 5
+stroke 900 180,80 215,95 215,130 180,145 145,130 145,95 180,80
+say Focus lines close in on the middle
+act Speed lines: {"kind":"focus","colour":"#16161a","seed":7,"count":90,"width":7,"taper":1,"length":0.5,"x":180,"y":112,"rx":62,"ry":48,"turn":0,"jitter":0.5,"filled":true,"edge":1}
+wait 700
+say Drag the middle handle: the lines follow
+line 900 180,112 230,100
+wait 400
+say The round handles size the empty middle
+line 700 292,100 310,100
+wait 600
+say Or speed lines, across the canvas
+act Speed lines: {"kind":"speed","colour":"#16161a","seed":7,"count":40,"width":3,"taper":1,"length":0.6,"angle":0,"spacing":0.6}
+wait 1400
+end
+
 demo screentone
 newlayer
 act Screentone: dots 30 45 600 #000000 smooth
@@ -1205,4 +1224,61 @@ colour #2F6FE8
 say …shading in a group set to Multiply darkens them as one
 stroke 700 60,80 300,130
 wait 1400
+end
+
+demo cel-shading
+tool Brush
+colour #16161A
+size 5
+stroke 1000 180,30 270,70 280,160 180,195 90,160 85,70 180,30
+wait 200
+say Set up colour layers: Colour under the lines, Shadow and Highlight over it
+act Set up colour layers
+colour #F2C9A8
+click 180,110
+wait 300
+say Pick the Shadow layer: the brush takes its violet tone
+layer active 1
+tool Brush
+size 30
+stroke 800 120,80 135,150 200,185
+wait 900
+end
+
+demo shading-tints
+workspace Colour
+tool Brush
+size 60
+colour #F2C9A8
+stroke 700 60,110 160,100 300,120
+wait 200
+say A skin tone's shadow tint: darker, turned towards violet, not grey
+colour #CD919A
+size 30
+stroke 600 80,140 200,135 280,145
+wait 200
+say And its highlight: lighter, turned towards yellow
+colour #FCDEBE
+size 14
+stroke 500 90,95 200,90
+wait 900
+end
+
+demo fill-all
+tool Brush
+colour #16161A
+size 4
+line 400 40,30 320,30 320,190 40,190 40,30
+line 300 130,30 130,190
+line 300 230,30 230,190
+line 300 40,110 320,110
+wait 200
+say Fill all regions: every closed area its own colour, at once
+act Fill all regions
+wait 600
+say Then click an area with the Fill to give it its colour
+tool Fill
+colour #F2C9A8
+click 85,70
+wait 900
 end

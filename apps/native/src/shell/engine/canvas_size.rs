@@ -374,7 +374,21 @@ pub fn apply(e: &mut Engine, s: &mut State, p: &Plan) -> Result<(), String> {
         .filter_map(|l| Some((l.id, super::fill::FillSet::parse(&l.props.fill)?)))
         .collect();
     for (id, set) in fills {
-        if e.painter.fill_redraw(id, &set.fill()) {
+        if set.lines_kind() {
+            // speed and focus lines: moved with the canvas and drawn again at its new size
+            // (sharp, never stretched pixels)
+            let (kx, ky) = p.stretch();
+            let moved = set.moved(
+                |x, y| {
+                    let q = p.point(x as f64, y as f64);
+                    (q.0 as f32, q.1 as f32)
+                },
+                (kx as f32, ky as f32),
+            );
+            if e.painter.fill_preview(id, &moved.fill(), &moved.spec()) && e.painter.fill_commit() {
+                e.painter.join_last_edits();
+            }
+        } else if e.painter.fill_redraw(id, &set.fill()) {
             e.painter.join_last_edits();
         }
     }

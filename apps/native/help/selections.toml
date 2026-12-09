@@ -104,6 +104,7 @@ where = [
 about = [
   "The Magic wand selects by colour. Click a pixel and it selects that pixel and every pixel around it of a similar colour, spreading outward until the colour changes, the same way the Fill spreads. It's the quickest way to select a flat-coloured area like a filled shape, the sky or the background.",
   "Tolerance sets how similar counts: low selects only that exact colour, higher also takes shades close to it. Colour range selects that colour everywhere on the canvas, joined or not, for example every blue patch at once. All layers looks at the picture as you see it; off, it looks only at the layer you're on.",
+  "Small gaps in grainy lines are closed a little so the selection stays in. To select one area of line art exactly, whatever colour is in it, turn on Lines from reference in its settings.",
 ]
 how = [
   "Pick Magic wand on the tool rail, or press W.",
@@ -127,10 +128,60 @@ practice = "Select the inside of a shape with the wand."
 related = [
   "tool.select",
   "sel.layer-contents",
+  "sel.wand-lines",
 ]
 keywords = [
   "magic wand",
   "select colour",
+]
+
+[[feature]]
+id = "sel.wand-lines"
+title = "Magic wand: lines from reference"
+area = "selections"
+summary = "With Lines from reference on, the Magic wand selects the one area your line art closes round, whatever colour is painted there, closing small gaps in the lines as the Fill does."
+where = [
+  "wand:Lines from reference",
+]
+about = [
+  "Usually the wand looks at colours, so on a colour layer it takes the whole flat, or spills where two flats are alike. With Lines from reference it looks at your line art instead: it takes the Fill's Lines from layer (or the layer you marked as the Reference) and selects the area those lines close round where you click, right up to the lines.",
+  "Gaps in the lines are closed as the Fill's Gaps setting says, so a shape that isn't quite closed still gives one area. On a Shadow or Highlight layer from Set up colour layers, the tone lines cut the areas too.",
+]
+how = [
+  "Mark your line layer as the reference (right-click it › Reference: colour inside its lines), or pick it in the Fill's Lines from.",
+  "Pick the Magic wand (W) and open its settings (the gear on the pill at the canvas's top left).",
+  "Turn on Lines from reference.",
+  "Click inside an area of the drawing, on any layer: that area is selected.",
+  "Shift+click to add more areas; the Fill's Gaps setting decides how big a gap is closed.",
+]
+uses = [
+  "Selecting one part of a character (a sleeve, the hair) to shade or recolour it on any layer.",
+  "Selecting areas of flats that have the same colour without taking both.",
+]
+notes = [
+  "With no reference and no Lines from, the wand works as usual, and a note says why.",
+]
+tips = [
+  "Select an area, then paint a shadow with a big soft brush: the selection keeps it inside.",
+]
+show = "canvas/pill"
+way = [
+  "Magic wand",
+  "Its settings ⚙",
+  "Lines from reference",
+]
+practice = "Mark your line art as the reference, then select one of its areas with the wand's Lines from reference."
+related = [
+  "tool.wand",
+  "layers.reference",
+  "colour.fill-all",
+]
+keywords = [
+  "magic wand",
+  "line art",
+  "gap closing",
+  "select region",
+  "reference",
 ]
 
 [[feature]]

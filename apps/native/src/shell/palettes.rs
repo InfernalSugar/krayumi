@@ -1,7 +1,7 @@
 //! Character palettes, as the current app's (`palettes.ts`, `PalettePanel.svelte`): a
 //! project's named palettes of named colours (up to 32 × 64), each change an undo step (the
 //! timeline's: they're kept in it); a palette from a model sheet's flat colours; and colour
-//! harmonies (`harmony.ts`) for the colour panel.
+//! harmonies (`harmony.ts`) for the colour panel, and shading tints (S20-T02).
 
 use crate::state::State;
 
@@ -60,6 +60,17 @@ pub fn apply(s: &mut State, name: &str) -> bool {
                 let n = format!("Colour {}", p.len() + 1);
                 p.push((n.clone(), opaque(s.colour)));
                 s.colour_name = n;
+            }
+        }
+        // the colour's shading tints, each named after it ("Skin shadow"), those not there
+        "shades" => {
+            let base = shade_base(&s.colour_name);
+            let tints = shades(s);
+            let p = &mut s.palettes[i].1;
+            for (kind, c) in tints {
+                if p.len() < MAX_COLOURS && !p.iter().any(|x| x.1 == opaque(c)) {
+                    p.push((clean(&format!("{base} {kind}"), kind), opaque(c)));
+                }
             }
         }
         // a colour made the one painted with
@@ -438,6 +449,48 @@ pub fn flat_colours(rgba: &[u8], w: usize, h: usize, max: usize, min_share: f64)
     out.into_iter().map(|c| c.0).collect()
 }
 
+/// How strong the Colour panel's shading tints are: (name, amount for `colour::shade`).
+pub const SHADINGS: [(&str, f64); 3] = [("Soft", 0.6), ("Medium", 1.0), ("Strong", 1.4)];
+
+/// The shading tints of the colour painted with: two shadows (light, deep) and two
+/// highlights (`colour::shade`, in Oklab), at the panel's strength, each moved inside the
+/// gamut mask when one is on. The same colour always gives the same tints.
+pub fn shades(s: &State) -> [(&'static str, [f32; 4]); 4] {
+    use crate::shell::panel::{hsv_to_rgb, rgb_to_hsv};
+    let amount = SHADINGS[s.panel.shading.min(SHADINGS.len() - 1)].1;
+    let base = [s.colour[0], s.colour[1], s.colour[2]].map(|v| v.clamp(0.0, 1.0) as f64);
+    let [s1, s2] = colour::shade::shadow_tints(base, amount);
+    let [h1, h2] = colour::shade::highlight_tints(base, amount);
+    let fit = |c: [f64; 3]| {
+        let c = [c[0] as f32, c[1] as f32, c[2] as f32, 1.0];
+        match &s.gamut {
+            Some(m) => {
+                let [h, sat, v] = rgb_to_hsv(c);
+                let (h, sat) = m.clamp_hs(h, sat);
+                hsv_to_rgb(h, sat, v)
+            }
+            None => c,
+        }
+    };
+    [
+        ("deep shadow", fit(s2)),
+        ("shadow", fit(s1)),
+        ("light", fit(h1)),
+        ("highlight", fit(h2)),
+    ]
+}
+
+/// What a colour's shading tints are named after: its own name, or "Colour" for a code or
+/// a picked one.
+fn shade_base(name: &str) -> &str {
+    let n = name.trim();
+    if n.is_empty() || n.starts_with('#') || n == "Picked" {
+        "Colour"
+    } else {
+        n
+    }
+}
+
 /// The harmonies (id, name, hint), as the current app's `HARMONIES`.
 pub const HARMONIES: [(&str, &str, &str); 5] = [
     (
@@ -529,6 +582,45 @@ pub fn harmony(c: [u8; 3], kind: &str) -> Vec<[u8; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// S20-T02: a skin tone's shading tints, always the same; kept in the palette named
+    /// after it; inside a gamut mask when one is on.
+    #[test]
+    fn shading_tints_for_the_colour_and_into_the_palette() {
+        let mut s = State::demo();
+        let skin = [242.0 / 255.0, 201.0 / 255.0, 168.0 / 255.0, 1.0];
+        s.colour = skin;
+        s.colour_name = "Skin".into();
+        let t = shades(&s);
+        assert_eq!(t, shades(&s), "the same colour, the same tints");
+        let names: Vec<&str> = t.iter().map(|x| x.0).collect();
+        assert_eq!(names, ["deep shadow", "shadow", "light", "highlight"]);
+        let byte = |c: [f32; 4]| [c[0], c[1], c[2]].map(|v| (v * 255.0).round() as u8);
+        assert_eq!(byte(t[1].1), [205, 145, 154], "a pinkish shadow, not grey");
+        // stronger: darker
+        s.panel.shading = 2;
+        assert!(byte(shades(&s)[1].1)[1] < 145);
+        s.panel.shading = 1;
+        // kept in the palette, named after the colour, once
+        show(&mut s);
+        let n = s.palette.len();
+        assert!(apply(&mut s, "Palette: shades"));
+        assert_eq!(s.palette.len(), n + 4);
+        assert_eq!(s.palette[n + 1].0, "Skin shadow");
+        assert!(apply(&mut s, "Palette: shades"));
+        assert_eq!(s.palette.len(), n + 4, "not twice");
+        // a code's tints are the colour's
+        s.colour_name = "#F2C9A8".into();
+        assert_eq!(shade_base(&s.colour_name), "Colour");
+        // a gamut mask: every tint inside it
+        s.gamut = crate::shell::gamut::preset("complementary");
+        let m = s.gamut.clone().unwrap();
+        for (_, c) in shades(&s) {
+            let [h, sat, _] = crate::shell::panel::rgb_to_hsv(c);
+            let (h2, s2) = m.clamp_hs(h, sat);
+            assert!((h2 - h).abs() < 1.0 && (s2 - sat).abs() < 0.02, "{c:?}");
+        }
+    }
 
     #[test]
     fn harmonies_as_the_current_app() {

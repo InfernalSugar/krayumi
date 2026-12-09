@@ -774,6 +774,50 @@ fn shares_layer_stages_by_shared_layer_keeping_unshared_layers_own() {
 }
 
 #[test]
+fn shares_layer_tones_by_shared_layer_keeping_unshared_layers_own() {
+    let mut local = new_timeline(&[(1, 0), (2, 0)]);
+    local.tones.insert(1, "#a89bd9".into());
+    local.tones.insert(2, "#f5d7a1".into());
+    let lid = |l: u32| (l == 1).then(|| "m:1".to_string());
+    let out = to_shared(&local, &lid, &mut |_| String::new());
+    assert_eq!(out["tones"], json!({"m:1": "#a89bd9"}));
+    // none: not sent at all (as an app without tones sends)
+    let bare = to_shared(&new_timeline(&[(1, 0)]), &lid, &mut |_| String::new());
+    assert!(bare.get("tones").is_none());
+    let back = |tones: Option<Value>| {
+        let mut o = out.clone();
+        match tones {
+            Some(t) => o["tones"] = t,
+            None => {
+                o.as_object_mut().unwrap().remove("tones");
+            }
+        }
+        from_shared(
+            &o,
+            &|l| (l == "m:1").then_some(1),
+            &mut |_| 0,
+            &local,
+            &|l| l == 1,
+        )
+        .tones
+    };
+    let map = |v: &[(u32, &str)]| v.iter().map(|(k, s)| (*k, s.to_string())).collect();
+    // theirs for the shared layer (not a colour, or not a layer here: left out), mine for
+    // my own
+    assert_eq!(
+        back(Some(json!({"m:1": "#112233", "m:9": "#445566"}))),
+        map(&[(1, "#112233"), (2, "#f5d7a1")])
+    );
+    assert_eq!(back(Some(json!({"m:1": "violet"}))), map(&[(2, "#f5d7a1")]));
+    assert_eq!(
+        back(Some(json!({"m:1": "#AABBCC"}))),
+        map(&[(1, "#aabbcc"), (2, "#f5d7a1")])
+    );
+    // an app that sends no tones leaves mine as they were
+    assert_eq!(back(None), map(&[(1, "#a89bd9"), (2, "#f5d7a1")]));
+}
+
+#[test]
 fn shares_character_palettes_an_app_that_sends_none_leaves_mine() {
     let mut local = new_timeline(&[(1, 0)]);
     local.palettes = vec![Palette {

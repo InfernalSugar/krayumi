@@ -310,6 +310,7 @@ fn local() -> Timeline {
         )]
         .into_iter()
         .collect(),
+        tones: Default::default(),
     }
 }
 

@@ -1898,6 +1898,338 @@ fn a_fill_on_a_line_layer_goes_under_it_and_colour_layers_set_up() {
     assert_eq!(e.painter.layers().len(), n);
 }
 
+/// The layer's straight RGB at (x, y).
+fn layer_rgb(e: &Engine, id: u32, x: u32, y: u32) -> [u8; 3] {
+    let w = e.painter.width();
+    let i = ((y * w + x) * 4) as usize;
+    let l = e.painter.layer_rgba(id);
+    [l[i], l[i + 1], l[i + 2]]
+}
+
+/// S20-T01: the shading layers keep their tones; picking one paints in it.
+#[test]
+fn colour_layers_have_tones_and_picking_one_paints_in_it() {
+    let (mut e, mut s) = sheet_engine();
+    let line = e.painter.active_layer();
+    ring(&mut e, &mut s, [100.0, 100.0, 200.0, 200.0]);
+    e.tick(&mut s, std::time::Instant::now());
+    // the defaults: a cool violet on Multiply, a warm gold on Screen
+    assert_eq!(s.tooling.shade_tone, colour::SHADOW_TONES[0].1);
+    assert_eq!(colour::SHADOW_TONES[0].0, "Cool violet");
+    assert_eq!(colour::HIGHLIGHT_TONES[0].0, "Warm gold");
+    s.tooling.light_add = true;
+    s.tooling.shade_tone = [0x9d, 0xb0, 0xe0];
+    other(&mut e, &mut s, "Set up colour layers");
+    e.tick(&mut s, std::time::Instant::now());
+    let ls = e.painter.layers();
+    let find = |n: &str| ls.iter().find(|l| l.props.name.starts_with(n)).unwrap();
+    let (shadow, light) = (find("Shadow"), find("Highlight"));
+    assert_eq!(shadow.props.blend, brush::Blend::Multiply);
+    assert_eq!(light.props.blend, brush::Blend::Add, "Add, as chosen");
+    let (shadow, light) = (shadow.id, light.id);
+    assert_eq!(s.tones.get(&shadow), Some(&[0x9d, 0xb0, 0xe0]));
+    assert_eq!(s.tones.get(&light), Some(&colour::HIGHLIGHT_TONES[0].1));
+    // the Colour layer has none: its colour stays as it was
+    s.colour = [0.9, 0.7, 0.6, 1.0];
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(s.colour, [0.9, 0.7, 0.6, 1.0]);
+    // Shadow picked: the brush is in its tone, and a stroke there lays it
+    colour::activate(&mut e, &mut s, shadow);
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(colour::tone_of(s.colour), [0x9d, 0xb0, 0xe0]);
+    let strokes = s.tone_strokes;
+    // (a flat under it first: the shadow is clipped to it)
+    s.tool = Tool::Brush;
+    drag(&mut e, &mut s, (130.0, 150.0), (170.0, 150.0));
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(s.tone_strokes, strokes + 1, "a stroke in its tone");
+    let c = layer_rgb(&e, shadow, 150, 150);
+    assert!(layer_alpha(&e, shadow, 150, 150) > 0);
+    assert!(
+        c.iter()
+            .zip([0x9d, 0xb0, 0xe0])
+            .all(|(a, b)| a.abs_diff(b) <= 3),
+        "{c:?}"
+    );
+    // another colour picked on it: painted with that, the layer keeps its tone
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(s.colour, [1.0, 0.0, 0.0, 1.0]);
+    // Highlight picked: its tone
+    colour::activate(&mut e, &mut s, light);
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(colour::tone_of(s.colour), colour::HIGHLIGHT_TONES[0].1);
+    // undone: the layers and their tones go in one step
+    let _ = line;
+    while e.painter.layers().iter().any(|l| l.id == shadow) {
+        assert!(e.apply(&mut s, &Action::Undo));
+        e.tick(&mut s, std::time::Instant::now());
+    }
+    assert!(s.tones.is_empty());
+}
+
+#[test]
+fn add_shadow_and_highlight_layers_on_any_layer() {
+    let (mut e, mut s) = sheet_engine();
+    block(&mut e, &mut s, [100.0, 100.0, 200.0, 200.0]);
+    let base = e.painter.active_layer();
+    e.tick(&mut s, std::time::Instant::now());
+    let (n, depth) = (e.painter.layers().len(), e.painter.undo_depth());
+    other(&mut e, &mut s, "Add shadow layer");
+    e.tick(&mut s, std::time::Instant::now());
+    let ls = e.painter.layers();
+    assert_eq!(ls.len(), n + 1);
+    let at = ls.iter().position(|l| l.id == base).unwrap();
+    let sh = &ls[at + 1];
+    assert!(sh.props.clip && sh.props.blend == brush::Blend::Multiply);
+    assert!(sh.props.name.starts_with("Shadow"));
+    assert_eq!(e.painter.active_layer(), sh.id, "picked");
+    assert_eq!(s.tones.get(&sh.id), Some(&colour::SHADOW_TONES[0].1));
+    assert_eq!(colour::tone_of(s.colour), colour::SHADOW_TONES[0].1);
+    assert_eq!(e.painter.undo_depth(), depth + 1, "one step");
+    // a highlight on the base too: Screen by default
+    colour::activate(&mut e, &mut s, base);
+    other(&mut e, &mut s, "Add highlight layer");
+    e.tick(&mut s, std::time::Instant::now());
+    let hl = e.painter.active_layer();
+    let p = &e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == hl)
+        .unwrap()
+        .props;
+    assert!(p.clip && p.blend == brush::Blend::Screen && p.name.starts_with("Highlight"));
+    assert_eq!(s.tones.get(&hl), Some(&colour::HIGHLIGHT_TONES[0].1));
+    // the choices cycle: the presets, then the colour painted with
+    let list = colour::SHADOW_TONES;
+    let mut t = list[0].1;
+    for k in 1..list.len() {
+        t = colour::next_tone(list, t, [1, 2, 3]);
+        assert_eq!(t, list[k].1);
+    }
+    t = colour::next_tone(list, t, [1, 2, 3]);
+    assert_eq!(t, [1, 2, 3]);
+    assert_eq!(colour::tone_name(list, t), "Your colour");
+    assert_eq!(colour::next_tone(list, t, [1, 2, 3]), list[0].1);
+    assert_eq!(
+        colour::tone_of_hex(&colour::tone_hex([0xa8, 0x9b, 0xd9])),
+        Some([0xa8, 0x9b, 0xd9])
+    );
+    assert_eq!(colour::tone_of_hex("#zz0000"), None);
+}
+
+/// Ink bars (x0, y0, x1, y1) on the active layer, black.
+fn ink_bars(e: &mut Engine, bars: &[[u32; 4]]) {
+    let (w, h) = (e.painter.width(), e.painter.height());
+    let mut cov = vec![0u8; (w * h) as usize];
+    for b in bars {
+        for y in b[1]..b[3] {
+            for x in b[0]..b[2] {
+                cov[(y * w + x) as usize] = 255;
+            }
+        }
+    }
+    assert!(e.painter.fill_mask(&cov, [0, 0, 0], 1.0));
+}
+
+/// A box (40–360 × 40–260) cut in four by a cross, with a 2 px gap in its upright.
+fn four_rooms(e: &mut Engine) {
+    ink_bars(
+        e,
+        &[
+            [40, 40, 360, 43],
+            [40, 257, 360, 260],
+            [40, 40, 43, 260],
+            [357, 40, 360, 260],
+            [199, 43, 202, 99],
+            [199, 101, 202, 257],
+            [43, 149, 357, 152],
+        ],
+    );
+}
+
+/// S20-T03: every closed area flatted at once, each its own colour, one undo step.
+#[test]
+fn fill_all_regions_flats_every_area_under_the_lines() {
+    let (mut e, mut s) = sheet_engine();
+    let line = e.painter.active_layer();
+    four_rooms(&mut e);
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Fill;
+    s.panel.close_gaps = true;
+    s.settings.fill_gap = 0;
+    let (n, depth) = (e.painter.layers().len(), e.painter.undo_depth());
+    other(&mut e, &mut s, "Fill all regions");
+    e.tick(&mut s, std::time::Instant::now());
+    // the plain layer under the lines takes them, picked, its lines from the line art
+    let ls = e.painter.layers();
+    assert_eq!(ls.len(), n);
+    let at = ls.iter().position(|l| l.id == line).unwrap();
+    let col = ls[at - 1].id;
+    assert_eq!(e.painter.active_layer(), col);
+    assert_eq!(s.tooling.fill_ref, line);
+    assert!(
+        s.project.note.starts_with("Filled 4 areas"),
+        "{}",
+        s.project.note
+    );
+    assert_eq!(e.painter.undo_depth(), depth + 1, "one step");
+    let rooms = [(100, 100), (300, 100), (100, 200), (300, 200)];
+    let cs: Vec<[u8; 3]> = rooms
+        .iter()
+        .map(|&(x, y)| layer_rgb(&e, col, x, y))
+        .collect();
+    for (i, &(x, y)) in rooms.iter().enumerate() {
+        assert_eq!(layer_alpha(&e, col, x, y), 255);
+        // the colours are the flats' (deterministic), each its own
+        let want = ::colour::shade::flat_colour(i).map(|v| (v * 255.0).round() as u8);
+        assert!(
+            cs[i].iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 1),
+            "{i}: {:?}",
+            cs[i]
+        );
+        assert!(cs[..i].iter().all(|c| *c != cs[i]));
+    }
+    // left out: the outside and the lines' own middle (tucked only 2 px under them)
+    assert_eq!(layer_alpha(&e, col, 10, 10), 0);
+    assert_eq!(layer_alpha(&e, col, 380, 280), 0);
+    assert_eq!(layer_alpha(&e, line, 100, 100), 0, "the lines untouched");
+    // a click with the Fill recolours one area
+    s.colour = [0.2, 0.4, 0.9, 1.0];
+    click(&mut e, &mut s, (100.0, 100.0));
+    assert_eq!(layer_rgb(&e, col, 100, 100), [51, 102, 230]);
+    assert_eq!(layer_rgb(&e, col, 300, 100), cs[1]);
+    // one undo takes the recolour, the next the flats
+    assert!(e.painter.undo());
+    assert_eq!(layer_rgb(&e, col, 100, 100), cs[0]);
+    assert!(e.painter.undo());
+    assert_eq!(layer_alpha(&e, col, 100, 100), 0);
+    // no gaps closed: the gap joins the two top rooms
+    s.panel.close_gaps = false;
+    colour::activate(&mut e, &mut s, line);
+    s.tooling.fill_ref = 0;
+    assert_eq!(colour::fill_all(&mut e, &mut s), 3);
+    // nothing plain under the lines: a new Colour layer made there, with the flats one step
+    assert!(e.painter.undo());
+    let mut p = e.painter.layers()[at - 1].props.clone();
+    p.locked = true;
+    e.painter.set_layer_props(col, p, false);
+    colour::activate(&mut e, &mut s, line);
+    let depth = e.painter.undo_depth();
+    assert_eq!(colour::fill_all(&mut e, &mut s), 3);
+    let ls = e.painter.layers();
+    assert_eq!(ls.len(), n + 1);
+    let at = ls.iter().position(|l| l.id == line).unwrap();
+    assert_eq!(ls[at - 1].props.name, "Colour");
+    assert_eq!(e.painter.active_layer(), ls[at - 1].id);
+    assert_eq!(e.painter.undo_depth(), depth + 1);
+    assert!(e.painter.undo());
+    assert_eq!(e.painter.layers().len(), n);
+}
+
+/// S20-T03's target: a 1080p drawing of about 40 areas flatted in under a second, through
+/// the app (`cargo test -p krayumi-native --release fill_all_at_1080p -- --ignored
+/// --nocapture`).
+#[test]
+#[ignore = "a timing: run in release"]
+fn fill_all_at_1080p() {
+    let mut s = State::demo();
+    s.sheet.demo = false;
+    s.onion = false;
+    let mut e = Engine::new(1920, 1080);
+    e.tick(&mut s, std::time::Instant::now());
+    // a frame and an 8 × 5 grid inside it, each line 3 px, each with a 2 px gap
+    let mut b = vec![[100, 100, 1820, 104], [100, 976, 1820, 980]];
+    b.extend([[100, 100, 104, 980], [1816, 100, 1820, 980]]);
+    for k in 1..8 {
+        let x = 100 + k * 215;
+        b.extend([[x, 104, x + 3, 500], [x, 502, x + 3, 976]]);
+    }
+    for k in 1..5 {
+        let y = 100 + k * 175;
+        b.extend([[104, y, 900, y + 3], [902, y, 1816, y + 3]]);
+    }
+    ink_bars(&mut e, &b);
+    e.tick(&mut s, std::time::Instant::now());
+    s.panel.close_gaps = true;
+    s.settings.fill_gap = 0;
+    let t = std::time::Instant::now();
+    let n = colour::fill_all(&mut e, &mut s);
+    let took = t.elapsed();
+    println!("Fill all regions (the app), 1920 × 1080, {n} areas: {took:?}");
+    assert_eq!(n, 40);
+    if !cfg!(debug_assertions) {
+        assert!(took.as_secs_f64() < 1.0, "{took:?}");
+    }
+}
+
+#[test]
+fn fill_all_regions_from_the_reference_on_the_layer_picked() {
+    let (mut e, mut s) = sheet_engine();
+    let line = e.painter.active_layer();
+    four_rooms(&mut e);
+    e.apply(&mut s, &Action::NewLayer);
+    let col = e.painter.active_layer();
+    e.tick(&mut s, std::time::Instant::now());
+    s.tooling.fill_ref = line;
+    s.panel.close_gaps = true;
+    let n = e.painter.layers().len();
+    assert_eq!(colour::fill_all(&mut e, &mut s), 4);
+    assert_eq!(e.painter.layers().len(), n, "no layer made");
+    assert_eq!(e.painter.active_layer(), col);
+    assert_eq!(layer_alpha(&e, col, 300, 200), 255);
+    // nothing closed round: nothing filled, no step, a note
+    let (mut e, mut s) = sheet_engine();
+    e.tick(&mut s, std::time::Instant::now());
+    let (n, depth) = (e.painter.layers().len(), e.painter.undo_depth());
+    assert_eq!(colour::fill_all(&mut e, &mut s), 0);
+    assert_eq!(
+        (e.painter.layers().len(), e.painter.undo_depth()),
+        (n, depth)
+    );
+    assert!(s.project.note.starts_with("No closed areas"));
+}
+
+/// S20-T03: the wand with its lines from the reference selects exactly one area.
+#[test]
+fn the_wand_follows_the_reference_lines() {
+    let (mut e, mut s) = sheet_engine();
+    let line = e.painter.active_layer();
+    four_rooms(&mut e);
+    e.apply(&mut s, &Action::NewLayer);
+    // a flat of one colour over all four rooms: the plain wand would take them all
+    let (w, h) = (e.painter.width(), e.painter.height());
+    assert!(
+        e.painter
+            .fill_mask(&vec![255; (w * h) as usize], [250, 200, 0], 1.0)
+    );
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Wand;
+    s.tooling.wand_all_layers = false;
+    s.tooling.wand_lines_ref = true;
+    s.tooling.paint_inside = line;
+    s.panel.close_gaps = true;
+    s.settings.fill_gap = 0;
+    click(&mut e, &mut s, (100.0, 100.0));
+    let m = e.painter.selection_mask();
+    let sel = |x: u32, y: u32| m[(y * w + x) as usize] > 127;
+    assert!(sel(100, 100) && sel(195, 145));
+    assert!(!sel(300, 100), "the gap closed: not the next room");
+    assert!(!sel(100, 200) && !sel(10, 10));
+    assert_eq!(s.wand_line_picks, 1);
+    // off: the plain wand takes the whole flat
+    s.tooling.wand_lines_ref = false;
+    click(&mut e, &mut s, (100.0, 100.0));
+    assert!(e.painter.selection_mask()[(200 * w + 300) as usize] > 127);
+    // on with no reference: the plain wand, and a note
+    s.tooling.wand_lines_ref = true;
+    s.tooling.paint_inside = 0;
+    s.tooling.fill_ref = 0;
+    click(&mut e, &mut s, (100.0, 100.0));
+    assert!(s.project.note.contains("needs a reference"));
+}
+
 #[test]
 fn a_fill_carries_through_the_next_frames() {
     let (mut e, mut s) = sheet_engine();

@@ -746,3 +746,165 @@ keywords = [
   "procreate",
   "gimp",
 ]
+
+[[feature]]
+id = "colour.cel-shading"
+title = "Cel shading layers"
+area = "colour"
+summary = "Set up colour layers makes a Colour layer under your lines and a Shadow and a Highlight layer over it, each with its own tone, so you shade in anime style without picking colours."
+where = [
+  "fill:Set up colour layers",
+  "layer:Add shadow layer",
+  "layer:Add highlight layer",
+]
+about = [
+  "Cel shading (anime shading) is flat colour with hard-edged shadows and highlights on top. Set up colour layers, from the Fill's settings, makes the layers for it from your line layer, as one step you can undo: Colour under the lines, for the flats; Shadow, clipped to the colour, on Multiply; Highlight, clipped too, on Screen (or Add); and Tone lines above the lines, for the edges of shadow areas.",
+  "Each shading layer keeps a tone. Pick the Shadow layer and the brush takes its tone straight away, so painting there darkens the flats underneath with that colour, and the same for the Highlight. Because the layer is clipped, the shading never spills outside the flats. The tones are chosen in the Fill's settings before you set up: the shadow is a cool violet unless you choose another, the highlight a warm gold. The last choice in each list is the colour you're painting with.",
+  "Add shadow layer and Add highlight layer, in any layer's menu, add one more shading layer clipped to that layer, with the same tones. The tones are saved with the project and shared when you draw together.",
+]
+how = [
+  "Draw your line art on a layer of its own and keep it picked.",
+  "Pick the Fill tool and open its settings (the gear on the pill at the canvas's top left).",
+  "Click Shadow tone and Highlight tone to choose their colours, and turn on Highlight adds light (Add) for a stronger glow.",
+  "Click Set up colour layers. The Fill is now on the Colour layer: click inside each area to flat it (or use Fill all regions).",
+  "Pick the Shadow layer in the Layer tab and paint the shadows with the Brush: it already has the shadow's tone.",
+  "Pick the Highlight layer and paint the highlights the same way.",
+]
+uses = [
+  "Anime and comic colouring: flats, then hard shadows and highlights on top.",
+  "Shading several parts with different tones: add another shadow layer to a part with Add shadow layer.",
+]
+notes = [
+  "Multiply darkens by the tone, so a light violet gives a soft shadow and a dark one a deep shadow. Screen and Add lighten, so the highlight's tone should be a mid colour, not white.",
+  "Picking a shading layer changes the colour you paint with. Pick another colour while on it to paint with that instead; the layer keeps its tone.",
+]
+tips = [
+  "A coloured shadow (violet, blue or rose) keeps skin looking alive; a grey one makes it look dirty. The Colour tab's Shading tints suggest one for any colour.",
+  "Draw the edge of a shadow area as a tone line, then fill on the Shadow layer: the fill stops at the tone line.",
+]
+demo = "cel-shading"
+show = "canvas/pill"
+way = [
+  "Your line layer",
+  "Fill tool",
+  "Its settings ⚙",
+  "Set up colour layers",
+]
+practice = "Set up colour layers on a line drawing, then paint a shadow on the Shadow layer in its tone."
+related = [
+  "tool.fill",
+  "colour.shading-tints",
+  "colour.fill-all",
+  "layers.reference",
+]
+keywords = [
+  "cel shading",
+  "anime",
+  "shadow",
+  "highlight",
+  "multiply",
+  "screen",
+  "tone",
+  "colour layers",
+]
+
+[[feature]]
+id = "colour.shading-tints"
+title = "Shading tints"
+area = "colour"
+summary = "The Colour tab suggests two shadow tints and two highlight tints for the colour you're painting with: shadows darker and turned towards violet, highlights lighter and turned towards yellow."
+where = [
+  "panel:Colour",
+]
+about = [
+  "Picking good shadow and highlight colours is a skill of its own. Darkening a colour by adding black gives a grey, dirty shadow; anime colourists turn the shadow towards blue or violet and the highlight towards a warm yellow instead. The Shading row under the harmony does it for you.",
+  "The tints are worked out in Oklab, a colour space where a step in lightness looks the same for every hue. The two shadows are darker (the second deeper), a little richer and turned towards violet; the two highlights lighter, a little paler and turned towards yellow. A skin tone gets a pinkish violet shadow, a blue gets a deeper violet blue. The same colour always gives the same tints.",
+  "Shading: Medium › sets how strong they are (Soft, Medium or Strong). With a gamut mask on the colour wheel, each tint is moved inside the mask, so the tints stay in your scheme.",
+]
+how = [
+  "Pick a colour, for example the skin of your character.",
+  "In the Colour tab, look at the Shading row under the harmony: deep shadow, shadow, light and highlight.",
+  "Click a tint to paint with it.",
+  "Click Shading: Medium › to make them softer or stronger.",
+  "Click Add shades to palette to keep all four in the palette, named after the colour (Skin shadow, Skin highlight…).",
+]
+uses = [
+  "Choosing the shadow and highlight colours for each part of a character.",
+  "Building a character palette with each colour's shades beside it.",
+]
+notes = [
+  "Clicking a tint makes it your colour, so the row then shows the tint's own tints. Pick the base colour again to get back.",
+]
+tips = [
+  "Use a shadow tint as the Shadow tone in the Fill's settings (its last choice is the colour you're painting with) before Set up colour layers.",
+]
+demo = "shading-tints"
+practice = "Pick a skin colour, then paint with one of its suggested shadow tints."
+related = [
+  "colour.cel-shading",
+  "colour.palettes",
+  "colour.gamut-mask",
+]
+keywords = [
+  "shadow colour",
+  "highlight colour",
+  "hue shift",
+  "shading",
+  "oklab",
+  "tints",
+  "anime",
+]
+
+[[feature]]
+id = "colour.fill-all"
+title = "Fill all regions"
+area = "colour"
+summary = "Fill all regions flats every closed area of your line art at once, each in its own colour, as one step: then click an area with the Fill to give it its real colour."
+where = [
+  "fill:Fill all regions",
+]
+about = [
+  "Flatting (laying the first flat colour in every area of a drawing) one click at a time is slow. Fill all regions finds every area your lines close round and fills each with a different colour in one go, as one step you can undo. The colours are only there to tell the areas apart: each is a light, distinct colour, and the same drawing always gets the same colours.",
+  "The lines come from the Fill's Lines from layer, and the colour goes on the layer you're on. With no Lines from, the lines are the layer you're on, and the colour goes on the plain layer under it (a new Colour layer if there's none), as a fill on lines does; that layer is then picked, with the Fill's Lines from set to your lines, so a click recolours an area. It closes gaps as the Fill's Gaps setting says, and tucks the colour 2 px under the lines so no pale halo shows.",
+  "Left out: the lines themselves, the area round the drawing (anything that reaches the canvas's edge) and specks too small to matter.",
+]
+how = [
+  "Draw your line art with closed areas, or open a drawing.",
+  "Pick the Fill tool and open its settings (the gear on the pill at the canvas's top left).",
+  "Set Gaps if your lines have small gaps, and Lines from to your line layer if you colour on another layer.",
+  "Click Fill all regions.",
+  "Click each area with the Fill in the colour it should be: the flat changes colour.",
+]
+uses = [
+  "Flatting comics and character art quickly before shading.",
+  "Checking that every area of your line art is closed: an area that leaks shows as one colour spreading into the next.",
+]
+notes = [
+  "An area that touches the canvas's edge counts as outside and isn't filled. Fill it with a click.",
+  "A gap wider than the Gaps setting joins two areas into one colour. Close the line, or choose a bigger gap, and fill all again.",
+]
+tips = [
+  "After Set up colour layers the Fill is on the Colour layer with its lines from your line art: Fill all regions fills there straight away.",
+]
+demo = "fill-all"
+show = "canvas/pill"
+way = [
+  "Your line layer",
+  "Fill tool",
+  "Its settings ⚙",
+  "Fill all regions",
+]
+practice = "Draw a few closed shapes, then flat them all at once with Fill all regions."
+related = [
+  "tool.fill",
+  "colour.cel-shading",
+  "colour.colorize",
+]
+keywords = [
+  "flats",
+  "flatting",
+  "fill all",
+  "regions",
+  "bucket",
+  "auto colour",
+]

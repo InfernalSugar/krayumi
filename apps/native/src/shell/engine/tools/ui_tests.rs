@@ -2606,6 +2606,7 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         Wait::TextLayer => s.layers[0].text = true,
         Wait::ShapeLayer => s.layers[0].shape = true,
         Wait::FillLayer => s.layers[0].fill = true,
+        Wait::SpeedLines => s.layers[0].speed_lines = true,
         Wait::LineLayer => s.layers[0].lines = true,
         Wait::Artboards(k) => {
             for _ in 0..k {
@@ -2775,6 +2776,13 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
                     gap: 4.0,
                 },
             );
+        }
+        Wait::ShadeToned => s.tone_strokes += 1,
+        Wait::ShadeTint => s.shade_picks += 1,
+        Wait::Flatted => s.flatted += 1,
+        Wait::WandLines => {
+            s.tooling.selection = Some([0.0, 0.0, 10.0, 10.0]);
+            s.wand_line_picks += 1;
         }
         Wait::Together => s.together.open = true,
         Wait::SettingsAt(n) => {

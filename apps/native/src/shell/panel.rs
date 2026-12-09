@@ -106,6 +106,8 @@ pub struct PanelState {
     pub hue: f32,
     /// the colour panel's harmony (of `palettes::HARMONIES`)
     pub harmony: usize,
+    /// how strong its shading tints are (of `palettes::SHADINGS`)
+    pub shading: usize,
     /// the canvas's card this pass, and a swatch being dragged out to it (its index, where
     /// the press was): let go over the drawing, it fills there (a colour drop)
     pub canvas: Rect,
@@ -175,6 +177,7 @@ impl Default for PanelState {
             // the coral of the design's field
             hue: rgb_to_hsv(hex(0xE8492F))[0],
             harmony: 0,
+            shading: 1,
             canvas: Rect::default(),
             swatch_drag: None,
             close_gaps: true,
@@ -967,7 +970,7 @@ fn colour_field(f: &mut Frame, body: Rect, s: &mut State) {
     }
     if s.settings.colour_wheel {
         // (room left for the hex code, the harmony and a row of the palette under it)
-        let room = body.bottom() - top - 200.0;
+        let room = body.bottom() - top - 234.0;
         let h = crate::shell::gamut_ui::wheel(f, body.x, top, body.w, room, s);
         colour_rest(f, body, top + h + GAP, s);
         return;
@@ -1024,6 +1027,7 @@ fn colour_rest(f: &mut Frame, body: Rect, y: f32, s: &mut State) {
     let mut y = y;
     y += hex_row(f, body.x, y, body.w, s) + GAP;
     y += harmony_row(f, body.x, y, body.w, s) + GAP;
+    y += shading_row(f, body.x, y, body.w, s) + GAP;
     let n = s.palette.len();
     y += palette_heading(f, body.x, y, body.w, s) + GAP;
     // six to a row, 8 apart, round
@@ -1507,6 +1511,87 @@ fn harmony_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
             s.colour_name = hex_name(col);
         }
         sx += h + 6.0;
+    }
+    h
+}
+
+/// The colour's shading tints (S20-T02): how strong (a click, the next), two shadows and
+/// two highlights to click and use, and a button putting them all in the palette.
+fn shading_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+    use crate::shell::palettes::{SHADINGS, shades};
+    let t = f.theme();
+    let h = 28.0;
+    let (name, _) = SHADINGS[s.panel.shading.min(SHADINGS.len() - 1)];
+    let label = format!("Shading: {name} ›");
+    let l = f.lay_out(&label, &Style::body(12.0, t.ink).weight(600), None);
+    let kr = Rect::new(x, y, l.width + 16.0, h);
+    hit!(s, kr, "shading-kind");
+    let res = f.interact(id("panel/shading-kind"), kr);
+    f.describe(
+        "panel/shading-kind",
+        krayumi_ui::a11y::Role::Button,
+        &format!("Shading strength: {name}"),
+    );
+    let bg = if res.hovered {
+        alpha(t.ink, 0.1)
+    } else {
+        alpha(t.ink, 0.05)
+    };
+    f.put(Quad::rect(kr.x, kr.y, kr.w, kr.h, bg).radius(8.0));
+    f.put_text(&l, kr.x + 8.0, kr.y + (h - l.height) / 2.0);
+    if res.clicked {
+        s.panel.shading = (s.panel.shading + 1) % SHADINGS.len();
+    }
+    let tints = shades(s);
+    let mut sx = kr.right() + 8.0;
+    for (k, (kind, col)) in tints.iter().enumerate() {
+        if sx + 2.0 * h + 6.0 > x + w {
+            break;
+        }
+        let r = Rect::new(sx, y, h, h);
+        hit!(s, r, "shade/{k}");
+        let wid = format!("panel/shade/{k}");
+        let res = f.interact(id(&wid), r);
+        let what = format!("Use the {kind} {}", hex_name(*col));
+        f.describe(&wid, krayumi_ui::a11y::Role::ListItem, &what);
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, *col)
+                .radius(h / 2.0)
+                .border(if res.hovered { 2.0 } else { 1.0 }, alpha(t.ink, 0.25)),
+        );
+        if res.hovered {
+            f.tooltip(id(&wid), &what, r);
+        }
+        if res.clicked {
+            s.colour = *col;
+            s.colour_name = hex_name(*col);
+            s.shade_picks += 1;
+        }
+        sx += h + 6.0;
+    }
+    // (all four kept in the palette, named after the colour: a "+" at the row's end)
+    let ar = Rect::new(sx.min(x + w - h), y, h, h);
+    hit!(s, ar, "shading-add");
+    let res = f.interact(id("panel/shading-add"), ar);
+    f.describe(
+        "panel/shading-add",
+        krayumi_ui::a11y::Role::Button,
+        "Add shades to palette",
+    );
+    let bg = if res.hovered {
+        alpha(t.ink, 0.1)
+    } else {
+        alpha(t.ink, 0.05)
+    };
+    f.put(Quad::rect(ar.x, ar.y, ar.w, ar.h, bg).radius(h / 2.0));
+    let l = f.lay_out("+", &Style::body(16.0, t.ink).weight(600), None);
+    f.put_text(&l, ar.x + (h - l.width) / 2.0, ar.y + (h - l.height) / 2.0);
+    if res.hovered {
+        f.tooltip(id("panel/shading-add"), "Add shades to palette", ar);
+    }
+    if res.clicked {
+        s.actions.push(Action::Other("Palette: shades".into()));
+        s.shade_picks += 1;
     }
     h
 }
@@ -3512,7 +3597,13 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             items.push(("-".into(), String::new()));
             items.push(("New line layer".into(), String::new()));
             items.push((FILL_NEW.into(), String::new()));
+            items.push((LINES_NEW.into(), String::new()));
             items.push((TONE_NEW.into(), String::new()));
+            // shading clipped to this layer, in the tones Set up colour layers gives
+            if !l.adjust {
+                items.push(("Add shadow layer".into(), String::new()));
+                items.push(("Add highlight layer".into(), String::new()));
+            }
             if l.group != 0 && s.groups.iter().any(|g| g.id == l.group) {
                 items.push(("Leave group".into(), String::new()));
             } else {
@@ -3620,6 +3711,8 @@ pub(crate) const TONE_NEW: &str = "New screentone layer";
 /// The Layers menu's fill layer items.
 const FILL_NEW: &str = "New fill layer…";
 const FILL_CHANGE: &str = "Change the fill…";
+/// The Layers menu's speed and focus lines item (the fill window, on Focus lines).
+pub(crate) const LINES_NEW: &str = "New speed lines…";
 
 /// The Layers menu's live copy item.
 const LIVE_COPY_ITEM: &str = "New live copy";
@@ -3758,6 +3851,7 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
         "Add mask" => op(s, ops::ADD_MASK),
         "New group" => op(s, ops::NEW_GROUP),
         "New line layer" => op(s, "Layer: new line layer"),
+        "Add shadow layer" | "Add highlight layer" => op(s, item),
         TONE_NEW => op(s, crate::shell::tone_ui::NEW_OP),
         TONE_ITEM => {
             if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {
@@ -3768,6 +3862,13 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
         FILL_NEW => {
             let c = [s.colour[0], s.colour[1], s.colour[2]];
             s.dialogs.fill.show_new(c);
+        }
+        LINES_NEW => {
+            let c = [s.colour[0], s.colour[1], s.colour[2]];
+            let (w, h) = (s.view.doc_w as f32, s.view.doc_h as f32);
+            s.dialogs
+                .fill
+                .show_new_lines(crate::shell::engine::fill::FOCUS, c, w, h);
         }
         SHAPE_CHANGE => {
             if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {

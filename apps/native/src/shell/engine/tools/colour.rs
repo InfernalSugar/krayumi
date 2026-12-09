@@ -476,15 +476,11 @@ pub(crate) fn layer_above(e: &mut Engine, s: &mut State, above: u32, name: &str)
     if id == above { 0 } else { id }
 }
 
-/// Fill on a line layer (as the current app's, Clip Studio's): the shape is found on the
-/// line layer, the colour goes on the plain layer right under it (a new "Colour" layer if
-/// there's none), and the line layer stays the one drawn on. One undo step.
-pub fn fill_under_lines(e: &mut Engine, s: &mut State, at: (u32, u32)) -> bool {
-    let line = e.painter.active_layer();
+/// The layer colour goes on for lines on layer `line`: the plain layer right under it, or
+/// a new "Colour" layer made there. It, and whether it was made (None: neither).
+fn colour_under(e: &mut Engine, s: &mut State, line: u32) -> Option<(u32, bool)> {
     let ls = e.painter.layers();
-    let Some(i) = ls.iter().position(|l| l.id == line) else {
-        return false;
-    };
+    let i = ls.iter().position(|l| l.id == line)?;
     let usable = i > 0 && {
         let b = &ls[i - 1];
         b.group() == ls[i].group()
@@ -494,26 +490,35 @@ pub fn fill_under_lines(e: &mut Engine, s: &mut State, at: (u32, u32)) -> bool {
             && !b.props.locked
             && b.props.visible
     };
+    if usable {
+        return Some((ls[i - 1].id, false));
+    }
+    let id = layer_above(e, s, line, "Colour");
+    if id == 0 {
+        return None;
+    }
+    // (made above the lines: moved under them)
+    let at = e
+        .painter
+        .layers()
+        .iter()
+        .position(|l| l.id == line)
+        .unwrap_or(0);
+    if e.painter.move_layer(id, at) {
+        e.painter.join_last_edits();
+    }
+    super::super::frames::sync(e, s);
+    Some((id, true))
+}
+
+/// Fill on a line layer (as the current app's, Clip Studio's): the shape is found on the
+/// line layer, the colour goes on the plain layer right under it (a new "Colour" layer if
+/// there's none), and the line layer stays the one drawn on. One undo step.
+pub fn fill_under_lines(e: &mut Engine, s: &mut State, at: (u32, u32)) -> bool {
+    let line = e.painter.active_layer();
     let depth = e.painter.undo_depth();
-    let (target, made) = if usable {
-        (ls[i - 1].id, false)
-    } else {
-        let id = layer_above(e, s, line, "Colour");
-        if id == 0 {
-            return false;
-        }
-        // (made above the lines: moved under them)
-        let at = e
-            .painter
-            .layers()
-            .iter()
-            .position(|l| l.id == line)
-            .unwrap_or(0);
-        if e.painter.move_layer(id, at) {
-            e.painter.join_last_edits();
-        }
-        super::super::frames::sync(e, s);
-        (id, true)
+    let Some((target, made)) = colour_under(e, s, line) else {
+        return false;
     };
     activate(e, s, target);
     let done = e.painter.fill_from(
@@ -541,10 +546,78 @@ pub fn fill_under_lines(e: &mut Engine, s: &mut State, at: (u32, u32)) -> bool {
     done
 }
 
+/// Set up colour's tones as chosen (the Fill's settings): the Shadow's, on Multiply, and
+/// the Highlight's, on Screen (or Add). Defaults: a cool violet shadow, a warm gold light.
+pub const SHADOW_TONES: &[(&str, [u8; 3])] = &[
+    ("Cool violet", [0xa8, 0x9b, 0xd9]),
+    ("Blue", [0x9d, 0xb0, 0xe0]),
+    ("Rose", [0xd9, 0xa0, 0xb4]),
+    ("Warm brown", [0xc9, 0xa4, 0x8c]),
+];
+pub const HIGHLIGHT_TONES: &[(&str, [u8; 3])] = &[
+    ("Warm gold", [0xc8, 0xa0, 0x64]),
+    ("Pale yellow", [0xe0, 0xd3, 0x8a]),
+    ("Peach", [0xe8, 0xa8, 0x80]),
+    ("Cool white", [0xb4, 0xc0, 0xd0]),
+];
+
+/// A tone as `#rrggbb` (as files and the session keep it).
+pub fn tone_hex(c: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+}
+
+/// `#rrggbb` as a tone (None: not one).
+pub fn tone_of_hex(hex: &str) -> Option<[u8; 3]> {
+    let h = hex.strip_prefix('#').filter(|h| h.len() == 6)?;
+    let b = |i: usize| u8::from_str_radix(h.get(i..i + 2)?, 16).ok();
+    Some([b(0)?, b(2)?, b(4)?])
+}
+
+/// The colour painted with, as a tone.
+pub fn tone_of(c: [f32; 4]) -> [u8; 3] {
+    [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+/// A tone's name among `list` (one of yours: "Your colour").
+pub fn tone_name(list: &[(&'static str, [u8; 3])], c: [u8; 3]) -> &'static str {
+    list.iter()
+        .find(|t| t.1 == c)
+        .map_or("Your colour", |t| t.0)
+}
+
+/// The tone after `c` in `list` (a click on its choice): the next one, after the last the
+/// colour painted with (`brush`), then the first again.
+pub fn next_tone(list: &[(&str, [u8; 3])], c: [u8; 3], brush: [u8; 3]) -> [u8; 3] {
+    match list.iter().position(|t| t.1 == c) {
+        Some(i) if i + 1 < list.len() => list[i + 1].1,
+        Some(_) if !list.iter().any(|t| t.1 == brush) => brush,
+        _ => list[0].1,
+    }
+}
+
+/// Layer `id` clipped to the layer under it, in `blend`.
+fn clipped(e: &mut Engine, id: u32, blend: brush::Blend) {
+    if let Some(l) = e.painter.layers().iter().find(|l| l.id == id) {
+        let mut p = l.props.clone();
+        p.clip = true;
+        p.blend = blend;
+        e.painter.set_layer_props(id, p, true);
+    }
+}
+
+/// The Highlight's blend, as chosen.
+fn light_blend(s: &State) -> brush::Blend {
+    if s.tooling.light_add {
+        brush::Blend::Add
+    } else {
+        brush::Blend::Screen
+    }
+}
+
 /// Set up colour layers for the active (line) layer, as the current app's: a Colour layer
 /// under it (fills take its lines), Shadow (clipped, multiply) and Highlight (clipped,
-/// screen) over the colour, Tone lines right above the lines; each in its stage; the Fill
-/// tool picked on the Colour layer. One undo step.
+/// screen or add) over the colour, each with its tone as chosen, Tone lines right above
+/// the lines; each in its stage; the Fill tool picked on the Colour layer. One undo step.
 pub fn setup_colour(e: &mut Engine, s: &mut State) {
     let line = e.painter.active_layer();
     let Some(ll) = e.painter.layers().iter().find(|l| l.id == line) else {
@@ -567,21 +640,15 @@ pub fn setup_colour(e: &mut Engine, s: &mut State) {
         .unwrap_or(0);
     e.painter.move_layer(colour, at);
     super::super::frames::sync(e, s);
-    let styled = |e: &mut Engine, id: u32, blend: brush::Blend| {
-        if let Some(l) = e.painter.layers().iter().find(|l| l.id == id) {
-            let mut p = l.props.clone();
-            p.clip = true;
-            p.blend = blend;
-            e.painter.set_layer_props(id, p, true);
-        }
-    };
     let shadow = layer_above(e, s, colour, &format!("Shadow ({name})"));
     if shadow != 0 {
-        styled(e, shadow, brush::Blend::Multiply);
+        clipped(e, shadow, brush::Blend::Multiply);
+        s.tones.insert(shadow, s.tooling.shade_tone);
     }
     let highlight = layer_above(e, s, shadow.max(colour), &format!("Highlight ({name})"));
     if highlight != 0 {
-        styled(e, highlight, brush::Blend::Screen);
+        clipped(e, highlight, light_blend(s));
+        s.tones.insert(highlight, s.tooling.light_tone);
     }
     let tone = layer_above(e, s, line, &format!("Tone lines ({name})"));
     for (id, st) in [
@@ -595,13 +662,138 @@ pub fn setup_colour(e: &mut Engine, s: &mut State) {
         }
     }
     s.stages.entry(line).or_insert_with(|| "clean".into());
-    // all of it one step (the timeline's stages join it)
+    // all of it one step (the timeline's stages and tones join it)
     while e.painter.undo_depth() > depth + 1 && e.painter.join_last_edits() {}
     e.frames.undo.join = true;
     activate(e, s, colour);
     s.tooling.fill_ref = line;
     s.tool = crate::state::Tool::Fill;
-    s.project.note = "Fill on the Colour layer. Draw tone lines (red for shadow, blue for highlight) on Tone lines: fills on Shadow and Highlight stop at them, and Final leaves them out.".into();
+    s.project.note = "Fill on the Colour layer. Pick Shadow or Highlight and paint: the brush takes their tone. Tone lines (red for shadow, blue for highlight) on Tone lines stop fills on Shadow and Highlight, and Final leaves them out.".into();
+}
+
+/// "Add shadow layer" or (`light`) "Add highlight layer" on the active layer: a layer right
+/// above it, clipped to it, on Multiply (Screen or Add for light), with the tone chosen in
+/// the Fill's settings; picked, the brush in its tone. One undo step.
+pub fn add_shade(e: &mut Engine, s: &mut State, light: bool) {
+    let base = e.painter.active_layer();
+    let Some(l) = e.painter.layers().iter().find(|l| l.id == base) else {
+        return;
+    };
+    if l.props.adjust.is_some() {
+        s.project.note = "An adjustment layer has no paint to shade: pick a painted layer.".into();
+        return;
+    }
+    let name = l.props.name.clone();
+    let depth = e.painter.undo_depth();
+    let kind = if light { "Highlight" } else { "Shadow" };
+    let id = layer_above(e, s, base, &format!("{kind} ({name})"));
+    if id == 0 {
+        return;
+    }
+    let (blend, tone) = if light {
+        (light_blend(s), s.tooling.light_tone)
+    } else {
+        (brush::Blend::Multiply, s.tooling.shade_tone)
+    };
+    clipped(e, id, blend);
+    s.tones.insert(id, tone);
+    // (in a project with stages, it's shading)
+    if !s.stages.is_empty() {
+        s.stages.insert(id, "shade".into());
+    }
+    while e.painter.undo_depth() > depth + 1 && e.painter.join_last_edits() {}
+    e.frames.undo.join = true;
+    activate(e, s, id);
+    tone_follow(e, s);
+}
+
+/// The layer picked changed: a shading layer's tone becomes the colour painted with (each
+/// pass; nothing while the same layer stays picked).
+pub fn tone_follow(e: &Engine, s: &mut State) {
+    let id = e.painter.active_layer();
+    if s.tooling.memo.tone_layer == id {
+        return;
+    }
+    s.tooling.memo.tone_layer = id;
+    if let Some(&c) = s.tones.get(&id) {
+        let v = |k: usize| c[k] as f32 / 255.0;
+        s.colour = [v(0), v(1), v(2), 1.0];
+        s.colour_name = e.painter.layers().iter().find(|l| l.id == id).map_or_else(
+            || "Layer tone".into(),
+            |l| format!("{}'s tone", l.props.name),
+        );
+    }
+}
+
+/// Areas smaller than this (px) aren't flatted: specks between close lines.
+const SPECK: u32 = 8;
+
+/// Fill all regions: every closed area of the lines flatted at once, each its own colour
+/// (golden-angle hues, `colour::shade::flat_colour`), as the Fill clicked in each would
+/// (its gap and tolerance, tucked under the lines), leaving out the area round the drawing.
+/// The lines are the Fill's Lines from (the colour on the active layer), or with none, the
+/// active layer's (the colour on the plain layer under it, a new Colour layer if there's
+/// none, as a fill on lines; that layer is then picked, its lines from the line art, so a
+/// click with the Fill recolours an area). One undo step; how many areas were filled.
+pub fn fill_all(e: &mut Engine, s: &mut State) -> usize {
+    let active = e.painter.active_layer();
+    let on_lines = e
+        .painter
+        .layers()
+        .iter()
+        .any(|l| l.id == active && l.props.lines);
+    let reference = s.tooling.fill_ref;
+    let has_ref = reference != 0
+        && reference != active
+        && !on_lines
+        && e.painter.layers().iter().any(|l| l.id == reference);
+    let gap = if s.panel.close_gaps {
+        s.settings.fill_gap_engine()
+    } else {
+        0
+    };
+    let tol = s.tooling.fill_tolerance;
+    let pick = |k: usize| ::colour::shade::flat_colour(k).map(|v| (v * 255.0).round() as u8);
+    let depth = e.painter.undo_depth();
+    let n = if has_ref {
+        let mut refs = vec![reference];
+        refs.extend(tone_layers(e, s, active, reference));
+        let grow = if s.panel.fill_under { 2 } else { 0 };
+        e.painter.fill_regions(tol, grow, gap, SPECK, &refs, &pick)
+    } else {
+        let Some((target, made)) = colour_under(e, s, active) else {
+            return 0;
+        };
+        activate(e, s, target);
+        let n = e.painter.fill_regions(tol, 2, gap, SPECK, &[active], &pick);
+        if n > 0 && made {
+            // the new layer and its flats: one step
+            while e.painter.undo_depth() > depth + 1 && e.painter.join_last_edits() {}
+        } else if n == 0 && made {
+            while e.painter.undo_depth() > depth && e.painter.undo() {}
+        }
+        if n > 0 {
+            // (the flats' layer stays picked, the Fill's lines from the line art: a click
+            // recolours an area)
+            s.tooling.fill_ref = active;
+        } else {
+            activate(e, s, active);
+        }
+        n
+    };
+    // (a drawing the flats started on a blank frame joins the sheet; the timeline's change
+    // goes with the step)
+    super::super::frames::sync(e, s);
+    if n > 0 {
+        e.frames.undo.join = true;
+        s.flatted += 1;
+    }
+    s.project.note = match n {
+        0 => "No closed areas to fill: draw lines that close round areas (the Fill's Gaps setting closes small gaps), or pick the line layer.".into(),
+        1 => "Filled 1 area. Click it with the Fill to change its colour.".into(),
+        n => format!("Filled {n} areas, each its own colour. Click one with the Fill to change its colour."),
+    };
+    n
 }
 
 /// A colour dropped on the drawing (a swatch dragged there), still adjustable: its Spread
