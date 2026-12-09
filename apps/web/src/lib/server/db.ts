@@ -235,7 +235,17 @@ const MIGRATIONS: string[] = [
 		created_at INTEGER NOT NULL,
 		last_used_at INTEGER
 	);
-	CREATE INDEX app_tokens_user ON app_tokens(user_id);`
+	CREATE INDEX app_tokens_user ON app_tokens(user_id);`,
+	// packs removed while someone had them favourited (S21-T11): their libraries tell the app
+	// to drop them and say why
+	`CREATE TABLE brush_removals (
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		pack_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		removed_by TEXT NOT NULL CHECK (removed_by IN ('creator', 'krayumi')),
+		removed_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, pack_id)
+	);`
 ];
 
 export function openDb(path: string): DB {

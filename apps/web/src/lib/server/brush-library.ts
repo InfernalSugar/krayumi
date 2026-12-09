@@ -19,6 +19,7 @@ import type { DB } from './db';
 import type { BrushStore, FileKind } from './brush-store/store';
 import type { BrushLicence } from '../community/brush-rules';
 import { isClosed } from './csam';
+import { removedFor } from './brush-removal';
 
 export const LINK_MINUTES = 10;
 /** Code letters: no 0/O, 1/I/L, so it reads aloud and types cleanly. */
@@ -104,6 +105,8 @@ export function library(db: DB, store: BrushStore, userId: string) {
 	const select = `SELECT p.id, p.name, us.name AS creator, p.licence, p.brushes, p.status, p.created_at
 		FROM brush_packs p LEFT JOIN users us ON us.id = p.owner_id`;
 	return {
+		/** favourites removed lately (by their creator, or taken down): the app drops them */
+		removed: removedFor(db, userId),
 		published: rows(`${select} WHERE p.owner_id = ? ORDER BY p.created_at DESC`).map(withFiles),
 		favourites: rows(
 			`${select} JOIN brush_favourites f ON f.pack_id = p.id

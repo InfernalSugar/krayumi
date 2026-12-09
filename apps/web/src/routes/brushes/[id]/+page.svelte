@@ -74,6 +74,22 @@
 			{/if}
 			<p class="small">The brushes come to the Krayumi app soon.</p>
 		</Tile>
+		{#if data.pack.mine}
+			<Tile span={2}>
+				<h2>Remove this pack</h2>
+				<p>
+					It goes from the website and from everyone’s library, for good. Their Krayumi app drops it
+					on its next sync and tells them you removed it.
+				</p>
+				<form method="POST" action="?/remove" use:enhance class="report">
+					{#if form?.removeMessage}<p class="error" role="alert">{form.removeMessage}</p>{/if}
+					<label class="inline">
+						<input type="checkbox" name="sure" /> Yes, remove it for everyone
+					</label>
+					<Button type="submit" variant="outline">Remove this pack</Button>
+				</form>
+			</Tile>
+		{/if}
 		{#if !data.pack.mine}
 			<Tile span={2}>
 				<h2>Something wrong?</h2>
@@ -189,6 +205,11 @@
 		border: 2px solid var(--pp-track);
 		border-radius: 12px;
 		font: 500 15px var(--pp-font-body);
+	}
+	.inline {
+		flex-direction: row !important;
+		align-items: center;
+		font-weight: 400 !important;
 	}
 	.error {
 		color: var(--pp-accent-ink);

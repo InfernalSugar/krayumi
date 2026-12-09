@@ -22,6 +22,7 @@ import type { BrushStore } from './brush-store/store';
 import { convertUpload } from './brush-convert';
 import { checkPack } from './pack-check';
 import { addStrike } from './takedown';
+import { removePack } from './brush-removal';
 import {
 	BANNED,
 	BRUSH_LIMITS,
@@ -223,7 +224,7 @@ export function takeDownPack(db: DB, store: BrushStore, packId: string, rule: st
 		{ owner_id: string; name: string } | undefined;
 	if (!pack) return false;
 	const severity = (BANNED.find((b) => b.id === rule)?.severity ?? 'normal') as Severity;
-	store.deletePack(packId);
+	removePack(db, store, packId, 'krayumi');
 	addStrike(db, pack.owner_id, severity, `pack "${pack.name}" taken down: ${rule}`);
 	return true;
 }

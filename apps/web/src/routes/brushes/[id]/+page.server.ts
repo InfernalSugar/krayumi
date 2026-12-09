@@ -10,6 +10,8 @@ import {
 } from '#lib/server/brush-publish.js';
 import { RateLimiter } from '#lib/server/ratelimit.js';
 import { isFavourite, setFavourite } from '#lib/server/brush-library.js';
+import { removePack } from '#lib/server/brush-removal.js';
+import { redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 
 /** 30 reports a day per account. */
@@ -39,6 +41,18 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 };
 
 export const actions: Actions = {
+	remove: async ({ request, params, locals }) => {
+		if (!locals.user) return fail(401, { message: 'Sign in first.' });
+		const db = getDb();
+		const own = db
+			.prepare('SELECT 1 FROM brush_packs WHERE id = ? AND owner_id = ?')
+			.get(params.id, locals.user.id);
+		if (!own) return fail(403, { message: 'Only its creator can remove a pack.' });
+		if ((await request.formData()).get('sure') !== 'on')
+			return fail(400, { removeMessage: 'Tick the box to confirm.' });
+		removePack(db, getBrushStore(), params.id, 'creator');
+		redirect(303, '/brushes/library?removed=1');
+	},
 	favourite: async ({ request, params, locals }) => {
 		if (!locals.user) return fail(401, { message: 'Sign in to keep favourites.' });
 		const on = (await request.formData()).get('on') === '1';
