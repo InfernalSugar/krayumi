@@ -75,6 +75,7 @@ pub mod refine_ui;
 pub mod refs;
 pub mod replay_ui;
 pub mod ring;
+pub mod scan_ui;
 pub mod scenes_ui;
 #[cfg(test)]
 mod screens_tests;
@@ -311,6 +312,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     bones_ui::build(f, r.canvas, s);
     line_weight_ui::build(f, r.canvas, s);
     panels_ui::build(f, r.canvas, s);
+    scan_ui::build(f, r.canvas, s);
     replay_ui::build(f, win, r.canvas, s);
     sketch_ui::build(f, canvas, s);
     colorize_ui::build(f, r.canvas, s);

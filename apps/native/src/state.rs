@@ -461,6 +461,9 @@ pub struct State {
     pub redraw: Option<crate::shell::engine::redraw::RedrawUi>,
     /// Line weight: the window, while it's open
     pub line_weight: Option<crate::shell::engine::line_weight::WeightUi>,
+    /// the Convert to line layer window, and how often it converted (for practice)
+    pub scan_lines: Option<crate::shell::engine::scan_lines::ScanUi>,
+    pub scans_converted: u32,
     /// the Find beats dialog, while it's open
     pub beats: Option<crate::shell::engine::beats::BeatsUi>,
     /// Adjust the layer (Ctrl+U): the panel's settings while it's open
@@ -848,6 +851,8 @@ impl State {
             pdf: None,
             redraw: None,
             line_weight: None,
+            scan_lines: None,
+            scans_converted: 0,
             beats: None,
             frames_in: None,
             film: None,

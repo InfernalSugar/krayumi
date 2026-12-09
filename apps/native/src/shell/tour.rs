@@ -145,6 +145,8 @@ pub enum Wait {
     SteadyPreset,
     /// Ink over the rough used, a stroke inked, and the rough put back
     InkedOver,
+    /// a picture converted to a line layer
+    ScanConverted,
     /// Fill all regions filled some areas
     Flatted,
     /// an area selected with the wand's Lines from reference
@@ -1418,6 +1420,13 @@ fn practice_layers() -> Vec<Step> {
             "Right-click the rough's layer in the Layer tab › Ink over the rough.",
         ),
         task(
+            "Pixels to lines",
+            "Draw something in pixels (or import a scan), then convert its layer to a line layer.",
+            Wait::ScanConverted,
+            "layers.convert-to-lines",
+            "Right-click the layer in the Layer tab › Convert to line layer….",
+        ),
+        task(
             "Focus lines",
             "Add focus lines, then drag the handles on the canvas to move them onto your subject.",
             Wait::SpeedLines,
@@ -2352,6 +2361,7 @@ struct Snap {
     lines_coloured: u32,
     steady_picks: u32,
     inked_over: u32,
+    scans_converted: u32,
     flatted: u32,
     wand_line_picks: u32,
     tone_strokes: u32,
@@ -2390,6 +2400,7 @@ impl Snap {
             lines_coloured: s.lines_coloured,
             steady_picks: s.steady_picks,
             inked_over: s.inked_over,
+            scans_converted: s.scans_converted,
             flatted: s.flatted,
             wand_line_picks: s.wand_line_picks,
             tone_strokes: s.tone_strokes,
@@ -2565,6 +2576,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::SteadyPreset => {
             s.steady_picks > was.steady_picks && s.tooling.history_done > was.drawn
         }
+        Wait::ScanConverted => s.scans_converted > was.scans_converted,
         Wait::Flatted => s.flatted > was.flatted,
         Wait::WandLines => s.wand_line_picks > was.wand_line_picks && s.tooling.selection.is_some(),
         Wait::Together => s.together.open,

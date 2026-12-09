@@ -893,6 +893,20 @@ stroke 800 200,80 320,80
 wait 400
 say Colour lines from flats: each line takes its flat, darker
 act Colour lines from flats
+end
+
+demo convert-to-lines
+tool Brush
+size 6
+colour #222222
+say A drawing in pixels, like a scan
+stroke 900 60,160 110,60 170,50 220,90 240,170
+stroke 700 90,120 210,120
+wait 300
+say Convert to line layer: traced into strokes
+act Convert to line layer…
+wait 900
+act Scan lines: convert
 wait 1600
 end
 

@@ -2813,6 +2813,7 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
             s.steady_picks += 1;
             s.tooling.history_done += 1;
         }
+        Wait::ScanConverted => s.scans_converted += 1,
         Wait::Flatted => s.flatted += 1,
         Wait::WandLines => {
             s.tooling.selection = Some([0.0, 0.0, 10.0, 10.0]);

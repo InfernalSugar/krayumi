@@ -400,6 +400,53 @@ keywords = [
 ]
 
 [[feature]]
+id = "layers.convert-to-lines"
+title = "Convert to line layer"
+area = "layers"
+summary = "Turns a scanned drawing or a rough drawn in pixels into a line layer of editable strokes: the paper taken out, the ink traced into lines as wide as they were, dust left out. A live preview shows the result before you convert."
+where = [
+  "layer:Convert to line layer…",
+  "window:Convert to line layer",
+]
+about = [
+  "If you ink on paper, or sketched a rough in pixels, its lines can't be picked, bent or recoloured like strokes. Convert to line layer traces the ink into strokes of the Clean-up pen on a new line layer above the picture. Each stroke's pressure is set from how wide the ink was at that point, so thick and thin lines stay thick and thin.",
+  "It works in steps, each a setting in the window. Remove white takes the paper out: with it on, ink is how dark a pixel is (a scan); off, it's how opaque (a drawing on a clear layer). Threshold sets how dark counts as ink: raise it to drop faint pencil marks. Remove specks leaves out dust smaller than that many pixels.",
+  "While the window is open the strokes show live on the new layer. Compare with the picture hides them to check. Convert keeps them and hides the picture under them, as one undo step; Cancel takes the new layer away.",
+]
+how = [
+  "Put the scan on a layer (File › Import, or drag it in), or pick the layer with your rough.",
+  "Right-click the layer in the Layer tab › Convert to line layer….",
+  "Adjust Threshold and Remove specks until the lines are clean, using Compare with the picture to check.",
+  "Click Convert. Pick the new strokes with the Lines tool to move, bend or recolour them.",
+]
+uses = [
+  "Inked drawings on paper brought in as editable line art.",
+  "A pixel rough turned into lines to clean up stroke by stroke.",
+]
+notes = [
+  "Strokes follow the middle of each line: very rough, hairy pencil lines come out as several strokes; ink them first or raise Threshold.",
+  "Colour isn't traced: the strokes come out black. Recolour them afterwards, or use Colour lines from flats.",
+]
+tips = [
+  "Scan at 300 dpi or more in greyscale for the cleanest lines.",
+  "Remove specks around 10–30 px clears paper dust without losing dots in the drawing.",
+]
+demo = "convert-to-lines"
+practice = "Convert a drawing in pixels to a line layer."
+related = [
+  "layers.line",
+  "layers.line-weight",
+]
+keywords = [
+  "vectorise",
+  "vectorize",
+  "trace",
+  "scan",
+  "line art",
+  "auto trace",
+]
+
+[[feature]]
 id = "layers.line"
 title = "Line layers"
 area = "layers"
