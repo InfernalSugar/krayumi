@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { E2E_BRUSH_STORE } from '../playwright.config';
+import { E2E_BRUSH_STORE, E2E_MARKER } from '../playwright.config';
 
 test('the account page shows community-brush usage against the free limits', async ({ page }) => {
 	await page.goto('/signup');
@@ -141,4 +141,104 @@ test('an upload the virus scanner flags is refused, and the account gets a strik
 	const next = await post('pack.brushset', brushset);
 	expect(next.status()).toBe(403);
 	expect(await next.text()).toContain('You can upload again on');
+});
+
+// ── child-abuse material (S21-T06): only ever the harmless marker file ────────────────
+
+async function signUp(page: import('@playwright/test').Page) {
+	const email = `e2e-${Date.now()}-${Math.random()}@example.com`;
+	await page.goto('/signup');
+	await page.getByLabel('Email').fill(email);
+	await page.getByLabel('Password').fill('a good long password');
+	await page.getByRole('button', { name: 'Create account' }).click();
+	await expect(page).toHaveURL(/\/account/);
+	return email;
+}
+
+/** A stored zip of `files`. */
+function zipOf(files: [string, Buffer][]): Buffer {
+	const parts: Buffer[] = [];
+	const central: Buffer[] = [];
+	let at = 0;
+	for (const [n, data] of files) {
+		const name = Buffer.from(n);
+		const local = Buffer.alloc(30);
+		local.writeUInt32LE(0x04034b50, 0);
+		local.writeUInt16LE(20, 4);
+		local.writeUInt32LE(data.length, 18);
+		local.writeUInt32LE(data.length, 22);
+		local.writeUInt16LE(name.length, 26);
+		const c = Buffer.alloc(46);
+		c.writeUInt32LE(0x02014b50, 0);
+		c.writeUInt16LE(20, 4);
+		c.writeUInt16LE(20, 6);
+		c.writeUInt32LE(data.length, 20);
+		c.writeUInt32LE(data.length, 24);
+		c.writeUInt16LE(name.length, 28);
+		c.writeUInt32LE(at, 42);
+		parts.push(local, name, data);
+		central.push(c, name);
+		at += 30 + name.length + data.length;
+	}
+	const cd = Buffer.concat(central);
+	const end = Buffer.alloc(22);
+	end.writeUInt32LE(0x06054b50, 0);
+	end.writeUInt16LE(files.length, 8);
+	end.writeUInt16LE(files.length, 10);
+	end.writeUInt32LE(cd.length, 12);
+	end.writeUInt32LE(at, 16);
+	return Buffer.concat([...parts, cd, end]);
+}
+
+const upload = (page: import('@playwright/test').Page, name: string, body: Buffer) =>
+	page.request.post(`/api/community/brushes/upload?name=${encodeURIComponent(name)}`, {
+		data: body,
+		headers: { 'content-type': 'application/octet-stream' }
+	});
+
+for (const [what, name, body] of [
+	['the file itself', 'notes.png', Buffer.from(E2E_MARKER)],
+	// (inside an archive the intake gate would refuse: matched all the same)
+	['a file inside an archive', 'pack.brushset', zipOf([['secret.txt', Buffer.from(E2E_MARKER)]])]
+] as const)
+	test(`a known-abuse match (${what}): blocked, account closed, evidence kept`, async ({
+		page
+	}) => {
+		const email = await signUp(page);
+		const r = await upload(page, name, body);
+		expect(r.status()).toBe(403);
+		expect(await r.text()).toContain('This account has been closed.');
+		// signed out for good
+		await page.goto('/account');
+		await expect(page).toHaveURL(/\/login/);
+		await page.getByLabel('Email').fill(email);
+		await page.getByLabel('Password').fill('a good long password');
+		await page.getByRole('button', { name: 'Sign in' }).click();
+		await expect(page.getByRole('alert')).toHaveText('This account has been closed.');
+		// the upload preserved, untouched, in the locked store
+		const cases = readdirSync(join(E2E_BRUSH_STORE, 'evidence', 'cases'));
+		const kept = cases.map((c) =>
+			readFileSync(join(E2E_BRUSH_STORE, 'evidence', 'cases', c, 'upload'))
+		);
+		expect(kept.some((k) => k.equals(body))).toBe(true);
+	});
+
+test('a picture the NSFW guard flags is kept back for a person, without a strike', async ({
+	page
+}) => {
+	await signUp(page);
+	// a 13 × 13 grey PNG: the stand-in guard flags that size
+	const png = Buffer.from(
+		'89504e470d0a1a0a0000000d494844520000000d0000000d08000000005780bba00000000f49444154789c636840060c' +
+			'438407000bf8548176fae2220000000049454e44ae426082',
+		'hex'
+	);
+	const r = await upload(page, 'tip.png', png);
+	expect(r.status()).toBe(202);
+	expect(await r.json()).toMatchObject({
+		status: 'review',
+		message: expect.stringContaining('A person')
+	});
+	// no strike: the next upload is fine
+	expect((await upload(page, 'tip.png', png)).status()).toBe(202);
 });

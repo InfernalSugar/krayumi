@@ -84,6 +84,8 @@ export class BrushStore {
 		readonly quarantine: ObjectStore,
 		readonly published: ObjectStore,
 		readonly cdnUrl: string,
+		/** the locked store for preserved evidence (S21-T06): never swept, never served */
+		readonly evidence: ObjectStore,
 		readonly guard: GuardConfig = {}
 	) {}
 

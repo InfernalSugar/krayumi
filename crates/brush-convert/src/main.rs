@@ -1,4 +1,5 @@
-//! `krayumi-brush-convert --name <file name> [--max <brushes>]`
+//! `krayumi-brush-convert --name <file name> [--max <brushes>]`, or `--hashes-only` (every
+//! file inside a zip, hashed: S21-T06)
 //!
 //! Reads one uploaded brush file on standard input, locks itself down
 //! ([`krayumi_brush_convert::sandbox`]), converts it, and writes one line of JSON:
@@ -39,6 +40,22 @@ fn main() {
     if let Err(e) = krayumi_brush_convert::sandbox::lock_down() {
         // never convert unprotected
         answer_error(&format!("the converter couldn't lock itself down: {e}"));
+    }
+
+    // the hashes of every file inside, alone (S21-T06)
+    if args.iter().any(|a| a == "--hashes-only") {
+        let inner = krayumi_brush_convert::scan::inner_hashes(&bytes);
+        let answer = serde_json::json!({
+            "ok": true,
+            "inner": inner.iter().map(|i| serde_json::json!({
+                "name": i.name, "size": i.size, "md5": i.md5, "sha1": i.sha1, "sha256": i.sha256
+            })).collect::<Vec<_>>(),
+        });
+        let mut out = std::io::stdout().lock();
+        let _ = serde_json::to_writer(&mut out, &answer);
+        let _ = out.write_all(b"\n");
+        let _ = out.flush();
+        std::process::exit(0);
     }
 
     // (for the sandbox's own checks: each of these must kill the process)

@@ -68,3 +68,57 @@ fn memory_is_capped() {
         "{status:?} {out}"
     );
 }
+
+#[test]
+fn pictures_decode_and_reencode_inside_the_sandbox() {
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(1500, 40, image::Rgba([10, 20, 30, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let (status, out) = run(&["--name", "tip.png"], &png);
+    assert!(status.success(), "{status:?} {out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["scan"]["pictures"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn hashes_only_lists_every_file_inside_whatever_the_name() {
+    // a stored zip with one file "a.txt" = "abc" (not a brush: hashed all the same)
+    let mut z = Vec::new();
+    let data = b"abc";
+    let local_at = 0u32;
+    z.extend(0x0403_4b50u32.to_le_bytes());
+    z.extend([20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    z.extend((data.len() as u32).to_le_bytes());
+    z.extend((data.len() as u32).to_le_bytes());
+    z.extend(5u16.to_le_bytes());
+    z.extend(0u16.to_le_bytes());
+    z.extend(b"a.txt");
+    z.extend(data);
+    let cd_at = z.len() as u32;
+    let mut cd = Vec::new();
+    cd.extend(0x0201_4b50u32.to_le_bytes());
+    cd.extend([20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    cd.extend((data.len() as u32).to_le_bytes());
+    cd.extend((data.len() as u32).to_le_bytes());
+    cd.extend(5u16.to_le_bytes());
+    cd.extend([0; 12]);
+    cd.extend(local_at.to_le_bytes());
+    cd.extend(b"a.txt");
+    z.extend(&cd);
+    z.extend(0x0605_4b50u32.to_le_bytes());
+    z.extend([0, 0, 0, 0, 1, 0, 1, 0]);
+    z.extend((cd.len() as u32).to_le_bytes());
+    z.extend(cd_at.to_le_bytes());
+    z.extend([0, 0]);
+    let (status, out) = run(&["--name", "renamed.exe", "--hashes-only"], &z);
+    assert!(status.success(), "{status:?} {out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["inner"][0]["name"], "a.txt");
+    assert_eq!(
+        v["inner"][0]["sha256"],
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    let (_, out) = run(&["--hashes-only"], b"not a zip");
+    assert_eq!(out.trim(), r#"{"inner":[],"ok":true}"#);
+}

@@ -4,38 +4,56 @@ import {
 	BRUSH_UPLOADS,
 	CLAMD_HOST,
 	CLAMD_PORT,
-	CLAMD_SOCKET
+	CLAMD_SOCKET,
+	CSAM_HASH_LIST
 } from '$app/env/private';
 import { getDb } from '#lib/server/db.js';
 import { getBrushStore } from '#lib/server/brush-store/index.js';
 import { UploadsPausedError } from '#lib/server/brush-store/store.js';
 import { checkIntake } from '#lib/server/brush-intake.js';
-import { convertUpload, converterPath } from '#lib/server/brush-convert.js';
+import { convertUpload, converterPath, innerHashes } from '#lib/server/brush-convert.js';
 import { addStrike, standingOf } from '#lib/server/takedown.js';
 import { clamdFrom, health, scan } from '#lib/server/clamav.js';
 import { checkPack } from '#lib/server/pack-check.js';
+import { hashesOf, holdUpload, knownMatch, loadHashList, openCase } from '#lib/server/csam.js';
+import { moderate } from '#lib/server/community.js';
 import { readCappedBytes } from '#lib/server/util.js';
 import { RateLimiter } from '#lib/server/ratelimit.js';
 import { BRUSH_LIMITS, mayUpload } from '#lib/community/brush-rules.js';
 import type { RequestHandler } from './$types';
 
 /**
- * A community-brush upload (S21-T03): the file's bytes as the body, its name in `?name=`.
+ * A community-brush upload: the file's bytes as the body, its name in `?name=`.
  *
- * Signed in → allowed by their strikes → uploads not paused → the intake gate (S21-T03) →
- * scanned for viruses, failing closed (S21-T05) → converted in the locked-down converter
- * (S21-T04) → its output checked again (S21-T05) → the original kept in the private
- * quarantine. The checks that publish it (S21-T06 onwards) aren't built yet, so this is off
- * unless BRUSH_UPLOADS=on. (Email verification, S21-T15, comes before it's turned on.)
+ * 1. signed in, allowed by their strikes (S21-T01), uploads not paused (S21-T02);
+ * 2. the upload's own hashes, and those of every file inside it when it's a zip (hashed in
+ *    the locked-down converter), against the known-abuse list (S21-T06): before anything
+ *    else, so even an upload the next checks would refuse is matched;
+ * 3. the intake gate (S21-T03); 4. the virus scan (S21-T05);
+ * 5. the locked-down converter (S21-T04), which also hands back every picture, decoded;
+ * 6. the converter's output checked again (S21-T05);
+ * 7. every picture, the upload's own and the pack's, through the NSFW guard (S21-T06): a hit
+ *    is kept back for a person to review;
+ * 8. the original kept in the private quarantine.
+ *
+ * Every check fails closed. Publishing (S21-T09 on) isn't built yet, so this is off unless
+ * BRUSH_UPLOADS=on. (Email verification, S21-T15, comes before it's turned on.)
  */
+
 /** 30 upload tries an hour per account (the packs-a-day limit is S21-T08). */
 const triesByUser = new RateLimiter(30, (60 * 60 * 1000) / 30);
 
-export const POST: RequestHandler = async ({ request, locals, url }) => {
+const UNCHECKED = 'Uploads can’t be checked right now. Please try again later.';
+const refused = (code: string, message: string) =>
+	json({ ok: false, code, message }, { status: 422 });
+
+export const POST: RequestHandler = async ({ request, locals, url, getClientAddress }) => {
 	if (BRUSH_UPLOADS !== 'on') error(404, 'Not found');
 	if (!locals.user) error(401, 'Sign in to upload brushes.');
 	if (!triesByUser.take(locals.user.id)) error(429, 'Too many uploads. Try again in a while.');
-	const standing = standingOf(getDb(), locals.user.id);
+	const db = getDb();
+	const user = locals.user;
+	const standing = standingOf(db, user.id);
 	if (!mayUpload(standing))
 		error(
 			403,
@@ -44,69 +62,111 @@ export const POST: RequestHandler = async ({ request, locals, url }) => {
 				: 'This account can no longer upload brushes.'
 		);
 	const store = getBrushStore();
-	const paused = store.pausedReason();
-	if (paused) error(503, 'Uploads are paused for now. Please try again later.');
+	if (store.pausedReason()) error(503, 'Uploads are paused for now. Please try again later.');
 
 	const tier = 'free' as const; // until subscriptions exist (S17-T01)
-	const max = BRUSH_LIMITS[tier].uploadBytes;
-	if (Number(request.headers.get('content-length') ?? 0) > max)
-		error(413, `The most you can upload is ${Math.round(max / 1e6)} MB.`);
-	const bytes = await readCappedBytes(request, max);
-	if (!bytes) error(413, `The most you can upload is ${Math.round(max / 1e6)} MB.`);
+	const limits = BRUSH_LIMITS[tier];
+	if (Number(request.headers.get('content-length') ?? 0) > limits.uploadBytes)
+		error(413, `The most you can upload is ${Math.round(limits.uploadBytes / 1e6)} MB.`);
+	const bytes = await readCappedBytes(request, limits.uploadBytes);
+	if (!bytes) error(413, `The most you can upload is ${Math.round(limits.uploadBytes / 1e6)} MB.`);
 	const name = (url.searchParams.get('name') ?? '').slice(0, 200);
+
+	// known child-abuse material: fail closed without a list; a match closes the account
+	const list = loadHashList(CSAM_HASH_LIST);
+	if (!list) {
+		console.error('brush upload refused: no known-abuse hash list (CSAM_HASH_LIST)');
+		error(503, UNCHECKED);
+	}
+	const caseFor = async (matched: string) => {
+		await openCase(
+			db,
+			store.evidence,
+			{
+				userId: user.id,
+				email: user.email ?? '',
+				ip: getClientAddress(),
+				filename: name,
+				bytes,
+				matched
+			},
+			store.guard.notify
+		);
+		error(403, 'This account has been closed.');
+	};
+	// fail closed: no converter, no upload
+	const bin = converterPath(BRUSH_CONVERT_BIN);
+	if (!bin) error(503, UNCHECKED);
+	const own = knownMatch(list, [hashesOf(bytes)]);
+	if (own) await caseFor(own);
+	// every file inside a zip, whatever the upload says it is and before any check can refuse it
+	const inside = await innerHashes(bin, bytes);
+	if (!inside) error(503, UNCHECKED);
+	const inner = knownMatch(list, inside);
+	if (inner) await caseFor(inner);
+
 	const intake = checkIntake(name, bytes, tier);
-	if (!intake.ok)
-		return json({ ok: false, code: intake.code, message: intake.message }, { status: 422 });
+	if (!intake.ok) return refused(intake.code, intake.message);
 
 	// viruses: fail closed (no scanner, stale signatures or no clear "OK" refuse it)
 	const clamd = clamdFrom({ CLAMD_SOCKET, CLAMD_HOST, CLAMD_PORT });
 	const scanner = await health(clamd);
 	if (!scanner.ok) {
 		console.error('brush upload refused: virus scanner not ready:', scanner.reason);
-		error(503, 'Uploads can’t be checked for viruses right now. Please try again later.');
+		error(503, UNCHECKED);
 	}
 	const scanned = await scan(clamd, bytes);
 	if (!scanned.ok && scanned.infected) {
-		addStrike(getDb(), locals.user.id, 'severe', `upload flagged by ClamAV: ${scanned.signature}`);
-		return json(
-			{
-				ok: false,
-				code: 'infected',
-				message: `The virus scanner flagged this file (${scanned.signature}), so it was refused. Please scan your computer.`
-			},
-			{ status: 422 }
+		addStrike(db, user.id, 'severe', `upload flagged by ClamAV: ${scanned.signature}`);
+		return refused(
+			'infected',
+			`The virus scanner flagged this file (${scanned.signature}), so it was refused. Please scan your computer.`
 		);
 	}
 	if (!scanned.ok) {
 		console.error('brush upload refused: scan failed:', scanned.reason);
-		error(503, 'Uploads can’t be checked for viruses right now. Please try again later.');
+		error(503, UNCHECKED);
 	}
 
-	// fail closed: no converter, no upload
-	const bin = converterPath(BRUSH_CONVERT_BIN);
-	if (!bin) error(503, 'Brush files can’t be read right now. Please try again later.');
-	const converted = await convertUpload(bin, name, bytes, BRUSH_LIMITS[tier].brushesPerPack);
-	if (!converted.ok)
-		return json({ ok: false, code: 'unreadable', message: converted.message }, { status: 422 });
-	// the converter's output, checked again
-	const problem = checkPack(converted.pack.files, BRUSH_LIMITS[tier].brushesPerPack);
+	const converted = await convertUpload(bin, name, bytes, limits.brushesPerPack);
+	if (!converted.ok) return refused('unreadable', converted.message);
+	const pack = converted.pack;
+
+	const problem = checkPack(pack.files, limits.brushesPerPack);
 	if (problem) {
 		console.error('brush upload refused: converted pack failed its check:', problem);
-		return json(
-			{
-				ok: false,
-				code: 'unreadable',
-				message: 'This file couldn’t be read safely, so it was refused.'
-			},
-			{ status: 422 }
-		);
+		return refused('unreadable', 'This file couldn’t be read safely, so it was refused.');
+	}
+
+	// the NSFW guard on every picture: a hit waits for a person; no answer refuses it
+	const pictures = [
+		...pack.scan.pictures,
+		...pack.files.filter((f) => f.kind === 'png').map((f) => f.bytes)
+	];
+	let flagged = false;
+	for (const p of pictures) {
+		const m = await moderate(p);
+		if (m.safe) continue;
+		if (m.reason !== 'nsfw') {
+			console.error('brush upload refused: NSFW guard unavailable:', m.reason);
+			error(503, UNCHECKED);
+		}
+		flagged = true;
+		break;
 	}
 
 	try {
-		const id = await store.quarantineUpload(locals.user.id, name, bytes);
-		const names = converted.pack.names;
+		const id = await store.quarantineUpload(user.id, name, bytes);
+		if (flagged) holdUpload(db, id, 'nsfw guard');
 		return json(
-			{ ok: true, id, status: 'checking', brushes: names.length, names },
+			{
+				ok: true,
+				id,
+				status: flagged ? 'review' : 'checking',
+				...(flagged ? { message: 'A person will look at this pack before it can be shared.' } : {}),
+				brushes: pack.names.length,
+				names: pack.names
+			},
 			{ status: 202 }
 		);
 	} catch (e) {

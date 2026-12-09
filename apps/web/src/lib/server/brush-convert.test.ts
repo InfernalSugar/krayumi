@@ -27,7 +27,8 @@ describe('readAnswer', () => {
 		files: [
 			{ path: 'pack.json', kind: 'json', data: b64('{}') },
 			{ path: 'brush-01.myb', kind: 'myb', data: b64('{}') }
-		]
+		],
+		scan: { inner: [], pictures: [] }
 	};
 	it('takes a well-formed pack', () => {
 		const r = readAnswer(JSON.stringify(good));
@@ -40,6 +41,14 @@ describe('readAnswer', () => {
 	])('refuses %s', (_, bad) => {
 		const r = readAnswer(JSON.stringify({ ...good, files: [...good.files, bad] }));
 		expect(r.ok).toBe(false);
+	});
+	it('refuses an answer without a well-formed scan', () => {
+		expect(readAnswer(JSON.stringify({ ...good, scan: undefined })).ok).toBe(false);
+		const badHash = {
+			inner: [{ name: 'a', size: 1, md5: 'x', sha1: 'y', sha256: 'z' }],
+			pictures: []
+		};
+		expect(readAnswer(JSON.stringify({ ...good, scan: badHash })).ok).toBe(false);
 	});
 	it('passes the converter’s refusal on, and refuses junk', () => {
 		expect(readAnswer('{"ok":false,"message":"no brushes inside"}')).toEqual({

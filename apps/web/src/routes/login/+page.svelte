@@ -31,7 +31,10 @@
 			};
 		}}
 	>
-		{#if form?.message}<p class="error" role="alert">{form.message}</p>{/if}
+		{#if form?.message}<p class="error" role="alert">{form.message}</p>
+		{:else if page.url.searchParams.has('closed')}<p class="error" role="alert">
+				This account has been closed.
+			</p>{/if}
 		<label>
 			Email<input
 				name="email"
