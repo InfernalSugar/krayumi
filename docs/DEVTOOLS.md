@@ -21,16 +21,21 @@ strokes are kept.
 - `session-<time>.jsonl`, one JSON object per line (`t` = ms since start, `k` = kind):
   - `start`: the slow and freeze lines in use.
   - `action`: every action the app ran (menus, shortcuts, panels), as `what`.
-  - `slow` / `freeze`: a frame that took more than 25 ms / 250 ms, with `steps`:
-    `[name, times, total ms, longest ms]`, slowest first, and the stroke being drawn.
+  - `slow` / `freeze`: a frame whose work took more than 25 ms / 250 ms, with its
+    `culprit` (the step with the most time of its own, not its caller) and `steps`:
+    `[name, times, whole ms, longest ms, own ms]`, most own time first, and the stroke
+    being drawn. Waits that aren't work (pacing a frame, playback holding one until it's
+    due) are left out. Only the app's own thread's steps count.
   - `stuck`: written by a watchdog thread **while** a frame is still running, at 250 ms and
     then each time it doubles. `inside` is the chain of named steps it is in, each with how
     long it has been there, so a freeze is caught even if the app never comes back.
   - `stroke`: each stroke when the pen lifts: brush, tool, size, points, its file, and its
     timings (`pointMs`: mean/p50/p95/worst engine time per point, the slow frames during
     it, and the steps run while it was drawn).
-- `strokes/stroke-<time>-<n>.json`: the stroke itself (brush, tool, size, opacity, canvas,
-  points `[x, y, pressure, tilt x, tilt y, ms]`) and its timings, for replaying.
+- `strokes/stroke-<time>-<pid>-<n>.json`: a drawing tool's stroke (brush, tool, size,
+  opacity, colour, canvas, on a line layer or not, QuickShape's hold, points
+  `[x, y, pressure, tilt x, tilt y, ms from the stroke's start]`) and its timings, for
+  replaying. Replays don't write stroke files of their own.
 
 Named steps are timed with `krayumi_probe::span("name")` (until dropped) or
 `krayumi_probe::measure("name", || …)`. Steps in place now: the frame (`frame.ui`,
@@ -61,8 +66,8 @@ Runs the stroke again with no window: the same brush, size, tool and canvas, poi
 #719. "By thirds" should stay flat; growing means per-move work scales with the stroke.
 Change the code, rebuild, and replay the same file to compare.
 
-`devtools::tests::a_held_shape_dragged_costs_the_same_each_move` keeps that guard in CI
-runs with the feature.
+`devtools::tests::a_held_chalk_shape_dragged_slides_as_pixels` keeps that guard in CI:
+chalk held at the end of a long stroke and dragged must slide as pixels, not repaint.
 
 ## Settings
 
