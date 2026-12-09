@@ -54,9 +54,12 @@ pub fn pick(e: &mut Engine, s: &mut State, path: &Path) {
     let name = path
         .file_stem()
         .map_or_else(|| "PDF".to_string(), |n| n.to_string_lossy().into_owned());
+    // (a file that breaks the reader is said in words, not a crash)
     let sizes = std::fs::read(path)
         .map_err(|err| err.to_string())
-        .and_then(krayumi_export::pdf_read::page_sizes);
+        .and_then(|b| {
+            crate::crash::caught(|| krayumi_export::pdf_read::page_sizes(b)).and_then(|r| r)
+        });
     match sizes {
         Ok(sizes) => {
             s.pdf = Some(PdfUi {
@@ -96,7 +99,9 @@ pub fn apply(e: &mut Engine, s: &mut State, n: &str) -> bool {
     }
     match n {
         CANCEL => {
+            // (a page being drawn is let go: it isn't placed when it's done)
             s.pdf = None;
+            e.pdf_in.drawing = None;
             true
         }
         AS_LAYER | AS_PROJECT if !ui.busy => {
@@ -110,10 +115,17 @@ pub fn apply(e: &mut Engine, s: &mut State, n: &str) -> bool {
             };
             let (cw, ch) = (e.painter.width(), e.painter.height());
             s.project.note = format!("Drawing page {}…", page + 1);
+            let size = ui.sizes[page.min(ui.sizes.len() - 1)];
             e.pdf_in.drawing = Some(Pending::start(move || {
                 let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
-                let (w, h, rgba) = krayumi_export::pdf_read::render_page(bytes, page, dpi)?;
+                let (w, h, rgba) = crate::crash::caught(|| {
+                    krayumi_export::pdf_read::render_page(bytes, page, dpi)
+                })
+                .and_then(|r| r)?;
                 if project {
+                    // (its print resolution the one it was really drawn at: a page too big
+                    // for that is drawn smaller)
+                    let dpi = krayumi_export::pdf_read::drawn_dpi(size, dpi);
                     return Ok((name, w, h, rgba, dpi, true));
                 }
                 // (as a layer: no bigger than the canvas)
@@ -152,6 +164,15 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
             s.project.note.clear();
             e.files.pdf_page = Some((name, w, h, rgba, dpi));
             super::files::first(e, s, super::files::Then::OpenPdfPage);
+            // (another question or window open: nothing happened, said so)
+            if e.files.pdf_page.is_some()
+                && !super::files::waiting_for(e, &super::files::Then::OpenPdfPage)
+            {
+                e.files.pdf_page = None;
+                s.project.note =
+                    "Couldn’t open the page as a project: close the window that's open first."
+                        .into();
+            }
         }
         Err(err) => s.project.note = format!("Couldn’t draw that page: {err}"),
     }

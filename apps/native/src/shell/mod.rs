@@ -2795,7 +2795,7 @@ fn run_window_once(
                                 && !engine::files::dropped(e, &mut s, paths)
                             {
                                 s.project.note =
-                                    "Drop a picture, a project or brush files here.".into();
+                                    "Drop a picture, a PDF, a GIF, a project or brush files here.".into();
                             }
                         }
                         // the modifiers as the compositor has them (after a modifier key,

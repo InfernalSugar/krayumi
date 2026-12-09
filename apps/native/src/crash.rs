@@ -65,12 +65,36 @@ fn pending_file() -> PathBuf {
     dir().join("pending")
 }
 
+thread_local! {
+    /// a panic on this thread is caught and said in words ([`caught`]): no report
+    static CATCHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f`, a panic in it caught (the work of a file someone else made: a broken PDF, a
+/// strange GIF) and given back as `Err(what)`: the app goes on and no crash report is
+/// written for it.
+pub fn caught<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+    let was = CATCHING.with(|c| c.replace(true));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    CATCHING.with(|c| c.set(was));
+    r.map_err(|p| {
+        p.downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| p.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "it couldn’t be read".into())
+    })
+}
+
 /// Writes a report when the app panics (then lets the usual message print).
 pub fn install() {
     since_start();
     note(format!("started: Krayumi {}", env!("CARGO_PKG_VERSION")));
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        // (a panic [`caught`] where it happens: said in words there)
+        if CATCHING.with(|c| c.get()) {
+            return;
+        }
         // (one report a run: a panic while writing it, or a second thread's, is left out)
         static WRITING: AtomicBool = AtomicBool::new(false);
         if !WRITING.swap(true, Ordering::AcqRel) {
@@ -330,5 +354,16 @@ mod tests {
             may_restart(&mut at, now + RESTART_WINDOW * 2),
             "later on, again"
         );
+    }
+}
+
+#[cfg(test)]
+mod caught_tests {
+    /// A panic in a file's reading comes back in words, and the app goes on.
+    #[test]
+    fn a_caught_panic_is_said_in_words() {
+        assert_eq!(super::caught(|| 3), Ok(3));
+        let r: Result<(), String> = super::caught(|| panic!("a strange page"));
+        assert_eq!(r, Err("a strange page".to_string()));
     }
 }

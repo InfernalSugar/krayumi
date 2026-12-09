@@ -1131,6 +1131,8 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         }
         CONFIRM_CANCEL => {
             s.project.asking = None;
+            // (a PDF's page drawn to open is let go too)
+            e.files.pdf_page = None;
             // (an update's restart put off too)
             if e.files.then == Some(Then::Restart) {
                 s.update.restarting = false;
@@ -1451,6 +1453,11 @@ pub const VERSIONS: &str = "Versions…";
 
 /// `then`, asking "Save first?" when there are unsaved changes (unless Settings says not
 /// to ask: then the changes are kept in a recovery copy, offered at the next start).
+/// Whether "Save first?" is waiting to do `then`.
+pub fn waiting_for(e: &Engine, then: &Then) -> bool {
+    e.files.then.as_ref() == Some(then)
+}
+
 pub fn first(e: &mut Engine, s: &mut State, then: Then) {
     if e.files.dialog.is_some() || s.project.asking.is_some() {
         return;

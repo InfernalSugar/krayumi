@@ -3,18 +3,20 @@
 
 /// The most frames read from one GIF.
 pub const MOST_FRAMES: usize = 2000;
+/// The largest GIF read (pixels): a picture bigger than this is refused, not read.
+pub const MOST_PIXELS: u64 = 64 * 1024 * 1024;
+/// The longest a single frame is held when brought in (seconds).
+pub const MOST_HOLD_SECONDS: f64 = 30.0;
 
-/// A GIF's frames: its size, and each frame's straight RGBA (the GIF's size) with its delay
-/// in hundredths of a second (as browsers show them: 0 or 1 is 10).
-pub struct GifFrames {
-    pub width: u32,
-    pub height: u32,
-    pub frames: Vec<(Vec<u8>, u16)>,
-}
-
-/// The frames of a GIF file, read up to [`MOST_FRAMES`]; `each` hears of every one read
-/// (and may say stop by returning false).
-pub fn read_gif(bytes: &[u8], mut each: impl FnMut(usize) -> bool) -> Result<GifFrames, String> {
+/// A GIF's size and frames, read one at a time: `each` gets every frame whole (straight
+/// RGBA, the GIF's size: its part drawn over what the last one left, as its disposal says)
+/// and its delay in hundredths of a second (as browsers show them: 0 or 1 is 10), and says
+/// whether to go on. Up to [`MOST_FRAMES`]; only one frame is kept at a time. Returns the
+/// size and how many frames there were.
+pub fn read_gif(
+    bytes: &[u8],
+    mut each: impl FnMut(u32, u32, &[u8], u16) -> bool,
+) -> Result<(u32, u32, usize), String> {
     let mut opts = gif::DecodeOptions::new();
     opts.set_color_output(gif::ColorOutput::RGBA);
     let mut d = opts.read_info(bytes).map_err(|e| e.to_string())?;
@@ -22,8 +24,11 @@ pub fn read_gif(bytes: &[u8], mut each: impl FnMut(usize) -> bool) -> Result<Gif
     if w == 0 || h == 0 {
         return Err("it has no picture".into());
     }
+    if (w * h) as u64 > MOST_PIXELS {
+        return Err(format!("it's too big ({w} × {h})"));
+    }
     let mut canvas = vec![0u8; w * h * 4];
-    let mut frames = Vec::new();
+    let mut n = 0;
     while let Some(f) = d.read_next_frame().map_err(|e| e.to_string())? {
         let (fx, fy, fw, fh) = (
             f.left as usize,
@@ -50,9 +55,11 @@ pub fn read_gif(bytes: &[u8], mut each: impl FnMut(usize) -> bool) -> Result<Gif
             }
         }
         let delay = if f.delay <= 1 { 10 } else { f.delay };
-        frames.push((canvas.clone(), delay));
+        let dispose = f.dispose;
+        n += 1;
+        let go_on = each(w as u32, h as u32, &canvas, delay);
         // what's left for the next
-        match f.dispose {
+        match dispose {
             gif::DisposalMethod::Background => {
                 for y in fy..(fy + fh).min(h) {
                     for x in fx..(fx + fw).min(w) {
@@ -67,34 +74,48 @@ pub fn read_gif(bytes: &[u8], mut each: impl FnMut(usize) -> bool) -> Result<Gif
             }
             _ => {}
         }
-        if frames.len() >= MOST_FRAMES || !each(frames.len()) {
+        if n >= MOST_FRAMES || !go_on {
             break;
         }
     }
-    if frames.is_empty() {
+    if n == 0 {
         return Err("it has no frames".into());
     }
-    Ok(GifFrames {
-        width: w as u32,
-        height: h as u32,
-        frames,
-    })
+    Ok((w as u32, h as u32, n))
 }
 
-/// How many timeline frames each GIF frame holds at `fps`: its delays added up and each
-/// frame's end rounded, so the whole lasts as long as the GIF (to a frame) and none is
-/// shorter than one frame.
-pub fn holds(delays_cs: &[u16], fps: u32) -> Vec<u32> {
-    let fps = fps.max(1) as f64;
-    let mut out = Vec::with_capacity(delays_cs.len());
-    let (mut t, mut shown) = (0f64, 0u32);
-    for d in delays_cs {
-        t += *d as f64 / 100.0;
-        let end = ((t * fps).round() as u32).max(shown + 1);
-        out.push(end - shown);
-        shown = end;
+/// How many timeline frames each GIF frame holds at a frame rate, one frame at a time: its
+/// delays added up and each frame's end rounded, so the whole lasts as long as the GIF (to a
+/// frame); none shorter than one frame, none longer than [`MOST_HOLD_SECONDS`].
+pub struct Holds {
+    fps: f64,
+    t: f64,
+    shown: u32,
+}
+
+impl Holds {
+    pub fn new(fps: u32) -> Holds {
+        Holds {
+            fps: fps.max(1) as f64,
+            t: 0.0,
+            shown: 0,
+        }
     }
-    out
+
+    /// The next frame's hold, its delay in hundredths of a second.
+    pub fn next(&mut self, delay_cs: u16) -> u32 {
+        self.t += (delay_cs as f64 / 100.0).min(MOST_HOLD_SECONDS);
+        let end = ((self.t * self.fps).round() as u32).max(self.shown + 1);
+        let hold = end - self.shown;
+        self.shown = end;
+        hold
+    }
+}
+
+/// Every frame's hold at `fps` (see [`Holds`]).
+pub fn holds(delays_cs: &[u16], fps: u32) -> Vec<u32> {
+    let mut h = Holds::new(fps);
+    delays_cs.iter().map(|d| h.next(*d)).collect()
 }
 
 #[cfg(test)]
@@ -144,9 +165,14 @@ mod tests {
 
     #[test]
     fn frames_come_whole_with_their_delays() {
-        let g = read_gif(&tiny_gif(), |_| true).unwrap();
-        assert_eq!((g.width, g.height, g.frames.len()), (4, 2, 3));
-        let px = |f: usize, x: usize, y: usize| g.frames[f].0[(y * 4 + x) * 4..][..4].to_vec();
+        let mut frames: Vec<(Vec<u8>, u16)> = Vec::new();
+        let (w, h, n) = read_gif(&tiny_gif(), |_, _, px, d| {
+            frames.push((px.to_vec(), d));
+            true
+        })
+        .unwrap();
+        assert_eq!((w, h, n), (4, 2, 3));
+        let px = |f: usize, x: usize, y: usize| frames[f].0[(y * 4 + x) * 4..][..4].to_vec();
         assert_eq!(px(0, 1, 0), [255, 0, 0, 255]);
         assert_eq!(px(1, 1, 0), [0, 255, 0, 255]);
         assert_eq!(
@@ -157,11 +183,25 @@ mod tests {
         // the green pixel was cleared to the background after its frame
         assert_eq!(px(2, 1, 0), [0, 0, 0, 0]);
         assert_eq!(px(2, 2, 1), [0, 0, 255, 255]);
-        let delays: Vec<u16> = g.frames.iter().map(|f| f.1).collect();
+        let delays: Vec<u16> = frames.iter().map(|f| f.1).collect();
         assert_eq!(delays, [10, 20, 10]);
         // stopping early
-        assert_eq!(read_gif(&tiny_gif(), |n| n < 2).unwrap().frames.len(), 2);
-        assert!(read_gif(b"GIF89a", |_| true).is_err());
+        let mut k = 0;
+        assert_eq!(
+            read_gif(&tiny_gif(), |_, _, _, _| {
+                k += 1;
+                k < 2
+            })
+            .unwrap()
+            .2,
+            2
+        );
+        assert!(read_gif(b"GIF89a", |_, _, _, _| true).is_err());
+        // a GIF too big to read is refused before anything is made
+        let mut big = tiny_gif();
+        big[6..10].copy_from_slice(&[0xff, 0xff, 0xff, 0xff]);
+        let e = read_gif(&big, |_, _, _, _| true).unwrap_err();
+        assert!(e.contains("too big"), "{e}");
     }
 
     #[test]
@@ -174,5 +214,7 @@ mod tests {
         let d = vec![7u16; 100];
         let total: u32 = holds(&d, 24).iter().sum();
         assert!((total as f64 - 7.0 * 24.0).abs() <= 1.0, "{total}");
+        // a frame shown for ten minutes is held 30 s at most
+        assert_eq!(holds(&[60000], 24), vec![720]);
     }
 }

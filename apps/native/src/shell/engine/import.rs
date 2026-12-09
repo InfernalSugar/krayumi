@@ -160,19 +160,20 @@ fn picture_frame(path: &Path, cw: u32, ch: u32) -> Result<Vec<u8>, String> {
         .map_err(|_| format!("{name} isn’t a picture the app can read"))?
         .decode()
         .map_err(|_| format!("{name} isn’t a picture the app can read"))?;
-    Ok(fitted(img, cw, ch))
+    Ok(fitted(img, cw, ch, false))
 }
 
-/// A picture fitted inside the canvas, centred (straight RGBA, canvas size); pixel art made
-/// two or more times bigger keeps its hard pixels.
-fn fitted(img: image::DynamicImage, cw: u32, ch: u32) -> Vec<u8> {
+/// A picture fitted inside the canvas, centred (straight RGBA, canvas size); with `hard`
+/// (a GIF's frames: pixel art, mostly), made two or more times bigger it keeps its hard
+/// pixels.
+fn fitted(img: image::DynamicImage, cw: u32, ch: u32, hard: bool) -> Vec<u8> {
     let (x, y, w, h) = fit_inside(
         img.width() as f32,
         img.height() as f32,
         cw as f32,
         ch as f32,
     );
-    let filter = if w >= img.width() as f32 * 2.0 {
+    let filter = if hard && w >= img.width() as f32 * 2.0 {
         image::imageops::FilterType::Nearest
     } else {
         image::imageops::FilterType::CatmullRom
@@ -412,6 +413,7 @@ pub fn import_video(e: &mut Engine, s: &mut State, video: &Path) {
 /// project's frame rate; the whole as long as the GIF, to a frame).
 pub fn import_gif(e: &mut Engine, s: &mut State, gif: &Path) {
     if busy(e) {
+        s.project.note = "Another import is still coming in: stop it or wait.".into();
         return;
     }
     let bytes = match std::fs::read(gif) {
@@ -428,34 +430,29 @@ pub fn import_gif(e: &mut Engine, s: &mut State, gif: &Path) {
     let spawned = std::thread::Builder::new()
         .name("import".into())
         .spawn(move || {
-            let read = krayumi_export::gif_read::read_gif(&bytes, |n| {
-                n < MAX_FRAMES as usize && !st.load(std::sync::atomic::Ordering::Relaxed)
-            });
-            let g = match read {
-                Ok(g) => g,
-                Err(m) => {
-                    let _ = tx.send(Msg::Done(Err(format!("the GIF couldn’t be read: {m}"))));
-                    return;
-                }
-            };
-            let delays: Vec<u16> = g.frames.iter().map(|f| f.1).collect();
-            let holds = krayumi_export::gif_read::holds(&delays, fps);
-            for (i, ((rgba, _), hold)) in g.frames.into_iter().zip(holds).enumerate() {
-                if st.load(std::sync::atomic::Ordering::Relaxed) {
-                    break;
-                }
-                let Some(img) = image::RgbaImage::from_raw(g.width, g.height, rgba) else {
-                    continue;
-                };
-                let px = fitted(image::DynamicImage::ImageRgba8(img), cw, ch);
-                if tx
-                    .send(Msg::Frame(made(cw, ch, &px, i == 0), hold))
-                    .is_err()
-                {
-                    return;
-                }
-            }
-            let _ = tx.send(Msg::Done(Ok(())));
+            // (frame by frame: one whole frame kept at a time; a file that breaks the reader
+            // is said in words, not a crash)
+            let mut holds = krayumi_export::gif_read::Holds::new(fps);
+            let mut i = 0;
+            let read = crate::crash::caught(|| {
+                krayumi_export::gif_read::read_gif(&bytes, |w, h, rgba, delay| {
+                    if st.load(std::sync::atomic::Ordering::Relaxed) {
+                        return false;
+                    }
+                    let hold = holds.next(delay);
+                    let Some(img) = image::RgbaImage::from_raw(w, h, rgba.to_vec()) else {
+                        return false;
+                    };
+                    let px = fitted(image::DynamicImage::ImageRgba8(img), cw, ch, true);
+                    i += 1;
+                    tx.send(Msg::Frame(made(cw, ch, &px, i == 1), hold)).is_ok()
+                })
+            })
+            .and_then(|r| r);
+            let _ = tx.send(Msg::Done(
+                read.map(|_| ())
+                    .map_err(|m| format!("the GIF couldn’t be read: {m}")),
+            ));
         });
     if spawned.is_ok() {
         begin(e, s, sequence_name(&gif.to_string_lossy()), rx, stop);
@@ -931,6 +928,29 @@ mod gif_pdf_tests {
         );
         assert_eq!(s.print_dpi, Some(72));
         assert!(s.project.path.is_none(), "unsaved, a new project");
+        // Cancel while a page is being drawn: nothing comes in
+        crate::shell::engine::files::dropped(&mut e, &mut s, vec![d.join("zine.pdf")]);
+        let n = e.painter.layers().len();
+        e.apply(&mut s, &Action::Other(AS_LAYER.into()));
+        e.apply(
+            &mut s,
+            &Action::Other(crate::shell::engine::pdf_in::CANCEL.into()),
+        );
+        settle(&mut e, &mut s);
+        std::thread::sleep(Duration::from_millis(200));
+        e.tick(&mut s, Instant::now());
+        assert_eq!(e.painter.layers().len(), n, "cancelled");
+        // as a project, Save first? cancelled: the drawn page isn't kept
+        s.project.unsaved = true;
+        crate::shell::engine::files::dropped(&mut e, &mut s, vec![d.join("zine.pdf")]);
+        e.apply(&mut s, &Action::Other(AS_PROJECT.into()));
+        settle(&mut e, &mut s);
+        assert!(s.project.asking.is_some());
+        e.apply(
+            &mut s,
+            &Action::File(crate::shell::engine::files::CONFIRM_CANCEL.into()),
+        );
+        assert!(e.files.pdf_page.is_none(), "let go");
         // a file that isn't a PDF says so
         std::fs::write(d.join("bad.pdf"), b"nope").unwrap();
         crate::shell::engine::files::dropped(&mut e, &mut s, vec![d.join("bad.pdf")]);

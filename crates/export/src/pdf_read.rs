@@ -24,7 +24,21 @@ pub fn page_sizes(bytes: Vec<u8>) -> Result<Vec<(f32, f32)>, String> {
     if sizes.is_empty() {
         return Err("it has no pages".into());
     }
+    if sizes.iter().any(|s| !ok_size(*s)) {
+        return Err("a page has no size".into());
+    }
     Ok(sizes)
+}
+
+/// A page size that can be drawn (finite, at least a point each way).
+fn ok_size((w, h): (f32, f32)) -> bool {
+    w.is_finite() && h.is_finite() && w >= 1.0 && h >= 1.0
+}
+
+/// The resolution a page `(w, h)` points is really drawn at for `dpi` asked (less when its
+/// longer side would pass [`MOST_SIDE`]).
+pub fn drawn_dpi((w, h): (f32, f32), dpi: f32) -> f32 {
+    dpi.min(MOST_SIDE / w.max(h).max(1.0) * 72.0)
 }
 
 /// The size page `(w, h)` points is drawn at, `dpi` pixels an inch (its longer side within
@@ -44,8 +58,11 @@ pub fn render_page(bytes: Vec<u8>, index: usize, dpi: f32) -> Result<(u32, u32, 
     let page = pages
         .get(index)
         .ok_or_else(|| format!("it has no page {}", index + 1))?;
-    let (w, h) = drawn_size(page.render_dimensions(), dpi);
     let (pw, ph) = page.render_dimensions();
+    if !ok_size((pw, ph)) {
+        return Err("the page has no size".into());
+    }
+    let (w, h) = drawn_size((pw, ph), dpi);
     let pix = hayro::render(
         page,
         &hayro::RenderCache::new(),
@@ -125,6 +142,11 @@ mod tests {
         assert!(render_page(pdf.clone(), 3, 72.0).is_err(), "no page 4");
         // the longest side stays within reach
         assert_eq!(drawn_size((5000.0, 100.0), 600.0).0, MOST_SIDE as u32);
+        // an A3 at 600 ppi is drawn at about 509 ppi (its long side 8192 px), and says so
+        let a3 = (842.0, 1191.0);
+        let d = drawn_dpi(a3, 600.0);
+        assert!((d - 495.2).abs() < 1.0, "{d}");
+        assert_eq!(drawn_dpi((298.0, 420.0), 300.0), 300.0);
         assert!(page_sizes(b"not a pdf".to_vec()).is_err());
     }
 }
