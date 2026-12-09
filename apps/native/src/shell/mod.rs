@@ -313,6 +313,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     if r.panel.w > 0.0 {
         panel::build(f, r.panel, s);
     }
+    // the side panel's tabs torn off: cards over the canvas
+    panel::floating_cards(f, win, r.canvas, r.panel.w > 0.0, s);
     if r.strip.h > 0.0 {
         strips::build(f, r.strip, s);
     }
@@ -367,9 +369,9 @@ pub fn screen_state(name: &str) -> Option<State> {
             s
         }
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
-        | "update" | "pdf" | "adjust" | "adjust-balance" | "palettes" | "colour-flow"
-        | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats" | "coach"
-        | "redraw" | "line-weight" | "library" | "replay" | "games" => {
+        | "update" | "pdf" | "floating" | "adjust" | "adjust-balance" | "palettes"
+        | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
+        | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -648,6 +650,24 @@ pub fn screen_state(name: &str) -> Option<State> {
                 dpi: 2,
                 busy: false,
             });
+        }
+        // the Layer and Colour tabs torn off: two cards over the canvas, Colour folded
+        "floating" => {
+            for (tab, x, y, folded) in [
+                ("Layer", 380.0, 110.0, false),
+                ("Colour", 720.0, 110.0, true),
+            ] {
+                s.settings
+                    .floating_panels
+                    .entry(format!("{:?}", s.workspace))
+                    .or_default()
+                    .push(crate::settings::FloatCard {
+                        tab: tab.into(),
+                        x,
+                        y,
+                        folded,
+                    });
+            }
         }
         // the start-up logo, its animation done
         "splash" => {

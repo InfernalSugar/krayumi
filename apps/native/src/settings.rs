@@ -451,6 +451,10 @@ pub struct Settings {
     /// the side panel's tabs in the order they were dragged to, by workspace ("Draw":
     /// ["Layer", "Brushes", …]); a workspace not here has its usual order
     pub panel_tabs: std::collections::BTreeMap<String, Vec<String>>,
+    /// side panel tabs torn off into cards over the canvas, by workspace ("Draw": the
+    /// Layer tab at (x, y), folded or not); a workspace not here has none
+    #[serde(default)]
+    pub floating_panels: std::collections::BTreeMap<String, Vec<FloatCard>>,
     /// the quick ring's buttons (a right-click on the canvas), clockwise from the top
     /// ("colour", "brush-type", "undo", "redo", "more", "tool:Eraser", …)
     pub ring: Vec<String>,
@@ -576,6 +580,7 @@ impl Default for Settings {
             recent_count: 12,
             palettes_shown: 3,
             panel_tabs: Default::default(),
+            floating_panels: Default::default(),
             ring: crate::shell::ring::SPOTS.iter().map(|x| x.key()).collect(),
             ring_colours: 5,
             gallery_sort: "date".into(),
@@ -610,6 +615,17 @@ pub struct Layout {
     pub rail: bool,
     pub bottom_height: u32,
     pub dock_width: u32,
+}
+
+/// A side panel tab torn off into a card over the canvas: which tab (its name), where its
+/// top left is (logical px, kept inside the window), whether it's folded to its title.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct FloatCard {
+    pub tab: String,
+    pub x: f32,
+    pub y: f32,
+    pub folded: bool,
 }
 
 /// A workspace: its name, the workspace it's based on ("draw", "animate", "colour",

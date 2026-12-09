@@ -1148,6 +1148,12 @@ impl Engine {
     }
 
     fn apply_inner(&mut self, s: &mut State, a: &Action) -> bool {
+        // (the side panel's tabs floated, docked, folded)
+        if let Action::Other(n) = a
+            && crate::shell::panel::act(s, n)
+        {
+            return true;
+        }
         crate::shell::tour::note_action(s, a);
         // going from frame to frame needs nothing of the painter; anything else is done on
         // the drawings it shows (the GPU may have shown the frame alone)

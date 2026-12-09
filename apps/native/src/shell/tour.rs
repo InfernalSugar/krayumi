@@ -2113,6 +2113,13 @@ fn practice_around() -> Vec<Step> {
             "View › Timeline.",
         ),
         task(
+            "A floating panel",
+            "Drag a side panel tab (Layer, say) down off the tab bar to float it, then dock it back.",
+            Wait::Did(&["panel:float"]),
+            "view.floating-panels",
+            "Press on the Layer tab, drag it down onto the canvas and let go; ⇥ docks it.",
+        ),
+        task(
             "Full screen",
             "Go full screen, then come back (F11 both ways).",
             Wait::Did(&["view:Full screen", "key:full-screen", "act:Full screen"]),
@@ -2972,6 +2979,8 @@ mod tests {
                         "lines" => ["cut", "bent"].contains(&what),
                         // (a PDF's page or a GIF's frames brought in)
                         "import" => ["gif", "pdf"].contains(&what),
+                        // (a side panel tab floated)
+                        "panel" => what == "float",
                         // (the quick ring: a colour chip, or any action on it)
                         "ring" => {
                             what == "colour"

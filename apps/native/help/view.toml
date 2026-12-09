@@ -189,6 +189,51 @@ keywords = [
 ]
 
 [[feature]]
+id = "view.floating-panels"
+title = "Floating panels"
+area = "view"
+summary = "Tear a side panel tab (Layer, Brushes, Colour…) off into a card over the canvas: move it anywhere, fold it to its title, dock it back. Each workspace remembers its cards."
+where = [
+  "panel:Layer",
+  "view:Panel",
+]
+about = [
+  "Any tab of the side panel can float. Drag its tab down off the tab bar and let go: it becomes a card over the canvas, with the tab's whole content. Drag the card by its title to move it; let go near the canvas's or the window's edge and it snaps to it.",
+  "▾ folds a card to its title (▸ opens it again); ⇥ docks it back into the side panel, as does dragging its title onto the panel's tabs. Each workspace keeps its own floating cards and where they are, so Draw can float the Layer tab while Animate keeps it docked.",
+]
+how = [
+  "Press on a tab in the side panel and drag it down, off the tab bar, onto the canvas; let go.",
+  "Drag the card's title to move it.",
+  "Click ▾ to fold it, ▸ to open it.",
+  "Click ⇥, or drag its title onto the side panel's tabs, to dock it again.",
+]
+uses = [
+  "The layers right beside the part of the drawing you're working on.",
+  "The colours floating near the canvas while the panel shows brushes.",
+  "Hide the side panel (View › Panel) and keep just the cards you need.",
+]
+notes = [
+  "A card is over the canvas: the pen doesn't paint under it.",
+  "If every tab floats, the side panel says how to bring them back.",
+]
+tips = [
+  "Fold the cards you use now and then: they keep their place, small.",
+]
+demo = "floating-panels"
+practice = "Tear the Layer tab off into a card, move it, then dock it back."
+related = [
+  "view.bars",
+  "start.workspaces",
+]
+keywords = [
+  "floating",
+  "tear off",
+  "undock",
+  "card",
+  "panels",
+]
+
+[[feature]]
 id = "view.full-screen"
 title = "Full screen"
 area = "view"
