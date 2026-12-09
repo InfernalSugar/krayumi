@@ -2104,7 +2104,7 @@ fn the_eraser_on_a_line_layer_takes_whole_lines_or_leaves_a_mark() {
     s.eraser_id = "deevad-liner".into();
     s.set_brush_px(10.0);
     // whole lines: the strokes it crosses go, the others come back whole
-    s.tooling.line_eraser_whole = true;
+    s.tooling.line_erase = super::lines_tool::LineErase::Whole;
     e.down(&s, 100.0, 40.0, 1.0, (0.0, 0.0), 0);
     for i in 1..=20 {
         e.moved(100.0, 40.0 + i as f32 * 5.0, 1.0, (0.0, 0.0), i * 8);
@@ -2129,7 +2129,7 @@ fn the_eraser_on_a_line_layer_takes_whole_lines_or_leaves_a_mark() {
     );
     assert!(layer_alpha(&e, line, 200, 60) > 200);
     // normal: an erase mark over them; they stay three, the gap stays
-    s.tooling.line_eraser_whole = false;
+    s.tooling.line_erase = super::lines_tool::LineErase::Mark;
     e.down(&s, 100.0, 40.0, 1.0, (0.0, 0.0), 0);
     for i in 1..=20 {
         e.moved(100.0, 40.0 + i as f32 * 5.0, 1.0, (0.0, 0.0), i * 8);
@@ -2146,6 +2146,168 @@ fn the_eraser_on_a_line_layer_takes_whole_lines_or_leaves_a_mark() {
     drag(&mut e, &mut s, (200.0, 60.0), (200.0, 90.0));
     assert_eq!(layer_alpha(&e, line, 100, 90), 0, "the gap moved along");
     assert!(layer_alpha(&e, line, 200, 90) > 200);
+}
+
+/// S18-T47: the eraser's Cut splits the strokes it crosses into strokes of their own (the
+/// same points and pressure, exactly the dabs they had), one undo step; each piece moves
+/// on its own.
+#[test]
+fn the_eraser_cuts_line_strokes_into_pieces() {
+    let (mut e, mut s, line) = line_layer();
+    s.tool = Tool::Eraser;
+    s.eraser_id = "deevad-liner".into();
+    s.set_brush_px(10.0);
+    s.tooling.line_erase = super::lines_tool::LineErase::Cut;
+    let before = lines_tool::strokes_of(&mut e, line);
+    e.down(&s, 100.0, 40.0, 1.0, (0.0, 0.0), 0);
+    for i in 1..=20 {
+        e.moved(100.0, 40.0 + i as f32 * 5.0, 1.0, (0.0, 0.0), i * 8);
+    }
+    e.up();
+    e.tick(&mut s, std::time::Instant::now());
+    let list = lines_tool::strokes_of(&mut e, line);
+    assert_eq!(list.len(), 5, "two crossed, each in two; the third whole");
+    assert!(list.iter().all(|x| !x.erase), "no erase mark kept");
+    let pieces: Vec<&krayumi_together::lines::LineStroke> =
+        list.iter().filter(|x| x.dabs.is_some()).collect();
+    assert_eq!(pieces.len(), 4);
+    // the pieces keep the stroke's own points (its pressure with them) and have new ids
+    assert!(
+        pieces
+            .iter()
+            .all(|p| p.pts == before[0].pts || p.pts == before[1].pts)
+    );
+    let ids: std::collections::HashSet<&str> = list.iter().map(|x| x.id.as_str()).collect();
+    assert_eq!(ids.len(), 5);
+    assert!(!ids.contains(before[0].id.as_str()));
+    // the gap is there and the rest as it was; the layer is exactly its strokes
+    assert_eq!(layer_alpha(&e, line, 100, 60), 0, "cut there");
+    assert!(layer_alpha(&e, line, 65, 60) > 200);
+    assert!(layer_alpha(&e, line, 200, 60) > 200);
+    assert!(layer_alpha(&e, line, 100, 180) > 200, "the one not crossed");
+    assert_eq!(lines_tool::redraw_diff(&mut e, line), 0);
+    // one undo: the whole strokes back
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert_eq!(lines_tool::strokes_of(&mut e, line).len(), 3);
+    assert!(layer_alpha(&e, line, 100, 60) > 200);
+    assert!(e.apply(&mut s, &Action::Redo));
+    assert_eq!(lines_tool::strokes_of(&mut e, line).len(), 5);
+    // the right-hand piece moves on its own: the left one stays
+    s.tool = Tool::Lines;
+    drag(&mut e, &mut s, (200.0, 60.0), (200.0, 90.0));
+    assert!(layer_alpha(&e, line, 200, 90) > 200, "moved");
+    assert!(
+        layer_alpha(&e, line, 65, 60) > 200,
+        "the other piece stayed"
+    );
+    assert_eq!(layer_alpha(&e, line, 65, 90), 0);
+}
+
+/// S18-T47: Smudge with Bend on a line layer pushes the strokes' points (smoothly, the
+/// nearer the more); they stay editable strokes; one undo step.
+#[test]
+fn smudge_bends_line_strokes() {
+    let (mut e, mut s, line) = line_layer();
+    s.tool = Tool::Smudge;
+    s.smudge_id = "deevad-liner".into();
+    s.set_brush_px(24.0);
+    s.tooling.line_bend = true;
+    let before = lines_tool::strokes_of(&mut e, line);
+    let p = |x: f32, y: f32, ms: u32| super::super::Sample {
+        x,
+        y,
+        pressure: 1.0,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    // pushed down at x = 150 on the top line, 25 px
+    e.pointer(&mut s, Phase::Down, p(150.0, 60.0, 0));
+    for i in 1..=10 {
+        e.pointer(&mut s, Phase::Move, p(150.0, 60.0 + i as f32 * 2.5, i * 8));
+        e.tick(&mut s, std::time::Instant::now());
+    }
+    assert!(
+        s.tooling.line_view.is_some(),
+        "its path shows while bending"
+    );
+    e.pointer(&mut s, Phase::Up, p(150.0, 85.0, 100));
+    e.tick(&mut s, std::time::Instant::now());
+    let list = lines_tool::strokes_of(&mut e, line);
+    assert_eq!(list.len(), 3, "still three strokes");
+    assert!(
+        list.iter().all(|x| !x.smudge && !x.erase),
+        "no smudge stroke added"
+    );
+    // the top line dips at the pen, smoothly; its ends and the other lines stay
+    let top = &list[0];
+    let y_at = |x: f32| {
+        top.pts
+            .chunks(6)
+            .min_by(|a, b| (a[0] - x).abs().total_cmp(&(b[0] - x).abs()))
+            .unwrap()[1]
+    };
+    assert!(y_at(150.0) > 75.0, "pushed: {}", y_at(150.0));
+    assert!(y_at(130.0) > 60.5 && y_at(130.0) < y_at(150.0), "eased");
+    assert!((y_at(60.0) - 60.0).abs() < 0.5, "the end stays");
+    assert_eq!(list[1].pts, before[1].pts, "the next line wasn't reached");
+    // pressure kept along the bend
+    assert!(top.pts.chunks(6).all(|q| (q[2] - 1.0).abs() < 1e-4));
+    assert!(layer_alpha(&e, line, 150, 85) > 200);
+    assert_eq!(
+        layer_alpha(&e, line, 150, 60),
+        0,
+        "drawn again where it was"
+    );
+    assert_eq!(lines_tool::redraw_diff(&mut e, line), 0);
+    // one undo
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert_eq!(lines_tool::strokes_of(&mut e, line)[0].pts, before[0].pts);
+    assert!(layer_alpha(&e, line, 150, 60) > 200);
+}
+
+/// A bend left half done (another tool picked mid-drag) is let go: no paths left on the
+/// canvas, nothing changed; an eraser Cut that only grazes the strokes leaves the layer
+/// exactly its strokes.
+#[test]
+fn a_bend_let_go_and_a_grazing_cut_leave_no_trace() {
+    let (mut e, mut s, line) = line_layer();
+    let before = lines_tool::strokes_of(&mut e, line);
+    s.tool = Tool::Smudge;
+    s.smudge_id = "deevad-liner".into();
+    s.set_brush_px(24.0);
+    s.tooling.line_bend = true;
+    let p = |x: f32, y: f32, ms: u32| super::super::Sample {
+        x,
+        y,
+        pressure: 1.0,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    e.pointer(&mut s, Phase::Down, p(150.0, 60.0, 0));
+    e.pointer(&mut s, Phase::Move, p(150.0, 75.0, 8));
+    e.tick(&mut s, std::time::Instant::now());
+    assert!(s.tooling.line_view.is_some());
+    s.tool = Tool::Brush;
+    e.tick(&mut s, std::time::Instant::now());
+    assert!(e.tools.lines.bend.is_none() && s.tooling.line_view.is_none());
+    assert_eq!(lines_tool::strokes_of(&mut e, line), before);
+    // the eraser's Cut grazing the top line's edge: nothing cut, nothing left out
+    s.tool = Tool::Eraser;
+    s.eraser_id = "deevad-liner".into();
+    s.set_brush_px(6.0);
+    s.tooling.line_erase = super::lines_tool::LineErase::Cut;
+    e.down(&s, 60.0, 52.0, 1.0, (0.0, 0.0), 0);
+    for i in 1..=30 {
+        e.moved(60.0 + i as f32 * 5.0, 52.0, 1.0, (0.0, 0.0), i * 8);
+    }
+    e.up();
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(lines_tool::strokes_of(&mut e, line).len(), 3);
+    assert_eq!(
+        lines_tool::redraw_diff(&mut e, line),
+        0,
+        "the layer is its strokes"
+    );
 }
 
 /// Moving 2,000 picked strokes: each move under a frame at 165 Hz, done within 100 ms

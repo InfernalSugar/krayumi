@@ -198,7 +198,7 @@ pub fn replay_groups(strokes: &[&LineStroke]) -> Vec<u32> {
 
 // ---- hit tests ----
 
-fn seg_dist(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+pub(crate) fn seg_dist(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
     let (dx, dy) = (bx - ax, by - ay);
     let l2 = dx * dx + dy * dy;
     let t = if l2 > 0.0 {

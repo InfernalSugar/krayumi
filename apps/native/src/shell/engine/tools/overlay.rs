@@ -1425,15 +1425,18 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             return;
         }
         if on_lines {
-            let mut whole = s.tooling.line_eraser_whole;
-            if f.toggle(
-                "canvas/settings/line-eraser",
-                "Erase whole lines",
-                &mut whole,
-            )
-            .changed
+            // on a line layer: an erase mark over the strokes, a cut through them, or
+            // whole lines taken out
+            use super::lines_tool::LineErase;
+            let names: Vec<&str> = LineErase::ALL.iter().map(|m| m.name()).collect();
+            let mut k = LineErase::ALL
+                .iter()
+                .position(|m| *m == s.tooling.line_erase)
+                .unwrap_or(0);
+            if f.tabs("canvas/settings/line-eraser", &names, &mut k)
+                .changed
             {
-                s.tooling.line_eraser_whole = whole;
+                s.tooling.line_erase = LineErase::ALL[k];
             }
         }
         let st = br::smoothing_of(s);
@@ -1491,7 +1494,10 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
 fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     let w = 300.0;
     let smudge = s.tool == Tool::Smudge;
+    // (on a line layer, Smudge can bend the strokes: a switch more)
+    let lines_here = s.layers.get(s.active_layer).is_some_and(|l| l.lines);
     let h = match s.tool {
+        Tool::Smudge if lines_here => 175.0,
         Tool::Smudge => 130.0,
         Tool::Pen => 362.0,
         Tool::Gradient => 210.0,
@@ -1716,6 +1722,18 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 .changed
             {
                 tl.smudge_strength = (v * 20.0).round() / 20.0;
+            }
+            if lines_here {
+                let mut on = tl.line_bend;
+                if f.toggle(
+                    "canvas/settings/line-bend",
+                    "Bend the lines (keeps them editable)",
+                    &mut on,
+                )
+                .changed
+                {
+                    tl.line_bend = on;
+                }
             }
             return;
         }
