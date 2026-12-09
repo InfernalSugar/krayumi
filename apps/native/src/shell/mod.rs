@@ -366,9 +366,8 @@ pub fn screen_state(name: &str) -> Option<State> {
         }
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
         | "update" | "adjust" | "adjust-balance" | "palettes" | "colour-flow" | "guides"
-        | "guides-settings"
-        | "text" | "film" | "lipsync" | "beats" | "coach" | "redraw" | "line-weight"
-        | "library" | "replay" | "games" => {
+        | "guides-settings" | "text" | "film" | "lipsync" | "beats" | "coach" | "redraw"
+        | "line-weight" | "library" | "replay" | "games" => {
             let mut s = State::demo();
             s.settings = settings;
             s
