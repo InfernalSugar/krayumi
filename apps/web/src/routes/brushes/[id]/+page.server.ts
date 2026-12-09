@@ -24,16 +24,21 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	if (!pack) error(404, 'Not found');
 	const store = getBrushStore();
 	const urls = new Map(store.packFiles(pack.id).map((f) => [f.path, f.url]));
-	// each brush's name and tip picture, from the pack's own manifest
-	let brushes: { name: string; tip: string | null }[] = [];
+	// each brush's name, stroke picture (#757) and tip picture, from the pack's own manifest
+	const previews = store.packPreviews(pack.id);
+	let brushes: { name: string; tip: string | null; preview: string | null }[] = [];
 	const manifest = await store.readPackFile(pack.id, 'pack.json');
 	if (manifest) {
 		const m = JSON.parse(new TextDecoder().decode(manifest)) as {
 			brushes: { name: string; tip?: string; texture?: { tip?: string } }[];
 		};
-		brushes = m.brushes.map((b) => {
+		brushes = m.brushes.map((b, i) => {
 			const tip = b.tip ?? b.texture?.tip;
-			return { name: b.name, tip: tip ? (urls.get(tip) ?? null) : null };
+			return {
+				name: b.name,
+				tip: tip ? (urls.get(tip) ?? null) : null,
+				preview: previews.get(i) ?? null
+			};
 		});
 	}
 	const favourite = locals.user ? isFavourite(db, locals.user.id, pack.id) : false;

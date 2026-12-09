@@ -11,6 +11,8 @@
 
 use std::collections::HashMap;
 
+use super::brushes::LineTexture as _;
+
 use brush::set_brush_rgb;
 use hokusai::BrushSetting;
 use krayumi_together::lines::LineStroke;

@@ -1,4 +1,5 @@
-//! `krayumi-brush-convert --name <file name> [--max <brushes>]`, or `--hashes-only` (every
+//! `krayumi-brush-convert --name <file name> [--max <brushes>] [--previews]` (`--previews`:
+//! each brush's stroke picture too, #757), or `--hashes-only` (every
 //! file inside a zip, hashed: S21-T06)
 //!
 //! Reads one uploaded brush file on standard input, locks itself down
@@ -36,6 +37,18 @@ fn main() {
     }
     if bytes.len() as u64 > MAX_INPUT {
         answer_error("the file is too big");
+    }
+
+    // each brush's stroke picture as well (#757): the engine's helper threads start now,
+    // before the lock-down (which forbids starting any)
+    let previews = args.iter().any(|a| a == "--previews");
+    if previews
+        && rayon::ThreadPoolBuilder::new()
+            .num_threads(2)
+            .build_global()
+            .is_err()
+    {
+        answer_error("the converter couldn't start");
     }
 
     if let Err(e) = krayumi_brush_convert::sandbox::lock_down() {
@@ -80,7 +93,21 @@ fn main() {
 
     let answer =
         match std::panic::catch_unwind(|| krayumi_brush_convert::convert(&name, &bytes, max)) {
-            Ok(Ok(pack)) => pack.to_json(),
+            Ok(Ok(pack)) => {
+                let mut answer = pack.to_json();
+                if previews {
+                    use base64::Engine;
+                    let b64 = base64::engine::general_purpose::STANDARD;
+                    // (a brush the engine can't draw just has none)
+                    let drawn = std::panic::catch_unwind(|| krayumi_brush_convert::previews(&pack))
+                        .unwrap_or_default();
+                    answer["previews"] = drawn
+                        .iter()
+                        .map(|p| p.as_ref().map(|p| b64.encode(p)))
+                        .collect();
+                }
+                answer
+            }
             Ok(Err(e)) => serde_json::json!({ "ok": false, "message": e }),
             Err(_) => serde_json::json!({ "ok": false, "message": "the file is damaged" }),
         };

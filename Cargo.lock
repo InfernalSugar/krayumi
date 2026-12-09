@@ -2849,9 +2849,11 @@ dependencies = [
  "base64 0.22.1",
  "image",
  "krayumi-brush-import",
+ "krayumi-brush-look",
  "libc",
  "md-5",
  "png",
+ "rayon",
  "seccompiler",
  "serde_json",
  "sha1",
@@ -2866,6 +2868,17 @@ dependencies = [
  "image",
  "miniz_oxide 0.8.9",
  "png",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "krayumi-brush-look"
+version = "0.1.0"
+dependencies = [
+ "hokusai",
+ "krayumi-brush",
+ "krayumi-brush-import",
  "serde",
  "serde_json",
 ]
@@ -2969,6 +2982,7 @@ dependencies = [
  "krayumi-brush",
  "krayumi-brush-convert",
  "krayumi-brush-import",
+ "krayumi-brush-look",
  "krayumi-colour",
  "krayumi-critique",
  "krayumi-export",

@@ -53,6 +53,8 @@ export interface NewPack {
 	files: PackFile[];
 	/** the quarantined upload it came from, dropped once published */
 	uploadId?: string;
+	/** each brush's stroke picture (PNG; null: none), shown on its page (#757) */
+	previews?: (Uint8Array | null)[];
 }
 
 export interface Usage {
@@ -170,8 +172,12 @@ export class BrushStore {
 		}
 		return this.#exclusive(async () => {
 			const files = p.files.map((f) => ({ ...f, hash: sha256(f.bytes) }));
+			// (the site's own pictures: kept like the files, but not the pack's)
+			const previews = (p.previews ?? [])
+				.map((bytes, brush) => (bytes ? { brush, bytes, hash: sha256(bytes) } : null))
+				.filter((x) => x !== null);
 			const known = this.db.prepare('SELECT 1 FROM brush_blobs WHERE hash = ?');
-			for (const f of files)
+			for (const f of [...files, ...previews.map((v) => ({ ...v, kind: 'png' as const }))])
 				if (!known.get(f.hash))
 					await this.published.put(blobKey(f.hash, f.kind), f.bytes, {
 						...FILE_KINDS[f.kind],
@@ -195,6 +201,13 @@ export class BrushStore {
 					blob.run(f.hash, f.kind, f.bytes.byteLength, now);
 					link.run(id, f.path, f.hash);
 				}
+				const preview = this.db.prepare(
+					'INSERT INTO brush_pack_previews (pack_id, brush, hash) VALUES (?, ?, ?)'
+				);
+				for (const v of previews) {
+					blob.run(v.hash, 'png', v.bytes.byteLength, now);
+					preview.run(id, v.brush, v.hash);
+				}
 				if (p.uploadId)
 					this.db
 						.prepare("UPDATE brush_uploads SET status = 'published' WHERE id = ?")
@@ -213,6 +226,14 @@ export class BrushStore {
 			)
 			.all(packId) as { path: string; hash: string; ext: FileKind; bytes: number }[];
 		return rows.map((r) => ({ path: r.path, url: this.url(r.hash, r.ext), bytes: r.bytes }));
+	}
+
+	/** A pack's stroke pictures' addresses, by brush (its place in pack.json). */
+	packPreviews(packId: string): Map<number, string> {
+		const rows = this.db
+			.prepare('SELECT brush, hash FROM brush_pack_previews WHERE pack_id = ?')
+			.all(packId) as { brush: number; hash: string }[];
+		return new Map(rows.map((r) => [r.brush, this.url(r.hash, 'png')]));
 	}
 
 	/** One file of a pack, read back (e.g. its pack.json). */
@@ -264,7 +285,7 @@ export class BrushStore {
 			}
 			const orphans = this.db
 				.prepare(
-					'SELECT hash, ext FROM brush_blobs b WHERE NOT EXISTS (SELECT 1 FROM brush_pack_files f WHERE f.hash = b.hash)'
+					'SELECT hash, ext FROM brush_blobs b WHERE NOT EXISTS (SELECT 1 FROM brush_pack_files f WHERE f.hash = b.hash) AND NOT EXISTS (SELECT 1 FROM brush_pack_previews v WHERE v.hash = b.hash)'
 				)
 				.all() as { hash: string; ext: FileKind }[];
 			for (const o of orphans) {

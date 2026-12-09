@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 exclude = ["apps/studio/src-tauri", "third_party/hokusai-core"]
-members = ["crates/grader", "crates/grader-wasm", "crates/feedback", "crates/critique", "crates/viewport", "crates/brush", "crates/brush-wasm", "crates/ppstudio", "crates/colour", "crates/ppstudio-cli", "crates/export", "crates/sound", "crates/share", "crates/together", "crates/anim", "tools/ref-importer", "crates/ref-service", "crates/ref-filters", "tools/calibrate", "crates/gpu", "crates/window", "crates/ui", "crates/packs", "apps/native", "crates/probe", "crates/brush-import", "crates/brush-convert"]
+members = ["crates/grader", "crates/grader-wasm", "crates/feedback", "crates/critique", "crates/viewport", "crates/brush", "crates/brush-look", "crates/brush-wasm", "crates/ppstudio", "crates/colour", "crates/ppstudio-cli", "crates/export", "crates/sound", "crates/share", "crates/together", "crates/anim", "tools/ref-importer", "crates/ref-service", "crates/ref-filters", "tools/calibrate", "crates/gpu", "crates/window", "crates/ui", "crates/packs", "apps/native", "crates/probe", "crates/brush-import", "crates/brush-convert"]
 
 [workspace.package]
 edition = "2024"

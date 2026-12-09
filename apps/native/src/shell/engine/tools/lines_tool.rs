@@ -10,6 +10,8 @@
 use std::collections::HashSet;
 use std::time::Instant;
 
+use super::super::brushes::LineTexture as _;
+
 use hokusai::BrushSetting;
 use krayumi_together::lines::LineStroke;
 

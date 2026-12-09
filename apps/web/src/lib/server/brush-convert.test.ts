@@ -50,6 +50,20 @@ describe('readAnswer', () => {
 		};
 		expect(readAnswer(JSON.stringify({ ...good, scan: badHash })).ok).toBe(false);
 	});
+	it('takes stroke pictures only as PNGs of a sane size, one per brush (#757)', () => {
+		const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+		const two = { ...good, names: ['Soft', 'Hard'] };
+		const r = readAnswer(
+			JSON.stringify({ ...two, previews: [png.toString('base64'), b64('<svg/>'), 'extra'] })
+		);
+		expect(r.ok && r.pack.previews).toEqual([new Uint8Array(png), null]);
+		const big = Buffer.concat([png, Buffer.alloc(200_000)]).toString('base64');
+		const r2 = readAnswer(JSON.stringify({ ...good, previews: [big] }));
+		expect(r2.ok && r2.pack.previews).toEqual([null]);
+		// (none asked for: none)
+		const r3 = readAnswer(JSON.stringify(good));
+		expect(r3.ok && r3.pack.previews).toBeUndefined();
+	});
 	it('passes the converter’s refusal on, and refuses junk', () => {
 		expect(readAnswer('{"ok":false,"message":"no brushes inside"}')).toEqual({
 			ok: false,
@@ -73,6 +87,16 @@ describe('convertUpload', () => {
 			version: 3,
 			settings: { opaque: { base_value: 0.9, inputs: {} } }
 		});
+	});
+	it.runIf(bin)('draws each brush’s stroke picture when asked (#757)', async () => {
+		const r = await convertUpload(bin!, 'Soft.myb', MYB, 50, undefined, true);
+		expect(r.ok).toBe(true);
+		if (!r.ok) return;
+		expect(r.pack.previews).toHaveLength(1);
+		const png = r.pack.previews![0]!;
+		expect(Buffer.from(png.subarray(1, 4)).toString()).toBe('PNG');
+		// (112 px square, as the app's brush picker draws it)
+		expect(Buffer.from(png).readUInt32BE(16)).toBe(112);
 	});
 	it.runIf(bin)('refuses a damaged file with the converter’s reason', async () => {
 		const r = await convertUpload(bin!, 'x.myb', enc.encode('{'), 50);

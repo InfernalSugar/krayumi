@@ -97,17 +97,19 @@ test('upload → held for review → approved from blurred previews → shown �
 	await item.getByRole('button', { name: 'Approve and publish' }).click();
 	await expect(boss.getByRole('status')).toHaveText('Published.');
 
-	// shown, with its licence, tip and Donate button
+	// shown, with its licence, its brush's stroke and Donate button
 	await page.goto('/brushes');
 	await page.getByRole('link', { name: /Dry tips/ }).click();
 	await expect(page.getByRole('heading', { name: 'Dry tips' })).toBeVisible();
 	await expect(page.getByText('by Ink Artist')).toBeVisible();
 	await expect(page.getByText('dry · texture')).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'Personal and commercial use' })).toBeVisible();
-	const tip = page.getByRole('list', { name: 'Brushes in this pack' }).locator('img');
-	await expect(tip).toHaveCount(1);
-	// (the tip picture really loads, from the pack's own files)
-	await expect.poll(() => tip.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(4);
+	const stroke = page.getByRole('list', { name: 'Brushes in this pack' }).locator('img');
+	await expect(stroke).toHaveCount(1);
+	// a stroke drawn with the brush by the app's engine, as the app's picker shows it (#757);
+	// the picture really loads
+	await expect(stroke).toHaveAttribute('alt', 'A stroke drawn with Dry tip');
+	await expect.poll(() => stroke.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(112);
 	const donate = page.getByRole('link', { name: 'Donate to Ink Artist' });
 	await expect(donate).toHaveAttribute('href', 'https://paypal.me/InkArtist');
 	await expect(donate).toHaveAttribute('rel', /noopener/);

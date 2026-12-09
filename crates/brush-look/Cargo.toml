@@ -1,0 +1,14 @@
+[package]
+name = "krayumi-brush-look"
+description = "How a brush looks: texture settings, its changes applied, and a stroke drawn with it (the app's brush picker's), shared by the app and the website's brush converter"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+version.workspace = true
+
+[dependencies]
+krayumi-brush = { path = "../brush" }
+krayumi-brush-import = { path = "../brush-import" }
+hokusai = { version = "0.3", default-features = false, features = ["myb-json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
