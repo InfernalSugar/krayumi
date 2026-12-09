@@ -306,6 +306,7 @@ title = "Chibi and anime proportions"
 area = "guides"
 summary = "The pose mannequin goes from 2 to 9 heads tall, with a bigger head below 5 heads, and three one-click presets on its Figure tab: Chibi 2.5, Anime teen 6.5 and Anime adult 7.5."
 where = [
+  "canvas:Pose mannequin…",
   "window:Pose mannequin",
 ]
 about = [
