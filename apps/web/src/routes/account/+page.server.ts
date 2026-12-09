@@ -9,7 +9,7 @@ import {
 	signIn,
 	verifyPassword
 } from '#lib/server/auth.js';
-import { brushUsage, usageReport } from '#lib/server/brush-store/store.js';
+import { quotaReport, quotaUse, tierOf } from '#lib/server/brush-quota.js';
 import { checkText, cleanDonateLink } from '#lib/community/text-check.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -28,7 +28,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
 	return {
 		account: { ...locals.user, created, donate },
 		counts: { attempts: count('attempts'), drills: count('drill_results') },
-		brushes: usageReport(brushUsage(db, locals.user.id)),
+		brushes: quotaReport(quotaUse(db, locals.user.id), tierOf(db, locals.user.id)),
 		welcome: url.searchParams.has('welcome')
 	};
 };

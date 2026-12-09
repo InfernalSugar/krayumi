@@ -17,7 +17,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { DB } from '../db';
 import type { ObjectStore, PutOptions } from './objects';
-import { BRUSH_LIMITS, type BrushLicence, type BrushTier } from '../../community/brush-rules';
+import type { BrushLicence } from '../../community/brush-rules';
 
 export const QUARANTINE_DAYS = 7;
 const DAY = 24 * 60 * 60 * 1000;
@@ -125,7 +125,9 @@ export class BrushStore {
 		userId: string,
 		filename: string,
 		bytes: Uint8Array,
-		now = Date.now()
+		now = Date.now(),
+		/** its converted pack's size, counted against the account's space (S21-T08) */
+		packBytes = 0
 	): Promise<string> {
 		const reason = this.pausedReason();
 		if (reason) throw new UploadsPausedError(reason);
@@ -135,9 +137,9 @@ export class BrushStore {
 		});
 		this.db
 			.prepare(
-				"INSERT INTO brush_uploads (id, user_id, filename, bytes, status, created_at) VALUES (?, ?, ?, ?, 'quarantined', ?)"
+				"INSERT INTO brush_uploads (id, user_id, filename, bytes, pack_bytes, status, created_at) VALUES (?, ?, ?, ?, ?, 'quarantined', ?)"
 			)
-			.run(id, userId, filename.slice(0, 200), bytes.byteLength, now);
+			.run(id, userId, filename.slice(0, 200), bytes.byteLength, packBytes, now);
 		return id;
 	}
 
@@ -288,15 +290,4 @@ export function brushUsage(db: DB, userId: string): Usage {
 			'SELECT COUNT(*) AS packs, COALESCE(SUM(brushes), 0) AS brushes, COALESCE(SUM(bytes), 0) AS bytes FROM brush_packs WHERE owner_id = ?'
 		)
 		.get(userId) as Usage;
-}
-
-/** Limits for a tier, with what's used and left (for the account page; enforced in S21-T08). */
-export function usageReport(usage: Usage, tier: BrushTier = 'free') {
-	const l = BRUSH_LIMITS[tier];
-	return {
-		tier,
-		packs: { used: usage.packs, limit: l.packs },
-		bytes: { used: usage.bytes, limit: l.bytes },
-		brushes: usage.brushes
-	};
 }

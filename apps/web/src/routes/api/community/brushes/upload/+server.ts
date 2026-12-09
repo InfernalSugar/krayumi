@@ -11,6 +11,13 @@ import { getDb } from '#lib/server/db.js';
 import { getBrushStore } from '#lib/server/brush-store/index.js';
 import { UploadsPausedError } from '#lib/server/brush-store/store.js';
 import { checkIntake } from '#lib/server/brush-intake.js';
+import {
+	checkPackFits,
+	checkRoom,
+	quotaReport,
+	quotaUse,
+	tierOf
+} from '#lib/server/brush-quota.js';
 import { convertUpload, converterPath, innerHashes } from '#lib/server/brush-convert.js';
 import { addStrike, standingOf } from '#lib/server/takedown.js';
 import { clamdFrom, health, scan } from '#lib/server/clamav.js';
@@ -30,9 +37,11 @@ import type { RequestHandler } from './$types';
  * 2. the upload's own hashes, and those of every file inside it when it's a zip (hashed in
  *    the locked-down converter), against the known-abuse list (S21-T06): before anything
  *    else, so even an upload the next checks would refuse is matched;
- * 3. the intake gate (S21-T03); 4. the virus scan (S21-T05);
+ * 3. room for one more pack: packs, new packs a day, space (S21-T08); the intake gate
+ *    (S21-T03); 4. the virus scan (S21-T05);
  * 5. the locked-down converter (S21-T04), which also hands back every picture, decoded;
- * 6. the converter's output checked again (S21-T05), and the brush names in it against the
+ * 6. the pack fits: its brushes and size against the limits (S21-T08); the converter's output
+ *    checked again (S21-T05), and the brush names in it against the
  *    community text rules: no links, no banned words (S21-T07);
  * 7. every picture, the upload's own and the pack's, through the NSFW guard (S21-T06): a hit
  *    is kept back for a person to review;
@@ -66,7 +75,7 @@ export const POST: RequestHandler = async ({ request, locals, url, getClientAddr
 	const store = getBrushStore();
 	if (store.pausedReason()) error(503, 'Uploads are paused for now. Please try again later.');
 
-	const tier = 'free' as const; // until subscriptions exist (S17-T01)
+	const tier = tierOf(db, user.id);
 	const limits = BRUSH_LIMITS[tier];
 	if (Number(request.headers.get('content-length') ?? 0) > limits.uploadBytes)
 		error(413, `The most you can upload is ${Math.round(limits.uploadBytes / 1e6)} MB.`);
@@ -107,6 +116,12 @@ export const POST: RequestHandler = async ({ request, locals, url, getClientAddr
 	const inner = knownMatch(list, inside);
 	if (inner) await caseFor(inner);
 
+	// the limits (S21-T08): room for one more pack, after the abuse matching (which runs on
+	// every upload, at its limits or not)
+	const use = quotaUse(db, user.id);
+	const noRoom = checkRoom(use, tier);
+	if (noRoom) return refused(noRoom.code, noRoom.message);
+
 	const intake = checkIntake(name, bytes, tier);
 	if (!intake.ok) return refused(intake.code, intake.message);
 
@@ -130,9 +145,13 @@ export const POST: RequestHandler = async ({ request, locals, url, getClientAddr
 		error(503, UNCHECKED);
 	}
 
-	const converted = await convertUpload(bin, name, bytes, limits.brushesPerPack);
+	// (one more than a pack may hold: a file with too many is refused, not cut short)
+	const converted = await convertUpload(bin, name, bytes, limits.brushesPerPack + 1);
 	if (!converted.ok) return refused('unreadable', converted.message);
 	const pack = converted.pack;
+	const packBytes = pack.files.reduce((n, f) => n + f.bytes.byteLength, 0);
+	const tooBig = checkPackFits(use, tier, { brushes: pack.names.length, bytes: packBytes });
+	if (tooBig) return refused(tooBig.code, tooBig.message);
 
 	// the names inside the file are shown on the website: the community text rules (S21-T07)
 	for (const [i, n] of pack.names.entries()) {
@@ -168,7 +187,7 @@ export const POST: RequestHandler = async ({ request, locals, url, getClientAddr
 	}
 
 	try {
-		const id = await store.quarantineUpload(user.id, name, bytes);
+		const id = await store.quarantineUpload(user.id, name, bytes, Date.now(), packBytes);
 		if (flagged) holdUpload(db, id, 'nsfw guard');
 		return json(
 			{
@@ -177,7 +196,8 @@ export const POST: RequestHandler = async ({ request, locals, url, getClientAddr
 				status: flagged ? 'review' : 'checking',
 				...(flagged ? { message: 'A person will look at this pack before it can be shared.' } : {}),
 				brushes: pack.names.length,
-				names: pack.names
+				names: pack.names,
+				usage: quotaReport(quotaUse(db, user.id), tier)
 			},
 			{ status: 202 }
 		);

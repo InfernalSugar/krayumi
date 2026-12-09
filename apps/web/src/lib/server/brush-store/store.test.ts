@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openDb, type DB } from '../db';
 import { FsObjectStore, R2ObjectStore, checkKey, storesFromEnv } from './objects';
-import { BrushStore, UploadsPausedError, blobKey, usageReport, type PackFile } from './store';
+import { BrushStore, UploadsPausedError, blobKey, type PackFile } from './store';
 
 const DAY = 24 * 60 * 60 * 1000;
 const dirs: string[] = [];
@@ -120,10 +120,6 @@ describe('published packs', () => {
 			packs: 1,
 			brushes: 1,
 			bytes: files('a').reduce((n, f) => n + f.bytes.length, 0)
-		});
-		expect(usageReport(u)).toMatchObject({
-			packs: { used: 1, limit: 15 },
-			bytes: { limit: 50_000_000 }
 		});
 	});
 	it('deleting a pack frees only the files nobody else uses', async () => {
