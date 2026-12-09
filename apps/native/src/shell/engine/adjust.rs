@@ -593,8 +593,9 @@ pub struct Adjusting {
     /// (a painter of its own: its layer's coverage is how much shows)
     adjusted: Option<brush::AdjustTiles>,
     mask: Option<brush::Painter>,
-    /// the stroke painting it on: its brush, the last point's time
-    painting: Option<(hokusai::Brush, u32)>,
+    /// the stroke painting it on: its brush, the last point's time, how far its paint
+    /// reaches from the pen, where the pen last was
+    painting: Option<(hokusai::Brush, u32, f32, (f32, f32))>,
     /// painted on when last seen
     paint_was: bool,
 }
@@ -610,28 +611,35 @@ pub fn paint(e: &mut Engine, s: &mut State, phase: super::Phase, p: super::Sampl
     }
     let (w, h) = (e.painter.width(), e.painter.height());
     if phase == super::Phase::Down {
-        // (the Brush or the Eraser as they're set; any other tool paints with the Brush's)
-        let mut st = s.clone();
-        if !matches!(
-            st.tool,
-            crate::state::Tool::Brush | crate::state::Tool::Eraser
-        ) {
-            st.tool = crate::state::Tool::Brush;
+        // (the Brush or the Eraser as they're set; any other tool paints with the Brush's,
+        // and its size)
+        let tool = s.tool;
+        if !matches!(tool, crate::state::Tool::Brush | crate::state::Tool::Eraser) {
+            s.tool = crate::state::Tool::Brush;
         }
-        let Some(b) = Engine::brush(&st) else {
+        let b = Engine::brush(s);
+        let reach = s.brush_px() * 1.5 + 8.0;
+        s.tool = tool;
+        let Some(b) = b else {
             return true;
         };
         let m = e
             .adjusting
             .mask
             .get_or_insert_with(|| brush::Painter::new(w, h));
+        // (a stroke whose pen-up never came: ended first)
+        if let Some((old, _, _, _)) = e.adjusting.painting.take() {
+            m.end_stroke(&old);
+        }
         if m.begin_stroke() {
-            e.adjusting.painting = Some((b, p.ms));
+            e.adjusting.painting = Some((b, p.ms, reach, (p.x, p.y)));
         }
     }
-    let Some((b, last)) = e.adjusting.painting.as_mut() else {
+    let Some((b, last, reach, from)) = e.adjusting.painting.as_mut() else {
         return true;
     };
+    let (reach, at0) = (*reach, *from);
+    *from = (p.x, p.y);
     let dt = (p.ms.wrapping_sub(*last) as i32).max(0) as f64 / 1000.0;
     *last = p.ms;
     let Some(m) = e.adjusting.mask.as_mut() else {
@@ -639,31 +647,33 @@ pub fn paint(e: &mut Engine, s: &mut State, phase: super::Phase, p: super::Sampl
     };
     m.stroke_to(b, p.x, p.y, p.pressure, p.tilt.0, p.tilt.1, dt);
     if phase == super::Phase::Up {
-        let (b, _) = e.adjusting.painting.take().expect("painting");
+        let (b, _, _, _) = e.adjusting.painting.take().expect("painting");
         m.end_stroke(&b);
         crate::shell::tour::did(s, "adjust:painted");
     }
-    // (the change shown where it was painted: the tiles round the pen)
-    if let Some(a) = &e.adjusting.adjusted {
-        let r = (s.brush_px() * 1.5 + 8.0) as i64;
+    // (the change shown where it was painted: the tiles the mask's paint reached since the
+    // last point, and those round the pen's path, however far it went)
+    if let Some(a) = &e.adjusting.adjusted
+        && let Some(m) = e.adjusting.mask.as_mut()
+    {
+        m.flush();
+        let mut keys: std::collections::HashSet<(i32, i32)> =
+            m.take_changed_keys().into_iter().collect();
+        let r = reach as i64;
         let t = hokusai::TILE_SIZE as i64;
-        let (x0, y0) = (
-            (p.x as i64 - r).div_euclid(t),
-            (p.y as i64 - r).div_euclid(t),
-        );
-        let (x1, y1) = (
-            (p.x as i64 + r).div_euclid(t),
-            (p.y as i64 + r).div_euclid(t),
-        );
-        let keys: Vec<(i32, i32)> = (y0..=y1)
-            .flat_map(|y| (x0..=x1).map(move |x| (x as i32, y as i32)))
-            .filter(|(x, y)| {
-                *x >= 0 && *y >= 0 && (*x as i64) * t < w as i64 && (*y as i64) * t < h as i64
-            })
-            .collect();
-        if let Some(m) = e.adjusting.mask.as_ref() {
-            e.painter.adjust_reveal(a, m, Some(&keys));
+        let (lx, ly) = (at0.0.min(p.x) as i64, at0.1.min(p.y) as i64);
+        let (hx, hy) = (at0.0.max(p.x) as i64, at0.1.max(p.y) as i64);
+        let (x0, y0) = ((lx - r).div_euclid(t), (ly - r).div_euclid(t));
+        let (x1, y1) = ((hx + r).div_euclid(t), (hy + r).div_euclid(t));
+        for ty in y0..=y1 {
+            for tx in x0..=x1 {
+                if tx >= 0 && ty >= 0 && tx * t < w as i64 && ty * t < h as i64 {
+                    keys.insert((tx as i32, ty as i32));
+                }
+            }
         }
+        let keys: Vec<(i32, i32)> = keys.into_iter().collect();
+        e.painter.adjust_reveal(a, m, Some(&keys));
     }
     true
 }
@@ -1002,13 +1012,24 @@ mod paint_tests {
                 smp(10.0 + i as f32 * 5.0, i * 8),
             );
         }
+        // (wherever the mask has paint by now, the change shows, before the pen lifts)
+        let m = e.adjusting.mask.as_ref().unwrap();
+        let mrgba = m.layer_rgba(m.active_layer());
+        let painted: Vec<usize> = (0..256)
+            .filter(|x| mrgba[(64 * 256 + x) * 4 + 3] > 40)
+            .collect();
+        assert!(!painted.is_empty(), "the stroke painted the mask");
+        for x in painted {
+            let c = px(&e, x, 64);
+            assert_ne!(c, [200, 30, 30], "shown at {x} while painting");
+        }
         e.pointer(&mut s, super::super::Phase::Up, smp(110.0, 200));
         let left = px(&e, 60, 64);
         assert!(
             left[1] > left[0],
             "painted: the hue turned there ({left:?})"
         );
-        assert_eq!(px(&e, 200, 64), [200, 30, 30], "not painted: as it was");
+        assert_eq!(px(&e, 200, 20), [200, 30, 30], "not painted: as it was");
         // the Eraser takes it back where it goes
         s.tool = Tool::Eraser;
         s.set_brush_px(12.0);
