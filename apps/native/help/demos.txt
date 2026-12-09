@@ -390,6 +390,25 @@ act Adjust: apply
 wait 700
 end
 
+demo paint-adjust
+tool Brush
+size 30
+colour #3D6BFF
+line 300 40,90 320,90
+line 300 40,150 320,150
+wait 300
+say Paint it on: the change shows only where you paint
+act Adjust the layer
+adjust hue 120
+adjust paint 1
+wait 400
+size 50
+line 600 60,120 180,120
+wait 700
+act Adjust: apply
+wait 700
+end
+
 demo colour-balance
 tool Brush
 size 40

@@ -959,6 +959,10 @@ impl Engine {
             }
             (p.x, p.y) = sketch::to_world(self, p.x, p.y);
         }
+        // an adjustment painted on: the pen paints where it shows
+        if adjust::paint(self, s, phase, p) {
+            return;
+        }
         // Smudge bending a line layer's strokes
         if s.tool == Tool::Smudge
             && s.tooling.line_bend

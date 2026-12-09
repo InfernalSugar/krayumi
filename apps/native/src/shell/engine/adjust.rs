@@ -388,6 +388,9 @@ pub struct AdjustUi {
     pub seed: u32,
     /// the curve point being dragged (the editor's)
     pub curve_drag: Option<usize>,
+    /// painted on: the change shows only where the brush (or the Eraser, taking it back)
+    /// paints, then Apply keeps it
+    pub paint: bool,
     /// an adjustment layer being made or changed (its id): its settings change live and
     /// are kept with it, not put into the pixels
     pub layer: Option<u32>,
@@ -420,6 +423,7 @@ impl Default for AdjustUi {
             mono: false,
             seed: 1,
             curve_drag: None,
+            paint: false,
             layer: None,
             fresh: false,
             before: String::new(),
@@ -585,6 +589,93 @@ pub struct Adjusting {
     layer_spec: Option<String>,
     /// drag to adjust: where the drag began (canvas x) and the filter's settings then
     drag: Option<(f32, [f32; 4])>,
+    /// painted on: the change worked out for the whole layer, and where it's been painted
+    /// (a painter of its own: its layer's coverage is how much shows)
+    adjusted: Option<brush::AdjustTiles>,
+    mask: Option<brush::Painter>,
+    /// the stroke painting it on: its brush, the last point's time, how far its paint
+    /// reaches from the pen, where the pen last was
+    painting: Option<(hokusai::Brush, u32, f32, (f32, f32))>,
+    /// painted on when last seen
+    paint_was: bool,
+}
+
+/// Paint it on: the pen on the canvas paints where the change shows (the brush, with its
+/// size, pressure and texture; the Eraser takes it back). True if the pointer was taken.
+pub fn paint(e: &mut Engine, s: &mut State, phase: super::Phase, p: super::Sample) -> bool {
+    let Some(ui) = s.adjust.as_ref() else {
+        return false;
+    };
+    if !ui.paint || ui.layer.is_some() {
+        return false;
+    }
+    let (w, h) = (e.painter.width(), e.painter.height());
+    if phase == super::Phase::Down {
+        // (the Brush or the Eraser as they're set; any other tool paints with the Brush's,
+        // and its size)
+        let tool = s.tool;
+        if !matches!(tool, crate::state::Tool::Brush | crate::state::Tool::Eraser) {
+            s.tool = crate::state::Tool::Brush;
+        }
+        let b = Engine::brush(s);
+        let reach = s.brush_px() * 1.5 + 8.0;
+        s.tool = tool;
+        let Some(b) = b else {
+            return true;
+        };
+        let m = e
+            .adjusting
+            .mask
+            .get_or_insert_with(|| brush::Painter::new(w, h));
+        // (a stroke whose pen-up never came: ended first)
+        if let Some((old, _, _, _)) = e.adjusting.painting.take() {
+            m.end_stroke(&old);
+        }
+        if m.begin_stroke() {
+            e.adjusting.painting = Some((b, p.ms, reach, (p.x, p.y)));
+        }
+    }
+    let Some((b, last, reach, from)) = e.adjusting.painting.as_mut() else {
+        return true;
+    };
+    let (reach, at0) = (*reach, *from);
+    *from = (p.x, p.y);
+    let dt = (p.ms.wrapping_sub(*last) as i32).max(0) as f64 / 1000.0;
+    *last = p.ms;
+    let Some(m) = e.adjusting.mask.as_mut() else {
+        return true;
+    };
+    m.stroke_to(b, p.x, p.y, p.pressure, p.tilt.0, p.tilt.1, dt);
+    if phase == super::Phase::Up {
+        let (b, _, _, _) = e.adjusting.painting.take().expect("painting");
+        m.end_stroke(&b);
+        crate::shell::tour::did(s, "adjust:painted");
+    }
+    // (the change shown where it was painted: the tiles the mask's paint reached since the
+    // last point, and those round the pen's path, however far it went)
+    if let Some(a) = &e.adjusting.adjusted
+        && let Some(m) = e.adjusting.mask.as_mut()
+    {
+        m.flush();
+        let mut keys: std::collections::HashSet<(i32, i32)> =
+            m.take_changed_keys().into_iter().collect();
+        let r = reach as i64;
+        let t = hokusai::TILE_SIZE as i64;
+        let (lx, ly) = (at0.0.min(p.x) as i64, at0.1.min(p.y) as i64);
+        let (hx, hy) = (at0.0.max(p.x) as i64, at0.1.max(p.y) as i64);
+        let (x0, y0) = ((lx - r).div_euclid(t), (ly - r).div_euclid(t));
+        let (x1, y1) = ((hx + r).div_euclid(t), (hy + r).div_euclid(t));
+        for ty in y0..=y1 {
+            for tx in x0..=x1 {
+                if tx >= 0 && ty >= 0 && tx * t < w as i64 && ty * t < h as i64 {
+                    keys.insert((tx as i32, ty as i32));
+                }
+            }
+        }
+        let keys: Vec<(i32, i32)> = keys.into_iter().collect();
+        e.painter.adjust_reveal(a, m, Some(&keys));
+    }
+    true
 }
 
 /// How much of the canvas's width a drag takes to sweep a filter's main setting end to end.
@@ -720,12 +811,29 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             {
                 rec.push(step);
             }
-            // the newest settings shown before they're kept (worked out here if they aren't)
+            // the newest settings shown before they're kept (worked out here if they aren't);
+            // painted on: shown where it was painted
             let w = ui.work(s.colour);
             if e.adjusting.shown.as_ref() != Some(&w)
                 && let Some(src) = e.painter.adjust_source()
             {
-                e.painter.adjust_show_tiles(run(&src, &w));
+                let t = run(&src, &w);
+                if ui.paint {
+                    e.adjusting.adjusted = Some(t);
+                } else {
+                    e.painter.adjust_show_tiles(t);
+                }
+            }
+            if ui.paint {
+                match (&e.adjusting.adjusted, &e.adjusting.mask) {
+                    (Some(a), Some(m)) => e.painter.adjust_reveal(a, m, None),
+                    // (nothing painted: nothing changes)
+                    _ => {
+                        e.painter.adjust_cancel();
+                        e.adjusting = Adjusting::default();
+                        return true;
+                    }
+                }
             }
             e.adjusting = Adjusting::default();
             e.painter.adjust_commit();
@@ -782,11 +890,29 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         return true;
     }
     let mut changed = false;
+    // (painted on, or off again: what's shown follows)
+    if e.adjusting.paint_was != ui.paint {
+        e.adjusting.paint_was = ui.paint;
+        e.adjusting.shown = None;
+        if !ui.paint {
+            e.adjusting.adjusted = None;
+        }
+    }
     if let Some((rx, w)) = &e.adjusting.job
         && let Ok(t) = rx.try_recv()
     {
         let w = w.clone();
-        e.painter.adjust_show_tiles(t);
+        if ui.paint {
+            // (shown where it's been painted, the rest as it was)
+            let m = e
+                .adjusting
+                .mask
+                .get_or_insert_with(|| brush::Painter::new(e.painter.width(), e.painter.height()));
+            e.painter.adjust_reveal(&t, m, None);
+            e.adjusting.adjusted = Some(t);
+        } else {
+            e.painter.adjust_show_tiles(t);
+        }
         e.adjusting.shown = Some(w);
         e.adjusting.job = None;
         if let Some(t0) = e.adjusting.started.take() {
@@ -831,6 +957,105 @@ pub fn busy(e: &Engine) -> bool {
 pub fn curve_points(c: &[(f32, f32)]) -> [f32; 256] {
     let pts: Vec<(f64, f64)> = c.iter().map(|p| (p.0 as f64, p.1 as f64)).collect();
     super::files::spec::curve_table(&pts).map(|v| v as f32 / 255.0)
+}
+
+#[cfg(test)]
+mod paint_tests {
+    use super::*;
+    use crate::state::{Action, Tool};
+
+    /// S18-T43: an adjustment painted on with the brush shows only where it was painted,
+    /// the Eraser takes it back, and Apply keeps it as one undo step.
+    #[test]
+    fn an_adjustment_is_painted_on_with_the_brush() {
+        let mut s = State::demo();
+        let mut e = Engine::new(256, 128);
+        e.tick(&mut s, Instant::now());
+        let a = e.painter.active_layer();
+        let red: Vec<u8> = (0..256 * 128).flat_map(|_| [200u8, 30, 30, 255]).collect();
+        assert!(e.painter.replace_layer_rgba(a, &red, true));
+        let depth = e.painter.undo_depth();
+        assert!(e.apply(&mut s, &Action::Other(OPEN.into())));
+        {
+            let ui = s.adjust.as_mut().unwrap();
+            ui.hue = 120.0;
+            ui.paint = true;
+        }
+        // the change worked out (off the thread), nothing painted yet: the layer as it was
+        let t = Instant::now();
+        while (busy(&e) || e.adjusting.adjusted.is_none()) && t.elapsed() < Duration::from_secs(20)
+        {
+            e.tick(&mut s, Instant::now());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let px = |e: &Engine, x: usize, y: usize| {
+            let p = e.painter.layer_rgba(a);
+            let i = (y * 256 + x) * 4;
+            [p[i], p[i + 1], p[i + 2]]
+        };
+        assert_eq!(px(&e, 40, 64), [200, 30, 30]);
+        // a stroke across the left side with a soft brush
+        s.tool = Tool::Brush;
+        s.set_brush_px(40.0);
+        let smp = |x: f32, ms: u32| super::super::Sample {
+            x,
+            y: 64.0,
+            pressure: 1.0,
+            tilt: (0.0, 0.0),
+            ms,
+        };
+        e.pointer(&mut s, super::super::Phase::Down, smp(10.0, 0));
+        for i in 1..=20 {
+            e.pointer(
+                &mut s,
+                super::super::Phase::Move,
+                smp(10.0 + i as f32 * 5.0, i * 8),
+            );
+        }
+        // (wherever the mask has paint by now, the change shows, before the pen lifts)
+        let m = e.adjusting.mask.as_ref().unwrap();
+        let mrgba = m.layer_rgba(m.active_layer());
+        let painted: Vec<usize> = (0..256)
+            .filter(|x| mrgba[(64 * 256 + x) * 4 + 3] > 40)
+            .collect();
+        assert!(!painted.is_empty(), "the stroke painted the mask");
+        for x in painted {
+            let c = px(&e, x, 64);
+            assert_ne!(c, [200, 30, 30], "shown at {x} while painting");
+        }
+        e.pointer(&mut s, super::super::Phase::Up, smp(110.0, 200));
+        let left = px(&e, 60, 64);
+        assert!(
+            left[1] > left[0],
+            "painted: the hue turned there ({left:?})"
+        );
+        assert_eq!(px(&e, 200, 20), [200, 30, 30], "not painted: as it was");
+        // the Eraser takes it back where it goes
+        s.tool = Tool::Eraser;
+        s.set_brush_px(12.0);
+        e.pointer(&mut s, super::super::Phase::Down, smp(60.0, 300));
+        for i in 1..=4 {
+            e.pointer(
+                &mut s,
+                super::super::Phase::Move,
+                smp(60.0 + i as f32, 300 + i * 8),
+            );
+        }
+        e.pointer(&mut s, super::super::Phase::Up, smp(64.0, 400));
+        let back = px(&e, 60, 64);
+        assert!(back[0] > back[1], "taken back ({back:?})");
+        assert!(
+            px(&e, 20, 64)[1] > px(&e, 20, 64)[0],
+            "the rest of the stroke stays"
+        );
+        // kept as one step; undone, the layer is as it was
+        assert!(e.apply(&mut s, &Action::Other(APPLY.into())));
+        assert!(s.adjust.is_none());
+        assert_eq!(e.painter.undo_depth(), depth + 1);
+        assert!(px(&e, 20, 64)[1] > px(&e, 20, 64)[0]);
+        assert!(e.apply(&mut s, &Action::Undo));
+        assert_eq!(px(&e, 20, 64), [200, 30, 30]);
+    }
 }
 
 #[cfg(test)]
