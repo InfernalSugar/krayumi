@@ -45,6 +45,10 @@ pub const REDO_OP: &str = "Mannequin: redo";
 pub const MIRROR_OP: &str = "Mannequin: mirror";
 /// `<joint>`: its arm or leg copied to the other side
 pub const COPY_SIDE_OP: &str = "Mannequin: copy side ";
+/// `<side> <i>`: a body's hand (0 left, 1 right) in the hand figure's ready-made pose `i`
+pub const HAND_OP: &str = "Mannequin: hand ";
+/// `<side> <0–1>`: a body's hand curled from open to a fist
+pub const CURL_OP: &str = "Mannequin: curl ";
 /// `<wrist or ankle>`: pinned where it is, or let go
 pub const PIN_OP: &str = "Mannequin: pin ";
 /// `<heads>`: the hips lowered (raised if less than 0), the feet planted
@@ -256,7 +260,14 @@ impl Spec {
         };
         // (after the heads: a chibi's neck turns less far)
         let rig = self.rig();
-        self.pose.resize(rig.joints.len(), [0.0; 3]);
+        // (a pose from before the body had fingers: relaxed hands)
+        if self.pose.len() < rig.joints.len() {
+            let start = rig::ready(self.figure, 0);
+            let n = self.pose.len();
+            self.pose
+                .extend((n..rig.joints.len()).map(|i| start.get(i).copied().unwrap_or_default()));
+        }
+        self.pose.truncate(rig.joints.len());
         self.pose = self
             .pose
             .iter()
@@ -313,14 +324,16 @@ impl Spec {
     }
 }
 
-/// The body's limbs, left and right: the arms, then the legs (joint numbers).
-const LIMBS_LEFT: [std::ops::RangeInclusive<usize>; 2] = [
+/// The body's limbs, left and right: the arms, the legs, the hands' fingers (joint numbers).
+const LIMBS_LEFT: [std::ops::RangeInclusive<usize>; 3] = [
     rig::body::L_SHOULDER..=rig::body::L_HAND,
     rig::body::L_HIP..=rig::body::L_TOE,
+    rig::body::FINGERS..=rig::body::FINGERS + 19,
 ];
-const LIMBS_RIGHT: [std::ops::RangeInclusive<usize>; 2] = [
+const LIMBS_RIGHT: [std::ops::RangeInclusive<usize>; 3] = [
     rig::body::R_SHOULDER..=rig::body::R_HAND,
     rig::body::R_HIP..=rig::body::R_TOE,
+    rig::body::FINGERS + 20..=rig::body::FINGERS + 39,
 ];
 
 /// Joint `j`'s limb and the same limb on the other side, for a body.
@@ -349,13 +362,19 @@ fn other_side(
 /// limb can be copied.
 pub fn copy_side_name(figure: Figure, j: usize) -> Option<&'static str> {
     let (from, _) = other_side(figure, j)?;
-    let arm = from.contains(&rig::body::L_SHOULDER) || from.contains(&rig::body::R_SHOULDER);
-    let left = *from.start() == rig::body::L_SHOULDER || *from.start() == rig::body::L_HIP;
-    Some(match (arm, left) {
-        (true, true) => "Copy to the right arm",
-        (true, false) => "Copy to the left arm",
-        (false, true) => "Copy to the right leg",
-        (false, false) => "Copy to the left leg",
+    let left = LIMBS_LEFT.contains(&from);
+    let (i, _) = LIMBS_LEFT
+        .iter()
+        .zip(LIMBS_RIGHT.iter())
+        .enumerate()
+        .find(|(_, (l, r))| **l == from || **r == from)?;
+    Some(match (i, left) {
+        (0, true) => "Copy to the right arm",
+        (0, false) => "Copy to the left arm",
+        (1, true) => "Copy to the right leg",
+        (1, false) => "Copy to the left leg",
+        (_, true) => "Copy to the right hand",
+        (_, false) => "Copy to the left hand",
     })
 }
 
@@ -409,6 +428,8 @@ pub struct Mannequin {
     pub held: Option<render::Camera>,
     /// hands and feet moved by dragging them (for the practice lessons)
     pub reached: u32,
+    /// a body's hands posed or curled (for the practice lessons)
+    pub hands_posed: u32,
     /// gesture poses shown (for the practice lessons)
     pub gesture_poses: u32,
     /// guides placed (for the practice lessons)
@@ -779,6 +800,26 @@ fn act_on(e: &mut Engine, s: &mut State, name: &str) -> bool {
             {
                 s.mannequin.spec = sp;
                 s.mannequin.sided += 1;
+            }
+        }
+        n if n.starts_with(HAND_OP) || n.starts_with(CURL_OP) => {
+            let curl = n.starts_with(CURL_OP);
+            let v: Vec<f32> = n[HAND_OP.len().min(CURL_OP.len())..]
+                .split_whitespace()
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            if let [side, x] = v[..]
+                && (side == 0.0 || side == 1.0)
+                && x.is_finite()
+                && !s.mannequin.spec.figure.is_hand()
+            {
+                s.mannequin.hands_posed += 1;
+                let pose = &mut s.mannequin.spec.pose;
+                if curl {
+                    rig::curl_hand(pose, side as usize, x);
+                } else if x >= 0.0 && (x as usize) < rig::HAND_POSES.len() {
+                    rig::put_hand(pose, side as usize, x as usize);
+                }
             }
         }
         n if n.starts_with(PIN_OP) => {
@@ -1295,6 +1336,77 @@ mod tests {
         // only wrists and ankles of a body pin
         act(&mut e, &mut s, &format!("{PIN_OP}{}", rig::body::HEAD));
         assert!(s.mannequin.spec.pins.is_empty());
+    }
+
+    #[test]
+    fn a_body_hand_curls_into_its_palm_and_old_poses_get_relaxed_hands() {
+        use rig::body;
+        let mut sp = Spec::of(Figure::Woman);
+        let rig = sp.rig();
+        assert_eq!(rig.joints.len(), body::COUNT);
+        let tip = |sp: &Spec, side: usize| {
+            let posed = rig.pose(&sp.pose);
+            (
+                posed[body::finger(side, 1, 3)].1,
+                posed[body::finger(side, 1, 0)].1,
+            )
+        };
+        for side in 0..2 {
+            rig::put_hand(&mut sp.pose, side, 0);
+            let (open, base) = tip(&sp, side);
+            rig::put_hand(&mut sp.pose, side, 2);
+            let (fist, _) = tip(&sp, side);
+            // open: the index finger points down from its knuckle; a fist: the tip comes
+            // up and in, towards the middle (the palm faces it)
+            assert!(
+                open[1] < base[1] - 0.15,
+                "side {side}: open {open:?} base {base:?}"
+            );
+            assert!(fist[1] > open[1] + 0.1, "side {side}: curled up {fist:?}");
+            let inward = if side == 0 { -1.0 } else { 1.0 };
+            assert!(
+                (fist[0] - open[0]) * inward > 0.05,
+                "side {side}: into the palm"
+            );
+            assert!((rig::hand_curl(&sp.pose, side) - 1.0).abs() < 0.05);
+            rig::curl_hand(&mut sp.pose, side, 0.5);
+            assert!((rig::hand_curl(&sp.pose, side) - 0.5).abs() < 0.05);
+        }
+        // a pose saved before the fingers: relaxed hands, the rest as it was
+        let mut old = Spec::of(Figure::Man);
+        old.pose.truncate(body::FINGERS);
+        old.pose[body::L_ELBOW] = [40.0, 0.0, 0.0];
+        let f = old.fixed();
+        assert_eq!(f.pose.len(), body::COUNT);
+        assert_eq!(f.pose[body::L_ELBOW], [40.0, 0.0, 0.0]);
+        assert_eq!(
+            f.pose[body::finger(1, 2, 1)],
+            rig::ready(Figure::Man, 0)[body::finger(1, 2, 1)]
+        );
+        assert_ne!(
+            f.pose[body::finger(1, 2, 1)],
+            [0.0; 3],
+            "relaxed, not straight"
+        );
+        // pictures to look at (PP_SAVE): both hands close, open, relaxed, a fist, pointing
+        if let Ok(dir) = std::env::var("PP_SAVE") {
+            for (n, i) in [("open", 0), ("relaxed", 1), ("fist", 2), ("point", 3)] {
+                let mut sp = Spec::of(Figure::Woman);
+                rig::put_hand(&mut sp.pose, 0, i);
+                rig::put_hand(&mut sp.pose, 1, i);
+                sp.view.yaw = 35.0;
+                let far = sp.draw_close(500, 500, Close::default(), false, None);
+                let &(_, x, y) = far
+                    .joints
+                    .iter()
+                    .find(|(j, ..)| *j == body::L_HAND)
+                    .unwrap();
+                let c = Close::default().onto(5.0, [x - 250.0, y - 250.0]);
+                let d = sp.draw_close(500, 500, c, false, None);
+                let png = png_over_white(&d.rgba, 500, 500);
+                std::fs::write(format!("{dir}/body-hand-{n}.png"), png).unwrap();
+            }
+        }
     }
 
     #[test]

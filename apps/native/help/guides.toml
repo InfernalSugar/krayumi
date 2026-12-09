@@ -609,3 +609,51 @@ keywords = [
   "feet",
   "mannequin",
 ]
+
+[[feature]]
+id = "guides.pose-fingers"
+title = "Fingers on the mannequin's hands"
+area = "guides"
+summary = "The man, woman and child mannequins have five posable fingers on each hand. Pick any part of a hand for that hand's ready-made poses (Open, Relaxed, Fist, Point, Peace, Grip, Pinch) and a Curl slider, or zoom in and pose each finger."
+where = [
+  "canvas:Pose mannequin…",
+  "window:Pose mannequin",
+]
+about = [
+  "A figure's hands say as much as its face: a fist, a point, a hand holding a cup. The body mannequins' hands now have a palm and five fingers, three joints each, and they start relaxed.",
+  "Click a wrist, a hand's tip or a finger, and the Pose tab shows that hand's poses in place of the body's: Open, Relaxed, Fist, Point, Peace, Grip and Pinch. Curl closes all the fingers together, from open to a fist. Click a joint elsewhere on the body to see the body's poses again.",
+  "The fingers' own handles show once the hand is big enough on the picture to grab them: Pop out and zoom in (Zoom to joint on the wrist), then drag a fingertip or use the rings, as for any joint.",
+  "Mirror and Copy to the other side work on the hands too: pick a finger and Copy to the right hand makes both hands the same.",
+]
+how = [
+  "Right-click the canvas › More › Pose mannequin….",
+  "Click the dot at a hand's tip (the knuckles) or the wrist.",
+  "In the Pose tab, click Fist, Point or another hand pose, or drag Curl.",
+  "For a single finger: Pop out, Zoom to joint, then drag the finger's dots or rings.",
+]
+uses = [
+  "Hands that act: pointing, holding, clenched.",
+  "Drawing hands in context, at the angle the body puts them.",
+]
+notes = [
+  "Poses saved before the fingers came open with relaxed hands.",
+  "The separate Hand figure is still there for a large single hand.",
+]
+tips = [
+  "Grip for a hand holding a sword or a bag strap; Pinch for a pen or a cup's handle.",
+]
+demo = "mannequin-fingers"
+practice = "Make a fist."
+related = [
+  "guides.mannequin",
+  "guides.pose-room",
+]
+keywords = [
+  "fingers",
+  "hands",
+  "fist",
+  "point",
+  "grip",
+  "curl",
+  "mannequin",
+]

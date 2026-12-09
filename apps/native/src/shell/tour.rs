@@ -117,6 +117,8 @@ pub enum Wait {
     Ringed,
     /// a hand, foot or the hips dragged, and a guide placed
     Reached,
+    /// a body's hand posed (a ready-made hand pose or curled), and a guide placed
+    Fisted,
     /// a chibi (under 4 heads tall) placed as a guide and drawn over
     Chibi,
     /// pixel art on, and something drawn with it
@@ -1314,6 +1316,13 @@ fn practice_drawing() -> Vec<Step> {
             Wait::Reached,
             "guides.pose-reach",
             "Move hands & feet is at the bottom left of the mannequin's picture; then drag the dot at the hips.",
+        ),
+        task(
+            "Make a fist",
+            "In Pose mannequin, click a hand's tip, then Fist (or drag Curl). Place as guide and draw the hand over it on a new layer.",
+            Wait::Fisted,
+            "guides.pose-fingers",
+            "The hand's tip is the dot at the knuckles; its poses replace the body's in the Pose tab.",
         ),
         task(
             "A chibi",
@@ -2629,6 +2638,17 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         }
         Wait::Reached => {
             s.mannequin.reached > 0
+                && !s.mannequin.guides.is_empty()
+                && s.tooling.history_done > was.drawn + 1
+        }
+        Wait::Fisted => {
+            let curled = |sp: &crate::shell::engine::mannequin::Spec| {
+                !sp.figure.is_hand()
+                    && (0..2).any(|side| {
+                        crate::shell::engine::mannequin::rig::hand_curl(&sp.pose, side) > 0.6
+                    })
+            };
+            (s.mannequin.hands_posed > 0 || s.mannequin.guides.iter().any(|(_, sp)| curled(sp)))
                 && !s.mannequin.guides.is_empty()
                 && s.tooling.history_done > was.drawn + 1
         }

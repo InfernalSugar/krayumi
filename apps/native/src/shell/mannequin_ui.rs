@@ -18,14 +18,14 @@ use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::mannequin::render::LENSES;
-use crate::shell::engine::mannequin::render::{Camera, Close};
+use crate::shell::engine::mannequin::render::{Camera, Close, Drawn};
 use crate::shell::engine::mannequin::rig::{self, Figure, V3};
 use crate::shell::engine::mannequin::{
     ANGLES, COPY_SIDE_OP, FORGET_OP, GESTURE_OP, GESTURE_STOP, GESTURE_TIMES, GUIDE_OP, LOAD_OP,
     MIRROR_OP, REDO_OP, REFERENCE_OP, RESET_JOINT_OP, SAVE_OP, Shown, Spec, UNDO_OP,
     copy_side_name, mine, random_spec,
 };
-use crate::shell::engine::mannequin::{IkDrag, PIN_OP, RingDrag};
+use crate::shell::engine::mannequin::{HAND_OP, IkDrag, PIN_OP, RingDrag};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
@@ -188,7 +188,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 Rect::new(view.x, view.y, d.w as f32, d.h as f32),
             );
             for &(j, x, y) in &d.joints {
-                if x < 0.0 || y < 0.0 || x > view.w || y > view.h {
+                if x < 0.0 || y < 0.0 || x > view.w || y > view.h || !d_shows(&rig, d, j) {
                     continue;
                 }
                 let p = rig.joints[j].parent;
@@ -461,6 +461,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let handle_near = d
             .joints
             .iter()
+            .filter(|(j, ..)| d_shows(&rig, d, *j))
             .map(|&(_, x, y)| (x - (p.x - view.x)).hypot(y - (p.y - view.y)))
             .fold(f32::MAX, f32::min);
         let ring_press = (p.pressed && view.contains(p.x, p.y) && !over_tools(f) && !held.shift)
@@ -520,6 +521,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     d.joints
                         .iter()
                         .filter(|(j, ..)| rig.joints[*j].parent.is_some_and(|q| rig.movable(q)))
+                        .filter(|(j, ..)| d_shows(&rig, d, *j))
                         .map(|&(j, x, y)| (j, (x - lx).hypot(y - ly)))
                         .filter(|(_, dist)| *dist <= NEAR)
                         .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -690,6 +692,34 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         s.mannequin.held = None;
     }
 }
+
+/// Whether joint `j`'s handle shows: a body's finger only once its hand is big enough on
+/// the picture to grab them.
+fn d_shows(rig: &rig::Rig, d: &Drawn, j: usize) -> bool {
+    if rig.joints.len() != rig::body::COUNT || j < rig::body::FINGERS {
+        return true;
+    }
+    let side = if j < rig::body::FINGERS + 20 { 0 } else { 1 };
+    let (wr, tip) = if side == 0 {
+        (rig::body::L_WRIST, rig::body::L_HAND)
+    } else {
+        (rig::body::R_WRIST, rig::body::R_HAND)
+    };
+    let at = |k: usize| {
+        d.joints
+            .iter()
+            .find(|(i, ..)| *i == k)
+            .map(|&(_, x, y)| (x, y))
+    };
+    match (at(wr), at(tip)) {
+        (Some(a), Some(b)) => (a.0 - b.0).hypot(a.1 - b.1) > FINGERS_SHOW_PX,
+        _ => false,
+    }
+}
+
+/// How long a hand is on the picture (wrist to knuckles, px) before its fingers' handles
+/// show.
+const FINGERS_SHOW_PX: f32 = 45.0;
 
 /// Whether joint `j`'s handle moves a hand, foot or the hips when moving hands and feet.
 fn reaches(rig: &rig::Rig, j: usize) -> bool {
@@ -1015,6 +1045,49 @@ fn pose_tab(
     free_name: &str,
     acts: &mut Vec<String>,
 ) {
+    // a hand picked on a body: that hand's poses and how curled it is, in place of the
+    // body's poses
+    let hand_side = picked
+        .filter(|_| !spec.figure.is_hand())
+        .and_then(rig::body::hand_side);
+    if let Some(side) = hand_side {
+        let names: Vec<String> = rig::ready_names(Figure::Hand)
+            .iter()
+            .map(|n| n.to_string())
+            .collect();
+        let (hit, used) = pills(f, "mannequin/hand", r, &names, None);
+        if let Some(i) = hit {
+            acts.push(format!("{HAND_OP}{side} {i}"));
+        }
+        let mut curl = (rig::hand_curl(&spec.pose, side) * 100.0).round();
+        let before = curl;
+        slide(
+            f,
+            "mannequin/curl",
+            "Curl",
+            Rect::new(r.x, r.y + used, r.w, ROW),
+            &mut curl,
+            0.0,
+            100.0,
+            &|v: f32| format!("{v}%"),
+        );
+        if curl != before {
+            // (on the pose itself: a slider's drag is one undo step)
+            rig::curl_hand(&mut spec.pose, side, curl / 100.0);
+        }
+        joint_rows(
+            f,
+            r,
+            r.y + used + ROW,
+            rig,
+            spec,
+            picked,
+            mine_list,
+            free_name,
+            acts,
+        );
+        return;
+    }
     let mut names: Vec<String> = rig::ready_names(spec.figure)
         .iter()
         .map(|n| n.to_string())
@@ -1041,7 +1114,33 @@ fn pose_tab(
             spec.pose = rig::ready(spec.figure, i);
         }
     }
-    let mut y = r.y + used;
+    joint_rows(
+        f,
+        r,
+        r.y + used,
+        rig,
+        spec,
+        picked,
+        mine_list,
+        free_name,
+        acts,
+    );
+}
+
+/// The picked joint's name, buttons and angles from `y` down, then your poses.
+#[allow(clippy::too_many_arguments)]
+fn joint_rows(
+    f: &mut Frame,
+    r: Rect,
+    y: f32,
+    rig: &rig::Rig,
+    spec: &mut Spec,
+    picked: &mut Option<usize>,
+    mine_list: &[String],
+    free_name: &str,
+    acts: &mut Vec<String>,
+) {
+    let mut y = y;
     // the picked joint's angles
     match picked.filter(|p| *p < rig.joints.len() && rig.movable(*p)) {
         Some(p) => {
