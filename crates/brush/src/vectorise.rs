@@ -75,7 +75,7 @@ fn at(m: &[bool], w: usize, h: usize, x: i32, y: i32) -> bool {
 }
 
 /// Drop 8-connected ink pieces smaller than `min` pixels.
-fn remove_specks(ink: &mut [bool], w: usize, h: usize, min: usize) {
+pub fn remove_specks(ink: &mut [bool], w: usize, h: usize, min: usize) {
     let mut seen = vec![false; w * h];
     let mut queue = VecDeque::new();
     let mut piece = Vec::new();

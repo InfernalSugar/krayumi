@@ -377,7 +377,7 @@ pub fn reweight(s: &LineStroke, f: &[f32], curve: Option<&dyn Fn(f32) -> f32>) -
 
 /// The brush's pressure-to-radius curve (radius as a natural log, less its base), if it
 /// has one that rises.
-fn curve_of(brush: &str) -> Option<Box<dyn Fn(f32) -> f32>> {
+pub fn curve_of(brush: &str) -> Option<Box<dyn Fn(f32) -> f32>> {
     let b = super::brush_by_id(brush)?;
     let m = b
         .get(BrushSetting::Radius)

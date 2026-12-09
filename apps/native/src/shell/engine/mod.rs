@@ -68,6 +68,7 @@ pub mod redraw;
 pub mod replay;
 pub mod rive;
 pub mod saved_sel;
+pub mod scan_lines;
 pub mod sel_stroke;
 pub mod shape_curves;
 pub mod shapes;
@@ -575,6 +576,8 @@ pub struct Engine {
     pub bones: bones::BonesCache,
     /// Line weight: the lines as they were while its window is open
     pub line_weight: Option<line_weight::WeightJob>,
+    /// Convert to line layer… while its window is open
+    pub scan_lines: Option<scan_lines::ScanJob>,
     /// a replay open in the Replay window
     pub replay: Option<replay::Viewer>,
     /// Find beats listening to a sound
@@ -767,6 +770,7 @@ impl Engine {
             lipsync: Default::default(),
             bones: Default::default(),
             line_weight: None,
+            scan_lines: None,
             replay: None,
             beats: Default::default(),
             importing: Default::default(),
@@ -1246,6 +1250,11 @@ impl Engine {
             && (n == panels::OPEN || n.starts_with("Panels: "))
         {
             return panels::act(self, s, n);
+        }
+        if let Action::Other(n) = a
+            && (n == scan_lines::OPEN || n.starts_with("Scan lines: "))
+        {
+            return scan_lines::apply(self, s, n);
         }
         if let Action::Other(n) = a
             && (n == line_weight::OPEN || n.starts_with("Line weight: "))
