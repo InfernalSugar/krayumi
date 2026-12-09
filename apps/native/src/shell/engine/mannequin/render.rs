@@ -521,6 +521,15 @@ mod pictures {
                 cells.push(s.draw(cw, ch, false).rgba);
             }
         }
+        // the anime proportions: chibi to grown-up, standing and in a few poses
+        for (_, h) in crate::shell::engine::mannequin::rig::PROPORTIONS {
+            for i in [0, 1, 4] {
+                let mut s = Spec::of(Figure::Child);
+                s.heads = h;
+                s.pose = ready(Figure::Child, i);
+                cells.push(s.fixed().draw(cw, ch, false).rgba);
+            }
+        }
         for (_, yaw, pitch, lens) in ANGLES {
             let mut s = Spec::of(Figure::Man);
             s.pose = ready(Figure::Man, 2);

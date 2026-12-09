@@ -2683,6 +2683,14 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
                 .push((1, crate::shell::engine::mannequin::Spec::default()));
             s.tooling.history_done += 2;
         }
+        Wait::Chibi => {
+            let sp = crate::shell::engine::mannequin::Spec {
+                heads: 2.5,
+                ..Default::default()
+            };
+            s.mannequin.guides.push((1, sp));
+            s.tooling.history_done += 2;
+        }
         Wait::Contrast => {
             s.settings.high_contrast = true;
             s.keyboard_used = true;

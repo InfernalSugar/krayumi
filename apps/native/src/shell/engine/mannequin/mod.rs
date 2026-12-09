@@ -35,6 +35,8 @@ pub const GESTURE_STOP: &str = "Mannequin: gesture stop";
 pub const SAVE_OP: &str = "Mannequin: save ";
 pub const FORGET_OP: &str = "Mannequin: forget ";
 pub const LOAD_OP: &str = "Mannequin: load ";
+/// Heads tall for the figure on the card (the Anime presets, and the Help's preview).
+pub const HEADS_OP: &str = "Mannequin: heads ";
 
 /// How faint a guide layer is.
 pub const GUIDE_OPACITY: f32 = 0.4;
@@ -86,12 +88,13 @@ impl Spec {
 
     /// Kept to what its figure can do (a pose from a file or another figure).
     pub fn fixed(mut self) -> Spec {
-        let rig = self.rig();
         self.heads = if self.heads.is_finite() {
-            self.heads.clamp(4.0, 9.0)
+            self.heads.clamp(rig::HEADS_MIN, rig::HEADS_MAX)
         } else {
             self.figure.heads()
         };
+        // (after the heads: a chibi's neck turns less far)
+        let rig = self.rig();
         self.pose.resize(rig.joints.len(), [0.0; 3]);
         self.pose = self
             .pose
@@ -442,6 +445,14 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 format!("{name} is kept for now, but couldn't be saved to the config folder.")
             };
         }
+        n if n.starts_with(HEADS_OP) => {
+            if let Ok(h) = n[HEADS_OP.len()..].trim().parse::<f32>()
+                && !s.mannequin.spec.figure.is_hand()
+            {
+                s.mannequin.spec.heads = h;
+                s.mannequin.spec = s.mannequin.spec.clone().fixed();
+            }
+        }
         n if n.starts_with(LOAD_OP) => {
             if let Ok(i) = n[LOAD_OP.len()..].trim().parse::<usize>()
                 && let Some((_, spec)) = mine(&mut s.mannequin).get(i).cloned()
@@ -562,6 +573,14 @@ mod tests {
         .unwrap();
         let f = odd.fixed();
         assert_eq!(f.heads, 9.0);
+        // a chibi keeps its 2.5 heads through a save, and too few comes back as 2
+        let mut chibi = Spec::of(Figure::Child);
+        chibi.heads = 2.5;
+        let v = serde_json::to_value(&chibi).unwrap();
+        let back: Spec = serde_json::from_value(v).unwrap();
+        assert_eq!(back.fixed().heads, 2.5);
+        let tiny: Spec = serde_json::from_value(json!({"figure": "man", "heads": 1})).unwrap();
+        assert_eq!(tiny.fixed().heads, 2.0);
         assert_eq!(f.pose.len(), rig::body::COUNT);
         assert_eq!(f.view.lens, 300.0);
     }
