@@ -212,7 +212,30 @@ const MIGRATIONS: string[] = [
 		reason TEXT NOT NULL,
 		created_at INTEGER NOT NULL,
 		PRIMARY KEY (reporter_id, pack_id)
-	);`
+	);`,
+	// brushes that follow the account (S21-T10, lib/server/brush-library.ts): favourites, and
+	// the desktop app linked to an account (a code approved on the website, then a token)
+	`CREATE TABLE brush_favourites (
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		pack_id TEXT NOT NULL REFERENCES brush_packs(id) ON DELETE CASCADE,
+		created_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, pack_id)
+	);
+	CREATE TABLE app_links (
+		code TEXT PRIMARY KEY,
+		poll_hash TEXT NOT NULL UNIQUE,
+		name TEXT NOT NULL,
+		user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+		created_at INTEGER NOT NULL
+	);
+	CREATE TABLE app_tokens (
+		id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		name TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		last_used_at INTEGER
+	);
+	CREATE INDEX app_tokens_user ON app_tokens(user_id);`
 ];
 
 export function openDb(path: string): DB {
