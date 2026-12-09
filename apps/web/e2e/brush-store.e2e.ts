@@ -87,3 +87,58 @@ test('uploads: sign-in needed, fakes refused with a clear message, real brushes 
 	expect(existsSync(join(E2E_BRUSH_STORE, 'quarantine', 'uploads', id))).toBe(true);
 	expect((await page.request.get(`/brush-files/uploads/${id}`)).status()).toBe(404);
 });
+
+test('an upload the virus scanner flags is refused, and the account gets a strike', async ({
+	page
+}) => {
+	// the EICAR test string, hidden in a Procreate brush set (put together here, so no file
+	// in the repository is one)
+	const eicar = Buffer.from(
+		['X5O!P%@AP[4\\PZX54(P^)7CC)7}$', 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'].join('')
+	);
+	const name = Buffer.from('Shape.png');
+	const local = Buffer.alloc(30);
+	local.writeUInt32LE(0x04034b50, 0);
+	local.writeUInt16LE(20, 4);
+	local.writeUInt32LE(eicar.length, 18);
+	local.writeUInt32LE(eicar.length, 22);
+	local.writeUInt16LE(name.length, 26);
+	const central = Buffer.alloc(46);
+	central.writeUInt32LE(0x02014b50, 0);
+	central.writeUInt16LE(20, 4);
+	central.writeUInt16LE(20, 6);
+	central.writeUInt32LE(eicar.length, 20);
+	central.writeUInt32LE(eicar.length, 24);
+	central.writeUInt16LE(name.length, 28);
+	const body = Buffer.concat([local, name, eicar]);
+	const cd = Buffer.concat([central, name]);
+	const end = Buffer.alloc(22);
+	end.writeUInt32LE(0x06054b50, 0);
+	end.writeUInt16LE(1, 8);
+	end.writeUInt16LE(1, 10);
+	end.writeUInt32LE(cd.length, 12);
+	end.writeUInt32LE(body.length, 16);
+	const brushset = Buffer.concat([body, cd, end]);
+
+	await page.goto('/signup');
+	await page.getByLabel('Email').fill(`e2e-${Date.now()}-${Math.random()}@example.com`);
+	await page.getByLabel('Password').fill('a good long password');
+	await page.getByRole('button', { name: 'Create account' }).click();
+	await expect(page).toHaveURL(/\/account/);
+
+	const post = (n: string, b: Buffer) =>
+		page.request.post(`/api/community/brushes/upload?name=${n}`, {
+			data: b,
+			headers: { 'content-type': 'application/octet-stream' }
+		});
+	const flagged = await post('pack.brushset', brushset);
+	expect(flagged.status()).toBe(422);
+	expect(await flagged.json()).toMatchObject({
+		code: 'infected',
+		message: expect.stringContaining('Eicar-Test-Signature')
+	});
+	// a severe strike: no uploads for 7 days
+	const next = await post('pack.brushset', brushset);
+	expect(next.status()).toBe(403);
+	expect(await next.text()).toContain('You can upload again on');
+});

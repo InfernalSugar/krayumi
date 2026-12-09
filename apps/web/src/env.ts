@@ -71,6 +71,19 @@ export const variables = defineEnvVars({
 		description:
 			'The brush converter program (crates/brush-convert). Default: <repo>/target/release (or debug)/krayumi-brush-convert. Uploads are refused without it'
 	},
+	CLAMD_SOCKET: {
+		schema: optional,
+		description:
+			'ClamAV daemon socket for scanning brush uploads, e.g. /run/clamav/clamd.ctl. Uploads are refused without a scanner'
+	},
+	CLAMD_HOST: {
+		schema: optional,
+		description: 'ClamAV daemon host when it listens on TCP instead (keep it on localhost)'
+	},
+	CLAMD_PORT: {
+		schema: optional,
+		description: 'ClamAV daemon TCP port. Default: 3310'
+	},
 	R2_ACCOUNT_ID: {
 		schema: optional,
 		description:

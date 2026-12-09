@@ -218,7 +218,18 @@ fn convert_set(bytes: &[u8], max: usize, pack: &mut Builder) -> Result<(), Strin
         }
         // its pictures, re-made; the texture names them by their new files
         let mut renamed: Map<String, Value> = Map::new();
-        for (k, p) in b["pictures"].as_array().into_iter().flatten().enumerate() {
+        // (only pictures its texture uses)
+        let wanted: Vec<&str> = PICTURE_KEYS
+            .iter()
+            .filter_map(|k| b["texture"][*k].as_str())
+            .collect();
+        for (k, p) in b["pictures"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| p["id"].as_str().is_some_and(|id| wanted.contains(&id)))
+            .enumerate()
+        {
             let (Some(pid), Some(w), Some(h), Some(px)) = (
                 p["id"].as_str(),
                 p["w"].as_u64(),

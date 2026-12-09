@@ -87,7 +87,7 @@ sign in (verified email, 2FA for creators)
 | S21-T02 (#725) | Storage layout and cost guard: quarantine and public buckets, files named by content hash, cached downloads, usage per account, "pause uploads" switch, billing alert |
 | S21-T03 (#726) | Allowed file types: checked by real bytes; every format the app imports (`.myb`, `.krayumibrushes`, `.abr`, `.brush`/`.brushset`, `.bundle`/`.kpp`, `.gbr`/`.vbr`, PNG/JPEG/WebP tips); nothing hidden after a file; zip-bomb and path rules |
 | S21-T04 (#727) | Convert in a sandbox: the app's importer is now a shared crate (`crates/brush-import`); `crates/brush-convert` locks itself down (seccomp, 1 GiB, 20 s) and writes a Krayumi pack; the original is never published; fuzzed (`deploy/brush-convert`) |
-| S21-T05 (#728) | Malware scanning: ClamAV before conversion, fail closed; output checked again |
+| S21-T05 (#728) | Malware scanning: ClamAV (clamd INSTREAM) before conversion, failing closed (no scanner, down, slow, stale signatures); a flagged upload earns a severe strike; the converter's output checked again (`pack-check.ts`); setup in `deploy/clamav` |
 | S21-T06 (#729) | CSAM protection: hash matching against known lists, the NSFW guard, block + suspend + preserve + report |
 | S21-T07 (#730) | Text and link checks: word filter on names, descriptions and tags; PayPal-only Donate links |
 | S21-T08 (#731) | Quotas and rate limits: the tables above |

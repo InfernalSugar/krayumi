@@ -1,11 +1,19 @@
 import { error, json } from '@sveltejs/kit';
-import { BRUSH_CONVERT_BIN, BRUSH_UPLOADS } from '$app/env/private';
+import {
+	BRUSH_CONVERT_BIN,
+	BRUSH_UPLOADS,
+	CLAMD_HOST,
+	CLAMD_PORT,
+	CLAMD_SOCKET
+} from '$app/env/private';
 import { getDb } from '#lib/server/db.js';
 import { getBrushStore } from '#lib/server/brush-store/index.js';
 import { UploadsPausedError } from '#lib/server/brush-store/store.js';
 import { checkIntake } from '#lib/server/brush-intake.js';
 import { convertUpload, converterPath } from '#lib/server/brush-convert.js';
-import { standingOf } from '#lib/server/takedown.js';
+import { addStrike, standingOf } from '#lib/server/takedown.js';
+import { clamdFrom, health, scan } from '#lib/server/clamav.js';
+import { checkPack } from '#lib/server/pack-check.js';
 import { readCappedBytes } from '#lib/server/util.js';
 import { RateLimiter } from '#lib/server/ratelimit.js';
 import { BRUSH_LIMITS, mayUpload } from '#lib/community/brush-rules.js';
@@ -15,8 +23,9 @@ import type { RequestHandler } from './$types';
  * A community-brush upload (S21-T03): the file's bytes as the body, its name in `?name=`.
  *
  * Signed in → allowed by their strikes → uploads not paused → the intake gate (S21-T03) →
- * converted in the locked-down converter (S21-T04) → the original kept in the private
- * quarantine. The checks that publish it (S21-T05 onwards) aren't built yet, so this is off
+ * scanned for viruses, failing closed (S21-T05) → converted in the locked-down converter
+ * (S21-T04) → its output checked again (S21-T05) → the original kept in the private
+ * quarantine. The checks that publish it (S21-T06 onwards) aren't built yet, so this is off
  * unless BRUSH_UPLOADS=on. (Email verification, S21-T15, comes before it's turned on.)
  */
 /** 30 upload tries an hour per account (the packs-a-day limit is S21-T08). */
@@ -49,12 +58,49 @@ export const POST: RequestHandler = async ({ request, locals, url }) => {
 	if (!intake.ok)
 		return json({ ok: false, code: intake.code, message: intake.message }, { status: 422 });
 
+	// viruses: fail closed (no scanner, stale signatures or no clear "OK" refuse it)
+	const clamd = clamdFrom({ CLAMD_SOCKET, CLAMD_HOST, CLAMD_PORT });
+	const scanner = await health(clamd);
+	if (!scanner.ok) {
+		console.error('brush upload refused: virus scanner not ready:', scanner.reason);
+		error(503, 'Uploads can’t be checked for viruses right now. Please try again later.');
+	}
+	const scanned = await scan(clamd, bytes);
+	if (!scanned.ok && scanned.infected) {
+		addStrike(getDb(), locals.user.id, 'severe', `upload flagged by ClamAV: ${scanned.signature}`);
+		return json(
+			{
+				ok: false,
+				code: 'infected',
+				message: `The virus scanner flagged this file (${scanned.signature}), so it was refused. Please scan your computer.`
+			},
+			{ status: 422 }
+		);
+	}
+	if (!scanned.ok) {
+		console.error('brush upload refused: scan failed:', scanned.reason);
+		error(503, 'Uploads can’t be checked for viruses right now. Please try again later.');
+	}
+
 	// fail closed: no converter, no upload
 	const bin = converterPath(BRUSH_CONVERT_BIN);
 	if (!bin) error(503, 'Brush files can’t be read right now. Please try again later.');
 	const converted = await convertUpload(bin, name, bytes, BRUSH_LIMITS[tier].brushesPerPack);
 	if (!converted.ok)
 		return json({ ok: false, code: 'unreadable', message: converted.message }, { status: 422 });
+	// the converter's output, checked again
+	const problem = checkPack(converted.pack.files, BRUSH_LIMITS[tier].brushesPerPack);
+	if (problem) {
+		console.error('brush upload refused: converted pack failed its check:', problem);
+		return json(
+			{
+				ok: false,
+				code: 'unreadable',
+				message: 'This file couldn’t be read safely, so it was refused.'
+			},
+			{ status: 422 }
+		);
+	}
 
 	try {
 		const id = await store.quarantineUpload(locals.user.id, name, bytes);
