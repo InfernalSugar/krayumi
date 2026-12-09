@@ -141,6 +141,8 @@ pub enum Wait {
     LinesColoured,
     /// a manga page of at least three panels
     Panels,
+    /// a steady-lines preset picked, then a stroke drawn
+    SteadyPreset,
     /// Fill all regions filled some areas
     Flatted,
     /// an area selected with the wand's Lines from reference
@@ -2220,6 +2222,13 @@ fn practice_around() -> Vec<Step> {
             "File › Start page; your project is the first tile.",
         ),
         task(
+            "Line art in one click",
+            "Pick the G nib, open the brush settings and click Line art under Steady preset, then ink a line that ends on another line.",
+            Wait::SteadyPreset,
+            "drawing.steady-presets",
+            "The gear on the pill at the canvas's top left › Steady preset › Line art.",
+        ),
+        task(
             "Pointed ends",
             "Set the brush's Taper in the Brushes tab, then draw a stroke: it starts and ends in a point.",
             Wait::Drew,
@@ -2332,6 +2341,7 @@ struct Snap {
     gamut_picks: u32,
     shade_picks: u32,
     lines_coloured: u32,
+    steady_picks: u32,
     flatted: u32,
     wand_line_picks: u32,
     tone_strokes: u32,
@@ -2368,6 +2378,7 @@ impl Snap {
             gamut_picks: s.gamut_picks,
             shade_picks: s.shade_picks,
             lines_coloured: s.lines_coloured,
+            steady_picks: s.steady_picks,
             flatted: s.flatted,
             wand_line_picks: s.wand_line_picks,
             tone_strokes: s.tone_strokes,
@@ -2535,6 +2546,9 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::ShadeTint => s.shade_picks > was.shade_picks,
         Wait::LinesColoured => s.lines_coloured > was.lines_coloured,
         Wait::Panels => s.page.as_ref().is_some_and(|p| p.panels.len() >= 3),
+        Wait::SteadyPreset => {
+            s.steady_picks > was.steady_picks && s.tooling.history_done > was.drawn
+        }
         Wait::Flatted => s.flatted > was.flatted,
         Wait::WandLines => s.wand_line_picks > was.wand_line_picks && s.tooling.selection.is_some(),
         Wait::Together => s.together.open,

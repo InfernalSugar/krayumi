@@ -54,6 +54,58 @@ keywords = [
 ]
 
 [[feature]]
+id = "drawing.steady-presets"
+title = "Steady-lines presets"
+area = "drawing"
+summary = "One click sets up the Brush for how you're drawing: Sketch follows the pen, Line art pulls the line steady, filters the tremor, snaps to lines close by and tapers both ends, and Lettering keeps letters steady with even ends. Each brush remembers its preset, and you can save your own."
+where = [
+  "brush:Save as a steady preset",
+]
+about = [
+  "A clean line needs several helpers at once: Steady lines (the line hangs on a string behind the pen, so wobbles never reach the paper), the motion filter (the hand's tremor evened out), Snap to ink (strokes start and end on a line close by, so lines meet) and a taper (pointed ends). A preset sets all four together.",
+  "Sketch: almost no steadying, no snapping and no taper, so the line follows the pen exactly. Line art: strong steadying, the motion filter, Snap to ink and 30 px tapers, for inking. Lettering: steady, with tiny tapers, so letters keep an even weight.",
+  "The brush keeps the preset you picked for it: pick Line art on the G nib and Sketch on a pencil, and switching between the two brushes switches the presets too.",
+  "Change any of the settings and the preset shows as Your own settings: Save as a steady preset keeps them as one of yours (My steady 1, 2…), offered under Yours. Forget takes one of yours away.",
+]
+how = [
+  "Pick the Brush and the brush you ink with, such as the G nib.",
+  "Open the brush settings: the gear on the pill at the canvas's top left.",
+  "Under Steady preset, click Line art.",
+  "Draw: the line comes out steady, tapered, and joined to a line close by.",
+]
+uses = [
+  "Inking over a rough with smooth, tapered lines, even with a mouse.",
+  "Switching between loose sketching and clean line art without changing four settings each time.",
+  "Lettering speech bubbles and titles.",
+]
+notes = [
+  "Steady lines trails the line behind the pen: on Line art, draw a little slower and let it catch up.",
+  "The taper belongs to the brush, like its size: the preset sets the brush you're painting with.",
+]
+tips = [
+  "With a mouse, Line art is the quickest way to clean lines: it adds the pointed ends a mouse can't press.",
+  "Save a preset for each kind of line you draw often, such as a heavier outline and a fine detail line.",
+]
+demo = "steady-presets"
+practice = "Pick Line art on the G nib and ink a line that meets another."
+related = [
+  "tool.brush",
+  "brush.taper",
+  "settings.pen-feel",
+]
+keywords = [
+  "stabilizer",
+  "stabiliser",
+  "smoothing",
+  "line art",
+  "inking",
+  "lettering",
+  "preset",
+  "taper",
+  "snap to ink",
+]
+
+[[feature]]
 id = "tool.eraser"
 title = "Eraser"
 area = "drawing"

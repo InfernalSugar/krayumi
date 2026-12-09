@@ -1363,6 +1363,8 @@ impl Engine {
         s.sync_tool_brush();
         // a manga page's panels undone: forgotten
         panels::prune(self, s);
+        // a brush's own steady-lines preset comes back with it
+        crate::shell::engine::brushes::steady::follow(s);
         // (the interface shows the project's colour depth: opened, new or changed)
         s.project.deep = self.files.doc.deep;
         // the undo steps kept, as Settings says; the history as the History panel lists it

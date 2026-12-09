@@ -337,6 +337,9 @@ pub struct Settings {
     pub brush_sizes: std::collections::BTreeMap<String, BrushSize>,
     /// each brush's taper: how long its strokes' pointed ends are (screen px, 0–200)
     pub brush_tapers: std::collections::BTreeMap<String, f32>,
+    /// your own steady-lines presets (S20-T07), and the preset each brush had last
+    pub steady_presets: Vec<crate::shell::engine::brushes::steady::Preset>,
+    pub brush_steady: std::collections::BTreeMap<String, String>,
     /// the brushes that glaze: a stroke keeps one even opacity where it crosses itself,
     /// instead of building up darker
     pub brush_glazes: std::collections::BTreeSet<String>,
@@ -532,6 +535,8 @@ impl Default for Settings {
             keys: crate::shell::shortcuts::defaults(),
             brush_sizes: Default::default(),
             brush_tapers: Default::default(),
+            steady_presets: Vec::new(),
+            brush_steady: Default::default(),
             brush_glazes: Default::default(),
             brush_sets: Vec::new(),
             tool_brushes: Default::default(),
@@ -929,6 +934,12 @@ impl Settings {
         self.motion_filter = self.motion_filter.clamp(0.0, 1.0);
         self.pressure_smoothing = self.pressure_smoothing.clamp(0.0, 1.0);
         self.mouse_taper = self.mouse_taper.clamp(0.0, 100.0);
+        self.steady_presets = std::mem::take(&mut self.steady_presets)
+            .into_iter()
+            .map(|p| p.fixed())
+            .filter(|p| !p.name.is_empty())
+            .take(crate::shell::engine::brushes::steady::MINE_MAX)
+            .collect();
         self.undo_steps = self.undo_steps.clamp(10, 500);
         self.layout = self.layout.clean();
         self.workspaces = WorkspaceDef::clean(&self.workspaces);

@@ -1370,7 +1370,13 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     let h = if fill {
         228.0 + 170.0 + 40.0 + 200.0 + 90.0 + if s.tooling.fill_ref != 0 { 40.0 } else { 0.0 }
     } else {
-        330.0 + if on_lines { 40.0 } else { 0.0 } + if s.tool == Tool::Brush { 80.0 } else { 0.0 }
+        330.0
+            + if on_lines { 40.0 } else { 0.0 }
+            + if s.tool == Tool::Brush {
+                80.0 + 200.0
+            } else {
+                0.0
+            }
     };
     // (as tall as what it holds, as the last pass measured it: nothing peeks out at its
     // foot; kept inside the window)
@@ -1565,6 +1571,77 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
                 .changed
             {
                 s.tooling.line_erase = LineErase::ALL[k];
+            }
+        }
+        // the Brush's steady-lines presets: one click sets Steady lines, the motion
+        // filter, Snap to ink and the taper; the brush keeps the one picked
+        if s.tool == Tool::Brush {
+            use crate::shell::engine::brushes::steady;
+            let now = steady::matching(s);
+            label(
+                f,
+                "Steady preset",
+                now.as_deref().unwrap_or("Your own settings"),
+            );
+            let own = steady::built_in();
+            let names: Vec<&str> = own.iter().map(|p| p.name.as_str()).collect();
+            let mut k = names
+                .iter()
+                .position(|n| Some(*n) == now.as_deref())
+                .unwrap_or(usize::MAX);
+            if f.tabs("canvas/settings/steady-preset", &names, &mut k)
+                .changed
+                && let Some(n) = names.get(k)
+            {
+                s.actions
+                    .push(Action::Other(format!("{}{n}", steady::PICK_OP)));
+            }
+            let mine: Vec<String> = s
+                .settings
+                .steady_presets
+                .iter()
+                .map(|p| p.name.clone())
+                .collect();
+            if !mine.is_empty() {
+                // yours: a click, the next one
+                let at = mine.iter().position(|n| Some(n) == now.as_ref());
+                let next = at.map_or(0, |i| (i + 1) % mine.len());
+                let shown = at.map_or("Yours ›".to_string(), |i| format!("Yours: {} ›", mine[i]));
+                if f.button(
+                    "canvas/settings/steady-mine",
+                    &shown,
+                    if at.is_some() {
+                        Kind::Primary
+                    } else {
+                        Kind::Secondary
+                    },
+                )
+                .clicked
+                {
+                    s.actions
+                        .push(Action::Other(format!("{}{}", steady::PICK_OP, mine[next])));
+                }
+                if let Some(i) = at
+                    && f.button(
+                        "canvas/settings/steady-forget",
+                        &format!("Forget {}", mine[i]),
+                        Kind::Ghost,
+                    )
+                    .clicked
+                {
+                    s.actions
+                        .push(Action::Other(format!("{}{}", steady::FORGET_OP, mine[i])));
+                }
+            }
+            if now.is_none()
+                && f.button(
+                    "canvas/settings/steady-save",
+                    "Save as a steady preset",
+                    Kind::Secondary,
+                )
+                .clicked
+            {
+                s.actions.push(Action::Other(steady::SAVE_OP.into()));
             }
         }
         let st = br::smoothing_of(s);

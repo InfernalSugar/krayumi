@@ -2804,6 +2804,9 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
                     3
                 ],
             })
+        Wait::SteadyPreset => {
+            s.steady_picks += 1;
+            s.tooling.history_done += 1;
         }
         Wait::Flatted => s.flatted += 1,
         Wait::WandLines => {

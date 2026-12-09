@@ -189,6 +189,8 @@ pub struct TextUi {
 /// settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolsUi {
+    /// the brush the steady-lines preset was last put in place for (`brushes::steady`)
+    pub steady_for: String,
     /// the selection's edge, as closed loops, and its bounding box (x0, y0, x1, y1)
     pub outline: Vec<Vec<(f32, f32)>>,
     pub selection: Option<[f32; 4]>,
@@ -396,6 +398,7 @@ pub struct ToolsUi {
 impl Default for ToolsUi {
     fn default() -> Self {
         ToolsUi {
+            steady_for: String::new(),
             outline: Vec::new(),
             stamp_view: Vec::new(),
             shape_handles: Vec::new(),
@@ -1457,6 +1460,7 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             text_commit(e, s);
             super::line_colour::run(e, s);
         }
+        n if n.starts_with("Steady preset") && super::brushes::steady::act(s, n) => {}
         "Fill all regions" => {
             xf_commit(e, s);
             colour::fill_all(e, s);
