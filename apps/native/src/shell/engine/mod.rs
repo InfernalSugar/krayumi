@@ -43,6 +43,7 @@ pub mod hose;
 pub mod impasto;
 pub mod import;
 pub mod ink;
+pub mod ink_over;
 #[cfg(test)]
 mod ink_tests;
 pub mod library;
@@ -1366,6 +1367,8 @@ impl Engine {
         panels::prune(self, s);
         // a brush's own steady-lines preset comes back with it
         crate::shell::engine::brushes::steady::follow(s);
+        // roughs no longer inked over (undone) forgotten
+        ink_over::prune(self, s);
         // (the interface shows the project's colour depth: opened, new or changed)
         s.project.deep = self.files.doc.deep;
         // the undo steps kept, as Settings says; the history as the History panel lists it

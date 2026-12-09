@@ -312,6 +312,8 @@ pub const PANEL_MENU_ITEMS: &[(&str, &[&str])] = &[
             "Thick paint (oils)",
             "New live copy",
             "Motion keys…",
+            "Ink over the rough",
+            "Put the rough back",
             "New line layer",
             "Manga panels…",
             "Add shadow layer",

@@ -143,6 +143,8 @@ pub enum Wait {
     Panels,
     /// a steady-lines preset picked, then a stroke drawn
     SteadyPreset,
+    /// Ink over the rough used, a stroke inked, and the rough put back
+    InkedOver,
     /// Fill all regions filled some areas
     Flatted,
     /// an area selected with the wand's Lines from reference
@@ -1409,6 +1411,13 @@ fn practice_layers() -> Vec<Step> {
             "Right-click a layer in the Layer tab › Manga panels… › Make a page, then drag across the canvas.",
         ),
         task(
+            "Ink over a rough",
+            "Draw a rough, use Ink over the rough on its layer, ink a line over it, then Put the rough back.",
+            Wait::InkedOver,
+            "layers.ink-over",
+            "Right-click the rough's layer in the Layer tab › Ink over the rough.",
+        ),
+        task(
             "Focus lines",
             "Add focus lines, then drag the handles on the canvas to move them onto your subject.",
             Wait::SpeedLines,
@@ -2342,6 +2351,7 @@ struct Snap {
     shade_picks: u32,
     lines_coloured: u32,
     steady_picks: u32,
+    inked_over: u32,
     flatted: u32,
     wand_line_picks: u32,
     tone_strokes: u32,
@@ -2379,6 +2389,7 @@ impl Snap {
             shade_picks: s.shade_picks,
             lines_coloured: s.lines_coloured,
             steady_picks: s.steady_picks,
+            inked_over: s.inked_over,
             flatted: s.flatted,
             wand_line_picks: s.wand_line_picks,
             tone_strokes: s.tone_strokes,
@@ -2546,6 +2557,11 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::ShadeTint => s.shade_picks > was.shade_picks,
         Wait::LinesColoured => s.lines_coloured > was.lines_coloured,
         Wait::Panels => s.page.as_ref().is_some_and(|p| p.panels.len() >= 3),
+        Wait::InkedOver => {
+            s.inked_over > was.inked_over
+                && s.ink_overs.is_empty()
+                && s.tooling.history_done > was.drawn + 1
+        }
         Wait::SteadyPreset => {
             s.steady_picks > was.steady_picks && s.tooling.history_done > was.drawn
         }

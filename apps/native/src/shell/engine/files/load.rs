@@ -571,6 +571,10 @@ pub fn open_bytes(
         |f| painter_of.get(&f).copied(),
         |id| groups.get(&id).copied().unwrap_or(0),
     );
+    // roughs being inked over (by the painter's ids)
+    s.ink_overs = crate::shell::engine::ink_over::from_json(m.extra.get("inkOver"), |f| {
+        painter_of.get(&f).copied()
+    });
     // thick-paint layers (by the painter's ids); their paint is dry when opened
     (s.thick, s.thick_light) =
         crate::shell::engine::impasto::from_json(m.extra.get("thickPaint"), |f| {

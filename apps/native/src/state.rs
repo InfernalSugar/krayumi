@@ -389,6 +389,10 @@ pub struct State {
     /// a manga page's panels (`engine::panels`), and the Manga panels window
     pub page: Option<crate::shell::engine::panels::Page>,
     pub panels_ui: crate::shell::engine::panels::PanelsUi,
+    /// roughs being inked over, as they were (`engine::ink_over`), and how often Ink over
+    /// the rough was used (for practice)
+    pub ink_overs: Vec<crate::shell::engine::ink_over::InkOver>,
+    pub inked_over: u32,
     pub thick_light: crate::shell::engine::impasto::Light,
     /// the helpers' drawings for the layer's drawings (`impasto::follow`)
     pub thick_drawings: crate::shell::engine::impasto::Drawings,
@@ -775,6 +779,8 @@ impl State {
             thick: Vec::new(),
             page: None,
             panels_ui: Default::default(),
+            ink_overs: Vec::new(),
+            inked_over: 0,
             thick_light: Default::default(),
             thick_drawings: Default::default(),
             pixel_slots: Vec::new(),

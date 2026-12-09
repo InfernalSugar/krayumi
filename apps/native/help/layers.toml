@@ -351,6 +351,55 @@ keywords = [
 ]
 
 [[feature]]
+id = "layers.ink-over"
+title = "Ink over the rough"
+area = "layers"
+summary = "One click sets up a rough for inking: the rough turns faint, blue and locked, a line layer comes above it in the Clean-up stage, and the Brush picks the Clean-up pen with the Line art steady preset. Put the rough back undoes the set-up and keeps your ink."
+where = [
+  "layer:Ink over the rough",
+  "layer:Put the rough back",
+]
+about = [
+  "Inking a rough by hand takes six steps: lower the rough's opacity, tint it, lock it, add a layer for the ink, set its stage, and pick a pen with the right settings. Ink over the rough does all of them at once, as one undo step.",
+  "The rough shows at 35% in blue, like a non-photo blue pencil, so your black ink stands out against it. The blue is a colour overlay in the layer's style: its paint never changes. It's locked, so a stroke can't land on it by mistake.",
+  "The ink goes on a new line layer right above the rough, named after it and set to the Clean-up stage, so every stroke stays editable. The Brush picks the Clean-up pen with the Line art steady preset: steady, tapered, and snapping to the lines it meets.",
+  "Put the rough back (on the rough or its ink) gives the rough its opacity, colour, lock and stage as they were. The ink stays. Turning it off works after the project is closed and opened again too.",
+]
+how = [
+  "Draw a rough on a layer.",
+  "Right-click the rough's layer in the Layer tab › Ink over the rough.",
+  "Ink over it on the new Ink layer.",
+  "When you're done, right-click the rough (or the ink) › Put the rough back, or hide the rough.",
+]
+uses = [
+  "Cleaning up a sketch into line art.",
+  "Inking a scanned pencil drawing placed on a layer.",
+]
+notes = [
+  "Undo straight after takes back the whole set-up in one step.",
+  "Line layers, text, fills and adjustment layers aren't roughs, so the menu doesn't offer it there.",
+]
+tips = [
+  "Turn the rough's opacity down further in the Layer tab if it distracts you while inking.",
+  "Ink the main outlines first, then the details, then hide the rough to check what's missing.",
+]
+demo = "ink-over"
+practice = "Ink over a rough, then put the rough back."
+related = [
+  "layers.line",
+  "drawing.steady-presets",
+  "anim.stages",
+]
+keywords = [
+  "inking",
+  "clean up",
+  "rough",
+  "trace",
+  "blue pencil",
+  "line art",
+]
+
+[[feature]]
 id = "layers.line"
 title = "Line layers"
 area = "layers"

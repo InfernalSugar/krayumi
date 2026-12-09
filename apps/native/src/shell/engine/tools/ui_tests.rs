@@ -2805,6 +2805,10 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
                 ],
             })
         }
+        Wait::InkedOver => {
+            s.inked_over += 1;
+            s.tooling.history_done += 2;
+        }
         Wait::SteadyPreset => {
             s.steady_picks += 1;
             s.tooling.history_done += 1;
