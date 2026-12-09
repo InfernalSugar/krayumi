@@ -1925,6 +1925,51 @@ fn animation_project(
     Ok(out.into_inner())
 }
 
+/// The app's text (its JSON) as a PSD's type layer reads it: each run's whole look, the
+/// first from letter 0. None for a text turned (it goes as its pixels) or unreadable.
+pub fn text_for_psd(json: &str) -> Option<krayumi_export::psd_text::ReadText> {
+    use krayumi_export::psd_text::{ReadRun, ReadText};
+    let s = super::tools::text::parse_text(json)?;
+    if s.rotate.rem_euclid(360.0).abs() > 0.01 || s.text.trim().is_empty() {
+        return None;
+    }
+    let rgb = |c: &str| {
+        let n = u32::from_str_radix(c.trim_start_matches('#'), 16).unwrap_or(0);
+        [16u32, 8, 0].map(|k| ((n >> k) & 255) as f32 / 255.0)
+    };
+    let n = s.text.chars().count();
+    let mut cuts: Vec<usize> = std::iter::once(0)
+        .chain(s.runs.iter().map(|r| r.from).filter(|&f| f > 0 && f < n))
+        .collect();
+    cuts.sort_unstable();
+    cuts.dedup();
+    let runs = cuts
+        .into_iter()
+        .map(|from| {
+            let l = s.look_at(from);
+            ReadRun {
+                from,
+                size: l.size,
+                color: rgb(&l.color),
+                font: l.font,
+                bold: l.bold,
+                italic: l.italic,
+                underline: l.underline,
+            }
+        })
+        .collect();
+    Some(ReadText {
+        text: s.text.clone(),
+        runs,
+        align: s.align.clone(),
+        line_height: s.line_height,
+        letter_spacing: s.letter_spacing,
+        x: s.x,
+        y: s.y,
+        width: s.width,
+    })
+}
+
 /// A text layer read from another app's file as the app's own text (its JSON): the first
 /// run's look the text's, the others as styled runs.
 pub fn text_of(t: &krayumi_export::psd_text::ReadText) -> String {

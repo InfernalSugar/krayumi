@@ -441,7 +441,7 @@ where = [
   "window:Export",
 ]
 about = [
-  "Export makes files to share or print, without changing the project. For pictures: PNG (lossless, with transparency), JPEG and WebP (smaller files), TIFF, PDF, and PSD (with layers, for Photoshop and other apps). For animation: GIF, APNG, MP4, WebM and ProRes; the video formats need FFmpeg.",
+  "Export makes files to share or print, without changing the project. For pictures: PNG (lossless, with transparency), JPEG and WebP (smaller files), TIFF, PDF, and PSD (with layers, for Photoshop and other apps; text layers stay editable text). For animation: GIF, APNG, MP4, WebM and ProRes; the video formats need FFmpeg.",
   "You choose what to export: this frame, the cut, the loop, the scene or everything; which layers or stages show; the size and the frame rate. For print makes a CMYK TIFF or PDF for printing. Every export is labelled with the project's colour space so it shows correctly elsewhere.",
 ]
 how = [

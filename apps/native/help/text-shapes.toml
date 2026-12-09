@@ -5,7 +5,7 @@
 id = "text.styles"
 title = "Styled text: mixed sizes and colours"
 area = "text-shapes"
-summary = "One text layer with words in different sizes, colours, fonts, bold, italic or underlined; an outline round the letters; justified lines. Text in Photoshop and Procreate files opens editable, styles and all."
+summary = "One text layer with words in different sizes, colours, fonts, bold, italic or underlined; an outline round the letters; justified lines. Text in Photoshop and Procreate files opens editable, styles and all, and goes back into a PSD as Photoshop text."
 where = [
   "tool:Text",
 ]
@@ -13,6 +13,7 @@ about = [
   "Text settings has Whole text and From here on while you type. From here on, a change of size, font, bold, italic, underline or colour goes to what you type next: type a heading, switch to a smaller size, and go on with the rest in one layer. Whole text changes all of it.",
   "Underline draws a line under the letters; Outline draws a ring round them in its own colour (pick a colour, then Outline in the colour picked); Justify spreads each wrapped line to the box's width.",
   "Photoshop text layers (PSD) and Procreate text layers open as text you can go on editing, with each part's size, colour, font and underline as it was. Text that's turned or slanted stays a picture.",
+  "Exported as a PSD, a text layer goes as Photoshop text: its words, each part's size, colour, font, bold, italic and underline, the alignment, line spacing and letter spacing, so it can be edited there. Turned text goes as its picture.",
 ]
 how = [
   "Pick the Text tool, click the canvas and type.",
