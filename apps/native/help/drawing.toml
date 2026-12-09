@@ -59,6 +59,7 @@ title = "Steady-lines presets"
 area = "drawing"
 summary = "One click sets up the Brush for how you're drawing: Sketch follows the pen, Line art pulls the line steady, filters the tremor, snaps to lines close by and tapers both ends, and Lettering keeps letters steady with even ends. Each brush remembers its preset, and you can save your own."
 where = [
+  "tool:Brush",
   "brush:Save as a steady preset",
 ]
 about = [
