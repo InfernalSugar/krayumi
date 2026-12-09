@@ -19,7 +19,23 @@ use super::Engine;
 use crate::state::State;
 
 /// The panel's kinds, as the current app's tabs.
-pub const KINDS: [&str; 5] = ["Colour", "Curves", "Levels", "Gradient map", "Filters"];
+pub const KINDS: [&str; 6] = [
+    "Colour",
+    "Curves",
+    "Levels",
+    "Gradient map",
+    "Colour balance",
+    "Filters",
+];
+/// The kinds an adjustment layer can be (all but the filters, which change the pixels).
+pub const LAYER_KINDS: usize = 5;
+/// The colour balance kind, and the filters' (of [`KINDS`]).
+pub const BALANCE: usize = 4;
+pub const FILTER_KIND: usize = 5;
+/// Colour balance's ranges, and its sliders (from, to).
+pub const BALANCE_RANGES: [&str; 3] = ["Shadows", "Midtones", "Highlights"];
+pub const BALANCE_SLIDERS: [(&str, &str); 3] =
+    [("Cyan", "Red"), ("Magenta", "Green"), ("Yellow", "Blue")];
 /// The filters (id, name), as the current app's `FILTERS`, in the order of [`FILTER_GROUPS`].
 pub const FILTERS: [(&str, &str); 31] = [
     ("gaussian", "Gaussian blur"),
@@ -360,6 +376,11 @@ pub struct AdjustUi {
     pub levels: [f32; 5],
     /// a gradient map (of [`MAPS`]), or none
     pub map: Option<usize>,
+    /// colour balance: shadows, midtones, highlights, each towards red, green, blue (−1…1);
+    /// the range being changed; whether the lightness is kept
+    pub balance: [[f32; 3]; 3],
+    pub balance_range: usize,
+    pub keep_light: bool,
     /// a filter (of [`FILTERS`]) and its settings
     pub filter: usize,
     pub fa: [f32; 4],
@@ -391,6 +412,9 @@ impl Default for AdjustUi {
             channel: 0,
             levels: [0.0, 1.0, 1.0, 0.0, 1.0],
             map: None,
+            balance: [[0.0; 3]; 3],
+            balance_range: 1,
+            keep_light: true,
             filter: 0,
             fa: filter_info(FILTERS[0].0).1,
             mono: false,
@@ -413,7 +437,7 @@ enum Work {
 impl AdjustUi {
     /// The engine's work for these settings (the colour picked: for Recolour).
     fn work(&self, colour: [f32; 4]) -> Work {
-        if self.kind == 4 {
+        if self.kind == FILTER_KIND {
             let kind = FILTERS[self.filter.min(FILTERS.len() - 1)].0;
             if let Some(f) = Filter::from_parts(kind, self.fa, self.mono, self.seed) {
                 return Work::Filter(f);
@@ -449,6 +473,15 @@ impl AdjustUi {
             let [ib, iw, g, ob, ow] = self.levels;
             spec["levels"] =
                 json!({"inBlack": ib, "inWhite": iw, "gamma": g, "outBlack": ob, "outWhite": ow});
+        }
+        if self.kind == BALANCE {
+            let [sh, mid, hi] = self.balance;
+            spec["balance"] = json!({
+                "shadows": sh,
+                "midtones": mid,
+                "highlights": hi,
+                "keepLight": self.keep_light,
+            });
         }
         if self.kind == 3
             && let Some(m) = self.map.and_then(|i| MAPS.get(i))
@@ -506,6 +539,11 @@ impl AdjustUi {
                 n("outWhite", 1.0),
             ];
         }
+        if let Some((b, keep)) = v.get("balance").and_then(super::files::spec::balance_of) {
+            ui.kind = BALANCE;
+            ui.balance = [b.shadows, b.midtones, b.highlights];
+            ui.keep_light = keep;
+        }
         if let Some(m) = v.get("map").and_then(serde_json::Value::as_array) {
             ui.kind = 3;
             let stops: Vec<(f32, String)> = m
@@ -557,7 +595,7 @@ pub fn drag(e: &mut Engine, s: &mut State, phase: super::Phase, x: f32) -> bool 
         e.adjusting.drag = None;
         return false;
     };
-    if ui.kind != 4 || ui.layer.is_some() {
+    if ui.kind != FILTER_KIND || ui.layer.is_some() {
         return false;
     }
     if phase == super::Phase::Down {

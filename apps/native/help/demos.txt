@@ -353,6 +353,29 @@ act Adjust: apply
 wait 700
 end
 
+demo colour-balance
+tool Brush
+size 40
+colour #3A3A44
+line 300 40,60 320,60
+colour #8C8C96
+line 300 40,120 320,120
+colour #E6E6EE
+line 300 40,180 320,180
+wait 300
+say Colour balance: warm the shadows, cool the highlights
+act Adjust the layer
+adjust kind 4
+adjust balance-range 0
+adjust balance 0.5
+wait 600
+adjust balance-range 2
+adjust balance-blue 0.5
+wait 700
+act Adjust: apply
+wait 700
+end
+
 # ---- selections ----
 
 demo lasso-select

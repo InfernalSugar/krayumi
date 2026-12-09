@@ -73,7 +73,8 @@ pub struct GpuLayer {
 
 /// An adjustment layer's change, as the brush engine's `adjust::colour_op` does it: hue
 /// (degrees), saturation, brightness, contrast, a colour everything takes, curves / levels
-/// (a 0–255 table a channel) and a gradient map (256 colours, dark to light).
+/// (a 0–255 table a channel), a gradient map (256 colours, dark to light) and colour
+/// balance (a table a channel, and whether the lightness is kept).
 #[derive(Debug, Clone, PartialEq)]
 pub struct GpuAdjust {
     pub hue: f32,
@@ -83,11 +84,13 @@ pub struct GpuAdjust {
     pub recolour: Option<[f32; 3]>,
     pub tone: Option<[[u8; 256]; 3]>,
     pub map: Option<[[u8; 3]; 256]>,
+    pub balance: Option<([[u8; 256]; 3], bool)>,
 }
 
 /// One adjustment's words in the frame's description (see `shaders/layers.wgsl`): the
-/// numbers, its flags, the colour, then the tables packed four bytes a word.
-const ADJUST_WORDS: usize = 8 + 192 + 192;
+/// numbers, its flags, the colour, then the tables packed four bytes a word (curves /
+/// levels, the gradient map, colour balance); `layers.wgsl` steps by this many.
+const ADJUST_WORDS: usize = 8 + 192 + 192 + 192;
 
 impl GpuAdjust {
     fn write(&self, out: &mut [u32]) {
@@ -97,7 +100,9 @@ impl GpuAdjust {
         out[3] = self.contrast.to_bits();
         out[4] = self.recolour.is_some() as u32
             | (self.tone.is_some() as u32) << 1
-            | (self.map.is_some() as u32) << 2;
+            | (self.map.is_some() as u32) << 2
+            | (self.balance.is_some() as u32) << 3
+            | (self.balance.is_some_and(|b| b.1) as u32) << 4;
         let rc = self.recolour.unwrap_or_default();
         for k in 0..3 {
             out[5 + k] = rc[k].to_bits();
@@ -116,6 +121,9 @@ impl GpuAdjust {
         }
         if let Some(m) = &self.map {
             pack(8 + 192, &mut m.iter().flatten().copied());
+        }
+        if let Some((b, _)) = &self.balance {
+            pack(8 + 384, &mut b.iter().flatten().copied());
         }
     }
 }

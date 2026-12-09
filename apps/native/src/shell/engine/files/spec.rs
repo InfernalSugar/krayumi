@@ -246,8 +246,35 @@ pub fn colour_adjust(spec: &str) -> ColourAdjust {
         contrast: num("contrast"),
         tone: tone_tables(curves, levels),
         map: v.get("map").and_then(map_table),
+        balance: v.get("balance").and_then(balance_of).and_then(|(b, keep)| {
+            (!b.is_none()).then(|| (brush::adjust::balance_tables(&b), keep))
+        }),
         ..Default::default()
     }
+}
+
+/// Colour balance's settings in an AdjustSpec (`{"shadows": [r, g, b], "midtones": …,
+/// "highlights": …, "keepLight": true}`, each −1…1, kept in range) and whether the
+/// lightness is kept (yes unless it says not).
+pub fn balance_of(v: &Value) -> Option<(brush::adjust::Balance, bool)> {
+    let o = v.as_object()?;
+    let three = |k: &str| -> [f32; 3] {
+        let a = o.get(k).and_then(Value::as_array);
+        std::array::from_fn(|i| {
+            a.and_then(|a| a.get(i))
+                .and_then(Value::as_f64)
+                .filter(|x| x.is_finite())
+                .map_or(0.0, |x| x.clamp(-1.0, 1.0) as f32)
+        })
+    };
+    Some((
+        brush::adjust::Balance {
+            shadows: three("shadows"),
+            midtones: three("midtones"),
+            highlights: three("highlights"),
+        },
+        o.get("keepLight").and_then(Value::as_bool).unwrap_or(true),
+    ))
 }
 
 /// A layer style from the file (`readStyle`, every field checked and kept in range, then

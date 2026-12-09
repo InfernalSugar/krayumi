@@ -22,6 +22,7 @@ fn layer(name: &str, blend: &str, opacity: f64, visible: bool, clip: bool) -> Ps
         blend: blend.into(),
         visible,
         clip,
+        info: Vec::new(),
     }
 }
 

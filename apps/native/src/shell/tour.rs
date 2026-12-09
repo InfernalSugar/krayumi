@@ -61,6 +61,8 @@ pub enum Wait {
     HelpOpen,
     /// the Adjust panel open
     Adjust,
+    /// Adjust open on Colour balance, with a range moved
+    Balance,
     /// the navigator open and the view moved with it
     Navigator,
     /// the canvas split in two (View › New view)
@@ -1793,6 +1795,13 @@ fn practice_colour() -> Vec<Step> {
             "Ctrl+U opens it beside the canvas; Apply keeps the change.",
         ),
         task(
+            "Warm and cool",
+            "Open Adjust (Ctrl+U), pick Colour balance, and warm the shadows towards red.",
+            Wait::Balance,
+            "colour.balance",
+            "Colour balance is a tab in Adjust; Shadows, then drag Cyan – Red to the right.",
+        ),
+        task(
             "A colour behind",
             "Add a fill layer as a background colour.",
             Wait::FillLayer,
@@ -2318,6 +2327,10 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Guide => s.guide.on,
         Wait::HelpOpen => s.help.open,
         Wait::Adjust => s.adjust.is_some(),
+        Wait::Balance => s.adjust.as_ref().is_some_and(|a| {
+            a.kind == crate::shell::engine::adjust::BALANCE
+                && a.balance.iter().flatten().any(|v| *v != 0.0)
+        }),
         Wait::Navigator => s.settings.navigator && s.nav_moves != was.nav,
         Wait::TwoViews => s.split.is_some(),
         Wait::Tabs => s.tabs.names.len() >= 2,

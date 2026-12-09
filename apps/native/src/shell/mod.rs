@@ -360,9 +360,9 @@ pub fn screen_state(name: &str) -> Option<State> {
             s
         }
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
-        | "update" | "adjust" | "palettes" | "colour-flow" | "guides" | "text" | "film"
-        | "lipsync" | "beats" | "coach" | "redraw" | "line-weight" | "library" | "replay"
-        | "games" => {
+        | "update" | "adjust" | "adjust-balance" | "palettes" | "colour-flow" | "guides"
+        | "text" | "film" | "lipsync" | "beats" | "coach" | "redraw" | "line-weight"
+        | "library" | "replay" | "games" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -607,6 +607,17 @@ pub fn screen_state(name: &str) -> Option<State> {
                 ],
                 ..Default::default()
             });
+        }
+        // Colour balance: the shadows warmed
+        "adjust-balance" => {
+            let mut a = crate::shell::engine::adjust::AdjustUi {
+                kind: crate::shell::engine::adjust::BALANCE,
+                balance_range: 0,
+                ..Default::default()
+            };
+            a.balance[0] = [0.35, 0.0, -0.25];
+            a.balance[2] = [-0.2, 0.0, 0.3];
+            s.adjust = Some(a);
         }
         // the start-up logo, its animation done
         "splash" => {

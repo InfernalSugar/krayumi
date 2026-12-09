@@ -1528,3 +1528,51 @@ fn exports_say_the_print_resolution() {
     assert!((dpi - 350.0).abs() < 0.5, "{dpi}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+/// S18-T48: a Colour Balance adjustment layer goes out as Photoshop's own (`blnc`, its
+/// nine settings and Keep lightness) and comes back in as one, the same.
+#[test]
+fn colour_balance_layers_go_through_photoshop_files() {
+    let (mut e, mut s) = demo();
+    let spec = serde_json::json!({
+        "hue": 0.0, "saturation": 0.0, "brightness": 0.0, "contrast": 0.0,
+        "balance": {
+            "shadows": [0.35, -0.1, -1.0],
+            "midtones": [0.0, 0.2, 0.0],
+            "highlights": [-0.4, 0.0, 1.0],
+            "keepLight": false,
+        },
+    })
+    .to_string();
+    let a = crate::shell::engine::files::spec::colour_adjust(&spec);
+    assert!(a.balance.is_some());
+    let id = e.painter.add_adjustment_layer("Warm shadows", a, &spec);
+    assert!(id != 0);
+    let d = tmp("balance");
+    s.export.format = Format::Psd;
+    start(&mut e, &mut s, d.join("b.psd"));
+    let t = Instant::now();
+    while !matches!(s.export.status, Status::Done(_) | Status::Failed(_))
+        && t.elapsed() < Duration::from_secs(60)
+    {
+        e.tick(&mut s, Instant::now());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(s.export.status, Status::Done(d.join("b.psd")));
+    let r = krayumi_export::psd_read::read_psd(&std::fs::read(d.join("b.psd")).unwrap()).unwrap();
+    let l = r
+        .layers
+        .iter()
+        .find(|l| l.name == "Warm shadows")
+        .expect("the Colour Balance layer");
+    let back = l.adjust.as_ref().expect("read as an adjustment");
+    let (b, keep) =
+        crate::shell::engine::files::spec::balance_of(back.get("balance").unwrap()).unwrap();
+    assert_eq!(b.shadows, [0.35, -0.1, -1.0]);
+    assert_eq!(b.midtones, [0.0, 0.2, 0.0]);
+    assert_eq!(b.highlights, [-0.4, 0.0, 1.0]);
+    assert!(!keep);
+    assert!(l.visible);
+    assert!(l.rgba.iter().all(|v| *v == 0), "no pixels of its own");
+    let _ = std::fs::remove_dir_all(d);
+}

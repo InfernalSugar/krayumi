@@ -331,6 +331,11 @@ fn adjustment_layers_match_the_cpu() {
     let (mut e, mut s) = engine();
     let curve: [u8; 256] = std::array::from_fn(|i| ((i as f32 / 255.0).powf(0.6) * 255.0) as u8);
     let map: [[u8; 3]; 256] = std::array::from_fn(|i| [i as u8, (255 - i) as u8, (i / 2) as u8]);
+    let warm_cool = brush::adjust::Balance {
+        shadows: [0.5, 0.1, -0.5],
+        midtones: [0.0, -0.3, 0.2],
+        highlights: [-0.5, 0.0, 0.6],
+    };
     let cases = [
         (
             "hue and saturation",
@@ -366,6 +371,20 @@ fn adjustment_layers_match_the_cpu() {
             "a gradient map",
             ColourAdjust {
                 map: Some(map),
+                ..Default::default()
+            },
+        ),
+        (
+            "colour balance",
+            ColourAdjust {
+                balance: Some((brush::adjust::balance_tables(&warm_cool), false)),
+                ..Default::default()
+            },
+        ),
+        (
+            "colour balance keeping the lightness",
+            ColourAdjust {
+                balance: Some((brush::adjust::balance_tables(&warm_cool), true)),
                 ..Default::default()
             },
         ),

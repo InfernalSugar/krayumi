@@ -1596,7 +1596,7 @@ fn adjust_previews_off_the_thread_applies_and_cancels() {
     other(&mut e, &mut s, OPEN);
     {
         let ui = s.adjust.as_mut().unwrap();
-        ui.kind = 4;
+        ui.kind = crate::shell::engine::adjust::FILTER_KIND;
         ui.filter = super::super::adjust::FILTERS
             .iter()
             .position(|(id, _)| *id == "motion")
@@ -2582,7 +2582,7 @@ fn a_drag_on_the_canvas_sets_the_filter() {
     other(&mut e, &mut s, OPEN);
     {
         let ui = s.adjust.as_mut().unwrap();
-        ui.kind = 4;
+        ui.kind = crate::shell::engine::adjust::FILTER_KIND;
         ui.filter = FILTERS.iter().position(|(k, _)| *k == "gaussian").unwrap();
         ui.fa = [8.0, 0.0, 0.0, 0.0];
     }

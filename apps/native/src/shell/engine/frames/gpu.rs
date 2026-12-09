@@ -650,6 +650,7 @@ fn compose(
                     recolour: a.recolour,
                     tone: a.tone,
                     map: a.map,
+                    balance: a.balance,
                 });
                 adjusts.len() as u32 - 1
             })

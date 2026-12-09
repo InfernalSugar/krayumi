@@ -2641,6 +2641,14 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         Wait::Guide => crate::shell::guide::toggle(s),
         Wait::HelpOpen => s.help.open = true,
         Wait::Adjust => s.adjust = Some(Default::default()),
+        Wait::Balance => {
+            let mut a = crate::shell::engine::adjust::AdjustUi {
+                kind: crate::shell::engine::adjust::BALANCE,
+                ..Default::default()
+            };
+            a.balance[0][0] = 0.3;
+            s.adjust = Some(a);
+        }
         Wait::TwoViews => crate::shell::views_ui::toggle(s),
         Wait::Replied => {
             let n = crate::shell::notes_ui::new_note(s, "Hi", 0, None, false);

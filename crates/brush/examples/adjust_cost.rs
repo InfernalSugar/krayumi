@@ -27,6 +27,7 @@ fn main() {
         recolour: None,
         tone: None,
         map: None,
+        balance: None,
     };
     type Case = (&'static str, Box<dyn Fn(&mut Painter)>);
     let cases: Vec<Case> = vec![

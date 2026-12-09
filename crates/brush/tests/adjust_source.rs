@@ -26,6 +26,7 @@ fn a_preview_from_another_thread_is_the_painters_own() {
         recolour: None,
         tone: None,
         map: None,
+        balance: None,
     };
     let f = Filter::MotionBlur {
         angle: 30.0,
