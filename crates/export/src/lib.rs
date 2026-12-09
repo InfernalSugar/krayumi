@@ -25,7 +25,9 @@ pub use colour::Space;
 
 pub mod descriptor;
 pub mod effects;
+pub mod gif_read;
 pub mod kra_read;
+pub mod pdf_read;
 pub mod procreate_read;
 pub mod procreate_write;
 pub mod profile;

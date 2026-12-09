@@ -43,6 +43,15 @@ if usd:
     for f in ["NOTICE.txt", "LICENSE"]:
         for line in (pathlib.Path(usd[-1]) / f).read_text(encoding="utf-8").splitlines():
             lines.extend(textwrap.wrap(line.rstrip(), 96) or [""])
+# the stand-in fonts PDFs without their own fonts are drawn with (Foxit's, from PDFium, in the
+# crate hayro-font: BSD-3-Clause)
+foxit = sorted(glob.glob(os.path.expanduser(os.environ.get("CARGO_HOME", "~/.cargo")) + "/registry/src/*/hayro-font-*/assets/LICENSE_FOXIT"))
+if foxit:
+    lines += ["", "## The Foxit fonts, in the crate hayro-font (BSD-3-Clause)", ""]
+    for line in pathlib.Path(foxit[-1]).read_text(encoding="utf-8").splitlines():
+        line = line.rstrip()
+        line = line[3:] if line.startswith("// ") else line.lstrip("/")
+        lines.extend(textwrap.wrap(line, 96) or [""])
 # source code ported into the app's own files (its notice kept there too)
 lines += ["", "## Code ported from ProCraft (MIT OR Apache-2.0)", "",
     "QuickShape's fitting (apps/native/src/shell/engine/quickshape.rs and shape_curves.rs),",

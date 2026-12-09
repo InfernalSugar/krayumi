@@ -58,6 +58,7 @@ pub mod paint3d;
 pub mod past;
 #[cfg(test)]
 mod past_tests;
+pub mod pdf_in;
 pub mod pixel_art;
 pub mod quickshape;
 pub mod redraw;
@@ -576,6 +577,8 @@ pub struct Engine {
     pub beats: beats::BeatsJob,
     /// frames coming in (an image sequence, a video's)
     pub importing: import::Importing,
+    /// a PDF page being drawn (File › Import… of a PDF)
+    pub pdf_in: pdf_in::PdfIn,
     /// every stroke painted here (the stroke log)
     pub strokelog: strokelog::StrokeLog,
     /// a sketchbook's own picture and view (None: an ordinary project)
@@ -761,6 +764,7 @@ impl Engine {
             replay: None,
             beats: Default::default(),
             importing: Default::default(),
+            pdf_in: Default::default(),
             strokelog: Default::default(),
             sketch: None,
             check: Default::default(),
@@ -1235,6 +1239,12 @@ impl Engine {
             return replay::apply(self, s, n);
         }
         if let Action::Other(n) = a
+            && n.starts_with("PDF: ")
+            && pdf_in::apply(self, s, n)
+        {
+            return true;
+        }
+        if let Action::Other(n) = a
             && (n == game_export::OPEN || n.starts_with("Game export: "))
         {
             return game_export::apply(self, s, n);
@@ -1427,6 +1437,7 @@ impl Engine {
             | krayumi_probe::measure("tick.bones.tick", || bones::tick(self, s))
             | krayumi_probe::measure("tick.beats.tick", || beats::tick(self, s))
             | krayumi_probe::measure("tick.import.tick", || import::tick(self, s))
+            | krayumi_probe::measure("tick.pdf_in.tick", || pdf_in::tick(self, s))
             | krayumi_probe::measure("tick.film.tick", || film::tick(self, s))
             | krayumi_probe::measure("tick.player_ui.tick", || {
                 crate::shell::player_ui::tick(self, s)
@@ -1488,6 +1499,7 @@ impl Engine {
             replay::next_tick_at(self, s),
             beats::next_tick_at(self),
             import::next_tick_at(self),
+            pdf_in::next_tick_at(self),
             film::next_tick_at(self),
             timelapse::next_tick_at(self),
             // (the AI being asked: looked at every 200 ms)

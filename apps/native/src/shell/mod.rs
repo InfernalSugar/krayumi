@@ -65,6 +65,7 @@ pub mod palette_files;
 pub mod palettes;
 pub mod panel;
 pub mod path_preview;
+pub mod pdf_ui;
 pub mod pentest_ui;
 pub mod player_ui;
 pub mod redraw_ui;
@@ -324,6 +325,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     export_ui::build(f, s);
     lipsync_ui::build(f, win, s);
     game_ui::build(f, win, s);
+    pdf_ui::build(f, win, s);
     redraw_ui::build(f, win, s);
     beats_ui::build(f, win, s);
     film_ui::build(f, win, s);
@@ -365,9 +367,9 @@ pub fn screen_state(name: &str) -> Option<State> {
             s
         }
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
-        | "update" | "adjust" | "adjust-balance" | "palettes" | "colour-flow" | "guides"
-        | "guides-settings" | "text" | "film" | "lipsync" | "beats" | "coach" | "redraw"
-        | "line-weight" | "library" | "replay" | "games" => {
+        | "update" | "pdf" | "adjust" | "adjust-balance" | "palettes" | "colour-flow"
+        | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats" | "coach"
+        | "redraw" | "line-weight" | "library" | "replay" | "games" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -635,6 +637,17 @@ pub fn screen_state(name: &str) -> Option<State> {
             a.balance[0] = [0.35, 0.0, -0.25];
             a.balance[2] = [-0.2, 0.0, 0.3];
             s.adjust = Some(a);
+        }
+        // a PDF's page picker: a 12-page A4 document, page 4
+        "pdf" => {
+            s.pdf = Some(crate::shell::engine::pdf_in::PdfUi {
+                path: "zine.pdf".into(),
+                name: "Zine".into(),
+                sizes: vec![(595.0, 842.0); 12],
+                page: 3,
+                dpi: 2,
+                busy: false,
+            });
         }
         // the start-up logo, its animation done
         "splash" => {

@@ -353,6 +353,50 @@ keywords = [
 ]
 
 [[feature]]
+id = "file.pdf-gif"
+title = "PDF pages and GIF frames"
+area = "files"
+summary = "Bring in a page of a PDF, picked and drawn at the resolution you choose, as a layer or a new project; or an animated GIF's frames onto the timeline with their own timing."
+where = [
+  "file:Import…",
+]
+about = [
+  "A PDF opens a small window: pick the page (‹ and › or the slider), the resolution to draw it at (72, 150, 300 or 600 ppi), then As a layer (a new layer, fitted inside the canvas and floating to place) or As a new project (a project the page's size, its print resolution the one picked, so a grid in millimetres matches the page).",
+  "An animated GIF comes in as frames on a new layer, each held for as long as it shows in the GIF at the project's frame rate, so the whole lasts as long as the GIF. Frames that only change part of the picture come in whole, as the GIF shows them. Small pixel-art GIFs keep their hard pixels when made bigger.",
+]
+how = [
+  "Open File › Import… (Ctrl+I) and pick a PDF or a GIF, or drop one on the window.",
+  "For a PDF: pick the page and the resolution, then As a layer or As a new project.",
+  "For a GIF: its frames go on a new layer from the frame shown, half see-through to trace over.",
+  "Undo takes a whole GIF back in one step.",
+]
+uses = [
+  "Colouring a lineart page someone sent as a PDF.",
+  "Starting a comic page from a printed template.",
+  "Tracing or redrawing an animated GIF frame by frame.",
+]
+notes = [
+  "PDFs protected with a password can't be opened.",
+  "A GIF brings in up to 2000 frames; File › Video frames… also takes a GIF the same way.",
+]
+tips = [
+  "Draw a PDF page at 300 ppi for print work, 150 ppi for screen.",
+]
+demo = "pdf-gif"
+practice = "Bring in a page of a PDF, or an animated GIF's frames."
+related = [
+  "file.import",
+  "file.sequence",
+]
+keywords = [
+  "pdf",
+  "gif",
+  "page",
+  "animated gif",
+  "import",
+]
+
+[[feature]]
 id = "file.sequence"
 title = "Image sequence and video frames"
 area = "files"
