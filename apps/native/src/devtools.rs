@@ -290,6 +290,12 @@ pub fn replay_cli(path: &str, o: ReplayOptions) -> Result<(), Box<dyn std::error
         ..Default::default()
     });
     let rec = read_stroke(Path::new(path))?;
+    if !matches!(rec.tool.as_str(), "Brush" | "Eraser" | "Smudge") {
+        println!(
+            "note: a {} stroke replays as a Brush stroke (only Brush, Eraser and Smudge replay as themselves)",
+            rec.tool
+        );
+    }
     println!(
         "{}: {} {} points, size {}, canvas {}×{}",
         path,
