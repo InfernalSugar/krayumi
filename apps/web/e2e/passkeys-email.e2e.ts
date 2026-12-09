@@ -66,10 +66,10 @@ test('add a passkey with a code, sign in with it, change the email, remove it', 
 	// adding one asks for a code first
 	await expect(page.getByRole('heading', { name: 'Passkeys' })).toBeVisible();
 	const add = page.locator('form', { has: page.getByRole('button', { name: 'Add a passkey' }) });
-	await add.getByLabel('Code from your app').fill('000000');
+	await add.getByLabel('Code to add a passkey').fill('000000');
 	await add.getByRole('button', { name: 'Add a passkey' }).click();
 	await expect(page.getByRole('alert')).toHaveText('Enter a code from your authenticator app.');
-	await add.getByLabel('Code from your app').fill(totp(undefined, -1));
+	await add.getByLabel('Code to add a passkey').fill(totp(undefined, -1));
 	await add.getByLabel('Name (optional)').fill('Test key');
 	await add.getByRole('button', { name: 'Add a passkey' }).click();
 	await expect(page.getByText('Passkey added.')).toBeVisible();

@@ -236,7 +236,7 @@
 				{/if}
 				<form onsubmit={addPasskey} class="row">
 					<label>
-						Code from your app<input
+						Code to add a passkey<input
 							bind:value={passkeyCode}
 							inputmode="numeric"
 							autocomplete="one-time-code"
