@@ -6157,6 +6157,78 @@ impl Painter {
         s.tiles = t.tiles;
     }
 
+    /// Paint an adjustment on: the layer shows `adjusted` (a preview worked out from
+    /// [`Painter::adjust_source`]) only where `mask`'s active layer is painted, as much as it
+    /// is (its alpha), the original elsewhere; only the tiles `keys` (None: all). Kept, like
+    /// any preview, as one step by [`Painter::adjust_commit`].
+    pub fn adjust_reveal(
+        &mut self,
+        adjusted: &AdjustTiles,
+        mask: &Painter,
+        keys: Option<&[TileKey]>,
+    ) {
+        if adjusted.session != self.adjust_session {
+            return;
+        }
+        let Some((layer, original)) = &self.adjusting else {
+            return;
+        };
+        let Some(li) = self.index_of(*layer) else {
+            return;
+        };
+        let m = mask
+            .index_of(mask.active)
+            .map(|i| &mask.layers[i].surface.tiles);
+        let all: Vec<TileKey>;
+        let keys = match keys {
+            Some(k) => k,
+            None => {
+                all = original
+                    .keys()
+                    .chain(adjusted.tiles.keys())
+                    .copied()
+                    .collect::<HashSet<_>>()
+                    .into_iter()
+                    .collect();
+                &all
+            }
+        };
+        const ONE: f32 = (1u32 << 15) as f32;
+        let clear = empty_tile();
+        let s = &mut self.layers[li].surface;
+        for k in keys {
+            let o = original.get(k).map_or(&*clear, |t| &**t);
+            let a = adjusted.tiles.get(k).map_or(&*clear, |t| &**t);
+            let mt = m.and_then(|m| m.get(k));
+            let out = match mt {
+                // (nothing painted here: the original)
+                None => original.get(k).cloned(),
+                Some(mt) => {
+                    let mut t = empty_tile();
+                    for (r, row) in t.iter_mut().enumerate() {
+                        for (c, p) in row.iter_mut().enumerate() {
+                            let w = (mt[r][c][3] as f32 / ONE).clamp(0.0, 1.0);
+                            let (x, y) = (o[r][c], a[r][c]);
+                            *p = [0, 1, 2, 3].map(|i| {
+                                (x[i] as f32 + (y[i] as f32 - x[i] as f32) * w).round() as u16
+                            });
+                        }
+                    }
+                    Some(t)
+                }
+            };
+            match out {
+                Some(t) => {
+                    s.tiles.insert(*k, t);
+                }
+                None => {
+                    s.tiles.remove(k);
+                }
+            }
+            s.dirty.insert(*k);
+        }
+    }
+
     // ---- adjustment layers ----------------------------------------------
 
     /// Add an adjustment layer above the active one (with a mask, which tools

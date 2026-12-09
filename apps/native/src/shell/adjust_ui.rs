@@ -371,6 +371,22 @@ fn body(f: &mut Frame, ui: &mut AdjustUi, colour: [f32; 4], actions: &mut Vec<Ac
             }
         }
     }
+    // painted on with the brush instead of over the whole layer
+    if !on_layer {
+        let mut on = ui.paint;
+        if f.toggle("adjust/paint", "Paint it on", &mut on).changed {
+            ui.paint = on;
+        }
+        if ui.paint {
+            kit::text(
+                f,
+                "Paint on the canvas where it should show, with any brush; the Eraser takes it back.",
+                12.0,
+                kit::subtle(),
+                500,
+            );
+        }
+    }
     f.alloc(0.0, 6.0);
     let row = f.alloc(0.0, 44.0);
     let wa = kit::pill_width(f, "Apply");

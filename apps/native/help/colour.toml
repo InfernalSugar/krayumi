@@ -94,6 +94,52 @@ keywords = [
 ]
 
 [[feature]]
+id = "colour.paint-adjust"
+title = "Paint an adjustment on"
+area = "colour"
+summary = "Any adjustment or filter of Adjust the layer, painted on with a brush: it shows only where you paint, as much as the brush lays down, and the Eraser takes it back."
+where = [
+  "window:Adjustments",
+]
+about = [
+  "Paint it on, at the foot of the Adjust panel, turns the adjustment into something you paint. Set it up as usual (a hue turn, Curves, a blur, any filter), then paint on the canvas: the change shows where the brush goes, as strongly as the brush paints, with its size, pressure, softness and texture. Pick the Eraser to take it back where it shouldn't be.",
+  "Nothing is painted with colour: the brush only says where the adjustment shows. Changing the settings while you paint changes what shows where you've already painted. Apply keeps it all as one undo step; Cancel leaves the layer as it was.",
+]
+how = [
+  "Pick the layer and press Ctrl+U.",
+  "Set the adjustment or filter.",
+  "Switch on Paint it on.",
+  "Paint on the canvas with any brush; pick the Eraser to take some back.",
+  "Click Apply.",
+]
+uses = [
+  "Blurring the background only, around a character.",
+  "Warming the light side of a face, cooling its shadow side.",
+  "Sharpening the eyes and nothing else.",
+]
+notes = [
+  "With a selection, it shows only inside the selection too.",
+  "For a change you can come back to, use an adjustment layer and paint its mask.",
+]
+tips = [
+  "A soft airbrush gives gentle, invisible edges; a textured brush gives a painterly reveal.",
+]
+demo = "paint-adjust"
+practice = "Turn on Paint it on in Adjust and paint a hue change onto part of a layer."
+related = [
+  "colour.adjustments",
+  "layers.masks",
+]
+keywords = [
+  "paint adjustment",
+  "local adjustment",
+  "brush on",
+  "mask",
+  "dodge",
+  "selective",
+]
+
+[[feature]]
 id = "colour.balance"
 title = "Colour balance"
 area = "colour"

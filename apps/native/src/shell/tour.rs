@@ -1848,6 +1848,13 @@ fn practice_colour() -> Vec<Step> {
             "Colour balance is a tab in Adjust; Shadows, then drag Cyan – Red to the right.",
         ),
         task(
+            "Paint it on",
+            "Open Adjust (Ctrl+U), turn the hue, switch on Paint it on and paint it onto part of the layer.",
+            Wait::Did(&["adjust:painted"]),
+            "colour.paint-adjust",
+            "Paint it on is at the foot of the Adjust panel; then paint on the canvas.",
+        ),
+        task(
             "A colour behind",
             "Add a fill layer as a background colour.",
             Wait::FillLayer,
@@ -2981,6 +2988,8 @@ mod tests {
                         "import" => ["gif", "pdf"].contains(&what),
                         // (a side panel tab floated)
                         "panel" => what == "float",
+                        // (an adjustment painted on)
+                        "adjust" => what == "painted",
                         // (the quick ring: a colour chip, or any action on it)
                         "ring" => {
                             what == "colour"

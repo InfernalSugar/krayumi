@@ -232,6 +232,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
                         "balance-range",
                         "balance",
                         "balance-blue",
+                        "paint",
                         "a",
                     ]
                     .contains(&k),
@@ -581,6 +582,8 @@ impl Run {
                         "balance-range" => a.balance_range = (n as usize).min(2),
                         "balance" => a.balance[a.balance_range.min(2)][0] = n,
                         "balance-blue" => a.balance[a.balance_range.min(2)][2] = n,
+                        // (painted on with the brush)
+                        "paint" => a.paint = n != 0.0,
                         "a" => a.fa[0] = n,
                         _ => {
                             if let Some(i) = FILTERS.iter().position(|f| f.0 == v) {
