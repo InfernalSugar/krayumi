@@ -105,6 +105,23 @@ pub fn start(e: &Engine, s: &State, path: PathBuf) -> mpsc::Receiver<Result<Path
         }]
     };
     let animated = frames.len() > 1 || s.frames > 1;
+    // (every frame's layers are held whole while the file is made: a cut too long for that
+    // is refused, not written half)
+    let paint = p
+        .layers()
+        .iter()
+        .filter(|l| l.props.adjust.is_none())
+        .count() as u64;
+    let need = frames.len() as u64 * paint.max(1) * p.width() as u64 * p.height() as u64 * 4;
+    if need > 6 << 30 {
+        let (tx, rx) = mpsc::channel();
+        let _ = tx.send(Err(format!(
+            "the animation is too long for one Procreate file here ({} frames of {} layers): export part of it",
+            frames.len(),
+            paint
+        )));
+        return rx;
+    }
     let mut drawings: Vec<(u32, Source)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for f in &frames {

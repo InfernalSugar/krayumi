@@ -638,8 +638,10 @@ pub fn read_procreate(bytes: &[u8]) -> R<ReadPsd> {
         }
         item_layers.push((from..layers.len(), held + 1));
     }
-    // the background colour, as the bottom layer
+    // the background colour, as the bottom layer (the frames' layers then one up)
+    let mut background_in = false;
     if let Some(c) = a.data(&doc, "backgroundColor").filter(|d| d.len() >= 16) {
+        background_in = true;
         let f = |i: usize| f32::from_le_bytes([c[i], c[i + 1], c[i + 2], c[i + 3]]);
         let px = [f(0), f(4), f(8), 1.0].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
         layers.insert(
@@ -664,9 +666,7 @@ pub fn read_procreate(bytes: &[u8]) -> R<ReadPsd> {
     let animated = anim.as_ref().is_some_and(|an| {
         a.num(an, "animationMode").unwrap_or(0.0) as i64 == 1 || a.flag(an, "enabled")
     });
-    let shift = usize::from(layers.first().is_some_and(|l| {
-        l.name == "Background" && item_layers.iter().all(|(r, _)| r.start > 0 || r.is_empty())
-    }));
+    let shift = usize::from(background_in);
     let animation = animated.then(|| crate::psd_read::ReadAnimation {
         fps: anim
             .as_ref()

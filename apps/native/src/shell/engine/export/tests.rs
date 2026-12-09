@@ -1646,6 +1646,14 @@ fn an_animation_goes_to_procreate_and_comes_back_as_a_timeline() {
         .find(|l| l.props.name == "Animation")
         .expect("the frames' layer")
         .id;
+    // (only the background is shown all through: every frame's art is on the frames layer)
+    let names: Vec<&str> = e2
+        .painter
+        .layers()
+        .iter()
+        .map(|l| l.props.name.as_str())
+        .collect();
+    assert_eq!(names, ["Background", "Animation"]);
     let t = s2.sheet.tracks.iter().find(|t| t.layer == anim).unwrap();
     // its drawings change where the plan's frames do
     let mut at = 0u32;

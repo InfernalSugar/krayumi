@@ -590,8 +590,13 @@ pub fn write_procreate(d: &WriteDoc) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     let mut zip = zip::ZipWriter::new(Cursor::new(&mut bytes));
     let mut b = Builder::new();
-    let mut uuids =
-        Uuids((w as u64 * 0x1_0000_0001) ^ h as u64 ^ d.items.len() as u64 ^ 0x9E37_79B9_7F4A_7C15);
+    // (seeded by the time too: two files of one size don't share layer UUIDs)
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |t| t.as_nanos() as u64);
+    let mut uuids = Uuids(
+        (w as u64 * 0x1_0000_0001) ^ h as u64 ^ d.items.len() as u64 ^ now ^ 0x9E37_79B9_7F4A_7C15,
+    );
     let doc = b.reserve();
     let mut items = Vec::new();
     let mut selected = None;
@@ -631,6 +636,39 @@ pub fn write_procreate(d: &WriteDoc) -> Result<Vec<u8>, String> {
             .flat_map(|v| v.to_le_bytes())
             .collect(),
     ));
+    // (its hue, saturation and brightness too, as Procreate writes it)
+    let hsba = {
+        let max = r.max(g).max(bl);
+        let dlt = max - r.min(g).min(bl);
+        let hue = if dlt <= 0.0 {
+            0.0
+        } else if max == r {
+            ((g - bl) / dlt).rem_euclid(6.0) / 6.0
+        } else if max == g {
+            ((bl - r) / dlt + 2.0) / 6.0
+        } else {
+            ((r - g) / dlt + 4.0) / 6.0
+        };
+        let sat = if max <= 0.0 { 0.0 } else { dlt / max };
+        b.add(Value::Data(
+            [hue, sat, max, 1.0]
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect(),
+        ))
+    };
+    // the colour profile (sRGB), as Procreate always writes it
+    let icc_name = b.string("sRGB IEC61966-2.1");
+    let profile = b.object(
+        &["ValkyrieColorProfile", "NSObject"],
+        vec![
+            ("SiColorProfileArchiveICCNameKey", icc_name),
+            (
+                "SiColorProfileArchiveICCDataKey",
+                Value::Data(crate::Space::Srgb.icc().to_vec()),
+            ),
+        ],
+    );
     let a = d.animation.unwrap_or(WriteAnimation {
         fps: 15,
         onion_frames: 1,
@@ -670,6 +708,8 @@ pub fn write_procreate(d: &WriteDoc) -> Result<Vec<u8>, String> {
             ("animation", animation),
             ("authorName", Builder::null()),
             ("backgroundColor", background),
+            ("backgroundColorHSBA", hsba),
+            ("colorProfile", profile),
             ("backgroundHidden", Value::Boolean(d.background_hidden)),
             ("composite", composite),
             ("drawingguide", Builder::null()),
@@ -816,5 +856,53 @@ mod tests {
         assert_eq!(r.groups[0].name, "Ink");
         assert!((r.groups[0].opacity - 0.5).abs() < 1e-4);
         assert_eq!((red.group, shade.group, paper.group), (1, 1, 0));
+    }
+
+    /// An animation: frames red, green, blue held 1, 2, 1 read back as those frames, each
+    /// showing its own layer (the background colour layer in none of them).
+    #[test]
+    fn an_animations_frames_read_back_as_themselves() {
+        let (w, h) = (64u32, 48u32);
+        let frame = |name: &str, c: [u8; 4], held: u32| WriteItem::Group {
+            name: name.into(),
+            opacity: 1.0,
+            hidden: false,
+            held,
+            children: vec![WriteItem::Layer(layer(name, w, h, move |_, _| c))],
+        };
+        let doc = WriteDoc {
+            width: w,
+            height: h,
+            dpi: 132.0,
+            name: "Blink".into(),
+            items: vec![
+                frame("a1", [255, 0, 0, 255], 0),
+                frame("a2", [0, 255, 0, 255], 1),
+                frame("a3", [0, 0, 255, 255], 0),
+            ],
+            composite: vec![255; (w * h * 4) as usize],
+            thumbnail_png: Vec::new(),
+            background: [1.0, 1.0, 1.0],
+            background_hidden: false,
+            animation: Some(WriteAnimation {
+                fps: 8,
+                onion_frames: 1,
+                onion_opacity: 0.5,
+                playback: 1,
+            }),
+        };
+        let r = crate::procreate_read::read_procreate(&write_procreate(&doc).unwrap()).unwrap();
+        let names: Vec<&str> = r.layers.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["Background", "a1", "a2", "a3"]);
+        let a = r.animation.expect("an animation");
+        assert_eq!(a.fps, 8);
+        assert_eq!(a.frames, vec![(vec![1], 1), (vec![2], 2), (vec![3], 1)]);
+        for (k, want) in [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]]
+            .iter()
+            .enumerate()
+        {
+            let l = &r.layers[a.frames[k].0[0]];
+            assert_eq!(&l.rgba[..4], want, "frame {k} shows its own colour");
+        }
     }
 }
