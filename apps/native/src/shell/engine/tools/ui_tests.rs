@@ -2683,6 +2683,13 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
                 .push((1, crate::shell::engine::mannequin::Spec::default()));
             s.tooling.history_done += 2;
         }
+        Wait::BothSides => {
+            s.mannequin.sided += 1;
+            s.mannequin
+                .guides
+                .push((1, crate::shell::engine::mannequin::Spec::default()));
+            s.tooling.history_done += 2;
+        }
         Wait::PoseRoom => {
             s.mannequin.close_posed += 1;
             s.mannequin

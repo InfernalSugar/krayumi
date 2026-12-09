@@ -111,6 +111,8 @@ pub enum Wait {
     Posed,
     /// a joint posed in the pose room, close up, and a guide placed
     PoseRoom,
+    /// a pose mirrored or a limb copied across, and a guide placed
+    BothSides,
     /// a chibi (under 4 heads tall) placed as a guide and drawn over
     Chibi,
     /// pixel art on, and something drawn with it
@@ -1287,6 +1289,13 @@ fn practice_drawing() -> Vec<Step> {
             Wait::PoseRoom,
             "guides.pose-room",
             "Right-click the canvas › More › Pose mannequin… › Pop out.",
+        ),
+        task(
+            "Both sides",
+            "In Pose mannequin, raise one arm, then Copy to the other arm or Mirror the pose. Place as guide and draw over it on a new layer.",
+            Wait::BothSides,
+            "guides.pose-undo-mirror",
+            "Click a joint on the arm: Copy to the… arm is beside its name in the Pose tab; Mirror is at the picture's top left.",
         ),
         task(
             "A chibi",
@@ -2587,6 +2596,11 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Posed => !s.mannequin.guides.is_empty() && s.tooling.history_done > was.drawn + 1,
         Wait::PoseRoom => {
             s.mannequin.close_posed > 0
+                && !s.mannequin.guides.is_empty()
+                && s.tooling.history_done > was.drawn + 1
+        }
+        Wait::BothSides => {
+            s.mannequin.sided > 0
                 && !s.mannequin.guides.is_empty()
                 && s.tooling.history_done > was.drawn + 1
         }

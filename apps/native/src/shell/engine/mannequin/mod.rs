@@ -37,6 +37,17 @@ pub const FORGET_OP: &str = "Mannequin: forget ";
 pub const LOAD_OP: &str = "Mannequin: load ";
 /// A joint's angles: `<joint> <bend> <twist> <side>` (the Help's previews).
 pub const JOINT_OP: &str = "Mannequin: joint ";
+/// The pose's own undo and redo, the mirror, a limb copied to the other side, a joint
+/// reset.
+pub const UNDO_OP: &str = "Mannequin: undo";
+pub const REDO_OP: &str = "Mannequin: redo";
+pub const MIRROR_OP: &str = "Mannequin: mirror";
+/// `<joint>`: its arm or leg copied to the other side
+pub const COPY_SIDE_OP: &str = "Mannequin: copy side ";
+/// `<joint>`
+pub const RESET_JOINT_OP: &str = "Mannequin: reset joint ";
+/// The most steps the pose's undo keeps.
+pub const HISTORY_MAX: usize = 100;
 /// Heads tall for the figure on the card (the Anime presets, and the Help's preview).
 pub const HEADS_OP: &str = "Mannequin: heads ";
 
@@ -78,6 +89,58 @@ impl Spec {
             pose: rig::ready(figure, 0),
             view: View::default(),
         }
+    }
+
+    /// Whether the figure and pose are the same (how it's seen aside: the pose's undo
+    /// leaves the camera alone).
+    pub fn same_pose(&self, o: &Spec) -> bool {
+        self.figure == o.figure
+            && self.heads == o.heads
+            && self.build == o.build
+            && self.pose == o.pose
+    }
+
+    /// The pose mirrored, left for right (a body; a hand stays as it is).
+    pub fn mirrored(&self) -> Spec {
+        let mut out = self.clone();
+        if self.figure.is_hand() {
+            return out;
+        }
+        for (l, r) in LIMBS_LEFT.iter().zip(LIMBS_RIGHT.iter()) {
+            for (a, b) in l.clone().zip(r.clone()) {
+                if a < out.pose.len() && b < out.pose.len() {
+                    out.pose.swap(a, b);
+                }
+            }
+        }
+        // (the middle: twist and side turn the other way, bend stays)
+        for i in 0..rig::body::L_SHOULDER.min(out.pose.len()) {
+            out.pose[i][1] = -out.pose[i][1];
+            out.pose[i][2] = -out.pose[i][2];
+        }
+        out.fixed()
+    }
+
+    /// Joint `j`'s arm or leg copied onto the other side (a body's limb joint), else None.
+    pub fn limb_copied(&self, j: usize) -> Option<Spec> {
+        let (from, to) = other_side(self.figure, j)?;
+        let mut out = self.clone();
+        for (a, b) in from.zip(to) {
+            if a < out.pose.len() && b < out.pose.len() {
+                out.pose[b] = out.pose[a];
+            }
+        }
+        Some(out.fixed())
+    }
+
+    /// Joint `j` as it starts (the figure's first ready-made pose).
+    pub fn joint_reset(&self, j: usize) -> Spec {
+        let mut out = self.clone();
+        let start = rig::ready(self.figure, 0);
+        if let (Some(p), Some(v)) = (out.pose.get_mut(j), start.get(j)) {
+            *p = *v;
+        }
+        out.fixed()
     }
 
     pub fn rig(&self) -> Rig {
@@ -142,6 +205,52 @@ impl Spec {
     }
 }
 
+/// The body's limbs, left and right: the arms, then the legs (joint numbers).
+const LIMBS_LEFT: [std::ops::RangeInclusive<usize>; 2] = [
+    rig::body::L_SHOULDER..=rig::body::L_HAND,
+    rig::body::L_HIP..=rig::body::L_TOE,
+];
+const LIMBS_RIGHT: [std::ops::RangeInclusive<usize>; 2] = [
+    rig::body::R_SHOULDER..=rig::body::R_HAND,
+    rig::body::R_HIP..=rig::body::R_TOE,
+];
+
+/// Joint `j`'s limb and the same limb on the other side, for a body.
+fn other_side(
+    figure: Figure,
+    j: usize,
+) -> Option<(
+    std::ops::RangeInclusive<usize>,
+    std::ops::RangeInclusive<usize>,
+)> {
+    if figure.is_hand() {
+        return None;
+    }
+    for (l, r) in LIMBS_LEFT.iter().zip(LIMBS_RIGHT.iter()) {
+        if l.contains(&j) {
+            return Some((l.clone(), r.clone()));
+        }
+        if r.contains(&j) {
+            return Some((r.clone(), l.clone()));
+        }
+    }
+    None
+}
+
+/// What the copy to the other side says for joint `j` ("Copy to the right arm"), if its
+/// limb can be copied.
+pub fn copy_side_name(figure: Figure, j: usize) -> Option<&'static str> {
+    let (from, _) = other_side(figure, j)?;
+    let arm = from.contains(&rig::body::L_SHOULDER) || from.contains(&rig::body::R_SHOULDER);
+    let left = *from.start() == rig::body::L_SHOULDER || *from.start() == rig::body::L_HIP;
+    Some(match (arm, left) {
+        (true, true) => "Copy to the right arm",
+        (true, false) => "Copy to the left arm",
+        (false, true) => "Copy to the right leg",
+        (false, false) => "Copy to the left leg",
+    })
+}
+
 /// Camera angles to start from, one click each: (name, round, up, lens).
 pub const ANGLES: [(&str, f32, f32, f32); 5] = [
     ("Eye level", 25.0, 5.0, 50.0),
@@ -187,6 +296,15 @@ pub struct Mannequin {
     pub placed: u32,
     /// joints posed in the pose room up close (for the practice lessons)
     pub close_posed: u32,
+    /// the pose's own undo: earlier poses, and those undone (newest last)
+    pub past: Vec<Spec>,
+    pub undone: Vec<Spec>,
+    /// the pose as last settled (a change from it is a step, when no drag is under way)
+    pub settled: Option<Spec>,
+    /// poses mirrored or limbs copied across (for the practice lessons)
+    pub sided: u32,
+    /// the mannequin has the keyboard's Ctrl+Z (popped out, or clicked last)
+    pub keys: bool,
     /// where the card's picture is on screen (x, y, w, h; set as it's drawn)
     pub area: [f32; 4],
 }
@@ -435,6 +553,21 @@ pub fn free_name(list: &[(String, Spec)]) -> String {
 
 /// The mannequin's actions. Whether `name` was one.
 pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
+    // (a change made on the card and not yet a step becomes one first; an action that
+    // changes the pose is then a step of its own)
+    let ours = name.starts_with("Mannequin: ");
+    let own_history = name == UNDO_OP || name == REDO_OP;
+    if ours && !own_history {
+        settle(&mut s.mannequin, false);
+    }
+    let known = act_on(e, s, name);
+    if ours && !own_history {
+        settle(&mut s.mannequin, false);
+    }
+    known
+}
+
+fn act_on(e: &mut Engine, s: &mut State, name: &str) -> bool {
     match name {
         GUIDE_OP => {
             place_guide(e, s);
@@ -488,6 +621,24 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 s.mannequin.spec = s.mannequin.spec.clone().fixed();
             }
         }
+        UNDO_OP | REDO_OP => step(&mut s.mannequin, name == REDO_OP),
+        MIRROR_OP => {
+            s.mannequin.spec = s.mannequin.spec.mirrored();
+            s.mannequin.sided += 1;
+        }
+        n if n.starts_with(COPY_SIDE_OP) => {
+            if let Ok(j) = n[COPY_SIDE_OP.len()..].trim().parse::<usize>()
+                && let Some(sp) = s.mannequin.spec.limb_copied(j)
+            {
+                s.mannequin.spec = sp;
+                s.mannequin.sided += 1;
+            }
+        }
+        n if n.starts_with(RESET_JOINT_OP) => {
+            if let Ok(j) = n[RESET_JOINT_OP.len()..].trim().parse::<usize>() {
+                s.mannequin.spec = s.mannequin.spec.joint_reset(j);
+            }
+        }
         n if n.starts_with(JOINT_OP) => {
             let v: Vec<f32> = n[JOINT_OP.len()..]
                 .split_whitespace()
@@ -521,6 +672,49 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+/// One step of the pose's undo (or redo): the pose before, the camera as it is.
+fn step(m: &mut Mannequin, redo: bool) {
+    settle(m, false);
+    let (from, to) = if redo {
+        (&mut m.undone, &mut m.past)
+    } else {
+        (&mut m.past, &mut m.undone)
+    };
+    let Some(mut back) = from.pop() else {
+        return;
+    };
+    to.push(m.spec.clone());
+    back.view = m.spec.view;
+    if back.figure != m.spec.figure {
+        m.picked = None;
+    }
+    m.spec = back;
+    m.settled = Some(m.spec.clone());
+}
+
+/// A change to the pose since it last settled becomes an undo step, unless a drag is still
+/// `under_way` (a drag is one step, however long).
+pub fn settle(m: &mut Mannequin, under_way: bool) {
+    let Some(was) = &m.settled else {
+        m.settled = Some(m.spec.clone());
+        return;
+    };
+    if under_way || was.same_pose(&m.spec) {
+        return;
+    }
+    m.past.push(was.clone());
+    if m.past.len() > HISTORY_MAX {
+        m.past.remove(0);
+    }
+    m.undone.clear();
+    m.settled = Some(m.spec.clone());
+}
+
+/// Whether the mannequin's open and has the keyboard's undo.
+pub fn has_keys(s: &State) -> bool {
+    s.mannequin.open && !s.home.shown && (s.mannequin.popped || s.mannequin.keys)
 }
 
 /// The gesture practice: the next random pose in the Reference panel when it's due (the
@@ -594,6 +788,10 @@ pub fn open_on(s: &mut State, layer: u32) {
     if let Some((_, spec)) = m.guides.iter().find(|(id, _)| *id == layer) {
         m.spec = spec.clone();
         m.guide = Some(layer);
+        // (another guide's pose: the undo starts again from it)
+        m.past.clear();
+        m.undone.clear();
+        m.settled = Some(m.spec.clone());
     }
     m.open = true;
     m.picked = None;
@@ -756,6 +954,101 @@ mod tests {
         act(&mut e, &mut s, &format!("{JOINT_OP}99 1 2 3"));
         act(&mut e, &mut s, &format!("{JOINT_OP}x"));
         assert_eq!(s.mannequin.spec, before);
+    }
+
+    #[test]
+    fn a_mirrored_pose_is_its_reflection_and_twice_is_the_same() {
+        for figure in [Figure::Man, Figure::Woman, Figure::Child] {
+            for i in 0..rig::ready_names(figure).len() {
+                let mut sp = Spec::of(figure);
+                sp.pose = rig::ready(figure, i);
+                // (and something lopsided in the middle)
+                sp.pose[rig::body::CHEST] = [10.0, 25.0, -12.0];
+                sp = sp.fixed();
+                let m = sp.mirrored();
+                let rig = sp.rig();
+                let (a, b) = (rig.pose(&sp.pose), rig.pose(&m.pose));
+                // each joint lands where its other side's did, x the other way
+                for (j, aj) in a.iter().enumerate() {
+                    let o = match other_side(figure, j) {
+                        Some((from, to)) => to.start() + (j - from.start()),
+                        None => j,
+                    };
+                    let (p, q) = (aj.1, b[o].1);
+                    let d = ((p[0] + q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2))
+                        .sqrt();
+                    assert!(d < 1e-3, "{figure:?} pose {i} joint {j}: {p:?} vs {q:?}");
+                }
+                assert_eq!(m.mirrored().pose, sp.pose, "{figure:?} pose {i}");
+            }
+        }
+        // a hand has no other side
+        let h = Spec::of(Figure::Hand);
+        assert_eq!(h.mirrored(), h);
+        assert!(h.limb_copied(3).is_none());
+    }
+
+    #[test]
+    fn a_limb_copies_to_the_other_side() {
+        let mut sp = Spec::of(Figure::Man);
+        sp.pose[rig::body::L_ELBOW] = [70.0, 0.0, 0.0];
+        sp.pose[rig::body::L_SHOULDER] = [30.0, 10.0, 20.0];
+        let c = sp.limb_copied(rig::body::L_ELBOW).unwrap();
+        assert_eq!(c.pose[rig::body::R_ELBOW], [70.0, 0.0, 0.0]);
+        assert_eq!(
+            c.pose[rig::body::R_SHOULDER],
+            sp.clone().fixed().pose[rig::body::L_SHOULDER]
+        );
+        // the legs untouched; the middle has no other side
+        assert_eq!(c.pose[rig::body::R_KNEE], sp.pose[rig::body::R_KNEE]);
+        assert!(sp.limb_copied(rig::body::CHEST).is_none());
+        assert_eq!(
+            copy_side_name(Figure::Man, rig::body::R_KNEE),
+            Some("Copy to the left leg")
+        );
+        // reset: as it starts
+        let r = c.joint_reset(rig::body::R_ELBOW);
+        assert_eq!(
+            r.pose[rig::body::R_ELBOW],
+            rig::ready(Figure::Man, 0)[rig::body::R_ELBOW]
+        );
+    }
+
+    #[test]
+    fn the_pose_undoes_a_drag_at_a_time_and_leaves_the_camera() {
+        let (mut e, mut s) = engine();
+        let m = &mut s.mannequin;
+        settle(m, false);
+        let start = m.spec.clone();
+        // a drag: many changes while the button's down, one step
+        for k in 1..=5 {
+            m.spec.pose[rig::body::L_ELBOW][0] = k as f32 * 10.0;
+            settle(m, true);
+        }
+        settle(m, false);
+        assert_eq!(m.past.len(), 1);
+        // the camera turned: no step
+        m.spec.view.yaw = 120.0;
+        settle(m, false);
+        assert_eq!(m.past.len(), 1);
+        act(&mut e, &mut s, MIRROR_OP);
+        settle(&mut s.mannequin, false);
+        assert_eq!(s.mannequin.past.len(), 2);
+        act(&mut e, &mut s, UNDO_OP);
+        act(&mut e, &mut s, UNDO_OP);
+        assert!(s.mannequin.spec.same_pose(&start));
+        assert_eq!(s.mannequin.spec.view.yaw, 120.0, "the camera stays");
+        act(&mut e, &mut s, REDO_OP);
+        assert_eq!(s.mannequin.spec.pose[rig::body::L_ELBOW][0], 50.0);
+        // a new change drops what was undone
+        s.mannequin.spec.pose[rig::body::NECK][0] = 5.0;
+        settle(&mut s.mannequin, false);
+        assert!(s.mannequin.undone.is_empty());
+        // the keys go to it only while it's open, popped out or clicked last
+        assert!(!has_keys(&s));
+        s.mannequin.open = true;
+        s.mannequin.popped = true;
+        assert!(has_keys(&s));
     }
 
     #[test]

@@ -2726,6 +2726,28 @@ fn run_window_once(
                                 }
                                 continue;
                             }
+                            // the pose mannequin popped out or clicked last: Ctrl+Z, Ctrl+Shift+Z
+                            // and Ctrl+Y undo and redo its pose, not the drawing
+                            if k.pressed
+                                && !ui.typing()
+                                && k.mods.ctrl
+                                && !k.mods.alt
+                                && (k.name.eq_ignore_ascii_case("z")
+                                    || k.name.eq_ignore_ascii_case("y"))
+                                && engine::mannequin::has_keys(&s)
+                            {
+                                let redo = k.mods.shift || k.name.eq_ignore_ascii_case("y");
+                                s.actions.push(Action::Other(
+                                    if redo {
+                                        engine::mannequin::REDO_OP
+                                    } else {
+                                        engine::mannequin::UNDO_OP
+                                    }
+                                    .into(),
+                                ));
+                                dirty = true;
+                                continue;
+                            }
                             // Ctrl+Z: undo; held, after a moment it keeps undoing (let go: it
                             // stops; Ctrl+Shift+Z is Redo)
                             if k.name.eq_ignore_ascii_case("z")
