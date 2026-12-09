@@ -59,6 +59,20 @@ fn main() {
         std::process::exit(0);
     }
 
+    // blurred previews of every picture, for the owner's review (S21-T09)
+    if args.iter().any(|a| a == "--review") {
+        let answer = match std::panic::catch_unwind(|| review(&name, &bytes)) {
+            Ok(Ok(pictures)) => serde_json::json!({ "ok": true, "pictures": pictures }),
+            Ok(Err(e)) => serde_json::json!({ "ok": false, "message": e }),
+            Err(_) => serde_json::json!({ "ok": false, "message": "the file is damaged" }),
+        };
+        let mut out = std::io::stdout().lock();
+        let _ = serde_json::to_writer(&mut out, &answer);
+        let _ = out.write_all(b"\n");
+        let _ = out.flush();
+        std::process::exit(0);
+    }
+
     // (for the sandbox's own checks: each of these must kill the process)
     if let Some(what) = arg("--try-escape") {
         try_escape(&what);
@@ -114,4 +128,21 @@ fn try_escape(what: &str) {
     }
     // still here: the escape worked
     answer_error(&format!("ESCAPED: {what}"));
+}
+
+/// Every picture of an upload (its own and its pack's), blurred, as base64 JPEGs.
+fn review(name: &str, bytes: &[u8]) -> Result<Vec<String>, String> {
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let pack = krayumi_brush_convert::convert(name, bytes, 101)?;
+    let pictures = pack.scan.pictures.iter().map(Vec::as_slice).chain(
+        pack.files
+            .iter()
+            .filter(|f| f.kind == "png")
+            .map(|f| f.bytes.as_slice()),
+    );
+    pictures
+        .take(60)
+        .map(|p| krayumi_brush_convert::scan::blurred(p).map(|j| b64.encode(j)))
+        .collect()
 }

@@ -94,6 +94,11 @@ export const variables = defineEnvVars({
 		description:
 			'Locked bucket for preserved evidence (never public, never swept). Default: krayumi-evidence'
 	},
+	ADMIN_EMAILS: {
+		schema: optional,
+		description:
+			"Comma-separated emails of the accounts that may use the owner's screens (the brush review queue at /admin/brushes)"
+	},
 	R2_ACCOUNT_ID: {
 		schema: optional,
 		description:

@@ -71,6 +71,34 @@ export function convertUpload(
 	);
 }
 
+/** Blurred previews (JPEGs) of every picture an upload carries, made in the locked-down
+ * converter (its `--review` mode, S21-T09): the clear pictures never leave it. */
+export async function reviewPreviews(
+	bin: string,
+	name: string,
+	bytes: Uint8Array,
+	timeoutMs = CONVERT_TIMEOUT_MS
+): Promise<Uint8Array[] | null> {
+	let pictures: Uint8Array[] | null = null;
+	await inSlot(() =>
+		runConverter(bin, ['--name', name, '--review'], bytes, timeoutMs, (text) => {
+			try {
+				const o = JSON.parse(text) as { ok?: unknown; pictures?: unknown };
+				if (
+					o.ok === true &&
+					Array.isArray(o.pictures) &&
+					o.pictures.every((p) => typeof p === 'string')
+				)
+					pictures = (o.pictures as string[]).map((p) => new Uint8Array(Buffer.from(p, 'base64')));
+			} catch {
+				/* stays null */
+			}
+			return { ok: false, message: '' };
+		})
+	);
+	return pictures;
+}
+
 export type InnerFile = Converted['scan']['inner'][number];
 
 /** Every file inside an upload that is a zip, hashed in the locked-down converter (its
