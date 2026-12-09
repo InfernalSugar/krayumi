@@ -27,6 +27,7 @@ pub mod descriptor;
 pub mod effects;
 pub mod kra_read;
 pub mod procreate_read;
+pub mod procreate_write;
 pub mod profile;
 pub mod psd;
 pub mod psd_read;

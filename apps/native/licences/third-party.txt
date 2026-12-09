@@ -8950,8 +8950,9 @@ TOMORROW OPEN SOURCE TECHNOLOGY LICENSE 1.0
 
 ## Code ported from ProCraft (MIT OR Apache-2.0)
 
-QuickShape's fitting (apps/native/src/shell/engine/quickshape.rs and shape_curves.rs) is
-ported from ProCraft,
+QuickShape's fitting (apps/native/src/shell/engine/quickshape.rs and shape_curves.rs),
+colour balance (crates/brush/src/adjust.rs), symmetry's copies (crates/brush/src/lib.rs)
+and the .procreate writer (crates/export/src/procreate_write.rs) are ported from ProCraft,
 https://github.com/bearcraft-studios/procraft, used here under the MIT licence:
 
 Copyright (c) 2026 ArtCraft Team and the ProCraft contributors.

@@ -56,6 +56,16 @@ pub struct ReadPsd {
     pub space: crate::Space,
     /// its print resolution, pixels an inch (resource 1005), if it says one
     pub dpi: Option<f64>,
+    /// an animation (a Procreate file with Animation Assist on): its frame rate and frames
+    pub animation: Option<ReadAnimation>,
+}
+
+/// An animation read: frames a second, and each frame (first first) as the layers it shows
+/// (indices into `layers`) and how many frames it's held (1: not held).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ReadAnimation {
+    pub fps: u32,
+    pub frames: Vec<(Vec<usize>, u32)>,
 }
 
 /// The largest side a file may have here (a canvas's).
@@ -1033,6 +1043,7 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
         notes,
         space: crate::Space::Srgb,
         dpi,
+        animation: None,
     };
     // (a light-linear profile's colours were turned into sRGB's as they were read)
     if matches!(model, Model::Rgb) && !linear {

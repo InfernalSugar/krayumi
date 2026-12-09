@@ -916,6 +916,19 @@ stroke 700 60,200 180,30 300,200
 wait 1400
 end
 
+demo procreate
+say Save a copy for Procreate: layers, groups, blend modes, frames and holds
+tool Brush
+colour #16161A
+size 6
+stroke 700 60,160 120,80 180,150 260,70
+wait 300
+colour #E8492F
+size 18
+stroke 500 80,190 280,190
+wait 900
+end
+
 demo crash-recovery
 tool Brush
 colour #16161A

@@ -255,6 +255,25 @@ impl Doc {
             .collect()
     }
 
+    /// Layer `i`'s settings, its group (the window's id; 0: none) and its mask's pixels (one
+    /// grey byte a pixel), if it has one.
+    pub fn layer_meta(&self, i: usize) -> (&LayerProps, u32, Option<Vec<u8>>) {
+        let (props, g) = &self.meta[i];
+        let mask = mask_of(&self.p, self.ids[i], self.w, self.h);
+        (props, *g, mask)
+    }
+
+    /// The groups (the window's), and the frame showing flattened (straight RGBA).
+    pub fn groups(&self) -> &[brush::Group] {
+        &self.groups
+    }
+    pub fn composite(&self) -> Vec<u8> {
+        self.p.render_frame(&[], 1, &[])
+    }
+    pub fn size(&self) -> (u32, u32) {
+        (self.w, self.h)
+    }
+
     /// A layer's own pixels (its drawing, no mask, opacity or style), through `place`.
     pub fn layer_pixels(&self, i: usize, place: Option<Place>) -> (Vec<u8>, u32, u32) {
         let px = self.p.layer_rgba(self.ids[i]);

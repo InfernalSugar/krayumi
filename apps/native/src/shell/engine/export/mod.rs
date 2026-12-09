@@ -16,11 +16,13 @@
 //! window pays a copy per drawing, spread over its ticks.
 
 mod each;
+mod procreate;
 mod psd;
 pub mod resize;
 #[cfg(test)]
 mod tests;
 pub mod worker;
+pub use procreate::start as procreate_start;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;

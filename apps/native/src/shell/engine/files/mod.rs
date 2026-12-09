@@ -47,6 +47,9 @@ pub const NEW_SIZED: &str = "New: ";
 pub const OPEN: &str = "Open…";
 pub const SAVE: &str = "Save";
 pub const SAVE_AS: &str = "Save as…";
+/// File › Save a copy as Procreate…: the project as a .procreate (an animation for
+/// Animation Assist), the project itself left as it is.
+pub const SAVE_PROCREATE: &str = "Save a copy as Procreate…";
 /// A recent file picked: this, then its path.
 pub const OPEN_RECENT: &str = "Open recent: ";
 /// "Save first?"'s answers.
@@ -174,6 +177,8 @@ pub enum Then {
 enum Asking {
     Open,
     SaveAs(Option<Then>),
+    /// where a .procreate copy goes
+    Procreate,
     Import,
     /// a picture to place linked to its file
     Link,
@@ -344,6 +349,8 @@ pub struct Files {
     offer: Option<(PathBuf, Option<PathBuf>)>,
     /// a picture being read for Import (off the thread)
     importing: Option<listing::Pending<Imported>>,
+    /// a .procreate copy being written
+    pub procreate: Option<std::sync::mpsc::Receiver<Result<PathBuf, String>>>,
     /// a model sheet being read for its flat colours (its name, the colours)
     palette_reading: Option<listing::Pending<FlatColours>>,
 }
@@ -761,6 +768,17 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         SAVE => {
             s.project.note.clear();
             save_then(e, s, None);
+        }
+        SAVE_PROCREATE => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "Save a copy for Procreate".into(),
+                    save: true,
+                    name: Some(format!("{}.procreate", s.project.name)),
+                    filters: vec![("Procreate".into(), vec!["*.procreate".into()])],
+                });
+                e.files.dialog = Some((Asking::Procreate, a));
+            }
         }
         SAVE_AS => {
             s.project.note.clear();
@@ -1753,7 +1771,115 @@ fn ext_of(path: &Path) -> String {
 /// A Photoshop document as a project (the current app's `psdToDoc`): its size, its layers
 /// (names, opacity, blend, visibility, clipping, masks) and groups, on one frame at the
 /// project's frame rate. Nothing kept: no layers becomes one empty layer to draw on.
+/// Layers laid over each other as a frame shows them (straight RGBA, normal blending, each at
+/// its opacity, through its mask; hidden ones left out).
+fn flattened(layers: &[&krayumi_export::psd_read::ReadLayer], n: usize) -> Vec<u8> {
+    let mut out = vec![0f32; n * 4];
+    for l in layers.iter().filter(|l| l.visible) {
+        for i in 0..n {
+            let m = l.mask.as_ref().map_or(1.0, |m| m[i] as f32 / 255.0);
+            let a = l.rgba[i * 4 + 3] as f32 / 255.0 * l.opacity * m;
+            if a <= 0.0 {
+                continue;
+            }
+            let o = &mut out[i * 4..i * 4 + 4];
+            let oa = o[3] + a * (1.0 - o[3]);
+            for k in 0..3 {
+                let c = l.rgba[i * 4 + k] as f32 / 255.0;
+                o[k] = (c * a + o[k] * o[3] * (1.0 - a)) / oa.max(1e-6);
+            }
+            o[3] = oa;
+        }
+    }
+    out.iter()
+        .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+        .collect()
+}
+
+/// An animation read (a Procreate file's Animation Assist) as a project: the layers no frame
+/// has (the background) as layers shown all through, and the frames as drawings of one layer,
+/// "Animation", each flattened and held as long as it was.
+fn animation_project(
+    r: &krayumi_export::psd_read::ReadPsd,
+    a: &krayumi_export::psd_read::ReadAnimation,
+) -> Result<Vec<u8>, String> {
+    let app = format!("Krayumi {}", env!("CARGO_PKG_VERSION"));
+    let mut p = ppstudio::Project::new(&app, &save::now_rfc3339(), r.width, r.height, a.fps.max(1));
+    p.manifest.canvas.space = r.space;
+    p.manifest.canvas.dpi = r
+        .dpi
+        .map(|d| d.round() as u32)
+        .filter(|d| (1..=crate::state::MOST_DPI).contains(d));
+    let n = (r.width * r.height) as usize;
+    let in_frames: std::collections::HashSet<usize> =
+        a.frames.iter().flat_map(|f| f.0.iter().copied()).collect();
+    let layer =
+        |id: u32, name: &str, l: Option<&krayumi_export::psd_read::ReadLayer>| ppstudio::Layer {
+            id,
+            name: name.chars().take(60).collect(),
+            visible: l.is_none_or(|l| l.visible),
+            opacity: l.map_or(1.0, |l| l.opacity.clamp(0.0, 1.0)),
+            blend: l.map_or("normal".into(), |l| l.blend.clone()),
+            locked: false,
+            alpha_lock: false,
+            clip: false,
+            imported: false,
+            group: 0,
+            adjust: None,
+            style: None,
+            text: None,
+            lines: false,
+            fill: None,
+            smart: None,
+            copy_of: None,
+            link: None,
+            shape: None,
+        };
+    // the layers shown all through (the background), bottom first
+    let mut always = Vec::new();
+    for (i, l) in r
+        .layers
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !in_frames.contains(i))
+    {
+        let id = always.len() as u32 + 1;
+        let d = format!("B{id}");
+        p.put_drawing(&d, &l.rgba, l.mask.as_deref())
+            .map_err(|e| e.to_string())?;
+        p.manifest
+            .layers
+            .push(layer(id, &l.name, Some(&r.layers[i])));
+        always.push((id, d));
+    }
+    let anim_id = always.len() as u32 + 1;
+    p.manifest.layers.push(layer(anim_id, "Animation", None));
+    let mut frames = Vec::new();
+    for (k, (idx, hold)) in a.frames.iter().enumerate() {
+        let ls: Vec<&krayumi_export::psd_read::ReadLayer> =
+            idx.iter().filter_map(|&i| r.layers.get(i)).collect();
+        let d = format!("F{}", k + 1);
+        p.put_drawing(&d, &flattened(&ls, n), None)
+            .map_err(|e| e.to_string())?;
+        let mut cels: std::collections::BTreeMap<u32, String> =
+            always.iter().map(|(id, d)| (*id, d.clone())).collect();
+        cels.insert(anim_id, d);
+        frames.push(ppstudio::Frame {
+            cels: cels.into_iter().collect(),
+            hold: (*hold).max(1),
+        });
+    }
+    p.manifest.active_layer = anim_id;
+    p.manifest.timeline.frames = frames;
+    let mut out = std::io::Cursor::new(Vec::new());
+    p.write(&mut out).map_err(|e| e.to_string())?;
+    Ok(out.into_inner())
+}
+
 pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Vec<u8>, String> {
+    if let Some(a) = r.animation.as_ref().filter(|a| !a.frames.is_empty()) {
+        return animation_project(r, a);
+    }
     let app = format!("Krayumi {}", env!("CARGO_PKG_VERSION"));
     let mut p = ppstudio::Project::new(&app, &save::now_rfc3339(), r.width, r.height, fps.max(1));
     // (a file with a Display P3 profile opens as a P3 project)
@@ -2533,6 +2659,15 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 e.files.importing = Some(listing::Pending::start(move || read_picture(&p, w, h)));
             }
             (Asking::Link, Some(p)) => super::link::place(e, p),
+            (Asking::Procreate, Some(p)) => {
+                let p = if p.extension().is_none() {
+                    p.with_extension("procreate")
+                } else {
+                    p
+                };
+                s.project.note = "Saving a copy for Procreate…".into();
+                e.files.procreate = Some(super::export::procreate_start(e, s, p));
+            }
             (Asking::LibExport(set), Some(p)) => {
                 s.project.note = match super::library::write_pack(e, &set, &p) {
                     Ok(n) => format!(
@@ -2769,6 +2904,15 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
             e.files.autosaved_as = Some(now_as);
         }
         e.files.autosaved = Some(Instant::now());
+    }
+    // a .procreate copy written
+    if let Some(r) = e.files.procreate.as_ref().and_then(|r| r.try_recv().ok()) {
+        e.files.procreate = None;
+        s.project.note = match r {
+            Ok(p) => format!("Saved a copy for Procreate: {}", p.display()),
+            Err(err) => format!("Couldn’t save the Procreate copy: {err}"),
+        };
+        changed = true;
     }
     // a picture read for Import: a new layer, the picture floating on it, ready to move
     if let Some(r) = e.files.importing.as_ref().and_then(|p| p.take()) {

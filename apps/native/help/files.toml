@@ -311,6 +311,48 @@ keywords = [
 ]
 
 [[feature]]
+id = "file.procreate"
+title = "Save a copy for Procreate"
+area = "files"
+summary = "The project saved as a .procreate that Procreate opens: its layers, groups, blend modes, masks and print resolution, and an animation as Animation Assist frames with their holds. Procreate animations open here as timeline drawings."
+where = [
+  "file:Save a copy as Procreate…",
+]
+about = [
+  "File › Save a copy as Procreate… writes a .procreate beside your project, which stays as it is. A drawing of one frame goes with its layers as they are: names, opacity, blend modes, hidden or not, clipping, alpha lock, masks and groups (groups inside groups go in their outermost, as Procreate keeps groups one deep).",
+  "An animation goes for Procreate's Animation Assist: each frame of the cut is a group of the drawings showing then, and a frame that shows for longer is one frame, held that long, at the project's frame rate.",
+  "The other way, opening a Procreate file made with Animation Assist brings its frames in as drawings on a timeline layer called Animation, each held as long as it was, at its frame rate; a background stays a layer of its own all through.",
+]
+how = [
+  "Open File › Save a copy as Procreate….",
+  "Pick where it goes; it's written in the background.",
+  "Send the .procreate to your iPad (AirDrop, Files) and open it in Procreate.",
+]
+uses = [
+  "Finishing a drawing on an iPad.",
+  "Taking an animation to Procreate's Animation Assist, or a Procreate animation into Krayumi's timeline.",
+]
+notes = [
+  "Adjustment layers, text, line layers and other kinds Procreate hasn't go as their pixels.",
+  "Layer styles are drawn into the layer's pixels.",
+]
+tips = [
+  "Set the drawing's print resolution (Canvas size) first: Procreate shows it as the canvas's DPI.",
+]
+demo = "procreate"
+practice = "Save a copy of the project as a .procreate."
+related = [
+  "file.export",
+  "file.open",
+]
+keywords = [
+  "procreate",
+  "ipad",
+  "animation assist",
+  "export",
+]
+
+[[feature]]
 id = "file.sequence"
 title = "Image sequence and video frames"
 area = "files"
