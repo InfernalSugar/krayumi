@@ -1,4 +1,6 @@
-import type { Handle } from '@sveltejs/kit/hooks';
+import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
+import { building } from '$app/env';
+import { startBrushSweeps } from '#lib/server/brush-store/index.js';
 import { getDb } from '#lib/server/db.js';
 import {
 	SESSION_COOKIE,
@@ -6,6 +8,11 @@ import {
 	setSessionCookie,
 	validateSession
 } from '#lib/server/auth.js';
+
+/** Community-brush storage: quarantine expiry, unused files, the storage alarm (hourly). */
+export const init: ServerInit = () => {
+	if (!building) startBrushSweeps();
+};
 
 export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.user = null;

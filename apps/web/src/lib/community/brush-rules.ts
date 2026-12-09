@@ -151,3 +151,26 @@ export function standing(strikes: readonly Strike[], now: number): Standing {
 
 /** True when the account may upload brushes now. */
 export const mayUpload = (s: Standing) => s.state === 'ok' || s.state === 'warned';
+
+/**
+ * Upload limits (S21-T08, decided by the owner 2026-12-09): counted in packs and bytes.
+ * A pack is one uploaded file. Until subscriptions exist (S17-T01) everyone is on `free`.
+ */
+export const BRUSH_LIMITS = {
+	free: {
+		packs: 15,
+		brushesPerPack: 50,
+		bytes: 50_000_000,
+		packsPerDay: 3,
+		uploadBytes: 20_000_000
+	},
+	subscriber: {
+		packs: 250,
+		brushesPerPack: 100,
+		bytes: 1_000_000_000,
+		packsPerDay: 20,
+		uploadBytes: 50_000_000
+	}
+} as const;
+
+export type BrushTier = keyof typeof BRUSH_LIMITS;

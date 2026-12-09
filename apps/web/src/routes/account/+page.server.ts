@@ -9,6 +9,7 @@ import {
 	signIn,
 	verifyPassword
 } from '#lib/server/auth.js';
+import { brushUsage, usageReport } from '#lib/server/brush-store/store.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, url }) => {
@@ -28,6 +29,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
 	return {
 		account: { ...locals.user, created },
 		counts: { attempts: count('attempts'), drills: count('drill_results') },
+		brushes: usageReport(brushUsage(db, locals.user.id)),
 		welcome: url.searchParams.has('welcome')
 	};
 };

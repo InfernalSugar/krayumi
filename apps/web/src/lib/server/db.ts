@@ -132,7 +132,47 @@ const MIGRATIONS: string[] = [
 		reason TEXT NOT NULL,
 		created_at INTEGER NOT NULL
 	);
-	CREATE INDEX strikes_user ON brush_strikes(user_id);`
+	CREATE INDEX strikes_user ON brush_strikes(user_id);`,
+	// community-brush storage (S21-T02, lib/server/brush-store): uploads waiting in quarantine,
+	// published packs, and their files stored once each by content hash; site-wide switches
+	`CREATE TABLE site_flags (
+		key TEXT PRIMARY KEY,
+		value TEXT NOT NULL,
+		updated_at INTEGER NOT NULL
+	);
+	CREATE TABLE brush_uploads (
+		id TEXT PRIMARY KEY,
+		user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+		filename TEXT NOT NULL,
+		bytes INTEGER NOT NULL,
+		status TEXT NOT NULL CHECK (status IN ('quarantined', 'published', 'refused', 'expired')),
+		created_at INTEGER NOT NULL
+	);
+	CREATE INDEX uploads_status ON brush_uploads(status, created_at);
+	CREATE INDEX uploads_user ON brush_uploads(user_id, created_at);
+	CREATE TABLE brush_packs (
+		id TEXT PRIMARY KEY,
+		owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		name TEXT NOT NULL,
+		licence TEXT NOT NULL CHECK (licence IN ('personal', 'commercial', 'cc0')),
+		brushes INTEGER NOT NULL,
+		bytes INTEGER NOT NULL,
+		created_at INTEGER NOT NULL
+	);
+	CREATE INDEX packs_owner ON brush_packs(owner_id);
+	CREATE TABLE brush_blobs (
+		hash TEXT PRIMARY KEY,
+		ext TEXT NOT NULL,
+		bytes INTEGER NOT NULL,
+		created_at INTEGER NOT NULL
+	);
+	CREATE TABLE brush_pack_files (
+		pack_id TEXT NOT NULL REFERENCES brush_packs(id) ON DELETE CASCADE,
+		path TEXT NOT NULL,
+		hash TEXT NOT NULL REFERENCES brush_blobs(hash),
+		PRIMARY KEY (pack_id, path)
+	);
+	CREATE INDEX pack_files_hash ON brush_pack_files(hash);`
 ];
 
 export function openDb(path: string): DB {
