@@ -242,3 +242,39 @@ test('a picture the NSFW guard flags is kept back for a person, without a strike
 	// no strike: the next upload is fine
 	expect((await upload(page, 'tip.png', png)).status()).toBe(202);
 });
+
+// ── text and links (S21-T07) ──────────────────────────────────────────────────────────
+
+test('the Donate link takes PayPal only, rebuilt; display names follow the text rules', async ({
+	page
+}) => {
+	await signUp(page);
+	await page.waitForLoadState('networkidle');
+	const link = page.getByLabel('PayPal link');
+	const save = page.getByRole('button', { name: 'Save' }).nth(1);
+	await link.fill('https://paypal.me.evil.com/InkArtist');
+	await save.click();
+	await expect(page.getByRole('alert')).toContainText('PayPal.me link');
+	await link.fill('www.paypal.me/InkArtist?utm=x');
+	await save.click();
+	await expect(page.getByRole('status')).toHaveText('Saved.');
+	await page.goto('/account');
+	await page.waitForLoadState('networkidle');
+	await expect(page.getByLabel('PayPal link')).toHaveValue('https://paypal.me/InkArtist');
+
+	await page.getByLabel('Display name').fill('S3XY brushes');
+	await page.getByRole('button', { name: 'Save' }).first().click();
+	await expect(page.getByRole('alert')).toContainText('a word the community rules don');
+});
+
+test('a brush name inside an upload that hides a link is refused', async ({ page }) => {
+	await signUp(page);
+	const myb = Buffer.from('{"version":3,"settings":{"opaque":{"base_value":1,"inputs":{}}}}');
+	const r = await upload(page, 'Visit mybrushes.com.myb', myb);
+	expect(r.status()).toBe(422);
+	expect(await r.json()).toMatchObject({
+		code: 'text',
+		message: expect.stringContaining('Links aren')
+	});
+	expect((await upload(page, 'Soft charcoal.myb', myb)).status()).toBe(202);
+});

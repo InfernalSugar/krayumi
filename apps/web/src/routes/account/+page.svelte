@@ -68,6 +68,30 @@
 				<Button type="submit" variant="outline">Save</Button>
 			</form>
 			{#if form?.saved === 'name'}<p class="ok" role="status">Saved.</p>{/if}
+			{#if form?.failed === 'name'}<p class="error" role="alert">{form.message}</p>{/if}
+		</Tile>
+
+		<Tile span={2}>
+			<h2>Donate link</h2>
+			<p class="muted">
+				Your community brushes show a Donate button that opens this link. It goes straight to your
+				PayPal: Krayumi never touches the money. Use your PayPal.me link or a PayPal Donate button
+				link.
+			</p>
+			<form method="POST" action="?/donate" use:enhance class="row">
+				<label class="grow">
+					PayPal link<input
+						name="donate"
+						inputmode="url"
+						placeholder="paypal.me/yourname"
+						value={form?.failed === 'donate' ? form.donate : (data.account.donate ?? '')}
+						maxlength="300"
+					/>
+				</label>
+				<Button type="submit" variant="outline">Save</Button>
+			</form>
+			{#if form?.saved === 'donate'}<p class="ok" role="status">Saved.</p>{/if}
+			{#if form?.failed === 'donate'}<p class="error" role="alert">{form.message}</p>{/if}
 		</Tile>
 
 		<Tile span={2}>

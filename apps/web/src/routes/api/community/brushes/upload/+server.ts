@@ -20,6 +20,7 @@ import { moderate } from '#lib/server/community.js';
 import { readCappedBytes } from '#lib/server/util.js';
 import { RateLimiter } from '#lib/server/ratelimit.js';
 import { BRUSH_LIMITS, mayUpload } from '#lib/community/brush-rules.js';
+import { checkText } from '#lib/community/text-check.js';
 import type { RequestHandler } from './$types';
 
 /**
@@ -31,7 +32,8 @@ import type { RequestHandler } from './$types';
  *    else, so even an upload the next checks would refuse is matched;
  * 3. the intake gate (S21-T03); 4. the virus scan (S21-T05);
  * 5. the locked-down converter (S21-T04), which also hands back every picture, decoded;
- * 6. the converter's output checked again (S21-T05);
+ * 6. the converter's output checked again (S21-T05), and the brush names in it against the
+ *    community text rules: no links, no banned words (S21-T07);
  * 7. every picture, the upload's own and the pack's, through the NSFW guard (S21-T06): a hit
  *    is kept back for a person to review;
  * 8. the original kept in the private quarantine.
@@ -131,6 +133,16 @@ export const POST: RequestHandler = async ({ request, locals, url, getClientAddr
 	const converted = await convertUpload(bin, name, bytes, limits.brushesPerPack);
 	if (!converted.ok) return refused('unreadable', converted.message);
 	const pack = converted.pack;
+
+	// the names inside the file are shown on the website: the community text rules (S21-T07)
+	for (const [i, n] of pack.names.entries()) {
+		const problem = checkText(n, 'name', { required: true });
+		if (problem)
+			return refused(
+				'text',
+				`Brush ${i + 1} in this file has a name that isn't allowed: ${problem.message}`
+			);
+	}
 
 	const problem = checkPack(pack.files, limits.brushesPerPack);
 	if (problem) {

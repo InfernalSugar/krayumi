@@ -192,7 +192,9 @@ const MIGRATIONS: string[] = [
 		created_at INTEGER NOT NULL,
 		reported_at INTEGER,
 		report_ref TEXT
-	);`
+	);`,
+	// a creator's Donate link (S21-T07): checked and rebuilt by cleanDonateLink
+	`ALTER TABLE users ADD COLUMN donate_url TEXT;`
 ];
 
 export function openDb(path: string): DB {
