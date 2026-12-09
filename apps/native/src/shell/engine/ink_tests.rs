@@ -1434,8 +1434,17 @@ fn a_held_shape_follows_the_pen_every_few_milliseconds() {
     assert!(e.shape.snapped);
     let mut painted = 0;
     let mut was = e.shape.edit.clone();
+    // (waits until the next paint is due by the engine's own rule, the last paint's cost but
+    // at least HELD_GAP: on a slow machine a paint can cost more than 6 ms, #744)
+    let wait_due = |e: &crate::shell::engine::Engine| {
+        if let Some((t, cost)) = e.shape.held_painted {
+            let due = t + cost.max(crate::shell::engine::HELD_GAP);
+            std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        }
+    };
     for k in 1..=10 {
         std::thread::sleep(std::time::Duration::from_millis(6));
+        wait_due(&e);
         ms += 6;
         at(
             &mut e,
@@ -1454,6 +1463,7 @@ fn a_held_shape_follows_the_pen_every_few_milliseconds() {
     at(&mut e, &mut s, Phase::Move, (340.0, 130.0), ms + 1);
     at(&mut e, &mut s, Phase::Move, (345.0, 133.0), ms + 2);
     std::thread::sleep(std::time::Duration::from_millis(8));
+    wait_due(&e);
     e.tick(&mut s, Instant::now());
     let end = crate::shell::engine::quickshape::handles(e.shape.edit.as_ref().unwrap());
     let last = end[end.len() - 1];

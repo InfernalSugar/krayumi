@@ -2250,16 +2250,25 @@ fn drag_a_shape(
 /// (the grain differs: each stroke is seeded afresh), and the canvas exactly its stroke.
 fn slow_shapes_slide(gpu: Option<&Rc<Gpu>>) {
     let w = W as usize;
+    // how much paint, and where its bulk lies: the box holding all but the outermost 0.5% of
+    // painted pixels on each side (a chalk's scattered specks are random, and one stray speck
+    // could move a plain bounding box by 10 px: #744)
     let look = |v: &[u8]| {
-        let (mut n, mut b) = (0usize, [usize::MAX, usize::MAX, 0, 0]);
+        let (mut xs, mut ys) = (Vec::new(), Vec::new());
         for (i, p) in v.as_chunks::<4>().0.iter().enumerate() {
             if p[3] > 0 {
-                let (x, y) = (i % w, i / w);
-                n += 1;
-                b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+                xs.push(i % w);
+                ys.push(i / w);
             }
         }
-        (n, b)
+        let n = xs.len();
+        if n == 0 {
+            return (0, [0; 4]);
+        }
+        xs.sort_unstable();
+        ys.sort_unstable();
+        let (lo, hi) = (n / 200, n - 1 - n / 200);
+        (n, [xs[lo], ys[lo], xs[hi], ys[hi]])
     };
     for brush in ["aotz-039-chalk", "aotz-006-ink-maru", "deevad-2b-pencil"] {
         for edit in [false, true] {
