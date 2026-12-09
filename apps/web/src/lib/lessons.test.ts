@@ -13,6 +13,7 @@ import {
 	sanitizeHtml
 } from './lessons';
 import { rules as RULES } from './rules';
+import { drills } from './drills';
 import type { Attempt } from './progress';
 import m8Plan from '../../../../docs/planning/M8_CONTENT_PLAN.md?raw';
 
@@ -29,7 +30,9 @@ const PLANNED_DRILL_IDS = m8Plan
 			)?.[1]
 	)
 	.filter((id): id is string => !!id && id !== 'drill');
-const KNOWN_DRILL_IDS = [...new Set([...DRILL_IDS, ...PLANNED_DRILL_IDS])];
+const KNOWN_DRILL_IDS = [
+	...new Set([...DRILL_IDS, ...PLANNED_DRILL_IDS, ...drills.map((d) => d.id)])
+];
 
 describe('lesson content', () => {
 	it('has a lesson file for every lesson id in rules.toml', () => {
@@ -37,8 +40,8 @@ describe('lesson content', () => {
 		expect(missing).toEqual([]);
 	});
 
-	it('loads all 30 lessons', () => {
-		expect(LESSONS).toHaveLength(30);
+	it('loads all 36 lessons (30 + 6 anime)', () => {
+		expect(LESSONS).toHaveLength(36);
 	});
 
 	it('reads the planned drill ids from the M8 content plan', () => {

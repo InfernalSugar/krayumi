@@ -29,6 +29,7 @@ import {
 	type Rng
 } from './drill/svg';
 import * as m8 from './drill/targets';
+import * as anime from './drill/anime';
 
 export { blobPoints, convexHull, seeded, svgDoc } from './drill/svg';
 export type { Pt, Rng } from './drill/svg';
@@ -78,6 +79,8 @@ export interface Drill {
 	creative?: boolean;
 	/** Seeded target. Reference drills use it as the fallback when no picture loads. */
 	target: (rng: Rng, w?: number, h?: number) => DrillTarget;
+	/** Shown under its own heading on /drills (the Anime drills, S20-T13). */
+	category?: 'anime';
 	/** The prompt picture as an SVG string: `target(rng, w, h).prompt`. */
 	generate: (rng: Rng, w?: number, h?: number) => string;
 }
@@ -756,6 +759,112 @@ const M8_DRILLS: DrillDef[] = [
 	}
 ];
 
+/** The anime drills (S20-T13), shown under Anime on /drills. */
+const ANIME_DRILLS: DrillDef[] = [
+	{
+		id: 'anime-face-turn',
+		name: 'Anime face, turned',
+		skill: 'proportions',
+		kind: 'figure',
+		category: 'anime',
+		blurb: 'Build an anime face from the front, three-quarter or side, on a ball.',
+		howTo: [
+			'Your canvas has the cranium. Draw the centre line curving round the ball as far as the face turns.',
+			'Put the eye line a little below halfway, then the jaw to a chin under the centre line.',
+			'Place the eyes on the eye line: the far one narrower, and none at all from the side.'
+		],
+		rounds: 4,
+		brush: 'pencil',
+		weights: W(0.25, 0.35, 0.15, 0.15, 0, 0.05, 0.05),
+		target: anime.animeFaceTurn
+	},
+	{
+		id: 'anime-eye-shapes',
+		name: 'Anime eye shapes',
+		skill: 'outline',
+		kind: 'shapes',
+		category: 'anime',
+		blurb: 'Copy round, sharp, droopy and chibi eyes: the lash line, the iris, the shine.',
+		howTo: [
+			'Start with the thick upper lash line: its curve is most of the eye’s character.',
+			'Hang the iris from it, tall and touching the lid, then leave a round shine on the light side.',
+			'Finish with a short, light lower lid.'
+		],
+		rounds: 4,
+		brush: 'pen',
+		weights: W(0.15, 0.4, 0.2, 0.15, 0, 0.05, 0.05),
+		target: anime.animeEyeShapes
+	},
+	{
+		id: 'anime-hair-clumps',
+		name: 'Hair as clumps',
+		skill: 'silhouette',
+		kind: 'shapes',
+		category: 'anime',
+		blurb: 'Draw anime hair as a few big tapered locks from the parting, not strands.',
+		howTo: [
+			'The canvas shows the head and the parting. Hair grows from the parting and sits outside the skull.',
+			'Draw each lock as one tapered leaf shape, the side locks hanging longest.',
+			'Let the locks overlap: a few big shapes read better than many small ones.'
+		],
+		rounds: 4,
+		brush: 'pen',
+		weights: W(0.15, 0.3, 0.35, 0.15, 0, 0.05, 0),
+		target: anime.animeHairClumps
+	},
+	{
+		id: 'anime-heads-tall',
+		name: 'Heads tall: chibi to adult',
+		skill: 'proportions',
+		kind: 'figure',
+		category: 'anime',
+		blurb: 'Draw figures from 2 heads tall (chibi) to 8, on head-unit marks.',
+		howTo: [
+			'The marks on your canvas are head units. Draw the head in the first one: bigger and rounder for a chibi.',
+			'Hang the body from the chin: shoulders, hips at about the middle of what’s left, feet on the last mark.',
+			'Keep chibi limbs short and stubby; grown-up legs are about half the height.'
+		],
+		rounds: 4,
+		brush: 'pencil',
+		weights: W(0.3, 0.3, 0.2, 0.15, 0, 0.05, 0),
+		target: anime.animeHeadsTall
+	},
+	{
+		id: 'anime-expressions',
+		name: 'Anime expressions',
+		skill: 'outline',
+		kind: 'figure',
+		category: 'anime',
+		blurb: 'Happy, sad, angry, surprised, smug: brows, eyes and mouth on a face guide.',
+		howTo: [
+			'The brows carry most of it: inner ends up for sad or surprised, down for angry.',
+			'Open or close the eyes to match, and keep both sides mirrored.',
+			'The mouth is small: a curve for happy or sad, an open shape for surprise.'
+		],
+		rounds: 5,
+		brush: 'pen',
+		weights: W(0.25, 0.35, 0.15, 0.2, 0, 0.05, 0),
+		target: anime.animeExpressions
+	},
+	{
+		id: 'anime-hands',
+		name: 'Anime hands',
+		skill: 'proportions',
+		kind: 'shapes',
+		category: 'anime',
+		blurb: 'Slim, simple anime hands: a soft palm and tapered fingers in a pose.',
+		howTo: [
+			'Start with the palm in the box: about as long as the middle finger.',
+			'Add the fingers as slim tapered tubes from the knuckle line, the middle one longest.',
+			'The thumb grows from the lower side of the palm.'
+		],
+		rounds: 4,
+		brush: 'pen',
+		weights: W(0.15, 0.35, 0.25, 0.15, 0, 0.05, 0.05),
+		target: anime.animeHands
+	}
+];
+
 const defs: DrillDef[] = [
 	{
 		id: 'ghosted-lines',
@@ -969,7 +1078,8 @@ const defs: DrillDef[] = [
 		blind: true,
 		target: contourSubject
 	},
-	...M8_DRILLS
+	...M8_DRILLS,
+	...ANIME_DRILLS
 ];
 
 export const drills: Drill[] = defs.map((d) => ({
@@ -981,9 +1091,16 @@ export const drillById = (id: string | null | undefined) => drills.find((d) => d
 
 /** Drills grouped by skill, in the order skills first appear. */
 export function drillsBySkill() {
-	const groups = new Map<DrillSkill, Drill[]>();
-	for (const d of drills) groups.set(d.skill, [...(groups.get(d.skill) ?? []), d]);
-	return [...groups].map(([skill, list]) => ({ skill, name: SKILL_NAMES[skill], drills: list }));
+	const groups = new Map<DrillSkill | 'anime', Drill[]>();
+	for (const d of drills) {
+		const key = d.category ?? d.skill;
+		groups.set(key, [...(groups.get(key) ?? []), d]);
+	}
+	return [...groups].map(([skill, list]) => ({
+		skill,
+		name: skill === 'anime' ? 'Anime' : SKILL_NAMES[skill],
+		drills: list
+	}));
 }
 
 // ---------------------------------------------------------------- results

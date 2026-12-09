@@ -81,10 +81,39 @@ describe('drill list', () => {
 		}
 	});
 
-	it('has the 30 drills of the M8 plan (13 original + 17 new)', () => {
+	it('has the 30 drills of the M8 plan (13 original + 17 new) and the 6 anime drills', () => {
 		expect(planDrills).toHaveLength(17);
 		for (const id of planDrills) expect(drillById(id), id).toBeDefined();
-		expect(drills).toHaveLength(30);
+		expect(drills).toHaveLength(36);
+		const anime = drills.filter((d) => d.category === 'anime').map((d) => d.id);
+		expect(anime).toEqual([
+			'anime-face-turn',
+			'anime-eye-shapes',
+			'anime-hair-clumps',
+			'anime-heads-tall',
+			'anime-expressions',
+			'anime-hands'
+		]);
+	});
+
+	it('groups the anime drills under Anime', () => {
+		const g = drillsBySkill().find((x) => x.skill === 'anime');
+		expect(g?.name).toBe('Anime');
+		expect(g?.drills).toHaveLength(6);
+	});
+
+	it('heads tall goes from chibi to adult, the head bigger below 5 heads', async () => {
+		const { headSize } = await import('./drill/anime');
+		expect(headSize(2)).toBeCloseTo(1.6);
+		expect(headSize(5)).toBe(1);
+		expect(headSize(8)).toBe(1);
+		const seen = new Set<string>();
+		for (let i = 0; i < 60; i++) {
+			const t = drillById('anime-heads-tall')!.target(seeded(i), 800, 600);
+			seen.add(/>([\d.]+) heads</.exec(t.prompt)![1]);
+		}
+		expect(seen).toContain('2');
+		expect(seen).toContain('8');
 	});
 
 	it('weight overrides are complete and add up to 1', () => {

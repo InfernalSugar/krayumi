@@ -8,7 +8,7 @@ learn:
   - Where the eye line sits and how far apart the eyes go
   - Keeping the nose and mouth small and close together
 drill: eye-placement
-next: drawing-hands-simply
+next: anime-turned-head
 ---
 
 ## A ball and a jaw
