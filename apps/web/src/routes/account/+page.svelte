@@ -145,6 +145,30 @@
 			<p class="muted"><a href="/community/rules">Community brush rules</a></p>
 		</Tile>
 
+		{#if data.apps.length}
+			<Tile span={2}>
+				<h2>Linked apps</h2>
+				<p class="muted">Krayumi apps that bring your brushes and favourites with them.</p>
+				<ul class="apps" aria-label="Linked apps">
+					{#each data.apps as a (a.id)}
+						<li>
+							<span>
+								<b>{a.name}</b> · linked {new Date(
+									a.created_at
+								).toLocaleDateString()}{a.last_used_at
+									? ` · last used ${new Date(a.last_used_at).toLocaleDateString()}`
+									: ''}
+							</span>
+							<form method="POST" action="?/unlink" use:enhance>
+								<input type="hidden" name="id" value={a.id} />
+								<Button type="submit" variant="outline">Unlink</Button>
+							</form>
+						</li>
+					{/each}
+				</ul>
+			</Tile>
+		{/if}
+
 		<Tile span={2}>
 			<h2>Your data</h2>
 			<p class="muted">Everything we store about you: your email, name and practice history.</p>
@@ -179,6 +203,21 @@
 </div>
 
 <style>
+	.apps {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+	.apps li {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 12px;
+		flex-wrap: wrap;
+	}
 	.usage {
 		list-style: none;
 		padding: 0;

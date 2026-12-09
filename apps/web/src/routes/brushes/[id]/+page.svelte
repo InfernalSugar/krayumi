@@ -28,6 +28,15 @@
 		{data.pack.brushes === 1 ? 'brush' : 'brushes'}
 		{#if data.pack.status !== 'live'}· <b>hidden while it’s reviewed</b>{/if}
 	</p>
+	{#if data.signedIn && !data.pack.mine && data.pack.status === 'live'}
+		<form method="POST" action="?/favourite" use:enhance class="fav">
+			<input type="hidden" name="on" value={data.favourite ? '0' : '1'} />
+			<Button type="submit" variant="outline">
+				{data.favourite ? '★ In your library' : '☆ Add to my library'}
+			</Button>
+			<span class="small">Your library follows your account to the Krayumi app.</span>
+		</form>
+	{/if}
 	<div class="pp-bento">
 		<Tile span={2}>
 			{#if data.pack.description}<p class="description">{data.pack.description}</p>{/if}
@@ -108,6 +117,12 @@
 	.small {
 		color: var(--pp-muted);
 		font-size: 14px;
+	}
+	.fav {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		margin: 0 0 var(--pp-gap);
 	}
 	.description {
 		white-space: pre-line;

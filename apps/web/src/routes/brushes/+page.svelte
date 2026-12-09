@@ -14,6 +14,7 @@
 	<h1>Community brushes</h1>
 	<p class="row">
 		<Button href="/brushes/upload">Share your brushes</Button>
+		<a href="/brushes/library">My library</a>
 		<a href="/community/rules">The rules</a>
 	</p>
 	{#if data.packs.length === 0}

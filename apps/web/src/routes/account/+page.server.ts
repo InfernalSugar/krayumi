@@ -10,6 +10,7 @@ import {
 	verifyPassword
 } from '#lib/server/auth.js';
 import { quotaReport, quotaUse, tierOf } from '#lib/server/brush-quota.js';
+import { appTokens, revokeAppToken } from '#lib/server/brush-library.js';
 import { checkText, cleanDonateLink } from '#lib/community/text-check.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -29,6 +30,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
 		account: { ...locals.user, created, donate },
 		counts: { attempts: count('attempts'), drills: count('drill_results') },
 		brushes: quotaReport(quotaUse(db, locals.user.id), tierOf(db, locals.user.id)),
+		apps: appTokens(db, locals.user.id),
 		welcome: url.searchParams.has('welcome')
 	};
 };
@@ -44,6 +46,12 @@ export const actions: Actions = {
 		if (problem) return fail(400, { failed: 'name', message: problem.message });
 		getDb().prepare('UPDATE users SET name = ? WHERE id = ?').run(name, locals.user.id);
 		return { saved: 'name' };
+	},
+	unlink: async ({ locals, request }) => {
+		if (!locals.user) return fail(401);
+		const id = String((await request.formData()).get('id') ?? '');
+		revokeAppToken(getDb(), locals.user.id, id);
+		return { saved: 'unlink' };
 	},
 	donate: async ({ locals, request }) => {
 		if (!locals.user) return fail(401);

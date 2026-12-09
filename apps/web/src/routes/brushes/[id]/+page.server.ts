@@ -9,6 +9,7 @@ import {
 	type ReportReason
 } from '#lib/server/brush-publish.js';
 import { RateLimiter } from '#lib/server/ratelimit.js';
+import { isFavourite, setFavourite } from '#lib/server/brush-library.js';
 import type { Actions, PageServerLoad } from './$types';
 
 /** 30 reports a day per account. */
@@ -33,10 +34,17 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 			return { name: b.name, tip: tip ? (urls.get(tip) ?? null) : null };
 		});
 	}
-	return { pack, brushes, reasons: REPORT_REASONS, signedIn: !!locals.user };
+	const favourite = locals.user ? isFavourite(db, locals.user.id, pack.id) : false;
+	return { pack, brushes, reasons: REPORT_REASONS, signedIn: !!locals.user, favourite };
 };
 
 export const actions: Actions = {
+	favourite: async ({ request, params, locals }) => {
+		if (!locals.user) return fail(401, { message: 'Sign in to keep favourites.' });
+		const on = (await request.formData()).get('on') === '1';
+		setFavourite(getDb(), locals.user.id, params.id, on);
+		return { favourited: on };
+	},
 	report: async ({ request, params, locals }) => {
 		if (!locals.user) return fail(401, { message: 'Sign in to report a pack.' });
 		if (!reportsByUser.take(locals.user.id))

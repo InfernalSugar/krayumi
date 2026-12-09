@@ -121,6 +121,7 @@ export async function openCase(
 		);
 		addStrike(db, c.userId, 'illegal', `known child-abuse material (case ${id})`, now);
 		invalidateUserSessions(db, c.userId);
+		db.prepare('DELETE FROM app_tokens WHERE user_id = ?').run(c.userId);
 	})();
 	console.error(
 		`CSAM case ${id} opened: account closed, evidence ${stored ? 'preserved' : 'NOT stored'}`

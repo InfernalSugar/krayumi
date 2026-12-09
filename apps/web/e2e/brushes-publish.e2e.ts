@@ -116,3 +116,82 @@ test('upload → held for review → approved from blurred previews → shown �
 	await expect(boss.getByRole('status')).toHaveText('Restored.');
 	expect((await other.goto(packUrl))?.status()).toBe(200);
 });
+
+test('favourites follow the account, and a linked app gets them with its own token', async ({
+	page,
+	browser,
+	request
+}) => {
+	// a published pack (a new account's first: the owner approves it)
+	await signUp(page);
+	await page.goto('/brushes/upload');
+	await page.waitForLoadState('networkidle');
+	await page
+		.getByLabel('Brush file')
+		.setInputFiles({ name: 'Grain.png', mimeType: 'image/png', buffer: png4 });
+	await page.getByRole('button', { name: 'Check my file' }).click();
+	await expect(page.getByRole('status')).toContainText('1 brush found');
+	await page.getByLabel('Pack name').fill('Grain pack');
+	await page.getByLabel('Free for anything (CC0)').check();
+	await page.getByRole('button', { name: 'Share this pack' }).click();
+	await expect(page.getByRole('status')).toContainText('A person will look');
+	const boss = await owner(browser);
+	await boss.goto('/admin/brushes');
+	await boss
+		.getByRole('region', { name: 'Upload Grain pack' })
+		.getByRole('button', { name: 'Approve and publish' })
+		.click();
+	await expect(boss.getByRole('status')).toHaveText('Published.');
+
+	// someone else favourites it
+	const fan = await (await browser.newContext()).newPage();
+	await signUp(fan);
+	await fan.goto('/brushes');
+	await fan.getByRole('link', { name: /Grain pack/ }).click();
+	await fan.waitForLoadState('networkidle');
+	await fan.getByRole('button', { name: '☆ Add to my library' }).click();
+	await expect(fan.getByRole('button', { name: '★ In your library' })).toBeVisible();
+	await fan.goto('/brushes/library');
+	await expect(fan.getByRole('list', { name: 'Favourites' })).toContainText('Grain pack');
+
+	// the desktop app links: a code, approved on the website, then its own token
+	const start = await request.post('/api/app/link', { data: { name: 'Krayumi on the test PC' } });
+	const { code, poll, url } = await start.json();
+	expect((await (await request.post('/api/app/link/poll', { data: { poll } })).json()).state).toBe(
+		'pending'
+	);
+	await fan.goto(url);
+	await expect(fan.getByText('Krayumi on the test PC')).toBeVisible();
+	await expect(fan.getByText(code)).toBeVisible();
+	await fan.getByRole('button', { name: 'Link this app' }).click();
+	await expect(fan.getByRole('status')).toContainText('Linked');
+	const linked = await (await request.post('/api/app/link/poll', { data: { poll } })).json();
+	expect(linked.state).toBe('linked');
+	const auth = { authorization: `Bearer ${linked.token}` };
+
+	// the app's library: the favourite, with files named by their SHA-256
+	const lib = await (await request.get('/api/community/brushes/library', { headers: auth })).json();
+	expect(lib.favourites.map((p: { name: string }) => p.name)).toEqual(['Grain pack']);
+	const file = lib.favourites[0].files.find((f: { path: string }) => f.path === 'pack.json');
+	expect(file.sha256).toMatch(/^[0-9a-f]{64}$/);
+	const got = await request.get(file.url);
+	expect(got.status()).toBe(200);
+	const { createHash } = await import('node:crypto');
+	expect(
+		createHash('sha256')
+			.update(await got.body())
+			.digest('hex')
+	).toBe(file.sha256);
+
+	// unlinked on the account page: the token stops working
+	await fan.goto('/account');
+	await fan.waitForLoadState('networkidle');
+	await expect(fan.getByRole('list', { name: 'Linked apps' })).toContainText(
+		'Krayumi on the test PC'
+	);
+	await fan.getByRole('button', { name: 'Unlink' }).click();
+	await expect(fan.getByRole('list', { name: 'Linked apps' })).toHaveCount(0);
+	expect((await request.get('/api/community/brushes/library', { headers: auth })).status()).toBe(
+		401
+	);
+});
