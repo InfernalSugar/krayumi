@@ -71,6 +71,13 @@ export const BANNED = [
 		severity: 'normal'
 	},
 	{
+		id: 'malware',
+		what: 'Viruses and harmful files',
+		detail:
+			'Every upload is scanned. A file the virus scanner flags is refused, and the account gets a strike, so scan your own computer if it happens.',
+		severity: 'severe'
+	},
+	{
 		id: 'sexual',
 		what: 'Sexual or graphic pictures',
 		detail:

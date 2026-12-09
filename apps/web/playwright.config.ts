@@ -21,10 +21,14 @@ export default defineConfig({
 				COMMUNITY: 'on',
 				REF_SERVICE_URL: 'http://127.0.0.1:8799',
 				BRUSH_STORE_DIR: E2E_BRUSH_STORE,
-				BRUSH_UPLOADS: 'on'
+				BRUSH_UPLOADS: 'on',
+				// a stand-in virus scanner (e2e/fake-clamd.mjs)
+				CLAMD_HOST: '127.0.0.1',
+				CLAMD_PORT: '8798'
 			}
 		},
 		{ command: 'node e2e/fake-ref-service.mjs', url: 'http://127.0.0.1:8799/api/health' },
+		{ command: 'node e2e/fake-clamd.mjs', port: 8798 },
 		// `pnpm dev` serves files differently (e.g. WASM from outside apps/web), so smoke-test it too.
 		{
 			command: 'npx vite dev --port 5179 --strictPort',

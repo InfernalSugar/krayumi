@@ -260,7 +260,7 @@ fn set_file(px: &[u8], w: u64, h: u64) -> Vec<u8> {
             {
                 "mine": {"id": "custom-1", "name": "My\u{202e}ink\u{7}", "base": "pencilpilot-ink!!", "tweaks": {"size": 12, "evil": {"a": {"b": {"c": {"d": 1}}}}}, "source": MYB, "extra": "x".repeat(1000)},
                 "texture": {"tip": "img-1", "grain": "img-unknown", "grainScale": 2.0, "script": "<x>", "grainMotion": {"moving": true}},
-                "pictures": [{"id": "img-1", "name": "t", "kind": "tip", "w": w, "h": h, "px": b64.encode(px)}],
+                "pictures": [{"id": "img-1", "name": "t", "kind": "tip", "w": w, "h": h, "px": b64.encode(px)}, {"id": "img-unused", "w": 1, "h": 1, "px": b64.encode([9])}],
                 "taper": 30.0,
                 "glaze": true
             }
@@ -302,6 +302,11 @@ fn a_krayumi_set_keeps_only_its_own_brushes_and_known_fields() {
         (Some(30.0), Some(true))
     );
     assert_eq!(read_png(file(&p, "brush-01-p1.png")).1, [0, 128, 255, 64]);
+    assert_eq!(
+        p.files.len(),
+        3,
+        "pack.json, the .myb and the one picture used"
+    );
 }
 
 #[test]

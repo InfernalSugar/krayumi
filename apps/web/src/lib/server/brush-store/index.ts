@@ -7,7 +7,11 @@ import {
 	BRUSH_STORE_ALERT_MB,
 	BRUSH_STORE_DIR,
 	BRUSH_STORE_MAX_MB,
+	BRUSH_UPLOADS,
 	BRUSH_UPLOADS_PAUSED,
+	CLAMD_HOST,
+	CLAMD_PORT,
+	CLAMD_SOCKET,
 	R2_ACCESS_KEY_ID,
 	R2_ACCOUNT_ID,
 	R2_PUBLIC_BUCKET,
@@ -15,6 +19,7 @@ import {
 	R2_SECRET_ACCESS_KEY
 } from '$app/env/private';
 import { getDb } from '../db';
+import { clamdFrom, health } from '../clamav';
 import { FsObjectStore, storesFromEnv } from './objects';
 import { BrushStore } from './store';
 
@@ -55,12 +60,25 @@ export function getBrushStore(): BrushStore {
 	return store;
 }
 
-/** Runs the store's sweep every hour (started once by hooks.server.ts). */
+/** Runs the store's sweep every hour (started once by hooks.server.ts), and, while uploads
+ * are on, checks the virus scanner: the owner hears once a day while it's down or stale. */
 export function startBrushSweeps(): void {
-	const run = () =>
-		getBrushStore()
-			.sweep()
-			.catch((e) => console.error('brush-store sweep failed:', e));
+	let toldAt = 0;
+	const run = async () => {
+		const store = getBrushStore();
+		await store.sweep().catch((e) => console.error('brush-store sweep failed:', e));
+		if (BRUSH_UPLOADS !== 'on') return;
+		const h = await health(clamdFrom({ CLAMD_SOCKET, CLAMD_HOST, CLAMD_PORT }));
+		if (h.ok) {
+			toldAt = 0;
+			return;
+		}
+		console.error('virus scanner not ready:', h.reason);
+		if (Date.now() - toldAt > 24 * 3600_000) {
+			toldAt = Date.now();
+			await store.guard.notify?.(`Brush uploads are refused: ${h.reason}.`).catch(() => undefined);
+		}
+	};
 	setTimeout(run, 60_000).unref();
 	setInterval(run, 3600_000).unref();
 }
