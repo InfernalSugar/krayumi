@@ -335,7 +335,10 @@ pub struct ToolsUi {
     /// layer takes whole lines (else it stays as an erase mark)
     pub line_sel: Option<lines_tool::LineSel>,
     pub line_marquee: Option<[f32; 4]>,
-    pub line_eraser_whole: bool,
+    /// what the eraser does on a line layer (an erase mark, a cut, whole lines); Smudge
+    /// on a line layer bends the strokes instead of smudging
+    pub line_erase: lines_tool::LineErase,
+    pub line_bend: bool,
     /// what the canvas draws for the picked strokes (the engine's)
     pub line_view: Option<lines_tool::LineView>,
     /// a stamp being dragged out: where each lands (x, y, radius, angle in degrees; its
@@ -471,7 +474,8 @@ impl Default for ToolsUi {
             drop_spread: None,
             line_sel: None,
             line_marquee: None,
-            line_eraser_whole: false,
+            line_erase: lines_tool::LineErase::Mark,
+            line_bend: false,
             line_view: None,
             rasterize_ask: None,
             alt: false,

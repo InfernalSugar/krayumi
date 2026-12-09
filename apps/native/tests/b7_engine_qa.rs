@@ -454,7 +454,7 @@ fn line_edits_exact_and_one_step_each() {
     s.tool = Tool::Eraser;
     s.eraser_id = "deevad-liner".into();
     s.set_brush_px(12.0);
-    s.tooling.line_eraser_whole = false;
+    s.tooling.line_erase = krayumi_native::shell::engine::tools::lines_tool::LineErase::Mark;
     rows.insert(
         "erase_mark".into(),
         one_step(&mut e, &mut s, l, |e, s| {
@@ -491,7 +491,7 @@ fn line_edits_exact_and_one_step_each() {
     rows.insert("marks_or_clips".into(), json!(marks));
     // the whole-line eraser
     s.tool = Tool::Eraser;
-    s.tooling.line_eraser_whole = true;
+    s.tooling.line_erase = krayumi_native::shell::engine::tools::lines_tool::LineErase::Whole;
     rows.insert(
         "erase_whole".into(),
         one_step(&mut e, &mut s, l, |e, s| {

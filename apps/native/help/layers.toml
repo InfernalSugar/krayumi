@@ -255,6 +255,50 @@ keywords = [
 ]
 
 [[feature]]
+id = "layers.line-cut-bend"
+title = "Cut and bend line strokes"
+area = "layers"
+summary = "On a line layer the Eraser can cut strokes where it passes, keeping every piece an editable stroke, and Smudge can bend strokes like soft wire."
+where = [
+  "layer:New line layer",
+]
+about = [
+  "The Eraser on a line layer does one of three things, picked in its settings: Erase keeps what it rubs out as an erase mark over the strokes; Cut splits every stroke it crosses where it passes, and each piece becomes a stroke of its own (the same brush, points and pressure, so it looks exactly as before); Whole lines takes away every stroke it touches.",
+  "Smudge on a line layer, with Bend the lines on in its settings, pushes the strokes' points the way the pen moves: most at the pen, easing off to nothing at the edge of the brush, like Liquify for lines. While you drag, the bent strokes show as thin paths; when you let go they're painted again with their brushes. The strokes stay strokes, editable as ever.",
+]
+how = [
+  "Make or pick a line layer.",
+  "To cut: pick the Eraser, open its settings and choose Cut, then rub across the lines where they should part.",
+  "To bend: pick Smudge, open its settings and switch on Bend the lines, then drag from a line the way it should bend. The brush size sets how far the bend reaches.",
+  "Each cut or bend is one undo step.",
+]
+uses = [
+  "Trimming line overshoots at a crossing without losing the strokes.",
+  "Splitting one long stroke to move or recolour part of it.",
+  "Nudging a curve's arc (an eyebrow, a hairline) without redrawing it.",
+]
+notes = [
+  "A smudge stroke can't be cut this way: the eraser stays as a mark over it.",
+  "In Draw together, others see the cut or bent lines as you leave them.",
+]
+tips = [
+  "A big brush bends a long stretch gently; a small one makes a sharp kink.",
+]
+demo = "line-cut-bend"
+practice = "Cut a line on a line layer with the Eraser's Cut, then bend a line with Smudge."
+related = [
+  "layers.line",
+  "tool.select-line",
+]
+keywords = [
+  "cut",
+  "split",
+  "bend",
+  "warp",
+  "vector eraser",
+]
+
+[[feature]]
 id = "layers.line"
 title = "Line layers"
 area = "layers"
@@ -264,7 +308,7 @@ where = [
 ]
 about = [
   "Normally a stroke becomes pixels the moment you lift the pen: you can paint over it or erase it, but not pick it up again. A line layer keeps each stroke as a stroke, with its path, brush, size and colour. Any stroke can be picked later with the Select line tool and changed, and Krayumi draws it again with the same brush.",
-  "That works like a vector drawing app, but the strokes still look painted, with your brush's texture. The Eraser on a line layer keeps the strokes editable too: what it rubs out is kept as an erase mark on the strokes rather than as lost pixels, and with Erase whole lines on (in the Eraser's settings) it takes away every stroke it touches, whole.",
+  "That works like a vector drawing app, but the strokes still look painted, with your brush's texture. The Eraser on a line layer keeps the strokes editable too: what it rubs out is kept as an erase mark on the strokes rather than as lost pixels, and in the Eraser's settings it can instead Cut the strokes where it passes (each piece a stroke of its own) or take Whole lines away.",
   "Plain layers can keep strokes editable too, without being line layers: Settings › Editable strokes keeps the newest strokes on every layer editable (up to the number set). The difference is that a line layer keeps all its strokes, always, and anything other than strokes (a fill, a pasted picture) doesn't belong on it.",
 ]
 how = [

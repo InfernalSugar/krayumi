@@ -1377,6 +1377,13 @@ fn practice_layers() -> Vec<Step> {
             "Right-click a layer › New line layer.",
         ),
         task(
+            "Cut and bend",
+            "On a line layer, cut a line with the Eraser's Cut, or bend one with Smudge's Bend the lines.",
+            Wait::Did(&["lines:cut", "lines:bent"]),
+            "layers.line-cut-bend",
+            "Pick the Eraser, open its settings (the button by its size) and choose Cut.",
+        ),
+        task(
             "Line weight",
             "Open Line weight on a layer with lines.",
             Wait::Did(&["act:Line weight…"]),
@@ -2938,6 +2945,8 @@ mod tests {
                         .contains(&what),
                         // (gestures and the pen's buttons)
                         "gesture" | "pen" => what == "*",
+                        // (a line layer's strokes cut or bent)
+                        "lines" => ["cut", "bent"].contains(&what),
                         // (the quick ring: a colour chip, or any action on it)
                         "ring" => {
                             what == "colour"

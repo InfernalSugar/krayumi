@@ -32,8 +32,8 @@ pub struct Recording {
     pub stroke: LineStroke,
     /// the layer it's on
     pub layer: u32,
-    /// the eraser's (an erase mark): whether it takes whole lines
-    pub eraser: Option<bool>,
+    /// the eraser's: what it does to the strokes (a mark over them, cut, whole lines)
+    pub eraser: Option<super::tools::lines_tool::LineErase>,
 }
 
 /// Line strokes painted here, by drawing.

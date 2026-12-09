@@ -159,6 +159,28 @@ line 800 120,50 200,20
 wait 800
 end
 
+demo line-cut-bend
+say On a line layer the Eraser can cut strokes
+linelayer
+tool Brush
+colour #16161A
+size 6
+stroke 600 40,80 280,80
+stroke 600 40,160 280,160
+wait 200
+act Lines: eraser cut
+tool Eraser
+size 14
+stroke 500 160,50 160,110
+wait 400
+say Smudge can bend them: Bend the lines
+act Lines: bend on
+tool Smudge
+size 60
+line 700 120,160 120,200
+wait 800
+end
+
 demo select
 tool Brush
 colour #16161A

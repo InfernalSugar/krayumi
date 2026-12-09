@@ -42,6 +42,11 @@ pub struct LineView {
 
 /// The picked strokes' look, for the canvas (after any change to them).
 pub fn publish(e: &mut Engine, s: &mut State) {
+    // (strokes being bent show as they bend)
+    if e.tools.lines.bend.is_some() {
+        show_bend(e, s);
+        return;
+    }
     if s.tooling.line_sel.is_none() {
         s.tooling.line_view = None;
         return;
@@ -159,6 +164,22 @@ pub struct LineTool {
     pub picked: bool,
     /// the tool when last seen ([`tick`]): another tool picked lets the strokes go
     tool_was: Option<crate::state::Tool>,
+    /// Smudge bending the strokes ([`bend`])
+    pub bend: Option<Bend>,
+    /// done since the last tick, for the practice ("lines:cut")
+    did: Option<&'static str>,
+}
+
+/// A bend under way: the layer, its strokes as they were and as they're being bent, which
+/// were bent, the brush's reach and where the pen was.
+#[derive(Debug, Clone)]
+pub struct Bend {
+    layer: u32,
+    was: Vec<LineStroke>,
+    now: Vec<LineStroke>,
+    bent: Vec<bool>,
+    reach: f32,
+    at: g::Pt,
 }
 
 // ---- the strokes, drawn again ----
@@ -1650,6 +1671,20 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
     let Some(rest) = name.strip_prefix("Lines: ") else {
         return false;
     };
+    // the eraser's mode on a line layer ("Lines: eraser cut"), Smudge's bend on or off
+    if let Some(m) = rest.strip_prefix("eraser ") {
+        if let Some(k) = LineErase::ALL
+            .iter()
+            .find(|x| x.name().eq_ignore_ascii_case(m) || (m == "mark" && **x == LineErase::Mark))
+        {
+            s.tooling.line_erase = *k;
+        }
+        return true;
+    }
+    if let Some(on) = rest.strip_prefix("bend ") {
+        s.tooling.line_bend = on == "on";
+        return true;
+    }
     match rest {
         "delete" => {
             if let Some((layer, ids)) = picked(e, s) {
@@ -1722,6 +1757,9 @@ fn paste(e: &mut Engine, s: &mut State) {
 /// with the Select line tool: they take it (a slider dragged: one step); picked strokes
 /// that went (undo, another frame) drop out.
 pub fn tick(e: &mut Engine, s: &mut State) {
+    if let Some(d) = e.tools.lines.did.take() {
+        crate::shell::tour::did(s, d);
+    }
     let _probe = krayumi_probe::span("lines.tick");
     // another tool picked (not Select line): the strokes picked are let go, as the current
     // app's (a stroke picked with the Brush would otherwise be dragged by the Eraser's press)
@@ -1822,15 +1860,297 @@ fn restyle_brush_with(n: &mut LineStroke, id: &str, brush: Option<&hokusai::Brus
     }
 }
 
+// ---- Smudge bending a line layer's strokes ----
+
+/// Points no farther apart than this (canvas px) where a bend reaches: a long straight
+/// piece bends smoothly, not as one hinge.
+fn bend_spacing(reach: f32) -> f32 {
+    (reach / 4.0).clamp(1.0, 12.0)
+}
+
+/// More points on a stroke where they're far apart (pressure and the rest of each point
+/// in between, straight); a cut piece made a stroke of its own first.
+fn resampled(s: &LineStroke, most: f32) -> LineStroke {
+    let s = g::own_stroke(s);
+    let n = g::point_count(&s);
+    if n < 2 {
+        return s;
+    }
+    let p = &s.pts;
+    let mut out = Vec::with_capacity(p.len());
+    for i in 0..n - 1 {
+        let (a, b) = (&p[i * 6..i * 6 + 6], &p[(i + 1) * 6..(i + 1) * 6 + 6]);
+        let d = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let k = (d / most).ceil().max(1.0) as usize;
+        for j in 0..k {
+            let t = j as f32 / k as f32;
+            out.extend((0..6).map(|c| a[c] + (b[c] - a[c]) * t));
+        }
+    }
+    out.extend_from_slice(&p[(n - 1) * 6..n * 6]);
+    let mut r = s.clone();
+    r.pts = out;
+    r.shape = None;
+    r
+}
+
+/// Smudge on a line layer with Bend on: the pen pushes the strokes' points near it the way
+/// it moves (the nearer, the more), as Liquify pushes pixels. While it moves, only the bent
+/// strokes' paths show (thin, as picked strokes do: a heavy brush never repaints at every
+/// move); let go, the layer is drawn again once, one undo step. Whether it took the pen.
+pub fn bend(e: &mut Engine, s: &mut State, phase: Phase, at: g::Pt) -> bool {
+    match phase {
+        Phase::Down => {
+            let layer = e.painter.active_layer();
+            if !is_line_layer(e, layer) {
+                return false;
+            }
+            let was = strokes_of(e, layer);
+            let reach = (s.brush_px() / 2.0).max(4.0) * 2.0;
+            e.tools.lines.bend = Some(Bend {
+                layer,
+                now: was.clone(),
+                bent: vec![false; was.len()],
+                was,
+                reach,
+                at,
+            });
+            true
+        }
+        Phase::Move => {
+            let Some(b) = e.tools.lines.bend.as_mut() else {
+                return false;
+            };
+            let (dx, dy) = (at.0 - b.at.0, at.1 - b.at.1);
+            if dx == 0.0 && dy == 0.0 {
+                return true;
+            }
+            let (from, r) = (b.at, b.reach);
+            b.at = at;
+            let near = [from.0 - r, from.1 - r, from.0 + r, from.1 + r];
+            for i in 0..b.now.len() {
+                if b.now[i].erase || !g::touches(g::bounds(&b.now[i]), near) {
+                    continue;
+                }
+                if !b.bent[i] {
+                    // (first bent: as a stroke of its own, its points close enough)
+                    b.now[i] = resampled(&b.now[i], bend_spacing(r));
+                    b.bent[i] = true;
+                }
+                let st = &mut b.now[i];
+                for p in st.pts.chunks_mut(6) {
+                    let d = (p[0] - from.0).hypot(p[1] - from.1);
+                    if d < r {
+                        // (a smooth fall-off: all the way at the pen, nothing at its reach)
+                        let w = (1.0 - (d / r).powi(2)).powi(2);
+                        p[0] += dx * w;
+                        p[1] += dy * w;
+                    }
+                }
+            }
+            show_bend(e, s);
+            true
+        }
+        Phase::Up => {
+            let Some(b) = e.tools.lines.bend.take() else {
+                return false;
+            };
+            s.tooling.line_view = None;
+            if !b.bent.iter().any(|x| *x) {
+                return true;
+            }
+            let mut boxes: Vec<g::Box4> = Vec::new();
+            for (i, on) in b.bent.iter().enumerate() {
+                if *on {
+                    boxes.push(g::bounds(&b.was[i]));
+                    boxes.push(g::bounds(&b.now[i]));
+                }
+            }
+            if redraw(e, b.layer, &b.now, &boxes) && e.painter.lines_push() {
+                let d = e.painter.layer_drawing(b.layer);
+                let before = e.lines.store.get(&d).cloned();
+                let note = e.lines.edited(d, before, b.now);
+                if e.painter.push_note(note) {
+                    e.painter.join_last_edits();
+                }
+                crate::shell::tour::did(s, "lines:bent");
+            } else {
+                e.painter.lines_cancel();
+            }
+            true
+        }
+    }
+}
+
+/// The strokes being bent, shown as paths over the canvas.
+fn show_bend(e: &Engine, s: &mut State) {
+    let Some(b) = e.tools.lines.bend.as_ref() else {
+        return;
+    };
+    let paths = b
+        .now
+        .iter()
+        .zip(&b.bent)
+        .filter(|(_, on)| **on)
+        .map(|(x, _)| x.pts.chunks(6).map(|p| (p[0], p[1])).collect())
+        .collect();
+    s.tooling.line_view = Some(LineView {
+        paths,
+        b: None,
+        points: Vec::new(),
+    });
+}
+
 // ---- the eraser on a line layer ----
+
+/// What the eraser does on a line layer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LineErase {
+    /// kept as an erase mark over the strokes it reached (they stay whole underneath)
+    #[default]
+    Mark,
+    /// the strokes it crosses cut where it passed: the pieces each a stroke of its own
+    Cut,
+    /// every stroke it touched taken out
+    Whole,
+}
+
+impl LineErase {
+    pub const ALL: [LineErase; 3] = [LineErase::Mark, LineErase::Cut, LineErase::Whole];
+    pub fn name(self) -> &'static str {
+        match self {
+            LineErase::Mark => "Erase",
+            LineErase::Cut => "Cut",
+            LineErase::Whole => "Whole lines",
+        }
+    }
+}
+
+/// The eraser's stroke `mark` cuts the strokes of `layer` it crosses: each one's dabs under
+/// the eraser are left out and the runs between them become strokes of their own (new ids,
+/// the same points, pressure and seed: drawn again, a piece is exactly the dabs it had).
+/// A smudging stroke can't be cut so: the eraser stays as a mark over it. One undo step.
+fn cut(e: &mut Engine, layer: u32, mark: LineStroke, list: Vec<LineStroke>) -> bool {
+    let pieces_of = |e: &Engine, s: &LineStroke| -> Option<Vec<LineStroke>> {
+        if s.erase || s.smudge || !g::mark_reaches(&mark, s) {
+            return None;
+        }
+        let b = brush_for(s)?;
+        let dabs = e.painter.lines_dabs(&b, s.seed, &s.pts);
+        let n = dabs.len() / 4;
+        if n == 0 {
+            return None;
+        }
+        let (lo, hi) = s
+            .dabs
+            .map_or((0, n), |(a, z)| (a as usize, (z as usize).min(n)));
+        let r = mark.radius as f32;
+        let m = &mark.pts;
+        let mp = g::point_count(&mark);
+        // (a dab under the eraser: its middle within the eraser's reach of its path)
+        let under = |x: f32, y: f32, dr: f32| {
+            let reach = r + dr * 0.25;
+            (0..mp).any(|i| {
+                let a = (m[i * 6], m[i * 6 + 1]);
+                let b = if i + 1 < mp {
+                    (m[(i + 1) * 6], m[(i + 1) * 6 + 1])
+                } else {
+                    a
+                };
+                g::seg_dist(x, y, a.0, a.1, b.0, b.1) <= reach
+            })
+        };
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        let mut start: Option<usize> = None;
+        let mut any = false;
+        for i in lo..hi {
+            let d = &dabs[i * 4..i * 4 + 4];
+            if under(d[1], d[2], d[3]) {
+                any = true;
+                if let Some(a) = start.take() {
+                    runs.push((a, i));
+                }
+            } else if start.is_none() {
+                start = Some(i);
+            }
+        }
+        if let Some(a) = start {
+            runs.push((a, hi));
+        }
+        if !any {
+            return None;
+        }
+        // (pieces of a dab or two are crumbs: left out)
+        Some(
+            runs.into_iter()
+                .filter(|(a, z)| z - a >= 3)
+                .map(|(a, z)| {
+                    let mut p = s.clone();
+                    p.id = g::new_id();
+                    p.dabs = Some((a as u32, z as u32));
+                    // (the points it shows: those that painted its dabs, for picking it)
+                    let from = dabs[a * 4] as u32;
+                    let to = dabs[(z - 1) * 4] as u32 + 1;
+                    p.span = Some((from, to.max(from + 1)));
+                    p.shape = None;
+                    p
+                })
+                .collect(),
+        )
+    };
+    let mut next: Vec<LineStroke> = Vec::with_capacity(list.len() + 4);
+    let mut boxes: Vec<g::Box4> = Vec::new();
+    let mut cuts = 0;
+    for s in &list {
+        match pieces_of(e, s) {
+            Some(pieces) => {
+                cuts += 1;
+                boxes.push(g::bounds(s));
+                next.extend(pieces);
+            }
+            None => next.push(s.clone()),
+        }
+    }
+    // (a smudging stroke it reached keeps the eraser as a mark over it)
+    if list
+        .iter()
+        .any(|x| x.smudge && !x.erase && g::mark_reaches(&mark, x))
+    {
+        next.push(mark.clone());
+    }
+    if cuts == 0 && next.len() == list.len() {
+        return false;
+    }
+    boxes.push(g::bounds(&mark));
+    if redraw(e, layer, &next, &boxes) && e.painter.lines_push() {
+        e.painter.join_last_edits();
+        let d = e.painter.layer_drawing(layer);
+        let before = e.lines.store.get(&d).cloned();
+        let note = e.lines.edited(d, before, next);
+        if e.painter.push_note(note) {
+            e.painter.join_last_edits();
+        }
+        cuts > 0
+    } else {
+        e.painter.lines_cancel();
+        false
+    }
+}
 
 /// The eraser's stroke just ended on a line layer (`mark`: it, as a stroke with `erase`
 /// set; the painter's step has its pixels): Whole lines takes every stroke it touched out
 /// (drawn again without them); Normal keeps it as an erase mark over them (redrawn, they
 /// give exactly the pixels it left). One undo step with the stroke's.
-pub fn erased(e: &mut Engine, layer: u32, mark: LineStroke, whole: bool) {
+pub fn erased(e: &mut Engine, layer: u32, mark: LineStroke, mode: LineErase) {
     let list = strokes_of(e, layer);
-    if whole {
+    if mode == LineErase::Cut {
+        if cut(e, layer, mark, list) {
+            // (for the practice: said at the next tick)
+            e.tools.lines.did = Some("lines:cut");
+        }
+        return;
+    }
+    if mode == LineErase::Whole {
         let mut gone: HashSet<usize> = HashSet::new();
         let p = &mark.pts;
         let r = mark.radius as f32;

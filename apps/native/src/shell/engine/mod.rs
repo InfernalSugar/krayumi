@@ -955,6 +955,15 @@ impl Engine {
             }
             (p.x, p.y) = sketch::to_world(self, p.x, p.y);
         }
+        // Smudge bending a line layer's strokes
+        if s.tool == Tool::Smudge
+            && s.tooling.line_bend
+            && (phase != Phase::Down || !self.is_stroking())
+            && (self.tools.lines.bend.is_some() || phase == Phase::Down)
+            && tools::lines_tool::bend(self, s, phase, (p.x, p.y))
+        {
+            return;
+        }
         // a filter open: a drag sets it (drag to adjust), no paint
         if adjust::drag(self, s, phase, p.x) {
             return;
@@ -2953,7 +2962,7 @@ impl Engine {
             lines::Recording {
                 stroke,
                 layer,
-                eraser: eraser.then_some(s.tooling.line_eraser_whole),
+                eraser: eraser.then_some(s.tooling.line_erase),
             },
         ))
     }
@@ -3056,7 +3065,7 @@ impl Engine {
                 .recording
                 .take_if(|r| r.eraser.is_some() && !r.stroke.pts.is_empty())
             {
-                tools::lines_tool::erased(self, r.layer, r.stroke, r.eraser == Some(true));
+                tools::lines_tool::erased(self, r.layer, r.stroke, r.eraser.unwrap_or_default());
             } else if let Some(layer) = self.lines.recording.as_ref().map(|r| r.layer) {
                 // (a stroke on an empty cel started its drawing just now: its strokes are
                 // kept editable as any plain drawing's)
