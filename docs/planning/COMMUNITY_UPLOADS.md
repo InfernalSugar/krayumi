@@ -89,7 +89,7 @@ sign in (verified email, 2FA for creators)
 | S21-T04 (#727) | Convert in a sandbox: the app's importer is now a shared crate (`crates/brush-import`); `crates/brush-convert` locks itself down (seccomp, 1 GiB, 20 s) and writes a Krayumi pack; the original is never published; fuzzed (`deploy/brush-convert`) |
 | S21-T05 (#728) | Malware scanning: ClamAV (clamd INSTREAM) before conversion, failing closed (no scanner, down, slow, stale signatures); a flagged upload earns a severe strike; the converter's output checked again (`pack-check.ts`); setup in `deploy/clamav` |
 | S21-T06 (#729) | CSAM protection: known-abuse hash lists (the upload and every file inside, before any other check; no list = no uploads); a match closes the account, preserves the upload in a locked store, records a case and alerts the owner; the NSFW guard on every picture holds hits for review; Cloudflare's scanning tool on the public domain; PhotoDNA/Safer once approved (`deploy/csam`) |
-| S21-T07 (#730) | Text and link checks: word filter on names, descriptions and tags; PayPal-only Donate links |
+| S21-T07 (#730) | Text and link checks (`lib/community/text-check.ts`): no links in names, descriptions or tags; no sexual, hateful, child-exploitation or AI-made words, disguises undone; spam and length rules; brush names inside uploads and display names checked; Donate links PayPal only, rebuilt from their parts (account page) |
 | S21-T08 (#731) | Quotas and rate limits: the tables above |
 | S21-T09 (#732) | Publishing, review queue, reports: auto-publish, new accounts held, 3 reports hide, takedowns and appeals |
 | S21-T10 (#733) | Brushes follow the account: published and favourited brushes synced, free for everyone |

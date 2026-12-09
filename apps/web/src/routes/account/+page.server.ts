@@ -10,6 +10,7 @@ import {
 	verifyPassword
 } from '#lib/server/auth.js';
 import { brushUsage, usageReport } from '#lib/server/brush-store/store.js';
+import { checkText, cleanDonateLink } from '#lib/community/text-check.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, url }) => {
@@ -21,13 +22,11 @@ export const load: PageServerLoad = ({ locals, url }) => {
 				n: number;
 			}
 		).n;
-	const created = (
-		db.prepare('SELECT created_at FROM users WHERE id = ?').get(locals.user.id) as {
-			created_at: number;
-		}
-	).created_at;
+	const { created_at: created, donate_url: donate } = db
+		.prepare('SELECT created_at, donate_url FROM users WHERE id = ?')
+		.get(locals.user.id) as { created_at: number; donate_url: string | null };
 	return {
-		account: { ...locals.user, created },
+		account: { ...locals.user, created, donate },
 		counts: { attempts: count('attempts'), drills: count('drill_results') },
 		brushes: usageReport(brushUsage(db, locals.user.id)),
 		welcome: url.searchParams.has('welcome')
@@ -40,8 +39,23 @@ export const actions: Actions = {
 		const name = String((await request.formData()).get('name') ?? '')
 			.trim()
 			.slice(0, 60);
+		// (shown beside community brushes: the community text rules apply)
+		const problem = checkText(name, 'name');
+		if (problem) return fail(400, { failed: 'name', message: problem.message });
 		getDb().prepare('UPDATE users SET name = ? WHERE id = ?').run(name, locals.user.id);
 		return { saved: 'name' };
+	},
+	donate: async ({ locals, request }) => {
+		if (!locals.user) return fail(401);
+		const raw = String((await request.formData()).get('donate') ?? '').trim();
+		let url: string | null = null;
+		if (raw) {
+			const c = cleanDonateLink(raw);
+			if ('message' in c) return fail(400, { failed: 'donate', message: c.message, donate: raw });
+			url = c.url;
+		}
+		getDb().prepare('UPDATE users SET donate_url = ? WHERE id = ?').run(url, locals.user.id);
+		return { saved: 'donate' };
 	},
 	password: async ({ locals, request, cookies }) => {
 		if (!locals.user) return fail(401);
