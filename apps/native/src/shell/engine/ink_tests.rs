@@ -1420,6 +1420,9 @@ fn the_bars_edit_moves_and_turns_the_shape() {
 fn a_held_shape_follows_the_pen_every_few_milliseconds() {
     let (mut e, mut s, _l) = line_layer();
     s.settings.quick_shape = true;
+    // (this is about painting again: a paint over 12 ms would make the held shape slide as
+    // pixels instead (#719), which a slow test machine's paint can be, #744)
+    e.slide_after = std::time::Duration::MAX;
     let pts = run((60.0, 100.0), (300.0, 100.0));
     at(&mut e, &mut s, Phase::Down, pts[0], 0);
     let mut ms = 0;
