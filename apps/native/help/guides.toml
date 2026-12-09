@@ -63,7 +63,7 @@ where = [
 about = [
   "Radial symmetry repeats each stroke round a centre. Rotate turns copies round, like the spokes of a wheel. Mirror is a kaleidoscope: every other part is a mirror image, so shapes meet cleanly at the seams. Mirror always has an even number of parts, each turned part beside its mirror.",
   "Parts go from 2 to 32. The Axis setting turns the whole symmetry: the mirror line of Vertical or Horizontal, the cross of Both, or where radial's first spoke points.",
-  "Vertical, Horizontal and Both can turn their copies half round the middle instead of mirroring them, for point symmetry like a playing card's.",
+  "Vertical and Horizontal can turn their copy half round the middle instead of mirroring it, for point symmetry like a playing card's; Both then turns its copies a quarter, a half and three quarters round, like a pinwheel.",
 ]
 how = [
   "Right-click the canvas › More › Guides to open the Guides settings.",

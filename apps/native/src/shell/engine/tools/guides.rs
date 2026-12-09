@@ -51,6 +51,13 @@ pub const GRID_UNITS: [(&str, Option<f32>); 4] = [
     ("in", Some(1.0)),
 ];
 
+/// A grid size in `unit` rounded to the unit's step: a tenth of a mm, a hundredth of a cm
+/// or an inch (never down to nothing).
+pub fn grid_step(v: f32, unit: &str) -> f32 {
+    let k = if unit == "mm" { 10.0 } else { 100.0 };
+    ((v * k).round() / k).max(1.0 / k)
+}
+
 /// `px` canvas pixels in `unit`, `dpi` pixels an inch.
 pub fn from_px(px: f32, unit: &str, dpi: f32) -> f32 {
     match GRID_UNITS.iter().find(|u| u.0 == unit).and_then(|u| u.1) {
@@ -1184,5 +1191,66 @@ mod s18_t46 {
         v.symmetry.n = 5.0;
         v.symmetry.mirror = true;
         assert_eq!(symmetry_axes(&v, 1000.0, 800.0).len(), 6);
+    }
+}
+
+#[cfg(test)]
+mod s18_t46_axes {
+    use super::*;
+
+    /// The kaleidoscope's drawn lines are its mirror lines: a point mirrored across any
+    /// line drawn is one of the stroke's copies (any count, any axis).
+    #[test]
+    fn the_lines_drawn_are_where_strokes_are_mirrored() {
+        let (w, h) = (1000.0, 800.0);
+        for n in 2..=12 {
+            for angle in [0.0f32, 15.0, -40.0] {
+                let mut g = default_guides(w, h);
+                g.symmetry.mode = "radial".into();
+                g.symmetry.mirror = true;
+                g.symmetry.n = n as f32;
+                g.symmetry.angle = angle;
+                let [cx, cy] = g.symmetry.c;
+                let sym = brush::Symmetry {
+                    mode: brush::SymmetryMode::Radial(n),
+                    cx,
+                    cy,
+                    angle: angle.to_radians(),
+                    rotational: false,
+                };
+                let p = (cx + 130.0, cy + 47.0);
+                let copies = sym.copies(p.0, p.1);
+                for l in symmetry_axes(&g, w, h) {
+                    let a = (l[3] - l[1]).atan2(l[2] - l[0]);
+                    let (dx, dy) = (p.0 - cx, p.1 - cy);
+                    let (s, c) = ((2.0 * a).sin(), (2.0 * a).cos());
+                    let m = (cx + dx * c + dy * s, cy + dx * s - dy * c);
+                    let on = (m.0 - p.0).hypot(m.1 - p.1) < 0.01
+                        || copies.iter().any(|q| (q.0 - m.0).hypot(q.1 - m.1) < 0.05);
+                    assert!(
+                        on,
+                        "n {n}, axis {angle}°: the line at {}° isn't a mirror",
+                        a.to_degrees()
+                    );
+                }
+            }
+        }
+        // a 2-part kaleidoscope mirrors left to right, as its upright line shows
+        let sym = brush::Symmetry {
+            mode: brush::SymmetryMode::Radial(2),
+            cx: 100.0,
+            cy: 100.0,
+            angle: 0.0,
+            rotational: false,
+        };
+        let c = sym.copies(130.0, 70.0);
+        assert!(
+            (c[0].0 - 70.0).abs() < 1e-3 && (c[0].1 - 70.0).abs() < 1e-3,
+            "{c:?}"
+        );
+        // the grid's sizes never round to nothing
+        assert_eq!(grid_step(0.004, "in"), 0.01);
+        assert_eq!(grid_step(0.37, "cm"), 0.37);
+        assert_eq!(grid_step(10.04, "mm"), 10.0);
     }
 }

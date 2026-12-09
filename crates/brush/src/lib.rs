@@ -1164,14 +1164,20 @@ impl Symmetry {
             SymmetryMode::Vertical => (2, base + PI / 2.0),
             SymmetryMode::Horizontal => (2, base),
             SymmetryMode::Quadrant => (4, base),
-            SymmetryMode::Radial(n) => (Self::radial_parts(n, self.rotational) as usize, base),
+            // (radial's lines start pointing up, as its spokes are drawn: the first mirror
+            // line of a 2-part kaleidoscope is upright)
+            SymmetryMode::Radial(n) => (
+                Self::radial_parts(n, self.rotational) as usize,
+                base - PI / 2.0,
+            ),
         };
         if self.rotational || count > 2 {
             // turned copies; mirrored ones in between (a kaleidoscope) unless only turning
             let step = TAU / count as f32;
             return (1..count)
                 .map(|k| {
-                    let a = step * k as f32;
+                    // (k·τ/n, as turned copies always were: the same to the last bit)
+                    let a = k as f32 * TAU / count as f32;
                     if self.rotational || k % 2 == 0 {
                         turn(a)
                     } else {
@@ -13639,10 +13645,10 @@ mod symmetry_tests {
         // mirrored: an odd count is made even; every other copy is the stroke mirrored
         let m = at(SymmetryMode::Radial(5), 0.0, false).copies(150.0, 110.0);
         assert_eq!(m.len(), 5);
-        // the first copy is the stroke mirrored across the line a part round (60°): from 0°
-        // to 120°
+        // the first copy is the stroke mirrored across the line a part round from upright
+        // (−90° + 60° = −30°): from 0° to −60°
         let k = at(SymmetryMode::Radial(6), 0.0, false);
-        let a = 60f32.to_radians();
+        let a = (-30f32).to_radians();
         let mirrored = k.copies(150.0, 100.0)[0];
         assert!(near(
             mirrored,

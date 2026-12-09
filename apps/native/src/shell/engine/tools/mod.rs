@@ -1920,7 +1920,7 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 && guides::GRID_UNITS.iter().any(|x| x.0 == unit)
             {
                 s.tooling.guides.grid.unit = unit.into();
-                s.tooling.guides.grid.size = guides::to_px(v, unit, s.dpi() as f32).max(4.0);
+                s.tooling.guides.grid.size = guides::to_px(v, unit, s.dpi() as f32).max(8.0);
                 s.tooling.guides.grid.on = true;
             }
         }

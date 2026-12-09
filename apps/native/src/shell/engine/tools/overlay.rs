@@ -1818,7 +1818,11 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             let text = if unit == "px" {
                 format!("{} px", tl.guides.grid.size.round())
             } else {
-                format!("{shown:.1} {unit} at {} ppi", dpi.round())
+                format!(
+                    "{shown:.prec$} {unit} at {} ppi",
+                    dpi.round(),
+                    prec = if unit == "mm" { 1 } else { 2 }
+                )
             };
             label(f, "Grid size", &text);
             let mut v = tl.guides.grid.size;
@@ -1828,13 +1832,7 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 tl.guides.grid.size = if unit == "px" {
                     v.round()
                 } else {
-                    // (in steps of a tenth of the unit)
-                    gd::to_px(
-                        (gd::from_px(v, &unit, dpi) * 10.0).round() / 10.0,
-                        &unit,
-                        dpi,
-                    )
-                    .max(4.0)
+                    gd::to_px(gd::grid_step(gd::from_px(v, &unit, dpi), &unit), &unit, dpi).max(8.0)
                 };
             }
             // its look: how strong, how thick, its colour
