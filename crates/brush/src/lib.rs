@@ -88,6 +88,18 @@ pub struct AdjustTiles {
     session: u64,
 }
 
+impl AdjustTiles {
+    /// One pixel of the preview (premultiplied linear fix15; none: transparent).
+    pub fn pixel(&self, x: i64, y: i64) -> [u16; 4] {
+        let ts = hokusai::TILE_SIZE as i64;
+        self.tiles
+            .get(&(x.div_euclid(ts) as i32, y.div_euclid(ts) as i32))
+            .map_or([0; 4], |t| {
+                t[y.rem_euclid(ts) as usize][x.rem_euclid(ts) as usize]
+            })
+    }
+}
+
 impl AdjustSource {
     fn area(&self) -> adjust::Area<'_> {
         adjust::Area {
@@ -102,6 +114,31 @@ impl AdjustSource {
     pub fn colour(&self, a: &adjust::ColourAdjust) -> AdjustTiles {
         AdjustTiles {
             tiles: adjust::adjust_tiles(&self.orig, a, &self.area()),
+            session: self.session,
+        }
+    }
+
+    /// The layer's whole canvas as one picture (premultiplied linear fix15, rows packed), for
+    /// working a colour adjustment out elsewhere (the GPU): see [`AdjustSource::from_canvas`].
+    pub fn canvas_pixels(&self) -> Vec<[u16; 4]> {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let mut px = vec![[0f32; 4]; w * h];
+        adjust::load_rows(&self.orig, 0, 0, w, &mut px);
+        px.into_iter().map(|p| p.map(|v| v as u16)).collect()
+    }
+
+    /// What tells this layer's pixels from another adjust session's (for a copy of
+    /// [`AdjustSource::canvas_pixels`] kept elsewhere).
+    pub fn key(&self) -> u64 {
+        self.session ^ ((std::sync::Arc::as_ptr(&self.orig) as u64) << 16)
+    }
+
+    /// A colour adjustment worked out elsewhere over [`AdjustSource::canvas_pixels`] (blurred
+    /// and coloured as [`adjust::adjust_tiles`] does), made the preview: kept to the
+    /// selection, the transparency kept under alpha lock, as here.
+    pub fn from_canvas(&self, px: &[[u16; 4]]) -> AdjustTiles {
+        AdjustTiles {
+            tiles: adjust::from_canvas(&self.orig, px, &self.area()),
             session: self.session,
         }
     }

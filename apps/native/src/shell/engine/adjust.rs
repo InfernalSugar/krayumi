@@ -6,7 +6,9 @@
 //!
 //! The preview is worked out on another thread from the layer as it was (a 4K layer takes
 //! 50–700 ms even on every core), one at a time: settings changed meanwhile are worked out
-//! next, so the window never waits and the newest settings always show in the end.
+//! next, so the window never waits and the newest settings always show in the end. Colour
+//! changes and blurs are worked out on the GPU instead where there is one (a 4K layer's in
+//! a few frames, the same pixels to a sixteenth of an 8-bit level): see [`on_gpu`].
 
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -598,6 +600,77 @@ pub struct Adjusting {
     painting: Option<(hokusai::Brush, u32, f32, (f32, f32))>,
     /// painted on when last seen
     paint_was: bool,
+    /// colour changes and blurs worked out on the GPU (none: on the CPU; made on first use,
+    /// let go of with the session)
+    gpu: Option<krayumi_gpu::Adjuster>,
+    /// the GPU couldn't: the CPU from now on (this session)
+    gpu_failed: bool,
+}
+
+/// The most canvas pixels a preview is worked out on the GPU for (its buffers are 48 bytes
+/// a pixel): bigger canvases stay on the CPU.
+const GPU_MOST: u64 = 16 << 20;
+
+/// A colour adjustment's preview worked out on the GPU, at once (a 4K blur in a few frames,
+/// where the CPU takes up to most of a second). None where there's no GPU or it can't.
+fn on_gpu(
+    e: &mut Engine,
+    src: &brush::AdjustSource,
+    a: &ColourAdjust,
+) -> Option<brush::AdjustTiles> {
+    if e.adjusting.gpu_failed {
+        return None;
+    }
+    let gpu = e.gpu_link.as_ref()?.gpu.clone();
+    if u64::from(e.painter.width()) * u64::from(e.painter.height()) > GPU_MOST {
+        return None;
+    }
+    let out = gpu_run(
+        &gpu,
+        &mut e.adjusting.gpu,
+        src,
+        (e.painter.width(), e.painter.height()),
+        a,
+    );
+    if out.is_err() {
+        e.adjusting.gpu_failed = true;
+        e.adjusting.gpu = None;
+    }
+    out.ok()
+}
+
+/// The GPU's work for `a`, from the layer in `src` (sent up when it's another).
+fn gpu_run(
+    gpu: &krayumi_gpu::Gpu,
+    slot: &mut Option<krayumi_gpu::Adjuster>,
+    src: &brush::AdjustSource,
+    (w, h): (u32, u32),
+    a: &ColourAdjust,
+) -> Result<brush::AdjustTiles, krayumi_gpu::Error> {
+    if slot.is_none() {
+        *slot = Some(krayumi_gpu::Adjuster::new(gpu, brush::srgb_table())?);
+    }
+    let adj = slot.as_mut().unwrap();
+    if !adj.has_source(src.key()) {
+        adj.set_source(gpu, src.key(), w, h, &src.canvas_pixels())?;
+    }
+    adj.run_with(gpu, &gpu_job(a), |px| src.from_canvas(px))
+}
+
+/// A colour adjustment as the GPU's settings.
+fn gpu_job(a: &ColourAdjust) -> krayumi_gpu::AdjustJob<'_> {
+    krayumi_gpu::AdjustJob {
+        blur_radius: a.box_radius(),
+        colour: a.recolours(),
+        hue: a.hue,
+        saturation: a.saturation,
+        brightness: a.brightness,
+        contrast: a.contrast,
+        recolour: a.recolour,
+        tone: a.tone.as_ref(),
+        balance: a.balance.as_ref().map(|(t, k)| (t, *k)),
+        map: a.map.as_ref(),
+    }
 }
 
 /// Paint it on: the pen on the canvas paints where the change shows (the brush, with its
@@ -898,6 +971,23 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
             e.adjusting.adjusted = None;
         }
     }
+    let now = ui.work(s.colour);
+    // (a colour change or blur: on the GPU, at once, where there's one)
+    if e.adjusting.job.is_none()
+        && e.adjusting.shown.as_ref() != Some(&now)
+        && let Work::Colour(a) = &now
+        && let Some(src) = e.painter.adjust_source()
+        && let Some(t) = {
+            let t0 = Instant::now();
+            let t = on_gpu(e, &src, a);
+            e.adjusting.slowest = e.adjusting.slowest.max(t0.elapsed());
+            t
+        }
+    {
+        let (tx, rx) = mpsc::channel();
+        let _ = tx.send(t);
+        e.adjusting.job = Some((rx, now.clone()));
+    }
     if let Some((rx, w)) = &e.adjusting.job
         && let Ok(t) = rx.try_recv()
     {
@@ -920,7 +1010,6 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         }
         changed = true;
     }
-    let now = ui.work(s.colour);
     e.adjusting.wanted = Some(now.clone());
     let busy = e.adjusting.job.is_some();
     let done = e.adjusting.shown.as_ref() == Some(&now);
@@ -1120,5 +1209,253 @@ mod filter_list_tests {
         assert_eq!(filter_group(0), (0, 0));
         assert_eq!(filter_group(10), (1, 10));
         assert_eq!(filter_group(FILTERS.len() - 1).0, FILTER_GROUPS.len() - 1);
+    }
+}
+
+/// S18-T43: the GPU's previews against the CPU's, pixel for pixel: within 8 of the 32768
+/// steps a channel has (a sixteenth of one 8-bit level; the GPU rounds its sums and powers
+/// its own way, and a blur's rounding carries through the colour changes after it). Needs a GPU:
+/// skipped without one (as on CI).
+#[cfg(test)]
+mod gpu_tests {
+    use super::*;
+
+    /// Not multiples of 64 (cut tiles); soft edges, see-through parts and empty ones.
+    const W: u32 = 300;
+    const H: u32 = 170;
+
+    fn gpu() -> Option<krayumi_gpu::Gpu> {
+        match krayumi_gpu::Gpu::new() {
+            Ok(g) => Some(g),
+            Err(err) => {
+                eprintln!("skipped: no GPU ({err})");
+                None
+            }
+        }
+    }
+
+    fn picture() -> Vec<u8> {
+        let mut px = vec![0u8; (W * H * 4) as usize];
+        for y in 0..H {
+            for x in 0..W {
+                let i = ((y * W + x) * 4) as usize;
+                if x > 250 || (y > 140 && x < 60) {
+                    continue;
+                }
+                px[i] = (x * 255 / W) as u8;
+                px[i + 1] = (y * 255 / H) as u8;
+                px[i + 2] = ((x * 7 + y * 13) % 256) as u8;
+                px[i + 3] = if (x / 20 + y / 20) % 3 == 0 {
+                    (40 + (x % 200)) as u8
+                } else {
+                    255
+                };
+            }
+        }
+        px
+    }
+
+    fn worst(a: &brush::AdjustTiles, b: &brush::AdjustTiles) -> (u16, (i64, i64)) {
+        let mut most = (0, (0, 0));
+        for y in -2..H as i64 + 2 {
+            for x in -2..W as i64 + 2 {
+                let (p, q) = (a.pixel(x, y), b.pixel(x, y));
+                for k in 0..4 {
+                    let d = p[k].abs_diff(q[k]);
+                    if d > most.0 {
+                        most = (d, (x, y));
+                    }
+                }
+            }
+        }
+        most
+    }
+
+    /// (Without a GPU too:) a whole-canvas result made the preview is the CPU's own, tile
+    /// for tile, edges and empty parts included.
+    #[test]
+    fn a_canvas_worked_out_elsewhere_is_the_same_preview() {
+        let mut p = brush::Painter::new(W, H);
+        p.add_image_layer("Picture", &picture());
+        assert!(p.adjust_begin());
+        let src = p.adjust_source().unwrap();
+        let a = ColourAdjust {
+            blur: 8.0,
+            hue: 30.0,
+            ..Default::default()
+        };
+        let cpu = src.colour(&a);
+        let px: Vec<[u16; 4]> = (0..H as i64)
+            .flat_map(|y| (0..W as i64).map(move |x| (x, y)))
+            .map(|(x, y)| cpu.pixel(x, y))
+            .collect();
+        assert_eq!(worst(&cpu, &src.from_canvas(&px)).0, 0);
+        // a canvas of another size: the layer as it was
+        let same = src.from_canvas(&px[1..]);
+        assert_eq!(
+            same.pixel(10, 10),
+            src.colour(&ColourAdjust::default()).pixel(10, 10)
+        );
+    }
+
+    #[test]
+    fn the_gpu_previews_as_the_cpu_does() {
+        let Some(gpu) = gpu() else { return };
+        let mut p = brush::Painter::new(W, H);
+        let id = p.add_image_layer("Picture", &picture());
+        assert!(id != 0);
+        assert!(p.adjust_begin());
+        let src = p.adjust_source().unwrap();
+        let mut tone = [[0u8; 256]; 3];
+        for (k, t) in tone.iter_mut().enumerate() {
+            for (i, v) in t.iter_mut().enumerate() {
+                *v = ((i as f32 / 255.0).powf(0.6 + 0.3 * k as f32) * 255.0) as u8;
+            }
+        }
+        let balance = brush::adjust::Balance {
+            shadows: [0.4, -0.2, 0.0],
+            midtones: [0.0, 0.3, -0.5],
+            highlights: [-0.3, 0.0, 0.6],
+        };
+        let tables = brush::adjust::balance_tables(&balance);
+        let mut map = [[0u8; 3]; 256];
+        for (i, c) in map.iter_mut().enumerate() {
+            *c = [i as u8, (255 - i) as u8, (i / 2) as u8];
+        }
+        let cases: Vec<(&str, ColourAdjust)> = vec![
+            (
+                "blur",
+                ColourAdjust {
+                    blur: 9.0,
+                    ..Default::default()
+                },
+            ),
+            (
+                "big blur",
+                ColourAdjust {
+                    blur: 60.0,
+                    ..Default::default()
+                },
+            ),
+            (
+                "hue and saturation",
+                ColourAdjust {
+                    hue: 75.0,
+                    saturation: 0.6,
+                    ..Default::default()
+                },
+            ),
+            (
+                "grey",
+                ColourAdjust {
+                    saturation: -1.0,
+                    ..Default::default()
+                },
+            ),
+            (
+                "brightness and contrast",
+                ColourAdjust {
+                    brightness: 0.3,
+                    contrast: 0.5,
+                    ..Default::default()
+                },
+            ),
+            (
+                "less contrast",
+                ColourAdjust {
+                    contrast: -0.6,
+                    ..Default::default()
+                },
+            ),
+            (
+                "curves",
+                ColourAdjust {
+                    tone: Some(tone),
+                    ..Default::default()
+                },
+            ),
+            (
+                "colour balance",
+                ColourAdjust {
+                    balance: Some((tables, true)),
+                    ..Default::default()
+                },
+            ),
+            (
+                "colour balance, lightness free",
+                ColourAdjust {
+                    balance: Some((tables, false)),
+                    ..Default::default()
+                },
+            ),
+            (
+                "gradient map",
+                ColourAdjust {
+                    map: Some(map),
+                    ..Default::default()
+                },
+            ),
+            (
+                "recolour",
+                ColourAdjust {
+                    recolour: Some([0.9, 0.2, 0.4]),
+                    ..Default::default()
+                },
+            ),
+            (
+                "blur, hue and curves",
+                ColourAdjust {
+                    blur: 14.0,
+                    hue: -40.0,
+                    brightness: -0.1,
+                    tone: Some(tone),
+                    ..Default::default()
+                },
+            ),
+        ];
+        let mut slot = None;
+        for (name, a) in cases {
+            let cpu = src.colour(&a);
+            let on = gpu_run(&gpu, &mut slot, &src, (W, H), &a).expect("on the GPU");
+            let (d, at) = worst(&cpu, &on);
+            assert!(
+                d <= 8,
+                "{name}: {d} apart at {at:?} (CPU {:?}, GPU {:?})",
+                cpu.pixel(at.0, at.1),
+                on.pixel(at.0, at.1)
+            );
+        }
+    }
+
+    /// A 4K blur's preview in a few frames, as the slider's dragged (the CPU: up to most of
+    /// a second). Timed in release builds only, with room for a busy machine.
+    #[test]
+    fn a_4k_blur_preview_follows_the_drag() {
+        let Some(gpu) = gpu() else { return };
+        let (w, h) = (3840u32, 2160u32);
+        let mut p = brush::Painter::new(w, h);
+        let px: Vec<u8> = (0..w * h)
+            .flat_map(|i| [(i % 251) as u8, (i / w % 256) as u8, 90, 255])
+            .collect();
+        p.add_image_layer("Picture", &px);
+        assert!(p.adjust_begin());
+        let src = p.adjust_source().unwrap();
+        let mut slot = None;
+        let a = |r: f32| ColourAdjust {
+            blur: r,
+            hue: 20.0,
+            ..Default::default()
+        };
+        // (the layer goes up once)
+        gpu_run(&gpu, &mut slot, &src, (w, h), &a(10.0)).unwrap();
+        let t = Instant::now();
+        for r in [12.0, 16.0, 20.0, 24.0, 28.0] {
+            gpu_run(&gpu, &mut slot, &src, (w, h), &a(r)).unwrap();
+        }
+        let each = t.elapsed() / 5;
+        eprintln!("a 4K blur preview: {each:?}");
+        if !cfg!(debug_assertions) {
+            assert!(each < Duration::from_millis(100), "{each:?}");
+        }
     }
 }

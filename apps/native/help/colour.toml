@@ -72,6 +72,7 @@ uses = [
 notes = [
   "Adjust the layer changes only the layer you're on. An adjustment layer changes everything under it.",
   "Applied adjustments change the pixels: Undo is the only way back. Adjustment layers can always be changed.",
+  "Blur, hue, saturation, brightness, contrast, colour balance, curves, levels and gradient maps preview on the graphics card where there is one, so even a 4K layer follows the slider; filters preview on the processor.",
 ]
 tips = [
   "Check values with the Grayscale view before and after: good colours need good values.",
