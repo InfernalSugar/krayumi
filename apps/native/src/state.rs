@@ -411,6 +411,8 @@ pub struct State {
     pub shade_picks: u32,
     /// lines coloured from the flats (for practice)
     pub lines_coloured: u32,
+    /// steady-lines presets picked (for practice)
+    pub steady_picks: u32,
     pub flatted: u32,
     pub wand_line_picks: u32,
     /// strokes begun on a shading layer in its tone (for practice)
@@ -783,6 +785,7 @@ impl State {
             gamut_picks: 0,
             shade_picks: 0,
             lines_coloured: 0,
+            steady_picks: 0,
             flatted: 0,
             wand_line_picks: 0,
             tone_strokes: 0,

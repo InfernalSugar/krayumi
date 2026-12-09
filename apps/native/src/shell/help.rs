@@ -384,6 +384,7 @@ pub const TOOL_SETTINGS_ITEMS: &[(&str, &[&str])] = &[
         ],
     ),
     ("wand", &["Lines from reference"]),
+    ("brush", &["Save as a steady preset"]),
 ];
 
 /// The windows and cards the app opens (by their heading).
@@ -485,10 +486,10 @@ pub fn offered() -> BTreeSet<Offer> {
         }
     }
     for (kind, items) in TOOL_SETTINGS_ITEMS {
-        let area = if *kind == "wand" {
-            "selections"
-        } else {
-            "colour"
+        let area = match *kind {
+            "wand" => "selections",
+            "brush" => "drawing",
+            _ => "colour",
         };
         for item in *items {
             offer(&mut set, kind, item, area);
@@ -537,6 +538,7 @@ pub fn where_chip(key: &str, keys: &crate::shell::shortcuts::Keymap) -> Option<S
         "stage" => format!("Layer panel › a layer's stage › {label}"),
         "fill" => format!("Fill tool › its settings ⚙ › {label}"),
         "wand" => format!("Magic wand › its settings ⚙ › {label}"),
+        "brush" => format!("Brush tool › its settings ⚙ › {label}"),
         "settings" => format!("File › Settings… › {label}"),
         "panel" => format!("Panel › {label} tab"),
         "workspace" => format!("Workspace tab › {label}"),

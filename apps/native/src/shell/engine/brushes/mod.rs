@@ -20,6 +20,7 @@ pub mod preview;
 pub use krayumi_brush_import::procreate;
 pub mod sets;
 pub mod stabilizer;
+pub mod steady;
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};

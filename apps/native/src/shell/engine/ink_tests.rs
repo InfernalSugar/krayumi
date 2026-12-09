@@ -1684,3 +1684,39 @@ fn a_dual_brush_paints_where_its_second_brush_does() {
     assert!(plain > 120, "plain: {plain}");
     assert!(dual > 5 && dual < plain * 3 / 4, "dual: {dual} of {plain}");
 }
+
+/// S20-T07: Line art on the G nib, in one click: a mouse stroke drawn short of a line comes
+/// out steadied, tapered and ending on the line.
+#[test]
+fn line_art_preset_on_the_g_nib_gives_a_steady_tapered_joined_line() {
+    let (mut e, mut s, line) = line_layer();
+    s.brush_id = "aotz-007-ink-gpen".into();
+    s.set_brush_px(6.0);
+    s.tooling.pen_input = false;
+    stroke(&mut e, &mut s, &run((200.0, 20.0), (200.0, 280.0)));
+    // (the G nib swells as it's pressed: where the line's ink starts)
+    let edge = (150..200).find(|&x| alpha(&e, line, x, 120) > 100).unwrap() as f32;
+    assert!(e.apply(&mut s, &Action::Other("Steady preset: Line art".into())));
+    assert!(s.settings.ink_snap && s.settings.smoothing.brush > 0.5);
+    assert!(crate::shell::engine::brushes::taper_of(&s) > 0.0);
+    // a wobbly mouse line stopping 7 px short of the line
+    let wobbly: Vec<(f32, f32)> = run((40.0, 120.0), (edge - 7.0, 120.0))
+        .into_iter()
+        .enumerate()
+        .map(|(i, (x, y))| (x, y + if i % 2 == 0 { 1.5 } else { -1.5 }))
+        .collect();
+    stroke(&mut e, &mut s, &wobbly);
+    let list = lines_tool::strokes_of(&mut e, line);
+    assert_eq!(list.len(), 2);
+    let (x, _) = end_of(&list[1]);
+    assert!(
+        x >= edge - 1.0,
+        "ends on the line: {x}, its ink from {edge}"
+    );
+    // steadied: the 3 px wobble is mostly gone from the kept points
+    let n = list[1].pts.len() / 6;
+    let ys: Vec<f32> = (n / 4..3 * n / 4).map(|i| list[1].pts[i * 6 + 1]).collect();
+    let spread =
+        ys.iter().cloned().fold(f32::MIN, f32::max) - ys.iter().cloned().fold(f32::MAX, f32::min);
+    assert!(spread < 2.0, "steadied: {spread}");
+}
