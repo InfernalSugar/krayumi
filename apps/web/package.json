@@ -53,6 +53,8 @@
 		"@node-rs/argon2": "^2.2.2",
 		"@oslojs/crypto": "^1.0.1",
 		"@oslojs/encoding": "^1.1.0",
+		"@simplewebauthn/browser": "14.2.0",
+		"@simplewebauthn/server": "14.2.0",
 		"arctic": "^3.7.0",
 		"aws4fetch": "1.0.20",
 		"better-sqlite3": "^13.2.0",

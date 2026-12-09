@@ -291,6 +291,26 @@ const MIGRATIONS: string[] = [
 		next TEXT NOT NULL,
 		tries INTEGER NOT NULL DEFAULT 0,
 		expires_at INTEGER NOT NULL
+	);`,
+	// passkeys beside the authenticator app, and changing the account's email (#766,
+	// lib/server/passkeys.ts, lib/server/email-verify.ts)
+	`ALTER TABLE email_tokens ADD COLUMN kind TEXT NOT NULL DEFAULT 'verify' CHECK (kind IN ('verify', 'change'));
+	ALTER TABLE login_challenges ADD COLUMN passkey_challenge TEXT;
+	CREATE TABLE passkeys (
+		id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		public_key BLOB NOT NULL,
+		counter INTEGER NOT NULL DEFAULT 0,
+		transports TEXT NOT NULL DEFAULT '[]',
+		name TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL,
+		last_used_at INTEGER
+	);
+	CREATE INDEX passkeys_user ON passkeys(user_id);
+	CREATE TABLE passkey_setups (
+		user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		challenge TEXT NOT NULL,
+		expires_at INTEGER NOT NULL
 	);`
 ];
 

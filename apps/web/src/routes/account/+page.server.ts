@@ -5,8 +5,10 @@ import {
 	deleteUser,
 	hashPassword,
 	invalidateUserSessions,
+	normaliseEmail,
 	passwordProblem,
 	signIn,
+	validEmail,
 	verifyPassword
 } from '#lib/server/auth.js';
 import { quotaReport, quotaUse, tierOf } from '#lib/server/brush-quota.js';
@@ -14,7 +16,14 @@ import { appTokens, revokeAppToken } from '#lib/server/brush-library.js';
 import { removeAllPacks } from '#lib/server/brush-removal.js';
 import { getBrushStore } from '#lib/server/brush-store/index.js';
 import { checkText, cleanDonateLink } from '#lib/community/text-check.js';
-import { sendVerification, tellOwner } from '#lib/server/email-verify.js';
+import {
+	cancelEmailChange,
+	pendingEmailChange,
+	requestEmailChange,
+	sendVerification,
+	tellOwner
+} from '#lib/server/email-verify.js';
+import { listPasskeys, removePasskey } from '#lib/server/passkeys.js';
 import { checkCode, disable, enable, newSecret, recoveryLeft } from '#lib/server/two-factor.js';
 import { RateLimiter } from '#lib/server/ratelimit.js';
 import QRCode from 'qrcode';
@@ -42,8 +51,13 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 		counts: { attempts: count('attempts'), drills: count('drill_results') },
 		brushes: quotaReport(quotaUse(db, locals.user.id), tierOf(db, locals.user.id)),
 		apps: appTokens(db, locals.user.id),
+		pendingEmail: pendingEmailChange(db, locals.user.id),
 		twoFactor: locals.user.twoFactor
-			? { on: true as const, recoveryLeft: recoveryLeft(db, locals.user.id) }
+			? {
+					on: true as const,
+					recoveryLeft: recoveryLeft(db, locals.user.id),
+					passkeys: listPasskeys(db, locals.user.id)
+				}
 			: await setupView(cookies.get(SETUP_COOKIE)),
 		welcome: url.searchParams.has('welcome')
 	};
@@ -75,6 +89,50 @@ export const actions: Actions = {
 		return sent
 			? { saved: 'verify' }
 			: fail(503, { failed: 'verify', message: 'The email couldn’t be sent. Try again later.' });
+	},
+	changeEmail: async ({ locals, request, url }) => {
+		if (!locals.user) return fail(401);
+		const f = await request.formData();
+		const email = normaliseEmail(String(f.get('email') ?? ''));
+		const keep = { failed: 'email', email };
+		if (!validEmail(email))
+			return fail(400, { ...keep, message: 'That email doesn’t look right.' });
+		const db = getDb();
+		// (who's asking must be the account's holder: the password, and a code when it's on)
+		const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(locals.user.id) as {
+			password_hash: string | null;
+		};
+		if (
+			row.password_hash &&
+			!(await verifyPassword(row.password_hash, String(f.get('current') ?? '')).catch(() => false))
+		)
+			return fail(400, { ...keep, message: 'Your current password is wrong.' });
+		if (locals.user.twoFactor && !checkCode(db, locals.user.id, String(f.get('code') ?? '')))
+			return fail(400, { ...keep, message: 'Enter a code from your authenticator app.' });
+		if (!verifyMails.take(locals.user.id))
+			return fail(429, { ...keep, message: 'Too many emails. Try again in a while.' });
+		const r = await requestEmailChange(db, locals.user.id, email, url.origin);
+		if (!r.ok) return fail(400, { ...keep, message: r.message });
+		if (!r.sent)
+			return fail(503, { ...keep, message: 'The email couldn’t be sent. Try again later.' });
+		return { saved: 'email' };
+	},
+	cancelEmail: async ({ locals }) => {
+		if (!locals.user) return fail(401);
+		cancelEmailChange(getDb(), locals.user.id);
+		return { saved: 'email-cancel' };
+	},
+	passkeyRemove: async ({ locals, request }) => {
+		if (!locals.user) return fail(401);
+		const id = String((await request.formData()).get('id') ?? '');
+		if (removePasskey(getDb(), locals.user.id, id))
+			await tellOwner(
+				getDb(),
+				locals.user.id,
+				'A passkey was removed',
+				'A passkey was removed from your Krayumi account.'
+			);
+		return { saved: 'passkey-removed' };
 	},
 	twoFactorStart: async ({ locals, cookies }) => {
 		if (!locals.user) return fail(401);
@@ -114,7 +172,7 @@ export const actions: Actions = {
 			getDb(),
 			locals.user.id,
 			'Two-step sign-in is off',
-			'Two-step sign-in was turned off for your Krayumi account.'
+			'Two-step sign-in was turned off for your Krayumi account, and its passkeys were removed.'
 		);
 		return { saved: 'twofa-off' };
 	},

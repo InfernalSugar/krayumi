@@ -4,10 +4,13 @@ import { signIn } from '#lib/server/auth.js';
 import { answerChallenge } from '#lib/server/two-factor.js';
 import { authByIp } from '#lib/server/ratelimit.js';
 import { CHALLENGE_COOKIE } from '#lib/server/login-challenge.js';
+import { challengeHasPasskeys } from '#lib/server/passkeys.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ cookies }) => {
-	if (!cookies.get(CHALLENGE_COOKIE)) redirect(303, '/login');
+	const token = cookies.get(CHALLENGE_COOKIE);
+	if (!token) redirect(303, '/login');
+	return { passkeys: challengeHasPasskeys(getDb(), token) };
 };
 
 export const actions: Actions = {

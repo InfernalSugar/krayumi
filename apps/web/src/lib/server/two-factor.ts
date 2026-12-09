@@ -5,6 +5,7 @@
  *
  * - Required to share brushes (a creator's Donate link is worth stealing), optional for
  *   everyone else.
+ * - Passkeys (passkeys.ts, #766) can answer the sign-in step instead of a code.
  * - With it on, signing in (password or Google) asks for a code next ({@link startChallenge},
  *   the /login/two-factor page), and changing the Donate link or the password asks for a
  *   fresh one ({@link checkCode}).
@@ -16,8 +17,10 @@ const STEP = 30;
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 export const RECOVERY_CODES = 10;
 const CHALLENGE_MINUTES = 10;
-const CHALLENGE_TRIES = 5;
+export const CHALLENGE_TRIES = 5;
 const hash = (t: string) => createHash('sha256').update(t).digest('hex');
+/** How a sign-in challenge's token is kept (only its hash). */
+export const challengeId = hash;
 
 export function base32(b: Uint8Array): string {
 	let bits = 0;
@@ -119,6 +122,9 @@ export function disable(db: DB, userId: string): void {
 			'UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL WHERE id = ?'
 		).run(userId);
 		db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').run(userId);
+		// (passkeys are a second step too: #766)
+		db.prepare('DELETE FROM passkeys WHERE user_id = ?').run(userId);
+		db.prepare('DELETE FROM passkey_setups WHERE user_id = ?').run(userId);
 	})();
 }
 
