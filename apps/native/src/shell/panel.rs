@@ -85,6 +85,10 @@ pub struct PanelState {
     /// a tab being dragged to another place: its index (as `tabs_for` has it), where the
     /// press was, whether it has moved yet
     tab_drag: Option<(usize, f32, bool)>,
+    /// the tab bar's rectangle (a card let go on it docks), and where a card's title was
+    /// grabbed (from its top left)
+    pub bar: Rect,
+    card_grab: Option<(String, f32, f32)>,
     /// the kind of brushes the quick ring's "Brush type" pop-up shows (its own: the
     /// Brushes tab's category and search stay as they are)
     pub ring_kind: String,
@@ -160,6 +164,8 @@ impl Default for PanelState {
             paint_blend: brush::Blend::Normal,
             palette_recent: Vec::new(),
             tab_drag: None,
+            bar: Rect::default(),
+            card_grab: None,
             ring_kind: String::new(),
             ring_kinds_open: false,
             picker: Default::default(),
@@ -324,10 +330,28 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         crate::shell::refs::corner(f, Rect::new(inner.x, y, inner.w, h), s);
         y += h + GAP;
     }
+    // (tabs torn off into cards aren't in the bar; the one shown is one still here)
+    let floated = floated(s);
+    let order: Vec<usize> = tab_order(s)
+        .into_iter()
+        .filter(|&i| !floated.iter().any(|n| n == tabs[i].0))
+        .collect();
+    if !tabs.is_empty() && order.is_empty() {
+        let l = f.lay_out(
+            "Every tab is floating over the canvas: a card's dock button (or dragging its title here) puts it back.",
+            &Style::body(13.0, tab_fg()).weight(500),
+            Some(inner.w),
+        );
+        f.put_text(&l, inner.x, y);
+        menus(f, s);
+        return;
+    }
     if !tabs.is_empty() {
         let ws = s.workspace.index();
         let mut tab = s.panel_tab[ws].min(tabs.len() - 1);
-        let order = tab_order(s);
+        if !order.contains(&tab) {
+            tab = order[0];
+        }
         tab_bar(
             f,
             Rect::new(inner.x, y, inner.w, 44.0),
@@ -340,7 +364,13 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         y += 44.0 + GAP;
     }
     let body = Rect::new(inner.x, y, inner.w, (inner.bottom() - y).max(0.0));
-    match content(s) {
+    show(f, body, content(s), s);
+    menus(f, s);
+}
+
+/// A tab's content in `body` (the side panel's, or a floating card's).
+fn show(f: &mut Frame, body: Rect, c: Content, s: &mut State) {
+    match c {
         Content::Colour if s.workspace == Workspace::Colour => named_palette(f, body, s),
         Content::Colour => colour_field(f, body, s),
         Content::Brushes => brushes(f, body, s),
@@ -349,7 +379,244 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         Content::Sheet => sheet(f, body, s),
         Content::History => crate::shell::history_ui::panel(f, body, s),
     }
-    menus(f, s);
+}
+
+// ---- tabs torn off: floating cards ----
+
+/// How far below the tab bar a tab must be dragged to tear it off.
+const TEAR: f32 = 48.0;
+/// A floating card's width, and its height by what it holds; folded, its title alone.
+pub const CARD_W: f32 = 312.0;
+const CARD_TITLE: f32 = 44.0;
+/// Edges a card comes within this of are snapped to.
+const SNAP: f32 = 16.0;
+
+fn card_h(c: Content) -> f32 {
+    match c {
+        Content::Colour => 470.0,
+        Content::Brushes => 520.0,
+        Content::Layers => 480.0,
+        Content::Sheet => 440.0,
+        Content::History | Content::Notes => 400.0,
+    }
+}
+
+fn ws_key(s: &State) -> String {
+    format!("{:?}", s.workspace)
+}
+
+/// The tabs floating in this workspace.
+pub fn floated(s: &State) -> Vec<String> {
+    s.settings
+        .floating_panels
+        .get(&ws_key(s))
+        .map(|v| v.iter().map(|c| c.tab.clone()).collect())
+        .unwrap_or_default()
+}
+
+/// A tab torn off, its card's top left at (x, y).
+pub fn float_tab(s: &mut State, tab: &str, x: f32, y: f32) {
+    if !tabs_for(s.workspace).iter().any(|t| t.0 == tab) {
+        return;
+    }
+    let cards = s.settings.floating_panels.entry(ws_key(s)).or_default();
+    cards.retain(|c| c.tab != tab);
+    cards.push(crate::settings::FloatCard {
+        tab: tab.into(),
+        x,
+        y,
+        folded: false,
+    });
+    crate::shell::tour::did(s, "panel:float");
+}
+
+/// A card docked back into the side panel (its tab shown there).
+pub fn dock_tab(s: &mut State, tab: &str) {
+    let key = ws_key(s);
+    if let Some(cards) = s.settings.floating_panels.get_mut(&key) {
+        cards.retain(|c| c.tab != tab);
+        if cards.is_empty() {
+            s.settings.floating_panels.remove(&key);
+        }
+    }
+    if let Some(i) = tabs_for(s.workspace).iter().position(|t| t.0 == tab) {
+        let ws = s.workspace.index();
+        s.panel_tab[ws] = i;
+    }
+}
+
+/// "Panel: float Layer", "Panel: dock Layer", "Panel: fold Layer". Whether `n` was one.
+pub fn act(s: &mut State, n: &str) -> bool {
+    let Some(rest) = n.strip_prefix("Panel: ") else {
+        return false;
+    };
+    if let Some(t) = rest.strip_prefix("float ") {
+        // (beside the panel's left edge, a little down)
+        let r = s.panel.screen;
+        let x = (r.right() - CARD_W * 2.0 - 64.0).max(16.0);
+        float_tab(s, t, x, 120.0);
+    } else if let Some(t) = rest.strip_prefix("dock ") {
+        dock_tab(s, t);
+    } else if let Some(t) = rest.strip_prefix("fold ") {
+        let key = ws_key(s);
+        if let Some(c) = s
+            .settings
+            .floating_panels
+            .get_mut(&key)
+            .and_then(|v| v.iter_mut().find(|c| c.tab == t))
+        {
+            c.folded = !c.folded;
+        }
+    } else {
+        return false;
+    }
+    true
+}
+
+/// Where a card at `r` goes when let go near edges: snapped to the window's and the
+/// canvas's, within [`SNAP`].
+fn snapped(mut r: Rect, win: Rect, canvas: Rect) -> Rect {
+    let xs = [
+        win.x + 8.0,
+        canvas.x,
+        canvas.right() - r.w,
+        win.right() - r.w - 8.0,
+    ];
+    let ys = [
+        win.y + 8.0,
+        canvas.y,
+        canvas.bottom() - r.h,
+        win.bottom() - r.h - 8.0,
+    ];
+    if let Some(x) = xs.iter().find(|x| (r.x - **x).abs() < SNAP) {
+        r.x = *x;
+    }
+    if let Some(y) = ys.iter().find(|y| (r.y - **y).abs() < SNAP) {
+        r.y = *y;
+    }
+    r
+}
+
+/// The floating cards over the canvas: a title bar to move them by (dragged onto the side
+/// panel's tabs, docked), fold and dock buttons, the tab's content.
+pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, s: &mut State) {
+    let key = ws_key(s);
+    let Some(cards) = s.settings.floating_panels.get(&key).cloned() else {
+        return;
+    };
+    let tabs = tabs_for(s.workspace);
+    let panel = s.panel.bar;
+    for (k, c) in cards.iter().enumerate() {
+        let Some(&(name, content)) = tabs.iter().find(|t| t.0 == c.tab) else {
+            continue;
+        };
+        let h = if c.folded {
+            CARD_TITLE
+        } else {
+            card_h(content).min(win.h - 16.0)
+        };
+        let r = Rect::new(
+            c.x.clamp(win.x + 4.0, (win.right() - CARD_W - 4.0).max(win.x + 4.0)),
+            c.y.clamp(
+                win.y + 4.0,
+                (win.bottom() - CARD_TITLE - 4.0).max(win.y + 4.0),
+            ),
+            CARD_W,
+            h,
+        );
+        let mut grab = None;
+        let mut fold = false;
+        let mut dock = false;
+        f.overlay(|f| {
+            let t = f.theme();
+            f.block(r);
+            f.name_rect(&format!("window/{name} card"), r);
+            f.put(
+                Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
+                    .radius(22.0)
+                    .shadow(18.0),
+            );
+            f.put(
+                Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                    .radius(22.0)
+                    .border(1.0, t.line),
+            );
+            // the title: moves it
+            let bar = Rect::new(r.x, r.y, r.w - 80.0, CARD_TITLE);
+            let l = f.lay_out(name, &Style::body(14.0, t.ink).weight(700), None);
+            f.put_text(&l, r.x + 18.0, r.y + (CARD_TITLE - l.height) / 2.0);
+            let res = f.interact(id(&format!("float/{name}/title")), bar);
+            let p = f.pointer();
+            let mine = s.panel.card_grab.as_ref().is_some_and(|g| g.0 == name);
+            if res.held || (mine && p.down) {
+                grab = Some((p.x, p.y, true));
+            } else if mine {
+                grab = Some((p.x, p.y, false));
+            }
+            // fold and dock
+            let b = |i: f32| Rect::new(r.right() - 84.0 + i * 40.0, r.y + 6.0, 36.0, 32.0);
+            if crate::shell::kit::pill(
+                f,
+                &format!("float/{name}/fold"),
+                b(0.0),
+                if c.folded { "▸" } else { "▾" },
+                krayumi_ui::ui::Kind::Ghost,
+                true,
+            ) {
+                fold = true;
+            }
+            if crate::shell::kit::pill(
+                f,
+                &format!("float/{name}/dock"),
+                b(1.0),
+                "⇥",
+                krayumi_ui::ui::Kind::Ghost,
+                true,
+            ) {
+                dock = true;
+            }
+            if !c.folded {
+                let body = Rect::new(
+                    r.x + 14.0,
+                    r.y + CARD_TITLE,
+                    r.w - 28.0,
+                    r.h - CARD_TITLE - 14.0,
+                );
+                show(f, body, content, s);
+            }
+        });
+        let cards = s.settings.floating_panels.entry(key.clone()).or_default();
+        let Some(card) = cards.get_mut(k) else {
+            continue;
+        };
+        if fold {
+            card.folded = !card.folded;
+        }
+        if dock {
+            dock_tab(s, name);
+            return;
+        }
+        match grab {
+            Some((x, y, true)) => {
+                let g = s
+                    .panel
+                    .card_grab
+                    .get_or_insert_with(|| (name.to_string(), x - r.x, y - r.y));
+                (card.x, card.y) = (x - g.1, y - g.2);
+            }
+            Some((x, y, false)) => {
+                s.panel.card_grab = None;
+                // let go on the side panel's tabs: docked; else snapped to the edges near it
+                if panel.w > 0.0 && panel.contains(x, y) {
+                    dock_tab(s, name);
+                    return;
+                }
+                let sn = snapped(Rect::new(card.x, card.y, CARD_W, h), win, canvas);
+                (card.x, card.y) = (sn.x, sn.y);
+            }
+            None => {}
+        }
+    }
 }
 
 // ---- the tabs ----
@@ -363,8 +630,9 @@ fn tab_bar(
     s: &mut State,
 ) {
     let t = f.theme();
+    s.panel.bar = r;
     f.put(Quad::rect(r.x, r.y, r.w, r.h, tablist()).radius(14.0));
-    let n = tabs.len() as f32;
+    let n = order.len().max(1) as f32;
     let room = r.w - 8.0 - 4.0 * (n - 1.0);
     // each tab as wide as its name and an equal share of what's left; smaller type when
     // the names don't fit at 13 px (six tabs in a narrow panel)
@@ -379,12 +647,14 @@ fn tab_bar(
     };
     let mut size = 13.0;
     let mut text = widths(f, size);
-    let sum: f32 = text.iter().sum();
+    // (only the tabs in the bar: the others float)
+    let shown = |text: &[f32]| -> f32 { order.iter().map(|&i| text[i]).sum() };
+    let sum = shown(&text);
     if sum + pad * n > room {
         size = (13.0 * (room - pad * n) / sum).clamp(10.0, 13.0);
         text = widths(f, size);
     }
-    let sum: f32 = text.iter().sum();
+    let sum = shown(&text);
     let extra = ((room - sum) / n).max(0.0);
     // where each shows, in its order
     let mut rects = vec![Rect::default(); tabs.len()];
@@ -412,7 +682,10 @@ fn tab_bar(
             }
         } else {
             s.panel.tab_drag = None;
-            if moved {
+            // dragged down off the bar: torn off, a card where it was let go
+            if moved && p.y > r.bottom() + TEAR {
+                float_tab(s, tabs[i].0, p.x - CARD_W / 2.0, p.y - 20.0);
+            } else if moved {
                 let k = order
                     .iter()
                     .filter(|&&j| j != i)
@@ -455,6 +728,22 @@ fn tab_bar(
             tr.x + (tr.w - laid.width) / 2.0,
             tr.y + (tr.h - laid.height) / 2.0,
         );
+    }
+    // dragged down off the bar: the card it'll become
+    if let Some(i) = dragging
+        && p.y > r.bottom() + TEAR
+    {
+        let g = Rect::new(p.x - CARD_W / 2.0, p.y - 20.0, CARD_W, CARD_TITLE);
+        f.overlay(|f| {
+            f.put(
+                Quad::rect(g.x, g.y, g.w, g.h, alpha(t.card, 0.9))
+                    .radius(18.0)
+                    .border(1.5, t.coral),
+            );
+            let l = f.lay_out(tabs[i].0, &Style::body(14.0, t.ink).weight(700), None);
+            f.put_text(&l, g.x + 18.0, g.y + (g.h - l.height) / 2.0);
+        });
+        return;
     }
     // where it would go: a coral line between two tabs
     if let (Some(k), Some(i)) = (slot, dragging) {
@@ -3814,6 +4103,86 @@ mod tests {
         h.save("update-notes-scrolled");
         let off = h.ui.kept("update/notes/scroll").unwrap_or(0.0);
         assert!(off > 100.0, "scrolled: {off}");
+    }
+
+    /// S18-T34: a tab dragged down off the bar is torn off into a card over the canvas; the
+    /// card moves by its title (snapped to edges near it), folds, and docks back when let go
+    /// on the tab bar; each workspace keeps its own.
+    #[test]
+    fn a_tab_torn_off_floats_moves_folds_and_docks_back() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let win = Rect::new(0.0, 0.0, W, H);
+        let canvas = layout::regions(W, H, Workspace::Draw).canvas;
+        let pass = |h: &mut Harness| {
+            let panel = layout::regions(W, H, h.s.workspace).panel;
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| {
+                build(f, panel, s);
+                floating_cards(f, win, canvas, s);
+            });
+        };
+        let drag = |h: &mut Harness, from: (f32, f32), to: (f32, f32)| {
+            h.ui.pointer_moved(from.0, from.1);
+            pass(h);
+            h.ui.pointer_button(true);
+            pass(h);
+            for k in 1..=8 {
+                let t = k as f32 / 8.0;
+                h.ui.pointer_moved(from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+                pass(h);
+            }
+            h.ui.pointer_button(false);
+            pass(h);
+            pass(h);
+        };
+        // the Layer tab dragged down off the bar: a card where it was let go
+        let tab = h.at("tab/2");
+        drag(
+            &mut h,
+            (tab.x + tab.w / 2.0, tab.y + tab.h / 2.0),
+            (500.0, 300.0),
+        );
+        assert_eq!(floated(&h.s), ["Layer"]);
+        let c = h.s.settings.floating_panels["Draw"][0].clone();
+        assert!((c.x - (500.0 - CARD_W / 2.0)).abs() < 1.0 && (c.y - 280.0).abs() < 1.0);
+        assert!(!h.shown("tab/2"), "not in the bar any more");
+        assert_ne!(content(&h.s), Content::Layers);
+        // moved by its title, near the canvas's left edge: snapped to it
+        let grab = (c.x + 40.0, c.y + 20.0);
+        drag(&mut h, grab, (canvas.x + 6.0 + 40.0, 220.0));
+        let c = h.s.settings.floating_panels["Draw"][0].clone();
+        assert_eq!(c.x, canvas.x, "snapped to the canvas's edge");
+        // folded and unfolded
+        assert!(act(&mut h.s, "Panel: fold Layer"));
+        assert!(h.s.settings.floating_panels["Draw"][0].folded);
+        act(&mut h.s, "Panel: fold Layer");
+        // another workspace has its own (none)
+        h.s.workspace = Workspace::Animate;
+        assert!(floated(&h.s).is_empty());
+        h.s.workspace = Workspace::Draw;
+        pass(&mut h);
+        // let go on the tab bar: docked, and the tab shown
+        let bar = h.s.panel.bar;
+        drag(
+            &mut h,
+            (c.x + 40.0, c.y + 20.0),
+            (bar.x + bar.w / 2.0, bar.y + bar.h / 2.0),
+        );
+        assert!(floated(&h.s).is_empty());
+        assert!(!h.s.settings.floating_panels.contains_key("Draw"));
+        assert_eq!(content(&h.s), Content::Layers);
+        // every tab floated: the panel says how to bring them back
+        for t in ["Brushes", "Colour", "Layer", "History"] {
+            act(&mut h.s, &format!("Panel: float {t}"));
+        }
+        pass(&mut h);
+        assert_eq!(floated(&h.s).len(), 4);
+        for t in ["Brushes", "Colour", "Layer", "History"] {
+            act(&mut h.s, &format!("Panel: dock {t}"));
+        }
+        assert!(floated(&h.s).is_empty());
     }
 
     /// The panel alone in a 1440 × 900 window, driven with simulated input.

@@ -539,6 +539,21 @@ act Grid unit: in
 wait 700
 end
 
+demo floating-panels
+say Drag a side panel tab off: it floats over the canvas
+act Panel: float Layer
+tool Brush
+colour #16161A
+size 6
+stroke 700 40,150 120,80 200,140 300,90
+wait 600
+say Fold it to its title, or dock it back
+act Panel: fold Layer
+wait 500
+act Panel: dock Layer
+wait 600
+end
+
 demo wrap
 say Wrap-around: paint off one edge, it comes in at the other
 act Wrap around (seamless tile)
