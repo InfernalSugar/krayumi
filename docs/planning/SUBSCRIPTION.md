@@ -32,7 +32,8 @@ Decided by the owner on 2026-12-06.
 | S17-T10 | Monthly challenges with feedback: a theme, entries reviewed, the best featured |
 | S17-T11 | Priority support: subscribers' bug reports first |
 | S17-T12 | A supporter badge and cosmetics in play-together (S16) |
-| S17-T13 | Community brushes on the website: made, shared and downloaded free, each with a Donate button to its creator's PayPal (not part of the subscription; Krayumi takes nothing) |
+| S17-T13 | Community brushes on the website: made, shared and downloaded free, each with a Donate button to its creator's PayPal (not part of the subscription; Krayumi takes nothing). Uploads, checks and limits: [S21](COMMUNITY_UPLOADS.md) |
+| (S21-T08) | More upload space for community brushes: 250 packs of up to 100 brushes and 1 GB, instead of 15 packs of up to 50 and 50 MB (uploading and downloading stay free) |
 
 ## Order
 T01 first: nothing paid works without accounts and payments (it shares its sign-in and
