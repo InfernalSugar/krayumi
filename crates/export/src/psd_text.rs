@@ -471,6 +471,285 @@ pub fn read_tysh(data: &[u8]) -> Option<ReadText> {
     })
 }
 
+/// A descriptor's bytes as Photoshop writes them (only the kinds a type block needs).
+struct Desc(Vec<u8>);
+
+impl Desc {
+    fn id(&mut self, s: &str) {
+        let n = if s.len() == 4 { 0 } else { s.len() as u32 };
+        self.0.extend(n.to_be_bytes());
+        self.0.extend(s.as_bytes());
+    }
+    fn unicode(&mut self, s: &str) {
+        let units: Vec<u16> = s.encode_utf16().chain([0]).collect();
+        self.0.extend((units.len() as u32).to_be_bytes());
+        for u in units {
+            self.0.extend(u.to_be_bytes());
+        }
+    }
+    fn begin(&mut self, class: &str, n: u32) {
+        self.unicode("");
+        self.id(class);
+        self.0.extend(n.to_be_bytes());
+    }
+    fn text(&mut self, key: &str, v: &str) {
+        self.id(key);
+        self.0.extend(b"TEXT");
+        self.unicode(v);
+    }
+    fn word(&mut self, key: &str, ty: &str, v: &str) {
+        self.id(key);
+        self.0.extend(b"enum");
+        self.id(ty);
+        self.id(v);
+    }
+    fn double(&mut self, key: &str, v: f64) {
+        self.id(key);
+        self.0.extend(b"doub");
+        self.0.extend(v.to_be_bytes());
+    }
+    fn long(&mut self, key: &str, v: i32) {
+        self.id(key);
+        self.0.extend(b"long");
+        self.0.extend(v.to_be_bytes());
+    }
+    fn rect(&mut self, key: &str, r: [f64; 4]) {
+        self.id(key);
+        self.0.extend(b"Objc");
+        self.begin(key, 4);
+        for (k, v) in ["Left", "Top ", "Rght", "Btom"].into_iter().zip(r) {
+            self.id(k);
+            self.0.extend(b"UntF#Pnt");
+            self.0.extend(v.to_be_bytes());
+        }
+    }
+}
+
+/// A string as the text engine keeps it: UTF-16 with its mark, brackets escaped.
+fn engine_string(s: &str) -> Vec<u8> {
+    let mut b = vec![b'(', 0xFE, 0xFF];
+    for u in s.encode_utf16() {
+        for byte in u.to_be_bytes() {
+            if matches!(byte, b'(' | b')' | b'\\') {
+                b.push(b'\\');
+            }
+            b.push(byte);
+        }
+    }
+    b.push(b')');
+    b
+}
+
+/// A font's PostScript-style name from its family ("Times New Roman" → TimesNewRoman);
+/// bold and italic go as faux styles, so the family reads back the same.
+fn postscript(family: &str) -> String {
+    let n: String = family
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    if n.is_empty() { "ArialMT".into() } else { n }
+}
+
+/// A text as Photoshop's type tool block (`TySh`), so the layer opens as editable type:
+/// its words, each run's size, colour, font, faux bold and italic and underline, the
+/// paragraph's alignment, leading and tracking, and a point or a box of text. The
+/// inverse of [`read_tysh`] (upright text; turned text goes as its pixels only).
+pub fn write_tysh(t: &ReadText) -> Vec<u8> {
+    let first_size = t.runs.first().map_or(12.0, |r| r.size).max(1.0) as f64;
+    // a point of text sits on its first line's baseline; a box from its top left
+    let boxed = t.width > 0.0;
+    let lines = t.text.split('\n').count().max(1) as f64;
+    let ascent = first_size * 0.8;
+    let height = (lines * t.line_height as f64 * first_size).max(first_size);
+    let (tx, ty) = if boxed {
+        (t.x as f64, t.y as f64)
+    } else {
+        (t.x as f64, t.y as f64 + ascent)
+    };
+    let bounds = if boxed {
+        [0.0, 0.0, t.width as f64, height]
+    } else {
+        let wide = t
+            .text
+            .split('\n')
+            .map(|l| l.chars().count())
+            .max()
+            .unwrap_or(0) as f64
+            * first_size
+            * 0.6;
+        [0.0, -ascent, wide, height - ascent]
+    };
+    // the engine's text: lines end with a return, and one more ends it
+    let words: String = t
+        .text
+        .chars()
+        .map(|c| if c == '\n' { '\r' } else { c })
+        .collect();
+    let words = format!("{words}\r");
+    let total = words.encode_utf16().count();
+    // runs in UTF-16 units (their letters' places), the last to the end
+    let units: Vec<usize> = t
+        .text
+        .chars()
+        .scan(0usize, |u, c| {
+            let at = *u;
+            *u += c.len_utf16();
+            Some(at)
+        })
+        .collect();
+    let mut runs: Vec<&ReadRun> = t.runs.iter().collect();
+    if runs.is_empty() {
+        return Vec::new();
+    }
+    runs.sort_by_key(|r| r.from);
+    let starts: Vec<usize> = runs
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            if i == 0 {
+                0
+            } else {
+                units.get(r.from).copied().unwrap_or(total)
+            }
+        })
+        .collect();
+    let mut fonts: Vec<String> = Vec::new();
+    let mut font_of = |f: &str| {
+        let n = postscript(f);
+        match fonts.iter().position(|x| *x == n) {
+            Some(i) => i,
+            None => {
+                fonts.push(n);
+                fonts.len() - 1
+            }
+        }
+    };
+    let mut style_runs = Vec::new();
+    let mut lengths = Vec::new();
+    for (i, r) in runs.iter().enumerate() {
+        let end = starts.get(i + 1).copied().unwrap_or(total).min(total);
+        let len = end.saturating_sub(starts[i]);
+        if len == 0 {
+            continue;
+        }
+        let size = r.size.max(1.0) as f64;
+        let leading = t.line_height as f64 * size;
+        let tracking = (t.letter_spacing as f64 / first_size * 1000.0).round();
+        let font = font_of(&r.font);
+        style_runs.push(format!(
+            "<< /StyleSheet << /StyleSheetData << /Font {font} /FontSize {size:.3} \
+/FauxBold {} /FauxItalic {} /AutoLeading false /Leading {leading:.3} /Tracking {tracking} \
+/Underline {} /FillColor << /Type 1 /Values [ 1.0 {:.5} {:.5} {:.5} ] >> /FillFlag true \
+/StrokeFlag false >> >> >>",
+            r.bold, r.italic, r.underline, r.color[0], r.color[1], r.color[2]
+        ));
+        lengths.push(len.to_string());
+    }
+    let justify = match t.align.as_str() {
+        "right" => 1,
+        "center" => 2,
+        "justify" => 3,
+        _ => 0,
+    };
+    let shape = if boxed {
+        format!(
+            "/ShapeType 1 /BoxBounds [ 0.0 0.0 {:.3} {:.3} ]",
+            t.width, height
+        )
+    } else {
+        "/ShapeType 0 /PointBase [ 0.0 0.0 ]".to_string()
+    };
+    let mut e: Vec<u8> = Vec::new();
+    let mut put = |s: &str| e.extend(s.as_bytes());
+    put("\n\n<<\n\t/EngineDict\n\t<<\n\t\t/Editor << /Text ");
+    e.extend(engine_string(&words));
+    let mut put = |s: &str| e.extend(s.as_bytes());
+    put(&format!(
+        " >>\n\t\t/ParagraphRun << /DefaultRunData << /ParagraphSheet << /DefaultStyleSheet 0 \
+/Properties << >> >> /Adjustments << /Axis [ 1.0 0.0 1.0 ] /XY [ 0.0 0.0 ] >> >> \
+/RunArray [ << /ParagraphSheet << /DefaultStyleSheet 0 /Properties << /Justification \
+{justify} >> >> /Adjustments << /Axis [ 1.0 0.0 1.0 ] /XY [ 0.0 0.0 ] >> >> ] \
+/RunLengthArray [ {total} ] /IsJoinable 1 >>\n\t\t/StyleRun << /DefaultRunData << \
+/StyleSheet << /StyleSheetData << >> >> >> /RunArray [ {} ] /RunLengthArray [ {} ] \
+/IsJoinable 2 >>\n\t\t/GridInfo << /GridIsOn false /ShowGrid false /GridSize 18.0 \
+/GridLeading 22.0 /GridColor << /Type 1 /Values [ 0.0 0.0 0.0 1.0 ] >> /GridLeadingFillColor \
+<< /Type 1 /Values [ 0.0 0.0 0.0 1.0 ] >> /AlignLineHeightToGridFlags false >>\n\t\t\
+/AntiAlias 4\n\t\t/UseFractionalGlyphWidths true\n\t\t/Rendered << /Version 1 /Shapes << \
+/WritingDirection 0 /Children [ << {shape} /Procession 0 /Lines << /WritingDirection 0 \
+/Children [ ] >> /Cookie << /Photoshop << {shape} /Base << /ShapeType {} /TransformPoint0 \
+[ 1.0 0.0 ] /TransformPoint1 [ 0.0 1.0 ] /TransformPoint2 [ 0.0 0.0 ] >> >> >> >> ] >> >>\n\t>>\n",
+        style_runs.join(" "),
+        lengths.join(" "),
+        boxed as u8,
+    ));
+    let res = |e: &mut Vec<u8>, key: &str| {
+        e.extend(format!("\t/{key}\n\t<<\n\t\t/FontSet [ ").as_bytes());
+        for f in &fonts {
+            e.extend(b"<< /Name ");
+            e.extend(engine_string(f));
+            e.extend(b" /Script 0 /FontType 0 /Synthetic 0 >> ");
+        }
+        e.extend(
+            format!(
+                "]\n\t\t/StyleSheetSet [ << /Name {} /StyleSheetData << /Font 0 /FontSize \
+{first_size:.3} /AutoLeading true /Tracking 0 /FillColor << /Type 1 /Values [ 1.0 0.0 0.0 \
+0.0 ] >> >> >> ]\n\t\t/ParagraphSheetSet [ << /Name {} /DefaultStyleSheet 0 /Properties << \
+/Justification 0 >> >> ]\n\t\t/TheNormalStyleSheet 0\n\t\t/TheNormalParagraphSheet 0\n\t>>\n",
+                String::from_utf8_lossy(&engine_string("Normal RGB")),
+                String::from_utf8_lossy(&engine_string("Normal RGB")),
+            )
+            .as_bytes(),
+        );
+    };
+    res(&mut e, "ResourceDict");
+    res(&mut e, "DocumentResources");
+    e.extend(b">>");
+
+    let mut d = Desc(Vec::new());
+    d.begin("TxLr", 8);
+    d.text("Txt ", &t.text.replace('\n', "\r"));
+    d.word("textGridding", "textGridding", "None");
+    d.word("Ornt", "Ornt", "Hrzn");
+    d.word("AntA", "Annt", "AnCr");
+    d.rect("bounds", bounds);
+    d.rect("boundingBox", bounds);
+    d.long("TextIndex", 0);
+    d.id("EngineData");
+    d.0.extend(b"tdta");
+    d.0.extend((e.len() as u32).to_be_bytes());
+    d.0.extend(&e);
+
+    let mut out = Vec::new();
+    out.extend(1u16.to_be_bytes());
+    for v in [1.0f64, 0.0, 0.0, 1.0, tx, ty] {
+        out.extend(v.to_be_bytes());
+    }
+    out.extend(50u16.to_be_bytes());
+    out.extend(16u32.to_be_bytes());
+    out.extend(d.0);
+    // no warp
+    let mut w = Desc(Vec::new());
+    w.begin("warp", 5);
+    w.word("warpStyle", "warpStyle", "warpNone");
+    w.double("warpValue", 0.0);
+    w.double("warpPerspective", 0.0);
+    w.double("warpPerspectiveOther", 0.0);
+    w.word("warpRotate", "Ornt", "Hrzn");
+    out.extend(1u16.to_be_bytes());
+    out.extend(16u32.to_be_bytes());
+    out.extend(w.0);
+    // the box on the canvas: left, top, right, bottom
+    for v in [
+        tx + bounds[0],
+        ty + bounds[1],
+        tx + bounds[2],
+        ty + bounds[3],
+    ] {
+        out.extend((v.round() as i32).to_be_bytes());
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -580,6 +859,68 @@ mod tests {
         d.extend(data);
         out.extend(d);
         out
+    }
+
+    #[test]
+    fn a_text_written_reads_back_the_same() {
+        let t = ReadText {
+            text: "Hello (big)\nwörld 🎨".into(),
+            runs: vec![
+                ReadRun {
+                    from: 0,
+                    size: 24.0,
+                    color: [0.0, 0.0, 1.0],
+                    font: "Times New Roman".into(),
+                    bold: true,
+                    italic: false,
+                    underline: false,
+                },
+                ReadRun {
+                    from: 6,
+                    size: 40.0,
+                    color: [1.0, 0.0, 0.0],
+                    font: "Arial".into(),
+                    bold: false,
+                    italic: true,
+                    underline: true,
+                },
+            ],
+            align: "center".into(),
+            line_height: 1.5,
+            letter_spacing: 2.4,
+            x: 30.0,
+            y: 50.0,
+            width: 0.0,
+        };
+        let back = read_tysh(&write_tysh(&t)).expect("reads back");
+        assert_eq!(back.text, t.text);
+        assert_eq!(back.align, "center");
+        assert!((back.x - 30.0).abs() < 0.01 && (back.y - 50.0).abs() < 0.01);
+        assert!((back.line_height - 1.5).abs() < 0.01);
+        assert!((back.letter_spacing - 2.4).abs() < 0.05);
+        assert_eq!(back.width, 0.0);
+        assert_eq!(back.runs.len(), 2);
+        for (a, b) in back.runs.iter().zip(&t.runs) {
+            assert_eq!(
+                (a.from, &a.font, a.bold, a.italic, a.underline),
+                (b.from, &b.font, b.bold, b.italic, b.underline)
+            );
+            assert!((a.size - b.size).abs() < 0.01);
+            assert!(
+                a.color
+                    .iter()
+                    .zip(b.color)
+                    .all(|(x, y)| (x - y).abs() < 0.01)
+            );
+        }
+        // a box of text keeps its place and its width
+        let boxed = ReadText {
+            width: 300.0,
+            ..t.clone()
+        };
+        let back = read_tysh(&write_tysh(&boxed)).unwrap();
+        assert!((back.width - 300.0).abs() < 0.01);
+        assert!((back.x - 30.0).abs() < 0.01 && (back.y - 50.0).abs() < 0.01);
     }
 
     #[test]

@@ -1601,6 +1601,68 @@ fn colour_balance_layers_go_through_photoshop_files() {
     let _ = std::fs::remove_dir_all(d);
 }
 
+/// S18-T40: a text layer goes into a Photoshop file as editable type, its styled runs and
+/// all, and opens back as the same text; a turned text goes as its pixels only.
+#[test]
+fn text_layers_go_to_photoshop_as_editable_type() {
+    use crate::shell::engine::tools::text::{TextRun, TextSpec, parse_text, text_json};
+    let (mut e, mut s) = demo();
+    let spec = TextSpec {
+        text: "Big and small".into(),
+        font: "Arial".into(),
+        size: 48.0,
+        color: "#1020f0".into(),
+        x: 40.0,
+        y: 60.0,
+        runs: vec![TextRun {
+            from: 8,
+            size: Some(20.0),
+            color: Some("#e04020".into()),
+            italic: Some(true),
+            ..Default::default()
+        }],
+        ..TextSpec::default()
+    };
+    for (name, rotate) in [("Title", 0.0), ("Turned", 30.0)] {
+        let id = e.painter.add_layer(name);
+        let json = text_json(&TextSpec {
+            rotate,
+            ..spec.clone()
+        });
+        assert!(e.painter.set_text_silent(id, &json));
+    }
+    let d = tmp("psd-text");
+    s.export.format = Format::Psd;
+    start(&mut e, &mut s, d.join("t.psd"));
+    let t = Instant::now();
+    while !matches!(s.export.status, Status::Done(_) | Status::Failed(_))
+        && t.elapsed() < Duration::from_secs(60)
+    {
+        e.tick(&mut s, Instant::now());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(s.export.status, Status::Done(d.join("t.psd")));
+    let r = krayumi_export::psd_read::read_psd(&std::fs::read(d.join("t.psd")).unwrap()).unwrap();
+    let title = r.layers.iter().find(|l| l.name == "Title").unwrap();
+    let back = title.text.as_ref().expect("read as editable type");
+    assert_eq!(back.text, "Big and small");
+    assert_eq!(back.runs.len(), 2);
+    assert_eq!(back.runs[1].from, 8);
+    assert!((back.runs[0].size - 48.0).abs() < 0.01);
+    assert!((back.runs[1].size - 20.0).abs() < 0.01);
+    assert!(back.runs[1].italic && !back.runs[0].italic);
+    assert_eq!(back.runs[0].font, "Arial");
+    // as the app's own text again: the same words, looks and place
+    let again = parse_text(&crate::shell::engine::files::text_of(back)).unwrap();
+    assert_eq!(again.text, spec.text);
+    assert_eq!(again.color, "#1020f0");
+    assert!((again.x - 40.0).abs() < 0.01 && (again.y - 60.0).abs() < 0.01);
+    assert_eq!(again.look_at(9).color, "#e04020");
+    let turned = r.layers.iter().find(|l| l.name == "Turned").unwrap();
+    assert!(turned.text.is_none(), "turned text: pixels only");
+    let _ = std::fs::remove_dir_all(d);
+}
+
 /// S18-T41: the project saved as a .procreate: each frame of the cut a group (Animation
 /// Assist), held as long as it shows; read back, the same frames and holds; opened, a
 /// timeline of drawings with those holds.

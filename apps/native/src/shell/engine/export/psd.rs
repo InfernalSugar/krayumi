@@ -353,13 +353,20 @@ impl Doc {
                     info: Vec::new(),
                 }
             } else {
+                // (a text layer: its pixels, and its words as Photoshop's editable type)
+                let info = Some(&props.text)
+                    .filter(|t| !t.is_empty())
+                    .and_then(|t| crate::shell::engine::files::text_for_psd(t))
+                    .map(|t| (*b"TySh", krayumi_export::psd_text::write_tysh(&t)))
+                    .into_iter()
+                    .collect();
                 PsdLayer {
                     name: props.name.clone(),
                     opacity: decimal(props.opacity),
                     blend: props.blend.as_str().into(),
                     visible: props.visible,
                     clip: props.clip,
-                    info: Vec::new(),
+                    info,
                 }
             };
             order.push(i);
