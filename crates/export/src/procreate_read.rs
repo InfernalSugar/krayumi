@@ -74,6 +74,12 @@ fn lz4_block(input: &[u8], out: &mut Vec<u8>, limit: usize) -> R<()> {
 }
 
 /// Apple's LZ4 container: blocks `bv41` (LZ4), `bv4-` (stored), up to `bv4$` (the end).
+/// [`apple_lz4`] for the writer's checks.
+#[cfg(test)]
+pub(crate) fn apple_lz4_for_tests(input: &[u8], limit: usize) -> R<Vec<u8>> {
+    apple_lz4(input, limit)
+}
+
 fn apple_lz4(input: &[u8], limit: usize) -> R<Vec<u8>> {
     let mut out = Vec::with_capacity(limit);
     let mut i = 0;
@@ -324,6 +330,8 @@ fn blend_of(n: i64) -> Option<&'static str> {
         24 => "lighter-color",
         25 => "darker-color",
         26 => "divide",
+        // (Darken's number since Procreate 5; 19 was it before)
+        34 => "darken",
         _ => return None,
     })
 }
@@ -589,7 +597,14 @@ pub fn read_procreate(bytes: &[u8]) -> R<ReadPsd> {
         top_items = a.list(&doc, "layers");
     }
     let hidden = |g: &Value| a.flag(g, "isHidden") || a.flag(g, "hidden");
+    // (Animation Assist: each top item a frame; the layers each made, and its hold)
+    let mut item_layers: Vec<(std::ops::Range<usize>, u32)> = Vec::new();
     for item in top_items.iter().rev() {
+        let from = layers.len();
+        let held = a
+            .num(item, "animationHeldLength")
+            .unwrap_or(0.0)
+            .clamp(0.0, 10_000.0) as u32;
         if a.class(item) == "SilicaGroup" {
             let name = a.string(item, "name").unwrap_or_else(|| "Group".into());
             groups.push(ReadGroup {
@@ -621,9 +636,12 @@ pub fn read_procreate(bytes: &[u8]) -> R<ReadPsd> {
         } else {
             one(item, 0, (1.0, true), &mut layers, &mut note)?;
         }
+        item_layers.push((from..layers.len(), held + 1));
     }
-    // the background colour, as the bottom layer
+    // the background colour, as the bottom layer (the frames' layers then one up)
+    let mut background_in = false;
     if let Some(c) = a.data(&doc, "backgroundColor").filter(|d| d.len() >= 16) {
+        background_in = true;
         let f = |i: usize| f32::from_le_bytes([c[i], c[i + 1], c[i + 2], c[i + 3]]);
         let px = [f(0), f(4), f(8), 1.0].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
         layers.insert(
@@ -642,11 +660,24 @@ pub fn read_procreate(bytes: &[u8]) -> R<ReadPsd> {
             },
         );
     }
-    if a.get(&doc, "animation")
-        .is_some_and(|an| a.flag(an, "enabled"))
-    {
-        note("Its animation's frames came in as layers".into());
-    }
+    // an animation (Animation Assist): its frames, each the layers its item made (shifted
+    // past the background layer when there is one)
+    let anim = a.get(&doc, "animation").map(|an| a.deref(an).clone());
+    let animated = anim.as_ref().is_some_and(|an| {
+        a.num(an, "animationMode").unwrap_or(0.0) as i64 == 1 || a.flag(an, "enabled")
+    });
+    let shift = usize::from(background_in);
+    let animation = animated.then(|| crate::psd_read::ReadAnimation {
+        fps: anim
+            .as_ref()
+            .and_then(|an| a.num(an, "frameRate"))
+            .map_or(15, |f| (f as u32).clamp(1, 120)),
+        frames: item_layers
+            .iter()
+            .filter(|(r, _)| !r.is_empty())
+            .map(|(r, held)| ((r.start + shift..r.end + shift).collect(), *held))
+            .collect(),
+    });
     if layers.is_empty() {
         return Err("it has no layers this can read".into());
     }
@@ -661,6 +692,7 @@ pub fn read_procreate(bytes: &[u8]) -> R<ReadPsd> {
         dpi: a
             .num(&doc, "SilicaDocumentArchiveDPIKey")
             .filter(|d| d.is_finite() && *d >= 1.0),
+        animation,
     };
     // its colour profile (Procreate's canvases are sRGB or Display P3)
     let icc = a

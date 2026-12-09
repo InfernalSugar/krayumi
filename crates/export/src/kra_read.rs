@@ -677,6 +677,7 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
         notes,
         space: crate::Space::Srgb,
         dpi,
+        animation: None,
     };
     // the document's profile (a light-linear one's colours were turned into sRGB's already)
     if !image_linear {

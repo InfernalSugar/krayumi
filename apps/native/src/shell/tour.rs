@@ -1012,6 +1012,13 @@ fn practice_files() -> Vec<Step> {
             "File › Image sequence….",
         ),
         task(
+            "A copy for Procreate",
+            "Save a copy of the project as a .procreate.",
+            Wait::Did(&["file:Save a copy as Procreate…"]),
+            "file.procreate",
+            "File › Save a copy as Procreate….",
+        ),
+        task(
             "Export",
             "Export this frame as a PNG.",
             Wait::Did(&["file:Export…", "act:File: Export…"]),

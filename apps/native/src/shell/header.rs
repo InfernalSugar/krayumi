@@ -93,6 +93,7 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
     ("", ""),
     ("Save", "Ctrl+S"),
     ("Save as…", "Ctrl+Shift+S"),
+    ("Save a copy as Procreate…", ""),
     ("Versions…", ""),
     ("", ""),
     ("Import…", "Ctrl+I"),

@@ -1600,3 +1600,73 @@ fn colour_balance_layers_go_through_photoshop_files() {
     assert!(keep, "no Keep lightness byte: on, as Photoshop's default");
     let _ = std::fs::remove_dir_all(d);
 }
+
+/// S18-T41: the project saved as a .procreate: each frame of the cut a group (Animation
+/// Assist), held as long as it shows; read back, the same frames and holds; opened, a
+/// timeline of drawings with those holds.
+#[test]
+fn an_animation_goes_to_procreate_and_comes_back_as_a_timeline() {
+    let (e, mut s) = demo();
+    s.fps = 12;
+    let d = tmp("procreate");
+    let path = d.join("walk.procreate");
+    let rx = super::procreate_start(&e, &s, path.clone());
+    let got = rx.recv_timeout(Duration::from_secs(120)).expect("written");
+    assert_eq!(got, Ok(path.clone()));
+    let plan = super::Plan::new(&s, 0, s.frames - 1);
+    let bytes = std::fs::read(&path).unwrap();
+    let r = krayumi_export::procreate_read::read_procreate(&bytes).unwrap();
+    let a = r.animation.as_ref().expect("read as an animation");
+    assert_eq!(a.fps, 12);
+    assert_eq!(
+        a.frames.len(),
+        plan.frames.len(),
+        "a frame each, repeats held"
+    );
+    let holds: Vec<u32> = a.frames.iter().map(|f| f.1).collect();
+    let want: Vec<u32> = plan.frames.iter().map(|f| f.repeat.max(1)).collect();
+    assert_eq!(holds, want);
+    assert_eq!(holds.iter().sum::<u32>(), s.frames, "as long as the cut");
+    // each frame shows the layers that had a drawing then
+    assert!(a.frames.iter().all(|f| !f.0.is_empty()));
+    // opened: a timeline of drawings, held as they were
+    let (mut e2, mut s2) = demo();
+    assert!(
+        crate::shell::engine::files::open_path(&mut e2, &mut s2, &path),
+        "{}",
+        s2.project.note
+    );
+    e2.tick(&mut s2, Instant::now());
+    assert_eq!(s2.fps, 12);
+    assert_eq!(s2.frames, s.frames, "as long as the cut was");
+    let anim = e2
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.props.name == "Animation")
+        .expect("the frames' layer")
+        .id;
+    // (only the background is shown all through: every frame's art is on the frames layer)
+    let names: Vec<&str> = e2
+        .painter
+        .layers()
+        .iter()
+        .map(|l| l.props.name.as_str())
+        .collect();
+    assert_eq!(names, ["Background", "Animation"]);
+    let t = s2.sheet.tracks.iter().find(|t| t.layer == anim).unwrap();
+    // its drawings change where the plan's frames do
+    let mut at = 0u32;
+    for (k, f) in plan.frames.iter().enumerate() {
+        assert!(t.drawing_at(at) != 0, "frame {k} has its drawing");
+        if f.repeat > 1 {
+            assert_eq!(
+                t.drawing_at(at),
+                t.drawing_at(at + f.repeat - 1),
+                "frame {k} held"
+            );
+        }
+        at += f.repeat.max(1);
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
