@@ -694,6 +694,24 @@ impl Rig {
         self.clamp(i, [b / s[0], a / s[1], c / s[2]])
     }
 
+    /// The world axes joint `i`'s three angles (bend, twist, side) turn it about, as `posed`
+    /// (from [`Rig::pose`]): adding d degrees to angle k turns the joint by d about axis k,
+    /// right-handed. An angle's own axis doesn't move as that angle changes (the twist
+    /// turns first, then the bend, then the side), so a ring drawn round it holds still
+    /// while it's dragged.
+    pub fn axes(&self, i: usize, pose: &[V3], posed: &[(M3, V3)]) -> [V3; 3] {
+        let jt = &self.joints[i];
+        let a = self.clamp(i, pose.get(i).copied().unwrap_or_default());
+        let s = jt.signs;
+        let pw = jt.parent.map_or(ID, |q| posed[q].0);
+        let twist = mv(&pw, [0.0, s[1], 0.0]);
+        let after_twist = mm(&pw, &ry(a[1] * s[1]));
+        let bend = mv(&after_twist, [s[0], 0.0, 0.0]);
+        let after_bend = mm(&after_twist, &rx(a[0] * s[0]));
+        let side = mv(&after_bend, [0.0, 0.0, s[2]]);
+        [unit(bend), unit(twist), unit(side)]
+    }
+
     /// Whether the joint can turn at all (an end point can't).
     pub fn movable(&self, i: usize) -> bool {
         self.joints[i].limits.iter().any(|l| l[0] != l[1])
@@ -1019,6 +1037,39 @@ pub fn mix(a: &[V3], b: &[V3], t: f32) -> Vec<V3> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_angle_turns_about_its_own_axis() {
+        let rig = body_rig(Figure::Woman, 7.0, 1.0);
+        let mut pose = ready(Figure::Woman, 3);
+        pose[body::L_SHOULDER] = [30.0, 20.0, 40.0];
+        pose[body::R_HIP] = [-20.0, 10.0, 15.0];
+        for i in [body::L_SHOULDER, body::R_HIP, body::CHEST, body::NECK] {
+            let posed = rig.pose(&pose);
+            let axes = rig.axes(i, &pose, &posed);
+            // a point the joint carries: its first child
+            let child = (0..rig.joints.len())
+                .find(|c| rig.joints[*c].parent == Some(i))
+                .unwrap();
+            for (k, axis) in axes.iter().enumerate() {
+                let l = rig.joints[i].limits[k];
+                if l[0] == l[1] {
+                    continue;
+                }
+                let d = 0.5_f32;
+                let mut q = pose.clone();
+                q[i][k] += d;
+                let moved = rig.pose(&q);
+                let got = sub(moved[child].1, posed[child].1);
+                let r = sub(posed[child].1, posed[i].1);
+                let want = mul(cross(*axis, r), d.to_radians());
+                assert!(
+                    len(sub(got, want)) < 0.02 * len(want).max(1e-3) + 1e-4,
+                    "joint {i} angle {k}: {got:?} vs {want:?}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn the_rest_pose_stands_where_it_was_made() {

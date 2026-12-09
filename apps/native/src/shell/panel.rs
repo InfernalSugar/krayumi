@@ -5278,6 +5278,49 @@ mod tests {
             );
             assert_eq!(h.s.mannequin.picked, Some(body::L_ELBOW));
             h.save("mannequin-pulled");
+            // the elbow's bend ring: dragged along, only the bend changes; one undo step
+            {
+                let pass = |h: &mut Harness| {
+                    let s = &mut h.s;
+                    h.ui.pass(&mut h.r, W, H, |f| {
+                        crate::shell::mannequin_ui::build(f, Rect::new(0.0, 0.0, W, H), s)
+                    });
+                };
+                pass(&mut h);
+                let before = h.s.mannequin.spec.pose.clone();
+                let steps_before = h.s.mannequin.past.len();
+                let ((gx, gy), (tx, ty)) =
+                    crate::shell::mannequin_ui::ring_grip(&h.s, 0).expect("the bend ring shows");
+                let tl = tx.hypot(ty);
+                h.ui.pointer_moved(gx, gy);
+                pass(&mut h);
+                h.save("mannequin-ring-hover");
+                h.ui.pointer_button(true);
+                pass(&mut h);
+                assert!(h.s.mannequin.ring.is_some(), "the ring is held");
+                for i in 1..=4 {
+                    let k = 6.0 * i as f32 / tl;
+                    h.ui.pointer_moved(gx + tx * k, gy + ty * k);
+                    pass(&mut h);
+                }
+                h.save("mannequin-ring-drag");
+                h.ui.pointer_button(false);
+                pass(&mut h);
+                let after = h.s.mannequin.spec.pose.clone();
+                let e = body::L_ELBOW;
+                assert!(
+                    (after[e][0] - before[e][0]).abs() > 3.0,
+                    "the bend turned: {:?} → {:?}",
+                    before[e],
+                    after[e]
+                );
+                assert_eq!(after[e][1], before[e][1], "the twist stayed");
+                for j in (0..after.len()).filter(|j| *j != e) {
+                    assert_eq!(after[j], before[j], "joint {j} stayed");
+                }
+                assert_eq!(h.s.mannequin.past.len(), steps_before + 1, "one step");
+                assert!(h.s.mannequin.ring.is_none());
+            }
             // popped out: the pose room fills the window, its buttons on screen
             let mm = |h: &mut Harness| {
                 let s = &mut h.s;

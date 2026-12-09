@@ -1049,6 +1049,23 @@ act Mannequin: guide
 wait 1400
 end
 
+demo mannequin-rings
+canvas 300 260
+say Turn the head with the green ring: twist only
+act Mannequin: guide
+wait 700
+act Mannequin: joint 4 0 20 0
+act Mannequin: guide
+wait 700
+act Mannequin: joint 4 0 40 0
+act Mannequin: guide
+wait 800
+say Then the blue ring: tilt it to the side
+act Mannequin: joint 4 0 40 18
+act Mannequin: guide
+wait 1400
+end
+
 demo mannequin-chibi
 canvas 300 260
 say A chibi: 2.5 heads tall, with a big head
