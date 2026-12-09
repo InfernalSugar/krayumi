@@ -321,6 +321,8 @@ pub struct ToolsUi {
     pub fill_tolerance: f32,
     pub fill_all_layers: bool,
     pub fill_ref: u32,
+    /// Colour lines from flats: how far the lines go to the darkened flat colour, 0–1
+    pub line_colour_strength: f32,
     /// the reference layer (a layer's menu, as Procreate's): fills take its lines, and brush
     /// strokes on other layers stay inside the shape of its lines they start in (0: none)
     pub paint_inside: u32,
@@ -480,6 +482,7 @@ impl Default for ToolsUi {
             fill_tolerance: 0.12,
             fill_all_layers: true,
             fill_ref: 0,
+            line_colour_strength: 0.7,
             paint_inside: 0,
             fill_across: false,
             shade_tone: colour::SHADOW_TONES[0].1,
@@ -1449,6 +1452,11 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         // the point-by-point lasso closed (Enter)
         "Lasso: close" => lasso_close(e, s),
         "Set up colour layers" => colour::setup_colour(e, s),
+        super::line_colour::OP => {
+            xf_commit(e, s);
+            text_commit(e, s);
+            super::line_colour::run(e, s);
+        }
         "Fill all regions" => {
             xf_commit(e, s);
             colour::fill_all(e, s);

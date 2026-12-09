@@ -1367,7 +1367,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     // (the eraser on a line layer: whole lines or not)
     let on_lines = s.tool == Tool::Eraser && s.layers.get(s.active_layer).is_some_and(|l| l.lines);
     let h = if fill {
-        228.0 + 170.0 + 40.0 + 200.0 + if s.tooling.fill_ref != 0 { 40.0 } else { 0.0 }
+        228.0 + 170.0 + 40.0 + 200.0 + 90.0 + if s.tooling.fill_ref != 0 { 40.0 } else { 0.0 }
     } else {
         330.0 + if on_lines { 40.0 } else { 0.0 } + if s.tool == Tool::Brush { 80.0 } else { 0.0 }
     };
@@ -1502,6 +1502,29 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             .clicked
             {
                 s.actions.push(Action::Other("Fill all regions".into()));
+            }
+            // the lines take a darker version of the flat colour they border
+            let k = s.tooling.line_colour_strength;
+            label(
+                f,
+                "Line colour strength",
+                &format!("{}%", (k * 100.0).round()),
+            );
+            let mut v = k * 100.0;
+            if f.slider("canvas/settings/line-colour", &mut v, 0.0, 100.0, iw)
+                .changed
+            {
+                s.tooling.line_colour_strength = (v.round() / 100.0).clamp(0.0, 1.0);
+            }
+            if f.button(
+                "canvas/settings/line-colour-go",
+                "Colour lines from flats",
+                Kind::Secondary,
+            )
+            .clicked
+            {
+                s.actions
+                    .push(Action::Other(crate::shell::engine::line_colour::OP.into()));
             }
             // the tones Set up colour layers gives Shadow and Highlight
             tone_choice(f, s, false);

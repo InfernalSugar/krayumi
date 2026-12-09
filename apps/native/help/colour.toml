@@ -856,6 +856,53 @@ keywords = [
 ]
 
 [[feature]]
+id = "colour.line-colour"
+title = "Colour lines from flats"
+area = "colour"
+summary = "Gives each line a darker version of the flat colour it borders (dark brown next to skin, dark blue next to blue hair), in one step, to soften the line art the way anime colouring does."
+where = [
+  "fill:Colour lines from flats",
+]
+about = [
+  "Black outlines look harsh against soft colours. In anime and game art the last colouring step colours the lines themselves: each takes a darker shade of the colour beside it. Colour lines from flats does that in one step you can undo.",
+  "On a line layer each stroke gets its own colour (the one most of its points border), so the strokes stay editable and you can still recolour one by hand. On a painted layer the colours go on a new Line colour layer above the lines, clipped to them: the lines' own pixels never change, and hiding that layer brings the black back.",
+  "The lines are the Fill's Lines from layer if one is set (as Set up colour layers leaves it), else the layer picked. The flats are the layer picked when it's under the lines, else the Flats-stage layer under them, else the layer right under them. A flat colour reaches 24 px into the lines.",
+  "Line colour strength, beside the button, sets how far the lines go from their own colour to the darkened flat: 100% is all the way, 50% half way.",
+]
+how = [
+  "Flat your drawing: colours under the line art, for example with Set up colour layers and Fill all regions.",
+  "Pick the Fill and open its settings ⚙.",
+  "Set Line colour strength, then click Colour lines from flats.",
+]
+uses = [
+  "Softer, warmer line art for anime-style characters.",
+  "Line art that sits into a painted background instead of on top of it.",
+]
+notes = [
+  "Lines that don't touch any flat colour keep their colour.",
+  "Do it once the flats are final: on a line layer it changes the strokes' colours, so changing a flat later doesn't change its lines again (run it again instead).",
+]
+tips = [
+  "Keep the eyes' and mouth's lines black: undo, then run it on a layer without them, or recolour those strokes by hand.",
+  "Around 60–80% strength keeps some of the line's darkness.",
+]
+show = "canvas/pill"
+demo = "line-colour"
+practice = "Colour a drawing's lines from its flats."
+related = [
+  "colour.fill-all",
+  "colour.cel-shading",
+]
+keywords = [
+  "line colour",
+  "colored lines",
+  "coloured lines",
+  "anime",
+  "line art",
+  "self-colour lines",
+]
+
+[[feature]]
 id = "colour.fill-all"
 title = "Fill all regions"
 area = "colour"

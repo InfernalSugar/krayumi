@@ -406,6 +406,8 @@ pub struct State {
     /// shading tints used or kept from the Colour panel, Fill all regions done, wand
     /// selections from the reference's lines (for practice)
     pub shade_picks: u32,
+    /// lines coloured from the flats (for practice)
+    pub lines_coloured: u32,
     pub flatted: u32,
     pub wand_line_picks: u32,
     /// strokes begun on a shading layer in its tone (for practice)
@@ -775,6 +777,7 @@ impl State {
             gamut: None,
             gamut_picks: 0,
             shade_picks: 0,
+            lines_coloured: 0,
             flatted: 0,
             wand_line_picks: 0,
             tone_strokes: 0,

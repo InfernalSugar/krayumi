@@ -876,6 +876,26 @@ act Screentone: noise 30 45 600 #000000 smooth
 wait 1400
 end
 
+demo line-colour
+tool Brush
+size 70
+colour #FAD6B4
+say Flat colours: skin on the left, hair on the right
+stroke 600 40,110 160,110
+colour #3C5AC8
+stroke 600 200,110 320,110
+newlayer
+size 5
+colour #16161A
+say Black lines over them
+stroke 800 40,80 160,80
+stroke 800 200,80 320,80
+wait 400
+say Colour lines from flats: each line takes its flat, darker
+act Colour lines from flats
+wait 1600
+end
+
 demo mannequin
 canvas 300 260
 say A pose guide: a 3D figure to draw over

@@ -137,6 +137,8 @@ pub enum Wait {
     ShadeToned,
     /// a shading tint from the Colour tab used, or kept in the palette
     ShadeTint,
+    /// lines coloured from their flats
+    LinesColoured,
     /// Fill all regions filled some areas
     Flatted,
     /// an area selected with the wand's Lines from reference
@@ -1961,6 +1963,13 @@ fn practice_colour() -> Vec<Step> {
             "The Colour tab's Shading row, under the harmony: click a shadow tint.",
         ),
         task(
+            "Soft lines",
+            "Flat a line drawing, then colour its lines from the flats.",
+            Wait::LinesColoured,
+            "colour.line-colour",
+            "Fill tool › settings ⚙ › Colour lines from flats.",
+        ),
+        task(
             "Flat it all",
             "Draw a few closed shapes, then flat them all at once with Fill all regions.",
             Wait::Flatted,
@@ -2313,6 +2322,7 @@ struct Snap {
     screen_picks: u32,
     gamut_picks: u32,
     shade_picks: u32,
+    lines_coloured: u32,
     flatted: u32,
     wand_line_picks: u32,
     tone_strokes: u32,
@@ -2348,6 +2358,7 @@ impl Snap {
             screen_picks: s.screen_picks,
             gamut_picks: s.gamut_picks,
             shade_picks: s.shade_picks,
+            lines_coloured: s.lines_coloured,
             flatted: s.flatted,
             wand_line_picks: s.wand_line_picks,
             tone_strokes: s.tone_strokes,
@@ -2513,6 +2524,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Colorized => !s.colorize.is_empty(),
         Wait::ShadeToned => s.tone_strokes > was.tone_strokes,
         Wait::ShadeTint => s.shade_picks > was.shade_picks,
+        Wait::LinesColoured => s.lines_coloured > was.lines_coloured,
         Wait::Flatted => s.flatted > was.flatted,
         Wait::WandLines => s.wand_line_picks > was.wand_line_picks && s.tooling.selection.is_some(),
         Wait::Together => s.together.open,

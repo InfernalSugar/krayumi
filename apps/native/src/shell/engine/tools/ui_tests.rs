@@ -2787,6 +2787,7 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         }
         Wait::ShadeToned => s.tone_strokes += 1,
         Wait::ShadeTint => s.shade_picks += 1,
+        Wait::LinesColoured => s.lines_coloured += 1,
         Wait::Flatted => s.flatted += 1,
         Wait::WandLines => {
             s.tooling.selection = Some([0.0, 0.0, 10.0, 10.0]);
