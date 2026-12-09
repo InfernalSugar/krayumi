@@ -357,7 +357,7 @@ fn every_new_edit_is_one_undo_and_one_redo_step() {
         }),
     );
     // Adjust: applied (one step); cancelled (the layer exactly as it was)
-    for kind in 0..5usize {
+    for kind in 0..adjust::KINDS.len() {
         let (mut e, mut s) = small();
         base(&mut e, &mut s);
         let tag = format!("adjust_apply_{}", adjust::KINDS[kind].replace(' ', "_"));
@@ -416,6 +416,7 @@ fn set_kind(ui: &mut AdjustUi, kind: usize, k: usize) {
         1 => ui.curves[0] = vec![(0.0, 0.0), (0.4, 0.7), (1.0, 1.0)],
         2 => ui.levels = [0.1, 0.9, 1.4, 0.0, 1.0],
         3 => ui.map = Some(1),
+        adjust::BALANCE => ui.balance[0] = [0.4, 0.0, -0.3],
         _ => {
             ui.filter = k;
             ui.fa = adjust::filter_info(adjust::FILTERS[k].0).1;
@@ -1073,7 +1074,7 @@ fn adjust_previews_at_4k() {
         ("gradient map".into(), 3, 0),
     ];
     for (i, (id, _)) in adjust::FILTERS.iter().enumerate() {
-        cases.push((format!("filter {id}"), 4, i));
+        cases.push((format!("filter {id}"), adjust::FILTER_KIND, i));
     }
     let open = timed(|| {
         other(&mut e, &mut s, adjust::OPEN);
@@ -1110,7 +1111,7 @@ fn adjust_previews_at_4k() {
     // settings changed mid-preview: the newest shows in the end
     let ui = s.adjust.as_mut().unwrap();
     *ui = AdjustUi::default();
-    set_kind(ui, 4, 1);
+    set_kind(ui, adjust::FILTER_KIND, 1);
     e.tick(&mut s, Instant::now());
     let ui = s.adjust.as_mut().unwrap();
     *ui = AdjustUi::default();
@@ -1146,8 +1147,8 @@ fn adjust_after_several_previews_undoes_to_the_layer_before() {
     for (tag, seq) in [
         ("one_preview", vec![(0usize, 0usize)]),
         ("two_previews_same_kind", vec![(0, 0), (0, 1)]),
-        ("colour_then_filter", vec![(0, 0), (4, 1)]),
-        ("filter_then_colour", vec![(4, 1), (0, 0)]),
+        ("colour_then_filter", vec![(0, 0), (adjust::FILTER_KIND, 1)]),
+        ("filter_then_colour", vec![(adjust::FILTER_KIND, 1), (0, 0)]),
         ("three_kinds", vec![(1, 0), (2, 0), (3, 0)]),
     ] {
         let (mut e, mut s) = small();
