@@ -505,3 +505,23 @@ fn inner_file_hashes_are_the_well_known_ones() {
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
 }
+
+#[test]
+fn review_previews_are_small_and_blurred_beyond_detail() {
+    // a fine black-and-white checkerboard: all detail
+    let pic = rgba_png(800, 400, |x, y| {
+        if (x / 4 + y / 4) % 2 == 0 {
+            [0, 0, 0, 255]
+        } else {
+            [255, 255, 255, 255]
+        }
+    });
+    let jpeg = krayumi_brush_convert::scan::blurred(&pic).unwrap();
+    let img = image::load_from_memory(&jpeg).unwrap().to_luma8();
+    assert_eq!((img.width(), img.height()), (240, 120));
+    // nothing of the pattern is left: every pixel near the middle grey
+    let (lo, hi) = img
+        .pixels()
+        .fold((255u8, 0u8), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
+    assert!(hi - lo < 40, "blurred to near-flat grey ({lo}..{hi})");
+}

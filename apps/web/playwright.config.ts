@@ -7,6 +7,12 @@ import { defineConfig } from '@playwright/test';
 process.env.PP_E2E_BRUSH_STORE ??= `${process.env.TMPDIR ?? '/tmp'}/pp-e2e-brushes-${Date.now()}`;
 export const E2E_BRUSH_STORE = process.env.PP_E2E_BRUSH_STORE as string;
 
+/** The e2e site's database (some tests set up what only Google sign-in could, e.g. an admin). */
+process.env.PP_E2E_DB ??= `${process.env.TMPDIR ?? '/tmp'}/pp-e2e-${Date.now()}.db`;
+export const E2E_DB = process.env.PP_E2E_DB as string;
+/** The e2e site's owner (ADMIN_EMAILS). */
+export const E2E_ADMIN = 'e2e-owner@example.com';
+
 /** A harmless stand-in for a known-abuse file (S21-T06): tests never use real material. Its
  * SHA-256 is the only entry of the e2e site's hash list. */
 export const E2E_MARKER = 'KRAYUMI SAFETY PIPELINE TEST FILE - NOT ABUSE MATERIAL\n';
@@ -28,7 +34,7 @@ export default defineConfig({
 			port: 4173,
 			env: {
 				// throwaway database for e2e runs
-				DATABASE_PATH: `${process.env.TMPDIR ?? '/tmp'}/pp-e2e-${Date.now()}.db`,
+				DATABASE_PATH: E2E_DB,
 				// community critique on, with a fake safety check (e2e/fake-ref-service.mjs)
 				COMMUNITY: 'on',
 				REF_SERVICE_URL: 'http://127.0.0.1:8799',
@@ -37,7 +43,8 @@ export default defineConfig({
 				// a stand-in virus scanner (e2e/fake-clamd.mjs)
 				CLAMD_HOST: '127.0.0.1',
 				CLAMD_PORT: '8798',
-				CSAM_HASH_LIST: HASH_LIST
+				CSAM_HASH_LIST: HASH_LIST,
+				ADMIN_EMAILS: E2E_ADMIN
 			}
 		},
 		{ command: 'node e2e/fake-ref-service.mjs', url: 'http://127.0.0.1:8799/api/health' },

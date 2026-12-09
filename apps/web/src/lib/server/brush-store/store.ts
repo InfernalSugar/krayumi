@@ -210,6 +210,16 @@ export class BrushStore {
 		return rows.map((r) => ({ path: r.path, url: this.url(r.hash, r.ext), bytes: r.bytes }));
 	}
 
+	/** One file of a pack, read back (e.g. its pack.json). */
+	async readPackFile(packId: string, path: string): Promise<Uint8Array | null> {
+		const row = this.db
+			.prepare(
+				'SELECT b.hash, b.ext FROM brush_pack_files f JOIN brush_blobs b ON b.hash = f.hash WHERE f.pack_id = ? AND f.path = ?'
+			)
+			.get(packId, path) as { hash: string; ext: FileKind } | undefined;
+		return row ? this.published.get(blobKey(row.hash, row.ext)) : null;
+	}
+
 	url(hash: string, ext: FileKind): string {
 		return `${this.cdnUrl.replace(/\/+$/, '')}/${blobKey(hash, ext)}`;
 	}

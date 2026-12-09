@@ -197,7 +197,22 @@ const MIGRATIONS: string[] = [
 	`ALTER TABLE users ADD COLUMN donate_url TEXT;`,
 	// an upload's converted pack size, counted against its account's space while it waits
 	// for its checks (S21-T08)
-	`ALTER TABLE brush_uploads ADD COLUMN pack_bytes INTEGER NOT NULL DEFAULT 0;`
+	`ALTER TABLE brush_uploads ADD COLUMN pack_bytes INTEGER NOT NULL DEFAULT 0;`,
+	// publishing, review and reports (S21-T09, lib/server/brush-publish.ts): a pack's words and
+	// whether it shows; an upload's details while it waits for review; reports on packs
+	`ALTER TABLE brush_packs ADD COLUMN description TEXT NOT NULL DEFAULT '';
+	ALTER TABLE brush_packs ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
+	ALTER TABLE brush_packs ADD COLUMN status TEXT NOT NULL DEFAULT 'live' CHECK (status IN ('live', 'hidden'));
+	ALTER TABLE brush_packs ADD COLUMN upload_id TEXT;
+	ALTER TABLE brush_uploads ADD COLUMN details TEXT;
+	CREATE INDEX packs_live ON brush_packs(status, created_at);
+	CREATE TABLE brush_reports (
+		reporter_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		pack_id TEXT NOT NULL REFERENCES brush_packs(id) ON DELETE CASCADE,
+		reason TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		PRIMARY KEY (reporter_id, pack_id)
+	);`
 ];
 
 export function openDb(path: string): DB {

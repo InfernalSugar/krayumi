@@ -4,9 +4,13 @@
 
 	let {
 		user,
-		community = false
-	}: { user: { id: string; name: string; email: string | null } | null; community?: boolean } =
-		$props();
+		community = false,
+		brushes = false
+	}: {
+		user: { id: string; name: string; email: string | null } | null;
+		community?: boolean;
+		brushes?: boolean;
+	} = $props();
 	const initial = $derived((user?.name || user?.email || '?').trim()[0]?.toUpperCase() ?? '?');
 
 	const links = $derived([
@@ -14,6 +18,7 @@
 		{ href: '/lessons', label: 'Lessons' },
 		{ href: '/drills', label: 'Drills' },
 		...(community ? [{ href: '/community', label: 'Community' }] : []),
+		...(brushes ? [{ href: '/brushes', label: 'Brushes' }] : []),
 		{ href: '/progress', label: 'Progress' }
 	]);
 	const current = (href: string) =>

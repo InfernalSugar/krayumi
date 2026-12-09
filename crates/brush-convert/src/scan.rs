@@ -135,3 +135,36 @@ pub fn picture(bytes: &[u8]) -> Result<Vec<u8>, String> {
         .map_err(|e| e.to_string())?;
     Ok(out)
 }
+
+/// Side of a review preview, and how far it's blurred: shrunk to [`BLUR_SIDE`] and grown back,
+/// so shapes show and detail doesn't (S21-T09: reviewers only ever see blurred previews).
+pub const REVIEW_SIDE: u32 = 240;
+const BLUR_SIDE: u32 = 16;
+
+/// A picture (anything [`import::decode`] reads) as a blurred JPEG preview for review.
+pub fn blurred(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let (rgba, w, h) = import::decode(bytes)?;
+    let img = image::RgbaImage::from_raw(w, h, rgba).ok_or("a damaged picture")?;
+    let img = image::DynamicImage::ImageRgba8(img);
+    let small = img.resize(BLUR_SIDE, BLUR_SIDE, image::imageops::FilterType::Triangle);
+    let (sw, sh) = (small.width().max(1), small.height().max(1));
+    let k = REVIEW_SIDE as f32 / sw.max(sh) as f32;
+    let big = small.resize_exact(
+        ((sw as f32 * k) as u32).max(1),
+        ((sh as f32 * k) as u32).max(1),
+        image::imageops::FilterType::Triangle,
+    );
+    let rgba = big.to_rgba8();
+    let mut rgb = image::RgbImage::new(rgba.width(), rgba.height());
+    for (d, s) in rgb.pixels_mut().zip(rgba.pixels()) {
+        let a = s[3] as u32;
+        for c in 0..3 {
+            d[c] = ((s[c] as u32 * a + 255 * (255 - a)) / 255) as u8;
+        }
+    }
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80)
+        .encode_image(&rgb)
+        .map_err(|e| e.to_string())?;
+    Ok(out)
+}
