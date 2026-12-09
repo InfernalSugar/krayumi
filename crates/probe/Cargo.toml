@@ -1,0 +1,13 @@
+[package]
+name = "krayumi-probe"
+description = "Krayumi's debugging recorder: what the app does and how long each part takes. Off (and empty) unless the `on` feature is set, which only local builds set."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+version.workspace = true
+
+[features]
+# the recorder itself: only local builds (`--features devtools` on krayumi-native)
+on = []
+
+[dependencies]

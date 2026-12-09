@@ -2636,6 +2636,7 @@ dependencies = [
  "hokusai",
  "hokusai-core",
  "krayumi-colour",
+ "krayumi-probe",
  "rayon",
 ]
 
@@ -2739,6 +2740,7 @@ dependencies = [
  "krayumi-gpu",
  "krayumi-packs",
  "krayumi-ppstudio",
+ "krayumi-probe",
  "krayumi-share",
  "krayumi-sound",
  "krayumi-together",
@@ -2792,6 +2794,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "krayumi-probe"
+version = "0.1.0"
 
 [[package]]
 name = "krayumi-ref-filters"

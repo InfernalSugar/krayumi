@@ -28,6 +28,8 @@ pub mod creator;
 pub mod creator_advanced;
 pub mod demo;
 pub mod devices_ui;
+#[cfg(feature = "devtools")]
+pub mod devtools_ui;
 pub mod dialog;
 pub mod dialogs;
 pub mod engine;
@@ -337,6 +339,9 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     tour::build(f, win, s);
     // the start-up logo, over it all while the app loads
     splash::build(f, win, s);
+    // (local builds with devtools: the timings overlay, F12)
+    #[cfg(feature = "devtools")]
+    devtools_ui::build(f, canvas);
     // the icon-only widgets' names, for assistive technology
     a11y_names::apply(f);
     (mark, canvas)
@@ -1152,6 +1157,7 @@ fn upload_picture(
     comp: &mut Option<Compositor>,
     card: Rect,
 ) -> Result<(bool, bool), Box<dyn std::error::Error>> {
+    let _probe = krayumi_probe::span("frame.upload");
     // a sketchbook: its own picture, the card's size, shown 1:1
     if e.sketch.is_some() {
         let (w, h) = (
@@ -1761,6 +1767,9 @@ fn run_window_once(
     let mut handed_at = 0u64;
     let mut slept_for: Option<u64> = None;
     while win.is_open() && deadline.is_none_or(|d| std::time::Instant::now() < d) {
+        // (a frame that went round without presenting: its time noted all the same, before
+        // any wait for input, which isn't work)
+        krayumi_probe::frame_end();
         // (checks of the crash handling: a lost device, a crash, on purpose)
         if lose_device_now(lose_after, started) {
             return Err(Box::new(krayumi_gpu::Error::simulated_device_lost()));
@@ -1878,6 +1887,8 @@ fn run_window_once(
                 None => win.wait()?,
             }
         }
+        // (local builds with devtools: the frame's work is timed from here to presenting)
+        krayumi_probe::frame_begin();
         let cr = canvas_rect;
         // the input since the last read: to the engine (strokes), the view or the interface
         // (a macro: it's read again just before drawing, below)
@@ -2571,6 +2582,15 @@ fn run_window_once(
                             }
                         }
                         InputEvent::Key(mut k) => {
+                            // (local builds with devtools: F12 shows the timings overlay)
+                            #[cfg(feature = "devtools")]
+                            if k.name == "F12" {
+                                if k.pressed {
+                                    crate::devtools::toggle_overlay();
+                                    dirty = true;
+                                }
+                                continue;
+                            }
                             // the modifiers held, before anything can take the key (Settings
                             // waiting for a shortcut took Shift's release, and Shift stayed
                             // held: every stroke a straight line from the last one)
@@ -2948,7 +2968,7 @@ fn run_window_once(
         }
         let pass_from = krayumi_window::clock::now_ns();
         let first = ui.pass(&mut r, w, h, |f| {
-            (mark, canvas_rect) = build(f, &mut s, w, h);
+            (mark, canvas_rect) = krayumi_probe::measure("frame.ui", || build(f, &mut s, w, h));
         });
         let mut changed = first;
         let pass_ns = krayumi_window::clock::now_ns().saturating_sub(pass_from);
@@ -2968,6 +2988,7 @@ fn run_window_once(
             s.tabs.note = Some("This project has unsaved changes: save or close it first".into());
         }
         let acted = !s.actions.is_empty();
+        let actions_probe = krayumi_probe::span("frame.actions");
         for a in std::mem::take(&mut s.actions) {
             if a == Action::Other(header::FULL_SCREEN.into()) {
                 tour::did(&mut s, "act:Full screen");
@@ -2988,6 +3009,7 @@ fn run_window_once(
                 s.quit_now = true;
             }
         }
+        drop(actions_probe);
         // a frame from a sketchbook put back into it (its tab, then shown)
         if std::mem::take(&mut s.tabs.put_back)
             && let Some(e) = &mut eng
@@ -3132,7 +3154,7 @@ fn run_window_once(
                 sync_moving(&gpu, e, &mut s, &mut float_tex)?;
             }
             let again = ui.pass(&mut r, w, h, |f| {
-                (mark, canvas_rect) = build(f, &mut s, w, h);
+                (mark, canvas_rect) = krayumi_probe::measure("frame.ui", || build(f, &mut s, w, h));
             });
             changed = again.or(changed);
             // (the actions this pass asked for wait for the next frame)
@@ -3287,6 +3309,7 @@ fn run_window_once(
             Some((c, _)) => Some(c),
             None => held_tex.as_mut().map(|(c, _)| c),
         };
+        let _draw_probe = krayumi_probe::span("frame.draw");
         r.draw_composited(
             &gpu,
             img,
@@ -3339,7 +3362,8 @@ fn run_window_once(
             reopen.recovery = s.project.recovery.clone();
             reopen.path = s.project.path.clone();
         }
-        let frame = win.present()?;
+        let frame = krayumi_probe::measure("frame.present", || win.present())?;
+        krayumi_probe::frame_end();
         handed_at = krayumi_window::clock::now_ns();
         (view_moved, drew) = (false, false);
 

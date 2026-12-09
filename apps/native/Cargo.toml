@@ -7,12 +7,20 @@ repository.workspace = true
 # the native beta's own version (its releases are tagged native-v<this>)
 version = "0.1.0-beta.9"
 
+[features]
+# Local builds only (never CI releases): records strokes, actions and where each frame's
+# time goes, notes slow frames and freezes, shows the timings overlay (F12) and replays a
+# recorded stroke (`krayumi --devtools-replay <stroke.json>`). See docs/DEVTOOLS.md.
+devtools = ["krayumi-probe/on"]
+
 [[bin]]
 name = "krayumi"
 path = "src/main.rs"
 
 [dependencies]
 krayumi-brush = { path = "../../crates/brush" }
+# the debugging recorder: empty unless the `devtools` feature (local builds only) is on
+krayumi-probe = { path = "../../crates/probe" }
 krayumi-gpu = { path = "../../crates/gpu" }
 krayumi-window = { path = "../../crates/window" }
 hokusai = { version = "0.3", default-features = false, features = ["myb-json"] }

@@ -23,6 +23,11 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      # the local-only debugging recorder (never in releases): it builds, passes clippy, and
+      # its own checks pass, the held-shape drag guard of #719 among them
+      - run: cargo clippy -p krayumi-native -p krayumi-probe --features krayumi-native/devtools --all-targets -- -D warnings
+      - run: cargo test -p krayumi-probe --features on
+      - run: cargo test -p krayumi-native --features devtools --lib devtools
 
   # Drawing together (crates/share) on the systems friends use: apps connecting, host
   # hand-over, our own relay, and once over the internet through iroh's public relays.

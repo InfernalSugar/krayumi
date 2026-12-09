@@ -9,6 +9,9 @@
 //!                                                app's own windows: home (the start page),
 //!                                                new, settings, about, licences
 //!   krayumi --pen-check [--replay 10] …      Phase 1's pen check (see pencheck.rs)
+//!   krayumi --devtools-replay s.json …       a recorded stroke run again, timed (local
+//!               [--repeat 3] [--hold 600]        builds with devtools only: docs/DEVTOOLS.md)
+//!               [--drag 60]
 //!   krayumi --quit-after 5 --stats s.json    the app, closing after 5 s and saving how
 //!                                                it ran (startup, each frame: its input,
 //!                                                when shown; the view; the state): for checks
@@ -36,6 +39,10 @@ const WITH_VALUE: &[&str] = &[
     "--workspace",
     "--join",
     "--name",
+    "--devtools-replay",
+    "--repeat",
+    "--hold",
+    "--drag",
 ];
 const ON_THEIR_OWN: &[&str] = &["--host", "--start-page", "--high-contrast"];
 
@@ -135,6 +142,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("krayumi: {e}\n\n{}", usage());
         std::process::exit(2);
     }
+    if let Some(stroke) = val("--devtools-replay") {
+        #[cfg(feature = "devtools")]
+        {
+            let n = |k: &str| val(k).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+            return krayumi_native::devtools::replay_cli(
+                &stroke,
+                krayumi_native::devtools::ReplayOptions {
+                    repeat: n("--repeat").max(1) as u32,
+                    hold_ms: n("--hold"),
+                    drag: n("--drag") as u32,
+                },
+            );
+        }
+        #[cfg(not(feature = "devtools"))]
+        return Err(format!(
+            "{stroke}: this build has no devtools (a local build with --features devtools has)"
+        )
+        .into());
+    }
     if let Some(ws) = val("--render") {
         let mut s = match shell::screen_state(&ws) {
             Some(s) => s,
@@ -187,6 +213,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if together.is_some() && !check {
         return Err("--host and --join are for checks: with --quit-after or --stats".into());
     }
+    // (local builds with devtools: the recording starts with the app)
+    #[cfg(feature = "devtools")]
+    krayumi_native::devtools::start();
     shell::run_window(shell::RunOptions {
         quit_after: val("--quit-after").and_then(|v| v.parse::<f64>().ok()),
         stats: val("--stats"),
