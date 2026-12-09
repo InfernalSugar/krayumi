@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, createPublicKey, generateKeyPairSync } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { defineConfig } from '@playwright/test';
 
@@ -10,6 +10,20 @@ export const E2E_BRUSH_STORE = process.env.PP_E2E_BRUSH_STORE as string;
 /** The e2e site's database (some tests set up what only Google sign-in could, e.g. an admin). */
 process.env.PP_E2E_DB ??= `${process.env.TMPDIR ?? '/tmp'}/pp-e2e-${Date.now()}.db`;
 export const E2E_DB = process.env.PP_E2E_DB as string;
+/** The e2e site's pack-signing key (S21-T12), made once per run; its raw public key for the
+ * tests that check signatures as the app does. */
+const SIGNING_KEY = `${process.env.TMPDIR ?? '/tmp'}/pp-e2e-signing-${process.env.PP_E2E_DB?.split('-').pop()}.pem`;
+if (!process.env.PP_E2E_PACK_KEY) {
+	const { privateKey } = generateKeyPairSync('ed25519');
+	writeFileSync(SIGNING_KEY, privateKey.export({ format: 'pem', type: 'pkcs8' }) as string, {
+		mode: 0o600
+	});
+	process.env.PP_E2E_PACK_KEY = createPublicKey(privateKey)
+		.export({ format: 'der', type: 'spki' })
+		.subarray(-32)
+		.toString('base64');
+}
+export const E2E_PACK_KEY = process.env.PP_E2E_PACK_KEY as string;
 /** The e2e site's owner (ADMIN_EMAILS). */
 export const E2E_ADMIN = 'e2e-owner@example.com';
 
@@ -44,7 +58,8 @@ export default defineConfig({
 				CLAMD_HOST: '127.0.0.1',
 				CLAMD_PORT: '8798',
 				CSAM_HASH_LIST: HASH_LIST,
-				ADMIN_EMAILS: E2E_ADMIN
+				ADMIN_EMAILS: E2E_ADMIN,
+				BRUSH_SIGNING_KEY_FILE: SIGNING_KEY
 			}
 		},
 		{ command: 'node e2e/fake-ref-service.mjs', url: 'http://127.0.0.1:8799/api/health' },

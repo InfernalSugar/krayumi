@@ -63,6 +63,10 @@ blake3 = "1"
 # updates from the website: its manifest and downloads over HTTPS, the release key's signature
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
 minisign-verify = "0.2"
+# community brushes (S21-T12): the website's pack signatures and file checks
+ed25519-dalek = "3"
+sha2 = "0.11"
+base64 = "0.22"
 unicode-normalization = "0.1.25"
 # screen readers and other assistive technology: the interface's accessibility tree
 accesskit = "0.25"
@@ -107,6 +111,8 @@ serde_json = "1"
 winresource = "0.1"
 
 [dev-dependencies]
+# (community packs made as the website makes them, for the sync checks)
+krayumi-brush-convert = { path = "../../crates/brush-convert" }
 krayumi-brush-import = { path = "../../crates/brush-import", features = ["test-support"] }
 # (the export checks build an engine from the measuring fixtures)
 krayumi-ppstudio = { path = "../../crates/ppstudio" }

@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { E2E_ADMIN, E2E_DB } from '../playwright.config';
+import { E2E_ADMIN, E2E_DB, E2E_PACK_KEY } from '../playwright.config';
 
 // Community brushes from upload to the page (S21-T09): a new account's pack waits for the
 // owner, who approves it from blurred previews; reports hide a pack; the owner restores it.
@@ -174,6 +174,24 @@ test('favourites follow the account, and a linked app gets them with its own tok
 	expect(lib.favourites.map((p: { name: string }) => p.name)).toEqual(['Grain pack']);
 	const file = lib.favourites[0].files.find((f: { path: string }) => f.path === 'pack.json');
 	expect(file.sha256).toMatch(/^[0-9a-f]{64}$/);
+	// signed by the site over its listing, as the app checks it (S21-T12)
+	const pack = lib.favourites[0];
+	const { createPublicKey, verify } = await import('node:crypto');
+	const lines = [...pack.files]
+		.sort((a: { path: string }, b: { path: string }) => (a.path < b.path ? -1 : 1))
+		.map(
+			(f: { path: string; sha256: string; bytes: number }) => `${f.path} ${f.sha256} ${f.bytes}`
+		);
+	const message = ['krayumi-pack-v1', pack.id, ...lines].join('\n') + '\n';
+	const key = createPublicKey({
+		key: Buffer.concat([
+			Buffer.from('302a300506032b6570032100', 'hex'),
+			Buffer.from(E2E_PACK_KEY, 'base64')
+		]),
+		format: 'der',
+		type: 'spki'
+	});
+	expect(verify(null, Buffer.from(message), key, Buffer.from(pack.signature, 'base64'))).toBe(true);
 	const got = await request.get(file.url);
 	expect(got.status()).toBe(200);
 	const { createHash } = await import('node:crypto');
@@ -182,6 +200,29 @@ test('favourites follow the account, and a linked app gets them with its own tok
 			.update(await got.body())
 			.digest('hex')
 	).toBe(file.sha256);
+
+	// an app can unlink itself: its token stops working at once
+	const start2 = await (
+		await request.post('/api/app/link', { data: { name: 'Second app' } })
+	).json();
+	await fan.goto(start2.url);
+	await fan.getByRole('button', { name: 'Link this app' }).click();
+	await expect(fan.getByRole('status')).toContainText('Linked');
+	const second = await (
+		await request.post('/api/app/link/poll', { data: { poll: start2.poll } })
+	).json();
+	const auth2 = { authorization: `Bearer ${second.token}` };
+	expect((await request.get('/api/community/brushes/library', { headers: auth2 })).status()).toBe(
+		200
+	);
+	expect(
+		await (await request.post('/api/app/unlink', { headers: auth2, data: {} })).json()
+	).toEqual({
+		ok: true
+	});
+	expect((await request.get('/api/community/brushes/library', { headers: auth2 })).status()).toBe(
+		401
+	);
 
 	// unlinked on the account page: the token stops working
 	await fan.goto('/account');

@@ -7,6 +7,7 @@
 pub mod a11y_names;
 #[cfg(test)]
 mod a11y_tests;
+pub mod account_ui;
 pub mod actions_ui;
 pub mod adjust_ui;
 pub mod align_ui;
@@ -203,6 +204,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // the colour before this one, for X (a drag settles when it's let go)
     colour_values::track_previous(s, f.pointer().down);
     let win = Rect::new(0.0, 0.0, width, height);
+    // (community brushes: the account's network work finished here, S21-T12)
+    account_ui::tick(f, s);
     s.canvas_ui.clear();
     if s.home.shown {
         // the start page instead of the studio (the project stays open behind it); the

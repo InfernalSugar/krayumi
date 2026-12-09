@@ -99,6 +99,11 @@ export const variables = defineEnvVars({
 		description:
 			"Comma-separated emails of the accounts that may use the owner's screens (the brush review queue at /admin/brushes)"
 	},
+	BRUSH_SIGNING_KEY_FILE: {
+		schema: optional,
+		description:
+			"The site's Ed25519 key that signs community packs (PKCS#8 PEM; scripts/brush-signing-key.mjs). Nothing is published without it"
+	},
 	R2_ACCOUNT_ID: {
 		schema: optional,
 		description:

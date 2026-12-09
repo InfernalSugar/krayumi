@@ -1,13 +1,16 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { generateKeyPairSync } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { openDb, type DB } from './db';
 import { FsObjectStore } from './brush-store/objects';
 import { BrushStore } from './brush-store/store';
 import { converterPath } from './brush-convert';
 import { holdUpload } from './csam';
 import { standingOf } from './takedown';
+import { listing, verifyListing, siteSigner } from './pack-sign';
 import {
 	cleanDetails,
 	livePacks,
@@ -23,6 +26,17 @@ import {
 } from './brush-publish';
 
 const bin = converterPath();
+
+// a throwaway signing key: nothing is published without one (S21-T12)
+beforeAll(() => {
+	const dir = mkdtempSync(join(tmpdir(), 'sign-'));
+	const file = join(dir, 'key.pem');
+	writeFileSync(
+		file,
+		generateKeyPairSync('ed25519').privateKey.export({ format: 'pem', type: 'pkcs8' }) as string
+	);
+	process.env.BRUSH_SIGNING_KEY_FILE = file;
+});
 const MYB = new TextEncoder().encode(
 	'{"version":3,"settings":{"opaque":{"base_value":0.9,"inputs":{}}}}'
 );
@@ -112,6 +126,18 @@ describe.runIf(bin)('publishing', () => {
 		);
 		expect(manifest.brushes[0]).toMatchObject({ name: 'Soft', myb: 'brush-01.myb' });
 		expect(livePacks(db).length).toBe(4);
+		// signed over its listing, with the site's key
+		const row = db
+			.prepare('SELECT signature, key_id FROM brush_packs WHERE id = ?')
+			.get(r.packId) as { signature: string; key_id: string };
+		const files = db
+			.prepare(
+				'SELECT f.path, b.hash AS sha256, b.bytes FROM brush_pack_files f JOIN brush_blobs b ON b.hash = f.hash WHERE f.pack_id = ?'
+			)
+			.all(r.packId) as { path: string; sha256: string; bytes: number }[];
+		const signer = siteSigner()!;
+		expect(row.key_id).toBe(signer.keyId);
+		expect(verifyListing(listing(r.packId, files), row.signature, signer.publicKey)).toBe(true);
 	});
 
 	it('an upload the safety check flagged waits, whatever the account', async () => {

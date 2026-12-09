@@ -1103,7 +1103,14 @@ fn practice_files() -> Vec<Step> {
             "Open Settings › Drawing checks.",
             Wait::SettingsAt(7),
             "settings.drawing-checks",
-            "File › Settings… › Drawing checks, the last section.",
+            "File › Settings… › Drawing checks.",
+        ),
+        task(
+            "Account",
+            "Open Settings › Account.",
+            Wait::SettingsAt(8),
+            "settings.account",
+            "File › Settings… › Account, the last section.",
         ),
         task(
             "Pen test",
