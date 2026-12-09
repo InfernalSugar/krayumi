@@ -2684,8 +2684,10 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
             s.tooling.history_done += 2;
         }
         Wait::Chibi => {
-            let mut sp = crate::shell::engine::mannequin::Spec::default();
-            sp.heads = 2.5;
+            let sp = crate::shell::engine::mannequin::Spec {
+                heads: 2.5,
+                ..Default::default()
+            };
             s.mannequin.guides.push((1, sp));
             s.tooling.history_done += 2;
         }
