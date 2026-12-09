@@ -4,6 +4,7 @@
 pub mod a11y;
 pub mod ai;
 pub mod bug_report;
+pub mod community;
 pub mod crash;
 pub mod devices;
 /// The debugging tool: local builds only (`--features devtools`)

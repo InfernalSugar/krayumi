@@ -18,7 +18,9 @@ export const GET: RequestHandler = async ({ params }) => {
 	const kind = FILE_KINDS[m[1] as FileKind];
 	const headers: Record<string, string> = {
 		'Content-Type': kind.contentType,
-		'Cache-Control': 'public, max-age=31536000, immutable'
+		'Cache-Control': 'public, max-age=31536000, immutable',
+		// (never a page: nothing in a brush file may run, S21-T12)
+		'Content-Security-Policy': "default-src 'none'; sandbox"
 	};
 	if ('contentDisposition' in kind) headers['Content-Disposition'] = kind.contentDisposition;
 	return new Response(bytes as BodyInit, { headers });

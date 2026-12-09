@@ -286,6 +286,48 @@ keywords = [
 ]
 
 [[feature]]
+id = "settings.account"
+title = "Account: community brushes"
+area = "settings"
+summary = "Settings › Account links Krayumi to your krayumi.com account, so the community brushes you share and add to your library on the website come to the app, checked, and stay yours to use offline."
+where = [
+  "settings:Account",
+]
+about = [
+  "Linking never asks for your password: the app opens krayumi.com, which shows a short code; you approve it there while signed in, and the app gets a key of its own. The key is kept on this computer only, in a file only you can read.",
+  "Every pack is checked before it's added: Krayumi's website signs each pack, and the app checks that signature and every file against it. A pack that was changed anywhere on the way is refused whole.",
+  "Each pack comes in as a brush set in My brushes, named after it. Packs removed from your library (by you, or by their creator, who owns them) leave the app at the next sync, and the app says who removed them.",
+  "The app brings your brushes a little after it starts, and when you press Bring my brushes now. Using them needs no connection.",
+]
+how = [
+  "Open File › Settings… › Account.",
+  "Press Link my Krayumi account. Your browser opens krayumi.com: check the code matches the one in the app, then press Link this app.",
+  "Back in the app, your shared packs and favourites arrive as brush sets in My brushes.",
+  "Press Unlink this app to forget the account here: its community brushes leave this app too.",
+]
+uses = [
+  "Having the community brushes you favourited on the website ready in the app.",
+  "Keeping your own shared packs on every computer you draw on.",
+]
+notes = [
+  "Unlinking on the website (your account page, Linked apps) stops the app too: it says so at its next sync.",
+]
+tips = []
+practice = "Open Settings › Account."
+related = [
+  "brush.creator",
+]
+keywords = [
+  "account",
+  "community",
+  "favourites",
+  "krayumi.com",
+  "library",
+  "link",
+  "sync",
+]
+
+[[feature]]
 id = "settings.startup"
 title = "Starting Krayumi"
 area = "settings"

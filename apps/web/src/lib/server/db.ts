@@ -245,7 +245,10 @@ const MIGRATIONS: string[] = [
 		removed_by TEXT NOT NULL CHECK (removed_by IN ('creator', 'krayumi')),
 		removed_at INTEGER NOT NULL,
 		PRIMARY KEY (user_id, pack_id)
-	);`
+	);`,
+	// each pack's signature (S21-T12, lib/server/pack-sign.ts)
+	`ALTER TABLE brush_packs ADD COLUMN signature TEXT;
+	ALTER TABLE brush_packs ADD COLUMN key_id TEXT;`
 ];
 
 export function openDb(path: string): DB {

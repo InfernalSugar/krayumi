@@ -70,6 +70,9 @@ export interface LibraryPack {
 	/** live, or hidden while it's reviewed (still in its creator's own library) */
 	status: string;
 	updatedAt: number;
+	/** the site's signature over the pack's listing (S21-T12, lib/server/pack-sign.ts) */
+	signature: string | null;
+	keyId: string | null;
 	files: { path: string; url: string; sha256: string; bytes: number }[];
 }
 
@@ -85,6 +88,8 @@ export function library(db: DB, store: BrushStore, userId: string) {
 			brushes: number;
 			status: string;
 			created_at: number;
+			signature: string | null;
+			key_id: string | null;
 		}[];
 	const withFiles = (p: ReturnType<typeof rows>[number]): LibraryPack => ({
 		id: p.id,
@@ -94,6 +99,8 @@ export function library(db: DB, store: BrushStore, userId: string) {
 		brushes: p.brushes,
 		status: p.status,
 		updatedAt: p.created_at,
+		signature: p.signature,
+		keyId: p.key_id,
 		files: (
 			db
 				.prepare(
@@ -102,7 +109,7 @@ export function library(db: DB, store: BrushStore, userId: string) {
 				.all(p.id) as { path: string; hash: string; ext: FileKind; bytes: number }[]
 		).map((f) => ({ path: f.path, url: store.url(f.hash, f.ext), sha256: f.hash, bytes: f.bytes }))
 	});
-	const select = `SELECT p.id, p.name, us.name AS creator, p.licence, p.brushes, p.status, p.created_at
+	const select = `SELECT p.id, p.name, us.name AS creator, p.licence, p.brushes, p.status, p.created_at, p.signature, p.key_id
 		FROM brush_packs p LEFT JOIN users us ON us.id = p.owner_id`;
 	return {
 		/** favourites removed lately (by their creator, or taken down): the app drops them */

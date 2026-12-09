@@ -23,6 +23,7 @@ import { convertUpload } from './brush-convert';
 import { checkPack } from './pack-check';
 import { addStrike } from './takedown';
 import { removePack } from './brush-removal';
+import { listing, siteSigner, type ListedFile } from './pack-sign';
 import {
 	BANNED,
 	BRUSH_LIMITS,
@@ -153,6 +154,13 @@ export async function publishUpload(
 	const pack = converted.pack;
 	if (pack.names.length > max || checkPack(pack.files, max))
 		return { status: 'refused', message: 'This file couldn’t be read safely, so it was refused.' };
+	// signed, or not published (S21-T12)
+	const signer = siteSigner();
+	if (!signer)
+		return {
+			status: 'refused',
+			message: 'Packs can’t be published right now. Please try again later.'
+		};
 	const packId = await store.publishPack({
 		ownerId: up.user_id,
 		name: details.name,
@@ -161,10 +169,19 @@ export async function publishUpload(
 		files: pack.files,
 		uploadId
 	});
-	db.prepare('UPDATE brush_packs SET description = ?, tags = ?, upload_id = ? WHERE id = ?').run(
+	const files = db
+		.prepare(
+			'SELECT f.path, b.hash AS sha256, b.bytes FROM brush_pack_files f JOIN brush_blobs b ON b.hash = f.hash WHERE f.pack_id = ?'
+		)
+		.all(packId) as ListedFile[];
+	db.prepare(
+		'UPDATE brush_packs SET description = ?, tags = ?, upload_id = ?, signature = ?, key_id = ? WHERE id = ?'
+	).run(
 		details.description,
 		JSON.stringify(details.tags),
 		uploadId,
+		signer.sign(listing(packId, files)),
+		signer.keyId,
 		packId
 	);
 	db.prepare('DELETE FROM brush_holds WHERE upload_id = ?').run(uploadId);

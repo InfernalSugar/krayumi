@@ -29,6 +29,7 @@ test('published files are served by their hash, with fixed types; nothing else i
 	expect(ok.headers()['content-type']).toBe('image/png');
 	expect(ok.headers()['cache-control']).toContain('immutable');
 	expect(ok.headers()['x-content-type-options']).toBe('nosniff');
+	expect(ok.headers()['content-security-policy']).toContain('sandbox');
 	expect(Buffer.from(await ok.body())).toEqual(png);
 
 	for (const bad of [
