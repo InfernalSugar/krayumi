@@ -271,7 +271,7 @@ impl Buf {
     }
 
     /// A buffer in the first of `wants` the GPU has (mapped when it's host-visible).
-    fn with(
+    pub(crate) fn with(
         gpu: &Gpu,
         size: u64,
         usage: vk::BufferUsageFlags,

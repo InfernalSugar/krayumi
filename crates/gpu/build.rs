@@ -1,7 +1,7 @@
 //! Compiles the shaders (WGSL) to SPIR-V with naga, so building needs no outside tools.
 
 fn main() {
-    let shaders: &[&str] = &["quads", "layers", "dabs"];
+    let shaders: &[&str] = &["quads", "layers", "dabs", "adjust"];
     for name in shaders {
         let path = format!("shaders/{name}.wgsl");
         println!("cargo:rerun-if-changed={path}");

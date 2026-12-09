@@ -101,6 +101,15 @@ pub fn balance_luma(c: [f32; 3]) -> f32 {
 }
 
 impl ColourAdjust {
+    /// The blur as the box blurs' radius (three across, three down), px; 0: no blur.
+    pub fn box_radius(&self) -> u32 {
+        if self.blur >= 1.0 {
+            (self.blur / 2.0).round().max(1.0) as u32
+        } else {
+            0
+        }
+    }
+
     /// Changes colours (not just blurs).
     pub fn recolours(&self) -> bool {
         self.recolour.is_some()
@@ -459,6 +468,55 @@ pub(crate) fn finish(
         any.then_some((key, t))
     };
     let keys: Vec<TileKey> = keys.collect();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        keys.into_par_iter().filter_map(one).collect()
+    }
+    #[cfg(target_arch = "wasm32")]
+    keys.into_iter().filter_map(one).collect()
+}
+
+/// The layer with an adjustment worked out elsewhere: `px` the whole canvas (as
+/// [`load_rows`] gives it, adjusted), kept to the area as [`adjust_tiles`] keeps it (one
+/// pass, each tile on its own: [`finish`] reading the canvas, not tiles of it).
+pub fn from_canvas(orig: &TileMap, px: &[[u16; 4]], area: &Area<'_>) -> TileMap {
+    let (w, h) = (area.width as i64, area.height as i64);
+    if px.len() as i64 != w * h {
+        return orig.clone();
+    }
+    let mut keys: Vec<TileKey> = (0..(h + TS - 1) / TS)
+        .flat_map(|ty| (0..(w + TS - 1) / TS).map(move |tx| (tx as i32, ty as i32)))
+        .chain(orig.keys().copied())
+        .collect();
+    keys.sort_unstable();
+    keys.dedup();
+    let one = |key: TileKey| -> Option<(TileKey, Box<crate::TilePixels>)> {
+        let o = orig.get(&key);
+        let mut t = empty_tile();
+        let mut any = false;
+        for py in 0..TILE_SIZE {
+            let y = key.1 as i64 * TS + py as i64;
+            for (pxi, out) in t[py].iter_mut().enumerate() {
+                let x = key.0 as i64 * TS + pxi as i64;
+                let op = o.map_or([0; 4], |t| t[py][pxi]);
+                let wt = area.weight(x, y);
+                let mut p = if wt > 0.0 {
+                    crate::lerp_px(op, px[(y * w + x) as usize], wt)
+                } else {
+                    op
+                };
+                if area.keep_alpha && p[3] != op[3] {
+                    let (c, _) = unpremul_srgb(p);
+                    let a = op[3] as f32 / 32768.0;
+                    p = if p[3] == 0 { op } else { premul_fix15(c, a) };
+                }
+                any |= p[3] > 0;
+                *out = p;
+            }
+        }
+        any.then_some((key, t))
+    };
     #[cfg(not(target_arch = "wasm32"))]
     {
         use rayon::prelude::*;
