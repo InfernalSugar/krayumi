@@ -56,6 +56,11 @@ export const variables = defineEnvVars({
 		description:
 			"Optional: a URL that gets a JSON POST for each new report (the owner's notification; where it goes is decided later)"
 	},
+	TAKEDOWN_NOTIFY_URL: {
+		schema: optional,
+		description:
+			"Optional: a URL that gets a JSON POST (just the request's id) for each new community-brush takedown request"
+	},
 	REF_SERVICE_URL: {
 		schema: optional,
 		description:
