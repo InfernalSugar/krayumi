@@ -8,6 +8,7 @@ import {
 	verifyPassword
 } from '#lib/server/auth.js';
 import { authByIp, loginByEmail } from '#lib/server/ratelimit.js';
+import { isClosed } from '#lib/server/csam.js';
 import { safeNext } from '#lib/server/util.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -43,6 +44,8 @@ export const actions: Actions = {
 						: 'Wrong email or password.'
 			});
 		loginByEmail.reset(email);
+		if (isClosed(db, user.id))
+			return fail(403, { email, message: 'This account has been closed.' });
 		signIn(db, cookies, user.id);
 		redirect(303, safeNext(url.searchParams.get('next')));
 	}

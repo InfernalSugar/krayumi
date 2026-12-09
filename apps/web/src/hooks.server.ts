@@ -6,8 +6,10 @@ import {
 	SESSION_COOKIE,
 	clearSessionCookie,
 	setSessionCookie,
+	invalidateUserSessions,
 	validateSession
 } from '#lib/server/auth.js';
+import { isClosed } from '#lib/server/csam.js';
 
 /** Community-brush storage: quarantine expiry, unused files, the storage alarm (hourly). */
 export const init: ServerInit = () => {
@@ -19,8 +21,13 @@ export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.sessionId = null;
 	const token = event.cookies.get(SESSION_COOKIE);
 	if (token) {
-		const r = validateSession(getDb(), token);
-		if (r) {
+		const db = getDb();
+		const r = validateSession(db, token);
+		// (a closed account never stays signed in: S21-T06)
+		if (r && isClosed(db, r.user.id)) {
+			invalidateUserSessions(db, r.user.id);
+			clearSessionCookie(event.cookies);
+		} else if (r) {
 			event.locals.user = r.user;
 			event.locals.sessionId = r.session.id;
 			setSessionCookie(event.cookies, token, r.session.expiresAt);

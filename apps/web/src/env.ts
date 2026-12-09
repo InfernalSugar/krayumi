@@ -84,6 +84,16 @@ export const variables = defineEnvVars({
 		schema: optional,
 		description: 'ClamAV daemon TCP port. Default: 3310'
 	},
+	CSAM_HASH_LIST: {
+		schema: optional,
+		description:
+			'File of known child-abuse material hashes (MD5/SHA-1/SHA-256 hex, one a line) every brush upload is matched against. Uploads are refused without it (deploy/csam/README.md)'
+	},
+	R2_EVIDENCE_BUCKET: {
+		schema: optional,
+		description:
+			'Locked bucket for preserved evidence (never public, never swept). Default: krayumi-evidence'
+	},
 	R2_ACCOUNT_ID: {
 		schema: optional,
 		description:

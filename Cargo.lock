@@ -2645,11 +2645,15 @@ name = "krayumi-brush-convert"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "image",
  "krayumi-brush-import",
  "libc",
+ "md-5",
  "png",
  "seccompiler",
  "serde_json",
+ "sha1",
+ "sha2",
 ]
 
 [[package]]
@@ -3128,6 +3132,16 @@ checksum = "3f607c237553f086e7043417a51df26b2eb899d3caff94e6a67592ff992fedc7"
 dependencies = [
  "autocfg",
  "rawpointer",
+]
+
+[[package]]
+name = "md-5"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69b6441f590336821bb897fb28fc622898ccceb1d6cea3fde5ea86b090c4de98"
+dependencies = [
+ "cfg-if",
+ "digest",
 ]
 
 [[package]]

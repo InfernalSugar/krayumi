@@ -12,7 +12,7 @@ afterEach(() => {
 	for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function setup(guard: ConstructorParameters<typeof BrushStore>[4] = {}) {
+function setup(guard: ConstructorParameters<typeof BrushStore>[5] = {}) {
 	const dir = mkdtempSync(join(tmpdir(), 'brush-store-'));
 	dirs.push(dir);
 	const db: DB = openDb(':memory:');
@@ -24,7 +24,14 @@ function setup(guard: ConstructorParameters<typeof BrushStore>[4] = {}) {
 		db,
 		quarantine,
 		published,
-		store: new BrushStore(db, quarantine, published, 'https://cdn.test/', guard)
+		store: new BrushStore(
+			db,
+			quarantine,
+			published,
+			'https://cdn.test/',
+			new FsObjectStore(join(dir, 'e')),
+			guard
+		)
 	};
 }
 

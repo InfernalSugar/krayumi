@@ -1,9 +1,21 @@
+import { createHash } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { defineConfig } from '@playwright/test';
 
 /** Throwaway community-brush storage (folders on disk) for the e2e site. */
 // (set once by the runner and inherited by its workers, so every process names the same folder)
 process.env.PP_E2E_BRUSH_STORE ??= `${process.env.TMPDIR ?? '/tmp'}/pp-e2e-brushes-${Date.now()}`;
 export const E2E_BRUSH_STORE = process.env.PP_E2E_BRUSH_STORE as string;
+
+/** A harmless stand-in for a known-abuse file (S21-T06): tests never use real material. Its
+ * SHA-256 is the only entry of the e2e site's hash list. */
+export const E2E_MARKER = 'KRAYUMI SAFETY PIPELINE TEST FILE - NOT ABUSE MATERIAL\n';
+const HASH_LIST = `${E2E_BRUSH_STORE}-hashes.txt`;
+mkdirSync(E2E_BRUSH_STORE, { recursive: true });
+writeFileSync(
+	HASH_LIST,
+	`# e2e only: the test marker\n${createHash('sha256').update(E2E_MARKER).digest('hex')}\n`
+);
 
 // On CI (a slower machine): a test that fails tries again (twice) before it counts, as the
 // studio's do: a sign-up there has missed its 5 s wait now and then.
@@ -24,7 +36,8 @@ export default defineConfig({
 				BRUSH_UPLOADS: 'on',
 				// a stand-in virus scanner (e2e/fake-clamd.mjs)
 				CLAMD_HOST: '127.0.0.1',
-				CLAMD_PORT: '8798'
+				CLAMD_PORT: '8798',
+				CSAM_HASH_LIST: HASH_LIST
 			}
 		},
 		{ command: 'node e2e/fake-ref-service.mjs', url: 'http://127.0.0.1:8799/api/health' },

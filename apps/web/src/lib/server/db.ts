@@ -172,7 +172,27 @@ const MIGRATIONS: string[] = [
 		hash TEXT NOT NULL REFERENCES brush_blobs(hash),
 		PRIMARY KEY (pack_id, path)
 	);
-	CREATE INDEX pack_files_hash ON brush_pack_files(hash);`
+	CREATE INDEX pack_files_hash ON brush_pack_files(hash);`,
+	// community-brush safety (S21-T06, lib/server/csam.ts): uploads held for a person to
+	// review, and cases of known child-abuse material (kept when the account is deleted)
+	`CREATE TABLE brush_holds (
+		upload_id TEXT PRIMARY KEY REFERENCES brush_uploads(id) ON DELETE CASCADE,
+		reason TEXT NOT NULL,
+		created_at INTEGER NOT NULL
+	);
+	CREATE TABLE csam_cases (
+		id TEXT PRIMARY KEY,
+		user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+		user_email TEXT NOT NULL,
+		ip TEXT NOT NULL,
+		filename TEXT NOT NULL,
+		bytes INTEGER NOT NULL,
+		matched TEXT NOT NULL,
+		evidence_key TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		reported_at INTEGER,
+		report_ref TEXT
+	);`
 ];
 
 export function openDb(path: string): DB {

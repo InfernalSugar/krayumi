@@ -359,11 +359,12 @@ pub fn parse_abr(bytes: &[u8], name: &str) -> R<Vec<Imported>> {
 
 // ---- zip (.brush and .brushset are zip files) ----
 
-struct ZipEntry {
-    name: String,
-    method: u16,
-    size: usize,
-    offset: usize,
+/// A file inside a zip, as its directory lists it.
+pub struct ZipEntry {
+    pub name: String,
+    pub method: u16,
+    pub size: usize,
+    pub offset: usize,
 }
 
 fn le16(b: &[u8], i: usize) -> R<u16> {
@@ -376,7 +377,8 @@ fn le32(b: &[u8], i: usize) -> R<u32> {
     Ok(le16(b, i)? as u32 | ((le16(b, i + 2)? as u32) << 16))
 }
 
-fn zip_entries(b: &[u8]) -> R<Vec<ZipEntry>> {
+/// The files a zip lists.
+pub fn zip_entries(b: &[u8]) -> R<Vec<ZipEntry>> {
     if b.len() < 22 {
         return Err("not a zip file".into());
     }
@@ -411,7 +413,8 @@ fn zip_entries(b: &[u8]) -> R<Vec<ZipEntry>> {
     Ok(out)
 }
 
-fn unzip(b: &[u8], e: &ZipEntry) -> R<Vec<u8>> {
+/// One file of a zip, unpacked (at most 64 MB).
+pub fn unzip(b: &[u8], e: &ZipEntry) -> R<Vec<u8>> {
     if le32(b, e.offset)? != 0x0403_4b50 {
         return Err("damaged zip".into());
     }

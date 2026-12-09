@@ -11,6 +11,7 @@
 //! The server runs this in its own locked-down process ([`sandbox`], `main.rs`).
 
 pub mod sandbox;
+pub mod scan;
 
 use base64::Engine;
 use krayumi_brush_import::import::{self, Grey, Imported};
@@ -37,6 +38,8 @@ pub struct PackFile {
 pub struct Pack {
     pub names: Vec<String>,
     pub files: Vec<PackFile>,
+    /// for the safety checks only, never published ([`scan`])
+    pub scan: scan::Scan,
 }
 
 impl Pack {
@@ -50,6 +53,12 @@ impl Pack {
             "files": self.files.iter().map(|f| json!({
                 "path": f.path, "kind": f.kind, "data": b64.encode(&f.bytes)
             })).collect::<Vec<_>>(),
+            "scan": {
+                "inner": self.scan.inner.iter().map(|i| json!({
+                    "name": i.name, "size": i.size, "md5": i.md5, "sha1": i.sha1, "sha256": i.sha256
+                })).collect::<Vec<_>>(),
+                "pictures": self.scan.pictures.iter().map(|p| b64.encode(p)).collect::<Vec<_>>(),
+            },
         })
     }
 }
@@ -62,6 +71,7 @@ pub fn convert(name: &str, bytes: &[u8], max: usize) -> Result<Pack, String> {
         .filter(|_| name.contains('.'))
         .unwrap_or("")
         .to_lowercase();
+    let scan = scan::scan(name, bytes)?;
     let mut pack = Builder::default();
     if ext == "krayumibrushes" {
         convert_set(bytes, max, &mut pack)?;
@@ -70,7 +80,9 @@ pub fn convert(name: &str, bytes: &[u8], max: usize) -> Result<Pack, String> {
             pack.add_imported(b)?;
         }
     }
-    pack.finish()
+    let mut pack = pack.finish()?;
+    pack.scan = scan;
+    Ok(pack)
 }
 
 #[derive(Default)]
@@ -157,6 +169,7 @@ impl Builder {
         Ok(Pack {
             names: self.names,
             files: self.files,
+            scan: scan::Scan::default(),
         })
     }
 }

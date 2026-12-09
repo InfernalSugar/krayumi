@@ -125,23 +125,31 @@ export interface StoreEnv {
 	R2_SECRET_ACCESS_KEY?: string;
 	R2_PUBLIC_BUCKET?: string;
 	R2_QUARANTINE_BUCKET?: string;
+	R2_EVIDENCE_BUCKET?: string;
 	BRUSH_STORE_DIR?: string;
 }
 
-/** The two stores: R2 when its keys are set, folders on disk otherwise. */
-export function storesFromEnv(env: StoreEnv): { quarantine: ObjectStore; published: ObjectStore } {
+/** The stores: R2 when its keys are set, folders on disk otherwise. `evidence` is the locked
+ * store for preserved evidence (S21-T06): private, never swept, never served. */
+export function storesFromEnv(env: StoreEnv): {
+	quarantine: ObjectStore;
+	published: ObjectStore;
+	evidence: ObjectStore;
+} {
 	const { R2_ACCOUNT_ID: accountId, R2_ACCESS_KEY_ID: id, R2_SECRET_ACCESS_KEY: secret } = env;
 	if (accountId && id && secret) {
 		const make = (bucket: string) =>
 			new R2ObjectStore({ accountId, accessKeyId: id, secretAccessKey: secret, bucket });
 		return {
 			quarantine: make(env.R2_QUARANTINE_BUCKET || 'krayumi-brush-quarantine'),
-			published: make(env.R2_PUBLIC_BUCKET || 'krayumi-brushes')
+			published: make(env.R2_PUBLIC_BUCKET || 'krayumi-brushes'),
+			evidence: make(env.R2_EVIDENCE_BUCKET || 'krayumi-evidence')
 		};
 	}
 	const root = env.BRUSH_STORE_DIR || resolve(process.cwd(), '../../data/brush-store');
 	return {
 		quarantine: new FsObjectStore(join(root, 'quarantine')),
-		published: new FsObjectStore(join(root, 'published'))
+		published: new FsObjectStore(join(root, 'published')),
+		evidence: new FsObjectStore(join(root, 'evidence'))
 	};
 }

@@ -440,3 +440,68 @@ fn damaged_copies_of_good_files_never_crash_the_reader() {
         }
     }
 }
+
+// ── material for the safety checks (S21-T06) ──────────────────────────────────────────
+
+#[test]
+fn every_picture_and_inner_file_is_handed_to_the_checks() {
+    let shape = rgba_png(8, 8, |_, _| [255, 255, 255, 255]);
+    let thumb = rgba_png(2000, 1000, |x, _| [x as u8, 0, 0, 128]);
+    let set = zip(&[
+        ("A/Shape.png", &shape),
+        // a thumbnail the brush never uses: checked all the same
+        ("A/QuickLook/Thumbnail.png", &thumb),
+        ("__MACOSX/A/._Shape.png", b"\x00\x05\x16\x07 not a picture"),
+        ("brushset.plist", b"<plist/>"),
+    ]);
+    let p = convert("Pack.brushset", &set, 50).unwrap();
+    let names: Vec<&str> = p.scan.inner.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "A/Shape.png",
+            "A/QuickLook/Thumbnail.png",
+            "__MACOSX/A/._Shape.png",
+            "brushset.plist"
+        ]
+    );
+    let plist = &p.scan.inner[3];
+    assert_eq!(plist.size, 8);
+    // (the SHA-256 and MD5 of "<plist/>")
+    assert_eq!(plist.sha256.len(), 64);
+    assert_eq!(plist.md5.len(), 32);
+    assert_eq!(plist.sha1.len(), 40);
+    assert_eq!(p.scan.pictures.len(), 2);
+    let thumb_jpeg = image::load_from_memory(&p.scan.pictures[1]).unwrap();
+    assert_eq!((thumb_jpeg.width(), thumb_jpeg.height()), (1024, 512));
+    assert!(
+        p.scan
+            .pictures
+            .iter()
+            .all(|j| j.starts_with(&[0xff, 0xd8, 0xff]))
+    );
+}
+
+#[test]
+fn a_picture_upload_is_checked_itself_and_an_unreadable_picture_inside_refuses_all() {
+    let pic = rgba_png(10, 10, |_, _| [9, 9, 9, 255]);
+    assert_eq!(convert("tip.png", &pic, 50).unwrap().scan.pictures.len(), 1);
+    let shape = rgba_png(4, 4, |_, _| [255, 255, 255, 255]);
+    let set = zip(&[
+        ("A/Shape.png", &shape),
+        ("A/QuickLook/Thumbnail.png", b"\x89PNG broken"),
+    ]);
+    let e = convert("x.brushset", &set, 50).unwrap_err();
+    assert!(e.contains("can't be read"), "{e}");
+}
+
+#[test]
+fn inner_file_hashes_are_the_well_known_ones() {
+    let i = krayumi_brush_convert::scan::digests("x", b"abc");
+    assert_eq!(i.md5, "900150983cd24fb0d6963f7d28e17f72");
+    assert_eq!(i.sha1, "a9993e364706816aba3e25717850c26c9cd0d89d");
+    assert_eq!(
+        i.sha256,
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+}

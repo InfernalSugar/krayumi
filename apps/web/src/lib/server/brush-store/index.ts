@@ -16,6 +16,7 @@ import {
 	R2_ACCOUNT_ID,
 	R2_PUBLIC_BUCKET,
 	R2_QUARANTINE_BUCKET,
+	R2_EVIDENCE_BUCKET,
 	R2_SECRET_ACCESS_KEY
 } from '$app/env/private';
 import { getDb } from '../db';
@@ -40,17 +41,18 @@ async function postAlarm(url: string, text: string): Promise<void> {
 export function getBrushStore(): BrushStore {
 	store ??= (() => {
 		const notifyUrl = BRUSH_NOTIFY_URL;
-		const { quarantine, published } = storesFromEnv({
+		const { quarantine, published, evidence } = storesFromEnv({
 			R2_ACCOUNT_ID,
 			R2_ACCESS_KEY_ID,
 			R2_SECRET_ACCESS_KEY,
 			R2_PUBLIC_BUCKET,
 			R2_QUARANTINE_BUCKET,
+			R2_EVIDENCE_BUCKET,
 			BRUSH_STORE_DIR
 		});
 		const cdn = BRUSH_CDN_URL || (published instanceof FsObjectStore ? '/brush-files' : '');
 		if (!cdn) throw new Error('BRUSH_CDN_URL must be set when brushes are stored on R2');
-		return new BrushStore(getDb(), quarantine, published, cdn, {
+		return new BrushStore(getDb(), quarantine, published, cdn, evidence, {
 			alertBytes: mb(BRUSH_STORE_ALERT_MB, 8000),
 			maxBytes: mb(BRUSH_STORE_MAX_MB, 50_000),
 			forcePaused: BRUSH_UPLOADS_PAUSED === '1',
