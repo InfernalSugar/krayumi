@@ -133,7 +133,7 @@ impl FaceMarks {
 pub fn learn(check: &str) -> Option<(&'static str, &'static str)> {
     Some(match check {
         "proportions-eyes" | "proportions-spacing" | "proportions-eye-size" => {
-            ("anime-eyes", "anime-eye-placement")
+            ("anime-eyes", "eye-placement")
         }
         "proportions-nose" | "proportions-mouth" => ("anime-faces", "anime-face-front"),
         "proportions-heads" => ("anime-chibi-and-heads", "anime-heads-tall"),
