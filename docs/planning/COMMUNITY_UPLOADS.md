@@ -83,21 +83,21 @@ sign in (verified email, 2FA for creators)
 ## Tasks (one issue each)
 | Task | What |
 |---|---|
-| S21-T01 | Rules and creator rights: upload policy and terms, the creator's licence choice, banned content, copyright/takedown contact, strike → suspend → ban |
-| S21-T02 | Storage layout and cost guard: quarantine and public buckets, files named by content hash, cached downloads, usage per account, "pause uploads" switch, billing alert |
-| S21-T03 | Allowed file types: checked by real bytes; `.myb`, `.abr`, `.brush`/`.brushset`, PNG/JPEG/WebP tips; zip-bomb and path rules |
-| S21-T04 | Convert in a sandbox: one shared Rust importer crate, a locked-down process, Krayumi package out, original deleted, fuzzed |
-| S21-T05 | Malware scanning: ClamAV before conversion, fail closed; output checked again |
-| S21-T06 | CSAM protection: hash matching against known lists, the NSFW guard, block + suspend + preserve + report |
-| S21-T07 | Text and link checks: word filter on names, descriptions and tags; PayPal-only Donate links |
-| S21-T08 | Quotas and rate limits: the tables above |
-| S21-T09 | Publishing, review queue, reports: auto-publish, new accounts held, 3 reports hide, takedowns and appeals |
-| S21-T10 | Brushes follow the account: published and favourited brushes synced, free for everyone |
-| S21-T11 | Creator removal: removed from R2 and from everyone's library on their next sync |
-| S21-T12 | Safe delivery to the app: fixed content types, never HTML/SVG, signed packages checked by the app |
-| S21-T13 | Abuse monitoring and audit log |
-| S21-T14 | Test corpus and checks in CI: bad files, fuzzing, CSAM matching tested only with official test hashes |
-| S21-T15 | Account security: email verification and 2FA (required for creators) |
+| S21-T01 (#724) | Rules and creator rights: upload policy and terms, the creator's licence choice, banned content, copyright/takedown contact, strike → suspend → ban |
+| S21-T02 (#725) | Storage layout and cost guard: quarantine and public buckets, files named by content hash, cached downloads, usage per account, "pause uploads" switch, billing alert |
+| S21-T03 (#726) | Allowed file types: checked by real bytes; `.myb`, `.abr`, `.brush`/`.brushset`, PNG/JPEG/WebP tips; zip-bomb and path rules |
+| S21-T04 (#727) | Convert in a sandbox: one shared Rust importer crate, a locked-down process, Krayumi package out, original deleted, fuzzed |
+| S21-T05 (#728) | Malware scanning: ClamAV before conversion, fail closed; output checked again |
+| S21-T06 (#729) | CSAM protection: hash matching against known lists, the NSFW guard, block + suspend + preserve + report |
+| S21-T07 (#730) | Text and link checks: word filter on names, descriptions and tags; PayPal-only Donate links |
+| S21-T08 (#731) | Quotas and rate limits: the tables above |
+| S21-T09 (#732) | Publishing, review queue, reports: auto-publish, new accounts held, 3 reports hide, takedowns and appeals |
+| S21-T10 (#733) | Brushes follow the account: published and favourited brushes synced, free for everyone |
+| S21-T11 (#734) | Creator removal: removed from R2 and from everyone's library on their next sync |
+| S21-T12 (#735) | Safe delivery to the app: fixed content types, never HTML/SVG, signed packages checked by the app |
+| S21-T13 (#736) | Abuse monitoring and audit log |
+| S21-T14 (#737) | Test corpus and checks in CI: bad files, fuzzing, CSAM matching tested only with official test hashes |
+| S21-T15 (#738) | Account security: email verification and 2FA (required for creators) |
 
 ## Order
 T15 (with S17-T01) → T01 → T02 → T03 → T04 → T05 and T06 → T07 → T08 → T09 → T12 → T10 and
