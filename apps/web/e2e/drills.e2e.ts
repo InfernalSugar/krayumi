@@ -12,7 +12,7 @@ test('/drills lists every drill, grouped by skill', async ({ page }) => {
 	// every card has a generated preview, and the creative drill is labelled
 	await expect(page.locator('.preview svg')).toHaveCount(36);
 	// the anime drills have a group of their own
-	await expect(page.getByRole('heading', { name: /^Anime/ })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 2, name: /^Anime/ })).toBeVisible();
 	await expect(
 		page.getByRole('link', { name: 'Exaggerate it' }).getByText('Creative exercise')
 	).toBeVisible();
