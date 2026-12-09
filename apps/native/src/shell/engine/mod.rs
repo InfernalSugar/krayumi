@@ -957,6 +957,13 @@ impl Engine {
             panels::pointer(self, s, phase, (p.x, p.y));
             return;
         }
+        // Check my drawing's proportions: taps mark the head, the eyes…
+        if s.check.open && s.check.marking {
+            if phase == Phase::Up {
+                check::tap(self, s, (p.x, p.y));
+            }
+            return;
+        }
         // the crop frame, while it's up: presses move, size and turn it
         if s.tooling.crop.is_some() {
             crop::pointer(s, phase, (p.x, p.y));

@@ -35,7 +35,152 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     if s.check.marks {
         marks(f, card, s);
     }
+    taps(f, card, s);
     panel(f, card, s);
+}
+
+/// The proportions' marks: violet.
+const VIOLET: [f32; 4] = [0.48, 0.3, 0.86, 1.0];
+
+/// The marks tapped for Proportions, as dots (and the head's axis once there are two).
+fn taps(f: &mut Frame, card: Rect, s: &State) {
+    let c = &s.check;
+    if c.taps.is_empty() || (!c.marking && !c.marks) {
+        return;
+    }
+    let pts: Vec<(f32, f32)> = c
+        .taps
+        .iter()
+        .map(|p| s.view.to_screen(card, p.0, p.1))
+        .collect();
+    if pts.len() >= 2 {
+        f.put(Quad::segment(pts[0], pts[1], 2.0, alpha(VIOLET, 0.7)));
+    }
+    for p in &pts {
+        f.put(Quad::rect(p.0 - 5.0, p.1 - 5.0, 10.0, 10.0, VIOLET).radius(5.0));
+    }
+}
+
+/// The Proportions part of the card: the style, face or figure, Mark (or what to tap
+/// next), and what was found. Its height.
+fn proportions(f: &mut Frame, x: f32, y: f32, w: f32, c: &CheckUi, acts: &mut Vec<Action>) -> f32 {
+    use crate::shell::engine::check::{PROP_BODY, PROP_FACE, PROP_MARK, PROP_STOP, PROP_STYLE};
+    let t = f.theme();
+    let top = y;
+    let mut y = y;
+    y += para(f, x, y, w, "Proportions", 15.0, t.ink, 800) + 4.0;
+    y += para(
+        f,
+        x,
+        y,
+        w,
+        "Tap points on your drawing: they're measured against anime proportions for the style.",
+        12.0,
+        kit::subtle(),
+        500,
+    ) + 8.0;
+    let mut px = x;
+    for (i, st) in critique::proportions::Style::ALL.iter().enumerate() {
+        let lit = c.style() == *st;
+        let bw = kit::pill_width(f, st.name());
+        if kit::pill(
+            f,
+            &format!("check/style-{i}"),
+            Rect::new(px, y, bw, 32.0),
+            st.name(),
+            if lit { Kind::Primary } else { Kind::Ghost },
+            true,
+        ) {
+            acts.push(Action::Other(format!("{PROP_STYLE}{i}")));
+        }
+        px += bw + 4.0;
+    }
+    y += 40.0;
+    let mut px = x;
+    for (name, body, op) in [("Face", false, PROP_FACE), ("Figure", true, PROP_BODY)] {
+        let bw = kit::pill_width(f, name);
+        if kit::pill(
+            f,
+            &format!("check/prop-{}", name.to_lowercase()),
+            Rect::new(px, y, bw, 32.0),
+            name,
+            if c.prop_body == body {
+                Kind::Primary
+            } else {
+                Kind::Ghost
+            },
+            true,
+        ) {
+            acts.push(Action::Other(op.into()));
+        }
+        px += bw + 4.0;
+    }
+    y += 40.0;
+    if c.marking {
+        let steps = c.steps();
+        let i = c.taps.len().min(steps.len() - 1);
+        y += para(
+            f,
+            x,
+            y,
+            w,
+            &format!("Tap {} ({} of {}).", steps[i], i + 1, steps.len()),
+            14.0,
+            VIOLET,
+            700,
+        ) + 8.0;
+        let bw = kit::pill_width(f, "Stop marking");
+        if kit::pill(
+            f,
+            "check/prop-stop",
+            Rect::new(x, y, bw, 34.0),
+            "Stop marking",
+            Kind::Ghost,
+            true,
+        ) {
+            acts.push(Action::Other(PROP_STOP.into()));
+        }
+        y += 44.0;
+    } else {
+        let label = if c.prop_body {
+            "Mark the figure"
+        } else {
+            "Mark the face"
+        };
+        let bw = kit::pill_width(f, label);
+        if kit::pill(
+            f,
+            "check/prop-mark",
+            Rect::new(x, y, bw, 36.0),
+            label,
+            Kind::Secondary,
+            true,
+        ) {
+            acts.push(Action::Other(PROP_MARK.into()));
+        }
+        y += 46.0;
+    }
+    if let Some((fixes, praise)) = &c.prop {
+        if fixes.is_empty() && praise.is_empty() {
+            y += para(
+                f,
+                x,
+                y,
+                w,
+                "Those marks are too close together to measure.",
+                13.0,
+                kit::subtle(),
+                500,
+            ) + 6.0;
+        }
+        for (i, fx) in fixes.iter().enumerate() {
+            y += item(f, x, y, w, i + 1, &fx.title, &fx.tip, VIOLET);
+        }
+        for p in praise {
+            y += para(f, x, y, w, &format!("✓ {p}"), 13.0, t.ink, 600) + 6.0;
+        }
+    }
+    y - top + 12.0
 }
 
 /// A finding's marks over the canvas: a numbered ring where it is.
@@ -75,6 +220,13 @@ fn marks(f: &mut Frame, card: Rect, s: &State) {
             }
         }
     }
+    if let Some((fixes, _)) = &s.check.prop {
+        for (i, fx) in fixes.iter().enumerate() {
+            for mk in &fx.marks {
+                put(i + 1, mk.x, mk.y, mk.r, VIOLET);
+            }
+        }
+    }
 }
 
 /// A line of the card: its text laid out in `w`, at `y`; returns its height.
@@ -100,7 +252,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
     let nothing =
         s.check.maths.is_none() && s.check.ai.is_none() && !s.check.ai_busy && !s.check.maths_busy;
     let h = if nothing {
-        300.0f32.min(card.h - 32.0)
+        560.0f32.min(card.h - 32.0)
     } else {
         (card.h - 32.0).clamp(320.0, 820.0)
     };
@@ -154,6 +306,8 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
             if kit::pill(f, "check/settings", Rect::new(inner.x, y, bw, 40.0), "Open Settings", Kind::Primary, true) {
                 open_settings = true;
             }
+            // (Proportions needs neither: it measures the marks you tap)
+            let _ = proportions(f, inner.x, y + 56.0, inner.w, &c, &mut acts);
             return;
         }
         // the buttons: again, marks
@@ -178,6 +332,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
                 let mut y = top;
                 let x = body.x;
                 let w = body.w - 12.0;
+                y += proportions(f, x, y, w, &c, &mut acts);
                 if let Some(m) = &c.maths {
                     y += para(f, x, y, w, "With maths", 15.0, t.ink, 800) + 6.0;
                     if m.fixes.is_empty() {

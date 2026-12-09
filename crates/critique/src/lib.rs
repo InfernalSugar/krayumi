@@ -826,6 +826,7 @@ fn perspective(input: &Input, r: &mut Report) {
 }
 
 pub mod motion;
+pub mod proportions;
 
 #[cfg(test)]
 mod tests;

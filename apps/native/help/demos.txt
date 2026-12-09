@@ -971,6 +971,32 @@ stroke 700 90,200 90,150
 wait 1400
 end
 
+demo proportions
+tool Brush
+size 5
+colour #16161A
+say A face: the eyes drawn high on the head
+stroke 900 180,30 230,50 250,110 220,190 180,210 140,190 110,110 130,50 180,30
+stroke 400 140,85 165,85
+stroke 400 195,85 220,85
+stroke 300 180,140 182,150
+stroke 300 170,175 190,175
+wait 300
+say Check › Proportions › Teen › Mark the face
+act Check: proportions style 2
+act Check: proportions mark
+act Check: proportions tap 180 30
+act Check: proportions tap 180 210
+act Check: proportions tap 140 85
+act Check: proportions tap 165 85
+act Check: proportions tap 195 85
+act Check: proportions tap 220 85
+act Check: proportions tap 181 148
+act Check: proportions tap 180 175
+say The eye line is too high for a teen: it says by how much
+wait 2200
+end
+
 demo mannequin
 canvas 300 260
 say A pose guide: a 3D figure to draw over

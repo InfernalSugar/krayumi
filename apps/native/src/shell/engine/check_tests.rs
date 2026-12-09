@@ -127,3 +127,71 @@ fn the_input_has_the_strokes_the_picture_and_the_perspective_points() {
     assert_eq!(i.rgba.len(), 800 * 600 * 4);
     assert_eq!(i.vanishing.len(), 1);
 }
+
+/// S20-T15: marks tapped on the canvas, eyes too high for a teen: the check says so with
+/// the measured and expected heights, and names the eye lesson.
+#[test]
+fn proportions_from_taps_on_the_canvas() {
+    use crate::shell::engine::check::{PROP_MARK, PROP_STYLE};
+    let mut s = State::demo();
+    s.sheet.demo = false;
+    let mut e = Engine::new(400, 300);
+    e.tick(&mut s, std::time::Instant::now());
+    let act = |e: &mut Engine, s: &mut State, a: &str| {
+        assert!(e.apply(s, &Action::Other(a.into())), "{a}");
+    };
+    act(&mut e, &mut s, &format!("{PROP_STYLE}2"));
+    act(&mut e, &mut s, PROP_MARK);
+    assert!(s.check.open && s.check.marking);
+    // head 200 px tall from y = 50; eyes at 40%; nose 75%, mouth 85%
+    let taps = [
+        (200.0, 50.0),
+        (200.0, 250.0),
+        (148.0, 130.0),
+        (182.0, 130.0),
+        (218.0, 130.0),
+        (252.0, 130.0),
+        (200.0, 200.0),
+        (200.0, 220.0),
+    ];
+    let layer = e.painter.active_layer();
+    let before = e.painter.layer_rgba(layer);
+    for (x, y) in taps {
+        let p = Sample {
+            x,
+            y,
+            pressure: 0.5,
+            tilt: (0.0, 0.0),
+            ms: 0,
+        };
+        e.pointer(&mut s, Phase::Down, p);
+        e.pointer(&mut s, Phase::Up, p);
+    }
+    assert!(!s.check.marking, "done after the eighth tap");
+    assert_eq!(
+        e.painter.layer_rgba(layer),
+        before,
+        "the taps painted nothing"
+    );
+    let (fixes, _) = s.check.prop.clone().unwrap();
+    let f = fixes
+        .iter()
+        .find(|f| f.check == "proportions-eyes")
+        .unwrap();
+    assert!(f.title.contains("too high"));
+    assert!(
+        f.tip.contains("40%") && f.tip.contains("50%–60%"),
+        "{}",
+        f.tip
+    );
+    assert!(f.tip.contains("Anime eyes"));
+    assert_eq!(s.check.prop_runs, 1);
+    // another style: measured again from the same marks
+    act(&mut e, &mut s, &format!("{PROP_STYLE}0"));
+    let (fixes, _) = s.check.prop.clone().unwrap();
+    assert!(
+        fixes
+            .iter()
+            .any(|f| f.check == "proportions-eyes" && f.title.contains("Chibi"))
+    );
+}
