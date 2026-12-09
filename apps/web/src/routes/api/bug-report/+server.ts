@@ -8,6 +8,7 @@ import {
 	fileReport
 } from '#lib/server/bug-report.js';
 import { RateLimiter } from '#lib/server/ratelimit.js';
+import { readCappedBytes } from '#lib/server/util.js';
 import type { RequestHandler } from './$types';
 
 /** 5 reports per address, one more every 10 minutes. */
@@ -43,25 +44,6 @@ export const POST: RequestHandler = async ({ request, getClientAddress }) => {
 
 /** The request's body as text, or null once it passes `max` bytes (the rest isn't read). */
 async function readCapped(request: Request, max: number): Promise<string | null> {
-	const reader = request.body?.getReader();
-	if (!reader) return '';
-	const parts: Uint8Array[] = [];
-	let size = 0;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		size += value.byteLength;
-		if (size > max) {
-			await reader.cancel();
-			return null;
-		}
-		parts.push(value);
-	}
-	const all = new Uint8Array(size);
-	let at = 0;
-	for (const p of parts) {
-		all.set(p, at);
-		at += p.byteLength;
-	}
-	return new TextDecoder().decode(all);
+	const bytes = await readCappedBytes(request, max);
+	return bytes && new TextDecoder().decode(bytes);
 }

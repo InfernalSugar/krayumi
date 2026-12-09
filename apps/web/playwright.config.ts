@@ -20,7 +20,8 @@ export default defineConfig({
 				// community critique on, with a fake safety check (e2e/fake-ref-service.mjs)
 				COMMUNITY: 'on',
 				REF_SERVICE_URL: 'http://127.0.0.1:8799',
-				BRUSH_STORE_DIR: E2E_BRUSH_STORE
+				BRUSH_STORE_DIR: E2E_BRUSH_STORE,
+				BRUSH_UPLOADS: 'on'
 			}
 		},
 		{ command: 'node e2e/fake-ref-service.mjs', url: 'http://127.0.0.1:8799/api/health' },

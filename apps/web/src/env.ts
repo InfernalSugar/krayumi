@@ -61,6 +61,11 @@ export const variables = defineEnvVars({
 		description:
 			"Optional: a URL that gets a JSON POST (just the request's id) for each new community-brush takedown request"
 	},
+	BRUSH_UPLOADS: {
+		schema: optional,
+		description:
+			'Set to "on" to accept community-brush uploads (POST /api/community/brushes/upload). Off until every S21 check exists.'
+	},
 	R2_ACCOUNT_ID: {
 		schema: optional,
 		description:

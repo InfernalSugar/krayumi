@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { E2E_BRUSH_STORE } from '../playwright.config';
@@ -37,4 +37,43 @@ test('published files are served by their hash, with fixed types; nothing else i
 		'uploads/x'
 	])
 		expect((await request.get(`/brush-files/${bad}`)).status()).toBe(404);
+});
+
+test('uploads: sign-in needed, fakes refused with a clear message, real brushes kept privately', async ({
+	page
+}) => {
+	const png = Buffer.from(
+		'89504e470d0a1a0a0000000d4948445200000001000000010800000000' +
+			'3a7e9b550000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+		'hex'
+	);
+	const post = (name: string, body: Buffer) =>
+		page.request.post(`/api/community/brushes/upload?name=${encodeURIComponent(name)}`, {
+			data: body,
+			headers: { 'content-type': 'application/octet-stream' }
+		});
+	expect((await post('tip.png', png)).status()).toBe(401);
+
+	await page.goto('/signup');
+	await page.getByLabel('Email').fill(`e2e-${Date.now()}-${Math.random()}@example.com`);
+	await page.getByLabel('Password').fill('a good long password');
+	await page.getByRole('button', { name: 'Create account' }).click();
+	await expect(page).toHaveURL(/\/account/);
+
+	const fake = await post('cool-brush.png', Buffer.concat([Buffer.from('MZ'), Buffer.alloc(500)]));
+	expect(fake.status()).toBe(422);
+	expect(await fake.json()).toMatchObject({
+		ok: false,
+		code: 'wrong-type',
+		message: "This isn't a real .png file: its contents are not a brush file at all."
+	});
+	expect((await (await post('page.html', png)).json()).code).toBe('unknown-type');
+
+	const good = await post('tip.png', png);
+	expect(good.status()).toBe(202);
+	const { id } = await good.json();
+	expect(id).toMatch(/^[0-9a-f-]{36}$/);
+	// kept in the private quarantine, never on the public side
+	expect(existsSync(join(E2E_BRUSH_STORE, 'quarantine', 'uploads', id))).toBe(true);
+	expect((await page.request.get(`/brush-files/uploads/${id}`)).status()).toBe(404);
 });
