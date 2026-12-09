@@ -43,6 +43,9 @@ krayumi-ppstudio = { path = "../../crates/ppstudio" }
 krayumi-packs = { path = "../../crates/packs" }
 # Check my drawing: the maths checks
 krayumi-critique = { path = "../../crates/critique" }
+krayumi-drills = { path = "../../crates/drills", features = ["render"] }
+krayumi-feedback = { path = "../../crates/feedback" }
+krayumi-grader = { path = "../../crates/grader" }
 # the sketchbook: its endless picture, and its file
 krayumi-viewport = { path = "../../crates/viewport" }
 zip = { version = "9", default-features = false, features = ["deflate"] }

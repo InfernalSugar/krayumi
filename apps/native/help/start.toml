@@ -418,6 +418,54 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.drills"
+title = "Drills"
+area = "start"
+summary = "Short, scored exercises for the basics, the same as on the Krayumi website: lines, perspective, proportions, shapes, values and anime. Each round has a fresh target to copy with your own brush; the app scores it and says what to fix, with the lesson that teaches it."
+where = [
+  "help:Drills and lessons…",
+  "window:Drills",
+  "window:Drill",
+]
+about = [
+  "The Drills window lists every drill by skill (line confidence, proportions, placement, outlines, big shapes, light and dark) with the anime drills under Anime, and your last score for each.",
+  "A drill opens in a new tab of its own, so your project isn't touched: an 800 × 600 canvas with the drill's guide marks on a locked layer at the top and Your drawing under it. The card beside the canvas shows the target, the steps and the round; timed drills count down.",
+  "Done scores the round out of 10 with the same grader and rules as the website: the same target for the same round, the same score. Up to three tips say what to fix, with the lesson each one links to. Blind drills hide your lines until the round ends: they're about looking, and score only how steady your lines are.",
+  "After the last round the card shows your average, kept with your results; Again plays a fresh set of targets, Other drills goes back to the list.",
+]
+how = [
+  "Help › Drills and lessons….",
+  "Click Start beside a drill.",
+  "Copy the target in the card onto the canvas, then click Done: score it.",
+  "Read the tips, then Next round.",
+]
+uses = [
+  "A ten-minute warm-up before drawing.",
+  "Working on one weak skill: the tips tell you which drill trains it.",
+]
+notes = [
+  "The guide layer is locked and never scored: only Your drawing counts.",
+  "Drills on real pictures (gesture, contour) use a drawn subject in the app.",
+]
+tips = [
+  "Play the same drill several days running and watch your last score.",
+  "Use the drill's own brush: the grader expects lines that weight.",
+]
+practice = "Play a round of any drill and score it."
+related = [
+  "start.practice",
+  "drawing.check",
+]
+keywords = [
+  "drills",
+  "exercises",
+  "warm up",
+  "fundamentals",
+  "lessons",
+  "score",
+]
+
+[[feature]]
 id = "start.practice"
 title = "Practice"
 area = "start"

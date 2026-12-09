@@ -388,6 +388,8 @@ pub struct State {
     pub thick: Vec<crate::shell::engine::impasto::Thick>,
     /// a manga page's panels (`engine::panels`), and the Manga panels window
     pub page: Option<crate::shell::engine::panels::Page>,
+    /// the Drills window and the drill being played (`engine::drills`)
+    pub drills: crate::shell::engine::drills::DrillsUi,
     pub panels_ui: crate::shell::engine::panels::PanelsUi,
     /// roughs being inked over, as they were (`engine::ink_over`), and how often Ink over
     /// the rough was used (for practice)
@@ -781,6 +783,7 @@ impl State {
             hose: None,
             thick: Vec::new(),
             page: None,
+            drills: Default::default(),
             panels_ui: Default::default(),
             ink_overs: Vec::new(),
             inked_over: 0,

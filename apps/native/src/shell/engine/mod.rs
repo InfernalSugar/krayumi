@@ -30,6 +30,7 @@ pub mod colorize;
 pub mod colours;
 pub mod comps;
 pub mod crop;
+pub mod drills;
 pub mod export;
 pub mod files;
 pub mod fill;
@@ -1254,6 +1255,11 @@ impl Engine {
             return sketch::apply(self, s, n);
         }
         if let Action::Other(n) = a
+            && (n == drills::OPEN || n.starts_with("Drills: "))
+        {
+            return drills::act(self, s, n);
+        }
+        if let Action::Other(n) = a
             && (n == panels::OPEN || n.starts_with("Panels: "))
         {
             return panels::act(self, s, n);
@@ -1381,6 +1387,8 @@ impl Engine {
         s.sync_tool_brush();
         // a manga page's panels undone: forgotten
         panels::prune(self, s);
+        // a drill asked for in this tab, a timed round's end
+        drills::tick(self, s);
         // a brush's own steady-lines preset comes back with it
         crate::shell::engine::brushes::steady::follow(s);
         // roughs no longer inked over (undone) forgotten

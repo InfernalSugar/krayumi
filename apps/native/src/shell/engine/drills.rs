@@ -1,0 +1,651 @@
+//! Drills in the app (M6-T06, #626): the website's fundamentals drills, played on the
+//! canvas with your own brush and scored by the same grader (`crates/drills`: the same
+//! target for the same seed, the same score).
+//!
+//! A drill opens in a tab of its own (an 800 × 600 canvas, as the website's): a locked
+//! **Drill guide** layer on top (the marks the website shows over its canvas, never graded)
+//! and **Your drawing** under it. Each round has a fresh target, shown in the drill's card
+//! beside the canvas; Done scores it (the drawing layer only, on white) with the grader's
+//! tips and the lessons they link to; after the last round the average is kept with your
+//! results (config `drills.json`, the last 200), for the Drills window's "last" scores.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use serde::{Deserialize, Serialize};
+
+use super::Engine;
+use super::tools::colour;
+use crate::state::{Action, State, Tool};
+
+/// The Help menu's item.
+pub const OPEN: &str = "Drills and lessons…";
+/// Actions: start a drill (then its id), score the round, the next round, play it again,
+/// stop, close the list.
+pub const START: &str = "Drills: start ";
+pub const DONE: &str = "Drills: done";
+pub const NEXT: &str = "Drills: next";
+pub const AGAIN: &str = "Drills: again";
+pub const STOP: &str = "Drills: stop";
+pub const CLOSE: &str = "Drills: close";
+/// The drills' canvas (the website's).
+pub const W: u32 = 800;
+pub const H: u32 = 600;
+/// The target as the card shows it.
+pub const PROMPT_W: u32 = 400;
+pub const PROMPT_H: u32 = 300;
+/// Results kept.
+const KEEP: usize = 200;
+
+pub const GUIDE_NAME: &str = "Drill guide";
+pub const DRAW_NAME: &str = "Your drawing";
+
+/// The three brushes the drills use (the website's drill toolbar): id, size in px.
+pub fn brush_of(kind: &str) -> (&'static str, f32) {
+    match kind {
+        "pencil" => ("deevad-2b-pencil", 5.0),
+        "marker" => ("classic-marker-fat", 24.0),
+        _ => ("ramon-thin-pen", 4.0),
+    }
+}
+
+/// One finished session, as the website keeps it (`pp.drills`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DrillResult {
+    pub id: String,
+    /// ms since the epoch
+    pub at: u64,
+    /// mean round score, 1–10
+    pub avg: f64,
+    pub rounds: Vec<f64>,
+}
+
+/// A tip after a round: title, text, the lesson it links to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tip {
+    pub title: String,
+    pub text: String,
+    pub lesson: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Drawing,
+    /// the round scored, its result showing
+    Scored,
+    /// every round played
+    Done,
+}
+
+/// A drill being played.
+#[derive(Debug, Clone)]
+pub struct Session {
+    pub id: String,
+    pub seed: u32,
+    /// 0-based
+    pub round: u32,
+    pub phase: Phase,
+    pub scores: Vec<f64>,
+    pub target: drills::Target,
+    /// the target as the card shows it (straight RGBA8, PROMPT_W × PROMPT_H)
+    pub prompt: Arc<Vec<u8>>,
+    pub guide_layer: u32,
+    pub draw_layer: u32,
+    /// the stroke log's length when the round began (its strokes come after)
+    pub log_from: usize,
+    pub started: Instant,
+    /// the last round's tips, and praise
+    pub tips: Vec<Tip>,
+    pub praise: Option<String>,
+    /// the canvas to be fitted beside the card (a new round)
+    pub fit: bool,
+}
+
+/// The Drills window and the drill under way (in [`State::drills`]).
+#[derive(Debug, Clone, Default)]
+pub struct DrillsUi {
+    pub open: bool,
+    /// a drill to start once its tab's canvas is ready
+    pub pending: Option<String>,
+    pub asked_new: bool,
+    pub session: Option<Session>,
+    /// your results, read once
+    pub results: Option<Vec<DrillResult>>,
+    /// rounds scored (for practice)
+    pub rounds_done: u32,
+}
+
+fn results_path() -> std::path::PathBuf {
+    crate::paths::config_dir().join("drills.json")
+}
+
+/// Your results, read once.
+pub fn results(d: &mut DrillsUi) -> &mut Vec<DrillResult> {
+    d.results.get_or_insert_with(|| {
+        if cfg!(test) {
+            return Vec::new();
+        }
+        std::fs::read(results_path())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    })
+}
+
+/// The latest average for a drill.
+pub fn last(d: &mut DrillsUi, id: &str) -> Option<f64> {
+    results(d).iter().rev().find(|r| r.id == id).map(|r| r.avg)
+}
+
+fn save_result(d: &mut DrillsUi, r: DrillResult) {
+    let list = results(d);
+    list.push(r);
+    let n = list.len();
+    if n > KEEP {
+        list.drain(..n - KEEP);
+    }
+    if cfg!(test) {
+        return;
+    }
+    if let Ok(b) = serde_json::to_vec_pretty(list) {
+        let p = results_path();
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let tmp = p.with_extension("json.new");
+        let _ = std::fs::write(&tmp, b).is_ok() && std::fs::rename(&tmp, &p).is_ok();
+    }
+}
+
+fn now_seed() -> u32 {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_millis() as u64);
+    (ms % 2_147_483_647).max(1) as u32
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// Asks for a drill: in a new tab (or here, on the start page), its canvas made, then the
+/// first round.
+pub fn ask(s: &mut State, id: &str) {
+    if drills::drill(id).is_none() {
+        return;
+    }
+    s.drills.open = false;
+    if s.home.shown {
+        s.drills.pending = Some(id.to_string());
+        s.drills.asked_new = false;
+    } else {
+        s.tabs.drill_after = Some(id.to_string());
+        s.tabs.ask = Some(crate::shell::tabs_ui::TabAsk::New);
+    }
+}
+
+/// Each loop: a drill asked for in this tab is started once its canvas is there; a timed
+/// round ends when its time is up.
+pub fn tick(e: &mut Engine, s: &mut State) {
+    if let Some(id) = s.tabs.drill_after.take() {
+        s.drills.pending = Some(id);
+        s.drills.asked_new = false;
+    }
+    if let Some(id) = s.drills.pending.clone() {
+        let ready = !s.home.shown && (e.painter.width(), e.painter.height()) == (W, H);
+        if ready && s.drills.asked_new {
+            s.drills.pending = None;
+            begin(e, s, &id, now_seed());
+        } else if !s.drills.asked_new {
+            s.drills.asked_new = true;
+            s.actions.push(Action::File(format!(
+                "{}{W}x{H}@12",
+                super::files::NEW_SIZED
+            )));
+        }
+    }
+    let timed = s.drills.session.as_ref().and_then(|ss| {
+        let d = drills::drill(&ss.id)?;
+        (ss.phase == Phase::Drawing)
+            .then_some(d.seconds_per_round?)
+            .map(|secs| ss.started.elapsed().as_secs() >= secs as u64)
+    });
+    if timed == Some(true) {
+        done(e, s);
+    }
+}
+
+/// Seconds left in a timed round (None: not timed).
+pub fn seconds_left(s: &State) -> Option<u64> {
+    let ss = s.drills.session.as_ref()?;
+    let secs = drills::drill(&ss.id)?.seconds_per_round? as u64;
+    Some(secs.saturating_sub(ss.started.elapsed().as_secs()))
+}
+
+/// The drill begins on this tab's canvas: its two layers, its brush, round one.
+pub fn begin(e: &mut Engine, s: &mut State, id: &str, seed: u32) {
+    let Some(d) = drills::drill(id) else {
+        return;
+    };
+    let draw = e.painter.active_layer();
+    if let Some(l) = e.painter.layers().iter().find(|l| l.id == draw) {
+        let mut p = l.props.clone();
+        p.name = DRAW_NAME.into();
+        e.painter.set_layer_props(draw, p, false);
+    }
+    let guide = e.painter.add_layer(GUIDE_NAME);
+    if let Some(l) = e.painter.layers().iter().find(|l| l.id == guide) {
+        let mut p = l.props.clone();
+        p.opacity = 0.8;
+        p.locked = true;
+        e.painter.set_layer_props(guide, p, false);
+    }
+    super::frames::sync(e, s);
+    colour::activate(e, s, draw);
+    s.tool = Tool::Brush;
+    let (brush, px) = brush_of(&d.brush);
+    if crate::shell::engine::brushes::parsed(brush).is_some() {
+        s.brush_id = brush.into();
+    }
+    s.set_brush_px(px);
+    s.colour = [0.086, 0.086, 0.1, 1.0];
+    s.drills.session = Some(Session {
+        id: id.to_string(),
+        seed,
+        round: 0,
+        phase: Phase::Drawing,
+        scores: Vec::new(),
+        target: drills::Target::default(),
+        prompt: Arc::new(Vec::new()),
+        guide_layer: guide,
+        draw_layer: draw,
+        log_from: 0,
+        started: Instant::now(),
+        tips: Vec::new(),
+        praise: None,
+        fit: true,
+    });
+    s.project.unsaved = false;
+    setup_round(e, s);
+}
+
+/// The layer's pixels put in place without an undo step (unlocking it for a moment).
+fn put(e: &mut Engine, id: u32, rgba: &[u8]) {
+    let Some(l) = e.painter.layers().iter().find(|l| l.id == id) else {
+        return;
+    };
+    let was = l.props.clone();
+    if was.locked {
+        let mut p = was.clone();
+        p.locked = false;
+        e.painter.set_layer_props(id, p, false);
+    }
+    e.painter.replace_layer_rgba(id, rgba, false);
+    if was.locked {
+        e.painter.set_layer_props(id, was, false);
+    }
+}
+
+fn set_hidden(e: &mut Engine, id: u32, hidden: bool) {
+    if let Some(l) = e.painter.layers().iter().find(|l| l.id == id) {
+        let mut p = l.props.clone();
+        p.opacity = if hidden { 0.0 } else { 1.0 };
+        e.painter.set_layer_props(id, p, false);
+    }
+}
+
+/// This round's target: the guide drawn, the drawing cleared, the card's picture.
+fn setup_round(e: &mut Engine, s: &mut State) {
+    let Some(ss) = s.drills.session.as_mut() else {
+        return;
+    };
+    let Some(d) = drills::drill(&ss.id) else {
+        return;
+    };
+    let seed = ss.seed.wrapping_add(ss.round.wrapping_mul(7919));
+    let t = drills::target(&ss.id, seed, W as f64, H as f64).unwrap_or_default();
+    let n = (W * H * 4) as usize;
+    let guide = t
+        .guide
+        .as_deref()
+        .and_then(|g| drills::render::rasterize(g, W, H))
+        .unwrap_or_else(|| vec![0; n]);
+    let prompt = drills::render::rasterize(&t.prompt, PROMPT_W, PROMPT_H).unwrap_or_default();
+    let (gl, dl) = (ss.guide_layer, ss.draw_layer);
+    ss.target = t;
+    ss.prompt = Arc::new(prompt);
+    ss.phase = Phase::Drawing;
+    ss.tips.clear();
+    ss.praise = None;
+    ss.fit = true;
+    ss.started = Instant::now();
+    ss.log_from = e.strokelog.strokes().count();
+    let blind = d.blind;
+    e.painter.flush();
+    put(e, gl, &guide);
+    put(e, dl, &vec![0; n]);
+    // a blind drill: the ink stays hidden until the round ends
+    set_hidden(e, dl, blind);
+    colour::activate(e, s, dl);
+    s.tool = Tool::Brush;
+}
+
+/// This round's strokes on the drawing layer, as the grader takes them.
+fn round_strokes(e: &Engine, ss: &Session) -> Vec<grader::Stroke> {
+    e.strokelog
+        .strokes()
+        .skip(ss.log_from)
+        .filter(|l| l.layer == ss.draw_layer)
+        .map(|l| grader::Stroke {
+            brush_id: l.brush.clone(),
+            eraser: l.eraser,
+            points: l
+                .points
+                .iter()
+                .map(|&(x, y, pressure, t)| grader::StrokePoint { x, y, pressure, t })
+                .collect(),
+        })
+        .collect()
+}
+
+/// Scores the round: the drawing layer on white against the target's answer.
+pub fn done(e: &mut Engine, s: &mut State) {
+    super::frames::catch_up(e, s);
+    e.painter.flush();
+    let Some(ss) = s.drills.session.as_ref() else {
+        return;
+    };
+    if ss.phase != Phase::Drawing {
+        return;
+    }
+    let Some(d) = drills::drill(&ss.id) else {
+        return;
+    };
+    let rgba = e.painter.layer_rgba(ss.draw_layer);
+    let drawing = drills::score::to_gray(&rgba);
+    let answer = drills::render::gray(&ss.target.answer, W, H).unwrap_or_default();
+    let strokes = round_strokes(e, ss);
+    let r = drills::score::grade_round(
+        d, W as usize, H as usize, &drawing, &answer, &strokes, &ss.target,
+    );
+    let (tips, praise) = match &r.grade {
+        Some(g) => {
+            let pairs: Vec<(String, f32)> = g
+                .measurements
+                .iter()
+                .map(|m| (m.name.clone(), m.value))
+                .collect();
+            let f = feedback::feedback_for(
+                feedback::Library::builtin(),
+                &pairs,
+                "fundamentals",
+                "finished",
+                ss.seed.wrapping_add(ss.round),
+            );
+            (
+                f.fixes
+                    .into_iter()
+                    .map(|i| Tip {
+                        title: i.title,
+                        text: i.text,
+                        lesson: i.lesson,
+                    })
+                    .collect(),
+                f.praise.map(|p| p.text),
+            )
+        }
+        None => (
+            vec![Tip {
+                title: "Nothing drawn yet".into(),
+                text: "Draw on the canvas, then press Done.".into(),
+                lesson: None,
+            }],
+            None,
+        ),
+    };
+    let dl = ss.draw_layer;
+    let blind = d.blind;
+    let ss = s.drills.session.as_mut().unwrap();
+    ss.scores.push(r.score);
+    ss.tips = tips;
+    ss.praise = praise;
+    ss.phase = Phase::Scored;
+    s.drills.rounds_done += 1;
+    if blind {
+        set_hidden(e, dl, false);
+    }
+}
+
+/// The next round, or the summary after the last.
+pub fn next(e: &mut Engine, s: &mut State) {
+    let Some(ss) = s.drills.session.as_mut() else {
+        return;
+    };
+    let Some(d) = drills::drill(&ss.id) else {
+        return;
+    };
+    if ss.scores.len() as u32 >= d.rounds {
+        ss.phase = Phase::Done;
+        let avg = ss.scores.iter().sum::<f64>() / ss.scores.len().max(1) as f64;
+        let r = DrillResult {
+            id: ss.id.clone(),
+            at: now_ms(),
+            avg: (avg * 10.0).round() / 10.0,
+            rounds: ss.scores.clone(),
+        };
+        save_result(&mut s.drills, r);
+        return;
+    }
+    ss.round += 1;
+    setup_round(e, s);
+}
+
+/// The actions; whether `name` was one.
+pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
+    match name {
+        OPEN => {
+            s.drills.open = true;
+        }
+        CLOSE => s.drills.open = false,
+        DONE => done(e, s),
+        NEXT => next(e, s),
+        AGAIN => {
+            if let Some(ss) = s.drills.session.as_mut() {
+                ss.seed = ss.seed.wrapping_add(104_729);
+                ss.round = 0;
+                ss.scores.clear();
+            }
+            setup_round(e, s);
+        }
+        STOP => {
+            s.drills.session = None;
+        }
+        n if n.starts_with(START) => ask(s, n[START.len()..].trim()),
+        _ => return false,
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shell::engine::{Phase as Pen, Sample};
+
+    /// An 800 × 600 tab with a drill begun.
+    fn drill(id: &str, seed: u32) -> (Engine, State) {
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        s.frame = 0;
+        s.onion = false;
+        let mut e = Engine::new(W, H);
+        e.tick(&mut s, Instant::now());
+        s.home.shown = false;
+        begin(&mut e, &mut s, id, seed);
+        e.tick(&mut s, Instant::now());
+        (e, s)
+    }
+
+    fn draw(e: &mut Engine, s: &mut State, pts: &[(f32, f32)]) {
+        let p = |(x, y): (f32, f32), ms| Sample {
+            x,
+            y,
+            pressure: 0.6,
+            tilt: (0.0, 0.0),
+            ms,
+        };
+        e.pointer(s, Pen::Down, p(pts[0], 0));
+        for (i, &q) in pts.iter().enumerate().skip(1) {
+            e.pointer(s, Pen::Move, p(q, i as u32 * 8));
+        }
+        e.pointer(s, Pen::Up, p(*pts.last().unwrap(), pts.len() as u32 * 8));
+        e.tick(s, Instant::now());
+    }
+
+    fn line(a: (f32, f32), b: (f32, f32)) -> Vec<(f32, f32)> {
+        (0..=60)
+            .map(|i| {
+                let t = i as f32 / 60.0;
+                (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn from_the_start_page_a_drill_makes_its_canvas_then_begins() {
+        let mut s = State::demo();
+        let mut e = Engine::new(400, 300);
+        e.tick(&mut s, Instant::now());
+        s.home.shown = true;
+        assert!(act(&mut e, &mut s, &format!("{START}angle-matching")));
+        assert_eq!(s.drills.pending.as_deref(), Some("angle-matching"));
+        for _ in 0..6 {
+            e.tick(&mut s, Instant::now());
+            for a in std::mem::take(&mut s.actions) {
+                e.apply(&mut s, &a);
+            }
+        }
+        assert_eq!((e.painter.width(), e.painter.height()), (W, H));
+        let ss = s.drills.session.as_ref().expect("begun");
+        assert_eq!(ss.id, "angle-matching");
+        assert!(s.drills.pending.is_none());
+        // elsewhere: a new tab is asked for, the drill going with it
+        let mut s2 = State::demo();
+        s2.home.shown = false;
+        ask(&mut s2, "grid-copy");
+        assert_eq!(s2.tabs.ask, Some(crate::shell::tabs_ui::TabAsk::New));
+        assert_eq!(s2.tabs.drill_after.as_deref(), Some("grid-copy"));
+    }
+
+    #[test]
+    fn a_drill_sets_up_its_guide_and_drawing_layers() {
+        let (e, s) = drill("ghosted-lines", 1234);
+        let ss = s.drills.session.as_ref().unwrap();
+        // the website's target for the same seed and round
+        let want = drills::target("ghosted-lines", 1234, 800.0, 600.0).unwrap();
+        assert_eq!(ss.target, want);
+        let g = e
+            .painter
+            .layers()
+            .iter()
+            .find(|l| l.id == ss.guide_layer)
+            .unwrap();
+        assert!(g.props.locked && g.props.name == GUIDE_NAME);
+        assert_eq!(e.painter.active_layer(), ss.draw_layer);
+        // the guide shows the two dots
+        let (a, _) = want.segment.unwrap();
+        let px = e.painter.layer_rgba(ss.guide_layer);
+        let i = ((a.y as usize) * 800 + a.x as usize) * 4;
+        assert!(px[i + 3] > 200, "a dot on the guide");
+        assert_eq!(ss.prompt.len(), (PROMPT_W * PROMPT_H * 4) as usize);
+        assert_eq!(s.brush_id, "ramon-thin-pen");
+    }
+
+    #[test]
+    fn a_good_line_scores_well_and_a_wild_one_badly_with_tips() {
+        let (mut e, mut s) = drill("ghosted-lines", 1234);
+        let (a, b) = s.drills.session.as_ref().unwrap().target.segment.unwrap();
+        draw(
+            &mut e,
+            &mut s,
+            &line((a.x as f32, a.y as f32), (b.x as f32, b.y as f32)),
+        );
+        done(&mut e, &mut s);
+        let good = *s.drills.session.as_ref().unwrap().scores.last().unwrap();
+        assert!(good >= 7.0, "on the dots, straight: {good}");
+        assert_eq!(s.drills.session.as_ref().unwrap().phase, Phase::Scored);
+        // round two: a line nowhere near
+        next(&mut e, &mut s);
+        let ss = s.drills.session.as_ref().unwrap();
+        assert_eq!(ss.round, 1);
+        let want = drills::target("ghosted-lines", 1234 + 7919, 800.0, 600.0).unwrap();
+        assert_eq!(ss.target, want, "the next round, seeded as the website's");
+        assert!(
+            e.painter
+                .layer_rgba(ss.draw_layer)
+                .iter()
+                .skip(3)
+                .step_by(4)
+                .all(|&a| a == 0),
+            "the drawing cleared"
+        );
+        draw(&mut e, &mut s, &line((20.0, 580.0), (60.0, 560.0)));
+        done(&mut e, &mut s);
+        let ss = s.drills.session.as_ref().unwrap();
+        let bad = *ss.scores.last().unwrap();
+        assert!(bad < good - 2.0, "{bad} vs {good}");
+        assert_eq!(s.drills.rounds_done, 2);
+    }
+
+    #[test]
+    fn the_last_round_keeps_the_result() {
+        let (mut e, mut s) = drill("silhouette-fill", 7);
+        let rounds = drills::drill("silhouette-fill").unwrap().rounds;
+        for _ in 0..rounds {
+            draw(&mut e, &mut s, &line((300.0, 300.0), (500.0, 300.0)));
+            done(&mut e, &mut s);
+            next(&mut e, &mut s);
+        }
+        assert_eq!(s.drills.session.as_ref().unwrap().phase, Phase::Done);
+        assert_eq!(results(&mut s.drills).len(), 1);
+        assert!(last(&mut s.drills, "silhouette-fill").is_some());
+    }
+
+    #[test]
+    fn nothing_drawn_scores_one_and_says_so() {
+        let (mut e, mut s) = drill("grid-copy", 3);
+        done(&mut e, &mut s);
+        let ss = s.drills.session.as_ref().unwrap();
+        assert_eq!(ss.scores, vec![1.0]);
+        assert_eq!(ss.tips[0].title, "Nothing drawn yet");
+    }
+
+    #[test]
+    fn a_blind_drill_hides_the_ink_until_the_round_ends() {
+        let (mut e, mut s) = drill("blind-contour", 5);
+        let dl = s.drills.session.as_ref().unwrap().draw_layer;
+        let op = |e: &Engine| {
+            e.painter
+                .layers()
+                .iter()
+                .find(|l| l.id == dl)
+                .unwrap()
+                .props
+                .opacity
+        };
+        assert_eq!(op(&e), 0.0);
+        draw(&mut e, &mut s, &line((200.0, 200.0), (500.0, 300.0)));
+        assert!(
+            e.painter
+                .layer_rgba(dl)
+                .iter()
+                .skip(3)
+                .step_by(4)
+                .any(|&a| a > 0),
+            "it still paints"
+        );
+        done(&mut e, &mut s);
+        assert_eq!(op(&e), 1.0, "shown once scored");
+    }
+}

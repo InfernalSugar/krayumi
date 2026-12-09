@@ -429,6 +429,8 @@ pub const WINDOWS: &[&str] = &[
     "Redraw at a higher resolution",
     "Drawing library",
     "Line weight",
+    "Drills",
+    "Drill",
     "Manga panels",
     "Convert to line layer",
     "Find beats",
