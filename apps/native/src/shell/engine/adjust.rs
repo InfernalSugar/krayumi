@@ -607,7 +607,7 @@ pub struct Adjusting {
     gpu_failed: bool,
 }
 
-/// The most canvas pixels a preview is worked out on the GPU for (its buffers are 48 bytes
+/// The most canvas pixels a preview is worked out on the GPU for (its buffers are 64 bytes
 /// a pixel): bigger canvases stay on the CPU.
 const GPU_MOST: u64 = 16 << 20;
 

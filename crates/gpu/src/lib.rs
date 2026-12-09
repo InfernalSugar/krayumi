@@ -165,6 +165,16 @@ impl Gpu {
             .max_image_dimension2_d
     }
 
+    /// The biggest storage buffer a shader may see at once, bytes.
+    pub fn max_storage_buffer(&self) -> u64 {
+        // SAFETY: the instance and the physical device live as long as `self`
+        u64::from(
+            unsafe { self.instance.get_physical_device_properties(self.physical) }
+                .limits
+                .max_storage_buffer_range,
+        )
+    }
+
     pub fn new() -> Result<Gpu> {
         // SAFETY: the loader is the system's; every call below follows the Vulkan spec
         let entry = unsafe { ash::Entry::load() }.map_err(|e| Error::NoLoader(e.to_string()))?;

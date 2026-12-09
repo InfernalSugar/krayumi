@@ -207,6 +207,10 @@ impl Adjuster {
         if n == 0 || px.len() != n {
             return Err(Error::Missing("a layer to adjust"));
         }
+        // (its float pictures, 16 bytes a pixel, must fit what a shader may see)
+        if (n as u64) * 16 > gpu.max_storage_buffer() {
+            return Err(Error::Missing("storage buffers big enough for this canvas"));
+        }
         if self.sized.as_ref().is_none_or(|s| s.n < n) {
             self.drop_sized();
             let storage = vk::BufferUsageFlags::STORAGE_BUFFER;
