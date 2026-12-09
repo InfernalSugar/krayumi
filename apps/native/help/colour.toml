@@ -124,7 +124,7 @@ notes = [
 tips = [
   "A soft airbrush gives gentle, invisible edges; a textured brush gives a painterly reveal.",
 ]
-show = "region/canvas"
+show = "adjust/paint"
 demo = "paint-adjust"
 practice = "Turn on Paint it on in Adjust and paint a hue change onto part of a layer."
 related = [
