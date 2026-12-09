@@ -14,6 +14,8 @@ Start here.
 | [ADR-0010 Studio app](adr/0010-studio-app.md) | A Tauri 2 app sharing the engine and UI; animation core in Rust; `.ppstudio` files |
 | [ADR-0012 Where the app paints](adr/0012-where-painting-runs.md) | Live painting in the window (WebAssembly); the native engine, on every core, for whole canvases (benchmarks) |
 | [ADR-0013 Solo and shared projects](adr/0013-solo-and-shared-projects.md) | Solo projects stay private on your computer; shared projects peer to peer over iroh, one drawer per layer, live strokes + tile changes, shared credits |
+| [COMMUNITY_UPLOADS.md](COMMUNITY_UPLOADS.md) | Safe community brushes (S21): upload limits, file types, malware and CSAM checks, creator rights, 2FA |
+| [ADR-0018 Community uploads](adr/0018-community-uploads.md) | Uploads converted to Krayumi's format, checked, limited in packs and MB; creators own their brushes |
 | [LICENSING.md](LICENSING.md) | Licence rules for code, content, and reference images |
 | [CONTENT_GUIDE.md](CONTENT_GUIDE.md) | How to write rules, tips, lessons and drills |
 
