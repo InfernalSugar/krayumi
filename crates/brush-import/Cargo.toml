@@ -1,0 +1,19 @@
+[package]
+name = "krayumi-brush-import"
+description = "Reads brushes from other apps' files: .myb, .abr, Procreate, Krita, GIMP, pictures"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+version.workspace = true
+
+[features]
+# the test helpers (keyed archives, ABR presets) for other crates' tests
+test-support = []
+
+[dependencies]
+hokusai = { version = "0.3", default-features = false, features = ["myb-json"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+miniz_oxide = "0.8"
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

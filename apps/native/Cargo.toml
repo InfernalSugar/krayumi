@@ -23,6 +23,7 @@ krayumi-brush = { path = "../../crates/brush" }
 krayumi-probe = { path = "../../crates/probe" }
 krayumi-gpu = { path = "../../crates/gpu" }
 krayumi-window = { path = "../../crates/window" }
+krayumi-brush-import = { path = "../../crates/brush-import" }
 hokusai = { version = "0.3", default-features = false, features = ["myb-json"] }
 krayumi-ui = { path = "../../crates/ui" }
 krayumi-export = { path = "../../crates/export" }
@@ -106,6 +107,7 @@ serde_json = "1"
 winresource = "0.1"
 
 [dev-dependencies]
+krayumi-brush-import = { path = "../../crates/brush-import", features = ["test-support"] }
 # (the export checks build an engine from the measuring fixtures)
 krayumi-ppstudio = { path = "../../crates/ppstudio" }
 gif = "0.14"

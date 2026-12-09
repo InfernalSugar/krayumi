@@ -14,7 +14,7 @@
 
 use serde_json::{Map, json};
 
-use super::import::{Grey, Imported};
+use crate::import::{Grey, Imported};
 
 /// The largest tip side read.
 const MOST_SIDE: u32 = 5000;
@@ -95,7 +95,7 @@ pub fn vbr(text: &str, file: &str) -> Option<Imported> {
     Some(Imported {
         name: if name.is_empty() { file.into() } else { name },
         tip,
-        settings: Some(super::procreate::Settings {
+        settings: Some(crate::procreate::Settings {
             tweaks: t,
             ..Default::default()
         }),
@@ -243,7 +243,7 @@ fn tip_of(file: &str, bytes: &[u8]) -> Option<Grey> {
     if lower.ends_with(".png") {
         // (dark paints, or its opacity where it has any)
         let img = image_rgba(bytes)?;
-        return Some(super::import::grey_of(&img.0, img.1, img.2, false));
+        return Some(crate::import::grey_of(&img.0, img.1, img.2, false));
     }
     None
 }
@@ -316,7 +316,7 @@ pub fn kpp(
             let bytes = own.or_else(|| file(&short));
             tip = bytes
                 .and_then(|b| tip_of(&short, &b))
-                .map(|g| super::import::shrink(g, 256));
+                .map(|g| crate::import::shrink(g, 256));
             let scale = num(attr(&def, "Brush", "scale")).unwrap_or(1.0);
             if let Some(g) = &tip {
                 put("size", (g.w.max(g.h) as f64 * scale).clamp(0.5, 120.0));
@@ -337,7 +337,7 @@ pub fn kpp(
     Some(Imported {
         name: name.chars().take(40).collect(),
         tip,
-        settings: Some(super::procreate::Settings {
+        settings: Some(crate::procreate::Settings {
             tweaks: t,
             ..Default::default()
         }),

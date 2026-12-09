@@ -7,7 +7,7 @@
 //! Keyed archives: an object graph kept in a binary property list (`$objects`, `$top`). Reading
 //! follows references and unwraps the common containers; writing builds the object list.
 
-use super::plist::{self, Value};
+use crate::plist::{self, Value};
 
 /// A keyed archive read from a property list.
 pub struct Archive {

@@ -13,14 +13,11 @@
 //! Nothing is read or parsed at start: a brush file is parsed the first time it paints or is
 //! drawn as a picture (then kept parsed).
 
-mod abr_desc;
-pub mod gimp_krita;
+pub use krayumi_brush_import::gimp_krita;
 pub mod import;
-mod keyed;
 pub mod mine;
-mod plist;
 pub mod preview;
-pub mod procreate;
+pub use krayumi_brush_import::procreate;
 pub mod sets;
 pub mod stabilizer;
 
@@ -442,25 +439,15 @@ pub const SECOND_BRUSHES: [&str; 4] = [
     "studio-hatching-shader",
 ];
 
-/// A grain that moves with the dabs (instead of staying on the paper), turned, varied
-/// at random dab by dab, harder, filled in by pressure: each 0 is off.
-#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct GrainMotion {
-    pub moving: bool,
-    pub rotation: f32,
-    pub depth_jitter: f32,
-    pub offset_jitter: f32,
-    pub subtract: bool,
-    pub pressure: f32,
+pub use krayumi_brush_import::GrainMotion;
+
+/// The engine's form of a [`GrainMotion`].
+pub trait GrainMotionEngine {
+    fn engine(&self) -> brush::texture::GrainMore;
 }
 
-impl GrainMotion {
-    pub fn plain(&self) -> bool {
-        *self == GrainMotion::default()
-    }
-
-    pub fn engine(&self) -> brush::texture::GrainMore {
+impl GrainMotionEngine for GrainMotion {
+    fn engine(&self) -> brush::texture::GrainMore {
         use brush::texture::{GrainMode, GrainMore};
         GrainMore::new(
             self.moving,

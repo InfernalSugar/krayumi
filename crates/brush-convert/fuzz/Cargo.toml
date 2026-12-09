@@ -1,0 +1,23 @@
+[package]
+name = "krayumi-brush-convert-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+krayumi-brush-convert = { path = ".." }
+
+# (its own workspace: nightly-only, not part of the main build)
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "convert"
+path = "fuzz_targets/convert.rs"
+test = false
+doc = false
+bench = false

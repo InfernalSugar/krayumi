@@ -83,6 +83,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      # the brush converter the upload checks run (S21-T04)
+      - run: cargo build -p krayumi-brush-convert
       - run: pnpm wasm
       - run: pnpm install --frozen-lockfile
       # the brush library's free Studio sets (the brush packs are private, in their own
