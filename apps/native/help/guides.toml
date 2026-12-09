@@ -301,6 +301,51 @@ keywords = [
 ]
 
 [[feature]]
+id = "guides.anime-proportions"
+title = "Chibi and anime proportions"
+area = "guides"
+summary = "The pose mannequin goes from 2 to 9 heads tall, with a bigger head below 5 heads, and three one-click presets on its Figure tab: Chibi 2.5, Anime teen 6.5 and Anime adult 7.5."
+where = [
+  "window:Pose mannequin",
+]
+about = [
+  "Anime characters are measured in heads, like real people, but the numbers are different: a chibi is 2 to 3 heads tall, a teen about 6.5, a grown-up about 7.5. The mannequin's Heads tall slider goes down to 2, and below 5 heads the head grows (up to 1.6 times at 2 heads), so a chibi gets a big head on a small body instead of looking like a tiny grown-up.",
+  "Short figures keep their hands and feet stubby and their neck nods a little less, so the big head doesn't sink into the chest. Every pose still works.",
+  "The proportions are kept with the guide layer, so they're still there when you open the project again or change the pose with Pose the mannequin….",
+]
+how = [
+  "Right-click the canvas › More › Pose mannequin….",
+  "Open the Figure tab.",
+  "Under Anime, click Chibi 2.5, Anime teen 6.5 or Anime adult 7.5. Or drag Heads tall anywhere from 2 to 9.",
+  "Pick a pose, then Place as guide and draw over it on a new layer.",
+]
+uses = [
+  "Chibi versions of your characters, posed rather than always standing straight.",
+  "Keeping a cast consistent: teens at 6.5 heads, grown-ups at 7.5.",
+]
+notes = [
+  "The presets change only how tall the figure is; the figure (man, woman, child) and build stay as you set them.",
+  "Hands have no heads tall, so the Anime row only shows for bodies.",
+]
+tips = [
+  "For a chibi, pick the Child figure: its narrower shoulders read younger.",
+  "Turn the camera a little from the side: chibi heads look flat straight on.",
+]
+demo = "mannequin-chibi"
+practice = "In Pose mannequin, pick Chibi 2.5, place it as a guide and draw a chibi over it."
+related = [
+  "guides.mannequin",
+]
+keywords = [
+  "chibi",
+  "anime",
+  "manga",
+  "proportions",
+  "heads tall",
+  "super deformed",
+]
+
+[[feature]]
 id = "guides.mannequin"
 title = "Pose mannequin"
 area = "guides"

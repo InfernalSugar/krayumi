@@ -894,6 +894,27 @@ stroke 700 162,135 162,185 161,238
 wait 1400
 end
 
+demo mannequin-chibi
+canvas 300 260
+say A chibi: 2.5 heads tall, with a big head
+act Mannequin: heads 2.5
+act Mannequin: guide
+wait 900
+newlayer
+tool Brush
+size 6
+colour #16161A
+say Draw over it on a new layer
+stroke 900 120,60 150,30 182,60 182,100 150,122 118,100 120,60
+stroke 700 140,130 138,175 136,210
+stroke 700 162,130 164,175 166,210
+wait 900
+say Back to a grown-up: Anime adult 7.5
+act Mannequin: heads 7.5
+act Mannequin: guide
+wait 1400
+end
+
 demo change-the-past
 say Three strokes, one after another
 tool Brush

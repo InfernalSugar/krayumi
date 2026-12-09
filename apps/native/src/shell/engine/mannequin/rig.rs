@@ -135,6 +135,26 @@ impl Figure {
     }
 }
 
+/// The fewest and most heads tall a body can be (2 is chibi).
+pub const HEADS_MIN: f32 = 2.0;
+pub const HEADS_MAX: f32 = 9.0;
+
+/// Anime proportions, one click each on the Figure tab: name, heads tall.
+pub const PROPORTIONS: [(&str, f32); 3] =
+    [("Chibi", 2.5), ("Anime teen", 6.5), ("Anime adult", 7.5)];
+
+/// How big the head is drawn at `heads` tall, against a grown-up's: the same from 5
+/// heads up, growing to 1.6 times at 2 heads, so a chibi's head is big for its body
+/// rather than its body being a tiny grown-up's.
+pub fn head_size(heads: f32) -> f32 {
+    1.0 + (5.0 - heads).clamp(0.0, 3.0) * 0.2
+}
+
+/// A joint's limits, `k` times as wide.
+fn scaled(l: [[f32; 2]; 3], k: f32) -> [[f32; 2]; 3] {
+    l.map(|[a, b]| [a * k, b * k])
+}
+
 /// How heavily built: slim, average, heavy.
 pub const BUILDS: [(&str, f32); 3] = [("Slim", 0.82), ("Average", 1.0), ("Heavy", 1.3)];
 
@@ -258,9 +278,14 @@ fn blob(joint: usize, centre: V3, r: V3) -> Shape {
 /// The body: `heads` tall, `build` (1 average) heavy.
 pub fn body_rig(figure: Figure, heads: f32, build: f32) -> Rig {
     use body::*;
-    let heads = heads.clamp(4.0, 9.0);
+    let heads = heads.clamp(HEADS_MIN, HEADS_MAX);
+    // the head, bigger than a grown-up's below 5 heads (chibi)
+    let hs = head_size(heads);
+    let chin = (heads - 1.0) * hs;
     // the 8-head figure's places below the chin, stretched to this many heads
-    let k = (heads - 1.0) / 7.0;
+    let k = chin / 7.0;
+    // hands and feet keep a 4-head figure's size at most, so short limbs stay stubby
+    let limb = (k * 7.0 / 3.0).min(1.0);
     let y = |v: f32| v * k;
     let (shoulder, hip, chest_w) = match figure {
         Figure::Woman => (0.82, 0.55, 0.68),
@@ -268,30 +293,29 @@ pub fn body_rig(figure: Figure, heads: f32, build: f32) -> Rig {
         _ => (0.98, 0.46, 0.8),
     };
     let wide = |v: f32| v * k.sqrt();
-    let chin = 7.0 * k;
     let at = [
-        [0.0, y(4.15), 0.0],                          // pelvis
-        [0.0, y(4.85), -0.02],                        // waist
-        [0.0, y(5.55), 0.0],                          // chest
-        [0.0, chin - 0.3, -0.04],                     // neck
-        [0.0, chin + 0.02, 0.0],                      // head (the skull's base)
-        [0.0, chin + 1.0, 0.0],                       // the top of the head
-        [wide(shoulder), y(6.5), -0.05],              // left shoulder
-        [wide(shoulder) + 0.06, y(5.05), -0.08],      // elbow
-        [wide(shoulder) + 0.1, y(3.9), 0.0],          // wrist
-        [wide(shoulder) + 0.12, y(3.9) - 0.75, 0.04], // the hand's tip
+        [0.0, y(4.15), 0.0],                                 // pelvis
+        [0.0, y(4.85), -0.02],                               // waist
+        [0.0, y(5.55), 0.0],                                 // chest
+        [0.0, chin - 0.3, -0.04],                            // neck
+        [0.0, chin + 0.02, 0.0],                             // head (the skull's base)
+        [0.0, chin + hs, 0.0],                               // the top of the head
+        [wide(shoulder), y(6.5), -0.05],                     // left shoulder
+        [wide(shoulder) + 0.06, y(5.05), -0.08],             // elbow
+        [wide(shoulder) + 0.1, y(3.9), 0.0],                 // wrist
+        [wide(shoulder) + 0.12, y(3.9) - 0.75 * limb, 0.04], // the hand's tip
         [-wide(shoulder), y(6.5), -0.05],
         [-wide(shoulder) - 0.06, y(5.05), -0.08],
         [-wide(shoulder) - 0.1, y(3.9), 0.0],
-        [-wide(shoulder) - 0.12, y(3.9) - 0.75, 0.04],
-        [wide(hip), y(4.1), 0.0],           // left hip
-        [wide(hip) - 0.03, y(2.15), 0.02],  // knee
-        [wide(hip) - 0.05, y(0.28), -0.05], // ankle
-        [wide(hip) - 0.05, 0.05, 0.78],     // toe
+        [-wide(shoulder) - 0.12, y(3.9) - 0.75 * limb, 0.04],
+        [wide(hip), y(4.1), 0.0],              // left hip
+        [wide(hip) - 0.03, y(2.15), 0.02],     // knee
+        [wide(hip) - 0.05, y(0.28), -0.05],    // ankle
+        [wide(hip) - 0.05, 0.05, 0.78 * limb], // toe
         [-wide(hip), y(4.1), 0.0],
         [-wide(hip) + 0.03, y(2.15), 0.02],
         [-wide(hip) + 0.05, y(0.28), -0.05],
-        [-wide(hip) + 0.05, 0.05, 0.78],
+        [-wide(hip) + 0.05, 0.05, 0.78 * limb],
     ];
     // (bend, twist, side) limits; signs put bend forward and side outward
     let up = [1.0, 1.0, 1.0];
@@ -316,14 +340,15 @@ pub fn body_rig(figure: Figure, heads: f32, build: f32) -> Rig {
             "Neck",
             Some(CHEST),
             at[NECK],
-            [[-40.0, 50.0], [-50.0, 50.0], [-30.0, 30.0]],
+            // a big chibi head can't nod as far before it meets the chest
+            scaled([[-40.0, 50.0], [-50.0, 50.0], [-30.0, 30.0]], 1.0 / hs),
             up,
         ),
         j(
             "Head",
             Some(NECK),
             at[HEAD],
-            [[-35.0, 35.0], [-40.0, 40.0], [-25.0, 25.0]],
+            scaled([[-35.0, 35.0], [-40.0, 40.0], [-25.0, 25.0]], 1.0 / hs),
             up,
         ),
         j("Head top", Some(HEAD), at[HEAD_TOP], [LOCK, LOCK, LOCK], up),
@@ -458,8 +483,24 @@ pub fn body_rig(figure: Figure, heads: f32, build: f32) -> Rig {
         ),
         seg(NECK, at[NECK], at[HEAD], 0.2 * b.sqrt(), 1.0),
         // the head, egg-shaped, and a nose: which way it faces
-        blob(HEAD, add(at[HEAD], [0.0, 0.48, 0.04]), [0.36, 0.52, 0.44]),
-        blob(HEAD, add(at[HEAD], [0.0, 0.36, 0.47]), [0.07, 0.11, 0.08]),
+        blob(
+            HEAD,
+            add(at[HEAD], mul([0.0, 0.48, 0.04], hs)),
+            // (a chibi's head is rounder too: wider and deeper as it grows)
+            {
+                let round = 1.0 + (hs - 1.0) * 0.6;
+                [0.36 * hs * round, 0.52 * hs, 0.44 * hs * round]
+            },
+        ),
+        blob(
+            HEAD,
+            // (out with the rounder head's face, so it still shows which way it faces)
+            add(
+                at[HEAD],
+                [0.0, 0.36 * hs, 0.47 * hs * (1.0 + (hs - 1.0) * 0.6)],
+            ),
+            mul([0.07, 0.11, 0.08], hs),
+        ),
     ];
     if female {
         shapes.push(blob(
@@ -486,13 +527,17 @@ pub fn body_rig(figure: Figure, heads: f32, build: f32) -> Rig {
         shapes.push(Shape {
             joint: wr,
             centre: mid,
-            axes: [[0.07 * side, 0.0, 0.0], [0.0, 0.42, 0.0], [0.0, 0.0, 0.2]],
+            axes: [
+                [0.07 * side * limb, 0.0, 0.0],
+                [0.0, 0.42 * limb, 0.0],
+                [0.0, 0.0, 0.2 * limb],
+            ],
         });
         shapes.push(seg(
             wr,
-            add(at[wr], [0.0, -0.12, 0.12]),
-            add(at[wr], [0.02 * side, -0.4, 0.26]),
-            0.06,
+            add(at[wr], mul([0.0, -0.12, 0.12], limb)),
+            add(at[wr], mul([0.02 * side, -0.4, 0.26], limb)),
+            0.06 * limb,
             1.0,
         ));
     }
@@ -505,9 +550,9 @@ pub fn body_rig(figure: Figure, heads: f32, build: f32) -> Rig {
         shapes.push(seg(kn, at[kn], at[an], 0.2 * b, 1.0));
         shapes.push(seg(
             an,
-            add(at[an], [0.0, -0.12, -0.12]),
+            add(at[an], mul([0.0, -0.12, -0.12], limb)),
             at[toe],
-            0.15,
+            0.15 * limb,
             0.75,
         ));
     }
@@ -1044,6 +1089,61 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_chibi_is_two_and_a_half_big_heads_tall_and_still_poses() {
+        use body::*;
+        let r = Rig::of(Figure::Child, 2.5, 1.0);
+        let rest = r.pose(&vec![[0.0; 3]; COUNT]);
+        let hs = head_size(2.5);
+        assert!(hs > 1.4, "the head is bigger than a grown-up's");
+        // 2.5 of its own heads from the ground to the top of the head
+        let top = rest[HEAD_TOP].1[1];
+        assert!((top / hs - 2.5).abs() < 0.05, "{top} / {hs}");
+        // the head is wider than the shoulders, as chibis are drawn
+        assert!(
+            0.36 * hs > rest[L_SHOULDER].1[0],
+            "{:?}",
+            rest[L_SHOULDER].1
+        );
+        // every ready pose, kept to its limits, keeps the feet under the hips and the
+        // head above the chest: no joint folds through the body
+        for i in 0..ready_names(Figure::Child).len() {
+            let p: Vec<V3> = ready(Figure::Child, i)
+                .iter()
+                .enumerate()
+                .map(|(k, a)| r.clamp(k, *a))
+                .collect();
+            let w = r.pose(&p);
+            for (m, _) in &w {
+                assert!(m.iter().flatten().all(|v| v.is_finite()));
+            }
+            let up = unit(sub(w[HEAD_TOP].1, w[NECK].1));
+            let chest_up = unit(sub(w[NECK].1, w[CHEST].1));
+            assert!(
+                dot(up, chest_up) > 0.4,
+                "{}: the head stays on top",
+                ready_names(Figure::Child)[i]
+            );
+        }
+        // a nod is gentler than a grown-up's: the big head would meet the chest
+        let adult = Rig::of(Figure::Man, 7.5, 1.0);
+        assert!(r.clamp(NECK, [90.0, 0.0, 0.0])[0] < adult.clamp(NECK, [90.0, 0.0, 0.0])[0]);
+        // and 5 heads up, nothing changed: the head is a grown-up's
+        assert_eq!(head_size(5.0), 1.0);
+        assert_eq!(head_size(7.5), 1.0);
+    }
+
+    #[test]
+    fn the_anime_presets_are_inside_the_range() {
+        for (name, h) in PROPORTIONS {
+            assert!((HEADS_MIN..=HEADS_MAX).contains(&h), "{name}");
+            let r = Rig::of(Figure::Woman, h, 1.0);
+            let w = r.pose(&vec![[0.0; 3]; body::COUNT]);
+            let top = w[body::HEAD_TOP].1[1] / head_size(h);
+            assert!((top - h).abs() < 0.05, "{name}: {top}");
         }
     }
 

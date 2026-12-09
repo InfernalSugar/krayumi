@@ -109,6 +109,8 @@ pub enum Wait {
     Toned,
     /// a pose guide placed, and drawn on
     Posed,
+    /// a chibi (under 4 heads tall) placed as a guide and drawn over
+    Chibi,
     /// pixel art on, and something drawn with it
     PixelArt,
     /// Settings › Input devices open
@@ -1239,6 +1241,13 @@ fn practice_drawing() -> Vec<Step> {
             Wait::Posed,
             "guides.mannequin",
             "Right-click the canvas › More › Pose mannequin….",
+        ),
+        task(
+            "A chibi",
+            "In Pose mannequin's Figure tab, pick Chibi 2.5, Place as guide, then draw a chibi over it on a new layer.",
+            Wait::Chibi,
+            "guides.anime-proportions",
+            "Right-click the canvas › More › Pose mannequin… › Figure tab › Anime › Chibi 2.5.",
         ),
         task(
             "Pixel by pixel",
@@ -2478,6 +2487,13 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Contrast => s.settings.high_contrast && s.keyboard_used,
         Wait::Toned => s.layers.iter().any(|l| l.toned) && s.tooling.history_done > was.drawn,
         Wait::Posed => !s.mannequin.guides.is_empty() && s.tooling.history_done > was.drawn + 1,
+        Wait::Chibi => {
+            s.mannequin
+                .guides
+                .iter()
+                .any(|(_, sp)| !sp.figure.is_hand() && sp.heads < 4.0)
+                && s.tooling.history_done > was.drawn + 1
+        }
         Wait::PixelArt => s.pixel.on && s.tooling.history_done > was.drawn,
         Wait::InputDevices => s.dialogs.settings.open && s.dialogs.settings.section == 6,
         Wait::Did(keys) => did_since(s, was.did, keys),

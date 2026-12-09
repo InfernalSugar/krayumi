@@ -600,13 +600,33 @@ fn figure_tab(f: &mut Frame, r: Rect, spec: &mut Spec, picked: &mut Option<usize
             "Heads tall",
             Rect::new(r.x, y, r.w, ROW),
             &mut heads,
-            4.0,
-            9.0,
+            rig::HEADS_MIN,
+            rig::HEADS_MAX,
             &show,
         );
         // (quarter heads)
         spec.heads = (heads * 4.0).round() / 4.0;
         y += ROW;
+        // anime proportions in one click: Chibi 2.5, Anime teen 6.5, Anime adult 7.5
+        label(f, "Anime", Rect::new(r.x, y, r.w, ROW));
+        let names: Vec<String> = rig::PROPORTIONS
+            .iter()
+            .map(|(n, h)| format!("{n} {h}"))
+            .collect();
+        let lit = rig::PROPORTIONS
+            .iter()
+            .position(|(_, h)| (*h - spec.heads).abs() < 0.01);
+        let (hit, used) = pills(
+            f,
+            "mannequin/proportions",
+            Rect::new(r.x + 110.0, y, r.w - 110.0, ROW),
+            &names,
+            lit,
+        );
+        if let Some(i) = hit {
+            spec.heads = rig::PROPORTIONS[i].1;
+        }
+        y += used;
     }
     label(f, "Build", Rect::new(r.x, y, r.w, ROW));
     let names: Vec<&str> = rig::BUILDS.iter().map(|b| b.0).collect();
