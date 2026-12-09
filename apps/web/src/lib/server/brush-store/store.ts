@@ -109,6 +109,11 @@ export class BrushStore {
 	}
 
 	setPaused(paused: boolean, reason = 'paused by the owner', now = Date.now()) {
+		this.db
+			.prepare(
+				"INSERT INTO moderation_log (at, actor, action, target, reason) VALUES (?, 'system', ?, 'site', ?)"
+			)
+			.run(now, paused ? 'pause' : 'resume', paused ? reason : '');
 		if (paused)
 			this.db
 				.prepare(

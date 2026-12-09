@@ -10,6 +10,7 @@
  */
 import type { DB } from './db';
 import type { BrushStore } from './brush-store/store';
+import { logAction } from './brush-watch';
 
 export type RemovedBy = 'creator' | 'krayumi';
 
@@ -24,8 +25,8 @@ export function removePack(
 	by: RemovedBy,
 	now = Date.now()
 ): boolean {
-	const pack = db.prepare('SELECT name FROM brush_packs WHERE id = ?').get(packId) as
-		{ name: string } | undefined;
+	const pack = db.prepare('SELECT name, owner_id FROM brush_packs WHERE id = ?').get(packId) as
+		{ name: string; owner_id: string } | undefined;
 	if (!pack) return false;
 	db.transaction(() => {
 		db.prepare(
@@ -33,6 +34,8 @@ export function removePack(
 			 SELECT user_id, ?, ?, ?, ? FROM brush_favourites WHERE pack_id = ?`
 		).run(packId, pack.name, by, now, packId);
 		store.deletePack(packId);
+		if (by === 'creator')
+			logAction(db, `creator:${pack.owner_id}`, 'remove', `pack:${packId}`, pack.name, now);
 	})();
 	// (its files now: unless another pack uses one)
 	void store.sweep(now).catch((e) => console.error('brush-store sweep after removal failed:', e));

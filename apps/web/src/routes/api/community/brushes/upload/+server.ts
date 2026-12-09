@@ -5,7 +5,9 @@ import {
 	CLAMD_HOST,
 	CLAMD_PORT,
 	CLAMD_SOCKET,
-	CSAM_HASH_LIST
+	CSAM_HASH_LIST,
+	BRUSH_ALARM_SITE_PER_HOUR,
+	BRUSH_ALARM_ACCOUNT_PER_HOUR
 } from '$app/env/private';
 import { getDb } from '#lib/server/db.js';
 import { getBrushStore } from '#lib/server/brush-store/index.js';
@@ -28,6 +30,7 @@ import { readCappedBytes } from '#lib/server/util.js';
 import { RateLimiter } from '#lib/server/ratelimit.js';
 import { BRUSH_LIMITS, mayUpload } from '#lib/community/brush-rules.js';
 import { checkText } from '#lib/community/text-check.js';
+import { checkSpikes, logAction, recordAttempt } from '#lib/server/brush-watch.js';
 import type { RequestHandler } from './$types';
 
 /**
@@ -64,6 +67,16 @@ export const POST: RequestHandler = async ({ request, locals, url, getClientAddr
 	if (!triesByUser.take(locals.user.id)) error(429, 'Too many uploads. Try again in a while.');
 	const db = getDb();
 	const user = locals.user;
+	// every try counted; a spike tells the owner at once (S21-T13)
+	recordAttempt(db, user.id);
+	await checkSpikes(
+		db,
+		{
+			siteHour: Number(BRUSH_ALARM_SITE_PER_HOUR) || 120,
+			accountHour: Number(BRUSH_ALARM_ACCOUNT_PER_HOUR) || 12
+		},
+		getBrushStore().guard.notify
+	);
 	const standing = standingOf(db, user.id);
 	if (!mayUpload(standing))
 		error(
@@ -188,7 +201,10 @@ export const POST: RequestHandler = async ({ request, locals, url, getClientAddr
 
 	try {
 		const id = await store.quarantineUpload(user.id, name, bytes, Date.now(), packBytes);
-		if (flagged) holdUpload(db, id, 'nsfw guard');
+		if (flagged) {
+			holdUpload(db, id, 'nsfw guard');
+			logAction(db, 'system', 'hold', `upload:${id}`, 'a picture the NSFW guard flagged');
+		}
 		return json(
 			{
 				ok: true,

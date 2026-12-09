@@ -36,9 +36,15 @@ if (cmd === 'pause') {
 	db.prepare(
 		"INSERT INTO site_flags (key, value, updated_at) VALUES ('uploads_paused', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
 	).run(reason, Date.now());
+	db.prepare(
+		"INSERT INTO moderation_log (at, actor, action, target, reason) VALUES (?, 'owner:cli', 'pause', 'site', ?)"
+	).run(Date.now(), reason);
 	console.log(`Uploads paused: ${reason}`);
 } else if (cmd === 'resume') {
 	db.prepare("DELETE FROM site_flags WHERE key = 'uploads_paused'").run();
+	db.prepare(
+		"INSERT INTO moderation_log (at, actor, action, target, reason) VALUES (?, 'owner:cli', 'resume', 'site', '')"
+	).run(Date.now());
 	console.log('Uploads open.');
 } else if (cmd === 'status') {
 	const paused = db.prepare("SELECT value FROM site_flags WHERE key = 'uploads_paused'").get();

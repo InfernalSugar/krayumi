@@ -18,6 +18,31 @@
 	{#if form?.message}<p class="error" role="alert">{form.message}</p>{/if}
 
 	<div class="pp-bento">
+		<Tile span={2} tone="lilac">
+			<h2>Activity</h2>
+			<ul class="plain" aria-label="Upload activity">
+				<li>
+					Last hour: <b>{data.volume.hour.tries}</b> upload tries, {data.volume.hour.accepted} accepted
+				</li>
+				<li>
+					Last 24 hours: <b>{data.volume.day.tries}</b> tries, {data.volume.day.accepted} accepted
+				</li>
+			</ul>
+			{#if data.volume.busiest.length}
+				<h3>Busiest accounts (24 hours)</h3>
+				<ul class="plain" aria-label="Busiest accounts">
+					{#each data.volume.busiest as b (b.user_id)}
+						<li>{b.email ?? b.user_id}: {b.tries} tries</li>
+					{/each}
+				</ul>
+			{/if}
+			<p class="muted">
+				You’re told at once when uploads spike (BRUSH_ALARM_SITE_PER_HOUR,
+				BRUSH_ALARM_ACCOUNT_PER_HOUR). To pause uploads: node apps/web/scripts/brush-uploads.mjs
+				pause
+			</p>
+		</Tile>
+
 		<Tile span={2}>
 			<h2>Waiting for review ({data.held.length + data.more})</h2>
 			<p class="muted">
@@ -93,6 +118,26 @@
 		</Tile>
 
 		<Tile span={2}>
+			<h2>Moderation log</h2>
+			<table aria-label="Moderation log">
+				<thead><tr><th>When (UTC)</th><th>Who</th><th>What</th><th>To</th><th>Why</th></tr></thead>
+				<tbody>
+					{#each data.log as l (l.id)}
+						<tr>
+							<td>{when(l.at)}</td>
+							<td>{l.actor}</td>
+							<td>{l.action}</td>
+							<td>{l.target}</td>
+							<td>{l.reason}</td>
+						</tr>
+					{:else}
+						<tr><td colspan="5">Nothing yet.</td></tr>
+					{/each}
+				</tbody>
+			</table>
+		</Tile>
+
+		<Tile span={2}>
 			<h2>Takedown requests ({data.takedowns.length})</h2>
 			{#each data.takedowns as t (t.id)}
 				<section class="item" aria-label="Takedown request from {t.name}">
@@ -124,6 +169,23 @@
 </div>
 
 <style>
+	.plain {
+		list-style: none;
+		padding: 0;
+	}
+	table {
+		width: 100%;
+		border-collapse: collapse;
+		font-size: 13px;
+	}
+	th,
+	td {
+		text-align: left;
+		padding: 6px 8px;
+		border-bottom: 1px solid var(--pp-track);
+		vertical-align: top;
+		overflow-wrap: anywhere;
+	}
 	.item {
 		border-top: 2px solid var(--pp-track);
 		padding: 12px 0;

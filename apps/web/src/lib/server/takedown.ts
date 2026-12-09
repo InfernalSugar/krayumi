@@ -14,6 +14,7 @@ import type { DB } from './db';
 import { normaliseEmail, validEmail } from './auth';
 import { RateLimiter } from './ratelimit';
 import { standing, type Severity, type Standing, type Strike } from '../community/brush-rules';
+import { logAction } from './brush-watch';
 
 /** Longest fields accepted (characters). */
 export const MAX_NAME = 120;
@@ -78,6 +79,7 @@ export function saveTakedown(db: DB, r: TakedownRequest, now = Date.now()): stri
 			(id, name, email, role, brush, original, details, signature, status, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`
 	).run(id, r.name, r.email, r.role, r.brush, r.original, r.details, r.signature, now);
+	logAction(db, 'system', 'takedown-request', `takedown:${id}`, r.brush, now);
 	return id;
 }
 
@@ -112,6 +114,8 @@ export function addStrike(
 	db.prepare(
 		'INSERT INTO brush_strikes (id, user_id, severity, reason, created_at) VALUES (?, ?, ?, ?, ?)'
 	).run(randomUUID(), userId, severity, reason.slice(0, 500), now);
+	// (every strike is in the moderation log, whoever gave it)
+	logAction(db, 'system', 'strike', `user:${userId}`, `${severity}: ${reason}`, now);
 }
 
 /** Where an account stands now, from its strikes. */
