@@ -21,8 +21,9 @@ use crate::shell::engine::mannequin::render::Close;
 use crate::shell::engine::mannequin::render::LENSES;
 use crate::shell::engine::mannequin::rig::{self, Figure, V3};
 use crate::shell::engine::mannequin::{
-    ANGLES, FORGET_OP, GESTURE_OP, GESTURE_STOP, GESTURE_TIMES, GUIDE_OP, LOAD_OP, REFERENCE_OP,
-    SAVE_OP, Shown, Spec, mine, random_spec,
+    ANGLES, COPY_SIDE_OP, FORGET_OP, GESTURE_OP, GESTURE_STOP, GESTURE_TIMES, GUIDE_OP, LOAD_OP,
+    MIRROR_OP, REDO_OP, REFERENCE_OP, RESET_JOINT_OP, SAVE_OP, Shown, Spec, UNDO_OP,
+    copy_side_name, mine, random_spec,
 };
 use crate::shell::kit;
 use crate::state::{Action, State};
@@ -105,6 +106,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let mine_list: Vec<String> = mine(m).iter().map(|(n, _)| n.clone()).collect();
     let free_name = crate::shell::engine::mannequin::free_name(mine(m));
     let closer = m.close;
+    let can_undo = !m.past.is_empty() || m.settled.as_ref().is_some_and(|w| !w.same_pose(&m.spec));
+    let can_redo = !m.undone.is_empty();
+    let body = !m.spec.figure.is_hand();
     let (mut toggle_pop, mut zoom_by, mut fit, mut onto_joint) = (false, None, false, false);
     f.overlay(|f| {
         let t = f.theme();
@@ -204,6 +208,28 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     }
                 }
                 y += ch + 4.0;
+            }
+            // undo, redo and the mirror at the top left
+            let mut x = view.x + 8.0;
+            let y = view.y + 8.0;
+            for (id, text, ok, op, says) in [
+                ("mannequin/undo", "Undo", can_undo, UNDO_OP, "Undo the pose (Ctrl+Z)"),
+                ("mannequin/redo", "Redo", can_redo, REDO_OP, "Redo the pose (Ctrl+Shift+Z)"),
+                ("mannequin/mirror", "Mirror", body, MIRROR_OP, "Mirror the pose, left for right"),
+            ] {
+                let bw = if text.chars().count() == 1 {
+                    cw
+                } else {
+                    kit::pill_width(f, text) - 8.0
+                };
+                let r = Rect::new(x, y, bw, ch);
+                f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.card, 0.92)).radius(r.h / 2.0));
+                let hit = kit::pill(f, id, r, text, Kind::Ghost, ok);
+                f.describe(id, krayumi_ui::a11y::Role::Button, says);
+                if hit && ok {
+                    acts.push(op.into());
+                }
+                x += bw + 4.0;
             }
             let y = view.bottom() - 8.0 - ch;
             if picked.is_some() {
@@ -444,6 +470,11 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     if spec != m.spec {
         m.spec = spec;
     }
+    // (a change is an undo step once the button's up: a drag is one step)
+    crate::shell::engine::mannequin::settle(m, p.down);
+    if p.pressed {
+        m.keys = rect.contains(p.x, p.y);
+    }
     m.tab = tab;
     m.picked = picked;
     s.actions.extend(acts.into_iter().map(Action::Other));
@@ -462,6 +493,9 @@ fn over_tools(f: &Frame) -> bool {
         "mannequin/zoom-out",
         "mannequin/fit",
         "mannequin/zoom-joint",
+        "mannequin/undo",
+        "mannequin/redo",
+        "mannequin/mirror",
     ]
     .iter()
     .filter_map(|id| f.rect_of(id))
@@ -658,8 +692,25 @@ fn pose_tab(
         Some(p) => {
             let jt = &rig.joints[p];
             let l = f.lay_out(jt.name, &Style::body(14.0, f.theme().ink).weight(800), None);
-            f.put_text(&l, r.x, y + 4.0);
-            y += 24.0;
+            f.put_text(&l, r.x, y + (30.0 - l.height) / 2.0);
+            // its own reset, and its arm or leg copied to the other side
+            let mut x = r.right();
+            let mut small = |f: &mut Frame, id: &str, text: &str| -> bool {
+                let bw = kit::pill_width(f, text) - 8.0;
+                x -= bw;
+                let hit = kit::pill(f, id, Rect::new(x, y, bw, 30.0), text, Kind::Ghost, true);
+                x -= 4.0;
+                hit
+            };
+            if let Some(name) = copy_side_name(spec.figure, p)
+                && small(f, "mannequin/copy-side", name)
+            {
+                acts.push(format!("{COPY_SIDE_OP}{p}"));
+            }
+            if small(f, "mannequin/reset-joint", "Reset") {
+                acts.push(format!("{RESET_JOINT_OP}{p}"));
+            }
+            y += 32.0;
             for (k, axis) in ["Bend", "Twist", "Side"].iter().enumerate() {
                 let lim = jt.limits[k];
                 if lim[0] == lim[1] || y + ROW > r.bottom() + 1.0 {

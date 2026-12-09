@@ -1032,6 +1032,23 @@ act Mannequin: guide
 wait 1400
 end
 
+demo mannequin-mirror
+canvas 300 260
+say Raise one arm
+act Mannequin: joint 6 0 0 120
+act Mannequin: guide
+wait 900
+say Copy to the other arm: both up
+act Mannequin: copy side 6
+act Mannequin: guide
+wait 900
+say Undo, then Mirror: the other arm instead
+act Mannequin: undo
+act Mannequin: mirror
+act Mannequin: guide
+wait 1400
+end
+
 demo mannequin-chibi
 canvas 300 260
 say A chibi: 2.5 heads tall, with a big head

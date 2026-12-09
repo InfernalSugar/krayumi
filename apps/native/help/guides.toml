@@ -452,3 +452,55 @@ keywords = [
   "full screen",
   "hands",
 ]
+
+[[feature]]
+id = "guides.pose-undo-mirror"
+title = "Pose undo, mirror and copy to the other side"
+area = "guides"
+summary = "The pose mannequin has its own Undo and Redo (Ctrl+Z, Ctrl+Shift+Z), Mirror to swap left for right, Copy to the other side for an arm or a leg, and Reset for one joint."
+where = [
+  "canvas:Pose mannequin…",
+  "window:Pose mannequin",
+]
+about = [
+  "One drag too far used to lose a pose. Now the mannequin keeps its own history: Undo and Redo at the picture's top left (or Ctrl+Z and Ctrl+Shift+Z) step back and forth through the pose. A whole drag, or a whole slider move, is one step. Turning the camera isn't a step, so undoing never swings the view about.",
+  "Ctrl+Z goes to the mannequin while the pose room is popped out, or when you last clicked on the mannequin's card. Click the canvas and Ctrl+Z undoes your drawing again.",
+  "Mirror swaps left for right: a figure leaning left with its right arm up leans right with its left arm up. The camera stays, so you see the other version of the same pose.",
+  "Click a joint on an arm or a leg and the Pose tab shows Copy to the right arm (or left leg…): the whole limb takes the same pose on the other side. Reset puts just that joint back as it starts.",
+]
+how = [
+  "Right-click the canvas › More › Pose mannequin….",
+  "Pose the figure. Undo (Ctrl+Z) steps back, Redo (Ctrl+Shift+Z or Ctrl+Y) forward.",
+  "Click Mirror at the picture's top left to swap left for right.",
+  "Click a joint on an arm, then Copy to the right arm (or left) in the Pose tab, to make both arms match.",
+  "Click Reset beside a joint's name to put just that joint back.",
+]
+uses = [
+  "Symmetric poses: pose one arm, copy it across.",
+  "Trying the other side: a character facing the other way in the next panel.",
+  "Experimenting freely, knowing Undo brings the last pose back.",
+]
+notes = [
+  "The hand figure has no other side, so Mirror and Copy are off for it.",
+  "The pose's history starts again when you open a guide layer's pose with Pose the mannequin….",
+]
+tips = [
+  "Mirror, then Place as guide on a new layer: two figures facing each other for a conversation scene.",
+]
+demo = "mannequin-mirror"
+practice = "Both sides."
+related = [
+  "guides.mannequin",
+  "guides.pose-room",
+]
+keywords = [
+  "undo",
+  "redo",
+  "mirror",
+  "flip",
+  "symmetry",
+  "copy",
+  "other side",
+  "mannequin",
+  "reset",
+]
