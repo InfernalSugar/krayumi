@@ -37,6 +37,54 @@ impl Default for View {
     }
 }
 
+/// A closer look on screen only (the pose room's zoom and pan): it changes the picture, not
+/// the pose or the guide. `pan` is in screen pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Close {
+    pub zoom: f32,
+    pub pan: [f32; 2],
+}
+
+impl Default for Close {
+    fn default() -> Self {
+        Close {
+            zoom: 1.0,
+            pan: [0.0, 0.0],
+        }
+    }
+}
+
+/// How close the pose room comes.
+pub const CLOSE_MIN: f32 = 0.5;
+pub const CLOSE_MAX: f32 = 16.0;
+
+impl Close {
+    /// Zoomed by `k` keeping the screen point `at` (offset from the picture's middle) where
+    /// it is.
+    pub fn zoomed(self, k: f32, at: [f32; 2]) -> Close {
+        let z = (self.zoom * k).clamp(CLOSE_MIN, CLOSE_MAX);
+        let r = z / self.zoom;
+        Close {
+            zoom: z,
+            pan: [
+                at[0] - (at[0] - self.pan[0]) * r,
+                at[1] - (at[1] - self.pan[1]) * r,
+            ],
+        }
+    }
+
+    /// Zoomed to `zoom` with the screen point `at` (offset from the middle) brought to the
+    /// middle.
+    pub fn onto(self, zoom: f32, at: [f32; 2]) -> Close {
+        // (zoomed about `at`, which stays put; then moved to the middle)
+        let c = self.zoomed(zoom / self.zoom, at);
+        Close {
+            zoom: c.zoom,
+            pan: [c.pan[0] - at[0], c.pan[1] - at[1]],
+        }
+    }
+}
+
 /// The lenses offered.
 pub const LENSES: [f32; 6] = [18.0, 24.0, 35.0, 50.0, 85.0, 135.0];
 
@@ -217,7 +265,7 @@ pub fn camera(rig: &Rig, posed: &[(M3, V3)], view: &View, w: u32, h: u32) -> Cam
 
 /// The camera fitted to the figure as it shows: its outline filling most of the picture,
 /// in the middle, times the view's zoom (fitting on the picture changes no perspective).
-fn fitted(mut cam: Camera, tris: &[Tri], zoom: f32) -> Camera {
+fn fitted(mut cam: Camera, tris: &[Tri], zoom: f32, close: Close) -> Camera {
     let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
     for t in tris {
         for p in t.p {
@@ -232,19 +280,36 @@ fn fitted(mut cam: Camera, tris: &[Tri], zoom: f32) -> Camera {
     }
     let k = (0.9 * cam.w / (x1 - x0)).min(0.9 * cam.h / (y1 - y0)) * zoom.clamp(0.2, 5.0);
     let (mx, my) = ((x0 + x1) / 2.0 - cam.w / 2.0, (y0 + y1) / 2.0 - cam.h / 2.0);
-    cam.scale *= k;
-    cam.ox = -mx * k;
-    cam.oy = -my * k;
+    let c = close.zoom.clamp(CLOSE_MIN, CLOSE_MAX);
+    cam.scale *= k * c;
+    cam.ox = -mx * k * c + close.pan[0];
+    cam.oy = -my * k * c + close.pan[1];
     cam
 }
 
 /// The figure posed as `pose`, seen as `view`, `w`×`h`, in `look`'s colours.
 pub fn draw(rig: &Rig, pose: &[V3], view: &View, w: u32, h: u32, look: &Look) -> Drawn {
+    draw_close(rig, pose, view, w, h, look, Close::default(), false)
+}
+
+/// [`draw`], seen closer on screen (`close`); `fast`: rougher edges, for while a drag is
+/// under way.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_close(
+    rig: &Rig,
+    pose: &[V3],
+    view: &View,
+    w: u32,
+    h: u32,
+    look: &Look,
+    close: Close,
+    fast: bool,
+) -> Drawn {
     let posed = rig.pose(pose);
     let tris = triangles(rig, &posed);
-    let cam = fitted(camera(rig, &posed, view, w, h), &tris, view.zoom);
-    // drawn larger and shrunk: smooth edges (not for very large pictures)
-    let ss: u32 = if w.max(h) <= 2048 { 2 } else { 1 };
+    let cam = fitted(camera(rig, &posed, view, w, h), &tris, view.zoom, close);
+    // drawn larger and shrunk: smooth edges (not for very large pictures, nor while dragging)
+    let ss: u32 = if !fast && w.max(h) <= 2048 { 2 } else { 1 };
     let (bw, bh) = (w * ss, h * ss);
     let big = Camera {
         scale: cam.scale * ss as f32,

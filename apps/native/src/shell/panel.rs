@@ -5252,7 +5252,7 @@ mod tests {
             }
             h.s.mannequin.tab = 0;
             let [vx, vy, ..] = h.s.mannequin.area;
-            let d = h.s.mannequin.shown.as_ref().unwrap().3.clone();
+            let d = h.s.mannequin.shown.as_ref().unwrap().drawn.clone();
             let &(_, wx, wy) = d.joints.iter().find(|(j, ..)| *j == body::L_WRIST).unwrap();
             let before = h.s.mannequin.spec.pose[body::L_ELBOW];
             let steps = [
@@ -5278,6 +5278,63 @@ mod tests {
             );
             assert_eq!(h.s.mannequin.picked, Some(body::L_ELBOW));
             h.save("mannequin-pulled");
+            // popped out: the pose room fills the window, its buttons on screen
+            let mm = |h: &mut Harness| {
+                let s = &mut h.s;
+                h.ui.pass(&mut h.r, W, H, |f| {
+                    crate::shell::mannequin_ui::build(f, Rect::new(0.0, 0.0, W, H), s)
+                });
+            };
+            let click = |h: &mut Harness, id: &str| {
+                let r = h.ui.rect_of(id).unwrap_or_else(|| panic!("{id}"));
+                h.ui.pointer_moved(r.x + r.w / 2.0, r.y + r.h / 2.0);
+                h.ui.pointer_button(true);
+                mm(h);
+                h.ui.pointer_button(false);
+                mm(h);
+            };
+            click(&mut h, "mannequin/pop");
+            assert!(h.s.mannequin.popped);
+            mm(&mut h);
+            let [_, _, vw, vh] = h.s.mannequin.area;
+            assert!(vw > W * 0.55 && vh > H * 0.75, "a big picture: {vw}×{vh}");
+            for id in ["mannequin/guide", "mannequin/done", "mannequin/gesture-120"] {
+                let r = h.ui.rect_of(id).unwrap_or_else(|| panic!("{id}"));
+                assert!(r.bottom() <= H && r.right() <= W, "{id} {r:?}");
+            }
+            h.save("mannequin-popped");
+            // zoom onto the picked joint: closer, and the joint in the middle
+            click(&mut h, "mannequin/zoom-joint");
+            mm(&mut h);
+            assert!(h.s.mannequin.close.zoom >= 4.0);
+            let d = h.s.mannequin.shown.as_ref().unwrap().drawn.clone();
+            let &(_, jx, jy) = d.joints.iter().find(|(j, ..)| *j == body::L_WRIST).unwrap();
+            let [_, _, vw, vh] = h.s.mannequin.area;
+            assert!(
+                (jx - vw / 2.0).abs() < 4.0 && (jy - vh / 2.0).abs() < 4.0,
+                "the elbow's handle is in the middle: {jx},{jy}"
+            );
+            let pose = h.s.mannequin.spec.clone();
+            h.save("mannequin-popped-close");
+            // scrolling zooms the view only, never the pose or the guide's size
+            h.ui.pointer_moved(200.0, 300.0);
+            h.ui.scrolled(-200.0);
+            mm(&mut h);
+            assert_eq!(h.s.mannequin.spec, pose);
+            click(&mut h, "mannequin/fit");
+            assert_eq!(h.s.mannequin.close, Default::default());
+            // Escape pops back in (the first one closes a menu an earlier window left open)
+            for _ in 0..2 {
+                h.ui.key(krayumi_ui::ui::Key {
+                    name: "Escape".into(),
+                    text: None,
+                    ctrl: false,
+                    shift: false,
+                    alt: false,
+                });
+                mm(&mut h);
+            }
+            assert!(!h.s.mannequin.popped);
             h.s.mannequin.open = false;
         }
         // the 3D view: empty, then a cube with a checked picture on it

@@ -1015,6 +1015,23 @@ stroke 700 162,135 162,185 161,238
 wait 1400
 end
 
+demo mannequin-pose-room
+canvas 300 260
+say Pop out the mannequin to pose it up close
+act Mannequin: guide
+wait 900
+say Closer on the arm: bend the elbow a little at a time
+act Mannequin: joint 7 40 0 0
+act Mannequin: guide
+wait 700
+act Mannequin: joint 7 80 0 0
+act Mannequin: guide
+wait 700
+act Mannequin: joint 7 115 0 0
+act Mannequin: guide
+wait 1400
+end
+
 demo mannequin-chibi
 canvas 300 260
 say A chibi: 2.5 heads tall, with a big head

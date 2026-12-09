@@ -17,11 +17,12 @@ use krayumi_ui::text::Style;
 use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
+use crate::shell::engine::mannequin::render::Close;
 use crate::shell::engine::mannequin::render::LENSES;
 use crate::shell::engine::mannequin::rig::{self, Figure, V3};
 use crate::shell::engine::mannequin::{
     ANGLES, FORGET_OP, GESTURE_OP, GESTURE_STOP, GESTURE_TIMES, GUIDE_OP, LOAD_OP, REFERENCE_OP,
-    SAVE_OP, Spec, mine, random_spec,
+    SAVE_OP, Shown, Spec, mine, random_spec,
 };
 use crate::shell::kit;
 use crate::state::{Action, State};
@@ -36,29 +37,60 @@ const ROW: f32 = 36.0;
 /// How near a joint's handle a press picks it (px).
 const NEAR: f32 = 14.0;
 
-pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
-    if !s.mannequin.open || s.home.shown {
-        return;
+/// The tabs, their rows, the buttons and the gesture row, top to bottom: their height less
+/// the tab's rows.
+const BELOW_ROWS: f32 = 48.0 + 8.0 + 48.0 + 40.0;
+
+/// Where things go: the card (or the pose room), the picture, and the tabs and buttons.
+fn layout(f: &Frame, card: Rect, popped: bool) -> (Rect, Rect, Rect) {
+    if popped {
+        // the pose room: the whole window, the picture large, the tabs at the side
+        let rect = f.window().inset(12.0);
+        let inner = rect.inset(PAD);
+        let side_w = (inner.w * 0.3).clamp(380.0, 460.0);
+        let top = inner.y + 44.0;
+        let view = Rect::new(inner.x, top, inner.w - side_w - PAD, inner.bottom() - top);
+        let side = Rect::new(view.right() + PAD, top, side_w, inner.bottom() - top);
+        return (rect, view, side);
     }
     let w = (card.w * 0.42).clamp(360.0, 520.0);
     let h = (card.h - 32.0).clamp(520.0, 860.0);
     let rect = Rect::new(card.right() - w - 16.0, card.y + 16.0, w, h);
-    // below the picture: the tabs (40), a tab's rows, the buttons (2 × 44)
-    let below = 40.0 + TAB_H + 2.0 * 44.0 + 4.0 * 8.0;
-    let view_h = (h - PAD * 2.0 - 44.0 - below).clamp(160.0, 520.0);
+    let below = TAB_H + BELOW_ROWS;
     let inner = rect.inset(PAD);
+    let view_h = (h - PAD * 2.0 - 44.0 - below - 16.0).clamp(160.0, 520.0);
     let view = Rect::new(inner.x, inner.y + 44.0, inner.w, view_h);
+    let side = Rect::new(inner.x, view.bottom() + 8.0, inner.w, below);
+    (rect, view, side)
+}
+
+pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
+    if !s.mannequin.open || s.home.shown {
+        return;
+    }
+    let popped = s.mannequin.popped;
+    let (rect, view, side) = layout(f, card, popped);
+    let inner = rect.inset(PAD);
     let (vw, vh) = (view.w.max(1.0) as u32, view.h.max(1.0) as u32);
     s.mannequin.area = [view.x, view.y, view.w, view.h];
-    // the picture, drawn again when the figure or its size changed
+    // the picture, drawn again when the figure, its size or the closer look changed (rougher
+    // while a drag is under way, sharp again after)
     let m = &mut s.mannequin;
-    let stale =
-        !matches!(&m.shown, Some((sp, ww, hh, _)) if *sp == m.spec && (*ww, *hh) == (vw, vh));
+    let fast = m.drag.is_some() || m.panning.is_some();
+    let stale = !matches!(&m.shown, Some(sh) if sh.spec == m.spec && (sh.w, sh.h) == (vw, vh)
+        && sh.close == m.close && sh.fast == fast);
     if stale {
-        let d = m.spec.draw(vw, vh, false);
-        m.shown = Some((m.spec.clone(), vw, vh, Arc::new(d)));
+        let d = m.spec.draw_close(vw, vh, m.close, fast);
+        m.shown = Some(Shown {
+            spec: m.spec.clone(),
+            w: vw,
+            h: vh,
+            close: m.close,
+            fast,
+            drawn: Arc::new(d),
+        });
     }
-    let drawn = m.shown.as_ref().map(|(.., d)| d.clone());
+    let drawn = m.shown.as_ref().map(|sh| sh.drawn.clone());
     let rig = m.spec.rig();
     let mut acts: Vec<String> = Vec::new();
     let mut close = false;
@@ -72,6 +104,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let guide = m.guide;
     let mine_list: Vec<String> = mine(m).iter().map(|(n, _)| n.clone()).collect();
     let free_name = crate::shell::engine::mannequin::free_name(mine(m));
+    let closer = m.close;
+    let (mut toggle_pop, mut zoom_by, mut fit, mut onto_joint) = (false, None, false, false);
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);
@@ -98,13 +132,28 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             None,
         );
         f.put_text(&l, inner.x, inner.y + (36.0 - l.height) / 2.0);
-        let note = "Drag a joint to pose · drag elsewhere to turn";
-        let n = f.lay_out(note, &Style::body(12.0, kit::subtle()), None);
-        f.put_text(
-            &n,
-            inner.right() - n.width,
-            inner.y + (36.0 - n.height) / 2.0,
-        );
+        // pop out to the pose room, or back in
+        let pop = if popped { "Pop in" } else { "Pop out" };
+        let pw = kit::pill_width(f, pop);
+        if kit::pill(
+            f,
+            "mannequin/pop",
+            Rect::new(inner.right() - pw, inner.y, pw, 36.0),
+            pop,
+            Kind::Secondary,
+            true,
+        ) {
+            toggle_pop = true;
+        }
+        if popped {
+            let note = "Drag a joint to pose · drag elsewhere to turn · Shift+drag to move · scroll to zoom";
+            let n = f.lay_out(note, &Style::body(12.0, kit::subtle()), None);
+            f.put_text(
+                &n,
+                inner.right() - pw - 16.0 - n.width,
+                inner.y + (36.0 - n.height) / 2.0,
+            );
+        }
         // the figure and its joints
         f.put(Quad::rect(view.x, view.y, view.w, view.h, alpha(t.ink, 0.05)).radius(14.0));
         if let Some(d) = &drawn {
@@ -116,6 +165,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 Rect::new(view.x, view.y, d.w as f32, d.h as f32),
             );
             for &(j, x, y) in &d.joints {
+                if x < 0.0 || y < 0.0 || x > view.w || y > view.h {
+                    continue;
+                }
                 let p = rig.joints[j].parent;
                 let lit = p.is_some() && p == picked;
                 let r = if lit { 7.0 } else { 5.0 };
@@ -127,7 +179,53 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 );
             }
         }
-        let mut y = view.bottom() + 8.0;
+        // the closer look: in, out and fit down the right edge (clear of the figure in the
+        // middle), onto the picked joint and how close at the bottom
+        {
+            let chip = |f: &mut Frame, id: &str, text: &str, r: Rect| -> bool {
+                // (on a chip of their own: readable over the figure)
+                f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.card, 0.92)).radius(r.h / 2.0));
+                kit::pill(f, id, r, text, Kind::Ghost, true)
+            };
+            let (cw, ch) = (44.0, 32.0);
+            let x = view.right() - 8.0 - cw;
+            let mut y = view.y + 8.0;
+            for (id, text, k, says) in [
+                ("mannequin/zoom-in", "+", Some(1.5), "Zoom in"),
+                ("mannequin/zoom-out", "−", Some(1.0 / 1.5), "Zoom out"),
+                ("mannequin/fit", "Fit", None, "Fit the figure"),
+            ] {
+                let hit = chip(f, id, text, Rect::new(x, y, cw, ch));
+                f.describe(id, krayumi_ui::a11y::Role::Button, says);
+                if hit {
+                    match k {
+                        Some(k) => zoom_by = Some(k),
+                        None => fit = true,
+                    }
+                }
+                y += ch + 4.0;
+            }
+            let y = view.bottom() - 8.0 - ch;
+            if picked.is_some() {
+                let text = "Zoom to joint";
+                let bw = kit::pill_width(f, text) - 8.0;
+                if chip(
+                    f,
+                    "mannequin/zoom-joint",
+                    text,
+                    Rect::new(view.right() - 8.0 - bw, y, bw, ch),
+                ) {
+                    onto_joint = true;
+                }
+            }
+            if (closer.zoom - 1.0).abs() > 0.01 {
+                let z = format!("{}%", (closer.zoom * 100.0).round());
+                let l = f.lay_out(&z, &Style::body(12.0, kit::subtle()).weight(600), None);
+                f.put_text(&l, view.x + 12.0, y + (ch - l.height) / 2.0);
+            }
+        }
+        let mut y = side.y;
+        let inner = Rect::new(side.x, side.y, side.w, side.h);
         // the tabs
         kit::choices(
             f,
@@ -137,7 +235,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             &mut tab,
         );
         y += 48.0;
-        let rows = Rect::new(inner.x, y, inner.w, TAB_H);
+        let rows = Rect::new(inner.x, y, inner.w, side.h - BELOW_ROWS);
         match tab {
             0 => pose_tab(
                 f,
@@ -241,25 +339,50 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             }
         }
     });
-    // posing and turning: a drag on the picture
+    // posing, turning and moving: a drag on the picture; scrolling comes closer
     let p = f.pointer();
+    let held = f.mods();
+    // (Escape pops back in; the card has no text fields, so an Escape that only took the
+    // keyboard from one of its buttons counts too)
+    if popped && (f.take_plain_key("Escape") || f.escaped()) {
+        toggle_pop = true;
+    }
     let m = &mut s.mannequin;
+    let mid = [view.x + view.w / 2.0, view.y + view.h / 2.0];
+    let mut again = false;
     if let Some(d) = &drawn {
-        if p.pressed && view.contains(p.x, p.y) {
+        if p.pressed && view.contains(p.x, p.y) && !over_tools(f) {
             let (lx, ly) = (p.x - view.x, p.y - view.y);
-            let near = d
-                .joints
-                .iter()
-                .filter(|(j, ..)| rig.joints[*j].parent.is_some_and(|q| rig.movable(q)))
-                .map(|&(j, x, y)| (j, (x - lx).hypot(y - ly)))
-                .filter(|(_, dist)| *dist <= NEAR)
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(j, _)| j);
+            let near = (!held.shift)
+                .then(|| {
+                    d.joints
+                        .iter()
+                        .filter(|(j, ..)| rig.joints[*j].parent.is_some_and(|q| rig.movable(q)))
+                        .map(|&(j, x, y)| (j, (x - lx).hypot(y - ly)))
+                        .filter(|(_, dist)| *dist <= NEAR)
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                        .map(|(j, _)| j)
+                })
+                .flatten();
             if let Some(j) = near {
                 picked = rig.joints[j].parent;
                 tab = 0;
             }
-            m.drag = Some((near, p.x, p.y));
+            if held.shift {
+                m.panning = Some((p.x, p.y));
+            } else {
+                m.drag = Some((near, p.x, p.y));
+            }
+        }
+        if let Some((lx, ly)) = m.panning {
+            if p.down {
+                m.close.pan[0] += p.x - lx;
+                m.close.pan[1] += p.y - ly;
+                m.panning = Some((p.x, p.y));
+            } else {
+                m.panning = None;
+                again = true;
+            }
         }
         if let Some((pulled, lx, ly)) = m.drag {
             if p.down {
@@ -279,12 +402,43 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 }
                 m.drag = Some((pulled, p.x, p.y));
             } else {
+                if pulled.is_some() && popped && m.close.zoom >= 2.0 {
+                    m.close_posed += 1;
+                }
                 m.drag = None;
+                again = true;
             }
         }
         if p.scroll != 0.0 && view.contains(p.x, p.y) {
-            spec.view.zoom = (spec.view.zoom * (-p.scroll * 0.002).exp()).clamp(0.3, 4.0);
+            let at = [p.x - mid[0], p.y - mid[1]];
+            m.close = m.close.zoomed((-p.scroll * 0.002).exp(), at);
         }
+        if let Some(k) = zoom_by {
+            m.close = m.close.zoomed(k, [0.0, 0.0]);
+        }
+        if onto_joint
+            && let Some(pk) = picked
+            && let Some(&(_, x, y)) = d
+                .joints
+                .iter()
+                .find(|(j, ..)| rig.joints[*j].parent == Some(pk))
+        {
+            // (the picked joint's handle: the end of its bone)
+            let z = m.close.zoom.max(4.0);
+            m.close = m.close.onto(z, [x - view.w / 2.0, y - view.h / 2.0]);
+        }
+    }
+    if fit {
+        m.close = Close::default();
+    }
+    if toggle_pop {
+        m.popped = !m.popped;
+        m.drag = None;
+        m.panning = None;
+    }
+    if again {
+        // (sharp again after a drag)
+        f.again_at(std::time::Instant::now());
     }
     let spec = spec.fixed();
     if spec != m.spec {
@@ -296,7 +450,22 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     if close {
         s.mannequin.open = false;
         s.mannequin.drag = None;
+        s.mannequin.panning = None;
     }
+}
+
+/// Whether the pointer is on the picture's zoom buttons (a press there isn't a drag).
+fn over_tools(f: &Frame) -> bool {
+    let p = f.pointer();
+    [
+        "mannequin/zoom-in",
+        "mannequin/zoom-out",
+        "mannequin/fit",
+        "mannequin/zoom-joint",
+    ]
+    .iter()
+    .filter_map(|id| f.rect_of(id))
+    .any(|r| r.contains(p.x, p.y))
 }
 
 /// "30 s", "1 min", "2 min".
@@ -700,6 +869,23 @@ fn camera_tab(f: &mut Frame, r: Rect, spec: &mut Spec) {
         v.lens = LENSES[i];
     }
     y += ROW;
+    // how big the figure is on the guide and the reference (scrolling only comes closer on
+    // screen)
+    if y + ROW <= r.bottom() + 1.0 {
+        let mut size = (v.zoom * 100.0).round();
+        slide(
+            f,
+            "mannequin/size",
+            "Size on canvas",
+            Rect::new(r.x, y, r.w, ROW),
+            &mut size,
+            30.0,
+            300.0,
+            &|v: f32| format!("{v}%"),
+        );
+        v.zoom = size / 100.0;
+        y += ROW;
+    }
     if y + ROW <= r.bottom() + 1.0 {
         let mut light = (v.light + 180.0).rem_euclid(360.0) - 180.0;
         slide(

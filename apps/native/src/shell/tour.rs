@@ -109,6 +109,8 @@ pub enum Wait {
     Toned,
     /// a pose guide placed, and drawn on
     Posed,
+    /// a joint posed in the pose room, close up, and a guide placed
+    PoseRoom,
     /// a chibi (under 4 heads tall) placed as a guide and drawn over
     Chibi,
     /// pixel art on, and something drawn with it
@@ -1269,6 +1271,13 @@ fn practice_drawing() -> Vec<Step> {
             Wait::Posed,
             "guides.mannequin",
             "Right-click the canvas › More › Pose mannequin….",
+        ),
+        task(
+            "Pose up close",
+            "Pop out Pose mannequin, zoom in on a hand or the head (Zoom to joint, or scroll), drag a joint there, then Place as guide and draw over it on a new layer.",
+            Wait::PoseRoom,
+            "guides.pose-room",
+            "Right-click the canvas › More › Pose mannequin… › Pop out.",
         ),
         task(
             "A chibi",
@@ -2564,6 +2573,11 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Contrast => s.settings.high_contrast && s.keyboard_used,
         Wait::Toned => s.layers.iter().any(|l| l.toned) && s.tooling.history_done > was.drawn,
         Wait::Posed => !s.mannequin.guides.is_empty() && s.tooling.history_done > was.drawn + 1,
+        Wait::PoseRoom => {
+            s.mannequin.close_posed > 0
+                && !s.mannequin.guides.is_empty()
+                && s.tooling.history_done > was.drawn + 1
+        }
         Wait::Chibi => {
             s.mannequin
                 .guides
