@@ -2494,6 +2494,7 @@ impl Painter {
     /// The layers `ids` merged into the lowest of them, in their order (those between them
     /// stay as they are, above): one undo step. Returns the merged layer's id (0: couldn't).
     pub fn merge_layers(&mut self, ids: &[u32]) -> u32 {
+        let _probe = krayumi_probe::span("painter.merge_layers");
         let mut at: Vec<(usize, u32)> = ids
             .iter()
             .filter_map(|&id| self.index_of(id).map(|i| (i, id)))
@@ -2543,6 +2544,7 @@ impl Painter {
     /// Every layer flattened into one: the hidden ones let go of, groups merged, then each
     /// layer merged down into the bottom one. One undo step. Returns the layer's id.
     pub fn flatten(&mut self) -> u32 {
+        let _probe = krayumi_probe::span("painter.flatten");
         if !self.idle() || self.layers.is_empty() {
             return 0;
         }
@@ -3096,6 +3098,7 @@ impl Painter {
 
     /// Merge a layer into the one below it (using its opacity and blend mode).
     pub fn merge_down(&mut self, id: u32) -> bool {
+        let _probe = krayumi_probe::span("painter.merge_down");
         if self.stroking.is_some() {
             return false;
         }
@@ -3192,6 +3195,7 @@ impl Painter {
     /// Start a stroke on the active layer. Returns false (and paints nothing)
     /// if that layer is locked or hidden.
     pub fn begin_stroke(&mut self) -> bool {
+        let _probe = krayumi_probe::span("painter.begin_stroke");
         if self.transform.is_some() || self.adjusting.is_some() {
             return false;
         }
@@ -3333,6 +3337,7 @@ impl Painter {
         ytilt: f32,
         dtime: f64,
     ) {
+        let _probe = krayumi_probe::span("painter.stroke_to");
         if self.stroking.is_none() && !self.begin_stroke() {
             return;
         }
@@ -3532,6 +3537,7 @@ impl Painter {
 
     /// Finish the stroke (flushes slow-tracking lag) and record it for undo.
     pub fn end_stroke(&mut self, brush: &Brush) {
+        let _probe = krayumi_probe::span("painter.end_stroke");
         self.end_stroke_gpu(brush, |_, _| None);
     }
 
@@ -3544,6 +3550,7 @@ impl Painter {
         brush: &Brush,
         read: impl FnOnce(gpu_dabs::GpuDabs, Vec<TileKey>) -> Option<GpuTiles>,
     ) {
+        let _probe = krayumi_probe::span("painter.end_stroke_gpu");
         let Some(id) = self.stroking.take() else {
             return;
         };
@@ -5946,6 +5953,7 @@ impl Painter {
     /// from its hints whenever they change: undoing a hint makes them again). False if
     /// the layer isn't there, is locked, the picture is the wrong size, or nothing changed.
     pub fn replace_layer_rgba(&mut self, id: u32, rgba: &[u8], undo: bool) -> bool {
+        let _probe = krayumi_probe::span("painter.replace_layer_rgba");
         if !self.idle() {
             return false;
         }
@@ -7239,6 +7247,7 @@ impl Painter {
     }
 
     pub fn undo(&mut self) -> bool {
+        let _probe = krayumi_probe::span("painter.undo");
         self.dropped = None;
         self.adjust_cancel();
         if self.line_redraw.is_some() || self.line_pending.is_some() {

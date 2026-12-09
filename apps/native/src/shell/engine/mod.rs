@@ -883,6 +883,54 @@ impl Engine {
     /// A pointer on the canvas (pen or mouse, pressed). The Brush and the Eraser paint;
     /// the other tools are [`tools`]'.
     pub fn pointer(&mut self, s: &mut State, phase: Phase, p: Sample) {
+        // (local builds with devtools: a drawing tool's stroke, point by point, and what each
+        // point cost; any press timed)
+        if krayumi_probe::active() {
+            let drawing = Engine::paints(s);
+            if drawing && phase == Phase::Down {
+                let (w, h) = (self.painter.width(), self.painter.height());
+                krayumi_probe::stroke_begin(|| krayumi_probe::Recorded {
+                    brush: s.paint_brush().to_string(),
+                    tool: format!("{:?}", s.tool),
+                    size: s.brush_scale,
+                    opacity: s.colour[3],
+                    canvas: (w, h),
+                    colour: [s.colour[0], s.colour[1], s.colour[2]],
+                    line_layer: {
+                        let a = self.painter.active_layer();
+                        self.painter
+                            .layers()
+                            .iter()
+                            .any(|l| l.id == a && l.props.lines)
+                    },
+                    shape_hold_ms: s.settings.shape_hold_ms,
+                    points: Vec::new(),
+                });
+            }
+            if drawing {
+                krayumi_probe::stroke_point([p.x, p.y, p.pressure, p.tilt.0, p.tilt.1], p.ms);
+            }
+            let t = std::time::Instant::now();
+            {
+                let _probe = krayumi_probe::span(match phase {
+                    Phase::Down => "engine.pointer.down",
+                    Phase::Move => "engine.pointer.move",
+                    Phase::Up => "engine.pointer.up",
+                });
+                self.pointer_inner(s, phase, p);
+            }
+            if drawing {
+                krayumi_probe::stroke_point_took(t.elapsed().as_nanos() as u64);
+            }
+            if phase == Phase::Up {
+                krayumi_probe::stroke_end();
+            }
+            return;
+        }
+        self.pointer_inner(s, phase, p);
+    }
+
+    fn pointer_inner(&mut self, s: &mut State, phase: Phase, p: Sample) {
         self.frames.gpu.input_at = Some(std::time::Instant::now());
         // (the pen's twist, for the points it paints)
         self.twist_now = s.tooling.twist;
@@ -1081,6 +1129,12 @@ impl Engine {
     /// Carries out what the interface asked for. Returns whether the picture may have
     /// changed (the shell then shows it).
     pub fn apply(&mut self, s: &mut State, a: &Action) -> bool {
+        krayumi_probe::event("action", || format!("{a:?}"));
+        let _probe = krayumi_probe::span("engine.action");
+        self.apply_inner(s, a)
+    }
+
+    fn apply_inner(&mut self, s: &mut State, a: &Action) -> bool {
         crate::shell::tour::note_action(s, a);
         // going from frame to frame needs nothing of the painter; anything else is done on
         // the drawings it shows (the GPU may have shown the frame alone)
@@ -1255,6 +1309,7 @@ impl Engine {
     /// Once a loop, before drawing: playback and anything else that moves with time.
     /// Returns whether the picture changed.
     pub fn tick(&mut self, s: &mut State, now: std::time::Instant) -> bool {
+        let _probe = krayumi_probe::span("engine.tick");
         // the Brush, the Eraser and Smudge each with its own brush and size
         s.sync_tool_brush();
         // (the interface shows the project's colour depth: opened, new or changed)
@@ -1278,13 +1333,17 @@ impl Engine {
         s.tooling.history = done.into_iter().chain(undone).map(name).collect();
         // the reference's "Show drawing": the drawing over the picture, when it changed
         if !self.is_stroking() {
-            crate::shell::refs::mirror_tick(self, s);
-            paint3d::tick(self, s);
-            frames::split_frame_tick(self, s);
-            mannequin::tick(self, s, now);
+            krayumi_probe::measure("tick.refs.mirror_tick", || {
+                crate::shell::refs::mirror_tick(self, s)
+            });
+            krayumi_probe::measure("tick.paint3d.tick", || paint3d::tick(self, s));
+            krayumi_probe::measure("tick.frames.split_frame_tick", || {
+                frames::split_frame_tick(self, s)
+            });
+            krayumi_probe::measure("tick.mannequin.tick", || mannequin::tick(self, s, now));
         } else {
             // (the 3D view shows the stroke as it's painted)
-            paint3d::tick_live(self, s);
+            krayumi_probe::measure("tick.paint3d.tick_live", || paint3d::tick_live(self, s));
         }
         // Edit Shape with a slow brush: the handle's latest place, drawn once it's time
         let reshaped = tools::lines_tool::reshape_catch_up(self) | self.held_catch_up();
@@ -1314,71 +1373,88 @@ impl Engine {
         // stay editable)
         let t = self.painter.take_tainted();
         if !t.is_empty() {
-            tools::lines_tool::bake_tainted(self, &t);
+            krayumi_probe::measure("tick.tools.lines_tool.bake_tainted", || {
+                tools::lines_tool::bake_tainted(self, &t)
+            });
         }
         // (changes the interface made in its last pass are steps before anything from the
         // session comes in)
         // (thick paint's helpers follow their layer's timeline, in the same step)
-        let followed = impasto::follow(self, s);
+        let followed = krayumi_probe::measure("tick.impasto.follow", || impasto::follow(self, s));
         if followed {
             frames::show(self, s);
         }
         // (a numbered palette's colour changed: every pixel of it)
-        pixel_art::tick(self, s);
+        krayumi_probe::measure("tick.pixel_art.tick", || pixel_art::tick(self, s));
         // (a selection a tool made, let go of: its step)
         self.painter.note_selection();
-        frames::history::record(self, s, false);
+        krayumi_probe::measure("tick.frames.history.record", || {
+            frames::history::record(self, s, false)
+        });
         // the History panel's Strokes tab
-        past::publish(self, s);
+        krayumi_probe::measure("tick.past.publish", || past::publish(self, s));
         // the project's branches, as File › Versions… lists them
-        branches::publish(self, s);
+        krayumi_probe::measure("tick.branches.publish", || branches::publish(self, s));
         // Check my drawing: the AI's answer
-        let checked = check::tick(self, s);
+        let checked = krayumi_probe::measure("tick.check.tick", || check::tick(self, s));
         // (first: layers and drawings from the session join before the frames part syncs)
-        let t = together::tick(self, s, now);
-        let f = files::tick(self, s, now);
-        let x = export::tick(self, s, now);
-        let p = frames::tick(self, s, now);
+        let t = krayumi_probe::measure("tick.together.tick", || together::tick(self, s, now));
+        let f = krayumi_probe::measure("tick.files.tick", || files::tick(self, s, now));
+        let x = krayumi_probe::measure("tick.export.tick", || export::tick(self, s, now));
+        let p = krayumi_probe::measure("tick.frames.tick", || frames::tick(self, s, now));
         // a snapped stroke kept as drawn: its shape now, a step after the stroke's (and after
         // the timeline's note of a frame it began, which joins the stroke's)
         let shaped = self.shape_due.is_some() && {
-            frames::history::record(self, s, false);
+            krayumi_probe::measure("tick.frames.history.record", || {
+                frames::history::record(self, s, false)
+            });
             self.shape_now_due()
         };
         // (each layer as its keys say on the frame on show)
         motion::show(self, s);
-        let a = adjust::tick(self, s)
-            | lipsync::tick(self, s)
-            | replay::tick(self, s)
-            | bones::tick(self, s)
-            | beats::tick(self, s)
-            | import::tick(self, s)
-            | film::tick(self, s)
-            | crate::shell::player_ui::tick(self, s);
-        tools::keep_fill(self, s);
-        let held = tools::liquify_hold(self, s, now);
-        let coloured = colorize::tick(self, s, now);
-        timelapse::tick(self, s);
-        tools::lines_tool::tick(self, s);
-        layer_style_tick(self, s);
-        fill::tick(self, s);
-        tools::refine_tick(self, s);
-        sel_stroke::tick(self, s);
-        shapes::tick(self, s);
-        let linked = link::tick(self, s, now);
+        let a = krayumi_probe::measure("tick.adjust.tick", || adjust::tick(self, s))
+            | krayumi_probe::measure("tick.lipsync.tick", || lipsync::tick(self, s))
+            | krayumi_probe::measure("tick.replay.tick", || replay::tick(self, s))
+            | krayumi_probe::measure("tick.bones.tick", || bones::tick(self, s))
+            | krayumi_probe::measure("tick.beats.tick", || beats::tick(self, s))
+            | krayumi_probe::measure("tick.import.tick", || import::tick(self, s))
+            | krayumi_probe::measure("tick.film.tick", || film::tick(self, s))
+            | krayumi_probe::measure("tick.player_ui.tick", || {
+                crate::shell::player_ui::tick(self, s)
+            });
+        krayumi_probe::measure("tick.tools.keep_fill", || tools::keep_fill(self, s));
+        let held = krayumi_probe::measure("tick.tools.liquify_hold", || {
+            tools::liquify_hold(self, s, now)
+        });
+        let coloured =
+            krayumi_probe::measure("tick.colorize.tick", || colorize::tick(self, s, now));
+        krayumi_probe::measure("tick.timelapse.tick", || timelapse::tick(self, s));
+        krayumi_probe::measure("tick.tools.lines_tool.tick", || {
+            tools::lines_tool::tick(self, s)
+        });
+        krayumi_probe::measure("tick.layer_style_tick", || layer_style_tick(self, s));
+        krayumi_probe::measure("tick.fill.tick", || fill::tick(self, s));
+        krayumi_probe::measure("tick.tools.refine_tick", || tools::refine_tick(self, s));
+        krayumi_probe::measure("tick.sel_stroke.tick", || sel_stroke::tick(self, s));
+        krayumi_probe::measure("tick.shapes.tick", || shapes::tick(self, s));
+        let linked = krayumi_probe::measure("tick.link.tick", || link::tick(self, s, now));
         if let Some(c) = self.painted_colour.take() {
             remember_colour(s, c);
         }
         screen_picked(s);
-        let carrying = tools::colour::carry_tick(self, s);
+        let carrying = krayumi_probe::measure("tick.tools.colour.carry_tick", || {
+            tools::colour::carry_tick(self, s)
+        });
         // a colour drop's Spread slider goes after a while
         if s.tooling.dropped.is_some_and(|d| now >= d.until) {
             s.tooling.dropped = None;
         }
         // (after playback's: it follows the clock playback has just set)
-        let n = sound::tick(self, s, now);
+        let n = krayumi_probe::measure("tick.sound.tick", || sound::tick(self, s, now));
         // (changes the interface made itself: a static layer, a clip moved or muted)
-        frames::history::record(self, s, false);
+        krayumi_probe::measure("tick.frames.history.record", || {
+            frames::history::record(self, s, false)
+        });
         p | f
             | x
             | n
@@ -1560,6 +1636,7 @@ impl Engine {
     }
 
     pub fn down(&mut self, s: &State, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) {
+        let _probe = krayumi_probe::span("engine.down");
         frames::catch_up(self, s);
         // the stroke's colour (strayed once, as the brush says) and feel: the view's zoom
         // (speeds on screen), the second colour to blend to by pressure and tilt
@@ -1911,6 +1988,7 @@ impl Engine {
     /// `curved`: shapes with corners come out as a smooth curve through them (the current
     /// app's "Curved").
     fn snap_shape(&mut self, perfect: bool, curved: bool) -> bool {
+        let _probe = krayumi_probe::span("shape.snap");
         let rest = self.shape.rest.take();
         // (the stroke as steadied, to where the pen rests: Steady lines' string still slack)
         let mut pts = self.shape.steady.clone();
@@ -2161,6 +2239,7 @@ impl Engine {
     /// The held shape just painted (at scale `k`, turn `r` about `pv`) lifted as pixels: the
     /// layer without it, it floating over, moved by [`Engine::follow_held`] from now on.
     fn slide_begin(&mut self, pv: (f32, f32), k: f32, r: f32) {
+        let _probe = krayumi_probe::span("shape.slide_begin");
         if self.float.is_some() || self.painter.transforming() {
             return;
         }
@@ -2220,6 +2299,7 @@ impl Engine {
     /// A sliding held shape put down: the pixels go, and the shape is painted where they
     /// were taken to (once, with the brush). Whether there was one.
     fn slide_end(&mut self) -> bool {
+        let _probe = krayumi_probe::span("shape.slide_end");
         let Some(sl) = self.shape.slide.take() else {
             return false;
         };
@@ -2242,6 +2322,7 @@ impl Engine {
     /// A held snapped shape's latest place, painted once its time comes (the tick asks), when
     /// the pen stopped before it was. Whether it painted.
     fn held_catch_up(&mut self) -> bool {
+        let _probe = krayumi_probe::span("shape.held_catch_up");
         if !self.shape.held_due {
             return false;
         }
@@ -2379,6 +2460,7 @@ impl Engine {
     /// The pen rested on a stroke: the stroke begun there is dropped (nothing painted, no
     /// step) and the stroke under the pen picked up.
     fn grab_held(&mut self, s: &mut State, h: Hold) -> bool {
+        let _probe = krayumi_probe::span("hold.grab");
         if self.stroking.is_none() {
             return false;
         }
@@ -2427,6 +2509,7 @@ impl Engine {
     /// A stroke with the brush along `pts` (x, y, pressure: the Pen's path), one undo step,
     /// as a stroke drawn is (on a line layer, a line).
     pub fn path_stroke(&mut self, s: &State, pts: &[(f32, f32, f32)]) {
+        let _probe = krayumi_probe::span("engine.path_stroke");
         let Some(&(x, y, p)) = pts.first() else {
             return;
         };
@@ -2641,6 +2724,7 @@ impl Engine {
     }
 
     pub fn moved(&mut self, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) {
+        let _probe = krayumi_probe::span("engine.moved");
         if self.stroking.is_none() {
             return;
         }
@@ -2875,6 +2959,7 @@ impl Engine {
     }
 
     pub fn up(&mut self) {
+        let _probe = krayumi_probe::span("engine.up");
         self.hold = None;
         self.shape.rest = None;
         // a held snapped shape: where the pen let go, not where it was 30 ms before
@@ -3062,6 +3147,7 @@ impl Engine {
     /// The snapped stroke kept as drawn when the pen lifted made its shape: a step of its own
     /// ([`Engine::up`]).
     fn shape_now_due(&mut self) -> bool {
+        let _probe = krayumi_probe::span("shape.now_due");
         let Some((layer, id, shape)) = self.shape_due.take() else {
             return false;
         };

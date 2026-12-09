@@ -383,6 +383,7 @@ pub fn reshape_live(e: &mut Engine, layer: u32, id: &str, shape: &g_shape::EditS
 /// Edit Shape with a slow brush: a shape waiting is drawn once its time comes (the
 /// engine's tick asks). Whether it drew.
 pub fn reshape_catch_up(e: &mut Engine) -> bool {
+    let _probe = krayumi_probe::span("lines.reshape_catch_up");
     let Some((at, cost)) = e.tools.lines.reshape_last else {
         return false;
     };
@@ -1272,6 +1273,7 @@ fn select(s: &mut State, layer: u32, drawing: u32, ids: Vec<String>) {
 
 /// A press of the Select line tool at (x, y) (document px). Shift adds or takes away.
 pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, at: g::Pt) {
+    let _probe = krayumi_probe::span("lines.pointer");
     let layer = e.painter.active_layer();
     let zoom = s.view.zoom.max(1e-3);
     let shift = s.tooling.shift;
@@ -1720,6 +1722,7 @@ fn paste(e: &mut Engine, s: &mut State) {
 /// with the Select line tool: they take it (a slider dragged: one step); picked strokes
 /// that went (undo, another frame) drop out.
 pub fn tick(e: &mut Engine, s: &mut State) {
+    let _probe = krayumi_probe::span("lines.tick");
     // another tool picked (not Select line): the strokes picked are let go, as the current
     // app's (a stroke picked with the Brush would otherwise be dragged by the Eraser's press)
     let was = e.tools.lines.tool_was.replace(s.tool);
