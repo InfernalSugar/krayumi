@@ -374,7 +374,14 @@ pub const PANEL_MENU_ITEMS: &[(&str, &[&str])] = &[
 /// The tools' settings (the gear on the pill at the canvas's top left): buttons and
 /// switches that are features of their own, by tool (`fill`, `wand`).
 pub const TOOL_SETTINGS_ITEMS: &[(&str, &[&str])] = &[
-    ("fill", &["Set up colour layers", "Fill all regions"]),
+    (
+        "fill",
+        &[
+            "Set up colour layers",
+            "Fill all regions",
+            "Colour lines from flats",
+        ],
+    ),
     ("wand", &["Lines from reference"]),
 ];
 

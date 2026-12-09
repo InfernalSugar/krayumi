@@ -46,6 +46,7 @@ pub mod ink;
 #[cfg(test)]
 mod ink_tests;
 pub mod library;
+pub mod line_colour;
 pub mod line_weight;
 pub mod lines;
 pub mod lines_geom;
