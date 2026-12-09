@@ -314,7 +314,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         panel::build(f, r.panel, s);
     }
     // the side panel's tabs torn off: cards over the canvas
-    panel::floating_cards(f, win, r.canvas, s);
+    panel::floating_cards(f, win, r.canvas, r.panel.w > 0.0, s);
     if r.strip.h > 0.0 {
         strips::build(f, r.strip, s);
     }

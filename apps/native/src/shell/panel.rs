@@ -337,6 +337,8 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         .filter(|&i| !floated.iter().any(|n| n == tabs[i].0))
         .collect();
     if !tabs.is_empty() && order.is_empty() {
+        // (a card's title let go here docks it)
+        s.panel.bar = Rect::new(inner.x, y, inner.w, 120.0);
         let l = f.lay_out(
             "Every tab is floating over the canvas: a card's dock button (or dragging its title here) puts it back.",
             &Style::body(13.0, tab_fg()).weight(500),
@@ -401,8 +403,15 @@ fn card_h(c: Content) -> f32 {
     }
 }
 
+/// The workspace the cards belong to: its own id (two custom workspaces on one base keep
+/// their own), else the base's name.
 fn ws_key(s: &State) -> String {
-    format!("{:?}", s.workspace)
+    let id = &s.settings.workspace;
+    if !id.is_empty() && s.settings.workspaces.iter().any(|w| &w.id == id) {
+        id.clone()
+    } else {
+        format!("{:?}", s.workspace)
+    }
 }
 
 /// The tabs floating in this workspace.
@@ -499,12 +508,33 @@ fn snapped(mut r: Rect, win: Rect, canvas: Rect) -> Rect {
 
 /// The floating cards over the canvas: a title bar to move them by (dragged onto the side
 /// panel's tabs, docked), fold and dock buttons, the tab's content.
-pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, s: &mut State) {
+pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, panel_shown: bool, s: &mut State) {
     let key = ws_key(s);
+    let tabs = tabs_for(s.workspace);
+    // (cards of tabs this workspace hasn't, and a tab twice, let go: from an older or
+    // hand-made settings file)
+    if let Some(v) = s.settings.floating_panels.get_mut(&key) {
+        let mut seen = std::collections::HashSet::new();
+        v.retain(|c| tabs.iter().any(|t| t.0 == c.tab) && seen.insert(c.tab.clone()));
+    }
     let Some(cards) = s.settings.floating_panels.get(&key).cloned() else {
+        s.panel.card_grab = None;
         return;
     };
-    let tabs = tabs_for(s.workspace);
+    // (the side panel hidden: its pop-ups are placed in the window, and there's no bar to
+    // dock onto by dragging)
+    if !panel_shown {
+        s.panel.screen = win;
+        s.panel.bar = Rect::default();
+    }
+    // (a grab whose card has gone: let go)
+    if s.panel
+        .card_grab
+        .as_ref()
+        .is_some_and(|g| !cards.iter().any(|c| c.tab == g.0))
+    {
+        s.panel.card_grab = None;
+    }
     let panel = s.panel.bar;
     for (k, c) in cards.iter().enumerate() {
         let Some(&(name, content)) = tabs.iter().find(|t| t.0 == c.tab) else {
@@ -517,10 +547,7 @@ pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, s: &mut State) {
         };
         let r = Rect::new(
             c.x.clamp(win.x + 4.0, (win.right() - CARD_W - 4.0).max(win.x + 4.0)),
-            c.y.clamp(
-                win.y + 4.0,
-                (win.bottom() - CARD_TITLE - 4.0).max(win.y + 4.0),
-            ),
+            c.y.clamp(win.y + 4.0, (win.bottom() - h - 4.0).max(win.y + 4.0)),
             CARD_W,
             h,
         );
@@ -594,14 +621,14 @@ pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, s: &mut State) {
         }
         if dock {
             dock_tab(s, name);
-            return;
+            break;
         }
         match grab {
             Some((x, y, true)) => {
-                let g = s
-                    .panel
-                    .card_grab
-                    .get_or_insert_with(|| (name.to_string(), x - r.x, y - r.y));
+                if s.panel.card_grab.as_ref().is_none_or(|g| g.0 != name) {
+                    s.panel.card_grab = Some((name.to_string(), x - r.x, y - r.y));
+                }
+                let g = s.panel.card_grab.as_ref().expect("grabbed");
                 (card.x, card.y) = (x - g.1, y - g.2);
             }
             Some((x, y, false)) => {
@@ -609,13 +636,17 @@ pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, s: &mut State) {
                 // let go on the side panel's tabs: docked; else snapped to the edges near it
                 if panel.w > 0.0 && panel.contains(x, y) {
                     dock_tab(s, name);
-                    return;
+                    break;
                 }
                 let sn = snapped(Rect::new(card.x, card.y, CARD_W, h), win, canvas);
                 (card.x, card.y) = (sn.x, sn.y);
             }
             None => {}
         }
+    }
+    // (the side panel hidden: the cards' own pop-ups, which it would draw)
+    if !panel_shown {
+        menus(f, s);
     }
 }
 
@@ -693,10 +724,17 @@ fn tab_bar(
                     .count();
                 let mut o: Vec<usize> = order.iter().copied().filter(|&j| j != i).collect();
                 o.insert(k.min(o.len()), i);
-                s.settings.panel_tabs.insert(
-                    format!("{:?}", s.workspace),
-                    o.iter().map(|&j| tabs[j].0.to_string()).collect(),
-                );
+                // (floating tabs keep their places in the order, for when they're docked)
+                let full = tab_order(s);
+                let mut names: Vec<String> = o.iter().map(|&j| tabs[j].0.to_string()).collect();
+                for (at, &j) in full.iter().enumerate() {
+                    if !order.contains(&j) {
+                        names.insert(at.min(names.len()), tabs[j].0.to_string());
+                    }
+                }
+                s.settings
+                    .panel_tabs
+                    .insert(format!("{:?}", s.workspace), names);
                 *picked = i;
             }
         }
@@ -4120,7 +4158,7 @@ mod tests {
             let s = &mut h.s;
             h.ui.pass(&mut h.r, W, H, |f| {
                 build(f, panel, s);
-                floating_cards(f, win, canvas, s);
+                floating_cards(f, win, canvas, true, s);
             });
         };
         let drag = |h: &mut Harness, from: (f32, f32), to: (f32, f32)| {
@@ -4145,23 +4183,25 @@ mod tests {
             (500.0, 300.0),
         );
         assert_eq!(floated(&h.s), ["Layer"]);
-        let c = h.s.settings.floating_panels["Draw"][0].clone();
+        let c = h.s.settings.floating_panels[&ws_key(&h.s)][0].clone();
         assert!((c.x - (500.0 - CARD_W / 2.0)).abs() < 1.0 && (c.y - 280.0).abs() < 1.0);
         assert!(!h.shown("tab/2"), "not in the bar any more");
         assert_ne!(content(&h.s), Content::Layers);
         // moved by its title, near the canvas's left edge: snapped to it
         let grab = (c.x + 40.0, c.y + 20.0);
         drag(&mut h, grab, (canvas.x + 6.0 + 40.0, 220.0));
-        let c = h.s.settings.floating_panels["Draw"][0].clone();
+        let c = h.s.settings.floating_panels[&ws_key(&h.s)][0].clone();
         assert_eq!(c.x, canvas.x, "snapped to the canvas's edge");
         // folded and unfolded
         assert!(act(&mut h.s, "Panel: fold Layer"));
-        assert!(h.s.settings.floating_panels["Draw"][0].folded);
+        assert!(h.s.settings.floating_panels[&ws_key(&h.s)][0].folded);
         act(&mut h.s, "Panel: fold Layer");
         // another workspace has its own (none)
+        let id = std::mem::replace(&mut h.s.settings.workspace, "animate".into());
         h.s.workspace = Workspace::Animate;
         assert!(floated(&h.s).is_empty());
         h.s.workspace = Workspace::Draw;
+        h.s.settings.workspace = id;
         pass(&mut h);
         // let go on the tab bar: docked, and the tab shown
         let bar = h.s.panel.bar;
@@ -4171,7 +4211,7 @@ mod tests {
             (bar.x + bar.w / 2.0, bar.y + bar.h / 2.0),
         );
         assert!(floated(&h.s).is_empty());
-        assert!(!h.s.settings.floating_panels.contains_key("Draw"));
+        assert!(!h.s.settings.floating_panels.contains_key(&ws_key(&h.s)));
         assert_eq!(content(&h.s), Content::Layers);
         // every tab floated: the panel says how to bring them back
         for t in ["Brushes", "Colour", "Layer", "History"] {
