@@ -194,7 +194,10 @@ const MIGRATIONS: string[] = [
 		report_ref TEXT
 	);`,
 	// a creator's Donate link (S21-T07): checked and rebuilt by cleanDonateLink
-	`ALTER TABLE users ADD COLUMN donate_url TEXT;`
+	`ALTER TABLE users ADD COLUMN donate_url TEXT;`,
+	// an upload's converted pack size, counted against its account's space while it waits
+	// for its checks (S21-T08)
+	`ALTER TABLE brush_uploads ADD COLUMN pack_bytes INTEGER NOT NULL DEFAULT 0;`
 ];
 
 export function openDb(path: string): DB {

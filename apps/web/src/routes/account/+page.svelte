@@ -137,7 +137,10 @@
 					<b>{(data.brushes.bytes.used / 1e6).toFixed(1)} MB</b> of
 					{Math.round(data.brushes.bytes.limit / 1e6)} MB
 				</li>
-				<li><b>{data.brushes.brushes}</b> brushes</li>
+				<li>
+					<b>{data.brushes.today.used}</b> of {data.brushes.today.limit} new packs today
+				</li>
+				<li>up to <b>{data.brushes.brushesPerPack}</b> brushes a pack</li>
 			</ul>
 			<p class="muted"><a href="/community/rules">Community brush rules</a></p>
 		</Tile>

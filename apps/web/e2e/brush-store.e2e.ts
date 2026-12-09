@@ -278,3 +278,50 @@ test('a brush name inside an upload that hides a link is refused', async ({ page
 	});
 	expect((await upload(page, 'Soft charcoal.myb', myb)).status()).toBe(202);
 });
+
+// ── limits (S21-T08) ──────────────────────────────────────────────────────────────────
+
+test('the daily limit: 3 new packs, then a refusal that says when the next is possible', async ({
+	page
+}) => {
+	await signUp(page);
+	const myb = (i: number) =>
+		Buffer.from(`{"version":3,"settings":{"opaque":{"base_value":0.${i},"inputs":{}}}}`);
+	for (let i = 1; i <= 3; i++) {
+		const r = await upload(page, `Soft ${i}.myb`, myb(i));
+		expect(r.status()).toBe(202);
+		expect((await r.json()).usage).toMatchObject({ today: { used: i, limit: 3 } });
+	}
+	const r = await upload(page, 'Soft 4.myb', myb(4));
+	expect(r.status()).toBe(422);
+	expect(await r.json()).toMatchObject({
+		code: 'quota-daily',
+		message: expect.stringMatching(/3 packs in the last 24 hours.*upload again at \d{4}-\d\d-\d\d/)
+	});
+	await page.goto('/account');
+	const usage = page.getByRole('list', { name: 'Community brush usage' });
+	await expect(usage).toContainText('3 of 15 packs');
+	await expect(usage).toContainText('3 of 3 new packs today');
+});
+
+test('a file with more brushes than a pack may hold is refused, not cut short', async ({
+	page
+}) => {
+	await signUp(page);
+	// a 4 × 4 grey PNG as each brush's shape
+	const png = Buffer.from(
+		'89504e470d0a1a0a0000000d49484452000000040000000408000000008c9ac1a20000001049444154789c633871e2c409065402007d140c81b19e71960000000049454e44ae426082',
+		'hex'
+	);
+	const set = (n: number) =>
+		zipOf(Array.from({ length: n }, (_, i) => [`B${i}/Shape.png`, png] as [string, Buffer]));
+	const r = await upload(page, 'Big.brushset', set(51));
+	expect(r.status()).toBe(422);
+	expect(await r.json()).toMatchObject({
+		code: 'quota-brushes',
+		message: expect.stringContaining('more than 50 brushes')
+	});
+	const ok = await upload(page, 'Fifty.brushset', set(50));
+	expect(ok.status()).toBe(202);
+	expect((await ok.json()).brushes).toBe(50);
+});

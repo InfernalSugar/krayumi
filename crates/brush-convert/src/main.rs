@@ -23,7 +23,8 @@ fn main() {
     let max: usize = arg("--max")
         .and_then(|m| m.parse().ok())
         .unwrap_or(50)
-        .clamp(1, 100);
+        // (one past the biggest pack, 100: the site reads one more to refuse a file with too many)
+        .clamp(1, 101);
 
     let mut bytes = Vec::new();
     if std::io::stdin()
