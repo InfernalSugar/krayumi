@@ -11,6 +11,8 @@ import {
 } from '#lib/server/auth.js';
 import { quotaReport, quotaUse, tierOf } from '#lib/server/brush-quota.js';
 import { appTokens, revokeAppToken } from '#lib/server/brush-library.js';
+import { removeAllPacks } from '#lib/server/brush-removal.js';
+import { getBrushStore } from '#lib/server/brush-store/index.js';
 import { checkText, cleanDonateLink } from '#lib/community/text-check.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -92,6 +94,8 @@ export const actions: Actions = {
 		const confirm = String((await request.formData()).get('confirm') ?? '');
 		if (confirm !== 'DELETE')
 			return fail(400, { form: 'delete', message: 'Type DELETE to confirm.' });
+		// (their community packs go first, noted in their fans' libraries: S21-T11)
+		removeAllPacks(getDb(), getBrushStore(), locals.user.id);
 		deleteUser(getDb(), locals.user.id);
 		clearSessionCookie(cookies);
 		redirect(303, '/?deleted=1');

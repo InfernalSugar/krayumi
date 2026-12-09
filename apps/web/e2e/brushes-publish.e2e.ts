@@ -194,4 +194,20 @@ test('favourites follow the account, and a linked app gets them with its own tok
 	expect((await request.get('/api/community/brushes/library', { headers: auth })).status()).toBe(
 		401
 	);
+	// its creator removes it (S21-T11): gone for everyone; the fan's library says why
+	await page.goto('/brushes/library');
+	await page.getByRole('link', { name: 'Grain pack' }).click();
+	await page.waitForLoadState('networkidle');
+	const packUrl = page.url();
+	await page.getByRole('button', { name: 'Remove this pack' }).click();
+	await expect(page.getByRole('alert')).toHaveText('Tick the box to confirm.');
+	await page.getByLabel('Yes, remove it for everyone').check();
+	await page.getByRole('button', { name: 'Remove this pack' }).click();
+	await expect(page.getByRole('status')).toHaveText('Your pack is removed.');
+	expect((await fan.goto(packUrl))?.status()).toBe(404);
+	const fanLib = await (await fan.request.get('/api/community/brushes/library')).json();
+	expect(fanLib.favourites).toEqual([]);
+	expect(fanLib.removed).toMatchObject([{ name: 'Grain pack', removedBy: 'creator' }]);
+	// and its file is gone from storage
+	await expect.poll(async () => (await request.get(file.url)).status()).toBe(404);
 });

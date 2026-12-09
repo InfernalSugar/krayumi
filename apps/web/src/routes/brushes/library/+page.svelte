@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import Tile from '@krayumi/ui/Tile.svelte';
 	import type { PageProps } from './$types';
 
@@ -10,6 +11,9 @@
 <div class="pp-page">
 	<span class="pp-eyebrow"><a href="/brushes">Community brushes</a></span>
 	<h1>My library</h1>
+	{#if page.url.searchParams.has('removed')}<p class="ok" role="status">
+			Your pack is removed.
+		</p>{/if}
 	<p class="muted">
 		Your packs and your favourites. They follow your account: link the Krayumi app to have them
 		there too.
