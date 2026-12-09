@@ -1620,6 +1620,7 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
                     groups: Vec::new(),
                     notes: Vec::new(),
                     space: krayumi_export::Space::Srgb,
+                    animation: None,
                     dpi: Some(dpi as f64),
                 };
                 if open_read(e, s, name, Ok(read)) {
