@@ -640,6 +640,7 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
             // (the innermost group it's in)
             group: n.groups.last().map_or(0, |&gi| top[gi]),
             style,
+            adjust: None,
         });
     }
     // (maindoc lists the top layer first; a canvas keeps them bottom up)
@@ -665,6 +666,7 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
             mask: None,
             group: 0,
             style: None,
+            adjust: None,
         });
     }
     let mut r = ReadPsd {

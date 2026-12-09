@@ -229,6 +229,9 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
                         "blur",
                         "filter",
                         "kind",
+                        "balance-range",
+                        "balance",
+                        "balance-blue",
                         "a",
                     ]
                     .contains(&k),
@@ -574,10 +577,14 @@ impl Run {
                         "contrast" => a.contrast = n,
                         "blur" => a.blur = n,
                         "kind" => a.kind = n as usize,
+                        // (colour balance: the range, and its red / blue sliders)
+                        "balance-range" => a.balance_range = (n as usize).min(2),
+                        "balance" => a.balance[a.balance_range.min(2)][0] = n,
+                        "balance-blue" => a.balance[a.balance_range.min(2)][2] = n,
                         "a" => a.fa[0] = n,
                         _ => {
                             if let Some(i) = FILTERS.iter().position(|f| f.0 == v) {
-                                a.kind = 4;
+                                a.kind = crate::shell::engine::adjust::FILTER_KIND;
                                 a.filter = i;
                             }
                         }

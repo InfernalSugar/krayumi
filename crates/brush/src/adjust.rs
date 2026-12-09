@@ -28,6 +28,76 @@ pub struct ColourAdjust {
     pub tone: Option<[[u8; 256]; 3]>,
     /// gradient map: each pixel's lightness (0–255) → a colour, applied last
     pub map: Option<[[u8; 3]; 256]>,
+    /// colour balance: a table per channel (R, G, B, sRGB 0–255 → 0–255, from
+    /// [`balance_tables`]) and whether each pixel keeps its lightness; after the hue to
+    /// contrast changes, before curves / levels
+    pub balance: Option<([[u8; 256]; 3], bool)>,
+}
+
+/// Colour balance's settings: for the shadows, midtones and highlights, how far towards red
+/// (from cyan), green (from magenta) and blue (from yellow), each −1…1.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Balance {
+    pub shadows: [f32; 3],
+    pub midtones: [f32; 3],
+    pub highlights: [f32; 3],
+}
+
+impl Balance {
+    pub fn is_none(&self) -> bool {
+        self.shadows == [0.0; 3] && self.midtones == [0.0; 3] && self.highlights == [0.0; 3]
+    }
+}
+
+/// How much of each tone a channel value (0–1) is: shadows, midtones, highlights.
+///
+/// Colour balance's tone ranges and shift, after ProCraft's `fs_balance`
+/// (github.com/bearcraft-studios/procraft, `crates/gpu/src/shaders/filter.wgsl`,
+/// MIT OR Apache-2.0, © the ProCraft authors).
+fn tones(v: f32) -> [f32; 3] {
+    let sh = (0.5 - 4.0 * (v - 1.0 / 3.0)).clamp(0.0, 1.0);
+    let mid = (0.5 + 4.0 * (v - 1.0 / 3.0)).clamp(0.0, 1.0)
+        * (0.5 - 4.0 * (v - 2.0 / 3.0)).clamp(0.0, 1.0);
+    let hi = (0.5 + 4.0 * (v - 2.0 / 3.0)).clamp(0.0, 1.0);
+    [sh, mid, hi]
+}
+
+/// Colour balance as a table per channel: each value moved by its shadows', midtones' and
+/// highlights' settings, as much as it is of each.
+pub fn balance_tables(b: &Balance) -> [[u8; 256]; 3] {
+    let mut t = [[0u8; 256]; 3];
+    for (k, table) in t.iter_mut().enumerate() {
+        for (i, out) in table.iter_mut().enumerate() {
+            let v = i as f32 / 255.0;
+            let w = tones(v);
+            let moved =
+                v + 0.7 * (w[0] * b.shadows[k] + w[1] * b.midtones[k] + w[2] * b.highlights[k]);
+            *out = (moved.clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+    }
+    t
+}
+
+/// `c` at lightness `y`: the same change to all three, and where that leaves the 0–1 range,
+/// less colour (towards the grey of that lightness) so the lightness stays exact.
+pub fn keep_luma(c: [f32; 3], y: f32) -> [f32; 3] {
+    let y = y.clamp(0.0, 1.0);
+    let d = y - balance_luma(c);
+    let moved = c.map(|v| v + d);
+    let mut k: f32 = 1.0;
+    for v in moved {
+        if v > 1.0 {
+            k = k.min((1.0 - y) / (v - y));
+        } else if v < 0.0 {
+            k = k.min(y / (y - v));
+        }
+    }
+    moved.map(|v| (y + (v - y) * k).clamp(0.0, 1.0))
+}
+
+/// A colour's lightness, as colour balance keeps it (Rec. 601 luma).
+pub fn balance_luma(c: [f32; 3]) -> f32 {
+    0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
 }
 
 impl ColourAdjust {
@@ -40,6 +110,7 @@ impl ColourAdjust {
             || self.contrast != 0.0
             || self.tone.is_some()
             || self.map.is_some()
+            || self.balance.is_some()
     }
 }
 
@@ -135,6 +206,14 @@ pub fn colour_op(a: &ColourAdjust, mut c: [f32; 3]) -> [f32; 3] {
         c = c.map(|v| (v - 0.5) * f + 0.5);
     }
     let mut c = c.map(|v| v.clamp(0.0, 1.0));
+    if let Some((t, keep)) = &a.balance {
+        let before = c;
+        c = [0, 1, 2].map(|i| lut_at(&t[i], c[i]));
+        if *keep {
+            // (its lightness as it was: the same change to all three)
+            c = keep_luma(c, balance_luma(before));
+        }
+    }
     if let Some(t) = &a.tone {
         c = [0, 1, 2].map(|i| lut_at(&t[i], c[i]));
     }
@@ -438,6 +517,62 @@ pub fn gradient_tiles(orig: &TileMap, g: &Gradient, area: &Area<'_>) -> TileMap 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn balanced(b: Balance, keep: bool, c: [f32; 3]) -> [f32; 3] {
+        let a = ColourAdjust {
+            balance: Some((balance_tables(&b), keep)),
+            ..Default::default()
+        };
+        colour_op(&a, c)
+    }
+
+    #[test]
+    fn colour_balance_warms_the_shadows_and_cools_the_highlights() {
+        // shadows towards red and yellow, highlights towards cyan and blue
+        let b = Balance {
+            shadows: [0.4, 0.0, -0.4],
+            midtones: [0.0; 3],
+            highlights: [-0.4, 0.0, 0.4],
+        };
+        let dark = balanced(b, false, [0.15, 0.15, 0.15]);
+        assert!(dark[0] > 0.2 && dark[2] < 0.1, "{dark:?}");
+        let light = balanced(b, false, [0.85, 0.85, 0.85]);
+        assert!(light[0] < 0.8 && light[2] > 0.9, "{light:?}");
+        // a midtone grey is left alone by shadows and highlights both
+        let mid = balanced(b, false, [0.5, 0.5, 0.5]);
+        assert!(mid.iter().all(|v| (v - 0.5).abs() < 1.5 / 255.0), "{mid:?}");
+    }
+
+    #[test]
+    fn colour_balance_at_zero_changes_nothing() {
+        let t = balance_tables(&Balance::default());
+        for table in &t {
+            for (i, v) in table.iter().enumerate() {
+                assert_eq!(*v as usize, i);
+            }
+        }
+        assert!(Balance::default().is_none());
+    }
+
+    #[test]
+    fn keep_lightness_keeps_each_pixels_lightness() {
+        let b = Balance {
+            shadows: [0.6, -0.3, 0.2],
+            midtones: [-0.5, 0.5, 0.0],
+            highlights: [0.0, -0.4, 0.7],
+        };
+        for c in [
+            [0.1, 0.2, 0.3],
+            [0.5, 0.4, 0.45],
+            [0.7, 0.75, 0.6],
+            [0.3, 0.6, 0.2],
+        ] {
+            let out = balanced(b, true, c);
+            let d = (balance_luma(out) - balance_luma(c)).abs();
+            assert!(d <= 1.0 / 255.0, "{c:?} → {out:?}: lightness off by {d}");
+            assert_ne!(out, c, "the colour still moves");
+        }
+    }
 
     fn solid(c: [f32; 3], a: f32, keys: &[TileKey]) -> TileMap {
         keys.iter()

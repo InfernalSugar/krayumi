@@ -287,7 +287,36 @@ impl Doc {
         // the folders open (group id, its place in the folder it's in), outermost first
         let mut open: Vec<(u32, usize)> = Vec::new();
         for (i, (props, g)) in self.meta.iter().enumerate() {
-            let layer = if props.adjust.is_some() {
+            // (colour balance alone: written as Photoshop's own Colour Balance layer)
+            let balance = props.adjust.as_ref().and_then(|_| {
+                let v: serde_json::Value = serde_json::from_str(&props.adjust_spec).ok()?;
+                let plain = ["hue", "saturation", "brightness", "contrast"]
+                    .iter()
+                    .all(|k| v.get(*k).and_then(serde_json::Value::as_f64).unwrap_or(0.0) == 0.0)
+                    && ["curves", "levels", "map"]
+                        .iter()
+                        .all(|k| v.get(*k).is_none());
+                plain.then_some(())?;
+                crate::shell::engine::files::spec::balance_of(v.get("balance")?)
+            });
+            let layer = if let Some((b, keep)) = balance {
+                PsdLayer {
+                    name: props.name.clone(),
+                    opacity: decimal(props.opacity),
+                    blend: props.blend.as_str().into(),
+                    visible: props.visible,
+                    clip: props.clip,
+                    info: vec![(
+                        *b"blnc",
+                        krayumi_export::psd::balance_block(
+                            b.shadows,
+                            b.midtones,
+                            b.highlights,
+                            keep,
+                        ),
+                    )],
+                }
+            } else if props.adjust.is_some() {
                 // an adjustment isn't written as one: the flattened picture shows it, the
                 // layer is kept (hidden, empty) under its name
                 let name = format!(
@@ -302,6 +331,7 @@ impl Doc {
                     blend: props.blend.as_str().into(),
                     visible: false,
                     clip: props.clip,
+                    info: Vec::new(),
                 }
             } else {
                 PsdLayer {
@@ -310,6 +340,7 @@ impl Doc {
                     blend: props.blend.as_str().into(),
                     visible: props.visible,
                     clip: props.clip,
+                    info: Vec::new(),
                 }
             };
             order.push(i);

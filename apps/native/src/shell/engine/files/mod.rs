@@ -1778,6 +1778,7 @@ pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Ve
             mask: None,
             group: 0,
             style: None,
+            adjust: None,
         };
         vec![&blank]
     } else {
@@ -1801,7 +1802,8 @@ pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Ve
             clip: i > 0 && l.clip,
             imported: false,
             group: l.group as u32,
-            adjust: None,
+            // (an adjustment layer: Photoshop's Colour Balance)
+            adjust: l.adjust.as_ref().map(|a| a.to_string()),
             // (Photoshop's or Krita's layer effects, as the app's style)
             style: l.style.clone(),
             text: None,

@@ -62,7 +62,7 @@ pub fn step_of(ui: &super::adjust::AdjustUi, colour: [f32; 4]) -> Option<Step> {
     if ui.layer.is_some() {
         return None;
     }
-    if ui.kind == 4 {
+    if ui.kind == super::adjust::FILTER_KIND {
         let kind = super::adjust::FILTERS[ui.filter.min(super::adjust::FILTERS.len() - 1)].0;
         return Some(Step {
             kind: "filter".into(),
@@ -216,7 +216,7 @@ mod tests {
         e.apply(&mut s, &Action::Other(OPEN.into()));
         {
             let ui = s.adjust.as_mut().unwrap();
-            ui.kind = 4;
+            ui.kind = crate::shell::engine::adjust::FILTER_KIND;
             ui.filter = FILTERS.iter().position(|(k, _)| *k == "invert").unwrap();
             ui.fa = [1.0, 0.0, 0.0, 0.0];
         }

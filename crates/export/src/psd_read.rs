@@ -26,6 +26,9 @@ pub struct ReadLayer {
     pub group: usize,
     /// its layer effects as the app's layer style (`LayerStyle`'s JSON), if any are on
     pub style: Option<serde_json::Value>,
+    /// an adjustment layer: its settings as the app's AdjustSpec (no pixels of its own:
+    /// `rgba` is clear, `mask` its mask). Colour balance (`blnc`) so far
+    pub adjust: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -281,6 +284,8 @@ struct Record {
     keys: HashSet<String>,
     /// its effects block (`lmfx` if there is one, else `lfx2`)
     effects: Option<Vec<u8>>,
+    /// a colour balance adjustment's block (`blnc`)
+    balance: Option<Vec<u8>>,
 }
 
 /// PackBits rows (Photoshop's RLE) into `out`, each row `row_bytes` long.
@@ -529,6 +534,7 @@ fn read_record(s: &mut In, big: bool) -> R<Record> {
     let mut section = 0;
     let mut keys = HashSet::new();
     let mut effects: Option<Vec<u8>> = None;
+    let mut balance: Option<Vec<u8>> = None;
     while s.p + 12 <= end {
         let bsig = s.str(4)?;
         if bsig != "8BIM" && bsig != "8B64" {
@@ -551,6 +557,8 @@ fn read_record(s: &mut In, big: bool) -> R<Record> {
             }
         } else if (key == "lsct" || key == "lsdk") && len >= 4 {
             section = s.u32()?;
+        } else if key == "blnc" {
+            balance = Some(s.bytes(len.min(end.saturating_sub(s.p)))?.to_vec());
         } else if key == "lmfx" || (key == "lfx2" && effects.is_none()) {
             effects = Some(s.bytes(len.min(end.saturating_sub(s.p)))?.to_vec());
         }
@@ -570,6 +578,7 @@ fn read_record(s: &mut In, big: bool) -> R<Record> {
         section,
         keys,
         effects,
+        balance,
     })
 }
 
@@ -869,8 +878,44 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             }
             continue;
         }
+        // colour balance: an adjustment layer of the app's own (its mask, no pixels)
+        if let Some((b, keep)) = r
+            .balance
+            .as_deref()
+            .and_then(crate::psd::balance_from_block)
+        {
+            let rev: String = r.blend.chars().rev().collect();
+            layers.push(ReadLayer {
+                name: if r.name.is_empty() {
+                    "Colour Balance".into()
+                } else {
+                    r.name.clone()
+                },
+                rgba: vec![0; w * h * 4],
+                opacity: r.opacity,
+                blend: blend_of(&r.blend)
+                    .or_else(|| blend_of(&rev))
+                    .unwrap_or("normal")
+                    .into(),
+                visible: r.visible,
+                clip: r.clip,
+                mask: mask_of(r, w, h),
+                group: open.last().map_or(0, |&f| folders[f].group),
+                style: None,
+                adjust: Some(serde_json::json!({
+                    "hue": 0.0, "saturation": 0.0, "brightness": 0.0, "contrast": 0.0,
+                    "balance": {
+                        "shadows": b[0], "midtones": b[1], "highlights": b[2],
+                        "keepLight": keep,
+                    },
+                })),
+            });
+            continue;
+        }
         if r.keys.iter().any(|k| ADJUSTMENTS.contains(&k.as_str())) {
-            note("Adjustment and fill layers were left out (their effect isn't in the pixels).");
+            note(
+                "Adjustment and fill layers other than Colour Balance were left out (their effect isn't in the pixels).",
+            );
             continue;
         }
         let mut style = None;
@@ -916,6 +961,7 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             // (the innermost folder it's in: the others are that one's parents)
             group: open.last().map_or(0, |&f| folders[f].group),
             style,
+            adjust: None,
         });
     }
 
@@ -976,6 +1022,7 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             mask: None,
             group: 0,
             style: None,
+            adjust: None,
         });
     }
     let mut r = ReadPsd {
@@ -1064,6 +1111,7 @@ mod tests {
             blend: blend.into(),
             visible,
             clip,
+            info: Vec::new(),
         };
         let doc = PsdDoc {
             width: w,
@@ -1154,6 +1202,7 @@ mod tests {
             blend: blend.into(),
             visible,
             clip,
+            info: Vec::new(),
         };
         let (w, h) = (8u32, 8u32);
         let n = (w * h) as usize;

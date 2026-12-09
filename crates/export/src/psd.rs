@@ -19,6 +19,43 @@ pub struct PsdLayer {
     pub visible: bool,
     /// clipped to the layer below
     pub clip: bool,
+    /// more of the layer's own blocks (key, data), after its name: an adjustment layer's
+    /// settings (`blnc` …; see [`balance_block`])
+    pub info: Vec<([u8; 4], Vec<u8>)>,
+}
+
+/// Colour balance as Photoshop's `blnc` block: the shadows', midtones' and highlights'
+/// cyan–red, magenta–green and yellow–blue (−100…100 each, from −1…1), then whether the
+/// lightness is kept.
+pub fn balance_block(
+    shadows: [f32; 3],
+    midtones: [f32; 3],
+    highlights: [f32; 3],
+    keep: bool,
+) -> Vec<u8> {
+    let mut b = Vec::with_capacity(20);
+    for range in [shadows, midtones, highlights] {
+        for v in range {
+            let n = (v.clamp(-1.0, 1.0) * 100.0).round() as i16;
+            b.extend_from_slice(&n.to_be_bytes());
+        }
+    }
+    b.push(keep as u8);
+    b.push(0);
+    b
+}
+
+/// A `blnc` block read back: (shadows, midtones, highlights, −1…1 each), lightness kept.
+pub fn balance_from_block(b: &[u8]) -> Option<([[f32; 3]; 3], bool)> {
+    if b.len() < 18 {
+        return None;
+    }
+    let n =
+        |i: usize| (i16::from_be_bytes([b[i * 2], b[i * 2 + 1]]) as f32 / 100.0).clamp(-1.0, 1.0);
+    Some((
+        [[n(0), n(1), n(2)], [n(3), n(4), n(5)], [n(6), n(7), n(8)]],
+        b.get(18).is_none_or(|k| *k != 0),
+    ))
 }
 
 /// What a document holds, bottom → top.
@@ -213,6 +250,8 @@ struct Record<'a> {
     mask: Option<Rect>,
     /// lsct: 1 an open folder, 3 a folder's end
     section: Option<u32>,
+    /// more blocks (key, data)
+    info: &'a [([u8; 4], Vec<u8>)],
 }
 
 fn pascal(o: &mut Vec<u8>, name: &str) {
@@ -292,6 +331,11 @@ fn write_record(o: &mut Vec<u8>, r: &Record) {
                 u.extend_from_slice(&c.to_be_bytes());
             }
         });
+        for (key, data) in r.info {
+            x.extend_from_slice(b"8BIM");
+            x.extend_from_slice(key);
+            sized(x, 2, |u| u.extend_from_slice(data));
+        }
         if let Some(sec) = r.section {
             x.extend_from_slice(b"8BIMlsct");
             sized(x, 1, |u| {
@@ -484,6 +528,7 @@ pub fn write_psd_at<W: Write>(
                         right: width as i32,
                     }),
                     section: None,
+                    info: &l.info,
                 }
             }
             Entry::End => {
@@ -498,6 +543,7 @@ pub fn write_psd_at<W: Write>(
                     visible: true,
                     section: Some(3),
                     mask: None,
+                    info: &[],
                 }
             }
             Entry::Folder {
@@ -518,6 +564,7 @@ pub fn write_psd_at<W: Write>(
                     visible: *visible,
                     section: Some(1),
                     mask: None,
+                    info: &[],
                 }
             }
         };

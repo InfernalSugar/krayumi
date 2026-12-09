@@ -47,7 +47,7 @@ keywords = [
 id = "colour.adjustments"
 title = "Adjustments"
 area = "colour"
-summary = "Change the colours and tones of a layer with live sliders: hue, saturation, brightness, contrast, curves, levels, gradient maps and 31 filters. Apply them for good, or keep them editable as an adjustment layer."
+summary = "Change the colours and tones of a layer with live sliders: hue, saturation, brightness, contrast, curves, levels, gradient maps, colour balance and 31 filters. Apply them for good, or keep them editable as an adjustment layer."
 where = [
   "window:Adjustments",
   "layer:Change the adjustment…",
@@ -58,7 +58,7 @@ about = [
 ]
 how = [
   "Pick the layer to change and press Ctrl+U. The adjustment card opens beside the canvas.",
-  "Pick the kind: Colour, Curves, Levels, Gradient map or Filters.",
+  "Pick the kind: Colour, Curves, Levels, Gradient map, Colour balance or Filters.",
   "Move the sliders while watching the canvas.",
   "Click Apply to keep the change, or Cancel to undo it.",
   "For a change you can edit later, click the adjustment-layer button under the Layer tab's list instead, then set it up the same way. Right-click it › Change the adjustment… to change it later.",
@@ -91,6 +91,57 @@ keywords = [
   "blur",
   "filter",
   "sharpen",
+]
+
+[[feature]]
+id = "colour.balance"
+title = "Colour balance"
+area = "colour"
+summary = "Push the shadows, midtones and highlights towards red, green or blue on their own: warm shadows and cool highlights, a golden-hour midtone, a cold night. Apply it to the layer or keep it as an adjustment layer."
+where = [
+  "window:Adjustments",
+  "layer:Change the adjustment…",
+]
+about = [
+  "Colour balance moves the colours of one tonal range at a time. Shadows are the darks, midtones the middle greys, highlights the lights. Each has three sliders: Cyan – Red, Magenta – Green and Yellow – Blue. Moving Cyan – Red to the right in the shadows makes the darks warmer and leaves the lights alone.",
+  "Keep lightness (on by default) changes only the colour: every pixel keeps how light it was, so the values of your picture stay where you painted them. Turn it off to let the colour push the lights and darks too.",
+  "As an adjustment layer it changes everything under it and stays editable. It is saved in Photoshop files as Photoshop's own Colour Balance layer, and Photoshop files' Colour Balance layers open as Krayumi adjustment layers.",
+]
+how = [
+  "Press Ctrl+U (or add an adjustment layer from under the Layer tab's list).",
+  "Pick the Colour balance tab.",
+  "Pick Shadows, Midtones or Highlights, then move Cyan – Red, Magenta – Green and Yellow – Blue.",
+  "Switch to another range and move its sliders: each range keeps its own settings.",
+  "Click Apply, or keep the adjustment layer to change it later.",
+]
+uses = [
+  "Warm shadows and cool highlights (or the other way round) for light that feels real.",
+  "Golden hour, moonlight or an underwater tint over a whole scene.",
+  "Matching a character's colours to a background's light.",
+]
+notes = [
+  "With Keep lightness on, a value study made in greys still holds after colouring.",
+  "Photoshop files keep Colour Balance layers editable; other adjustments go out flattened into the picture.",
+]
+tips = [
+  "Small moves go a long way: 10–20 on one slider is often enough.",
+  "Opposite moves in shadows and highlights (warm against cool) give the most depth.",
+]
+demo = "colour-balance"
+practice = "Warm the shadows of a picture with Colour balance."
+related = [
+  "colour.adjustments",
+  "colour.views",
+]
+keywords = [
+  "colour balance",
+  "color balance",
+  "warm",
+  "cool",
+  "shadows",
+  "midtones",
+  "highlights",
+  "tint",
 ]
 
 [[feature]]

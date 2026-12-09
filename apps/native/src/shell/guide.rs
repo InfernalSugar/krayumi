@@ -202,6 +202,8 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("comps/", "layers.comps"),
         ("artboards/", "artboards"),
         ("paint3d/", "paint3d"),
+        ("adjust/balance", "colour.balance"),
+        ("adjust/keep-light", "colour.balance"),
         ("adjust/", "colour.adjustments"),
         ("actions/", "file.actions"),
         ("motion/", "anim.motion"),

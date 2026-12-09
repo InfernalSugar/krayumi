@@ -8,8 +8,8 @@ use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::adjust::{
-    self, APPLY, AdjustUi, CANCEL, FILTER_GROUPS, FILTERS, KINDS, MAPS, OPEN, filter_group,
-    filter_info,
+    self, APPLY, AdjustUi, BALANCE, BALANCE_RANGES, BALANCE_SLIDERS, CANCEL, FILTER_GROUPS,
+    FILTERS, KINDS, LAYER_KINDS, MAPS, OPEN, filter_group, filter_info,
 };
 use crate::shell::kit;
 use crate::state::{Action, State};
@@ -90,6 +90,7 @@ fn height(ui: &AdjustUi) -> f32 {
         1 => &[44.0, CURVE, 4.0, 34.0],
         2 => &[42.0, 42.0, 42.0, 42.0, 42.0],
         3 => &[44.0, 44.0, 44.0, 44.0, 44.0],
+        BALANCE => &[44.0, 42.0, 42.0, 42.0, 36.0, 30.0],
         _ => {
             let kind = FILTERS[ui.filter.min(FILTERS.len() - 1)].0;
             let (group, _) = filter_group(ui.filter);
@@ -146,7 +147,11 @@ fn body(f: &mut Frame, ui: &mut AdjustUi, colour: [f32; 4], actions: &mut Vec<Ac
     });
     let mut k = ui.kind;
     // (an adjustment layer: no filters, they change the pixels)
-    let kinds: &[&str] = if on_layer { &KINDS[..4] } else { &KINDS };
+    let kinds: &[&str] = if on_layer {
+        &KINDS[..LAYER_KINDS]
+    } else {
+        &KINDS
+    };
     if f.tabs("adjust/kind", kinds, &mut k).changed {
         ui.kind = k;
     }
@@ -255,6 +260,43 @@ fn body(f: &mut Frame, ui: &mut AdjustUi, colour: [f32; 4], actions: &mut Vec<Ac
                     ui.map = if on { None } else { Some(i) };
                 }
             }
+        }
+        BALANCE => {
+            // the range being changed, its three sliders (cyan to red, magenta to green,
+            // yellow to blue), and whether the lightness is kept
+            let mut r = ui.balance_range.min(2);
+            if f.tabs("adjust/balance-range", &BALANCE_RANGES, &mut r)
+                .changed
+            {
+                ui.balance_range = r;
+            }
+            for (k, (from, to)) in BALANCE_SLIDERS.iter().enumerate() {
+                let mut v = ui.balance[r][k];
+                slider(
+                    f,
+                    &format!("balance-{k}"),
+                    &format!("{from} – {to}"),
+                    &mut v,
+                    -1.0,
+                    1.0,
+                    100.0,
+                    "",
+                );
+                ui.balance[r][k] = v;
+            }
+            let mut keep = ui.keep_light;
+            if f.toggle("adjust/keep-light", "Keep lightness", &mut keep)
+                .changed
+            {
+                ui.keep_light = keep;
+            }
+            kit::text(
+                f,
+                "Warm the shadows, cool the highlights: each range moves on its own.",
+                12.0,
+                kit::subtle(),
+                500,
+            );
         }
         _ => {
             // the groups, then the group's filters in rows of four tabs

@@ -344,6 +344,26 @@ fn colour_op(at: u32, c0: vec3<f32>) -> vec3<f32> {
         c = (c - vec3<f32>(0.5)) * f + vec3<f32>(0.5);
     }
     c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    if (flags & 8u) != 0u {
+        // colour balance: R, G, B tables; the lightness kept when asked (less colour where
+        // keeping it would leave 0-1), as the brush engine's `keep_luma`
+        let before = c;
+        c = vec3<f32>(lut_at(at + 392u, 1u, 0u, c.x), lut_at(at + 392u + 64u, 1u, 0u, c.y), lut_at(at + 392u + 128u, 1u, 0u, c.z));
+        if (flags & 16u) != 0u {
+            let luma = vec3<f32>(0.299, 0.587, 0.114);
+            let y = clamp(dot(before, luma), 0.0, 1.0);
+            let moved = c + vec3<f32>(y - dot(c, luma));
+            var k = 1.0;
+            for (var i = 0u; i < 3u; i++) {
+                if moved[i] > 1.0 {
+                    k = min(k, (1.0 - y) / (moved[i] - y));
+                } else if moved[i] < 0.0 {
+                    k = min(k, y / (y - moved[i]));
+                }
+            }
+            c = clamp(vec3<f32>(y) + (moved - vec3<f32>(y)) * k, vec3<f32>(0.0), vec3<f32>(1.0));
+        }
+    }
     if (flags & 2u) != 0u {
         // curves / levels: R, G, B tables one after the other
         c = vec3<f32>(lut_at(at + 8u, 1u, 0u, c.x), lut_at(at + 8u + 64u, 1u, 0u, c.y), lut_at(at + 8u + 128u, 1u, 0u, c.z));
@@ -449,7 +469,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
                 a *= base;
             }
             if visible && a > 0.0 {
-                let c = colour_op(adjust_table + w(LAYERS + l * 4u + 3u) * 392u, dst);
+                let c = colour_op(adjust_table + w(LAYERS + l * 4u + 3u) * 584u, dst);
                 dst += (c - dst) * a;
             }
             continue;

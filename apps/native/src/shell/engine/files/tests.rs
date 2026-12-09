@@ -1943,6 +1943,7 @@ fn a_photoshop_file_opens_as_a_new_project_with_its_layers() {
         blend: blend.into(),
         visible,
         clip,
+        info: Vec::new(),
     };
     let doc = PsdDoc {
         width: w,
@@ -3453,6 +3454,7 @@ fn nested_groups_and_a_multiply_group_open_and_save() {
         blend: blend.into(),
         visible: true,
         clip: false,
+        info: Vec::new(),
     };
     let red: Vec<u8> = [255, 0, 0, 255].repeat(n);
     let blue: Vec<u8> = [0, 0, 255, 255].repeat(n);
@@ -3540,6 +3542,7 @@ fn the_print_resolution_is_kept_and_read_from_a_psd() {
                 blend: "normal".into(),
                 visible: true,
                 clip: false,
+                info: Vec::new(),
             },
         )],
         pixels: vec![(vec![255; 8 * 8 * 4], None)],
