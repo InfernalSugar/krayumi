@@ -33,12 +33,14 @@ pub fn folder() -> PathBuf {
 }
 
 fn env_ms(name: &str, default: u64) -> Duration {
-    Duration::from_millis(
-        std::env::var(name)
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(default),
-    )
+    let ms = match std::env::var(name) {
+        Ok(v) => v.trim().parse().unwrap_or_else(|_| {
+            eprintln!("krayumi devtools: {name}={v} isn't a number of ms; {default} it is");
+            default
+        }),
+        Err(_) => default,
+    };
+    Duration::from_millis(ms)
 }
 
 /// Starts recording (once, at start-up).
@@ -49,16 +51,34 @@ pub fn start() {
     let lines = krayumi_probe::Lines {
         slow: env_ms("KRAYUMI_DEVTOOLS_SLOW_MS", 25),
         freeze: env_ms("KRAYUMI_DEVTOOLS_FREEZE_MS", 250),
+        stroke_files: true,
     };
+    start_with(lines);
+}
+
+fn start_with(lines: krayumi_probe::Lines) {
     match krayumi_probe::start(folder(), lines) {
         Ok(log) => eprintln!("krayumi devtools: recording to {}", log.display()),
         Err(e) => eprintln!("krayumi devtools: can't record ({e})"),
     }
 }
 
-/// F12: the overlay on or off.
+/// F12 held down (its repeats ignored).
+static F12_DOWN: AtomicBool = AtomicBool::new(false);
+
+/// The overlay on or off (its Hide button).
 pub fn toggle_overlay() {
     OVERLAY.fetch_xor(true, Ordering::Relaxed);
+}
+
+/// F12 pressed or let go: the overlay turned on or off once a press. Whether it changed.
+pub fn f12(pressed: bool) -> bool {
+    let was = F12_DOWN.swap(pressed, Ordering::Relaxed);
+    if pressed && !was {
+        toggle_overlay();
+        return true;
+    }
+    false
 }
 
 /// A recorded stroke, read back.
@@ -100,6 +120,18 @@ pub fn read_stroke(path: &Path) -> Result<krayumi_probe::Recorded, String> {
         size: f("size"),
         opacity: f("opacity"),
         canvas,
+        colour: v
+            .get("colour")
+            .and_then(|c| c.as_array())
+            .map(|c| {
+                std::array::from_fn(|i| c.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32)
+            })
+            .unwrap_or([0.1, 0.1, 0.1]),
+        line_layer: v
+            .get("lineLayer")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false),
+        shape_hold_ms: v.get("shapeHoldMs").and_then(|x| x.as_u64()).unwrap_or(550) as u32,
         points,
     })
 }
@@ -129,6 +161,8 @@ pub struct ReplayResult {
     pub frames: Vec<f32>,
     /// each drag move's work, ms (with `drag`)
     pub drag_moves: Vec<f32>,
+    /// the held shape slid as pixels during the drag (too slow to repaint at every move)
+    pub slid: bool,
 }
 
 fn pct(v: &[f32], q: f32) -> f32 {
@@ -159,6 +193,13 @@ pub fn replay_once(rec: &krayumi_probe::Recorded, o: &ReplayOptions) -> ReplayRe
     }
     if rec.opacity > 0.0 {
         s.colour[3] = rec.opacity;
+    }
+    (s.colour[0], s.colour[1], s.colour[2]) = (rec.colour[0], rec.colour[1], rec.colour[2]);
+    s.settings.shape_hold_ms = rec.shape_hold_ms;
+    if rec.line_layer {
+        e.apply(&mut s, &crate::state::Action::NewLayer);
+        let l = e.painter.active_layer();
+        e.painter.set_lines_silent(l, true);
     }
     e.tick(&mut s, Instant::now());
     let smp = |p: &[f32; 6]| Sample {
@@ -226,6 +267,7 @@ pub fn replay_once(rec: &krayumi_probe::Recorded, o: &ReplayOptions) -> ReplayRe
         });
         out.frames.push(t);
         out.drag_moves.push(t);
+        out.slid |= e.float.is_some();
     }
     let up = if o.drag > 0 {
         let mut p = end;
@@ -242,7 +284,11 @@ pub fn replay_once(rec: &krayumi_probe::Recorded, o: &ReplayOptions) -> ReplayRe
 
 /// `krayumi --devtools-replay <stroke.json>`: replays and prints a report.
 pub fn replay_cli(path: &str, o: ReplayOptions) -> Result<(), Box<dyn std::error::Error>> {
-    start();
+    // (timed as the app is, but its own strokes get no files: it would record itself)
+    start_with(krayumi_probe::Lines {
+        stroke_files: false,
+        ..Default::default()
+    });
     let rec = read_stroke(Path::new(path))?;
     println!(
         "{}: {} {} points, size {}, canvas {}×{}",
@@ -307,6 +353,9 @@ mod tests {
             size: 1.0,
             opacity: 1.0,
             canvas: (800, 600),
+            colour: [0.1, 0.1, 0.1],
+            line_layer: false,
+            shape_hold_ms: 550,
             points: (0..n)
                 .map(|i| {
                     let t = i as f32 / n as f32;
@@ -339,26 +388,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The freeze of 2026-12-08 as a guard: a shape held at the end of a stroke and dragged
-    /// about mustn't cost more per move as the drag goes on (it slides as pixels).
+    /// The freeze of 2026-12-08 (#719) as a guard: chalk, a heavy brush, held at the end of
+    /// a long stroke (QuickShape snaps) and dragged about. Repainting it at every move froze
+    /// the app; it must slide as pixels instead.
     #[test]
-    fn a_held_shape_dragged_costs_the_same_each_move() {
-        let rec = line(200);
+    fn a_held_chalk_shape_dragged_slides_as_pixels() {
+        let mut rec = line(220);
+        rec.brush = "aotz-039-chalk".into();
+        rec.size = 3.0;
+        rec.canvas = (2400, 1400);
+        rec.shape_hold_ms = 200;
+        for (i, p) in rec.points.iter_mut().enumerate() {
+            // (a long, wavy stroke right across: a lot to repaint)
+            let t = i as f32 / 220.0;
+            p[0] = 100.0 + 2100.0 * t;
+            p[1] = 700.0 + 300.0 * (t * 9.0).sin();
+        }
+        assert!(
+            crate::shell::engine::brush_by_id(&rec.brush).is_some(),
+            "the chalk brush"
+        );
         let r = replay_once(
             &rec,
             &ReplayOptions {
                 repeat: 1,
-                hold_ms: 700,
-                drag: 45,
+                hold_ms: 450,
+                drag: 30,
             },
         );
-        let n = r.drag_moves.len();
-        assert_eq!(n, 45);
-        let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
-        let (first, last) = (mean(&r.drag_moves[5..15]), mean(&r.drag_moves[35..]));
+        assert_eq!(r.drag_moves.len(), 30);
         assert!(
-            last < first * 3.0 + 2.0,
-            "held-drag moves grew from {first:.2} to {last:.2} ms"
+            r.slid,
+            "the held chalk shape repainted at every move instead of sliding"
         );
     }
 }

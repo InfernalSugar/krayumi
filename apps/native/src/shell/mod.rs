@@ -1765,6 +1765,8 @@ fn run_window_once(
     let deadline = quit_after.map(|s| started + std::time::Duration::from_secs_f64(s));
     // when the last frame was handed over, and the planned start last slept until
     let mut handed_at = 0u64;
+    // (local builds with devtools: a frame in hand when this loop is left isn't a freeze)
+    let _frames = krayumi_probe::LoopGuard;
     let mut slept_for: Option<u64> = None;
     while win.is_open() && deadline.is_none_or(|d| std::time::Instant::now() < d) {
         // (a frame that went round without presenting: its time noted all the same, before
@@ -2585,8 +2587,8 @@ fn run_window_once(
                             // (local builds with devtools: F12 shows the timings overlay)
                             #[cfg(feature = "devtools")]
                             if k.name == "F12" {
-                                if k.pressed {
-                                    crate::devtools::toggle_overlay();
+                                // (once a press: a held key's repeats don't flicker it)
+                                if crate::devtools::f12(k.pressed) {
                                     dirty = true;
                                 }
                                 continue;
@@ -2910,7 +2912,7 @@ fn run_window_once(
         if let Some(p) = plan
             && now < p.draw_at
         {
-            win.wait_until(p.draw_at)?;
+            krayumi_probe::waiting(|| win.wait_until(p.draw_at))?;
             slept_for = Some(p.draw_at);
             continue;
         }
@@ -3349,7 +3351,7 @@ fn run_window_once(
                 let wait = hold.saturating_duration_since(std::time::Instant::now());
                 if !wait.is_zero() && wait < std::time::Duration::from_millis(50) {
                     held_ns = wait.as_nanos() as u64;
-                    std::thread::sleep(wait);
+                    krayumi_probe::waiting(|| std::thread::sleep(wait));
                 }
             }
         }

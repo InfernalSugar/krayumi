@@ -64,7 +64,11 @@ pub struct Recorded {
     pub size: f32,
     pub opacity: f32,
     pub canvas: (u32, u32),
-    /// x, y, pressure, tilt x, tilt y, ms
+    /// the colour (sRGB 0–1), on a line layer, QuickShape's hold (ms)
+    pub colour: [f32; 3],
+    pub line_layer: bool,
+    pub shape_hold_ms: u32,
+    /// x, y, pressure, tilt x, tilt y, ms from the stroke's first point
     pub points: Vec<[f32; 6]>,
 }
 
@@ -77,18 +81,23 @@ impl Recorded {
             .map(|p| {
                 format!(
                     "[{:.2},{:.2},{:.4},{:.3},{:.3},{}]",
-                    p[0], p[1], p[2], p[3], p[4], p[5] as u64
+                    p[0], p[1], p[2], p[3], p[4], p[5] as u32
                 )
             })
             .collect();
         format!(
-            "{{\"brush\":{},\"tool\":{},\"size\":{},\"opacity\":{},\"canvas\":[{},{}],{}\"points\":[{}]}}\n",
+            "{{\"brush\":{},\"tool\":{},\"size\":{},\"opacity\":{},\"canvas\":[{},{}],\"colour\":[{:.4},{:.4},{:.4}],\"lineLayer\":{},\"shapeHoldMs\":{},{}\"points\":[{}]}}\n",
             quote(&self.brush),
             quote(&self.tool),
             self.size,
             self.opacity,
             self.canvas.0,
             self.canvas.1,
+            self.colour[0],
+            self.colour[1],
+            self.colour[2],
+            self.line_layer,
+            self.shape_hold_ms,
             extra,
             pts.join(",")
         )

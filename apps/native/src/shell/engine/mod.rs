@@ -883,10 +883,11 @@ impl Engine {
     /// A pointer on the canvas (pen or mouse, pressed). The Brush and the Eraser paint;
     /// the other tools are [`tools`]'.
     pub fn pointer(&mut self, s: &mut State, phase: Phase, p: Sample) {
-        // (local builds with devtools: the stroke, point by point, and what each point cost)
+        // (local builds with devtools: a drawing tool's stroke, point by point, and what each
+        // point cost; any press timed)
         if krayumi_probe::active() {
-            let pt = [p.x, p.y, p.pressure, p.tilt.0, p.tilt.1, p.ms as f32];
-            if phase == Phase::Down {
+            let drawing = Engine::paints(s);
+            if drawing && phase == Phase::Down {
                 let (w, h) = (self.painter.width(), self.painter.height());
                 krayumi_probe::stroke_begin(|| krayumi_probe::Recorded {
                     brush: s.paint_brush().to_string(),
@@ -894,10 +895,21 @@ impl Engine {
                     size: s.brush_scale,
                     opacity: s.colour[3],
                     canvas: (w, h),
+                    colour: [s.colour[0], s.colour[1], s.colour[2]],
+                    line_layer: {
+                        let a = self.painter.active_layer();
+                        self.painter
+                            .layers()
+                            .iter()
+                            .any(|l| l.id == a && l.props.lines)
+                    },
+                    shape_hold_ms: s.settings.shape_hold_ms,
                     points: Vec::new(),
                 });
             }
-            krayumi_probe::stroke_point(pt);
+            if drawing {
+                krayumi_probe::stroke_point([p.x, p.y, p.pressure, p.tilt.0, p.tilt.1], p.ms);
+            }
             let t = std::time::Instant::now();
             {
                 let _probe = krayumi_probe::span(match phase {
@@ -907,7 +919,9 @@ impl Engine {
                 });
                 self.pointer_inner(s, phase, p);
             }
-            krayumi_probe::stroke_point_took(t.elapsed().as_nanos() as u64);
+            if drawing {
+                krayumi_probe::stroke_point_took(t.elapsed().as_nanos() as u64);
+            }
             if phase == Phase::Up {
                 krayumi_probe::stroke_end();
             }

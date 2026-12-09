@@ -27,7 +27,15 @@ pub fn frame_end() {}
 #[inline(always)]
 pub fn stroke_begin(_rec: impl FnOnce() -> crate::Recorded) {}
 #[inline(always)]
-pub fn stroke_point(_p: [f32; 6]) {}
+pub fn stroke_point(_p: [f32; 5], _ms: u32) {}
+#[inline(always)]
+pub fn waiting<R>(f: impl FnOnce() -> R) -> R {
+    f()
+}
+#[inline(always)]
+pub fn frame_drop() {}
+
+pub struct LoopGuard;
 #[inline(always)]
 pub fn stroke_point_took(_ns: u64) {}
 #[inline(always)]
