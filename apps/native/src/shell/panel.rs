@@ -5321,6 +5321,105 @@ mod tests {
                 assert_eq!(h.s.mannequin.past.len(), steps_before + 1, "one step");
                 assert!(h.s.mannequin.ring.is_none());
             }
+            // moving hands and feet: a wrist dragged takes the arm; the hips dragged down
+            // crouch with the feet planted
+            {
+                let pass = |h: &mut Harness| {
+                    let s = &mut h.s;
+                    h.ui.pass(&mut h.r, W, H, |f| {
+                        crate::shell::mannequin_ui::build(f, Rect::new(0.0, 0.0, W, H), s)
+                    });
+                };
+                let click = |h: &mut Harness, id: &str| {
+                    let r = h.ui.rect_of(id).unwrap_or_else(|| panic!("{id}"));
+                    h.ui.pointer_moved(r.x + r.w / 2.0, r.y + r.h / 2.0);
+                    h.ui.pointer_button(true);
+                    pass(h);
+                    h.ui.pointer_button(false);
+                    pass(h);
+                };
+                h.s.mannequin.spec = crate::shell::engine::mannequin::Spec::of(
+                    crate::shell::engine::mannequin::rig::Figure::Man,
+                );
+                h.s.mannequin.picked = None;
+                pass(&mut h);
+                click(&mut h, "mannequin/ik");
+                assert!(h.s.mannequin.ik);
+                let drag = |h: &mut Harness, j: usize, dx: f32, dy: f32| {
+                    pass(h);
+                    let [vx, vy, ..] = h.s.mannequin.area;
+                    let d = h.s.mannequin.shown.as_ref().unwrap().drawn.clone();
+                    let &(_, x, y) = d.joints.iter().find(|(k, ..)| *k == j).unwrap();
+                    h.ui.pointer_moved(vx + x, vy + y);
+                    pass(h);
+                    h.ui.pointer_button(true);
+                    pass(h);
+                    for i in 1..=6 {
+                        let k = i as f32 / 6.0;
+                        h.ui.pointer_moved(vx + x + dx * k, vy + y + dy * k);
+                        pass(h);
+                    }
+                    // (the picture is drawn as a pass begins: one more to show the last move)
+                    pass(h);
+                    let d = h.s.mannequin.shown.as_ref().unwrap().drawn.clone();
+                    let &(_, nx, ny) = d.joints.iter().find(|(k, ..)| *k == j).unwrap();
+                    h.ui.pointer_button(false);
+                    pass(h);
+                    (x + dx, y + dy, nx, ny)
+                };
+                let elbow = h.s.mannequin.spec.pose[body::L_ELBOW];
+                let (wx, wy, nx, ny) = drag(&mut h, body::L_WRIST, -40.0, -90.0);
+                assert!(
+                    (nx - wx).hypot(ny - wy) < 6.0,
+                    "the wrist followed the pointer: {nx},{ny} vs {wx},{wy}"
+                );
+                assert_ne!(
+                    h.s.mannequin.spec.pose[body::L_ELBOW],
+                    elbow,
+                    "the elbow bent"
+                );
+                assert!(h.s.mannequin.held.is_none(), "the camera's free again");
+                h.save("mannequin-ik-reach");
+                // the hips down: the knees bend, the feet stay where they were
+                let rig = h.s.mannequin.spec.rig();
+                let before = rig.pose(&h.s.mannequin.spec.pose);
+                drag(&mut h, body::PELVIS, 0.0, 60.0);
+                let after = rig.pose(&h.s.mannequin.spec.pose);
+                assert!(
+                    h.s.mannequin.spec.pose[body::L_KNEE][0] < -20.0,
+                    "the knees bent"
+                );
+                // (the body moved, the feet stayed: in the body's own units both feet moved
+                // the same, against the hips' move)
+                let moved =
+                    |f: usize| crate::shell::engine::mannequin::rig::sub(after[f].1, before[f].1);
+                let (l, r) = (moved(body::L_ANKLE), moved(body::R_ANKLE));
+                assert!(l[1] > 0.3, "the hips came down: {l:?}");
+                let gap = crate::shell::engine::mannequin::rig::len(
+                    crate::shell::engine::mannequin::rig::sub(l, r),
+                );
+                assert!(gap < 0.05, "both feet stayed planted: {l:?} {r:?}");
+                h.save("mannequin-ik-crouch");
+                // pin the left foot: its marker shows; then off again
+                h.s.mannequin.picked = Some(body::L_KNEE);
+                pass(&mut h);
+                click(&mut h, "mannequin/pin");
+                let pin = format!("Mannequin: pin {}", body::L_ANKLE);
+                assert!(
+                    h.s.actions
+                        .iter()
+                        .any(|a| matches!(a, crate::state::Action::Other(o) if *o == pin)),
+                    "Pin foot asks for {pin}"
+                );
+                h.s.mannequin.spec = h.s.mannequin.spec.pin_toggled(body::L_ANKLE);
+                pass(&mut h);
+                h.save("mannequin-ik-pinned");
+                click(&mut h, "mannequin/ik");
+                assert!(!h.s.mannequin.ik);
+                // (as the tests after expect: the elbow picked)
+                h.s.mannequin.picked = Some(body::L_ELBOW);
+                pass(&mut h);
+            }
             // popped out: the pose room fills the window, its buttons on screen
             let mm = |h: &mut Harness| {
                 let s = &mut h.s;

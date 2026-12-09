@@ -1066,6 +1066,22 @@ act Mannequin: guide
 wait 1400
 end
 
+demo mannequin-reach
+canvas 300 260
+say Drag the hips down: the knees bend, the feet stay
+act Mannequin: guide
+wait 700
+act Mannequin: crouch 0.5
+act Mannequin: guide
+wait 600
+act Mannequin: crouch 0.5
+act Mannequin: guide
+wait 600
+act Mannequin: crouch 0.5
+act Mannequin: guide
+wait 1400
+end
+
 demo mannequin-chibi
 canvas 300 260
 say A chibi: 2.5 heads tall, with a big head

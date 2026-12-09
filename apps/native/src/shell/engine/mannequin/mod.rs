@@ -13,6 +13,7 @@
 //! Drawn on the processor ([`render`]); the figure is our own, made from simple shapes
 //! ([`rig`]).
 
+pub mod ik;
 pub mod render;
 pub mod rig;
 
@@ -44,6 +45,12 @@ pub const REDO_OP: &str = "Mannequin: redo";
 pub const MIRROR_OP: &str = "Mannequin: mirror";
 /// `<joint>`: its arm or leg copied to the other side
 pub const COPY_SIDE_OP: &str = "Mannequin: copy side ";
+/// `<wrist or ankle>`: pinned where it is, or let go
+pub const PIN_OP: &str = "Mannequin: pin ";
+/// `<heads>`: the hips lowered (raised if less than 0), the feet planted
+pub const CROUCH_OP: &str = "Mannequin: crouch ";
+/// `<wrist or ankle> <x> <y> <z>`: reached to there
+pub const REACH_OP: &str = "Mannequin: reach ";
 /// `<joint>`
 pub const RESET_JOINT_OP: &str = "Mannequin: reset joint ";
 /// The most steps the pose's undo keeps.
@@ -71,6 +78,16 @@ pub struct Spec {
     /// each joint's bend, twist and side (degrees)
     pub pose: Vec<V3>,
     pub view: View,
+    /// hands and feet pinned where they are (a body's): they stay as the rest moves
+    pub pins: Vec<Pin>,
+}
+
+/// A hand or foot pinned: the wrist or ankle, and where it's held (the figure's units, as
+/// [`rig::Rig::pose`] places it).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Pin {
+    pub end: usize,
+    pub at: V3,
 }
 
 impl Default for Spec {
@@ -88,6 +105,7 @@ impl Spec {
             build: 1,
             pose: rig::ready(figure, 0),
             view: View::default(),
+            pins: Vec::new(),
         }
     }
 
@@ -98,6 +116,84 @@ impl Spec {
             && self.heads == o.heads
             && self.build == o.build
             && self.pose == o.pose
+            && self.pins == o.pins
+    }
+
+    /// Whether `end` (a wrist or ankle) is pinned.
+    pub fn pinned_at(&self, end: usize) -> Option<V3> {
+        self.pins.iter().find(|p| p.end == end).map(|p| p.at)
+    }
+
+    /// `end` pinned where it is now, or let go.
+    pub fn pin_toggled(&self, end: usize) -> Spec {
+        let mut out = self.clone();
+        if out.pins.iter().any(|p| p.end == end) {
+            out.pins.retain(|p| p.end != end);
+        } else if !self.figure.is_hand() && ik::chain(end).is_some() {
+            let at = self.rig().pose(&self.pose)[end].1;
+            out.pins.push(Pin { end, at });
+        }
+        out
+    }
+
+    /// The pins kept after a change from `prev`: a pinned limb moved itself takes its pin
+    /// along; one that didn't reaches back to its pin (as the body under it moved).
+    pub fn keep_pins(&self, prev: &Spec) -> Spec {
+        let mut out = self.clone();
+        if out.pins.is_empty() || out.figure.is_hand() {
+            return out;
+        }
+        let rig = out.rig();
+        let resized =
+            prev.figure != out.figure || prev.heads != out.heads || prev.build != out.build;
+        for i in 0..out.pins.len() {
+            let Pin { end, at } = out.pins[i];
+            let Some((u, l)) = ik::chain(end) else {
+                continue;
+            };
+            let own = [u, l, end]
+                .iter()
+                .any(|&j| prev.pose.get(j) != out.pose.get(j));
+            if own || resized {
+                out.pins[i].at = rig.pose(&out.pose)[end].1;
+            } else {
+                ik::reach(&rig, &mut out.pose, end, at);
+            }
+        }
+        out
+    }
+
+    /// The body moved by `by` (the figure's units) with `planted` hands and feet staying
+    /// where they are (the pins among them move with the world, which is the same).
+    pub fn body_moved(&self, planted: &[(usize, V3)], by: V3) -> Spec {
+        let mut out = self.clone();
+        if out.figure.is_hand() {
+            return out;
+        }
+        let rig = out.rig();
+        for &(end, at) in planted {
+            let target = rig::sub(at, by);
+            ik::reach(&rig, &mut out.pose, end, target);
+            if let Some(p) = out.pins.iter_mut().find(|p| p.end == end) {
+                p.at = target;
+            }
+        }
+        out
+    }
+
+    /// What stays planted as the body moves: the feet (pinned or not) and the pinned hands.
+    pub fn planted(&self) -> Vec<(usize, V3)> {
+        if self.figure.is_hand() {
+            return Vec::new();
+        }
+        let posed = self.rig().pose(&self.pose);
+        let mut out: Vec<(usize, V3)> = self.pins.iter().map(|p| (p.end, p.at)).collect();
+        for foot in [rig::body::L_ANKLE, rig::body::R_ANKLE] {
+            if !out.iter().any(|(e, _)| *e == foot) {
+                out.push((foot, posed[foot].1));
+            }
+        }
+        out
     }
 
     /// The pose mirrored, left for right (a body; a hand stays as it is).
@@ -167,6 +263,10 @@ impl Spec {
             .enumerate()
             .map(|(i, a)| rig.clamp(i, *a))
             .collect();
+        let hand = self.figure.is_hand();
+        self.pins
+            .retain(|p| !hand && ik::chain(p.end).is_some() && p.at.iter().all(|v| v.is_finite()));
+        self.pins.dedup_by_key(|p| p.end);
         let v = &mut self.view;
         let fin = |x: f32, d: f32| if x.is_finite() { x } else { d };
         v.lens = fin(v.lens, 50.0).clamp(10.0, 300.0);
@@ -179,7 +279,14 @@ impl Spec {
     }
 
     /// The picture on screen: seen `close`r, rougher while `fast`.
-    pub fn draw_close(&self, w: u32, h: u32, close: Close, fast: bool) -> render::Drawn {
+    pub fn draw_close(
+        &self,
+        w: u32,
+        h: u32,
+        close: Close,
+        fast: bool,
+        held: Option<render::Camera>,
+    ) -> render::Drawn {
         render::draw_close(
             &self.rig(),
             &self.pose,
@@ -189,6 +296,7 @@ impl Spec {
             &GUIDE,
             close,
             fast,
+            held,
         )
     }
 
@@ -292,6 +400,15 @@ pub struct Mannequin {
     pub panning: Option<(f32, f32)>,
     /// a rotation ring being dragged
     pub ring: Option<RingDrag>,
+    /// dragging a hand or foot moves the whole arm or leg (and the hips crouch, the feet
+    /// planted)
+    pub ik: bool,
+    /// a hand, foot or the hips being dragged that way
+    pub ik_drag: Option<IkDrag>,
+    /// the camera held still while a drag is under way
+    pub held: Option<render::Camera>,
+    /// hands and feet moved by dragging them (for the practice lessons)
+    pub reached: u32,
     /// gesture poses shown (for the practice lessons)
     pub gesture_poses: u32,
     /// guides placed (for the practice lessons)
@@ -324,6 +441,16 @@ pub struct RingDrag {
     pub turned: f32,
     pub at: f32,
     pub last: (f32, f32),
+}
+
+/// A hand, foot (its wrist or ankle) or the hips (0) being dragged: how deep it is from the
+/// camera, where it was grabbed in the world, and what stays planted (the hips).
+#[derive(Debug, Clone, PartialEq)]
+pub struct IkDrag {
+    pub end: usize,
+    pub depth: f32,
+    pub grabbed: V3,
+    pub planted: Vec<(usize, V3)>,
 }
 
 /// The picture on screen and what it was drawn for.
@@ -388,6 +515,7 @@ pub fn random_spec(figure: Figure, heads: f32, build: usize, seed: &mut u64) -> 
             lens,
             ..View::default()
         },
+        pins: Vec::new(),
     }
     .fixed()
 }
@@ -577,8 +705,10 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
     if ours && !own_history {
         settle(&mut s.mannequin, false);
     }
+    let before = s.mannequin.spec.clone();
     let known = act_on(e, s, name);
     if ours && !own_history {
+        s.mannequin.spec = s.mannequin.spec.keep_pins(&before);
         settle(&mut s.mannequin, false);
     }
     known
@@ -649,6 +779,34 @@ fn act_on(e: &mut Engine, s: &mut State, name: &str) -> bool {
             {
                 s.mannequin.spec = sp;
                 s.mannequin.sided += 1;
+            }
+        }
+        n if n.starts_with(PIN_OP) => {
+            if let Ok(end) = n[PIN_OP.len()..].trim().parse::<usize>() {
+                s.mannequin.spec = s.mannequin.spec.pin_toggled(end);
+            }
+        }
+        n if n.starts_with(CROUCH_OP) => {
+            if let Ok(by) = n[CROUCH_OP.len()..].trim().parse::<f32>()
+                && by.is_finite()
+            {
+                let sp = &s.mannequin.spec;
+                let planted = sp.planted();
+                s.mannequin.spec = sp.body_moved(&planted, [0.0, -by, 0.0]);
+            }
+        }
+        n if n.starts_with(REACH_OP) => {
+            let v: Vec<f32> = n[REACH_OP.len()..]
+                .split_whitespace()
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            if let [end, x, y, z] = v[..]
+                && end >= 0.0
+                && ik::chain(end as usize).is_some()
+                && !s.mannequin.spec.figure.is_hand()
+            {
+                let rig = s.mannequin.spec.rig();
+                ik::reach(&rig, &mut s.mannequin.spec.pose, end as usize, [x, y, z]);
             }
         }
         n if n.starts_with(RESET_JOINT_OP) => {
@@ -926,7 +1084,7 @@ mod tests {
     fn the_closer_look_keeps_the_pointer_still_and_never_changes_the_pose() {
         let spec = Spec::of(Figure::Woman);
         let (w, h) = (400u32, 300u32);
-        let far = spec.draw_close(w, h, Close::default(), false);
+        let far = spec.draw_close(w, h, Close::default(), false, None);
         // the left wrist on screen, off the middle
         let at = |d: &render::Drawn| {
             let &(_, x, y) = d
@@ -939,7 +1097,7 @@ mod tests {
         let p = at(&far);
         // zoomed 3× towards it: it stays where it was
         let c = Close::default().zoomed(3.0, p);
-        let near = spec.draw_close(w, h, c, false);
+        let near = spec.draw_close(w, h, c, false, None);
         let q = at(&near);
         assert!(
             (p[0] - q[0]).abs() < 1.0 && (p[1] - q[1]).abs() < 1.0,
@@ -947,7 +1105,7 @@ mod tests {
         );
         // onto it: in the middle
         let c = Close::default().onto(4.0, p);
-        let q = at(&spec.draw_close(w, h, c, false));
+        let q = at(&spec.draw_close(w, h, c, false, None));
         assert!(q[0].abs() < 1.0 && q[1].abs() < 1.0, "{q:?}");
         // never past the limits
         assert_eq!(
@@ -955,7 +1113,7 @@ mod tests {
             render::CLOSE_MAX
         );
         // fast is rougher, the same size
-        let fast = spec.draw_close(w, h, c, true);
+        let fast = spec.draw_close(w, h, c, true, None);
         assert_eq!(fast.rgba.len(), (w * h * 4) as usize);
     }
 
@@ -1066,6 +1224,77 @@ mod tests {
         s.mannequin.open = true;
         s.mannequin.popped = true;
         assert!(has_keys(&s));
+    }
+
+    #[test]
+    fn crouching_bends_the_knees_and_keeps_the_feet_planted() {
+        let (mut e, mut s) = engine();
+        let rig = s.mannequin.spec.rig();
+        let before = rig.pose(&s.mannequin.spec.pose);
+        act(&mut e, &mut s, &format!("{CROUCH_OP}1.2"));
+        let after = rig.pose(&s.mannequin.spec.pose);
+        // (the body is where it was in the figure's own units: the feet came up to it, by
+        // as much as the hips went down)
+        for foot in [rig::body::L_ANKLE, rig::body::R_ANKLE] {
+            let d = rig::sub(after[foot].1, before[foot].1);
+            assert!(
+                (d[1] - 1.2).abs() < 0.05 && d[0].abs() < 0.05 && d[2].abs() < 0.05,
+                "{foot}: {d:?}"
+            );
+        }
+        assert!(
+            s.mannequin.spec.pose[rig::body::L_KNEE][0] < -30.0,
+            "the knee bent"
+        );
+        // one undo step brings it back
+        act(&mut e, &mut s, UNDO_OP);
+        assert_eq!(s.mannequin.spec.pose, Spec::of(Figure::Man).pose);
+    }
+
+    #[test]
+    fn a_pinned_hand_stays_as_the_body_turns_and_goes_with_its_own_arm() {
+        let (mut e, mut s) = engine();
+        let w = rig::body::L_WRIST;
+        // reach it somewhere, pin it there
+        let rig = s.mannequin.spec.rig();
+        let at = rig::add(
+            rig.pose(&s.mannequin.spec.pose)[rig::body::L_SHOULDER].1,
+            [0.8, -0.6, 1.4],
+        );
+        act(
+            &mut e,
+            &mut s,
+            &format!("{REACH_OP}{w} {} {} {}", at[0], at[1], at[2]),
+        );
+        act(&mut e, &mut s, &format!("{PIN_OP}{w}"));
+        let pin = s.mannequin.spec.pinned_at(w).unwrap();
+        assert!(rig::len(rig::sub(pin, at)) < 0.02);
+        // the chest turns: the hand stays where it was pinned
+        act(
+            &mut e,
+            &mut s,
+            &format!("{JOINT_OP}{} 15 20 0", rig::body::CHEST),
+        );
+        let here = rig.pose(&s.mannequin.spec.pose)[w].1;
+        assert!(rig::len(rig::sub(here, pin)) < 0.03, "{here:?} vs {pin:?}");
+        // the arm moved itself: the pin goes with it
+        act(
+            &mut e,
+            &mut s,
+            &format!("{JOINT_OP}{} 60 0 30", rig::body::L_SHOULDER),
+        );
+        let moved = s.mannequin.spec.pinned_at(w).unwrap();
+        let here = rig.pose(&s.mannequin.spec.pose)[w].1;
+        assert!(rig::len(rig::sub(moved, pin)) > 0.1 && rig::len(rig::sub(moved, here)) < 1e-4);
+        // and it lets go, and the pins survive a save
+        let v = serde_json::to_value(&s.mannequin.spec).unwrap();
+        let back: Spec = serde_json::from_value(v).unwrap();
+        assert_eq!(back.fixed().pins, s.mannequin.spec.pins);
+        act(&mut e, &mut s, &format!("{PIN_OP}{w}"));
+        assert!(s.mannequin.spec.pins.is_empty());
+        // only wrists and ankles of a body pin
+        act(&mut e, &mut s, &format!("{PIN_OP}{}", rig::body::HEAD));
+        assert!(s.mannequin.spec.pins.is_empty());
     }
 
     #[test]

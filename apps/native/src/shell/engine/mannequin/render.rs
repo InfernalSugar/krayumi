@@ -110,6 +110,16 @@ impl Camera {
         z / self.scale.max(1e-6)
     }
 
+    /// The point at depth `z` that shows at (x, y) on the picture.
+    pub fn unproject(&self, x: f32, y: f32, z: f32) -> V3 {
+        let rx = (x - self.w / 2.0 - self.ox) / self.scale.max(1e-6) * z;
+        let uy = -(y - self.h / 2.0 - self.oy) / self.scale.max(1e-6) * z;
+        add(
+            self.at,
+            add(mul(self.fwd, z), add(mul(self.right, rx), mul(self.up, uy))),
+        )
+    }
+
     /// A point on the picture: (x, y, depth); depth ≤ 0 behind the camera.
     pub fn project(&self, p: V3) -> (f32, f32, f32) {
         let q = sub(p, self.at);
@@ -127,7 +137,7 @@ impl Camera {
 
 #[derive(Debug)]
 /// What's drawn: the picture (straight RGBA8; nothing where the figure isn't), and where
-/// each joint shows (joint, x, y), and the camera.
+/// each joint with a handle (and the root) shows (joint, x, y), and the camera.
 pub struct Drawn {
     pub w: u32,
     pub h: u32,
@@ -294,7 +304,7 @@ fn fitted(mut cam: Camera, tris: &[Tri], zoom: f32, close: Close) -> Camera {
 
 /// The figure posed as `pose`, seen as `view`, `w`×`h`, in `look`'s colours.
 pub fn draw(rig: &Rig, pose: &[V3], view: &View, w: u32, h: u32, look: &Look) -> Drawn {
-    draw_close(rig, pose, view, w, h, look, Close::default(), false)
+    draw_close(rig, pose, view, w, h, look, Close::default(), false, None)
 }
 
 /// [`draw`], seen closer on screen (`close`); `fast`: rougher edges, for while a drag is
@@ -309,10 +319,15 @@ pub fn draw_close(
     look: &Look,
     close: Close,
     fast: bool,
+    held: Option<Camera>,
 ) -> Drawn {
     let posed = rig.pose(pose);
     let tris = triangles(rig, &posed);
-    let cam = fitted(camera(rig, &posed, view, w, h), &tris, view.zoom, close);
+    // (a drag under way holds the camera still: the figure doesn't slide from under the
+    // pointer as its outline changes)
+    let cam = held
+        .filter(|c| c.w == w as f32 && c.h == h as f32)
+        .unwrap_or_else(|| fitted(camera(rig, &posed, view, w, h), &tris, view.zoom, close));
     // drawn larger and shrunk: smooth edges (not for very large pictures, nor while dragging)
     let ss: u32 = if !fast && w.max(h) <= 2048 { 2 } else { 1 };
     let (bw, bh) = (w * ss, h * ss);
@@ -460,7 +475,8 @@ pub fn draw_close(
         .joints
         .iter()
         .enumerate()
-        .filter(|(_, j)| j.handle)
+        // (and the root, the hips: grabbed when moving hands and feet, else not shown)
+        .filter(|(i, j)| j.handle || *i == 0)
         .filter_map(|(i, _)| {
             let (x, y, z) = cam.project(posed[i].1);
             (z > 0.0).then_some((i, x, y))
