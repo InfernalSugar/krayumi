@@ -9,8 +9,8 @@
 
 use serde_json::{Map, Value, json};
 
-use super::GrainMotion;
-use super::keyed::{Archive, Object};
+use crate::GrainMotion;
+use crate::keyed::{Archive, Object};
 
 /// Canvas pixels a stamp is across at the most size, for each 1 of the file's `maxSize`.
 const PIXELS_PER_SIZE: f64 = 256.0;
@@ -165,12 +165,12 @@ pub fn read(archive: &[u8]) -> Option<Settings> {
     Some(out)
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+#[cfg(any(test, feature = "test-support"))]
+pub mod tests {
     use super::*;
 
     /// A binary plist of a keyed archive whose root holds `fields` (reals, bools, a string).
-    pub(crate) fn archive(fields: &[(&str, Value)]) -> Vec<u8> {
+    pub fn archive(fields: &[(&str, Value)]) -> Vec<u8> {
         // objects: 0 "$null", 1 the root dict, then each string value
         let mut objects: Vec<Vec<u8>> = Vec::new();
         let mut strings: Vec<String> = Vec::new();

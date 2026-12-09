@@ -388,8 +388,9 @@ impl<'a> Reader<'a> {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+#[cfg(any(test, feature = "test-support"))]
+pub mod tests {
+    #[allow(unused_imports)]
     use super::*;
 
     // (a descriptor writer, as ProCraft's own checks write one)
@@ -407,7 +408,7 @@ pub(crate) mod tests {
         put32(out, if k.len() == 4 { 0 } else { k.len() as u32 });
         out.extend_from_slice(k.as_bytes());
     }
-    pub(crate) enum V {
+    pub enum V {
         Obj(&'static str, Vec<(&'static str, V)>),
         List(Vec<V>),
         Unit(&'static str, f64),
@@ -459,7 +460,7 @@ pub(crate) mod tests {
 
     /// A "desc" section of one preset: a sampled tip `sample`, 30 px, spaced 40%, its size
     /// by pressure down to 20% with 30% jitter, scattered 120%.
-    pub(crate) fn one_preset(sample: &str) -> Vec<u8> {
+    pub fn one_preset(sample: &str) -> Vec<u8> {
         let pct = |v: f64| V::Unit("#Prc", v);
         let varied = |c: i32, j: f64, m: f64| {
             V::Obj(

@@ -69,9 +69,19 @@ test('uploads: sign-in needed, fakes refused with a clear message, real brushes 
 	});
 	expect((await (await post('page.html', png)).json()).code).toBe('unknown-type');
 
+	// a PNG whose outline is right but whose pixels are junk: through the gate, refused by
+	// the converter
+	const junk = Buffer.from(png);
+	junk.write('zzzzzz', png.indexOf('IDAT') + 4, 'latin1');
+	const broken = await post('junk.png', junk);
+	expect(broken.status()).toBe(422);
+	expect(await broken.json()).toMatchObject({ code: 'unreadable', message: /refused/ });
+
 	const good = await post('tip.png', png);
 	expect(good.status()).toBe(202);
-	const { id } = await good.json();
+	const answer = await good.json();
+	expect(answer).toMatchObject({ ok: true, status: 'checking', brushes: 1, names: ['tip'] });
+	const { id } = answer;
 	expect(id).toMatch(/^[0-9a-f-]{36}$/);
 	// kept in the private quarantine, never on the public side
 	expect(existsSync(join(E2E_BRUSH_STORE, 'quarantine', 'uploads', id))).toBe(true);

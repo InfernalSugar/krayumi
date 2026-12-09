@@ -66,6 +66,11 @@ export const variables = defineEnvVars({
 		description:
 			'Set to "on" to accept community-brush uploads (POST /api/community/brushes/upload). Off until every S21 check exists.'
 	},
+	BRUSH_CONVERT_BIN: {
+		schema: optional,
+		description:
+			'The brush converter program (crates/brush-convert). Default: <repo>/target/release (or debug)/krayumi-brush-convert. Uploads are refused without it'
+	},
 	R2_ACCOUNT_ID: {
 		schema: optional,
 		description:
