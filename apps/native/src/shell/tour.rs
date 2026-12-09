@@ -139,6 +139,8 @@ pub enum Wait {
     ShadeTint,
     /// lines coloured from their flats
     LinesColoured,
+    /// a manga page of at least three panels
+    Panels,
     /// Fill all regions filled some areas
     Flatted,
     /// an area selected with the wand's Lines from reference
@@ -1398,6 +1400,13 @@ fn practice_layers() -> Vec<Step> {
             "Right-click a layer in the Layer tab › New screentone layer.",
         ),
         task(
+            "A manga page",
+            "Make a page in Manga panels and cut it into at least three panels.",
+            Wait::Panels,
+            "layers.manga-panels",
+            "Right-click a layer in the Layer tab › Manga panels… › Make a page, then drag across the canvas.",
+        ),
+        task(
             "Focus lines",
             "Add focus lines, then drag the handles on the canvas to move them onto your subject.",
             Wait::SpeedLines,
@@ -2525,6 +2534,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::ShadeToned => s.tone_strokes > was.tone_strokes,
         Wait::ShadeTint => s.shade_picks > was.shade_picks,
         Wait::LinesColoured => s.lines_coloured > was.lines_coloured,
+        Wait::Panels => s.page.as_ref().is_some_and(|p| p.panels.len() >= 3),
         Wait::Flatted => s.flatted > was.flatted,
         Wait::WandLines => s.wand_line_picks > was.wand_line_picks && s.tooling.selection.is_some(),
         Wait::Together => s.together.open,

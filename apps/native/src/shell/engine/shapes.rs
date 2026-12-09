@@ -554,19 +554,19 @@ pub fn make_path(e: &mut Engine, s: &mut State, path: &PenPath) -> u32 {
 
 /// A new shape layer drawn from `sh`, picked and given its track.
 fn add(e: &mut Engine, s: &mut State, sh: &ShapeSpec) -> u32 {
+    let n = e.painter.layers().len() + 1;
+    add_spec(e, s, sh, &format!("{} {n}", NAMES[sh.kind.min(PATH)]))
+}
+
+/// A new shape layer named `name` drawn from `sh` above the picked layer, picked and given
+/// its track. 0: none made.
+pub fn add_spec(e: &mut Engine, s: &mut State, sh: &ShapeSpec, name: &str) -> u32 {
     let Some((x, y, w, h, rgba)) = sh.pixels(e.painter.width(), e.painter.height()) else {
         return 0;
     };
-    let n = e.painter.layers().len() + 1;
-    let id = e.painter.add_shape_layer(
-        &format!("{} {n}", NAMES[sh.kind.min(PATH)]),
-        &sh.spec(),
-        x,
-        y,
-        w,
-        h,
-        &rgba,
-    );
+    let id = e
+        .painter
+        .add_shape_layer(name, &sh.spec(), x, y, w, h, &rgba);
     if id != 0 {
         super::tools::colour::activate(e, s, id);
         super::frames::adopt(e, s, id);

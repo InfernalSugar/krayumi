@@ -2788,6 +2788,23 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         Wait::ShadeToned => s.tone_strokes += 1,
         Wait::ShadeTint => s.shade_picks += 1,
         Wait::LinesColoured => s.lines_coloured += 1,
+        Wait::Panels => {
+            s.page = Some(crate::shell::engine::panels::Page {
+                margin: 0.0,
+                gutter: 0.0,
+                cuts: Vec::new(),
+                panels: vec![
+                    crate::shell::engine::panels::PanelLayers {
+                        group: 0,
+                        frame: 1,
+                        drawing: 1,
+                        border: 1,
+                        width: 1.0,
+                    };
+                    3
+                ],
+            })
+        }
         Wait::Flatted => s.flatted += 1,
         Wait::WandLines => {
             s.tooling.selection = Some([0.0, 0.0, 10.0, 10.0]);

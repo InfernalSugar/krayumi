@@ -559,6 +559,18 @@ pub fn open_bytes(
             painter_of.get(&f).copied()
         });
     s.mannequin.guide = None;
+    // a manga page's panels (by the painter's ids)
+    let groups: std::collections::HashMap<u32, u32> = e
+        .painter
+        .layers()
+        .iter()
+        .map(|l| (l.id, l.group()))
+        .collect();
+    s.page = crate::shell::engine::panels::from_json(
+        m.extra.get("mangaPage"),
+        |f| painter_of.get(&f).copied(),
+        |id| groups.get(&id).copied().unwrap_or(0),
+    );
     // thick-paint layers (by the painter's ids); their paint is dry when opened
     (s.thick, s.thick_light) =
         crate::shell::engine::impasto::from_json(m.extra.get("thickPaint"), |f| {

@@ -896,6 +896,26 @@ act Colour lines from flats
 wait 1600
 end
 
+demo manga-panels
+canvas 300 400
+say A page: one panel inside the margin
+act Panels: page
+wait 700
+say Drag across to cut it, a gutter apart
+act Panels: cut 0 140 300 140
+wait 500
+act Panels: cut 0 270 300 270
+wait 500
+say Cut each row again
+act Panels: cut 150 0 150 130
+wait 500
+act Panels: cut 110 280 110 400
+wait 600
+say Drag a gutter: the panels on both sides move together
+act Panels: move 0 0 25
+wait 1400
+end
+
 demo mannequin
 canvas 300 260
 say A pose guide: a 3D figure to draw over

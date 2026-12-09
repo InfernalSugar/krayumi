@@ -386,6 +386,9 @@ pub struct State {
     pub account: crate::shell::account_ui::AccountUi,
     /// thick-paint layers and their companions, and the light on them (`engine::impasto`)
     pub thick: Vec<crate::shell::engine::impasto::Thick>,
+    /// a manga page's panels (`engine::panels`), and the Manga panels window
+    pub page: Option<crate::shell::engine::panels::Page>,
+    pub panels_ui: crate::shell::engine::panels::PanelsUi,
     pub thick_light: crate::shell::engine::impasto::Light,
     /// the helpers' drawings for the layer's drawings (`impasto::follow`)
     pub thick_drawings: crate::shell::engine::impasto::Drawings,
@@ -768,6 +771,8 @@ impl State {
             account: Default::default(),
             hose: None,
             thick: Vec::new(),
+            page: None,
+            panels_ui: Default::default(),
             thick_light: Default::default(),
             thick_drawings: Default::default(),
             pixel_slots: Vec::new(),
