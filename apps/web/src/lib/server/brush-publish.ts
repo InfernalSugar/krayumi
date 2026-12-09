@@ -19,7 +19,7 @@
  */
 import type { DB } from './db';
 import type { BrushStore } from './brush-store/store';
-import { convertUpload } from './brush-convert';
+import { CONVERT_TIMEOUT_MS, convertUpload } from './brush-convert';
 import { checkPack } from './pack-check';
 import { addStrike } from './takedown';
 import { removePack } from './brush-removal';
@@ -150,7 +150,15 @@ export async function publishUpload(
 	if (!original)
 		return { status: 'refused', message: 'The upload has expired. Please upload it again.' };
 	const max = BRUSH_LIMITS[tier].brushesPerPack;
-	const converted = await convertUpload(bin, up.filename, original, max + 1);
+	// (each brush's stroke picture too, for its page: #757)
+	const converted = await convertUpload(
+		bin,
+		up.filename,
+		original,
+		max + 1,
+		CONVERT_TIMEOUT_MS,
+		true
+	);
 	if (!converted.ok) return { status: 'refused', message: converted.message };
 	const pack = converted.pack;
 	if (pack.names.length > max || checkPack(pack.files, max))
@@ -168,7 +176,8 @@ export async function publishUpload(
 		licence: details.licence,
 		brushes: pack.names.length,
 		files: pack.files,
-		uploadId
+		uploadId,
+		previews: pack.previews
 	});
 	const files = db
 		.prepare(

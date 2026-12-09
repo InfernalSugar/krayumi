@@ -16,6 +16,9 @@ export const CONVERT_TIMEOUT_MS = 30_000;
 const MAX_ANSWER = 200_000_000;
 const PATH_RE = /^[a-z0-9][a-z0-9._-]{0,80}$/;
 const KINDS = new Set(['json', 'myb', 'png']);
+/** A stroke picture, at most (a 112 px square PNG is a few KB). */
+export const MAX_PREVIEW = 100_000;
+const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 export interface Converted {
 	names: string[];
@@ -27,6 +30,8 @@ export interface Converted {
 		/** every picture the upload carries, as JPEGs ≤ 1024 px */
 		pictures: Uint8Array[];
 	};
+	/** each brush's stroke picture (PNG; null: none), when asked for (#757) */
+	previews?: (Uint8Array | null)[];
 }
 
 export type ConvertResult = { ok: true; pack: Converted } | { ok: false; message: string };
@@ -58,17 +63,19 @@ async function inSlot<T>(fn: () => Promise<T>): Promise<T> {
 	}
 }
 
-/** Converts `bytes` (a file named `name`) into a pack of at most `max` brushes. */
+/** Converts `bytes` (a file named `name`) into a pack of at most `max` brushes; with
+ * `previews`, each brush's stroke picture drawn by the app's engine too (#757). */
 export function convertUpload(
 	bin: string,
 	name: string,
 	bytes: Uint8Array,
 	max: number,
-	timeoutMs = CONVERT_TIMEOUT_MS
+	timeoutMs = CONVERT_TIMEOUT_MS,
+	previews = false
 ): Promise<ConvertResult> {
-	return inSlot(() =>
-		runConverter(bin, ['--name', name, '--max', String(max)], bytes, timeoutMs, readAnswer)
-	);
+	const args = ['--name', name, '--max', String(max)];
+	if (previews) args.push('--previews');
+	return inSlot(() => runConverter(bin, args, bytes, timeoutMs, readAnswer));
 }
 
 /** Blurred previews (JPEGs) of every picture an upload carries, made in the locked-down
@@ -247,5 +254,17 @@ export function readAnswer(text: string): ConvertResult {
 		if (typeof p !== 'string') return unsafe;
 		pictures.push(new Uint8Array(Buffer.from(p, 'base64')));
 	}
-	return { ok: true, pack: { names: names as string[], files, scan: { inner, pictures } } };
+	const pack: Converted = { names: names as string[], files, scan: { inner, pictures } };
+	if (Array.isArray(o.previews)) pack.previews = readPreviews(o.previews, names.length);
+	return { ok: true, pack };
+}
+
+/** The stroke pictures, one per brush: only PNGs of a sane size (any other: none). */
+function readPreviews(raw: unknown[], brushes: number): (Uint8Array | null)[] {
+	return Array.from({ length: brushes }, (_, i) => {
+		const p = raw[i];
+		if (typeof p !== 'string' || p.length > (MAX_PREVIEW * 4) / 3 + 4) return null;
+		const b = new Uint8Array(Buffer.from(p, 'base64'));
+		return b.length <= MAX_PREVIEW && PNG_MAGIC.every((m, j) => b[j] === m) ? b : null;
+	});
 }

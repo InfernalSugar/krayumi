@@ -44,9 +44,21 @@
 			<ul class="brushes" aria-label="Brushes in this pack">
 				{#each data.brushes as b, i (i)}
 					<li>
-						{#if b.tip}<img src={b.tip} alt="" width="64" height="64" loading="lazy" />{:else}<span
-								class="no-tip"
-							></span>{/if}
+						{#if b.preview}<img
+								class="stroke"
+								src={b.preview}
+								alt="A stroke drawn with {b.name}"
+								width="80"
+								height="80"
+								loading="lazy"
+							/>{:else if b.tip}<img
+								class="tip"
+								src={b.tip}
+								alt=""
+								width="80"
+								height="80"
+								loading="lazy"
+							/>{:else}<span class="no-tip"></span>{/if}
 						<span>{b.name}</span>
 					</li>
 				{/each}
@@ -159,14 +171,15 @@
 		text-align: center;
 		font-size: 14px;
 	}
-	/* (tips are stored white-on-black: white paints; shown as ink on paper) */
-	.brushes img {
+	/* (tips are stored white-on-black: white paints; shown as ink on paper; a stroke
+	   picture is ink on paper already) */
+	.brushes img.tip {
 		filter: invert(1);
 	}
 	.brushes img,
 	.no-tip {
-		width: 64px;
-		height: 64px;
+		width: 80px;
+		height: 80px;
 		object-fit: contain;
 		background: #fff;
 		border-radius: 12px;

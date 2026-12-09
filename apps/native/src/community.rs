@@ -769,6 +769,96 @@ mod tests {
         crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
     }
 
+    /// The website draws each community brush's sample stroke from the pack alone
+    /// (`krayumi_brush_look::pack`, in its converter, #757): it must be the very picture the
+    /// brush picker draws once the pack is installed here.
+    #[test]
+    fn the_websites_stroke_previews_are_the_pickers() {
+        use crate::shell::engine::brushes::{self, preview};
+        home("previews");
+        let grey = |w: u32, h: u32, f: &dyn Fn(u32, u32) -> u8| {
+            let mut out = Vec::new();
+            let mut e = png::Encoder::new(&mut out, w, h);
+            e.set_color(png::ColorType::Grayscale);
+            e.set_depth(png::BitDepth::Eight);
+            let px: Vec<u8> = (0..h)
+                .flat_map(|y| (0..w).map(move |x| (x, y)))
+                .map(|(x, y)| f(x, y))
+                .collect();
+            e.write_header().unwrap().write_image_data(&px).unwrap();
+            out
+        };
+        let mut files: HashMap<String, Vec<u8>> = HashMap::new();
+        files.insert(
+            "t.png".into(),
+            grey(32, 32, &|x, y| {
+                if (x as i32 - 16).pow(2) + (y as i32 - 16).pow(2) < 150 {
+                    255
+                } else {
+                    0
+                }
+            }),
+        );
+        files.insert(
+            "g.png".into(),
+            grey(16, 16, &|x, y| ((x * 37 + y * 91) % 256) as u8),
+        );
+        files.insert(
+            "b.myb".into(),
+            brushes::bundled("deevad-liner")
+                .unwrap()
+                .myb
+                .as_bytes()
+                .to_vec(),
+        );
+        files.insert(
+            "pack.json".into(),
+            serde_json::to_vec(&serde_json::json!({"krayumiPack": 1, "brushes": [
+                {"name": "Tip", "from": "import", "tip": "t.png",
+                 "settings": {"tweaks": {"size": 4.0}, "grainScale": 1.5}},
+                {"name": "Own", "from": "krayumi", "base": "deevad-2b-pencil",
+                 "tweaks": {"hardness": 0.4},
+                 "texture": {"grain": "g.png", "grainStrength": 0.6, "grainScale": 0.5}},
+                {"name": "File", "from": "import", "myb": "b.myb"},
+            ]}))
+            .unwrap(),
+        );
+        let added = install(&files).unwrap();
+        let manifest: Value = serde_json::from_slice(&files["pack.json"]).unwrap();
+        let text = |p: &str| files.get(p).and_then(|b| String::from_utf8(b.clone()).ok());
+        let library = |id: &str| brushes::bundled(id).map(|b| b.myb.to_string());
+        let site = krayumi_brush_look::pack::brushes(&manifest, &text, &library);
+        assert_eq!(site.len(), 3);
+        assert_eq!(added.len(), 3);
+        // (installed in its own order: own brushes, then imported ones)
+        for b in &site {
+            let b = b.as_ref().unwrap();
+            let (kept, _) = added.iter().find(|(c, _)| c.name == b.name).unwrap();
+            assert_eq!(brushes::source(&kept.id).unwrap(), b.myb, "{}", b.name);
+            let app = preview::draw(&b.myb, &brushes::texture(&kept.id), 112, 112);
+            let web = krayumi_brush_look::preview::draw(&b.myb, &b.texture, 112, 112, &mut |p| {
+                grey_png(files.get(p)?)
+                    .ok()
+                    .map(|g| krayumi_brush_look::Grey {
+                        w: g.w,
+                        h: g.h,
+                        px: g.px,
+                    })
+            });
+            assert!(
+                app == web,
+                "{}: the website's picture differs from the picker's",
+                b.name
+            );
+            assert!(
+                app.chunks(4).filter(|p| p[0] < 240).count() > 50,
+                "{}: a stroke",
+                b.name
+            );
+        }
+        crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
+    }
+
     #[test]
     fn install_refuses_what_isnt_a_pack() {
         home("refuse");

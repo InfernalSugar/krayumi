@@ -1030,6 +1030,7 @@ fn make_fx_4k() {
 #[test]
 fn a_line_layer_drawn_with_any_bundled_brush_stays_one_through_save_and_reopen() {
     use super::super::brushes;
+    use super::super::brushes::LineTexture as _;
     use super::super::tools::lines_tool;
     // (a wash or a stamp paints plain pixels on purpose, as the current app does: those
     // aside)

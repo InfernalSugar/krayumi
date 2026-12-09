@@ -81,6 +81,7 @@ pub mod together;
 pub mod tools;
 
 use brush::Painter;
+use brushes::LineTexture as _;
 use hokusai::BrushSetting;
 
 use crate::state::{Action, State, Tool};

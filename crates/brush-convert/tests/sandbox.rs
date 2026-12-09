@@ -122,3 +122,62 @@ fn hashes_only_lists_every_file_inside_whatever_the_name() {
     let (_, out) = run(&["--hashes-only"], b"not a zip");
     assert_eq!(out.trim(), r#"{"inner":[],"ok":true}"#);
 }
+
+/// Each brush's stroke picture (#757), drawn inside the sandbox by the engine (its helper
+/// threads started before the lock-down): a big picture tip, a brush made from a library
+/// brush, and one from a library brush the website doesn't have (no picture).
+#[test]
+fn stroke_previews_are_drawn_inside_the_sandbox() {
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let mut png = Vec::new();
+    image::GrayImage::from_fn(900, 900, |x, y| {
+        let d = (x as i64 - 450).pow(2) + (y as i64 - 450).pow(2);
+        image::Luma([if d < 400 * 400 { 0 } else { 255 }])
+    })
+    .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+    .unwrap();
+    let (status, out) = run(&["--name", "big tip.png", "--previews"], &png);
+    assert!(status.success(), "{status:?} {out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let previews = v["previews"].as_array().unwrap();
+    assert_eq!(previews.len(), 1);
+    let pic = image::load_from_memory(&b64.decode(previews[0].as_str().unwrap()).unwrap())
+        .unwrap()
+        .to_rgb8();
+    assert_eq!(pic.dimensions(), (112, 112));
+    let inked = pic.pixels().filter(|p| p[0] < 128).count();
+    assert!(inked > 300, "{inked}");
+
+    let set = serde_json::json!({"krayumiBrushSet": 1, "brushes": [
+        {"mine": {"name": "Softer pencil", "base": "deevad-2b-pencil", "tweaks": {"size": 6.0}}},
+        {"mine": {"name": "Lost", "base": "not-a-library-brush", "tweaks": {}}},
+    ]});
+    let (status, out) = run(
+        &["--name", "mine.krayumibrushes", "--previews"],
+        set.to_string().as_bytes(),
+    );
+    assert!(status.success(), "{status:?} {out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let previews = v["previews"].as_array().unwrap();
+    assert!(previews[0].is_string(), "{out}");
+    assert!(previews[1].is_null(), "{out}");
+    // (without asking for them: none)
+    let (_, out) = run(&["--name", "big tip.png"], &png);
+    assert!(!out.contains("\"previews\""));
+}
+
+#[test]
+fn asking_for_previews_still_kills_any_way_out() {
+    for what in ["open", "exec", "thread"] {
+        let (status, out) = run(
+            &["--name", "x.myb", "--previews", "--try-escape", what],
+            MYB,
+        );
+        assert_eq!(
+            status.signal(),
+            Some(libc::SIGSYS),
+            "{what}: {status:?} {out}"
+        );
+    }
+}

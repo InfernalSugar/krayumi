@@ -24,7 +24,7 @@ pub mod stabilizer;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-use brush::{Painter, set_brush_rgb};
+use brush::Painter;
 use hokusai::BrushSetting;
 
 /// A brush that comes with the app.
@@ -165,34 +165,7 @@ pub fn parsed(id: &str) -> Option<hokusai::Brush> {
     Some(b)
 }
 
-/// A brush to paint with, as the current app sets it up (`PaintBrush`'s `setSizeScale`,
-/// `setOpacity`, `setColor`, `setEraser`): `scale` its size against its own, `opacity` 0–1
-/// (on `opaque_multiply`, which the slider sets), `rgb` its colour.
-pub fn setup(
-    src: &hokusai::Brush,
-    scale: f32,
-    opacity: f32,
-    rgb: [u8; 3],
-    eraser: bool,
-) -> hokusai::Brush {
-    let mut b = src.clone();
-    let natural = b.get(BrushSetting::Radius).base_value;
-    b.get_mut(BrushSetting::Radius).base_value = natural + scale.max(0.05).log2();
-    brush::set_opacity(&mut b, src.get(BrushSetting::Opaque), opacity);
-    set_brush_rgb(&mut b, rgb[0], rgb[1], rgb[2]);
-    b.get_mut(BrushSetting::Eraser).base_value = if eraser { 1.0 } else { 0.0 };
-    b
-}
-
-/// A set-up brush's radius in document pixels (`PaintBrush::radius`: for the outline, the
-/// size shown; pressure and other inputs still vary a dab).
-pub fn radius(b: &hokusai::Brush) -> f32 {
-    b.get(BrushSetting::Radius)
-        .base_value
-        .exp()
-        .clamp(0.2, 1000.0)
-}
-
+pub use krayumi_brush_look::{radius, setup};
 /// Brush `id`'s own radius (its file's log radius), kept once known: asked every frame (the
 /// size shown, the outline), without parsing or copying the brush.
 pub fn natural_radius(id: &str) -> Option<f32> {
@@ -363,72 +336,7 @@ pub const PEN_FEELS: [(&str, f32); 3] =
     [("Light touch", 0.55), ("Normal", 1.0), ("Heavy hand", 1.8)];
 pub const FIRMNESS: (f32, f32) = (0.3, 3.0);
 
-/// Strands: one stroke paints a bundle of thin lines (the engine's `strands`).
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct Strands {
-    pub count: u32,
-    pub spread: f32,
-    pub wobble: f32,
-    pub taper: f32,
-}
-
-/// A brush's texture settings (the current app's `BrushTexture`): a grain over the paper, a
-/// picture tip, a dual brush, strands. Pictures by id ([`mine`]'s, or none).
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Texture {
-    pub grain: Option<String>,
-    pub grain_scale: f32,
-    pub grain_strength: f32,
-    pub tip: Option<String>,
-    pub dual: Option<String>,
-    pub dual_size: f32,
-    pub dual_scatter: f32,
-    pub dual_count: u32,
-    pub strands: Option<Strands>,
-    /// strokes settle as watercolour when the pen lifts
-    pub wash: Option<Wash>,
-    /// each stroke puts the tip down once, sized and turned by the drag
-    pub stamp: bool,
-    /// the tip turns with the pen's heading, this many degrees off it
-    pub heading: Option<f32>,
-    /// how the grain moves and varies (S18-T18)
-    pub grain_motion: GrainMotion,
-    /// a whole second brush along the same stroke (S18-T24)
-    pub dual_brush: Option<DualBrush>,
-}
-
-/// A dual brush's second brush: which, how it combines ("multiply", "subtract" or
-/// "hard") and its size as a multiple of the first's.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct DualBrush {
-    pub id: String,
-    pub mode: String,
-    pub size: f32,
-}
-
-impl Default for DualBrush {
-    fn default() -> Self {
-        DualBrush {
-            id: String::new(),
-            mode: "multiply".into(),
-            size: 1.0,
-        }
-    }
-}
-
-impl DualBrush {
-    pub const MODES: [&'static str; 3] = ["multiply", "subtract", "hard"];
-
-    pub fn engine_mode(&self) -> brush::DualMode {
-        match self.mode.as_str() {
-            "subtract" => brush::DualMode::Subtract,
-            "hard" => brush::DualMode::Hard,
-            _ => brush::DualMode::Multiply,
-        }
-    }
-}
+pub use krayumi_brush_look::{DualBrush, Strands, Texture};
 
 /// Good second brushes for a dual brush, offered in the creator (any brush can be one:
 /// the library's Combine).
@@ -440,76 +348,17 @@ pub const SECOND_BRUSHES: [&str; 4] = [
 ];
 
 pub use krayumi_brush_import::GrainMotion;
+pub use krayumi_brush_look::{GrainMotionEngine, Wash};
 
-/// The engine's form of a [`GrainMotion`].
-pub trait GrainMotionEngine {
-    fn engine(&self) -> brush::texture::GrainMore;
+/// A texture as a line stroke keeps it (drawing together's records).
+pub trait LineTexture: Sized {
+    fn for_line(&self) -> Option<krayumi_together::lines::BrushTexture>;
+    fn of_line(t: Option<&krayumi_together::lines::BrushTexture>) -> Self;
 }
 
-impl GrainMotionEngine for GrainMotion {
-    fn engine(&self) -> brush::texture::GrainMore {
-        use brush::texture::{GrainMode, GrainMore};
-        GrainMore::new(
-            self.moving,
-            self.rotation,
-            self.depth_jitter,
-            self.offset_jitter,
-            if self.subtract {
-                GrainMode::Subtract
-            } else {
-                GrainMode::Multiply
-            },
-            self.pressure,
-        )
-    }
-}
-
-/// Watercolour (the engine's `wash`), each 0–1: how much paler the middle dries than the
-/// rim, how far paint bleeds past it, how speckled the pigment settles.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct Wash {
-    pub edge: f32,
-    pub bleed: f32,
-    pub granulation: f32,
-}
-
-impl Default for Texture {
-    fn default() -> Self {
-        Texture {
-            grain: None,
-            grain_scale: 1.0,
-            grain_strength: 0.7,
-            tip: None,
-            dual: None,
-            dual_size: 0.35,
-            dual_scatter: 0.8,
-            dual_count: 3,
-            strands: None,
-            wash: None,
-            stamp: false,
-            heading: None,
-            grain_motion: GrainMotion::default(),
-            dual_brush: None,
-        }
-    }
-}
-
-impl Texture {
-    pub fn strands_on(&self) -> bool {
-        self.strands.is_some_and(|s| s.count >= 2)
-    }
-
-    /// Whether its strokes must stay plain pixels (the current app's `paintsPixelsOnly`): a
-    /// wash settles over the whole stroke and a stamp is one picture, which redrawing a few
-    /// tiles of a stroke couldn't repeat.
-    pub fn pixels_only(&self) -> bool {
-        // (and a tip that turns with the pen: a line stroke's record has no place for it)
-        // (and a dual brush's second brush: a line stroke keeps one brush)
-        self.wash.is_some() || self.stamp || self.heading.is_some() || self.dual_brush.is_some()
-    }
-
+impl LineTexture for Texture {
     /// As a line stroke keeps it (None: plain dabs).
-    pub fn for_line(&self) -> Option<krayumi_together::lines::BrushTexture> {
+    fn for_line(&self) -> Option<krayumi_together::lines::BrushTexture> {
         if !self.on() {
             return None;
         }
@@ -545,7 +394,7 @@ impl Texture {
     }
 
     /// A line stroke's texture as it was painted with (none: plain dabs).
-    pub fn of_line(t: Option<&krayumi_together::lines::BrushTexture>) -> Texture {
+    fn of_line(t: Option<&krayumi_together::lines::BrushTexture>) -> Texture {
         let Some(t) = t else {
             return Texture::default();
         };
@@ -576,14 +425,6 @@ impl Texture {
                 }),
             ..Texture::default()
         }
-    }
-
-    /// Whether it changes how strokes look at all.
-    pub fn on(&self) -> bool {
-        (self.grain.is_some() && self.grain_strength > 0.0)
-            || self.tip.is_some()
-            || self.dual.is_some()
-            || self.strands_on()
     }
 }
 
@@ -707,50 +548,13 @@ pub fn texture(id: &str) -> Texture {
 /// The painter's next strokes textured as `t` says (the current app's `styleStrokes`):
 /// `ids` keeps which pictures the painter already has (picture id → the painter's).
 pub fn style(p: &mut Painter, t: &Texture, ids: &mut HashMap<String, u32>) {
-    match t.strands.filter(|s| s.count >= 2) {
-        Some(s) => p.set_strands(s.count, s.spread, s.wobble, s.taper),
-        None => p.set_strands(0, 0.0, 0.0, 0.0),
-    }
-    // watercolour, stamps, a tip that turns with the pen (the current app's `settleStrokes`)
-    let w = t.wash.unwrap_or(Wash {
-        edge: 0.0,
-        bleed: 0.0,
-        granulation: 0.0,
+    krayumi_brush_look::style(p, t, ids, &mut |id| {
+        picture(id).map(|pic| krayumi_brush_look::Grey {
+            w: pic.w,
+            h: pic.h,
+            px: pic.px.clone(),
+        })
     });
-    p.set_wash(w.edge, w.bleed, w.granulation);
-    p.set_stamp(t.stamp);
-    p.set_tip_heading(t.heading);
-    if !t.on() {
-        p.set_dab_style(0, 1.0, 0.0, 0, 0, 0.0, 0.0, 1);
-        return;
-    }
-    let mut engine_id = |id: &Option<String>| -> u32 {
-        let Some(id) = id else { return 0 };
-        if let Some(&n) = ids.get(id) {
-            return n;
-        }
-        let Some(pic) = picture(id) else {
-            return 0;
-        };
-        let n = ids.len() as u32 + 1;
-        if !p.set_texture(n, pic.w, pic.h, pic.px.clone()) {
-            return 0;
-        }
-        ids.insert(id.clone(), n);
-        n
-    };
-    let (grain, tip, dual) = (engine_id(&t.grain), engine_id(&t.tip), engine_id(&t.dual));
-    p.set_grain_more(t.grain_motion.engine());
-    p.set_dab_style(
-        grain,
-        t.grain_scale,
-        t.grain_strength,
-        tip,
-        dual,
-        t.dual_size,
-        t.dual_scatter,
-        t.dual_count,
-    );
 }
 
 /// The brushes of a category, in the library's order.

@@ -22,6 +22,13 @@ cargo build --release -p krayumi-brush-convert
 sudo install -m 755 target/release/krayumi-brush-convert /usr/local/bin/
 ```
 
+It draws each published brush's sample stroke for its pack page (`--previews`, #757) with
+the app's own brush engine (`crates/brush-look`). A brush made from a library brush is drawn
+from the library compiled into it (`apps/web/static/brushes`, and the private brush packs'
+`packs/` when they're there at build time): build it on a checkout that has them, and build
+it again when the library changes. A brush whose library brush it doesn't have just gets no
+stroke (its page shows its tip picture).
+
 and in the site's `.env`:
 
 ```

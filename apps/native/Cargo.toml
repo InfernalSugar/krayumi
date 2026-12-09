@@ -24,6 +24,7 @@ krayumi-probe = { path = "../../crates/probe" }
 krayumi-gpu = { path = "../../crates/gpu" }
 krayumi-window = { path = "../../crates/window" }
 krayumi-brush-import = { path = "../../crates/brush-import" }
+krayumi-brush-look = { path = "../../crates/brush-look" }
 hokusai = { version = "0.3", default-features = false, features = ["myb-json"] }
 krayumi-ui = { path = "../../crates/ui" }
 krayumi-export = { path = "../../crates/export" }

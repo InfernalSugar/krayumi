@@ -146,6 +146,31 @@ describe('published packs', () => {
 		expect(await published.get(aFiles[1])).not.toBeNull(); // the picture bob still uses
 		expect(store.packFiles(b)).toHaveLength(2);
 	});
+	it('keeps stroke pictures beside a pack, outside its files and its bytes (#757)', async () => {
+		const { store, published, db } = setup();
+		const a = await store.publishPack({
+			ownerId: 'ann',
+			name: 'A',
+			licence: 'personal',
+			brushes: 3,
+			files: files('a'),
+			previews: [bytes('stroke-0'), null, bytes('stroke-2')]
+		});
+		const previews = store.packPreviews(a);
+		expect([...previews.keys()]).toEqual([0, 2]);
+		expect(previews.get(0)).toMatch(/^https:\/\/cdn\.test\/blobs\/.+\.png$/);
+		// (not the pack's files, not counted against the creator)
+		expect(store.packFiles(a)).toHaveLength(2);
+		expect(store.usage('ann').bytes).toBe(files('a').reduce((n, f) => n + f.bytes.length, 0));
+		const key = previews.get(0)!.replace('https://cdn.test/', '');
+		expect(await published.get(key)).toEqual(bytes('stroke-0'));
+		await store.sweep();
+		expect(await published.get(key)).not.toBeNull();
+		store.deletePack(a);
+		await store.sweep();
+		expect(await published.get(key)).toBeNull();
+		expect(db.prepare('SELECT COUNT(*) AS n FROM brush_pack_previews').get()).toEqual({ n: 0 });
+	});
 	it("a deleted account's packs go too", async () => {
 		const { store, db } = setup();
 		await store.publishPack({

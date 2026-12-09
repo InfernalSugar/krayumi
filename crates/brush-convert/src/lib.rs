@@ -13,6 +13,8 @@
 pub mod sandbox;
 pub mod scan;
 
+include!(concat!(env!("OUT_DIR"), "/library.rs"));
+
 use base64::Engine;
 use krayumi_brush_import::import::{self, Grey, Imported};
 use serde_json::{Map, Value, json};
@@ -61,6 +63,84 @@ impl Pack {
             },
         })
     }
+}
+
+/// The side of a brush's stroke picture, in pixels: the app's brush picker's.
+pub const PREVIEW_SIDE: u32 = krayumi_brush_look::preview::SIDE;
+
+/// Each brush's stroke picture (#757), as the app's brush picker draws it once the pack is
+/// installed: a PNG (ink on white, [`PREVIEW_SIDE`] square), or None where it can't be drawn
+/// (e.g. a brush made from a library brush the website doesn't have).
+pub fn previews(pack: &Pack) -> Vec<Option<Vec<u8>>> {
+    let file = |path: &str| pack.files.iter().find(|f| f.path == path);
+    let Some(manifest) = file("pack.json").and_then(|f| serde_json::from_slice(&f.bytes).ok())
+    else {
+        return Vec::new();
+    };
+    let text = |p: &str| file(p).and_then(|f| String::from_utf8(f.bytes.clone()).ok());
+    let library = |id: &str| {
+        LIBRARY
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, m)| m.to_string())
+    };
+    krayumi_brush_look::pack::brushes(&manifest, &text, &library)
+        .into_iter()
+        .map(|b| {
+            let b = b?;
+            let mut picture = |p: &str| file(p).and_then(|f| grey_of_png(&f.bytes));
+            let px = krayumi_brush_look::preview::draw(
+                &b.myb,
+                &b.texture,
+                PREVIEW_SIDE,
+                PREVIEW_SIDE,
+                &mut picture,
+            );
+            rgb_png(&px, PREVIEW_SIDE, PREVIEW_SIDE)
+        })
+        .collect()
+}
+
+/// A pack's grey picture (made by [`grey_png`]).
+fn grey_of_png(bytes: &[u8]) -> Option<krayumi_brush_look::Grey> {
+    let mut r = png::Decoder::new(std::io::Cursor::new(bytes))
+        .read_info()
+        .ok()?;
+    let info = r.info();
+    if info.color_type != png::ColorType::Grayscale || info.bit_depth != png::BitDepth::Eight {
+        return None;
+    }
+    let (w, h) = (info.width, info.height);
+    if w == 0 || h == 0 || w > MAX_PICTURE || h > MAX_PICTURE {
+        return None;
+    }
+    let mut px = vec![0; r.output_buffer_size()?];
+    r.next_frame(&mut px).ok()?;
+    px.truncate((w * h) as usize);
+    Some(krayumi_brush_look::Grey { w, h, px })
+}
+
+/// Straight RGBA on white → an RGB PNG.
+fn rgb_png(rgba: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
+    let rgb: Vec<u8> = rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|p| {
+            let a = p[3] as u32;
+            let on_white = |c: u8| ((c as u32 * a + 255 * (255 - a)) / 255) as u8;
+            [on_white(p[0]), on_white(p[1]), on_white(p[2])]
+        })
+        .collect();
+    let mut out = Vec::new();
+    {
+        let mut e = png::Encoder::new(&mut out, w, h);
+        e.set_color(png::ColorType::Rgb);
+        e.set_depth(png::BitDepth::Eight);
+        e.set_compression(png::Compression::High);
+        e.write_header().ok()?.write_image_data(&rgb).ok()?;
+    }
+    Some(out)
 }
 
 /// Converts `bytes` (a file named `name`) into a pack of at most `max` brushes.

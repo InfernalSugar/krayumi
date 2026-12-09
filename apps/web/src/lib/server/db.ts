@@ -311,7 +311,16 @@ const MIGRATIONS: string[] = [
 		user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
 		challenge TEXT NOT NULL,
 		expires_at INTEGER NOT NULL
-	);`
+	);`,
+	// each community brush's stroke picture, drawn by the converter with the app's engine
+	// (#757): shown on the pack's page; made by the site, so not in the pack or its bytes
+	`CREATE TABLE brush_pack_previews (
+		pack_id TEXT NOT NULL REFERENCES brush_packs(id) ON DELETE CASCADE,
+		brush INTEGER NOT NULL,
+		hash TEXT NOT NULL REFERENCES brush_blobs(hash),
+		PRIMARY KEY (pack_id, brush)
+	);
+	CREATE INDEX pack_previews_hash ON brush_pack_previews(hash);`
 ];
 
 export function openDb(path: string): DB {
