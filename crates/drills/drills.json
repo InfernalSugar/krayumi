@@ -1,0 +1,788 @@
+[
+	{
+		"id": "ghosted-lines",
+		"name": "Ghosted lines",
+		"skill": "line_confidence",
+		"kind": "lines",
+		"blurb": "Join two dots with one straight, confident stroke.",
+		"howTo": [
+			"Hover over the first dot and ghost the motion a few times without touching.",
+			"Move from the shoulder, not the wrist.",
+			"Draw once, quickly, and aim to land on the second dot."
+		],
+		"rounds": 6,
+		"brush": "pen"
+	},
+	{
+		"id": "angle-matching",
+		"name": "Angle matching",
+		"skill": "proportions",
+		"kind": "lines",
+		"blurb": "Copy a slanted line at exactly the same angle.",
+		"howTo": [
+			"Compare the line to a true vertical or horizontal: how far does it lean?",
+			"Draw your copy in the dashed box, in one stroke.",
+			"Length doesn’t matter much; the angle does."
+		],
+		"rounds": 6,
+		"brush": "pen"
+	},
+	{
+		"id": "ellipse-pages",
+		"name": "Ellipse pages",
+		"skill": "line_confidence",
+		"kind": "ellipses",
+		"blurb": "Copy ellipses of every size, tilt and fullness.",
+		"howTo": [
+			"Find the long axis first; the ellipse is symmetrical around it.",
+			"Ghost the loop a couple of times, then draw it in one or two passes.",
+			"Keep the ends round, not pointed."
+		],
+		"rounds": 6,
+		"brush": "pen"
+	},
+	{
+		"id": "block-in-boxes",
+		"name": "Block-in boxes",
+		"skill": "placement",
+		"kind": "boxes",
+		"blurb": "Block in a simple object with the boxes it’s made of.",
+		"howTo": [
+			"Look at the whole shape first: how tall is it compared to how wide?",
+			"Draw the biggest box, then stack the others on it.",
+			"Check each box’s width against the one below."
+		],
+		"rounds": 5,
+		"brush": "pencil"
+	},
+	{
+		"id": "four-corner-marks",
+		"name": "Four corner marks",
+		"skill": "placement",
+		"kind": "boxes",
+		"blurb": "Mark the top, bottom, left and right limits before you draw.",
+		"howTo": [
+			"Find the highest, lowest, leftmost and rightmost points of the shape.",
+			"Put a small corner tick at each of the four corners of that box.",
+			"Get the width-to-height ratio right. Size on the page is up to you."
+		],
+		"rounds": 5,
+		"brush": "pencil"
+	},
+	{
+		"id": "envelope-shapes",
+		"name": "Envelope shapes",
+		"skill": "placement",
+		"kind": "shapes",
+		"blurb": "Wrap a curvy shape in a few straight lines.",
+		"howTo": [
+			"Imagine stretching a rubber band around the shape.",
+			"Use 5 to 7 straight lines that touch its outermost points.",
+			"Ignore the small bumps; get the big angles."
+		],
+		"rounds": 5,
+		"brush": "pencil"
+	},
+	{
+		"id": "silhouette-fill",
+		"name": "Silhouette fill",
+		"skill": "silhouette",
+		"kind": "shapes",
+		"blurb": "Paint the shape as one solid, dark mass.",
+		"howTo": [
+			"No outlines first: block in the shape straight away with the marker.",
+			"Squint at the target and match the big shape, not the edges.",
+			"Fill it solid."
+		],
+		"rounds": 4,
+		"secondsPerRound": 90,
+		"brush": "marker",
+		"weights": {
+			"placement": 0.1,
+			"outline": 0.15,
+			"silhouette": 0.5,
+			"grid": 0.15,
+			"tone": 0.1,
+			"ssim": 0,
+			"lineConfidence": 0,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "grid-copy",
+		"name": "Grid copy",
+		"skill": "silhouette",
+		"kind": "shapes",
+		"blurb": "Copy a shape one grid square at a time.",
+		"howTo": [
+			"Use the 3×3 grid on your canvas.",
+			"For each corner, note which square it sits in and where inside that square.",
+			"Join the corners with straight lines."
+		],
+		"rounds": 4,
+		"brush": "pencil"
+	},
+	{
+		"id": "five-step-value-scale",
+		"name": "Five-step value scale",
+		"skill": "tone",
+		"kind": "values",
+		"blurb": "Shade five boxes from the lightest light to the darkest dark.",
+		"howTo": [
+			"Do the two ends first: barely-there for box 1, as dark as you can for box 5.",
+			"Then the middle box, halfway between them.",
+			"Fill boxes 2 and 4 last. Squint to check the steps are even."
+		],
+		"rounds": 3,
+		"brush": "pencil",
+		"weights": {
+			"placement": 0.05,
+			"outline": 0.05,
+			"silhouette": 0.2,
+			"grid": 0.1,
+			"tone": 0.45,
+			"ssim": 0.15,
+			"lineConfidence": 0,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "three-value-thumbnail",
+		"name": "Three-value thumbnail",
+		"skill": "tone",
+		"kind": "values",
+		"blurb": "Simplify a picture into paper white, one mid grey and one dark.",
+		"howTo": [
+			"Leave the light shapes as bare paper.",
+			"Lay in the mid grey as one flat tone.",
+			"Add the darkest shape last, and keep it to three values only."
+		],
+		"rounds": 3,
+		"secondsPerRound": 120,
+		"brush": "marker",
+		"weights": {
+			"placement": 0.05,
+			"outline": 0.05,
+			"silhouette": 0.2,
+			"grid": 0.1,
+			"tone": 0.45,
+			"ssim": 0.15,
+			"lineConfidence": 0,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "head-units",
+		"name": "Head units",
+		"skill": "proportions",
+		"kind": "figure",
+		"blurb": "Measure a mannequin figure in head-heights.",
+		"howTo": [
+			"Count how many heads tall the figure is (the ruler shows it).",
+			"Draw the head first, then mark where each head unit falls.",
+			"Place the shoulders, hips and knees on those marks, then add the ovals."
+		],
+		"rounds": 3,
+		"brush": "pencil"
+	},
+	{
+		"id": "contour-in-one-minute",
+		"name": "Contour in one minute",
+		"skill": "outline",
+		"kind": "reference",
+		"blurb": "Draw the outline of a real picture in 60 seconds.",
+		"howTo": [
+			"Start anywhere on the edge and follow it around.",
+			"Go for the whole outline first; skip the details.",
+			"The round ends on its own after one minute."
+		],
+		"rounds": 3,
+		"secondsPerRound": 60,
+		"brush": "pen"
+	},
+	{
+		"id": "blind-contour",
+		"name": "Blind contour",
+		"skill": "outline",
+		"kind": "reference",
+		"blurb": "A “looking” exercise: draw the edges without seeing your lines.",
+		"howTo": [
+			"Your ink stays hidden until the round ends. That’s the point.",
+			"Keep your eyes on the picture and move slowly along every edge.",
+			"It won’t look like the picture. It is scored only on how steady your lines are."
+		],
+		"rounds": 3,
+		"secondsPerRound": 60,
+		"brush": "pen",
+		"blind": true
+	},
+	{
+		"id": "gesture-30-second",
+		"name": "30-second gesture",
+		"skill": "line_confidence",
+		"kind": "reference",
+		"blurb": "Catch the action of a real figure or animal in one flowing line.",
+		"howTo": [
+			"Find the line of action: one long curve from the head through the body to the weight-bearing foot.",
+			"Draw that curve first, in one fast stroke.",
+			"Hang the head and limbs on it with a few quick lines. No details; the timer is short."
+		],
+		"rounds": 5,
+		"secondsPerRound": 30,
+		"brush": "pen",
+		"weights": {
+			"placement": 0.15,
+			"outline": 0.1,
+			"silhouette": 0.25,
+			"grid": 0.1,
+			"tone": 0,
+			"ssim": 0,
+			"lineConfidence": 0.4,
+			"keypoints": 0
+		},
+		"curve": {
+			"floor": 0.3,
+			"pass": 0.75
+		}
+	},
+	{
+		"id": "negative-space-shapes",
+		"name": "Negative space",
+		"skill": "silhouette",
+		"kind": "shapes",
+		"blurb": "Draw only the gaps around an object, never the object itself.",
+		"howTo": [
+			"The dashed frame on your canvas matches the frame in the target.",
+			"Look at the purple gaps between the legs, rails and edges. Those are your shapes.",
+			"Fill each gap solid with the marker and leave the object as bare paper."
+		],
+		"rounds": 4,
+		"brush": "marker",
+		"weights": {
+			"placement": 0.1,
+			"outline": 0.1,
+			"silhouette": 0.4,
+			"grid": 0.2,
+			"tone": 0.15,
+			"ssim": 0.05,
+			"lineConfidence": 0,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "face-proportion-grid",
+		"name": "Face proportions",
+		"skill": "proportions",
+		"kind": "figure",
+		"blurb": "Copy a face using the eye line and the thirds of the face.",
+		"howTo": [
+			"The two ticks on your canvas are the top of the head and the chin.",
+			"Mark the eye line halfway between them, then split hairline to chin into thirds: brow, nose, chin.",
+			"Draw the head shape, then the eyes (one eye apart), nose, mouth and ears on those lines."
+		],
+		"rounds": 3,
+		"brush": "pencil",
+		"weights": {
+			"placement": 0.2,
+			"outline": 0.35,
+			"silhouette": 0.15,
+			"grid": 0.2,
+			"tone": 0,
+			"ssim": 0.05,
+			"lineConfidence": 0.05,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "eye-placement",
+		"name": "Eye placement",
+		"skill": "proportions",
+		"kind": "figure",
+		"blurb": "Put big anime eyes in exactly the right place on a face guide.",
+		"howTo": [
+			"Your canvas already has the head, the centre line and the eye line.",
+			"Check the target: how far from the centre line is each eye, and how wide?",
+			"Draw both eyes on the eye line, the same size and the same distance from the centre."
+		],
+		"rounds": 4,
+		"brush": "pen",
+		"weights": {
+			"placement": 0.35,
+			"outline": 0.2,
+			"silhouette": 0.1,
+			"grid": 0.25,
+			"tone": 0.05,
+			"ssim": 0.05,
+			"lineConfidence": 0,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "hand-mitten-shapes",
+		"name": "Mitten hands",
+		"skill": "proportions",
+		"kind": "shapes",
+		"blurb": "Build a hand from a palm box, a finger mitten and a thumb.",
+		"howTo": [
+			"Start with the palm as a box. The fingers together are about as long as the palm.",
+			"Add the fingers as one mitten shape, then split it into finger tubes.",
+			"The thumb grows from the lower side of the palm, not from the knuckles."
+		],
+		"rounds": 4,
+		"brush": "pencil",
+		"weights": {
+			"placement": 0.1,
+			"outline": 0.35,
+			"silhouette": 0.25,
+			"grid": 0.15,
+			"tone": 0,
+			"ssim": 0.05,
+			"lineConfidence": 0.1,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "animal-bean-construction",
+		"name": "Animal beans",
+		"skill": "silhouette",
+		"kind": "shapes",
+		"blurb": "Construct an animal from a body bean, circles and jointed legs.",
+		"howTo": [
+			"Draw the chest and hip circles first, then wrap the body bean around them.",
+			"Add the head circle and muzzle, joined by the neck.",
+			"Legs last: tubes with small circles at the joints. Watch which way each joint bends."
+		],
+		"rounds": 3,
+		"brush": "pencil",
+		"weights": {
+			"placement": 0.1,
+			"outline": 0.3,
+			"silhouette": 0.3,
+			"grid": 0.15,
+			"tone": 0,
+			"ssim": 0.05,
+			"lineConfidence": 0.1,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "cube-in-perspective",
+		"name": "Cube in perspective",
+		"skill": "placement",
+		"kind": "boxes",
+		"blurb": "Draw a cube whose edges run to one vanishing point.",
+		"howTo": [
+			"Your canvas shows the horizon and the vanishing point (VP).",
+			"Draw the front square, then a line from each visible corner towards the VP.",
+			"Close the back of the cube where the depth looks right. Hidden edges are optional; keep them light."
+		],
+		"rounds": 5,
+		"brush": "pen",
+		"weights": {
+			"placement": 0.25,
+			"outline": 0.4,
+			"silhouette": 0.1,
+			"grid": 0.15,
+			"tone": 0,
+			"ssim": 0,
+			"lineConfidence": 0.1,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "two-point-boxes",
+		"name": "Two-point boxes",
+		"skill": "placement",
+		"kind": "boxes",
+		"blurb": "Draw a box at an angle, with edges running to two vanishing points.",
+		"howTo": [
+			"Start with the nearest vertical edge.",
+			"Run its top and bottom towards both VPs, then cut the sides off with two more verticals.",
+			"Close the top (or bottom) by crossing lines back to the opposite VPs."
+		],
+		"rounds": 5,
+		"brush": "pen",
+		"weights": {
+			"placement": 0.25,
+			"outline": 0.4,
+			"silhouette": 0.1,
+			"grid": 0.15,
+			"tone": 0,
+			"ssim": 0,
+			"lineConfidence": 0.1,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "ellipse-in-boxes",
+		"name": "Ellipses in boxes",
+		"skill": "line_confidence",
+		"kind": "ellipses",
+		"blurb": "Fit a circle into a square seen in perspective.",
+		"howTo": [
+			"The ellipse touches each side of the square once, where the dashed centre lines meet it.",
+			"The nearer half of the ellipse is a little fuller than the far half.",
+			"Ghost the loop, then draw it in one or two smooth passes. No pointy ends."
+		],
+		"rounds": 6,
+		"brush": "pen",
+		"weights": {
+			"placement": 0.15,
+			"outline": 0.45,
+			"silhouette": 0.1,
+			"grid": 0.1,
+			"tone": 0,
+			"ssim": 0,
+			"lineConfidence": 0.2,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "form-shading-spheres",
+		"name": "Shading a sphere",
+		"skill": "tone",
+		"kind": "values",
+		"blurb": "Light side, core shadow, reflected light and cast shadow on a ball.",
+		"howTo": [
+			"Find the light (the sun mark), then lightly outline the ball and its cast shadow.",
+			"Shade the shadow side, darkest in the core band next to the light. Leave a little reflected light at the edge.",
+			"Make the cast shadow the darkest value of all, and keep the light side pale."
+		],
+		"rounds": 3,
+		"brush": "pencil",
+		"weights": {
+			"placement": 0.05,
+			"outline": 0.05,
+			"silhouette": 0.15,
+			"grid": 0.1,
+			"tone": 0.5,
+			"ssim": 0.15,
+			"lineConfidence": 0,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "cast-shadow-blocks",
+		"name": "Cast shadow blocks",
+		"skill": "tone",
+		"kind": "values",
+		"blurb": "Shade a block in three values and drop its shadow on the ground.",
+		"howTo": [
+			"Draw the block, then find where its shadow falls: away from the sun mark.",
+			"Give each face one flat value: lit faces light, the face turned away dark.",
+			"Fill the cast shadow darker than any face, with a crisp edge."
+		],
+		"rounds": 3,
+		"brush": "pencil",
+		"weights": {
+			"placement": 0.05,
+			"outline": 0.1,
+			"silhouette": 0.15,
+			"grid": 0.15,
+			"tone": 0.4,
+			"ssim": 0.15,
+			"lineConfidence": 0,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "hatching-patches",
+		"name": "Hatching patches",
+		"skill": "tone",
+		"kind": "values",
+		"blurb": "Build darker and darker patches with lines alone.",
+		"howTo": [
+			"Copy each patch inside its dashed box, left to right.",
+			"Keep your lines parallel and evenly spaced; closer lines make a darker patch.",
+			"Cross-hatch the dark patches with a second (and third) layer at a new angle."
+		],
+		"rounds": 3,
+		"brush": "pen",
+		"weights": {
+			"placement": 0.05,
+			"outline": 0,
+			"silhouette": 0.1,
+			"grid": 0.15,
+			"tone": 0.5,
+			"ssim": 0.1,
+			"lineConfidence": 0.1,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "soft-edge-blend",
+		"name": "Soft blend",
+		"skill": "tone",
+		"kind": "values",
+		"blurb": "One smooth gradient from dark to paper white, with no steps.",
+		"howTo": [
+			"Start at the dark end with firm pressure.",
+			"Ease off gradually as you move along, overlapping your strokes.",
+			"Squint: if you can see bands, go back and soften where they meet."
+		],
+		"rounds": 3,
+		"brush": "pencil",
+		"weights": {
+			"placement": 0.05,
+			"outline": 0,
+			"silhouette": 0.15,
+			"grid": 0.1,
+			"tone": 0.55,
+			"ssim": 0.15,
+			"lineConfidence": 0,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "thumbnail-composition",
+		"name": "Thumbnail composition",
+		"skill": "placement",
+		"kind": "values",
+		"blurb": "Copy a small three-value scene placed on the thirds.",
+		"howTo": [
+			"Use the dashed thirds lines on your canvas: the horizon and the main shape sit on them.",
+			"Lay in the mid-grey mass first, flat.",
+			"Place the darkest shape last, right where it sits in the target."
+		],
+		"rounds": 3,
+		"secondsPerRound": 120,
+		"brush": "marker",
+		"weights": {
+			"placement": 0.25,
+			"outline": 0.05,
+			"silhouette": 0.15,
+			"grid": 0.25,
+			"tone": 0.25,
+			"ssim": 0.05,
+			"lineConfidence": 0,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "line-weight-pressure",
+		"name": "Line weight",
+		"skill": "line_confidence",
+		"kind": "lines",
+		"blurb": "One straight line that tapers from thick to thin.",
+		"howTo": [
+			"Start on the big dot pressing firmly, and draw towards the small ring.",
+			"Lift off gradually so the line ends thin. Keep it straight.",
+			"Needs a pen or stylus with pressure. With a mouse only straightness and the end points count."
+		],
+		"rounds": 6,
+		"brush": "pen",
+		"weights": {
+			"placement": 0.15,
+			"outline": 0.35,
+			"silhouette": 0.2,
+			"grid": 0.1,
+			"tone": 0.1,
+			"ssim": 0,
+			"lineConfidence": 0.1,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "exaggerate-shapes",
+		"name": "Exaggerate it",
+		"skill": "silhouette",
+		"kind": "shapes",
+		"blurb": "Redraw a simple object with its proportions pushed on purpose.",
+		"howTo": [
+			"Read the instruction at the top: which part gets bigger or smaller?",
+			"Push it further than feels comfortable. Timid changes don’t read.",
+			"There is no single right answer; it is scored loosely on the big shape and confident lines."
+		],
+		"rounds": 4,
+		"brush": "pencil",
+		"creative": true,
+		"weights": {
+			"placement": 0.05,
+			"outline": 0.05,
+			"silhouette": 0.5,
+			"grid": 0.05,
+			"tone": 0,
+			"ssim": 0,
+			"lineConfidence": 0.35,
+			"keypoints": 0
+		},
+		"curve": {
+			"floor": 0.2,
+			"pass": 0.7
+		}
+	},
+	{
+		"id": "atmospheric-layers",
+		"name": "Atmospheric layers",
+		"skill": "tone",
+		"kind": "values",
+		"blurb": "Four hill layers: near ones dark, far ones light.",
+		"howTo": [
+			"Shade the farthest hills first, very lightly.",
+			"Each layer in front gets one step darker.",
+			"Make the nearest hills the darkest, with the clearest edge."
+		],
+		"rounds": 3,
+		"brush": "pencil",
+		"weights": {
+			"placement": 0.05,
+			"outline": 0.05,
+			"silhouette": 0.1,
+			"grid": 0.2,
+			"tone": 0.5,
+			"ssim": 0.1,
+			"lineConfidence": 0,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "anime-face-turn",
+		"name": "Anime face, turned",
+		"skill": "proportions",
+		"kind": "figure",
+		"category": "anime",
+		"blurb": "Build an anime face from the front, three-quarter or side, on a ball.",
+		"howTo": [
+			"Your canvas has the cranium. Draw the centre line curving round the ball as far as the face turns.",
+			"Put the eye line a little below halfway, then the jaw to a chin under the centre line.",
+			"Place the eyes on the eye line: the far one narrower, and none at all from the side."
+		],
+		"rounds": 4,
+		"brush": "pencil",
+		"weights": {
+			"placement": 0.25,
+			"outline": 0.35,
+			"silhouette": 0.15,
+			"grid": 0.15,
+			"tone": 0,
+			"ssim": 0.05,
+			"lineConfidence": 0.05,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "anime-eye-shapes",
+		"name": "Anime eye shapes",
+		"skill": "outline",
+		"kind": "shapes",
+		"category": "anime",
+		"blurb": "Copy round, sharp, droopy and chibi eyes: the lash line, the iris, the shine.",
+		"howTo": [
+			"Start with the thick upper lash line: its curve is most of the eye’s character.",
+			"Hang the iris from it, tall and touching the lid, then leave a round shine on the light side.",
+			"Finish with a short, light lower lid."
+		],
+		"rounds": 4,
+		"brush": "pen",
+		"weights": {
+			"placement": 0.15,
+			"outline": 0.4,
+			"silhouette": 0.2,
+			"grid": 0.15,
+			"tone": 0,
+			"ssim": 0.05,
+			"lineConfidence": 0.05,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "anime-hair-clumps",
+		"name": "Hair as clumps",
+		"skill": "silhouette",
+		"kind": "shapes",
+		"category": "anime",
+		"blurb": "Draw anime hair as a few big tapered locks from the parting, not strands.",
+		"howTo": [
+			"The canvas shows the head and the parting. Hair grows from the parting and sits outside the skull.",
+			"Draw each lock as one tapered leaf shape, the side locks hanging longest.",
+			"Let the locks overlap: a few big shapes read better than many small ones."
+		],
+		"rounds": 4,
+		"brush": "pen",
+		"weights": {
+			"placement": 0.15,
+			"outline": 0.3,
+			"silhouette": 0.35,
+			"grid": 0.15,
+			"tone": 0,
+			"ssim": 0.05,
+			"lineConfidence": 0,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "anime-heads-tall",
+		"name": "Heads tall: chibi to adult",
+		"skill": "proportions",
+		"kind": "figure",
+		"category": "anime",
+		"blurb": "Draw figures from 2 heads tall (chibi) to 8, on head-unit marks.",
+		"howTo": [
+			"The marks on your canvas are head units. Draw the head in the first one: bigger and rounder for a chibi.",
+			"Hang the body from the chin: shoulders, hips at about the middle of what’s left, feet on the last mark.",
+			"Keep chibi limbs short and stubby; grown-up legs are about half the height."
+		],
+		"rounds": 4,
+		"brush": "pencil",
+		"weights": {
+			"placement": 0.3,
+			"outline": 0.3,
+			"silhouette": 0.2,
+			"grid": 0.15,
+			"tone": 0,
+			"ssim": 0.05,
+			"lineConfidence": 0,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "anime-expressions",
+		"name": "Anime expressions",
+		"skill": "outline",
+		"kind": "figure",
+		"category": "anime",
+		"blurb": "Happy, sad, angry, surprised, smug: brows, eyes and mouth on a face guide.",
+		"howTo": [
+			"The brows carry most of it: inner ends up for sad or surprised, down for angry.",
+			"Open or close the eyes to match, and keep both sides mirrored.",
+			"The mouth is small: a curve for happy or sad, an open shape for surprise."
+		],
+		"rounds": 5,
+		"brush": "pen",
+		"weights": {
+			"placement": 0.25,
+			"outline": 0.35,
+			"silhouette": 0.15,
+			"grid": 0.2,
+			"tone": 0,
+			"ssim": 0.05,
+			"lineConfidence": 0,
+			"keypoints": 0
+		}
+	},
+	{
+		"id": "anime-hands",
+		"name": "Anime hands",
+		"skill": "proportions",
+		"kind": "shapes",
+		"category": "anime",
+		"blurb": "Slim, simple anime hands: a soft palm and tapered fingers in a pose.",
+		"howTo": [
+			"Start with the palm in the box: about as long as the middle finger.",
+			"Add the fingers as slim tapered tubes from the knuckle line, the middle one longest.",
+			"The thumb grows from the lower side of the palm."
+		],
+		"rounds": 4,
+		"brush": "pen",
+		"weights": {
+			"placement": 0.15,
+			"outline": 0.35,
+			"silhouette": 0.25,
+			"grid": 0.15,
+			"tone": 0,
+			"ssim": 0.05,
+			"lineConfidence": 0.05,
+			"keypoints": 0
+		}
+	}
+]

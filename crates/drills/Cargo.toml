@@ -1,0 +1,20 @@
+[package]
+name = "krayumi-drills"
+description = "The fundamentals drills for both apps: seeded targets drawn as SVG, the line maths and each round's score"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+version.workspace = true
+
+[lib]
+name = "drills"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+krayumi-grader = { path = "../grader" }
+resvg = { version = "0.50", default-features = false, features = ["text", "system-fonts"], optional = true }
+
+[features]
+# draws the targets' SVG into pixels (the native app; the website's browser does its own)
+render = ["dep:resvg"]
