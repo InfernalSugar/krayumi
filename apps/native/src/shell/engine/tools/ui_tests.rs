@@ -2732,6 +2732,7 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         }
         Wait::Checked => s.check.runs += 1,
         Wait::DrillRound => s.drills.rounds_done += 1,
+        Wait::LessonRead => s.drills.lessons_read += 1,
         Wait::PastChanged => s.tooling.past_changes += 1,
         Wait::Branched => {
             s.branches.others = vec![("main".into(), "Main".into(), 0)];
@@ -3140,7 +3141,39 @@ fn the_drills_window_and_a_drills_card_draw() {
             "{w}×{h}: the window inside"
         );
     }
+    // the lessons, a lesson read, the progress radar (with two results kept)
     sh.size = (1440.0, 900.0);
+    sh.s.drills.tab = 1;
+    sh.pass();
+    sh.pass();
+    sh.save("drills-lessons");
+    sh.s.actions.push(crate::state::Action::Other(format!(
+        "{}anime-eyes",
+        dr::LESSON
+    )));
+    sh.pass();
+    sh.pass();
+    sh.pass();
+    sh.save("drills-reader");
+    assert_eq!(sh.s.drills.lesson.as_deref(), Some("anime-eyes"));
+    assert!(!sh.s.drills.pictures.is_empty(), "its diagrams drawn");
+    let r = dr::results(&mut sh.s.drills);
+    for (id, avg) in [
+        ("ghosted-lines", 7.5),
+        ("angle-matching", 6.0),
+        ("grid-copy", 4.2),
+    ] {
+        r.push(dr::DrillResult {
+            id: id.into(),
+            at: 0,
+            avg,
+            rounds: vec![avg],
+        });
+    }
+    sh.s.drills.tab = 2;
+    sh.pass();
+    sh.pass();
+    sh.save("drills-progress");
     sh.s.drills.open = false;
     dr::begin(&mut sh.e, &mut sh.s, "angle-matching", 42);
     sh.pass();

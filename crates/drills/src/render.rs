@@ -136,3 +136,20 @@ fn sheet() {
         std::fs::write(format!("{dir}/{}.rgba", d.id), p).unwrap();
     }
 }
+#[test]
+#[ignore]
+fn lesson_sheet() {
+    let dir = std::env::var("PP_SAVE").unwrap();
+    let mut n = 0;
+    for l in crate::lessons::lessons() {
+        for s in &l.steps {
+            for b in &s.blocks {
+                if let crate::lessons::Block::Diagram { svg, .. } = b {
+                    let p = rasterize(svg, 480, 300).unwrap_or_else(|| panic!("{}", l.id));
+                    std::fs::write(format!("{dir}/{n:03}-{}.rgba", l.id), p).unwrap();
+                    n += 1;
+                }
+            }
+        }
+    }
+}

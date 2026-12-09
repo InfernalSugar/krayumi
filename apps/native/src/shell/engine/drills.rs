@@ -28,6 +28,10 @@ pub const NEXT: &str = "Drills: next";
 pub const AGAIN: &str = "Drills: again";
 pub const STOP: &str = "Drills: stop";
 pub const CLOSE: &str = "Drills: close";
+/// The window's tab (then 0–2), a lesson to read (then its id), back to the list.
+pub const TAB: &str = "Drills: tab ";
+pub const LESSON: &str = "Drills: lesson ";
+pub const LESSONS_BACK: &str = "Drills: lessons";
 /// The drills' canvas (the website's).
 pub const W: u32 = 800;
 pub const H: u32 = 600;
@@ -113,6 +117,14 @@ pub struct DrillsUi {
     pub results: Option<Vec<DrillResult>>,
     /// rounds scored (for practice)
     pub rounds_done: u32,
+    /// the window's tab: 0 drills, 1 lessons, 2 progress
+    pub tab: usize,
+    /// the lesson being read (its id)
+    pub lesson: Option<String>,
+    /// lessons opened (for practice)
+    pub lessons_read: u32,
+    /// lesson diagrams drawn: key → (w, h, straight RGBA8)
+    pub pictures: std::collections::HashMap<String, (u32, u32, Arc<Vec<u8>>)>,
 }
 
 fn results_path() -> std::path::PathBuf {
@@ -168,6 +180,53 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// A lesson diagram drawn `w` px wide (kept): its size and pixels.
+pub fn diagram(d: &mut DrillsUi, svg: &str, w: u32) -> Option<(u32, u32, Arc<Vec<u8>>)> {
+    let key = format!(
+        "{w}:{}",
+        svg.len() as u64
+            ^ (svg
+                .as_bytes()
+                .iter()
+                .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(*b as u64)))
+    );
+    if let Some(p) = d.pictures.get(&key) {
+        return Some(p.clone());
+    }
+    // its viewBox's shape
+    let vb: Vec<f32> = svg
+        .split("viewBox=\"")
+        .nth(1)?
+        .split('"')
+        .next()?
+        .split_whitespace()
+        .filter_map(|v| v.parse().ok())
+        .collect();
+    let (vw, vh) = (*vb.get(2)?, *vb.get(3)?);
+    let h = ((w as f32) * vh / vw.max(1.0)).round().max(1.0) as u32;
+    let px = drills::render::rasterize(svg, w, h)?;
+    let v = (w, h, Arc::new(px));
+    d.pictures.insert(key, v.clone());
+    Some(v)
+}
+
+/// Each skill's score, 0–10: the mean of its drills' latest averages (None: none played).
+pub fn skill_scores(d: &mut DrillsUi) -> Vec<(&'static str, &'static str, Option<f64>)> {
+    let res = results(d).clone();
+    drills::SKILL_NAMES
+        .iter()
+        .map(|&(id, name)| {
+            let lasts: Vec<f64> = drills::drills()
+                .iter()
+                .filter(|dr| dr.skill == id)
+                .filter_map(|dr| res.iter().rev().find(|r| r.id == dr.id).map(|r| r.avg))
+                .collect();
+            let v = (!lasts.is_empty()).then(|| lasts.iter().sum::<f64>() / lasts.len() as f64);
+            (id, name, v)
+        })
+        .collect()
 }
 
 /// Asks for a drill: in a new tab (or here, on the start page), its canvas made, then the
@@ -449,6 +508,22 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
             s.drills.open = true;
         }
         CLOSE => s.drills.open = false,
+        LESSONS_BACK => s.drills.lesson = None,
+        n if n.starts_with(TAB) => {
+            if let Ok(t) = n[TAB.len()..].trim().parse::<usize>() {
+                s.drills.tab = t.min(2);
+                s.drills.open = true;
+            }
+        }
+        n if n.starts_with(LESSON) => {
+            let id = n[LESSON.len()..].trim();
+            if drills::lessons::lesson(id).is_some() {
+                s.drills.open = true;
+                s.drills.tab = 1;
+                s.drills.lesson = Some(id.to_string());
+                s.drills.lessons_read += 1;
+            }
+        }
         DONE => done(e, s),
         NEXT => next(e, s),
         AGAIN => {
@@ -610,6 +685,59 @@ mod tests {
         assert_eq!(s.drills.session.as_ref().unwrap().phase, Phase::Done);
         assert_eq!(results(&mut s.drills).len(), 1);
         assert!(last(&mut s.drills, "silhouette-fill").is_some());
+    }
+
+    #[test]
+    fn lessons_open_and_skills_average_their_drills() {
+        let mut s = State::demo();
+        let mut e = Engine::new(64, 64);
+        assert!(act(&mut e, &mut s, &format!("{LESSON}anime-eyes")));
+        assert_eq!(
+            (s.drills.tab, s.drills.lesson.as_deref()),
+            (1, Some("anime-eyes"))
+        );
+        assert_eq!(s.drills.lessons_read, 1);
+        assert!(act(&mut e, &mut s, &format!("{LESSON}no-such-lesson")));
+        assert_eq!(s.drills.lessons_read, 1, "an unknown lesson isn't opened");
+        let r = results(&mut s.drills);
+        for (id, avg) in [
+            ("ghosted-lines", 8.0),
+            ("ellipse-pages", 6.0),
+            ("ghosted-lines", 4.0),
+        ] {
+            r.push(DrillResult {
+                id: id.into(),
+                at: 0,
+                avg,
+                rounds: vec![],
+            });
+        }
+        let sk = skill_scores(&mut s.drills);
+        let lc = sk
+            .iter()
+            .find(|x| x.0 == "line_confidence")
+            .unwrap()
+            .2
+            .unwrap();
+        // ghosted lines' latest (4) and ellipse pages (6)
+        assert!((lc - 5.0).abs() < 1e-9, "{lc}");
+        assert!(sk.iter().find(|x| x.0 == "tone").unwrap().2.is_none());
+        // a diagram is drawn once, at its viewBox's shape
+        let svg = match &drills::lessons::lesson("anime-eyes").unwrap().steps[0]
+            .blocks
+            .iter()
+            .find(|b| matches!(b, drills::lessons::Block::Diagram { .. }))
+            .unwrap()
+        {
+            drills::lessons::Block::Diagram { svg, .. } => svg.clone(),
+            _ => unreachable!(),
+        };
+        let (w, h, px) = diagram(&mut s.drills, &svg, 320).unwrap();
+        assert_eq!((w, h), (320, 190));
+        assert_eq!(px.len(), (w * h * 4) as usize);
+        assert_eq!(s.drills.pictures.len(), 1);
+        diagram(&mut s.drills, &svg, 320).unwrap();
+        assert_eq!(s.drills.pictures.len(), 1, "kept");
     }
 
     #[test]
