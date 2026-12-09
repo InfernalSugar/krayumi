@@ -1581,7 +1581,7 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             f.toggle("canvas/settings/text-underline", "Underline", &mut st.underline);
             label(f, "Outline", &format!("{} px", st.outline.round()));
             let mut ow = st.outline;
-            if f.slider("canvas/settings/text-outline", &mut ow, 0.0, 40.0, iw).changed {
+            if f.slider("canvas/settings/text-outline", &mut ow, 0.0, 16.0, iw).changed {
                 st.outline = ow.round();
                 if st.outline_color.is_none() {
                     st.outline_color = Some("#ffffff".into());
@@ -1642,9 +1642,11 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                             r.italic = italic.or(r.italic);
                             r.underline = under.or(r.underline);
                         });
+                        ran = size.is_some()
+                            || x.spec.runs.len() != next.runs.len()
+                            || next.runs.last() != x.spec.runs.last();
                         x.spec = next;
                         s.actions.push(Action::Other("Text: changed".into()));
-                        ran = true;
                     }
                     Some(x) => {
                         x.spec = st;

@@ -347,6 +347,14 @@ fn layer_text(a: &Archive, layer: &Value, h: u32) -> Option<crate::psd_text::Rea
     }
     let postscript = attr("_CFN").and_then(|v| v.as_string()).unwrap_or("");
     let (fam, style) = postscript.rsplit_once('-').unwrap_or((postscript, ""));
+    let fam = fam
+        .strip_suffix("MT")
+        .filter(|n| !n.is_empty())
+        .unwrap_or(fam);
+    let fam = fam
+        .strip_suffix("PS")
+        .filter(|n| !n.is_empty())
+        .unwrap_or(fam);
     let mut font = String::new();
     let mut before: Option<char> = None;
     for ch in fam.chars() {

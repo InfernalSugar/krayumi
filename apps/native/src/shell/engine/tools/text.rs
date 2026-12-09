@@ -284,7 +284,7 @@ pub fn parse_text(json: &str) -> Option<TextSpec> {
             })
             .unwrap_or_default(),
         underline: o.get("underline") == Some(&serde_json::Value::Bool(true)),
-        outline: num("outline", 0.0, 200.0, 0.0),
+        outline: num("outline", 0.0, 16.0, 0.0),
         outline_color: s("outlineColor")
             .filter(|c| {
                 c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|h| h.is_ascii_hexdigit())
@@ -657,7 +657,12 @@ impl Typesetter {
             .collect();
         let base = s.size.max(1.0);
         let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(base, base * s.line_height));
-        buffer.set_size((s.width > 0.0).then_some(s.width), None);
+        // (letter spacing widens every line: the wrap allows for it, a letter every half em)
+        let per_letter = s.letter_spacing / (base * 0.5).max(1.0);
+        buffer.set_size(
+            (s.width > 0.0).then(|| (s.width / (1.0 + per_letter.max(-0.9))).max(1.0)),
+            None,
+        );
         let align = match s.align.as_str() {
             "center" => cosmic_text::Align::Center,
             "right" => cosmic_text::Align::Right,
@@ -674,17 +679,21 @@ impl Typesetter {
         let mut lines = Vec::new();
         let mut glyphs = Vec::new();
         let (mut width, mut height) = (0f32, 0f32);
-        let starts: Vec<usize> = chars.iter().map(|c| c.0).collect();
         for run in buffer.layout_runs() {
-            width = width.max(run.line_w);
+            // (the visual line: its glyphs' span of the paragraph)
+            let (from, to) = (
+                run.glyphs.iter().map(|g| g.start).min().unwrap_or(0),
+                run.glyphs.iter().map(|g| g.end).max().unwrap_or(0),
+            );
+            let text = run.text.get(from..to).unwrap_or("");
+            let n = text.chars().count() as f32;
+            let spaced = run.line_w + s.letter_spacing * n;
+            width = width.max(spaced);
             height = height.max(run.line_top + run.line_height);
             let x0 = run.glyphs.first().map_or(0.0, |g| g.x);
-            let first = run.glyphs.first().map_or(0, |g| g.start);
-            let k0 = starts.partition_point(|&i| i < first);
-            for g in run.glyphs {
+            for (k, g) in run.glyphs.iter().enumerate() {
                 // (letter spacing: after each letter of the line)
-                let k = (starts.partition_point(|&i| i < g.start) - k0) as f32;
-                let p = g.physical((k * s.letter_spacing, 0.0), 1.0);
+                let p = g.physical((k as f32 * s.letter_spacing, 0.0), 1.0);
                 glyphs.push((
                     p.x as f32,
                     run.line_y + p.y as f32,
@@ -693,12 +702,11 @@ impl Typesetter {
                     g.font_size,
                 ));
             }
-            let n = run.text.chars().count() as f32;
             lines.push(TextLine {
-                text: run.text.to_string(),
+                text: text.to_string(),
                 x: x0,
                 y: run.line_top,
-                width: run.line_w + s.letter_spacing * n,
+                width: spaced,
             });
         }
         let width = if s.width > 0.0 { s.width } else { width };
@@ -738,7 +746,9 @@ impl Typesetter {
             (layout.width + 2.0 * m).ceil() as usize,
             (layout.height + 2.0 * m).ceil() as usize,
         );
-        if uw * uh > 64 << 20 {
+        // (a cap tied to the canvas: a huge text never builds a buffer past it)
+        let room = (cw as usize + 4 * m as usize) * (ch as usize + 4 * m as usize) * 4;
+        if uw * uh > (16usize << 20).min(room.max(1 << 16)) {
             return none;
         }
         // each run's colour (straight, 0–1)
@@ -777,7 +787,7 @@ impl Typesetter {
                 d[3] = a + d[3] * (1.0 - a);
                 cov[i] = cov[i].max(a);
             };
-        for &(gx, gy, key, run, size) in &glyphs {
+        for (gi, &(gx, gy, key, run, size)) in glyphs.iter().enumerate() {
             let l = &looks[run.min(looks.len() - 1)];
             let c = hex(&l.color);
             if let Some(img) = self.raster.get_image_uncached(&mut self.fonts, key) {
@@ -801,8 +811,8 @@ impl Typesetter {
             // its underline: under the letter, a fifteenth of its size thick
             if l.underline {
                 let adv = glyphs
-                    .iter()
-                    .find(|o| o.1 == gy && o.0 > gx)
+                    .get(gi + 1)
+                    .filter(|o| o.1 == gy && o.0 > gx)
                     .map_or(size * 0.55, |o| o.0 - gx);
                 let t = (size / 15.0).max(1.0);
                 let uy = (m + gy + size * 0.12).round() as i32;
@@ -825,30 +835,48 @@ impl Typesetter {
             let r = s.outline.ceil() as i32;
             let oc = hex(s.outline_color.as_deref().unwrap_or("#ffffff"));
             let mut spread = vec![0f32; uw * uh];
+            // the disc once: its offsets and their edge softness
+            let mut disc = Vec::new();
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    let d = ((dx * dx + dy * dy) as f32).sqrt();
+                    let f = (s.outline + 0.5 - d).clamp(0.0, 1.0);
+                    if f > 0.0 {
+                        disc.push((dx, dy, f));
+                    }
+                }
+            }
+            // stamped from the letters' edge pixels only: the inside is under the letters
+            let at = |x: i32, y: i32| {
+                if x < 0 || y < 0 || x >= uw as i32 || y >= uh as i32 {
+                    0.0
+                } else {
+                    cov[y as usize * uw + x as usize]
+                }
+            };
             for yy in 0..uh as i32 {
                 for xx in 0..uw as i32 {
-                    let mut best = 0f32;
-                    'near: for dy in -r..=r {
-                        for dx in -r..=r {
-                            let d = ((dx * dx + dy * dy) as f32).sqrt();
-                            if d > s.outline + 0.5 {
-                                continue;
-                            }
-                            let (sx, sy) = (xx + dx, yy + dy);
-                            if sx < 0 || sy < 0 || sx >= uw as i32 || sy >= uh as i32 {
-                                continue;
-                            }
-                            let v = cov[sy as usize * uw + sx as usize]
-                                * (s.outline + 0.5 - d).clamp(0.0, 1.0);
-                            if v > best {
-                                best = v;
-                                if best >= 1.0 {
-                                    break 'near;
-                                }
-                            }
-                        }
+                    let c = at(xx, yy);
+                    if c <= 0.0 {
+                        continue;
                     }
-                    spread[yy as usize * uw + xx as usize] = best;
+                    let inner = c >= 1.0
+                        && at(xx - 1, yy) >= 1.0
+                        && at(xx + 1, yy) >= 1.0
+                        && at(xx, yy - 1) >= 1.0
+                        && at(xx, yy + 1) >= 1.0;
+                    if inner {
+                        spread[yy as usize * uw + xx as usize] = 1.0;
+                        continue;
+                    }
+                    for &(dx, dy, f) in &disc {
+                        let (sx, sy) = (xx + dx, yy + dy);
+                        if sx < 0 || sy < 0 || sx >= uw as i32 || sy >= uh as i32 {
+                            continue;
+                        }
+                        let o = &mut spread[sy as usize * uw + sx as usize];
+                        *o = o.max(c * f);
+                    }
                 }
             }
             for (i, d) in px.iter_mut().enumerate() {

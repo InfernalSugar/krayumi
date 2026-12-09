@@ -389,14 +389,23 @@ pub fn read_tysh(data: &[u8]) -> Option<ReadText> {
         }
     };
     let mut runs = Vec::new();
+    // (run lengths count UTF-16 units: each letter's first unit, for a letter's place)
+    let starts: Vec<usize> = text
+        .chars()
+        .scan(0usize, |u, c| {
+            let at = *u;
+            *u += c.len_utf16();
+            Some(at)
+        })
+        .collect();
     let mut from = 0usize;
-    let n = text.chars().count();
+    let n = text.encode_utf16().count();
     for (k, run) in runs_data.iter().enumerate() {
         if from >= n {
             break;
         }
         let mut l = look(Some(run));
-        l.from = from;
+        l.from = starts.partition_point(|&u| u < from);
         if runs.last().is_none_or(|p: &ReadRun| {
             (p.size, p.color, &p.font, p.bold, p.italic, p.underline)
                 != (l.size, l.color, &l.font, l.bold, l.italic, l.underline)
