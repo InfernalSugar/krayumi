@@ -202,7 +202,7 @@ pub fn to_json(s: &State, fid: impl Fn(u32) -> Option<u32>) -> Option<Value> {
             }))
         })
         .collect();
-    (!list.is_empty()).then(|| Value::Array(list))
+    (!list.is_empty()).then_some(Value::Array(list))
 }
 
 /// From the project file (`pid`: a file's layer id → the painter's).
@@ -320,7 +320,7 @@ mod tests {
         e.apply(&mut s, &Action::Other(OFF_OP.into()));
         e.tick(&mut s, Instant::now());
         assert_eq!(props(&e, rough), before, "the rough as it was");
-        assert!(s.stages.get(&rough).is_none(), "and its stage");
+        assert!(!s.stages.contains_key(&rough), "and its stage");
         assert!(
             e.painter.layers().iter().any(|l| l.id == ink),
             "the ink stays"
