@@ -5,6 +5,7 @@
 	import Tile from '@krayumi/ui/Tile.svelte';
 	import Button from '@krayumi/ui/Button.svelte';
 	import { syncNow } from '#lib/sync.js';
+	import { startRegistration } from '@simplewebauthn/browser';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -19,6 +20,49 @@
 	}
 	onMount(sync);
 	const since = $derived(new Date(data.account.created).toLocaleDateString());
+	const day = (ms: number) => new Date(ms).toLocaleDateString();
+
+	// adding a passkey (#766): a code from the app, then the browser makes one
+	let passkeyCode = $state('');
+	let passkeyName = $state('');
+	let passkeyBusy = $state(false);
+	let passkeyMessage = $state('');
+	let passkeyAdded = $state(false);
+	async function post(body: object) {
+		const res = await fetch('/account/passkeys', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(body)
+		});
+		const out = await res.json().catch(() => ({}));
+		if (!res.ok) throw new Error(out.message ?? 'The passkey couldn’t be added.');
+		return out;
+	}
+	async function addPasskey(e: SubmitEvent) {
+		e.preventDefault();
+		passkeyBusy = true;
+		passkeyMessage = '';
+		passkeyAdded = false;
+		try {
+			const { options } = await post({ step: 'options', code: passkeyCode });
+			const response = await startRegistration({ optionsJSON: options });
+			await post({ step: 'finish', response, name: passkeyName });
+			passkeyAdded = true;
+			passkeyCode = '';
+			passkeyName = '';
+			await invalidateAll();
+		} catch (err) {
+			const x = err as Error;
+			passkeyMessage =
+				x.name === 'NotAllowedError'
+					? 'No passkey was made. Try again with a new code.'
+					: x.name === 'InvalidStateError'
+						? 'That device has a passkey for your account already.'
+						: x.message;
+		} finally {
+			passkeyBusy = false;
+		}
+	}
 </script>
 
 <svelte:head><title>Account · Krayumi</title></svelte:head>
@@ -69,6 +113,58 @@
 			</form>
 			{#if form?.saved === 'name'}<p class="ok" role="status">Saved.</p>{/if}
 			{#if form?.failed === 'name'}<p class="error" role="alert">{form.message}</p>{/if}
+
+			<h3>Change email</h3>
+			{#if data.pendingEmail}
+				<p class="pending" role="status">
+					Waiting for you to open the link we sent to <b>{data.pendingEmail}</b>. Your email changes
+					only then.
+				</p>
+				<form method="POST" action="?/cancelEmail" use:enhance>
+					<Button type="submit" variant="outline">Cancel the change</Button>
+				</form>
+			{/if}
+			<p class="muted">
+				We send a link to the new email; it changes when you open it. Your old email is told.
+			</p>
+			<form method="POST" action="?/changeEmail" use:enhance>
+				<label>
+					New email<input
+						name="email"
+						type="email"
+						autocomplete="email"
+						maxlength="254"
+						value={form?.failed === 'email' ? form.email : ''}
+						required
+					/>
+				</label>
+				{#if data.account.hasPassword}
+					<label>
+						Current password<input
+							name="current"
+							type="password"
+							autocomplete="current-password"
+							required
+						/>
+					</label>
+				{/if}
+				{#if data.account.twoFactor}
+					<label>
+						Code from your authenticator app<input
+							name="code"
+							inputmode="numeric"
+							autocomplete="one-time-code"
+							maxlength="11"
+						/>
+					</label>
+				{/if}
+				<div><Button type="submit" variant="outline">Change email</Button></div>
+			</form>
+			{#if form?.saved === 'email'}<p class="ok" role="status">
+					Sent. Open the link in the new email’s inbox to finish.
+				</p>{/if}
+			{#if form?.saved === 'email-cancel'}<p class="ok" role="status">Cancelled.</p>{/if}
+			{#if form?.failed === 'email'}<p class="error" role="alert">{form.message}</p>{/if}
 		</Tile>
 
 		{#if !data.account.emailVerified}
@@ -114,6 +210,51 @@
 					<Button type="submit" variant="outline">Turn off</Button>
 				</form>
 				{#if form?.failed === 'twofa-off'}<p class="error" role="alert">{form.message}</p>{/if}
+
+				<h3>Passkeys</h3>
+				<p class="muted">
+					Sign in with your phone, computer or security key (fingerprint, face or PIN) instead of
+					typing a code. Your authenticator app and recovery codes keep working.
+				</p>
+				{#if data.twoFactor.passkeys.length}
+					<ul class="passkeys">
+						{#each data.twoFactor.passkeys as k (k.id)}
+							<li>
+								<span>
+									<b>{k.name}</b>
+									<span class="muted">
+										added {day(k.created)}{k.lastUsed ? ` · last used ${day(k.lastUsed)}` : ''}
+									</span>
+								</span>
+								<form method="POST" action="?/passkeyRemove" use:enhance>
+									<input type="hidden" name="id" value={k.id} />
+									<Button type="submit" variant="outline">Remove</Button>
+								</form>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				<form onsubmit={addPasskey} class="row">
+					<label>
+						Code from your app<input
+							bind:value={passkeyCode}
+							inputmode="numeric"
+							autocomplete="one-time-code"
+							maxlength="11"
+							size="8"
+							required
+						/>
+					</label>
+					<label class="grow">
+						Name (optional)<input bind:value={passkeyName} placeholder="My phone" maxlength="40" />
+					</label>
+					<Button type="submit" disabled={passkeyBusy}>
+						{passkeyBusy ? 'Waiting…' : 'Add a passkey'}
+					</Button>
+				</form>
+				{#if passkeyAdded}<p class="ok" role="status">Passkey added.</p>{/if}
+				{#if passkeyMessage}<p class="error" role="alert">{passkeyMessage}</p>{/if}
+				{#if form?.saved === 'passkey-removed'}<p class="ok" role="status">Passkey removed.</p>{/if}
 			{:else if data.twoFactor.setup}
 				<p>
 					Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator,
@@ -317,6 +458,18 @@
 		background: #fff;
 		border-radius: 12px;
 	}
+	h3 {
+		font-size: 17px;
+		font-weight: 700;
+		margin: 18px 0 0;
+	}
+	.pending {
+		margin: 0;
+		padding: 10px 14px;
+		border-radius: 12px;
+		background: var(--pp-lilac);
+	}
+	.passkeys,
 	.apps {
 		list-style: none;
 		padding: 0;
@@ -325,6 +478,7 @@
 		flex-direction: column;
 		gap: 10px;
 	}
+	.passkeys li,
 	.apps li {
 		display: flex;
 		justify-content: space-between;
