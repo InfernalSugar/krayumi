@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use self::render::{GUIDE, View, WOOD};
+use self::render::{Close, GUIDE, View, WOOD};
 use self::rig::{Figure, Rig, V3};
 use super::Engine;
 use crate::state::State;
@@ -35,6 +35,8 @@ pub const GESTURE_STOP: &str = "Mannequin: gesture stop";
 pub const SAVE_OP: &str = "Mannequin: save ";
 pub const FORGET_OP: &str = "Mannequin: forget ";
 pub const LOAD_OP: &str = "Mannequin: load ";
+/// A joint's angles: `<joint> <bend> <twist> <side>` (the Help's previews).
+pub const JOINT_OP: &str = "Mannequin: joint ";
 /// Heads tall for the figure on the card (the Anime presets, and the Help's preview).
 pub const HEADS_OP: &str = "Mannequin: heads ";
 
@@ -113,6 +115,20 @@ impl Spec {
         self
     }
 
+    /// The picture on screen: seen `close`r, rougher while `fast`.
+    pub fn draw_close(&self, w: u32, h: u32, close: Close, fast: bool) -> render::Drawn {
+        render::draw_close(
+            &self.rig(),
+            &self.pose,
+            &self.view,
+            w,
+            h,
+            &GUIDE,
+            close,
+            fast,
+        )
+    }
+
     /// The picture, `w`×`h`, in the guide's colours or a wooden mannequin's.
     pub fn draw(&self, w: u32, h: u32, wood: bool) -> render::Drawn {
         render::draw(
@@ -157,14 +173,33 @@ pub struct Mannequin {
     pub save_name: String,
     /// the gesture practice running: every how long, when the next pose comes, how many
     pub gesture: Option<Gesture>,
-    /// the card's picture: for which spec and size
-    pub shown: Option<(Spec, u32, u32, Arc<render::Drawn>)>,
+    /// the card's picture: for which spec, size, close look and whether drawn fast
+    pub shown: Option<Shown>,
+    /// popped out: the pose room, filling the window
+    pub popped: bool,
+    /// the closer look on screen (zoom and pan; not the guide's)
+    pub close: Close,
+    /// a pan of the closer look under way: where the pointer was
+    pub panning: Option<(f32, f32)>,
     /// gesture poses shown (for the practice lessons)
     pub gesture_poses: u32,
     /// guides placed (for the practice lessons)
     pub placed: u32,
+    /// joints posed in the pose room up close (for the practice lessons)
+    pub close_posed: u32,
     /// where the card's picture is on screen (x, y, w, h; set as it's drawn)
     pub area: [f32; 4],
+}
+
+/// The picture on screen and what it was drawn for.
+#[derive(Debug, Clone)]
+pub struct Shown {
+    pub spec: Spec,
+    pub w: u32,
+    pub h: u32,
+    pub close: Close,
+    pub fast: bool,
+    pub drawn: Arc<render::Drawn>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -453,6 +488,19 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 s.mannequin.spec = s.mannequin.spec.clone().fixed();
             }
         }
+        n if n.starts_with(JOINT_OP) => {
+            let v: Vec<f32> = n[JOINT_OP.len()..]
+                .split_whitespace()
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            if let [j, b, t, sd] = v[..]
+                && (j as usize) < s.mannequin.spec.pose.len()
+                && j >= 0.0
+            {
+                s.mannequin.spec.pose[j as usize] = [b, t, sd];
+                s.mannequin.spec = s.mannequin.spec.clone().fixed();
+            }
+        }
         n if n.starts_with(LOAD_OP) => {
             if let Ok(i) = n[LOAD_OP.len()..].trim().parse::<usize>()
                 && let Some((_, spec)) = mine(&mut s.mannequin).get(i).cloned()
@@ -657,6 +705,57 @@ mod tests {
         let low = px[300 * 200 * 4..].chunks(4).filter(|p| p[3] > 0).count();
         assert!(low > 1000, "the figure's lower half is there: {low}");
         assert_eq!(e.painter.selection_mask(), mask);
+    }
+
+    #[test]
+    fn the_closer_look_keeps_the_pointer_still_and_never_changes_the_pose() {
+        let spec = Spec::of(Figure::Woman);
+        let (w, h) = (400u32, 300u32);
+        let far = spec.draw_close(w, h, Close::default(), false);
+        // the left wrist on screen, off the middle
+        let at = |d: &render::Drawn| {
+            let &(_, x, y) = d
+                .joints
+                .iter()
+                .find(|(j, ..)| *j == rig::body::L_WRIST)
+                .unwrap();
+            [x - w as f32 / 2.0, y - h as f32 / 2.0]
+        };
+        let p = at(&far);
+        // zoomed 3× towards it: it stays where it was
+        let c = Close::default().zoomed(3.0, p);
+        let near = spec.draw_close(w, h, c, false);
+        let q = at(&near);
+        assert!(
+            (p[0] - q[0]).abs() < 1.0 && (p[1] - q[1]).abs() < 1.0,
+            "{p:?} {q:?}"
+        );
+        // onto it: in the middle
+        let c = Close::default().onto(4.0, p);
+        let q = at(&spec.draw_close(w, h, c, false));
+        assert!(q[0].abs() < 1.0 && q[1].abs() < 1.0, "{q:?}");
+        // never past the limits
+        assert_eq!(
+            Close::default().zoomed(1000.0, [0.0, 0.0]).zoom,
+            render::CLOSE_MAX
+        );
+        // fast is rougher, the same size
+        let fast = spec.draw_close(w, h, c, true);
+        assert_eq!(fast.rgba.len(), (w * h * 4) as usize);
+    }
+
+    #[test]
+    fn a_joint_can_be_set_by_its_action() {
+        let (mut e, mut s) = engine();
+        assert!(act(&mut e, &mut s, &format!("{JOINT_OP}7 60 0 0")));
+        assert_eq!(s.mannequin.spec.pose[rig::body::L_ELBOW][0], 60.0);
+        // out of range: kept within the joint's limits; nonsense: nothing changes
+        act(&mut e, &mut s, &format!("{JOINT_OP}7 999 0 0"));
+        assert!(s.mannequin.spec.pose[rig::body::L_ELBOW][0] < 999.0);
+        let before = s.mannequin.spec.clone();
+        act(&mut e, &mut s, &format!("{JOINT_OP}99 1 2 3"));
+        act(&mut e, &mut s, &format!("{JOINT_OP}x"));
+        assert_eq!(s.mannequin.spec, before);
     }
 
     #[test]

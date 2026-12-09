@@ -357,10 +357,10 @@ where = [
   "layer:Pose the mannequin…",
 ]
 about = [
-  "Figures are hard to draw from imagination, especially from unusual angles. The pose mannequin is a wooden-artist's-mannequin you can pose in 3D: drag a joint and its bone swings towards the pointer, within limits a real body has (knees don't bend forwards). Drag anywhere else on the picture to turn round the figure; scroll to come closer.",
+  "Figures are hard to draw from imagination, especially from unusual angles. The pose mannequin is a wooden-artist's-mannequin you can pose in 3D: drag a joint and its bone swings towards the pointer, within limits a real body has (knees don't bend forwards). Drag anywhere else on the picture to turn round the figure; scroll to come closer on screen (the buttons at the picture's right do the same, and Fit goes back).",
   "Pose has ready-made poses (Stand, Walk, Run, Sit, Crouch, Reach, Jump, Fight, Point, Kneel, Lie down) and Random. Click a joint to set its bend, twist and side exactly. Save pose keeps it as one of yours, in every project.",
   "Figure picks a man, a woman, a child or a hand (with its own poses: Open, Relaxed, Fist, Point, Peace, Grip, Pinch), how many heads tall the figure is, and its build.",
-  "Camera sets where you look from (round, and up or down) and the lens. A wide lens (18 or 24 mm) close to the figure gives strong foreshortening: from below, the feet loom and the head shrinks. A long lens (85 or 135 mm) flattens it. Light moves the light round it, so you can study its shading.",
+  "Camera sets where you look from (round, and up or down) and the lens. A wide lens (18 or 24 mm) close to the figure gives strong foreshortening: from below, the feet loom and the head shrinks. A long lens (85 or 135 mm) flattens it. Size on canvas sets how big the figure is on the guide and the reference. Light moves the light round it, so you can study its shading.",
   "Place as guide adds a faint, locked layer of the figure to draw over; the pose stays with that layer, so its menu's Pose the mannequin… changes it later. Use as reference puts it in the Reference panel instead. Gesture practice shows a new random pose from a random angle in the Reference panel every 30 seconds, 1 or 2 minutes, for quick gesture drawing.",
 ]
 how = [
@@ -389,6 +389,7 @@ practice = "Draw over a pose."
 related = [
   "guides",
   "view.references",
+  "guides.pose-room",
 ]
 keywords = [
   "pose",
@@ -399,4 +400,55 @@ keywords = [
   "gesture",
   "hand",
   "3d model",
+]
+
+[[feature]]
+id = "guides.pose-room"
+title = "Pose room: pop the mannequin out"
+area = "guides"
+summary = "Pop out turns the pose mannequin's card into a pose room that fills the window: a big picture to pose on, zoom right in on a hand or the head, move round, and the tabs at the side."
+where = [
+  "canvas:Pose mannequin…",
+  "window:Pose mannequin",
+]
+about = [
+  "The mannequin's card sits beside the canvas, so its picture is small: fine for a whole-body pose, fiddly for a wrist, a finger or the tilt of the head. Pop out makes the card fill the window, with the picture large on the left and the Pose, Figure and Camera tabs on the right.",
+  "Scroll on the picture to come closer: it zooms towards the pointer, up to 16 times. The + and − buttons at the picture's right zoom on the middle, Fit shows the whole figure again, and Zoom to joint brings the joint you picked to the middle, close up. Hold Shift and drag to move the picture about.",
+  "Coming closer only changes what you see: the pose, the guide and the reference stay as they were. Camera › Size on canvas sets how big the figure is on the guide.",
+  "While you drag, the picture is drawn a little rougher so it keeps up; it's sharp again as soon as you let go.",
+]
+how = [
+  "Right-click the canvas › More › Pose mannequin….",
+  "Click Pop out at the card's top right.",
+  "Click a wrist or the head, then Zoom to joint (or scroll over it).",
+  "Drag the joints to pose it up close. Shift and drag to move about; Fit to see it all.",
+  "Click Pop in (or press Escape) to go back to the card. Place as guide works from either.",
+]
+uses = [
+  "Posing the hands and head exactly, where a few degrees change the gesture.",
+  "Checking a pose from a low or high camera at a size you can read.",
+  "Posing on a big monitor while the canvas waits behind.",
+]
+notes = [
+  "The pose room covers the canvas while it's open: Pop in to draw.",
+  "How close you are isn't saved with the pose: Fit is where every pose starts.",
+]
+tips = [
+  "Zoom to joint, then drag the joint's end: small moves turn it a little, so fine poses are easy.",
+  "Use Pop out for posing and Pop in to check the pose next to your drawing.",
+]
+demo = "mannequin-pose-room"
+practice = "Pose up close."
+related = [
+  "guides.mannequin",
+  "guides.anime-proportions",
+]
+keywords = [
+  "pose room",
+  "pop out",
+  "zoom",
+  "close up",
+  "mannequin",
+  "full screen",
+  "hands",
 ]
