@@ -96,7 +96,7 @@ sign in (verified email, 2FA for creators)
 | S21-T11 (#734) | Creator removal (`lib/server/brush-removal.ts`): "Remove this pack" on its page (creator only, confirmed); gone from the website, every favourite and storage at once; fans' libraries list it as removed by its creator (or by Krayumi for takedowns) so the app drops it; deleting an account removes its packs first |
 | S21-T12 (#735) | Safe delivery to the app: each pack signed (Ed25519, `lib/server/pack-sign.ts`) over its files' SHA-256s; the app (`apps/native/src/community.rs`, Settings › Account) links by code, then checks the signature and every file before installing packs as brush sets, drops removed ones saying who removed them; brush files served with `CSP: sandbox` |
 | S21-T13 (#736) | Abuse monitoring and audit log (`lib/server/brush-watch.ts`): every upload try counted; a site or account spike (BRUSH_ALARM_*_PER_HOUR) tells the owner at once, once an hour; a moderation log of every action (owner's, automatic, creators' removals, pauses, alarms); both on /admin/brushes |
-| S21-T14 (#737) | Test corpus and checks in CI: bad files, fuzzing, CSAM matching tested only with official test hashes |
+| S21-T14 (#737) | Test corpus and checks in CI (`apps/web/src/lib/server/bad-files`): 35 bad files made in code (disguised programs, polyglots, zip bombs and tricks, broken .abr, a 60 000 px claim, EICAR, the harmless known-abuse marker) run through every check in the upload's order, each stopped no later than its check, and 3 good files let through; the converter's damaged-copies run and cargo-fuzz target cover the parsers |
 | S21-T15 (#738) | Account security: email verification and 2FA (required for creators) |
 
 ## Order
