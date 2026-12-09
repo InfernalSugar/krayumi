@@ -159,6 +159,8 @@ pub enum Then {
     NewSized(u32, u32, u32, bool, bool),
     Open,
     OpenPath(PathBuf),
+    /// a PDF's page, drawn (`Files::pdf_page`), as a new project
+    OpenPdfPage,
     /// a recovery copy
     Recover(PathBuf),
     /// a version of the open project
@@ -351,6 +353,8 @@ pub struct Files {
     importing: Option<listing::Pending<Imported>>,
     /// a .procreate copy being written
     pub procreate: Option<std::sync::mpsc::Receiver<Result<PathBuf, String>>>,
+    /// a PDF's page drawn to open as a project: its name, size, pixels, resolution
+    pub pdf_page: Option<(String, u32, u32, Vec<u8>, f32)>,
     /// a model sheet being read for its flat colours (its name, the colours)
     palette_reading: Option<listing::Pending<FlatColours>>,
 }
@@ -1101,8 +1105,8 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                     save: false,
                     name: None,
                     filters: vec![(
-                        "Pictures".into(),
-                        ["*.png", "*.jpg", "*.jpeg", "*.webp"]
+                        "Pictures, PDFs and GIFs".into(),
+                        ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.pdf", "*.gif"]
                             .map(String::from)
                             .to_vec(),
                     )],
@@ -1127,6 +1131,8 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         }
         CONFIRM_CANCEL => {
             s.project.asking = None;
+            // (a PDF's page drawn to open is let go too)
+            e.files.pdf_page = None;
             // (an update's restart put off too)
             if e.files.then == Some(Then::Restart) {
                 s.update.restarting = false;
@@ -1368,6 +1374,15 @@ pub fn dropped(e: &mut Engine, s: &mut State, paths: Vec<PathBuf>) -> bool {
         import_path(e, p.clone());
         any = true;
     }
+    // a PDF: which page, at what resolution, as a layer or a project; a GIF: its frames on
+    // the timeline, each held as long as it shows
+    if let Some(p) = paths.iter().find(|p| ext(p) == "pdf") {
+        super::pdf_in::pick(e, s, p);
+        any = true;
+    } else if let Some(p) = paths.iter().find(|p| ext(p) == "gif") {
+        super::import::import_gif(e, s, p);
+        any = true;
+    }
     // sound files: added on the frame shown
     for p in paths
         .iter()
@@ -1438,7 +1453,12 @@ pub const VERSIONS: &str = "Versions…";
 
 /// `then`, asking "Save first?" when there are unsaved changes (unless Settings says not
 /// to ask: then the changes are kept in a recovery copy, offered at the next start).
-fn first(e: &mut Engine, s: &mut State, then: Then) {
+/// Whether "Save first?" is waiting to do `then`.
+pub fn waiting_for(e: &Engine, then: &Then) -> bool {
+    e.files.then.as_ref() == Some(then)
+}
+
+pub fn first(e: &mut Engine, s: &mut State, then: Then) {
     if e.files.dialog.is_some() || s.project.asking.is_some() {
         return;
     }
@@ -1578,6 +1598,34 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
         Then::OpenPath(p) => {
             if open_path(e, s, &p) {
                 s.home.hide();
+            }
+        }
+        Then::OpenPdfPage => {
+            if let Some((name, w, h, rgba, dpi)) = e.files.pdf_page.take() {
+                let read = krayumi_export::psd_read::ReadPsd {
+                    width: w,
+                    height: h,
+                    layers: vec![krayumi_export::psd_read::ReadLayer {
+                        name: name.clone(),
+                        rgba,
+                        opacity: 1.0,
+                        blend: "normal".into(),
+                        visible: true,
+                        clip: false,
+                        mask: None,
+                        group: 0,
+                        style: None,
+                        adjust: None,
+                    }],
+                    groups: Vec::new(),
+                    notes: Vec::new(),
+                    space: krayumi_export::Space::Srgb,
+                    animation: None,
+                    dpi: Some(dpi as f64),
+                };
+                if open_read(e, s, name, Ok(read)) {
+                    s.home.hide();
+                }
             }
         }
         // (a save still being written finishes first)
@@ -1973,6 +2021,17 @@ fn open_psd(e: &mut Engine, s: &mut State, path: &Path) -> bool {
             "procreate" => krayumi_export::procreate_read::read_procreate(&b),
             _ => krayumi_export::psd_read::read_psd(&b),
         });
+    open_read(e, s, name, read)
+}
+
+/// A file read as layers (a Photoshop, Krita or Procreate file, a PDF's page) opened as a
+/// new, unsaved project named `name`.
+fn open_read(
+    e: &mut Engine,
+    s: &mut State,
+    name: String,
+    read: Result<krayumi_export::psd_read::ReadPsd, String>,
+) -> bool {
     let made = read.and_then(|r| Ok((psd_project(&r, s.settings.new_fps)?, r.notes)));
     let (bytes, notes) = match made {
         Ok(x) => x,
@@ -2654,6 +2713,8 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                     Err(err) => format!("Couldn’t save the frame: {err}"),
                 };
             }
+            (Asking::Import, Some(p)) if ext_of(&p) == "pdf" => super::pdf_in::pick(e, s, &p),
+            (Asking::Import, Some(p)) if ext_of(&p) == "gif" => super::import::import_gif(e, s, &p),
             (Asking::Import, Some(p)) => {
                 let (w, h) = (e.painter.width(), e.painter.height());
                 e.files.importing = Some(listing::Pending::start(move || read_picture(&p, w, h)));
@@ -2812,6 +2873,8 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
             (Asking::Sound, Some(p)) => add_sound_file(e, s, &p),
             (Asking::Sequence, Some(p)) => super::import::import_sequence(e, s, &p),
             (Asking::Film, Some(p)) => super::film::start(e, s, p),
+            // (a GIF: its own frames and their delays, not FFmpeg's resampling)
+            (Asking::Video, Some(p)) if ext_of(&p) == "gif" => super::import::import_gif(e, s, &p),
             (Asking::Video, Some(p)) => super::import::import_video(e, s, &p),
             (Asking::Font, Some(p)) => match std::fs::read(&p) {
                 Ok(bytes) => {

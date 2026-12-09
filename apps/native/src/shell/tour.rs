@@ -1019,6 +1019,13 @@ fn practice_files() -> Vec<Step> {
             "File › Save a copy as Procreate….",
         ),
         task(
+            "A PDF page or a GIF",
+            "Bring in a page of a PDF, or an animated GIF's frames.",
+            Wait::Did(&["import:pdf", "import:gif"]),
+            "file.pdf-gif",
+            "File › Import… and pick a PDF or a GIF, or drop one on the window.",
+        ),
+        task(
             "Export",
             "Export this frame as a PNG.",
             Wait::Did(&["file:Export…", "act:File: Export…"]),
@@ -2954,6 +2961,8 @@ mod tests {
                         "gesture" | "pen" => what == "*",
                         // (a line layer's strokes cut or bent)
                         "lines" => ["cut", "bent"].contains(&what),
+                        // (a PDF's page or a GIF's frames brought in)
+                        "import" => ["gif", "pdf"].contains(&what),
                         // (the quick ring: a colour chip, or any action on it)
                         "ring" => {
                             what == "colour"

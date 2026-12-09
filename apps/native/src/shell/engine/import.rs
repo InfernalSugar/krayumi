@@ -75,11 +75,18 @@ pub fn fit_inside(w: f32, h: f32, cw: f32, ch: f32) -> (f32, f32, f32, f32) {
 
 /// Drawings put on a track from `from`, each held `hold` frames (in place).
 pub fn place_frames(t: &mut Track, from: u32, drawings: &[u32], hold: u32) {
-    let n = hold.max(1);
-    let mut f = t.spell(from + drawings.len() as u32 * n);
-    for (i, d) in drawings.iter().enumerate() {
-        for k in 0..n {
-            f[(from + i as u32 * n + k) as usize] = (*d, Mark::None);
+    place_held(t, from, drawings, &vec![hold; drawings.len()]);
+}
+
+/// Drawings put on a track from `from`, each held its own number of frames (in place).
+pub fn place_held(t: &mut Track, from: u32, drawings: &[u32], holds: &[u32]) {
+    let total: u32 = holds.iter().map(|h| (*h).max(1)).sum();
+    let mut f = t.spell(from + total);
+    let mut at = from;
+    for (d, h) in drawings.iter().zip(holds) {
+        for _ in 0..(*h).max(1) {
+            f[at as usize] = (*d, Mark::None);
+            at += 1;
         }
     }
     t.unspell(&f);
@@ -153,18 +160,26 @@ fn picture_frame(path: &Path, cw: u32, ch: u32) -> Result<Vec<u8>, String> {
         .map_err(|_| format!("{name} isn’t a picture the app can read"))?
         .decode()
         .map_err(|_| format!("{name} isn’t a picture the app can read"))?;
+    Ok(fitted(img, cw, ch, false))
+}
+
+/// A picture fitted inside the canvas, centred (straight RGBA, canvas size); with `hard`
+/// (a GIF's frames: pixel art, mostly), made two or more times bigger it keeps its hard
+/// pixels.
+fn fitted(img: image::DynamicImage, cw: u32, ch: u32, hard: bool) -> Vec<u8> {
     let (x, y, w, h) = fit_inside(
         img.width() as f32,
         img.height() as f32,
         cw as f32,
         ch as f32,
     );
+    let filter = if hard && w >= img.width() as f32 * 2.0 {
+        image::imageops::FilterType::Nearest
+    } else {
+        image::imageops::FilterType::CatmullRom
+    };
     let scaled = img
-        .resize_exact(
-            w.round().max(1.0) as u32,
-            h.round().max(1.0) as u32,
-            image::imageops::FilterType::CatmullRom,
-        )
+        .resize_exact(w.round().max(1.0) as u32, h.round().max(1.0) as u32, filter)
         .to_rgba8();
     let mut out = vec![0u8; (cw * ch * 4) as usize];
     let (ox, oy) = (x.round() as i64, y.round() as i64);
@@ -182,7 +197,7 @@ fn picture_frame(path: &Path, cw: u32, ch: u32) -> Result<Vec<u8>, String> {
             out[i..i + 4].copy_from_slice(&p.0);
         }
     }
-    Ok(out)
+    out
 }
 
 /// FFmpeg's arguments: frames at `fps`, fitted inside `w`×`h`, as raw RGBA.
@@ -212,8 +227,8 @@ pub fn video_args(video: &Path, w: u32, h: u32, fps: u32) -> Vec<String> {
 /// What comes from the reading thread.
 enum Msg {
     /// a frame as the frame store keeps it (made and packed on the reading thread: the
-    /// window's only files it)
-    Frame(Option<Made>),
+    /// window's only files it), and how many timeline frames it holds
+    Frame(Option<Made>, u32),
     Done(Result<(), String>),
 }
 
@@ -230,6 +245,8 @@ pub struct Importing {
     ids: Vec<u32>,
     drawing_on: u32,
     depth: usize,
+    /// each drawing's hold (a GIF's frames: their delays)
+    holds: Vec<u32>,
 }
 
 /// Whether an import is going on (for the status card).
@@ -259,6 +276,7 @@ fn begin(
         ids: Vec::new(),
         drawing_on: e.painter.active_layer(),
         depth: e.painter.undo_depth(),
+        holds: Vec::new(),
     };
     s.project.note = "Importing…".into();
     s.frames_in = Some(0);
@@ -284,7 +302,7 @@ pub fn import_sequence(e: &mut Engine, s: &mut State, first: &Path) {
                 }
                 match picture_frame(&f, cw, ch) {
                     Ok(px) => {
-                        if tx.send(Msg::Frame(made(cw, ch, &px, i == 0))).is_err() {
+                        if tx.send(Msg::Frame(made(cw, ch, &px, i == 0), 1)).is_err() {
                             return;
                         }
                     }
@@ -357,7 +375,10 @@ pub fn import_video(e: &mut Engine, s: &mut State, video: &Path) {
                 }
                 if got == size {
                     read += 1;
-                    if tx.send(Msg::Frame(made(cw, ch, &buf, read == 1))).is_err() {
+                    if tx
+                        .send(Msg::Frame(made(cw, ch, &buf, read == 1), 1))
+                        .is_err()
+                    {
                         break Ok(());
                     }
                     continue;
@@ -388,6 +409,57 @@ pub fn import_video(e: &mut Engine, s: &mut State, video: &Path) {
     }
 }
 
+/// An animated GIF's frames, each held as long as it shows in the GIF (its delay at the
+/// project's frame rate; the whole as long as the GIF, to a frame).
+pub fn import_gif(e: &mut Engine, s: &mut State, gif: &Path) {
+    if busy(e) {
+        s.project.note = "Another import is still coming in: stop it or wait.".into();
+        return;
+    }
+    let bytes = match std::fs::read(gif) {
+        Ok(b) => b,
+        Err(err) => {
+            s.project.note = format!("Couldn’t read that GIF: {err}");
+            return;
+        }
+    };
+    let (cw, ch, fps) = (e.painter.width(), e.painter.height(), s.fps.max(1));
+    let (tx, rx) = mpsc::sync_channel(4);
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let st = stop.clone();
+    let spawned = std::thread::Builder::new()
+        .name("import".into())
+        .spawn(move || {
+            // (frame by frame: one whole frame kept at a time; a file that breaks the reader
+            // is said in words, not a crash)
+            let mut holds = krayumi_export::gif_read::Holds::new(fps);
+            let mut i = 0;
+            let read = crate::crash::caught(|| {
+                krayumi_export::gif_read::read_gif(&bytes, |w, h, rgba, delay| {
+                    if st.load(std::sync::atomic::Ordering::Relaxed) {
+                        return false;
+                    }
+                    let hold = holds.next(delay);
+                    let Some(img) = image::RgbaImage::from_raw(w, h, rgba.to_vec()) else {
+                        return false;
+                    };
+                    let px = fitted(image::DynamicImage::ImageRgba8(img), cw, ch, true);
+                    i += 1;
+                    tx.send(Msg::Frame(made(cw, ch, &px, i == 1), hold)).is_ok()
+                })
+            })
+            .and_then(|r| r);
+            let _ = tx.send(Msg::Done(
+                read.map(|_| ())
+                    .map_err(|m| format!("the GIF couldn’t be read: {m}")),
+            ));
+        });
+    if spawned.is_ok() {
+        begin(e, s, sequence_name(&gif.to_string_lossy()), rx, stop);
+        crate::shell::tour::did(s, "import:gif");
+    }
+}
+
 /// Stop: what came is kept.
 pub fn stop(e: &mut Engine) {
     e.importing
@@ -406,7 +478,7 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
     // (a few a tick: the window stays drawn)
     for _ in 0..3 {
         match rx.try_recv() {
-            Ok(Msg::Frame(px)) => {
+            Ok(Msg::Frame(px, hold)) => {
                 if e.importing.layer == 0 && !make_layer(e, s) {
                     done = Some(Err("no room for another layer".to_string()));
                     break;
@@ -422,6 +494,7 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
                         Made::Plain(copy) => e.painter.put_drawing_copy(d, copy),
                     }
                     e.importing.ids.push(d);
+                    e.importing.holds.push(hold);
                 }
                 s.project.note = format!("Importing frame {}…", e.importing.ids.len());
                 s.frames_in = Some(e.importing.ids.len());
@@ -447,7 +520,7 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
     let n = im.ids.len();
     if im.layer != 0 && n > 0 {
         if let Some(t) = s.sheet.tracks.iter_mut().find(|t| t.layer == im.layer) {
-            place_frames(t, im.from, &im.ids, 1);
+            place_held(t, im.from, &im.ids, &im.holds);
         }
         // the layer, its place and see-through, and the frames: one step
         while e.painter.undo_depth() > im.depth + 1 && e.painter.join_last_edits() {}
@@ -673,5 +746,215 @@ mod engine_tests {
             "{}",
             s.project.note
         );
+    }
+}
+
+#[cfg(test)]
+mod gif_pdf_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn engine() -> (Engine, State) {
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        s.frame = 0;
+        s.fps = 24;
+        let mut e = Engine::new(400, 300);
+        e.tick(&mut s, Instant::now());
+        (e, s)
+    }
+
+    fn settle(e: &mut Engine, s: &mut State) {
+        let t = Instant::now();
+        while (busy(e) || super::super::pdf_in::next_tick_at(e).is_some())
+            && t.elapsed() < Duration::from_secs(60)
+        {
+            e.tick(s, Instant::now());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        e.tick(s, Instant::now());
+    }
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("krayumi-in-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// An 8×4 GIF: red (0.1 s), green (0.25 s), blue (0.05 s).
+    fn gif_file(p: &Path) {
+        let mut out = Vec::new();
+        {
+            let pal = [255, 0, 0, 0, 255, 0, 0, 0, 255];
+            let mut e = gif::Encoder::new(&mut out, 8, 4, &pal).unwrap();
+            for (i, delay) in [10u16, 25, 5].iter().enumerate() {
+                let f = gif::Frame {
+                    width: 8,
+                    height: 4,
+                    buffer: std::borrow::Cow::Owned(vec![i as u8; 32]),
+                    delay: *delay,
+                    ..Default::default()
+                };
+                e.write_frame(&f).unwrap();
+            }
+        }
+        std::fs::write(p, out).unwrap();
+    }
+
+    /// S18-T49: a GIF's frames on the timeline, each held as long as it shows, one undo.
+    #[test]
+    fn a_gifs_frames_come_in_with_their_timing() {
+        let (mut e, mut s) = engine();
+        let d = dir("gif");
+        gif_file(&d.join("blink.gif"));
+        let (n, depth) = (e.painter.layers().len(), e.painter.undo_depth());
+        assert!(crate::shell::engine::files::dropped(
+            &mut e,
+            &mut s,
+            vec![d.join("blink.gif")]
+        ));
+        settle(&mut e, &mut s);
+        assert_eq!(e.painter.layers().len(), n + 1, "{}", s.project.note);
+        let layer = e
+            .painter
+            .layers()
+            .iter()
+            .find(|l| l.props.name == "blink")
+            .expect("the GIF's layer")
+            .id;
+        let t = s
+            .sheet
+            .tracks
+            .iter()
+            .find(|t| t.layer == layer)
+            .unwrap()
+            .clone();
+        // 0.1, 0.35, 0.4 s at 24 fps: frames 0–1, 2–7, 8–9
+        let ds: Vec<u32> = (0..11).map(|f| t.drawing_at(f)).collect();
+        assert!(ds[..10].iter().all(|x| *x != 0) && ds[10] == 0, "{ds:?}");
+        assert!(ds[0] == ds[1] && ds[1] != ds[2], "{ds:?}");
+        assert!(ds[2..8].iter().all(|x| *x == ds[2]) && ds[8] != ds[2] && ds[8] == ds[9]);
+        // the pixels: red, then green; nearest (hard pixels) when made bigger
+        let p = e.drawing_rgba(ds[0]);
+        let i = (150 * 400 + 200) * 4;
+        assert_eq!(&p[i..i + 4], &[255, 0, 0, 255]);
+        let p = e.drawing_rgba(ds[2]);
+        assert_eq!(&p[i..i + 4], &[0, 255, 0, 255]);
+        assert_eq!(e.painter.undo_depth(), depth + 1);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A two-page PDF, A6, a black square at the top left.
+    fn pdf_file(p: &Path) {
+        let mut objs: Vec<String> = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            "<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>".into(),
+        ];
+        for i in 0..2 {
+            let c = "0 0 0 rg 0 320 100 100 re f";
+            objs.push(format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 298 420] /Contents {} 0 R >>",
+                4 + i * 2
+            ));
+            objs.push(format!("<< /Length {} >>\nstream\n{c}\nendstream", c.len()));
+        }
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut at = Vec::new();
+        for (i, o) in objs.iter().enumerate() {
+            at.push(out.len());
+            out.extend(format!("{} 0 obj\n{o}\nendobj\n", i + 1).bytes());
+        }
+        let x = out.len();
+        out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).bytes());
+        for a in at {
+            out.extend(format!("{a:010} 00000 n \n").bytes());
+        }
+        out.extend(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n",
+                objs.len() + 1
+            )
+            .bytes(),
+        );
+        std::fs::write(p, out).unwrap();
+    }
+
+    /// S18-T49: dropping a PDF asks which page; it comes in as a layer, or as a project of
+    /// the page's size at the resolution picked.
+    #[test]
+    fn a_pdf_page_comes_in_as_a_layer_or_a_project() {
+        use crate::shell::engine::pdf_in::{AS_LAYER, AS_PROJECT};
+        use crate::state::Action;
+        let (mut e, mut s) = engine();
+        let d = dir("pdf");
+        pdf_file(&d.join("zine.pdf"));
+        assert!(crate::shell::engine::files::dropped(
+            &mut e,
+            &mut s,
+            vec![d.join("zine.pdf")]
+        ));
+        let ui = s.pdf.clone().expect("the page picker");
+        assert_eq!(ui.sizes.len(), 2);
+        assert!(e.apply(&mut s, &Action::Other("PDF: page 2".into())));
+        assert!(e.apply(&mut s, &Action::Other("PDF: 150 ppi".into())));
+        assert_eq!(s.pdf.as_ref().unwrap().pixels(), (621, 875));
+        let n = e.painter.layers().len();
+        assert!(e.apply(&mut s, &Action::Other(AS_LAYER.into())));
+        settle(&mut e, &mut s);
+        assert!(s.pdf.is_none());
+        assert_eq!(e.painter.layers().len(), n + 1, "{}", s.project.note);
+        assert!(
+            e.painter.layers().iter().any(|l| l.props.name == "zine p2"),
+            "named after its page"
+        );
+        // as a project: the page's own size, its print resolution the one picked
+        crate::shell::engine::files::dropped(&mut e, &mut s, vec![d.join("zine.pdf")]);
+        e.apply(&mut s, &Action::Other("PDF: 72 ppi".into()));
+        assert!(e.apply(&mut s, &Action::Other(AS_PROJECT.into())));
+        settle(&mut e, &mut s);
+        // ("Save first?", as for any open: not saved)
+        assert!(s.project.asking.is_some(), "asked first");
+        e.apply(
+            &mut s,
+            &Action::File(crate::shell::engine::files::CONFIRM_DISCARD.into()),
+        );
+        e.tick(&mut s, Instant::now());
+        assert_eq!(
+            (e.painter.width(), e.painter.height()),
+            (298, 420),
+            "{}",
+            s.project.note
+        );
+        assert_eq!(s.print_dpi, Some(72));
+        assert!(s.project.path.is_none(), "unsaved, a new project");
+        // Cancel while a page is being drawn: nothing comes in
+        crate::shell::engine::files::dropped(&mut e, &mut s, vec![d.join("zine.pdf")]);
+        let n = e.painter.layers().len();
+        e.apply(&mut s, &Action::Other(AS_LAYER.into()));
+        e.apply(
+            &mut s,
+            &Action::Other(crate::shell::engine::pdf_in::CANCEL.into()),
+        );
+        settle(&mut e, &mut s);
+        std::thread::sleep(Duration::from_millis(200));
+        e.tick(&mut s, Instant::now());
+        assert_eq!(e.painter.layers().len(), n, "cancelled");
+        // as a project, Save first? cancelled: the drawn page isn't kept
+        s.project.unsaved = true;
+        crate::shell::engine::files::dropped(&mut e, &mut s, vec![d.join("zine.pdf")]);
+        e.apply(&mut s, &Action::Other(AS_PROJECT.into()));
+        settle(&mut e, &mut s);
+        assert!(s.project.asking.is_some());
+        e.apply(
+            &mut s,
+            &Action::File(crate::shell::engine::files::CONFIRM_CANCEL.into()),
+        );
+        assert!(e.files.pdf_page.is_none(), "let go");
+        // a file that isn't a PDF says so
+        std::fs::write(d.join("bad.pdf"), b"nope").unwrap();
+        crate::shell::engine::files::dropped(&mut e, &mut s, vec![d.join("bad.pdf")]);
+        assert!(s.pdf.is_none() && s.project.note.contains("Couldn"));
+        let _ = std::fs::remove_dir_all(d);
     }
 }

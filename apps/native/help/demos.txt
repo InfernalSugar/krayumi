@@ -951,6 +951,24 @@ stroke 500 80,190 280,190
 wait 900
 end
 
+demo pdf-gif
+say A PDF page comes in as a layer: pick the page and its resolution
+tool Brush
+colour #16161A
+size 4
+stroke 600 60,40 260,40 260,200 60,200 60,40
+stroke 400 90,80 230,80
+stroke 400 90,110 200,110
+wait 400
+say A GIF's frames go on the timeline, each held as long as it shows
+colour #E8492F
+size 18
+stroke 300 120,150 130,150
+wait 300
+stroke 300 160,150 170,150
+wait 900
+end
+
 demo crash-recovery
 tool Brush
 colour #16161A
