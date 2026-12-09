@@ -137,6 +137,8 @@ pub enum Wait {
     ShadeToned,
     /// a shading tint from the Colour tab used, or kept in the palette
     ShadeTint,
+    /// proportions measured from marks
+    Proportions,
     /// lines coloured from their flats
     LinesColoured,
     /// a manga page of at least three panels
@@ -1216,6 +1218,13 @@ fn practice_drawing() -> Vec<Step> {
             Wait::PastChanged,
             "start.change-the-past",
             "History is the last tab of the panel; Strokes is beside Steps at its top.",
+        ),
+        task(
+            "Anime proportions",
+            "Draw a face, open Check my drawing, pick Teen and mark the face: fix what it finds.",
+            Wait::Proportions,
+            "drawing.proportions",
+            "Help › Check my drawing › Proportions › Mark the face, then tap the points it asks for.",
         ),
         task(
             "Check your drawing",
@@ -2367,6 +2376,7 @@ struct Snap {
     tone_strokes: u32,
     mixer_picks: u32,
     check_runs: u32,
+    prop_runs: u32,
     past_changes: u32,
     did: u64,
     /// the view: zoom, angle, flip, pan (bits)
@@ -2406,6 +2416,7 @@ impl Snap {
             tone_strokes: s.tone_strokes,
             mixer_picks: s.mixer.picks,
             check_runs: s.check.runs,
+            prop_runs: s.check.prop_runs,
             past_changes: s.tooling.past_changes,
             did: s.did.n,
             view: (
@@ -2534,6 +2545,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Hosed => s.hose.is_some() && s.tooling.history_done > was.drawn,
         Wait::Sketched => s.sketch.on && s.sketch.tiles > 0 && s.sketch.zoom < 0.5,
         Wait::Checked => s.check.runs > was.check_runs,
+        Wait::Proportions => s.check.prop_runs > was.prop_runs,
         Wait::PastChanged => s.tooling.past_changes > was.past_changes,
         Wait::Branched => !s.branches.others.is_empty() && s.branches.compare.is_some(),
         Wait::Oiled => !s.thick.is_empty() && s.tooling.history_done > was.drawn,

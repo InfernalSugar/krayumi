@@ -693,6 +693,54 @@ keywords = [
 ]
 
 [[feature]]
+id = "drawing.proportions"
+title = "Check anime proportions"
+area = "drawing"
+summary = "Tap the top of the head, the chin, the eyes' corners, the nose and the mouth on your drawing, and Check my drawing measures them against anime proportions for Chibi, Young, Teen or Adult faces, with the real numbers and how far to move things. For a figure, tap the head, the chin and the feet to check how many heads tall it is."
+where = [
+  "help:Check my drawing",
+]
+about = [
+  "Anime faces follow ranges: the younger the look, the lower the eyes sit on the head, the farther apart and the bigger they are. Proportions measures where yours are. The head's height is from the top of the skull to the chin, along the head's own tilt, so a turned or tilted head is measured fairly.",
+  "Face: tap the top of the head, the chin, one eye's outer then inner corner, the other eye's inner then outer corner, the tip of the nose and the middle of the mouth. It measures the eye line, the spacing between the eyes, their size, and where the nose and mouth sit, each as a share of the head's height.",
+  "Figure: tap the top of the head, the chin and the soles of the feet. It measures how many heads tall the figure is: chibi 2–3, young 4–5.5, teen 6–7, adult 7–8.5.",
+  "Each finding quotes what was measured and what the style expects (for example: measured 40%, Teen faces have 50%–60%, move the eye line down about 20 px) and names the lesson and drill that teach it. Pick another style and the same marks are measured again. It works without Check with maths or AI: it only measures your marks.",
+]
+how = [
+  "Open Check my drawing: Help › Check my drawing, or Ctrl+Shift+K.",
+  "Under Proportions, pick the style (Chibi, Young, Teen, Adult) and Face or Figure.",
+  "Click Mark the face (or Mark the figure) and tap each point the card asks for, in order.",
+  "Read the findings; the violet rings show where.",
+]
+uses = [
+  "Checking a character's face matches the age you meant.",
+  "Keeping a cast consistent: the same style, the same proportions.",
+  "Chibi versions: checking they're really 2–3 heads tall.",
+]
+notes = [
+  "Tap the skull's top, not the top of the hair: anime hair sits well above it.",
+  "The ranges are typical of anime and manga, not rules: a style of your own can break them on purpose.",
+]
+tips = [
+  "Draw a quick head guide (a circle and the jaw) first and mark that: it's easier to fix proportions before the details.",
+  "Mark a reference character you like and look at its numbers.",
+]
+demo = "proportions"
+practice = "Mark a face and check it as Teen."
+related = [
+  "drawing.check",
+  "guides.anime-proportions",
+]
+keywords = [
+  "proportions",
+  "anime face",
+  "eye placement",
+  "heads tall",
+  "chibi",
+  "measure",
+]
+
+[[feature]]
 id = "drawing.check"
 title = "Check my drawing"
 area = "drawing"

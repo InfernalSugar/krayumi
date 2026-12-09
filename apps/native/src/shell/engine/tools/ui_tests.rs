@@ -2787,6 +2787,7 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         }
         Wait::ShadeToned => s.tone_strokes += 1,
         Wait::ShadeTint => s.shade_picks += 1,
+        Wait::Proportions => s.check.prop_runs += 1,
         Wait::LinesColoured => s.lines_coloured += 1,
         Wait::Panels => {
             s.page = Some(crate::shell::engine::panels::Page {

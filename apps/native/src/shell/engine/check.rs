@@ -40,6 +40,62 @@ pub struct CheckUi {
     pub key_typed: String,
     pub codex: Option<(bool, String)>,
     pub codex_asked: bool,
+    /// Proportions (S20-T15): the style (in `Style::ALL`; None: Teen), a figure rather than
+    /// a face, marks being tapped on the canvas and those tapped, what they found (fixes,
+    /// praise), and how often it was done (for practice)
+    pub prop_style: Option<usize>,
+    pub prop_body: bool,
+    pub marking: bool,
+    pub taps: Vec<(f32, f32)>,
+    pub prop: Option<(Vec<critique::Finding>, Vec<String>)>,
+    pub prop_runs: u32,
+}
+
+/// The Proportions actions.
+pub const PROP_STYLE: &str = "Check: proportions style ";
+pub const PROP_FACE: &str = "Check: proportions face";
+pub const PROP_BODY: &str = "Check: proportions body";
+pub const PROP_MARK: &str = "Check: proportions mark";
+pub const PROP_STOP: &str = "Check: proportions stop";
+/// A tap at document (x, y) (the canvas's, and the Help's preview).
+pub const PROP_TAP: &str = "Check: proportions tap ";
+
+impl CheckUi {
+    pub fn style(&self) -> critique::proportions::Style {
+        critique::proportions::Style::ALL[self.prop_style.unwrap_or(2).min(3)]
+    }
+    /// What to tap, in order.
+    pub fn steps(&self) -> &'static [&'static str] {
+        if self.prop_body {
+            &critique::proportions::BODY_STEPS
+        } else {
+            &critique::proportions::FACE_STEPS
+        }
+    }
+}
+
+/// A tap while marking: kept; with the last one, the proportions measured.
+pub fn tap(e: &Engine, s: &mut State, at: (f32, f32)) {
+    let c = &mut s.check;
+    if !c.marking {
+        return;
+    }
+    c.taps.push(at);
+    if c.taps.len() < c.steps().len() {
+        return;
+    }
+    c.marking = false;
+    let size = (e.painter.width() as f32, e.painter.height() as f32);
+    let style = c.style();
+    c.prop = Some(if c.prop_body {
+        critique::proportions::body(c.taps[0], c.taps[1], c.taps[2], style, size)
+    } else {
+        critique::proportions::FaceMarks::of(&c.taps)
+            .map(|m| critique::proportions::face(&m, style, size))
+            .unwrap_or_default()
+    });
+    c.prop_runs += 1;
+    c.marks = true;
 }
 
 /// The engine's side: the AI being asked.
@@ -168,6 +224,43 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             s.check.maths_busy = false;
         }
         "Check: marks" => s.check.marks = !s.check.marks,
+        PROP_FACE | PROP_BODY => {
+            s.check.prop_body = name == PROP_BODY;
+            s.check.marking = false;
+            s.check.taps.clear();
+        }
+        PROP_MARK => {
+            s.check.open = true;
+            s.check.marking = true;
+            s.check.taps.clear();
+            s.check.prop = None;
+        }
+        PROP_STOP => {
+            s.check.marking = false;
+            s.check.taps.clear();
+        }
+        n if n.starts_with(PROP_STYLE) => {
+            if let Ok(i) = n[PROP_STYLE.len()..].trim().parse::<usize>() {
+                s.check.prop_style = Some(i.min(3));
+                // (marks already tapped: measured again for this style)
+                if !s.check.marking && s.check.taps.len() == s.check.steps().len() {
+                    s.check.marking = true;
+                    let last = s.check.taps.pop();
+                    if let Some(p) = last {
+                        tap(e, s, p);
+                    }
+                }
+            }
+        }
+        n if n.starts_with(PROP_TAP) => {
+            let v: Vec<f32> = n[PROP_TAP.len()..]
+                .split_whitespace()
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            if v.len() == 2 {
+                tap(e, s, (v[0], v[1]));
+            }
+        }
         "Check: codex status" => {
             let (tx, rx) = mpsc::channel();
             std::thread::spawn(move || {
