@@ -3595,6 +3595,10 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 ));
             }
             items.push(("-".into(), String::new()));
+            // set up a rough to ink over, or put it back
+            if let Some(it) = crate::shell::engine::ink_over::menu_item(s, i) {
+                items.push((it.into(), String::new()));
+            }
             items.push(("New line layer".into(), String::new()));
             items.push((crate::shell::engine::panels::OPEN.into(), String::new()));
             items.push((FILL_NEW.into(), String::new()));
@@ -3853,6 +3857,8 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
         "New group" => op(s, ops::NEW_GROUP),
         "New line layer" => op(s, "Layer: new line layer"),
         x if x == crate::shell::engine::panels::OPEN => op(s, x),
+        crate::shell::engine::ink_over::ITEM => op(s, crate::shell::engine::ink_over::OP),
+        crate::shell::engine::ink_over::OFF_ITEM => op(s, crate::shell::engine::ink_over::OFF_OP),
         "Add shadow layer" | "Add highlight layer" => op(s, item),
         TONE_NEW => op(s, crate::shell::tone_ui::NEW_OP),
         TONE_ITEM => {

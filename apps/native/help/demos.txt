@@ -915,6 +915,28 @@ say Drag a gutter: the panels on both sides move together
 act Panels: move 0 0 25
 end
 
+demo ink-over
+tool Brush
+size 4
+colour #6B6B6B
+say A rough sketch
+stroke 900 60,160 110,60 170,50 220,90 240,170
+stroke 700 90,120 210,120
+stroke 600 70,170 250,165
+wait 300
+say Ink over the rough: faint, blue, locked, and a line layer above
+act Layer: ink over the rough
+wait 900
+colour #16161A
+say Ink on the new layer with the Clean-up pen
+stroke 1200 62,158 112,62 170,52 218,92 238,168
+stroke 700 92,120 208,120
+wait 600
+say Put the rough back: it's as it was, the ink stays
+act Layer: put the rough back
+wait 1400
+end
+
 demo steady-presets
 tool Brush
 size 8

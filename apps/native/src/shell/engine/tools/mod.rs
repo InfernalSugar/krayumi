@@ -1494,6 +1494,11 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 super::lipsync::open(e, s, i);
             }
         }
+        // ink over the rough (and put it back)
+        n @ (super::ink_over::OP | super::ink_over::OFF_OP) => {
+            text_commit(e, s);
+            super::ink_over::act(e, s, n);
+        }
         // a new line layer above the active one, made the active one (one undo step)
         "Layer: new line layer" => {
             text_commit(e, s);

@@ -1383,6 +1383,11 @@ pub fn project(
         Some(v) => extra.insert("mangaPage".into(), v),
         None => extra.remove("mangaPage"),
     };
+    // roughs being inked over, as they were (by the file's layer ids)
+    match crate::shell::engine::ink_over::to_json(s, |id| Some(fid(id)).filter(|f| *f != 0)) {
+        Some(v) => extra.insert("inkOver".into(), v),
+        None => extra.remove("inkOver"),
+    };
     // thick-paint layers (by the file's layer ids)
     match crate::shell::engine::impasto::to_json(s, |id| Some(fid(id)).filter(|f| *f != 0)) {
         Some(v) => extra.insert("thickPaint".into(), v),
