@@ -279,7 +279,7 @@ uses = [
 ]
 notes = [
   "A smudge stroke can't be cut this way: the eraser stays as a mark over it.",
-  "In Draw together, others see the cut or bent lines as you leave them.",
+  "In Draw together a line layer is its owner's to edit; cuts and bends show for the others as the layer's pixels.",
 ]
 tips = [
   "A big brush bends a long stretch gently; a small one makes a sharp kink.",

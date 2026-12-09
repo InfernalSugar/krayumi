@@ -2265,6 +2265,51 @@ fn smudge_bends_line_strokes() {
     assert!(layer_alpha(&e, line, 150, 60) > 200);
 }
 
+/// A bend left half done (another tool picked mid-drag) is let go: no paths left on the
+/// canvas, nothing changed; an eraser Cut that only grazes the strokes leaves the layer
+/// exactly its strokes.
+#[test]
+fn a_bend_let_go_and_a_grazing_cut_leave_no_trace() {
+    let (mut e, mut s, line) = line_layer();
+    let before = lines_tool::strokes_of(&mut e, line);
+    s.tool = Tool::Smudge;
+    s.smudge_id = "deevad-liner".into();
+    s.set_brush_px(24.0);
+    s.tooling.line_bend = true;
+    let p = |x: f32, y: f32, ms: u32| super::super::Sample {
+        x,
+        y,
+        pressure: 1.0,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    e.pointer(&mut s, Phase::Down, p(150.0, 60.0, 0));
+    e.pointer(&mut s, Phase::Move, p(150.0, 75.0, 8));
+    e.tick(&mut s, std::time::Instant::now());
+    assert!(s.tooling.line_view.is_some());
+    s.tool = Tool::Brush;
+    e.tick(&mut s, std::time::Instant::now());
+    assert!(e.tools.lines.bend.is_none() && s.tooling.line_view.is_none());
+    assert_eq!(lines_tool::strokes_of(&mut e, line), before);
+    // the eraser's Cut grazing the top line's edge: nothing cut, nothing left out
+    s.tool = Tool::Eraser;
+    s.eraser_id = "deevad-liner".into();
+    s.set_brush_px(6.0);
+    s.tooling.line_erase = super::lines_tool::LineErase::Cut;
+    e.down(&s, 60.0, 52.0, 1.0, (0.0, 0.0), 0);
+    for i in 1..=30 {
+        e.moved(60.0 + i as f32 * 5.0, 52.0, 1.0, (0.0, 0.0), i * 8);
+    }
+    e.up();
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(lines_tool::strokes_of(&mut e, line).len(), 3);
+    assert_eq!(
+        lines_tool::redraw_diff(&mut e, line),
+        0,
+        "the layer is its strokes"
+    );
+}
+
 /// Moving 2,000 picked strokes: each move under a frame at 165 Hz, done within 100 ms
 /// of letting go (run in release: `--release -- --ignored lines_drag_timing`).
 #[test]
