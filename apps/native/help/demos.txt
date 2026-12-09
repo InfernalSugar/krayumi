@@ -261,6 +261,21 @@ act Text: commit
 wait 800
 end
 
+demo text-styles
+say Type, then change the size from here on: one text, two looks
+tool Text
+click 30,70
+type Big
+act Text: from here on
+act Text: size 28
+colour #E8492F
+type  and small
+wait 700
+act Text: whole text
+act Text: commit
+wait 800
+end
+
 demo shape
 say Drag out a line, a rectangle, an ellipse or a polygon
 tool Shape

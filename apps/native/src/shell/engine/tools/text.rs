@@ -67,6 +67,137 @@ pub struct TextSpec {
     pub width: f32,
     /// degrees clockwise about the box's centre
     pub rotate: f32,
+    /// styled runs: from a letter on (counted in characters), a look of their own, each
+    /// keeping what earlier runs set unless it sets it again (none: one look for all)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<TextRun>,
+    /// a line under the letters
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub underline: bool,
+    /// an outline round the letters, canvas px (0: none), in its colour ("#rrggbb")
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub outline: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outline_color: Option<String>,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
+
+/// A styled run: from letter `from` on, what it changes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TextRun {
+    pub from: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bold: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub italic: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub underline: Option<bool>,
+}
+
+/// One letter's look (the text's own, then its runs').
+#[derive(Debug, Clone, PartialEq)]
+pub struct Look {
+    pub size: f32,
+    pub color: String,
+    pub font: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+}
+
+impl TextSpec {
+    /// The look of letter `i` (counted in characters).
+    pub fn look_at(&self, i: usize) -> Look {
+        let mut l = Look {
+            size: self.size,
+            color: self.color.clone(),
+            font: self.font.clone(),
+            bold: self.bold,
+            italic: self.italic,
+            underline: self.underline,
+        };
+        for r in self.runs.iter().filter(|r| r.from <= i) {
+            if let Some(v) = r.size {
+                l.size = v;
+            }
+            if let Some(v) = &r.color {
+                l.color = v.clone();
+            }
+            if let Some(v) = &r.font {
+                l.font = v.clone();
+            }
+            if let Some(v) = r.bold {
+                l.bold = v;
+            }
+            if let Some(v) = r.italic {
+                l.italic = v;
+            }
+            if let Some(v) = r.underline {
+                l.underline = v;
+            }
+        }
+        l
+    }
+
+    /// Drawn with styled runs, an underline, an outline or justified (else the plain way).
+    pub fn rich(&self) -> bool {
+        !self.runs.is_empty() || self.underline || self.outline > 0.0 || self.align == "justify"
+    }
+
+    /// From the end of the text on (what's typed next), `change` set: a run there (or the
+    /// one already there changed).
+    pub fn style_from_end(&mut self, change: impl FnOnce(&mut TextRun)) {
+        let n = self.text.chars().count();
+        if self.runs.last().is_none_or(|r| r.from != n) {
+            self.runs.push(TextRun {
+                from: n,
+                ..Default::default()
+            });
+        }
+        if let Some(r) = self.runs.last_mut() {
+            change(r);
+        }
+    }
+
+    /// Runs past the text's end, and empty ones, let go (letters deleted).
+    pub fn tidy_runs(&mut self) {
+        let n = self.text.chars().count();
+        // (one at the very end stays: what's typed next takes it)
+        self.runs.retain(|r| r.from <= n);
+        self.runs.retain(|r| {
+            r.size.is_some()
+                || r.color.is_some()
+                || r.font.is_some()
+                || r.bold.is_some()
+                || r.italic.is_some()
+                || r.underline.is_some()
+        });
+        self.runs.sort_by_key(|r| r.from);
+        self.runs.dedup_by(|b, a| {
+            if a.from == b.from {
+                // (the later of two at one place wins where it says)
+                a.size = b.size.or(a.size);
+                a.color = b.color.take().or(a.color.take());
+                a.font = b.font.take().or(a.font.take());
+                a.bold = b.bold.or(a.bold);
+                a.italic = b.italic.or(a.italic);
+                a.underline = b.underline.or(a.underline);
+                true
+            } else {
+                false
+            }
+        });
+    }
 }
 
 impl Default for TextSpec {
@@ -85,6 +216,10 @@ impl Default for TextSpec {
             y: 0.0,
             width: 0.0,
             rotate: 0.0,
+            runs: Vec::new(),
+            underline: false,
+            outline: 0.0,
+            outline_color: None,
         }
     }
 }
@@ -118,6 +253,7 @@ pub fn parse_text(json: &str) -> Option<TextSpec> {
         align: match s("align") {
             Some("center") => "center".into(),
             Some("right") => "right".into(),
+            Some("justify") => "justify".into(),
             _ => "left".into(),
         },
         line_height: num("lineHeight", 0.5, 4.0, d.line_height),
@@ -126,6 +262,34 @@ pub fn parse_text(json: &str) -> Option<TextSpec> {
         y: num("y", -1e5, 1e5, 0.0),
         width: num("width", 0.0, 1e5, 0.0),
         rotate: num("rotate", -360.0, 360.0, 0.0),
+        runs: o
+            .get("runs")
+            .and_then(|r| serde_json::from_value::<Vec<TextRun>>(r.clone()).ok())
+            .map(|mut runs| {
+                runs.truncate(500);
+                for r in &mut runs {
+                    r.size = r
+                        .size
+                        .filter(|v| v.is_finite())
+                        .map(|v| v.clamp(SIZE_MIN, SIZE_MAX));
+                    r.color = r.color.take().filter(|c| {
+                        c.len() == 7
+                            && c.starts_with('#')
+                            && c[1..].chars().all(|h| h.is_ascii_hexdigit())
+                    });
+                    r.font = r.font.take().map(|f| f.chars().take(100).collect());
+                }
+                runs.sort_by_key(|r| r.from);
+                runs
+            })
+            .unwrap_or_default(),
+        underline: o.get("underline") == Some(&serde_json::Value::Bool(true)),
+        outline: num("outline", 0.0, 200.0, 0.0),
+        outline_color: s("outlineColor")
+            .filter(|c| {
+                c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|h| h.is_ascii_hexdigit())
+            })
+            .map(str::to_string),
     })
 }
 
@@ -256,6 +420,9 @@ pub struct TextPixels {
     pub rgba: Vec<u8>,
     pub layout: TextLayout,
 }
+
+/// A styled text's glyph: x, y from the box's top, the glyph, its run, its size.
+type RichGlyph = (f32, f32, cosmic_text::CacheKey, usize, f32);
 
 /// A shaped line's glyphs (x along it, the glyph, y) and its width and baseline.
 type Shaped = (Vec<(f32, cosmic_text::CacheKey, f32)>, f32, f32);
@@ -421,6 +588,334 @@ impl Typesetter {
         (glyphs, width, base)
     }
 
+    /// A text with styled runs (or underlined, outlined, justified) laid out by cosmic-text:
+    /// each run its own size, colour, font and weight, the lines wrapped and aligned, the
+    /// tallest letters setting a line's height. The lines as [`TextLayout`] keeps them, the
+    /// glyphs (x, y from the box's top, the glyph, its run) and each line's baseline.
+    fn shape_rich(&mut self, s: &TextSpec) -> (TextLayout, Vec<RichGlyph>) {
+        self.system_fonts();
+        // the text cut where the look changes (run starts, as byte places)
+        let chars: Vec<(usize, char)> = s.text.char_indices().collect();
+        let byte = |i: usize| chars.get(i).map_or(s.text.len(), |c| c.0);
+        let mut cuts: Vec<usize> = vec![0];
+        cuts.extend(
+            s.runs
+                .iter()
+                .map(|r| r.from)
+                .filter(|&f| f > 0 && f < chars.len()),
+        );
+        cuts.sort_unstable();
+        cuts.dedup();
+        let looks: Vec<Look> = cuts.iter().map(|&i| s.look_at(i)).collect();
+        let reals: Vec<Option<String>> = looks
+            .iter()
+            .map(|l| self.aliases.get(&l.font).cloned())
+            .collect();
+        let fams: Vec<Family<'_>> = looks
+            .iter()
+            .zip(&reals)
+            .map(|(l, r)| {
+                // (borrow of `self` only for the lookup)
+                let known = GENERIC_FONTS.contains(&l.font.as_str())
+                    || r.is_some()
+                    || self
+                        .fonts
+                        .db()
+                        .faces()
+                        .any(|f| f.families.iter().any(|(n, _)| *n == l.font));
+                let f = r.as_deref().unwrap_or(&l.font);
+                match f {
+                    "serif" => Family::Serif,
+                    "monospace" => Family::Monospace,
+                    "cursive" => Family::Cursive,
+                    f if known && f != "sans-serif" => Family::Name(f),
+                    _ => Family::SansSerif,
+                }
+            })
+            .collect();
+        let spans: Vec<(&str, Attrs<'_>)> = cuts
+            .iter()
+            .enumerate()
+            .map(|(k, &from)| {
+                let to = cuts.get(k + 1).copied().unwrap_or(chars.len());
+                let l = &looks[k];
+                let mut a = Attrs::new()
+                    .family(fams[k])
+                    .metrics(Metrics::new(
+                        l.size.max(1.0),
+                        l.size.max(1.0) * s.line_height,
+                    ))
+                    .metadata(k);
+                if l.bold {
+                    a = a.weight(Weight::BOLD);
+                }
+                if l.italic {
+                    a = a.style(Style::Italic);
+                }
+                (&s.text[byte(from)..byte(to)], a)
+            })
+            .collect();
+        let base = s.size.max(1.0);
+        let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(base, base * s.line_height));
+        buffer.set_size((s.width > 0.0).then_some(s.width), None);
+        let align = match s.align.as_str() {
+            "center" => cosmic_text::Align::Center,
+            "right" => cosmic_text::Align::Right,
+            "justify" => cosmic_text::Align::Justified,
+            _ => cosmic_text::Align::Left,
+        };
+        buffer.set_rich_text(
+            spans,
+            &Attrs::new().family(Family::SansSerif),
+            Shaping::Advanced,
+            Some(align),
+        );
+        buffer.shape_until_scroll(&mut self.fonts, false);
+        let mut lines = Vec::new();
+        let mut glyphs = Vec::new();
+        let (mut width, mut height) = (0f32, 0f32);
+        let starts: Vec<usize> = chars.iter().map(|c| c.0).collect();
+        for run in buffer.layout_runs() {
+            width = width.max(run.line_w);
+            height = height.max(run.line_top + run.line_height);
+            let x0 = run.glyphs.first().map_or(0.0, |g| g.x);
+            let first = run.glyphs.first().map_or(0, |g| g.start);
+            let k0 = starts.partition_point(|&i| i < first);
+            for g in run.glyphs {
+                // (letter spacing: after each letter of the line)
+                let k = (starts.partition_point(|&i| i < g.start) - k0) as f32;
+                let p = g.physical((k * s.letter_spacing, 0.0), 1.0);
+                glyphs.push((
+                    p.x as f32,
+                    run.line_y + p.y as f32,
+                    p.cache_key,
+                    g.metadata,
+                    g.font_size,
+                ));
+            }
+            let n = run.text.chars().count() as f32;
+            lines.push(TextLine {
+                text: run.text.to_string(),
+                x: x0,
+                y: run.line_top,
+                width: run.line_w + s.letter_spacing * n,
+            });
+        }
+        let width = if s.width > 0.0 { s.width } else { width };
+        (
+            TextLayout {
+                lines,
+                width,
+                height,
+            },
+            glyphs,
+        )
+    }
+
+    /// [`Typesetter::render`] for a text with styled runs: each letter in its run's colour,
+    /// underlines, an outline under the letters.
+    fn render_rich(&mut self, s: &TextSpec, cw: u32, ch: u32) -> TextPixels {
+        let (layout, glyphs) = self.shape_rich(s);
+        let biggest = s.runs.iter().filter_map(|r| r.size).fold(s.size, f32::max);
+        let corners = box_corners(s, layout.width, layout.height, biggest * 0.6 + s.outline);
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for (x, y) in corners {
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+        let x = x0.floor().max(0.0) as i32;
+        let y = y0.floor().max(0.0) as i32;
+        let w = (x1.ceil().min(cw as f32) as i32 - x).max(0);
+        let h = (y1.ceil().min(ch as f32) as i32 - y).max(0);
+        let none = TextPixels {
+            layout: layout.clone(),
+            ..Default::default()
+        };
+        if w <= 0 || h <= 0 || s.text.trim().is_empty() {
+            return none;
+        }
+        let m = (biggest * 0.6 + s.outline).ceil();
+        let (uw, uh) = (
+            (layout.width + 2.0 * m).ceil() as usize,
+            (layout.height + 2.0 * m).ceil() as usize,
+        );
+        if uw * uh > 64 << 20 {
+            return none;
+        }
+        // each run's colour (straight, 0–1)
+        let chars: Vec<(usize, char)> = s.text.char_indices().collect();
+        let mut cuts: Vec<usize> = vec![0];
+        cuts.extend(
+            s.runs
+                .iter()
+                .map(|r| r.from)
+                .filter(|&f| f > 0 && f < chars.len()),
+        );
+        cuts.sort_unstable();
+        cuts.dedup();
+        let looks: Vec<Look> = cuts.iter().map(|&i| s.look_at(i)).collect();
+        let hex = |c: &str| {
+            let n = u32::from_str_radix(c.trim_start_matches('#'), 16).unwrap_or(0);
+            [
+                (n >> 16) as f32 / 255.0,
+                ((n >> 8) & 255) as f32 / 255.0,
+                (n & 255) as f32 / 255.0,
+            ]
+        };
+        // upright, premultiplied: the letters, and their coverage (for the outline)
+        let mut px = vec![[0f32; 4]; uw * uh];
+        let mut cov = vec![0f32; uw * uh];
+        let put =
+            |px: &mut Vec<[f32; 4]>, cov: &mut Vec<f32>, xx: i32, yy: i32, a: f32, c: [f32; 3]| {
+                if xx < 0 || yy < 0 || xx >= uw as i32 || yy >= uh as i32 || a <= 0.0 {
+                    return;
+                }
+                let i = yy as usize * uw + xx as usize;
+                let d = &mut px[i];
+                for k in 0..3 {
+                    d[k] = c[k] * a + d[k] * (1.0 - a);
+                }
+                d[3] = a + d[3] * (1.0 - a);
+                cov[i] = cov[i].max(a);
+            };
+        for &(gx, gy, key, run, size) in &glyphs {
+            let l = &looks[run.min(looks.len() - 1)];
+            let c = hex(&l.color);
+            if let Some(img) = self.raster.get_image_uncached(&mut self.fonts, key) {
+                let (gw, gh) = (img.placement.width as usize, img.placement.height as usize);
+                let data: Vec<u8> = match img.content {
+                    SwashContent::Mask => img.data.clone(),
+                    SwashContent::Color => img.data.chunks(4).map(|c| c[3]).collect(),
+                    SwashContent::SubpixelMask => Vec::new(),
+                };
+                if !data.is_empty() {
+                    let ox = (m + gx).round() as i32 + img.placement.left;
+                    let oy = (m + gy).round() as i32 - img.placement.top;
+                    for yy in 0..gh {
+                        for xx in 0..gw {
+                            let a = data[yy * gw + xx] as f32 / 255.0;
+                            put(&mut px, &mut cov, ox + xx as i32, oy + yy as i32, a, c);
+                        }
+                    }
+                }
+            }
+            // its underline: under the letter, a fifteenth of its size thick
+            if l.underline {
+                let adv = glyphs
+                    .iter()
+                    .find(|o| o.1 == gy && o.0 > gx)
+                    .map_or(size * 0.55, |o| o.0 - gx);
+                let t = (size / 15.0).max(1.0);
+                let uy = (m + gy + size * 0.12).round() as i32;
+                for yy in 0..t.ceil() as i32 {
+                    for xx in 0..adv.ceil() as i32 {
+                        put(
+                            &mut px,
+                            &mut cov,
+                            (m + gx).round() as i32 + xx,
+                            uy + yy,
+                            1.0,
+                            c,
+                        );
+                    }
+                }
+            }
+        }
+        // the outline: the letters' coverage spread by its width, under them
+        if s.outline > 0.0 {
+            let r = s.outline.ceil() as i32;
+            let oc = hex(s.outline_color.as_deref().unwrap_or("#ffffff"));
+            let mut spread = vec![0f32; uw * uh];
+            for yy in 0..uh as i32 {
+                for xx in 0..uw as i32 {
+                    let mut best = 0f32;
+                    'near: for dy in -r..=r {
+                        for dx in -r..=r {
+                            let d = ((dx * dx + dy * dy) as f32).sqrt();
+                            if d > s.outline + 0.5 {
+                                continue;
+                            }
+                            let (sx, sy) = (xx + dx, yy + dy);
+                            if sx < 0 || sy < 0 || sx >= uw as i32 || sy >= uh as i32 {
+                                continue;
+                            }
+                            let v = cov[sy as usize * uw + sx as usize]
+                                * (s.outline + 0.5 - d).clamp(0.0, 1.0);
+                            if v > best {
+                                best = v;
+                                if best >= 1.0 {
+                                    break 'near;
+                                }
+                            }
+                        }
+                    }
+                    spread[yy as usize * uw + xx as usize] = best;
+                }
+            }
+            for (i, d) in px.iter_mut().enumerate() {
+                let a = spread[i];
+                // (the outline under: the letters over it)
+                let under = [oc[0] * a, oc[1] * a, oc[2] * a, a];
+                for k in 0..4 {
+                    d[k] += under[k] * (1.0 - d[3]);
+                }
+            }
+        }
+        // placed on the canvas, turned about the box's centre (sampled back)
+        let (cx, cy) = (s.x + layout.width / 2.0, s.y + layout.height / 2.0);
+        let a = s.rotate.to_radians();
+        let (ca, sa) = (a.cos(), a.sin());
+        let get = |x: i32, y: i32| -> [f32; 4] {
+            if x < 0 || y < 0 || x >= uw as i32 || y >= uh as i32 {
+                [0.0; 4]
+            } else {
+                px[y as usize * uw + x as usize]
+            }
+        };
+        let (w, h) = (w as u32, h as u32);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        for py in 0..h {
+            for pxx in 0..w {
+                let dx = x as f32 + pxx as f32 + 0.5 - cx;
+                let dy = y as f32 + py as f32 + 0.5 - cy;
+                let ux = dx * ca + dy * sa + layout.width / 2.0 + m;
+                let uy = -dx * sa + dy * ca + layout.height / 2.0 + m;
+                let v = if a == 0.0 {
+                    get(ux.floor() as i32, uy.floor() as i32)
+                } else {
+                    let (fx, fy) = (ux - 0.5, uy - 0.5);
+                    let (ix, iy) = (fx.floor() as i32, fy.floor() as i32);
+                    let (tx, ty) = (fx - fx.floor(), fy - fy.floor());
+                    let mix = |p: [f32; 4], q: [f32; 4], t: f32| {
+                        [0, 1, 2, 3].map(|k| p[k] * (1.0 - t) + q[k] * t)
+                    };
+                    mix(
+                        mix(get(ix, iy), get(ix + 1, iy), tx),
+                        mix(get(ix, iy + 1), get(ix + 1, iy + 1), tx),
+                        ty,
+                    )
+                };
+                if v[3] > 0.0 {
+                    let i = ((py * w + pxx) * 4) as usize;
+                    let al = v[3].clamp(0.0, 1.0);
+                    rgba[i..i + 4].copy_from_slice(&[
+                        (v[0] / al * 255.0).round().clamp(0.0, 255.0) as u8,
+                        (v[1] / al * 255.0).round().clamp(0.0, 255.0) as u8,
+                        (v[2] / al * 255.0).round().clamp(0.0, 255.0) as u8,
+                        (al * 255.0).round() as u8,
+                    ]);
+                }
+            }
+        }
+        TextPixels {
+            x,
+            y,
+            w,
+            h,
+            rgba,
+            layout,
+        }
+    }
+
     /// A string's width (no letter spacing).
     pub fn measure(&mut self, s: &TextSpec, text: &str) -> f32 {
         if text.is_empty() {
@@ -431,6 +926,9 @@ impl Typesetter {
 
     /// The text's lines and box.
     pub fn layout(&mut self, s: &TextSpec) -> TextLayout {
+        if s.rich() {
+            return self.shape_rich(s).0;
+        }
         let sp = s.clone();
         layout_text(s, &mut |t| self.measure(&sp, t))
     }
@@ -438,6 +936,9 @@ impl Typesetter {
     /// Draw a text for a `cw`×`ch` canvas (the current app's `renderText`): nothing (w 0)
     /// when none of it lands there.
     pub fn render(&mut self, s: &TextSpec, cw: u32, ch: u32) -> TextPixels {
+        if s.rich() {
+            return self.render_rich(s, cw, ch);
+        }
         let layout = self.layout(s);
         let corners = box_corners(s, layout.width, layout.height, s.size * 0.6);
         let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
@@ -686,5 +1187,137 @@ mod font_names {
             "Comic Sans"
         );
         assert_eq!(super::family_from_file(".ttf"), "Imported font");
+    }
+}
+
+#[cfg(test)]
+mod run_tests {
+    use super::*;
+
+    fn spec(text: &str) -> TextSpec {
+        TextSpec {
+            text: text.into(),
+            ..Default::default()
+        }
+    }
+
+    /// S18-T40: one text, two sizes and two colours (styled runs), underlined, outlined,
+    /// justified; the runs read back from the layer's JSON.
+    #[test]
+    fn styled_runs_mix_sizes_and_colours() {
+        let mut t = Typesetter::own_font_only();
+        let mut st = TextSpec {
+            size: 32.0,
+            color: "#000000".into(),
+            ..spec("Hello world")
+        };
+        // "world" red and twice as big
+        st.runs.push(TextRun {
+            from: 6,
+            size: Some(64.0),
+            color: Some("#ff0000".into()),
+            ..Default::default()
+        });
+        assert_eq!(st.look_at(2).color, "#000000");
+        assert_eq!(st.look_at(7).size, 64.0);
+        let p = t.render(&st, 1200, 400);
+        let red = p
+            .rgba
+            .chunks(4)
+            .filter(|c| c[3] > 200 && c[0] > 200 && c[1] < 60)
+            .count();
+        let black = p
+            .rgba
+            .chunks(4)
+            .filter(|c| c[3] > 200 && c[0] < 60 && c[1] < 60)
+            .count();
+        assert!(red > 100 && black > 50, "red {red}, black {black}");
+        // the big run makes the line taller than the small size alone
+        assert!(p.layout.height > 64.0, "{}", p.layout.height);
+        // the red letters are taller than the black ones
+        let rows = |f: &dyn Fn(&[u8]) -> bool| {
+            let w = p.w as usize;
+            let ys: Vec<usize> = p
+                .rgba
+                .chunks(4)
+                .enumerate()
+                .filter(|(_, c)| f(c))
+                .map(|(i, _)| i / w)
+                .collect();
+            ys.iter().max().unwrap_or(&0) - ys.iter().min().unwrap_or(&0)
+        };
+        let (rh, bh) = (
+            rows(&|c| c[3] > 200 && c[0] > 200 && c[1] < 60),
+            rows(&|c| c[3] > 200 && c[0] < 60 && c[1] < 60),
+        );
+        assert!(rh > bh, "red {rh} rows, black {bh}");
+        // underlined: more ink; outlined: white round the letters
+        let ink = |p: &TextPixels| p.rgba.chunks(4).filter(|c| c[3] > 128).count();
+        let plain = t.render(
+            &TextSpec {
+                runs: Vec::new(),
+                ..st.clone()
+            },
+            1200,
+            400,
+        );
+        let under = t.render(
+            &TextSpec {
+                underline: true,
+                runs: Vec::new(),
+                ..st.clone()
+            },
+            1200,
+            400,
+        );
+        assert!(ink(&under) > ink(&plain) + 50);
+        let outlined = t.render(
+            &TextSpec {
+                outline: 3.0,
+                outline_color: Some("#ffffff".into()),
+                ..st.clone()
+            },
+            1200,
+            400,
+        );
+        let white = outlined
+            .rgba
+            .chunks(4)
+            .filter(|c| c[3] > 200 && c[0] > 230 && c[1] > 230 && c[2] > 230)
+            .count();
+        assert!(white > 200, "{white}");
+        // kept in the layer and read back
+        let back = parse_text(&text_json(&outlined_spec(&st))).unwrap();
+        assert_eq!(back.runs, st.runs);
+        assert!(back.underline && back.outline == 3.0 && back.align == "justify");
+        // a run past the end after letters are deleted goes; an empty one goes
+        let mut cut = st.clone();
+        cut.text = "Hell".into();
+        cut.runs.push(TextRun {
+            from: 2,
+            ..Default::default()
+        });
+        cut.tidy_runs();
+        assert!(cut.runs.is_empty(), "{:?}", cut.runs);
+        // a run at the end stays (what's typed next takes it)
+        let mut end = TextSpec {
+            text: "Hi".into(),
+            ..Default::default()
+        };
+        end.style_from_end(|r| r.size = Some(90.0));
+        end.tidy_runs();
+        assert_eq!(end.runs.len(), 1);
+        end.text.push('!');
+        assert_eq!(end.look_at(2).size, 90.0);
+    }
+
+    fn outlined_spec(st: &TextSpec) -> TextSpec {
+        TextSpec {
+            underline: true,
+            outline: 3.0,
+            outline_color: Some("#ffffff".into()),
+            align: "justify".into(),
+            ..st.clone()
+        }
     }
 }

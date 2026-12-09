@@ -291,6 +291,101 @@ impl Archive {
     }
 }
 
+/// A text layer's text (its `text` object), kept editable: the words with their attributed
+/// string's first run's look (font, size, colour, alignment), its box where it shows on a
+/// canvas `h` high. None when its box is turned or scaled (it stays its pixels).
+///
+/// After ProCraft's `layer_text` (github.com/bearcraft-studios/procraft,
+/// `crates/engine/src/native.rs`; MIT OR Apache-2.0, © the ProCraft authors).
+fn layer_text(a: &Archive, layer: &Value, h: u32) -> Option<crate::psd_text::ReadText> {
+    let t = a.get(layer, "text")?;
+    let s = a.get(t, "attributedString")?;
+    let words = a.string(s, "NSString")?;
+    if words.trim().is_empty() {
+        return None;
+    }
+    // its attributes: a dictionary of keys and values (or a list of them: the first)
+    let mut attrs = a.get(s, "NSAttributes")?;
+    if a.get(attrs, "NS.keys").is_none() {
+        attrs = *a.list(s, "NSAttributes").first()?;
+    }
+    let keys: Vec<String> = a
+        .get(attrs, "NS.keys")
+        .and_then(Value::as_array)
+        .map(|k| {
+            k.iter()
+                .filter_map(|v| a.deref(v).as_string().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let vals: Vec<&Value> = a
+        .get(attrs, "NS.objects")
+        .and_then(Value::as_array)
+        .map(|v| v.iter().map(|x| a.deref(x)).collect())
+        .unwrap_or_default();
+    let attr = |k: &str| {
+        keys.iter()
+            .position(|x| x == k)
+            .and_then(|i| vals.get(i).copied())
+    };
+    let num = |v: &Value| match v {
+        Value::Real(f) => Some(*f),
+        Value::Integer(i) => i.as_signed().map(|v| v as f64),
+        _ => None,
+    };
+    // the box: [a, b, c, d, tx, ty] from its top left, y up, on the canvas as kept
+    let m: Vec<f64> = a
+        .string(t, "transform")?
+        .trim_matches(|c| c == '[' || c == ']')
+        .split(',')
+        .map(|v| v.trim().parse::<f64>())
+        .collect::<Result<_, _>>()
+        .ok()?;
+    let [ma, mb, mc, md, tx, ty] = <[f64; 6]>::try_from(m).ok()?;
+    if (ma - 1.0).abs() > 1e-3 || (md - 1.0).abs() > 1e-3 || mb.abs() > 1e-3 || mc.abs() > 1e-3 {
+        return None;
+    }
+    let postscript = attr("_CFN").and_then(|v| v.as_string()).unwrap_or("");
+    let (fam, style) = postscript.rsplit_once('-').unwrap_or((postscript, ""));
+    let mut font = String::new();
+    let mut before: Option<char> = None;
+    for ch in fam.chars() {
+        if ch.is_uppercase() && before.is_some_and(char::is_lowercase) {
+            font.push(' ');
+        }
+        font.push(ch);
+        before = Some(ch);
+    }
+    let style = style.to_ascii_lowercase();
+    let colour = attr("NSColor");
+    let channel = |k: &str| colour.and_then(|c| a.num(c, k)).unwrap_or(0.0) as f32;
+    let align = match attr("NSParagraphStyle").and_then(|p| a.num(p, "NSAlignment")) {
+        Some(v) if v as i64 == 1 => "right",
+        Some(v) if v as i64 == 2 => "center",
+        Some(v) if v as i64 == 3 => "justify",
+        _ => "left",
+    };
+    let size = attr("_CFZ").and_then(num).unwrap_or(64.0) as f32;
+    Some(crate::psd_text::ReadText {
+        text: words.replace('\r', "\n"),
+        runs: vec![crate::psd_text::ReadRun {
+            from: 0,
+            size,
+            color: [channel("UIRed"), channel("UIGreen"), channel("UIBlue")],
+            font,
+            bold: style.contains("bold") || style.contains("black") || style.contains("heavy"),
+            italic: style.contains("italic") || style.contains("oblique"),
+            underline: false,
+        }],
+        align: align.into(),
+        line_height: 1.2,
+        letter_spacing: 0.0,
+        x: tx as f32,
+        y: (h as f64 - ty) as f32,
+        width: a.num(t, "width").unwrap_or(0.0) as f32,
+    })
+}
+
 /// "{512, 768}" → (512, 768)
 fn size_of(s: &str) -> Option<(u32, u32)> {
     let s = s.trim().trim_start_matches('{').trim_end_matches('}');
@@ -573,8 +668,14 @@ pub fn read_procreate(bytes: &[u8]) -> R<ReadPsd> {
             ));
             "normal"
         });
-        if a.get(l, "text").is_some() {
-            note("Text layers came in as pictures".into());
+        // a text layer: kept editable when upright (else its pixels)
+        let text = if orientation == 1 && !flip.0 && !flip.1 {
+            a.get(l, "text").and_then(|_| layer_text(&a, l, sh))
+        } else {
+            None
+        };
+        if a.get(l, "text").is_some() && text.is_none() {
+            note("Some text layers came in as pictures".into());
         }
         layers.push(ReadLayer {
             name,
@@ -587,6 +688,7 @@ pub fn read_procreate(bytes: &[u8]) -> R<ReadPsd> {
             group,
             style: None,
             adjust: None,
+            text,
         });
         Ok(())
     };
@@ -657,6 +759,7 @@ pub fn read_procreate(bytes: &[u8]) -> R<ReadPsd> {
                 group: 0,
                 style: None,
                 adjust: None,
+                text: None,
             },
         );
     }
@@ -910,5 +1013,154 @@ mod tests {
         assert_eq!(blend_of(26), Some("divide"));
         assert_eq!(blend_of(18), None);
         assert!(read_procreate(b"not a zip").is_err());
+    }
+
+    /// A .procreate with one text layer (an archive made here: "Hi there" 48 pt red
+    /// Helvetica Bold, centred, its box at (30, 40) on a 200 × 100 canvas).
+    fn text_file() -> Vec<u8> {
+        use plist::{Dictionary, Uid};
+        let mut objs: Vec<Value> = vec![Value::String("$null".into())];
+        let add = |objs: &mut Vec<Value>, v: Value| {
+            objs.push(v);
+            Value::Uid(Uid::new(objs.len() as u64 - 1))
+        };
+        let dict = |pairs: Vec<(&str, Value)>| {
+            let mut d = Dictionary::new();
+            for (k, v) in pairs {
+                d.insert(k.into(), v);
+            }
+            Value::Dictionary(d)
+        };
+        let class = |objs: &mut Vec<Value>, name: &str| {
+            let d = dict(vec![
+                ("$classname", Value::String(name.into())),
+                ("$classes", Value::Array(vec![Value::String(name.into())])),
+            ]);
+            objs.push(d);
+            Value::Uid(Uid::new(objs.len() as u64 - 1))
+        };
+        let words = add(&mut objs, Value::String("Hi there".into()));
+        let keys: Vec<Value> = ["_CFN", "_CFZ", "NSColor", "NSParagraphStyle"]
+            .iter()
+            .map(|k| add(&mut objs, Value::String((*k).into())))
+            .collect();
+        let font = add(&mut objs, Value::String("Helvetica-Bold".into()));
+        let size = add(&mut objs, Value::Real(48.0));
+        let cc = class(&mut objs, "UIColor");
+        let colour = add(
+            &mut objs,
+            dict(vec![
+                ("UIRed", Value::Real(1.0)),
+                ("UIGreen", Value::Real(0.0)),
+                ("UIBlue", Value::Real(0.0)),
+                ("$class", cc),
+            ]),
+        );
+        let pc = class(&mut objs, "NSParagraphStyle");
+        let para = add(
+            &mut objs,
+            dict(vec![
+                ("NSAlignment", Value::Integer(2.into())),
+                ("$class", pc),
+            ]),
+        );
+        let dc = class(&mut objs, "NSDictionary");
+        let attrs = add(
+            &mut objs,
+            dict(vec![
+                ("NS.keys", Value::Array(keys)),
+                ("NS.objects", Value::Array(vec![font, size, colour, para])),
+                ("$class", dc),
+            ]),
+        );
+        let ac = class(&mut objs, "NSAttributedString");
+        let astr = add(
+            &mut objs,
+            dict(vec![
+                ("NSString", words),
+                ("NSAttributes", attrs),
+                ("$class", ac),
+            ]),
+        );
+        let tf = add(&mut objs, Value::String("[1, 0, 0, 1, 30, 60]".into()));
+        let tc = class(&mut objs, "ValkyrieText");
+        let text = add(
+            &mut objs,
+            dict(vec![
+                ("attributedString", astr),
+                ("transform", tf),
+                ("width", Value::Real(0.0)),
+                ("$class", tc),
+            ]),
+        );
+        let uuid = add(&mut objs, Value::String("T1".into()));
+        let name = add(&mut objs, Value::String("Hi".into()));
+        let lc = class(&mut objs, "SilicaLayer");
+        let layer = add(
+            &mut objs,
+            dict(vec![
+                ("UUID", uuid),
+                ("name", name),
+                ("text", text),
+                ("opacity", Value::Real(1.0)),
+                ("$class", lc),
+            ]),
+        );
+        let arc = class(&mut objs, "NSArray");
+        let list = add(
+            &mut objs,
+            dict(vec![
+                ("NS.objects", Value::Array(vec![layer])),
+                ("$class", arc),
+            ]),
+        );
+        let sz = add(&mut objs, Value::String("{200, 100}".into()));
+        let docc = class(&mut objs, "SilicaDocument");
+        let doc = add(
+            &mut objs,
+            dict(vec![
+                ("size", sz),
+                ("tileSize", Value::Integer(256.into())),
+                ("layers", list),
+                ("$class", docc),
+            ]),
+        );
+        let root = dict(vec![
+            ("$version", Value::Integer(100_000.into())),
+            ("$archiver", Value::String("NSKeyedArchiver".into())),
+            ("$top", dict(vec![("root", doc)])),
+            ("$objects", Value::Array(objs)),
+        ]);
+        let mut archive = Vec::new();
+        root.to_writer_binary(&mut archive).unwrap();
+        let mut out = Vec::new();
+        {
+            use std::io::Write;
+            let mut z = zip::ZipWriter::new(std::io::Cursor::new(&mut out));
+            z.start_file("Document.archive", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(&archive).unwrap();
+            z.finish().unwrap();
+        }
+        out
+    }
+
+    /// S18-T40: a Procreate text layer opens as editable text: its words, font, size,
+    /// colour, alignment and box.
+    #[test]
+    fn a_text_layer_reads_as_text() {
+        let r = read_procreate(&text_file()).unwrap();
+        let t = r
+            .layers
+            .iter()
+            .find_map(|l| l.text.as_ref())
+            .expect("its text");
+        assert_eq!(t.text, "Hi there");
+        assert_eq!(t.align, "center");
+        assert_eq!((t.x, t.y), (30.0, 40.0));
+        let run = &t.runs[0];
+        assert_eq!((run.size, run.color), (48.0, [1.0, 0.0, 0.0]));
+        assert_eq!(run.font, "Helvetica");
+        assert!(run.bold && !run.italic);
     }
 }

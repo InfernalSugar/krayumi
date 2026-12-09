@@ -29,6 +29,8 @@ pub struct ReadLayer {
     /// an adjustment layer: its settings as the app's AdjustSpec (no pixels of its own:
     /// `rgba` is clear, `mask` its mask). Colour balance (`blnc`) so far
     pub adjust: Option<serde_json::Value>,
+    /// a text layer kept editable (its words, runs and box); `rgba` still its pixels
+    pub text: Option<crate::psd_text::ReadText>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -296,6 +298,8 @@ struct Record {
     effects: Option<Vec<u8>>,
     /// a colour balance adjustment's block (`blnc`)
     balance: Option<Vec<u8>>,
+    /// a text layer's type tool block (`TySh`)
+    tysh: Option<Vec<u8>>,
 }
 
 /// PackBits rows (Photoshop's RLE) into `out`, each row `row_bytes` long.
@@ -545,6 +549,7 @@ fn read_record(s: &mut In, big: bool) -> R<Record> {
     let mut keys = HashSet::new();
     let mut effects: Option<Vec<u8>> = None;
     let mut balance: Option<Vec<u8>> = None;
+    let mut tysh: Option<Vec<u8>> = None;
     while s.p + 12 <= end {
         let bsig = s.str(4)?;
         if bsig != "8BIM" && bsig != "8B64" {
@@ -567,6 +572,8 @@ fn read_record(s: &mut In, big: bool) -> R<Record> {
             }
         } else if (key == "lsct" || key == "lsdk") && len >= 4 {
             section = s.u32()?;
+        } else if key == "TySh" {
+            tysh = Some(s.bytes(len.min(end.saturating_sub(s.p)))?.to_vec());
         } else if key == "blnc" {
             balance = Some(s.bytes(len.min(end.saturating_sub(s.p)))?.to_vec());
         } else if key == "lmfx" || (key == "lfx2" && effects.is_none()) {
@@ -589,6 +596,7 @@ fn read_record(s: &mut In, big: bool) -> R<Record> {
         keys,
         effects,
         balance,
+        tysh,
     })
 }
 
@@ -919,6 +927,7 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
                         "keepLight": keep,
                     },
                 })),
+                text: None,
             });
             continue;
         }
@@ -944,8 +953,13 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             }
             None => {}
         }
-        if r.keys.contains("TySh") || r.keys.contains("SoLd") || r.keys.contains("PlLd") {
-            note("Text and smart objects came in as pictures.");
+        // a text layer: its words kept editable when they read
+        let text = r.tysh.as_deref().and_then(crate::psd_text::read_tysh);
+        if (r.keys.contains("TySh") && text.is_none())
+            || r.keys.contains("SoLd")
+            || r.keys.contains("PlLd")
+        {
+            note("Some text and smart objects came in as pictures.");
         }
         if r.keys.contains("vmsk") || r.keys.contains("vsms") {
             note("Vector masks were left out.");
@@ -972,6 +986,7 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             group: open.last().map_or(0, |&f| folders[f].group),
             style,
             adjust: None,
+            text,
         });
     }
 
@@ -1033,6 +1048,7 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             group: 0,
             style: None,
             adjust: None,
+            text: None,
         });
     }
     let mut r = ReadPsd {

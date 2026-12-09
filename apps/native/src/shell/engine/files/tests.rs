@@ -3566,3 +3566,52 @@ fn the_print_resolution_is_kept_and_read_from_a_psd() {
     assert!(open_path(&mut e3, &mut s3, &psd), "{}", s3.project.note);
     assert_eq!(s3.print_dpi, Some(300), "read from the PSD");
 }
+
+/// S18-T40: text read from another app's file becomes the app's own text, its first run's
+/// look the text's and the others styled runs.
+#[test]
+fn text_from_another_apps_file_is_the_apps_own() {
+    use krayumi_export::psd_text::{ReadRun, ReadText};
+    let t = ReadText {
+        text: "Hello world".into(),
+        runs: vec![
+            ReadRun {
+                from: 0,
+                size: 20.0,
+                color: [0.0, 0.0, 1.0],
+                font: "Helvetica".into(),
+                bold: true,
+                ..Default::default()
+            },
+            ReadRun {
+                from: 6,
+                size: 40.0,
+                color: [1.0, 0.0, 0.0],
+                font: "Helvetica".into(),
+                underline: true,
+                ..Default::default()
+            },
+        ],
+        align: "center".into(),
+        line_height: 1.4,
+        letter_spacing: 2.0,
+        x: 10.0,
+        y: 20.0,
+        width: 0.0,
+    };
+    let spec = crate::shell::engine::tools::text::parse_text(&super::text_of(&t)).unwrap();
+    assert_eq!(spec.text, "Hello world");
+    assert_eq!(
+        (spec.size, spec.color.as_str(), spec.bold),
+        (20.0, "#0000ff", true)
+    );
+    assert_eq!(spec.align, "center");
+    assert_eq!((spec.x, spec.y), (10.0, 20.0));
+    assert_eq!(spec.runs.len(), 1);
+    let look = spec.look_at(7);
+    assert_eq!(
+        (look.size, look.color.as_str(), look.underline),
+        (40.0, "#ff0000", true)
+    );
+    assert!(spec.rich());
+}

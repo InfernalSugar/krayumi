@@ -1544,9 +1544,18 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 f.toggle("canvas/settings/text-bold", "Bold", &mut st.bold);
                 f.toggle("canvas/settings/text-italic", "Italic", &mut st.italic);
             });
-            let mut al = ["left", "center", "right"].iter().position(|a| *a == st.align).unwrap_or(0);
-            if f.tabs("canvas/settings/text-align", &["Left", "Centre", "Right"], &mut al).changed {
-                st.align = ["left", "center", "right"][al].into();
+            let mut al = ["left", "center", "right", "justify"]
+                .iter()
+                .position(|a| *a == st.align)
+                .unwrap_or(0);
+            if f.tabs(
+                "canvas/settings/text-align",
+                &["Left", "Centre", "Right", "Justify"],
+                &mut al,
+            )
+            .changed
+            {
+                st.align = ["left", "center", "right", "justify"][al].into();
             }
             for (name, lab, key, lo, hi, unit) in [
                 ("text-lh", "Line height", 0usize, 0.5f32, 4.0f32, "×"),
@@ -1568,19 +1577,84 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                     }
                 }
             }
+            // underlined, outlined (in the colour picked)
+            f.toggle("canvas/settings/text-underline", "Underline", &mut st.underline);
+            label(f, "Outline", &format!("{} px", st.outline.round()));
+            let mut ow = st.outline;
+            if f.slider("canvas/settings/text-outline", &mut ow, 0.0, 40.0, iw).changed {
+                st.outline = ow.round();
+                if st.outline_color.is_none() {
+                    st.outline_color = Some("#ffffff".into());
+                }
+            }
+            if st.outline > 0.0
+                && f.button(
+                    "canvas/settings/text-outline-colour",
+                    "Outline in the colour picked",
+                    Kind::Secondary,
+                )
+                .clicked
+            {
+                st.outline_color = Some(crate::shell::engine::lines::hex(s.colour.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)[..3].try_into().unwrap_or([0; 3])));
+            }
+            // a change for all of the text, or from what's typed next on (a styled run)
+            let mut here = usize::from(s.tooling.text_from_here);
+            if editing
+                && f.tabs(
+                    "canvas/settings/text-runs",
+                    &["Whole text", "From here on"],
+                    &mut here,
+                )
+                .changed
+            {
+                s.tooling.text_from_here = here == 1;
+            }
             if f.button("canvas/settings/text-font-import", "Import a font…", Kind::Secondary)
                 .clicked
             {
                 s.actions.push(Action::Other("Text: import font".into()));
             }
+            let mut ran = false;
             if st != was {
+                let from_here = s.tooling.text_from_here;
                 match &mut s.tooling.text {
+                    Some(x) if from_here && !x.text.is_empty() => {
+                        // (the letter looks changed go to what's typed next; the rest as said)
+                        let mut next = st.clone();
+                        next.size = was.size;
+                        next.font = was.font.clone();
+                        next.bold = was.bold;
+                        next.italic = was.italic;
+                        next.underline = was.underline;
+                        next.runs = x.spec.runs.clone();
+                        next.text = x.text.clone();
+                        let (size, font, bold, italic, under) = (
+                            (st.size != was.size).then_some(st.size),
+                            (st.font != was.font).then(|| st.font.clone()),
+                            (st.bold != was.bold).then_some(st.bold),
+                            (st.italic != was.italic).then_some(st.italic),
+                            (st.underline != was.underline).then_some(st.underline),
+                        );
+                        next.style_from_end(|r| {
+                            r.size = size.or(r.size);
+                            r.font = font.or(r.font.take());
+                            r.bold = bold.or(r.bold);
+                            r.italic = italic.or(r.italic);
+                            r.underline = under.or(r.underline);
+                        });
+                        x.spec = next;
+                        s.actions.push(Action::Other("Text: changed".into()));
+                        ran = true;
+                    }
                     Some(x) => {
                         x.spec = st;
                         s.actions.push(Action::Other("Text: changed".into()));
                     }
                     None => s.tooling.text_style = st,
                 }
+            }
+            if ran {
+                crate::shell::tour::did(s, "text:run");
             }
             let _ = editing;
             return;
