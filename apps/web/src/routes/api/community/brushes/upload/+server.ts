@@ -64,6 +64,17 @@ const refused = (code: string, message: string) =>
 export const POST: RequestHandler = async ({ request, locals, url, getClientAddress }) => {
 	if (BRUSH_UPLOADS !== 'on') error(404, 'Not found');
 	if (!locals.user) error(401, 'Sign in to upload brushes.');
+	// (S21-T15: a verified email and two-step sign-in to share brushes)
+	if (!locals.user.emailVerified)
+		error(
+			403,
+			'Confirm your email first: the link is in your inbox (your account page sends it again).'
+		);
+	if (!locals.user.twoFactor)
+		error(
+			403,
+			'Turn on two-step sign-in on your account page first: it keeps your packs and Donate link safe.'
+		);
 	if (!triesByUser.take(locals.user.id)) error(429, 'Too many uploads. Try again in a while.');
 	const db = getDb();
 	const user = locals.user;

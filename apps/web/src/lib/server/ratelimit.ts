@@ -36,5 +36,6 @@ export class RateLimiter {
 
 /** 5 attempts per email, refilling one every 3 minutes. */
 export const loginByEmail = new RateLimiter(5, 3 * 60 * 1000);
-/** 30 auth requests per IP, refilling one every 20 seconds. */
-export const authByIp = new RateLimiter(30, 20 * 1000);
+/** 30 auth requests per IP, refilling one every 20 seconds. (AUTH_IP_LIMIT raises the 30
+ * for the e2e site only, whose every test signs in from the same address.) */
+export const authByIp = new RateLimiter(Number(process.env.AUTH_IP_LIMIT) || 30, 20 * 1000);

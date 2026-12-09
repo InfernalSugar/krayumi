@@ -10,6 +10,7 @@ import {
 } from '#lib/server/auth.js';
 import { authByIp } from '#lib/server/ratelimit.js';
 import { safeNext } from '#lib/server/util.js';
+import { sendVerification } from '#lib/server/email-verify.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, url }) => {
@@ -36,6 +37,8 @@ export const actions: Actions = {
 				message: 'That email already has an account. Sign in instead.'
 			});
 		const id = await createPasswordUser(db, email, password, name);
+		// (the link that proves the email is theirs: S21-T15; signing up works either way)
+		await sendVerification(db, id, url.origin);
 		signIn(db, cookies, id);
 		redirect(303, safeNext(url.searchParams.get('next'), '/account?welcome=1'));
 	}

@@ -24,6 +24,8 @@ if (!process.env.PP_E2E_PACK_KEY) {
 		.toString('base64');
 }
 export const E2E_PACK_KEY = process.env.PP_E2E_PACK_KEY as string;
+/** Where the e2e site's emails go (S21-T15). */
+export const E2E_OUTBOX = `${process.env.PP_E2E_DB}-outbox`;
 /** The e2e site's owner (ADMIN_EMAILS). */
 export const E2E_ADMIN = 'e2e-owner@example.com';
 
@@ -61,7 +63,11 @@ export default defineConfig({
 				ADMIN_EMAILS: E2E_ADMIN,
 				BRUSH_SIGNING_KEY_FILE: SIGNING_KEY,
 				// (low, so a test's burst raises the alarm: S21-T13)
-				BRUSH_ALARM_ACCOUNT_PER_HOUR: '6'
+				BRUSH_ALARM_ACCOUNT_PER_HOUR: '6',
+				// emails written to a folder, for the tests to read (S21-T15)
+				EMAIL_OUTBOX_DIR: E2E_OUTBOX,
+				// (every test signs in from this one address)
+				AUTH_IP_LIMIT: '1000'
 			}
 		},
 		{ command: 'node e2e/fake-ref-service.mjs', url: 'http://127.0.0.1:8799/api/health' },

@@ -16,6 +16,16 @@ import type { RequestHandler } from './$types';
 export const POST: RequestHandler = async ({ request, locals, params }) => {
 	if (BRUSH_UPLOADS !== 'on') error(404, 'Not found');
 	if (!locals.user) error(401, 'Sign in to upload brushes.');
+	if (!locals.user.emailVerified)
+		error(
+			403,
+			'Confirm your email first: the link is in your inbox (your account page sends it again).'
+		);
+	if (!locals.user.twoFactor)
+		error(
+			403,
+			'Turn on two-step sign-in on your account page first: it keeps your packs and Donate link safe.'
+		);
 	const text = await readCappedBytes(request, 8_000);
 	if (!text) error(413, 'Too long.');
 	let body: unknown;

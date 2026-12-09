@@ -265,7 +265,33 @@ const MIGRATIONS: string[] = [
 		target TEXT NOT NULL,
 		reason TEXT NOT NULL DEFAULT ''
 	);
-	CREATE INDEX modlog_at ON moderation_log(at);`
+	CREATE INDEX modlog_at ON moderation_log(at);`,
+	// email verification and two-step sign-in (S21-T15, lib/server/two-factor.ts,
+	// lib/server/email-verify.ts); accounts Google made are verified already
+	`ALTER TABLE users ADD COLUMN email_verified_at INTEGER;
+	ALTER TABLE users ADD COLUMN totp_secret TEXT;
+	ALTER TABLE users ADD COLUMN totp_enabled_at INTEGER;
+	ALTER TABLE users ADD COLUMN totp_last_step INTEGER;
+	UPDATE users SET email_verified_at = created_at WHERE google_id IS NOT NULL AND email IS NOT NULL;
+	CREATE TABLE email_tokens (
+		id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		email TEXT NOT NULL,
+		expires_at INTEGER NOT NULL
+	);
+	CREATE TABLE recovery_codes (
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		code_hash TEXT NOT NULL,
+		used_at INTEGER,
+		PRIMARY KEY (user_id, code_hash)
+	);
+	CREATE TABLE login_challenges (
+		id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		next TEXT NOT NULL,
+		tries INTEGER NOT NULL DEFAULT 0,
+		expires_at INTEGER NOT NULL
+	);`
 ];
 
 export function openDb(path: string): DB {

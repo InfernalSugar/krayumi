@@ -15,6 +15,10 @@ export interface SessionUser {
 	name: string;
 	hasPassword: boolean;
 	hasGoogle: boolean;
+	/** the email is known to be theirs: a link in it was followed, or Google said so */
+	emailVerified: boolean;
+	/** two-step sign-in is on */
+	twoFactor: boolean;
 }
 
 const DAY = 24 * 3600 * 1000;
@@ -51,6 +55,8 @@ interface Row {
 	name: string;
 	password_hash: string | null;
 	google_id: string | null;
+	email_verified_at: number | null;
+	totp_enabled_at: number | null;
 }
 
 /** Returns the session + user, extending the session when it's past half its life. */
@@ -58,7 +64,8 @@ export function validateSession(db: DB, token: string, now = Date.now()) {
 	const sid = sessionId(token);
 	const row = db
 		.prepare(
-			`SELECT s.id AS sid, s.expires_at, u.id, u.email, u.name, u.password_hash, u.google_id
+			`SELECT s.id AS sid, s.expires_at, u.id, u.email, u.name, u.password_hash, u.google_id,
+				u.email_verified_at, u.totp_enabled_at
 			 FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`
 		)
 		.get(sid) as Row | undefined;
@@ -76,14 +83,25 @@ export function validateSession(db: DB, token: string, now = Date.now()) {
 }
 
 function toUser(
-	r: Pick<Row, 'id' | 'email' | 'name' | 'password_hash' | 'google_id'>
+	r: Pick<
+		Row,
+		| 'id'
+		| 'email'
+		| 'name'
+		| 'password_hash'
+		| 'google_id'
+		| 'email_verified_at'
+		| 'totp_enabled_at'
+	>
 ): SessionUser {
 	return {
 		id: r.id,
 		email: r.email,
 		name: r.name,
 		hasPassword: !!r.password_hash,
-		hasGoogle: !!r.google_id
+		hasGoogle: !!r.google_id,
+		emailVerified: !!r.email_verified_at,
+		twoFactor: !!r.totp_enabled_at
 	};
 }
 
@@ -182,19 +200,35 @@ export function upsertGoogleUser(
 	if (g.email && g.emailVerified) {
 		const byEmail = findUserByEmail(db, g.email);
 		if (byEmail) {
-			db.prepare('UPDATE users SET google_id = ? WHERE id = ?').run(g.sub, byEmail.id);
+			// Google says this email is its holder's. If the account was never verified, someone
+			// else may have made it with this email (pre-hijacking, S21-T15): whatever they set
+			// up goes (password, sessions, two-step sign-in, linked apps) before it's linked.
+			if (!byEmail.email_verified_at)
+				db.transaction(() => {
+					db.prepare(
+						'UPDATE users SET password_hash = NULL, totp_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL WHERE id = ?'
+					).run(byEmail.id);
+					db.prepare('DELETE FROM sessions WHERE user_id = ?').run(byEmail.id);
+					db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').run(byEmail.id);
+					db.prepare('DELETE FROM app_tokens WHERE user_id = ?').run(byEmail.id);
+				})();
+			db.prepare(
+				'UPDATE users SET google_id = ?, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?'
+			).run(g.sub, Date.now(), byEmail.id);
 			return byEmail.id;
 		}
 	}
 	const id = newUserId();
+	const verified = !!(g.email && g.emailVerified);
 	db.prepare(
-		'INSERT INTO users (id, email, name, google_id, created_at) VALUES (?, ?, ?, ?, ?)'
+		'INSERT INTO users (id, email, name, google_id, created_at, email_verified_at) VALUES (?, ?, ?, ?, ?, ?)'
 	).run(
 		id,
-		g.email && g.emailVerified ? normaliseEmail(g.email) : null,
+		verified ? normaliseEmail(g.email!) : null,
 		(g.name ?? '').slice(0, 60),
 		g.sub,
-		Date.now()
+		Date.now(),
+		verified ? Date.now() : null
 	);
 	return id;
 }

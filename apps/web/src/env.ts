@@ -114,6 +114,24 @@ export const variables = defineEnvVars({
 		description:
 			'Tell the owner when one account tries this many brush uploads in an hour. Default: 12'
 	},
+	SMTP_URL: {
+		schema: optional,
+		description:
+			'Where the site sends email (verification links, account change notes), e.g. smtps://user:pass@smtp.example.com:465'
+	},
+	MAIL_FROM: {
+		schema: optional,
+		description: "The site's emails' sender. Default: Krayumi <no-reply@krayumi.com>"
+	},
+	EMAIL_OUTBOX_DIR: {
+		schema: optional,
+		description:
+			'Instead of sending: each email written to this folder as JSON (development and tests)'
+	},
+	AUTH_IP_LIMIT: {
+		schema: optional,
+		description: 'Sign-in tries per address before waiting (default 30). For the e2e site only'
+	},
 	R2_ACCOUNT_ID: {
 		schema: optional,
 		description:
