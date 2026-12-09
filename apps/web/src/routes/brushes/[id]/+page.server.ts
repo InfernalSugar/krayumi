@@ -61,6 +61,10 @@ export const actions: Actions = {
 	},
 	report: async ({ request, params, locals }) => {
 		if (!locals.user) return fail(401, { message: 'Sign in to report a pack.' });
+		if (!locals.user.emailVerified)
+			return fail(403, {
+				message: 'Confirm your email first (your account page sends the link again).'
+			});
 		if (!reportsByUser.take(locals.user.id))
 			return fail(429, { message: 'Too many reports. Try again later.' });
 		const reason = String((await request.formData()).get('reason') ?? '') as ReportReason;

@@ -71,6 +71,87 @@
 			{#if form?.failed === 'name'}<p class="error" role="alert">{form.message}</p>{/if}
 		</Tile>
 
+		{#if !data.account.emailVerified}
+			<Tile span={2} tone="yellow">
+				<h2>Confirm your email</h2>
+				<p>
+					We sent a link to <b>{data.account.email}</b>. Open it to confirm the email is yours: you
+					need that to share brushes, report a pack or add a Donate link.
+				</p>
+				<form method="POST" action="?/resendVerification" use:enhance>
+					<Button type="submit" variant="outline">Send the link again</Button>
+				</form>
+				{#if form?.saved === 'verify'}<p class="ok" role="status">Sent. Check your inbox.</p>{/if}
+				{#if form?.failed === 'verify'}<p class="error" role="alert">{form.message}</p>{/if}
+			</Tile>
+		{/if}
+
+		<Tile span={2}>
+			<h2>Two-step sign-in</h2>
+			{#if form?.recoveryCodes}
+				<p class="ok" role="status">Two-step sign-in is on.</p>
+				<p>
+					<b>Keep these recovery codes somewhere safe.</b> Each signs you in once if you lose your phone.
+					They’re shown only now.
+				</p>
+				<ul class="codes" aria-label="Recovery codes">
+					{#each form.recoveryCodes as c (c)}<li><code>{c}</code></li>{/each}
+				</ul>
+			{:else if data.twoFactor.on}
+				<p>
+					On: signing in asks for a code from your authenticator app. Recovery codes left:
+					<b>{data.twoFactor.recoveryLeft}</b>.
+				</p>
+				<form method="POST" action="?/twoFactorOff" use:enhance class="row">
+					<label>
+						Code to turn it off<input
+							name="code"
+							inputmode="numeric"
+							autocomplete="one-time-code"
+							maxlength="11"
+						/>
+					</label>
+					<Button type="submit" variant="outline">Turn off</Button>
+				</form>
+				{#if form?.failed === 'twofa-off'}<p class="error" role="alert">{form.message}</p>{/if}
+			{:else if data.twoFactor.setup}
+				<p>
+					Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator,
+					1Password, Aegis…), then type the 6-digit code it shows.
+				</p>
+				<img
+					class="qr"
+					src={data.twoFactor.setup.qr}
+					alt="QR code for your authenticator app"
+					width="200"
+					height="200"
+				/>
+				<p class="muted">Can’t scan? Type this key: <code>{data.twoFactor.setup.secret}</code></p>
+				<form method="POST" action="?/twoFactorConfirm" use:enhance class="row">
+					<label>
+						Code from the app<input
+							name="code"
+							inputmode="numeric"
+							autocomplete="one-time-code"
+							maxlength="6"
+							required
+						/>
+					</label>
+					<Button type="submit">Turn on</Button>
+				</form>
+				{#if form?.failed === 'twofa'}<p class="error" role="alert">{form.message}</p>{/if}
+			{:else}
+				<p>
+					A code from your phone as well as your password. Needed to share brushes; a good idea for
+					everyone.
+				</p>
+				<form method="POST" action="?/twoFactorStart" use:enhance>
+					<Button type="submit">Set up two-step sign-in</Button>
+				</form>
+			{/if}
+			{#if form?.saved === 'twofa-off'}<p class="ok" role="status">Two-step sign-in is off.</p>{/if}
+		</Tile>
+
 		<Tile span={2}>
 			<h2>Donate link</h2>
 			<p class="muted">
@@ -79,6 +160,17 @@
 				link.
 			</p>
 			<form method="POST" action="?/donate" use:enhance class="row">
+				{#if data.account.twoFactor}
+					<label>
+						Code from your app<input
+							name="code"
+							inputmode="numeric"
+							autocomplete="one-time-code"
+							maxlength="11"
+							size="8"
+						/>
+					</label>
+				{/if}
 				<label class="grow">
 					PayPal link<input
 						name="donate"
@@ -104,6 +196,16 @@
 							type="password"
 							autocomplete="current-password"
 							required
+						/>
+					</label>
+				{/if}
+				{#if data.account.twoFactor}
+					<label>
+						Code from your authenticator app<input
+							name="code"
+							inputmode="numeric"
+							autocomplete="one-time-code"
+							maxlength="11"
 						/>
 					</label>
 				{/if}
@@ -203,6 +305,18 @@
 </div>
 
 <style>
+	.codes {
+		display: grid;
+		grid-template-columns: repeat(2, max-content);
+		gap: 6px 24px;
+		padding-left: 20px;
+	}
+	.qr {
+		width: 200px;
+		height: 200px;
+		background: #fff;
+		border-radius: 12px;
+	}
 	.apps {
 		list-style: none;
 		padding: 0;

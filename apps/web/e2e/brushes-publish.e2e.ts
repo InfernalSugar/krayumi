@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { E2E_ADMIN, E2E_DB, E2E_PACK_KEY } from '../playwright.config';
+import { makeCreator, totp } from './creator';
 
 // Community brushes from upload to the page (S21-T09): a new account's pack waits for the
 // owner, who approves it from blurred previews; reports hide a pack; the owner restores it.
@@ -12,6 +13,9 @@ async function signUp(page: Page, email = `e2e-${Date.now()}-${Math.random()}@ex
 	await page.getByLabel('Password').fill('a good long password');
 	await page.getByRole('button', { name: 'Create account' }).click();
 	await expect(page).toHaveURL(/\/account/);
+	await page.waitForLoadState('networkidle');
+	makeCreator(email);
+	await page.reload();
 	await page.waitForLoadState('networkidle');
 	return email;
 }
@@ -26,8 +30,8 @@ async function owner(browser: Browser) {
 	const id = user?.id ?? `u_e2eowner${Date.now()}`;
 	if (!user)
 		db.prepare(
-			"INSERT INTO users (id, email, name, google_id, created_at) VALUES (?, ?, 'Owner', 'e2e-google', ?)"
-		).run(id, E2E_ADMIN, Date.now());
+			"INSERT INTO users (id, email, name, google_id, created_at, email_verified_at) VALUES (?, ?, 'Owner', 'e2e-google', ?, ?)"
+		).run(id, E2E_ADMIN, Date.now(), Date.now());
 	const token = randomBytes(20).toString('hex');
 	db.prepare('INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)').run(
 		createHash('sha256').update(token).digest('hex'),
@@ -55,6 +59,7 @@ test('upload → held for review → approved from blurred previews → shown �
 	await page.getByRole('button', { name: 'Save' }).first().click();
 	await expect(page.getByRole('status')).toHaveText('Saved.');
 	await page.getByLabel('PayPal link').fill('paypal.me/InkArtist');
+	await page.getByLabel('Code from your app').fill(totp());
 	await page.getByRole('button', { name: 'Save' }).nth(1).click();
 
 	// the upload page: the file's checks, then its details

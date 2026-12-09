@@ -3,13 +3,16 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { E2E_BRUSH_STORE, E2E_MARKER } from '../playwright.config';
+import { makeCreator, totp } from './creator';
 
 test('the account page shows community-brush usage against the free limits', async ({ page }) => {
 	await page.goto('/signup');
-	await page.getByLabel('Email').fill(`e2e-${Date.now()}-${Math.random()}@example.com`);
+	const who = `e2e-${Date.now()}-${Math.random()}@example.com`;
+	await page.getByLabel('Email').fill(who);
 	await page.getByLabel('Password').fill('a good long password');
 	await page.getByRole('button', { name: 'Create account' }).click();
 	await expect(page).toHaveURL(/\/account/);
+	makeCreator(who);
 	const usage = page.getByRole('list', { name: 'Community brush usage' });
 	await expect(usage).toContainText('0 of 15 packs');
 	await expect(usage).toContainText('0.0 MB of 50 MB');
@@ -56,10 +59,12 @@ test('uploads: sign-in needed, fakes refused with a clear message, real brushes 
 	expect((await post('tip.png', png)).status()).toBe(401);
 
 	await page.goto('/signup');
-	await page.getByLabel('Email').fill(`e2e-${Date.now()}-${Math.random()}@example.com`);
+	const who = `e2e-${Date.now()}-${Math.random()}@example.com`;
+	await page.getByLabel('Email').fill(who);
 	await page.getByLabel('Password').fill('a good long password');
 	await page.getByRole('button', { name: 'Create account' }).click();
 	await expect(page).toHaveURL(/\/account/);
+	makeCreator(who);
 
 	const fake = await post('cool-brush.png', Buffer.concat([Buffer.from('MZ'), Buffer.alloc(500)]));
 	expect(fake.status()).toBe(422);
@@ -122,10 +127,12 @@ test('an upload the virus scanner flags is refused, and the account gets a strik
 	const brushset = Buffer.concat([body, cd, end]);
 
 	await page.goto('/signup');
-	await page.getByLabel('Email').fill(`e2e-${Date.now()}-${Math.random()}@example.com`);
+	const who = `e2e-${Date.now()}-${Math.random()}@example.com`;
+	await page.getByLabel('Email').fill(who);
 	await page.getByLabel('Password').fill('a good long password');
 	await page.getByRole('button', { name: 'Create account' }).click();
 	await expect(page).toHaveURL(/\/account/);
+	makeCreator(who);
 
 	const post = (n: string, b: Buffer) =>
 		page.request.post(`/api/community/brushes/upload?name=${n}`, {
@@ -153,6 +160,9 @@ async function signUp(page: import('@playwright/test').Page) {
 	await page.getByLabel('Password').fill('a good long password');
 	await page.getByRole('button', { name: 'Create account' }).click();
 	await expect(page).toHaveURL(/\/account/);
+	makeCreator(email);
+	await page.reload();
+	await page.waitForLoadState('networkidle');
 	return email;
 }
 
@@ -254,9 +264,11 @@ test('the Donate link takes PayPal only, rebuilt; display names follow the text 
 	const link = page.getByLabel('PayPal link');
 	const save = page.getByRole('button', { name: 'Save' }).nth(1);
 	await link.fill('https://paypal.me.evil.com/InkArtist');
+	await page.getByLabel('Code from your app').fill(totp());
 	await save.click();
 	await expect(page.getByRole('alert')).toContainText('PayPal.me link');
 	await link.fill('www.paypal.me/InkArtist?utm=x');
+	await page.getByLabel('Code from your app').fill(totp(undefined, 1));
 	await save.click();
 	await expect(page.getByRole('status')).toHaveText('Saved.');
 	await page.goto('/account');

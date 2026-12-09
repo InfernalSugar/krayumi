@@ -70,7 +70,21 @@
 		<Tile span={2}>
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
 
-			{#if step === 'file' || step === 'checking'}
+			{#if data.needs.email || data.needs.twoFactor}
+				<h2>First, keep your account safe</h2>
+				<ul>
+					{#if data.needs.email}<li>
+							<b>Confirm your email</b>: open the link we sent (your account page sends it again).
+						</li>{/if}
+					{#if data.needs.twoFactor}<li>
+							<b>Turn on two-step sign-in</b>: a code from your phone as well as your password.
+						</li>{/if}
+				</ul>
+				<p>
+					Sharing brushes needs both: your packs and your Donate link are worth stealing.
+					<a href="/account">Go to your account page</a>
+				</p>
+			{:else if step === 'file' || step === 'checking'}
 				<form onsubmit={send}>
 					<label class="field">
 						Brush file

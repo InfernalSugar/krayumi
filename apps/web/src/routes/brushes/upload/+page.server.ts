@@ -14,6 +14,10 @@ export const load: PageServerLoad = ({ locals }) => {
 		donate_url: string | null;
 	};
 	return {
+		needs: {
+			email: !locals.user.emailVerified,
+			twoFactor: !locals.user.twoFactor
+		},
 		usage: quotaReport(quotaUse(db, locals.user.id), tierOf(db, locals.user.id)),
 		donate: donate_url
 	};

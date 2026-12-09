@@ -14,9 +14,18 @@ import { appTokens, revokeAppToken } from '#lib/server/brush-library.js';
 import { removeAllPacks } from '#lib/server/brush-removal.js';
 import { getBrushStore } from '#lib/server/brush-store/index.js';
 import { checkText, cleanDonateLink } from '#lib/community/text-check.js';
+import { sendVerification, tellOwner } from '#lib/server/email-verify.js';
+import { checkCode, disable, enable, newSecret, recoveryLeft } from '#lib/server/two-factor.js';
+import { RateLimiter } from '#lib/server/ratelimit.js';
+import QRCode from 'qrcode';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ locals, url }) => {
+/** 5 verification emails an hour per account. */
+const verifyMails = new RateLimiter(5, 3600_000 / 5);
+/** The secret being set up, kept in a short-lived cookie until a right code turns it on. */
+const SETUP_COOKIE = 'pp_2fa_setup';
+
+export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 	if (!locals.user) redirect(303, '/login?next=/account');
 	const db = getDb();
 	const count = (t: string) =>
@@ -33,6 +42,9 @@ export const load: PageServerLoad = ({ locals, url }) => {
 		counts: { attempts: count('attempts'), drills: count('drill_results') },
 		brushes: quotaReport(quotaUse(db, locals.user.id), tierOf(db, locals.user.id)),
 		apps: appTokens(db, locals.user.id),
+		twoFactor: locals.user.twoFactor
+			? { on: true as const, recoveryLeft: recoveryLeft(db, locals.user.id) }
+			: await setupView(cookies.get(SETUP_COOKIE)),
 		welcome: url.searchParams.has('welcome')
 	};
 };
@@ -55,9 +67,76 @@ export const actions: Actions = {
 		revokeAppToken(getDb(), locals.user.id, id);
 		return { saved: 'unlink' };
 	},
+	resendVerification: async ({ locals, url }) => {
+		if (!locals.user) return fail(401);
+		if (!verifyMails.take(locals.user.id))
+			return fail(429, { failed: 'verify', message: 'Too many emails. Try again in a while.' });
+		const sent = await sendVerification(getDb(), locals.user.id, url.origin);
+		return sent
+			? { saved: 'verify' }
+			: fail(503, { failed: 'verify', message: 'The email couldn’t be sent. Try again later.' });
+	},
+	twoFactorStart: async ({ locals, cookies }) => {
+		if (!locals.user) return fail(401);
+		const { secret } = newSecret(locals.user.email ?? locals.user.id);
+		cookies.set(SETUP_COOKIE, secret, {
+			path: '/account',
+			httpOnly: true,
+			sameSite: 'strict',
+			maxAge: 15 * 60
+		});
+		return { saved: 'twofa-start' };
+	},
+	twoFactorConfirm: async ({ locals, request, cookies }) => {
+		if (!locals.user) return fail(401);
+		const secret = cookies.get(SETUP_COOKIE);
+		if (!secret) return fail(400, { failed: 'twofa', message: 'That took too long: start again.' });
+		const code = String((await request.formData()).get('code') ?? '').trim();
+		const codes = enable(getDb(), locals.user.id, secret, code);
+		if (!codes)
+			return fail(400, { failed: 'twofa', message: 'That code isn’t right. Try the newest one.' });
+		cookies.delete(SETUP_COOKIE, { path: '/account' });
+		await tellOwner(
+			getDb(),
+			locals.user.id,
+			'Two-step sign-in is on',
+			'Two-step sign-in was turned on for your Krayumi account.'
+		);
+		return { saved: 'twofa-on', recoveryCodes: codes };
+	},
+	twoFactorOff: async ({ locals, request }) => {
+		if (!locals.user) return fail(401);
+		const code = String((await request.formData()).get('code') ?? '');
+		if (!checkCode(getDb(), locals.user.id, code))
+			return fail(400, { failed: 'twofa-off', message: 'That code isn’t right.' });
+		disable(getDb(), locals.user.id);
+		await tellOwner(
+			getDb(),
+			locals.user.id,
+			'Two-step sign-in is off',
+			'Two-step sign-in was turned off for your Krayumi account.'
+		);
+		return { saved: 'twofa-off' };
+	},
 	donate: async ({ locals, request }) => {
 		if (!locals.user) return fail(401);
-		const raw = String((await request.formData()).get('donate') ?? '').trim();
+		// (a Donate link is worth stealing: a verified email, two-step sign-in and a fresh code)
+		if (!locals.user.emailVerified)
+			return fail(403, { failed: 'donate', message: 'Confirm your email first.', donate: '' });
+		if (!locals.user.twoFactor)
+			return fail(403, {
+				failed: 'donate',
+				message: 'Turn on two-step sign-in first (below).',
+				donate: ''
+			});
+		const fd = await request.formData();
+		if (!checkCode(getDb(), locals.user.id, String(fd.get('code') ?? '')))
+			return fail(400, {
+				failed: 'donate',
+				message: 'Enter a code from your authenticator app.',
+				donate: String(fd.get('donate') ?? '')
+			});
+		const raw = String(fd.get('donate') ?? '').trim();
 		let url: string | null = null;
 		if (raw) {
 			const c = cleanDonateLink(raw);
@@ -65,6 +144,14 @@ export const actions: Actions = {
 			url = c.url;
 		}
 		getDb().prepare('UPDATE users SET donate_url = ? WHERE id = ?').run(url, locals.user.id);
+		await tellOwner(
+			getDb(),
+			locals.user.id,
+			'Your Donate link changed',
+			url
+				? `Your packs’ Donate button now goes to ${url}.`
+				: 'Your packs no longer show a Donate button.'
+		);
 		return { saved: 'donate' };
 	},
 	password: async ({ locals, request, cookies }) => {
@@ -80,6 +167,8 @@ export const actions: Actions = {
 			return fail(400, { form: 'password', message: 'Your current password is wrong.' });
 		const problem = passwordProblem(next, locals.user.email ?? '');
 		if (problem) return fail(400, { form: 'password', message: problem });
+		if (locals.user.twoFactor && !checkCode(db, locals.user.id, String(f.get('code') ?? '')))
+			return fail(400, { form: 'password', message: 'Enter a code from your authenticator app.' });
 		db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(
 			await hashPassword(next),
 			locals.user.id
@@ -87,6 +176,12 @@ export const actions: Actions = {
 		// sign out everywhere else
 		invalidateUserSessions(db, locals.user.id);
 		signIn(db, cookies, locals.user.id);
+		await tellOwner(
+			db,
+			locals.user.id,
+			'Your password changed',
+			'The password of your Krayumi account was changed.'
+		);
 		return { saved: 'password' };
 	},
 	delete: async ({ locals, request, cookies }) => {
@@ -101,3 +196,11 @@ export const actions: Actions = {
 		redirect(303, '/?deleted=1');
 	}
 };
+
+/** Two-step sign-in being set up: the secret's QR code and text (null before starting). */
+async function setupView(secret: string | undefined) {
+	if (!secret) return { on: false as const, setup: null };
+	const uri = `otpauth://totp/Krayumi?secret=${secret}&issuer=Krayumi&algorithm=SHA1&digits=6&period=30`;
+	const qr = await QRCode.toDataURL(uri, { margin: 1, width: 400 });
+	return { on: false as const, setup: { secret, uri, qr } };
+}

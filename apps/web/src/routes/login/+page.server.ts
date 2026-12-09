@@ -9,6 +9,8 @@ import {
 } from '#lib/server/auth.js';
 import { authByIp, loginByEmail } from '#lib/server/ratelimit.js';
 import { isClosed } from '#lib/server/csam.js';
+import { isOn, startChallenge } from '#lib/server/two-factor.js';
+import { setChallengeCookie } from '#lib/server/login-challenge.js';
 import { safeNext } from '#lib/server/util.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -46,6 +48,12 @@ export const actions: Actions = {
 		loginByEmail.reset(email);
 		if (isClosed(db, user.id))
 			return fail(403, { email, message: 'This account has been closed.' });
+		// two-step sign-in: the code next (S21-T15)
+		if (isOn(db, user.id)) {
+			const token = startChallenge(db, user.id, safeNext(url.searchParams.get('next')));
+			setChallengeCookie(cookies, token);
+			redirect(303, '/login/two-factor');
+		}
 		signIn(db, cookies, user.id);
 		redirect(303, safeNext(url.searchParams.get('next')));
 	}

@@ -6,6 +6,7 @@
  * verification exists (S21-T15), anyone can sign up with any email by password, and could
  * even have Google sign-in linked into an account they made with someone else's email; a
  * Google-only account is the one kind whose email is known to be its holder's.
+ * Since S21-T15 a verified email with two-step sign-in on counts too.
  */
 import { ADMIN_EMAILS } from '$app/env/private';
 
@@ -19,13 +20,16 @@ export function adminEmails(raw = ADMIN_EMAILS): Set<string> {
 }
 
 export function isAdmin(
-	user: { email: string | null; hasGoogle: boolean; hasPassword: boolean } | null,
+	user: {
+		email: string | null;
+		hasGoogle: boolean;
+		hasPassword: boolean;
+		emailVerified: boolean;
+		twoFactor: boolean;
+	} | null,
 	raw = ADMIN_EMAILS
 ): boolean {
-	return (
-		!!user?.email &&
-		user.hasGoogle &&
-		!user.hasPassword &&
-		adminEmails(raw).has(user.email.toLowerCase())
-	);
+	if (!user?.email || !adminEmails(raw).has(user.email.toLowerCase())) return false;
+	// a Google-only account, or (S21-T15) a verified email with two-step sign-in on
+	return (user.hasGoogle && !user.hasPassword) || (user.emailVerified && user.twoFactor);
 }

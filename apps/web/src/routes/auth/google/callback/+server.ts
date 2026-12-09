@@ -5,6 +5,8 @@ import { getDb } from '#lib/server/db.js';
 import { signIn, upsertGoogleUser } from '#lib/server/auth.js';
 import { authByIp } from '#lib/server/ratelimit.js';
 import { isClosed } from '#lib/server/csam.js';
+import { isOn, startChallenge } from '#lib/server/two-factor.js';
+import { setChallengeCookie } from '#lib/server/login-challenge.js';
 import { safeNext } from '#lib/server/util.js';
 import type { RequestHandler } from './$types';
 
@@ -35,6 +37,10 @@ export const GET: RequestHandler = async ({ url, cookies, getClientAddress }) =>
 		name: claims.name
 	});
 	if (isClosed(db, id)) redirect(303, '/login?closed=1');
+	if (isOn(db, id)) {
+		setChallengeCookie(cookies, startChallenge(db, id, next));
+		redirect(303, '/login/two-factor');
+	}
 	signIn(db, cookies, id);
 	redirect(302, next);
 };
