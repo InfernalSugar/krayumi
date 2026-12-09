@@ -109,7 +109,30 @@ const MIGRATIONS: string[] = [
 		created_at INTEGER NOT NULL,
 		PRIMARY KEY (day, user_id)
 	);
-	CREATE INDEX daily_user ON daily_scores(user_id, day);`
+	CREATE INDEX daily_user ON daily_scores(user_id, day);`,
+	// community brushes (S21-T01, lib/server/takedown.ts): copyright takedown requests
+	// (private: the sender's name and email) and strikes against accounts
+	`CREATE TABLE takedown_requests (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		email TEXT NOT NULL,
+		role TEXT NOT NULL CHECK (role IN ('owner', 'agent')),
+		brush TEXT NOT NULL,
+		original TEXT NOT NULL,
+		details TEXT NOT NULL DEFAULT '',
+		signature TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'removed', 'rejected')),
+		created_at INTEGER NOT NULL
+	);
+	CREATE INDEX takedown_status ON takedown_requests(status, created_at);
+	CREATE TABLE brush_strikes (
+		id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		severity TEXT NOT NULL CHECK (severity IN ('normal', 'severe', 'illegal')),
+		reason TEXT NOT NULL,
+		created_at INTEGER NOT NULL
+	);
+	CREATE INDEX strikes_user ON brush_strikes(user_id);`
 ];
 
 export function openDb(path: string): DB {

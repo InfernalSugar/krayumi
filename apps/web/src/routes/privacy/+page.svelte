@@ -76,6 +76,15 @@
 			</ul>
 		</Tile>
 		<Tile span={2}>
+			<h2>Brush takedown requests</h2>
+			<p>
+				If you send a <a href="/community/takedown">takedown request</a>, we keep your name, email
+				and what you wrote so we can handle it and reply. Only Krayumi sees it: the person who
+				uploaded the brush doesn’t get your details. See the
+				<a href="/community/rules">community brush rules</a>.
+			</p>
+		</Tile>
+		<Tile span={2}>
 			<h2>Reference pictures</h2>
 			<p>
 				References come from Pixabay (Pixabay Content License), from Openverse (museums, NASA and

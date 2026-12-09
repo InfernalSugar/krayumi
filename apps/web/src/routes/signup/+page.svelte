@@ -59,7 +59,7 @@
 	</form>
 	<p class="small">
 		Already have one? <a href="/login{next ? `?next=${encodeURIComponent(next)}` : ''}">Sign in</a>
-		· <a href="/privacy">Privacy</a>
+		· <a href="/privacy">Privacy</a> · <a href="/community/rules">Community rules</a>
 	</p>
 
 	{#snippet aside()}
