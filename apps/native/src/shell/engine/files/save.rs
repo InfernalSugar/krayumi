@@ -1378,6 +1378,11 @@ pub fn project(
         Some(v) => extra.insert("mannequins".into(), v),
         None => extra.remove("mannequins"),
     };
+    // a manga page's panels (by the file's layer ids)
+    match crate::shell::engine::panels::to_json(s, |id| Some(fid(id)).filter(|f| *f != 0)) {
+        Some(v) => extra.insert("mangaPage".into(), v),
+        None => extra.remove("mangaPage"),
+    };
     // thick-paint layers (by the file's layer ids)
     match crate::shell::engine::impasto::to_json(s, |id| Some(fid(id)).filter(|f| *f != 0)) {
         Some(v) => extra.insert("thickPaint".into(), v),

@@ -56,6 +56,7 @@ pub mod lottie;
 pub mod mannequin;
 pub mod motion;
 pub mod paint3d;
+pub mod panels;
 pub mod past;
 #[cfg(test)]
 mod past_tests;
@@ -945,6 +946,11 @@ impl Engine {
         // a sketchbook: the card's picture is its view; framing drags a frame; tools that
         // need edges aren't there yet
         let mut p = p;
+        // manga panels being cut: drags cut and move them, taps pick one
+        if s.panels_ui.open && s.panels_ui.cutting && s.page.is_some() {
+            panels::pointer(self, s, phase, (p.x, p.y));
+            return;
+        }
         // the crop frame, while it's up: presses move, size and turn it
         if s.tooling.crop.is_some() {
             crop::pointer(s, phase, (p.x, p.y));
@@ -1235,6 +1241,11 @@ impl Engine {
             return sketch::apply(self, s, n);
         }
         if let Action::Other(n) = a
+            && (n == panels::OPEN || n.starts_with("Panels: "))
+        {
+            return panels::act(self, s, n);
+        }
+        if let Action::Other(n) = a
             && (n == line_weight::OPEN || n.starts_with("Line weight: "))
         {
             return line_weight::apply(self, s, n);
@@ -1350,6 +1361,8 @@ impl Engine {
         let _probe = krayumi_probe::span("engine.tick");
         // the Brush, the Eraser and Smudge each with its own brush and size
         s.sync_tool_brush();
+        // a manga page's panels undone: forgotten
+        panels::prune(self, s);
         // (the interface shows the project's colour depth: opened, new or changed)
         s.project.deep = self.files.doc.deep;
         // the undo steps kept, as Settings says; the history as the History panel lists it

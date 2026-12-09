@@ -834,6 +834,7 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
 
     shape_bar(f, card, s);
     crop_frame(f, card, s);
+    panels_frame(f, card, s);
     selection_menu(f, card, s);
     keys(f, s);
     transform_follows_the_tool(s);
@@ -2889,6 +2890,38 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
             s.actions.push(Action::Other((*action).to_string()));
         }
         bx += bw + 4.0;
+    }
+}
+
+/// Manga panels being cut: each panel's outline (the picked one stronger) and the cut or
+/// move being dragged.
+fn panels_frame(f: &mut Frame, card: Rect, s: &mut State) {
+    use crate::shell::engine::panels::Drag;
+    let ui = &s.panels_ui;
+    if !ui.open || !ui.cutting || ui.shown.is_empty() {
+        return;
+    }
+    let t = f.theme();
+    let inner = card.inset(12.0);
+    let v = s.view;
+    let to = |p: (f32, f32)| v.to_screen(inner, p.0, p.1);
+    let blue = [0.18, 0.45, 0.95, 0.9];
+    for (i, poly) in ui.shown.iter().enumerate() {
+        let w = if i == ui.picked { 3.0 } else { 1.5 };
+        for k in 0..poly.len() {
+            let (a, b) = (to(poly[k]), to(poly[(k + 1) % poly.len()]));
+            f.put(Quad::segment(a, b, w, blue));
+        }
+    }
+    match ui.drag {
+        Some(Drag::New(a, b)) => {
+            f.put(Quad::segment(to(a), to(b), 3.0, t.ink));
+            f.put(Quad::segment(to(a), to(b), 1.2, [1.0, 1.0, 1.0, 0.95]));
+        }
+        Some(Drag::Move(_, a, b)) => {
+            f.put(Quad::segment(to(a), to(b), 2.0, blue));
+        }
+        None => {}
     }
 }
 

@@ -65,6 +65,7 @@ pub mod paint3d_ui;
 pub mod palette_files;
 pub mod palettes;
 pub mod panel;
+pub mod panels_ui;
 pub mod path_preview;
 pub mod pdf_ui;
 pub mod pentest_ui;
@@ -309,6 +310,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     library_ui::build(f, r.canvas, s);
     bones_ui::build(f, r.canvas, s);
     line_weight_ui::build(f, r.canvas, s);
+    panels_ui::build(f, r.canvas, s);
     replay_ui::build(f, win, r.canvas, s);
     sketch_ui::build(f, canvas, s);
     colorize_ui::build(f, r.canvas, s);

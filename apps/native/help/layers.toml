@@ -299,6 +299,58 @@ keywords = [
 ]
 
 [[feature]]
+id = "layers.manga-panels"
+title = "Manga panels"
+area = "layers"
+summary = "Cut a page into comic or manga panels by dragging lines across it. Each panel is a group with a white frame, a drawing layer clipped inside it and its own border; the gutters between them stay even, and moving a cut resizes the panels on both sides."
+where = [
+  "layer:Manga panels…",
+  "window:Manga panels",
+]
+about = [
+  "Make a page and it starts as one panel inside the page's margin. Drag a line right across a panel on the canvas and it's cut in two, a gutter apart. Lines within a few degrees of level or upright snap straight; others stay slanted for dynamic layouts.",
+  "Each panel is a group in the Layer tab: Panel n (its frame: white, the panel's area), Panel n drawing (clipped to the frame, so whatever you draw there stays inside the panel) and Panel n border (the outline). Draw on a panel's drawing layer, or add more layers in its group and clip them too.",
+  "Drag a gutter to move that cut: the panels on both sides change together. Gutter and Margin in the window change the whole page. Pick a panel (tap it on the canvas, or its number in the window) to set its own border width.",
+  "Frames and borders are shapes, drawn from their outlines, so they stay sharp at any export size. Each change is one undo step, and the page is saved with the project.",
+]
+how = [
+  "Right-click any layer in the Layer tab › Manga panels….",
+  "Set the margin and gutter, then click Make a page.",
+  "Drag across the page on the canvas to cut it; drag again across a panel to cut that one.",
+  "Tap a panel to pick it and draw on its drawing layer; change its border in the window.",
+  "Click Done to draw normally again.",
+]
+uses = [
+  "Comic and manga pages.",
+  "Storyboards and four-panel strips.",
+]
+notes = [
+  "While the window is open with Cut and move on, drags on the canvas cut panels instead of drawing: turn it off, or click Done, to draw.",
+  "A cut goes across the panel its middle is in: start and end it a little outside that panel.",
+  "Pages with several sheets and webtoon export are separate features.",
+]
+tips = [
+  "Cut the rows first (across), then each row's panels (down): the gutters line up.",
+  "A thicker border on the key panel draws the eye to it.",
+]
+demo = "manga-panels"
+practice = "Cut a page into at least three panels."
+related = [
+  "layers.groups",
+  "layers.clip",
+  "tool.shape",
+]
+keywords = [
+  "comic",
+  "manga",
+  "panels",
+  "frames",
+  "gutter",
+  "page layout",
+  "koma",
+]
+
+[[feature]]
 id = "layers.line"
 title = "Line layers"
 area = "layers"

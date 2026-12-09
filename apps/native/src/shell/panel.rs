@@ -3596,6 +3596,7 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             }
             items.push(("-".into(), String::new()));
             items.push(("New line layer".into(), String::new()));
+            items.push((crate::shell::engine::panels::OPEN.into(), String::new()));
             items.push((FILL_NEW.into(), String::new()));
             items.push((LINES_NEW.into(), String::new()));
             items.push((TONE_NEW.into(), String::new()));
@@ -3851,6 +3852,7 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
         "Add mask" => op(s, ops::ADD_MASK),
         "New group" => op(s, ops::NEW_GROUP),
         "New line layer" => op(s, "Layer: new line layer"),
+        x if x == crate::shell::engine::panels::OPEN => op(s, x),
         "Add shadow layer" | "Add highlight layer" => op(s, item),
         TONE_NEW => op(s, crate::shell::tone_ui::NEW_OP),
         TONE_ITEM => {
