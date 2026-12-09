@@ -1686,6 +1686,13 @@ fn practice_shapes() -> Vec<Step> {
             "Text tool (T), click, type, Enter.",
         ),
         task(
+            "Two looks in one text",
+            "Type a word, pick From here on in Text settings, change the size or colour, and type another.",
+            Wait::Did(&["text:run"]),
+            "text.styles",
+            "Text settings is the button by the size while the Text tool is on.",
+        ),
+        task(
             "A fill layer",
             "Add a fill layer behind your drawing.",
             Wait::FillLayer,
@@ -2959,6 +2966,8 @@ mod tests {
                         .contains(&what),
                         // (gestures and the pen's buttons)
                         "gesture" | "pen" => what == "*",
+                        // (a text's styled run made)
+                        "text" => what == "run",
                         // (a line layer's strokes cut or bent)
                         "lines" => ["cut", "bent"].contains(&what),
                         // (a PDF's page or a GIF's frames brought in)

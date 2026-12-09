@@ -1616,6 +1616,7 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
                         group: 0,
                         style: None,
                         adjust: None,
+                        text: None,
                     }],
                     groups: Vec::new(),
                     notes: Vec::new(),
@@ -1924,6 +1925,60 @@ fn animation_project(
     Ok(out.into_inner())
 }
 
+/// A text layer read from another app's file as the app's own text (its JSON): the first
+/// run's look the text's, the others as styled runs.
+pub fn text_of(t: &krayumi_export::psd_text::ReadText) -> String {
+    use super::tools::text::{TextRun, TextSpec};
+    let hex = |c: [f32; 3]| {
+        let b = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        format!("#{:02x}{:02x}{:02x}", b[0], b[1], b[2])
+    };
+    let font = |f: &str| {
+        if f.trim().is_empty() {
+            "sans-serif".to_string()
+        } else {
+            f.chars().take(100).collect()
+        }
+    };
+    let first = t.runs.first().cloned().unwrap_or_default();
+    let spec = TextSpec {
+        text: t.text.clone(),
+        font: font(&first.font),
+        size: first
+            .size
+            .clamp(super::tools::text::SIZE_MIN, super::tools::text::SIZE_MAX),
+        color: hex(first.color),
+        bold: first.bold,
+        italic: first.italic,
+        underline: first.underline,
+        align: t.align.clone(),
+        line_height: t.line_height,
+        letter_spacing: t.letter_spacing,
+        x: t.x,
+        y: t.y,
+        width: t.width,
+        runs: t
+            .runs
+            .iter()
+            .skip(1)
+            .map(|r| TextRun {
+                from: r.from,
+                size: Some(
+                    r.size
+                        .clamp(super::tools::text::SIZE_MIN, super::tools::text::SIZE_MAX),
+                ),
+                color: Some(hex(r.color)),
+                font: Some(font(&r.font)),
+                bold: Some(r.bold),
+                italic: Some(r.italic),
+                underline: Some(r.underline),
+            })
+            .collect(),
+        ..TextSpec::default()
+    };
+    super::tools::text::text_json(&spec)
+}
+
 pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Vec<u8>, String> {
     if let Some(a) = r.animation.as_ref().filter(|a| !a.frames.is_empty()) {
         return animation_project(r, a);
@@ -1953,6 +2008,7 @@ pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Ve
             group: 0,
             style: None,
             adjust: None,
+            text: None,
         };
         vec![&blank]
     } else {
@@ -1980,7 +2036,8 @@ pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Ve
             adjust: l.adjust.as_ref().map(|a| a.to_string()),
             // (Photoshop's or Krita's layer effects, as the app's style)
             style: l.style.clone(),
-            text: None,
+            // (a text layer: kept editable, as the app's text)
+            text: l.text.as_ref().map(text_of),
             lines: false,
             fill: None,
             smart: None,

@@ -33,6 +33,7 @@ pub mod procreate_write;
 pub mod profile;
 pub mod psd;
 pub mod psd_read;
+pub mod psd_text;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

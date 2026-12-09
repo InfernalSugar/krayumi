@@ -18,6 +18,8 @@ pub enum Val {
     /// (its type, its value): `BlnM` / `Mltp`, say
     Enum(String, String),
     Text(String),
+    /// raw data (`tdta`: a text layer's engine data)
+    Data(Vec<u8>),
     /// anything kept that styles don't need (a class, an alias, raw data)
     Other,
 }
@@ -103,7 +105,7 @@ impl<'a> Reader<'a> {
         let b = self.bytes(4)?;
         Ok(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
     }
-    fn f64(&mut self) -> R<f64> {
+    pub fn f64(&mut self) -> R<f64> {
         Ok(f64::from_be_bytes(self.bytes(8)?.try_into().unwrap()))
     }
     pub fn tag(&mut self) -> R<String> {
@@ -204,7 +206,11 @@ impl<'a> Reader<'a> {
                 self.id()?;
                 Val::Other
             }
-            "alis" | "tdta" | "Pth " => {
+            "tdta" => {
+                let n = self.count(1)?;
+                Val::Data(self.bytes(n)?.to_vec())
+            }
+            "alis" | "Pth " => {
                 let n = self.count(1)?;
                 self.bytes(n)?;
                 Val::Other

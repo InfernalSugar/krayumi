@@ -221,6 +221,9 @@ pub struct ToolsUi {
     pub text: Option<TextUi>,
     /// how the next text looks (the Text settings while none is typed)
     pub text_style: text::TextSpec,
+    /// a change of the text's look goes from where it's typed on (a styled run), not to
+    /// all of it
+    pub text_from_here: bool,
     /// the fonts the Text settings offer (the engine's: generic, installed, imported)
     pub fonts: Vec<String>,
     /// the drawing guides (grid, perspective, ruler, symmetry, composition: the current
@@ -414,6 +417,7 @@ impl Default for ToolsUi {
             shape_sides: 6,
             text: None,
             text_style: text::TextSpec::default(),
+            text_from_here: false,
             fonts: text::GENERIC_FONTS.iter().map(|f| f.to_string()).collect(),
             guides: guides::default_guides(1920.0, 1080.0),
             guides_for: (0, 0),
@@ -1936,6 +1940,25 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             s.tooling.shape_sides = s.tooling.shape_sides.saturating_sub(1).max(3)
         }
         "Text: changed" => text_update(e, s),
+        // a change from what's typed next on, or for all of it; a size (a demo's, a key's)
+        "Text: from here on" => s.tooling.text_from_here = true,
+        "Text: whole text" => s.tooling.text_from_here = false,
+        n if n.starts_with("Text: size ") => {
+            if let Ok(v) = n["Text: size ".len()..].trim().parse::<f32>() {
+                let v = v.clamp(text::SIZE_MIN, text::SIZE_MAX);
+                let here = s.tooling.text_from_here;
+                match &mut s.tooling.text {
+                    Some(t) if here && !t.text.is_empty() => {
+                        t.spec.text = t.text.clone();
+                        t.spec.style_from_end(|r| r.size = Some(v));
+                        crate::shell::tour::did(s, "text:run");
+                    }
+                    Some(t) => t.spec.size = v,
+                    None => s.tooling.text_style.size = v,
+                }
+                text_update(e, s);
+            }
+        }
         "Text: commit" => text_commit(e, s),
         "Text: cancel" => text_cancel(e, s),
         // Escape: what's in progress stops; else the selection goes
@@ -3700,8 +3723,16 @@ fn text_update(e: &mut Engine, s: &mut State) {
     let colour = super::lines::hex(rgb(s));
     let Some(t) = &mut s.tooling.text else { return };
     t.spec.text = t.text.clone();
-    // (a new pick recolours the text being typed)
-    t.spec.color = colour;
+    t.spec.tidy_runs();
+    // (a new pick recolours the text being typed; from here on: what's typed next)
+    let n = t.spec.text.chars().count();
+    if s.tooling.text_from_here && n > 0 {
+        if t.spec.look_at(n).color != colour {
+            t.spec.style_from_end(|r| r.color = Some(colour));
+        }
+    } else {
+        t.spec.color = colour;
+    }
     let spec = t.spec.clone();
     let px = typesetter(e).render(&spec, w, h);
     let Some(t) = &mut s.tooling.text else { return };
