@@ -1574,5 +1574,29 @@ fn colour_balance_layers_go_through_photoshop_files() {
     assert!(!keep);
     assert!(l.visible);
     assert!(l.rgba.iter().all(|v| *v == 0), "no pixels of its own");
+    assert_eq!(l.rgba.len(), (r.width * r.height * 4) as usize);
+    // opened as a project: an adjustment layer with its Colour balance
+    let (mut e2, mut s2) = demo();
+    assert!(
+        crate::shell::engine::files::open_path(&mut e2, &mut s2, &d.join("b.psd")),
+        "{}",
+        s2.project.note
+    );
+    let opened = e2
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.props.name == "Warm shadows")
+        .expect("the layer");
+    let a = opened.props.adjust.as_ref().expect("an adjustment layer");
+    assert!(a.balance.is_some_and(|(_, keep)| !keep));
+    assert!(opened.props.adjust_spec.contains("\"balance\""));
+    // a block too short to be Colour balance isn't read as one
+    assert!(krayumi_export::psd::balance_from_block(&[0; 17]).is_none());
+    let block = krayumi_export::psd::balance_block([0.5, 0.0, -0.5], [0.0; 3], [0.0; 3], true);
+    assert_eq!(block.len(), 20);
+    let (v, keep) = krayumi_export::psd::balance_from_block(&block[..18]).unwrap();
+    assert_eq!(v[0], [0.5, 0.0, -0.5]);
+    assert!(keep, "no Keep lightness byte: on, as Photoshop's default");
     let _ = std::fs::remove_dir_all(d);
 }

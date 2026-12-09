@@ -455,11 +455,14 @@ impl AdjustUi {
     /// colour settings, and what the kind adds to them.
     pub fn spec(&self) -> serde_json::Value {
         let pts = |c: &Vec<(f32, f32)>| c.iter().map(|p| json!([p.0, p.1])).collect::<Vec<_>>();
+        // (Colour balance is the change on its own: the Colour tab's sliders, set before and
+        // not on show, don't come with it, so a Photoshop file keeps it editable)
+        let colour = |v: f32| if self.kind == BALANCE { 0.0 } else { v };
         let mut spec = json!({
-            "hue": self.hue,
-            "saturation": self.saturation,
-            "brightness": self.brightness,
-            "contrast": self.contrast,
+            "hue": colour(self.hue),
+            "saturation": colour(self.saturation),
+            "brightness": colour(self.brightness),
+            "contrast": colour(self.contrast),
         });
         if self.kind == 1 {
             spec["curves"] = json!({
@@ -833,6 +836,51 @@ pub fn curve_points(c: &[(f32, f32)]) -> [f32; 256] {
 #[cfg(test)]
 mod filter_list_tests {
     use super::*;
+
+    /// S18-T48: an adjustment layer's Colour balance comes back to the panel as it went
+    /// out, and the other kinds still come back as theirs (the kinds were renumbered).
+    #[test]
+    fn colour_balance_settings_go_round_the_panel() {
+        let mut ui = AdjustUi {
+            kind: BALANCE,
+            hue: 30.0,
+            keep_light: false,
+            ..Default::default()
+        };
+        ui.balance = [[0.2, -0.1, 0.0], [0.0, 0.5, -0.5], [-1.0, 0.0, 1.0]];
+        let spec = ui.spec();
+        assert_eq!(
+            spec["hue"], 0.0,
+            "the hidden Colour sliders don't come along"
+        );
+        let back = AdjustUi::of_layer(7, &spec.to_string());
+        assert_eq!(back.kind, BALANCE);
+        assert_eq!(back.balance, ui.balance);
+        assert!(!back.keep_light);
+        assert_eq!(back.spec()["balance"], spec["balance"]);
+        // (out of range and not numbers: kept in range, and Keep lightness on unless off)
+        let (b, keep) = crate::shell::engine::files::spec::balance_of(&serde_json::json!({
+            "shadows": [3.0, "x", -9.0], "midtones": [], "highlights": null,
+        }))
+        .unwrap();
+        assert_eq!(b.shadows, [1.0, 0.0, -1.0]);
+        assert_eq!(b.midtones, [0.0; 3]);
+        assert!(keep);
+        // the other kinds
+        for (kind, key) in [(1, "curves"), (2, "levels"), (3, "map")] {
+            let mut u = AdjustUi {
+                kind,
+                map: Some(0),
+                ..Default::default()
+            };
+            u.curves[0] = vec![(0.0, 0.1), (1.0, 0.9)];
+            let s = u.spec();
+            assert!(s.get(key).is_some(), "{key}");
+            assert_eq!(AdjustUi::of_layer(1, &s.to_string()).kind, kind, "{key}");
+        }
+        assert_eq!(KINDS[BALANCE], "Colour balance");
+        assert_eq!(KINDS[FILTER_KIND], "Filters");
+    }
 
     /// Every filter in the list is one the engine knows, with its starting settings, and
     /// the groups hold the whole list.
