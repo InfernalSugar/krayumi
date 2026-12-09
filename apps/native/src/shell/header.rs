@@ -1027,10 +1027,12 @@ mod tests {
         h.click_in(file);
         h.pass();
         h.save("header-file-menu-recent");
-        let top = file.bottom() + 6.0;
-        // New, Open…, a separator, the "Recent" head, then the files
-        let crow = top + 6.0 + 32.0 * 2.0 + 9.0 + 26.0 + 32.0 + 16.0;
-        h.click(file.x + 60.0, crow);
+        // (found by name: a menu taller than the window is moved up to fit, so its rows aren't
+        // a fixed distance below File)
+        let crow =
+            h.ui.rect_of(&format!("{FILE_MENU}/text/crow"))
+                .expect("the recent file in the menu");
+        h.click(crow.x + crow.w / 2.0, crow.y + crow.h / 2.0);
         assert_eq!(
             h.s.actions,
             vec![Action::File(format!(
@@ -1042,8 +1044,10 @@ mod tests {
         // and the items after them where they were, moved down
         h.click_in(file);
         h.pass();
-        let save = item_y(top, FILE_ITEMS, "Save") + 9.0 + 26.0 + 64.0;
-        h.click(file.x + 60.0, save);
+        let save =
+            h.ui.rect_of(&format!("{FILE_MENU}/text/Save"))
+                .expect("Save in the menu");
+        h.click(save.x + save.w / 2.0, save.y + save.h / 2.0);
         assert_eq!(h.s.actions, vec![Action::File("Save".into())]);
         assert!(h.idle());
     }
