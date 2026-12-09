@@ -47,6 +47,10 @@ fn family(postscript: &str) -> (String, bool, bool) {
         .strip_suffix("MT")
         .filter(|n| !n.is_empty())
         .unwrap_or(name);
+    let name = name
+        .strip_suffix("PS")
+        .filter(|n| !n.is_empty())
+        .unwrap_or(name);
     let rest = rest.to_ascii_lowercase();
     let italic = rest.contains("italic") || rest.contains("oblique") || rest.ends_with("it");
     let bold = ["semibold", "bold", "heavy", "black"]
@@ -576,6 +580,14 @@ mod tests {
         d.extend(data);
         out.extend(d);
         out
+    }
+
+    #[test]
+    fn postscript_names_lose_their_suffixes() {
+        assert_eq!(family("TimesNewRomanPSMT").0, "Times New Roman");
+        let (name, bold, _) = family("TimesNewRomanPS-BoldMT");
+        assert_eq!((name.as_str(), bold), ("Times New Roman", true));
+        assert_eq!(family("ArialMT").0, "Arial");
     }
 
     #[test]
