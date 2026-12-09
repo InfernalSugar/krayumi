@@ -61,6 +61,55 @@ export const variables = defineEnvVars({
 		description:
 			"Optional: a URL that gets a JSON POST (just the request's id) for each new community-brush takedown request"
 	},
+	R2_ACCOUNT_ID: {
+		schema: optional,
+		description:
+			'Cloudflare account id for community-brush storage (R2). With the two R2 keys set, brushes go to R2; otherwise to folders on disk (BRUSH_STORE_DIR)'
+	},
+	R2_ACCESS_KEY_ID: {
+		schema: optional,
+		description: 'R2 API token access key id (Object Read & Write on the two brush buckets only)'
+	},
+	R2_SECRET_ACCESS_KEY: {
+		schema: optional,
+		description: 'R2 API token secret'
+	},
+	R2_PUBLIC_BUCKET: {
+		schema: optional,
+		description: 'Bucket for published brush files. Default: krayumi-brushes'
+	},
+	R2_QUARANTINE_BUCKET: {
+		schema: optional,
+		description: 'Private bucket for uploads being checked. Default: krayumi-brush-quarantine'
+	},
+	BRUSH_STORE_DIR: {
+		schema: optional,
+		description:
+			'Folder for brush storage when R2 is not set (development). Default: <repo>/data/brush-store'
+	},
+	BRUSH_CDN_URL: {
+		schema: optional,
+		description:
+			'Public address of the published brush files, e.g. https://brushes.krayumi.com. Default without R2: /brush-files (served by this site)'
+	},
+	BRUSH_UPLOADS_PAUSED: {
+		schema: optional,
+		description: 'Set to "1" to pause community-brush uploads whatever the database says'
+	},
+	BRUSH_STORE_ALERT_MB: {
+		schema: optional,
+		description:
+			'Tell the owner (BRUSH_NOTIFY_URL) when brush storage passes this many MB. Default: 8000'
+	},
+	BRUSH_STORE_MAX_MB: {
+		schema: optional,
+		description:
+			'Pause uploads by themselves when brush storage passes this many MB. Default: 50000'
+	},
+	BRUSH_NOTIFY_URL: {
+		schema: optional,
+		description: 'Optional: a URL that gets a JSON POST when brush storage passes the alert line'
+	},
 	REF_SERVICE_URL: {
 		schema: optional,
 		description:

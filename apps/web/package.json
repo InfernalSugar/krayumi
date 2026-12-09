@@ -46,16 +46,17 @@
 		"vitest": "^5.1.0"
 	},
 	"dependencies": {
+		"@krayumi/paint": "workspace:*",
+		"@krayumi/ui": "workspace:*",
 		"@node-rs/argon2": "^2.2.2",
 		"@oslojs/crypto": "^1.0.1",
 		"@oslojs/encoding": "^1.1.0",
-		"@krayumi/paint": "workspace:*",
-		"@krayumi/ui": "workspace:*",
 		"arctic": "^3.7.0",
+		"aws4fetch": "1.0.20",
 		"better-sqlite3": "^13.2.0",
-		"marked": "^18.2.1",
 		"krayumi-brush-wasm": "workspace:*",
 		"krayumi-grader-wasm": "workspace:*",
+		"marked": "^18.2.1",
 		"ws": "^8.23.0"
 	}
 }

@@ -1,0 +1,66 @@
+/**
+ * The site's one BrushStore, configured from the environment (see objects.ts, store.ts).
+ */
+import {
+	BRUSH_CDN_URL,
+	BRUSH_NOTIFY_URL,
+	BRUSH_STORE_ALERT_MB,
+	BRUSH_STORE_DIR,
+	BRUSH_STORE_MAX_MB,
+	BRUSH_UPLOADS_PAUSED,
+	R2_ACCESS_KEY_ID,
+	R2_ACCOUNT_ID,
+	R2_PUBLIC_BUCKET,
+	R2_QUARANTINE_BUCKET,
+	R2_SECRET_ACCESS_KEY
+} from '$app/env/private';
+import { getDb } from '../db';
+import { FsObjectStore, storesFromEnv } from './objects';
+import { BrushStore } from './store';
+
+/** Default alarm at 8 GB (R2's free tier is 10 GB); default hard stop at 50 GB (~$0.60/month). */
+const mb = (v: string | undefined, dflt: number) => (Number(v) > 0 ? Number(v) : dflt) * 1e6;
+
+let store: BrushStore | undefined;
+
+async function postAlarm(url: string, text: string): Promise<void> {
+	await fetch(url, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ kind: 'brush-storage', text, content: text }),
+		signal: AbortSignal.timeout(5000)
+	});
+}
+
+export function getBrushStore(): BrushStore {
+	store ??= (() => {
+		const notifyUrl = BRUSH_NOTIFY_URL;
+		const { quarantine, published } = storesFromEnv({
+			R2_ACCOUNT_ID,
+			R2_ACCESS_KEY_ID,
+			R2_SECRET_ACCESS_KEY,
+			R2_PUBLIC_BUCKET,
+			R2_QUARANTINE_BUCKET,
+			BRUSH_STORE_DIR
+		});
+		const cdn = BRUSH_CDN_URL || (published instanceof FsObjectStore ? '/brush-files' : '');
+		if (!cdn) throw new Error('BRUSH_CDN_URL must be set when brushes are stored on R2');
+		return new BrushStore(getDb(), quarantine, published, cdn, {
+			alertBytes: mb(BRUSH_STORE_ALERT_MB, 8000),
+			maxBytes: mb(BRUSH_STORE_MAX_MB, 50_000),
+			forcePaused: BRUSH_UPLOADS_PAUSED === '1',
+			notify: notifyUrl ? (text) => postAlarm(notifyUrl, text) : undefined
+		});
+	})();
+	return store;
+}
+
+/** Runs the store's sweep every hour (started once by hooks.server.ts). */
+export function startBrushSweeps(): void {
+	const run = () =>
+		getBrushStore()
+			.sweep()
+			.catch((e) => console.error('brush-store sweep failed:', e));
+	setTimeout(run, 60_000).unref();
+	setInterval(run, 3600_000).unref();
+}

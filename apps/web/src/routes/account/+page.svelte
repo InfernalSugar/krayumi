@@ -103,6 +103,22 @@
 		</Tile>
 
 		<Tile span={2}>
+			<h2>Community brushes</h2>
+			<p class="muted">What your published brushes use of your space.</p>
+			<ul class="usage" aria-label="Community brush usage">
+				<li>
+					<b>{data.brushes.packs.used}</b> of {data.brushes.packs.limit} packs
+				</li>
+				<li>
+					<b>{(data.brushes.bytes.used / 1e6).toFixed(1)} MB</b> of
+					{Math.round(data.brushes.bytes.limit / 1e6)} MB
+				</li>
+				<li><b>{data.brushes.brushes}</b> brushes</li>
+			</ul>
+			<p class="muted"><a href="/community/rules">Community brush rules</a></p>
+		</Tile>
+
+		<Tile span={2}>
 			<h2>Your data</h2>
 			<p class="muted">Everything we store about you: your email, name and practice history.</p>
 			<div class="row">
@@ -136,6 +152,15 @@
 </div>
 
 <style>
+	.usage {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px 24px;
+		font-size: 17px;
+	}
 	h1 {
 		font-size: clamp(40px, 6vw, 64px);
 		line-height: 0.95;

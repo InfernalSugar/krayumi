@@ -1,5 +1,10 @@
 import { defineConfig } from '@playwright/test';
 
+/** Throwaway community-brush storage (folders on disk) for the e2e site. */
+// (set once by the runner and inherited by its workers, so every process names the same folder)
+process.env.PP_E2E_BRUSH_STORE ??= `${process.env.TMPDIR ?? '/tmp'}/pp-e2e-brushes-${Date.now()}`;
+export const E2E_BRUSH_STORE = process.env.PP_E2E_BRUSH_STORE as string;
+
 // On CI (a slower machine): a test that fails tries again (twice) before it counts, as the
 // studio's do: a sign-up there has missed its 5 s wait now and then.
 export default defineConfig({
@@ -14,7 +19,8 @@ export default defineConfig({
 				DATABASE_PATH: `${process.env.TMPDIR ?? '/tmp'}/pp-e2e-${Date.now()}.db`,
 				// community critique on, with a fake safety check (e2e/fake-ref-service.mjs)
 				COMMUNITY: 'on',
-				REF_SERVICE_URL: 'http://127.0.0.1:8799'
+				REF_SERVICE_URL: 'http://127.0.0.1:8799',
+				BRUSH_STORE_DIR: E2E_BRUSH_STORE
 			}
 		},
 		{ command: 'node e2e/fake-ref-service.mjs', url: 'http://127.0.0.1:8799/api/health' },
