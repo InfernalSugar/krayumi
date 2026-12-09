@@ -2724,6 +2724,7 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
             s.sketch.zoom = 0.1;
         }
         Wait::Checked => s.check.runs += 1,
+        Wait::DrillRound => s.drills.rounds_done += 1,
         Wait::PastChanged => s.tooling.past_changes += 1,
         Wait::Branched => {
             s.branches.others = vec![("main".into(), "Main".into(), 0)];
@@ -3101,4 +3102,66 @@ fn practice_notes_menus_items_windows_and_keys() {
     let n = sh.s.did.n;
     crate::shell::shortcuts::route(&mut sh.s, true, "bracketleft", true, (false, false, false));
     assert!(!did_since(&sh.s, n, &["key:smaller"]));
+}
+
+/// Drills (#626): the list fits the window and Start starts the drill; a drill's card
+/// shows its target, then its score and tips. Saved with `PP_SAVE` to look at.
+#[test]
+fn the_drills_window_and_a_drills_card_draw() {
+    use crate::shell::engine::drills as dr;
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.e = Engine::new(dr::W, dr::H);
+    sh.doc = None;
+    (sh.s.view.doc_w, sh.s.view.doc_h) = (dr::W, dr::H);
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.s.view.reset(sh.canvas);
+    for (w, h) in [(1440.0, 900.0), (1024.0, 640.0)] {
+        sh.size = (w, h);
+        sh.s.drills.open = true;
+        sh.pass();
+        sh.pass();
+        sh.save(&format!("drills-list-{w}x{h}"));
+        let ys: Vec<f32> = (0..(h as i32 + 50))
+            .map(|y| y as f32)
+            .filter(|&y| sh.ui.over_overlay(w / 2.0, y))
+            .collect();
+        assert!(
+            ys.first().is_some_and(|&a| a >= 0.0) && ys.last().is_some_and(|&b| b <= h),
+            "{w}×{h}: the window inside"
+        );
+    }
+    sh.size = (1440.0, 900.0);
+    sh.s.drills.open = false;
+    dr::begin(&mut sh.e, &mut sh.s, "angle-matching", 42);
+    sh.pass();
+    sh.pass();
+    sh.save("drill-card");
+    let (a, b) = {
+        let t = &sh.s.drills.session.as_ref().unwrap().target;
+        let deg: f32 = t.angle.unwrap() as f32;
+        let r = deg.to_radians();
+        let c = (600.0f32, 300.0f32);
+        (
+            (c.0 - r.cos() * 120.0, c.1 - r.sin() * 120.0),
+            (c.0 + r.cos() * 120.0, c.1 + r.sin() * 120.0),
+        )
+    };
+    let pts: Vec<(f32, f32)> = (0..=30)
+        .map(|i| {
+            let t = i as f32 / 30.0;
+            (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+        })
+        .collect();
+    sh.canvas_drag(&pts);
+    sh.s.actions
+        .push(crate::state::Action::Other(dr::DONE.into()));
+    sh.pass();
+    sh.pass();
+    sh.save("drill-scored");
+    let ss = sh.s.drills.session.as_ref().unwrap();
+    assert_eq!(ss.phase, dr::Phase::Scored);
+    assert!(ss.scores[0] > 3.0, "{:?}", ss.scores);
 }

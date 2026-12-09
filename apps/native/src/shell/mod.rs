@@ -33,6 +33,7 @@ pub mod devices_ui;
 pub mod devtools_ui;
 pub mod dialog;
 pub mod dialogs;
+pub mod drills_ui;
 pub mod engine;
 pub mod export_ui;
 pub mod fill_ui;
@@ -314,6 +315,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     panels_ui::build(f, r.canvas, s);
     scan_ui::build(f, r.canvas, s);
     replay_ui::build(f, win, r.canvas, s);
+    drills_ui::build(f, win, r.canvas, s);
     sketch_ui::build(f, canvas, s);
     colorize_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
@@ -1044,6 +1046,7 @@ fn switch_tab(
             let mut old = std::mem::replace(s, ns);
             // (the file to open is the new tab's, not this one's)
             old.tabs.open_after = None;
+            old.tabs.drill_after = None;
             others[at] = Some((old, e));
             others.insert(at + 1, None);
             (fresh(), at + 1)

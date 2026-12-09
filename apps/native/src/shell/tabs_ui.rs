@@ -56,6 +56,8 @@ pub struct TabsUi {
     pub send: Option<(u32, usize)>,
     /// a file to open in the new tab (a sketchbook's frame sent to a project)
     pub open_after: Option<String>,
+    /// a drill to start in the new tab (its id)
+    pub drill_after: Option<String>,
     /// a project made from a sketchbook's frame asked to be put back into it
     pub put_back: bool,
 }

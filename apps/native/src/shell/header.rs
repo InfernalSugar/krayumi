@@ -126,6 +126,7 @@ pub const HELP_ITEMS: &[(&str, &str)] = &[
     (PRACTICE, ""),
     (crate::shell::engine::replay::ITEM, ""),
     (crate::shell::check_ui::ITEM, "Ctrl+Shift+K"),
+    (crate::shell::engine::drills::OPEN, ""),
     (SHORTCUTS, ""),
     ("", ""),
     (crate::shell::crash_ui::ITEM, ""),
@@ -602,6 +603,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             .actions
             .push(Action::Other(crate::shell::engine::replay::ITEM.into())),
         Some(crate::shell::check_ui::ITEM) => s.actions.push(Action::Other("Check: run".into())),
+        Some(crate::shell::engine::drills::OPEN) => s.drills.open = true,
         Some(SHORTCUTS) => {
             s.dialogs.settings.open = true;
             s.dialogs.settings.section = 3;

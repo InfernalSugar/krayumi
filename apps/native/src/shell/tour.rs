@@ -137,6 +137,8 @@ pub enum Wait {
     ShadeToned,
     /// a shading tint from the Colour tab used, or kept in the palette
     ShadeTint,
+    /// a drill's round scored
+    DrillRound,
     /// proportions measured from marks
     Proportions,
     /// lines coloured from their flats
@@ -1184,6 +1186,13 @@ fn practice_files() -> Vec<Step> {
             Wait::Did(&["open:dialog/tours"]),
             "start.tours",
             "Help › Take a tour….",
+        ),
+        task(
+            "A drill",
+            "Open Drills, start any drill, copy its target and score the round.",
+            Wait::DrillRound,
+            "start.drills",
+            "Help › Drills and lessons… › Start, then Done: score it in the card.",
         ),
         task(
             "Practice",
@@ -2376,6 +2385,7 @@ struct Snap {
     tone_strokes: u32,
     mixer_picks: u32,
     check_runs: u32,
+    drill_rounds: u32,
     prop_runs: u32,
     past_changes: u32,
     did: u64,
@@ -2416,6 +2426,7 @@ impl Snap {
             tone_strokes: s.tone_strokes,
             mixer_picks: s.mixer.picks,
             check_runs: s.check.runs,
+            drill_rounds: s.drills.rounds_done,
             prop_runs: s.check.prop_runs,
             past_changes: s.tooling.past_changes,
             did: s.did.n,
@@ -2545,6 +2556,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Hosed => s.hose.is_some() && s.tooling.history_done > was.drawn,
         Wait::Sketched => s.sketch.on && s.sketch.tiles > 0 && s.sketch.zoom < 0.5,
         Wait::Checked => s.check.runs > was.check_runs,
+        Wait::DrillRound => s.drills.rounds_done > was.drill_rounds,
         Wait::Proportions => s.check.prop_runs > was.prop_runs,
         Wait::PastChanged => s.tooling.past_changes > was.past_changes,
         Wait::Branched => !s.branches.others.is_empty() && s.branches.compare.is_some(),
