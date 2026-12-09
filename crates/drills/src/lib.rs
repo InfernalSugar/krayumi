@@ -9,6 +9,7 @@
 #![allow(clippy::approx_constant)]
 
 pub mod js;
+pub mod lessons;
 #[cfg(feature = "render")]
 pub mod render;
 pub mod score;

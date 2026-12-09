@@ -139,6 +139,8 @@ pub enum Wait {
     ShadeTint,
     /// a drill's round scored
     DrillRound,
+    /// a lesson opened in Drills and lessons
+    LessonRead,
     /// proportions measured from marks
     Proportions,
     /// lines coloured from their flats
@@ -1193,6 +1195,13 @@ fn practice_files() -> Vec<Step> {
             Wait::DrillRound,
             "start.drills",
             "Help › Drills and lessons… › Start, then Done: score it in the card.",
+        ),
+        task(
+            "A lesson",
+            "Open a lesson in Drills and lessons › Lessons and read it.",
+            Wait::LessonRead,
+            "start.lessons",
+            "Help › Drills and lessons… › Lessons › Read.",
         ),
         task(
             "Practice",
@@ -2386,6 +2395,7 @@ struct Snap {
     mixer_picks: u32,
     check_runs: u32,
     drill_rounds: u32,
+    lessons_read: u32,
     prop_runs: u32,
     past_changes: u32,
     did: u64,
@@ -2427,6 +2437,7 @@ impl Snap {
             mixer_picks: s.mixer.picks,
             check_runs: s.check.runs,
             drill_rounds: s.drills.rounds_done,
+            lessons_read: s.drills.lessons_read,
             prop_runs: s.check.prop_runs,
             past_changes: s.tooling.past_changes,
             did: s.did.n,
@@ -2557,6 +2568,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Sketched => s.sketch.on && s.sketch.tiles > 0 && s.sketch.zoom < 0.5,
         Wait::Checked => s.check.runs > was.check_runs,
         Wait::DrillRound => s.drills.rounds_done > was.drill_rounds,
+        Wait::LessonRead => s.drills.lessons_read > was.lessons_read,
         Wait::Proportions => s.check.prop_runs > was.prop_runs,
         Wait::PastChanged => s.tooling.past_changes > was.past_changes,
         Wait::Branched => !s.branches.others.is_empty() && s.branches.compare.is_some(),

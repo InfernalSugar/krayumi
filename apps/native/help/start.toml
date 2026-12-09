@@ -466,6 +466,49 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.lessons"
+title = "Lessons and progress"
+area = "start"
+summary = "The Lessons tab of Drills and lessons has the website's illustrated lessons, by skill, each ending with its drill to practise; Progress shows your drills on a skill radar and your latest results."
+where = [
+  "help:Drills and lessons…",
+  "window:Drills",
+]
+about = [
+  "Each lesson is a few short steps with diagrams: what to look at, why, and how to draw it. It starts with what you'll learn and ends with Practise it, a Start button for the drill that trains it, and the next lesson.",
+  "A drill's tips link the lesson that teaches them: Lesson › in the card opens it.",
+  "Progress puts each skill on a radar: line confidence, proportions and angles, placement, outlines, big shapes, light and dark. A skill's score is the average of its drills' latest results, so it moves as you play them. Lately lists your last results.",
+]
+how = [
+  "Help › Drills and lessons… › Lessons.",
+  "Click Read beside a lesson; scroll through its steps.",
+  "At the end, Start plays its drill; Next opens the next lesson.",
+  "The Progress tab shows how your skills compare.",
+]
+uses = [
+  "Learning a basic before drilling it.",
+  "Seeing which skill needs the most practice.",
+]
+notes = [
+  "The lessons are the website's own: the same text and diagrams.",
+]
+tips = [
+  "Read the lesson a weak skill links to, then play its drill twice.",
+]
+practice = "Read a lesson to its end and start its drill."
+related = [
+  "start.drills",
+]
+keywords = [
+  "lessons",
+  "tutorial",
+  "learn",
+  "progress",
+  "skills",
+  "radar",
+]
+
+[[feature]]
 id = "start.practice"
 title = "Practice"
 area = "start"

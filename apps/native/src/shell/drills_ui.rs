@@ -82,88 +82,298 @@ pub fn build(f: &mut Frame, win: Rect, card_rect: Rect, s: &mut State) {
     }
 }
 
+/// A lesson diagram drawn: its size and pixels.
+type Pic = Option<(u32, u32, std::sync::Arc<Vec<u8>>)>;
+
+/// What a tab's body draws, gathered before the window's closure (which can't hold `s`).
+enum Body {
+    Drills(Vec<(String, Option<f64>)>),
+    Lessons,
+    Reader(&'static drills::lessons::Lesson, Vec<Pic>),
+    Progress(
+        Vec<(&'static str, &'static str, Option<f64>)>,
+        Vec<dr::DrillResult>,
+    ),
+}
+
+const TABS: [&str; 3] = ["Drills", "Lessons", "Progress"];
+
 fn list(f: &mut Frame, win: Rect, s: &mut State) {
-    let w = (win.w - 64.0).clamp(420.0, 760.0);
+    let w = (win.w - 64.0).clamp(420.0, 780.0);
     let h = (win.h - 96.0).clamp(360.0, 860.0);
     let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + (win.h - h) / 2.0, w, h);
     let mut acts: Vec<Action> = Vec::new();
-    let lasts: Vec<(String, Option<f64>)> = drills::drills()
-        .iter()
-        .map(|d| (d.id.clone(), dr::last(&mut s.drills, &d.id)))
-        .collect();
+    let tab = s.drills.tab.min(2);
+    let reading = (tab == 1)
+        .then(|| s.drills.lesson.clone())
+        .flatten()
+        .and_then(|id| drills::lessons::lesson(&id));
+    let pic_w = (w - 44.0 - 14.0).min(560.0) as u32;
+    let body = match (tab, reading) {
+        (0, _) => Body::Drills(
+            drills::drills()
+                .iter()
+                .map(|d| (d.id.clone(), dr::last(&mut s.drills, &d.id)))
+                .collect(),
+        ),
+        (1, Some(l)) => {
+            let pics = l
+                .steps
+                .iter()
+                .flat_map(|st| &st.blocks)
+                .filter_map(|b| match b {
+                    drills::lessons::Block::Diagram { svg, .. } => Some(svg),
+                    _ => None,
+                })
+                .map(|svg| dr::diagram(&mut s.drills, svg, pic_w))
+                .collect();
+            Body::Reader(l, pics)
+        }
+        (1, None) => Body::Lessons,
+        _ => Body::Progress(
+            dr::skill_scores(&mut s.drills),
+            dr::results(&mut s.drills).clone(),
+        ),
+    };
     let gs = groups();
     f.overlay(|f| {
         let t = f.theme();
         card(f, r);
         f.name_rect("window/Drills", r);
         let inner = r.inset(22.0);
-        let l = f.lay_out("Drills", &Style::display(22.0, t.ink).weight(800), None);
+        let l = f.lay_out("Drills and lessons", &Style::display(22.0, t.ink).weight(800), None);
         f.put_text(&l, inner.x, inner.y);
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
         if kit::pill(f, "drills/close", cr, "×", Kind::Ghost, true) {
             acts.push(Action::Other(CLOSE.into()));
         }
         f.describe("drills/close", krayumi_ui::a11y::Role::Button, "Close the drills");
-        let sub = format!(
-            "{} short, scored exercises, the same as on the website: a fresh target every round, drawn with your own brush.",
-            drills::drills().len()
-        );
-        let y0 = inner.y + 40.0;
-        let sh = para(f, inner.x, y0, inner.w - 40.0, &sub, 13.0, kit::subtle(), 500);
-        let body = Rect::new(inner.x, y0 + sh + 14.0, inner.w, inner.bottom() - y0 - sh - 14.0);
-        let key = "drills/list/height";
-        let content = f.value(key, body.h).max(body.h);
+        // the tabs
+        let mut tx = inner.x;
+        let ty = inner.y + 40.0;
+        for (i, name) in TABS.iter().enumerate() {
+            let bw = kit::pill_width(f, name);
+            if kit::pill(
+                f,
+                &format!("drills/tab/{i}"),
+                Rect::new(tx, ty, bw, 34.0),
+                name,
+                if i == tab { Kind::Primary } else { Kind::Ghost },
+                true,
+            ) {
+                acts.push(Action::Other(format!("{}{i}", dr::TAB)));
+                acts.push(Action::Other(dr::LESSONS_BACK.into()));
+            }
+            tx += bw + 6.0;
+        }
+        let y0 = ty + 48.0;
+        let body_r = Rect::new(inner.x, y0, inner.w, inner.bottom() - y0);
+        let key = format!("drills/body/{tab}/{}", matches!(body, Body::Reader(..)));
+        let content = f.value(&key, body_r.h).max(body_r.h);
         let mut measured = content;
-        f.column_in(body, 0.0, |f| {
-            f.scroll_area("drills/list", body.h, content, |f| {
+        f.column_in(body_r, 0.0, |f| {
+            f.scroll_area(&format!("drills/scroll/{tab}"), body_r.h, content, |f| {
                 let top = f.alloc(0.0, 0.0).y;
+                let x = body_r.x;
+                let rw = body_r.w - 14.0;
                 let mut y = top;
-                let x = body.x;
-                let rw = body.w - 14.0;
-                for (name, list) in &gs {
-                    y += para(f, x, y, rw, name, 16.0, t.ink, 800) + 6.0;
-                    for d in list {
-                        let last = lasts.iter().find(|l| l.0 == d.id).and_then(|l| l.1);
-                        let bw = kit::pill_width(f, "Start");
-                        let row_top = y;
-                        let tw = rw - bw - 12.0;
-                        let h1 = para(f, x, y, tw, &d.name, 14.0, t.ink, 700);
-                        let meta = format!(
-                            "{}{} rounds{}{}",
-                            d.blurb.clone() + "  ·  ",
-                            d.rounds,
-                            d.seconds_per_round
-                                .map_or(String::new(), |s| format!(", {s} s each")),
-                            last.map_or(String::new(), |v| format!("  ·  last {v:.1}"))
+                match &body {
+                    Body::Drills(lasts) => {
+                        let sub = format!(
+                            "{} short, scored exercises, the same as on the website: a fresh target every round, drawn with your own brush.",
+                            drills::drills().len()
                         );
-                        let h2 = para(f, x, y + h1 + 2.0, tw, &meta, 12.0, kit::subtle(), 500);
-                        let rh = (h1 + h2 + 2.0).max(34.0);
-                        if kit::pill(
-                            f,
-                            &format!("drills/start/{}", d.id),
-                            Rect::new(x + rw - bw, row_top + (rh - 34.0) / 2.0, bw, 34.0),
-                            "Start",
-                            Kind::Secondary,
-                            true,
-                        ) {
-                            acts.push(Action::Other(format!("{START}{}", d.id)));
+                        y += para(f, x, y, rw, &sub, 13.0, kit::subtle(), 500) + 14.0;
+                        for (name, list) in &gs {
+                            y += para(f, x, y, rw, name, 16.0, t.ink, 800) + 6.0;
+                            for d in list {
+                                let last = lasts.iter().find(|l| l.0 == d.id).and_then(|l| l.1);
+                                let meta = format!(
+                                    "{}  ·  {} rounds{}{}",
+                                    d.blurb,
+                                    d.rounds,
+                                    d.seconds_per_round.map_or(String::new(), |s| format!(", {s} s each")),
+                                    last.map_or(String::new(), |v| format!("  ·  last {v:.1}"))
+                                );
+                                y += row(f, x, y, rw, &d.name, &meta, "Start", &format!("drills/start/{}", d.id), &format!("Start {}", d.name), &mut || {
+                                    acts.push(Action::Other(format!("{START}{}", d.id)))
+                                });
+                            }
+                            y += 8.0;
                         }
-                        f.describe(
-                            &format!("drills/start/{}", d.id),
-                            krayumi_ui::a11y::Role::Button,
-                            &format!("Start {}", d.name),
-                        );
-                        y += rh + 12.0;
                     }
-                    y += 8.0;
+                    Body::Lessons => {
+                        y += para(f, x, y, rw, "Short illustrated lessons, each with a drill to practise it.", 13.0, kit::subtle(), 500) + 14.0;
+                        for (sid, sname) in drills::lessons::SKILLS {
+                            let ls: Vec<_> = drills::lessons::lessons().iter().filter(|l| l.skill == sid).collect();
+                            if ls.is_empty() {
+                                continue;
+                            }
+                            y += para(f, x, y, rw, sname, 16.0, t.ink, 800) + 6.0;
+                            for l in ls {
+                                let meta = format!("{}  ·  {} min", l.summary, l.minutes);
+                                y += row(f, x, y, rw, &l.title, &meta, "Read", &format!("drills/lesson/{}", l.id), &format!("Read {}", l.title), &mut || {
+                                    acts.push(Action::Other(format!("{}{}", dr::LESSON, l.id)))
+                                });
+                            }
+                            y += 8.0;
+                        }
+                    }
+                    Body::Reader(l, pics) => {
+                        let bw = kit::pill_width(f, "‹ All lessons");
+                        if kit::pill(f, "drills/lessons-back", Rect::new(x, y, bw, 32.0), "‹ All lessons", Kind::Ghost, true) {
+                            acts.push(Action::Other(dr::LESSONS_BACK.into()));
+                        }
+                        y += 42.0;
+                        y += para(f, x, y, rw, &l.title, 22.0, t.ink, 800) + 4.0;
+                        y += para(f, x, y, rw, &format!("{} min  ·  {}", l.minutes, l.summary), 13.0, kit::subtle(), 500) + 10.0;
+                        y += para(f, x, y, rw, "You'll learn", 14.0, t.ink, 700) + 4.0;
+                        for item in &l.learn {
+                            y += para(f, x + 10.0, y, rw - 10.0, &format!("• {item}"), 13.0, t.ink, 500) + 3.0;
+                        }
+                        y += 12.0;
+                        let mut k = 0;
+                        for (i, st) in l.steps.iter().enumerate() {
+                            y += para(f, x, y, rw, &format!("{}. {}", i + 1, st.title), 17.0, t.ink, 800) + 6.0;
+                            for b in &st.blocks {
+                                match b {
+                                    drills::lessons::Block::Para(p) => {
+                                        y += para(f, x, y, rw, p, 14.0, t.ink, 500) + 8.0;
+                                    }
+                                    drills::lessons::Block::List(items, numbered) => {
+                                        for (j, it) in items.iter().enumerate() {
+                                            let mark = if *numbered { format!("{}.", j + 1) } else { "•".into() };
+                                            y += para(f, x + 10.0, y, rw - 10.0, &format!("{mark} {it}"), 14.0, t.ink, 500) + 4.0;
+                                        }
+                                        y += 4.0;
+                                    }
+                                    drills::lessons::Block::Diagram { label, .. } => {
+                                        if let Some(Some((pw, ph, px))) = pics.get(k) {
+                                            let r = Rect::new(x, y, *pw as f32, *ph as f32);
+                                            f.put(Quad::rect(r.x - 8.0, r.y - 8.0, r.w + 16.0, r.h + 16.0, t.paper).radius(16.0));
+                                            f.picture(&format!("drills/lesson/{}/{k}", l.id), *pw, *ph, px, r);
+                                            f.describe(&format!("drills/lesson/{}/{k}", l.id), krayumi_ui::a11y::Role::Image, label);
+                                            y += *ph as f32 + 24.0;
+                                        }
+                                        k += 1;
+                                    }
+                                }
+                            }
+                            y += 6.0;
+                        }
+                        // practise it, then the next lesson
+                        if let Some(d) = drills::drill(&l.drill) {
+                            y += para(f, x, y, rw, "Practise it", 16.0, t.ink, 800) + 6.0;
+                            y += row(f, x, y, rw, &d.name, &d.blurb, "Start", &format!("drills/lesson-start/{}", d.id), &format!("Start {}", d.name), &mut || {
+                                acts.push(Action::Other(format!("{START}{}", d.id)))
+                            });
+                        }
+                        if let Some(n) = drills::lessons::lesson(&l.next) {
+                            y += row(f, x, y, rw, &format!("Next: {}", n.title), &n.summary, "Read", "drills/next-lesson", &format!("Read {}", n.title), &mut || {
+                                acts.push(Action::Other(format!("{}{}", dr::LESSON, n.id)))
+                            });
+                        }
+                    }
+                    Body::Progress(skills, res) => {
+                        y += para(f, x, y, rw, "Your drills by skill: each skill's score is the average of its drills' latest results.", 13.0, kit::subtle(), 500) + 10.0;
+                        let size = rw.min(360.0);
+                        radar(f, Rect::new(x + (rw - size) / 2.0, y, size, size), skills);
+                        y += size + 14.0;
+                        y += para(f, x, y, rw, "Lately", 16.0, t.ink, 800) + 6.0;
+                        if res.is_empty() {
+                            y += para(f, x, y, rw, "No drills played yet: start one in the Drills tab.", 13.0, kit::subtle(), 500) + 6.0;
+                        }
+                        for r in res.iter().rev().take(10) {
+                            let name = drills::drill(&r.id).map_or(r.id.as_str(), |d| d.name.as_str());
+                            y += para(f, x, y, rw, &format!("{name}: {:.1}", r.avg), 13.0, t.ink, 600) + 4.0;
+                        }
+                    }
                 }
                 let _ = f.alloc(0.0, (y - top).max(0.0));
                 measured = y - top + 12.0;
             });
         });
-        f.set_value(key, measured);
+        f.set_value(&key, measured);
     });
     s.actions.extend(acts);
+}
+
+/// A list row: title, what it is, a button on the right. Its height.
+#[allow(clippy::too_many_arguments)]
+fn row(
+    f: &mut Frame,
+    x: f32,
+    y: f32,
+    rw: f32,
+    title: &str,
+    meta: &str,
+    button: &str,
+    id: &str,
+    name: &str,
+    on: &mut dyn FnMut(),
+) -> f32 {
+    let t = f.theme();
+    let bw = kit::pill_width(f, button);
+    let tw = rw - bw - 12.0;
+    let h1 = para(f, x, y, tw, title, 14.0, t.ink, 700);
+    let h2 = para(f, x, y + h1 + 2.0, tw, meta, 12.0, kit::subtle(), 500);
+    let rh = (h1 + h2 + 2.0).max(34.0);
+    if kit::pill(
+        f,
+        id,
+        Rect::new(x + rw - bw, y + (rh - 34.0) / 2.0, bw, 34.0),
+        button,
+        Kind::Secondary,
+        true,
+    ) {
+        on();
+    }
+    f.describe(id, krayumi_ui::a11y::Role::Button, name);
+    rh + 12.0
+}
+
+/// The skill radar: one spoke a skill, its score (0–10) out along it.
+fn radar(f: &mut Frame, r: Rect, skills: &[(&str, &str, Option<f64>)]) {
+    let t = f.theme();
+    let c = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let rad = r.w.min(r.h) / 2.0 - 56.0;
+    let n = skills.len().max(3);
+    let at = |i: usize, k: f32| {
+        let a = -std::f32::consts::FRAC_PI_2 + i as f32 / n as f32 * std::f32::consts::TAU;
+        (c.0 + a.cos() * rad * k, c.1 + a.sin() * rad * k)
+    };
+    for ring in [0.25, 0.5, 0.75, 1.0] {
+        for i in 0..n {
+            f.put(Quad::segment(
+                at(i, ring),
+                at((i + 1) % n, ring),
+                1.0,
+                t.line,
+            ));
+        }
+    }
+    for (i, (_, name, v)) in skills.iter().enumerate() {
+        f.put(Quad::segment(c, at(i, 1.0), 1.0, t.line));
+        let (lx, ly) = at(i, 1.18);
+        let text = format!("{name}{}", v.map_or(String::new(), |v| format!(" {v:.1}")));
+        let l = f.lay_out(&text, &Style::body(11.0, t.ink).weight(600), Some(110.0));
+        f.put_text(&l, lx - l.width / 2.0, ly - l.height / 2.0);
+    }
+    let pts: Vec<(f32, f32)> = (0..n)
+        .map(|i| {
+            at(
+                i,
+                (skills.get(i).and_then(|s| s.2).unwrap_or(0.0) / 10.0) as f32,
+            )
+        })
+        .collect();
+    for i in 0..n {
+        f.put(Quad::segment(pts[i], pts[(i + 1) % n], 3.0, t.coral));
+    }
+    for p in &pts {
+        f.put(Quad::rect(p.0 - 4.0, p.1 - 4.0, 8.0, 8.0, t.coral).radius(4.0));
+    }
+    f.describe("drills/radar", krayumi_ui::a11y::Role::Image, "Your skills");
 }
 
 fn session(f: &mut Frame, area: Rect, s: &mut State) {
