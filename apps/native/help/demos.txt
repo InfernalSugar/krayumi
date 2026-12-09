@@ -485,6 +485,38 @@ stroke 700 170,60 120,110 160,170
 wait 900
 end
 
+demo kaleidoscope
+say A kaleidoscope: radial symmetry, every other part mirrored
+act Symmetry: kaleidoscope 8
+tool Brush
+colour #3D6BFF
+size 6
+stroke 900 170,110 200,80 230,100
+wait 300
+colour #E8492F
+stroke 700 175,125 215,130 240,150
+wait 500
+say Turn the axis and the whole pattern turns
+act Symmetry: axis 20
+colour #16161A
+stroke 700 170,105 250,105
+wait 900
+end
+
+demo grid-units
+say The grid in millimetres, at the drawing's print size
+act Grid size: 10 mm
+tool Brush
+colour #16161A
+size 4
+stroke 700 40,60 320,60
+wait 600
+act Grid size: 2 cm
+wait 900
+act Grid unit: in
+wait 700
+end
+
 demo wrap
 say Wrap-around: paint off one edge, it comes in at the other
 act Wrap around (seamless tile)

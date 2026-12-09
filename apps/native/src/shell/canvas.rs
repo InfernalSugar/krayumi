@@ -730,7 +730,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
                 tick(sym == crate::shell::engine::tools::Sym::Radial && copies == n),
             ));
         }
-        // (any count from 2 to 24: Guides settings' Copies slider)
+        // (any count from 2 to 32: Guides settings' Parts slider)
         choices.push((
             RADIAL_CUSTOM,
             tick(

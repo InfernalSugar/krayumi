@@ -55,6 +55,10 @@ pub enum Wait {
     /// the 3D view open (a model in it: `true`)
     Model(bool),
     Symmetry,
+    /// radial symmetry mirrored (a kaleidoscope) with 8 parts or more
+    Kaleidoscope,
+    /// the grid on, set in millimetres
+    GridMm,
     /// a review note left
     Note,
     Guide,
@@ -1688,6 +1692,20 @@ fn practice_symmetry() -> Vec<Step> {
             "Paint anywhere on the canvas.",
         ),
         task(
+            "Kaleidoscope",
+            "Turn on radial symmetry, pick Mirror and set 8 parts or more.",
+            Wait::Kaleidoscope,
+            "guides.radial",
+            "Right-click the canvas › More › Guides: Symmetry › Radial, then Mirror and Parts.",
+        ),
+        task(
+            "A grid in millimetres",
+            "Turn on the grid and set its unit to mm.",
+            Wait::GridMm,
+            "guides.grid",
+            "Right-click the canvas › More › Guides: Grid, then the mm tab under it.",
+        ),
+        task(
             "Perspective",
             "Turn on a 2-point perspective guide and draw a box along it.",
             Wait::Did(&["canvas:Guides"]),
@@ -2323,6 +2341,12 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Artboards(n) => s.artboards.len() >= *n,
         Wait::Model(with) => s.paint3d.open && (!with || s.paint3d.source.is_some()),
         Wait::Symmetry => s.tooling.symmetry() != crate::shell::engine::tools::Sym::Off,
+        Wait::Kaleidoscope => {
+            s.tooling.symmetry() == crate::shell::engine::tools::Sym::Radial
+                && s.tooling.guides.symmetry.mirror
+                && s.tooling.guides.symmetry.n >= 8.0
+        }
+        Wait::GridMm => s.tooling.guides.grid.on && s.tooling.guides.grid.unit == "mm",
         Wait::Note => s.notes.len() > was.notes,
         Wait::Guide => s.guide.on,
         Wait::HelpOpen => s.help.open,

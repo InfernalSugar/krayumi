@@ -14,7 +14,64 @@ pub struct Grid {
     pub on: bool,
     /// "square" or "isometric"
     pub kind: String,
+    /// canvas pixels (shown and typed in `unit`)
     pub size: f32,
+    /// the unit its size is shown in: "px", "mm", "cm" or "in" (at the drawing's print
+    /// resolution)
+    #[serde(default = "px", skip_serializing_if = "is_px")]
+    pub unit: String,
+    /// its own look: a colour ("#rrggbb"; none: Settings' grid colour), how strong (0–1)
+    /// and how thick its lines are (screen pixels)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub opacity: f32,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub thickness: f32,
+}
+
+fn px() -> String {
+    "px".into()
+}
+fn is_px(u: &String) -> bool {
+    u == "px"
+}
+fn one() -> f32 {
+    1.0
+}
+fn is_one(v: &f32) -> bool {
+    *v == 1.0
+}
+
+/// The grid's units, and how many make an inch (none for pixels).
+pub const GRID_UNITS: [(&str, Option<f32>); 4] = [
+    ("px", None),
+    ("mm", Some(25.4)),
+    ("cm", Some(2.54)),
+    ("in", Some(1.0)),
+];
+
+/// A grid size in `unit` rounded to the unit's step: a tenth of a mm, a hundredth of a cm
+/// or an inch (never down to nothing).
+pub fn grid_step(v: f32, unit: &str) -> f32 {
+    let k = if unit == "mm" { 10.0 } else { 100.0 };
+    ((v * k).round() / k).max(1.0 / k)
+}
+
+/// `px` canvas pixels in `unit`, `dpi` pixels an inch.
+pub fn from_px(px: f32, unit: &str, dpi: f32) -> f32 {
+    match GRID_UNITS.iter().find(|u| u.0 == unit).and_then(|u| u.1) {
+        Some(k) => px / dpi.max(1.0) * k,
+        None => px,
+    }
+}
+
+/// `v` of `unit` in canvas pixels, `dpi` pixels an inch.
+pub fn to_px(v: f32, unit: &str, dpi: f32) -> f32 {
+    match GRID_UNITS.iter().find(|u| u.0 == unit).and_then(|u| u.1) {
+        Some(k) => v / k * dpi.max(1.0),
+        None => v,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -36,10 +93,27 @@ pub struct Ruler {
 pub struct Symmetry {
     /// "off", "vertical", "horizontal", "quadrant" or "radial"
     pub mode: String,
-    /// radial: how many copies (2–24)
+    /// radial: how many parts (2–32)
     pub n: f32,
     pub c: Pt,
+    /// radial: mirrored parts in between, as a kaleidoscope (off: only turned copies, as
+    /// before)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mirror: bool,
+    /// vertical, horizontal, both: copies turned round the centre instead of mirrored
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rotational: bool,
+    /// the axis turned, degrees (clockwise)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub angle: f32,
 }
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
+
+/// The most parts radial symmetry makes.
+pub const MOST_PARTS: f32 = brush::MOST_RADIAL as f32;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -108,6 +182,10 @@ pub fn default_guides(w: f32, h: f32) -> Guides {
             on: false,
             kind: "square".into(),
             size: (w.min(h) / 8.0).round(),
+            unit: px(),
+            colour: None,
+            opacity: 1.0,
+            thickness: 1.0,
         },
         perspective: Perspective {
             points: 0,
@@ -122,6 +200,9 @@ pub fn default_guides(w: f32, h: f32) -> Guides {
             mode: "off".into(),
             n: 6.0,
             c: [w / 2.0, h / 2.0],
+            mirror: false,
+            rotational: false,
+            angle: 0.0,
         },
         composition: no_composition(),
         assistants: Vec::new(),
@@ -250,6 +331,25 @@ pub fn read_guides(v: &serde_json::Value) -> Option<Guides> {
     if !ok {
         return None;
     }
+    // (the newer settings kept in range: a file from elsewhere mustn't break them)
+    g.symmetry.n = g.symmetry.n.clamp(2.0, MOST_PARTS);
+    if !g.symmetry.angle.is_finite() {
+        g.symmetry.angle = 0.0;
+    }
+    g.symmetry.angle = (g.symmetry.angle + 180.0).rem_euclid(360.0) - 180.0;
+    if !GRID_UNITS.iter().any(|u| u.0 == g.grid.unit) {
+        g.grid.unit = px();
+    }
+    g.grid.opacity = if g.grid.opacity.is_finite() {
+        g.grid.opacity.clamp(0.05, 1.0)
+    } else {
+        1.0
+    };
+    g.grid.thickness = if g.grid.thickness.is_finite() {
+        g.grid.thickness.clamp(0.5, 4.0)
+    } else {
+        1.0
+    };
     g.composition = read_composition(v.get("composition"));
     g.assistants = super::assistants::read_assistants(v.get("assistants"));
     g.wrap = v
@@ -305,6 +405,8 @@ pub fn symmetry_axes(g: &Guides, w: f32, h: f32) -> Vec<Seg> {
     }
     let [cx, cy] = g.symmetry.c;
     let far = 2.0 * w.hypot(h);
+    // (turned with the axis)
+    let turn = g.symmetry.angle.to_radians();
     let at = |a: f32| {
         [
             cx - a.cos() * far,
@@ -315,14 +417,17 @@ pub fn symmetry_axes(g: &Guides, w: f32, h: f32) -> Vec<Seg> {
     };
     use std::f32::consts::{FRAC_PI_2, TAU};
     match g.symmetry.mode.as_str() {
-        "vertical" => vec![at(FRAC_PI_2)],
-        "horizontal" => vec![at(0.0)],
-        "quadrant" => vec![at(0.0), at(FRAC_PI_2)],
+        "vertical" => vec![at(turn + FRAC_PI_2)],
+        "horizontal" => vec![at(turn)],
+        "quadrant" => vec![at(turn), at(turn + FRAC_PI_2)],
         _ => {
-            let n = g.symmetry.n.clamp(2.0, 24.0) as usize;
+            let n = brush::Symmetry::radial_parts(
+                g.symmetry.n.clamp(2.0, MOST_PARTS) as u32,
+                !g.symmetry.mirror,
+            ) as usize;
             (0..n)
                 .map(|k| {
-                    let a = k as f32 / n as f32 * TAU - FRAC_PI_2;
+                    let a = k as f32 / n as f32 * TAU - FRAC_PI_2 + turn;
                     [cx, cy, cx + a.cos() * far, cy + a.sin() * far]
                 })
                 .collect()
@@ -852,6 +957,10 @@ mod tests {
             on: true,
             kind: "square".into(),
             size: 100.0,
+            unit: "px".into(),
+            colour: None,
+            opacity: 1.0,
+            thickness: 1.0,
         };
         assert_eq!(grid_lines(&g, 800.0, 600.0).len(), 7 + 5);
         g.grid.kind = "isometric".into();
@@ -874,6 +983,9 @@ mod tests {
             mode: "vertical".into(),
             n: 6.0,
             c: [120.0, 80.0],
+            mirror: false,
+            rotational: false,
+            angle: 0.0,
         };
         moved.perspective.vps[0] = [10.0, 10.0];
         let c = centred(&moved, 1000.0, 800.0);
@@ -1012,5 +1124,133 @@ mod qa_fixes {
             read_composition(Some(&serde_json::json!({"preset": "nope"}))).preset,
             "off"
         );
+    }
+}
+
+#[cfg(test)]
+mod s18_t46 {
+    use super::*;
+
+    /// The newer symmetry and grid settings: saved and read back, an older file without them
+    /// reads as before, odd values are kept in range, and mm reads back as mm.
+    #[test]
+    fn symmetry_and_grid_settings_read_back_and_stay_in_range() {
+        let mut g = default_guides(1000.0, 800.0);
+        g.symmetry.mode = "radial".into();
+        g.symmetry.n = 24.0;
+        g.symmetry.mirror = true;
+        g.symmetry.angle = 30.0;
+        g.grid.unit = "mm".into();
+        g.grid.colour = Some("#ff8800".into());
+        g.grid.opacity = 0.4;
+        g.grid.thickness = 2.0;
+        let v = serde_json::to_value(&g).unwrap();
+        assert_eq!(read_guides(&v).unwrap(), g);
+        // an older file: none of the new keys, plain behaviour
+        let mut old = v.clone();
+        for k in ["mirror", "rotational", "angle"] {
+            old["symmetry"].as_object_mut().unwrap().remove(k);
+        }
+        for k in ["unit", "colour", "opacity", "thickness"] {
+            old["grid"].as_object_mut().unwrap().remove(k);
+        }
+        let o = read_guides(&old).unwrap();
+        assert!(!o.symmetry.mirror && !o.symmetry.rotational && o.symmetry.angle == 0.0);
+        assert_eq!(
+            (o.grid.unit.as_str(), o.grid.opacity, o.grid.thickness),
+            ("px", 1.0, 1.0)
+        );
+        // (and the defaults aren't written out)
+        let plain = serde_json::to_value(default_guides(10.0, 10.0)).unwrap();
+        assert!(plain["grid"].get("unit").is_none() && plain["symmetry"].get("mirror").is_none());
+        // out of range
+        let mut odd = v.clone();
+        odd["symmetry"]["n"] = 90.0.into();
+        odd["symmetry"]["angle"] = 400.0.into();
+        odd["grid"]["unit"] = "furlong".into();
+        odd["grid"]["opacity"] = 7.0.into();
+        let o = read_guides(&odd).unwrap();
+        assert_eq!(o.symmetry.n, MOST_PARTS);
+        assert!((o.symmetry.angle - 40.0).abs() < 1e-3);
+        assert_eq!(o.grid.unit, "px");
+        assert_eq!(o.grid.opacity, 1.0);
+        // 10 mm at 300 ppi is 118.1 px, and back
+        let px = to_px(10.0, "mm", 300.0);
+        assert!((px - 118.11).abs() < 0.01, "{px}");
+        assert!((from_px(px, "mm", 300.0) - 10.0).abs() < 1e-4);
+        assert_eq!(to_px(50.0, "px", 300.0), 50.0);
+        // the axes turn with the axis
+        let mut v = default_guides(1000.0, 800.0);
+        v.symmetry.mode = "vertical".into();
+        v.symmetry.angle = 90.0;
+        let a = symmetry_axes(&v, 1000.0, 800.0)[0];
+        // (upright turned a quarter round: across)
+        assert!((a[1] - a[3]).abs() < 1.0, "{a:?}");
+        // a mirrored radial with an odd count draws an even number of spokes
+        v.symmetry.mode = "radial".into();
+        v.symmetry.n = 5.0;
+        v.symmetry.mirror = true;
+        assert_eq!(symmetry_axes(&v, 1000.0, 800.0).len(), 6);
+    }
+}
+
+#[cfg(test)]
+mod s18_t46_axes {
+    use super::*;
+
+    /// The kaleidoscope's drawn lines are its mirror lines: a point mirrored across any
+    /// line drawn is one of the stroke's copies (any count, any axis).
+    #[test]
+    fn the_lines_drawn_are_where_strokes_are_mirrored() {
+        let (w, h) = (1000.0, 800.0);
+        for n in 2..=12 {
+            for angle in [0.0f32, 15.0, -40.0] {
+                let mut g = default_guides(w, h);
+                g.symmetry.mode = "radial".into();
+                g.symmetry.mirror = true;
+                g.symmetry.n = n as f32;
+                g.symmetry.angle = angle;
+                let [cx, cy] = g.symmetry.c;
+                let sym = brush::Symmetry {
+                    mode: brush::SymmetryMode::Radial(n),
+                    cx,
+                    cy,
+                    angle: angle.to_radians(),
+                    rotational: false,
+                };
+                let p = (cx + 130.0, cy + 47.0);
+                let copies = sym.copies(p.0, p.1);
+                for l in symmetry_axes(&g, w, h) {
+                    let a = (l[3] - l[1]).atan2(l[2] - l[0]);
+                    let (dx, dy) = (p.0 - cx, p.1 - cy);
+                    let (s, c) = ((2.0 * a).sin(), (2.0 * a).cos());
+                    let m = (cx + dx * c + dy * s, cy + dx * s - dy * c);
+                    let on = (m.0 - p.0).hypot(m.1 - p.1) < 0.01
+                        || copies.iter().any(|q| (q.0 - m.0).hypot(q.1 - m.1) < 0.05);
+                    assert!(
+                        on,
+                        "n {n}, axis {angle}°: the line at {}° isn't a mirror",
+                        a.to_degrees()
+                    );
+                }
+            }
+        }
+        // a 2-part kaleidoscope mirrors left to right, as its upright line shows
+        let sym = brush::Symmetry {
+            mode: brush::SymmetryMode::Radial(2),
+            cx: 100.0,
+            cy: 100.0,
+            angle: 0.0,
+            rotational: false,
+        };
+        let c = sym.copies(130.0, 70.0);
+        assert!(
+            (c[0].0 - 70.0).abs() < 1e-3 && (c[0].1 - 70.0).abs() < 1e-3,
+            "{c:?}"
+        );
+        // the grid's sizes never round to nothing
+        assert_eq!(grid_step(0.004, "in"), 0.01);
+        assert_eq!(grid_step(0.37, "cm"), 0.37);
+        assert_eq!(grid_step(10.04, "mm"), 10.0);
     }
 }

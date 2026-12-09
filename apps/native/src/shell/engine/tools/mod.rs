@@ -1887,11 +1887,41 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             let c = &n["Symmetry: ".len()..];
             if let Some(k) = c.strip_prefix("radial ") {
                 if let Ok(k) = k.trim().parse::<f32>() {
-                    s.tooling.guides.symmetry.n = k.clamp(2.0, 24.0);
+                    s.tooling.guides.symmetry.n = k.clamp(2.0, guides::MOST_PARTS);
                 }
                 set_symmetry(e, s, Sym::Radial);
+            } else if let Some(k) = c.strip_prefix("kaleidoscope ") {
+                // (radial, its parts mirrored in between)
+                if let Ok(k) = k.trim().parse::<f32>() {
+                    s.tooling.guides.symmetry.n = k.clamp(2.0, guides::MOST_PARTS);
+                }
+                s.tooling.guides.symmetry.mirror = true;
+                set_symmetry(e, s, Sym::Radial);
+            } else if let Some(d) = c.strip_prefix("axis ") {
+                // (the axis turned, degrees)
+                if let Ok(d) = d.trim().parse::<f32>() {
+                    s.tooling.guides.symmetry.angle = (d + 180.0).rem_euclid(360.0) - 180.0;
+                }
             } else if let Some(x) = Sym::ALL.iter().find(|x| x.name().eq_ignore_ascii_case(c)) {
                 set_symmetry(e, s, *x);
+            }
+        }
+        // the grid's unit ("Grid unit: mm"), its size in it ("Grid size: 10 mm"), on or off
+        n if n.starts_with("Grid unit: ") => {
+            let u = n["Grid unit: ".len()..].trim();
+            if guides::GRID_UNITS.iter().any(|x| x.0 == u) {
+                s.tooling.guides.grid.unit = u.into();
+            }
+        }
+        n if n.starts_with("Grid size: ") => {
+            let rest = n["Grid size: ".len()..].trim();
+            let (v, unit) = rest.split_once(' ').unwrap_or((rest, "px"));
+            if let Ok(v) = v.parse::<f32>()
+                && guides::GRID_UNITS.iter().any(|x| x.0 == unit)
+            {
+                s.tooling.guides.grid.unit = unit.into();
+                s.tooling.guides.grid.size = guides::to_px(v, unit, s.dpi() as f32).max(8.0);
+                s.tooling.guides.grid.on = true;
             }
         }
         "Shape: next" => s.tooling.shape_kind = s.tooling.shape_kind.next(),
@@ -3446,12 +3476,20 @@ fn symmetry_of(s: &State) -> Option<Symmetry> {
         Sym::Vertical => Some(SymmetryMode::Vertical),
         Sym::Horizontal => Some(SymmetryMode::Horizontal),
         Sym::Both => Some(SymmetryMode::Quadrant),
-        Sym::Radial => Some(SymmetryMode::Radial(g.n.clamp(2.0, 24.0) as u32)),
+        Sym::Radial => Some(SymmetryMode::Radial(
+            g.n.clamp(2.0, super::tools::guides::MOST_PARTS) as u32,
+        )),
     };
     mode.map(|mode| Symmetry {
         mode,
         cx: g.c[0],
         cy: g.c[1],
+        angle: g.angle.to_radians(),
+        // (radial: turned unless mirrored; the others: mirrored unless turned)
+        rotational: match mode {
+            SymmetryMode::Radial(_) => !g.mirror,
+            _ => g.rotational,
+        },
     })
 }
 

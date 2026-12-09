@@ -2649,6 +2649,15 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
             a.balance[0][0] = 0.3;
             s.adjust = Some(a);
         }
+        Wait::Kaleidoscope => {
+            s.tooling.guides.symmetry.mode = "radial".into();
+            s.tooling.guides.symmetry.mirror = true;
+            s.tooling.guides.symmetry.n = 8.0;
+        }
+        Wait::GridMm => {
+            s.tooling.guides.grid.on = true;
+            s.tooling.guides.grid.unit = "mm".into();
+        }
         Wait::TwoViews => crate::shell::views_ui::toggle(s),
         Wait::Replied => {
             let n = crate::shell::notes_ui::new_note(s, "Hi", 0, None, false);

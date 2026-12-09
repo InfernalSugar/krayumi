@@ -366,8 +366,8 @@ pub fn screen_state(name: &str) -> Option<State> {
         }
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
         | "update" | "adjust" | "adjust-balance" | "palettes" | "colour-flow" | "guides"
-        | "text" | "film" | "lipsync" | "beats" | "coach" | "redraw" | "line-weight"
-        | "library" | "replay" | "games" => {
+        | "guides-settings" | "text" | "film" | "lipsync" | "beats" | "coach" | "redraw"
+        | "line-weight" | "library" | "replay" | "games" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -592,13 +592,25 @@ pub fn screen_state(name: &str) -> Option<State> {
                 .push(crate::state::Action::Other("Text settings".into()));
         }
         // radial symmetry of 8 about a moved centre, a 2-point perspective, thirds
-        "guides" => {
+        "guides" | "guides-settings" => {
             let g = &mut s.tooling.guides;
             g.symmetry.mode = "radial".into();
             g.symmetry.n = 8.0;
             g.symmetry.c = [700.0, 400.0];
+            g.symmetry.mirror = true;
+            g.symmetry.angle = 15.0;
             g.composition.preset = "thirds".into();
+            g.grid.on = true;
+            g.grid.unit = "mm".into();
+            g.grid.size = 118.11;
+            g.grid.colour = Some("#e8492f".into());
+            g.grid.opacity = 0.5;
             s.tooling.guides_for = (1920, 1080);
+            // (`guides-settings`: their settings open over it)
+            if name == "guides-settings" {
+                s.actions
+                    .push(crate::state::Action::Other("Guides settings".into()));
+            }
         }
         // the Adjust panel, on Curves
         "adjust" => {

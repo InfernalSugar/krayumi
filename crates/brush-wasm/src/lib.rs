@@ -909,7 +909,7 @@ impl PaintCanvas {
             _ => None,
         };
         self.inner
-            .set_symmetry(mode.map(|mode| Symmetry { mode, cx, cy }));
+            .set_symmetry(mode.map(|mode| Symmetry::new(mode, cx, cy)));
     }
 
     // ---- liquify ----
