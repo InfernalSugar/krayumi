@@ -1457,6 +1457,9 @@ fn guides_hold_strokes_radial_symmetry_and_a_moved_centre() {
         mode: "radial".into(),
         n: 4.0,
         c: [200.0, 150.0],
+        mirror: false,
+        rotational: false,
+        angle: 0.0,
     };
     let l0 = e.painter.layer_rgba(e.painter.active_layer());
     s.tool = Tool::Brush;
@@ -1485,6 +1488,9 @@ fn guides_hold_strokes_radial_symmetry_and_a_moved_centre() {
         mode: "vertical".into(),
         n: 6.0,
         c: [100.0, 150.0],
+        mirror: false,
+        rotational: false,
+        angle: 0.0,
     };
     wobbly(&mut e, &mut s, (130.0, 250.0), (170.0, 250.0));
     let l = e.painter.layer_rgba(e.painter.active_layer());

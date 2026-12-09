@@ -680,6 +680,9 @@ fn guided_strokes_and_their_cost() {
         mode: "radial".into(),
         n: 8.0,
         c: [180.0, 140.0],
+        mirror: false,
+        rotational: false,
+        angle: 0.0,
     };
     assert!(e.apply(&mut s, &Action::Other("Symmetry: Radial".into())));
     let copies = |e: &Engine, before: &[u8], r: f32| -> u32 {
@@ -751,6 +754,9 @@ fn guided_strokes_and_their_cost() {
                 mode: "radial".into(),
                 n: 8.0,
                 c: [960.0, 540.0],
+                mirror: false,
+                rotational: false,
+                angle: 0.0,
             };
             e.apply(&mut s, &Action::Other("Symmetry: Radial".into()));
         }
@@ -1266,6 +1272,9 @@ fn projects_for_the_window() {
         mode: "radial".into(),
         n: 8.0,
         c: [w / 2.0, h / 2.0],
+        mirror: false,
+        rotational: false,
+        angle: 0.0,
     };
     s.tooling.assist = e.painter.layers().iter().map(|l| l.id).collect();
     let p = out_dir().join("b6-window-guides.ppstudio");

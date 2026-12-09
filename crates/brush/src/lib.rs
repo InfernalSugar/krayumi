@@ -1081,43 +1081,108 @@ pub enum SymmetryMode {
     Vertical,
     Horizontal,
     Quadrant,
-    /// `n` copies rotated evenly around the centre (2–24)
+    /// `n` parts round the centre (2–32; even when mirrored)
     Radial(u32),
 }
+
+/// The most parts radial symmetry makes.
+pub const MOST_RADIAL: u32 = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Symmetry {
     pub mode: SymmetryMode,
     pub cx: f32,
     pub cy: f32,
+    /// the axis turned by this much (radians, clockwise on the canvas)
+    pub angle: f32,
+    /// copies turned round the centre instead of mirrored (radial: no mirrored parts in
+    /// between, as a kaleidoscope has; vertical / horizontal: turned half round)
+    pub rotational: bool,
 }
 
 impl Symmetry {
+    /// Plain mirrors or turns about (cx, cy), the axis upright.
+    pub fn new(mode: SymmetryMode, cx: f32, cy: f32) -> Symmetry {
+        Symmetry {
+            mode,
+            cx,
+            cy,
+            angle: 0.0,
+            rotational: matches!(mode, SymmetryMode::Radial(_)),
+        }
+    }
+
+    /// How many parts radial symmetry makes (even when mirrored: each turned part has its
+    /// mirror beside it).
+    pub fn radial_parts(n: u32, rotational: bool) -> u32 {
+        let n = n.clamp(2, MOST_RADIAL);
+        if rotational {
+            n
+        } else {
+            (n + n % 2).min(MOST_RADIAL)
+        }
+    }
+
     /// Where the copies of point (x, y) go (not including (x, y) itself).
+    ///
+    /// After ProCraft's `Guide::copies` (github.com/bearcraft-studios/procraft,
+    /// `crates/engine/src/guide.rs`, MIT OR Apache-2.0, © the ProCraft authors).
     pub fn copies(&self, x: f32, y: f32) -> Vec<(f32, f32)> {
+        use std::f32::consts::{PI, TAU};
         let (cx, cy) = (self.cx, self.cy);
-        match self.mode {
-            SymmetryMode::Vertical => vec![(2.0 * cx - x, y)],
-            SymmetryMode::Horizontal => vec![(x, 2.0 * cy - y)],
-            SymmetryMode::Quadrant => vec![
-                (2.0 * cx - x, y),
-                (x, 2.0 * cy - y),
-                (2.0 * cx - x, 2.0 * cy - y),
-            ],
-            SymmetryMode::Radial(n) => {
-                let n = n.clamp(2, 24);
-                (1..n)
-                    .map(|k| {
-                        let a = k as f32 * std::f32::consts::TAU / n as f32;
-                        let (dx, dy) = (x - cx, y - cy);
-                        (
-                            cx + dx * a.cos() - dy * a.sin(),
-                            cy + dx * a.sin() + dy * a.cos(),
-                        )
-                    })
-                    .collect()
+        let turn = |a: f32| {
+            let (dx, dy) = (x - cx, y - cy);
+            (
+                cx + dx * a.cos() - dy * a.sin(),
+                cy + dx * a.sin() + dy * a.cos(),
+            )
+        };
+        // mirrored across the line through the centre at angle `a`
+        let mirror = |a: f32| {
+            let (dx, dy) = (x - cx, y - cy);
+            let (s, c) = ((2.0 * a).sin(), (2.0 * a).cos());
+            (cx + dx * c + dy * s, cy + dx * s - dy * c)
+        };
+        // (the plain mirrors, upright: exactly as they always were, in the same order, so
+        // strokes saved with them replay the same)
+        if self.angle == 0.0 {
+            match (self.mode, self.rotational) {
+                (SymmetryMode::Vertical, false) => return vec![(2.0 * cx - x, y)],
+                (SymmetryMode::Horizontal, false) => return vec![(x, 2.0 * cy - y)],
+                (SymmetryMode::Quadrant, false) => {
+                    return vec![
+                        (2.0 * cx - x, y),
+                        (x, 2.0 * cy - y),
+                        (2.0 * cx - x, 2.0 * cy - y),
+                    ];
+                }
+                _ => {}
             }
         }
+        let base = self.angle;
+        let (count, axis) = match self.mode {
+            SymmetryMode::Vertical => (2, base + PI / 2.0),
+            SymmetryMode::Horizontal => (2, base),
+            SymmetryMode::Quadrant => (4, base),
+            SymmetryMode::Radial(n) => (Self::radial_parts(n, self.rotational) as usize, base),
+        };
+        if self.rotational || count > 2 {
+            // turned copies; mirrored ones in between (a kaleidoscope) unless only turning
+            let step = TAU / count as f32;
+            return (1..count)
+                .map(|k| {
+                    let a = step * k as f32;
+                    if self.rotational || k % 2 == 0 {
+                        turn(a)
+                    } else {
+                        // the kth part round is the stroke's mirror across the line
+                        // (k + 1) / 2 parts round
+                        mirror(axis + (a + step) / 2.0)
+                    }
+                })
+                .collect();
+        }
+        vec![mirror(axis)]
     }
 }
 
@@ -12600,6 +12665,8 @@ mod tests {
         p.set_symmetry(Some(Symmetry {
             mode: SymmetryMode::Vertical,
             cx: 128.0,
+            angle: 0.0,
+            rotational: false,
             cy: 64.0,
         }));
         p.begin_stroke();
@@ -12637,6 +12704,8 @@ mod tests {
         p.set_symmetry(Some(Symmetry {
             mode: SymmetryMode::Vertical,
             cx: 128.0,
+            angle: 0.0,
+            rotational: false,
             cy: 64.0,
         }));
         p.begin_stroke();
@@ -12655,6 +12724,8 @@ mod tests {
         p.set_symmetry(Some(Symmetry {
             mode: SymmetryMode::Radial(4),
             cx: 128.0,
+            angle: 0.0,
+            rotational: true,
             cy: 64.0,
         }));
         p.begin_stroke();
@@ -12675,6 +12746,8 @@ mod tests {
             Symmetry {
                 mode: SymmetryMode::Quadrant,
                 cx: 10.0,
+                angle: 0.0,
+                rotational: false,
                 cy: 10.0
             }
             .copies(0.0, 0.0),
@@ -13528,5 +13601,76 @@ impl Cels {
     /// A drawing no longer showing, as it was.
     fn put_back(&mut self, d: u32, t: TileMap) {
         self.map.insert(d, t);
+    }
+}
+
+#[cfg(test)]
+mod symmetry_tests {
+    use super::{Symmetry, SymmetryMode};
+
+    fn near(a: (f32, f32), b: (f32, f32)) -> bool {
+        (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3
+    }
+
+    /// S18-T46: radial up to 32 parts, mirrored (a kaleidoscope) or turned; the axis turns.
+    #[test]
+    fn radial_mirrors_or_turns_up_to_32_and_the_axis_turns() {
+        let at = |mode, angle: f32, rotational| Symmetry {
+            mode,
+            cx: 100.0,
+            cy: 100.0,
+            angle,
+            rotational,
+        };
+        // 32 turned parts: 31 copies, all as far from the centre
+        let c = at(SymmetryMode::Radial(32), 0.0, true).copies(150.0, 100.0);
+        assert_eq!(c.len(), 31);
+        assert!(
+            c.iter()
+                .all(|p| ((p.0 - 100.0).hypot(p.1 - 100.0) - 50.0).abs() < 1e-3)
+        );
+        // (more than 32 is 32)
+        assert_eq!(
+            at(SymmetryMode::Radial(60), 0.0, true)
+                .copies(150.0, 100.0)
+                .len(),
+            31
+        );
+        // mirrored: an odd count is made even; every other copy is the stroke mirrored
+        let m = at(SymmetryMode::Radial(5), 0.0, false).copies(150.0, 110.0);
+        assert_eq!(m.len(), 5);
+        // the first copy is the stroke mirrored across the line a part round (60°): from 0°
+        // to 120°
+        let k = at(SymmetryMode::Radial(6), 0.0, false);
+        let a = 60f32.to_radians();
+        let mirrored = k.copies(150.0, 100.0)[0];
+        assert!(near(
+            mirrored,
+            (
+                100.0 + 50.0 * (2.0 * a).cos(),
+                100.0 + 50.0 * (2.0 * a).sin()
+            )
+        ));
+        // the plain mirror, its axis upright; turned 90°, it mirrors top to bottom
+        let v = at(SymmetryMode::Vertical, 0.0, false).copies(130.0, 70.0);
+        assert!(near(v[0], (70.0, 70.0)), "{v:?}");
+        let turned = at(SymmetryMode::Vertical, 90f32.to_radians(), false).copies(130.0, 70.0);
+        assert!(near(turned[0], (130.0, 130.0)), "{turned:?}");
+        // turning instead of mirroring: half round
+        let r = at(SymmetryMode::Vertical, 0.0, true).copies(130.0, 70.0);
+        assert!(near(r[0], (70.0, 130.0)), "{r:?}");
+        // the quadrant: both mirrors and the turn half round
+        let q = at(SymmetryMode::Quadrant, 0.0, false).copies(130.0, 70.0);
+        assert_eq!(q.len(), 3);
+        for want in [(70.0, 70.0), (130.0, 130.0), (70.0, 130.0)] {
+            assert!(q.iter().any(|p| near(*p, want)), "{want:?} in {q:?}");
+        }
+        // as before for the plain kinds
+        assert_eq!(
+            Symmetry::new(SymmetryMode::Radial(4), 0.0, 0.0)
+                .copies(10.0, 0.0)
+                .len(),
+            3
+        );
     }
 }

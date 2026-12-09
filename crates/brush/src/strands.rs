@@ -573,6 +573,8 @@ mod tests {
             mode: SymmetryMode::Horizontal,
             cx: 150.0,
             cy: 150.0,
+            angle: 0.0,
+            rotational: false,
         }));
         p.set_strands(4, 30.0, 0.0, 0.0);
         draw(&mut p, &b, &line(30.0, 270.0, 60.0, 1.0));

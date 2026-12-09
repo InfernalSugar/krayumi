@@ -52,6 +52,99 @@ keywords = [
 ]
 
 [[feature]]
+id = "guides.radial"
+title = "Kaleidoscope and turned symmetry"
+area = "guides"
+summary = "Radial symmetry up to 32 parts, mirrored like a kaleidoscope or only turned round the middle; the symmetry's axis can be turned to any angle."
+where = [
+  "canvas:Guides",
+  "canvas:Symmetry",
+]
+about = [
+  "Radial symmetry repeats each stroke round a centre. Rotate turns copies round, like the spokes of a wheel. Mirror is a kaleidoscope: every other part is a mirror image, so shapes meet cleanly at the seams. Mirror always has an even number of parts, each turned part beside its mirror.",
+  "Parts go from 2 to 32. The Axis setting turns the whole symmetry: the mirror line of Vertical or Horizontal, the cross of Both, or where radial's first spoke points.",
+  "Vertical, Horizontal and Both can turn their copies half round the middle instead of mirroring them, for point symmetry like a playing card's.",
+]
+how = [
+  "Right-click the canvas › More › Guides to open the Guides settings.",
+  "Under Symmetry pick Radial, then Mirror or Rotate.",
+  "Drag Parts to how many you want (up to 32).",
+  "Drag Axis to turn the symmetry; for Vertical, Horizontal or Both, switch on Turn the copies round instead of mirroring if you want point symmetry.",
+  "Paint near the centre: every part follows.",
+]
+uses = [
+  "Mandalas, rosettes and snowflakes (Mirror).",
+  "Wheels, fans and pinwheels (Rotate).",
+  "A mirror line at an angle: a face turned three-quarters, a tilted logo.",
+]
+notes = [
+  "The centre can be moved with Move guides in the Guides settings.",
+  "Symmetry is your own setting: in Draw together, others' strokes come in as they drew them.",
+]
+tips = [
+  "Mirror with 8 to 12 parts gives classic kaleidoscope patterns; odd counts with Rotate give lively, spinning ones.",
+]
+demo = "kaleidoscope"
+practice = "Draw a kaleidoscope with radial symmetry: Mirror, 8 parts or more."
+related = [
+  "guides.symmetry",
+  "guides",
+]
+keywords = [
+  "kaleidoscope",
+  "radial",
+  "mandala",
+  "rotational symmetry",
+  "axis",
+  "segments",
+]
+
+[[feature]]
+id = "guides.grid"
+title = "Grid in mm, cm or inches"
+area = "guides"
+summary = "The grid's size in pixels, millimetres, centimetres or inches, with its own colour, strength and line thickness."
+where = [
+  "canvas:Guides",
+]
+about = [
+  "The grid can be measured in pixels or in real lengths: millimetres, centimetres or inches. Real lengths use the drawing's print resolution (set in Canvas size; otherwise Settings' rulers resolution), so a 10 mm grid is 10 mm when the picture is printed.",
+  "Each grid has its own look: a colour (the one you're painting with, or Settings' grid colour), how strong it shows, and how thick its lines are. The look is only on screen: the grid is never painted or exported.",
+]
+how = [
+  "Right-click the canvas › More › Guides and switch on Grid.",
+  "Pick the unit: px, mm, cm or in. Grid size now reads in that unit.",
+  "Drag Grid size; drag Grid strength and Grid lines to set its look.",
+  "Pick a colour, then Grid in the colour picked; Settings' colour puts it back.",
+]
+uses = [
+  "Comic and manga pages laid out in millimetres.",
+  "Print work: a 1 cm grid on a poster.",
+  "A faint, thin grid that doesn't fight the drawing.",
+]
+notes = [
+  "Changing the unit keeps the grid's size: only how it reads changes.",
+]
+tips = [
+  "Set the drawing's print resolution first (Canvas size) so millimetres match the printed page.",
+]
+demo = "grid-units"
+practice = "Set the grid to millimetres."
+related = [
+  "guides",
+  "canvas.size",
+]
+keywords = [
+  "grid",
+  "millimetres",
+  "mm",
+  "cm",
+  "inches",
+  "units",
+  "grid colour",
+]
+
+[[feature]]
 id = "guides.symmetry"
 title = "Symmetry"
 area = "guides"
@@ -65,7 +158,7 @@ about = [
 ]
 how = [
   "Right-click the canvas › More › Symmetry.",
-  "Pick Vertical, Horizontal, Both, or Radial with how many copies.",
+  "Pick Vertical, Horizontal, Both, or Radial with how many parts (up to 32; Mirror or Rotate in the Guides settings).",
   "Paint: every stroke is mirrored as you go.",
   "Move the axes in the Guides settings if the middle isn't where you need it.",
   "Pick Off to stop.",

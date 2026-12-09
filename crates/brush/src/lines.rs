@@ -2343,6 +2343,8 @@ mod tests {
             mode: SymmetryMode::Vertical,
             cx: 150.0,
             cy: 100.0,
+            angle: 0.0,
+            rotational: false,
         }));
         let a = p.add_line_layer("");
         // (on one side of the axis, so the copy doesn't cross it)
@@ -2407,6 +2409,8 @@ mod tests {
             mode: SymmetryMode::Vertical,
             cx: 150.0,
             cy: 100.0,
+            angle: 0.0,
+            rotational: false,
         }));
         let a = p.add_line_layer("");
         let pts = wave(20.0, 110.0, 100.0);
@@ -2827,6 +2831,8 @@ mod tests {
             mode: SymmetryMode::Vertical,
             cx: 150.0,
             cy: 100.0,
+            angle: 0.0,
+            rotational: false,
         }));
         // across the axis: each copy smudges into the other's fresh paint
         let pts = wave(60.0, 200.0, 100.0);

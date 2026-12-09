@@ -321,8 +321,15 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
                 pen.line(to((l[0], l[1])), to((l[2], l[3])), width, col, false, 0.0);
             };
             if g.grid.on {
+                // (its own colour, strength and thickness, when it has them)
+                let c = g
+                    .grid
+                    .colour
+                    .as_deref()
+                    .map_or(grid_c, |hex| rgb(hex, grid_c));
+                let c = [c[0], c[1], c[2], c[3] * g.grid.opacity];
                 for l in gd::grid_lines(g, w, h) {
-                    seg(&mut pen, l, 1.0, grid_c);
+                    seg(&mut pen, l, g.grid.thickness, c);
                 }
             }
             let faint = [guide_c[0], guide_c[1], guide_c[2], 0.22];
@@ -1759,6 +1766,14 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     let x = x.min(win.right() - w - 8.0).max(win.x + 8.0);
     let layer = s.sheet.tracks.get(s.active_layer).map_or(0, |t| t.layer);
     let size = s.tooling.guides_for;
+    // (the grid in mm, cm or in: at the drawing's print resolution; its colour: the one picked)
+    let dpi = s.dpi() as f32;
+    let colour_hex = format!(
+        "#{:02x}{:02x}{:02x}",
+        (s.colour[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (s.colour[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (s.colour[2].clamp(0.0, 1.0) * 255.0).round() as u8
+    );
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
         f.scroll_area("canvas/guides", h - 32.0, content, |f| {
             let t = f.theme();
@@ -1788,17 +1803,84 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             {
                 tl.guides.grid.kind = if kind == 1 { "isometric" } else { "square" }.into();
             }
-            label(
-                f,
-                "Grid size",
-                &format!("{} px", tl.guides.grid.size.round()),
-            );
+            // its size in the unit picked (at the drawing's print resolution)
+            let mut u = gd::GRID_UNITS
+                .iter()
+                .position(|x| x.0 == tl.guides.grid.unit)
+                .unwrap_or(0);
+            if f.tabs("canvas/guides/grid-unit", &["px", "mm", "cm", "in"], &mut u)
+                .changed
+            {
+                tl.guides.grid.unit = gd::GRID_UNITS[u].0.into();
+            }
+            let unit = tl.guides.grid.unit.clone();
+            let shown = gd::from_px(tl.guides.grid.size, &unit, dpi);
+            let text = if unit == "px" {
+                format!("{} px", tl.guides.grid.size.round())
+            } else {
+                format!("{shown:.1} {unit} at {} ppi", dpi.round())
+            };
+            label(f, "Grid size", &text);
             let mut v = tl.guides.grid.size;
             if f.slider("canvas/guides/grid-size", &mut v, 8.0, 512.0, iw)
                 .changed
             {
-                tl.guides.grid.size = v.round();
+                tl.guides.grid.size = if unit == "px" {
+                    v.round()
+                } else {
+                    // (in steps of a tenth of the unit)
+                    gd::to_px(
+                        (gd::from_px(v, &unit, dpi) * 10.0).round() / 10.0,
+                        &unit,
+                        dpi,
+                    )
+                    .max(4.0)
+                };
             }
+            // its look: how strong, how thick, its colour
+            label(
+                f,
+                "Grid strength",
+                &format!("{}%", (tl.guides.grid.opacity * 100.0).round()),
+            );
+            let mut v = tl.guides.grid.opacity;
+            if f.slider("canvas/guides/grid-opacity", &mut v, 0.05, 1.0, iw)
+                .changed
+            {
+                tl.guides.grid.opacity = (v * 20.0).round() / 20.0;
+            }
+            label(
+                f,
+                "Grid lines",
+                &format!("{:.1} px", tl.guides.grid.thickness),
+            );
+            let mut v = tl.guides.grid.thickness;
+            if f.slider("canvas/guides/grid-thickness", &mut v, 0.5, 4.0, iw)
+                .changed
+            {
+                tl.guides.grid.thickness = (v * 2.0).round() / 2.0;
+            }
+            f.row(36.0, |f| {
+                if f.button(
+                    "canvas/guides/grid-colour",
+                    "Grid in the colour picked",
+                    Kind::Secondary,
+                )
+                .clicked
+                {
+                    tl.guides.grid.colour = Some(colour_hex);
+                }
+                if tl.guides.grid.colour.is_some()
+                    && f.button(
+                        "canvas/guides/grid-colour-reset",
+                        "Settings' colour",
+                        Kind::Secondary,
+                    )
+                    .clicked
+                {
+                    tl.guides.grid.colour = None;
+                }
+            });
             // perspective
             label(f, "Perspective", "");
             let mut pts = tl.guides.perspective.points as usize;
@@ -1838,12 +1920,43 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 tl.guides.symmetry.mode = Sym::ALL[sym].mode().into();
             }
             if tl.symmetry() == Sym::Radial {
-                label(f, "Copies", &format!("{}", tl.guides.symmetry.n.round()));
+                // mirrored parts in between (a kaleidoscope), or only turned copies
+                let mut k = usize::from(!tl.guides.symmetry.mirror);
+                if f.tabs("canvas/guides/radial-kind", &["Mirror", "Rotate"], &mut k)
+                    .changed
+                {
+                    tl.guides.symmetry.mirror = k == 0;
+                }
+                let parts = brush::Symmetry::radial_parts(
+                    tl.guides.symmetry.n.round() as u32,
+                    !tl.guides.symmetry.mirror,
+                );
+                label(f, "Parts", &format!("{parts}"));
                 let mut v = tl.guides.symmetry.n;
-                if f.slider("canvas/guides/copies", &mut v, 2.0, 24.0, iw)
+                if f.slider("canvas/guides/copies", &mut v, 2.0, gd::MOST_PARTS, iw)
                     .changed
                 {
                     tl.guides.symmetry.n = v.round();
+                }
+            } else if tl.symmetry() != Sym::Off {
+                let mut on = tl.guides.symmetry.rotational;
+                if f.toggle(
+                    "canvas/guides/rotational",
+                    "Turn the copies round instead of mirroring",
+                    &mut on,
+                )
+                .changed
+                {
+                    tl.guides.symmetry.rotational = on;
+                }
+            }
+            if tl.symmetry() != Sym::Off {
+                label(f, "Axis", &format!("{}°", tl.guides.symmetry.angle.round()));
+                let mut v = tl.guides.symmetry.angle;
+                if f.slider("canvas/guides/axis", &mut v, -180.0, 180.0, iw)
+                    .changed
+                {
+                    tl.guides.symmetry.angle = v.round();
                 }
             }
             // composition: the next preset each press, flipped either way
