@@ -1500,3 +1500,71 @@ keywords = [
   "light table",
   "tint",
 ]
+
+[[feature]]
+id = "anim.clips"
+title = "Animated clips: place a loop as one item"
+area = "animation"
+summary = "Turn frames of a layer (a blink, a fire loop, a flag) into a clip, and place it wherever it's needed, each place with its own start, speed and loop. Fix a drawing of the clip and every place follows."
+where = [
+  "window:Animated clips",
+]
+demo = "clips"
+about = [
+  "Some animation is used again and again: a blink, a flickering fire, a flag in the wind, rain. Animated clips let you draw it once and place it many times. Each place plays it with its own timing, so three fires flicker out of step instead of in unison.",
+  "Make a clip from frames of a cel layer: pick them on the timeline (click a cel, Shift+click a later one), open Animated clips from the frames' right-click menu, name it and click Make clip.",
+  "Place puts the clip on a new layer of its own, starting at the playhead. Each place has its own Starts (the frame it begins on), Frames (how long it plays), Into it (how far into the clip it begins), speed (½×, 1× or 2×), and what happens at the clip's end: Loop, Once (then nothing), or Hold last (its last drawing stays).",
+  "Because each place is a layer, it moves and turns with motion keys, can have a parent, and has its own opacity and blend mode, like any other layer.",
+  "Places stay linked to the clip. Paint on one of the clip's drawings on its own layer, or change its timing there, and every place is laid out again with the change, in the same undo step. Unlink keeps a place's layer and drawings but stops it following the clip.",
+  "The drawing library links single drawings on their own layer; clips are for timed runs of drawings placed on other layers.",
+]
+how = [
+  "On the timeline, click the clip's first cel, then Shift+click its last.",
+  "Right-click the picked frames › Animated clips….",
+  "Type a name and click Make clip.",
+  "Move the playhead where it should start and click Place. Do it again for more places.",
+  "Set each place's start, length, Into it, speed and Loop / Once / Hold last.",
+  "Move a place with motion keys like any layer.",
+]
+uses = [
+  "Fire, smoke, water and rain loops in a background.",
+  "A blink used through a whole scene.",
+  "A crowd of the same small character, each a little out of step.",
+]
+notes = [
+  "Draw on the clip's own layer: a place's layer is laid out again from the clip, so paint added there by hand is replaced the next time the clip changes. Unlink a place first to change it on its own.",
+  "A clip and its places are in the cut they were made in.",
+  "Each place holds copies of the clip's drawings (drawings show on one layer at a time); they're made again whenever the clip changes.",
+]
+tips = [
+  "Use Into it to put copies of a loop out of step: 0, 2 and 4 for a six-frame flame.",
+  "Once with a later start plays a one-off (a splash) exactly when it's needed.",
+  "½× gives a slower, heavier version of the same loop.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Pick frames, right-click",
+  "Animated clips…",
+]
+practice = "Make an animated clip from some frames and place it."
+related = [
+  "anim.library",
+  "anim.motion",
+  "anim.timeline",
+]
+keywords = [
+  "clip",
+  "clips",
+  "symbol",
+  "graphic symbol",
+  "nested",
+  "loop",
+  "cycle",
+  "reuse",
+  "instance",
+  "fire",
+  "blink",
+  "out of step",
+  "offset",
+]

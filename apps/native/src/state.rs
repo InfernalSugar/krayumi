@@ -510,6 +510,11 @@ pub struct State {
     pub video_pic: Option<crate::shell::engine::video_ref::VideoPic>,
     pub video_card: Option<crate::shell::engine::video_ref::VideoCard>,
     pub video_status: crate::shell::engine::video_ref::VideoStatus,
+    /// animated clips and the places they're used (S23-T17; saved with the project), and
+    /// their card while it's open
+    pub anim_clips: Vec<crate::shell::engine::clips::AnimClip>,
+    pub clip_uses: Vec<crate::shell::engine::clips::ClipUse>,
+    pub clips_card: Option<crate::shell::engine::clips::ClipsCard>,
     /// the Sound mixer card (S23-T16)
     pub sound_mixer: Option<crate::shell::engine::sound::mixer::MixerUi>,
     /// the Re-time card (S23-T14)
@@ -694,6 +699,9 @@ impl State {
         s.video_ref = None;
         s.video_pic = None;
         s.video_card = None;
+        s.anim_clips.clear();
+        s.clip_uses.clear();
+        s.clips_card = None;
         s.frames = 1;
         s.frame = 0;
         s.fps = settings.new_fps;
@@ -936,6 +944,9 @@ impl State {
             video_pic: None,
             video_card: None,
             video_status: Default::default(),
+            anim_clips: Vec::new(),
+            clip_uses: Vec::new(),
+            clips_card: None,
             timesheet: Default::default(),
             scan_lines: None,
             scans_converted: 0,

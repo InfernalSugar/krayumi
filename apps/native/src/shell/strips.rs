@@ -2642,6 +2642,7 @@ fn frame_menu(s: &State, layer: usize, drawing: usize) -> Vec<M> {
         item(crate::shell::engine::frames::retime::OPEN, ""),
         M::Sep,
         item(crate::shell::engine::library::OPEN, ""),
+        item(crate::shell::engine::clips::OPEN, ""),
     ]
 }
 

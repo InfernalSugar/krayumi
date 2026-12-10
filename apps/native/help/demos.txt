@@ -3188,3 +3188,67 @@ frame 48
 wait 42
 wait 500
 end
+
+demo clips
+say A flame of six drawings, drawn once
+tool Brush
+colour #E8492F
+size 9
+stroke 300 50,190 44,165 52,150 56,120 66,154 84,165 78,190 50,190
+act Insert blank keyframe
+stroke 300 50,190 44,165 62,134 66,104 76,138 84,165 78,190 50,190
+act Insert blank keyframe
+stroke 300 50,190 44,165 56,156 60,126 70,160 84,165 78,190 50,190
+act Insert blank keyframe
+stroke 300 50,190 44,165 64,128 68,98 78,132 84,165 78,190 50,190
+act Insert blank keyframe
+stroke 300 50,190 44,165 54,146 58,116 68,150 84,165 78,190 50,190
+act Insert blank keyframe
+stroke 300 50,190 44,165 60,138 64,108 74,142 84,165 78,190 50,190
+say Make the six frames a clip, then place it: each place is a layer of its own
+act Clips: make 0 5 Fire
+act Clips: place 1 0
+act Motion: key 1 120 0 linear
+act Clips: set 0 offset 2
+act Clips: place 1 0
+act Motion: key 1 240 0 linear
+act Clips: set 1 offset 4
+say Each place starts at its own point in the loop, so they flicker out of step
+frame 1
+wait 90
+frame 2
+wait 90
+frame 3
+wait 90
+frame 4
+wait 90
+frame 5
+wait 90
+frame 6
+wait 90
+frame 1
+wait 90
+frame 2
+wait 90
+frame 3
+wait 90
+frame 4
+wait 90
+frame 5
+wait 90
+frame 6
+wait 90
+frame 1
+wait 90
+frame 2
+wait 90
+frame 3
+wait 90
+frame 4
+wait 90
+frame 5
+wait 90
+frame 6
+wait 90
+wait 400
+end

@@ -27,6 +27,7 @@ pub mod canvas_size;
 pub mod check;
 #[cfg(test)]
 mod check_tests;
+pub mod clips;
 pub mod coach;
 pub mod colorize;
 pub mod colours;
@@ -570,6 +571,8 @@ pub struct Engine {
     pub sound: sound::Sounds,
     /// the reference video's frames (S23-T15)
     pub video: video_ref::VideoFrames,
+    /// animated clips' places: their copies (S23-T17)
+    pub clips: clips::ClipCopies,
     /// drawing together ([`together`]): nothing runs until Host or Join
     pub together: together::Together,
     /// linked pictures being read, and when their files were last looked at
@@ -834,6 +837,7 @@ impl Engine {
             exporter: export::Exporter::default(),
             sound: sound::Sounds::default(),
             video: video_ref::VideoFrames::default(),
+            clips: clips::ClipCopies::default(),
             together: together::Together::default(),
             links: Default::default(),
             stab: Default::default(),
@@ -1478,7 +1482,9 @@ impl Engine {
                 } else {
                     sound::apply(self, s, a);
                     if let Action::Other(n) = a
-                        && (sound::mixer::apply(self, s, n) || video_ref::apply(self, s, n))
+                        && (sound::mixer::apply(self, s, n)
+                            || video_ref::apply(self, s, n)
+                            || clips::apply(self, s, n))
                     {
                         return true;
                     }
@@ -1702,7 +1708,8 @@ impl Engine {
         // (after playback's: it follows the clock playback has just set)
         let n = krayumi_probe::measure("tick.sound.tick", || sound::tick(self, s, now))
             | sound::mixer::tick(self, s, now)
-            | video_ref::tick(self, s);
+            | video_ref::tick(self, s)
+            | clips::tick(self, s);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         krayumi_probe::measure("tick.frames.history.record", || {
             frames::history::record(self, s, false)

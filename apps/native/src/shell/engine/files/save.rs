@@ -1479,6 +1479,18 @@ pub fn project(
             crate::shell::engine::guide_sets::to_json(&s.guide_sets),
         );
     }
+    // animated clips and their places (S23-T17), by the file's layer ids
+    {
+        let ids = doc.layer_ids.clone();
+        match crate::shell::engine::clips::to_json(s, |p| ids.get(&p).copied()) {
+            Some(v) => {
+                extra.insert("animClips".into(), v);
+            }
+            None => {
+                extra.remove("animClips");
+            }
+        }
+    }
     // the reference video (S23-T15): a link to its file
     match &s.video_ref {
         Some(v) => {

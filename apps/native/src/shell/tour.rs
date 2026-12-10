@@ -997,6 +997,13 @@ fn practice_timing() -> Vec<Step> {
             "Right-click the timeline's ruler › Reference video from a file…, then change its look or its start.",
         ),
         task(
+            "Animated clips",
+            "Make an animated clip from some frames and place it.",
+            Wait::Did(&["act:Clips: place *"]),
+            "anim.clips",
+            "Pick frames on the timeline, right-click › Animated clips…, Make clip, then Place.",
+        ),
+        task(
             "Re-time a range",
             "Pick some frames (Shift+click) and re-time them to a new length.",
             Wait::Did(&["act:Re-time: *"]),

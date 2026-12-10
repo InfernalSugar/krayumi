@@ -651,6 +651,11 @@ pub fn open_bytes(
     s.guide_sets = crate::shell::engine::guide_sets::from_json(m.extra.get("guideSets"));
     // selections kept with the project
     s.selections = crate::shell::engine::saved_sel::from_json(m.extra.get("selections"));
+    // animated clips and their places (S23-T17), by the painter's ids
+    (s.anim_clips, s.clip_uses) =
+        crate::shell::engine::clips::from_json(m.extra.get("animClips"), |f| {
+            painter_of.get(&(f as u32)).copied()
+        });
     // the reference video (S23-T15): a link to its file
     s.video_ref =
         crate::shell::engine::video_ref::VideoRef::from_json(m.extra.get("videoReference"));
