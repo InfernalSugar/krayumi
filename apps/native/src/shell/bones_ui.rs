@@ -6,7 +6,8 @@
 //! damping, gravity: it lags, swings and settles on its own), and Bake into keys.
 //! S23-T04: Sliders, poses saved along a slider or on a 2D pad, blended and added on top
 //! of the keys; the slider's value keyed on frames. S23-T05: bones named (Draw), and in
-//! Pose an animation saved to the drawing library and put on another rig.
+//! Pose an animation saved to the drawing library and put on another rig. S23-T06: in
+//! Pose, between two keys, a breakdown proposed (favour, arc) with each joint's path shown.
 
 use krayumi_gpu::Quad;
 use krayumi_ui::a11y::Role;
@@ -14,9 +15,9 @@ use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::bones::{
-    self, ADD, BAKE, BoneDrag as Drag, CLOSE, CYCLE_DELETE, CYCLE_NAME, CYCLE_SAVE, CYCLE_USE, KEY,
-    MAKE, NAME, PAINT, PIN, ROOT, SLIDER_KEY, SLIDER_NAME, SLIDER_NEW, SLIDER_POSE, SLIDER_REMOVE,
-    SLIDER_UNKEY, SLIDER_UNPOSE, SPRING, STEP, UNDO_BONE, UNKEY, UNPAINT,
+    self, ADD, BAKE, BREAKDOWN, BoneDrag as Drag, CLOSE, CYCLE_DELETE, CYCLE_NAME, CYCLE_SAVE,
+    CYCLE_USE, KEY, MAKE, NAME, PAINT, PIN, ROOT, SLIDER_KEY, SLIDER_NAME, SLIDER_NEW, SLIDER_POSE,
+    SLIDER_REMOVE, SLIDER_UNKEY, SLIDER_UNPOSE, SPRING, STEP, UNDO_BONE, UNKEY, UNPAINT,
 };
 use crate::shell::kit;
 use crate::state::{Action, State};
@@ -60,7 +61,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             let d = s.view.to_doc(canvas, p.x, p.y);
             (from.0 + d.0 - grab.0, from.1 + d.1 - grab.1)
         }
-        _ => rig.shift_on(s.frame),
+        _ => bones::shown_shift(s),
     };
     let placed = if posing || springing || slidering {
         bones::pose_at(&rig.bones, &turns, live_shift)
@@ -68,6 +69,18 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         bones::pose(&rig.bones, &vec![0.0; n])
     };
     let mut acts: Vec<String> = Vec::new();
+    // the breakdown's arcs: each joint's path through it (S23-T06)
+    let arcs = if posing && s.bones_ui.bd_show && s.bones_ui.bd_frame == s.frame {
+        bones::joint_arcs(
+            &rig,
+            s.frame,
+            s.bones_ui.bd_favour.unwrap_or(0.5),
+            s.bones_ui.bd_arc,
+            16,
+        )
+    } else {
+        Vec::new()
+    };
     // ---- the canvas: the bones', not the brush's ----
     let card = Rect::new(
         canvas.right() - W - 16.0,
@@ -151,6 +164,19 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                     .border(2.5, BONE),
             );
             f.put(Quad::rect(tl.0 - 4.0, tl.1 - 4.0, 8.0, 8.0, BONE).radius(4.0));
+        }
+        for path in &arcs {
+            for (k, q) in path.iter().enumerate() {
+                let c = screen(*q);
+                let r = if k == 0 || k + 1 == path.len() {
+                    4.0
+                } else {
+                    2.5
+                };
+                f.put(
+                    Quad::rect(c.0 - r, c.1 - r, r * 2.0, r * 2.0, alpha(SPRINGY, 0.9)).radius(r),
+                );
+            }
         }
         // the bone being drawn
         if let Some(Drag::Draw(a)) = dragging {
@@ -380,6 +406,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                         acts.push(UNKEY.into());
                     }
                     if mode == 1 {
+                        breakdown_part(f, s, &rig, &mut acts);
                         reuse_part(f, s, &rig, &mut acts);
                     }
                     let mut step = (rig.step.clamp(1, 3) - 1) as usize;
@@ -796,5 +823,85 @@ fn reuse_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<Str
     .clicked
     {
         acts.push(format!("{CYCLE_DELETE}{ci}"));
+    }
+}
+
+/// The Pose tab's Breakdown part (S23-T06): between two keys, a breakdown proposed from
+/// them, favouring one or the other and dipping or rising on an arc; keyed with a click.
+fn breakdown_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<String>) {
+    let t = f.theme();
+    let Some((ia, ib)) = bones::keys_around(&rig.keys, s.frame) else {
+        return;
+    };
+    let (a, b) = (rig.keys[ia].frame, rig.keys[ib].frame);
+    kit::text(
+        f,
+        &format!("Breakdown between frames {} and {}", a + 1, b + 1),
+        13.0,
+        t.ink,
+        700,
+    );
+    if s.bones_ui.bd_frame != s.frame {
+        // (a new frame: shown again only once touched)
+        s.bones_ui.bd_frame = s.frame;
+        s.bones_ui.bd_show = false;
+    }
+    let mut favour = s.bones_ui.bd_favour.unwrap_or(0.5);
+    let mut arc = s.bones_ui.bd_arc;
+    let lean = if (favour - 0.5).abs() < 0.03 {
+        "halfway".to_string()
+    } else if favour < 0.5 {
+        format!(
+            "{}% towards frame {}",
+            ((0.5 - favour) * 200.0).round(),
+            a + 1
+        )
+    } else {
+        format!(
+            "{}% towards frame {}",
+            ((favour - 0.5) * 200.0).round(),
+            b + 1
+        )
+    };
+    kit::text(f, &format!("Favour: {lean}"), 12.0, kit::subtle(), 600);
+    let mut touched = f
+        .slider("bones/breakdown/favour", &mut favour, 0.0, 1.0, W - 48.0)
+        .changed;
+    let bend = if arc.abs() < 0.03 {
+        "straight".to_string()
+    } else if arc > 0.0 {
+        format!("dips {}%", (arc * 100.0).round())
+    } else {
+        format!("rises {}%", (-arc * 100.0).round())
+    };
+    kit::text(f, &format!("Arc: {bend}"), 12.0, kit::subtle(), 600);
+    touched |= f
+        .slider("bones/breakdown/arc", &mut arc, -1.0, 1.0, W - 48.0)
+        .changed;
+    f.row(32.0, |f| {
+        for (name, label, v) in [
+            ("bones/breakdown/dip", "Dip", 0.5),
+            ("bones/breakdown/straight", "Straight", 0.0),
+            ("bones/breakdown/rise", "Rise", -0.5),
+        ] {
+            if f.button(name, label, Kind::Ghost).clicked {
+                arc = v;
+                touched = true;
+            }
+        }
+    });
+    if touched {
+        s.bones_ui.bd_favour = Some(favour);
+        s.bones_ui.bd_arc = arc;
+        s.bones_ui.bd_show = true;
+    }
+    if f.button(
+        "bones/breakdown/key",
+        "Key the breakdown here",
+        Kind::Secondary,
+    )
+    .clicked
+    {
+        acts.push(format!("{BREAKDOWN}{favour:.4} {arc:.4}"));
     }
 }

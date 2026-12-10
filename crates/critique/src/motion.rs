@@ -401,6 +401,35 @@ pub fn coach(poses: &[Pose], fps: u32) -> Report {
                 _ => break,
             }
         }
+        // a long move dead straight across (not a fall or a rise): a straight in-between
+        // (S23-T06)
+        if !broke && pts.len() >= 4 {
+            let (a, b) = (pts[0], pts[pts.len() - 1]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let travel = dx.hypot(dy);
+            let dev = pts
+                .iter()
+                .map(|p| ((p.0 - a.0) * dy - (p.1 - a.1) * dx).abs() / travel.max(1e-6))
+                .fold(0.0f32, f32::max);
+            if travel >= (size * 2.0).max(40.0)
+                && dx.abs() > dy.abs() * 0.5
+                && dev < (travel * 0.02).max(1.5)
+            {
+                broke = true;
+                let p = &poses[part[part.len() / 2]];
+                r.notes.push(Note {
+                    kind: Kind::Arc,
+                    title: format!(
+                        "Frames {}–{}: a dead straight line",
+                        poses[part[0]].frame + 1,
+                        poses[part[part.len() - 1]].frame + 1
+                    ),
+                    tip: "Living things rarely move in a perfectly straight line. Give the middle drawing (the breakdown) a dip or a rise: with bones, Pose › Breakdown.".into(),
+                    frame: p.frame,
+                    at: (p.x, p.y),
+                });
+            }
+        }
         if !broke {
             arcs_ok += 1;
         }
@@ -834,6 +863,52 @@ mod tests {
             assert!(r.notes.is_empty(), "{name}: {:#?}", r.notes);
             assert!(!r.timing.is_empty());
         }
+    }
+
+    #[test]
+    fn a_long_straight_move_is_found_but_an_arc_or_a_fall_is_not() {
+        let area = std::f32::consts::PI * 400.0;
+        // a head sliding 160 px across, dead level
+        let flat: Vec<Pose> = (0..9)
+            .map(|k| pose(k * 2, 2, 100.0 + 20.0 * k as f32, 300.0, area))
+            .collect();
+        let r = coach(&flat, 24);
+        let straight: Vec<&Note> = r
+            .notes
+            .iter()
+            .filter(|n| n.title.contains("straight"))
+            .collect();
+        assert_eq!(straight.len(), 1, "{:#?}", r.notes);
+        assert_eq!(straight[0].frame, 8);
+        assert!(!r.praise.iter().any(|p| p.contains("arcs")));
+        // the same with a dip in the middle: an arc
+        let dip: Vec<Pose> = (0..9)
+            .map(|k| {
+                let u = k as f32 / 8.0;
+                pose(
+                    k * 2,
+                    2,
+                    100.0 + 20.0 * k as f32,
+                    300.0 + 40.0 * 4.0 * u * (1.0 - u),
+                    area,
+                )
+            })
+            .collect();
+        assert!(
+            !coach(&dip, 24).notes.iter().any(|n| n.kind == Kind::Arc),
+            "{:#?}",
+            coach(&dip, 24).notes
+        );
+        // a fall straight down is left alone
+        let fall: Vec<Pose> = (0..9)
+            .map(|k| pose(k * 2, 2, 300.0, 100.0 + 25.0 * k as f32, area))
+            .collect();
+        assert!(
+            !coach(&fall, 24)
+                .notes
+                .iter()
+                .any(|n| n.title.contains("straight"))
+        );
     }
 
     #[test]

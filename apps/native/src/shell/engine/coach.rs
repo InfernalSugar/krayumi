@@ -125,6 +125,9 @@ pub fn run(e: &mut Engine, s: &mut State) {
         s.coach = ui;
         return;
     }
+    // (drawings not shown lately may be put away: bring them back to look at)
+    let ds: Vec<u32> = shown.iter().map(|x| x.2).collect();
+    super::frames::load_drawings(e, &ds);
     let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
     let k = w.max(h).div_ceil(LOOK).max(1);
     let (sw, sh) = (w.div_ceil(k), h.div_ceil(k));

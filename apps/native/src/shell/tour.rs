@@ -1004,6 +1004,13 @@ fn practice_timing() -> Vec<Step> {
             "Right-click a layer's name on the timeline › Bones…, key a pose on two frames, then Pose › Save the keys as an animation.",
         ),
         task(
+            "Breakdowns",
+            "Key a breakdown between two keys in the Bones card's Pose tab.",
+            Wait::Did(&["act:Bones: breakdown *"]),
+            "anim.breakdown",
+            "Right-click a layer's name on the timeline › Bones…, key a pose on two frames, go to a frame between them, then Pose › Dip › Key the breakdown here.",
+        ),
+        task(
             "Animation coach",
             "Run the animation coach on a layer you animated.",
             Wait::Did(&["act:Animation coach…"]),
