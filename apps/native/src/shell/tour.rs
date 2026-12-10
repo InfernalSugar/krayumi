@@ -121,6 +121,8 @@ pub enum Wait {
     Fisted,
     /// a guide of a 3D figure placed
     Figured,
+    /// a 3D figure's face set, and a guide placed
+    Faced,
     /// a chibi (under 4 heads tall) placed as a guide and drawn over
     Chibi,
     /// pixel art on, and something drawn with it
@@ -1332,6 +1334,13 @@ fn practice_drawing() -> Vec<Step> {
             Wait::Figured,
             "guides.pose-figures",
             "Figure tab › Add a VRoid figure….",
+        ),
+        task(
+            "Make a face",
+            "Pose a 3D figure, give it a mood or aim its eyes on the Face tab, Place as guide and draw the face over it on a new layer.",
+            Wait::Faced,
+            "guides.pose-faces",
+            "The Face tab shows next to Camera when a 3D figure is posed.",
         ),
         task(
             "A chibi",
@@ -2666,6 +2675,14 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
                 .guides
                 .iter()
                 .any(|(_, sp)| !sp.model.is_empty())
+                && s.tooling.history_done > was.drawn + 1
+        }
+        Wait::Faced => {
+            s.mannequin.faced > 0
+                && s.mannequin
+                    .guides
+                    .iter()
+                    .any(|(_, sp)| !sp.model.is_empty())
                 && s.tooling.history_done > was.drawn + 1
         }
         Wait::Chibi => {

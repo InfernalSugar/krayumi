@@ -1109,6 +1109,18 @@ act Mannequin: guide
 wait 1400
 end
 
+demo mannequin-faces
+canvas 300 260
+say A 3D figure's Face tab: moods, the mouth, the eyes
+act Mannequin: face happy 1
+act Mannequin: guide
+wait 1000
+act Mannequin: face surprised 0.8
+act Mannequin: face aa 0.6
+act Mannequin: guide
+wait 1400
+end
+
 demo mannequin-chibi
 canvas 300 260
 say A chibi: 2.5 heads tall, with a big head

@@ -112,6 +112,16 @@ pub struct Expression {
     binds: Vec<(usize, usize, f32)>,
 }
 
+/// How the eyes look about: turning the eye bones (up to so many degrees each way), or
+/// the lookLeft/Right/Up/Down expressions.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct LookAt {
+    bones: bool,
+    side: f32,
+    up: f32,
+    down: f32,
+}
+
 /// What the model's file says may be done with it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Licence {
@@ -140,6 +150,7 @@ pub struct Model {
     pub expressions: Vec<Expression>,
     /// the eyes' nodes (left, right), if it has them
     pub eyes: [Option<usize>; 2],
+    look: LookAt,
     /// the mannequin's rig for it: its joints where the model's are, arms hanging
     pub rig: Rig,
     /// the model's units to the figure's (about a head tall is 1)
@@ -912,6 +923,35 @@ pub fn parse(bytes: &[u8], dir: Option<&Path>) -> Result<Model, String> {
         bones.get("leftEye").copied(),
         bones.get("rightEye").copied(),
     ];
+    // how the eyes look about (VRM 1.0's lookAt; 0.x's firstPerson; else the eye bones,
+    // a little)
+    let la = if vrm1.is_object() {
+        &vrm1["lookAt"]
+    } else {
+        &vrm0["firstPerson"]
+    };
+    let scale_of = |a: &serde_json::Value, d: f32| {
+        a["outputScale"]
+            .as_f64()
+            .or(a["yRange"].as_f64())
+            .map_or(d, |v| v as f32)
+            .clamp(0.0, 45.0)
+    };
+    let side = (scale_of(&la["rangeMapHorizontalInner"], 10.0)
+        + scale_of(&la["rangeMapHorizontalOuter"], 10.0)
+        + scale_of(&la["lookAtHorizontalInner"], 0.0)
+        + scale_of(&la["lookAtHorizontalOuter"], 0.0))
+        / 2.0;
+    let look = LookAt {
+        bones: !matches!(
+            la["type"].as_str().or(la["lookAtTypeName"].as_str()),
+            Some("expression") | Some("BlendShape")
+        ) && eyes.iter().any(Option::is_some),
+        side: side.max(1.0),
+        up: scale_of(&la["rangeMapVerticalUp"], 10.0).max(scale_of(&la["lookAtVerticalUp"], 0.0)),
+        down: scale_of(&la["rangeMapVerticalDown"], 10.0)
+            .max(scale_of(&la["lookAtVerticalDown"], 0.0)),
+    };
     Ok(Model {
         licence,
         nodes,
@@ -923,6 +963,7 @@ pub fn parse(bytes: &[u8], dir: Option<&Path>) -> Result<Model, String> {
         align,
         expressions,
         eyes,
+        look,
         rig: r,
         scale,
     })
@@ -1264,6 +1305,42 @@ impl Model {
             joints,
             camera: cam,
         }
+    }
+
+    /// Where the eyes look, `gaze` −1–1 across (+ to the figure's left) and up: the eye
+    /// bones' turn, or the look expressions to mix in.
+    pub fn eyes_for(&self, gaze: [f32; 2]) -> (Option<M3>, Vec<(String, f32)>) {
+        let [x, y] = gaze.map(|v| {
+            if v.is_finite() {
+                v.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            }
+        });
+        if x == 0.0 && y == 0.0 {
+            return (None, Vec::new());
+        }
+        if self.look.bones {
+            let yaw = x * self.look.side;
+            let pitch = if y > 0.0 {
+                y * self.look.up
+            } else {
+                y * self.look.down
+            };
+            let turn = mm(
+                &rig::axis_angle([0.0, 1.0, 0.0], yaw),
+                &rig::axis_angle([1.0, 0.0, 0.0], -pitch),
+            );
+            return (Some(turn), Vec::new());
+        }
+        let mut out = Vec::new();
+        let (h, v) = (
+            if x > 0.0 { "lookLeft" } else { "lookRight" },
+            if y > 0.0 { "lookUp" } else { "lookDown" },
+        );
+        out.push((h.to_string(), x.abs()));
+        out.push((v.to_string(), y.abs()));
+        (None, out)
     }
 
     /// The model's expressions' names, as its file has them.
@@ -1649,6 +1726,30 @@ pub(crate) mod tests {
         );
         assert!(d.rgba.chunks(4).filter(|p| p[3] > 0).count() > 50);
         assert!(d.joints.iter().any(|(j, ..)| *j == body::L_WRIST));
+    }
+
+    #[test]
+    fn the_eyes_look_by_bone_or_by_expression() {
+        let m = parse(&tiny_vrm(), None).unwrap();
+        // (the tiny one has no eye bones: its look expressions, as much as asked)
+        assert!(!m.look.bones);
+        let (turn, looks) = m.eyes_for([0.5, -1.0]);
+        assert!(turn.is_none());
+        assert!(looks.contains(&("lookLeft".to_string(), 0.5)));
+        assert!(looks.contains(&("lookDown".to_string(), 1.0)));
+        assert_eq!(m.eyes_for([0.0, 0.0]), (None, vec![]));
+        // a figure with eye bones turns them, a few degrees, left (+x) for +x
+        let mut b = parse(&tiny_vrm(), None).unwrap();
+        b.look = LookAt {
+            bones: true,
+            side: 10.0,
+            up: 8.0,
+            down: 8.0,
+        };
+        let (turn, looks) = b.eyes_for([1.0, 0.0]);
+        assert!(looks.is_empty());
+        let fwd = mv(&turn.unwrap(), [0.0, 0.0, 1.0]);
+        assert!(fwd[0] > 0.15 && fwd[0] < 0.2, "{fwd:?}");
     }
 
     #[test]

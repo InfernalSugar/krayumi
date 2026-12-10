@@ -35,7 +35,7 @@ use crate::state::{Action, State};
 /// The canvas menu's item.
 pub const ITEM: &str = "Pose mannequin…";
 const PAD: f32 = 16.0;
-const TABS: [&str; 3] = ["Pose", "Figure", "Camera"];
+const TABS: [&str; 4] = ["Pose", "Figure", "Camera", "Face"];
 /// A tab's height, and its rows'.
 const TAB_H: f32 = 270.0;
 const ROW: f32 = 36.0;
@@ -120,6 +120,14 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         licence: m.spec.figure_model().map(|x| x.licence.clone()),
     };
     let mut add_figure = false;
+    // a 3D figure's expressions (its Face tab)
+    let faces: Vec<String> = figs
+        .licence
+        .as_ref()
+        .and_then(|_| m.spec.figure_model())
+        .map(|x| x.expression_names())
+        .unwrap_or_default();
+    let mut gaze_held = m.gaze_held;
     // the picked joint's rotation rings, as the picture shows them
     let shown_pose = m.shown.as_ref().map(|sh| sh.spec.pose.clone());
     let ring_geo: Vec<Ring> = match (&drawn, picked, &shown_pose) {
@@ -345,12 +353,16 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         }
         let mut y = side.y;
         let inner = Rect::new(side.x, side.y, side.w, side.h);
-        // the tabs
+        // the tabs (Face only for a 3D figure with expressions)
+        let shown = if faces.is_empty() { 3 } else { 4 };
+        if tab >= shown {
+            tab = 0;
+        }
         kit::choices(
             f,
             "mannequin/tab",
             Rect::new(inner.x, y, inner.w, 40.0),
-            &TABS,
+            &TABS[..shown],
             &mut tab,
         );
         y += 48.0;
@@ -375,7 +387,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 &mut acts,
                 &mut add_figure,
             ),
-            _ => camera_tab(f, rows, &mut spec),
+            2 => camera_tab(f, rows, &mut spec),
+            _ => face_tab(f, rows, &mut spec, &faces, &mut gaze_held),
         }
         y = rows.bottom() + 8.0;
         // what to do with it
@@ -690,6 +703,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     }
     // (pinned hands and feet stay put as the rest moves)
     let spec = spec.fixed().keep_pins(&m.spec);
+    if spec.faces != m.spec.faces && !p.down {
+        m.faced += 1;
+    }
     if toggle_ik {
         m.ik = !m.ik;
     }
@@ -703,6 +719,10 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     }
     m.tab = tab;
     m.picked = picked;
+    if m.gaze_held && !gaze_held {
+        m.faced += 1;
+    }
+    m.gaze_held = gaze_held;
     if add_figure {
         m.asking = crate::shell::engine::mannequin::Waiting(Some(crate::shell::dialog::ask(
             crate::shell::dialog::Ask {
@@ -1302,6 +1322,223 @@ fn joint_rows(
             }
             x += 32.0;
         }
+    }
+}
+
+/// The Face tab: a 3D figure's mood (and how strong), blinking, the mouth's shape (and
+/// how open), and where the eyes look (a pad to drag in).
+fn face_tab(f: &mut Frame, r: Rect, spec: &mut Spec, names: &[String], gaze_held: &mut bool) {
+    use crate::shell::engine::mannequin::{MOODS, MOUTHS};
+    let has = |n: &str| names.iter().any(|x| x == n);
+    let mut y = r.y;
+    // the mood: the five, and the figure's own expressions
+    let own: Vec<&String> = names
+        .iter()
+        .filter(|n| {
+            !MOODS.contains(&n.as_str())
+                && !MOUTHS.contains(&n.as_str())
+                && !n.starts_with("blink")
+                && !n.starts_with("look")
+                && *n != "neutral"
+        })
+        .collect();
+    let mut moods: Vec<String> = vec!["neutral".into()];
+    moods.extend(MOODS.iter().filter(|m| has(m)).map(|m| m.to_string()));
+    let shown: Vec<String> = moods
+        .iter()
+        .map(|m| capital(m))
+        .chain(own.iter().map(|o| capital(o)))
+        .collect();
+    let all: Vec<String> = moods
+        .iter()
+        .cloned()
+        .chain(own.iter().map(|o| o.to_string()))
+        .collect();
+    let on = all
+        .iter()
+        .skip(1)
+        .position(|n| spec.face(n) > 0.0)
+        .map(|i| i + 1);
+    label(f, "Mood", Rect::new(r.x, y, r.w, ROW));
+    let (hit, used) = pills(
+        f,
+        "mannequin/mood",
+        Rect::new(r.x + 110.0, y, r.w - 110.0, ROW),
+        &shown,
+        Some(on.unwrap_or(0)),
+    );
+    if let Some(i) = hit {
+        // (one at a time: the others off)
+        for n in all.iter().skip(1) {
+            spec.set_face(n, 0.0);
+        }
+        if i > 0 {
+            spec.set_face(&all[i], 1.0);
+        }
+    }
+    y += used;
+    if let Some(i) = on {
+        let mut v = (spec.face(&all[i]) * 100.0).round();
+        slide(
+            f,
+            "mannequin/mood-strength",
+            "Strength",
+            Rect::new(r.x, y, r.w, ROW),
+            &mut v,
+            5.0,
+            100.0,
+            &|v: f32| format!("{v}%"),
+        );
+        spec.set_face(&all[i], v / 100.0);
+        y += ROW;
+    }
+    if has("blink") {
+        let mut v = (spec.face("blink") * 100.0).round();
+        slide(
+            f,
+            "mannequin/blink",
+            "Eyes closed",
+            Rect::new(r.x, y, r.w, ROW),
+            &mut v,
+            0.0,
+            100.0,
+            &|v: f32| format!("{v}%"),
+        );
+        spec.set_face("blink", v / 100.0);
+        y += ROW;
+    }
+    // the mouth: a shape, and how open
+    let mouths: Vec<&str> = MOUTHS.iter().copied().filter(|m| has(m)).collect();
+    if !mouths.is_empty() {
+        label(f, "Mouth", Rect::new(r.x, y, r.w, ROW));
+        let mut shown: Vec<String> = vec!["Closed".into()];
+        shown.extend(mouths.iter().map(|m| mouth_name(m).to_string()));
+        let on = mouths.iter().position(|m| spec.face(m) > 0.0);
+        let (hit, used) = pills(
+            f,
+            "mannequin/mouth",
+            Rect::new(r.x + 110.0, y, r.w - 110.0, ROW),
+            &shown,
+            Some(on.map_or(0, |i| i + 1)),
+        );
+        if let Some(i) = hit {
+            spec.set_face(mouths[0], 0.0);
+            for m in &mouths {
+                spec.set_face(m, 0.0);
+            }
+            if i > 0 {
+                spec.set_face(mouths[i - 1], 0.7);
+            }
+        }
+        y += used;
+        if let Some(i) = on {
+            let mut v = (spec.face(mouths[i]) * 100.0).round();
+            slide(
+                f,
+                "mannequin/mouth-open",
+                "Open",
+                Rect::new(r.x, y, r.w, ROW),
+                &mut v,
+                5.0,
+                100.0,
+                &|v: f32| format!("{v}%"),
+            );
+            spec.set_face(mouths[i], v / 100.0);
+            y += ROW;
+        }
+    }
+    // where the eyes look: drag in the pad (its middle: ahead)
+    if y + 90.0 > r.bottom() {
+        return;
+    }
+    label(f, "Eyes look", Rect::new(r.x, y, r.w, ROW));
+    let pad = Rect::new(r.x + 110.0, y + 4.0, 140.0, 84.0);
+    let t = f.theme();
+    f.put(
+        Quad::rect(pad.x, pad.y, pad.w, pad.h, alpha(t.ink, 0.06))
+            .radius(12.0)
+            .border(1.0, t.line),
+    );
+    f.put(Quad::rect(
+        pad.x + pad.w / 2.0 - 0.5,
+        pad.y + 8.0,
+        1.0,
+        pad.h - 16.0,
+        alpha(t.ink, 0.15),
+    ));
+    f.put(Quad::rect(
+        pad.x + 8.0,
+        pad.y + pad.h / 2.0 - 0.5,
+        pad.w - 16.0,
+        1.0,
+        alpha(t.ink, 0.15),
+    ));
+    // (the figure's left is the picture's right when it faces us)
+    let dot = (
+        pad.x + pad.w / 2.0 + spec.gaze[0] * (pad.w / 2.0 - 10.0),
+        pad.y + pad.h / 2.0 - spec.gaze[1] * (pad.h / 2.0 - 10.0),
+    );
+    f.put(
+        Quad::rect(dot.0 - 7.0, dot.1 - 7.0, 14.0, 14.0, t.coral)
+            .radius(7.0)
+            .border(1.5, t.ink),
+    );
+    f.name_rect("mannequin/gaze", pad);
+    f.describe_area(
+        "mannequin/gaze",
+        krayumi_ui::a11y::Role::Slider,
+        "Where the eyes look: drag",
+        pad,
+    );
+    let p = f.pointer();
+    if p.pressed && pad.contains(p.x, p.y) {
+        *gaze_held = true;
+    }
+    if *gaze_held {
+        if p.down {
+            spec.gaze = [
+                ((p.x - pad.x - pad.w / 2.0) / (pad.w / 2.0 - 10.0)).clamp(-1.0, 1.0),
+                (-(p.y - pad.y - pad.h / 2.0) / (pad.h / 2.0 - 10.0)).clamp(-1.0, 1.0),
+            ];
+        } else {
+            *gaze_held = false;
+        }
+    }
+    let text = "Look ahead";
+    let bw = kit::pill_width(f, text) - 8.0;
+    if kit::pill(
+        f,
+        "mannequin/gaze-ahead",
+        Rect::new(
+            pad.right() + 10.0,
+            pad.y + (pad.h - ROW + 4.0) / 2.0,
+            bw,
+            ROW - 4.0,
+        ),
+        text,
+        Kind::Ghost,
+        spec.gaze != [0.0; 2],
+    ) {
+        spec.gaze = [0.0; 2];
+    }
+}
+
+/// "happy" → "Happy".
+fn capital(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+        .unwrap_or_default()
+}
+
+/// A mouth shape's name as the tab shows it.
+fn mouth_name(m: &str) -> &'static str {
+    match m {
+        "aa" => "A",
+        "ih" => "I",
+        "ou" => "U",
+        "ee" => "E",
+        _ => "O",
     }
 }
 
