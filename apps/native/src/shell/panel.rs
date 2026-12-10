@@ -969,6 +969,13 @@ fn ops_flatten() -> &'static str {
 /// The colour field (saturation across, value up) and the palette as round swatches.
 fn colour_field(f: &mut Frame, body: Rect, s: &mut State) {
     let t = f.theme();
+    // a greyscale project: the value strip and the value scale in place of the square, the
+    // wheel and the values (S14-T19)
+    if s.grey.on {
+        let h = crate::shell::colour_values::grey_view(f, body.x, body.y, body.w, s);
+        colour_rest(f, body, body.y + h + GAP, s);
+        return;
+    }
     // Square / Wheel, and the wheel's gamut mask
     let top = body.y + crate::shell::gamut_ui::mode_row(f, body.x, body.y, body.w, s) + GAP;
     if s.settings.colour_values {
@@ -1034,8 +1041,11 @@ fn colour_rest(f: &mut Frame, body: Rect, y: f32, s: &mut State) {
     let t = f.theme();
     let mut y = y;
     y += hex_row(f, body.x, y, body.w, s) + GAP;
-    y += harmony_row(f, body.x, y, body.w, s) + GAP;
-    y += shading_row(f, body.x, y, body.w, s) + GAP;
+    // (colours that go with this one: none in a greyscale project)
+    if !s.grey.on {
+        y += harmony_row(f, body.x, y, body.w, s) + GAP;
+        y += shading_row(f, body.x, y, body.w, s) + GAP;
+    }
     let n = s.palette.len();
     y += palette_heading(f, body.x, y, body.w, s) + GAP;
     // six to a row, 8 apart, round

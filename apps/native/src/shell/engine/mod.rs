@@ -40,6 +40,9 @@ pub mod game_export;
 #[cfg(test)]
 mod gpu_strokes_tests;
 pub mod gradients;
+pub mod greyscale;
+#[cfg(test)]
+mod greyscale_tests;
 pub mod guide_sets;
 pub mod hose;
 pub mod impasto;
@@ -564,6 +567,8 @@ pub struct Engine {
     pub clone_kept: Option<(f32, f32)>,
     /// a pixel-art stroke in progress (`pixel_art`)
     pub pixel_stroke: Option<pixel_art::PixelStroke>,
+    /// the project is greyscale (`greyscale`): pasted and imported pixels go grey
+    pub greyscale: bool,
     /// an image hose's stroke in progress (`hose`)
     pub hose_stroke: Option<hose::Stroke>,
     /// a thick-paint (oil) stroke in progress, and how wet each thick layer's paint is
@@ -767,6 +772,7 @@ impl Engine {
             twist_now: 0.0,
             clone_kept: None,
             pixel_stroke: None,
+            greyscale: false,
             hose_stroke: None,
             oil: None,
             wet: std::collections::HashMap::new(),
@@ -851,6 +857,11 @@ impl Engine {
     /// painter has no transform for them, so [`Engine::float_end`] would only drop them).
     pub fn float_pixels(&mut self, rgba: Vec<u8>, w: u32, h: u32, at: (f32, f32)) {
         self.lifts += 1;
+        // (a greyscale project: what's pasted or imported comes in as its greys)
+        let mut rgba = rgba;
+        if self.greyscale {
+            greyscale::grey_rgba8(&mut rgba);
+        }
         self.float = Some(Float {
             rgba,
             w,
@@ -1194,6 +1205,9 @@ impl Engine {
     }
 
     fn apply_inner(&mut self, s: &mut State, a: &Action) -> bool {
+        // (a greyscale project: the colours painted with are greys, whatever set them)
+        greyscale::enforce(s);
+        self.greyscale = s.grey.on;
         // (the side panel's tabs floated, docked, folded)
         if let Action::Other(n) = a
             && crate::shell::panel::act(s, n)
@@ -1251,6 +1265,14 @@ impl Engine {
             && n.starts_with("Pixel art: ")
         {
             return pixel_art::apply(self, s, n);
+        }
+        // greyscale's switches, and Start colouring
+        if let Action::Other(n) = a
+            && (n.starts_with("Greyscale: ") || n.starts_with(greyscale::START))
+            && greyscale::apply(self, s, n)
+        {
+            self.greyscale = s.grey.on;
+            return true;
         }
         if let Action::Other(n) = a
             && hose::apply(s, n)
@@ -1398,6 +1420,10 @@ impl Engine {
     /// Returns whether the picture changed.
     pub fn tick(&mut self, s: &mut State, now: std::time::Instant) -> bool {
         let _probe = krayumi_probe::span("engine.tick");
+        // a greyscale project: a colour picked since (the panel, the eyedropper, a palette,
+        // the mixer) is its grey
+        let greyed = greyscale::enforce(s);
+        self.greyscale = s.grey.on;
         // the Brush, the Eraser and Smudge each with its own brush and size
         s.sync_tool_brush();
         // a manga page's panels undone: forgotten
@@ -1561,6 +1587,8 @@ impl Engine {
         krayumi_probe::measure("tick.frames.history.record", || {
             frames::history::record(self, s, false)
         });
+        // (and a colour set during the tick: the interface shows its grey too)
+        let greyed = greyed | greyscale::enforce(s);
         p | f
             | x
             | n
@@ -1574,6 +1602,7 @@ impl Engine {
             | followed
             | checked
             | shaped
+            | greyed
     }
 
     /// When [`Engine::tick`] next has something to do (the shell sleeps until then).
@@ -1663,7 +1692,12 @@ impl Engine {
                 brushes::DEFAULT_BRUSH
             })
         })?;
-        let [r, g, bl, _] = s.colour.map(|c| (c * 255.0).round() as u8);
+        let colour = if s.grey.on {
+            greyscale::grey(s.colour)
+        } else {
+            s.colour
+        };
+        let [r, g, bl, _] = colour.map(|c| (c * 255.0).round() as u8);
         let mut b = brushes::setup(
             &src,
             tools::paint_scale(s),
@@ -1672,6 +1706,16 @@ impl Engine {
             eraser,
         );
         tools::tune_brush(&mut b, s);
+        // a greyscale project: the brush's own hue and saturation changes go (its lightness
+        // changes keep a grey grey)
+        if s.grey.on {
+            use hokusai::BrushSetting as B;
+            for k in [B::ChangeColorH, B::ChangeColorHslS, B::ChangeColorHsvS] {
+                let sv = b.get_mut(k);
+                sv.base_value = 0.0;
+                sv.inputs.clear();
+            }
+        }
         // Smudge pushes the paint on the layer; Clone copies the picture (each the current
         // app's `smudgeSource` / `cloneBrushSource`: the brush's shape and pressure kept)
         use hokusai::BrushSetting as B;
@@ -1758,11 +1802,21 @@ impl Engine {
         } else {
             s.colour
         };
+        // (a greyscale project: the brush's own colour changes stay grey)
+        if s.grey.on {
+            self.stroke_rgb = greyscale::grey(self.stroke_rgb);
+        }
         self.feel = brush::Feel {
             view_zoom: s.view.zoom.max(0.01),
             barrel: s.tooling.twist,
-            mix_to: (brushing && dynamics.mixes())
-                .then(|| [s.colour2[0], s.colour2[1], s.colour2[2]]),
+            mix_to: (brushing && dynamics.mixes()).then(|| {
+                let c = if s.grey.on {
+                    greyscale::grey(s.colour2)
+                } else {
+                    s.colour2
+                };
+                [c[0], c[1], c[2]]
+            }),
             mix_by_pressure: dynamics.pressure_mix,
             mix_by_tilt: dynamics.tilt_mix,
         };

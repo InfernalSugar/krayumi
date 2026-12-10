@@ -225,6 +225,154 @@ pub fn view(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     yy + 2.0 + l.height - y
 }
 
+/// A greyscale project's Colour tab (S14-T19): one value strip, 0–100 % lightness (CIE
+/// L*, so 50 % looks half way), with its number to type, and the value swatches (5 or 9
+/// steps, a value scale). Returns its height.
+pub fn grey_view(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+    use crate::shell::engine::greyscale as gs;
+    let t = f.theme();
+    let lead = f.lay_out(
+        "Greyscale project: you paint in values",
+        &Style::body(13.0, t.ink).weight(700),
+        Some(w),
+    );
+    f.put_text(&lead, x, y);
+    let mut yy = y + lead.height + 8.0;
+    let g = gs::grey(s.colour)[0];
+    let mut l = gs::lightness_of(g);
+    let mut changed = false;
+    let row = Rect::new(x, yy, w, ROW);
+    let fw = 58.0;
+    let fr = Rect::new(
+        row.right() - fw,
+        row.y + (ROW - t.control_height) / 2.0,
+        fw,
+        t.control_height,
+    );
+    let name = "panel/value/lightness";
+    let mut text = std::mem::take(&mut s.panel.values[0]);
+    if !f.has_focus(name) {
+        text = format!("{}", (l * 100.0).round() as i32);
+    }
+    let mut typed_now = false;
+    f.row_in(fr, 0.0, |f| {
+        typed_now = f.text_field(name, &mut text, "0", fw).changed;
+    });
+    if typed_now && let Some(v) = typed(&text, 100.0) {
+        l = v;
+        changed = true;
+    }
+    if f.has_focus(name) && (f.take_key("Return", false) || f.take_key("KP_Enter", false)) {
+        f.unfocus();
+    }
+    s.panel.values[0] = text;
+    let lv = f.lay_out("V", &Style::body(13.0, t.ink).weight(800), None);
+    f.put_text(&lv, row.x, row.y + (ROW - lv.height) / 2.0);
+    let track = Rect::new(
+        row.x + 22.0,
+        row.y + (ROW - 18.0) / 2.0,
+        row.w - 22.0 - fw - 12.0,
+        18.0,
+    );
+    let res = f.interact(id("panel/slider/lightness"), track);
+    if res.held {
+        let p = f.pointer();
+        l = ((p.x - track.x) / track.w).clamp(0.0, 1.0);
+        changed = true;
+    }
+    let at = |u: f32| {
+        let v = gs::grey_at_lightness(u);
+        [v, v, v, 1.0]
+    };
+    let cap = track.h / 2.0;
+    f.put(Quad::rect(track.x, track.y, track.h, track.h, at(0.0)).radius(cap));
+    f.put(Quad::rect(track.right() - track.h, track.y, track.h, track.h, at(1.0)).radius(cap));
+    let (x0, x1) = (track.x + cap, track.right() - cap);
+    let steps = 48;
+    for k in 0..steps {
+        let (u0, u1) = (k as f32 / steps as f32, (k + 1) as f32 / steps as f32);
+        let sx = x0 + u0 * (x1 - x0);
+        f.put(Quad::rect(
+            sx,
+            track.y,
+            (u1 - u0) * (x1 - x0) + 1.0,
+            track.h,
+            at((u0 + u1) / 2.0),
+        ));
+    }
+    f.put(
+        Quad::rect(track.x, track.y, track.w, track.h, [0.0; 4])
+            .radius(cap)
+            .border(1.0, alpha(t.ink, 0.15)),
+    );
+    let kx = track.x + l * track.w;
+    let kd = 22.0;
+    let ky = track.y + (track.h - kd) / 2.0;
+    f.put(
+        Quad::rect(kx - kd / 2.0, ky, kd, kd, at(l))
+            .radius(kd / 2.0)
+            .border(3.0, t.card),
+    );
+    f.put(
+        Quad::rect(kx - kd / 2.0 - 1.0, ky - 1.0, kd + 2.0, kd + 2.0, [0.0; 4])
+            .radius(kd / 2.0 + 1.0)
+            .border(1.0, alpha(t.ink, 0.3)),
+    );
+    if res.hovered {
+        f.tooltip(id("panel/slider/lightness"), "value (lightness)", track);
+    }
+    yy += ROW + 4.0;
+    // the value scale: one swatch a step, the nearest one to the colour ringed
+    let vals = gs::value_steps(s.grey.steps);
+    let n = vals.len();
+    let gap = 6.0;
+    let side = ((w - gap * (n - 1) as f32) / n as f32).min(40.0);
+    let near = vals
+        .iter()
+        .enumerate()
+        .min_by(|a, b| (a.1 - g).abs().total_cmp(&(b.1 - g).abs()))
+        .map_or(0, |(i, _)| i);
+    for (i, v) in vals.iter().enumerate() {
+        let r = Rect::new(x + i as f32 * (side + gap), yy, side, side);
+        let wid = format!("panel/value-step/{i}");
+        let res = f.interact(id(&wid), r);
+        f.describe(
+            &wid,
+            krayumi_ui::a11y::Role::Button,
+            &format!("Value {} of {n}", i + 1),
+        );
+        let ring = if i == near && (v - g).abs() < 0.01 {
+            t.coral
+        } else if res.hovered {
+            t.ink
+        } else {
+            alpha(t.ink, 0.2)
+        };
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, [*v, *v, *v, 1.0])
+                .radius(8.0)
+                .border(if ring == t.coral { 3.0 } else { 1.0 }, ring),
+        );
+        if res.clicked {
+            l = gs::lightness_of(*v);
+            changed = true;
+        }
+    }
+    yy += side + 8.0;
+    if changed {
+        let v = gs::grey_at_lightness(l);
+        let c = [v, v, v, s.colour[3]];
+        if c != s.colour {
+            s.colour = c;
+            s.colour_name = hex_name(c);
+        }
+    }
+    let note = "Any colour you pick paints as its grey. Project settings › Start colouring adds colour over the values.";
+    let nl = f.lay_out(note, &Style::body(12.0, subtle()).weight(600), Some(w));
+    f.put_text(&nl, x, yy);
+    yy + nl.height - y
+}
+
 /// Keeps the colour before this one: when the colour changes and settles (not while the
 /// pointer's held: a drag on a slider is one change), the one it was becomes the previous.
 pub fn track_previous(s: &mut State, held: bool) {

@@ -1918,3 +1918,27 @@ wait 600
 act Transform: commit
 wait 900
 end
+
+demo greyscale
+act Greyscale: on
+tool Brush
+size 26
+say Greyscale project: every colour you pick paints as its grey
+colour #E8492F
+stroke 700 30,60 120,50 200,70 330,55
+colour #4CAF50
+stroke 700 30,110 120,100 200,120 330,105
+colour #1D4ED8
+stroke 700 30,160 120,150 200,170 330,155
+wait 400
+say Start colouring: a Colour layer, and a colour map, over the values
+act Start colouring: warm-cool
+wait 700
+say Paint colour on it: the values stay as they were
+colour #2E86AB
+size 40
+stroke 900 40,190 180,20 330,190
+look grey
+say The Grayscale view looks the same as before
+wait 1400
+end

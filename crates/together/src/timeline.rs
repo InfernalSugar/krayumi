@@ -122,6 +122,9 @@ pub struct Timeline {
     pub motion: BTreeMap<u32, Vec<Value>>,
     /// shading layers' tones: layer → `#rrggbb` (the colour the brush takes on it)
     pub tones: BTreeMap<u32, String>,
+    /// a greyscale project (everyone paints in greys); None: not said (an app that doesn't
+    /// know it leaves this one's as it is)
+    pub greyscale: Option<bool>,
 }
 
 /// A colour as `#rrggbb` in lower case, if it is one.
@@ -479,6 +482,9 @@ pub fn to_shared(
     if !tones.is_empty() {
         out["tones"] = Value::Object(tones);
     }
+    if let Some(g) = tl.greyscale {
+        out["greyscale"] = Value::Bool(g);
+    }
     out
 }
 
@@ -813,5 +819,10 @@ pub fn from_shared(
         colorize,
         motion,
         tones,
+        // (an app that doesn't say leaves this one's)
+        greyscale: s
+            .get("greyscale")
+            .and_then(Value::as_bool)
+            .or(local.greyscale),
     }
 }

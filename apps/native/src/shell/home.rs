@@ -27,15 +27,18 @@ pub struct Template {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
+    /// a greyscale project (a value study: paint the values, then colour them)
+    pub grey: bool,
 }
 
-pub const TEMPLATES: [Template; 6] = [
+pub const TEMPLATES: [Template; 7] = [
     Template {
         name: "HD video",
         note: "1920 × 1080 · 24 fps",
         width: 1920,
         height: 1080,
         fps: 24,
+        grey: false,
     },
     Template {
         name: "4K video",
@@ -43,6 +46,7 @@ pub const TEMPLATES: [Template; 6] = [
         width: 3840,
         height: 2160,
         fps: 24,
+        grey: false,
     },
     Template {
         name: "Square",
@@ -50,6 +54,7 @@ pub const TEMPLATES: [Template; 6] = [
         width: 1080,
         height: 1080,
         fps: 12,
+        grey: false,
     },
     Template {
         name: "Vertical",
@@ -57,6 +62,7 @@ pub const TEMPLATES: [Template; 6] = [
         width: 1080,
         height: 1920,
         fps: 24,
+        grey: false,
     },
     Template {
         name: "Storyboard",
@@ -64,6 +70,7 @@ pub const TEMPLATES: [Template; 6] = [
         width: 1280,
         height: 720,
         fps: 12,
+        grey: false,
     },
     Template {
         name: "Illustration",
@@ -71,26 +78,36 @@ pub const TEMPLATES: [Template; 6] = [
         width: 2480,
         height: 3508,
         fps: 24,
+        grey: false,
+    },
+    Template {
+        name: "Value study",
+        note: "1600 × 1200 · greyscale",
+        width: 1600,
+        height: 1200,
+        fps: 12,
+        grey: true,
     },
 ];
 
 impl Template {
     /// The action that makes it.
     pub fn action(&self) -> Action {
-        new_action(self.width, self.height, self.fps)
+        new_action_in(self.width, self.height, self.fps, false, false, self.grey)
     }
 }
 
 /// The action for a new project `w` × `h` at `fps`.
 pub fn new_action(w: u32, h: u32, fps: u32) -> Action {
-    new_action_in(w, h, fps, false, false)
+    new_action_in(w, h, fps, false, false, false)
 }
 
-/// [`new_action`] with its colours: Display P3, 16 bits a channel.
-pub fn new_action_in(w: u32, h: u32, fps: u32, p3: bool, deep: bool) -> Action {
+/// [`new_action`] with its colours: Display P3, 16 bits a channel, greyscale (S14-T19).
+pub fn new_action_in(w: u32, h: u32, fps: u32, p3: bool, deep: bool, grey: bool) -> Action {
     let p3 = if p3 { " p3" } else { "" };
     let deep = if deep { " 16" } else { "" };
-    Action::File(format!("{}{w}x{h}@{fps}{p3}{deep}", files::NEW_SIZED))
+    let grey = if grey { " grey" } else { "" };
+    Action::File(format!("{}{w}x{h}@{fps}{p3}{deep}{grey}", files::NEW_SIZED))
 }
 
 /// What the start page lists, read off the window's thread.

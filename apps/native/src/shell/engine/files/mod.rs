@@ -156,7 +156,8 @@ pub enum Then {
     New,
     /// width, height, frames a second
     /// width, height, frames a second, and its colours: Display P3, 16 bits a channel
-    NewSized(u32, u32, u32, bool, bool),
+    /// width, height, fps, Display P3, 16 bits, greyscale
+    NewSized(u32, u32, u32, bool, bool, bool),
     Open,
     OpenPath(PathBuf),
     /// a PDF's page, drawn (`Files::pdf_page`), as a new project
@@ -704,7 +705,14 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             first(
                 e,
                 s,
-                Then::NewSized(w, h, fps, flags.contains(&"p3"), flags.contains(&"16")),
+                Then::NewSized(
+                    w,
+                    h,
+                    fps,
+                    flags.contains(&"p3"),
+                    flags.contains(&"16"),
+                    flags.contains(&"grey"),
+                ),
             );
         }
         x if x.starts_with(RECOVER_OPEN_PATH) => {
@@ -1535,9 +1543,11 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
             new(e, s);
             s.home.hide();
         }
-        Then::NewSized(w, h, fps, p3, deep) => {
+        Then::NewSized(w, h, fps, p3, deep, grey) => {
             new_sized(e, s, w, h);
             s.fps = fps;
+            s.grey.on = grey;
+            e.greyscale = grey;
             if p3 {
                 e.painter.set_space(krayumi_export::Space::DisplayP3);
             }
@@ -1778,6 +1788,8 @@ pub fn new_sized(e: &mut Engine, s: &mut State, w: u32, h: u32) {
     s.cuts = Default::default();
     (s.palette_name, s.palette) = default_palette();
     s.notes.clear();
+    s.grey = Default::default();
+    e.greyscale = false;
     super::frames::derive(s);
     super::frames::tick(e, s, Instant::now());
     e.painter.clear_history();

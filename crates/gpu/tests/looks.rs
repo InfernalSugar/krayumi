@@ -41,7 +41,8 @@ fn picture() -> Vec<u8> {
 }
 
 fn luma(c: [u8; 3]) -> f32 {
-    0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32
+    // (the blend modes' lightness, as the Color blend keeps it)
+    0.3 * c[0] as f32 + 0.59 * c[1] as f32 + 0.11 * c[2] as f32
 }
 
 struct Shot(Vec<u8>, u32);
@@ -101,7 +102,7 @@ fn the_canvas_looks_grey_notan_and_squinted() {
         "see-through shows paper",
     );
 
-    // grey: equal channels, CSS grayscale's lightness (on the stored values)
+    // grey: equal channels, the blend modes' lightness (on the stored values)
     let grey = shot(&gpu, &mut r, &mut canvas, plain().look(1, false));
     for (x, c) in [(40, CORAL), (164, BLUE)] {
         let v = luma(c).round() as u8;

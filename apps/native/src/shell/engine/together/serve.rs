@@ -66,6 +66,7 @@ pub fn sheet_sig(e: &Engine, s: &State) -> u64 {
     // (a layer's stage is the timeline's too, and its colorize masks)
     s.stages.hash(&mut h);
     s.tones.hash(&mut h);
+    s.grey.on.hash(&mut h);
     for (k, c) in &s.colorize {
         (k, c.lines, c.flats, c.gap.to_bits()).hash(&mut h);
     }
@@ -253,6 +254,8 @@ fn timeline_built(e: &Engine, s: &State) -> Timeline {
             }
         }
     }
+    // a greyscale project (everyone paints in greys)
+    tl.greyscale = Some(s.grey.on);
     // keyframes, as this app has them
     tl.motion = s
         .motion
@@ -656,6 +659,11 @@ fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
         .filter(|(_, st)| ppstudio::STAGES.contains(&st.as_str()))
         .map(|(l, st)| (*l, st.clone()))
         .collect();
+    // a greyscale project, as the session has it
+    if let Some(g) = tl.greyscale {
+        s.grey.on = g;
+        e.greyscale = g;
+    }
     // and its tones
     s.tones = tl
         .tones

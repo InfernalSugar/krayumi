@@ -818,6 +818,36 @@ fn shares_layer_tones_by_shared_layer_keeping_unshared_layers_own() {
 }
 
 #[test]
+fn shares_a_greyscale_project_an_app_that_says_nothing_leaves_mine() {
+    let mut local = new_timeline(&[(1, 0)]);
+    // not said: not sent (as an app without it sends)
+    let bare = to_shared(&local, &|_| Some("m:1".into()), &mut |_| String::new());
+    assert!(bare.get("greyscale").is_none());
+    local.greyscale = Some(true);
+    let out = to_shared(&local, &|_| Some("m:1".into()), &mut |_| String::new());
+    assert_eq!(out["greyscale"], json!(true));
+    let back = |g: Option<Value>, local: &Timeline| {
+        let mut o = out.clone();
+        match g {
+            Some(v) => o["greyscale"] = v,
+            None => {
+                o.as_object_mut().unwrap().remove("greyscale");
+            }
+        }
+        from_shared(&o, &|_| Some(1), &mut |_| 0, local, &|_| true).greyscale
+    };
+    // theirs when they say; turned off by them, off here too
+    assert_eq!(back(Some(json!(false)), &local), Some(false));
+    assert_eq!(
+        back(Some(json!(true)), &new_timeline(&[(1, 0)])),
+        Some(true)
+    );
+    // not a yes or no, or not said: mine
+    assert_eq!(back(Some(json!("grey")), &local), Some(true));
+    assert_eq!(back(None, &local), Some(true));
+}
+
+#[test]
 fn shares_character_palettes_an_app_that_sends_none_leaves_mine() {
     let mut local = new_timeline(&[(1, 0)]);
     local.palettes = vec![Palette {

@@ -818,6 +818,10 @@ pub fn drop_at(e: &mut Engine, s: &mut State, colour: [f32; 4], at: (f32, f32)) 
     }
     let was = s.colour;
     s.colour = colour;
+    // (a greyscale project: a colour dropped fills with its grey)
+    if s.grey.on {
+        s.colour = super::super::greyscale::grey(colour);
+    }
     let (x, y) = (at.0 as usize, at.1 as usize);
     let mask = e.painter.selection_mask();
     let done = if !mask.is_empty() && mask[y * w as usize + x] >= 128 {

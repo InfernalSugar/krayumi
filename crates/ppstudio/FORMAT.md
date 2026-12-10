@@ -284,6 +284,14 @@ exported files (a PNG's `pHYs`, a PSD's resolution).
   notes over the one canvas: the drawing is the same for every reader, and a reader
   that doesn't know them ignores them.
 
+## Greyscale projects
+
+- `extra.greyscale` (optional, added within version 1): `{ "on", "steps" }`. `on`: a
+  greyscale project, where the app paints only in greys (every colour coming in is made its
+  grey by luminance, so its CIE L* is kept); `steps`: its value swatches, 5 or 9. The
+  pixels are ordinary RGBA tiles, so a reader that doesn't know it opens the picture as it
+  is. Draw together shares it as the timeline's `greyscale` (true or false).
+
 ## 3D models
 
 - `models` (optional): 3D models painted on, `[{ "name", "file" }]`, at most 8; each is
