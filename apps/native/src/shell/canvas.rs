@@ -103,7 +103,9 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
     if let Some(mv) = s.moving
         && mv.shape != crate::shell::view::MoveShape::Plain
     {
-        for (rect, h, src) in v.moving_pieces(inner, r, &mv) {
+        for (rect, h, src) in
+            v.moving_pieces(inner, r, &mv, s.tooling.warp.as_ref().map(|w| &w.grid))
+        {
             f.put(
                 Quad::second_projective(rect, h, src, [mv.w as f32, mv.h as f32], sharp(s, v.zoom))
                     .look(look, squint)
@@ -432,8 +434,19 @@ fn pill(s: &State) -> (String, String, &'static str) {
         }
         Tool::Transform => {
             use crate::shell::view::MoveShape;
+            if let Some(w) = &t.warp {
+                use crate::shell::engine::tools::warps::WarpKind;
+                let how = match &w.kind {
+                    WarpKind::Mesh(_) => "Drag a point or its handles · Enter keeps it",
+                    WarpKind::Puppet(_) => "Click to pin · drag a pin · Alt+drag turns it",
+                    WarpKind::Perspective(_, true) => "Drag the planes' corners onto the picture",
+                    WarpKind::Perspective(..) => "Pull the corners to a new perspective",
+                };
+                return (w.name().into(), how.into(), "Transform settings");
+            }
             let how = match t.transform.map(|b| b.shape) {
                 Some(MoveShape::Distort(_)) => "Distort: drag a corner",
+                Some(MoveShape::Grid(_)) => "Warp",
                 Some(MoveShape::Warp(_)) => "Warp: drag the grid's points",
                 Some(MoveShape::Plain) => "Move, scale, turn · Ctrl+drag a corner: distort",
                 None => "Nothing to move",

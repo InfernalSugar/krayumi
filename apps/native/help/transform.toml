@@ -285,7 +285,7 @@ where = [
   "tool:Transform",
 ]
 about = [
-  "Ctrl+click layers in the Layer tab to pick two or more, or click a group's name, then use Transform: every one of them moves, scales and turns together, and Done keeps them all as one undo step. Distort works on them too; Warp is for one layer at a time.",
+  "Ctrl+click layers in the Layer tab to pick two or more, or click a group's name, then use Transform: every one of them moves, scales and turns together, and Done keeps them all as one undo step. Distort, the mesh warp, the puppet warp and the perspective warp work on them too; the 4×4 Warp is for one layer at a time.",
   "While you drag the box, its edges and middle are pulled onto the canvas's edges and middle and onto the other layers' edges, and turning it is pulled to every 15°. Hold Shift to drag freely.",
   "Transform's settings (the gear on the tool's pill) have the box's Width, Height and Angle to type, Fit to canvas (as big as fits, upright, in the middle) and Sharp edges, which keeps every pixel crisp instead of smoothing them: for pixel art and hard-edged shapes.",
 ]
@@ -320,4 +320,144 @@ keywords = [
   "rotate",
   "scale",
   "fit to canvas",
+]
+
+[[feature]]
+id = "transform.mesh-warp"
+title = "Mesh warp"
+area = "transform"
+summary = "Bend the layer (or the picked layers) on a grid you choose, from 2×2 to 10×10, dragging its points and the Bézier handles on each point to curve the edges between them."
+where = [
+  "tool:Transform",
+]
+demo = "mesh-warp"
+about = [
+  "The mesh warp lays a grid over what Transform lifts: the layer, the selection, or every picked layer. Drag any point and the picture bends smoothly round it, like printed cloth. Click a point to show its four handles: dragging a handle curves the grid's edges leaving that point, so straight lines in the picture can become gentle arcs.",
+  "Choose how fine the grid is in Transform's settings (Columns and Rows, 2 to 10 each). A coarse grid makes big, smooth bends; a fine one lets you nudge small parts. Changing the size keeps the bend you've made so far.",
+  "It shows live as you drag, and Done keeps it as one undo step.",
+]
+how = [
+  "Pick Transform (V), open its settings (the gear on the tool's pill) and press Mesh warp.",
+  "Set the grid's Columns and Rows.",
+  "Drag the points; click a point and drag its handles to curve its edges.",
+  "Press Done (or Enter) to keep it; Reset starts the grid again; Cancel (Escape) puts everything back.",
+]
+uses = [
+  "Wrapping a pattern or a label round a curved surface.",
+  "Fixing proportions: widening a jaw, bending a sleeve.",
+  "Bending a drawn prop to fit a hand.",
+]
+notes = [
+  "Pixels are stretched, so pulling a small area very far softens it. Strokes kept as lines are turned into plain pixels by a warp.",
+]
+tips = [
+  "Start with a coarse grid for the big shape, then raise Columns and Rows for the details.",
+]
+practice = "Open Transform's settings, press Mesh warp, and drag the grid's middle point."
+related = [
+  "tool.transform",
+  "transform.puppet-warp",
+  "transform.perspective-warp",
+]
+keywords = [
+  "mesh",
+  "custom warp",
+  "bend",
+  "envelope",
+  "grid",
+]
+
+[[feature]]
+id = "transform.puppet-warp"
+title = "Puppet warp"
+area = "transform"
+summary = "Put pins on the picture and drag one: the rest bends as rigidly as it can, like a paper puppet. Turn a pin to rotate the part round it, and give pins a depth to choose what goes in front where the picture folds over itself."
+where = [
+  "tool:Transform",
+]
+demo = "puppet-warp"
+about = [
+  "The puppet warp covers what Transform lifts with a mesh of small triangles. Click to put pins where the picture should bend: on joints, say a shoulder, an elbow and a wrist. Drag a pin and the mesh follows, keeping its shape as rigid as it can (as-rigid-as-possible deformation), so an arm swings at the elbow instead of stretching like rubber.",
+  "Pins you don't drag hold their place. One pin alone moves the whole picture; two or more bend it between them. Alt+drag a pin to turn the paint round it, or set Turn in the settings. Where a bend makes the picture overlap itself, Depth (Front and Back) decides which part is drawn on top.",
+  "It shows live, and Done keeps it as one undo step, for every picked layer at once.",
+]
+how = [
+  "Pick Transform (V), open its settings and press Puppet warp.",
+  "Click to add pins at the joints.",
+  "Drag a pin to bend the picture; Alt+drag a pin to turn it.",
+  "Click a pin to change its Turn and Depth in the settings, or Remove pin.",
+  "Press Done (or Enter) to keep it; Cancel (Escape) puts everything back.",
+]
+uses = [
+  "Changing a pose without redrawing: an arm, a tail, a strand of hair.",
+  "Bending a whole character drawn on several layers (pick them first).",
+  "Animating small moves between keys.",
+]
+notes = [
+  "Pins go on the mesh's nearest point, so very close pins act as one.",
+  "Strokes kept as lines become plain pixels once warped.",
+]
+tips = [
+  "Pin the parts that must stay put (a body) before dragging a limb.",
+  "Give the arm that should pass in front a higher depth than the body's pins.",
+]
+practice = "Open Transform's settings, press Puppet warp, add three pins and drag one."
+related = [
+  "tool.transform",
+  "transform.mesh-warp",
+  "transform.several",
+]
+keywords = [
+  "puppet",
+  "pins",
+  "pose",
+  "bend",
+  "rigid",
+  "arap",
+  "cage",
+]
+
+[[feature]]
+id = "transform.perspective-warp"
+title = "Perspective warp"
+area = "transform"
+summary = "Lay one or two planes over the picture's surfaces, like the two walls of a building, then pull their corners to give the picture a new perspective."
+where = [
+  "tool:Transform",
+]
+demo = "perspective-warp"
+about = [
+  "The perspective warp works in two stages. First, lay out: drag the planes' corners onto flat surfaces in your picture, such as the two walls of a building or a box's top and side. Two planes start side by side sharing an edge; their shared corners move together. Choose One plane for a single surface.",
+  "Then pull: drag the corners to where the surfaces should be. Each plane's part of the picture follows its own perspective, and the planes stay joined along their shared edge, so you can turn a building to be seen from more to one side.",
+  "It shows live, and Done keeps it as one undo step.",
+]
+how = [
+  "Pick Transform (V), open its settings and press Perspective warp.",
+  "Lay out planes: drag their corners onto the surfaces (choose One plane or Two planes).",
+  "Press Pull, then drag the corners to the new perspective.",
+  "Press Done (or Enter) to keep it; Reset starts again; Cancel (Escape) puts it back.",
+]
+uses = [
+  "Changing the angle a building or a room is seen from.",
+  "Fitting a photo or a texture into a scene's perspective.",
+]
+notes = [
+  "A corner can't be pulled so far that a plane folds over itself.",
+  "Parts of the picture outside the planes follow the nearest plane.",
+]
+tips = [
+  "Line the planes up with the picture's own edges for the most natural result.",
+]
+practice = "Open Transform's settings, press Perspective warp, press Pull and drag a corner."
+related = [
+  "tool.transform",
+  "transform.mesh-warp",
+  "guides",
+]
+keywords = [
+  "perspective",
+  "planes",
+  "architecture",
+  "vanishing",
+  "warp",
 ]

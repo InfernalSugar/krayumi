@@ -258,6 +258,9 @@ pub enum MoveShape {
     Distort([(f32, f32); 4]),
     /// a 4×4 grid of points (row by row, document pixels) bending the box smoothly
     Warp([(f32, f32); 16]),
+    /// a mesh, puppet or perspective warp: its fine grid (`ToolsUi::warp`), changed each
+    /// time this number does
+    Grid(u32),
 }
 
 impl View {
@@ -269,6 +272,7 @@ impl View {
         card: Rect,
         clip: Rect,
         mv: &Moving,
+        grid: Option<&brush::warp::Grid>,
     ) -> Vec<([f32; 4], H, [f32; 4])> {
         use crate::shell::engine::tools::geom as g;
         let (w, h) = (mv.w as f32, mv.h as f32);
@@ -281,6 +285,30 @@ impl View {
                 &g::mesh_nodes(&ctrl, g::WARP_N),
                 g::WARP_N,
             ),
+            // (the grid's cells are in document pixels: the moving pixels' own from where
+            // they were lifted; drawn back to front, the one in front last)
+            MoveShape::Grid(_) => {
+                let Some(gr) = grid else {
+                    return Vec::new();
+                };
+                let mut order = gr.cells_in_order();
+                order.reverse();
+                order
+                    .into_iter()
+                    .map(|i| {
+                        let (r, q) = gr.cell(i);
+                        (
+                            [
+                                r[0] - mv.at.0,
+                                r[1] - mv.at.1,
+                                r[2] - mv.at.0,
+                                r[3] - mv.at.1,
+                            ],
+                            q,
+                        )
+                    })
+                    .collect()
+            }
         };
         let [a, b, c, d, tx, ty] = self.inverse_affine(card, 1.0);
         // frame → document, and back
@@ -499,7 +527,7 @@ mod tests {
             ..plain
         };
         let map = v.moving_affine(card, 1.0, &plain).unwrap();
-        let pieces = v.moving_pieces(card, card, &distorted);
+        let pieces = v.moving_pieces(card, card, &distorted, None);
         assert_eq!(pieces.len(), 1);
         let (rect, h, src) = pieces[0];
         assert_eq!(src, [0.0, 0.0, 200.0, 100.0]);
@@ -528,7 +556,7 @@ mod tests {
             shape: MoveShape::Warp(grid),
             ..plain
         };
-        assert_eq!(v.moving_pieces(card, card, &warped).len(), 144);
+        assert_eq!(v.moving_pieces(card, card, &warped, None).len(), 144);
     }
 }
 

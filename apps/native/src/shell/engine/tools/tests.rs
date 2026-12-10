@@ -4681,3 +4681,152 @@ fn a_gradient_of_its_own_in_a_diamond() {
     assert!(e.painter.undo());
     assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), before);
 }
+
+/// S19-T01: the puppet, mesh and perspective warps bend the paint, each kept as one undo
+/// step (undo puts it back exactly).
+#[test]
+fn the_three_warps_bend_the_paint_in_one_step() {
+    use super::warps::{self, WarpKind};
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Brush;
+    s.set_brush_px(14.0);
+    drag(&mut e, &mut s, (100.0, 150.0), (300.0, 150.0));
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Transform;
+    let before = e.painter.layer_rgba(e.painter.active_layer());
+    let steps = e.painter.history_steps().0.len();
+    let kept = |e: &mut Engine, s: &mut State| {
+        other(e, s, "Transform: commit");
+        assert!(s.tooling.warp.is_none() && s.tooling.transform.is_none());
+        assert_eq!(e.painter.history_steps().0.len(), steps + 1, "one step");
+        let now = e.painter.layer_rgba(e.painter.active_layer());
+        assert!(e.painter.undo());
+        assert_eq!(
+            e.painter.layer_rgba(e.painter.active_layer()),
+            before,
+            "undo: back"
+        );
+        now
+    };
+    let ink_at = |l: &[u8], x: u32, y: u32| l[((y * 400 + x) * 4 + 3) as usize] > 100;
+    // the puppet: a pin at each end, the right one lifted 60 px
+    other(&mut e, &mut s, warps::PUPPET);
+    let r = s.tooling.transform.expect("lifted").rect;
+    let cy = (r[1] + r[3]) / 2.0;
+    click(&mut e, &mut s, (r[0] + 4.0, cy));
+    click(&mut e, &mut s, (r[2] - 4.0, cy));
+    let Some(WarpKind::Puppet(p)) = s.tooling.warp.as_ref().map(|w| &w.kind) else {
+        panic!("a puppet");
+    };
+    assert_eq!(p.pins.len(), 2);
+    drag(&mut e, &mut s, (r[2] - 4.0, cy), (r[2] - 4.0, cy - 60.0));
+    let l = kept(&mut e, &mut s);
+    let ink_box = |l: &[u8]| {
+        let mut b = [u32::MAX, u32::MAX, 0, 0];
+        for y in 0..300u32 {
+            for x in 0..400u32 {
+                if ink_at(l, x, y) {
+                    b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+                }
+            }
+        }
+        b
+    };
+    let was = ink_box(&before);
+    let now = ink_box(&l);
+    assert!(
+        (now[1] as f32) < was[1] as f32 - 30.0,
+        "the right end went up: {was:?} {now:?}"
+    );
+    assert!(
+        now[0].abs_diff(was[0]) <= 4,
+        "the pinned left side stayed: {was:?} {now:?}"
+    );
+
+    // the mesh: its middle point pulled down 40 px
+    other(&mut e, &mut s, warps::MESH);
+    let Some(WarpKind::Mesh(m)) = s.tooling.warp.as_ref().map(|w| w.kind.clone()) else {
+        panic!("a mesh");
+    };
+    assert_eq!((m.cols, m.rows), (4, 4));
+    let mid = m.points[2 * 5 + 2];
+    drag(&mut e, &mut s, mid, (mid.0, mid.1 + 40.0));
+    let l = kept(&mut e, &mut s);
+    let now = ink_box(&l);
+    assert!(
+        now[3] > was[3] + 10,
+        "the middle went down: {was:?} {now:?}"
+    );
+    assert!(now[0].abs_diff(was[0]) <= 4, "its left side stayed");
+    // the perspective warp: pulled (not laid out), the right plane's top right corner up
+    other(&mut e, &mut s, warps::PERSPECTIVE);
+    if let Some(w) = s.tooling.warp.as_mut()
+        && let WarpKind::Perspective(_, laying) = &mut w.kind
+    {
+        *laying = false;
+    }
+    other(&mut e, &mut s, warps::CHANGED);
+    let corner = (r[2], r[1]);
+    drag(&mut e, &mut s, corner, (corner.0, corner.1 - 50.0));
+    let Some(WarpKind::Perspective(p, _)) = s.tooling.warp.as_ref().map(|w| &w.kind) else {
+        panic!("perspective");
+    };
+    assert_eq!(p.moved[1][1], (r[2], r[1] - 50.0));
+    let l = kept(&mut e, &mut s);
+    assert_ne!(l, before, "the right half leans");
+    // Cancel puts it back with nothing kept
+    other(&mut e, &mut s, warps::MESH);
+    let mid = match s.tooling.warp.as_ref().map(|w| &w.kind) {
+        Some(WarpKind::Mesh(m)) => m.points[12],
+        _ => panic!(),
+    };
+    drag(&mut e, &mut s, mid, (mid.0, mid.1 + 40.0));
+    other(&mut e, &mut s, "Escape");
+    assert!(s.tooling.warp.is_none());
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), before);
+    assert_eq!(e.painter.history_steps().0.len(), steps);
+}
+
+/// S19-T01: picked layers bend together through one puppet, one undo step for all.
+#[test]
+fn picked_layers_bend_together_in_a_puppet_warp() {
+    use super::warps;
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    let mut ids = Vec::new();
+    for (k, y) in [130.0f32, 170.0].into_iter().enumerate() {
+        if k > 0 {
+            e.apply(&mut s, &Action::NewLayer);
+            e.tick(&mut s, std::time::Instant::now());
+        }
+        s.tool = Tool::Brush;
+        drag(&mut e, &mut s, (100.0, y), (300.0, y));
+        e.tick(&mut s, std::time::Instant::now());
+        ids.push(e.painter.active_layer());
+    }
+    s.panel.layer_picks = ids.clone();
+    s.tool = Tool::Transform;
+    let before: Vec<Vec<u8>> = ids.iter().map(|&i| e.painter.layer_rgba(i)).collect();
+    let steps = e.painter.history_steps().0.len();
+    other(&mut e, &mut s, warps::PUPPET);
+    assert_eq!(e.painter.transform_layer_count(), 2, "both lifted");
+    let r = s.tooling.transform.unwrap().rect;
+    click(&mut e, &mut s, (r[0] + 4.0, 150.0));
+    click(&mut e, &mut s, (r[2] - 4.0, 150.0));
+    drag(&mut e, &mut s, (r[2] - 4.0, 150.0), (r[2] - 4.0, 90.0));
+    other(&mut e, &mut s, "Transform: commit");
+    assert_eq!(
+        e.painter.history_steps().0.len(),
+        steps + 1,
+        "one step for both"
+    );
+    for (k, &i) in ids.iter().enumerate() {
+        assert_ne!(e.painter.layer_rgba(i), before[k], "layer {k} bent");
+    }
+    assert!(e.painter.undo());
+    for (k, &i) in ids.iter().enumerate() {
+        assert_eq!(e.painter.layer_rgba(i), before[k], "layer {k} back");
+    }
+}

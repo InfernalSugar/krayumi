@@ -3398,3 +3398,49 @@ fn the_gradient_editor_adds_and_takes_stops() {
     sh.click((c.x + c.w / 2.0, c.y + c.h / 2.0));
     assert_eq!(stops(&sh), 3, "put back");
 }
+
+/// S19-T01: a puppet warp through the whole shell: the lifted pixels are drawn by the GPU in
+/// the warp's pieces while pins are dragged (a picture of it with PP_SAVE), and Done keeps it.
+#[test]
+fn a_puppet_warp_shows_live_on_the_gpu() {
+    use crate::shell::engine::tools::warps;
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.tool = Tool::Brush;
+    sh.s.set_brush_px(30.0);
+    sh.canvas_drag(&[
+        (300.0, 500.0),
+        (700.0, 500.0),
+        (1100.0, 500.0),
+        (1500.0, 500.0),
+    ]);
+    sh.s.tool = Tool::Transform;
+    sh.e.apply(&mut sh.s, &Action::Other(warps::PUPPET.into()));
+    sh.pass();
+    let r = sh.s.tooling.transform.expect("lifted").rect;
+    let cy = (r[1] + r[3]) / 2.0;
+    for x in [r[0] + 20.0, (r[0] + r[2]) / 2.0, r[2] - 20.0] {
+        sh.canvas_drag(&[(x, cy), (x, cy)]);
+    }
+    sh.canvas_drag(&[
+        (r[2] - 20.0, cy),
+        (r[2] - 20.0, cy - 150.0),
+        (r[2] - 20.0, cy - 300.0),
+    ]);
+    sh.pass();
+    let mv = sh.s.moving.expect("moving on the GPU");
+    assert!(matches!(mv.shape, crate::shell::view::MoveShape::Grid(_)));
+    let pieces = sh.s.view.moving_pieces(
+        sh.canvas,
+        sh.canvas,
+        &mv,
+        sh.s.tooling.warp.as_ref().map(|w| &w.grid),
+    );
+    assert!(pieces.len() >= 32, "drawn in pieces: {}", pieces.len());
+    sh.save("puppet-warp");
+    sh.e.apply(&mut sh.s, &Action::Other("Transform: commit".into()));
+    sh.pass();
+    assert!(sh.s.tooling.warp.is_none() && sh.s.moving.is_none());
+    sh.save("puppet-warp-kept");
+}

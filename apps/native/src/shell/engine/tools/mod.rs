@@ -20,6 +20,7 @@ pub mod lines_tool;
 pub mod overlay;
 pub mod pen;
 pub mod text;
+pub mod warps;
 
 use crate::shell::view::MoveShape;
 use brush::{Symmetry, SymmetryMode};
@@ -209,6 +210,8 @@ pub struct ToolsUi {
     pub xf_down: Option<XfBox>,
     /// Transform's pixels kept sharp (the nearest, no smoothing) rather than smooth
     pub xf_nearest: bool,
+    /// a mesh, puppet or perspective warp being made (`warps`)
+    pub warp: Option<warps::WarpEdit>,
     /// Transform's typed width, height and angle (as typed)
     pub xf_typed: [String; 3],
     /// what a transform's box snaps to besides the canvas: the other layers' boxes
@@ -428,6 +431,7 @@ impl Default for ToolsUi {
             xf_next: Vec::new(),
             xf_down: None,
             xf_nearest: false,
+            warp: None,
             xf_typed: Default::default(),
             snap_boxes: Vec::new(),
             shape: None,
@@ -998,6 +1002,8 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                 lasso_done(e, s, &pts, op);
             }
         }
+        // a warp being made: its points, handles, pins or planes
+        (Tool::Transform, _) if s.tooling.warp.is_some() => warps::pointer(e, s, phase, at),
         (Tool::Transform, Phase::Down) => {
             if !xf_begin(e, s) {
                 return;
@@ -1026,6 +1032,8 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                     })
                     .filter(|&k| near(g[k]))
                     .map_or(Grab::Whole, Grab::Point),
+                // (a warp's own points: `warps::pointer`)
+                MoveShape::Grid(_) => Grab::Whole,
             };
             e.tools.drag = Drag::Xf {
                 grab,
@@ -1315,6 +1323,10 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
 /// The transform's box changed from `before` (if it did, and it's still up): one step
 /// its own Undo takes back.
 fn xf_changed(s: &mut State, before: XfBox) {
+    // (a warp's changes aren't the box's own steps: Cancel puts the whole warp back)
+    if s.tooling.warp.is_some() {
+        return;
+    }
     if s.tooling.transform.is_some_and(|b| b != before) {
         s.tooling.xf_past.push(before);
         s.tooling.xf_next.clear();
@@ -1809,6 +1821,8 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             };
             let turn = |c: (f32, f32), p: (f32, f32)| (c.0 - (p.1 - c.1), c.1 + (p.0 - c.0));
             match b.shape {
+                // (a warp under way isn't turned: Done first)
+                MoveShape::Grid(_) => {}
                 MoveShape::Plain => {
                     let c = b.point(0, 0);
                     let m = geom::compose(
@@ -1890,6 +1904,17 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             }
         }
         XF_SHARP => s.tooling.xf_nearest = !s.tooling.xf_nearest,
+        warps::MESH
+        | warps::PUPPET
+        | warps::PERSPECTIVE
+        | warps::CHANGED
+        | warps::REMOVE_PIN
+        | warps::PULL
+        | warps::LAY_OUT => {
+            warps::apply(e, s, name);
+        }
+        // (a warp: back to its start)
+        "Transform: reset" if s.tooling.warp.is_some() => warps::reset(e, s),
         "Transform: reset" => {
             if s.tooling.transform.is_some() {
                 xf_set(e, s, geom::IDENTITY);
@@ -1898,6 +1923,10 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         }
         // its corners on their own, or a 4×4 grid bending it (each from how it's placed now)
         "Transform: distort" | "Transform: warp" => {
+            // (a mesh, puppet or perspective warp under way: kept first)
+            if s.tooling.warp.is_some() {
+                xf_commit(e, s);
+            }
             if !xf_begin(e, s) {
                 return true;
             }
@@ -1905,7 +1934,7 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 return true;
             };
             let corners = match b.shape {
-                MoveShape::Plain => b.corners(),
+                MoveShape::Plain | MoveShape::Grid(_) => b.corners(),
                 MoveShape::Distort(q) => q,
                 MoveShape::Warp(g) => [g[0], g[3], g[15], g[12]],
             };
@@ -2740,7 +2769,7 @@ fn put_float_shaped(e: &mut Engine, f: &super::Float, shape: MoveShape) -> bool 
     let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
     let (fw, fh) = (f.w as f32, f.h as f32);
     let cells = match shape {
-        MoveShape::Plain => return put_float(e, f),
+        MoveShape::Plain | MoveShape::Grid(_) => return put_float(e, f),
         MoveShape::Distort(q) => vec![([0.0, 0.0, fw, fh], q)],
         MoveShape::Warp(g) => geom::warp_cells(
             [0.0, 0.0, fw, fh],
@@ -3196,6 +3225,10 @@ fn xf_set(e: &mut Engine, s: &mut State, m: Affine) {
 
 /// Keeps the transform (one undo step); the selection follows the pixels.
 fn xf_commit(e: &mut Engine, s: &mut State) {
+    if s.tooling.warp.is_some() {
+        warps::commit(e, s);
+        return;
+    }
     let Some(b) = s.tooling.transform.take() else {
         return;
     };
@@ -3258,7 +3291,7 @@ fn xf_commit_shaped(e: &mut Engine, s: &mut State, b: XfBox) {
             e.painter
                 .transform_preview_mesh(&nodes, geom::WARP_N, geom::WARP_N)
         }
-        MoveShape::Plain => false,
+        MoveShape::Plain | MoveShape::Grid(_) => false,
     };
     if ok {
         e.painter.transform_commit();
@@ -3270,6 +3303,7 @@ fn xf_commit_shaped(e: &mut Engine, s: &mut State, b: XfBox) {
 }
 
 fn xf_cancel(e: &mut Engine, s: &mut State) {
+    s.tooling.warp = None;
     if s.tooling.transform.take().is_none() {
         return;
     }

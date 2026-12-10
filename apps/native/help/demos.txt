@@ -1667,3 +1667,65 @@ colour #F2C9A8
 click 85,70
 wait 900
 end
+
+demo mesh-warp
+canvas 360 220
+tool Brush
+colour #3D6BFF
+size 10
+line 300 60,60 300,60
+line 300 60,110 300,110
+line 300 60,160 300,160
+line 300 60,60 60,160
+line 300 180,60 180,160
+line 300 300,60 300,160
+wait 200
+say A grid over it: drag a point and it bends round it
+tool Transform
+act Transform: mesh warp
+line 800 180,110 190,122
+wait 600
+act Transform: commit
+wait 900
+end
+
+demo puppet-warp
+canvas 360 220
+tool Brush
+colour #E8492F
+size 18
+stroke 800 60,150 180,150 300,150
+wait 200
+say Pins hold it; drag one and the rest bends between them
+tool Transform
+act Transform: puppet warp
+click 70,150
+click 180,150
+line 900 290,150 290,70
+wait 600
+act Transform: commit
+wait 900
+end
+
+demo perspective-warp
+canvas 360 220
+tool Brush
+colour #16161A
+size 6
+line 300 80,50 280,50
+line 300 280,50 280,170
+line 300 280,170 80,170
+line 300 80,170 80,50
+line 300 180,50 180,170
+line 300 80,110 280,110
+wait 200
+say Two planes laid over it, then pulled to a new perspective
+tool Transform
+act Transform: perspective warp
+act Warp: pull
+line 800 283,47 283,90
+line 800 283,173 283,140
+wait 600
+act Transform: commit
+wait 900
+end

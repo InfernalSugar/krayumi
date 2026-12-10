@@ -590,6 +590,12 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
                         pen.handle(to(p), false);
                     }
                 }
+                // a mesh, puppet or perspective warp: its own points (`warp_marks`)
+                MoveShape::Grid(_) => {
+                    if let Some(w) = &s.tooling.warp {
+                        warp_marks(&mut pen, &to, w, z);
+                    }
+                }
                 MoveShape::Plain => {}
             }
         } else if let Some(b) = s.tooling.transform {
@@ -2664,6 +2670,11 @@ fn transform_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     f.popup_fit(SETTINGS, x, y, w, 690.0, 22.0, 16.0, 1.0, |f| {
         f.heading("Transform");
         let push = |s: &mut State, a: &str| s.actions.push(Action::Other(a.into()));
+        // a warp being made: its own settings
+        if s.tooling.warp.is_some() {
+            warp_settings(f, s);
+            return;
+        }
         // its size and angle, typed (several layers picked: they all go)
         if let Some(b) = s.tooling.transform {
             let t = f.theme();
@@ -2733,28 +2744,70 @@ fn transform_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         {
             push(s, super::XF_FIT);
         }
+        // the warps that bend it on a grid of their own (one row: the card is full)
+        // distort and the 4×4 warp, then the warps with grids of their own (in rows of
+        // small buttons: the card is full)
+        let row = f.alloc(0.0, 34.0);
+        let half = (row.w - 6.0) / 2.0;
+        for (k, (name, label, act, on)) in [
+            (
+                "distort",
+                "Distort",
+                "Transform: distort",
+                matches!(shape, Some(MoveShape::Distort(_))),
+            ),
+            (
+                "warp",
+                "Warp (4×4)",
+                "Transform: warp",
+                matches!(shape, Some(MoveShape::Warp(_))),
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let pr = Rect::new(row.x + k as f32 * (half + 6.0), row.y, half, row.h);
+            let kind = if on { Kind::Primary } else { Kind::Secondary };
+            if crate::shell::kit::pill(
+                f,
+                &format!("canvas/settings/xf-{name}"),
+                pr,
+                label,
+                kind,
+                true,
+            ) {
+                push(s, act);
+            }
+        }
+        let row = f.alloc(0.0, 34.0);
+        let bw = (row.w - 12.0) / 3.0;
+        for (k, (name, label, act)) in [
+            ("mesh", "Mesh", super::warps::MESH),
+            ("puppet", "Puppet", super::warps::PUPPET),
+            ("perspective", "Perspective", super::warps::PERSPECTIVE),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let pr = Rect::new(row.x + k as f32 * (bw + 6.0), row.y, bw, row.h);
+            let wid = format!("canvas/settings/xf-{name}");
+            if crate::shell::kit::pill(f, &wid, pr, label, Kind::Secondary, true) {
+                push(s, act);
+            }
+            f.tooltip(
+                krayumi_ui::ui::id(&wid),
+                match name {
+                    "mesh" => "Mesh warp: a grid you choose, with handles",
+                    "puppet" => "Puppet warp: pins that bend it",
+                    _ => "Perspective warp: planes pulled to a new perspective",
+                },
+                pr,
+            );
+        }
         for (name, label, kind) in [
             ("turn", "Turn 90°", Kind::Secondary),
             ("flip-h", "Flip horizontally", Kind::Secondary),
             ("flip-v", "Flip vertically", Kind::Secondary),
-            (
-                "distort",
-                "Distort (corners on their own)",
-                if matches!(shape, Some(MoveShape::Distort(_))) {
-                    Kind::Primary
-                } else {
-                    Kind::Secondary
-                },
-            ),
-            (
-                "warp",
-                "Warp (a 4×4 grid)",
-                if matches!(shape, Some(MoveShape::Warp(_))) {
-                    Kind::Primary
-                } else {
-                    Kind::Secondary
-                },
-            ),
             ("reset", "Reset", Kind::Secondary),
             ("done", "Done", Kind::Primary),
             ("cancel", "Cancel", Kind::Ghost),
@@ -2768,8 +2821,6 @@ fn transform_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                         "turn" => "Transform: turn 90",
                         "flip-h" => "Flip horizontally",
                         "flip-v" => "Flip vertically",
-                        "distort" => "Transform: distort",
-                        "warp" => "Transform: warp",
                         "reset" => "Transform: reset",
                         "done" => "Transform: commit",
                         _ => "Escape",
@@ -3322,6 +3373,219 @@ fn motion_path(f: &mut Frame, card: Rect, s: &mut State) {
             2.0,
             t.coral,
         ));
+    }
+}
+
+/// A warp's marks on the canvas: a mesh's lines (its cells' edges, as they bend), its
+/// points, and the picked point's handles; a puppet's mesh (faint) and its pins (the picked
+/// one filled); a perspective warp's planes and their corners.
+fn warp_marks(
+    pen: &mut Pen<'_, '_>,
+    to: &impl Fn((f32, f32)) -> (f32, f32),
+    w: &super::warps::WarpEdit,
+    _zoom: f32,
+) {
+    use super::warps::WarpKind;
+    let g = &w.grid;
+    let node = |c: usize, r: usize| g.nodes[r * (g.cols + 1) + c];
+    let faint = alpha(ACCENT, 0.35);
+    match &w.kind {
+        WarpKind::Mesh(m) => {
+            // the control grid's lines through the fine grid
+            let (sc, sr) = (g.cols / m.cols, g.rows / m.rows);
+            for r in (0..=g.rows).step_by(sr.max(1)) {
+                let row: Vec<(f32, f32)> = (0..=g.cols).map(|c| to(node(c, r))).collect();
+                pen.path(&row, false, 1.2, ACCENT, false);
+            }
+            for c in (0..=g.cols).step_by(sc.max(1)) {
+                let col: Vec<(f32, f32)> = (0..=g.rows).map(|r| to(node(c, r))).collect();
+                pen.path(&col, false, 1.2, ACCENT, false);
+            }
+            if let Some(i) = w.sel.filter(|i| *i < m.points.len()) {
+                let p = m.points[i];
+                for h in m.handles[i] {
+                    let end = (p.0 + h.0, p.1 + h.1);
+                    pen.line(to(p), to(end), 1.0, ACCENT, false, 0.0);
+                    pen.handle(to(end), true);
+                }
+            }
+            for (i, p) in m.points.iter().enumerate() {
+                pen.handle(to(*p), w.sel == Some(i));
+            }
+        }
+        WarpKind::Puppet(p) => {
+            for r in 0..=g.rows {
+                let row: Vec<(f32, f32)> = (0..=g.cols).map(|c| to(node(c, r))).collect();
+                pen.path(&row, false, 0.8, faint, false);
+            }
+            for c in 0..=g.cols {
+                let col: Vec<(f32, f32)> = (0..=g.rows).map(|r| to(node(c, r))).collect();
+                pen.path(&col, false, 0.8, faint, false);
+            }
+            for (i, pin) in p.pins.iter().enumerate() {
+                let c = to(pin.at);
+                // (a turned pin: a line showing which way)
+                let arm = (c.0 + 14.0 * pin.turn.cos(), c.1 + 14.0 * pin.turn.sin());
+                pen.line(c, arm, 1.5, ACCENT, false, 0.0);
+                pen.handle(c, w.sel != Some(i));
+            }
+        }
+        WarpKind::Perspective(p, laying) => {
+            let list = if *laying { &p.planes } else { &p.moved };
+            if !*laying {
+                for q in &p.planes {
+                    let pts: Vec<(f32, f32)> = q.iter().map(|c| to(*c)).collect();
+                    pen.path(&pts, true, 1.0, faint, true);
+                }
+            }
+            for q in list {
+                let pts: Vec<(f32, f32)> = q.iter().map(|c| to(*c)).collect();
+                pen.path(&pts, true, 1.6, ACCENT, false);
+                // (the plane's middle lines: its perspective)
+                let mid = |a: usize, b: usize| ((q[a].0 + q[b].0) / 2.0, (q[a].1 + q[b].1) / 2.0);
+                pen.line(to(mid(0, 1)), to(mid(3, 2)), 1.0, faint, true, 0.0);
+                pen.line(to(mid(0, 3)), to(mid(1, 2)), 1.0, faint, true, 0.0);
+                for c in pts {
+                    pen.handle(c, false);
+                }
+            }
+        }
+    }
+}
+
+/// A warp's own settings (in Transform's): a mesh's grid size; a perspective warp's
+/// planes (laid out or pulled; one or two); a puppet's picked pin (turn, depth, remove);
+/// then Reset, Done and Cancel.
+fn warp_settings(f: &mut Frame, s: &mut State) {
+    use super::warps::{self, WarpKind};
+    let t = f.theme();
+    let push = |s: &mut State, a: &str| s.actions.push(Action::Other(a.into()));
+    let iw = 268.0;
+    let note = |f: &mut Frame, text: &str| {
+        let l = f.lay_out(text, &Style::body(12.0, subtle()).weight(500), Some(iw));
+        let r = f.alloc(0.0, l.height);
+        f.put_text(&l, r.x, r.y);
+    };
+    let label = |f: &mut Frame, text: &str| {
+        let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
+        let r = f.alloc(0.0, l.height);
+        f.put_text(&l, r.x, r.y);
+    };
+    let Some(mut w) = s.tooling.warp.clone() else {
+        return;
+    };
+    label(f, w.name());
+    let mut changed = false;
+    match &mut w.kind {
+        WarpKind::Mesh(m) => {
+            note(
+                f,
+                "Drag a point to bend the picture; click one to show its handles and curve its edges.",
+            );
+            let (mut c, mut r) = (m.cols as f32, m.rows as f32);
+            label(f, &format!("Grid: {} × {}", m.cols, m.rows));
+            let a = f
+                .slider("canvas/settings/warp-cols", &mut c, 2.0, 10.0, iw)
+                .changed;
+            let b = f
+                .slider("canvas/settings/warp-rows", &mut r, 2.0, 10.0, iw)
+                .changed;
+            if a || b {
+                warps::resize_mesh(&mut w, c.round() as usize, r.round() as usize);
+                changed = true;
+            }
+        }
+        WarpKind::Perspective(_, laying) => {
+            let mut k = usize::from(!*laying);
+            if f.tabs(
+                "canvas/settings/warp-stage",
+                &["Lay out planes", "Pull"],
+                &mut k,
+            )
+            .changed
+            {
+                *laying = k == 0;
+                changed = true;
+            }
+            if *laying {
+                note(
+                    f,
+                    "Drag the planes' corners onto the picture's surfaces (a wall, a floor), then Pull.",
+                );
+                let mut two = 1usize;
+                if let WarpKind::Perspective(p, _) = &w.kind {
+                    two = usize::from(p.planes.len() > 1);
+                }
+                if f.tabs(
+                    "canvas/settings/warp-planes",
+                    &["One plane", "Two planes"],
+                    &mut two,
+                )
+                .changed
+                {
+                    warps::set_planes(&mut w, two == 1);
+                    changed = true;
+                }
+            } else {
+                note(f, "Drag the corners to give the planes a new perspective.");
+            }
+        }
+        WarpKind::Puppet(p) => {
+            note(
+                f,
+                "Click to add pins; drag a pin to bend; Alt+drag a pin turns it.",
+            );
+            if let Some(pin) = w.sel.and_then(|i| p.pins.get_mut(i)) {
+                let mut deg = pin.turn.to_degrees();
+                label(f, &format!("Turn: {}°", deg.round()));
+                if f.slider("canvas/settings/warp-turn", &mut deg, -180.0, 180.0, iw)
+                    .changed
+                {
+                    pin.turn = deg.round().to_radians();
+                    changed = true;
+                }
+                label(f, &format!("Depth: {}", pin.depth));
+                let mut d = pin.depth;
+                f.row(32.0, |f| {
+                    if f.button("canvas/settings/warp-back", "Back", Kind::Secondary)
+                        .clicked
+                    {
+                        d -= 1;
+                    }
+                    if f.button("canvas/settings/warp-front", "Front", Kind::Secondary)
+                        .clicked
+                    {
+                        d += 1;
+                    }
+                });
+                if d != pin.depth {
+                    pin.depth = d.clamp(-9, 9);
+                    changed = true;
+                }
+                if f.button("canvas/settings/warp-remove", "Remove pin", Kind::Secondary)
+                    .clicked
+                {
+                    push(s, warps::REMOVE_PIN);
+                }
+            } else if !p.pins.is_empty() {
+                note(f, "Click a pin to turn it or change its depth.");
+            }
+        }
+    }
+    if changed {
+        s.tooling.warp = Some(w);
+        push(s, warps::CHANGED);
+    }
+    for (name, text, kind, act) in [
+        ("reset", "Reset", Kind::Secondary, "Transform: reset"),
+        ("done", "Done", Kind::Primary, "Transform: commit"),
+        ("cancel", "Cancel", Kind::Ghost, "Escape"),
+    ] {
+        if f.button(&format!("canvas/settings/warp-{name}"), text, kind)
+            .clicked
+        {
+            push(s, act);
+        }
     }
 }
 
