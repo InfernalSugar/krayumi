@@ -568,6 +568,10 @@ fn keys(f: &mut Frame, s: &mut State) {
             s.actions.push(Action::Other(next.into()));
         }
     }
+    // (a drag of the picked frames' end ends with them: undone, or picked away)
+    if s.strips.range.is_none() {
+        s.strips.retime_drag = None;
+    }
     if s.strips.range.is_some() && f.take_key("Escape", false) {
         s.strips.range = None;
     }
@@ -1799,7 +1803,8 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
                     .clamp(1, retime::MOST as i64) as u32
             });
             let ex = left + (r.from + now) as f32 * cw;
-            let tab = Rect::new(ex - 8.0, ny - 24.0, 16.0, 11.0);
+            // (inside the row, its lower half: the cel's own edge keeps the upper half)
+            let tab = Rect::new(ex - 5.0, ny + 1.0, 10.0, 12.0);
             let res = act(f, id("strips/range-end"), tab);
             if res.held && f.pointer().pressed && s.strips.retime_drag.is_none() {
                 s.strips.retime_drag = Some((f.pointer().x, len));

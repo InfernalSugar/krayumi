@@ -15,7 +15,8 @@ use crate::state::State;
 pub const OPEN: &str = "Re-time…";
 /// "Re-time: <from> <to> <new length> <layer|all> <even|keys>" (frames 0-based, both ends in).
 pub const PREFIX: &str = "Re-time: ";
-pub const CLOSE: &str = "Re-time: close";
+/// (not "Re-time: …": closing isn't re-timing, for the practice task's check)
+pub const CLOSE: &str = "Re-time close";
 /// The longest a range may become (frames).
 pub const MOST: u32 = 2000;
 
@@ -31,6 +32,8 @@ pub struct RetimeUi {
     pub all: bool,
     /// keys stay on their frames
     pub keep_keys: bool,
+    /// why the last try changed nothing ("": none)
+    pub error: String,
 }
 
 impl RetimeUi {
@@ -128,11 +131,33 @@ pub fn retime_cels(cels: &[Cel], a: u32, b: u32, new: u32, keep: bool) -> Vec<Ce
         let c = inside[*i].1;
         mid.push(Cel::new(c.drawing, next - st, c.mark));
     }
+    mid.retain(|c| c.hold > 0);
     let mut out = before;
     let joins = [out.len(), out.len() + mid.len()];
     out.extend(mid);
     out.extend(after);
-    join_pieces(out, joins)
+    cap_holds(join_pieces(out, joins))
+}
+
+/// Holds longer than a cel may be ([`Track::HOLD_MAX`]) split into several of the same
+/// drawing (the mark on the first).
+fn cap_holds(cels: Vec<Cel>) -> Vec<Cel> {
+    let mut out = Vec::with_capacity(cels.len());
+    for c in cels {
+        let mut left = c.hold;
+        let mut first = true;
+        while left > 0 {
+            let h = left.min(Track::HOLD_MAX);
+            out.push(Cel::new(
+                c.drawing,
+                h,
+                if first { c.mark } else { Mark::None },
+            ));
+            left -= h;
+            first = false;
+        }
+    }
+    out
 }
 
 /// The new first frame of each cel kept (index into `inside`, frame within the range),
@@ -160,7 +185,7 @@ fn new_starts(inside: &[(u32, Cel)], old: u32, new: u32, keep: bool) -> Vec<(usi
             // the drawings between two keys spaced evenly between them
             for j in 0..n {
                 let st = s0 + ((j as f64) * (s1 - s0) as f64 / n as f64).round() as u32;
-                starts.push((i0 + j as usize, st));
+                starts.push((i0 + j as usize, st.min(new - 1)));
             }
         } else {
             for (i, (p, _)) in inside.iter().enumerate().take(i1).skip(i0) {
@@ -248,6 +273,8 @@ pub fn apply(_e: &mut Engine, s: &mut State, name: &str) -> bool {
     let done = retime(s, a, b, new, all, keep);
     if done {
         s.retime = None;
+    } else if let Some(r) = &mut s.retime {
+        r.error = "Nothing to change there: try another length, or Every layer.".into();
     }
     done
 }
@@ -273,6 +300,7 @@ pub fn open(s: &mut State) {
         len: (to - from + 1).to_string(),
         all: false,
         keep_keys: false,
+        error: String::new(),
     });
 }
 
@@ -452,6 +480,32 @@ mod tests {
         // between the keys: 3 drawings evenly over 6 frames
         assert_eq!(&starts[..3], &[(1, 0), (2, 2), (3, 4)]);
         assert_eq!(out.iter().map(|c| c.hold).sum::<u32>(), 16);
+    }
+
+    #[test]
+    fn kept_keys_squeezed_never_make_empty_cels_and_long_holds_split() {
+        for (cels, a, b, n) in [
+            (
+                vec![k(1, 2), c(2, 2), k(3, 2), c(4, 2), k(5, 2), c(6, 2)],
+                0,
+                11,
+                6,
+            ),
+            (
+                vec![k(1, 2), c(2, 2), k(3, 2), c(4, 2), k(5, 2), c(6, 2)],
+                0,
+                11,
+                1,
+            ),
+            (vec![k(1, 1), k(2, 1), k(3, 1), k(4, 1)], 0, 3, 2),
+        ] {
+            let out = retime_cels(&cels, a, b, n, true);
+            assert!(out.iter().all(|c| c.hold > 0), "{out:?}");
+            assert_eq!(out.iter().map(|c| c.hold).sum::<u32>(), n);
+        }
+        let out = retime_cels(&[c(1, 500)], 0, 499, 2000, false);
+        assert!(out.iter().all(|c| c.hold <= Track::HOLD_MAX));
+        assert_eq!(out.iter().map(|c| c.hold).sum::<u32>(), 2000);
     }
 
     #[test]

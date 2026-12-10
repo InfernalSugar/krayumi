@@ -1357,7 +1357,9 @@ impl Engine {
             return true;
         }
         if let Action::Other(n) = a
-            && (n == frames::retime::OPEN || n.starts_with(frames::retime::PREFIX))
+            && (n == frames::retime::OPEN
+                || n == frames::retime::CLOSE
+                || n.starts_with(frames::retime::PREFIX))
         {
             return frames::retime::apply(self, s, n);
         }

@@ -1261,7 +1261,7 @@ about = [
 ]
 how = [
   "Click the first cel of the action on the timeline, then Shift+click its last cel.",
-  "Drag the coral tab at the end of the picked frames to the new length, and let go.",
+  "Drag the small coral tab at the bottom of the picked frames' end to the new length, and let go.",
   "Or right-click the picked frames › Re-time…, type the new length, choose This layer or Every layer, and click Re-time.",
 ]
 uses = [
@@ -1273,6 +1273,7 @@ notes = [
   "Squeezed below one frame a drawing, some in-betweens are left out (keys and breakdowns are kept first).",
   "Sound clips don't stretch: the sync markers move, so re-time the sound's own range only when the timing should change against it.",
   "Static layers aren't re-timed: they show one drawing all cut long.",
+  "With This layer, only that layer's frames after the range move along; the other layers stay where they are, so re-time Every layer to keep them in step.",
 ]
 tips = [
   "Re-time a walk to a new length, then cycle it: the steps stay even.",

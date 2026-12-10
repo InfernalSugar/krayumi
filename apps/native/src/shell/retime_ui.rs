@@ -104,6 +104,9 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             // the preview: where each drawing starts, before and after
             let area = f.alloc(W - 36.0, 92.0);
             draw_preview(f, area, pv.as_ref());
+            if !ui.error.is_empty() {
+                kit::text(f, &ui.error, 12.0, t.coral, 600);
+            }
             if ui.new_len().is_none() {
                 kit::text(
                     f,
