@@ -1473,6 +1473,11 @@ impl Engine {
                     true
                 } else {
                     sound::apply(self, s, a);
+                    if let Action::Other(n) = a
+                        && sound::mixer::apply(self, s, n)
+                    {
+                        return true;
+                    }
                     let adjusted = matches!(a, Action::Other(n) if adjust::apply(self, s, n))
                         || matches!(a, Action::Other(n) if actions::apply(self, s, n))
                         || matches!(a, Action::Other(n) if colorize::apply(self, s, n));
@@ -1691,7 +1696,8 @@ impl Engine {
             s.tooling.dropped = None;
         }
         // (after playback's: it follows the clock playback has just set)
-        let n = krayumi_probe::measure("tick.sound.tick", || sound::tick(self, s, now));
+        let n = krayumi_probe::measure("tick.sound.tick", || sound::tick(self, s, now))
+            | sound::mixer::tick(self, s, now);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         krayumi_probe::measure("tick.frames.history.record", || {
             frames::history::record(self, s, false)
@@ -1751,6 +1757,7 @@ impl Engine {
             files::next_tick_at(self, s),
             export::next_tick_at(self, s),
             sound::next_tick_at(self, s),
+            sound::mixer::next_tick_at(s, s.playing),
             together::next_tick_at(self, s),
             crate::shell::refs::mirror_due(s, self.is_stroking()),
             tools::liquify_hold_at(self, s),

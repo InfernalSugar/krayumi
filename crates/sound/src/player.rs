@@ -19,7 +19,7 @@
 //! fast or slow): for tests and checks, which must never make a sound.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -32,6 +32,8 @@ pub struct Voice {
     /// the scene sample (at [`RATE`]) its first sample is on
     pub start: i64,
     pub gain: f32,
+    /// fades and volume keys (S23-T16)
+    pub env: Arc<crate::Envelope>,
 }
 
 /// How playback goes over its frames (the timeline's play modes).
@@ -227,6 +229,8 @@ pub struct Mixer {
     /// a snippet: samples played of it (at [`RATE`])
     snip: f64,
     rec: Option<rtrb::Producer<Rec>>,
+    /// the loudest sample since the window last looked (f32 bits; the master meter)
+    meter: Arc<AtomicU32>,
 }
 
 /// The rings between the window and a mixer; with `record`, what the mixer plays is
@@ -252,6 +256,7 @@ pub fn channel(record: bool) -> (Remote, Mixer, Option<rtrb::Consumer<Rec>>) {
             locked: false,
             snip: 0.0,
             rec,
+            meter: Arc::default(),
         },
         recs,
     )
@@ -302,7 +307,7 @@ fn voices_at(vs: &[Voice], s: f64, env: f32) -> (f32, f32) {
         if x < -2.0 || x >= v.pcm.len() as f64 + 1.0 {
             continue;
         }
-        let g = v.gain * env;
+        let g = v.gain * env * v.env.at(x, v.pcm.len());
         l += at(&v.pcm.left, x) * g;
         r += at(v.pcm.right(), x) * g;
     }
@@ -409,6 +414,8 @@ impl Mixer {
             }
             Some(Cmd::Stop) | None => out.fill(0.0),
         }
+        // (positive floats order as their bits do)
+        self.meter.fetch_max(peak.to_bits(), Ordering::Relaxed);
         if let Some(rec) = &mut self.rec {
             let _ = rec.push(Rec {
                 heard_at,
@@ -489,13 +496,16 @@ pub struct Player {
     running: bool,
     pub info: Arc<OutputInfo>,
     recs: Option<rtrb::Consumer<Rec>>,
+    meter: Arc<AtomicU32>,
 }
 
 impl Player {
     /// A player for `output`; `record`: what it plays is kept for [`Player::take_recs`].
     pub fn new(output: Output, record: bool) -> Player {
         let (remote, mixer, recs) = channel(record);
+        let meter = mixer.meter.clone();
         Player {
+            meter,
             remote,
             output,
             mixer: Some(mixer),
@@ -562,6 +572,11 @@ impl Player {
     /// Drops what the mixer is done with (here, not in the sound's thread).
     pub fn collect(&mut self) {
         self.remote.collect();
+    }
+
+    /// The loudest sample played since the last call (0–1 and over: the master meter).
+    pub fn take_peak(&self) -> f32 {
+        f32::from_bits(self.meter.swap(0, Ordering::Relaxed))
     }
 
     /// What the mixer played since the last call (with `record`).
@@ -908,6 +923,7 @@ mod tests {
                 pcm: ramp,
                 start: 0,
                 gain: 1.0,
+                env: Arc::default(),
             }],
             clock,
             start: None,
@@ -1003,6 +1019,7 @@ mod tests {
                 pcm,
                 start: 0,
                 gain: 1.0,
+                env: Arc::default(),
             }],
             at: 1000,
             len: 4000,
@@ -1031,6 +1048,7 @@ mod tests {
                 pcm: tone(48_000),
                 start: 0,
                 gain: 1.0,
+                env: Arc::default(),
             }],
             clock: Clock {
                 t0,
@@ -1067,6 +1085,7 @@ mod tests {
                 pcm: tone(48_000),
                 start: 0,
                 gain: 1.0,
+                env: Arc::default(),
             }],
             clock: Clock {
                 t0,
@@ -1094,5 +1113,49 @@ mod tests {
             recs[0].frames,
             p.info.latency_ns.load(Ordering::Relaxed) as f64 / 1e6
         );
+    }
+
+    #[test]
+    fn playback_hears_the_same_envelope_as_the_export() {
+        // music ducked under a line with keys, faded out at its end: each sample played
+        // matches the export's mix of it
+        let env = Arc::new(crate::Envelope {
+            fade_in: 480,
+            fade_out: 9600,
+            keys: vec![(4000, 1.0), (6000, 0.25), (20_000, 0.25), (22_000, 1.0)],
+        });
+        let pcm = Arc::new(Pcm {
+            left: (0..40_000)
+                .map(|k| ((k % 101) as f32 - 50.0) / 60.0)
+                .collect(),
+            right: None,
+        });
+        let v = [Voice {
+            pcm: pcm.clone(),
+            start: 2000,
+            gain: 0.7,
+            env: env.clone(),
+        }];
+        let clips = [crate::mix::Clip {
+            pcm,
+            start: 1,
+            gain: 0.7,
+            muted: false,
+            env,
+        }];
+        let parts = [crate::mix::Part {
+            clips: &clips,
+            from: 0,
+            frames: 24,
+        }];
+        let m = crate::mix::mixdown(&parts, 24).unwrap();
+        for k in (0..m.len() / 2).step_by(37) {
+            let (l, _) = voices_at(&v, k as f64, 1.0);
+            assert!(
+                (l - m[k * 2]).abs() < 1e-6,
+                "sample {k}: {l} vs {}",
+                m[k * 2]
+            );
+        }
     }
 }

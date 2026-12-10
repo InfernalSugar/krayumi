@@ -3048,3 +3048,27 @@ paper 7 clean
 wait 120
 wait 600
 end
+
+demo sound-mixer
+act Sound mix: sample
+say Music and a line of dialogue, both at full level
+mix
+wait 1400
+say Duck the music under the line: volume keys dip it while she speaks
+act Sound mix: 0 duck 1 0.3
+mix
+wait 1800
+say Fade the music out over its last 12 frames
+act Sound mix: 0 fade-out 12
+mix
+wait 1600
+say Fade it in too, and turn the line up a little
+act Sound mix: 0 fade-in 6
+act Sound mix: 1 level 1.3
+mix
+wait 1600
+say Solo the dialogue: only soloed sounds are heard
+act Sound mix: 1 solo on
+mix
+wait 1600
+end

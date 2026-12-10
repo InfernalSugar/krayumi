@@ -8,7 +8,7 @@
 use std::io::{self, Write};
 use std::sync::Arc;
 
-use crate::{Pcm, RATE, frame_sample};
+use crate::{Envelope, Pcm, RATE, frame_sample};
 
 /// A sound placed in a scene.
 #[derive(Debug, Clone)]
@@ -19,6 +19,8 @@ pub struct Clip {
     /// loudness (1: as recorded)
     pub gain: f32,
     pub muted: bool,
+    /// fades and volume keys (S23-T16)
+    pub env: Arc<Envelope>,
 }
 
 impl Clip {
@@ -81,11 +83,17 @@ pub fn mix_block(parts: &[Part], fps: u32, from: usize, out: &mut [f32]) {
             let off = scene0 - a as i64 - c0;
             let k0 = (lo as i64).max(-off) as usize;
             let k1 = (hi as i64).min(l.len() as i64 - off).max(0) as usize;
+            let flat = c.env.is_flat();
             for k in k0.max(lo)..k1.min(hi) {
                 let s = (k as i64 + off) as usize;
                 let o = (k - from) * 2;
-                out[o] += l[s] * c.gain;
-                out[o + 1] += r[s] * c.gain;
+                let g = if flat {
+                    c.gain
+                } else {
+                    c.gain * c.env.at(s as f64, l.len())
+                };
+                out[o] += l[s] * g;
+                out[o + 1] += r[s] * g;
             }
         }
     }
@@ -181,6 +189,7 @@ mod tests {
             start,
             gain: 1.0,
             muted: false,
+            env: Arc::default(),
         }
     }
 
@@ -299,6 +308,7 @@ mod tests {
             start: -7,
             gain: 0.8,
             muted: false,
+            env: Arc::default(),
         }];
         let parts = [
             Part {
@@ -331,5 +341,40 @@ mod tests {
         assert_eq!(i16::from_le_bytes([w[48], w[49]]), 32767);
         assert_eq!(i16::from_le_bytes([w[52], w[53]]), -32768);
         assert_eq!(i16::from_le_bytes([w[56], w[57]]), 16383);
+    }
+
+    #[test]
+    fn fades_and_volume_keys_shape_a_clip() {
+        // a flat clip (every sample 0.5) of 10 frames at 24 fps: 20 000 samples; faded in
+        // over 2000, out over 4000, and keys from 1 down to 0.2 between samples 8000–10 000
+        let env = Envelope {
+            fade_in: 2000,
+            fade_out: 4000,
+            keys: vec![(8000, 1.0), (10_000, 0.2)],
+        };
+        let c = [Clip {
+            pcm: Arc::new(Pcm {
+                left: vec![0.5; 20_000],
+                right: None,
+            }),
+            start: 0,
+            gain: 1.0,
+            muted: false,
+            env: Arc::new(env),
+        }];
+        let parts = [Part {
+            clips: &c,
+            from: 0,
+            frames: 10,
+        }];
+        let m = mixdown(&parts, 24).unwrap();
+        let at = |k: usize| m[k * 2];
+        assert_eq!(at(0), 0.0);
+        assert!((at(1000) - 0.25).abs() < 1e-6, "half-way in");
+        assert!((at(5000) - 0.5).abs() < 1e-6, "full");
+        assert!((at(9000) - 0.3).abs() < 1e-6, "half-way down the keys");
+        assert!((at(12_000) - 0.1).abs() < 1e-6, "held after the last key");
+        // 2000 samples left of the 4000 fade-out: half of the held 0.2
+        assert!((at(18_000) - 0.05).abs() < 1e-6, "fading out");
     }
 }

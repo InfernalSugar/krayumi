@@ -314,6 +314,7 @@ mod tests {
         let mut s = State::demo();
         s.fps = 24;
         s.sound.clips = vec![SoundClip {
+            mix: Default::default(),
             name: "song".into(),
             file: "song.wav".into(),
             start,

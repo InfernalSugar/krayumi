@@ -619,6 +619,7 @@ fn a_host_sends_its_projects_sound_files() {
             start: 0,
             gain: 1.0,
             muted: false,
+            ..Default::default()
         }],
         ..Default::default()
     }];

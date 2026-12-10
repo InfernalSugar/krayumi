@@ -114,6 +114,7 @@ fn web_project(path: &Path) -> Project {
             start: 0,
             gain: 1.0,
             muted: false,
+            ..Default::default()
         }],
         ..Default::default()
     };

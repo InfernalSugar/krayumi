@@ -411,17 +411,7 @@ pub fn project(
         scenes.push(ppstudio::Scene {
             name: sc.name.clone(),
             cuts,
-            audio: sc
-                .audio
-                .iter()
-                .map(|c| ppstudio::AudioClip {
-                    name: c.name.clone(),
-                    file: c.file.clone(),
-                    start: c.start,
-                    gain: c.gain,
-                    muted: c.muted,
-                })
-                .collect(),
+            audio: sc.audio.iter().map(|c| c.to_file()).collect(),
             markers: sc.markers.clone(),
         });
     }

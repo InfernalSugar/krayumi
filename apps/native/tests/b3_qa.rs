@@ -188,6 +188,7 @@ pub fn make(path: &Path, w: u32, h: u32, extra: usize) {
                 start: 2,
                 gain: 0.8,
                 muted: false,
+                ..Default::default()
             }],
             markers: vec![Marker {
                 frame: 3,

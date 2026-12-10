@@ -101,6 +101,7 @@ fn sound_project_of(path: &Path, hold: u32, music_secs: usize, (w, h): (u32, u32
         start,
         gain,
         muted,
+        ..Default::default()
     };
     p.manifest.timeline.scenes = vec![Scene {
         name: "Chase".into(),
@@ -393,7 +394,8 @@ fn check_sound(ff: &Path, out: &Path, e: &Engine, s: &State, codec: &str) -> (f6
     let clips: Vec<mix::Clip> = x
         .clips
         .iter()
-        .map(|(sl, st, g)| mix::Clip {
+        .map(|(sl, st, g, env)| mix::Clip {
+            env: env.clone(),
             pcm: sl.wait().unwrap(),
             start: *st,
             gain: *g,
@@ -714,4 +716,116 @@ fn lip_sync_writes_mouths_from_the_chart() {
     // one undo takes the mouths away
     assert!(e.apply(&mut s, &crate::state::Action::Undo));
     assert_ne!(s.sheet.tracks[0].drawing_at(20), mouths[18]);
+}
+
+/// The root-mean-square of the left channel over samples `a..b` of a mix.
+fn rms(mix: &[f32], a: usize, b: usize) -> f64 {
+    let n = (b - a).max(1) as f64;
+    (mix[a * 2..b * 2]
+        .chunks(2)
+        .map(|s| (s[0] as f64).powi(2))
+        .sum::<f64>()
+        / n)
+        .sqrt()
+}
+
+#[test]
+fn music_ducks_under_dialogue_fades_out_and_exports_as_it_plays() {
+    use crate::shell::engine::sound::mixer::PREFIX;
+    let d = dir("mixing");
+    let path = d.join("a.ppstudio");
+    sound_project(&path);
+    let (mut e, mut s) = opened(&path);
+    let other = |n: &str| Action::Other(format!("{PREFIX}{n}"));
+    // the music (clip 0) dipped to a quarter under the line (clip 1), faded out at its end
+    assert!(e.apply(&mut s, &other("0 duck 1 0.25")));
+    assert!(e.apply(&mut s, &other("0 fade-out 12")));
+    e.tick(&mut s, Instant::now());
+    let m = &s.sound.clips[0].mix;
+    assert_eq!(m.keys.len(), 4, "{:?}", m.keys);
+    assert_eq!(m.fade_out, 12);
+    // playback and the export hear the same envelope
+    let (voices, _) = super::voices(&e, &s);
+    let x = for_export(&e, &s, 0, s.frames - 1).unwrap();
+    let music = s.sound.clips[0].file.clone();
+    let slot = e.sound.cache.get(&music).unwrap();
+    let ex = x.clips.iter().find(|c| Arc::ptr_eq(&c.0, slot)).unwrap();
+    let pv = voices
+        .iter()
+        .find(|v| Arc::ptr_eq(&v.pcm, &slot.wait().unwrap()))
+        .unwrap();
+    assert_eq!(*ex.3, *pv.env);
+    // with the line muted, the music alone: a quarter as loud under the line as before it
+    assert!(e.apply(&mut s, &other("1 mute on")));
+    let x = for_export(&e, &s, 0, s.frames - 1).unwrap();
+    let clips: Vec<mix::Clip> = x
+        .clips
+        .iter()
+        .map(|(sl, st, g, env)| mix::Clip {
+            env: env.clone(),
+            pcm: sl.wait().unwrap(),
+            start: *st,
+            gain: *g,
+            muted: false,
+        })
+        .collect();
+    let fps = x.fps as i64;
+    let part = mix::Part {
+        clips: &clips,
+        from: x.from,
+        frames: x.frames,
+    };
+    // the same without the fades and keys, to compare against
+    let flat: Vec<mix::Clip> = clips
+        .iter()
+        .map(|c| mix::Clip {
+            env: Arc::default(),
+            ..c.clone()
+        })
+        .collect();
+    let first = s.sound.cut_start - 10;
+    let mixed = |clips: &[mix::Clip]| {
+        mix::mixdown(
+            &[mix::Part {
+                clips,
+                from: first,
+                frames: 120,
+            }],
+            x.fps,
+        )
+        .unwrap()
+    };
+    let _ = part;
+    let (whole, plain) = (mixed(&clips), mixed(&flat));
+    // (scene frame f is sample (f − first) × 48 000 / fps of this mix)
+    let at = |f: i64| ((f - first) * 48_000 / fps) as usize;
+    let line = &s.sound.clips[1];
+    let (l0, l1) = (line.start, line.start + line.frames as i64);
+    let ratio = |a: i64, b: i64| rms(&whole, at(a), at(b)) / rms(&plain, at(a), at(b));
+    assert!(
+        (ratio(l0 - 12, l0 - 7) - 1.0).abs() < 1e-3,
+        "full before the line"
+    );
+    assert!(
+        (ratio(l0 + 1, l1 - 1) - 0.25).abs() < 1e-3,
+        "a quarter under it"
+    );
+    assert!(
+        (ratio(l1 + 8, l1 + 14) - 1.0).abs() < 1e-3,
+        "back up after it"
+    );
+    // and it fades out over its last 12 frames: half-way through, about half
+    let mc = &s.sound.clips[0];
+    let end = mc.start + mc.frames as i64;
+    assert!(end < first + 120);
+    let mid = ratio(end - 7, end - 5);
+    assert!((mid - 0.5).abs() < 0.1, "fading out: {mid}");
+    assert!(ratio(end - 1, end) < 0.1);
+    // one undo step an action; saved and opened again as it was
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert!(!s.sound.clips[1].muted);
+    let out = d.join("b.ppstudio");
+    assert!(files::save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let (_e2, s2) = opened(&out);
+    assert_eq!(s2.sound.clips[0].mix, s.sound.clips[0].mix);
 }

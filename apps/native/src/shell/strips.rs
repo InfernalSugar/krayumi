@@ -15,6 +15,7 @@ use krayumi_ui::theme::{alpha, hex};
 use krayumi_ui::ui::{Frame, Rect, Response, id};
 
 use crate::shell::engine::frames::{self, Mark, Thumb, ops};
+use crate::shell::engine::sound;
 use crate::state::{Action, ColourStatus, State, Workspace};
 
 // ---- the design's colours ----
@@ -352,6 +353,8 @@ pub struct StripsState {
     /// a sound clip being dragged along the scene: which, where the pointer went down, and
     /// the clip's start then
     sound_drag: Option<(usize, f32, i64)>,
+    /// a clip's fade handle or volume key being dragged (S23-T16)
+    sound_edit: Option<SoundEdit>,
     /// the grid's horizontal scroll, logical pixels
     pub scroll_x: f32,
     pub show: usize,
@@ -413,6 +416,7 @@ impl Default for StripsState {
             // Scene 1, Cut 2, New drawing, Hold on 2s, Key, Insert frame
             picked: [0, 1, 0, 1, 0, 0],
             sound_drag: None,
+            sound_edit: None,
             scroll_x: 0.0,
             show: 0,
             play_range: 0,
@@ -446,7 +450,7 @@ impl Default for StripsState {
 impl StripsState {
     /// A sound clip is being dragged (its move becomes an undo step once let go).
     pub fn dragging_sound(&self) -> bool {
-        self.sound_drag.is_some()
+        self.sound_drag.is_some() || self.sound_edit.is_some()
     }
 
     /// A cel is being dragged (its hold or place: one undo step once let go).
@@ -2114,6 +2118,27 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
 
 /// A speaker, and one struck through (a clip muted).
 const SPEAKER: &str = "M4 9h4l5-4v14l-5-4H4Z M16 9a4 4 0 0 1 0 6 M18.5 6.5a8 8 0 0 1 0 11";
+/// The sound mixer's button: three faders.
+const FADERS: &str = "M6 4v16 M12 4v16 M18 4v16 M3.5 15h5 M9.5 8h5 M15.5 13h5";
+
+/// What on a sound clip is being dragged (S23-T16).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SoundEdit {
+    FadeIn(usize),
+    FadeOut(usize),
+    /// clip, key
+    Key(usize, usize),
+}
+
+/// A volume key's height on a clip: gain 0 at the bottom, 2 (+6 dB) at the top.
+fn gain_y(cr: Rect, g: f32) -> f32 {
+    cr.bottom() - 3.0 - (g / 2.0).clamp(0.0, 1.0) * (cr.h - 6.0)
+}
+
+fn y_gain(cr: Rect, y: f32) -> f32 {
+    (((cr.bottom() - 3.0 - y) / (cr.h - 6.0)) * 2.0).clamp(0.0, 2.0)
+}
+
 const SPEAKER_OFF: &str = "M4 9h4l5-4v14l-5-4H4Z M16 9l5 6 M21 9l-5 6";
 /// A sound clip's colours: the clip, its waveform.
 const WAVEFORM: [f32; 4] = hex(0x9FD3B6);
@@ -2173,6 +2198,38 @@ fn sound_rows(
         if res.clicked {
             s.sound.clips[i].muted = !c.muted;
         }
+        // solo: heard alone (with the other soloed clips)
+        let sr = Rect::new(mr.right() + 2.0, sy - 12.0, 24.0, 24.0);
+        let sname = format!("strips/sound-solo/{i}");
+        hit(s, &sname, sr);
+        let res = act(f, id(&sname), sr);
+        if c.mix.solo {
+            put(f, Quad::rect(sr.x, sr.y, sr.w, sr.h, WAVEFORM).radius(6.0));
+        } else if res.hovered {
+            put(f, Quad::rect(sr.x, sr.y, sr.w, sr.h, RAISED).radius(6.0));
+        }
+        if res.hovered {
+            let tip = if c.mix.solo {
+                "Solo: only soloed sounds are heard · click to hear them all"
+            } else {
+                "Solo: hear only this sound"
+            };
+            tooltip(f, id(&sname), tip, sr);
+        }
+        let sl = text(
+            f,
+            "S",
+            12.0,
+            800,
+            if c.mix.solo { CLIP_FILL } else { RULER },
+        );
+        text_at(f, &sl, sr.x + (sr.w - sl.width) / 2.0, sy);
+        if res.clicked {
+            s.sound.clips[i].mix.solo = !c.mix.solo;
+        }
+        // the row's buttons show while the pointer is over its name (or from the keyboard):
+        // the name has the room otherwise
+        let reveal = s.keyboard_used || Rect::new(g.x, y, NAMES_W, rh).contains(p.x, p.y);
         // remove
         let xr = Rect::new(g.x + NAMES_W - 8.0 - 20.0, sy - 10.0, 20.0, 20.0);
         let xname = format!("strips/sound-remove/{i}");
@@ -2182,7 +2239,9 @@ fn sound_rows(
             put(f, Quad::rect(xr.x, xr.y, xr.w, xr.h, RAISED).radius(6.0));
             tooltip(f, id(&xname), "Take this sound out", xr);
         }
-        f.icon(CLEAR, xr.x + 3.0, xr.y + 3.0, 14.0, RULER);
+        if reveal {
+            f.icon(CLEAR, xr.x + 3.0, xr.y + 3.0, 14.0, RULER);
+        }
         if res.clicked {
             remove = Some(i);
         }
@@ -2195,7 +2254,9 @@ fn sound_rows(
             put(f, Quad::rect(lr.x, lr.y, lr.w, lr.h, RAISED).radius(6.0));
             tooltip(f, id(&lname), "Lip-sync: mouths from this sound", lr);
         }
-        f.icon(MOUTH, lr.x + 3.0, lr.y + 3.0, 14.0, RULER);
+        if reveal {
+            f.icon(MOUTH, lr.x + 3.0, lr.y + 3.0, 14.0, RULER);
+        }
         if res.clicked && c.failed.is_none() {
             s.actions.push(Action::Other(format!("Lip-sync: open {i}")));
         }
@@ -2213,16 +2274,48 @@ fn sound_rows(
                 br,
             );
         }
-        f.icon(METRONOME, br.x + 3.0, br.y + 3.0, 14.0, RULER);
+        if reveal {
+            f.icon(METRONOME, br.x + 3.0, br.y + 3.0, 14.0, RULER);
+        }
         if res.clicked && c.failed.is_none() {
             s.actions.push(Action::Other(format!(
                 "{}{i}",
                 crate::shell::engine::beats::OPEN
             )));
         }
+        // the sound mixer
+        let xr2 = Rect::new(br.x - 4.0 - 20.0, sy - 10.0, 20.0, 20.0);
+        let fname = format!("strips/sound-mixer/{i}");
+        hit(s, &fname, xr2);
+        let res = act(f, id(&fname), xr2);
+        if res.hovered {
+            put(
+                f,
+                Quad::rect(xr2.x, xr2.y, xr2.w, xr2.h, RAISED).radius(6.0),
+            );
+            tooltip(
+                f,
+                id(&fname),
+                "Sound mixer: levels, fades and volume keys",
+                xr2,
+            );
+        }
+        if reveal {
+            f.icon(FADERS, xr2.x + 3.0, xr2.y + 3.0, 14.0, RULER);
+        }
+        if res.clicked {
+            s.actions.push(Action::Other(
+                crate::shell::engine::sound::mixer::OPEN.into(),
+            ));
+        }
+        let br = xr2;
         // the name
-        let nx = mr.right() + 6.0;
-        let room = br.x - 6.0 - nx;
+        let nx = sr.right() + 6.0;
+        let room = if reveal {
+            br.x - 6.0 - nx
+        } else {
+            g.x + NAMES_W - 8.0 - nx
+        };
         let label = match &c.failed {
             Some(_) => format!("{} (can't play)", c.name),
             None => c.name.clone(),
@@ -2284,21 +2377,144 @@ fn sound_rows(
                 );
             }
         }
-        if res.hovered && s.strips.sound_drag.is_none() {
-            tooltip(
-                f,
-                id(&cname),
-                &format!(
-                    "{}: from scene frame {} · drag to move it",
+        // the volume: a line along the clip (fades and keys), its keys as dots and the
+        // fade handles at its top corners (S23-T16)
+        let mixed = c.mix != Default::default();
+        if mixed || res.hovered {
+            let first = ((fx - cx) / cw).floor().max(0.0) as u32;
+            let last = (((g.right() - cx) / cw).ceil().max(0.0) as u32).min(c.frames);
+            let lc = alpha(ON_DARK, 0.85 * a);
+            let mut prev: Option<f32> = None;
+            for k in first..last {
+                let gy = gain_y(cr, c.mix.gain_at(k as f64 + 0.5, c.frames) * c.gain);
+                let x0 = cx + k as f32 * cw;
+                put(f, Quad::rect(x0, gy - 0.75, cw, 1.5, lc).clip(clip));
+                if let Some(py) = prev {
+                    let (y0, y1) = (py.min(gy), py.max(gy));
+                    put(
+                        f,
+                        Quad::rect(x0 - 0.75, y0, 1.5, y1 - y0 + 0.75, lc).clip(clip),
+                    );
+                }
+                prev = Some(gy);
+            }
+            for (k, key) in c.mix.keys.iter().enumerate() {
+                let kx = cx + key.0 as f32 * cw;
+                let ky = gain_y(cr, key.1 * c.gain);
+                let on = s.strips.sound_edit == Some(SoundEdit::Key(i, k));
+                put(
+                    f,
+                    Quad::rect(
+                        kx - 4.0,
+                        ky - 4.0,
+                        8.0,
+                        8.0,
+                        if on { WAVEFORM } else { ON_DARK },
+                    )
+                    .radius(4.0)
+                    .border(1.0, CLIP_FILL)
+                    .clip(clip),
+                );
+            }
+            let hx_in = cx + c.mix.fade_in as f32 * cw;
+            let hx_out = cx + w - c.mix.fade_out as f32 * cw;
+            for hx in [hx_in, hx_out] {
+                put(
+                    f,
+                    Quad::rect(hx - 4.0, cr.y - 1.0, 8.0, 8.0, ON_DARK)
+                        .radius(2.0)
+                        .border(1.0, CLIP_FILL)
+                        .clip(clip),
+                );
+            }
+        }
+        // what's under the pointer: a key, a fade handle, or the clip
+        let near_key = c.mix.keys.iter().position(|key| {
+            (p.x - (cx + key.0 as f32 * cw)).abs() <= 6.0
+                && (p.y - gain_y(cr, key.1 * c.gain)).abs() <= 6.0
+        });
+        let near_in = (p.x - (cx + c.mix.fade_in as f32 * cw)).abs() <= 6.0 && p.y <= cr.y + 9.0;
+        let near_out =
+            (p.x - (cx + w - c.mix.fade_out as f32 * cw)).abs() <= 6.0 && p.y <= cr.y + 9.0;
+        if res.hovered && s.strips.sound_drag.is_none() && s.strips.sound_edit.is_none() {
+            let tip = if near_key.is_some() {
+                "Volume key: drag it · right-click to take it out".to_string()
+            } else if near_in {
+                format!("Fade in: {} frames · drag it", c.mix.fade_in)
+            } else if near_out {
+                format!("Fade out: {} frames · drag it", c.mix.fade_out)
+            } else {
+                format!(
+                    "{}: from scene frame {} · drag to move it · right-click: a volume key",
                     c.name,
                     c.start + 1
-                ),
-                visible,
-            );
+                )
+            };
+            tooltip(f, id(&cname), &tip, visible);
+        }
+        // right-click: a volume key here (or the one here taken out)
+        if res.context && !drawing() {
+            let m = &mut s.sound.clips[i].mix;
+            match near_key {
+                Some(k) => {
+                    m.keys.remove(k);
+                }
+                None => {
+                    let fr = ((p.x - cx) / cw).round() as i64;
+                    let gain = y_gain(cr, p.y) / c.gain.max(0.01);
+                    m.keys.retain(|k| k.0 != fr);
+                    m.keys
+                        .push((fr.clamp(0, c.frames as i64), gain.min(sound::MAX_GAIN)));
+                    m.keys.sort_by_key(|k| k.0);
+                }
+            }
+        }
+        // dragging a key or a fade handle
+        if !drawing()
+            && let Some(ed) = s.strips.sound_edit
+            && matches!(ed, SoundEdit::FadeIn(k) | SoundEdit::FadeOut(k) | SoundEdit::Key(k, _) if k == i)
+        {
+            if p.down {
+                let fr = ((p.x - cx) / cw).round() as i64;
+                let m = &mut s.sound.clips[i].mix;
+                match ed {
+                    SoundEdit::FadeIn(_) => {
+                        m.fade_in = fr.clamp(0, c.frames as i64 - m.fade_out as i64) as u32
+                    }
+                    SoundEdit::FadeOut(_) => {
+                        m.fade_out = (c.frames as i64 - fr)
+                            .clamp(0, c.frames as i64 - m.fade_in as i64)
+                            as u32
+                    }
+                    SoundEdit::Key(_, k) => {
+                        if let Some(key) = m.keys.get_mut(k) {
+                            key.0 = fr.clamp(0, c.frames as i64);
+                            key.1 = (y_gain(cr, p.y) / c.gain.max(0.01)).min(sound::MAX_GAIN);
+                        }
+                    }
+                }
+            } else {
+                // let go: keys back in order (and one a frame)
+                let m = &mut s.sound.clips[i].mix;
+                m.keys.sort_by_key(|k| k.0);
+                m.keys.dedup_by_key(|k| k.0);
+                s.strips.sound_edit = None;
+            }
+            continue;
         }
         // dragging moves it along the scene, a frame at a time
         if !drawing() {
             if res.held && p.pressed {
+                if let Some(k) = near_key {
+                    s.strips.sound_edit = Some(SoundEdit::Key(i, k));
+                    continue;
+                } else if near_in {
+                    s.strips.sound_edit = Some(SoundEdit::FadeIn(i));
+                    continue;
+                } else if near_out {
+                    s.strips.sound_edit = Some(SoundEdit::FadeOut(i));
+                    continue;
+                }
                 s.strips.sound_drag = Some((i, p.x, c.start));
             }
             if let Some((k, x0, start0)) = s.strips.sound_drag
@@ -2318,6 +2534,7 @@ fn sound_rows(
     {
         s.sound.clips.remove(i);
         s.strips.sound_drag = None;
+        s.strips.sound_edit = None;
     }
     y
 }

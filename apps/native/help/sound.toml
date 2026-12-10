@@ -105,3 +105,76 @@ keywords = [
   "metronome",
   "sync",
 ]
+
+[[feature]]
+id = "sound.mixer"
+title = "Sound mixer: levels, fades, mute and solo"
+area = "sound"
+summary = "Set how loud each sound is, fade it in and out, dip music under dialogue with volume keys, and mute or solo sounds. Playback and exports sound the same."
+where = [
+  "window:Sound mixer",
+]
+demo = "sound-mixer"
+about = [
+  "A film with dialogue, music and sound effects needs each one at the right level. The Sound mixer has a row for every sound on the timeline: M mutes it, S solos it (while any sound is soloed, only soloed ones are heard), and the slider sets its level, from silent to twice as loud (+6 dB).",
+  "The Master meter shows how loud the mix is while it plays. A short line holds the loudest point for a moment. If it turns coral, the mix is louder than 0 dB and will clip: turn something down.",
+  "Click a sound's name to see its fades and volume keys. Fade in and Fade out set how many frames it takes to come in from silence and go back to it. A volume key sets the level at one frame of the sound. The level changes in a straight line from one key to the next, so two keys make a ramp.",
+  "Duck under does the usual job in one click: pick the sound to duck under (the dialogue), and keys are added so this sound (the music) dips while the other plays and comes back up after it.",
+  "On the timeline, the white line across each sound shows its volume. The small squares at its top corners are the fades: drag them. Right-click the sound to add a volume key there, at the height you clicked. Drag a key to move it, or right-click it to take it out.",
+  "Exports mix the sound exactly as you hear it in playback: same levels, fades, keys, mutes and solos.",
+]
+how = [
+  "Click the faders icon on a sound's row of the timeline (or on any sound) to open the Sound mixer.",
+  "Drag a sound's slider to set its level; click M to mute it, S to solo it.",
+  "Click the sound's name, then drag Fade in and Fade out.",
+  "Move the playhead, set the key level and click Key at playhead (or right-click the sound on the timeline).",
+  "To dip the music under dialogue, pick the music and click the dialogue's name under Duck under.",
+]
+uses = [
+  "Music that drops under a line of dialogue and comes back after it.",
+  "A song that fades out at the end of the film.",
+  "Soloing the dialogue to check lip-sync without the music.",
+  "Balancing sound effects against the music.",
+]
+notes = [
+  "Each sound has its own row on the timeline, so its level, mute and solo are that row's.",
+  "A solo on a muted sound doesn't count: unmute it to hear it alone.",
+  "Volume keys are kept on frames of the sound itself, so they move with it when you drag it along the timeline.",
+  "Drawing together doesn't share fades, keys or solo yet: each person keeps their own mix.",
+]
+tips = [
+  "Keep the Master meter's peak below 0 dB: turn the loudest sound down rather than everything up.",
+  "A fade of 6 to 12 frames at 24 fps is usually enough to avoid a click at a cut.",
+  "Solo the dialogue when timing mouths; unmute everything before you export.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "The sound's row",
+  "The faders icon",
+  "Sound mixer",
+]
+practice = "Open the Sound mixer and change a sound's level, fade or keys."
+related = [
+  "sound.beats",
+  "sound.lipsync",
+  "anim.timeline",
+]
+keywords = [
+  "mix",
+  "mixer",
+  "volume",
+  "level",
+  "loudness",
+  "fade",
+  "fade in",
+  "fade out",
+  "duck",
+  "ducking",
+  "mute",
+  "solo",
+  "meter",
+  "decibel",
+  "db",
+  "audio",
+]

@@ -18,6 +18,66 @@ pub mod mix;
 pub mod peaks;
 pub mod player;
 
+/// A clip's loudness along its length (S23-T16): faded in over its first `fade_in` samples,
+/// out over its last `fade_out`, and volume keys between (a sample in the clip and a gain;
+/// straight lines between keys, held before the first and after the last). Exports and
+/// playback use the same one, so what's heard is what's exported.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Envelope {
+    pub fade_in: u32,
+    pub fade_out: u32,
+    /// (sample in the clip, gain), in order of sample
+    pub keys: Vec<(i64, f32)>,
+}
+
+impl Envelope {
+    /// Nothing changes the clip's loudness.
+    pub fn is_flat(&self) -> bool {
+        self.fade_in == 0 && self.fade_out == 0 && self.keys.is_empty()
+    }
+
+    /// The volume keys' gain at sample `x` of the clip.
+    pub fn key_gain(&self, x: f64) -> f32 {
+        let k = &self.keys;
+        let Some(first) = k.first() else {
+            return 1.0;
+        };
+        if x <= first.0 as f64 {
+            return first.1;
+        }
+        let i = k.partition_point(|p| (p.0 as f64) <= x);
+        if i >= k.len() {
+            return k[k.len() - 1].1;
+        }
+        let (a, b) = (k[i - 1], k[i]);
+        let span = (b.0 - a.0).max(1) as f64;
+        let f = ((x - a.0 as f64) / span) as f32;
+        a.1 + (b.1 - a.1) * f
+    }
+
+    /// The gain at sample `x` of a clip `len` samples long (fades and keys).
+    #[inline]
+    pub fn at(&self, x: f64, len: usize) -> f32 {
+        if self.is_flat() {
+            return 1.0;
+        }
+        let mut g = 1.0f32;
+        if self.fade_in > 0 && x < self.fade_in as f64 {
+            g *= (x / self.fade_in as f64).clamp(0.0, 1.0) as f32;
+        }
+        if self.fade_out > 0 {
+            let left = len as f64 - x;
+            if left < self.fade_out as f64 {
+                g *= (left / self.fade_out as f64).clamp(0.0, 1.0) as f32;
+            }
+        }
+        if !self.keys.is_empty() {
+            g *= self.key_gain(x);
+        }
+        g
+    }
+}
+
 /// Every sound is kept, mixed and played at this rate (the export's too).
 pub const RATE: u32 = 48_000;
 
