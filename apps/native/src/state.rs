@@ -463,6 +463,8 @@ pub struct State {
     pub library_ui: crate::shell::engine::library::LibraryUi,
     /// bones: each rigged layer's rig (kept in the timeline, as the mouth charts are)
     pub rigs: std::collections::BTreeMap<u32, crate::shell::engine::bones::Rig>,
+    /// rig animations saved to reuse on other characters (S23-T05)
+    pub cycles: Vec<ppstudio::RigCycle>,
     /// the Bones card
     pub bones_ui: crate::shell::engine::bones::BonesUi,
     /// frames coming in (an image sequence, a video's): how many so far
@@ -873,6 +875,7 @@ impl State {
             library: Vec::new(),
             library_ui: Default::default(),
             rigs: Default::default(),
+            cycles: Vec::new(),
             bones_ui: Default::default(),
             lipsync: None,
             replay: None,

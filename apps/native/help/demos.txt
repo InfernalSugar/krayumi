@@ -883,6 +883,151 @@ wait 80
 wait 900
 end
 
+demo reuse
+tool Brush
+colour #16161A
+size 6
+stroke 400 100,60 100,100
+stroke 400 100,100 100,140 100,180
+stroke 400 100,100 100,140 100,180
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Bones…
+act Bones: add 100 60 100 100
+act Bones: add 100 100 100 140
+act Bones: add 100 140 100 180
+act Bones: add 100 100 100 140
+act Bones: add 100 140 100 180
+act Bones: name 0 pelvis
+act Bones: name 1 thigh L
+act Bones: name 2 shin L
+act Bones: name 3 thigh R
+act Bones: name 4 shin R
+act Bones: step 1
+frame 1
+act Bones: key 0 0.4 0 -0.4 0.3
+act Bones: root 0 6
+frame 5
+act Bones: key 0 0 0.5 0 0
+act Bones: root 10 0
+frame 9
+act Bones: key 0 -0.4 0.3 0.4 0
+act Bones: root 20 6
+frame 13
+act Bones: key 0 0 0 0 0.5
+act Bones: root 30 0
+frame 17
+act Bones: key 0 0.4 0 -0.4 0.3
+act Bones: root 40 6
+act Bones: make
+say A walk made once, on a tall character
+act Bones: cycle save Walk
+act Bones: close
+newlayer
+colour #E8492F
+stroke 400 250,110 250,130
+stroke 400 250,130 242,150 242,170
+stroke 400 250,130 258,150 258,170
+frame 1
+act Bones…
+act Bones: add 250 110 250 130
+act Bones: add 250 130 258 150
+act Bones: add 250 150 258 170
+act Bones: add 250 130 242 150
+act Bones: add 242 150 242 170
+act Bones: name 0 pelvis
+act Bones: name 1 thigh R
+act Bones: name 2 shin R
+act Bones: name 3 thigh L
+act Bones: name 4 shin L
+act Bones: step 1
+say A short character with the same bone names
+act Bones: cycle use 0 2 1
+act Bones: make
+say The walk put on it twice: made to its size, its feet on its floor
+frame 1
+wait 70
+frame 2
+wait 70
+frame 3
+wait 70
+frame 4
+wait 70
+frame 5
+wait 70
+frame 6
+wait 70
+frame 7
+wait 70
+frame 8
+wait 70
+frame 9
+wait 70
+frame 10
+wait 70
+frame 11
+wait 70
+frame 12
+wait 70
+frame 13
+wait 70
+frame 14
+wait 70
+frame 15
+wait 70
+frame 16
+wait 70
+frame 17
+wait 70
+frame 18
+wait 70
+frame 19
+wait 70
+frame 20
+wait 70
+frame 21
+wait 70
+frame 22
+wait 70
+frame 23
+wait 70
+frame 24
+wait 70
+frame 25
+wait 70
+frame 26
+wait 70
+frame 27
+wait 70
+frame 28
+wait 70
+frame 29
+wait 70
+frame 30
+wait 70
+frame 31
+wait 70
+frame 32
+wait 70
+frame 33
+wait 70
+wait 900
+end
+
 demo springs
 tool Brush
 colour #16161A

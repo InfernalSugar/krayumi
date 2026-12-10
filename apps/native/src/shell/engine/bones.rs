@@ -64,6 +64,19 @@ pub fn pose(bones: &[Bone], turns: &[f32]) -> Vec<Placed> {
     out
 }
 
+/// The bones posed, the bones that start nowhere (the root) moved by `shift` first.
+pub fn pose_at(bones: &[Bone], turns: &[f32], shift: (f32, f32)) -> Vec<Placed> {
+    let mut out = pose(bones, turns);
+    if shift != (0.0, 0.0) {
+        // (every bone's head follows its root's)
+        for p in &mut out {
+            p.head.0 += shift.0;
+            p.head.1 += shift.1;
+        }
+    }
+    out
+}
+
 /// A posed bone's tail.
 pub fn tail(b: &Bone, p: &Placed) -> (f32, f32) {
     p.apply(b.tail)
@@ -437,17 +450,60 @@ pub fn slider_turns(sl: &PoseSlider, at: (f32, f32), n: usize) -> Vec<f32> {
     (0..n).map(|k| a.1[k] + (b.1[k] - a.1[k]) * t).collect()
 }
 
-/// What poses a rig on a frame: its pose keys, with the sliders' poses added on top.
+/// The root's move keyed on a frame (S23-T05): the whole rig moved by as much (canvas
+/// pixels), straight between keys: a hip bobbing, a body travelling.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RootKey {
+    pub frame: u32,
+    pub at: (f32, f32),
+}
+
+/// The root's move at a moment, from its keys (none: not moved).
+pub fn shift_at(keys: &[RootKey], frame: f32) -> (f32, f32) {
+    let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
+        return (0.0, 0.0);
+    };
+    if frame <= first.frame as f32 {
+        return first.at;
+    }
+    if frame >= last.frame as f32 {
+        return last.at;
+    }
+    let i = keys
+        .iter()
+        .rposition(|k| k.frame as f32 <= frame)
+        .unwrap_or(0)
+        .min(keys.len() - 2);
+    let (a, b) = (&keys[i], &keys[i + 1]);
+    let t = ((frame - a.frame as f32) / (b.frame - a.frame).max(1) as f32).clamp(0.0, 1.0);
+    (
+        a.at.0 + (b.at.0 - a.at.0) * t,
+        a.at.1 + (b.at.1 - a.at.1) * t,
+    )
+}
+
+/// What poses a rig on a frame: its pose keys, with the sliders' poses added on top, and
+/// the root's moves.
 #[derive(Debug, Clone, Copy)]
 pub struct Drive<'a> {
     pub keys: &'a [PoseKey],
     pub sliders: &'a [PoseSlider],
+    pub root: &'a [RootKey],
 }
 
 impl<'a> Drive<'a> {
     /// The pose keys alone.
     pub fn keys(keys: &'a [PoseKey]) -> Self {
-        Drive { keys, sliders: &[] }
+        Drive {
+            keys,
+            sliders: &[],
+            root: &[],
+        }
+    }
+
+    /// The root's move at a moment.
+    pub fn shift(&self, frame: f32) -> (f32, f32) {
+        shift_at(self.root, frame)
     }
 
     /// Each bone's own turn at a moment (between frames too): the keys', plus the sliders'.
@@ -478,11 +534,16 @@ impl<'a> Drive<'a> {
 
     /// The first and last keyed frames (pose keys and slider keys).
     pub fn span(&self) -> Option<(u32, u32)> {
-        let frames = self.keys.iter().map(|k| k.frame).chain(
-            self.sliders
-                .iter()
-                .flat_map(|s| s.keys.iter().map(|k| k.frame)),
-        );
+        let frames = self
+            .keys
+            .iter()
+            .map(|k| k.frame)
+            .chain(
+                self.sliders
+                    .iter()
+                    .flat_map(|s| s.keys.iter().map(|k| k.frame)),
+            )
+            .chain(self.root.iter().map(|k| k.frame));
         frames.fold(None, |acc, f| match acc {
             None => Some((f, f)),
             Some((a, b)) => Some((a.min(f), b.max(f))),
@@ -559,7 +620,7 @@ impl<'a> SpringRun<'a> {
         fps: u32,
     ) -> Self {
         let n = bones.len();
-        let placed = pose(bones, &drive.at(frame as f32, n));
+        let placed = pose_at(bones, &drive.at(frame as f32, n), drive.shift(frame as f32));
         let tips = (0..n)
             .map(|i| {
                 springs.contains_key(&i).then(|| Tip {
@@ -622,10 +683,12 @@ impl<'a> SpringRun<'a> {
         for k in 1..=SUBSTEPS {
             let t = self.frame as f32 + k as f32 / SUBSTEPS as f32;
             let own = self.drive.at(t, n);
+            let sh = self.drive.shift(t);
             let mut placed: Vec<Placed> = Vec::with_capacity(n);
             for (i, b) in self.bones.iter().enumerate() {
                 let parent = b.parent.and_then(|p| placed.get(p).copied());
-                let head = parent.map_or(b.head, |p| p.apply(b.head));
+                // (the root moved; a child's head comes from its parent, already moved)
+                let head = parent.map_or((b.head.0 + sh.0, b.head.1 + sh.1), |p| p.apply(b.head));
                 let keyed_turn =
                     parent.map_or(0.0, |p| p.turn) + own.get(i).copied().unwrap_or(0.0);
                 let turn = match (self.tips[i].as_mut(), self.springs.get(&i)) {
@@ -1057,6 +1120,20 @@ pub const UNPAINT: &str = "Bones: unpaint";
 pub const SPRING: &str = "Bones: spring ";
 /// the springs' swings written as pose keys (and the springs taken off)
 pub const BAKE: &str = "Bones: bake springs";
+/// the root's move keyed on the frame shown (S23-T05): this, then "x y"
+pub const ROOT: &str = "Bones: root ";
+/// a bone named (S23-T05): this, then "bone name"
+pub const NAME: &str = "Bones: name ";
+/// the rig's animation saved to reuse (S23-T05): this, then its name
+pub const CYCLE_SAVE: &str = "Bones: cycle save ";
+/// a saved animation put on the rig from the frame shown: this, then "cycle times feet"
+/// (feet 1: kept on the floor), then optionally "map" and, for each bone, the saved
+/// animation's bone it follows (-1: none)
+pub const CYCLE_USE: &str = "Bones: cycle use ";
+/// this, then the saved animation's number
+pub const CYCLE_DELETE: &str = "Bones: cycle delete ";
+/// this, then "cycle name"
+pub const CYCLE_NAME: &str = "Bones: cycle name ";
 /// a new pose slider (S23-T04): this, then "slider" or "pad"
 pub const SLIDER_NEW: &str = "Bones: slider new ";
 /// this, then the slider's number
@@ -1093,14 +1170,32 @@ pub struct Rig {
     pub springs: std::collections::BTreeMap<usize, Spring>,
     /// pose sliders and pads (S23-T04)
     pub sliders: Vec<PoseSlider>,
+    /// each bone's name ("" or missing: none) (S23-T05)
+    pub names: Vec<String>,
+    /// the root's moves (S23-T05)
+    pub root: Vec<RootKey>,
 }
 
 impl Rig {
-    /// What poses it: the keys and the sliders.
+    /// What poses it: the keys, the sliders and the root's moves.
     pub fn drive(&self) -> Drive<'_> {
         Drive {
             keys: &self.keys,
             sliders: &self.sliders,
+            root: &self.root,
+        }
+    }
+
+    /// The root's move on frame `f`.
+    pub fn shift_on(&self, f: u32) -> (f32, f32) {
+        shift_at(&self.root, f as f32)
+    }
+
+    /// Bone `i`'s name as shown.
+    pub fn bone_name(&self, i: usize) -> String {
+        match self.names.get(i).map(|s| s.trim()) {
+            Some(n) if !n.is_empty() => n.to_string(),
+            _ => format!("Bone {}", i + 1),
         }
     }
 
@@ -1124,6 +1219,8 @@ pub enum BoneDrag {
     Turn(usize),
     /// painting weights for the bone picked
     Paint,
+    /// moving the whole rig (S23-T05): the root's move when grabbed, and where
+    Move((f32, f32), (f32, f32)),
 }
 
 /// The Bones card (in [`State::bones_ui`]).
@@ -1154,6 +1251,14 @@ pub struct BonesUi {
     pub slider_edit: bool,
     /// the pose being made for the slider
     pub slider_pose: Option<Vec<f32>>,
+    /// the saved animation picked (S23-T05)
+    pub cycle: usize,
+    /// which of its bones each of the rig's follows, as picked (None: matched by name)
+    pub cycle_map: Option<Vec<Option<usize>>>,
+    /// how many times over it goes on (0: once)
+    pub cycle_times: u32,
+    /// the feet not kept on the floor
+    pub cycle_feet_off: bool,
 }
 
 /// The pose shown on the frame shown: a bone being dragged, a slider's pose being made or
@@ -1251,6 +1356,9 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         for t in &turns {
             h.update(&t.to_le_bytes());
         }
+        let sh = r.shift_on(s.frame);
+        h.update(&sh.0.to_le_bytes());
+        h.update(&sh.1.to_le_bytes());
         for b in &r.bones {
             for v in [b.head.0, b.head.1, b.tail.0, b.tail.1] {
                 h.update(&v.to_le_bytes());
@@ -1297,7 +1405,8 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         .iter()
         .map(|d| (d.0, d.1 * k, d.2 * k, d.3 * k))
         .collect();
-    let placed = pose(&bones, &turns);
+    let moved = r.shift_on(s.frame);
+    let placed = pose_at(&bones, &turns, (moved.0 * k, moved.1 * k));
     let mut px = bend_picture(small, (*sw, *sh), &bones, &paint, &placed);
     // tinted the bones' orange, a little see-through: a ghost over the drawing
     for p in px.chunks_mut(4) {
@@ -1353,6 +1462,7 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 for p in r.sliders.iter_mut().flat_map(|sl| sl.poses.iter_mut()) {
                     p.turns.push(0.0);
                 }
+                r.names.resize(r.bones.len(), String::new());
             }
         }
     } else if name == UNDO_BONE {
@@ -1366,6 +1476,7 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             for p in r.sliders.iter_mut().flat_map(|sl| sl.poses.iter_mut()) {
                 p.turns.truncate(n);
             }
+            r.names.truncate(n);
             r.pins.retain(|_, b| *b < n);
             r.paint.retain(|d| d.0 < n);
             r.springs.retain(|b, _| *b < n);
@@ -1411,6 +1522,23 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         let f = s.frame;
         if let Some(r) = s.rigs.get_mut(&layer) {
             r.keys.retain(|k| k.frame != f);
+            r.root.retain(|k| k.frame != f);
+        }
+    } else if let Some(rest) = name.strip_prefix(ROOT) {
+        let v = nums(rest);
+        let f = s.frame;
+        if let (Some(r), &[x, y]) = (s.rigs.get_mut(&layer), &v[..])
+            && x.is_finite()
+            && y.is_finite()
+        {
+            r.root.retain(|k| k.frame != f);
+            if r.root.len() < ppstudio::RIG_KEYS_MAX {
+                r.root.push(RootKey {
+                    frame: f,
+                    at: (x, y),
+                });
+                r.root.sort_by_key(|k| k.frame);
+            }
         }
     } else if let Some(rest) = name.strip_prefix(STEP) {
         if let (Some(r), Ok(n)) = (s.rigs.get_mut(&layer), rest.parse::<u32>()) {
@@ -1455,6 +1583,17 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         }
     } else if let Some(rest) = name.strip_prefix("Bones: slider ") {
         return slider_action(s, rest);
+    } else if let Some(rest) = name.strip_prefix(NAME) {
+        if let Some((i, nm)) = rest.split_once(' ')
+            && let Ok(i) = i.parse::<usize>()
+            && let Some(r) = s.rigs.get_mut(&layer)
+            && i < r.bones.len()
+        {
+            r.names.resize(r.bones.len(), String::new());
+            r.names[i] = nm.trim().chars().take(60).collect();
+        }
+    } else if let Some(rest) = name.strip_prefix("Bones: cycle ") {
+        return cycle_action(s, rest);
     } else if name == BAKE {
         bake(s);
     } else if name == MAKE {
@@ -1697,7 +1836,7 @@ pub fn make(e: &mut Engine, s: &mut State) {
     let mut made: Vec<(u32, u32)> = Vec::new();
     let mut f = a;
     while f <= b {
-        let placed = pose(&r.bones, &turns_of(f));
+        let placed = pose_at(&r.bones, &turns_of(f), r.shift_on(f));
         let px = bend_picture(&rest, (w, h), &r.bones, &r.paint, &placed);
         let d = e.painter.new_drawing();
         e.painter.put_drawing(d, &px);
@@ -1719,7 +1858,7 @@ pub fn make(e: &mut Engine, s: &mut State) {
         let keys: Vec<ppstudio::MotionKey> = made
             .iter()
             .map(|(f, _)| {
-                let placed = pose(&r.bones, &turns_of(*f));
+                let placed = pose_at(&r.bones, &turns_of(*f), r.shift_on(*f));
                 pin_key(&placed[*bone], *f, "linear", (w, h))
             })
             .collect();
@@ -2042,6 +2181,182 @@ mod app_tests {
         assert_eq!(s.rigs[&layer].sliders[0].poses[0].turns.len(), 4);
     }
 
+    /// Legs: a pelvis (its tail the hip), each leg a thigh and a shin from the hip.
+    fn legs(hip: (f32, f32), top: f32, thigh: f32, shin: f32, spread: f32) -> Vec<Bone> {
+        let knee = |d: f32| (hip.0 + d * spread, hip.1 + thigh);
+        let foot = |d: f32| (hip.0 + d * spread, hip.1 + thigh + shin);
+        vec![
+            Bone {
+                head: (hip.0, top),
+                tail: hip,
+                parent: None,
+            },
+            Bone {
+                head: hip,
+                tail: knee(-1.0),
+                parent: Some(0),
+            },
+            Bone {
+                head: knee(-1.0),
+                tail: foot(-1.0),
+                parent: Some(1),
+            },
+            Bone {
+                head: hip,
+                tail: knee(1.0),
+                parent: Some(0),
+            },
+            Bone {
+                head: knee(1.0),
+                tail: foot(1.0),
+                parent: Some(3),
+            },
+        ]
+    }
+
+    #[test]
+    fn a_walk_made_on_one_character_walks_another_with_its_feet_on_the_floor() {
+        use std::f32::consts::TAU;
+        // a tall character, straight legs: its walk on ones, 16 frames a step pair, the
+        // hip bobbing so a foot is always on the floor, travelling 3 px a frame
+        let tall = legs((200.0, 200.0), 150.0, 60.0, 60.0, 0.0);
+        let floor_a = 320.0;
+        let walk = |f: u32| -> Vec<f32> {
+            let p = (f as f32 / 16.0) * TAU;
+            let swing = 0.45 * p.sin();
+            vec![
+                0.0,
+                swing,
+                0.6 * (-p.sin()).max(0.0),
+                -swing,
+                0.6 * p.sin().max(0.0),
+            ]
+        };
+        let mut a = Rig {
+            bones: tall.clone(),
+            names: ["pelvis", "thigh L", "shin L", "thigh R", "shin R"]
+                .map(String::from)
+                .to_vec(),
+            step: 1,
+            ..Rig::default()
+        };
+        for f in 0..=16u32 {
+            let t = walk(f);
+            let low = lowest(&tall, &pose(&tall, &t));
+            a.keys.push(PoseKey {
+                frame: f,
+                turns: t,
+                ease: "linear".into(),
+            });
+            a.root.push(RootKey {
+                frame: f,
+                at: (3.0 * f as f32, floor_a - low),
+            });
+        }
+        // (its own feet: on the floor every frame)
+        for f in 0..=16 {
+            let p = pose_at(&tall, &a.turns_on(f, 24), a.shift_on(f));
+            assert!((lowest(&tall, &p) - floor_a).abs() < 0.01);
+        }
+        let c = cycle_of(&a, 24, "Walk").unwrap();
+        assert_eq!(c.frames.len(), 17);
+        assert_eq!(c.bones[1].name, "thigh L");
+        // a short character, legs apart, its bones in another order (right leg first)
+        let mut short = legs((500.0, 130.0), 100.0, 30.0, 30.0, 12.0);
+        short.swap(1, 3);
+        short.swap(2, 4);
+        short[2].parent = Some(1);
+        short[4].parent = Some(3);
+        let floor_b = 190.0;
+        let mut b = Rig {
+            bones: short.clone(),
+            names: ["Pelvis", "thigh R", "shin R", "thigh L", "shin L"]
+                .map(String::from)
+                .to_vec(),
+            step: 1,
+            ..Rig::default()
+        };
+        assert!((lowest(&short, &pose(&short, &[0.0; 5])) - floor_b).abs() < 0.01);
+        // matched by name, whatever the order
+        let map = auto_map(&c, &b);
+        assert_eq!(map, vec![Some(0), Some(3), Some(4), Some(1), Some(2)]);
+        use_cycle(&mut b, &c, 4, 2, &map, true);
+        // two steps on from frame 5: keys on every frame 5–37
+        assert_eq!(b.keys.first().unwrap().frame, 4);
+        assert_eq!(b.keys.last().unwrap().frame, 36);
+        let k = rig_height(&short) / rig_height(&tall);
+        for f in 4..=36u32 {
+            let src = walk((f - 4) % 16);
+            let t = b.turns_on(f, 24);
+            // the same leg turns the same
+            assert!((t[3] - src[1]).abs() < 1e-5 && (t[1] - src[3]).abs() < 1e-5);
+            // its feet on its own floor: never through it, always touching
+            let p = pose_at(&short, &t, b.shift_on(f));
+            let low = lowest(&short, &p);
+            assert!((low - floor_b).abs() < 0.05, "frame {f}: feet at {low}");
+        }
+        // it walked twice as far as one step, made to its size
+        let went = b.shift_on(36).0 - b.shift_on(4).0;
+        assert!((went - 2.0 * 48.0 * k).abs() < 0.05, "{went}");
+        // without keeping the feet on the floor, the shorter legs apart go through it
+        let mut loose = Rig {
+            bones: short.clone(),
+            names: b.names.clone(),
+            step: 1,
+            ..Rig::default()
+        };
+        use_cycle(&mut loose, &c, 4, 1, &map, false);
+        let worst = (4..=20u32)
+            .map(|f| {
+                let p = pose_at(&short, &loose.turns_on(f, 24), loose.shift_on(f));
+                (lowest(&short, &p) - floor_b).abs()
+            })
+            .fold(0.0f32, f32::max);
+        assert!(worst > 1.0, "feet off the floor by {worst}");
+        // on twos: keys every other frame, and the last
+        let mut twos = Rig {
+            bones: short.clone(),
+            step: 2,
+            ..Rig::default()
+        };
+        use_cycle(&mut twos, &c, 0, 1, &map, true);
+        let frames: Vec<u32> = twos.keys.iter().map(|k| k.frame).collect();
+        assert_eq!(frames, (0..=16).step_by(2).collect::<Vec<u32>>());
+    }
+
+    #[test]
+    fn unnamed_bones_match_by_place() {
+        let c = ppstudio::RigCycle {
+            name: "c".into(),
+            bones: legs((0.0, 50.0), 0.0, 20.0, 20.0, 0.0)
+                .iter()
+                .map(|b| ppstudio::RigBone {
+                    head: [b.head.0, b.head.1],
+                    tail: [b.tail.0, b.tail.1],
+                    parent: b.parent.map(|p| p as u32),
+                    spring: None,
+                    name: String::new(),
+                })
+                .collect(),
+            frames: vec![],
+        };
+        let mut r = Rig {
+            bones: legs((0.0, 80.0), 0.0, 40.0, 40.0, 5.0),
+            ..Rig::default()
+        };
+        assert_eq!(
+            auto_map(&c, &r),
+            vec![Some(0), Some(1), Some(2), Some(3), Some(4)]
+        );
+        // a rig with more bones: the extra one follows nothing
+        r.bones.push(Bone {
+            head: (0.0, 0.0),
+            tail: (0.0, -20.0),
+            parent: Some(0),
+        });
+        assert_eq!(auto_map(&c, &r)[5], None);
+    }
+
     #[test]
     fn sliders_and_pads_blend_their_poses() {
         let sl = PoseSlider {
@@ -2170,4 +2485,308 @@ mod app_tests {
         act(&mut e, &mut s, UNDO_BONE.into());
         assert!(s.rigs[&layer].paint.is_empty());
     }
+}
+
+// ---- an animation reused on another character (S23-T05) ----
+
+/// The bones of a saved animation, as the app has them.
+pub fn cycle_bones(c: &ppstudio::RigCycle) -> Vec<Bone> {
+    c.bones
+        .iter()
+        .map(|b| Bone {
+            head: (b.head[0], b.head[1]),
+            tail: (b.tail[0], b.tail[1]),
+            parent: b.parent.map(|p| p as usize),
+        })
+        .collect()
+}
+
+/// A rig's size: how tall its bones are at rest (at least a pixel).
+pub fn rig_height(bones: &[Bone]) -> f32 {
+    let ys = bones.iter().flat_map(|b| [b.head.1, b.tail.1]);
+    let (lo, hi) = ys.fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(y), b.max(y)));
+    if lo > hi { 1.0 } else { (hi - lo).max(1.0) }
+}
+
+/// The lowest point of the bones posed (the most down the screen): where its feet are.
+pub fn lowest(bones: &[Bone], placed: &[Placed]) -> f32 {
+    bones
+        .iter()
+        .zip(placed)
+        .flat_map(|(b, p)| [p.head.1, tail(b, p).1])
+        .fold(f32::MIN, f32::max)
+}
+
+/// Which of a saved animation's bones each of a rig's bones follows: the one of the same
+/// name; else, unnamed, the one in the same place (same number, its parent following
+/// this one's parent).
+pub fn auto_map(c: &ppstudio::RigCycle, r: &Rig) -> Vec<Option<usize>> {
+    let norm = |s: &str| s.trim().to_lowercase();
+    let mut used = vec![false; c.bones.len()];
+    let mut map: Vec<Option<usize>> = vec![None; r.bones.len()];
+    for (i, m) in map.iter_mut().enumerate() {
+        let name = norm(r.names.get(i).map_or("", |s| s.as_str()));
+        if name.is_empty() {
+            continue;
+        }
+        if let Some(j) = c
+            .bones
+            .iter()
+            .position(|b| !b.name.trim().is_empty() && norm(&b.name) == name)
+            && !used[j]
+        {
+            *m = Some(j);
+            used[j] = true;
+        }
+    }
+    for i in 0..map.len() {
+        if map[i].is_some() || i >= c.bones.len() || used[i] {
+            continue;
+        }
+        let named = !r.names.get(i).is_none_or(|n| n.trim().is_empty());
+        if named && !c.bones[i].name.trim().is_empty() {
+            // (both named, the names differ: not the same bone)
+            continue;
+        }
+        let parent_ok = match (r.bones[i].parent, c.bones[i].parent) {
+            (None, None) => true,
+            (Some(p), Some(q)) => map.get(p).copied().flatten() == Some(q as usize),
+            _ => false,
+        };
+        if parent_ok {
+            map[i] = Some(i);
+            used[i] = true;
+        }
+    }
+    map
+}
+
+/// A saved animation on a rig's bones, frame by frame: each bone's own turn (the bone it
+/// follows), the root's move made to the rig's size, and, with `feet`, the root moved up
+/// or down so the feet touch the floor as the saved animation's did (the floor where the
+/// rig's lowest point is at rest).
+pub fn retarget(
+    c: &ppstudio::RigCycle,
+    bones: &[Bone],
+    map: &[Option<usize>],
+    feet: bool,
+) -> Vec<(Vec<f32>, (f32, f32))> {
+    let src = cycle_bones(c);
+    let k = rig_height(bones) / rig_height(&src);
+    let zero_src = vec![0.0; src.len()];
+    let zero = vec![0.0; bones.len()];
+    let src_floor = lowest(&src, &pose(&src, &zero_src));
+    let floor = lowest(bones, &pose(bones, &zero));
+    c.frames
+        .iter()
+        .map(|f| {
+            let turns: Vec<f32> = (0..bones.len())
+                .map(|i| {
+                    map.get(i)
+                        .copied()
+                        .flatten()
+                        .and_then(|j| f.turns.get(j))
+                        .copied()
+                        .unwrap_or(0.0)
+                })
+                .collect();
+            let mut shift = (f.shift[0] * k, f.shift[1] * k);
+            if feet && !bones.is_empty() {
+                let src_turns: Vec<f32> = (0..src.len())
+                    .map(|j| f.turns.get(j).copied().unwrap_or(0.0))
+                    .collect();
+                let src_low = lowest(&src, &pose_at(&src, &src_turns, (f.shift[0], f.shift[1])));
+                let want = floor + (src_low - src_floor) * k;
+                let got = lowest(bones, &pose_at(bones, &turns, shift));
+                shift.1 += want - got;
+            }
+            (turns, shift)
+        })
+        .collect()
+}
+
+/// A rig's animation saved to reuse: each frame from its first key to its last (springs
+/// and sliders and all). None: fewer than two keyed frames.
+pub fn cycle_of(r: &Rig, fps: u32, name: &str) -> Option<ppstudio::RigCycle> {
+    let (a, b) = r.drive().span()?;
+    if b <= a || r.bones.is_empty() {
+        return None;
+    }
+    let b = b.min(a + ppstudio::CYCLE_FRAMES_MAX as u32 - 1);
+    let all = turns_with_springs(&r.bones, r.drive(), &r.springs, fps, a, b);
+    Some(ppstudio::RigCycle {
+        name: name.to_string(),
+        bones: r
+            .bones
+            .iter()
+            .enumerate()
+            .map(|(i, bn)| ppstudio::RigBone {
+                head: [bn.head.0, bn.head.1],
+                tail: [bn.tail.0, bn.tail.1],
+                parent: bn.parent.map(|p| p as u32),
+                spring: None,
+                name: r.names.get(i).cloned().unwrap_or_default(),
+            })
+            .collect(),
+        frames: all
+            .into_iter()
+            .enumerate()
+            .map(|(i, turns)| {
+                let sh = r.shift_on(a + i as u32);
+                ppstudio::CycleFrame {
+                    turns,
+                    shift: [sh.0, sh.1],
+                }
+            })
+            .collect(),
+    })
+}
+
+/// A saved animation put on a rig from frame `from`, `times` over (the root carrying on
+/// from where each time ended, so a walk walks on): pose keys and root moves on its frames
+/// (on the rig's ones, twos or threes), replacing the ones there.
+pub fn use_cycle(
+    r: &mut Rig,
+    c: &ppstudio::RigCycle,
+    from: u32,
+    times: u32,
+    map: &[Option<usize>],
+    feet: bool,
+) {
+    let poses = retarget(c, &r.bones, map, feet);
+    let Some(first) = poses.first() else {
+        return;
+    };
+    let len = (poses.len() - 1) as u32;
+    let times = times.clamp(1, 16);
+    let end = from + len * times;
+    let travel = {
+        let last = poses[poses.len() - 1].1;
+        (last.0 - first.1.0, last.1 - first.1.1)
+    };
+    r.keys.retain(|k| k.frame < from || k.frame > end);
+    r.root.retain(|k| k.frame < from || k.frame > end);
+    let step = r.step.max(1);
+    let mut keys: std::collections::BTreeMap<u32, (Vec<f32>, (f32, f32))> = Default::default();
+    for rep in 0..times {
+        for (k, (turns, sh)) in poses.iter().enumerate() {
+            let k = k as u32;
+            if !k.is_multiple_of(step) && k != len {
+                continue;
+            }
+            let at = (sh.0 + travel.0 * rep as f32, sh.1 + travel.1 * rep as f32);
+            keys.insert(from + rep * len + k, (turns.clone(), at));
+        }
+    }
+    for (f, (turns, at)) in keys {
+        if r.keys.len() >= ppstudio::RIG_KEYS_MAX {
+            break;
+        }
+        r.keys.push(PoseKey {
+            frame: f,
+            turns,
+            ease: "linear".into(),
+        });
+        r.root.push(RootKey { frame: f, at });
+    }
+    r.keys.sort_by_key(|k| k.frame);
+    r.root.sort_by_key(|k| k.frame);
+}
+
+/// The saved animations' actions (S23-T05), `rest` after "Bones: cycle ".
+fn cycle_action(s: &mut State, rest: &str) -> bool {
+    let layer = s.bones_ui.layer;
+    let (word, args) = rest.split_once(' ').unwrap_or((rest, ""));
+    match word {
+        "save" => {
+            let Some(r) = s.rigs.get(&layer) else {
+                return true;
+            };
+            if s.cycles.len() >= ppstudio::CYCLES_MAX {
+                s.project.note = "The project has as many saved animations as it can keep.".into();
+                return true;
+            }
+            let name = match args.trim() {
+                "" => format!("Animation {}", s.cycles.len() + 1),
+                n => n.chars().take(60).collect(),
+            };
+            match cycle_of(r, s.fps, &name) {
+                Some(c) => {
+                    s.project.note = format!(
+                        "Saved \"{name}\" ({} frames) in the drawing library: put it on any rig with the same bones.",
+                        c.frames.len()
+                    );
+                    s.cycles.push(c);
+                    s.bones_ui.cycle = s.cycles.len() - 1;
+                    s.bones_ui.cycle_map = None;
+                }
+                None => {
+                    s.project.note =
+                        "Pose the bones on two frames or more first (a key on each).".into()
+                }
+            }
+        }
+        "use" => {
+            let v: Vec<&str> = args.split(' ').collect();
+            let num = |i: usize| v.get(i).and_then(|x| x.parse::<i64>().ok());
+            let (Some(ci), Some(times), Some(feet)) = (num(0), num(1), num(2)) else {
+                return true;
+            };
+            let Some(c) = s.cycles.get(ci.max(0) as usize).cloned() else {
+                return true;
+            };
+            let f = s.frame;
+            let Some(r) = s.rigs.get_mut(&layer) else {
+                return true;
+            };
+            let map: Vec<Option<usize>> = if v.get(3) == Some(&"map") {
+                (0..r.bones.len())
+                    .map(|i| {
+                        num(4 + i)
+                            .filter(|j| *j >= 0 && (*j as usize) < c.bones.len())
+                            .map(|j| j as usize)
+                    })
+                    .collect()
+            } else {
+                auto_map(&c, r)
+            };
+            if map.iter().all(Option::is_none) {
+                s.project.note = format!(
+                    "None of this rig's bones match \"{}\": name them the same, or pick which follows which.",
+                    c.name
+                );
+                return true;
+            }
+            use_cycle(r, &c, f, times.max(1) as u32, &map, feet != 0);
+            let len = c.frames.len().saturating_sub(1) as u32 * times.clamp(1, 16) as u32;
+            s.project.note = format!(
+                "\"{}\" put on frames {} to {}: Make the frames to draw it.",
+                c.name,
+                f + 1,
+                f + len + 1
+            );
+        }
+        "delete" => {
+            if let Ok(i) = args.trim().parse::<usize>()
+                && i < s.cycles.len()
+            {
+                s.cycles.remove(i);
+                s.bones_ui.cycle = s.bones_ui.cycle.min(s.cycles.len().saturating_sub(1));
+                s.bones_ui.cycle_map = None;
+            }
+        }
+        "name" => {
+            if let Some((i, nm)) = args.split_once(' ')
+                && let Ok(i) = i.parse::<usize>()
+                && let Some(c) = s.cycles.get_mut(i)
+            {
+                let nm: String = nm.trim().chars().take(60).collect();
+                if !nm.is_empty() {
+                    c.name = nm;
+                }
+            }
+        }
+        _ => return false,
+    }
+    true
 }
