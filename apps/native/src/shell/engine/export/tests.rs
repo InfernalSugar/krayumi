@@ -1805,3 +1805,74 @@ fn a_gradient_fill_layer_goes_to_a_psd_and_back() {
     assert!((got.alphas()[1].alpha - 0.5).abs() < 1e-3);
     let _ = std::fs::remove_dir_all(d);
 }
+
+/// S23-T12: two cuts joined by a 12-frame dissolve export (as a PNG sequence) with the blend
+/// on the 12 frames round the cut and nowhere else; a wipe shows the next cut's first frame
+/// on the left, the outgoing frame on the right.
+#[test]
+fn a_twelve_frame_dissolve_and_a_wipe_are_in_the_exported_frames() {
+    let (mut e, mut s) = demo();
+    let op = format!(
+        "{}{} {} {}",
+        cuts::ops::PREFIX,
+        cuts::ops::DUPLICATE,
+        s.cuts.scene,
+        s.cuts.cut
+    );
+    e.apply(&mut s, &Action::Other(op));
+    e.tick(&mut s, Instant::now());
+    let si = s.cuts.scene;
+    s.export.scope = 1;
+    s.export.format = Format::Png;
+    s.export.size = 1;
+    let export = |e: &mut Engine, s: &mut State, name: &str| {
+        let d = tmp(name);
+        start(e, s, d.join("film.png"));
+        run_out(e, s, Duration::from_secs(120));
+        assert!(
+            matches!(s.export.status, Status::Done(_)),
+            "{:?}",
+            s.export.status
+        );
+        let frames: Vec<Vec<u8>> = names_in(&d)
+            .iter()
+            .map(|n| read_png(&d.join(n)).2)
+            .collect();
+        let (w, _, _) = read_png(&d.join(&names_in(&d)[0]));
+        let _ = std::fs::remove_dir_all(&d);
+        (frames, w as usize)
+    };
+    let (hard, w) = export(&mut e, &mut s, "hard");
+    let b = cuts::scene_cuts(&s, si)[0].3 as usize + 1;
+    s.cuts.edit()[si].cuts[0].transition = Some("dissolve".into());
+    s.cuts.edit()[si].cuts[0].transition_len = Some(12);
+    let (dis, _) = export(&mut e, &mut s, "dissolve");
+    assert_eq!(dis.len(), hard.len(), "the film keeps its length");
+    let blended: Vec<usize> = (0..hard.len()).filter(|&i| dis[i] != hard[i]).collect();
+    assert!(!blended.is_empty());
+    assert!(
+        blended.iter().all(|&i| i + 6 >= b && i < b + 6),
+        "only the 12 frames round the cut ({b}): {blended:?}"
+    );
+    // a wipe: the frame before the cut shows the next cut's first frame on its left
+    s.cuts.edit()[si].cuts[0].transition = Some("wipe".into());
+    let (wipe, _) = export(&mut e, &mut s, "wipe");
+    let t = b - 1;
+    let row = |px: &[u8], y: usize, x: usize| px[(y * w + x) * 4..(y * w + x) * 4 + 4].to_vec();
+    let h = hard[t].len() / 4 / w;
+    let (mut left_same, mut right_same, mut n) = (0, 0, 0);
+    for y in (0..h).step_by(7) {
+        n += 1;
+        if row(&wipe[t], y, 2) == row(&hard[b], y, 2) {
+            left_same += 1;
+        }
+        if row(&wipe[t], y, w - 3) == row(&hard[t], y, w - 3) {
+            right_same += 1;
+        }
+    }
+    assert_eq!(
+        (left_same, right_same),
+        (n, n),
+        "left: incoming, right: outgoing"
+    );
+}

@@ -275,6 +275,7 @@ fn local() -> Timeline {
                     .collect(),
                 dialogue: [(4, "Hi!".to_string())].into_iter().collect(),
                 transition: Some("dissolve".into()),
+                transition_frames: None,
                 tracks,
             }],
         }],

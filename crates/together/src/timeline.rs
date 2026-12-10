@@ -38,8 +38,11 @@ pub struct Cut {
     /// exposure-sheet notes, frame → text
     pub action: BTreeMap<u32, String>,
     pub dialogue: BTreeMap<u32, String>,
-    /// "flash" or "dissolve" (none: a hard cut)
+    /// "flash", "dissolve", "fade-black", "fade-white", "wipe" or "iris" (none: a hard cut;
+    /// an older app reads the newer ones as a hard cut)
     pub transition: Option<String>,
+    /// the transition's length in frames (none: its default)
+    pub transition_frames: Option<u32>,
 }
 
 /// A sound file placed in a scene.
@@ -353,6 +356,9 @@ pub fn to_shared(
                     }
                     if let Some(t) = &c.transition {
                         cut["transition"] = t.clone().into();
+                        if let Some(n) = c.transition_frames {
+                            cut["transitionFrames"] = n.into();
+                        }
                     }
                     let mut tracks = Map::new();
                     for (l, t) in &c.tracks {
@@ -623,9 +629,16 @@ pub fn from_shared(
                 })
             });
             let transition = match c.get("transition").and_then(Value::as_str) {
-                Some(t @ ("flash" | "dissolve")) => Some(t.to_string()),
+                Some(
+                    t @ ("flash" | "dissolve" | "fade-black" | "fade-white" | "wipe" | "iris"),
+                ) => Some(t.to_string()),
                 _ => None,
             };
+            let transition_frames = c
+                .get("transitionFrames")
+                .and_then(Value::as_u64)
+                .filter(|n| (2..=240).contains(n) && transition.is_some())
+                .map(|n| n as u32);
             cuts.push(Cut {
                 id: ci as u32 + 1,
                 name: slice16(
@@ -639,6 +652,7 @@ pub fn from_shared(
                 action: notes(c.get("action")),
                 dialogue: notes(c.get("dialogue")),
                 transition,
+                transition_frames,
             });
         }
         scenes.push(Scene {

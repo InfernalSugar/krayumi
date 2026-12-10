@@ -400,6 +400,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
+        | "transitions"
         | "greyscale" | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse"
         | "breakdown" | "bend" | "parents" => {
             let mut s = State::demo();
@@ -651,6 +652,19 @@ pub fn screen_state(name: &str) -> Option<State> {
             }
         }
         // the Bones card's Springs tab: a head and a springy ponytail (S23-T03)
+        // a transition on each end of the open cut, on the ruler's foot (S23-T12)
+        "transitions" => {
+            s.workspace = crate::state::Workspace::Animate;
+            let sc = &mut s.cuts.edit()[0];
+            sc.cuts[0].transition = Some("iris".into());
+            sc.cuts[1].transition = Some("dissolve".into());
+            sc.cuts[1].transition_len = Some(12);
+            sc.cuts.push(crate::shell::engine::frames::cuts::CutData {
+                id: 3,
+                name: "Cut 3".into(),
+                ..Default::default()
+            });
+        }
         "springs" => {
             use crate::shell::engine::bones::{Bone, BonesUi, PoseKey, Rig, Spring};
             s.workspace = crate::state::Workspace::Animate;

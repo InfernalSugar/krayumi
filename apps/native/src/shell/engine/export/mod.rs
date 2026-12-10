@@ -464,7 +464,10 @@ pub struct Fx {
     pub dim: Option<f32>,
     pub white: Option<f32>,
     /// the frame over it: its pairs, its camera (an index into [`Plan::cameras`]), opacity
+    /// (with a shape: how far the shape has grown, the frame showing whole inside it)
     pub over: Option<(Vec<u32>, usize, f32)>,
+    /// a wipe or an iris (S23-T12)
+    pub shape: Option<cuts::Shape>,
 }
 
 impl Fx {
@@ -542,6 +545,7 @@ impl Plan {
                     over: o
                         .over
                         .map(|(src, a)| (pairs_of(src), cam_of(src.0, src.1), a)),
+                    shape: o.shape,
                 },
             };
             match frames.last_mut() {

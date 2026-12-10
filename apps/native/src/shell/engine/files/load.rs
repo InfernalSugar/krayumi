@@ -764,9 +764,10 @@ pub fn open_bytes(
                             h: k.height,
                         }),
                     transition: c
-                        .transition
-                        .clone()
-                        .filter(|t| t == "flash" || t == "dissolve"),
+                        .transition_kind()
+                        .filter(|t| crate::shell::engine::frames::cuts::known_transition(t))
+                        .map(str::to_string),
+                    transition_len: c.transition_kind().and(c.transition_frames),
                     action: c.action.clone(),
                     dialogue: c.dialogue.clone(),
                 })

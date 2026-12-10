@@ -362,6 +362,9 @@ pub struct StripsState {
     /// the picked frames' end being dragged (S23-T13): where the pointer went down, the
     /// range's length then
     retime_drag: Option<(f32, u32)>,
+    /// the transition into the next cut being dragged longer or shorter (S23-T12): where
+    /// the pointer went down, its length then
+    trans_drag: Option<(f32, u32)>,
     /// the last frame the review player's scrub asked for (so a drag asks once per frame)
     scrub_last: Option<u32>,
     /// whether a dropdown's menu was open when its button was pressed (that press closes it)
@@ -415,6 +418,7 @@ impl Default for StripsState {
             play_range: 0,
             range_drag: None,
             retime_drag: None,
+            trans_drag: None,
             play_mode: 1,
             scrub_last: None,
             pressed_open: false,
@@ -1384,13 +1388,26 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     hit(s, "strips/ruler", ruler);
     let res = act(f, id("strips/ruler"), ruler);
     let under = ((p.x - left) / cw).floor().max(0.0) as u32;
+    // the transitions into the next cut and from the one before, on the ruler's foot
+    // (S23-T12): how many frames each takes of this cut; the outgoing one's start dragged
+    let trans = transitions_here(s);
+    let tr_handle = trans.out.filter(|t| t.drag).map(|t| {
+        let n = s.strips.trans_drag.map_or(t.len, |(x0, n0)| {
+            (n0 as i64 + 2 * ((x0 - p.x) / cw).round() as i64)
+                .clamp(2, frames::cuts::TRANSITION_MOST as i64) as u32
+        });
+        (n, left + (s.frames as f32 - (n / 2) as f32) * cw)
+    });
+    let tr_hit = tr_handle.map(|(_, x)| Rect::new(x - 6.0, g.y + RULER_H - 12.0, 12.0, 12.0));
     // (a press on the in or out handle is theirs, not a scrub)
-    let on_handle = s.frames >= 2 && (s.sheet.loop_range.is_some() || p.y < g.y + HANDLE_FLAG) && {
-        let (a, b) = s.sheet.loop_range.unwrap_or((0, s.frames - 1));
-        [a, b + 1]
-            .iter()
-            .any(|&at| (p.x - (left + at as f32 * cw)).abs() <= 6.0)
-    };
+    let on_handle = s.strips.trans_drag.is_some()
+        || tr_hit.is_some_and(|r| r.contains(p.x, p.y))
+        || s.frames >= 2 && (s.sheet.loop_range.is_some() || p.y < g.y + HANDLE_FLAG) && {
+            let (a, b) = s.sheet.loop_range.unwrap_or((0, s.frames - 1));
+            [a, b + 1]
+                .iter()
+                .any(|&at| (p.x - (left + at as f32 * cw)).abs() <= 6.0)
+        };
     if res.held && p.pressed && !on_handle && s.strips.range_drag.is_none() {
         s.strips.scrubbing = true;
     }
@@ -1459,6 +1476,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             text_at(f, &l, x + 4.0, g.y + 7.0);
         }
     }
+    transition_bands(f, s, &trans, tr_handle, tr_hit, (left, cw, g.y), clip);
     for k in first..last {
         let fnum = k + 1;
         let cx = left + k as f32 * cw;
@@ -3063,6 +3081,121 @@ fn frame_strip(f: &mut Frame, r: Rect, s: &mut State) {
             s.strips.delete_dont_ask = false;
         } else {
             delete_drawing(s, d);
+        }
+    }
+}
+
+/// A transition shown on this cut's ruler: its name, its length, and whether it can be
+/// dragged (a flash is always 5 frames).
+#[derive(Debug, Clone, Copy)]
+struct TransHere {
+    name: &'static str,
+    len: u32,
+    drag: bool,
+}
+
+/// The transitions on this cut's ends: into the next cut (`out`), from the one before (`inn`).
+#[derive(Debug, Clone, Copy, Default)]
+struct Transitions {
+    out: Option<TransHere>,
+    inn: Option<TransHere>,
+}
+
+fn transitions_here(s: &State) -> Transitions {
+    use frames::cuts::{TRANSITIONS, transition_frames};
+    let (si, ci) = (s.cuts.scene, s.cuts.cut);
+    let fps = s.fps.max(1);
+    let of = |c: usize| -> Option<TransHere> {
+        let cut = s.cuts.scenes.get(si)?.cuts.get(c)?;
+        let kind = cut.transition.as_deref()?;
+        let name = TRANSITIONS.iter().find(|t| t.0 == kind)?.1;
+        Some(TransHere {
+            name,
+            len: transition_frames(kind, cut.transition_len, fps),
+            drag: kind != "flash",
+        })
+    };
+    let n = s.cuts.open_scene().cuts.len();
+    Transitions {
+        out: (ci + 1 < n).then(|| of(ci)).flatten(),
+        inn: ci.checked_sub(1).and_then(of),
+    }
+}
+
+/// The transitions' bands at the ruler's foot (half of each on either cut, as they play),
+/// the outgoing one's start a handle to drag: wider is longer.
+fn transition_bands(
+    f: &mut Frame,
+    s: &mut State,
+    t: &Transitions,
+    handle: Option<(u32, f32)>,
+    hit_r: Option<Rect>,
+    (left, cw, top): (f32, f32, f32),
+    clip: [f32; 4],
+) {
+    const BAND: [f32; 4] = hex(0xB59CFF);
+    let y = top + RULER_H - 10.0;
+    let band = |f: &mut Frame, x0: f32, x1: f32, label: &str| {
+        put(
+            f,
+            Quad::rect(x0, y, (x1 - x0).max(2.0), 8.0, alpha(BAND, 0.75))
+                .radius(4.0)
+                .clip(clip),
+        );
+        let l = text(f, label, 9.0, 700, BAND);
+        if x1 - x0 >= l.width + 6.0 {
+            // (over the frame numbers: on a backing of its own)
+            put(
+                f,
+                Quad::rect(x0 + 1.0, y - 12.0, l.width + 4.0, 11.0, alpha(INK, 0.92))
+                    .radius(3.0)
+                    .clip(clip),
+            );
+            text_at(f, &l, x0 + 3.0, y - 6.0);
+        }
+    };
+    let end = left + s.frames as f32 * cw;
+    if let Some(i) = t.inn {
+        // (from the cut before: its second half, on this one's first frames)
+        let k = if i.drag { i.len - i.len / 2 } else { 3 };
+        band(f, left, left + k as f32 * cw, &format!("← {}", i.name));
+    }
+    if let Some(o) = t.out {
+        let n = handle.map_or(o.len, |h| h.0);
+        let k = if o.drag { n / 2 } else { 3 };
+        band(f, end - k as f32 * cw, end, &format!("{} · {n} →", o.name));
+    }
+    let (Some((n, x)), Some(r)) = (handle, hit_r) else {
+        return;
+    };
+    let res = act(f, id("strips/transition-length"), r);
+    let p = f.pointer();
+    if res.held && p.pressed && s.strips.trans_drag.is_none() {
+        s.strips.trans_drag = Some((p.x, t.out.map_or(n, |o| o.len)));
+    }
+    let dragging = s.strips.trans_drag.is_some();
+    put(
+        f,
+        Quad::rect(x - 3.0, y - 2.0, 6.0, 12.0, BAND)
+            .radius(3.0)
+            .border(
+                1.0,
+                alpha(ON_DARK, if res.hovered || dragging { 0.95 } else { 0.4 }),
+            )
+            .clip(clip),
+    );
+    if res.hovered || dragging {
+        f.want_resize_cursor();
+    }
+    if dragging && !p.down {
+        s.strips.trans_drag = None;
+        if t.out.is_some_and(|o| o.len != n) {
+            s.actions.push(Action::Other(frames::cuts::ops::name(
+                frames::cuts::ops::TRANSITION_LEN,
+                s.cuts.scene,
+                s.cuts.cut,
+                &n.to_string(),
+            )));
         }
     }
 }

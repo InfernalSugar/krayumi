@@ -62,6 +62,9 @@ pub enum Step {
     Undo,
     /// the playhead to frame n (from 1, as the timeline counts)
     Frame(u32),
+    /// frame n (from 1) of the whole scene shown, cut after cut, with the transitions
+    /// between them as an export makes them (any other step goes back to the canvas)
+    Scene(u32),
     NewLayer,
     LineLayer,
     Type(String),
@@ -199,6 +202,11 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
                 shift: word == "shiftclick",
             },
             "act" => Step::Act(rest.to_string()),
+            "scene" => Step::Scene(
+                rest.trim()
+                    .parse()
+                    .map_err(|_| at("scene <frame from 1>".into()))?,
+            ),
             "gradient" => {
                 let mut words = rest.split_whitespace();
                 let shape = words
@@ -366,6 +374,42 @@ pub struct Run {
     changed: bool,
     /// the run's ended (a still frame: reduce motion)
     pub ended: bool,
+    /// showing this frame of the whole scene (`scene n`), not the canvas
+    scene: Option<u32>,
+}
+
+/// Frame `i` of the open scene as an export makes it: each picture over white, the
+/// transition's blend, shape, darkening or white on it (the whole canvas, no camera).
+fn scene_picture(e: &mut Engine, s: &State, i: u32) -> Option<Vec<u8>> {
+    use crate::shell::engine::export::worker;
+    use crate::shell::engine::frames::{self, cuts};
+    let cs = cuts::scene_cuts(s, s.cuts.scene);
+    let out = cuts::out_frames(&cs, &|a, b| cuts::transition_of(s, a, b), s.fps.max(1));
+    let o = *out.get(i as usize)?;
+    let mut render = |src: cuts::Source| {
+        let pairs = cuts::pairs_at(s, src);
+        let ds: Vec<u32> = pairs.chunks(2).map(|c| c[1]).collect();
+        frames::load_drawings(e, &ds);
+        let mut px = e.painter.render_frame(&pairs, 1, &[]);
+        for p in px.chunks_mut(4) {
+            let a = p[3] as u32;
+            for c in &mut p[..3] {
+                *c = ((*c as u32 * a + 255 * (255 - a)) / 255) as u8;
+            }
+            p[3] = 255;
+        }
+        px
+    };
+    let mut px = render(o.src);
+    if let Some((src, a)) = o.over {
+        let b = render(src);
+        match o.shape {
+            Some(sh) => worker::blend_shape(&mut px, &b, (s.view.doc_w, s.view.doc_h), sh, a),
+            None => worker::blend(&mut px, &b, a),
+        }
+    }
+    worker::effects(&mut px, o.dim, o.white);
+    Some(px)
 }
 
 impl std::fmt::Debug for Run {
@@ -401,6 +445,7 @@ impl Run {
             t: 0,
             pointer: None,
             caption: String::new(),
+            scene: None,
             picture: Arc::new(Vec::new()),
             stamp: 1,
             changed: true,
@@ -525,6 +570,9 @@ impl Run {
 
     /// An instant step's effect (once, as it starts).
     fn step_once(&mut self, step: &Step) {
+        if !matches!(step, Step::Scene(_) | Step::Wait(_) | Step::Say(_)) {
+            self.scene = None;
+        }
         match step {
             Step::Gradient(shape, ramp) => {
                 self.s.tooling.gradient_shape = *shape;
@@ -561,6 +609,10 @@ impl Run {
             Step::Act(a) => self.act(Action::Other(a.clone())),
             Step::Undo => self.act(Action::Undo),
             Step::Frame(n) => self.act(Action::GoToFrame(n - 1)),
+            Step::Scene(n) => {
+                self.scene = Some(n.saturating_sub(1));
+                self.changed = true;
+            }
             Step::NewLayer => self.act(Action::NewLayer),
             Step::LineLayer => {
                 self.act(Action::NewLayer);
@@ -642,7 +694,9 @@ impl Run {
         // (the painter's own picture: a stroke shows as it's drawn, as on the canvas; a
         // frame rendered would leave out the stroke in progress until it ends)
         // (a sketchbook: its own view, the demo's size)
-        let px = if self.e.sketch.is_some() {
+        let px = if let Some(i) = self.scene {
+            scene_picture(&mut self.e, &self.s, i).unwrap_or_default()
+        } else if self.e.sketch.is_some() {
             crate::shell::engine::sketch::redraw_next(&mut self.e);
             crate::shell::engine::sketch::picture(&mut self.e, &mut self.s, w, h)
                 .map(<[u8]>::to_vec)

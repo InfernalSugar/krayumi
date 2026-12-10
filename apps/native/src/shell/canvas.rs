@@ -204,16 +204,23 @@ fn played(f: &mut Frame, r: Rect, inner: Rect, s: &State, v: View, cam: Camera) 
             ((hc.x - x * sx) * kx) as f32,
             ((hc.y - y * sy) * ky) as f32,
         ];
-        f.put(
-            Quad::canvas(
-                [x as f32, y as f32, w as f32, h as f32],
-                map,
-                [held.w as f32, held.h as f32],
-                [0.0; 4],
-                false,
-            )
-            .second_faded(*alpha),
+        let q = Quad::canvas(
+            [x as f32, y as f32, w as f32, h as f32],
+            map,
+            [held.w as f32, held.h as f32],
+            [0.0; 4],
+            false,
         );
+        match fx.shape {
+            // a wipe or an iris: the held picture whole, inside the shape (the incoming cut)
+            // or outside it (the outgoing one)
+            Some((sh, k, inside)) => {
+                for c in shape_clips(rr, sh, k, inside) {
+                    f.put(q.second_faded(1.0).clip(c));
+                }
+            }
+            None => f.put(q.second_faded(*alpha)),
+        }
     }
     if let Some(d) = fx.dim {
         f.put(Quad::rect(
@@ -226,6 +233,57 @@ fn played(f: &mut Frame, r: Rect, inner: Rect, s: &State, v: View, cam: Camera) 
     }
     if let Some(w) = fx.white {
         f.put(Quad::rect(rr[0], rr[1], rr[2], rr[3], [1.0, 1.0, 1.0, w]));
+    }
+}
+
+/// The clip rectangles ([x0, y0, x1, y1]) of a wipe or an iris `k` (0–1) of the way across
+/// the frame `rr` (x, y, w, h on screen): inside the shape, or outside it. An iris is drawn
+/// as thin bands, each clipped to the circle's width there.
+pub fn shape_clips(
+    rr: [f32; 4],
+    shape: crate::shell::engine::frames::cuts::Shape,
+    k: f32,
+    inside: bool,
+) -> Vec<[f32; 4]> {
+    use crate::shell::engine::frames::cuts::Shape;
+    let [x, y, w, h] = rr;
+    let (x1, y1) = (x + w, y + h);
+    match shape {
+        Shape::Wipe => {
+            let e = x + w * k.clamp(0.0, 1.0);
+            vec![if inside {
+                [x, y, e, y1]
+            } else {
+                [e, y, x1, y1]
+            }]
+        }
+        Shape::Iris => {
+            let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+            let r = k.clamp(0.0, 1.0) * (w * w + h * h).sqrt() / 2.0;
+            let bands = 96;
+            let bh = h / bands as f32;
+            let mut v = Vec::new();
+            for i in 0..bands {
+                let (b0, b1) = (y + i as f32 * bh, y + (i + 1) as f32 * bh);
+                let dy = ((b0 + b1) / 2.0 - cy).abs();
+                let half = if dy < r {
+                    (r * r - dy * dy).sqrt()
+                } else {
+                    0.0
+                };
+                if inside {
+                    if half > 0.0 {
+                        v.push([cx - half, b0, cx + half, b1]);
+                    }
+                } else if half <= 0.0 {
+                    v.push([x, b0, x1, b1]);
+                } else {
+                    v.push([x, b0, cx - half, b1]);
+                    v.push([cx + half, b0, x1, b1]);
+                }
+            }
+            v
+        }
     }
 }
 

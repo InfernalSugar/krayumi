@@ -130,6 +130,7 @@ pub fn make(path: &Path, w: u32, h: u32, extra: usize) {
                     BTreeMap::new()
                 },
                 transition: tr.map(String::from),
+                ..Default::default()
             }
         };
     let cam = |x: f64, y: f64, cw: f64, ch: f64| {

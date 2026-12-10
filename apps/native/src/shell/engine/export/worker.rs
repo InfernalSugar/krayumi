@@ -535,7 +535,10 @@ fn render(
                     px = frame(&pairs, cam);
                     if let Some((op, oc, a)) = &fx.over {
                         let b = frame(op, *oc);
-                        blend(&mut px, &b, *a);
+                        match fx.shape {
+                            Some(sh) => blend_shape(&mut px, &b, out_size, sh, *a),
+                            None => blend(&mut px, &b, *a),
+                        }
                     }
                     effects(&mut px, fx.dim, fx.white);
                 }
@@ -761,6 +764,45 @@ pub fn blend(a: &mut [u8], b: &[u8], alpha: f32) {
     for (x, y) in a.iter_mut().zip(b) {
         // (the picture scaled by the alpha, then what's under by what's left: two steps)
         *x = (div255(*y as u32 * t) + div255(*x as u32 * (255 - t))).min(255) as u8;
+    }
+}
+
+/// A wipe's or an iris's frame: `b` shows inside the shape grown to `k` (0–1) of the way,
+/// `a` outside it, with a soft edge two pixels wide.
+pub fn blend_shape(
+    a: &mut [u8],
+    b: &[u8],
+    (w, h): (u32, u32),
+    shape: crate::shell::engine::frames::cuts::Shape,
+    k: f32,
+) {
+    use crate::shell::engine::frames::cuts::Shape;
+    let (wf, hf) = (w as f32, h as f32);
+    let (cx, cy) = (wf / 2.0, hf / 2.0);
+    let reach = (cx * cx + cy * cy).sqrt();
+    let edge = 2.0f32;
+    for y in 0..h {
+        for x in 0..w {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            // how far inside the shape's edge (px; negative: outside)
+            let inside = match shape {
+                Shape::Wipe => k * (wf + edge) - px,
+                Shape::Iris => k * (reach + edge) - ((px - cx).powi(2) + (py - cy).powi(2)).sqrt(),
+            };
+            let t = (inside / edge + 0.5).clamp(0.0, 1.0);
+            if t <= 0.0 {
+                continue;
+            }
+            let i = ((y * w + x) * 4) as usize;
+            if i + 4 > a.len() || i + 4 > b.len() {
+                return;
+            }
+            if t >= 1.0 {
+                a[i..i + 4].copy_from_slice(&b[i..i + 4]);
+            } else {
+                blend(&mut a[i..i + 4], &b[i..i + 4], t);
+            }
+        }
     }
 }
 

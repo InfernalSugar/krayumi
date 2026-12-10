@@ -66,7 +66,7 @@ This crate (`krayumi-ppstudio`) reads and writes it.
             "camera": { "x": 0, "y": 0, "width": 1920, "height": 1080 },  // optional
             "action": { "0": "turns to the window" },   // optional notes, frame → text
             "dialogue": { "4": "hel-", "6": "lo" },      // optional: what's said, by frame
-            "transition": "flash",                       // optional: into the next cut ("flash" or "dissolve")
+            "transition": "flash",                       // optional: into the next cut ("flash" or "dissolve"; "transitionStyle", "transitionFrames": below)
             "tracks": {          // layer id → its exposures, in order
               "1": [ { "drawing": "D1", "length": 2 },     // held for 2 frames ("on twos")
                      { "drawing": null, "length": 1 },     // an empty cel
@@ -184,6 +184,12 @@ exported files (a PNG's `pHYs`, a PSD's resolution).
   is a hard cut; `flash` darkens the cut's last 3 frames (to 88%, 76%, 65%), shows one
   white frame and lands the next cut over 2 (white at 55%, 20%); `dissolve` blends the
   two over half a second with an S-curve, centred on the cut. The film keeps its length.
+  Newer transitions (S23-T12) are written as `"transition": "dissolve"` (what older apps
+  show) with their own kind in `transitionStyle`: `fade-black` / `fade-white` (the cut
+  fades out to black or white and the next fades in from it), `wipe` (the next cut is
+  uncovered from the left edge across) or `iris` (the next cut opens in a circle from the
+  middle). `transitionFrames` (2–240) is a transition's length in frames (none: half a
+  second; a flash is always 5), centred on the cut.
 - **Drawing marks** (`drawingKinds`) say what a drawing is in the animation: `key`,
   `breakdown` or `inbetween`. Apps show them on the timeline and the exposure sheet (keys
   circled, breakdowns boxed) and use them for flipping and a keys-only onion skin.
