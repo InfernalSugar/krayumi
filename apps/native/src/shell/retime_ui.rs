@@ -13,11 +13,15 @@ use crate::shell::kit;
 use crate::state::{Action, State};
 
 const W: f32 = 380.0;
+
+/// Each drawing's first frame in the range (and its mark) before and after, and the two
+/// lengths.
+pub type Preview = (Vec<(u32, Mark)>, Vec<(u32, Mark)>, u32, u32);
 const H: f32 = 420.0;
 
 /// Where each drawing of the active layer starts in the range (frame within it, its mark)
 /// before and after, for the preview.
-pub fn preview(s: &State) -> Option<(Vec<(u32, Mark)>, Vec<(u32, Mark)>, u32, u32)> {
+pub fn preview(s: &State) -> Option<Preview> {
     let ui = s.retime.as_ref()?;
     let t = s.sheet.tracks.get(s.active_layer)?;
     let new = ui.new_len()?;
@@ -138,11 +142,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
 }
 
 /// Two rows of ticks: each drawing's first frame in the range before (top) and after.
-fn draw_preview(
-    f: &mut Frame,
-    area: Rect,
-    pv: Option<&(Vec<(u32, Mark)>, Vec<(u32, Mark)>, u32, u32)>,
-) {
+fn draw_preview(f: &mut Frame, area: Rect, pv: Option<&Preview>) {
     let t = f.theme();
     f.put(Quad::rect(area.x, area.y, area.w, area.h, kit::well()).radius(12.0));
     let Some((before, after, old, new)) = pv else {
