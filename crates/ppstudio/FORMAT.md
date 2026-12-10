@@ -184,7 +184,7 @@ exported files (a PNG's `pHYs`, a PSD's resolution).
   is a hard cut; `flash` darkens the cut's last 3 frames (to 88%, 76%, 65%), shows one
   white frame and lands the next cut over 2 (white at 55%, 20%); `dissolve` blends the
   two over half a second with an S-curve, centred on the cut. The film keeps its length.
-  Newer transitions (S23-T12) are written as `"transition": "dissolve"` (what older apps
+  Newer transitions (S23-T13) are written as `"transition": "dissolve"` (what older apps
   show) with their own kind in `transitionStyle`: `fade-black` / `fade-white` (the cut
   fades out to black or white and the next fades in from it), `wipe` (the next cut is
   uncovered from the left edge across) or `iris` (the next cut opens in a circle from the

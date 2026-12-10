@@ -1,4 +1,4 @@
-//! The Re-time card (S23-T13): frames picked on the timeline stretched or squeezed to a new
+//! The Re-time card (S23-T14): frames picked on the timeline stretched or squeezed to a new
 //! length. Over the canvas's corner while it's open: the range, the new length (typed, or
 //! a frame at a time), this layer or every layer, keep keys on their frames, and a preview
 //! of where each drawing starts before and after. Apply is one undo step.

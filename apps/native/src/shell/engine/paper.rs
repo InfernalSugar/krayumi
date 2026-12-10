@@ -1,4 +1,4 @@
-//! Paper animation (S23-T11's neighbour, S23-T12 #811): a folder of scans or phone photos
+//! Paper animation (S23-T12, #811): a folder of scans or phone photos
 //! of drawings on pegged paper made frames that play without wobble, on a clean background.
 //!
 //! - **Pegs**: each picture's peg holes (or any round or slotted marks) are found in its top

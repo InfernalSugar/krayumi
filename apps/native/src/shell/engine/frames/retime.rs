@@ -1,4 +1,4 @@
-//! Re-time a range (S23-T13): frames `a`–`b` of one layer or of every layer stretched or
+//! Re-time a range (S23-T14): frames `a`–`b` of one layer or of every layer stretched or
 //! squeezed to a new length. The drawings keep their order and are spaced evenly over the
 //! new length; motion keys, bone poses, sync markers and the exposure sheet's notes in the
 //! range move with them, and everything after the range moves along by the difference.

@@ -359,10 +359,10 @@ pub struct StripsState {
     pub play_mode: usize,
     /// the ruler's in (true) or out handle being dragged
     range_drag: Option<bool>,
-    /// the picked frames' end being dragged (S23-T13): where the pointer went down, the
+    /// the picked frames' end being dragged (S23-T14): where the pointer went down, the
     /// range's length then
     retime_drag: Option<(f32, u32)>,
-    /// the transition into the next cut being dragged longer or shorter (S23-T12): where
+    /// the transition into the next cut being dragged longer or shorter (S23-T13): where
     /// the pointer went down, its length then
     trans_drag: Option<(f32, u32)>,
     /// the last frame the review player's scrub asked for (so a drag asks once per frame)
@@ -1389,7 +1389,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     let res = act(f, id("strips/ruler"), ruler);
     let under = ((p.x - left) / cw).floor().max(0.0) as u32;
     // the transitions into the next cut and from the one before, on the ruler's foot
-    // (S23-T12): how many frames each takes of this cut; the outgoing one's start dragged
+    // (S23-T13): how many frames each takes of this cut; the outgoing one's start dragged
     let trans = transitions_here(s);
     let tr_handle = trans.out.filter(|t| t.drag).map(|t| {
         let n = s.strips.trans_drag.map_or(t.len, |(x0, n0)| {
@@ -1809,7 +1809,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             }
         }
         // the picked frames' end: a tab to drag, the frames re-timed to where it's let go
-        // (S23-T13; the cel menu's Re-time… for every layer or keys kept)
+        // (S23-T14; the cel menu's Re-time… for every layer or keys kept)
         if let Some((rl, r)) = s.strips.range
             && rl == li
             && layer.kind == 'C'

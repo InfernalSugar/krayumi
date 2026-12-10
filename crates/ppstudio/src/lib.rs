@@ -745,7 +745,7 @@ pub struct Cut {
     /// [`Cut::transition_style`], so they show a dissolve rather than refuse the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transition: Option<String>,
-    /// the transition's own kind (S23-T12): one of [`TRANSITION_STYLES`]
+    /// the transition's own kind (S23-T13): one of [`TRANSITION_STYLES`]
     #[serde(
         default,
         rename = "transitionStyle",
@@ -768,7 +768,7 @@ pub struct Cut {
     pub camera_move: Option<String>,
 }
 
-/// The transitions newer than "flash" and "dissolve" (S23-T12), kept in
+/// The transitions newer than "flash" and "dissolve" (S23-T13), kept in
 /// [`Cut::transition_style`].
 pub const TRANSITION_STYLES: [&str; 4] = ["fade-black", "fade-white", "wipe", "iris"];
 /// The longest a transition may be (frames).

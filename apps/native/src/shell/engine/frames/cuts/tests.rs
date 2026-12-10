@@ -434,7 +434,7 @@ fn each_scene_keeps_its_own_sound() {
     assert_eq!(s.sound.cut_start, 0);
 }
 
-/// S23-T12: a transition's own length, centred on the cut; fades through black and white,
+/// S23-T13: a transition's own length, centred on the cut; fades through black and white,
 /// a wipe and an iris.
 #[test]
 fn transitions_have_a_length_and_the_new_kinds() {

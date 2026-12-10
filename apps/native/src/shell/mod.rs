@@ -651,7 +651,7 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.workspace = crate::state::Workspace::Animate;
             s.timesheet.open = true;
         }
-        // the Re-time card on frames 1–12 of the first layer, to 16 (S23-T13)
+        // the Re-time card on frames 1–12 of the first layer, to 16 (S23-T14)
         "retime" => {
             s.workspace = crate::state::Workspace::Animate;
             s.active_layer = 0;
@@ -710,7 +710,7 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.batch.open = true;
         }
         // the Bones card's Springs tab: a head and a springy ponytail (S23-T03)
-        // the Cut window with a dissolve of 12 frames into the next cut (S23-T12)
+        // the Cut window with a dissolve of 12 frames into the next cut (S23-T13)
         "cut-settings" => {
             s.workspace = crate::state::Workspace::Animate;
             let sc = &mut s.cuts.edit()[0];
@@ -723,7 +723,7 @@ pub fn screen_state(name: &str) -> Option<State> {
             });
             crate::shell::scenes_ui::open_cut_settings(&mut s);
         }
-        // a transition on each end of the open cut, on the ruler's foot (S23-T12)
+        // a transition on each end of the open cut, on the ruler's foot (S23-T13)
         "transitions" => {
             s.workspace = crate::state::Workspace::Animate;
             let sc = &mut s.cuts.edit()[0];
