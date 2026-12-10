@@ -103,6 +103,54 @@ const NAMES: &[(&str, Role, &str)] = &[
     ("sound-mixer/clear-keys", Role::Button, "Clear volume keys"),
     ("sound-mixer/close", Role::Button, "Close the sound mixer"),
     ("sound-mixer/meter", Role::Image, "Master level meter"),
+    ("video-ref/show", Role::Switch, "Show the reference video"),
+    ("video-ref/opacity", Role::Slider, "Reference video opacity"),
+    (
+        "video-ref/tint/{n}",
+        Role::Button,
+        "Reference video look: {n}",
+    ),
+    (
+        "video-ref/earlier",
+        Role::Button,
+        "Start the video a frame earlier",
+    ),
+    (
+        "video-ref/later",
+        Role::Button,
+        "Start the video a frame later",
+    ),
+    (
+        "video-ref/offset",
+        Role::TextInput,
+        "The frame the video starts on",
+    ),
+    (
+        "video-ref/here",
+        Role::Button,
+        "Start the video at the playhead",
+    ),
+    (
+        "video-ref/export",
+        Role::Switch,
+        "Include the reference video in exports",
+    ),
+    (
+        "video-ref/sound",
+        Role::Button,
+        "Put the video's sound on the timeline",
+    ),
+    ("video-ref/another", Role::Button, "Pick another video"),
+    (
+        "video-ref/remove",
+        Role::Button,
+        "Take the reference video out",
+    ),
+    (
+        "video-ref/close",
+        Role::Button,
+        "Close the reference video card",
+    ),
     (
         "strips/sound-lipsync/{n}",
         Role::Button,

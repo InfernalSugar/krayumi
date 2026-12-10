@@ -100,6 +100,7 @@ pub mod timelapse;
 pub mod timesheet;
 pub mod together;
 pub mod tools;
+pub mod video_ref;
 pub mod warmup;
 
 use brush::Painter;
@@ -567,6 +568,8 @@ pub struct Engine {
     pub exporter: export::Exporter,
     /// the scene's sound ([`sound`])
     pub sound: sound::Sounds,
+    /// the reference video's frames (S23-T15)
+    pub video: video_ref::VideoFrames,
     /// drawing together ([`together`]): nothing runs until Host or Join
     pub together: together::Together,
     /// linked pictures being read, and when their files were last looked at
@@ -830,6 +833,7 @@ impl Engine {
             lines: lines::Lines::default(),
             exporter: export::Exporter::default(),
             sound: sound::Sounds::default(),
+            video: video_ref::VideoFrames::default(),
             together: together::Together::default(),
             links: Default::default(),
             stab: Default::default(),
@@ -1474,7 +1478,7 @@ impl Engine {
                 } else {
                     sound::apply(self, s, a);
                     if let Action::Other(n) = a
-                        && sound::mixer::apply(self, s, n)
+                        && (sound::mixer::apply(self, s, n) || video_ref::apply(self, s, n))
                     {
                         return true;
                     }
@@ -1697,7 +1701,8 @@ impl Engine {
         }
         // (after playback's: it follows the clock playback has just set)
         let n = krayumi_probe::measure("tick.sound.tick", || sound::tick(self, s, now))
-            | sound::mixer::tick(self, s, now);
+            | sound::mixer::tick(self, s, now)
+            | video_ref::tick(self, s);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         krayumi_probe::measure("tick.frames.history.record", || {
             frames::history::record(self, s, false)
@@ -1758,6 +1763,7 @@ impl Engine {
             export::next_tick_at(self, s),
             sound::next_tick_at(self, s),
             sound::mixer::next_tick_at(s, s.playing),
+            video_ref::next_tick_at(self, s),
             together::next_tick_at(self, s),
             crate::shell::refs::mirror_due(s, self.is_stroking()),
             tools::liquify_hold_at(self, s),

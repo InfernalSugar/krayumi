@@ -107,6 +107,7 @@ pub mod tools;
 pub mod touch;
 pub mod tour;
 pub mod update_ui;
+pub mod video_ref_ui;
 pub mod view;
 pub mod views_ui;
 pub mod workspaces;
@@ -331,6 +332,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     batch_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
     retime_ui::build(f, r.canvas, s);
     sound_mixer_ui::build(f, r.canvas, s);
+    video_ref_ui::build(f, r.canvas, s);
     timesheet_ui::build(f, r.canvas, s);
     panels_ui::build(f, r.canvas, s);
     scan_ui::build(f, r.canvas, s);
@@ -411,9 +413,9 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
-        | "sound-mixer" | "transitions" | "cut-settings" | "timesheets" | "storyboard"
-        | "batch-export" | "greyscale" | "project-greyscale" | "normal-map" | "pose-sliders"
-        | "reuse" | "breakdown" | "bend" | "parents" => {
+        | "sound-mixer" | "video-ref" | "transitions" | "cut-settings" | "timesheets"
+        | "storyboard" | "batch-export" | "greyscale" | "project-greyscale" | "normal-map"
+        | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -654,6 +656,16 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.timesheet.open = true;
         }
         // the Sound mixer: music ducked under the demo's line, faded out (S23-T16)
+        "video-ref" => {
+            use crate::shell::engine::video_ref::{self, Tint, VideoCard, VideoRef};
+            s.workspace = crate::state::Workspace::Animate;
+            let mut v = VideoRef::new(video_ref::SAMPLE);
+            v.opacity = 0.6;
+            v.tint = Tint::Blue;
+            v.offset = 2;
+            s.video_ref = Some(v);
+            s.video_card = Some(VideoCard { offset: "3".into() });
+        }
         "sound-mixer" => {
             use crate::shell::engine::sound::mixer;
             s.workspace = crate::state::Workspace::Animate;

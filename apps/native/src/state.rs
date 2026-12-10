@@ -504,6 +504,12 @@ pub struct State {
     pub storyboard: crate::shell::engine::board::BoardUi,
     /// the Batch export window (S23-T11)
     pub batch: crate::shell::engine::batch::BatchUi,
+    /// the reference video under the drawing (S23-T15; saved with the project), the frame
+    /// showing now, and its card while it's open
+    pub video_ref: Option<crate::shell::engine::video_ref::VideoRef>,
+    pub video_pic: Option<crate::shell::engine::video_ref::VideoPic>,
+    pub video_card: Option<crate::shell::engine::video_ref::VideoCard>,
+    pub video_status: crate::shell::engine::video_ref::VideoStatus,
     /// the Sound mixer card (S23-T16)
     pub sound_mixer: Option<crate::shell::engine::sound::mixer::MixerUi>,
     /// the Re-time card (S23-T14)
@@ -685,6 +691,9 @@ impl State {
             ..Default::default()
         };
         s.sound = Default::default();
+        s.video_ref = None;
+        s.video_pic = None;
+        s.video_card = None;
         s.frames = 1;
         s.frame = 0;
         s.fps = settings.new_fps;
@@ -923,6 +932,10 @@ impl State {
             batch: Default::default(),
             retime: None,
             sound_mixer: None,
+            video_ref: None,
+            video_pic: None,
+            video_card: None,
+            video_status: Default::default(),
             timesheet: Default::default(),
             scan_lines: None,
             scans_converted: 0,

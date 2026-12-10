@@ -651,6 +651,10 @@ pub fn open_bytes(
     s.guide_sets = crate::shell::engine::guide_sets::from_json(m.extra.get("guideSets"));
     // selections kept with the project
     s.selections = crate::shell::engine::saved_sel::from_json(m.extra.get("selections"));
+    // the reference video (S23-T15): a link to its file
+    s.video_ref =
+        crate::shell::engine::video_ref::VideoRef::from_json(m.extra.get("videoReference"));
+    s.video_pic = None;
     // parent layers and pivots (S23-T08), by the painter's ids
     let layer_of = |k: &str| painter_of.get(&k.parse::<u32>().ok()?).copied();
     s.parents = m

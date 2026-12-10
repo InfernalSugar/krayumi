@@ -964,6 +964,12 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         }),
         cycle: super::pixel_art::export_cycle(s),
         deep: e.files.doc.deep,
+        // the reference video only when asked for, for this cut's frames on the whole canvas
+        video: if sound_scenes.is_none() && !framed {
+            super::video_ref::for_export(e, s, first, if x.fps > 0 { x.fps } else { s.fps.max(1) })
+        } else {
+            None
+        },
     };
     let total = job.total;
     let (tx, shared, done) = worker::spawn(job);

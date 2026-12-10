@@ -1432,3 +1432,71 @@ keywords = [
   "blue pencil",
   "drop out",
 ]
+
+[[feature]]
+id = "anim.video-ref"
+title = "Reference video: draw over a video that plays in sync"
+area = "animation"
+summary = "Put a video (MP4, WebM, MOV…) under your drawing. It plays frame for frame with the timeline and its sound, for rotoscoping and timing to live reference. Exports leave it out unless you ask."
+where = [
+  "window:Reference video",
+]
+demo = "video-ref"
+about = [
+  "Rotoscoping, and timing to live reference (acting, dance, sport), needs the video under the drawing. A reference video does that without turning the video into drawings: it's read once, at the project's frame rate, and each frame of the timeline shows the matching frame of the video. Playing, scrubbing and stepping a frame at a time all show the right video frame, and the sound stays with it.",
+  "It looks like a light table. Only the video's darks show, in a tint (blue, red, green or grey), and its lights are see-through, so your lines stay dark over it. Opacity sets how strong it is. Colour shows the video in its own colours instead, at the opacity.",
+  "Starts on frame sets which scene frame the video's first frame is on. Type it, nudge it with − and +, or click At playhead to start it where the playhead is. Use its sound puts the video's own sound on the timeline, starting on that same frame, so the video, its sound and your drawing play together.",
+  "Exports leave the video out. Turn on Include in exports to have it in a video or picture export of the open cut, at the project's frame rate, looking as it does on the canvas (for example to send a test to someone).",
+  "The project keeps a link to the video file, not a copy, so the project stays small. If the video is moved or deleted, the card says it can't find it: pick it again with Another video….",
+]
+how = [
+  "Right-click the timeline's ruler › Reference video from a file…, and pick a video.",
+  "Set how it looks: Opacity, and a tint or Colour.",
+  "Set where it starts: type a frame, or move the playhead and click At playhead.",
+  "Click Use its sound to hear it as you play.",
+  "Draw on a layer over it. Play to check the timing.",
+]
+uses = [
+  "Rotoscoping a dance or an action, frame by frame.",
+  "Timing an acting scene to recorded reference of yourself.",
+  "Checking a walk or a run against real footage.",
+]
+notes = [
+  "It shows on a straight view: while the canvas is turned or flipped it's hidden.",
+  "It's read at a smaller size (720 pixels on its longest side) to keep long videos in memory; for tracing every detail, Video frames… imports frames as drawings.",
+  "Up to ten minutes at 24 fps are read.",
+  "Exports of every scene, through a camera, or at another frame rate leave it out even when Include in exports is on.",
+]
+tips = [
+  "A red or blue tint makes your own black lines easy to tell from the video's.",
+  "Turn Show it off now and then to see your drawing alone.",
+  "Start it a few frames earlier if your drawing should lead the reference.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click the ruler",
+  "Reference video from a file…",
+]
+practice = "Put a reference video under the drawing and change how it looks or where it starts."
+related = [
+  "anim.timeline",
+  "sound.mixer",
+  "anim.onion",
+]
+keywords = [
+  "reference video",
+  "rotoscope",
+  "rotoscoping",
+  "video layer",
+  "trace video",
+  "live action",
+  "footage",
+  "dance",
+  "acting reference",
+  "mp4",
+  "webm",
+  "mov",
+  "light table",
+  "tint",
+]
