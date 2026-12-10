@@ -771,6 +771,118 @@ wait 90
 wait 900
 end
 
+demo pose-sliders
+tool Brush
+colour #16161A
+size 8
+stroke 500 180,200 180,140
+stroke 700 180,82 208,96 210,124 180,138 152,124 150,96 180,82
+colour #E8492F
+size 6
+stroke 400 166,120 180,124 194,120
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Bones…
+act Bones: add 180 200 180 140
+act Bones: add 180 140 180 118
+act Bones: add 180 118 166 120
+act Bones: add 180 118 194 120
+act Bones: add 180 118 180 82
+act Bones: step 1
+frame 1
+act Bones: key 0 0 0 0 0
+frame 24
+act Bones: key 0.15 0 0 0 0
+say The body's own keys: a small lean
+act Bones: slider new slider
+act Bones: slider name 0 Smile
+act Bones: slider pose 0 1 0 0.15 0 0.4 -0.4 0
+act Bones: slider new pad
+act Bones: slider name 1 Head turn
+act Bones: slider pose 1 1 0 0.15 0.35 0 0 0
+act Bones: slider pose 1 -1 0 0.15 -0.35 0 0 0
+say A smile slider and a head-turn pad: each pose saved once
+frame 1
+act Bones: slider key 0 0 0
+act Bones: slider key 1 -1 0
+frame 12
+act Bones: slider key 0 1 0
+frame 24
+act Bones: slider key 1 1 0
+say Keyed over the shot, on top of the lean: the body's keys don't change
+act Bones: make
+frame 1
+wait 80
+frame 2
+wait 80
+frame 3
+wait 80
+frame 4
+wait 80
+frame 5
+wait 80
+frame 6
+wait 80
+frame 7
+wait 80
+frame 8
+wait 80
+frame 9
+wait 80
+frame 10
+wait 80
+frame 11
+wait 80
+frame 12
+wait 80
+frame 13
+wait 80
+frame 14
+wait 80
+frame 15
+wait 80
+frame 16
+wait 80
+frame 17
+wait 80
+frame 18
+wait 80
+frame 19
+wait 80
+frame 20
+wait 80
+frame 21
+wait 80
+frame 22
+wait 80
+frame 23
+wait 80
+frame 24
+wait 80
+wait 900
+end
+
 demo springs
 tool Brush
 colour #16161A

@@ -554,6 +554,7 @@ pub fn project(
                     .iter()
                     .map(|d| [d.0 as f32, d.1, d.2, d.3])
                     .collect(),
+                sliders: r.sliders.clone(),
             })
         })
         .collect();

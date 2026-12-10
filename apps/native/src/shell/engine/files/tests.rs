@@ -3507,6 +3507,19 @@ fn a_rig_is_saved_with_its_rest_drawing() {
             },
         )]
         .into(),
+        sliders: vec![crate::shell::engine::bones::PoseSlider {
+            name: "Head turn".into(),
+            pad: true,
+            poses: vec![crate::shell::engine::bones::SliderPose {
+                at: [1.0, 0.0],
+                turns: vec![0.2, -0.1],
+            }],
+            keys: vec![crate::shell::engine::bones::SliderKey {
+                frame: 3,
+                at: [0.5, -0.25],
+                ease: "inout".into(),
+            }],
+        }],
     };
     s.rigs.insert(layer, rig.clone());
     let out = d.join("again.ppstudio");
@@ -3520,6 +3533,7 @@ fn a_rig_is_saved_with_its_rest_drawing() {
     assert_eq!(r2.pins.len(), 1);
     assert_eq!(r2.paint, rig.paint);
     assert_eq!(r2.springs, rig.springs);
+    assert_eq!(r2.sliders, rig.sliders);
     assert!(s2.sheet.tracks.iter().any(|t| t.layer == *l2));
     crate::shell::engine::frames::load_drawings(&mut e2, &[r2.rest]);
     assert!(

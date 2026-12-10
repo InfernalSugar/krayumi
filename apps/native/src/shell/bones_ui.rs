@@ -4,6 +4,8 @@
 //! Pose, the keys, on ones / twos / threes, pins (another layer turning with a bone),
 //! Make the frames, Close. S23-T03: Springs, a bone picked made springy (stiffness,
 //! damping, gravity: it lags, swings and settles on its own), and Bake into keys.
+//! S23-T04: Sliders, poses saved along a slider or on a 2D pad, blended and added on top
+//! of the keys; the slider's value keyed on frames.
 
 use krayumi_gpu::Quad;
 use krayumi_ui::a11y::Role;
@@ -11,7 +13,8 @@ use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::bones::{
-    self, ADD, BAKE, BoneDrag as Drag, CLOSE, KEY, MAKE, PAINT, PIN, SPRING, STEP, UNDO_BONE,
+    self, ADD, BAKE, BoneDrag as Drag, CLOSE, KEY, MAKE, PAINT, PIN, SLIDER_KEY, SLIDER_NAME,
+    SLIDER_NEW, SLIDER_POSE, SLIDER_REMOVE, SLIDER_UNKEY, SLIDER_UNPOSE, SPRING, STEP, UNDO_BONE,
     UNKEY, UNPAINT,
 };
 use crate::shell::kit;
@@ -33,6 +36,9 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let posing = s.bones_ui.mode == 1;
     let weighting = s.bones_ui.mode == 2;
     let springing = s.bones_ui.mode == 3;
+    let slidering = s.bones_ui.mode == 4;
+    // (sliders: bones are dragged only while making the slider's poses)
+    let slider_posing = slidering && s.bones_ui.slider_edit && !rig.sliders.is_empty();
     let radius = if s.bones_ui.radius > 0.0 {
         s.bones_ui.radius
     } else {
@@ -43,12 +49,10 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let n = rig.bones.len();
     // the pose shown: the drag's, else the keys' on this frame
     let dragging: Option<Drag> = s.bones_ui.drag;
-    let mut turns: Vec<f32> = match dragging {
-        Some(Drag::Turn(_)) if s.bones_ui.turns.len() == n => s.bones_ui.turns.clone(),
-        _ => rig.turns_on(s.frame, s.fps),
-    };
+    let mut turns: Vec<f32> = bones::shown_turns(s);
     let mut drag_now = dragging;
-    let placed = if posing || springing {
+    let mut slider_pose: Option<Vec<f32>> = None;
+    let placed = if posing || springing || slidering {
         bones::pose(&rig.bones, &turns)
     } else {
         bones::pose(&rig.bones, &vec![0.0; n])
@@ -68,7 +72,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         f.describe(
             "bones/canvas",
             Role::Generic,
-            if posing {
+            if posing || slider_posing {
                 "Drag a bone's end to pose it"
             } else {
                 "Drag to draw a bone"
@@ -78,7 +82,9 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         let doc = s.view.to_doc(canvas, p.x, p.y);
         let screen = |q: (f32, f32)| s.view.to_screen(canvas, q.0, q.1);
         // posing: the drawing bent as the bones are, a ghost over it
-        if posing && let Some((gw, gh, px, key)) = &s.bones_ui.ghost {
+        if (posing || slidering)
+            && let Some((gw, gh, px, key)) = &s.bones_ui.ghost
+        {
             let a = screen((0.0, 0.0));
             let b = screen((s.view.doc_w as f32, s.view.doc_h as f32));
             f.picture(
@@ -167,7 +173,9 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                     }
                     None => None,
                 }
-            } else if posing {
+            } else if slidering && !slider_posing {
+                None
+            } else if posing || slider_posing {
                 // the nearest posed tail, within reach on screen
                 rig.bones
                     .iter()
@@ -208,6 +216,8 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 Some(Drag::Draw(a)) => {
                     acts.push(format!("{ADD}{} {} {} {}", a.0, a.1, doc.0, doc.1))
                 }
+                // (making a slider's pose: kept until it's saved, not keyed)
+                Some(Drag::Turn(_)) if slidering => slider_pose = Some(turns.clone()),
                 Some(Drag::Turn(_)) => {
                     let v: Vec<String> = turns.iter().map(|x| format!("{x:.5}")).collect();
                     acts.push(format!("{KEY}{}", v.join(" ")));
@@ -234,12 +244,13 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         f.put(Quad::rect(card.x, card.y, card.w, card.h, t.card).radius(20.0).border(1.0, t.line).shadow(16.0));
         f.column_in(card.inset(16.0), 8.0, |f| {
             f.heading("Bones");
-            f.tabs("bones/mode", &["Draw", "Pose", "Weights", "Springs"], &mut mode);
+            f.tabs("bones/mode", &["Draw", "Pose", "Weights", "Springs", "Sliders"], &mut mode);
             let help = match mode {
                 0 => "Drag on the drawing to draw a bone. Start on a bone's end to join it (it turns with that bone).",
                 1 => "Go to a frame and drag a bone's end to pose it: a key is set there. Pose at least two frames. The orange ghost shows the drawing bent.",
                 2 => "Click a bone to pick it, then paint over the parts that should follow it. Painted areas follow their bone; the rest stays automatic.",
-                _ => "Click a bone (a ponytail, a tail) and make it springy: it lags behind the bones it hangs from, swings and settles, with no keys of its own.",
+                3 => "Click a bone (a ponytail, a tail) and make it springy: it lags behind the bones it hangs from, swings and settles, with no keys of its own.",
+                _ => "Save poses on a slider (a smile) or a pad (a head turn). Moving it blends them on top of the keys, which stay as they are. Let go to key it on this frame.",
             };
             kit::text(f, help, 12.0, kit::subtle(), 500);
             // the rest scrolls, the buttons stay at the bottom
@@ -250,9 +261,13 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             let mut measured = content;
             f.scroll_area("bones/body", body_h, content, |f| {
                 let start = f.alloc(0.0, 0.0).y;
-                    kit::text(f, &format!("{n} bone{}", if n == 1 { "" } else { "s" }), 13.0, t.ink, 700);
-                    if n > 0 && f.button("bones/undo", "Remove the last bone", Kind::Ghost).clicked {
-                        acts.push(UNDO_BONE.into());
+                    if mode == 4 {
+                        sliders_part(f, s, &rig, &mut acts);
+                    } else {
+                        kit::text(f, &format!("{n} bone{}", if n == 1 { "" } else { "s" }), 13.0, t.ink, 700);
+                        if n > 0 && f.button("bones/undo", "Remove the last bone", Kind::Ghost).clicked {
+                            acts.push(UNDO_BONE.into());
+                        }
                     }
                     if mode == 2 && n > 0 {
                         kit::text(f, &format!("Painting for bone {} · brush {:.0} px", picked + 1, radius), 13.0, t.ink, 700);
@@ -352,7 +367,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             });
             f.set_value(key, measured);
             f.row(36.0, |f| {
-                let ready = rig.keys.len() >= 2;
+                let ready = rig.drive().span().is_some_and(|(a, b)| b > a);
                 if f.button("bones/make", "Make the frames", if ready { Kind::Primary } else { Kind::Secondary }).clicked && ready {
                     acts.push(MAKE.into());
                 }
@@ -370,5 +385,258 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         s.bones_ui.radius = radius;
     }
     s.bones_ui.turns = turns;
+    if let Some(p) = slider_pose {
+        s.bones_ui.slider_pose = Some(p);
+    }
     s.actions.extend(acts.into_iter().map(Action::Other));
+}
+
+/// The Sliders tab's part of the card (S23-T04): the sliders, the one picked's control
+/// (a slider, or a square pad), making its poses, its keys.
+fn sliders_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<String>) {
+    let t = f.theme();
+    let n = rig.bones.len();
+    if n == 0 {
+        kit::text(f, "Draw some bones first.", 13.0, t.ink, 600);
+        return;
+    }
+    let picked = s.bones_ui.slider.min(rig.sliders.len().saturating_sub(1));
+    f.row(32.0, |f| {
+        // the slider picked (a click: the next one)
+        if let Some(sl) = rig.sliders.get(picked) {
+            let kind = if sl.pad { "pad" } else { "slider" };
+            let more = if rig.sliders.len() > 1 { " ›" } else { "" };
+            let label = format!("{} ({kind}){more}", sl.name);
+            if f.button("bones/sliders/pick", &label, Kind::Secondary)
+                .clicked
+                && rig.sliders.len() > 1
+            {
+                s.bones_ui.slider = (picked + 1) % rig.sliders.len();
+                s.bones_ui.slider_at = None;
+                s.bones_ui.slider_pose = None;
+                s.bones_ui.slider_edit = false;
+            }
+        }
+    });
+    f.row(32.0, |f| {
+        if f.button("bones/sliders/new", "+ Slider", Kind::Ghost)
+            .clicked
+        {
+            acts.push(format!("{SLIDER_NEW}slider"));
+        }
+        if f.button("bones/sliders/new-pad", "+ Pad", Kind::Ghost)
+            .clicked
+        {
+            acts.push(format!("{SLIDER_NEW}pad"));
+        }
+    });
+    let Some(sl) = rig.sliders.get(picked) else {
+        kit::text(
+            f,
+            "No sliders yet: add a slider (one way, like a smile) or a pad (two ways, like a head turning left–right and up–down).",
+            12.0,
+            kit::subtle(),
+            500,
+        );
+        return;
+    };
+    let mut name = sl.name.clone();
+    if f.text_field("bones/sliders/name", &mut name, "Name", W - 48.0)
+        .changed
+        && name != sl.name
+    {
+        acts.push(format!("{SLIDER_NAME}{picked} {name}"));
+    }
+    // the control: the value being dragged, or the keyed one on this frame
+    let keyed = bones::slider_value(sl, s.frame as f32);
+    let mut at = s.bones_ui.slider_at.unwrap_or(keyed);
+    let editing = s.bones_ui.slider_edit;
+    let mut held = false;
+    let mut moved = false;
+    if sl.pad {
+        let side = 150.0;
+        let r = f.alloc(side, side);
+        let res = f.interact(id("bones/sliders/pad"), r);
+        f.describe(
+            "bones/sliders/pad",
+            Role::Slider,
+            &format!(
+                "{}: {:.0}% across, {:.0}% down",
+                sl.name,
+                at.0 * 100.0,
+                at.1 * 100.0
+            ),
+        );
+        let p = f.pointer();
+        if res.held && p.down {
+            let nx = ((p.x - r.x) / r.w * 2.0 - 1.0).clamp(-1.0, 1.0);
+            let ny = ((p.y - r.y) / r.h * 2.0 - 1.0).clamp(-1.0, 1.0);
+            moved = (nx, ny) != at;
+            at = (nx, ny);
+            held = true;
+        }
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                .radius(10.0)
+                .border(1.0, t.line),
+        );
+        let (mx, my) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        f.put(Quad::rect(mx - 0.5, r.y, 1.0, r.h, alpha(t.ink, 0.12)));
+        f.put(Quad::rect(r.x, my - 0.5, r.w, 1.0, alpha(t.ink, 0.12)));
+        // the grid's nine spots: filled where a pose is saved
+        for j in 0..3 {
+            for i in 0..3 {
+                let c = (
+                    (r.x + r.w * i as f32 / 2.0).clamp(r.x + 8.0, r.right() - 8.0),
+                    (r.y + r.h * j as f32 / 2.0).clamp(r.y + 8.0, r.bottom() - 8.0),
+                );
+                let has = sl
+                    .poses
+                    .iter()
+                    .any(|p| bones::pad_cell((p.at[0], p.at[1])) == (i, j));
+                let fill = if has { BONE } else { [0.0; 4] };
+                f.put(
+                    Quad::rect(c.0 - 5.0, c.1 - 5.0, 10.0, 10.0, fill)
+                        .radius(5.0)
+                        .border(1.5, alpha(BONE, 0.8)),
+                );
+            }
+        }
+        let c = (
+            r.x + (at.0 + 1.0) / 2.0 * r.w,
+            r.y + (at.1 + 1.0) / 2.0 * r.h,
+        );
+        f.put(
+            Quad::rect(c.0 - 8.0, c.1 - 8.0, 16.0, 16.0, t.ink)
+                .radius(8.0)
+                .border(2.0, t.card),
+        );
+    } else {
+        kit::text(
+            f,
+            &format!("{}  {}%", sl.name, (at.0 * 100.0).round()),
+            13.0,
+            t.ink,
+            600,
+        );
+        let mut v = at.0;
+        let res = f.slider("bones/sliders/value", &mut v, 0.0, 1.0, W - 48.0);
+        held = res.held;
+        moved = res.changed;
+        at = (v, 0.0);
+        let poses: Vec<String> = sl
+            .poses
+            .iter()
+            .map(|p| format!("{:.0}%", p.at[0] * 100.0))
+            .collect();
+        if !poses.is_empty() {
+            kit::text(
+                f,
+                &format!("Poses at {}", poses.join(", ")),
+                12.0,
+                kit::subtle(),
+                500,
+            );
+        }
+    }
+    let was_held = s.bones_ui.slider_at.is_some() && !editing;
+    if held || moved {
+        s.bones_ui.slider_at = Some(at);
+        if editing {
+            // (a new spot: the blend there, until a bone is dragged)
+            s.bones_ui.slider_pose = None;
+        }
+    } else if was_held {
+        // let go: keyed on this frame
+        acts.push(format!("{SLIDER_KEY}{picked} {:.4} {:.4}", at.0, at.1));
+        s.bones_ui.slider_at = None;
+    }
+    let mut edit = editing;
+    if f.toggle("bones/sliders/edit", "Make poses for it", &mut edit)
+        .changed
+    {
+        s.bones_ui.slider_edit = edit;
+        s.bones_ui.slider_pose = None;
+        s.bones_ui.slider_at = if !edit {
+            None
+        } else if sl.pad || keyed.0 >= 0.5 {
+            Some(keyed)
+        } else {
+            // (a slider starts at its far end: the pose is made there)
+            Some((1.0, 0.0))
+        };
+    }
+    if editing {
+        kit::text(
+            f,
+            "Move it to a spot, drag the bones' ends into the pose, then save the pose there.",
+            12.0,
+            kit::subtle(),
+            500,
+        );
+        let spot = s.bones_ui.slider_at.unwrap_or(at);
+        let pose = s
+            .bones_ui
+            .slider_pose
+            .clone()
+            .unwrap_or_else(|| bones::shown_turns(s));
+        if f.button("bones/sliders/save", "Save the pose here", Kind::Secondary)
+            .clicked
+        {
+            let v: Vec<String> = pose.iter().map(|x| format!("{x:.5}")).collect();
+            acts.push(format!(
+                "{SLIDER_POSE}{picked} {:.4} {:.4} {}",
+                spot.0,
+                spot.1,
+                v.join(" ")
+            ));
+        }
+        let here = sl.poses.iter().any(|p| {
+            if sl.pad {
+                bones::pad_cell((p.at[0], p.at[1])) == bones::pad_cell(spot)
+            } else {
+                (p.at[0] - spot.0).abs() < 0.04
+            }
+        });
+        if here
+            && f.button("bones/sliders/unpose", "Remove the pose here", Kind::Ghost)
+                .clicked
+        {
+            acts.push(format!(
+                "{SLIDER_UNPOSE}{picked} {:.4} {:.4}",
+                spot.0, spot.1
+            ));
+        }
+    }
+    let keys: Vec<String> = sl.keys.iter().map(|k| (k.frame + 1).to_string()).collect();
+    kit::text(
+        f,
+        &if keys.is_empty() {
+            "Not keyed: move it and let go to key it on this frame".to_string()
+        } else {
+            format!("Keyed on frames {}", keys.join(", "))
+        },
+        12.0,
+        kit::subtle(),
+        500,
+    );
+    if sl.keys.iter().any(|k| k.frame == s.frame)
+        && f.button(
+            "bones/sliders/unkey",
+            "Remove this frame's slider key",
+            Kind::Ghost,
+        )
+        .clicked
+    {
+        acts.push(format!("{SLIDER_UNKEY}{picked}"));
+    }
+    if f.button(
+        "bones/sliders/remove",
+        &format!("Remove {}", sl.name),
+        Kind::Ghost,
+    )
+    .clicked
+    {
+        acts.push(format!("{SLIDER_REMOVE}{picked}"));
+    }
 }

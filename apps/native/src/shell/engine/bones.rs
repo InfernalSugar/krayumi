@@ -308,15 +308,186 @@ pub fn turns_at_f(keys: &[PoseKey], frame: f32, n: usize) -> Vec<f32> {
         .min(keys.len() - 2);
     let (a, b) = (&keys[i], &keys[i + 1]);
     let t = ((frame - a.frame as f32) / (b.frame - a.frame).max(1) as f32).clamp(0.0, 1.0);
-    let t = match a.ease.as_str() {
+    let t = eased(&a.ease, t);
+    let (ta, tb) = (get(a), get(b));
+    ta.iter().zip(&tb).map(|(p, q)| p + (q - p) * t).collect()
+}
+
+pub use ppstudio::{RigSlider as PoseSlider, SliderKey, SliderPose};
+
+/// An ease as motion keys have it, on `t` from 0 to 1.
+fn eased(ease: &str, t: f32) -> f32 {
+    match ease {
         "in" => t * t,
         "out" => 1.0 - (1.0 - t) * (1.0 - t),
         "inout" => t * t * (3.0 - 2.0 * t),
         "hold" => 0.0,
         _ => t,
+    }
+}
+
+/// Where a slider rests with no keys: a slider at 0 (no pose added), a pad in its middle.
+pub fn slider_rest(_sl: &PoseSlider) -> (f32, f32) {
+    (0.0, 0.0)
+}
+
+/// A slider's value on a frame (between frames too), from its keys.
+pub fn slider_value(sl: &PoseSlider, frame: f32) -> (f32, f32) {
+    let keys = &sl.keys;
+    let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
+        return slider_rest(sl);
     };
-    let (ta, tb) = (get(a), get(b));
-    ta.iter().zip(&tb).map(|(p, q)| p + (q - p) * t).collect()
+    let at = |k: &SliderKey| (k.at[0], k.at[1]);
+    if frame <= first.frame as f32 {
+        return at(first);
+    }
+    if frame >= last.frame as f32 {
+        return at(last);
+    }
+    let i = keys
+        .iter()
+        .rposition(|k| k.frame as f32 <= frame)
+        .unwrap_or(0)
+        .min(keys.len() - 2);
+    let (a, b) = (&keys[i], &keys[i + 1]);
+    let t = ((frame - a.frame as f32) / (b.frame - a.frame).max(1) as f32).clamp(0.0, 1.0);
+    let t = eased(&a.ease, t);
+    (
+        a.at[0] + (b.at[0] - a.at[0]) * t,
+        a.at[1] + (b.at[1] - a.at[1]) * t,
+    )
+}
+
+/// Where a pose saved on a pad sits on its 3 × 3 grid (each way 0, 1 or 2).
+pub fn pad_cell(at: (f32, f32)) -> (usize, usize) {
+    let c = |v: f32| (v.clamp(-1.0, 1.0).round() + 1.0) as usize;
+    (c(at.0), c(at.1))
+}
+
+/// The turns a slider adds at `at` (each bone's, radians): its saved poses blended.
+///
+/// A slider: straight between the poses either side (no pose at 0: nothing added there),
+/// held past the ends. A pad: a 3 × 3 grid (no pose in the middle: nothing added there;
+/// none on an edge: as the middle; none in a corner: its two edges' added together, so
+/// left + up makes left-and-up), blended between the four round the point.
+pub fn slider_turns(sl: &PoseSlider, at: (f32, f32), n: usize) -> Vec<f32> {
+    let get = |p: &SliderPose| -> Vec<f32> {
+        (0..n)
+            .map(|i| p.turns.get(i).copied().unwrap_or(0.0))
+            .collect()
+    };
+    let zero = vec![0.0; n];
+    if sl.pad {
+        let mut grid: [[Option<Vec<f32>>; 3]; 3] = Default::default();
+        for p in &sl.poses {
+            let (i, j) = pad_cell((p.at[0], p.at[1]));
+            grid[j][i] = Some(get(p));
+        }
+        let mid = grid[1][1].clone().unwrap_or_else(|| zero.clone());
+        for (i, j) in [(0, 1), (2, 1), (1, 0), (1, 2)] {
+            if grid[j][i].is_none() {
+                grid[j][i] = Some(mid.clone());
+            }
+        }
+        for (i, j) in [(0, 0), (2, 0), (0, 2), (2, 2)] {
+            if grid[j][i].is_none() {
+                let (a, b) = (
+                    grid[1][i].clone().unwrap_or_default(),
+                    grid[j][1].clone().unwrap_or_default(),
+                );
+                grid[j][i] = Some((0..n).map(|k| a[k] + b[k] - mid[k]).collect());
+            }
+        }
+        let x = at.0.clamp(-1.0, 1.0) + 1.0;
+        let y = at.1.clamp(-1.0, 1.0) + 1.0;
+        let (i, j) = ((x.floor() as usize).min(1), (y.floor() as usize).min(1));
+        let (u, v) = (x - i as f32, y - j as f32);
+        let g = |i: usize, j: usize| grid[j][i].clone().unwrap_or_else(|| zero.clone());
+        let (a, b, c, d) = (g(i, j), g(i + 1, j), g(i, j + 1), g(i + 1, j + 1));
+        return (0..n)
+            .map(|k| {
+                let top = a[k] + (b[k] - a[k]) * u;
+                let bot = c[k] + (d[k] - c[k]) * u;
+                top + (bot - top) * v
+            })
+            .collect();
+    }
+    let mut pts: Vec<(f32, Vec<f32>)> = sl.poses.iter().map(|p| (p.at[0], get(p))).collect();
+    if !pts.iter().any(|p| p.0.abs() < 1e-4) {
+        pts.push((0.0, zero.clone()));
+    }
+    pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let x = at.0;
+    let (Some(first), Some(last)) = (pts.first(), pts.last()) else {
+        return zero;
+    };
+    if x <= first.0 {
+        return first.1.clone();
+    }
+    if x >= last.0 {
+        return last.1.clone();
+    }
+    let i = pts
+        .iter()
+        .rposition(|p| p.0 <= x)
+        .unwrap_or(0)
+        .min(pts.len() - 2);
+    let (a, b) = (&pts[i], &pts[i + 1]);
+    let t = ((x - a.0) / (b.0 - a.0).max(1e-6)).clamp(0.0, 1.0);
+    (0..n).map(|k| a.1[k] + (b.1[k] - a.1[k]) * t).collect()
+}
+
+/// What poses a rig on a frame: its pose keys, with the sliders' poses added on top.
+#[derive(Debug, Clone, Copy)]
+pub struct Drive<'a> {
+    pub keys: &'a [PoseKey],
+    pub sliders: &'a [PoseSlider],
+}
+
+impl<'a> Drive<'a> {
+    /// The pose keys alone.
+    pub fn keys(keys: &'a [PoseKey]) -> Self {
+        Drive { keys, sliders: &[] }
+    }
+
+    /// Each bone's own turn at a moment (between frames too): the keys', plus the sliders'.
+    pub fn at(&self, frame: f32, n: usize) -> Vec<f32> {
+        let mut t = turns_at_f(self.keys, frame, n);
+        for (k, v) in self.sliders_at(frame, n, None).into_iter().enumerate() {
+            t[k] += v;
+        }
+        t
+    }
+
+    /// The sliders' turns added at a moment (but slider `skip`'s).
+    pub fn sliders_at(&self, frame: f32, n: usize, skip: Option<usize>) -> Vec<f32> {
+        let mut t = vec![0.0; n];
+        for (i, sl) in self.sliders.iter().enumerate() {
+            if Some(i) == skip || sl.poses.is_empty() {
+                continue;
+            }
+            for (k, v) in slider_turns(sl, slider_value(sl, frame), n)
+                .into_iter()
+                .enumerate()
+            {
+                t[k] += v;
+            }
+        }
+        t
+    }
+
+    /// The first and last keyed frames (pose keys and slider keys).
+    pub fn span(&self) -> Option<(u32, u32)> {
+        let frames = self.keys.iter().map(|k| k.frame).chain(
+            self.sliders
+                .iter()
+                .flat_map(|s| s.keys.iter().map(|k| k.frame)),
+        );
+        frames.fold(None, |acc, f| match acc {
+            None => Some((f, f)),
+            Some((a, b)) => Some((a.min(f), b.max(f))),
+        })
+    }
 }
 
 /// A springy bone (S23-T03): it isn't posed by hand but lags behind the bones it hangs
@@ -365,7 +536,7 @@ struct Tip {
 /// Springs running over the keys' poses, a frame at a time.
 pub struct SpringRun<'a> {
     bones: &'a [Bone],
-    keys: &'a [PoseKey],
+    drive: Drive<'a>,
     springs: &'a std::collections::BTreeMap<usize, Spring>,
     fps: f32,
     frame: u32,
@@ -382,13 +553,13 @@ impl<'a> SpringRun<'a> {
     /// Starts at `frame`, each springy bone at rest in the keys' pose there.
     pub fn new(
         bones: &'a [Bone],
-        keys: &'a [PoseKey],
+        drive: Drive<'a>,
         springs: &'a std::collections::BTreeMap<usize, Spring>,
         frame: u32,
         fps: u32,
     ) -> Self {
         let n = bones.len();
-        let placed = pose(bones, &turns_at(keys, frame, n));
+        let placed = pose(bones, &drive.at(frame as f32, n));
         let tips = (0..n)
             .map(|i| {
                 springs.contains_key(&i).then(|| Tip {
@@ -399,7 +570,7 @@ impl<'a> SpringRun<'a> {
             .collect();
         SpringRun {
             bones,
-            keys,
+            drive,
             springs,
             fps: fps.max(1) as f32,
             frame,
@@ -450,7 +621,7 @@ impl<'a> SpringRun<'a> {
         let dt = 1.0 / (self.fps * SUBSTEPS as f32);
         for k in 1..=SUBSTEPS {
             let t = self.frame as f32 + k as f32 / SUBSTEPS as f32;
-            let own = turns_at_f(self.keys, t, n);
+            let own = self.drive.at(t, n);
             let mut placed: Vec<Placed> = Vec::with_capacity(n);
             for (i, b) in self.bones.iter().enumerate() {
                 let parent = b.parent.and_then(|p| placed.get(p).copied());
@@ -505,23 +676,23 @@ impl<'a> SpringRun<'a> {
 /// and swinging as the springs say, run from the first key. Without springs: the keys'.
 pub fn turns_with_springs(
     bones: &[Bone],
-    keys: &[PoseKey],
+    drive: Drive,
     springs: &std::collections::BTreeMap<usize, Spring>,
     fps: u32,
     from: u32,
     to: u32,
 ) -> Vec<Vec<f32>> {
     let n = bones.len();
-    let start = keys.first().map_or(from, |k| k.frame);
+    let start = drive.span().map_or(from, |s| s.0);
     if springs.is_empty() || from <= start && to < start {
-        return (from..=to).map(|f| turns_at(keys, f, n)).collect();
+        return (from..=to).map(|f| drive.at(f as f32, n)).collect();
     }
     let mut out = Vec::new();
     // (before the first key: as it is there)
     for _ in from..start.min(to + 1) {
-        out.push(turns_at(keys, start, n));
+        out.push(drive.at(start as f32, n));
     }
-    let mut run = SpringRun::new(bones, keys, springs, start, fps);
+    let mut run = SpringRun::new(bones, drive, springs, start, fps);
     while run.frame() <= to {
         if run.frame() >= from {
             out.push(run.turns());
@@ -535,15 +706,15 @@ pub fn turns_with_springs(
 /// (at most [`SETTLE_MAX_S`] later).
 pub fn last_frame(
     bones: &[Bone],
-    keys: &[PoseKey],
+    drive: Drive,
     springs: &std::collections::BTreeMap<usize, Spring>,
     fps: u32,
 ) -> Option<u32> {
-    let (first, last) = (keys.first()?.frame, keys.last()?.frame);
+    let (first, last) = drive.span()?;
     if springs.is_empty() {
         return Some(last);
     }
-    let mut run = SpringRun::new(bones, keys, springs, first, fps);
+    let mut run = SpringRun::new(bones, drive, springs, first, fps);
     while run.frame() < last {
         run.step();
     }
@@ -647,11 +818,11 @@ mod tests {
         let springs: std::collections::BTreeMap<usize, Spring> =
             [(1usize, Spring::default())].into();
         // without springs it's stuck to the head
-        let stiff = turns_with_springs(&bones, &keys, &Default::default(), 24, 0, 30);
+        let stiff = turns_with_springs(&bones, Drive::keys(&keys), &Default::default(), 24, 0, 30);
         assert!(stiff.iter().all(|t| t[1] == 0.0));
-        let end = last_frame(&bones, &keys, &springs, 24).unwrap();
+        let end = last_frame(&bones, Drive::keys(&keys), &springs, 24).unwrap();
         assert!(end > 12 && end <= 12 + 72, "settled on frame {end}");
-        let t = turns_with_springs(&bones, &keys, &springs, 24, 0, end);
+        let t = turns_with_springs(&bones, Drive::keys(&keys), &springs, 24, 0, end);
         assert_eq!(t.len() as u32, end + 1);
         // the head is the keys' alone
         for (f, tf) in t.iter().enumerate() {
@@ -673,7 +844,7 @@ mod tests {
             t[end as usize][1]
         );
         // the same frames asked for one at a time give the same
-        let one = turns_with_springs(&bones, &keys, &springs, 24, 6, 6);
+        let one = turns_with_springs(&bones, Drive::keys(&keys), &springs, 24, 6, 6);
         assert!((one[0][1] - t[6][1]).abs() < 1e-6);
         // keeps its length: the ponytail's end on its circle round its head
         let pl = pose(&bones, &t[8]);
@@ -687,7 +858,7 @@ mod tests {
         let (bones, keys) = head_and_ponytail();
         let run = |sp: Spring| {
             let m: std::collections::BTreeMap<usize, Spring> = [(1usize, sp)].into();
-            turns_with_springs(&bones, &keys, &m, 24, 0, 60)
+            turns_with_springs(&bones, Drive::keys(&keys), &m, 24, 0, 60)
         };
         let lag = |t: &Vec<Vec<f32>>| t[6][1].abs();
         let soft = run(Spring {
@@ -732,7 +903,7 @@ mod tests {
             },
         )]
         .into();
-        let t = turns_with_springs(&bones, &still, &heavy, 24, 0, 60);
+        let t = turns_with_springs(&bones, Drive::keys(&still), &heavy, 24, 0, 60);
         assert!(t[60][1] > 0.05 && t[60][1] < 0.6, "{}", t[60][1]);
         // nothing blows up, even at the ends of the sliders
         for sp in [
@@ -886,6 +1057,21 @@ pub const UNPAINT: &str = "Bones: unpaint";
 pub const SPRING: &str = "Bones: spring ";
 /// the springs' swings written as pose keys (and the springs taken off)
 pub const BAKE: &str = "Bones: bake springs";
+/// a new pose slider (S23-T04): this, then "slider" or "pad"
+pub const SLIDER_NEW: &str = "Bones: slider new ";
+/// this, then the slider's number
+pub const SLIDER_REMOVE: &str = "Bones: slider remove ";
+/// this, then "i name"
+pub const SLIDER_NAME: &str = "Bones: slider name ";
+/// the pose shown saved on a slider: this, then "i x y" and each bone's turn (the whole
+/// pose: what's kept is how it differs from the keys and the other sliders here)
+pub const SLIDER_POSE: &str = "Bones: slider pose ";
+/// this, then "i x y"
+pub const SLIDER_UNPOSE: &str = "Bones: slider unpose ";
+/// a slider's value keyed on the frame shown: this, then "i x y"
+pub const SLIDER_KEY: &str = "Bones: slider key ";
+/// this, then the slider's number
+pub const SLIDER_UNKEY: &str = "Bones: slider unkey ";
 
 /// The live ghost's longer side at most (pixels): small, so it follows a drag.
 const GHOST_MAX: u32 = 512;
@@ -905,12 +1091,27 @@ pub struct Rig {
     pub paint: Vec<Dab>,
     /// springy bones (S23-T03): bone → its spring
     pub springs: std::collections::BTreeMap<usize, Spring>,
+    /// pose sliders and pads (S23-T04)
+    pub sliders: Vec<PoseSlider>,
 }
 
 impl Rig {
+    /// What poses it: the keys and the sliders.
+    pub fn drive(&self) -> Drive<'_> {
+        Drive {
+            keys: &self.keys,
+            sliders: &self.sliders,
+        }
+    }
+
+    /// The sliders' turns added on frame `f` (but slider `skip`'s).
+    pub fn slider_turns_on(&self, f: u32, skip: Option<usize>) -> Vec<f32> {
+        self.drive().sliders_at(f as f32, self.bones.len(), skip)
+    }
+
     /// Each bone's own turns on frame `f`: the keys', the springy bones swinging.
     pub fn turns_on(&self, f: u32, fps: u32) -> Vec<f32> {
-        turns_with_springs(&self.bones, &self.keys, &self.springs, fps, f, f)
+        turns_with_springs(&self.bones, self.drive(), &self.springs, fps, f, f)
             .pop()
             .unwrap_or_default()
     }
@@ -945,6 +1146,42 @@ pub struct BonesUi {
     pub ghost: Option<(u32, u32, std::sync::Arc<Vec<u8>>, u64)>,
     /// a spring's sliders being dragged: the bone and the values so far (set when let go)
     pub spring_draft: Option<(usize, Spring)>,
+    /// the pose slider picked (S23-T04)
+    pub slider: usize,
+    /// its value while it's dragged, or the spot poses are being made for
+    pub slider_at: Option<(f32, f32)>,
+    /// making the slider's poses (the bones dragged aren't keyed)
+    pub slider_edit: bool,
+    /// the pose being made for the slider
+    pub slider_pose: Option<Vec<f32>>,
+}
+
+/// The pose shown on the frame shown: a bone being dragged, a slider's pose being made or
+/// its value being dragged, else the keys and sliders (springs and all).
+pub fn shown_turns(s: &State) -> Vec<f32> {
+    let Some(r) = s.rigs.get(&s.bones_ui.layer) else {
+        return Vec::new();
+    };
+    let ui = &s.bones_ui;
+    let n = r.bones.len();
+    if matches!(ui.drag, Some(BoneDrag::Turn(_))) && ui.turns.len() == n {
+        return ui.turns.clone();
+    }
+    if ui.mode == 4 {
+        if let Some(p) = ui.slider_pose.as_ref().filter(|p| p.len() == n) {
+            return p.clone();
+        }
+        if let (Some(at), Some(sl)) = (ui.slider_at, r.sliders.get(ui.slider)) {
+            let mut t = turns_at(&r.keys, s.frame, n);
+            let others = r.slider_turns_on(s.frame, Some(ui.slider));
+            let mine = slider_turns(sl, at, n);
+            for k in 0..n {
+                t[k] += others[k] + mine[k];
+            }
+            return t;
+        }
+    }
+    r.turns_on(s.frame, s.fps)
 }
 
 /// The engine's side: the rest drawing made small for the ghost (rest, painter edits, w,
@@ -992,7 +1229,7 @@ pub fn shrink_rgba(px: &[u8], w: u32, h: u32, max: u32) -> (Vec<u8>, u32, u32) {
 
 /// Each frame, posing: the ghost made again when the pose changed. Whether it did.
 pub fn tick(e: &mut Engine, s: &mut State) -> bool {
-    if !s.bones_ui.open || s.bones_ui.mode != 1 {
+    if !s.bones_ui.open || !matches!(s.bones_ui.mode, 1 | 4) {
         if s.bones_ui.ghost.is_some() {
             s.bones_ui.ghost = None;
             return true;
@@ -1006,10 +1243,7 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
     if n == 0 || r.rest == 0 {
         return false;
     }
-    let turns = match s.bones_ui.drag {
-        Some(BoneDrag::Turn(_)) if s.bones_ui.turns.len() == n => s.bones_ui.turns.clone(),
-        _ => r.turns_on(s.frame, s.fps),
-    };
+    let turns = shown_turns(s);
     let edits = e.painter.edits();
     // what the ghost is of: the pose, the bones, the paint, the drawing
     let key = {
@@ -1116,6 +1350,9 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 for k in &mut r.keys {
                     k.turns.push(0.0);
                 }
+                for p in r.sliders.iter_mut().flat_map(|sl| sl.poses.iter_mut()) {
+                    p.turns.push(0.0);
+                }
             }
         }
     } else if name == UNDO_BONE {
@@ -1126,6 +1363,9 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             for k in &mut r.keys {
                 k.turns.truncate(n);
             }
+            for p in r.sliders.iter_mut().flat_map(|sl| sl.poses.iter_mut()) {
+                p.turns.truncate(n);
+            }
             r.pins.retain(|_, b| *b < n);
             r.paint.retain(|d| d.0 < n);
             r.springs.retain(|b, _| *b < n);
@@ -1134,8 +1374,10 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         let turns = nums(rest);
         let f = s.frame;
         if let Some(r) = s.rigs.get_mut(&layer) {
+            // (the pose shown has the sliders' added: the key is without them)
+            let extra = r.slider_turns_on(f, None);
             let turns: Vec<f32> = (0..r.bones.len())
-                .map(|i| turns.get(i).copied().unwrap_or(0.0))
+                .map(|i| turns.get(i).copied().unwrap_or(0.0) - extra[i])
                 .collect();
             match r.keys.iter_mut().find(|k| k.frame == f) {
                 Some(k) => k.turns = turns,
@@ -1211,12 +1453,135 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 }
             }
         }
+    } else if let Some(rest) = name.strip_prefix("Bones: slider ") {
+        return slider_action(s, rest);
     } else if name == BAKE {
         bake(s);
     } else if name == MAKE {
         make(e, s);
     } else {
         return false;
+    }
+    true
+}
+
+/// The pose sliders' actions (S23-T04), `rest` after "Bones: slider ".
+fn slider_action(s: &mut State, rest: &str) -> bool {
+    let layer = s.bones_ui.layer;
+    let f = s.frame;
+    let Some(r) = s.rigs.get_mut(&layer) else {
+        return true;
+    };
+    let n = r.bones.len();
+    let (word, args) = rest.split_once(' ').unwrap_or((rest, ""));
+    let nums: Vec<f32> = args.split(' ').filter_map(|x| x.parse().ok()).collect();
+    let pick = nums
+        .first()
+        .map(|i| *i as usize)
+        .filter(|i| *i < r.sliders.len());
+    // a point on the slider: a pad's on its grid
+    let spot = |sl: &PoseSlider, x: f32, y: f32| -> [f32; 2] {
+        if sl.pad {
+            let (i, j) = pad_cell((x, y));
+            [i as f32 - 1.0, j as f32 - 1.0]
+        } else {
+            [x.clamp(0.0, 1.0), 0.0]
+        }
+    };
+    let same = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 0.04 && (a[1] - b[1]).abs() < 0.04;
+    match word {
+        "new" => {
+            if r.sliders.len() < ppstudio::RIG_SLIDERS_MAX {
+                let pad = args.trim() == "pad";
+                let kind = if pad { "Pad" } else { "Slider" };
+                let k = r.sliders.iter().filter(|x| x.pad == pad).count() + 1;
+                r.sliders.push(PoseSlider {
+                    name: format!("{kind} {k}"),
+                    pad,
+                    ..PoseSlider::default()
+                });
+                s.bones_ui.slider = r.sliders.len() - 1;
+                s.bones_ui.slider_at = None;
+                s.bones_ui.slider_pose = None;
+            }
+        }
+        "remove" => {
+            if let Some(i) = pick {
+                r.sliders.remove(i);
+                s.bones_ui.slider = s.bones_ui.slider.min(r.sliders.len().saturating_sub(1));
+                s.bones_ui.slider_at = None;
+                s.bones_ui.slider_pose = None;
+            }
+        }
+        "name" => {
+            if let Some((i, name)) = args.split_once(' ')
+                && let Ok(i) = i.parse::<usize>()
+                && let Some(sl) = r.sliders.get_mut(i)
+            {
+                let name: String = name.trim().chars().take(60).collect();
+                if !name.is_empty() {
+                    sl.name = name;
+                }
+            }
+        }
+        "pose" => {
+            if let (Some(i), [_, x, y, turns @ ..]) = (pick, &nums[..]) {
+                // what this slider adds here: the pose less the keys and the other sliders
+                let mut base = turns_at(&r.keys, f, n);
+                for (k, v) in r.slider_turns_on(f, Some(i)).into_iter().enumerate() {
+                    base[k] += v;
+                }
+                let add: Vec<f32> = (0..n)
+                    .map(|k| turns.get(k).copied().unwrap_or(base[k]) - base[k])
+                    .collect();
+                let sl = &mut r.sliders[i];
+                let at = spot(sl, *x, *y);
+                sl.poses.retain(|p| !same(p.at, at));
+                if sl.poses.len() < ppstudio::SLIDER_POSES_MAX {
+                    sl.poses.push(SliderPose { at, turns: add });
+                    sl.poses.sort_by(|a, b| {
+                        (a.at[1], a.at[0])
+                            .partial_cmp(&(b.at[1], b.at[0]))
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    });
+                }
+                s.bones_ui.slider_pose = None;
+            }
+        }
+        "unpose" => {
+            if let (Some(i), [_, x, y]) = (pick, &nums[..]) {
+                let sl = &mut r.sliders[i];
+                let at = spot(sl, *x, *y);
+                sl.poses.retain(|p| !same(p.at, at));
+                s.bones_ui.slider_pose = None;
+            }
+        }
+        "key" => {
+            if let (Some(i), [_, x, y]) = (pick, &nums[..]) {
+                let sl = &mut r.sliders[i];
+                let at = if sl.pad {
+                    [x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0)]
+                } else {
+                    [x.clamp(0.0, 1.0), 0.0]
+                };
+                if let Some(k) = sl.keys.iter_mut().find(|k| k.frame == f) {
+                    k.at = at;
+                } else if sl.keys.len() < ppstudio::RIG_KEYS_MAX {
+                    sl.keys.push(SliderKey {
+                        frame: f,
+                        at,
+                        ease: "inout".into(),
+                    });
+                    sl.keys.sort_by_key(|k| k.frame);
+                }
+            }
+        }
+        "unkey" => {
+            if let Some(i) = pick {
+                r.sliders[i].keys.retain(|k| k.frame != f);
+            }
+        }
+        _ => return false,
     }
     true
 }
@@ -1257,13 +1622,22 @@ pub fn bake(s: &mut State) {
         s.project.note = "No springy bones to bake: make a bone springy first.".into();
         return;
     }
-    let Some(first) = r.keys.first() else {
+    let Some((a, _)) = r.drive().span() else {
         s.project.note = "Pose the bones on two frames or more first (a key on each).".into();
         return;
     };
-    let a = first.frame;
-    let b = last_frame(&r.bones, &r.keys, &r.springs, s.fps).unwrap_or(a);
-    let all = turns_with_springs(&r.bones, &r.keys, &r.springs, s.fps, a, b);
+    let b = last_frame(&r.bones, r.drive(), &r.springs, s.fps).unwrap_or(a);
+    let mut all = turns_with_springs(&r.bones, r.drive(), &r.springs, s.fps, a, b);
+    // (the keys are without the sliders: they're added on top)
+    for (i, t) in all.iter_mut().enumerate() {
+        for (k, v) in r
+            .slider_turns_on(a + i as u32, None)
+            .into_iter()
+            .enumerate()
+        {
+            t[k] -= v;
+        }
+    }
     let step = r.step.max(1);
     let mut keys: Vec<PoseKey> = Vec::new();
     let mut f = a;
@@ -1304,7 +1678,7 @@ pub fn make(e: &mut Engine, s: &mut State) {
     let Some(r) = s.rigs.get(&layer).cloned() else {
         return;
     };
-    let (Some(first), Some(last)) = (r.keys.first(), r.keys.last()) else {
+    let Some((a, _)) = r.drive().span() else {
         s.project.note = "Pose the bones on two frames or more first (a key on each).".into();
         return;
     };
@@ -1315,12 +1689,10 @@ pub fn make(e: &mut Engine, s: &mut State) {
     frames::load_drawings(e, &[r.rest]);
     let (w, h) = (e.painter.width(), e.painter.height());
     let rest = e.painter.drawing_rgba(r.rest);
-    let a = first.frame;
-    let _ = last.frame;
     // (springs: on until they've settled)
-    let b = last_frame(&r.bones, &r.keys, &r.springs, s.fps).unwrap_or(a);
+    let b = last_frame(&r.bones, r.drive(), &r.springs, s.fps).unwrap_or(a);
     let step = r.step.max(1);
-    let all = turns_with_springs(&r.bones, &r.keys, &r.springs, s.fps, a, b);
+    let all = turns_with_springs(&r.bones, r.drive(), &r.springs, s.fps, a, b);
     let turns_of = |f: u32| all[(f - a) as usize].clone();
     let mut made: Vec<(u32, u32)> = Vec::new();
     let mut f = a;
@@ -1502,14 +1874,14 @@ mod app_tests {
         // Make the frames: on past the last key until the ponytail settles
         act(&mut e, &mut s, MAKE.into());
         let r = s.rigs[&layer].clone();
-        let end = last_frame(&r.bones, &r.keys, &r.springs, 24).unwrap();
+        let end = last_frame(&r.bones, r.drive(), &r.springs, 24).unwrap();
         assert!(end > 12);
         let t = &s.sheet.tracks[li];
         assert_ne!(t.drawing_at(end), 0, "made up to frame {}", end + 1);
         assert_ne!(t.drawing_at(end), t.drawing_at(12));
         assert!(s.frames > end, "the cut grew to {}", s.frames);
         // bake: a key on every frame, the springs gone, the same swing
-        let before = turns_with_springs(&r.bones, &r.keys, &r.springs, 24, 0, end);
+        let before = turns_with_springs(&r.bones, r.drive(), &r.springs, 24, 0, end);
         act(&mut e, &mut s, BAKE.into());
         let r2 = s.rigs[&layer].clone();
         assert!(r2.springs.is_empty());
@@ -1530,6 +1902,206 @@ mod app_tests {
         e.tick(&mut s, Instant::now());
         assert_eq!(s.rigs[&layer].springs.len(), 1);
         assert_eq!(s.rigs[&layer].keys.len(), 2);
+    }
+
+    /// A face: a neck (0), the head on it (1), two mouth corners on the head (2, 3).
+    fn face(s: &mut State, e: &mut Engine) -> u32 {
+        let li = s.sheet.tracks.iter().position(|t| t.kind == 'C').unwrap();
+        s.active_layer = li;
+        let d = s.sheet.tracks[li].drawing_at(0);
+        let mut px = vec![0u8; 400 * 320 * 4];
+        for y in 60..260 {
+            for x in 150..250 {
+                let i = (y * 400 + x) * 4;
+                px[i..i + 4].copy_from_slice(&[30, 30, 30, 255]);
+            }
+        }
+        crate::shell::engine::frames::load_drawings(e, &[d]);
+        e.painter.put_drawing(d, &px);
+        let layer = s.sheet.tracks[li].layer;
+        let act = |e: &mut Engine, s: &mut State, n: String| {
+            e.apply(s, &Action::Other(n));
+            e.tick(s, Instant::now());
+        };
+        act(e, s, OPEN.into());
+        act(e, s, format!("{ADD}200 260 200 180"));
+        act(e, s, format!("{ADD}200 180 200 100"));
+        act(e, s, format!("{ADD}200 100 170 130"));
+        act(e, s, format!("{ADD}200 100 230 130"));
+        let r = &s.rigs[&layer];
+        assert_eq!(r.bones.len(), 4);
+        assert_eq!(r.bones[2].parent, Some(1));
+        layer
+    }
+
+    #[test]
+    fn a_smile_slider_and_a_head_turn_pad_drive_a_face_over_the_body_keys() {
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        s.frame = 0;
+        s.onion = false;
+        s.fps = 24;
+        let mut e = Engine::new(400, 320);
+        e.tick(&mut s, Instant::now());
+        let layer = face(&mut s, &mut e);
+        let act = |e: &mut Engine, s: &mut State, n: String| {
+            e.apply(s, &Action::Other(n));
+            e.tick(s, Instant::now());
+        };
+        // the body's own keys: a lean over the shot
+        s.frame = 0;
+        act(&mut e, &mut s, format!("{KEY}0 0 0 0"));
+        s.frame = 23;
+        act(&mut e, &mut s, format!("{KEY}0.3 0 0 0"));
+        let body_keys = s.rigs[&layer].keys.clone();
+        s.bones_ui.mode = 4;
+        // a smile slider: the mouth corners up, saved at its far end (frame 24: posed over
+        // the lean, which is taken off)
+        act(&mut e, &mut s, format!("{SLIDER_NEW}slider"));
+        act(&mut e, &mut s, format!("{SLIDER_NAME}0 Smile"));
+        act(&mut e, &mut s, format!("{SLIDER_POSE}0 1 0 0.3 0 0.5 -0.5"));
+        // a head-turn pad: right and up saved, the corner between them never posed
+        act(&mut e, &mut s, format!("{SLIDER_NEW}pad"));
+        act(&mut e, &mut s, format!("{SLIDER_POSE}1 1 0 0.3 0.4 0 0"));
+        act(&mut e, &mut s, format!("{SLIDER_POSE}1 0 -1 0.3 -0.3 0 0"));
+        let r = s.rigs[&layer].clone();
+        assert_eq!(r.sliders[0].name, "Smile");
+        assert_eq!(r.sliders[0].poses[0].turns, vec![0.0, 0.0, 0.5, -0.5]);
+        assert!(r.sliders[1].pad && r.sliders[1].poses.len() == 2);
+        // saving poses changed no keys
+        assert_eq!(r.keys, body_keys);
+        // keyed over the shot: no smile, then a full one; the head from the middle to
+        // up-right
+        s.frame = 0;
+        act(&mut e, &mut s, format!("{SLIDER_KEY}0 0 0"));
+        act(&mut e, &mut s, format!("{SLIDER_KEY}1 0 0"));
+        s.frame = 12;
+        act(&mut e, &mut s, format!("{SLIDER_KEY}0 1 0"));
+        s.frame = 23;
+        act(&mut e, &mut s, format!("{SLIDER_KEY}1 1 -1"));
+        let r = s.rigs[&layer].clone();
+        assert_eq!(r.keys, body_keys, "the body's keys are never touched");
+        let at = |f: u32| r.turns_on(f, 24);
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
+        // frame 1: the keys alone
+        assert_eq!(at(0), vec![0.0; 4]);
+        // halfway to the smile (eased in and out: half at the middle)
+        assert!(near(at(6)[2], 0.25) && near(at(6)[3], -0.25), "{:?}", at(6));
+        // frame 24: the lean, the full smile, the head up-right (right + up: 0.4 − 0.3)
+        let end = at(23);
+        assert!(near(end[0], 0.3), "{end:?}");
+        assert!(near(end[1], 0.1), "{end:?}");
+        assert!(near(end[2], 0.5) && near(end[3], -0.5), "{end:?}");
+        // the pose drawn: the head's tip is up and right of the keys' alone
+        let keyed = pose(&r.bones, &turns_at(&r.keys, 23, 4));
+        let full = pose(&r.bones, &end);
+        assert_ne!(tail(&r.bones[2], &keyed[2]), tail(&r.bones[2], &full[2]));
+        // a bone posed by hand on a frame with sliders: the key is without them
+        s.frame = 12;
+        s.bones_ui.mode = 1;
+        let shown = s.rigs[&layer].turns_on(12, 24);
+        let mut v = shown.clone();
+        v[0] += 0.1;
+        act(
+            &mut e,
+            &mut s,
+            format!("{KEY}{} {} {} {}", v[0], v[1], v[2], v[3]),
+        );
+        let r = s.rigs[&layer].clone();
+        let k = r.keys.iter().find(|k| k.frame == 12).unwrap();
+        assert!(
+            near(k.turns[2], 0.0),
+            "no smile baked into the key: {:?}",
+            k.turns
+        );
+        assert!(near(r.turns_on(12, 24)[0], v[0]));
+        // Make the frames covers the slider keys too
+        act(&mut e, &mut s, UNKEY.into());
+        act(&mut e, &mut s, format!("{STEP}1"));
+        let li = s.active_layer;
+        act(&mut e, &mut s, MAKE.into());
+        let t = &s.sheet.tracks[li];
+        let mut ds: Vec<u32> = (0..24).map(|f| t.drawing_at(f)).collect();
+        ds.dedup();
+        assert_eq!(ds.len(), 24);
+        // undo, unkey, unpose, remove
+        e.apply(&mut s, &Action::Undo);
+        e.tick(&mut s, Instant::now());
+        s.frame = 23;
+        act(&mut e, &mut s, format!("{SLIDER_UNKEY}1"));
+        assert_eq!(s.rigs[&layer].sliders[1].keys.len(), 1);
+        act(&mut e, &mut s, format!("{SLIDER_UNPOSE}1 1 0"));
+        assert_eq!(s.rigs[&layer].sliders[1].poses.len(), 1);
+        act(&mut e, &mut s, format!("{SLIDER_REMOVE}0"));
+        assert_eq!(s.rigs[&layer].sliders.len(), 1);
+        assert!(s.rigs[&layer].sliders[0].pad);
+        // a bone added: the poses get a turn for it; the last removed: back again
+        act(&mut e, &mut s, format!("{ADD}200 260 260 300"));
+        assert_eq!(s.rigs[&layer].sliders[0].poses[0].turns.len(), 5);
+        act(&mut e, &mut s, UNDO_BONE.into());
+        assert_eq!(s.rigs[&layer].sliders[0].poses[0].turns.len(), 4);
+    }
+
+    #[test]
+    fn sliders_and_pads_blend_their_poses() {
+        let sl = PoseSlider {
+            name: "s".into(),
+            pad: false,
+            poses: vec![SliderPose {
+                at: [1.0, 0.0],
+                turns: vec![1.0],
+            }],
+            keys: vec![],
+        };
+        // nothing at 0, all at 1, straight between, held past the ends
+        assert_eq!(slider_turns(&sl, (0.0, 0.0), 1), vec![0.0]);
+        assert_eq!(slider_turns(&sl, (0.25, 0.0), 1), vec![0.25]);
+        assert_eq!(slider_turns(&sl, (2.0, 0.0), 1), vec![1.0]);
+        // a pose in the middle too: a curve through it
+        let mut two = sl.clone();
+        two.poses.push(SliderPose {
+            at: [0.5, 0.0],
+            turns: vec![-1.0],
+        });
+        assert_eq!(slider_turns(&two, (0.5, 0.0), 1), vec![-1.0]);
+        assert_eq!(slider_turns(&two, (0.75, 0.0), 1), vec![0.0]);
+        // a pad: left 1, down 10; the corner down-left is both; halfway in, the four round it blended
+        let pad = PoseSlider {
+            name: "p".into(),
+            pad: true,
+            poses: vec![
+                SliderPose {
+                    at: [-1.0, 0.0],
+                    turns: vec![1.0],
+                },
+                SliderPose {
+                    at: [0.0, 1.0],
+                    turns: vec![10.0],
+                },
+            ],
+            keys: vec![],
+        };
+        assert_eq!(slider_turns(&pad, (0.0, 0.0), 1), vec![0.0]);
+        assert_eq!(slider_turns(&pad, (-1.0, 1.0), 1), vec![11.0]);
+        assert_eq!(slider_turns(&pad, (-0.5, 0.5), 1), vec![5.5]);
+        // the right side never posed: as the middle
+        assert_eq!(slider_turns(&pad, (1.0, 0.0), 1), vec![0.0]);
+        // its value between keys, eased
+        let mut keyed = pad.clone();
+        keyed.keys = vec![
+            SliderKey {
+                frame: 0,
+                at: [0.0, 0.0],
+                ease: "linear".into(),
+            },
+            SliderKey {
+                frame: 10,
+                at: [-1.0, 1.0],
+                ease: "linear".into(),
+            },
+        ];
+        assert_eq!(slider_value(&keyed, 5.0), (-0.5, 0.5));
+        assert_eq!(slider_value(&keyed, 50.0), (-1.0, 1.0));
     }
 
     #[test]
