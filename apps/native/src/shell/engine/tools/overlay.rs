@@ -3339,6 +3339,7 @@ fn crop_frame(f: &mut Frame, card: Rect, s: &mut State) {
 /// frame filled) and the handles where it bends. Drags on them are `motion::path_pointer`'s.
 fn motion_path(f: &mut Frame, card: Rect, s: &mut State) {
     use crate::shell::engine::motion;
+    pivot_mark(f, card, s);
     let (Some(layer), Some((al, anchor))) = (s.motion_ui, s.motion_anchor) else {
         return;
     };
@@ -3636,6 +3637,42 @@ fn warp_settings(f: &mut Frame, s: &mut State) {
             push(s, act);
         }
     }
+}
+
+/// The motion card's layer's pivot (S23-T08), where it shows: a ring with a cross.
+fn pivot_mark(f: &mut Frame, card: Rect, s: &State) {
+    use crate::shell::engine::motion;
+    let Some(layer) = s.motion_ui else {
+        return;
+    };
+    let Some(&p) = s.pivots.get(&layer) else {
+        return;
+    };
+    let inner = card.inset(12.0);
+    let wh = (s.view.doc_w as f32, s.view.doc_h as f32);
+    let q = motion::apply_motion(&motion::world_motion(s, layer, s.frame as f32), wh, p);
+    let c = s.view.to_screen(inner, q.0, q.1);
+    if !card.contains(c.0, c.1) {
+        return;
+    }
+    let ring = [0.95, 0.55, 0.12, 1.0];
+    f.put(
+        Quad::rect(c.0 - 9.0, c.1 - 9.0, 18.0, 18.0, [1.0, 1.0, 1.0, 0.85])
+            .radius(9.0)
+            .border(2.5, ring),
+    );
+    f.put(Quad::segment(
+        (c.0 - 13.0, c.1),
+        (c.0 + 13.0, c.1),
+        2.0,
+        ring,
+    ));
+    f.put(Quad::segment(
+        (c.0, c.1 - 13.0),
+        (c.0, c.1 + 13.0),
+        2.0,
+        ring,
+    ));
 }
 
 #[cfg(test)]

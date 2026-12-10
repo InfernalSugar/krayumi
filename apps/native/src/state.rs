@@ -317,6 +317,12 @@ pub struct State {
     pub colorize: std::collections::BTreeMap<u32, ColorizeMask>,
     /// keyframed properties: layer (painter id) → its keys, by frame (`engine::motion`)
     pub motion: std::collections::BTreeMap<u32, Vec<ppstudio::MotionKey>>,
+    /// parent layers (S23-T08): layer → the layer whose motion carries it (painter ids)
+    pub parents: std::collections::BTreeMap<u32, u32>,
+    /// pivots (S23-T08): layer → the point it turns and sizes about (canvas px)
+    pub pivots: std::collections::BTreeMap<u32, (f32, f32)>,
+    /// the motion card's next canvas click places the pivot
+    pub pivot_pick: bool,
     /// actions: the steps being recorded (None: not recording), and the card open
     pub actions_rec: Option<Vec<crate::shell::engine::actions::Step>>,
     pub actions_ui: bool,
@@ -802,6 +808,9 @@ impl State {
             tones: Default::default(),
             colorize: Default::default(),
             motion: Default::default(),
+            parents: Default::default(),
+            pivots: Default::default(),
+            pivot_pick: false,
             motion_ui: None,
             motion_anchor: None,
             motion_held: false,

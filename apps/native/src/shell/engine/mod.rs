@@ -526,6 +526,8 @@ pub struct Engine {
     letting_go: bool,
     /// a drag on the motion path going on (S23-T01)
     pub motion_drag: Option<motion::Drag>,
+    /// a layer's pivot being dragged (S23-T08)
+    pub pivot_drag: Option<u32>,
     /// Snap shapes for the stroke in progress
     /// a snapped stroke kept as drawn, to be made its shape at the next tick: its layer,
     /// id, shape
@@ -766,6 +768,7 @@ impl Engine {
             grabbed: false,
             letting_go: false,
             motion_drag: None,
+            pivot_drag: None,
             shape: ShapeHold::default(),
             taper: Taper::default(),
             filter: Filter::default(),
@@ -1008,6 +1011,14 @@ impl Engine {
         if self.sketch.is_none()
             && (self.motion_drag.is_some() || (phase == Phase::Down && !self.is_stroking()))
             && motion::path_pointer(self, s, phase, (p.x, p.y))
+        {
+            return;
+        }
+        // the pivot, while the motion card is open (S23-T08): placed, or its mark dragged
+        if self.sketch.is_none()
+            && s.motion_ui.is_some()
+            && (self.pivot_drag.is_some() || (phase == Phase::Down && !self.is_stroking()))
+            && motion::pivot_pointer(self, s, phase, (p.x, p.y))
         {
             return;
         }

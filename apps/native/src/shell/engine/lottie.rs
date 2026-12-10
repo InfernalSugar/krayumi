@@ -120,7 +120,8 @@ pub fn build(e: &mut Engine, s: &State) -> Result<(Value, Vec<String>), String> 
             .layers()
             .iter()
             .any(|p| p.id == t.layer && p.props.lines);
-        let ks = transform(s.motion.get(&t.layer).map_or(&[][..], |k| &k[..]), (w, h));
+        // (parents and pivots baked into its own keys: S23-T08)
+        let ks = transform(&super::motion::effective_keys(s, t.layer), (w, h));
         let spans: Vec<(u32, u32, u32)> = if t.kind == 'S' {
             vec![(0, len, t.drawing_at(0))]
         } else {

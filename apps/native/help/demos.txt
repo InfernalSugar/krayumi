@@ -1277,6 +1277,109 @@ wait 70
 wait 900
 end
 
+demo parents
+tool Brush
+colour #16161A
+size 8
+line 500 70,120 250,120 250,92 200,92 180,70 110,70 96,92 70,92 70,120
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+newlayer
+colour #E8492F
+size 6
+stroke 500 110,124 124,138 110,152 96,138 110,124
+line 200 110,124 110,152
+act Motion: parent active #1
+act Motion: pivot active 110 138
+newlayer
+stroke 500 210,124 224,138 210,152 196,138 210,124
+line 200 210,124 210,152
+act Motion: parent active #2
+act Motion: pivot active 210 138
+say Each wheel's parent is the car body; its pivot is on its axle
+layer active 0
+act Motion: turn 1 0
+act Motion: turn 24 -720
+layer active 1
+act Motion: turn 1 0
+act Motion: turn 24 -720
+say The wheels keep their own turn keys
+layer active 2
+act Motion: key 1 0 0 linear
+act Motion: key 24 90 0 linear
+say One key on the body moves it all
+frame 1
+wait 70
+frame 2
+wait 70
+frame 3
+wait 70
+frame 4
+wait 70
+frame 5
+wait 70
+frame 6
+wait 70
+frame 7
+wait 70
+frame 8
+wait 70
+frame 9
+wait 70
+frame 10
+wait 70
+frame 11
+wait 70
+frame 12
+wait 70
+frame 13
+wait 70
+frame 14
+wait 70
+frame 15
+wait 70
+frame 16
+wait 70
+frame 17
+wait 70
+frame 18
+wait 70
+frame 19
+wait 70
+frame 20
+wait 70
+frame 21
+wait 70
+frame 22
+wait 70
+frame 23
+wait 70
+frame 24
+wait 70
+wait 900
+end
+
 demo springs
 tool Brush
 colour #16161A

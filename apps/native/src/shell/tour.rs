@@ -1020,6 +1020,13 @@ fn practice_timing() -> Vec<Step> {
             "Right-click a layer's name on the timeline › Bones… › Bend › + Envelope (or + Curve, then click along a limb and Finish the curve).",
         ),
         task(
+            "Parent layers",
+            "Give a layer a parent in the Motion card's Parent tab.",
+            Wait::Did(&["act:Motion: parent *"]),
+            "anim.parents",
+            "Layers menu › Motion keys… › Parent › click Parent until it names another layer.",
+        ),
+        task(
             "Animation coach",
             "Run the animation coach on a layer you animated.",
             Wait::Did(&["act:Animation coach…"]),

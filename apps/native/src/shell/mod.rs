@@ -373,6 +373,13 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
 /// `settings`, `about`, `licences`), as a screenshot shows it: the start page with what it
 /// lists (the folders `KRAYUMI_HOME` names, for screenshots), or the studio on the
 /// demo project with the window up. None for any other name.
+/// A screenshot's layer named by its place on the timeline (its id is given on the
+/// engine's first tick): `render_png` puts the id in.
+const TRACK_REF: u32 = u32::MAX - 64;
+fn track_ref(i: usize) -> u32 {
+    u32::MAX - i as u32
+}
+
 pub fn screen_state(name: &str) -> Option<State> {
     let settings = crate::settings::load();
     let mut s = match name {
@@ -391,7 +398,8 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "greyscale"
-        | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend" => {
+        | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend"
+        | "parents" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -932,6 +940,33 @@ pub fn screen_state(name: &str) -> Option<State> {
                 s.frame = 12;
             }
         }
+        // the Motion card's Parent tab: a wheel carried by a car body (S23-T08)
+        "parents" => {
+            s.workspace = crate::state::Workspace::Animate;
+            if s.sheet.tracks.len() >= 2 {
+                let (wheel, body) = (track_ref(0), track_ref(1));
+                let (w, h) = (s.view.doc_w as f32, s.view.doc_h as f32);
+                s.motion.insert(
+                    body,
+                    vec![
+                        ppstudio::MotionKey::plain(0, 1.0, (0.0, 0.0), 1.0, 0.0, "linear"),
+                        ppstudio::MotionKey::plain(23, 1.0, (w * 0.3, 0.0), 1.0, 0.0, "linear"),
+                    ],
+                );
+                s.motion.insert(
+                    wheel,
+                    vec![
+                        ppstudio::MotionKey::plain(0, 1.0, (0.0, 0.0), 1.0, 0.0, "linear"),
+                        ppstudio::MotionKey::plain(23, 1.0, (0.0, 0.0), 1.0, -720.0, "linear"),
+                    ],
+                );
+                s.parents.insert(wheel, body);
+                s.pivots.insert(wheel, (w * 0.3, h * 0.6));
+                s.motion_ui = Some(wheel);
+                s.motion_tab = 2;
+                s.frame = 10;
+            }
+        }
         "coach" => {
             s.workspace = crate::state::Workspace::Animate;
             s.coach = crate::shell::engine::coach::CoachUi::demo(
@@ -1187,6 +1222,26 @@ pub fn render_png(
         for a in &normals {
             e.apply(s, a);
         }
+        e.tick(s, std::time::Instant::now());
+    }
+    // (layers named by their place before they had ids, [`track_ref`]: S23-T08)
+    if s.parents
+        .keys()
+        .chain(s.parents.values())
+        .any(|l| *l >= TRACK_REF)
+    {
+        let after: Vec<u32> = s.sheet.tracks.iter().map(|t| t.layer).collect();
+        let to = |l: u32| match (u32::MAX - l) as usize {
+            i if l >= TRACK_REF && i < after.len() => after[i],
+            _ => l,
+        };
+        s.parents = s.parents.iter().map(|(c, p)| (to(*c), to(*p))).collect();
+        s.pivots = s.pivots.iter().map(|(l, p)| (to(*l), *p)).collect();
+        s.motion = std::mem::take(&mut s.motion)
+            .into_iter()
+            .map(|(l, k)| (to(l), k))
+            .collect();
+        s.motion_ui = s.motion_ui.map(to);
         e.tick(s, std::time::Instant::now());
     }
     // (the motion card's screenshot: its keys moved to the first layer once the layers have
