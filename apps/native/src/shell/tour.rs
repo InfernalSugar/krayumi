@@ -1338,11 +1338,11 @@ fn practice_drawing() -> Vec<Step> {
             "The hand's tip is the dot at the knuckles; its poses replace the body's in the Pose tab.",
         ),
         task(
-            "Your own figure",
-            "Export a character from VRoid Studio as .vrm, add it on Pose mannequin's Figure tab, pose it, Place as guide and draw over it on a new layer.",
+            "A 3D figure",
+            "Pick a built-in figure on Pose mannequin's Figure tab (or add your own VRoid character), pose it, Place as guide and draw over it on a new layer.",
             Wait::Figured,
             "guides.pose-figures",
-            "Figure tab › Add a VRoid figure….",
+            "Figure tab › Built-in, or Yours › Add a VRoid figure….",
         ),
         task(
             "Make a face",

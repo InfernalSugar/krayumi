@@ -1099,7 +1099,8 @@ end
 
 demo mannequin-figures
 canvas 300 260
-say Add your VRoid character on the Figure tab
+say Nine anime figures come with Krayumi
+act Mannequin: figure b0000005
 act Mannequin: guide
 wait 900
 say It takes every pose the mannequin does
@@ -1112,6 +1113,7 @@ end
 demo mannequin-faces
 canvas 300 260
 say A 3D figure's Face tab: moods, the mouth, the eyes
+act Mannequin: figure b0000004
 act Mannequin: face happy 1
 act Mannequin: guide
 wait 1000

@@ -1435,7 +1435,41 @@ pub fn id_of(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex()[..16].to_string()
 }
 
-/// The figure `id`, loaded (from the cache, or your figures' folder) if it can be.
+/// The figures that come with Krayumi (`assets/figures/figures.zip`, made for it in VRoid
+/// Studio: see its LICENCE.md): their ids, files and names. The ids stay the same whatever
+/// version of a figure ships, so poses and guides keep them.
+pub const BUILTIN: [(&str, &str, &str); 9] = [
+    ("b0000001", "man-young", "Man, young"),
+    ("b0000002", "man-adult", "Man, adult"),
+    ("b0000003", "man-old", "Man, old"),
+    ("b0000004", "woman-young", "Woman, young"),
+    ("b0000005", "woman-adult", "Woman, adult"),
+    ("b0000006", "woman-old", "Woman, old"),
+    ("b0000007", "child", "Child"),
+    ("b0000008", "chibi-boy", "Chibi boy"),
+    ("b0000009", "chibi-girl", "Chibi girl"),
+];
+
+const BUILTIN_ZIP: &[u8] = include_bytes!("../../../../assets/figures/figures.zip");
+
+/// Whether `id` is one of the figures that come with Krayumi.
+pub fn is_builtin(id: &str) -> bool {
+    BUILTIN.iter().any(|b| b.0 == id)
+}
+
+/// A built-in figure's file, out of the app.
+fn builtin_bytes(id: &str) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let (_, stem, _) = BUILTIN.iter().find(|b| b.0 == id)?;
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(BUILTIN_ZIP)).ok()?;
+    let mut f = z.by_name(&format!("{stem}.vrm")).ok()?;
+    let mut out = Vec::new();
+    f.read_to_end(&mut out).ok()?;
+    Some(out)
+}
+
+/// The figure `id`, loaded (from the cache, the app's own, or your figures' folder) if it
+/// can be.
 pub fn get(id: &str) -> Option<Arc<Model>> {
     if id.is_empty() {
         return None;
@@ -1443,7 +1477,10 @@ pub fn get(id: &str) -> Option<Arc<Model>> {
     if let Some(m) = cache().lock().ok()?.get(id) {
         return Some(m.clone());
     }
-    let bytes = std::fs::read(library_dir().join(format!("{id}.vrm"))).ok()?;
+    let bytes = match builtin_bytes(id) {
+        Some(b) => b,
+        None => std::fs::read(library_dir().join(format!("{id}.vrm"))).ok()?,
+    };
     let m = Arc::new(parse(&bytes, None).ok()?);
     cache().lock().ok()?.insert(id.to_string(), m.clone());
     Some(m)
@@ -1478,10 +1515,14 @@ pub fn add_figure(bytes: &[u8]) -> Result<(String, Arc<Model>), String> {
     Ok((id, m))
 }
 
-/// A figure's bytes as kept (for a project that uses it).
+/// A figure's bytes as kept (for a project that uses it; the built-in ones too, though a
+/// project needn't keep those: every Krayumi has them).
 pub fn bytes_of(id: &str) -> Option<Vec<u8>> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit()) {
         return None;
+    }
+    if is_builtin(id) {
+        return builtin_bytes(id);
     }
     std::fs::read(library_dir().join(format!("{id}.vrm"))).ok()
 }
@@ -1750,6 +1791,24 @@ pub(crate) mod tests {
         assert!(looks.is_empty());
         let fwd = mv(&turn.unwrap(), [0.0, 0.0, 1.0]);
         assert!(fwd[0] > 0.15 && fwd[0] < 0.2, "{fwd:?}");
+    }
+
+    #[test]
+    fn the_built_in_figures_are_all_there_and_pose() {
+        for (id, _, name) in BUILTIN {
+            let m = get(id).unwrap_or_else(|| panic!("{name}"));
+            assert_eq!(m.licence.title.replace(',', ""), name.replace(',', ""));
+            assert!(m.licence.redistribution, "{name} may be passed on");
+            assert_eq!(m.licence.use_, "Commercial use allowed", "{name}");
+            assert_eq!(m.rig.joints.len(), body::COUNT, "{name}");
+            for e in ["happy", "blink", "aa"] {
+                assert!(
+                    m.expression_names().iter().any(|n| n == e),
+                    "{name} has {e}"
+                );
+            }
+        }
+        assert!(is_builtin("b0000005") && !is_builtin("0123456789abcdef"));
     }
 
     #[test]

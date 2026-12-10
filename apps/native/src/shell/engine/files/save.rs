@@ -1276,7 +1276,8 @@ pub fn project(
         .guides
         .iter()
         .map(|(_, sp)| sp.model.as_str())
-        .filter(|id| !id.is_empty())
+        // (the built-in ones aren't kept: every Krayumi has them)
+        .filter(|id| !id.is_empty() && !crate::shell::engine::mannequin::model::is_builtin(id))
         .collect();
     figures.sort_unstable();
     figures.dedup();
