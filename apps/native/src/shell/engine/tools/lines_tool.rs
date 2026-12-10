@@ -1300,6 +1300,11 @@ fn select(s: &mut State, layer: u32, drawing: u32, ids: Vec<String>) {
 /// A press of the Select line tool at (x, y) (document px). Shift adds or takes away.
 pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, at: g::Pt) {
     let _probe = krayumi_probe::span("lines.pointer");
+    // the line width brush: drags thicken or thin the strokes instead of picking
+    if s.tooling.line_width != super::super::line_fix::Width::Pick {
+        super::super::line_fix::width(e, s, phase, at);
+        return;
+    }
     let layer = e.painter.active_layer();
     let zoom = s.view.zoom.max(1e-3);
     let shift = s.tooling.shift;
@@ -1688,6 +1693,36 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
     }
     if let Some(on) = rest.strip_prefix("bend ") {
         s.tooling.line_bend = on == "on";
+        return true;
+    }
+    // the correction sliders shown live, kept; the width brush's mode ("Lines: width thicker")
+    if name == super::super::line_fix::FIX {
+        super::super::line_fix::fix(e, s);
+        return true;
+    }
+    // (with the sliders' values: "Lines: fix <smooth> <simplify> <taper>", 0 to 1 each)
+    if let Some(v) = rest.strip_prefix("fix ")
+        && let [a, b, c] = v
+            .split(' ')
+            .filter_map(|x| x.parse::<f32>().ok())
+            .collect::<Vec<_>>()[..]
+    {
+        let f = &mut s.tooling.line_fix;
+        (f.smooth, f.simplify, f.taper) = (a.clamp(0.0, 1.0), b.clamp(0.0, 1.0), c.clamp(0.0, 1.0));
+        super::super::line_fix::fix(e, s);
+        return true;
+    }
+    if name == super::super::line_fix::FIX_KEEP {
+        super::super::line_fix::keep(e, s);
+        return true;
+    }
+    if let Some(m) = rest.strip_prefix("width ") {
+        if let Some(k) = super::super::line_fix::Width::ALL
+            .iter()
+            .find(|x| x.name().eq_ignore_ascii_case(m))
+        {
+            s.tooling.line_width = *k;
+        }
         return true;
     }
     match rest {

@@ -360,6 +360,9 @@ pub struct ToolsUi {
     /// on a line layer bends the strokes instead of smudging
     pub line_erase: lines_tool::LineErase,
     pub line_bend: bool,
+    /// Select line: the correction sliders (smooth, simplify, taper) and the width brush
+    pub line_fix: super::line_fix::Fix,
+    pub line_width: super::line_fix::Width,
     /// what the canvas draws for the picked strokes (the engine's)
     pub line_view: Option<lines_tool::LineView>,
     /// a stamp being dragged out: where each lands (x, y, radius, angle in degrees; its
@@ -510,6 +513,8 @@ impl Default for ToolsUi {
             line_marquee: None,
             line_erase: lines_tool::LineErase::Mark,
             line_bend: false,
+            line_fix: Default::default(),
+            line_width: Default::default(),
             line_view: None,
             rasterize_ask: None,
             alt: false,

@@ -1585,6 +1585,13 @@ fn practice_layers() -> Vec<Step> {
             "Pick the Eraser, open its settings (the button by its size) and choose Cut.",
         ),
         task(
+            "Correct a line",
+            "With Select line, pick a line and drag Smooth, Simplify or Taper ends; or choose Thicker and drag over a line.",
+            Wait::Did(&["lines:fixed", "lines:width"]),
+            "tool.line-correction",
+            "Pick Select line, tap a line, then open its settings (the button by its size).",
+        ),
+        task(
             "Line weight",
             "Open Line weight on a layer with lines.",
             Wait::Did(&["act:Line weight…"]),
@@ -3355,8 +3362,8 @@ mod tests {
                         "gesture" | "pen" => what == "*",
                         // (a text's styled run made)
                         "text" => what == "run",
-                        // (a line layer's strokes cut or bent)
-                        "lines" => ["cut", "bent"].contains(&what),
+                        // (a line layer's strokes cut, bent, corrected or rebrushed in width)
+                        "lines" => ["cut", "bent", "fixed", "width"].contains(&what),
                         // (a PDF's page or a GIF's frames brought in)
                         "import" => ["gif", "pdf"].contains(&what),
                         // (a side panel tab floated)
