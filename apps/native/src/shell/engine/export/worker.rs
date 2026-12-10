@@ -67,6 +67,9 @@ pub struct Job {
     /// the project is 16-bit: PNG and TIFF pictures are written at 16 bits where they can be
     /// (full size, no camera, opaque)
     pub deep: bool,
+    /// the reference video under the frames, when it's asked for (S23-T15): the whole
+    /// canvas, no camera, opaque frames at the project's rate
+    pub video: Option<crate::shell::engine::video_ref::ExportVideo>,
 }
 
 /// From the window to the renderer, in order.
@@ -307,6 +310,7 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
         .cycle
         .clone()
         .map(|(c, speed)| (c, speed, job.fps.max(1)));
+    let ref_video = job.video.clone();
     std::thread::Builder::new()
         .name("export-render".into())
         .spawn(move || {
@@ -333,6 +337,7 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
                 layers,
                 runs,
                 (&cameras, out_size, deep16, cycle.as_ref()),
+                ref_video.as_ref(),
             );
             sh.rendered_all.store(true, Ordering::Relaxed);
             let _ = out_tx.send(Out::Done(stats, err));
@@ -385,6 +390,7 @@ fn render(
     layers: Vec<LayerSetup>,
     runs: Vec<Vec<u32>>,
     (cameras, out_size, deep16, cycle): Framing,
+    video: Option<&crate::shell::engine::video_ref::ExportVideo>,
 ) -> (Stats, Option<String>) {
     let mut st = Stats::default();
     // (output frames so far: colour cycling goes round by time)
@@ -559,6 +565,42 @@ fn render(
                         crate::shell::engine::pixel_art::cycle_pixels(&mut q, cols, shift);
                         if yuv {
                             q = on(pool, || to_yuv(&q, rw, rh));
+                        }
+                        if out.send(Out::Frame(q, 1)).is_err() {
+                            return (st, None);
+                        }
+                    }
+                    out_n += repeat;
+                    for d in forget {
+                        if let Some(c) = p.take_drawing_copy(d) {
+                            sh.offer(c.into_buffers());
+                        }
+                        held.remove(&d);
+                    }
+                    st.rendered += 1;
+                    sh.rendered.store(st.rendered, Ordering::Relaxed);
+                    continue;
+                }
+                // the reference video, when asked for: each output frame its own video frame
+                // (a held drawing becomes as many frames)
+                if let Some(vid) = video
+                    && px16.is_none()
+                    && cameras.is_empty()
+                    && !transparent
+                {
+                    let (vw, vh) = resize_to.unwrap_or((rw, rh));
+                    for r in 0..repeat {
+                        let mut q = px.clone();
+                        if let Some(j) = vid.jpeg(out_n + r) {
+                            crate::shell::engine::video_ref::composite(
+                                &mut q,
+                                (vw, vh),
+                                j,
+                                &vid.look,
+                            );
+                        }
+                        if yuv {
+                            q = on(pool, || to_yuv(&q, vw, vh));
                         }
                         if out.send(Out::Frame(q, 1)).is_err() {
                             return (st, None);

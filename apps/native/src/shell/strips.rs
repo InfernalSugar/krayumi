@@ -2566,6 +2566,14 @@ fn ruler_menu(s: &State, frame: u32) -> Vec<M> {
     // sound from a file, starting here
     v.push(M::Sep);
     v.push(item(crate::shell::engine::files::ADD_SOUND, ""));
+    v.push(item(
+        if s.video_ref.is_some() {
+            crate::shell::engine::video_ref::OPEN
+        } else {
+            crate::shell::engine::files::PICK_VIDEO_REF
+        },
+        "",
+    ));
     // the light table
     v.push(M::Sep);
     let pins = frames::light_table(s);

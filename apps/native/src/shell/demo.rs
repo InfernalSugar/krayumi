@@ -892,7 +892,18 @@ impl Run {
                 .map(<[u8]>::to_vec)
                 .unwrap_or_default()
         } else {
-            self.e.painter.rgba().to_vec()
+            let mut px = self.e.painter.rgba().to_vec();
+            // the reference video, as the canvas shows it (S23-T15)
+            if let Some(v) = self.s.video_ref.as_ref().filter(|v| v.shown) {
+                use crate::shell::engine::video_ref;
+                let at = video_ref::scene_frame(&self.s);
+                if let Some(j) = video_ref::frame_at(v, at, self.e.video.len())
+                    .and_then(|i| self.e.video.jpeg(i))
+                {
+                    video_ref::composite(&mut px, (w, h), &j, v);
+                }
+            }
+            px
         };
         let mut out = vec![255u8; (w * h * 4) as usize];
         if px.len() == out.len() {

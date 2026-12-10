@@ -72,6 +72,14 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
         .vision(vision)
         .cycling(cycling),
     );
+    // the reference video's frame (S23-T15): on a straight view, over the document
+    video_frame(
+        f,
+        s,
+        &v,
+        inner,
+        [inner.x, inner.y, inner.right(), inner.bottom()],
+    );
     // wrap-around: the picture again on every side, so the tile's seams show joined
     if s.tooling.guides.wrap {
         let m = v.inverse_affine(inner, 1.0);
@@ -134,6 +142,31 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
     inner
 }
 
+/// The reference video's frame showing now, fitted inside the document as the view shows
+/// it, only inside `clip` (S23-T15). On a light table it darkens the paper (its lights are
+/// see-through), so the lines show over it; in colour it's over the drawing. A turned or
+/// flipped view doesn't show it (the picture can't turn).
+fn video_frame(f: &mut Frame, s: &State, v: &View, inner: Rect, clip: [f32; 4]) {
+    let Some(p) = &s.video_pic else {
+        return;
+    };
+    if v.angle.abs() > 1e-4 || v.flip {
+        return;
+    }
+    let [x, y, w, h] = crate::shell::engine::video_ref::fitted(p.w, p.h, v.doc_w, v.doc_h);
+    let a = v.to_screen(inner, x, y);
+    let b = v.to_screen(inner, x + w, y + h);
+    f.picture_clipped(
+        "canvas/video-ref",
+        p.w,
+        p.h,
+        &p.rgba,
+        Rect::new(a.0, a.1, b.0 - a.0, b.1 - a.1),
+        1.0,
+        Some(clip),
+    );
+}
+
 /// While playing, the view that fits the camera in the card (upright, unflipped), and the
 /// camera: the whole scene playing (every cut through its camera, the whole canvas for a cut
 /// with none), or this cut when it has a camera. None: the view as it is.
@@ -184,6 +217,14 @@ fn played(f: &mut Frame, r: Rect, inner: Rect, s: &State, v: View, cam: Camera) 
         .look(s.look.shader(), s.look.squint)
         .vision(s.look.vision.index())
         .cycling(s.pixel.on && s.pixel.cycle.on),
+    );
+    // (the reference video plays along, inside the camera)
+    video_frame(
+        f,
+        s,
+        &v,
+        inner,
+        [rr[0], rr[1], rr[0] + rr[2], rr[1] + rr[3]],
     );
     let Some(fx) = &s.cuts.fx else {
         return;

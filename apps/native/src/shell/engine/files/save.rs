@@ -1479,6 +1479,15 @@ pub fn project(
             crate::shell::engine::guide_sets::to_json(&s.guide_sets),
         );
     }
+    // the reference video (S23-T15): a link to its file
+    match &s.video_ref {
+        Some(v) => {
+            extra.insert("videoReference".into(), v.to_json());
+        }
+        None => {
+            extra.remove("videoReference");
+        }
+    }
     // parent layers and pivots (S23-T08), by the file's layer ids
     let fid_of = |p: &u32| doc.layer_ids.get(p).copied().filter(|f| here.contains(f));
     let parents: serde_json::Map<String, serde_json::Value> = s

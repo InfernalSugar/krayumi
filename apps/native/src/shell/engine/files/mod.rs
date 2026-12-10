@@ -228,6 +228,8 @@ enum Asking {
     /// an image sequence's first picture; a video for its frames
     Sequence,
     Video,
+    /// a reference video to show under the drawing (S23-T15)
+    VideoRef,
     /// where a film goes
     Film,
 }
@@ -263,6 +265,9 @@ pub const IMPORT_STOP: &str = "Import: stop";
 /// The timeline's "Add sound here…".
 pub const ADD_SOUND: &str = "Add sound here…";
 
+/// The timeline's "Reference video from a file…" (S23-T15).
+pub const PICK_VIDEO_REF: &str = "Reference video from a file…";
+
 /// The Text settings' "Import a font…".
 pub const IMPORT_FONT: &str = "Text: import font";
 
@@ -291,6 +296,8 @@ struct Snapshot {
     cut: String,
     /// the sound's clips (moved, muted)
     sound: Vec<(String, String, i64, u32, bool, String)>,
+    /// the reference video (S23-T15)
+    video: Option<super::video_ref::VideoRef>,
     /// the scenes and cuts (their edits: going to another cut isn't one)
     cuts: u64,
 }
@@ -312,6 +319,7 @@ impl Snapshot {
             notes: s.notes.clone(),
             cut: s.cut_name.clone(),
             sound: s.sound.clips.iter().map(|c| c.key()).collect(),
+            video: s.video_ref.clone(),
             cuts: s.cuts.rev,
         }
     }
@@ -672,6 +680,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 || n == PALETTE_EXPORT
                 || n == IMPORT_FONT
                 || n == ADD_SOUND
+                || n == PICK_VIDEO_REF
                 || n == REF_ADD
                 || n == TILE_PREVIEW
                 || n == ARTBOARDS
@@ -869,6 +878,23 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                     )],
                 });
                 e.files.dialog = Some((Asking::Sound, a));
+            }
+        }
+        PICK_VIDEO_REF => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "A reference video to draw over".into(),
+                    save: false,
+                    name: None,
+                    filters: vec![(
+                        "Video (MP4, WebM, MOV…)".into(),
+                        super::import::VIDEOS
+                            .iter()
+                            .map(|x| format!("*.{x}"))
+                            .collect(),
+                    )],
+                });
+                e.files.dialog = Some((Asking::VideoRef, a));
             }
         }
         IMPORT_FONT => {
@@ -3071,6 +3097,14 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 };
             }
             (Asking::Sound, Some(p)) => add_sound_file(e, s, &p),
+            (Asking::VideoRef, Some(p)) => {
+                super::video_ref::apply(
+                    e,
+                    s,
+                    &format!("{}open {}", super::video_ref::PREFIX, p.display()),
+                );
+                super::video_ref::apply(e, s, super::video_ref::OPEN);
+            }
             (Asking::Sequence, Some(p)) => super::import::import_sequence(e, s, &p),
             (Asking::Film, Some(p)) => super::film::start(e, s, p),
             // (a GIF: its own frames and their delays, not FFmpeg's resampling)

@@ -985,6 +985,18 @@ fn practice_timing() -> Vec<Step> {
             "Right-click the Cut tray on the timeline › Timesheets….",
         ),
         task(
+            "Reference video",
+            "Put a reference video under the drawing and change how it looks or where it starts.",
+            Wait::Did(&[
+                "act:Reference video: opacity *",
+                "act:Reference video: tint *",
+                "act:Reference video: offset *",
+                "act:Reference video: here",
+            ]),
+            "anim.video-ref",
+            "Right-click the timeline's ruler › Reference video from a file…, then change its look or its start.",
+        ),
+        task(
             "Re-time a range",
             "Pick some frames (Shift+click) and re-time them to a new length.",
             Wait::Did(&["act:Re-time: *"]),

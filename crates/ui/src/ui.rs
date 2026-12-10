@@ -1299,6 +1299,21 @@ impl Frame<'_> {
 
     /// [`Frame::picture`], `opacity` opaque (a screen fading out).
     pub fn picture_faded(&mut self, key: &str, w: u32, h: u32, rgba: &[u8], r: Rect, opacity: f32) {
+        self.picture_clipped(key, w, h, rgba, r, opacity, None);
+    }
+
+    /// [`Frame::picture_faded`], only what's inside `clip` ([x0, y0, x1, y1]) showing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn picture_clipped(
+        &mut self,
+        key: &str,
+        w: u32,
+        h: u32,
+        rgba: &[u8],
+        r: Rect,
+        opacity: f32,
+        clip: Option<[f32; 4]>,
+    ) {
         if w == 0 || h == 0 || rgba.len() != (w * h * 4) as usize {
             return;
         }
@@ -1343,7 +1358,11 @@ impl Frame<'_> {
             }
         };
         if let Some(uv) = uv {
-            self.put(Quad::image(r.x, r.y, r.w, r.h, uv, opacity));
+            let q = Quad::image(r.x, r.y, r.w, r.h, uv, opacity);
+            self.put(match clip {
+                Some(c) => q.clip(c),
+                None => q,
+            });
         }
     }
 
