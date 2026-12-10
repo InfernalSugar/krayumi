@@ -53,6 +53,7 @@ pub mod ink_over;
 mod ink_tests;
 pub mod library;
 pub mod line_colour;
+pub mod line_fix;
 pub mod line_weight;
 pub mod lines;
 pub mod lines_geom;
@@ -586,6 +587,10 @@ pub struct Engine {
     pub bones: bones::BonesCache,
     /// Line weight: the lines as they were while its window is open
     pub line_weight: Option<line_weight::WeightJob>,
+    /// Select line's corrections (smooth, simplify, taper) showing, and a drag of the line
+    /// width brush
+    pub line_fix: Option<line_fix::FixJob>,
+    pub line_width: Option<line_fix::WidthRun>,
     /// Convert to line layer… while its window is open
     pub scan_lines: Option<scan_lines::ScanJob>,
     /// a replay open in the Replay window
@@ -782,6 +787,8 @@ impl Engine {
             lipsync: Default::default(),
             bones: Default::default(),
             line_weight: None,
+            line_fix: None,
+            line_width: None,
             scan_lines: None,
             replay: None,
             beats: Default::default(),

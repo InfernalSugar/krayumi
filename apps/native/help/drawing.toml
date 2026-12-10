@@ -590,12 +590,65 @@ demo = "select-line"
 practice = "Pick Select line and drag one of the two strokes somewhere else."
 related = [
   "layers.line",
+  "tool.line-correction",
   "tool.transform",
 ]
 keywords = [
   "vector",
   "edit strokes",
   "move lines",
+]
+
+[[feature]]
+id = "tool.line-correction"
+title = "Line correction: smooth, simplify, taper, width"
+area = "drawing"
+summary = "Clean up line art without redrawing it: smooth a wobbly line, simplify it to fewer, smoother turns, taper its ends, or brush over a line to make it thicker or thinner just there."
+where = [
+  "tool:Select line",
+]
+about = [
+  "Pick lines with Select line, then open its settings. Smooth takes the wobble out of a shaky line; Simplify keeps only the turns that matter and draws a smooth curve through them; Taper ends thins both ends of each line. The ends of a line never move. Drag a slider and the change shows on the canvas at once; let go and it's kept as one undo step, and the sliders go back to 0, so a second go starts from the lines as they are now.",
+  "Thicker and Thinner turn Select line into a line width brush: drag over lines and they get wider (or narrower) only where the brush passes, most under its middle and fading out to its edge. Go over a spot again for more. The brush's size sets how far it reaches. Each drag is one undo step.",
+  "The lines stay lines: they're drawn again with their own brush and can still be moved, reshaped or changed. Width changes go into each point's pressure, the way the pen would have drawn it.",
+]
+how = [
+  "Draw on a line layer (or with Settings › Editable strokes on).",
+  "Pick Select line (Shift+V) and tap a line, or drag a box round several.",
+  "Open the tool's settings (the button by its size).",
+  "Drag Smooth, Simplify or Taper ends until the lines look right, then let go.",
+  "To change a line's width in one place: choose Thicker or Thinner, then drag over the line there. Choose Pick to pick lines again.",
+]
+uses = [
+  "Taking the shake out of slow, careful lines.",
+  "Turning a scratchy sketch line into a clean inked curve.",
+  "Thickening a line where two shapes overlap, or thinning it into a highlight.",
+]
+notes = [
+  "Width changes follow the line's brush: with a brush whose size follows pen pressure (most inking pens), a line gets wider just where you brush; with one that doesn't, the whole line changes width a little instead.",
+  "A shape snapped with QuickShape becomes a plain line once it's smoothed or simplified (its shape handles go).",
+  "In Draw together, corrections are made on your own line layers and show for the others like any other change.",
+]
+tips = [
+  "Smooth a little, then Simplify a little: two small steps usually look more natural than one big one.",
+  "Taper ends at about 50% gives most anime line art a hand-inked look.",
+]
+demo = "line-correction"
+practice = "With Select line, pick a line and drag Smooth, Simplify or Taper ends; or choose Thicker and drag over a line."
+related = [
+  "tool.select-line",
+  "layers.line",
+  "layers.line-weight",
+]
+keywords = [
+  "smooth",
+  "simplify",
+  "taper",
+  "line width",
+  "thickness",
+  "clean up",
+  "line correction",
+  "vector",
 ]
 
 [[feature]]

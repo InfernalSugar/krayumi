@@ -4890,3 +4890,120 @@ fn warps_keep_pastes_undo_whole_and_leave_no_empty_steps() {
         "the pasted picture is there"
     );
 }
+
+/// S20-T08: Select line's corrections on a picked stroke: Smooth takes a wobble out with
+/// the ends kept, Taper thins the ends; shown live, one undo step when kept.
+#[test]
+fn line_correction_smooths_and_tapers_the_picked_stroke() {
+    let (mut e, mut s, line) = line_layer();
+    // a wobbly stroke under the three straight ones
+    s.tool = Tool::Brush;
+    e.down(&s, 50.0, 240.0, 1.0, (0.0, 0.0), 0);
+    for i in 1..=50 {
+        let y = 240.0 + if i % 2 == 0 { 4.0 } else { -4.0 };
+        e.moved(50.0 + i as f32 * 4.0, y, 1.0, (0.0, 0.0), i * 8);
+    }
+    e.up();
+    e.tick(&mut s, std::time::Instant::now());
+    let before = lines_tool::strokes_of(&mut e, line);
+    assert_eq!(before.len(), 4);
+    s.tool = Tool::Lines;
+    click(&mut e, &mut s, (150.0, 240.0));
+    let id = s.tooling.line_sel.clone().expect("picked").ids[0].clone();
+    let was = before.iter().find(|x| x.id == id).unwrap().clone();
+    let wobble = |st: &krayumi_together::lines::LineStroke| {
+        let n = st.pts.len() / 6;
+        (n / 5..n * 4 / 5)
+            .map(|i| (st.pts[i * 6 + 1] - 240.0).abs())
+            .fold(0.0f32, f32::max)
+    };
+    // the sliders moved: shown live
+    s.tooling.line_fix.smooth = 0.6;
+    s.tooling.line_fix.taper = 0.8;
+    assert!(other(&mut e, &mut s, "Lines: fix"));
+    e.tick(&mut s, std::time::Instant::now());
+    assert!(s.tooling.line_fix.live);
+    // let go: kept, the sliders back at 0
+    assert!(other(&mut e, &mut s, "Lines: fix keep"));
+    e.tick(&mut s, std::time::Instant::now());
+    assert!(!s.tooling.line_fix.live && !s.tooling.line_fix.any());
+    let list = lines_tool::strokes_of(&mut e, line);
+    let now = list.iter().find(|x| x.id == id).expect("still a stroke");
+    assert!(
+        wobble(now) < wobble(&was) * 0.5,
+        "smoothed: {} → {}",
+        wobble(&was),
+        wobble(now)
+    );
+    let n = now.pts.len() / 6;
+    assert!((now.pts[0] - was.pts[0]).abs() < 0.01 && (now.pts[1] - was.pts[1]).abs() < 0.01);
+    let m = was.pts.len() / 6;
+    assert!(
+        (now.pts[(n - 1) * 6] - was.pts[(m - 1) * 6]).abs() < 0.01,
+        "the end kept"
+    );
+    // tapered: the ends drawn thinner than the middle (pressure lower, or the size shared)
+    assert!(
+        now.pts[2] < now.pts[(n / 2) * 6 + 2] || now.size != was.size,
+        "tapered"
+    );
+    // the other strokes untouched
+    for x in list.iter().filter(|x| x.id != id) {
+        assert_eq!(Some(x), before.iter().find(|b| b.id == x.id));
+    }
+    assert_eq!(lines_tool::redraw_diff(&mut e, line), 0);
+    // one undo: as it was
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert_eq!(lines_tool::strokes_of(&mut e, line), before);
+}
+
+/// S20-T08: the line width brush thickens a line only where it's dragged over it; the
+/// line stays a stroke; one undo step.
+#[test]
+fn the_line_width_brush_thickens_only_where_it_passes() {
+    let (mut e, mut s, line) = line_layer();
+    // an inking pen whose width follows pressure, drawn at middling pressure
+    s.brush_id = "pencilpilot-mapping-pen".into();
+    s.set_brush_px(8.0);
+    e.down(&s, 50.0, 250.0, 0.6, (0.0, 0.0), 0);
+    for i in 1..=50 {
+        e.moved(50.0 + i as f32 * 4.0, 250.0, 0.6, (0.0, 0.0), i * 8);
+    }
+    e.up();
+    e.tick(&mut s, std::time::Instant::now());
+    let before = lines_tool::strokes_of(&mut e, line);
+    s.tool = Tool::Lines;
+    s.set_brush_px(30.0);
+    assert!(other(&mut e, &mut s, "Lines: width thicker"));
+    assert_eq!(s.tooling.line_width, super::super::line_fix::Width::Thicker);
+    let edge = |e: &Engine, x: u32| {
+        (235..=265)
+            .filter(|y| layer_alpha(e, line, x, *y) > 100)
+            .count()
+    };
+    let (mid0, end0) = (edge(&e, 150), edge(&e, 70));
+    // rubbed back and forth over the middle of the pen line
+    e.pointer(&mut s, Phase::Down, at(145.0, 250.0));
+    for i in 1..=24 {
+        let x = if i % 2 == 0 { 145.0 } else { 155.0 };
+        e.pointer(&mut s, Phase::Move, at(x, 250.0));
+    }
+    e.pointer(&mut s, Phase::Up, at(150.0, 250.0));
+    e.tick(&mut s, std::time::Instant::now());
+    let list = lines_tool::strokes_of(&mut e, line);
+    assert_eq!(list.len(), 4, "still four strokes");
+    assert!(
+        edge(&e, 150) > mid0,
+        "thicker at the brush: {mid0} → {}",
+        edge(&e, 150)
+    );
+    assert_eq!(edge(&e, 70), end0, "the same away from it");
+    assert_eq!(list[2], before[2], "the line above wasn't reached");
+    assert_eq!(lines_tool::redraw_diff(&mut e, line), 0);
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert_eq!(lines_tool::strokes_of(&mut e, line), before);
+    // Pick again: Select line picks
+    assert!(other(&mut e, &mut s, "Lines: width pick"));
+    click(&mut e, &mut s, (150.0, 120.0));
+    assert!(s.tooling.line_sel.is_some());
+}

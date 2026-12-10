@@ -12,6 +12,7 @@ use krayumi_ui::text::Style;
 use krayumi_ui::theme::{alpha, hex};
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
+use super::super::line_fix::{self, Fix, Width};
 use super::{RESELECT, ROTATE_ARM, shape_points, text};
 use crate::state::{Action, State, Tool};
 
@@ -1890,7 +1891,55 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             }
             crate::shell::kit::text(
                 f,
-                "The colour, size, opacity and brush you choose go to the picked lines. Arrows nudge them, Delete takes them away.",
+                "Colour, size, opacity and brush go to the picked lines.",
+                12.0,
+                subtle(),
+                500,
+            );
+            // line correction: the picked lines smoothed, simplified, their ends tapered
+            // (live while a slider is held, one undo step when it's let go)
+            f.heading("Correct lines");
+            let picked = s.tooling.line_sel.is_some();
+            let mut fix = s.tooling.line_fix;
+            let mut held = false;
+            let mut moved = false;
+            for (name, label, v) in [
+                ("lines-smooth", "Smooth", &mut fix.smooth),
+                ("lines-simplify", "Simplify", &mut fix.simplify),
+                ("lines-taper", "Taper ends", &mut fix.taper),
+            ] {
+                let l = f.lay_out(
+                    &format!("{label}  {}%", (*v * 100.0).round()),
+                    &Style::body(13.0, t.ink).weight(600),
+                    None,
+                );
+                let r = f.alloc(0.0, l.height);
+                f.put_text(&l, r.x, r.y);
+                let res = f.slider(&format!("canvas/settings/{name}"), v, 0.0, 1.0, iw);
+                if res.changed && picked {
+                    *v = (*v / 0.05).round() * 0.05;
+                    moved = true;
+                }
+                held |= res.held;
+            }
+            if moved {
+                s.tooling.line_fix = Fix { live: fix.live, ..fix };
+                s.actions.push(Action::Other(line_fix::FIX.into()));
+            } else if s.tooling.line_fix.live && !held {
+                s.actions.push(Action::Other(line_fix::FIX_KEEP.into()));
+            }
+            // the width brush: drag over lines to thicken or thin them there
+            let names: Vec<&str> = Width::ALL.iter().map(|m| m.name()).collect();
+            let mut k = Width::ALL
+                .iter()
+                .position(|m| *m == s.tooling.line_width)
+                .unwrap_or(0);
+            if f.tabs("canvas/settings/lines-width", &names, &mut k).changed {
+                s.tooling.line_width = Width::ALL[k];
+            }
+            crate::shell::kit::text(
+                f,
+                "Thicker or Thinner: drag over lines to change their width just there.",
                 12.0,
                 subtle(),
                 500,
