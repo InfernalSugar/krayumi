@@ -469,6 +469,7 @@ tips = [
 practice = "Look at your picture in greys, then in Notan."
 related = [
   "colour.adjustments",
+  "colour.greyscale",
 ]
 keywords = [
   "values",
@@ -477,6 +478,59 @@ keywords = [
   "notan",
   "squint",
   "check",
+]
+
+[[feature]]
+id = "colour.greyscale"
+title = "Greyscale project: values first, then colour"
+area = "colour"
+summary = "A greyscale project paints only in greys, whatever colour you pick, so a value study stays honest. When the values are right, Start colouring adds a Colour layer that colours them without changing how light anything is."
+where = [
+  "window:Project settings",
+  "panel:Colour",
+]
+about = [
+  "Painters often work out light and dark first, in greys (a value study or grisaille), and add colour afterwards. The Grayscale view only changes the screen, so colour can creep into a \"grey\" study unnoticed. A greyscale project can't hold colour: every colour you pick, eyedrop, mix, paste or import comes in as its grey.",
+  "The grey is as light as the colour looks to the eye, not an average of red, green and blue: a bright green turns into a light grey, a deep blue into a dark one.",
+  "While it's on, the Colour tab shows a value strip from black (0) to white (100) with a number you can type, and a value scale of 5 or 9 swatches. A Greyscale badge sits by the project's name.",
+  "Start colouring (Project settings, or click the badge) turns greyscale off and adds a layer called Colour on top, in the Color blend mode: it adds hue and saturation and keeps every value you painted. Pick a colour map first (Warm/cool, Skin, Foliage, Sunset, or your palette) and the whole study takes colour in one step; its colours are made exactly as light as the greys they replace.",
+]
+how = [
+  "New project › turn on Greyscale (or pick the Value study template); for a project you have, File › Project settings… › Greyscale.",
+  "Paint the light and dark. Use the value strip or the value swatches in the Colour tab.",
+  "When the values are right: File › Project settings… › pick a Colour map if you like › Start colouring.",
+  "Paint colour on the Colour layer. Press Ctrl+Y now and then: the Grayscale view looks the same as before you coloured.",
+]
+uses = [
+  "Value studies and value drills.",
+  "Grisaille: an underpainting in greys, glazed with colour afterwards.",
+]
+notes = [
+  "Turning greyscale on for a picture with colour asks first: convert it to greys (one undo step) or keep it and paint grey from now on.",
+  "Turning it off lets new paint be coloured; what you painted stays grey, ready to colour over.",
+  "It's kept with the project, and in Draw together everyone paints in greys.",
+  "Exports keep the greys.",
+]
+tips = [
+  "Five values (black, dark, middle, light, white) are plenty for a first study.",
+  "Squint or Notan view (right-click › More) shows whether the big shapes read before you colour.",
+]
+demo = "greyscale"
+practice = "Paint a value study in a greyscale project, then start colouring it."
+related = [
+  "colour.views",
+  "colour.adjustments",
+  "layers.basics",
+]
+keywords = [
+  "greyscale",
+  "grayscale",
+  "grisaille",
+  "value study",
+  "values",
+  "underpainting",
+  "monochrome",
+  "start colouring",
 ]
 
 [[feature]]

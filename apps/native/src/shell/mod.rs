@@ -387,7 +387,8 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "update" | "pdf" | "floating" | "adjust" | "adjust-balance" | "palettes"
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
-        | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" => {
+        | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "greyscale"
+        | "project-greyscale" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -433,6 +434,22 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.dialogs.settings.section = if name == "settings-pen" { 1 } else { 2 };
         }
         "about" => s.dialogs.about.open = true,
+        // a greyscale project (S14-T19): the Colour tab's value strip and the badge; and its
+        // Project settings
+        "greyscale" | "project-greyscale" => {
+            s.grey.on = true;
+            s.colour = crate::shell::engine::greyscale::grey(s.colour);
+            s.workspace = crate::state::Workspace::Draw;
+            s.tool = crate::state::Tool::Brush;
+            // (Draw's Colour tab, whatever the workspaces remember)
+            s.panel_tab[crate::state::Workspace::Draw.index()] = 1;
+            for w in s.settings.workspaces.iter_mut() {
+                w.tab = 1;
+            }
+            if name == "project-greyscale" {
+                crate::shell::dialogs::open_project_settings(&mut s);
+            }
+        }
         // two palettes, the second shown; the Colour workspace's fill settings
         "palettes" | "colour-flow" => {
             crate::shell::palettes::show(&mut s);

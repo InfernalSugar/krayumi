@@ -454,6 +454,60 @@ impl Painter {
         n
     }
 
+    /// Every pixel in every drawing of the project (all layers, every frame, kept or
+    /// showing) made its grey: the grey as light as the colour looks (its luminance, so the
+    /// same CIE L*), the see-through kept. A greyscale project's "Convert the picture to
+    /// greys" (S14-T19): one undo step. Returns how many pixels changed.
+    pub fn grey_all(&mut self) -> usize {
+        if !self.idle() {
+            return 0;
+        }
+        self.stop_mask_editing();
+        self.ensure_drawings();
+        let mut n = 0usize;
+        let mut grey = |t: &crate::TileMap| -> Option<crate::TileMap> {
+            let mut changed = false;
+            let out: crate::TileMap = t
+                .iter()
+                .map(|(k, px)| {
+                    let mut o = px.clone();
+                    for p in o.iter_mut().flatten() {
+                        let g = grey_pixel(*p);
+                        if g != *p {
+                            *p = g;
+                            changed = true;
+                            n += 1;
+                        }
+                    }
+                    (*k, o)
+                })
+                .collect();
+            changed.then_some(out)
+        };
+        let drawings: Vec<(u32, crate::TileMap)> = self
+            .layers
+            .iter()
+            .filter(|l| l.drawing != 0 && !l.props.locked && l.props.adjust.is_none())
+            .map(|l| (l.drawing, &l.surface.tiles))
+            .chain(self.cels.iter().map(|(&d, t)| (d, t)))
+            .filter_map(|(d, t)| grey(t).map(|t| (d, t)))
+            .collect();
+        if drawings.is_empty() {
+            return 0;
+        }
+        self.perform(Edit::Canvas {
+            width: self.width,
+            height: self.height,
+            drawings,
+            masks: Vec::new(),
+            texts: Vec::new(),
+            bases: Vec::new(),
+            swaps: Vec::new(),
+            colours: None,
+        });
+        n
+    }
+
     /// How many steps there are to undo now.
     pub fn undo_count(&self) -> usize {
         self.undo.len()
@@ -519,6 +573,19 @@ impl Painter {
         }
         n
     }
+}
+
+/// A pixel (premultiplied, linear light, fix15) as its grey: the luminance of its colour
+/// (Rec. 709 weights on linear light, so the grey looks as light as the colour: the same
+/// CIE L*), its see-through kept.
+pub fn grey_pixel(p: [u16; 4]) -> [u16; 4] {
+    if p[0] == p[1] && p[1] == p[2] {
+        return p;
+    }
+    let y = (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32)
+        .round()
+        .min(p[3] as f32) as u16;
+    [y, y, y, p[3]]
 }
 
 #[cfg(test)]
@@ -626,5 +693,27 @@ mod tests {
         assert_eq!(&px(&mut p, 9, 9)[..3], &[200, 10, 10]);
         assert!(p.undo());
         assert_eq!(&px(&mut p, 5, 5)[..3], &[10, 200, 10]);
+    }
+
+    #[test]
+    fn the_picture_goes_grey_as_light_as_it_looks_in_one_step() {
+        let mut p = Painter::new(32, 32);
+        p.set_pixels(&[(1, 1)], 1, PixelPaint::Colour([0, 255, 0]));
+        p.set_pixels(&[(2, 2)], 1, PixelPaint::Colour([0, 0, 255]));
+        p.set_pixels(&[(3, 3)], 1, PixelPaint::Colour([90, 90, 90]));
+        let before = p.undo_count();
+        assert!(p.grey_all() > 0);
+        assert_eq!(p.undo_count(), before + 1, "one step");
+        let g = px(&mut p, 1, 1);
+        let b = px(&mut p, 2, 2);
+        assert!(g[0] == g[1] && g[1] == g[2], "{g:?}");
+        assert!(b[0] == b[1] && b[1] == b[2], "{b:?}");
+        // green looks far lighter than blue (L* 88 against 32): not the RGB average
+        assert!(g[0] > 200 && b[0] < 90, "{g:?} {b:?}");
+        assert_eq!(&px(&mut p, 3, 3)[..3], &[90, 90, 90], "a grey stays");
+        // nothing left to grey
+        assert_eq!(p.grey_all(), 0);
+        assert!(p.undo());
+        assert_eq!(&px(&mut p, 1, 1)[..3], &[0, 255, 0]);
     }
 }

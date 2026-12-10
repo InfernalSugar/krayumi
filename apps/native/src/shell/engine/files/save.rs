@@ -1426,6 +1426,11 @@ pub fn project(
         Some(v) => extra.insert("pixelArt".into(), v),
         None => extra.remove("pixelArt"),
     };
+    // greyscale project
+    match crate::shell::engine::greyscale::to_json(&s.grey) {
+        Some(v) => extra.insert("greyscale".into(), v),
+        None => extra.remove("greyscale"),
+    };
     // guide sets kept with the project
     if s.guide_sets.is_empty() {
         extra.remove("guideSets");

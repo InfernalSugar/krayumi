@@ -418,8 +418,10 @@ fn the_override_holds_everything() {
 #[test]
 fn templates_and_limits_match_the_current_app() {
     let _g = init();
+    // (the greyscale Value study is the native app's own, S14-T19)
     let ours: Vec<_> = home::TEMPLATES
         .iter()
+        .filter(|t| !t.grey)
         .map(|t| (t.width, t.height, t.fps))
         .collect();
     assert_eq!(ours, studio_templates());
@@ -431,12 +433,16 @@ fn templates_and_limits_match_the_current_app() {
     assert_eq!(settings::FPS_MAX, 60);
     for t in home::TEMPLATES {
         let a = t.action();
-        assert_eq!(a, home::new_action(t.width, t.height, t.fps));
+        if !t.grey {
+            assert_eq!(a, home::new_action(t.width, t.height, t.fps));
+        }
         let Action::File(x) = a else { panic!() };
+        let mut parts = x[files::NEW_SIZED.len()..].split(' ');
         assert_eq!(
-            files::parse_size(&x[files::NEW_SIZED.len()..]),
+            parts.next().and_then(files::parse_size),
             Some((t.width, t.height, t.fps))
         );
+        assert_eq!(parts.any(|p| p == "grey"), t.grey);
     }
 }
 

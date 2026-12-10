@@ -67,6 +67,8 @@ pub struct NewProject {
     /// the new project's colours: Display P3 (else sRGB), 16 bits a channel (else 8)
     pub p3: bool,
     pub deep: bool,
+    /// a greyscale project (S14-T19)
+    pub grey: bool,
 }
 
 impl NewProject {
@@ -215,6 +217,10 @@ pub struct ProjectSettings {
     pub open: bool,
     was: bool,
     pub fps: String,
+    /// greyscale turned on for a picture with colour: convert it, or keep it? (S14-T19)
+    pub grey_ask: bool,
+    /// Start colouring's colour map: 0 none, then `greyscale::MAPS`, then the palette's
+    pub grey_map: usize,
 }
 
 pub const SECTIONS: [&str; 9] = [
@@ -352,8 +358,14 @@ fn new_project(f: &mut Frame, win: Rect, s: &mut State) {
                 if res.clicked {
                     match TEMPLATES.get(i) {
                         Some(tp) => {
-                            picked =
-                                Some(new_action_in(tp.width, tp.height, tp.fps, np.p3, np.deep))
+                            picked = Some(new_action_in(
+                                tp.width,
+                                tp.height,
+                                tp.fps,
+                                np.p3,
+                                np.deep,
+                                np.grey || tp.grey,
+                            ))
                         }
                         None => np.custom = !np.custom,
                     }
@@ -367,6 +379,16 @@ fn new_project(f: &mut Frame, win: Rect, s: &mut State) {
                 });
                 f.column_in(Rect::new(row.x + 280.0, row.y, 260.0, 26.0), 0.0, |f| {
                     f.toggle("dialog/new/deep", "16 bits a channel", &mut np.deep);
+                });
+            }
+            {
+                let row = f.alloc(0.0, 26.0);
+                f.column_in(Rect::new(row.x, row.y, 540.0, 26.0), 0.0, |f| {
+                    f.toggle(
+                        "dialog/new/grey",
+                        "Greyscale: paint the values in grey, colour them later",
+                        &mut np.grey,
+                    );
                 });
             }
             if np.custom {
@@ -395,12 +417,12 @@ fn new_project(f: &mut Frame, win: Rect, s: &mut State) {
                     ok.is_some(),
                 ) && let Some((w, h, fps)) = ok
                 {
-                    picked = Some(new_action_in(w, h, fps, np.p3, np.deep));
+                    picked = Some(new_action_in(w, h, fps, np.p3, np.deep, np.grey));
                 }
                 // Enter in a field creates it too
                 if ok.is_some() && f.take_key("Return", false) {
                     let (w, h, fps) = ok.unwrap_or_default();
-                    picked = Some(new_action_in(w, h, fps, np.p3, np.deep));
+                    picked = Some(new_action_in(w, h, fps, np.p3, np.deep, np.grey));
                 }
                 let why = if ok.is_some() {
                     String::new()
@@ -2246,6 +2268,8 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
     let mut depth_to = None;
     let mut pixel = s.pixel;
     let palette_n = s.palette.len().max(1) as i32;
+    let mut grey = s.grey;
+    let mut grey_do: Option<String> = None;
     let p = &mut s.dialogs.project;
     kit::modal(
         f,
@@ -2403,6 +2427,7 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
                     },
                 );
             }
+            greyscale_rows(f, p, &mut grey, &mut grey_do);
             kit::setting(f, "Frames a second", "", ROW, |f, r| {
                 let names: Vec<String> = RATES.iter().map(|r| r.to_string()).collect();
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -2442,6 +2467,22 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
     );
     s.dialogs.project.open = open;
     s.dialogs.project.was = was;
+    {
+        use crate::shell::engine::greyscale as gs;
+        if grey.on != s.grey.on && grey_do.is_none() {
+            grey_do = Some(if grey.on { gs::TURN_ON } else { gs::OFF }.into());
+        }
+        if grey.steps != s.grey.steps {
+            s.actions.push(crate::state::Action::Other(format!(
+                "{}{}",
+                gs::STEPS,
+                grey.steps
+            )));
+        }
+        if let Some(a) = grey_do {
+            s.actions.push(crate::state::Action::Other(a));
+        }
+    }
     {
         use crate::shell::engine::pixel_art as pa;
         let a = &mut s.actions;
@@ -2495,6 +2536,120 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
         f.close();
         let dpi = s.dpi();
         s.dialogs.canvas.show(w, h, dpi);
+    }
+}
+
+/// Project settings' greyscale rows (S14-T19): the switch (and, turned on for a picture
+/// with colour, convert it or keep it), the value swatches, and Start colouring with its
+/// colour map.
+fn greyscale_rows(
+    f: &mut Frame,
+    p: &mut ProjectSettings,
+    grey: &mut crate::shell::engine::greyscale::Greyscale,
+    act: &mut Option<String>,
+) {
+    use crate::shell::engine::greyscale as gs;
+    kit::setting(
+        f,
+        "Greyscale",
+        "Paint the values in grey, then colour them: every colour you pick paints as its grey",
+        ROW,
+        |f, r| {
+            kit::switch(f, "project/greyscale", r, &mut grey.on);
+        },
+    );
+    if p.grey_ask {
+        kit::setting(
+            f,
+            "Convert the picture to greys?",
+            "Undo brings the colours back",
+            ROW,
+            |f, r| {
+                let y = r.y + (r.h - 40.0) / 2.0;
+                if kit::pill(
+                    f,
+                    "project/greyscale-convert",
+                    Rect::new(r.x, y, 120.0, 40.0),
+                    "Convert",
+                    Kind::Primary,
+                    true,
+                ) {
+                    *act = Some(gs::CONVERT.into());
+                    p.grey_ask = false;
+                }
+                if kit::pill(
+                    f,
+                    "project/greyscale-keep",
+                    Rect::new(r.x + 128.0, y, 190.0, 40.0),
+                    "Keep it, grey from now",
+                    Kind::Secondary,
+                    true,
+                ) {
+                    *act = Some(gs::ON.into());
+                    p.grey_ask = false;
+                }
+            },
+        );
+    }
+    if !grey.on {
+        return;
+    }
+    kit::setting(
+        f,
+        "Value swatches",
+        "Steps from black to white",
+        ROW,
+        |f, r| {
+            let names = ["5", "9"];
+            let i = usize::from(grey.steps > 5);
+            let mut picked = i;
+            if kit::choices(f, "project/greyscale-steps", r, &names, &mut picked) && picked != i {
+                grey.steps = if picked == 0 { 5 } else { 9 };
+            }
+        },
+    );
+    kit::setting(
+        f,
+        "Colour map",
+        "Start colouring with the values mapped to colours (as light as the greys)",
+        ROW,
+        |f, r| {
+            let names = ["None", "Warm", "Skin", "Foliage", "Sunset", "Palette"];
+            let mut picked = p.grey_map.min(names.len() - 1);
+            kit::choices(f, "project/greyscale-map", r, &names, &mut picked);
+            p.grey_map = picked;
+        },
+    );
+    kit::setting(
+        f,
+        "Start colouring",
+        "Greyscale off, and a Colour layer on top: colour that keeps your values",
+        ROW,
+        |f, r| {
+            let b = Rect::new(r.x, r.y + (r.h - 40.0) / 2.0, 170.0, 40.0);
+            if kit::pill(
+                f,
+                "project/start-colouring",
+                b,
+                "Start colouring",
+                Kind::Primary,
+                true,
+            ) {
+                *act = Some(start_colouring_action(p.grey_map));
+                grey.on = false;
+            }
+        },
+    );
+}
+
+/// Start colouring with the colour map picked (0 none, then `greyscale::MAPS`, then the
+/// palette's).
+pub fn start_colouring_action(map: usize) -> String {
+    use crate::shell::engine::greyscale as gs;
+    match map {
+        0 => gs::START.into(),
+        k if k <= gs::MAPS.len() => format!("{}{}", gs::START_WITH, gs::MAPS[k - 1].0),
+        _ => format!("{}{}", gs::START_WITH, gs::PALETTE_MAP),
     }
 }
 

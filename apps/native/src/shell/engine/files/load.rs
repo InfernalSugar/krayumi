@@ -606,6 +606,9 @@ pub fn open_bytes(
     // (a numbered palette numbers the palette as opened)
     s.pixel_slots.clear();
     e.painter.set_nearest(s.pixel.on);
+    // greyscale project
+    s.grey = crate::shell::engine::greyscale::from_json(m.extra.get("greyscale"));
+    e.greyscale = s.grey.on;
     // guide sets kept with the project
     s.guide_sets = crate::shell::engine::guide_sets::from_json(m.extra.get("guideSets"));
     // selections kept with the project

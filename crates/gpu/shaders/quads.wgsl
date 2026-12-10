@@ -91,10 +91,11 @@ fn round_box(p: vec2<f32>, half_size: vec2<f32>, r: f32) -> f32 {
     return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 
-// The canvas in grey (1: its lightness, as CSS's grayscale), or in 2 or 3 flat tones of it
-// (2, 3: notan; the current app's 0 1 and 0 0.55 1).
+// The canvas in grey (1: its lightness, the one the Color and Luminosity blend modes keep,
+// so colour laid over greys with a Color layer looks the same here: S14-T19), or in 2 or 3
+// flat tones of it (2, 3: notan; the current app's 0 1 and 0 0.55 1).
 fn looked(rgb: vec3<f32>, look: u32) -> vec3<f32> {
-    let v = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let v = dot(rgb, vec3<f32>(0.3, 0.59, 0.11));
     if (look == 2u) {
         return vec3<f32>(select(0.0, 1.0, v >= 0.5));
     }

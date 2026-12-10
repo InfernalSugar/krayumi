@@ -2106,6 +2106,13 @@ fn practice_colour() -> Vec<Step> {
             "Pick a new colour, then right-click a colour in the palette › Change it everywhere to the colour you're painting with.",
         ),
         task(
+            "Values, then colour",
+            "In a greyscale project (Project settings › Greyscale), paint the light and dark, then Start colouring.",
+            Wait::Did(&["act:Start colouring*"]),
+            "colour.greyscale",
+            "File › Project settings… › Greyscale on; when your values are right, Start colouring adds a Colour layer.",
+        ),
+        task(
             "Check the values",
             "Look at your picture in greys, then in Notan.",
             Wait::Did(&[

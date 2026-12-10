@@ -173,7 +173,7 @@ fn new_project_takes_any_size_and_frame_rate() {
         return;
     };
     // Custom opens New project on its fields
-    let (x, y) = new_tile(6);
+    let (x, y) = new_tile(home::TEMPLATES.len());
     a.click(x, y);
     assert!(a.s.dialogs.new_project.open && a.s.dialogs.new_project.custom);
     a.s.dialogs.new_project.width = "640".into();
@@ -394,12 +394,18 @@ fn templates_are_the_current_apps() {
             (1080, 1080, 12),
             (1080, 1920, 24),
             (1280, 720, 12),
-            (2480, 3508, 24)
+            (2480, 3508, 24),
+            (1600, 1200, 12)
         ]
     );
     assert_eq!(
         home::TEMPLATES[2].action(),
         Action::File(format!("{}1080x1080@12", files::NEW_SIZED))
+    );
+    // the value study: a greyscale project (S14-T19)
+    assert_eq!(
+        home::TEMPLATES[6].action(),
+        Action::File(format!("{}1600x1200@12 grey", files::NEW_SIZED))
     );
 }
 

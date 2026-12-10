@@ -754,7 +754,13 @@ fn ellipse_points(r: [f32; 4]) -> Vec<(f32, f32)> {
 
 /// The colour as the painter takes it.
 pub(super) fn rgb(s: &State) -> [u8; 3] {
-    let [r, g, b, _] = s.colour.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+    // (a greyscale project: its grey, whatever set the colour just now)
+    let c = if s.grey.on {
+        super::greyscale::grey(s.colour)
+    } else {
+        s.colour
+    };
+    let [r, g, b, _] = c.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
     [r, g, b]
 }
 

@@ -14,6 +14,11 @@ const NAMES: &[(&str, Role, &str)] = &[
     ("header/undo", Role::Button, "Undo"),
     ("header/redo", Role::Button, "Redo"),
     ("header/mark", Role::Button, "Start page"),
+    (
+        "header/greyscale",
+        Role::Button,
+        "Greyscale project: open Project settings",
+    ),
     ("canvas/pill", Role::Button, "Brush settings"),
     ("panel/steady", Role::Slider, "Steady lines"),
     ("panel/size", Role::Slider, "Brush size"),
@@ -29,6 +34,11 @@ const NAMES: &[(&str, Role, &str)] = &[
         "Brush taper: pointed stroke ends",
     ),
     ("settings/pressure-curve", Role::Slider, "Pressure curve"),
+    (
+        "panel/slider/lightness",
+        Role::Slider,
+        "Value: how light the grey is",
+    ),
     (
         "panel/field",
         Role::Slider,

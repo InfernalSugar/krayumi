@@ -2321,7 +2321,7 @@ fn a_new_project_can_start_in_p3_at_16_bits() {
     let (mut e, mut s) = engine();
     e.apply(
         &mut s,
-        &crate::shell::home::new_action_in(640, 360, 12, true, true),
+        &crate::shell::home::new_action_in(640, 360, 12, true, true, false),
     );
     // (nothing drawn: no question first)
     assert_eq!((e.painter.width(), e.painter.height()), (640, 360));

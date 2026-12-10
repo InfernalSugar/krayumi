@@ -421,6 +421,9 @@ pub struct State {
     pub pixel_recolours: Vec<crate::shell::engine::pixel_art::Recolour>,
     /// pixel-art mode and its settings, kept with the project (`engine::pixel_art`)
     pub pixel: crate::shell::engine::pixel_art::PixelArt,
+    /// greyscale project (paint the values in grey, then colour them), kept with the project
+    /// (`engine::greyscale`)
+    pub grey: crate::shell::engine::greyscale::Greyscale,
     /// guide sets kept with the project (`engine::guide_sets`)
     pub guide_sets: Vec<crate::shell::engine::guide_sets::GuideSet>,
     /// the gamut mask on the colour wheel, kept with the project (`shell::gamut`)
@@ -813,6 +816,7 @@ impl State {
             pixel_slots: Vec::new(),
             pixel_recolours: Vec::new(),
             pixel: Default::default(),
+            grey: Default::default(),
             guide_sets: Vec::new(),
             gamut: None,
             gamut_picks: 0,

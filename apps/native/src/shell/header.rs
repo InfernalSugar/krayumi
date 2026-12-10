@@ -143,6 +143,8 @@ pub const NEW_DIALOG: &str = "New…";
 pub const SETTINGS: &str = "Settings…";
 pub const ABOUT: &str = "About Krayumi";
 pub const PROJECT_SETTINGS: &str = "Project settings…";
+/// A greyscale project's badge by its name.
+pub const GREY_BADGE: &str = "Greyscale";
 pub const CANVAS_SIZE: &str = "Canvas size…";
 pub const START_PAGE: &str = "Start page";
 
@@ -339,14 +341,39 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     let th = title.height + sub.height;
     f.put_text(&title, tx, cy - th / 2.0);
     f.put_text(&sub, tx, cy - th / 2.0 + title.height);
+    // a greyscale project says so (S14-T19): its badge opens Project settings, where
+    // Start colouring is
+    let mut after_title = tx + title.width.max(sub.width);
+    if s.grey.on {
+        let bt = f.lay_out(GREY_BADGE, &Style::body(12.0, t.ink).weight(700), None);
+        let br = Rect::new(after_title + 12.0, cy - 13.0, bt.width + 20.0, 26.0);
+        let res = f.interact(id("header/greyscale"), br);
+        let fill = if res.hovered {
+            mix(t.card, t.ink, 0.16)
+        } else {
+            mix(t.card, t.ink, 0.08)
+        };
+        f.put(
+            Quad::rect(br.x, br.y, br.w, br.h, fill)
+                .radius(13.0)
+                .border(1.0, mix(t.card, t.ink, 0.3)),
+        );
+        f.put_text(&bt, br.x + 10.0, br.y + (br.h - bt.height) / 2.0);
+        if res.hovered {
+            f.tooltip(
+                id("header/greyscale"),
+                "Greyscale project: you paint in values. Click for Project settings (Start colouring).",
+                br,
+            );
+        }
+        if res.clicked {
+            crate::shell::dialogs::open_project_settings(s);
+        }
+        after_title = br.right();
+    }
     let file_text = f.lay_out("File", &label(t.ink), None);
     let view_text = f.lay_out("View", &label(t.ink), None);
-    l.file = Rect::new(
-        tx + title.width.max(sub.width) + 24.0,
-        cy - 20.0,
-        file_text.width + 28.0,
-        40.0,
-    );
+    l.file = Rect::new(after_title + 24.0, cy - 20.0, file_text.width + 28.0, 40.0);
     l.view = Rect::new(
         l.file.right() + 4.0,
         cy - 20.0,
