@@ -310,6 +310,7 @@ pub const PANEL_MENU_ITEMS: &[(&str, &[&str])] = &[
             "Pose the mannequin…",
             "Make smart layer",
             "Thick paint (oils)",
+            "Normal map…",
             "New live copy",
             "Motion keys…",
             "Ink over the rough",

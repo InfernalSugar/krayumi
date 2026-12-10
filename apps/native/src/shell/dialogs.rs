@@ -250,6 +250,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     crate::shell::refine_ui::window(f, win, s);
     crate::shell::stroke_ui::window(f, win, s);
     crate::shell::hose_ui::window(f, win, s);
+    crate::shell::normal_map_ui::window(f, win, s);
     crate::shell::gamut_ui::window(f, win, s);
     crate::shell::align_ui::window(f, win, s);
     crate::shell::shape_ui::window(f, win, s);

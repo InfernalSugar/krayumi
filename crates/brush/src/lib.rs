@@ -32,6 +32,7 @@ pub mod layers;
 mod lines;
 mod link;
 mod live_copy;
+pub mod normal;
 /// Pixel art: whole pixels, pixel-perfect lines, dithering (S14-T10).
 pub mod pixel;
 mod quick_mask;

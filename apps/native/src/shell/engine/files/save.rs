@@ -1435,6 +1435,11 @@ pub fn project(
         Some(v) => extra.insert("pixelArt".into(), v),
         None => extra.remove("pixelArt"),
     };
+    // normal-map layers (by the file's layer ids)
+    match crate::shell::engine::normal_map::to_json(s, |id| Some(fid(id)).filter(|f| *f != 0)) {
+        Some(v) => extra.insert("normalMaps".into(), v),
+        None => extra.remove("normalMaps"),
+    };
     // greyscale project
     match crate::shell::engine::greyscale::to_json(&s.grey) {
         Some(v) => extra.insert("greyscale".into(), v),

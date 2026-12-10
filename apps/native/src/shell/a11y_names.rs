@@ -35,6 +35,11 @@ const NAMES: &[(&str, Role, &str)] = &[
     ),
     ("settings/pressure-curve", Role::Slider, "Pressure curve"),
     (
+        "normal-map/preview",
+        Role::Slider,
+        "Lit preview: move the pointer to move the light",
+    ),
+    (
         "panel/slider/lightness",
         Role::Slider,
         "Value: how light the grey is",

@@ -418,6 +418,13 @@ fn left_out(s: &State) -> Vec<u32> {
 /// `stage`), as the current app's `exportPasses` with `layersInView`: layers with no stage
 /// always go out.
 pub fn hidden_for(s: &State, show: usize, stage: Option<&str>) -> Vec<u32> {
+    // (normal maps go out as their own picture, beside it)
+    let mut out = hidden_by_show(s, show, stage);
+    out.extend(s.normals.layers.iter().copied());
+    out
+}
+
+fn hidden_by_show(s: &State, show: usize, stage: Option<&str>) -> Vec<u32> {
     use crate::shell::engine::frames;
     match show {
         1 => {
@@ -832,6 +839,17 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         }
     }
     let hidden = left_out(s);
+    // a picture: its normal maps beside it, as a PNG of their own
+    if s.export.format == Format::Png
+        && !s.normals.layers.is_empty()
+        && let Err(why) = crate::shell::engine::normal_map::save_png(
+            e,
+            s,
+            &crate::shell::engine::normal_map::beside(&path),
+        )
+    {
+        s.project.note = format!("The normal map couldn't be saved: {why}");
+    }
     let x = &s.export;
     // a file a frame or a sequence a layer: written one at a time (each cut's frames as
     // they are, no transitions between them, as the current app's)

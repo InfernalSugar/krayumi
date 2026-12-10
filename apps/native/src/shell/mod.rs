@@ -63,6 +63,7 @@ pub mod mixer_ui;
 pub mod moodboard_ui;
 pub mod motion_ui;
 pub mod navigator_ui;
+pub mod normal_map_ui;
 pub mod notes_ui;
 pub mod paint3d_ui;
 pub mod palette;
@@ -390,7 +391,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "greyscale"
-        | "project-greyscale" | "pose-sliders" | "reuse" | "breakdown" | "bend" => {
+        | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -436,6 +437,14 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.dialogs.settings.section = if name == "settings-pen" { 1 } else { 2 };
         }
         "about" => s.dialogs.about.open = true,
+        // the Normal map window over a normal-map layer made from the picture (S14-T13)
+        "normal-map" => {
+            use crate::shell::engine::normal_map as nm;
+            for a in [nm::NEW, nm::FROM_SHAPE, nm::OPEN] {
+                s.actions.push(crate::state::Action::Other(a.into()));
+            }
+            s.normals.light = [0.8, 0.2, 0.25];
+        }
         // a greyscale project (S14-T19): the Colour tab's value strip and the badge; and its
         // Project settings
         "greyscale" | "project-greyscale" => {
@@ -1166,6 +1175,20 @@ pub fn render_png(
     let sketch = std::mem::take(&mut s.sketch);
     // the engine sets up the layers, drawings and thumbnails on its first tick
     e.tick(s, std::time::Instant::now());
+    // (a normal map asked for: made on the engine, its window's pictures with it)
+    let normals: Vec<crate::state::Action> = s
+        .actions
+        .iter()
+        .filter(|a| matches!(a, crate::state::Action::Other(n) if n.starts_with("Normal map")))
+        .cloned()
+        .collect();
+    if !normals.is_empty() {
+        s.actions.retain(|a| !normals.contains(a));
+        for a in &normals {
+            e.apply(s, a);
+        }
+        e.tick(s, std::time::Instant::now());
+    }
     // (the motion card's screenshot: its keys moved to the first layer once the layers have
     // their ids, and the path's anchor worked out)
     if let Some(l) = s.motion_ui

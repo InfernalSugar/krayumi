@@ -2468,6 +2468,25 @@ say The Grayscale view looks the same as before
 wait 1400
 end
 
+demo normal-map
+tool Brush
+colour #E8492F
+size 90
+stroke 600 120,110 240,110
+wait 200
+say A normal-map layer over the picture: which way each part faces
+act Normal map: new layer
+wait 500
+say Shape and shading: rounded from its outline, ready to light
+act Normal map: from shape and shading
+wait 700
+say Paint directions with the Brush: where the pen tilts, the surface faces
+act Normal map: mode direction
+size 30
+stroke 700 140,80 220,80
+wait 1400
+end
+
 demo warm-up
 canvas 360 220
 tool Brush
