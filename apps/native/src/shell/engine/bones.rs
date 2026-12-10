@@ -339,7 +339,7 @@ pub fn turns_at_f(keys: &[PoseKey], frame: f32, n: usize) -> Vec<f32> {
     ta.iter().zip(&tb).map(|(p, q)| p + (q - p) * t).collect()
 }
 
-pub use ppstudio::{RigSlider as PoseSlider, SliderKey, SliderPose};
+pub use ppstudio::{RigSlider as PoseSlider, SliderKey, SliderPose, SliderSwap};
 
 /// An ease as motion keys have it, on `t` from 0 to 1.
 fn eased(ease: &str, t: f32) -> f32 {
@@ -1192,6 +1192,9 @@ pub const SLIDER_UNPOSE: &str = "Bones: slider unpose ";
 pub const SLIDER_KEY: &str = "Bones: slider key ";
 /// this, then the slider's number
 pub const SLIDER_UNKEY: &str = "Bones: slider unkey ";
+/// a drawing swapped in at a spot (S23-T04 follow-up): this, then "i x y layer drawing"
+/// (the drawing's painter id; "none": no swap for that layer there)
+pub const SLIDER_SWAP: &str = "Bones: slider swap ";
 
 /// The live ghost's longer side at most (pixels): small, so it follows a drag.
 const GHOST_MAX: u32 = 512;
@@ -1878,6 +1881,27 @@ fn slider_action(s: &mut State, rest: &str) -> bool {
                 r.sliders[i].keys.retain(|k| k.frame != f);
             }
         }
+        "swap" => {
+            let w: Vec<&str> = args.split(' ').collect();
+            if let (Some(i), [_, _, _, layer, d]) = (pick, &w[..])
+                && let (Some(x), Some(y)) = (nums.get(1), nums.get(2))
+                && let Ok(layer) = layer.parse::<u32>()
+            {
+                let sl = &mut r.sliders[i];
+                let at = spot(sl, *x, *y);
+                sl.swaps.retain(|s| !(same(s.at, at) && s.layer == layer));
+                if let Ok(d) = d.parse::<u32>()
+                    && d != 0
+                    && sl.swaps.len() < ppstudio::SLIDER_SWAPS_MAX
+                {
+                    sl.swaps.push(SliderSwap {
+                        at,
+                        layer,
+                        drawing: format!("D{d}"),
+                    });
+                }
+            }
+        }
         _ => return false,
     }
     true
@@ -2014,6 +2038,32 @@ pub fn make(e: &mut Engine, s: &mut State) {
         }
     }
     t.unspell(&spelt);
+    // drawings the sliders swap in (S23-T04 follow-up): each made frame's, on its layer
+    let mut by_layer: std::collections::BTreeMap<u32, Vec<(usize, u32)>> = Default::default();
+    for (i, &(f, _)) in made.iter().enumerate() {
+        for (layer, d) in slider_swaps_at(&r, f) {
+            by_layer.entry(layer).or_default().push((i, d));
+        }
+    }
+    for (layer, swaps) in by_layer {
+        let Some(t) = s
+            .sheet
+            .tracks
+            .iter_mut()
+            .find(|t| t.layer == layer && t.kind == 'C')
+        else {
+            continue;
+        };
+        let mut spelt = t.spell(b + 1);
+        for (i, d) in swaps {
+            let end = made.get(i + 1).map_or(b + 1, |x| x.0);
+            for k in made[i].0..end {
+                spelt[k as usize] = (d, Mark::None);
+            }
+            e.frames.mark_changed(d);
+        }
+        t.unspell(&spelt);
+    }
     // pinned layers follow their bones: a motion key on each made frame
     for (pl, bone) in &r.pins {
         let keys: Vec<ppstudio::MotionKey> = made
@@ -2810,6 +2860,124 @@ mod app_tests {
     }
 
     #[test]
+    fn a_smile_slider_swaps_the_mouth_drawing_too() {
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        s.frame = 0;
+        s.onion = false;
+        s.fps = 24;
+        let mut e = Engine::new(400, 320);
+        e.tick(&mut s, Instant::now());
+        let layer = face(&mut s, &mut e);
+        let act = |e: &mut Engine, s: &mut State, n: String| {
+            e.apply(s, &Action::Other(n));
+            e.tick(s, Instant::now());
+        };
+        // a mouth layer with two mouths in a library set
+        let mi = s
+            .sheet
+            .tracks
+            .iter()
+            .position(|t| t.kind == 'C' && t.layer != layer)
+            .unwrap();
+        let mouth = s.sheet.tracks[mi].layer;
+        let (flat, smile) = (e.painter.new_drawing(), e.painter.new_drawing());
+        s.library.push(crate::shell::engine::library::LibSet {
+            name: "Mouths".into(),
+            layer: mouth,
+            items: vec![("flat".into(), flat), ("smile".into(), smile)],
+        });
+        s.frame = 0;
+        act(&mut e, &mut s, format!("{KEY}0 0 0 0"));
+        s.frame = 23;
+        act(&mut e, &mut s, format!("{KEY}0.3 0 0 0"));
+        s.bones_ui.mode = 4;
+        act(&mut e, &mut s, format!("{SLIDER_NEW}slider"));
+        act(&mut e, &mut s, format!("{SLIDER_POSE}0 1 0 0.3 0 0.5 -0.5"));
+        // the flat mouth at 0 %, the smile at 100 %
+        act(&mut e, &mut s, format!("{SLIDER_SWAP}0 0 0 {mouth} {flat}"));
+        act(
+            &mut e,
+            &mut s,
+            format!("{SLIDER_SWAP}0 1 0 {mouth} {smile}"),
+        );
+        assert_eq!(s.rigs[&layer].sliders[0].swaps.len(), 2);
+        s.frame = 0;
+        act(&mut e, &mut s, format!("{SLIDER_KEY}0 0 0"));
+        s.frame = 12;
+        act(&mut e, &mut s, format!("{SLIDER_KEY}0 1 0"));
+        act(&mut e, &mut s, format!("{STEP}1"));
+        act(&mut e, &mut s, MAKE.into());
+        let t = s.sheet.tracks.iter().find(|t| t.layer == mouth).unwrap();
+        // the nearest spot's mouth on each frame: flat while under halfway, then the smile
+        assert_eq!(t.drawing_at(0), flat);
+        assert_eq!(t.drawing_at(4), flat);
+        assert_eq!(t.drawing_at(8), smile);
+        assert_eq!(t.drawing_at(23), smile);
+        // the rule alone
+        let r = s.rigs[&layer].clone();
+        assert_eq!(slider_swaps_at(&r, 0), vec![(mouth, flat)]);
+        assert_eq!(slider_swaps_at(&r, 20), vec![(mouth, smile)]);
+        // "none" takes a swap off; undo brings it back
+        act(&mut e, &mut s, format!("{SLIDER_SWAP}0 1 0 {mouth} none"));
+        assert_eq!(s.rigs[&layer].sliders[0].swaps.len(), 1);
+        e.apply(&mut s, &Action::Undo);
+        e.tick(&mut s, Instant::now());
+        assert_eq!(s.rigs[&layer].sliders[0].swaps.len(), 2);
+    }
+
+    #[test]
+    fn a_saved_animation_goes_to_a_file_and_into_another_project() {
+        let c = ppstudio::RigCycle {
+            name: "Walk".into(),
+            bones: vec![ppstudio::RigBone {
+                head: [0.0, 0.0],
+                tail: [0.0, 40.0],
+                parent: None,
+                spring: None,
+                name: "leg".into(),
+            }],
+            frames: vec![
+                ppstudio::CycleFrame {
+                    turns: vec![0.0],
+                    shift: [0.0, 0.0],
+                },
+                ppstudio::CycleFrame {
+                    turns: vec![0.4],
+                    shift: [3.0, -1.0],
+                },
+            ],
+        };
+        let dir = std::env::temp_dir().join(format!("krmove-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("walk.krmove");
+        write_move(&c, &p).unwrap();
+        assert_eq!(read_move(&p).unwrap(), c);
+        // another project: added, a second copy numbered
+        let mut s = State::demo();
+        assert!(add_cycle(&mut s, read_move(&p).unwrap()).contains("Walk"));
+        add_cycle(&mut s, read_move(&p).unwrap());
+        assert_eq!(s.cycles.len(), 2);
+        assert_eq!(s.cycles[1].name, "Walk (2)");
+        // not an animation, or a broken one: refused
+        std::fs::write(dir.join("junk.krmove"), "{\"hello\": 1}").unwrap();
+        assert!(read_move(&dir.join("junk.krmove")).is_err());
+        let mut bad = c.clone();
+        bad.frames[1].turns = vec![f32::NAN];
+        let mut f = serde_json::to_value(MoveFile {
+            krayumi: "animation".into(),
+            version: 1,
+            animation: c.clone(),
+        })
+        .unwrap();
+        f["animation"]["bones"][0]["parent"] = serde_json::json!(5);
+        std::fs::write(dir.join("bad.krmove"), f.to_string()).unwrap();
+        assert!(read_move(&dir.join("bad.krmove")).is_err());
+        assert!(!cycle_ok(&bad));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn sliders_and_pads_blend_their_poses() {
         let sl = PoseSlider {
             name: "s".into(),
@@ -2819,6 +2987,7 @@ mod app_tests {
                 turns: vec![1.0],
             }],
             keys: vec![],
+            swaps: vec![],
         };
         // nothing at 0, all at 1, straight between, held past the ends
         assert_eq!(slider_turns(&sl, (0.0, 0.0), 1), vec![0.0]);
@@ -2847,6 +3016,7 @@ mod app_tests {
                 },
             ],
             keys: vec![],
+            swaps: vec![],
         };
         assert_eq!(slider_turns(&pad, (0.0, 0.0), 1), vec![0.0]);
         assert_eq!(slider_turns(&pad, (-1.0, 1.0), 1), vec![11.0]);
@@ -3491,4 +3661,123 @@ fn deform_action(e: &mut Engine, s: &mut State, rest: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+// ---- saved animations between projects (S23-T05 follow-up) ----
+
+/// What a `.krmove` file holds: a saved rig animation, marked as one.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct MoveFile {
+    krayumi: String,
+    version: u32,
+    animation: ppstudio::RigCycle,
+}
+
+/// Whether a saved animation read in is sound (the project file's checks).
+pub fn cycle_ok(c: &ppstudio::RigCycle) -> bool {
+    let n = c.bones.len();
+    !c.bones.is_empty()
+        && c.name.chars().count() <= 200
+        && n <= ppstudio::RIG_BONES_MAX
+        && !c.frames.is_empty()
+        && c.frames.len() <= ppstudio::CYCLE_FRAMES_MAX
+        && c.bones.iter().enumerate().all(|(i, b)| {
+            b.parent.is_none_or(|p| (p as usize) < i)
+                && b.name.chars().count() <= 100
+                && b.head.iter().chain(&b.tail).all(|x| x.is_finite())
+        })
+        && c.frames
+            .iter()
+            .all(|f| f.turns.len() <= n && f.turns.iter().chain(&f.shift).all(|x| x.is_finite()))
+}
+
+/// A saved animation written to a file.
+pub fn write_move(c: &ppstudio::RigCycle, path: &std::path::Path) -> Result<(), String> {
+    let f = MoveFile {
+        krayumi: "animation".into(),
+        version: 1,
+        animation: c.clone(),
+    };
+    let text = serde_json::to_string_pretty(&f).map_err(|e| e.to_string())?;
+    std::fs::write(path, text).map_err(|e| e.to_string())
+}
+
+/// A saved animation read from a file.
+pub fn read_move(path: &std::path::Path) -> Result<ppstudio::RigCycle, String> {
+    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    if meta.len() > 64 << 20 {
+        return Err("the file is too big to be an animation".into());
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let f: MoveFile =
+        serde_json::from_str(&text).map_err(|_| "it isn't a Krayumi animation".to_string())?;
+    if f.krayumi != "animation" || f.version != 1 || !cycle_ok(&f.animation) {
+        return Err("it isn't a Krayumi animation this version can read".into());
+    }
+    Ok(f.animation)
+}
+
+/// A saved animation read in added to the project's (a name already there gets a
+/// number); what to tell.
+pub fn add_cycle(s: &mut State, mut c: ppstudio::RigCycle) -> String {
+    if s.cycles.len() >= ppstudio::CYCLES_MAX {
+        return "The project has as many saved animations as it can keep.".into();
+    }
+    let base = c.name.clone();
+    let mut k = 2;
+    while s.cycles.iter().any(|x| x.name == c.name) {
+        c.name = format!("{base} ({k})");
+        k += 1;
+    }
+    let msg = format!(
+        "Added “{}” ({} frames): put it on a rig in Bones › Pose.",
+        c.name,
+        c.frames.len()
+    );
+    s.cycles.push(c);
+    msg
+}
+
+/// The drawings the sliders swap in on frame `f` (S23-T04 follow-up): for each layer a
+/// slider swaps, the drawing of the nearest spot to the slider's value there (a saved
+/// pose or its rest with no swap for that layer: left as it is).
+pub fn slider_swaps_at(r: &Rig, f: u32) -> Vec<(u32, u32)> {
+    let mut out: Vec<(u32, u32)> = Vec::new();
+    for sl in &r.sliders {
+        if sl.swaps.is_empty() {
+            continue;
+        }
+        let v = slider_value(sl, f as f32);
+        let dist = |a: [f32; 2]| (a[0] - v.0).hypot(a[1] - v.1);
+        let mut layers: Vec<u32> = sl.swaps.iter().map(|w| w.layer).collect();
+        layers.sort_unstable();
+        layers.dedup();
+        for layer in layers {
+            // the spots: each swap for this layer, and every other spot (no swap)
+            let rest = slider_rest(sl);
+            let mut best: Option<(f32, Option<u32>)> = Some((dist([rest.0, rest.1]), None));
+            let mut take = |d: f32, what: Option<u32>| {
+                if best.is_none_or(|b| d < b.0 - 1e-6) {
+                    best = Some((d, what));
+                }
+            };
+            for p in &sl.poses {
+                take(dist(p.at), None);
+            }
+            for w in sl.swaps.iter().filter(|w| w.layer == layer) {
+                let d = w
+                    .drawing
+                    .strip_prefix('D')
+                    .and_then(|x| x.parse::<u32>().ok());
+                // (a swap on a spot wins over the same spot's pose)
+                let dd = dist(w.at) - 1e-4;
+                take(dd, d);
+            }
+            if let Some((_, Some(d))) = best {
+                out.retain(|(l, _)| *l != layer);
+                out.push((layer, d));
+            }
+        }
+    }
+    out
 }

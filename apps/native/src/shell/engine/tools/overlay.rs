@@ -3353,7 +3353,8 @@ fn motion_path(f: &mut Frame, card: Rect, s: &mut State) {
     let inner = card.inset(12.0);
     let v = s.view;
     let to = |p: (f32, f32)| v.to_screen(inner, p.0, p.1);
-    let pv = motion::path_view(keys, anchor);
+    // (where its parents carry it: S23-T08)
+    let pv = motion::path_view_shown(s, layer, keys, anchor);
     let clip = [card.x, card.y, card.right(), card.bottom()];
     let inside =
         |p: (f32, f32)| p.0 >= clip[0] && p.0 <= clip[2] && p.1 >= clip[1] && p.1 <= clip[3];

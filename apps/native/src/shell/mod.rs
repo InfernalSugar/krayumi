@@ -735,6 +735,7 @@ pub fn screen_state(name: &str) -> Option<State> {
                                 turns: vec![0.0, 0.0, 0.4, -0.4, 0.0],
                             }],
                             keys: vec![key(0, [0.0, 0.0]), key(12, [1.0, 0.0])],
+                            swaps: vec![],
                         },
                         PoseSlider {
                             name: "Head turn".into(),
@@ -754,6 +755,7 @@ pub fn screen_state(name: &str) -> Option<State> {
                                 },
                             ],
                             keys: vec![key(0, [-1.0, 0.0]), key(23, [1.0, -1.0])],
+                            swaps: vec![],
                         },
                     ],
                     ..Rig::default()

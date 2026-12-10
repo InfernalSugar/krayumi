@@ -3519,6 +3519,11 @@ fn a_rig_is_saved_with_its_rest_drawing() {
                 at: [0.5, -0.25],
                 ease: "inout".into(),
             }],
+            swaps: vec![crate::shell::engine::bones::SliderSwap {
+                at: [1.0, 0.0],
+                layer: other,
+                drawing: "D7".into(),
+            }],
         }],
         names: vec!["upper arm".into(), "forearm".into()],
         deformers: vec![crate::shell::engine::deform::Deformer {

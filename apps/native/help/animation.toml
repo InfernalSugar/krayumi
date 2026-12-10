@@ -930,6 +930,7 @@ about = [
   "What a slider adds goes on top of the keyed pose. The body's own keys stay exactly as they are, and the head turn rides on top of whatever the body is doing.",
   "Drag the slider or the pad's dot and let go: its value is keyed on the frame you're on. Key it on other frames and it eases between them, as pose keys do. Make the frames draws everything, keys and sliders together.",
   "To make a pose: turn on Make poses for it, move the slider to a spot, drag the bones' ends into the pose, and click Save the pose here. Saving a pose again on the same spot replaces it.",
+  "A slider can swap drawings too: a smiling mouth for a smile, closed eyes for a blink. Put the drawings in a drawing library set on their layer. Then, with Make poses for it on, each set shows a button at the spot. Click it to pick the drawing that layer shows there.",
 ]
 how = [
   "Rig the character in Bones: the body, the head on it, and small bones for the mouth corners or eyelids.",
@@ -945,7 +946,7 @@ uses = [
   "Hand poses: open, fist and point on one slider.",
 ]
 notes = [
-  "Sliders work on bone rigs. Drawing swaps (the drawing library's parts) aren't driven by sliders yet.",
+  "Drawing swaps show on the frames Make the frames draws. Between two spots, the nearest one's drawing shows. A spot with no swap for that layer leaves it as it is, so give the 0 % spot the neutral drawing to switch back.",
   "Posing a bone in Pose keys it without the sliders' part, so a smile is never baked into the body's keys.",
   "A slider with no keys adds nothing. Its pose shows only where it's keyed, or while you drag it.",
 ]
@@ -1012,7 +1013,7 @@ uses = [
   "A cycle made on a rough stand-in, then put on the finished character.",
 ]
 notes = [
-  "Saved animations are kept with the project, listed in the drawing library, and can be deleted there.",
+  "Saved animations are kept with the project and listed in the drawing library. There, Export… writes one to a .krmove file and Import an animation… adds one to another project.",
   "Bones that follow nothing stay as they are at rest.",
   "The floor is found from the bones, not the paint: put the leg bones' ends at the soles.",
 ]
@@ -1208,7 +1209,7 @@ uses = [
   "A peg to move a whole group, or to add a camera-shake-like sway on top.",
 ]
 notes = [
-  "The motion path on the canvas shows the layer's own keys, not where its parent carries it.",
+  "The motion path on the canvas shows where the parent carries the layer, and its keys and handles can be dragged right there.",
   "Opacity multiplies down the chain: a parent at 50 % makes its children 50 % too.",
   "Parents and pivots are kept with the project, for every cut.",
 ]

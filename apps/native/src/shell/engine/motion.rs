@@ -289,6 +289,9 @@ pub struct Drag {
     pub grab: Grab,
     pub last: (f32, f32),
     pub moved: bool,
+    /// the frame whose parents' motion the pen is read back through (a layer carried by
+    /// a parent: its path shows where it's carried)
+    pub via: Option<u32>,
 }
 
 /// A key's handles on the canvas: its index, its point, the in handle's end, the out's.
@@ -490,6 +493,10 @@ pub fn path_pointer(e: &mut Engine, s: &mut State, phase: super::Phase, p: (f32,
             }
             let keys = s.motion.get(&layer).cloned().unwrap_or_default();
             let reach = 10.0 / s.view.zoom.max(0.01);
+            // (carried by a parent: the pen read back through the parents' motion on the
+            // frame of the nearest point of the path as it shows)
+            let via = carried_frame(s, layer, &keys, anchor, p);
+            let p = to_own(s, layer, via, p);
             let Some(grab) = grab_at(&keys, anchor, p, reach) else {
                 return false;
             };
@@ -498,6 +505,7 @@ pub fn path_pointer(e: &mut Engine, s: &mut State, phase: super::Phase, p: (f32,
                 grab,
                 last: p,
                 moved: false,
+                via,
             });
             true
         }
@@ -505,6 +513,7 @@ pub fn path_pointer(e: &mut Engine, s: &mut State, phase: super::Phase, p: (f32,
             let Some(mut d) = e.motion_drag else {
                 return false;
             };
+            let p = to_own(s, d.layer, d.via, p);
             let anchor = s.motion_anchor.map_or((0.0, 0.0), |a| a.1);
             let by = (p.0 - d.last.0, p.1 - d.last.1);
             if by.0.abs() + by.1.abs() < 1e-4 {
@@ -871,6 +880,103 @@ pub fn pivot_pointer(e: &mut Engine, s: &mut State, phase: super::Phase, p: (f32
     }
 }
 
+// ---- the motion path where a parent carries it (S23-T08 follow-up) ----
+
+/// What carries a layer at a time: its parents' motion together (None: no parent moves).
+pub fn carrier(s: &State, layer: u32, time: f32) -> Option<Motion> {
+    let &p = s.parents.get(&layer)?;
+    moves(s, p).then(|| world_motion(s, p, time))
+}
+
+/// The motion path as it shows: where the parents carry each frame's point, key and
+/// handle (no parent: as [`path_view`]).
+pub fn path_view_shown(s: &State, layer: u32, keys: &[MotionKey], anchor: (f32, f32)) -> PathView {
+    let own = path_view(keys, anchor);
+    let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
+        return own;
+    };
+    if carrier(s, layer, first.frame as f32).is_none() {
+        return own;
+    }
+    let wh = (s.view.doc_w as f32, s.view.doc_h as f32);
+    let carry = |t: f32, q: (f32, f32)| match carrier(s, layer, t) {
+        Some(m) => apply_motion(&m, wh, q),
+        None => q,
+    };
+    let at = |t: f32| {
+        let m = motion_at_time(keys, t);
+        carry(t, (anchor.0 + m.dx, anchor.1 + m.dy))
+    };
+    let mut v = PathView {
+        ticks: (first.frame..=last.frame).map(|f| at(f as f32)).collect(),
+        keys: own
+            .keys
+            .iter()
+            .map(|(f, q)| (*f, carry(*f as f32, *q)))
+            .collect(),
+        ..PathView::default()
+    };
+    for (i, q, hin, hout) in &own.handles {
+        let t = keys[*i].frame as f32;
+        v.handles.push((
+            *i,
+            carry(t, *q),
+            hin.map(|h| carry(t, h)),
+            hout.map(|h| carry(t, h)),
+        ));
+    }
+    // (the line through where it is a quarter frame at a time: carried, a bent stretch
+    // goes where the parent takes it)
+    let steps = ((last.frame - first.frame) * 4).clamp(1, 4000);
+    v.line = (0..=steps)
+        .map(|k| {
+            at(first.frame as f32 + (last.frame - first.frame) as f32 * k as f32 / steps as f32)
+        })
+        .collect();
+    v
+}
+
+/// The frame a press on a carried layer's path belongs to: the nearest frame's point, key
+/// or handle as it shows (None: not carried).
+fn carried_frame(
+    s: &State,
+    layer: u32,
+    keys: &[MotionKey],
+    anchor: (f32, f32),
+    p: (f32, f32),
+) -> Option<u32> {
+    let first = keys.first()?;
+    carrier(s, layer, first.frame as f32)?;
+    let v = path_view_shown(s, layer, keys, anchor);
+    let d = |q: (f32, f32)| (q.0 - p.0).hypot(q.1 - p.1);
+    let mut best: Option<(f32, u32)> = None;
+    let mut take = |dist: f32, f: u32| {
+        if best.is_none_or(|b| dist < b.0) {
+            best = Some((dist, f));
+        }
+    };
+    for (i, q) in v.ticks.iter().enumerate() {
+        take(d(*q), first.frame + i as u32);
+    }
+    for (i, q, hin, hout) in &v.handles {
+        let f = keys[*i].frame;
+        take(d(*q), f);
+        for h in [hin, hout].into_iter().flatten() {
+            take(d(*h), f);
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// A point on screen in a carried layer's own place on frame `via` (not carried: as it is).
+fn to_own(s: &State, layer: u32, via: Option<u32>, p: (f32, f32)) -> (f32, f32) {
+    let wh = (s.view.doc_w as f32, s.view.doc_h as f32);
+    match via.and_then(|f| carrier(s, layer, f as f32)) {
+        Some(m) => unapply_motion(&m, wh, p),
+        None => p,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -913,6 +1019,83 @@ mod tests {
         };
         // a quarter turn anticlockwise on screen: right of the middle goes up
         assert!(near(apply_motion(&m, wh, (300.0, 150.0)), (210.0, 50.0)));
+    }
+
+    #[test]
+    fn a_carried_layers_path_shows_and_drags_where_it_is_carried() {
+        use crate::shell::engine::Phase;
+        let mut s = State::demo();
+        s.view.doc_w = 400;
+        s.view.doc_h = 300;
+        s.frames = 25;
+        let mut e = Engine::new(400, 300);
+        let (body, hand) = (901u32, 902u32);
+        // the body slides 100 px down; the hand, carried, goes 200 px right on its own
+        let down = |frame, y| MotionKey {
+            y,
+            ..key(frame, 0.0, "linear")
+        };
+        s.motion.insert(body, vec![down(0, 0.0), down(24, 100.0)]);
+        s.motion
+            .insert(hand, vec![key(0, 0.0, "linear"), key(24, 200.0, "linear")]);
+        s.parents.insert(hand, body);
+        let anchor = (50.0, 50.0);
+        let keys = s.motion[&hand].clone();
+        let v = path_view_shown(&s, hand, &keys, anchor);
+        // each frame's point where it shows: across by its own keys, down by the body's
+        assert!(near(v.ticks[12], (150.0, 100.0)), "{:?}", v.ticks[12]);
+        assert!(near(v.keys[1].1, (250.0, 150.0)));
+        // the line runs through them (a diagonal, not the flat own path)
+        assert!(v.line.iter().any(|q| near(*q, (150.0, 100.0))));
+        // without a parent: as ever
+        let mut alone = s.clone();
+        alone.parents.clear();
+        assert!(near(
+            path_view_shown(&alone, hand, &keys, anchor).ticks[12],
+            (150.0, 50.0)
+        ));
+        // a press on the last key as it shows grabs it; a drag moves it by as much in its
+        // own place (the body doesn't turn: the same)
+        s.motion_ui = Some(hand);
+        s.motion_anchor = Some((hand, anchor));
+        assert!(path_pointer(&mut e, &mut s, Phase::Down, (250.0, 150.0)));
+        assert_eq!(e.motion_drag.map(|d| d.grab), Some(Grab::Key(1)));
+        assert!(path_pointer(&mut e, &mut s, Phase::Move, (260.0, 170.0)));
+        assert!(path_pointer(&mut e, &mut s, Phase::Up, (260.0, 170.0)));
+        let k = &s.motion[&hand][1];
+        assert!(
+            (k.x - 210.0).abs() < 0.01 && (k.y - 20.0).abs() < 0.01,
+            "{} {}",
+            k.x,
+            k.y
+        );
+        // a turning parent: the pen is read back through its turn
+        let turn = |frame, angle| MotionKey {
+            angle,
+            ..key(frame, 0.0, "linear")
+        };
+        s.motion.insert(body, vec![turn(0, 0.0), turn(24, 90.0)]);
+        let keys = s.motion[&hand].clone();
+        let v = path_view_shown(&s, hand, &keys, anchor);
+        let shown = v.keys[1].1;
+        assert!(path_pointer(&mut e, &mut s, Phase::Down, shown));
+        assert_eq!(e.motion_drag.map(|d| d.grab), Some(Grab::Key(1)));
+        // (turned a quarter anticlockwise, the body's own "down" points right on screen:
+        // a drag right moves the key down in its own place)
+        assert!(path_pointer(
+            &mut e,
+            &mut s,
+            Phase::Move,
+            (shown.0 + 10.0, shown.1)
+        ));
+        path_pointer(&mut e, &mut s, Phase::Up, (shown.0 + 10.0, shown.1));
+        let k2 = &s.motion[&hand][1];
+        assert!(
+            (k2.x - 210.0).abs() < 0.01 && (k2.y - 30.0).abs() < 0.01,
+            "{} {}",
+            k2.x,
+            k2.y
+        );
     }
 
     #[test]

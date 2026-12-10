@@ -36,6 +36,10 @@ pub const DELETE: &str = "Library: delete ";
 /// a set's pack written (asks where): this, then the set; a pack read in (asks which)
 pub const EXPORT: &str = "Library: export ";
 pub const IMPORT: &str = "Library: import";
+/// a saved rig animation written to a file (asks where): this, then its number; one read
+/// in (asks which) (S23-T05 follow-up: animations go between projects)
+pub const EXPORT_MOVE: &str = "Library: export animation ";
+pub const IMPORT_MOVE: &str = "Library: import animation";
 
 /// What the window shows (in [`State::library_ui`]).
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -99,6 +103,12 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         open(e, s);
     } else if name == CLOSE {
         s.library_ui.open = false;
+    } else if name == IMPORT_MOVE {
+        super::files::ask_move_import(e, s);
+    } else if let Some(rest) = name.strip_prefix(EXPORT_MOVE) {
+        if let Some(c) = rest.parse::<usize>().ok().and_then(|i| s.cycles.get(i)) {
+            super::files::ask_move_export(e, s, c.clone());
+        }
     } else if name == IMPORT {
         super::files::ask_library_import(e, s);
     } else if let Some(rest) = name.strip_prefix(ADD) {

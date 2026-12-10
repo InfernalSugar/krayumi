@@ -73,6 +73,12 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         if kit::pill(f, "library/import", Rect::new(inner.x + nw + 8.0, y, iw, 32.0), "Import a pack…", Kind::Ghost, true) {
             acts.push(IMPORT.into());
         }
+        y += 38.0;
+        // (a rig animation saved in another project: S23-T05 follow-up)
+        let mw = kit::pill_width(f, "Import an animation…").min(inner.w);
+        if kit::pill(f, "library/cycle-import", Rect::new(inner.x, y, mw, 32.0), "Import an animation…", Kind::Ghost, true) {
+            acts.push(library::IMPORT_MOVE.into());
+        }
         y += 42.0;
         let help = "Click: use on this frame (linked: fixing it fixes every use). Shift+click: a copy. Right-click: out of the set.";
         let hl = f.lay_out(help, &Style::body(11.0, kit::subtle()).weight(500), Some(inner.w));
@@ -161,8 +167,14 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     f.put_text(&l, x, y + 4.0);
                     y += l.height + 12.0;
                     for (ci, c) in s.cycles.iter().enumerate() {
-                        let l = f.lay_out(&format!("{} · {} frames · {} bones", c.name, c.frames.len(), c.bones.len()), &Style::body(14.0, t.ink).weight(700), Some(w - 90.0));
+                        let l = f.lay_out(&format!("{} · {} frames · {} bones", c.name, c.frames.len(), c.bones.len()), &Style::body(14.0, t.ink).weight(700), Some(w - 170.0));
                         f.put_text(&l, x, y + (30.0 - l.height) / 2.0);
+                        let ew = kit::pill_width(f, "Export…") - 10.0;
+                        let er = Rect::new(x + w - 74.0 - ew, y + 1.0, ew, 28.0);
+                        if kit::pill(f, &format!("library/cycle-export/{ci}"), er, "Export…", Kind::Ghost, true) {
+                            acts.push(format!("{}{ci}", library::EXPORT_MOVE));
+                        }
+                        f.describe(&format!("library/cycle-export/{ci}"), Role::Button, &format!("Save the animation {} to use in other projects", c.name));
                         let dr = Rect::new(x + w - 70.0, y + 1.0, 70.0, 28.0);
                         if kit::pill(f, &format!("library/cycle-delete/{ci}"), dr, "Delete", Kind::Ghost, true) {
                             acts.push(format!("{}{ci}", crate::shell::engine::bones::CYCLE_DELETE));
