@@ -641,6 +641,7 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
             group: n.groups.last().map_or(0, |&gi| top[gi]),
             style,
             adjust: None,
+            fill: None,
             text: None,
         });
     }
@@ -668,6 +669,7 @@ pub fn read_kra(bytes: &[u8]) -> R<ReadPsd> {
             group: 0,
             style: None,
             adjust: None,
+            fill: None,
             text: None,
         });
     }

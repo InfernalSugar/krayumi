@@ -104,9 +104,32 @@ end
 demo gradient
 say Drag across: your colour fades out along the drag
 tool Gradient
+gradient linear
 colour #E8492F
 line 900 30,110 330,110
+wait 700
+say Radial: round from where you press
+gradient radial
+colour #3D6BFF
+line 700 180,110 260,110
+wait 900
+end
+
+demo gradient-editor
+say Many colours: a stop for each
+tool Gradient
+gradient linear #2B1055@0 #D53369@0.45 #F6893B@0.75 #FFD77A@1
+line 900 30,110 330,110
+wait 600
+say Five shapes: here a diamond
+gradient diamond #05264C@0 #1C7C9C@0.5 #9FE3D6@1
+line 700 180,110 250,110
+wait 600
+say And an angle, round the middle
+gradient angle #FF3B30@0 #FFCC00@0.33 #34C759@0.67 #FF3B30@1
+line 700 180,110 260,110
 wait 1000
+gradient linear
 end
 
 demo pen

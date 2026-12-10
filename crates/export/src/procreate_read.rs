@@ -696,6 +696,7 @@ pub fn read_procreate(bytes: &[u8]) -> R<ReadPsd> {
             group,
             style: None,
             adjust: None,
+            fill: None,
             text,
         });
         Ok(())
@@ -767,6 +768,7 @@ pub fn read_procreate(bytes: &[u8]) -> R<ReadPsd> {
                 group: 0,
                 style: None,
                 adjust: None,
+                fill: None,
                 text: None,
             },
         );

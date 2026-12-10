@@ -644,6 +644,7 @@ pub const WATCHED: &[&str] = &[
     "dialog/project",
     "dialog/refine",
     "dialog/settings",
+    "dialog/gradient",
     "dialog/style",
     "dialog/timelapse",
     "dialog/tours",
@@ -1990,6 +1991,13 @@ fn practice_colour() -> Vec<Step> {
             Wait::Tool(Tool::Gradient),
             "tool.gradient",
             "Shift+G picks it; drag across the canvas.",
+        ),
+        task(
+            "Many colours",
+            "Open the gradient editor (the Gradient tool's settings › Edit gradient…), click under the bar to add a third colour, then lay a diamond gradient.",
+            Wait::Did(&["open:dialog/gradient"]),
+            "colour.gradient-editor",
+            "The gear on the pill at the canvas's top left, with the Gradient tool.",
         ),
         task(
             "From anywhere",

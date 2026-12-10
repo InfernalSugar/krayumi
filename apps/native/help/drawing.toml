@@ -387,20 +387,21 @@ keywords = [
 id = "tool.gradient"
 title = "Gradient"
 area = "drawing"
-summary = "Drag across the canvas to lay a smooth gradient: from your colour to see-through, or into a second colour, straight (linear) or round (radial)."
+summary = "Drag across the canvas to lay a smooth gradient: from your colour to see-through, into a second colour, or through any colours you set in the gradient editor; linear, radial, reflected, diamond or angle."
 where = [
   "tool:Gradient",
   "key:gradient",
 ]
 about = [
   "The Gradient fills the layer you're on with a smooth blend. Where you press is where the gradient starts at your colour; where you let go is where it ends. The direction and length of your drag set the direction and how quickly it changes.",
-  "Linear makes a straight blend across the canvas, like a sky going from blue to pale. Radial makes a round blend from the start point outward, like a glow or a spotlight. It can end in see-through, which fades your colour out over what's under it, or in a second colour.",
+  "Linear makes a straight blend across the canvas, like a sky going from blue to pale. Radial makes a round blend from the start point outward, like a glow or a spotlight. Reflected is linear mirrored back from where you press; Diamond spreads out in a diamond; Angle sweeps round the start point like a cone seen from above. It can end in see-through, which fades your colour out over what's under it, or in a second colour.",
+  "For more colours, opacity that changes along the way, or a saved favourite, press Edit gradient… in its settings: the gradient editor. Dither (on at first) adds an invisible speckle so soft gradients don't show steps.",
   "With a selection, the gradient only fills inside it.",
 ]
 how = [
   "Pick the Gradient on the tool rail, or press Shift+G.",
   "Pick your colour in the Colour tab.",
-  "Open its settings (the gear on the pill at the canvas's top left) and choose Linear or Radial, and To see-through or To a colour.",
+  "Open its settings (the gear on the pill at the canvas's top left) and choose the shape, and To see-through or To a colour (or Edit gradient… for its own colours).",
   "Press where the gradient should start and drag to where it should end. A line shows the direction as you drag.",
   "Let go to lay it. Undo and drag again to try another direction.",
 ]
@@ -420,6 +421,7 @@ tips = [
 demo = "gradient"
 practice = "Lay a gradient from the top of the canvas to the bottom."
 related = [
+  "colour.gradient-editor",
   "layers.fill",
   "tool.fill",
 ]
@@ -427,6 +429,9 @@ keywords = [
   "blend",
   "fade",
   "ramp",
+  "reflected",
+  "diamond",
+  "conic",
 ]
 
 [[feature]]

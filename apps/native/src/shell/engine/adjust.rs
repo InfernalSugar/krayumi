@@ -96,6 +96,15 @@ pub fn filter_group(i: usize) -> (usize, usize) {
         at - FILTER_GROUPS[FILTER_GROUPS.len() - 1].1,
     )
 }
+/// The gradient map's colours now: its own, or the picked preset's (None: no map).
+pub fn map_ramp(ui: &AdjustUi) -> Option<brush::gradient::Ramp> {
+    ui.map_ramp.or_else(|| {
+        ui.map
+            .and_then(|i| MAPS.get(i))
+            .map(|m| super::gradients::preset(m.2))
+    })
+}
+
 /// The gradient maps (id, name, stops: at, colour), as the current app's `MAP_PRESETS`.
 /// A gradient map: id, name, its stops (where 0–1, colour).
 pub type MapPreset = (&'static str, &'static str, &'static [(f32, &'static str)]);
@@ -376,8 +385,11 @@ pub struct AdjustUi {
     pub channel: usize,
     /// levels: in black, in white, midtones (gamma), out black, out white
     pub levels: [f32; 5],
-    /// a gradient map (of [`MAPS`]), or none
+    /// a gradient map (of [`MAPS`]), or none; or its own stops (the gradient editor's)
     pub map: Option<usize>,
+    pub map_ramp: Option<brush::gradient::Ramp>,
+    /// the gradient editor's own state
+    pub map_edit: crate::shell::gradient_ui::RampEdit,
     /// colour balance: shadows, midtones, highlights, each towards red, green, blue (−1…1);
     /// the range being changed; whether the lightness is kept
     pub balance: [[f32; 3]; 3],
@@ -417,6 +429,8 @@ impl Default for AdjustUi {
             channel: 0,
             levels: [0.0, 1.0, 1.0, 0.0, 1.0],
             map: None,
+            map_ramp: None,
+            map_edit: Default::default(),
             balance: [[0.0; 3]; 3],
             balance_range: 1,
             keep_light: true,
@@ -492,13 +506,15 @@ impl AdjustUi {
                 "keepLight": self.keep_light,
             });
         }
-        if self.kind == 3
-            && let Some(m) = self.map.and_then(|i| MAPS.get(i))
-        {
-            spec["map"] =
-                m.2.iter()
-                    .map(|(at, c)| json!({"at": at, "color": c}))
-                    .collect();
+        if self.kind == 3 {
+            if let Some(r) = &self.map_ramp {
+                spec["map"] = super::gradients::to_json(r)["stops"].clone();
+            } else if let Some(m) = self.map.and_then(|i| MAPS.get(i)) {
+                spec["map"] =
+                    m.2.iter()
+                        .map(|(at, c)| json!({"at": at, "color": c}))
+                        .collect();
+            }
         }
         spec
     }
@@ -566,11 +582,16 @@ impl AdjustUi {
                 .collect();
             ui.map = MAPS.iter().position(|(_, _, st)| {
                 st.len() == stops.len()
+                    && m.iter().all(|q| q.get("mid").is_none())
                     && st
                         .iter()
                         .zip(&stops)
                         .all(|(a, b)| (a.0 - b.0).abs() < 1e-3 && a.1.to_lowercase() == b.1)
             });
+            // (stops of its own: kept as they are)
+            if ui.map.is_none() {
+                ui.map_ramp = super::gradients::from_json(&json!({ "stops": m }));
+            }
         }
         ui
     }

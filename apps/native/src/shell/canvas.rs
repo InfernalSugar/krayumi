@@ -407,13 +407,10 @@ fn pill(s: &State) -> (String, String, &'static str) {
         }
         Tool::Gradient => {
             return (
-                if t.gradient_radial {
-                    "Radial gradient"
-                } else {
-                    "Linear gradient"
-                }
-                .into(),
-                if t.gradient_end.is_some() {
+                format!("{} gradient", t.gradient_shape.name()),
+                if t.gradient_ramp.is_some() {
+                    "its own colours · Shift: 45° steps"
+                } else if t.gradient_end.is_some() {
                     "to a colour · Shift: 45° steps"
                 } else {
                     "to see-through · Shift: 45° steps"

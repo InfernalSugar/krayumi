@@ -32,6 +32,8 @@ pub struct DialogsUi {
     pub style: crate::shell::style_ui::StyleWin,
     /// a fill layer's fill
     pub fill: crate::shell::fill_ui::FillWin,
+    /// the Gradient tool's window
+    pub gradient: crate::shell::gradient_ui::ToolWin,
     /// the selection's edge refined
     pub refine: crate::shell::refine_ui::RefineWin,
     /// the selection's edge stroked
@@ -238,6 +240,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     canvas_window(f, win, s);
     crate::shell::style_ui::window(f, win, s);
     crate::shell::fill_ui::window(f, win, s);
+    crate::shell::gradient_ui::window(f, win, s);
     crate::shell::refine_ui::window(f, win, s);
     crate::shell::stroke_ui::window(f, win, s);
     crate::shell::hose_ui::window(f, win, s);

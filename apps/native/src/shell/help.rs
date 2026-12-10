@@ -400,6 +400,7 @@ pub const WINDOWS: &[&str] = &[
     "Canvas size",
     "Layer style",
     "Fill layer",
+    "Gradient",
     "Refine edge",
     "Stroke selection",
     "Align and distribute",

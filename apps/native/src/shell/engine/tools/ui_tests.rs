@@ -3324,3 +3324,58 @@ fn the_command_palette_runs_what_it_finds() {
     assert!(!sh.s.command_palette.open);
     assert_eq!(sh.s.layers.len(), n);
 }
+
+/// S19-T03: the gradient editor in the Gradient tool's window: a click under the bar adds a
+/// colour stop there, a stop dragged well off the bar goes, OK keeps the gradient, Cancel
+/// puts the tool's back.
+#[test]
+fn the_gradient_editor_adds_and_takes_stops() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.tool = Tool::Gradient;
+    crate::shell::gradient_ui::open_tool(&mut sh.s);
+    sh.pass();
+    sh.pass();
+    let stops = |sh: &Shell| sh.s.tooling.gradient_ramp.unwrap().colours().len();
+    assert_eq!(stops(&sh), 2);
+    let under = sh
+        .ui
+        .rect_of("gradient/under")
+        .expect("the colour stops' strip");
+    sh.click((under.x + under.w * 0.3, under.y + 10.0));
+    assert_eq!(stops(&sh), 3, "a click under the bar adds one");
+    assert_eq!(
+        sh.s.dialogs.gradient.edit.sel,
+        crate::shell::gradient_ui::Sel::Colour(1)
+    );
+    // dragged well off the bar, and let go: gone
+    let r = sh.ui.rect_of("gradient/colour/1").expect("the new stop");
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    sh.ui.pointer_moved(x, y);
+    sh.pass();
+    sh.ui.pointer_button(true);
+    sh.pass();
+    sh.ui.pointer_moved(x, y + 90.0);
+    sh.pass();
+    sh.ui.pointer_button(false);
+    sh.pass();
+    assert_eq!(stops(&sh), 2, "dragged off: taken away");
+    // a third again, then OK keeps it
+    let under = sh.ui.rect_of("gradient/under").unwrap();
+    sh.click((under.x + under.w * 0.6, under.y + 10.0));
+    let ok = sh.ui.rect_of("gradient/ok").expect("OK");
+    sh.click((ok.x + ok.w / 2.0, ok.y + ok.h / 2.0));
+    assert!(!sh.s.dialogs.gradient.open);
+    assert_eq!(stops(&sh), 3, "kept");
+    // Cancel: back as it was
+    crate::shell::gradient_ui::open_tool(&mut sh.s);
+    sh.pass();
+    sh.pass();
+    let under = sh.ui.rect_of("gradient/under").unwrap();
+    sh.click((under.x + under.w * 0.8, under.y + 10.0));
+    assert_eq!(stops(&sh), 4);
+    let c = sh.ui.rect_of("gradient/cancel").expect("Cancel");
+    sh.click((c.x + c.w / 2.0, c.y + c.h / 2.0));
+    assert_eq!(stops(&sh), 3, "put back");
+}

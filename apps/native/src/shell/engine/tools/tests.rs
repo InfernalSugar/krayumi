@@ -1283,7 +1283,7 @@ fn a_gradient_drag_lays_one_undo_step() {
     // radial, to a colour: the end colour at the far end
     assert!(e.painter.undo());
     assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), before);
-    s.tooling.gradient_radial = true;
+    s.tooling.gradient_shape = brush::gradient::Shape::Radial;
     s.tooling.gradient_end = Some([0.0, 0.0, 1.0]);
     drag(&mut e, &mut s, (200.0, 150.0), (300.0, 150.0));
     let l = e.painter.layer_rgba(e.painter.active_layer());
@@ -4633,4 +4633,51 @@ fn undo_while_transforming_one_layer() {
             .is_some_and(|f| f.m == start.m && f.shape == start.shape)
     );
     other(&mut e, &mut s, "Transform: commit");
+}
+
+/// S19-T03: the tool's own gradient (three colours) in a diamond: the start's colour at the
+/// start, the middle's halfway, one undo step.
+#[test]
+fn a_gradient_of_its_own_in_a_diamond() {
+    use brush::gradient::{ColourStop, Ramp, Shape};
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Gradient;
+    let stop = |at, colour| ColourStop {
+        at,
+        colour,
+        mid: 0.5,
+    };
+    s.tooling.gradient_ramp = Some(Ramp::new(
+        &[
+            stop(0.0, [1.0, 0.0, 0.0]),
+            stop(0.5, [0.0, 1.0, 0.0]),
+            stop(1.0, [0.0, 0.0, 1.0]),
+        ],
+        &[],
+    ));
+    s.tooling.gradient_shape = Shape::Diamond;
+    let before = e.painter.layer_rgba(e.painter.active_layer());
+    drag(&mut e, &mut s, (200.0, 150.0), (300.0, 150.0));
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    let w = e.painter.width() as usize;
+    let px = |x: usize, y: usize| &l[(y * w + x) * 4..(y * w + x) * 4 + 4];
+    assert!(
+        px(200, 150)[0] > 230,
+        "red at the start: {:?}",
+        px(200, 150)
+    );
+    assert!(px(250, 150)[1] > 200, "green halfway: {:?}", px(250, 150));
+    assert!(
+        px(225, 175)[1] > 200,
+        "a diamond: green halfway across too: {:?}",
+        px(225, 175)
+    );
+    assert!(
+        px(330, 150)[2] > 230,
+        "blue past the end: {:?}",
+        px(330, 150)
+    );
+    assert!(e.painter.undo());
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), before);
 }

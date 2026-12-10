@@ -39,6 +39,7 @@ pub mod frames;
 pub mod game_export;
 #[cfg(test)]
 mod gpu_strokes_tests;
+pub mod gradients;
 pub mod guide_sets;
 pub mod hose;
 pub mod impasto;

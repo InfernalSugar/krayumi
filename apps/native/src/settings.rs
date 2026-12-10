@@ -466,6 +466,8 @@ pub struct Settings {
     /// the command palette: when each command was last run from it (its id: milliseconds
     /// since 1970), the latest 200
     pub palette_used: std::collections::BTreeMap<String, u64>,
+    /// gradients saved in the gradient editor (`engine::gradients::Saved`)
+    pub gradient_presets: Vec<crate::shell::engine::gradients::Saved>,
     /// the start page's gallery: sorted by "date", "name" or "own", and the own order of
     /// each folder (its path: file names)
     pub gallery_sort: String,
@@ -592,6 +594,7 @@ impl Default for Settings {
             ring: crate::shell::ring::SPOTS.iter().map(|x| x.key()).collect(),
             ring_colours: 5,
             palette_used: Default::default(),
+            gradient_presets: Vec::new(),
             gallery_sort: "date".into(),
             gallery_order: Default::default(),
             app_palettes: Vec::new(),

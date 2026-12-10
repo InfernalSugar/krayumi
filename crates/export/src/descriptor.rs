@@ -1,7 +1,7 @@
 //! Photoshop's "descriptors": the keyed, typed values Photoshop keeps layer effects in
 //! (a .psd's `lfx2` / `lmfx` blocks, and .asl style files, which Krita writes into a
-//! .kra too). Read from Adobe's published file format; only reading, and only the value
-//! kinds styles use (a reference, `obj `, is refused).
+//! .kra too). Read from Adobe's published file format: only the value kinds styles and
+//! fill layers use (a reference, `obj `, is refused); written for gradient fill layers.
 
 type R<T> = Result<T, String>;
 
@@ -236,18 +236,18 @@ fn walk_val<'a>(v: &'a Val, out: &mut Vec<&'a Desc>) {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
-
-    /// A descriptor's bytes, written the way Photoshop does (for tests).
+/// Writing descriptors (a gradient fill layer's `GdFl`; the tests' styles).
+pub mod write {
+    /// A descriptor's bytes, written the way Photoshop does.
+    #[derive(Default)]
     pub struct W(pub Vec<u8>);
 
     impl W {
         pub fn new() -> Self {
             W(Vec::new())
         }
-        fn id(&mut self, s: &str) {
+        /// A key or class id (four letters: written as 0 and them).
+        pub fn id(&mut self, s: &str) {
             if s.len() == 4 {
                 self.0.extend(0u32.to_be_bytes());
             } else {
@@ -255,6 +255,7 @@ pub(crate) mod tests {
             }
             self.0.extend(s.as_bytes());
         }
+        /// A descriptor's start: its (empty) name, its class and how many items follow.
         pub fn begin(&mut self, class: &str, n: u32) {
             self.0.extend(1u32.to_be_bytes());
             self.0.extend(0u16.to_be_bytes());
@@ -294,7 +295,39 @@ pub(crate) mod tests {
             self.double("Grn ", c[1]);
             self.double("Bl  ", c[2]);
         }
+        pub fn long(&mut self, key: &str, v: i32) {
+            self.id(key);
+            self.0.extend(b"long");
+            self.0.extend(v.to_be_bytes());
+        }
+        pub fn text(&mut self, key: &str, v: &str) {
+            self.id(key);
+            self.0.extend(b"TEXT");
+            let units: Vec<u16> = v.encode_utf16().chain([0]).collect();
+            self.0.extend((units.len() as u32).to_be_bytes());
+            for u in units {
+                self.0.extend(u.to_be_bytes());
+            }
+        }
+        /// A list of `n` descriptors follows (each begun with [`W::item`]).
+        pub fn list(&mut self, key: &str, n: u32) {
+            self.id(key);
+            self.0.extend(b"VlLs");
+            self.0.extend(n.to_be_bytes());
+        }
+        /// A list's next item: a descriptor of `class` with `n` items.
+        pub fn item(&mut self, class: &str, n: u32) {
+            self.0.extend(b"Objc");
+            self.begin(class, n);
+        }
     }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub use super::write::W;
 
     #[test]
     fn reads_what_it_wrote_and_refuses_lies() {
