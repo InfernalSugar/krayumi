@@ -236,6 +236,12 @@ pub struct Settings {
     pub tour_offered: bool,
     /// the practice tasks done (`set/task`)
     pub practice_done: Vec<String>,
+    /// the warm-up (Help › Drills and lessons…): offered when the app opens (off unless
+    /// turned on), its length in minutes (3, 5 or 10), weak spots first, its drills
+    pub warmup_offer: bool,
+    pub warmup_minutes: u32,
+    pub warmup_weak: bool,
+    pub warmup_drills: Vec<String>,
     /// rulers along the canvas, in `units` ("px", "in", "cm"; `ppi` pixels an inch)
     pub rulers: bool,
     /// View › Navigator: the overview card over the canvas's corner
@@ -492,6 +498,13 @@ impl Default for Settings {
             tours_done: Vec::new(),
             tour_offered: false,
             practice_done: Vec::new(),
+            warmup_offer: false,
+            warmup_minutes: 5,
+            warmup_weak: false,
+            warmup_drills: crate::shell::engine::warmup::POOL
+                .iter()
+                .map(|x| x.to_string())
+                .collect(),
             rulers: false,
             navigator: false,
             device_maps: Default::default(),

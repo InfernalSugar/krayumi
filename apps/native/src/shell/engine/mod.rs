@@ -90,6 +90,7 @@ pub mod strokelog;
 pub mod timelapse;
 pub mod together;
 pub mod tools;
+pub mod warmup;
 
 use brush::Painter;
 use brushes::LineTexture as _;

@@ -2784,6 +2784,7 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         }
         Wait::Checked => s.check.runs += 1,
         Wait::DrillRound => s.drills.rounds_done += 1,
+        Wait::WarmedUp => s.drills.warmups_done += 1,
         Wait::LessonRead => s.drills.lessons_read += 1,
         Wait::PastChanged => s.tooling.past_changes += 1,
         Wait::Branched => {
@@ -3443,4 +3444,51 @@ fn a_puppet_warp_shows_live_on_the_gpu() {
     sh.pass();
     assert!(sh.s.tooling.warp.is_none() && sh.s.moving.is_none());
     sh.save("puppet-warp-kept");
+}
+
+/// The warm-up (#627): its block in the Drills window, a round's card, the summary card.
+/// Saved with `PP_SAVE` to look at.
+#[test]
+fn the_warm_up_draws() {
+    use crate::shell::engine::{drills as dr, warmup};
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.e = Engine::new(dr::W, dr::H);
+    sh.doc = None;
+    (sh.s.view.doc_w, sh.s.view.doc_h) = (dr::W, dr::H);
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.s.view.reset(sh.canvas);
+    sh.size = (1440.0, 900.0);
+    sh.s.drills.open = true;
+    sh.pass();
+    sh.pass();
+    sh.save("warmup-list");
+    assert!(
+        sh.ui.rect_of("drills/warm/start").is_some(),
+        "Start the warm-up shows"
+    );
+    sh.s.drills.open = false;
+    let plan: Vec<String> = ["ghosted-lines", "ellipse-pages"]
+        .iter()
+        .map(|x| x.to_string())
+        .collect();
+    dr::begin(&mut sh.e, &mut sh.s, &warmup::encode(&plan), 42);
+    sh.pass();
+    sh.pass();
+    sh.save("warmup-round");
+    for _ in 0..2 {
+        sh.s.actions
+            .push(crate::state::Action::Other(dr::DONE.into()));
+        sh.pass();
+        sh.s.actions
+            .push(crate::state::Action::Other(dr::NEXT.into()));
+        sh.pass();
+    }
+    sh.pass();
+    sh.save("warmup-summary");
+    let ss = sh.s.drills.session.as_ref().unwrap();
+    assert_eq!(ss.phase, dr::Phase::Done);
+    assert!(sh.ui.rect_of("drill/keep").is_some() && sh.ui.rect_of("drill/close-warm").is_some());
 }

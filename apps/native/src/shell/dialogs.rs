@@ -696,6 +696,15 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
             kit::switch(f, "settings/scrub", r, &mut st.scrub_sound);
         },
     );
+    kit::setting(
+        f,
+        "Offer a warm-up when I start",
+        "A few minutes of scored drills when the app opens; always one click to skip",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/warmup-offer", r, &mut st.warmup_offer);
+        },
+    );
     kit::setting(f, "Open the last project at start", "", ROW, |f, r| {
         kit::switch(f, "settings/reopen", r, &mut st.reopen_last);
     });

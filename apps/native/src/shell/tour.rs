@@ -155,6 +155,8 @@ pub enum Wait {
     ShadeTint,
     /// a drill's round scored
     DrillRound,
+    /// a warm-up played to its end
+    WarmedUp,
     /// a lesson opened in Drills and lessons
     LessonRead,
     /// proportions measured from marks
@@ -1242,6 +1244,13 @@ fn practice_files() -> Vec<Step> {
             Wait::DrillRound,
             "start.drills",
             "Help › Drills and lessons… › Start, then Done: score it in the card.",
+        ),
+        task(
+            "A warm-up",
+            "Play a warm-up to the end: a few timed rounds in a row, then the summary.",
+            Wait::WarmedUp,
+            "start.warmup",
+            "Warm up on the start page, or Help › Drills and lessons… › Start the warm-up.",
         ),
         task(
             "A lesson",
@@ -2547,6 +2556,7 @@ struct Snap {
     mixer_picks: u32,
     check_runs: u32,
     drill_rounds: u32,
+    warmups: u32,
     lessons_read: u32,
     prop_runs: u32,
     past_changes: u32,
@@ -2590,6 +2600,7 @@ impl Snap {
             mixer_picks: s.mixer.picks,
             check_runs: s.check.runs,
             drill_rounds: s.drills.rounds_done,
+            warmups: s.drills.warmups_done,
             lessons_read: s.drills.lessons_read,
             prop_runs: s.check.prop_runs,
             past_changes: s.tooling.past_changes,
@@ -2722,6 +2733,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Sketched => s.sketch.on && s.sketch.tiles > 0 && s.sketch.zoom < 0.5,
         Wait::Checked => s.check.runs > was.check_runs,
         Wait::DrillRound => s.drills.rounds_done > was.drill_rounds,
+        Wait::WarmedUp => s.drills.warmups_done > was.warmups,
         Wait::LessonRead => s.drills.lessons_read > was.lessons_read,
         Wait::Proportions => s.check.prop_runs > was.prop_runs,
         Wait::PastChanged => s.tooling.past_changes > was.past_changes,
