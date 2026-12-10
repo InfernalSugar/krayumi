@@ -2941,3 +2941,24 @@ act Board: note 0 0 action She points at the sky
 board
 wait 2000
 end
+
+demo batch-export
+say Each cut of a film is a shot to export
+tool Brush
+colour #E8492F
+size 14
+stroke 400 60,110 80,130 60,150 40,130 60,110
+act Insert blank keyframe
+stroke 400 180,110 200,130 180,150 160,130 180,110
+act Insert blank keyframe
+stroke 400 300,110 320,130 300,150 280,130 300,110
+say Batch export queues every shot or project and exports them while you draw on
+act Batch export…
+act Batch: add-cuts
+frame 1
+wait 300
+frame 2
+wait 300
+frame 3
+wait 900
+end

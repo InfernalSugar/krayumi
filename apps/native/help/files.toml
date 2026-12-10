@@ -796,3 +796,63 @@ keywords = [
   "web",
   "texturepacker",
 ]
+
+[[feature]]
+id = "file.batch-export"
+title = "Batch export: many projects or cuts in one go"
+area = "files"
+summary = "Queue up projects, or each cut of this one, pick a format and stage for each, and export them all one after another while you keep working. A failed one is reported and the rest carry on."
+where = [
+  "window:Batch export",
+]
+demo = "batch-export"
+about = [
+  "Finishing a series means exporting dozens of shots. Right-click the Cut tray › Batch export… opens a queue: Add a project… adds a saved project file (every scene of it), Add this project adds the one you're in, and Add its cuts adds each of its cuts as an item of its own.",
+  "Each item has its format (MP4, GIF, PNG sequence, WebM, ProRes MOV or APNG: click it to change) and its stage: Final (the finished picture, without storyboard, rough or tone lines) or Every layer. Save to says where the files go: beside each project, or a folder you choose. Each file is named after its project (and cut).",
+  "Start exports them one after another on their own, from their saved files, so you can carry on drawing, even in the same project. Each row shows how far it's got, then Done or why it failed; a failure never stops the rest, and Start again retries what didn't finish. Stop ends the queue after the one being written is cancelled.",
+  "From a terminal, `krayumi --export a.ppstudio b.ppstudio --format mp4 --out-dir films` does the same without a window, a line for each project (`--stage all` for every layer).",
+]
+how = [
+  "Right-click the Cut tray on the timeline › Batch export….",
+  "Click Add a project… for each project (or Add this project, or Add its cuts).",
+  "Click each item's format and stage to change them, and Change… to pick where the files go.",
+  "Click Start, and carry on working while they export.",
+]
+uses = [
+  "Exporting every shot of an episode to MP4 for the edit.",
+  "Making GIF previews of a whole folder of projects.",
+  "Exporting from a script or a build server with krayumi --export.",
+]
+notes = [
+  "Items are exported from their saved files: save first to include your latest changes.",
+  "MP4, WebM and ProRes need FFmpeg installed, as the Export window does.",
+  "Closing the window doesn't stop the queue; open it again to see how it went.",
+  "Two items that would make files of the same name get (2), (3)… after it, so none is written over.",
+  "A cut is found in the saved file by its scene's and its own name: rename it, save, and add its cuts again.",
+  "Batch exports use your Settings' export quality, credits and name, as the Export window does.",
+]
+tips = [
+  "Add its cuts, then set the important ones to ProRes and the rest to MP4.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click the Cut tray",
+  "Batch export…",
+]
+practice = "Open the Batch export window."
+related = [
+  "file.export",
+  "scenes.cuts",
+]
+keywords = [
+  "batch",
+  "queue",
+  "export many",
+  "render queue",
+  "command line",
+  "mp4",
+  "gif",
+  "series",
+  "episode",
+]

@@ -71,6 +71,7 @@ pub fn menu_items(s: &State, (si, ci, scene): (usize, usize, bool)) -> Vec<Item>
         item("New cut after this", ""),
         item(crate::shell::engine::timesheet::OPEN, ""),
         item(crate::shell::engine::board::OPEN, ""),
+        item(crate::shell::engine::batch::OPEN, ""),
         Item::Sep,
         Item::Head("Into the next cut".into()),
     ]);
@@ -104,6 +105,10 @@ pub fn menu_picked(s: &mut State, (si, ci, scene): (usize, usize, bool), picked:
             arg,
         )));
     };
+    if picked == crate::shell::engine::batch::OPEN {
+        s.actions.push(Action::Other(picked.into()));
+        return;
+    }
     if picked == crate::shell::engine::board::OPEN {
         // (the storyboard of the scene right-clicked: it's opened first)
         if (si, ci) != (s.cuts.scene, s.cuts.cut) && si != s.cuts.scene {

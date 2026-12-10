@@ -500,6 +500,8 @@ pub struct State {
     pub line_weight: Option<crate::shell::engine::line_weight::WeightUi>,
     /// the Storyboard window (S23-T10)
     pub storyboard: crate::shell::engine::board::BoardUi,
+    /// the Batch export window (S23-T11)
+    pub batch: crate::shell::engine::batch::BatchUi,
     /// the Re-time card (S23-T13)
     pub retime: Option<crate::shell::engine::frames::retime::RetimeUi>,
     /// the Timesheets window (S23-T09)
@@ -913,6 +915,7 @@ impl State {
             redraw: None,
             line_weight: None,
             storyboard: Default::default(),
+            batch: Default::default(),
             retime: None,
             timesheet: Default::default(),
             scan_lines: None,

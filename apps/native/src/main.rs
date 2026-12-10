@@ -3,6 +3,10 @@
 //!   krayumi                                  the app (the shell, Phase 2)
 //!   krayumi --help | --version               this text, or the version (no window)
 //!   krayumi path.ppstudio                    …with that project open
+//!   krayumi --export a.ppstudio b.ppstudio   each project exported in turn (no window): every
+//!               [--format mp4] [--stage final]   scene, as mp4, gif, png, webm, mov or apng, the
+//!               [--out-dir folder]               final picture (or --stage all); beside each
+//!                                                project unless --out-dir; exit 1 if any failed
 //!   krayumi --render animate --out a.png     a workspace drawn off-screen, as PNG
 //!                                              (--high-contrast: in high contrast)
 //!               [--size 1440x900] [--scale 1]    (no window anywhere: for checks); or the
@@ -30,6 +34,9 @@ use krayumi_native::{shell, state};
 /// Options that take a value, and those that don't.
 const WITH_VALUE: &[&str] = &[
     "--render",
+    "--format",
+    "--stage",
+    "--out-dir",
     "--size",
     "--scale",
     "--out",
@@ -44,7 +51,7 @@ const WITH_VALUE: &[&str] = &[
     "--hold",
     "--drag",
 ];
-const ON_THEIR_OWN: &[&str] = &["--host", "--start-page", "--high-contrast"];
+const ON_THEIR_OWN: &[&str] = &["--host", "--start-page", "--high-contrast", "--export"];
 
 /// What's wrong with the command line, if anything: an option the app doesn't know, one
 /// missing its value, or an argument that isn't a project. (Anything unknown stops here,
@@ -160,6 +167,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "{stroke}: this build has no devtools (a local build with --features devtools has)"
         )
         .into());
+    }
+    if a.iter().any(|x| x == "--export") {
+        // (each project named, one after another; a line each)
+        let paths: Vec<std::path::PathBuf> = a
+            .iter()
+            .filter(|x| x.ends_with(".ppstudio"))
+            .map(std::path::PathBuf::from)
+            .collect();
+        let dir = val("--out-dir").map(std::path::PathBuf::from);
+        return shell::engine::batch::command_line(
+            &paths,
+            &val("--format").unwrap_or_else(|| "mp4".into()),
+            &val("--stage").unwrap_or_else(|| "final".into()),
+            dir.as_deref(),
+        )
+        .map_err(Into::into);
     }
     if let Some(ws) = val("--render") {
         let mut s = match shell::screen_state(&ws) {

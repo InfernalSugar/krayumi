@@ -664,6 +664,13 @@ pub struct Exporter {
     shown_at: Option<Instant>,
 }
 
+impl Exporter {
+    /// Whether an export is still being written (a film, files one at a time, or a PSD).
+    pub fn busy(&self) -> bool {
+        self.run.is_some() || self.each.is_some() || self.psd.is_some()
+    }
+}
+
 impl std::fmt::Debug for Exporter {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Exporter")
