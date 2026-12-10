@@ -248,14 +248,14 @@ fn obj_texture(text: &str, dir: &Path) -> Option<(u32, u32, Vec<u8>)> {
 
 // ---- glTF ----
 
-pub(super) type Mat4 = [f32; 16];
+pub(crate) type Mat4 = [f32; 16];
 
-pub(super) const IDENTITY: Mat4 = [
+pub(crate) const IDENTITY: Mat4 = [
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
 ];
 
 /// a · b (column-major, as glTF's).
-pub(super) fn mul(a: &Mat4, b: &Mat4) -> Mat4 {
+pub(crate) fn mul(a: &Mat4, b: &Mat4) -> Mat4 {
     let mut o = [0.0; 16];
     for c in 0..4 {
         for r in 0..4 {
@@ -265,7 +265,7 @@ pub(super) fn mul(a: &Mat4, b: &Mat4) -> Mat4 {
     o
 }
 
-fn node_matrix(n: &serde_json::Value) -> Mat4 {
+pub(crate) fn node_matrix(n: &serde_json::Value) -> Mat4 {
     let nums = |k: &str| -> Option<Vec<f32>> {
         n.get(k)?
             .as_array()?
@@ -298,7 +298,7 @@ fn node_matrix(n: &serde_json::Value) -> Mat4 {
 }
 
 /// A turn as a quaternion (x, y, z, w), column-major.
-pub(super) fn quat_matrix(x: f32, y: f32, z: f32, w: f32) -> Mat4 {
+pub(crate) fn quat_matrix(x: f32, y: f32, z: f32, w: f32) -> Mat4 {
     let r = [
         1.0 - 2.0 * (y * y + z * z),
         2.0 * (x * y + z * w),
@@ -315,17 +315,17 @@ pub(super) fn quat_matrix(x: f32, y: f32, z: f32, w: f32) -> Mat4 {
     ]
 }
 
-pub(super) fn apply(m: &Mat4, p: [f32; 3], w: f32) -> [f32; 3] {
+pub(crate) fn apply(m: &Mat4, p: [f32; 3], w: f32) -> [f32; 3] {
     [0, 1, 2].map(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r] * w)
 }
 
-struct Gltf<'a> {
-    json: serde_json::Value,
+pub(crate) struct Gltf<'a> {
+    pub(crate) json: serde_json::Value,
     buffers: Vec<std::borrow::Cow<'a, [u8]>>,
 }
 
 impl Gltf<'_> {
-    fn view(&self, i: usize) -> Option<(&[u8], usize)> {
+    pub(crate) fn view(&self, i: usize) -> Option<(&[u8], usize)> {
         let v = self.json["bufferViews"].get(i)?;
         let buf = self.buffers.get(v["buffer"].as_u64()? as usize)?;
         let off = v["byteOffset"].as_u64().unwrap_or(0) as usize;
@@ -335,14 +335,16 @@ impl Gltf<'_> {
     }
 
     /// An accessor's values as floats (normalized integers made 0–1), `n` a value.
-    fn floats(&self, i: usize) -> Option<(Vec<f32>, usize)> {
+    pub(crate) fn floats(&self, i: usize) -> Option<(Vec<f32>, usize)> {
         let a = self.json["accessors"].get(i)?;
         let count = a["count"].as_u64()? as usize;
         let n = match a["type"].as_str()? {
             "SCALAR" => 1,
             "VEC2" => 2,
             "VEC3" => 3,
-            "VEC4" => 4,
+            "VEC4" | "MAT2" => 4,
+            "MAT3" => 9,
+            "MAT4" => 16,
             _ => return None,
         };
         let ct = a["componentType"].as_u64()?;
@@ -395,7 +397,7 @@ impl Gltf<'_> {
     }
 
     /// The indices of accessor `i` (exact, as integers).
-    fn indices(&self, i: usize) -> Option<Vec<u32>> {
+    pub(crate) fn indices(&self, i: usize) -> Option<Vec<u32>> {
         let a = self.json["accessors"].get(i)?;
         let count = a["count"].as_u64()? as usize;
         let ct = a["componentType"].as_u64()?;
@@ -424,7 +426,7 @@ impl Gltf<'_> {
     }
 
     /// Image `i`'s bytes (from a buffer view, a data URI or a file beside the model).
-    fn image_bytes(&self, i: usize, dir: Option<&Path>) -> Option<Vec<u8>> {
+    pub(crate) fn image_bytes(&self, i: usize, dir: Option<&Path>) -> Option<Vec<u8>> {
         let img = self.json["images"].get(i)?;
         if let Some(v) = img["bufferView"].as_u64() {
             return Some(self.view(v as usize)?.0.to_vec());
@@ -467,6 +469,13 @@ fn percent_decode(s: &str) -> String {
 
 /// Reads glTF (JSON) or GLB (binary) bytes; files it names are read from `dir`.
 pub fn parse_gltf(bytes: &[u8], dir: Option<&Path>) -> Result<Loaded, String> {
+    let g = open_gltf(bytes, dir)?;
+    read_mesh(g, dir)
+}
+
+/// glTF (JSON) or GLB (binary) bytes opened: the JSON and its buffers (files it names read
+/// from `dir`).
+pub(crate) fn open_gltf<'a>(bytes: &'a [u8], dir: Option<&Path>) -> Result<Gltf<'a>, String> {
     let bad = || "the glTF model couldn't be read".to_string();
     let (json, bin): (&[u8], Option<&[u8]>) = if bytes.starts_with(b"glTF") {
         let u32_at = |i: usize| -> Option<u32> {
@@ -501,7 +510,12 @@ pub fn parse_gltf(bytes: &[u8], dir: Option<&Path>) -> Result<Loaded, String> {
         };
         buffers.push(data);
     }
-    let g = Gltf { json, buffers };
+    Ok(Gltf { json, buffers })
+}
+
+/// The meshes of an opened glTF, for painting on.
+fn read_mesh(g: Gltf, dir: Option<&Path>) -> Result<Loaded, String> {
+    let bad = || "the glTF model couldn't be read".to_string();
     let mut mesh = Mesh::default();
     let mut texture_image: Option<usize> = None;
     // the nodes to walk: the scene's (or every root)

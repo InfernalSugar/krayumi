@@ -14,6 +14,7 @@
 //! ([`rig`]).
 
 pub mod ik;
+pub mod model;
 pub mod render;
 pub mod rig;
 
@@ -45,6 +46,13 @@ pub const REDO_OP: &str = "Mannequin: redo";
 pub const MIRROR_OP: &str = "Mannequin: mirror";
 /// `<joint>`: its arm or leg copied to the other side
 pub const COPY_SIDE_OP: &str = "Mannequin: copy side ";
+/// `<id>`: the 3D figure posed (empty: the simple mannequin)
+pub const FIGURE_OP: &str = "Mannequin: figure ";
+/// `<id>`: a 3D figure taken out of your figures
+pub const FORGET_FIGURE_OP: &str = "Mannequin: forget figure ";
+/// a 3D figure in its own colours, or the guide's blue
+pub const OWN_COLOURS_OP: &str = "Mannequin: own colours";
+pub const GUIDE_COLOURS_OP: &str = "Mannequin: guide colours";
 /// `<side> <i>`: a body's hand (0 left, 1 right) in the hand figure's ready-made pose `i`
 pub const HAND_OP: &str = "Mannequin: hand ";
 /// `<side> <0–1>`: a body's hand curled from open to a fist
@@ -84,6 +92,13 @@ pub struct Spec {
     pub view: View,
     /// hands and feet pinned where they are (a body's): they stay as the rest moves
     pub pins: Vec<Pin>,
+    /// a 3D figure (its id in your figures, [`model`]) posed in place of the simple
+    /// mannequin; empty: none
+    pub model: String,
+    /// a 3D figure in its own colours (else the guide's blue)
+    pub own_colours: bool,
+    /// a 3D figure's expressions on (name, how much)
+    pub faces: Vec<(String, f32)>,
 }
 
 /// A hand or foot pinned: the wrist or ankle, and where it's held (the figure's units, as
@@ -110,6 +125,9 @@ impl Spec {
             pose: rig::ready(figure, 0),
             view: View::default(),
             pins: Vec::new(),
+            model: String::new(),
+            own_colours: true,
+            faces: Vec::new(),
         }
     }
 
@@ -244,6 +262,9 @@ impl Spec {
     }
 
     pub fn rig(&self) -> Rig {
+        if let Some(m) = self.figure_model() {
+            return m.rig.clone();
+        }
         Rig::of(
             self.figure,
             self.heads,
@@ -289,6 +310,50 @@ impl Spec {
         self
     }
 
+    /// Its 3D figure, if it has one and it's here (a project from elsewhere may name one
+    /// this computer hasn't got: the simple mannequin stands in, in the same pose).
+    pub fn figure_model(&self) -> Option<Arc<model::Model>> {
+        if self.model.is_empty() || self.figure.is_hand() {
+            return None;
+        }
+        model::get(&self.model)
+    }
+
+    /// A 3D figure's picture in `colours`.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_model(
+        &self,
+        m: &model::Model,
+        w: u32,
+        h: u32,
+        colours: model::Colours,
+        close: Close,
+        fast: bool,
+        held: Option<render::Camera>,
+    ) -> render::Drawn {
+        m.draw(
+            &self.pose,
+            &self.faces,
+            None,
+            &self.view,
+            w,
+            h,
+            colours,
+            close,
+            fast,
+            held,
+        )
+    }
+
+    /// How a 3D figure shows as a guide: its colours, or the guide's blue.
+    fn guide_colours(&self) -> model::Colours {
+        if self.own_colours {
+            model::Colours::Own
+        } else {
+            model::Colours::Guide(GUIDE)
+        }
+    }
+
     /// The picture on screen: seen `close`r, rougher while `fast`.
     pub fn draw_close(
         &self,
@@ -298,6 +363,9 @@ impl Spec {
         fast: bool,
         held: Option<render::Camera>,
     ) -> render::Drawn {
+        if let Some(m) = self.figure_model() {
+            return self.draw_model(&m, w, h, self.guide_colours(), close, fast, held);
+        }
         render::draw_close(
             &self.rig(),
             &self.pose,
@@ -313,6 +381,15 @@ impl Spec {
 
     /// The picture, `w`×`h`, in the guide's colours or a wooden mannequin's.
     pub fn draw(&self, w: u32, h: u32, wood: bool) -> render::Drawn {
+        if let Some(m) = self.figure_model() {
+            // (a reference shows its own colours; a guide as chosen)
+            let c = if wood {
+                model::Colours::Own
+            } else {
+                self.guide_colours()
+            };
+            return self.draw_model(&m, w, h, c, Close::default(), false, None);
+        }
         render::draw(
             &self.rig(),
             &self.pose,
@@ -445,10 +522,41 @@ pub struct Mannequin {
     pub ringed: u32,
     /// poses mirrored or limbs copied across (for the practice lessons)
     pub sided: u32,
+    /// your 3D figures (id, title), read when first wanted
+    pub figures: Option<Vec<(String, String)>>,
+    /// a figure being chosen (the file dialog) or read (on a thread)
+    pub asking: Waiting<crate::shell::dialog::Asked>,
+    pub reading: Waiting<std::sync::mpsc::Receiver<Result<String, String>>>,
     /// the mannequin has the keyboard's Ctrl+Z (popped out, or clicked last)
     pub keys: bool,
     /// where the card's picture is on screen (x, y, w, h; set as it's drawn)
     pub area: [f32; 4],
+}
+
+/// Something under way that a copy of the state doesn't take along (a dialog's answer, a
+/// thread's result).
+pub struct Waiting<T>(pub Option<T>);
+
+impl<T> Default for Waiting<T> {
+    fn default() -> Self {
+        Waiting(None)
+    }
+}
+
+impl<T> Clone for Waiting<T> {
+    fn clone(&self) -> Self {
+        Waiting(None)
+    }
+}
+
+impl<T> std::fmt::Debug for Waiting<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "Waiting(…)"
+        } else {
+            "Waiting(none)"
+        })
+    }
 }
 
 /// A ring being dragged: the joint, which angle (bend, twist, side), the angle as the drag
@@ -537,6 +645,9 @@ pub fn random_spec(figure: Figure, heads: f32, build: usize, seed: &mut u64) -> 
             ..View::default()
         },
         pins: Vec::new(),
+        model: String::new(),
+        own_colours: true,
+        faces: Vec::new(),
     }
     .fixed()
 }
@@ -802,6 +913,33 @@ fn act_on(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 s.mannequin.sided += 1;
             }
         }
+        OWN_COLOURS_OP => s.mannequin.spec.own_colours = true,
+        GUIDE_COLOURS_OP => s.mannequin.spec.own_colours = false,
+        n if n.starts_with(FORGET_FIGURE_OP) => {
+            let id = n[FORGET_FIGURE_OP.len()..].trim();
+            model::forget(id);
+            if s.mannequin.spec.model == id {
+                s.mannequin.spec.model.clear();
+            }
+            s.mannequin.figures = None;
+        }
+        n if n.starts_with(FIGURE_OP) => {
+            let id = n[FIGURE_OP.len()..].trim().to_string();
+            let sp = &mut s.mannequin.spec;
+            if id.is_empty() {
+                sp.model.clear();
+            } else if model::get(&id).is_some() {
+                // (a body figure under it: the hand has no 3D figures)
+                if sp.figure.is_hand() {
+                    *sp = Spec::of(Figure::Woman);
+                }
+                sp.model = id;
+                sp.pins.clear();
+                s.mannequin.picked = None;
+            } else {
+                s.project.note = "That figure isn't on this computer any more.".into();
+            }
+        }
         n if n.starts_with(HAND_OP) || n.starts_with(CURL_OP) => {
             let curl = n.starts_with(CURL_OP);
             let v: Vec<f32> = n[HAND_OP.len().min(CURL_OP.len())..]
@@ -890,6 +1028,59 @@ fn act_on(e: &mut Engine, s: &mut State, name: &str) -> bool {
     true
 }
 
+/// Your 3D figures (id, title), read once.
+pub fn figures(m: &mut Mannequin) -> &[(String, String)] {
+    m.figures.get_or_insert_with(model::library)
+}
+
+/// Reads a figure from `path` on a thread; [`take_read`] picks it up.
+pub fn start_reading(m: &mut Mannequin, path: std::path::PathBuf) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let r = std::fs::read(&path)
+            .map_err(|e| format!("the figure couldn't be read: {e}"))
+            .and_then(|b| {
+                if b.len() > ppstudio::MODEL_MAX {
+                    return Err("the figure's file is too big".into());
+                }
+                model::add_figure(&b).map(|(id, _)| id)
+            });
+        let _ = tx.send(r);
+    });
+    m.reading = Waiting(Some(rx));
+}
+
+/// The figure chosen or read, once there is one: its action (posing it), or a note why
+/// not. Whether something's still under way.
+pub fn take_read(s: &mut State) -> bool {
+    let m = &mut s.mannequin;
+    if let Some(a) = &m.asking.0
+        && let Some(answer) = a.answer()
+    {
+        m.asking = Waiting(None);
+        if let Some(path) = answer {
+            start_reading(m, path);
+        }
+    }
+    if let Some(rx) = &m.reading.0 {
+        match rx.try_recv() {
+            Ok(Ok(id)) => {
+                m.reading = Waiting(None);
+                m.figures = None;
+                s.actions
+                    .push(crate::state::Action::Other(format!("{FIGURE_OP}{id}")));
+            }
+            Ok(Err(why)) => {
+                m.reading = Waiting(None);
+                s.project.note = why;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(_) => m.reading = Waiting(None),
+        }
+    }
+    s.mannequin.asking.0.is_some() || s.mannequin.reading.0.is_some()
+}
+
 /// One step of the pose's undo (or redo): the pose before, the camera as it is.
 fn step(m: &mut Mannequin, redo: bool) {
     settle(m, false);
@@ -947,7 +1138,10 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     let n = g.count;
     let mut seed = g.seed;
     let base = &s.mannequin.spec;
-    let spec = random_spec(base.figure, base.heads, base.build, &mut seed);
+    let mut spec = random_spec(base.figure, base.heads, base.build, &mut seed);
+    // (the same 3D figure, in the same colours)
+    spec.model = base.model.clone();
+    spec.own_colours = base.own_colours;
     if let Some(g) = s.mannequin.gesture.as_mut() {
         g.seed = seed;
     }

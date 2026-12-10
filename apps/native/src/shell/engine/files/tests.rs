@@ -3737,3 +3737,37 @@ fn text_from_another_apps_file_is_the_apps_own() {
     );
     assert!(spec.rich());
 }
+
+/// A pose guide of a 3D figure: the project keeps the figure, so it opens with it on a
+/// computer that hasn't got it (and the figure isn't taken for the 3D model painted on).
+#[test]
+fn a_figure_guide_takes_its_figure_along() {
+    use crate::shell::engine::mannequin::{self, model};
+    let d = dir("figure");
+    let (mut e, mut s) = engine();
+    let (id, _) = model::add_figure(&model::tests::tiny_vrm()).unwrap();
+    assert!(mannequin::act(
+        &mut e,
+        &mut s,
+        &format!("{}{id}", mannequin::FIGURE_OP)
+    ));
+    assert_eq!(s.mannequin.spec.model, id);
+    assert_eq!(
+        s.mannequin.spec.rig().joints.len(),
+        mannequin::rig::body::COUNT
+    );
+    assert!(mannequin::act(&mut e, &mut s, mannequin::GUIDE_OP));
+    let layer = s.mannequin.guide.unwrap();
+    let px = e.painter.layer_rgba(layer);
+    assert!(px.chunks(4).any(|p| p[3] > 0), "the figure's on the guide");
+    let path = d.join("posed.ppstudio");
+    assert!(save_to(&mut e, &mut s, &path), "{}", s.project.note);
+    // another computer: the figure isn't among its figures
+    model::forget(&id);
+    assert!(model::bytes_of(&id).is_none());
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &path), "{}", s2.project.note);
+    assert!(model::bytes_of(&id).is_some(), "the project brought it");
+    assert!(s2.mannequin.guides.iter().any(|(_, sp)| sp.model == id));
+    assert!(s2.paint3d.source.is_none(), "not a model to paint on");
+}

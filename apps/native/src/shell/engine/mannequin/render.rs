@@ -105,6 +105,23 @@ pub struct Camera {
 }
 
 impl Camera {
+    /// The picture's size it's for.
+    pub fn size(&self) -> (f32, f32) {
+        (self.w, self.h)
+    }
+
+    /// The same camera for a picture `k` times as big (drawn larger, then shrunk).
+    pub fn scaled(&self, k: f32) -> Camera {
+        Camera {
+            scale: self.scale * k,
+            w: self.w * k,
+            h: self.h * k,
+            ox: self.ox * k,
+            oy: self.oy * k,
+            ..*self
+        }
+    }
+
     /// How long one screen pixel is at depth `z`, in the figure's units.
     pub fn units_per_px(&self, z: f32) -> f32 {
         z / self.scale.max(1e-6)
@@ -245,6 +262,11 @@ pub fn camera(rig: &Rig, posed: &[(M3, V3)], view: &View, w: u32, h: u32) -> Cam
             hi[k] = hi[k].max(c[k] + r);
         }
     }
+    camera_around(lo, hi, view, w, h)
+}
+
+/// The camera for `view` round a box (`lo` to `hi`), for a `w`×`h` picture.
+pub fn camera_around(lo: V3, hi: V3, view: &View, w: u32, h: u32) -> Camera {
     let mid = mul(add(lo, hi), 0.5);
     let radius = (dot(sub(hi, lo), sub(hi, lo))).sqrt() / 2.0;
     let half = (12.0 / view.lens.clamp(10.0, 300.0)).atan();
@@ -280,14 +302,22 @@ pub fn camera(rig: &Rig, posed: &[(M3, V3)], view: &View, w: u32, h: u32) -> Cam
 
 /// The camera fitted to the figure as it shows: its outline filling most of the picture,
 /// in the middle, times the view's zoom (fitting on the picture changes no perspective).
-fn fitted(mut cam: Camera, tris: &[Tri], zoom: f32, close: Close) -> Camera {
+fn fitted(cam: Camera, tris: &[Tri], zoom: f32, close: Close) -> Camera {
+    fit_points(cam, tris.iter().flat_map(|t| t.p), zoom, close)
+}
+
+/// The camera fitted to `points` as they show (see [`fitted`]).
+pub fn fit_points(
+    mut cam: Camera,
+    points: impl Iterator<Item = V3>,
+    zoom: f32,
+    close: Close,
+) -> Camera {
     let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for t in tris {
-        for p in t.p {
-            let (x, y, z) = cam.project(p);
-            if z > 0.05 {
-                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
-            }
+    for p in points {
+        let (x, y, z) = cam.project(p);
+        if z > 0.05 {
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
         }
     }
     if x1 <= x0 || y1 <= y0 {

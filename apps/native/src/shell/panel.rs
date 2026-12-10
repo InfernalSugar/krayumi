@@ -5507,6 +5507,50 @@ mod tests {
                 h.s.mannequin.popped = false;
                 h.s.mannequin.close = Default::default();
             }
+            // 3D figures: the Figure tab lists yours; picking one poses it
+            {
+                use crate::shell::engine::mannequin::model;
+                let bytes = std::env::var("KRAYUMI_TEST_VRM")
+                    .ok()
+                    .and_then(|p| std::fs::read(p).ok())
+                    .unwrap_or_else(model::tests::tiny_vrm);
+                let (id, _) = model::add_figure(&bytes).unwrap();
+                h.s.mannequin.figures = None;
+                h.s.mannequin.spec = crate::shell::engine::mannequin::Spec::of(
+                    crate::shell::engine::mannequin::rig::Figure::Woman,
+                );
+                h.s.mannequin.tab = 1;
+                h.s.mannequin.picked = None;
+                for _ in 0..2 {
+                    mm(&mut h);
+                }
+                h.save("mannequin-figures");
+                click(&mut h, "mannequin/model-1");
+                let want = format!("{}{id}", crate::shell::engine::mannequin::FIGURE_OP);
+                assert!(
+                    h.s.actions
+                        .iter()
+                        .any(|a| matches!(a, crate::state::Action::Other(o) if *o == want)),
+                    "picking the figure asks for {want}"
+                );
+                // posed with it: the pose room, the figure's tab with its licence
+                h.s.mannequin.spec.model = id.clone();
+                h.s.mannequin.popped = true;
+                for _ in 0..2 {
+                    mm(&mut h);
+                }
+                h.save("mannequin-figure-room");
+                assert!(h.ui.rect_of("mannequin/forget-figure").is_some());
+                h.s.mannequin.tab = 0;
+                h.s.mannequin.picked = Some(body::L_ELBOW);
+                for _ in 0..2 {
+                    mm(&mut h);
+                }
+                h.save("mannequin-figure-posing");
+                h.s.mannequin.popped = false;
+                h.s.mannequin.spec = Default::default();
+                model::forget(&id);
+            }
             h.s.mannequin.open = false;
         }
         // the 3D view: empty, then a cube with a checked picture on it

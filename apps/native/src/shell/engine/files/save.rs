@@ -1270,6 +1270,31 @@ pub fn project(
     if let Some(r) = &s.paint3d.source {
         p.models.insert(r.file.clone(), r.bytes.to_vec());
     }
+    // the 3D figures the pose guides use (so the project opens with them anywhere)
+    let mut figures: Vec<&str> = s
+        .mannequin
+        .guides
+        .iter()
+        .map(|(_, sp)| sp.model.as_str())
+        .filter(|id| !id.is_empty())
+        .collect();
+    figures.sort_unstable();
+    figures.dedup();
+    for id in figures {
+        if m.models.len() >= ppstudio::MODELS_MAX {
+            break;
+        }
+        let file = format!("{id}.vrm");
+        if let Some(bytes) = crate::shell::engine::mannequin::model::bytes_of(id)
+            && bytes.len() <= ppstudio::MODEL_MAX
+        {
+            m.models.push(ppstudio::ModelFile {
+                name: "Pose figure".into(),
+                file: file.clone(),
+            });
+            p.models.insert(file, bytes);
+        }
+    }
 
     // ---- the palettes (the native app's default one alone, unchanged, isn't written) ----
     let mut all = s.palettes.clone();

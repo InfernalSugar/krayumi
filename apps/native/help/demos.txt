@@ -1097,6 +1097,18 @@ act Mannequin: guide
 wait 1400
 end
 
+demo mannequin-figures
+canvas 300 260
+say Add your VRoid character on the Figure tab
+act Mannequin: guide
+wait 900
+say It takes every pose the mannequin does
+act Mannequin: joint 6 0 0 110
+act Mannequin: joint 7 60 0 0
+act Mannequin: guide
+wait 1400
+end
+
 demo mannequin-chibi
 canvas 300 260
 say A chibi: 2.5 heads tall, with a big head
