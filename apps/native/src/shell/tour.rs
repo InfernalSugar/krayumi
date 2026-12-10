@@ -157,6 +157,8 @@ pub enum Wait {
     DrillRound,
     /// a warm-up played to its end
     WarmedUp,
+    /// a stroke drawn and checked good in Coach mode
+    Coached,
     /// a lesson opened in Drills and lessons
     LessonRead,
     /// proportions measured from marks
@@ -1276,6 +1278,13 @@ fn practice_files() -> Vec<Step> {
             Wait::WarmedUp,
             "start.warmup",
             "Warm up on the start page, or Help › Drills and lessons… › Start the warm-up.",
+        ),
+        task(
+            "Coach mode",
+            "Coach yourself through a picture and draw one stroke the coach calls good.",
+            Wait::Coached,
+            "start.coach",
+            "Help › Coach me through a drawing… › Start beside a layer with a drawing, then draw the coral line.",
         ),
         task(
             "A lesson",
@@ -2635,6 +2644,7 @@ struct Snap {
     check_runs: u32,
     drill_rounds: u32,
     warmups: u32,
+    coached: u32,
     lessons_read: u32,
     prop_runs: u32,
     past_changes: u32,
@@ -2681,6 +2691,7 @@ impl Snap {
             check_runs: s.check.runs,
             drill_rounds: s.drills.rounds_done,
             warmups: s.drills.warmups_done,
+            coached: s.guided.passed,
             lessons_read: s.drills.lessons_read,
             prop_runs: s.check.prop_runs,
             past_changes: s.tooling.past_changes,
@@ -2814,6 +2825,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Checked => s.check.runs > was.check_runs,
         Wait::DrillRound => s.drills.rounds_done > was.drill_rounds,
         Wait::WarmedUp => s.drills.warmups_done > was.warmups,
+        Wait::Coached => s.guided.passed > was.coached,
         Wait::LessonRead => s.drills.lessons_read > was.lessons_read,
         Wait::Proportions => s.check.prop_runs > was.prop_runs,
         Wait::PastChanged => s.tooling.past_changes > was.past_changes,

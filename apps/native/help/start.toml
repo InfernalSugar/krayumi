@@ -607,6 +607,60 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.coach"
+title = "Coach mode"
+area = "start"
+summary = "Guided drawing: the app takes a picture (a reference, a guide or a rough of your own), turns its lines into strokes in the order an artist draws them, and coaches you through them one at a time, checking each stroke as you draw it."
+where = [
+  "help:Coach me through a drawing…",
+  "window:Coach me",
+  "window:Coach",
+]
+about = [
+  "The lines are drawn in passes: the gesture (one loose line for the flow of the whole thing), big shapes, contours, details, then clean-up. Inside a pass, large before small and top before bottom.",
+  "The picture fades out and a new layer, Coached drawing, takes your strokes. The next stroke shows as a coral ghost, with a dot where it starts and an arrow for its way.",
+  "Each stroke is checked as you lift the pen: how far your line strays from the ghost, how much of it you covered, and which way you went. A good one moves you on; a long line can be drawn in several strokes. Off the line: Retry (your strokes for it undone), Accept anyway, or Skip.",
+  "Ink this stroke and Ink this pass draw the ghost for you through the brush you have, its pressure following the line's width: real strokes you can undo or erase.",
+  "The end shows how many you drew yourself, inked and skipped, and your average. Finish shows the picture again; your drawing stays on its own layer.",
+]
+how = [
+  "Help › Coach me through a drawing….",
+  "Choose what the ghost shows and the order, then Start beside the layer with the picture.",
+  "Draw the coral line; the next one comes when it's right.",
+  "At the end, Finish.",
+]
+uses = [
+  "Learning how a picture is built up, from the flow to the details.",
+  "Cleaning up a rough of your own: coach yourself through it on a fresh layer.",
+  "Copying a reference stroke by stroke without tracing it.",
+]
+notes = [
+  "The ghost can show one stroke, the whole pass or the whole guide.",
+  "Ink first leaves the gesture out and goes straight to the lines.",
+  "A picture on paper (an opaque layer) is read as dark lines; a drawing on a clear layer as its strokes.",
+]
+tips = [
+  "Draw the gesture fast: it's about the flow, not the outline.",
+  "Turn the start dot and arrow off once you know where strokes begin.",
+]
+practice = "Coach yourself through a picture and get one stroke checked as good."
+demo = "coach-mode"
+related = [
+  "start.drills",
+  "layers.convert-to-lines",
+]
+keywords = [
+  "coach",
+  "guided",
+  "guided drawing",
+  "stroke order",
+  "ghost",
+  "trace",
+  "copy",
+  "clean up",
+]
+
+[[feature]]
 id = "start.practice"
 title = "Practice"
 area = "start"

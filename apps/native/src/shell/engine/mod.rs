@@ -44,6 +44,7 @@ pub mod greyscale;
 #[cfg(test)]
 mod greyscale_tests;
 pub mod guide_sets;
+pub mod guided;
 pub mod hose;
 pub mod impasto;
 pub mod import;
@@ -1304,6 +1305,11 @@ impl Engine {
             return drills::act(self, s, n);
         }
         if let Action::Other(n) = a
+            && (n == guided::OPEN || n.starts_with("Guided: "))
+        {
+            return guided::act(self, s, n);
+        }
+        if let Action::Other(n) = a
             && (n == panels::OPEN || n.starts_with("Panels: "))
         {
             return panels::act(self, s, n);
@@ -1445,6 +1451,8 @@ impl Engine {
         panels::prune(self, s);
         // a drill asked for in this tab, a timed round's end
         drills::tick(self, s);
+        // Coach mode: your strokes for the guide under way checked
+        guided::tick(self, s);
         // a brush's own steady-lines preset comes back with it
         crate::shell::engine::brushes::steady::follow(s);
         // roughs no longer inked over (undone) forgotten
