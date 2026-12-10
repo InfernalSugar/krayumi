@@ -115,6 +115,8 @@ pub enum Wait {
     BothSides,
     /// an angle turned with a ring, and a guide placed
     Ringed,
+    /// a hand, foot or the hips dragged, and a guide placed
+    Reached,
     /// a chibi (under 4 heads tall) placed as a guide and drawn over
     Chibi,
     /// pixel art on, and something drawn with it
@@ -1305,6 +1307,13 @@ fn practice_drawing() -> Vec<Step> {
             Wait::Ringed,
             "guides.pose-rings",
             "Click the white dot at the top of the head: the head's rings appear round it.",
+        ),
+        task(
+            "Crouch",
+            "In Pose mannequin, turn on Move hands & feet and drag the hips down to crouch. Place as guide and draw a crouching figure over it on a new layer.",
+            Wait::Reached,
+            "guides.pose-reach",
+            "Move hands & feet is at the bottom left of the mannequin's picture; then drag the dot at the hips.",
         ),
         task(
             "A chibi",
@@ -2615,6 +2624,11 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         }
         Wait::Ringed => {
             s.mannequin.ringed > 0
+                && !s.mannequin.guides.is_empty()
+                && s.tooling.history_done > was.drawn + 1
+        }
+        Wait::Reached => {
+            s.mannequin.reached > 0
                 && !s.mannequin.guides.is_empty()
                 && s.tooling.history_done > was.drawn + 1
         }

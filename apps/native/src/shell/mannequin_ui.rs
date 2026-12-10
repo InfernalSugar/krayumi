@@ -17,7 +17,6 @@ use krayumi_ui::text::Style;
 use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
-use crate::shell::engine::mannequin::RingDrag;
 use crate::shell::engine::mannequin::render::LENSES;
 use crate::shell::engine::mannequin::render::{Camera, Close};
 use crate::shell::engine::mannequin::rig::{self, Figure, V3};
@@ -26,6 +25,7 @@ use crate::shell::engine::mannequin::{
     MIRROR_OP, REDO_OP, REFERENCE_OP, RESET_JOINT_OP, SAVE_OP, Shown, Spec, UNDO_OP,
     copy_side_name, mine, random_spec,
 };
+use crate::shell::engine::mannequin::{IkDrag, PIN_OP, RingDrag};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
@@ -78,11 +78,11 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     // the picture, drawn again when the figure, its size or the closer look changed (rougher
     // while a drag is under way, sharp again after)
     let m = &mut s.mannequin;
-    let fast = m.drag.is_some() || m.panning.is_some() || m.ring.is_some();
+    let fast = m.drag.is_some() || m.panning.is_some() || m.ring.is_some() || m.ik_drag.is_some();
     let stale = !matches!(&m.shown, Some(sh) if sh.spec == m.spec && (sh.w, sh.h) == (vw, vh)
         && sh.close == m.close && sh.fast == fast);
     if stale {
-        let d = m.spec.draw_close(vw, vh, m.close, fast);
+        let d = m.spec.draw_close(vw, vh, m.close, fast, m.held);
         m.shown = Some(Shown {
             spec: m.spec.clone(),
             w: vw,
@@ -125,6 +125,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let can_undo = !m.past.is_empty() || m.settled.as_ref().is_some_and(|w| !w.same_pose(&m.spec));
     let can_redo = !m.undone.is_empty();
     let body = !m.spec.figure.is_hand();
+    let ik_on = m.ik && body;
+    let pins = m.spec.pins.clone();
+    let mut toggle_ik = false;
     let (mut toggle_pop, mut zoom_by, mut fit, mut onto_joint) = (false, None, false, false);
     f.overlay(|f| {
         let t = f.theme();
@@ -189,14 +192,33 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     continue;
                 }
                 let p = rig.joints[j].parent;
+                // (moving hands and feet: the hands, feet and hips are what to grab; the
+                // root has no handle otherwise)
+                let grab = ik_on && reaches(&rig, j);
+                if p.is_none() && !grab {
+                    continue;
+                }
                 let lit = p.is_some() && p == picked;
-                let r = if lit { 7.0 } else { 5.0 };
+                let r = if lit || grab { 7.0 } else { 5.0 };
                 let c = if lit { t.coral } else { [1.0, 1.0, 1.0, 1.0] };
+                let edge = if grab { t.coral } else { alpha(t.ink, 0.7) };
                 f.put(
                     Quad::rect(view.x + x - r, view.y + y - r, r * 2.0, r * 2.0, c)
                         .radius(r)
-                        .border(1.5, alpha(t.ink, 0.7)),
+                        .border(if grab { 2.5 } else { 1.5 }, edge),
                 );
+            }
+            // pinned hands and feet: a pin on them
+            for pin in &pins {
+                if let Some(&(_, x, y)) = d.joints.iter().find(|(j, ..)| *j == pin.end) {
+                    let (x, y) = (view.x + x, view.y + y);
+                    f.put(Quad::rect(x - 1.5, y - 20.0, 3.0, 14.0, t.ink));
+                    f.put(
+                        Quad::rect(x - 6.0, y - 26.0, 12.0, 12.0, t.coral)
+                            .radius(6.0)
+                            .border(1.5, t.ink),
+                    );
+                }
             }
         }
         // the picked joint's rings: bend, twist and side (behind the joint fainter)
@@ -289,10 +311,23 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     onto_joint = true;
                 }
             }
+            // moving hands and feet, on or off (a body's)
+            let mut zx = view.x + 12.0;
+            if body {
+                let text = "Move hands & feet";
+                let bw = kit::pill_width(f, text) - 8.0;
+                let r = Rect::new(view.x + 8.0, y, bw, ch);
+                f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.card, 0.92)).radius(r.h / 2.0));
+                let kind = if ik_on { Kind::Primary } else { Kind::Ghost };
+                if kit::pill(f, "mannequin/ik", r, text, kind, true) {
+                    toggle_ik = true;
+                }
+                zx = r.right() + 10.0;
+            }
             if (closer.zoom - 1.0).abs() > 0.01 {
                 let z = format!("{}%", (closer.zoom * 100.0).round());
                 let l = f.lay_out(&z, &Style::body(12.0, kit::subtle()).weight(600), None);
-                f.put_text(&l, view.x + 12.0, y + (ch - l.height) / 2.0);
+                f.put_text(&l, zx, y + (ch - l.height) / 2.0);
             }
         }
         let mut y = side.y;
@@ -432,7 +467,44 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             .then(|| ring_hit(&ring_geo, p.x - view.x, p.y - view.y))
             .flatten()
             .filter(|h| h.2 < handle_near);
-        if let (Some((k, at, _)), Some(pk)) = (ring_press, picked) {
+        // moving hands and feet: a wrist, ankle or the hips grabbed
+        let ik_press =
+            (ik_on && p.pressed && view.contains(p.x, p.y) && !over_tools(f) && !held.shift)
+                .then(|| {
+                    let (lx, ly) = (p.x - view.x, p.y - view.y);
+                    d.joints
+                        .iter()
+                        .filter(|(j, ..)| reaches(&rig, *j))
+                        .map(|&(j, x, y)| (j, (x - lx).hypot(y - ly)))
+                        .filter(|(_, dist)| *dist <= NEAR)
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                        .map(|(j, _)| j)
+                })
+                .flatten();
+        if let Some(end) = ik_press {
+            let posed = rig.pose(&spec.pose);
+            let cam = d.camera;
+            let (_, _, depth) = cam.project(posed[end].1);
+            let grabbed = cam.unproject(p.x - view.x, p.y - view.y, depth);
+            m.ik_drag = Some(IkDrag {
+                end,
+                depth,
+                grabbed,
+                planted: if end == rig::body::PELVIS {
+                    spec.planted()
+                } else {
+                    Vec::new()
+                },
+            });
+            m.held = Some(cam);
+            picked = if end == rig::body::PELVIS {
+                None
+            } else {
+                crate::shell::engine::mannequin::ik::chain(end).map(|c| c.1)
+            };
+            tab = 0;
+        } else if let (Some((k, at, _)), Some(pk)) = (ring_press, picked) {
+            m.held = Some(d.camera);
             m.ring = Some(RingDrag {
                 joint: pk,
                 k,
@@ -462,6 +534,28 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 m.panning = Some((p.x, p.y));
             } else {
                 m.drag = Some((near, p.x, p.y));
+                m.held = Some(d.camera);
+            }
+        }
+        if let Some(ikd) = m.ik_drag.clone() {
+            if p.down {
+                let cam = d.camera;
+                let w = cam.unproject(p.x - view.x, p.y - view.y, ikd.depth);
+                if ikd.end == rig::body::PELVIS {
+                    // the hips: the body moves, what's planted stays
+                    let by = rig::sub(w, ikd.grabbed);
+                    spec = spec.body_moved(&ikd.planted, by);
+                } else {
+                    crate::shell::engine::mannequin::ik::reach(&rig, &mut spec.pose, ikd.end, w);
+                }
+            } else {
+                m.ik_drag = None;
+                m.held = None;
+                m.reached += 1;
+                again = true;
+                if popped && m.close.zoom >= 2.0 {
+                    m.close_posed += 1;
+                }
             }
         }
         if let Some(mut rd) = m.ring {
@@ -491,6 +585,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 m.ring = Some(rd);
             } else {
                 m.ring = None;
+                m.held = None;
                 again = true;
                 if rd.turned.abs() > 0.5 {
                     m.ringed += 1;
@@ -528,6 +623,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 }
                 m.drag = Some((pulled, p.x, p.y));
             } else {
+                m.held = None;
                 if pulled.is_some() && popped && m.close.zoom >= 2.0 {
                     m.close_posed += 1;
                 }
@@ -562,12 +658,18 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         m.drag = None;
         m.panning = None;
         m.ring = None;
+        m.ik_drag = None;
+        m.held = None;
     }
     if again {
         // (sharp again after a drag)
         f.again_at(std::time::Instant::now());
     }
-    let spec = spec.fixed();
+    // (pinned hands and feet stay put as the rest moves)
+    let spec = spec.fixed().keep_pins(&m.spec);
+    if toggle_ik {
+        m.ik = !m.ik;
+    }
     if spec != m.spec {
         m.spec = spec;
     }
@@ -584,7 +686,15 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         s.mannequin.drag = None;
         s.mannequin.panning = None;
         s.mannequin.ring = None;
+        s.mannequin.ik_drag = None;
+        s.mannequin.held = None;
     }
+}
+
+/// Whether joint `j`'s handle moves a hand, foot or the hips when moving hands and feet.
+fn reaches(rig: &rig::Rig, j: usize) -> bool {
+    rig.joints.len() == rig::body::COUNT
+        && (j == rig::body::PELVIS || crate::shell::engine::mannequin::ik::chain(j).is_some())
 }
 
 /// The rings' colours: bend, twist, side.
@@ -740,6 +850,7 @@ fn over_tools(f: &Frame) -> bool {
         "mannequin/undo",
         "mannequin/redo",
         "mannequin/mirror",
+        "mannequin/ik",
     ]
     .iter()
     .filter_map(|id| f.rect_of(id))
@@ -950,6 +1061,21 @@ fn pose_tab(
                 && small(f, "mannequin/copy-side", name)
             {
                 acts.push(format!("{COPY_SIDE_OP}{p}"));
+            }
+            // its hand or foot pinned where it is, or let go
+            if let Some(end) =
+                crate::shell::engine::mannequin::ik::end_of(p).filter(|_| !spec.figure.is_hand())
+            {
+                let foot = crate::shell::engine::mannequin::ik::is_foot(end);
+                let name = match (spec.pinned_at(end).is_some(), foot) {
+                    (false, false) => "Pin hand",
+                    (true, false) => "Unpin hand",
+                    (false, true) => "Pin foot",
+                    (true, true) => "Unpin foot",
+                };
+                if small(f, "mannequin/pin", name) {
+                    acts.push(format!("{PIN_OP}{end}"));
+                }
             }
             if small(f, "mannequin/reset-joint", "Reset") {
                 acts.push(format!("{RESET_JOINT_OP}{p}"));

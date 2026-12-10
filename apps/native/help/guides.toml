@@ -553,3 +553,59 @@ keywords = [
   "angle",
   "mannequin",
 ]
+
+[[feature]]
+id = "guides.pose-reach"
+title = "Move hands and feet, pin them, crouch"
+area = "guides"
+summary = "Turn on Move hands & feet on the pose mannequin and drag a hand or a foot: the whole arm or leg follows. Drag the hips to crouch or lean with the feet planted, and pin a hand or foot so it stays put while the rest moves."
+where = [
+  "canvas:Pose mannequin…",
+  "window:Pose mannequin",
+]
+about = [
+  "Posing an arm one joint at a time is slow: you turn the shoulder, then the elbow, then the shoulder again. With Move hands & feet on, drag the wrist and the shoulder and elbow work out how to reach it, the elbow bending the way it already bent. Feet work the same: drag an ankle and the hip and knee follow.",
+  "The hand or foot keeps its angle in the world as the limb moves (as far as the wrist or ankle can bend), so a foot stays flat on the floor as the knee comes up.",
+  "Drag the hips (the dot at the bottom of the body) to move the body: down to crouch or kneel, forward or back to lean. The feet stay planted and the knees bend to fit.",
+  "Pin a hand or a foot and it stays where it is while you turn the body: a hand on a table, a foot on a step. A pinned limb you move yourself takes its pin along. Pins are kept with the pose and with the guide layer.",
+  "While a drag is under way the camera holds still, so the figure doesn't slide from under the pointer; it fits the picture again when you let go.",
+]
+how = [
+  "Right-click the canvas › More › Pose mannequin….",
+  "Click Move hands & feet at the bottom left of the picture: the wrists, ankles and hips get red rings.",
+  "Drag a wrist or an ankle where you want it.",
+  "Drag the hips down to crouch.",
+  "Click a joint on an arm or leg, then Pin hand (or Pin foot) in the Pose tab; a red pin marks it. Click Unpin to let it go.",
+]
+uses = [
+  "Hands reaching for something: a cup, a sword's hilt, another character's shoulder.",
+  "Crouching, kneeling and sitting poses with the feet where they should be.",
+  "A hand on a hip or a table that stays while you turn the body.",
+]
+notes = [
+  "A point out of reach gets the arm or leg stretched towards it as far as it goes.",
+  "Turn Move hands & feet off to drag the joints one at a time again.",
+  "The hand figure has no arms or legs, so it has no Move hands & feet.",
+]
+tips = [
+  "Pin both hands on something, then drag the hips: the arms bend to keep hold.",
+  "For a sitting pose, drag the hips down and back, then the feet forward.",
+]
+demo = "mannequin-reach"
+practice = "Crouch."
+related = [
+  "guides.mannequin",
+  "guides.pose-rings",
+]
+keywords = [
+  "ik",
+  "inverse kinematics",
+  "reach",
+  "pin",
+  "crouch",
+  "squat",
+  "kneel",
+  "hands",
+  "feet",
+  "mannequin",
+]
