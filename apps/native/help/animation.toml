@@ -1334,6 +1334,7 @@ notes = [
   "XDTS carries the timing only: drawings' pictures stay in the project.",
   "In XDTS files a layer's drawings are numbered in the order they were made (on the timeline they're numbered as they first show), so importing the same sheet again gives the same timing (a number the layer hasn't got makes a new empty drawing each time). A name like 12a counts as 12.",
   "Two tracks of the same name: only the first sets its layer's timing.",
+  "A drawing the sheet doesn't use leaves the layer's timing and so loses its number; the drawings after it count one lower. Import a sheet onto the timing it was made from (Ctrl+Z puts the old timing back).",
   "Importing changes only the layers whose names match a track; the rest keep their timing.",
   "The PDF's pages are drawn as pictures at 150 dots an inch: they print sharp but the text can't be selected.",
 ]
