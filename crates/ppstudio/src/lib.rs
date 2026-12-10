@@ -708,6 +708,35 @@ pub struct AudioClip {
     pub gain: f32,
     #[serde(default)]
     pub muted: bool,
+    /// heard alone: while any clip of the scene is soloed, only soloed ones are heard
+    /// (S23-T16)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub solo: bool,
+    /// faded in over its first frames (0: none)
+    #[serde(default, rename = "fadeIn", skip_serializing_if = "is_zero_u32")]
+    pub fade_in: u32,
+    /// faded out over its last frames (0: none)
+    #[serde(default, rename = "fadeOut", skip_serializing_if = "is_zero_u32")]
+    pub fade_out: u32,
+    /// volume keys: [frame in the clip, gain], in order (straight lines between)
+    #[serde(default, rename = "volumeKeys", skip_serializing_if = "Vec::is_empty")]
+    pub volume_keys: Vec<(i64, f32)>,
+}
+
+impl Default for AudioClip {
+    fn default() -> Self {
+        AudioClip {
+            name: String::new(),
+            file: String::new(),
+            start: 0,
+            gain: 1.0,
+            muted: false,
+            solo: false,
+            fade_in: 0,
+            fade_out: 0,
+            volume_keys: Vec::new(),
+        }
+    }
 }
 
 fn one_f() -> f32 {
@@ -2549,6 +2578,7 @@ mod tests {
             start: -3,
             gain: 0.8,
             muted: false,
+            ..Default::default()
         });
         p.manifest.timeline.scenes[0].markers.push(Marker {
             frame: 2,

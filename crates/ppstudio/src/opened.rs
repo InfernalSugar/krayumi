@@ -579,6 +579,7 @@ mod tests {
                 start: 0,
                 gain: 1.0,
                 muted: false,
+                ..Default::default()
             }],
             markers: vec![],
         }];

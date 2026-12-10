@@ -17,6 +17,7 @@
 //!   `KRAYUMI_SOUND_DEVICE` picks a device (cpal's id, e.g. `alsa:null`); in a check only
 //!   `alsa:null` (ALSA's own silent device) is taken.
 
+pub mod mixer;
 #[cfg(test)]
 mod tests;
 
@@ -98,17 +99,113 @@ pub struct SoundClip {
     pub peaks: Arc<Vec<f32>>,
     /// couldn't be decoded: why
     pub failed: Option<String>,
+    /// solo, fades and volume keys (S23-T16)
+    pub mix: ClipMix,
+}
+
+/// A clip's mixing (S23-T16): heard alone, faded in and out, and volume keys along it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ClipMix {
+    pub solo: bool,
+    /// frames faded in at its start (0: none)
+    pub fade_in: u32,
+    /// frames faded out at its end
+    pub fade_out: u32,
+    /// (frame in the clip, gain 0–4), in order of frame
+    pub keys: Vec<(i64, f32)>,
+}
+
+impl ClipMix {
+    pub fn from_file(c: &ppstudio::AudioClip) -> ClipMix {
+        let mut keys: Vec<(i64, f32)> = c
+            .volume_keys
+            .iter()
+            .filter(|k| k.1.is_finite())
+            .map(|k| (k.0, k.1.clamp(0.0, MAX_GAIN)))
+            .collect();
+        keys.sort_by_key(|k| k.0);
+        keys.dedup_by_key(|k| k.0);
+        ClipMix {
+            solo: c.solo,
+            fade_in: c.fade_in.min(MAX_FADE),
+            fade_out: c.fade_out.min(MAX_FADE),
+            keys,
+        }
+    }
+
+    /// Its envelope in samples, at `fps`.
+    pub fn envelope(&self, fps: u32) -> krayumi_sound::Envelope {
+        krayumi_sound::Envelope {
+            fade_in: frame_sample(self.fade_in as i64, fps).max(0) as u32,
+            fade_out: frame_sample(self.fade_out as i64, fps).max(0) as u32,
+            keys: self
+                .keys
+                .iter()
+                .map(|k| (frame_sample(k.0, fps), k.1))
+                .collect(),
+        }
+    }
+
+    /// The gain the keys give on frame `f` of the clip (1 with none).
+    pub fn key_gain(&self, f: f64) -> f32 {
+        krayumi_sound::Envelope {
+            keys: self.keys.clone(),
+            ..Default::default()
+        }
+        .key_gain(f)
+    }
+
+    /// The gain fades and keys give on frame `f` of a clip `len` frames long.
+    pub fn gain_at(&self, f: f64, len: u32) -> f32 {
+        krayumi_sound::Envelope {
+            fade_in: self.fade_in,
+            fade_out: self.fade_out,
+            keys: self.keys.clone(),
+        }
+        .at(f, len as usize)
+    }
+}
+
+/// The loudest a clip or key may be (×4, +12 dB).
+pub const MAX_GAIN: f32 = 4.0;
+/// The longest fade (frames).
+pub const MAX_FADE: u32 = 10_000;
+
+/// Whether a clip is heard: not muted, louder than nothing, and soloed if any clip is.
+pub fn heard(c: &SoundClip, any_solo: bool) -> bool {
+    !c.muted && c.gain > 0.0 && (!any_solo || c.mix.solo)
+}
+
+/// Whether any of the clips is soloed.
+pub fn any_solo(clips: &[SoundClip]) -> bool {
+    clips.iter().any(|c| c.mix.solo && !c.muted)
 }
 
 impl SoundClip {
+    /// As the file keeps it.
+    pub fn to_file(&self) -> ppstudio::AudioClip {
+        ppstudio::AudioClip {
+            name: self.name.clone(),
+            file: self.file.clone(),
+            start: self.start,
+            gain: self.gain,
+            muted: self.muted,
+            solo: self.mix.solo,
+            fade_in: self.mix.fade_in,
+            fade_out: self.mix.fade_out,
+            volume_keys: self.mix.keys.clone(),
+        }
+    }
+
     /// What the file keeps of it (and what a change to is an unsaved change).
-    pub fn key(&self) -> (String, String, i64, u32, bool) {
+    pub fn key(&self) -> (String, String, i64, u32, bool, String) {
         (
             self.name.clone(),
             self.file.clone(),
             self.start,
             self.gain.to_bits(),
             self.muted,
+            format!("{:?}", self.mix),
         )
     }
 }
@@ -137,6 +234,7 @@ impl SoundUi {
                 frames: 22,
                 peaks: Arc::default(),
                 failed: None,
+                mix: ClipMix::default(),
             }],
             cut_start: 0,
             from_file: false,
@@ -145,16 +243,7 @@ impl SoundUi {
 
     /// The clips as the file keeps them.
     pub fn file_clips(&self) -> Vec<ppstudio::AudioClip> {
-        self.clips
-            .iter()
-            .map(|c| ppstudio::AudioClip {
-                name: c.name.clone(),
-                file: c.file.clone(),
-                start: c.start,
-                gain: c.gain,
-                muted: c.muted,
-            })
-            .collect()
+        self.clips.iter().map(SoundClip::to_file).collect()
     }
 }
 
@@ -193,13 +282,16 @@ impl Slot {
 
 /// A part of an export's sound: its clips (decoded or being decoded, where they start,
 /// their gain), the scene frame it starts from, how many frames.
-pub type ExportPart = (Vec<(Arc<Slot>, i64, f32)>, i64, u32);
+pub type ExportPart = (Vec<ExportClip>, i64, u32);
+
+/// A clip an export mixes: its file, where it starts, its gain, its fades and keys.
+pub type ExportClip = (Arc<Slot>, i64, f32, Arc<krayumi_sound::Envelope>);
 
 /// What the export takes to mix the sound: the clips (their files being decoded or decoded),
 /// from which scene frame, for how many frames, at what rate.
 #[derive(Clone)]
 pub struct ExportSound {
-    pub clips: Vec<(Arc<Slot>, i64, f32)>,
+    pub clips: Vec<ExportClip>,
     pub from: i64,
     pub frames: u32,
     pub fps: u32,
@@ -212,15 +304,16 @@ impl ExportSound {
     /// Writes the mix to a WAV file in the temporary folder (on the export's thread: it waits
     /// for files still being decoded). None when nothing is heard.
     pub fn write_wav(&self) -> Result<Option<PathBuf>, String> {
-        let decoded = |clips: &[(Arc<Slot>, i64, f32)]| -> Vec<mix::Clip> {
+        let decoded = |clips: &[ExportClip]| -> Vec<mix::Clip> {
             clips
                 .iter()
-                .filter_map(|(slot, start, gain)| {
+                .filter_map(|(slot, start, gain, env)| {
                     slot.wait().ok().map(|pcm| mix::Clip {
                         pcm,
                         start: *start,
                         gain: *gain,
                         muted: false,
+                        env: env.clone(),
                     })
                 })
                 .collect()
@@ -260,7 +353,7 @@ impl ExportSound {
 #[derive(Debug, Clone, PartialEq)]
 enum Sent {
     Nothing,
-    Play(Clock, Vec<(String, i64, u32)>),
+    Play(Clock, PlayKey),
     Snippet,
 }
 
@@ -356,6 +449,11 @@ impl Sounds {
     /// The decoded file, if it is.
     pub fn slot(&self, file: &str) -> Option<&Arc<Slot>> {
         self.cache.get(file)
+    }
+
+    /// The loudest sample played since the last call (the mixer's meter).
+    pub fn take_peak(&mut self) -> f32 {
+        self.player.as_ref().map_or(0.0, |p| p.take_peak())
     }
 
     fn player(&mut self) -> &mut Player {
@@ -608,6 +706,7 @@ pub fn add_sound(e: &mut Engine, s: &mut State, name: &str, bytes: Vec<u8>) -> b
         frames: 0,
         peaks: Arc::default(),
         failed: None,
+        mix: ClipMix::default(),
     });
     decode_files(e, s, vec![key]);
     true
@@ -641,18 +740,29 @@ pub fn apply(e: &mut Engine, _s: &mut State, a: &Action) {
 }
 
 /// The clips the mixer plays now: not muted, decoded.
-fn voices(e: &Engine, s: &State) -> (Vec<Voice>, Vec<(String, i64, u32)>) {
+/// What a play's sound is made of (a change starts it again): each clip's file, start, gain
+/// and mix.
+type PlayKey = Vec<(String, i64, u32, String)>;
+
+fn voices(e: &Engine, s: &State) -> (Vec<Voice>, PlayKey) {
     let fps = s.fps.max(1);
     let mut v = Vec::new();
     let mut key = Vec::new();
-    for c in s.sound.clips.iter().filter(|c| !c.muted && c.gain > 0.0) {
+    let solo = any_solo(&s.sound.clips);
+    for c in s.sound.clips.iter().filter(|c| heard(c, solo)) {
         if let Some(Ok(pcm)) = e.sound.cache.get(&c.file).and_then(|sl| sl.try_get()) {
             v.push(Voice {
                 pcm,
                 start: frame_sample(c.start, fps),
                 gain: c.gain,
+                env: Arc::new(c.mix.envelope(fps)),
             });
-            key.push((c.file.clone(), c.start, c.gain.to_bits()));
+            key.push((
+                c.file.clone(),
+                c.start,
+                c.gain.to_bits(),
+                format!("{:?}", c.mix),
+            ));
         }
     }
     (v, key)
@@ -907,7 +1017,7 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
 }
 
 /// The clips of a scene an export mixes (the open scene's as the timeline has them).
-fn export_clips(e: &Engine, s: &State, si: usize) -> Vec<(Arc<Slot>, i64, f32)> {
+fn export_clips(e: &Engine, s: &State, si: usize) -> Vec<ExportClip> {
     let clips = if si == s.cuts.scene {
         &s.sound.clips
     } else {
@@ -916,10 +1026,19 @@ fn export_clips(e: &Engine, s: &State, si: usize) -> Vec<(Arc<Slot>, i64, f32)> 
             None => return Vec::new(),
         }
     };
+    let solo = any_solo(clips);
+    let fps = s.fps.max(1);
     clips
         .iter()
-        .filter(|c| !c.muted && c.gain > 0.0)
-        .filter_map(|c| Some((e.sound.cache.get(&c.file)?.clone(), c.start, c.gain)))
+        .filter(|c| heard(c, solo))
+        .filter_map(|c| {
+            Some((
+                e.sound.cache.get(&c.file)?.clone(),
+                c.start,
+                c.gain,
+                Arc::new(c.mix.envelope(fps)),
+            ))
+        })
         .collect()
 }
 

@@ -1062,6 +1062,13 @@ fn practice_timing() -> Vec<Step> {
             "Import some music, then press the metronome icon on its row of the timeline.",
         ),
         task(
+            "Mix the sound",
+            "Open the Sound mixer and change a sound's level, fade or keys.",
+            Wait::Did(&["act:Sound mix: *"]),
+            "sound.mixer",
+            "Click the faders icon on a sound's row of the timeline, then drag its level or a fade.",
+        ),
+        task(
             "Cuts",
             "Open a cut's settings.",
             Wait::Did(&["open:dialog/cut"]),

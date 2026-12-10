@@ -504,6 +504,8 @@ pub struct State {
     pub storyboard: crate::shell::engine::board::BoardUi,
     /// the Batch export window (S23-T11)
     pub batch: crate::shell::engine::batch::BatchUi,
+    /// the Sound mixer card (S23-T16)
+    pub sound_mixer: Option<crate::shell::engine::sound::mixer::MixerUi>,
     /// the Re-time card (S23-T14)
     pub retime: Option<crate::shell::engine::frames::retime::RetimeUi>,
     /// the Timesheets window (S23-T09)
@@ -920,6 +922,7 @@ impl State {
             storyboard: Default::default(),
             batch: Default::default(),
             retime: None,
+            sound_mixer: None,
             timesheet: Default::default(),
             scan_lines: None,
             scans_converted: 0,

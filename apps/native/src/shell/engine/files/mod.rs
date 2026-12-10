@@ -290,7 +290,7 @@ struct Snapshot {
     notes: Vec<Note>,
     cut: String,
     /// the sound's clips (moved, muted)
-    sound: Vec<(String, String, i64, u32, bool)>,
+    sound: Vec<(String, String, i64, u32, bool, String)>,
     /// the scenes and cuts (their edits: going to another cut isn't one)
     cuts: u64,
 }

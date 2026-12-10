@@ -292,6 +292,7 @@ pub fn build(spec: &Spec, base: &Path, out: &Path) -> Result<serde_json::Value, 
                 start: a.start,
                 gain: a.gain,
                 muted: a.muted,
+                ..Default::default()
             });
         }
         scenes.push(Scene {

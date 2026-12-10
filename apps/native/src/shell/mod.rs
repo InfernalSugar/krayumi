@@ -93,6 +93,7 @@ pub mod shape_ui;
 pub mod shift_ui;
 pub mod shortcuts;
 pub mod sketch_ui;
+pub mod sound_mixer_ui;
 pub mod splash;
 pub mod spotlight;
 pub mod strips;
@@ -329,6 +330,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     board_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
     batch_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
     retime_ui::build(f, r.canvas, s);
+    sound_mixer_ui::build(f, r.canvas, s);
     timesheet_ui::build(f, r.canvas, s);
     panels_ui::build(f, r.canvas, s);
     scan_ui::build(f, r.canvas, s);
@@ -409,9 +411,9 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
-        | "transitions" | "cut-settings" | "timesheets" | "storyboard" | "batch-export"
-        | "greyscale" | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse"
-        | "breakdown" | "bend" | "parents" => {
+        | "sound-mixer" | "transitions" | "cut-settings" | "timesheets" | "storyboard"
+        | "batch-export" | "greyscale" | "project-greyscale" | "normal-map" | "pose-sliders"
+        | "reuse" | "breakdown" | "bend" | "parents" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -650,6 +652,26 @@ pub fn screen_state(name: &str) -> Option<State> {
         "timesheets" => {
             s.workspace = crate::state::Workspace::Animate;
             s.timesheet.open = true;
+        }
+        // the Sound mixer: music ducked under the demo's line, faded out (S23-T16)
+        "sound-mixer" => {
+            use crate::shell::engine::sound::mixer;
+            s.workspace = crate::state::Workspace::Animate;
+            mixer::add_sample(&mut s);
+            for a in [
+                "0 duck 1 0.3",
+                "0 fade-out 12",
+                "0 fade-in 6",
+                "1 level 1.3",
+            ] {
+                mixer::change(&mut s, a);
+            }
+            s.frame = 14;
+            s.sound_mixer = Some(mixer::MixerUi {
+                meter: 0.42,
+                hold: 0.6,
+                ..mixer::MixerUi::new()
+            });
         }
         // the Re-time card on frames 1–12 of the first layer, to 16 (S23-T14)
         "retime" => {

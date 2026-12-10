@@ -789,6 +789,7 @@ pub fn open_bytes(
                     frames: 0,
                     peaks: Default::default(),
                     failed: None,
+                    mix: crate::shell::engine::sound::ClipMix::from_file(c),
                 })
                 .collect(),
             markers: sc.markers.clone(),

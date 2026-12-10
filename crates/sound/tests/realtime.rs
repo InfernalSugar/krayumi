@@ -53,11 +53,13 @@ fn rendering_neither_allocates_nor_frees() {
             pcm: pcm.clone(),
             start: -500,
             gain: 0.7,
+            env: Default::default(),
         },
         Voice {
             pcm,
             start: 3000,
             gain: 1.0,
+            env: Default::default(),
         },
     ];
     let t0 = Instant::now();

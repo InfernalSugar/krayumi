@@ -861,6 +861,7 @@ mod tests {
             start: 4,
             gain: 1.0,
             muted: false,
+            ..Default::default()
         });
         let pa = to_project(&encode(&ha, &blobs_a).unwrap(), "test", "now", None).unwrap();
         let file = &pa.manifest.timeline.scenes[0].audio[0].file;

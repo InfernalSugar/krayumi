@@ -145,6 +145,7 @@ fn settled(e: &Engine, s: &State) -> bool {
     e.frames.ready
         && !e.is_stroking()
         && !s.strips.dragging_sound()
+        && !s.sound_mixer.as_ref().is_some_and(|m| m.held)
         && !s.strips.dragging_cel()
         && e.motion_drag.is_none()
         && !s.motion_held

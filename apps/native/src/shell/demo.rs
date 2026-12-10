@@ -74,6 +74,9 @@ pub enum Step {
     /// the open cut's printed timesheet shown (its first page's top), not the canvas (any
     /// other step goes back to the canvas)
     Sheet,
+    /// the scene's sounds shown as lanes with their volume lines (S23-T16), not the canvas
+    /// (any other step but `act` goes back to the canvas)
+    Mix,
     NewLayer,
     LineLayer,
     Type(String),
@@ -226,6 +229,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
                     .map_err(|_| at("scene <frame from 1>".into()))?,
             ),
             "sheet" => Step::Sheet,
+            "mix" => Step::Mix,
             "gradient" => {
                 let mut words = rest.split_whitespace();
                 let shape = words
@@ -401,6 +405,8 @@ pub struct Run {
     board: bool,
     /// showing the printed timesheet (`sheet`), not the canvas
     sheet: bool,
+    /// showing the sounds' lanes (`mix`), not the canvas
+    mix: bool,
 }
 
 /// Frame `i` of the open scene as an export makes it: each picture over white, the
@@ -587,6 +593,7 @@ impl Run {
             caption: String::new(),
             scene: None,
             sheet: false,
+            mix: false,
             board: false,
             paper: None,
             picture: Arc::new(Vec::new()),
@@ -725,6 +732,12 @@ impl Run {
         if !matches!(step, Step::Sheet | Step::Wait(_) | Step::Say(_)) {
             self.sheet = false;
         }
+        if !matches!(
+            step,
+            Step::Mix | Step::Wait(_) | Step::Say(_) | Step::Act(_) | Step::Frame(_)
+        ) {
+            self.mix = false;
+        }
         match step {
             Step::Gradient(shape, ramp) => {
                 self.s.tooling.gradient_shape = *shape;
@@ -775,6 +788,10 @@ impl Run {
             }
             Step::Sheet => {
                 self.sheet = true;
+                self.changed = true;
+            }
+            Step::Mix => {
+                self.mix = true;
                 self.changed = true;
             }
             Step::NewLayer => self.act(Action::NewLayer),
@@ -866,6 +883,9 @@ impl Run {
             scene_picture(&mut self.e, &self.s, i).unwrap_or_default()
         } else if self.sheet {
             sheet_picture(&self.s, w, h)
+        } else if self.mix {
+            let svg = crate::shell::engine::sound::mixer::mix_svg(&self.s, w, h);
+            drills::render::rasterize(&svg, w, h).unwrap_or_default()
         } else if self.e.sketch.is_some() {
             crate::shell::engine::sketch::redraw_next(&mut self.e);
             crate::shell::engine::sketch::picture(&mut self.e, &mut self.s, w, h)

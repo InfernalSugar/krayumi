@@ -547,8 +547,11 @@ fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
                     frames: 0,
                     peaks: Default::default(),
                     failed: None,
+                    mix: Default::default(),
                 };
                 if let Some(h) = have.iter().find(|h| h.file == c.file) {
+                    // (the session doesn't carry the mixing yet: this app's is kept)
+                    c.mix = h.mix.clone();
                     c.frames = h.frames;
                     c.peaks = h.peaks.clone();
                     c.failed = h.failed.clone();
