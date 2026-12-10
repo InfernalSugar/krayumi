@@ -113,6 +113,8 @@ pub enum Wait {
     PoseRoom,
     /// a pose mirrored or a limb copied across, and a guide placed
     BothSides,
+    /// an angle turned with a ring, and a guide placed
+    Ringed,
     /// a chibi (under 4 heads tall) placed as a guide and drawn over
     Chibi,
     /// pixel art on, and something drawn with it
@@ -1296,6 +1298,13 @@ fn practice_drawing() -> Vec<Step> {
             Wait::BothSides,
             "guides.pose-undo-mirror",
             "Click a joint on the arm: Copy to the… arm is beside its name in the Pose tab; Mirror is at the picture's top left.",
+        ),
+        task(
+            "Turn the head",
+            "In Pose mannequin, click the dot at the top of the head and drag the green ring to turn the head, then its blue ring to tilt it. Place as guide and draw a head over it on a new layer.",
+            Wait::Ringed,
+            "guides.pose-rings",
+            "Click the white dot at the top of the head: the head's rings appear round it.",
         ),
         task(
             "A chibi",
@@ -2601,6 +2610,11 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         }
         Wait::BothSides => {
             s.mannequin.sided > 0
+                && !s.mannequin.guides.is_empty()
+                && s.tooling.history_done > was.drawn + 1
+        }
+        Wait::Ringed => {
+            s.mannequin.ringed > 0
                 && !s.mannequin.guides.is_empty()
                 && s.tooling.history_done > was.drawn + 1
         }

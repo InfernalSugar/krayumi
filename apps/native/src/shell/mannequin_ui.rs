@@ -17,8 +17,9 @@ use krayumi_ui::text::Style;
 use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
-use crate::shell::engine::mannequin::render::Close;
+use crate::shell::engine::mannequin::RingDrag;
 use crate::shell::engine::mannequin::render::LENSES;
+use crate::shell::engine::mannequin::render::{Camera, Close};
 use crate::shell::engine::mannequin::rig::{self, Figure, V3};
 use crate::shell::engine::mannequin::{
     ANGLES, COPY_SIDE_OP, FORGET_OP, GESTURE_OP, GESTURE_STOP, GESTURE_TIMES, GUIDE_OP, LOAD_OP,
@@ -77,7 +78,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     // the picture, drawn again when the figure, its size or the closer look changed (rougher
     // while a drag is under way, sharp again after)
     let m = &mut s.mannequin;
-    let fast = m.drag.is_some() || m.panning.is_some();
+    let fast = m.drag.is_some() || m.panning.is_some() || m.ring.is_some();
     let stale = !matches!(&m.shown, Some(sh) if sh.spec == m.spec && (sh.w, sh.h) == (vw, vh)
         && sh.close == m.close && sh.fast == fast);
     if stale {
@@ -106,6 +107,21 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let mine_list: Vec<String> = mine(m).iter().map(|(n, _)| n.clone()).collect();
     let free_name = crate::shell::engine::mannequin::free_name(mine(m));
     let closer = m.close;
+    // the picked joint's rotation rings, as the picture shows them
+    let shown_pose = m.shown.as_ref().map(|sh| sh.spec.pose.clone());
+    let ring_geo: Vec<Ring> = match (&drawn, picked, &shown_pose) {
+        (Some(d), Some(pk), Some(pose)) if pk < rig.joints.len() && rig.movable(pk) => {
+            rings(&rig, pose, &d.camera, pk, ring_px(view.w, view.h))
+        }
+        _ => Vec::new(),
+    };
+    let ring_held = m.ring.map(|r| r.k);
+    let ring_hover = if m.drag.is_none() && m.panning.is_none() && ring_held.is_none() {
+        let p = f.pointer();
+        ring_hit(&ring_geo, p.x - view.x, p.y - view.y).map(|h| h.0)
+    } else {
+        None
+    };
     let can_undo = !m.past.is_empty() || m.settled.as_ref().is_some_and(|w| !w.same_pose(&m.spec));
     let can_redo = !m.undone.is_empty();
     let body = !m.spec.figure.is_hand();
@@ -182,6 +198,35 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                         .border(1.5, alpha(t.ink, 0.7)),
                 );
             }
+        }
+        // the picked joint's rings: bend, twist and side (behind the joint fainter)
+        for r in &ring_geo {
+            let lit = ring_held == Some(r.k) || ring_hover == Some(r.k);
+            let width = if lit { 4.0 } else { 2.5 };
+            for w in r.pts.windows(2) {
+                let ((x0, y0, front), (x1, y1, _)) = (w[0], w[1]);
+                if !view.contains(view.x + x0, view.y + y0) || !view.contains(view.x + x1, view.y + y1)
+                {
+                    continue;
+                }
+                let c = RING_COLOURS[r.k];
+                let a = if front || lit { 0.95 } else { 0.35 };
+                f.put(Quad::segment(
+                    (view.x + x0, view.y + y0),
+                    (view.x + x1, view.y + y1),
+                    width,
+                    [c[0], c[1], c[2], a],
+                ));
+            }
+        }
+        if let (Some(k), Some(pk)) = (ring_held, picked) {
+            let p = f.pointer();
+            let v = spec.pose.get(pk).map_or(0.0, |a| a[k]);
+            let text = format!("{} {}°", AXES[k], v.round());
+            let l = f.lay_out(&text, &Style::body(13.0, t.ink).weight(700), None);
+            let (x, y) = (p.x + 16.0, p.y + 12.0);
+            f.put(Quad::rect(x - 6.0, y - 3.0, l.width + 12.0, l.height + 6.0, t.card).radius(8.0));
+            f.put_text(&l, x, y);
         }
         // the closer look: in, out and fit down the right edge (clear of the figure in the
         // middle), onto the picked joint and how close at the bottom
@@ -377,7 +422,26 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let mid = [view.x + view.w / 2.0, view.y + view.h / 2.0];
     let mut again = false;
     if let Some(d) = &drawn {
-        if p.pressed && view.contains(p.x, p.y) && !over_tools(f) {
+        // (a ring, unless a joint's handle is nearer)
+        let handle_near = d
+            .joints
+            .iter()
+            .map(|&(_, x, y)| (x - (p.x - view.x)).hypot(y - (p.y - view.y)))
+            .fold(f32::MAX, f32::min);
+        let ring_press = (p.pressed && view.contains(p.x, p.y) && !over_tools(f) && !held.shift)
+            .then(|| ring_hit(&ring_geo, p.x - view.x, p.y - view.y))
+            .flatten()
+            .filter(|h| h.2 < handle_near);
+        if let (Some((k, at, _)), Some(pk)) = (ring_press, picked) {
+            m.ring = Some(RingDrag {
+                joint: pk,
+                k,
+                start: spec.pose.get(pk).map_or(0.0, |a| a[k]),
+                turned: 0.0,
+                at,
+                last: (p.x, p.y),
+            });
+        } else if p.pressed && view.contains(p.x, p.y) && !over_tools(f) {
             let (lx, ly) = (p.x - view.x, p.y - view.y);
             let near = (!held.shift)
                 .then(|| {
@@ -398,6 +462,42 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 m.panning = Some((p.x, p.y));
             } else {
                 m.drag = Some((near, p.x, p.y));
+            }
+        }
+        if let Some(mut rd) = m.ring {
+            if p.down {
+                // turned by the pointer's move along the ring where it's held
+                let pose = spec.pose.clone();
+                if let Some(r) = rings(&rig, &pose, &d.camera, rd.joint, ring_px(view.w, view.h))
+                    .into_iter()
+                    .find(|r| r.k == rd.k)
+                {
+                    let t = r.tangent(&d.camera, rd.at);
+                    let mv = (p.x - rd.last.0, p.y - rd.last.1);
+                    let along = (mv.0 * t.0 + mv.1 * t.1) / (t.0 * t.0 + t.1 * t.1).max(1.0);
+                    let along = along.clamp(-0.5, 0.5);
+                    rd.at += along;
+                    rd.turned += along.to_degrees();
+                    let mut v = rd.start + rd.turned;
+                    if held.shift {
+                        v = (v / 15.0).round() * 15.0;
+                    }
+                    if let Some(a) = spec.pose.get_mut(rd.joint) {
+                        a[rd.k] = v;
+                        *a = rig.clamp(rd.joint, *a);
+                    }
+                }
+                rd.last = (p.x, p.y);
+                m.ring = Some(rd);
+            } else {
+                m.ring = None;
+                again = true;
+                if rd.turned.abs() > 0.5 {
+                    m.ringed += 1;
+                }
+                if popped && m.close.zoom >= 2.0 {
+                    m.close_posed += 1;
+                }
             }
         }
         if let Some((lx, ly)) = m.panning {
@@ -461,6 +561,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         m.popped = !m.popped;
         m.drag = None;
         m.panning = None;
+        m.ring = None;
     }
     if again {
         // (sharp again after a drag)
@@ -482,7 +583,150 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         s.mannequin.open = false;
         s.mannequin.drag = None;
         s.mannequin.panning = None;
+        s.mannequin.ring = None;
     }
+}
+
+/// The rings' colours: bend, twist, side.
+const RING_COLOURS: [[f32; 3]; 3] = [[0.91, 0.29, 0.18], [0.16, 0.62, 0.33], [0.18, 0.42, 0.90]];
+const AXES: [&str; 3] = ["Bend", "Twist", "Side"];
+/// How big a ring is on screen (radius, px) for a picture `w`×`h`, and how near it a press
+/// takes it.
+fn ring_px(w: f32, h: f32) -> f32 {
+    (w.min(h) * 0.12).clamp(40.0, 80.0)
+}
+const RING_NEAR: f32 = 8.0;
+const RING_STEPS: usize = 72;
+
+/// A ring round a joint for one of its angles: a circle about the angle's axis, as points
+/// on the picture (x, y, in front of the joint or not).
+struct Ring {
+    k: usize,
+    centre: V3,
+    u: V3,
+    v: V3,
+    pts: Vec<(f32, f32, bool)>,
+}
+
+impl Ring {
+    /// The circle's point at `th` radians (turning +th is turning +th about the axis).
+    fn point(&self, th: f32) -> V3 {
+        rig::add(
+            self.centre,
+            rig::add(rig::mul(self.u, th.cos()), rig::mul(self.v, th.sin())),
+        )
+    }
+
+    /// How the picture point moves per radian along the ring at `th`.
+    fn tangent(&self, cam: &Camera, th: f32) -> (f32, f32) {
+        let e = 0.01;
+        let (a, b) = (
+            cam.project(self.point(th - e)),
+            cam.project(self.point(th + e)),
+        );
+        ((b.0 - a.0) / (2.0 * e), (b.1 - a.1) / (2.0 * e))
+    }
+}
+
+/// Joint `j`'s rings (the angles it can turn), `px` in radius on the picture.
+fn rings(rig: &rig::Rig, pose: &[V3], cam: &Camera, j: usize, px: f32) -> Vec<Ring> {
+    let posed = rig.pose(pose);
+    let centre = posed[j].1;
+    let (_, _, z) = cam.project(centre);
+    if z <= 0.05 {
+        return Vec::new();
+    }
+    let radius = px * cam.units_per_px(z);
+    let axes = rig.axes(j, pose, &posed);
+    (0..3)
+        .filter(|&k| {
+            let l = rig.joints[j].limits[k];
+            l[0] != l[1]
+        })
+        .map(|k| {
+            let a = axes[k];
+            let other = if a[1].abs() < 0.9 {
+                [0.0, 1.0, 0.0]
+            } else {
+                [1.0, 0.0, 0.0]
+            };
+            let u = rig::mul(rig::unit(rig::cross(other, a)), radius);
+            let v = rig::cross(a, u);
+            let mut r = Ring {
+                k,
+                centre,
+                u,
+                v,
+                pts: Vec::new(),
+            };
+            r.pts = (0..=RING_STEPS)
+                .map(|i| {
+                    let th = std::f32::consts::TAU * i as f32 / RING_STEPS as f32;
+                    let q = r.point(th);
+                    let (x, y, qz) = cam.project(q);
+                    (x, y, qz <= z)
+                })
+                .collect();
+            r
+        })
+        .collect()
+}
+
+/// The ring nearest the picture point (x, y) if it's near enough: (which angle, where on
+/// the ring in radians, how far in px). Front parts win over the same distance behind.
+fn ring_hit(rings: &[Ring], x: f32, y: f32) -> Option<(usize, f32, f32)> {
+    let mut best: Option<(usize, f32, f32)> = None;
+    for r in rings {
+        for (i, w) in r.pts.windows(2).enumerate() {
+            let ((x0, y0, front), (x1, y1, _)) = (w[0], w[1]);
+            let (dx, dy) = (x1 - x0, y1 - y0);
+            let l2 = (dx * dx + dy * dy).max(1e-6);
+            let t = (((x - x0) * dx + (y - y0) * dy) / l2).clamp(0.0, 1.0);
+            let d = (x - (x0 + t * dx)).hypot(y - (y0 + t * dy)) + if front { 0.0 } else { 2.0 };
+            if d <= RING_NEAR && best.is_none_or(|b| d < b.2) {
+                let th = std::f32::consts::TAU * (i as f32 + t) / RING_STEPS as f32;
+                best = Some((r.k, th, d));
+            }
+        }
+    }
+    best
+}
+
+/// For the tests: a point on the picked joint's ring `k` as the window shows it (in front,
+/// not near a handle) and the way along it (screen px per radian).
+#[cfg(test)]
+pub(crate) fn ring_grip(s: &State, k: usize) -> Option<((f32, f32), (f32, f32))> {
+    let m = &s.mannequin;
+    let sh = m.shown.as_ref()?;
+    let pk = m.picked?;
+    let rig = sh.spec.rig();
+    let [vx, vy, vw, vh] = m.area;
+    let r = rings(&rig, &sh.spec.pose, &sh.drawn.camera, pk, ring_px(vw, vh))
+        .into_iter()
+        .find(|r| r.k == k)?;
+    (0..RING_STEPS)
+        .map(|i| (i, r.pts[i]))
+        .filter(|(_, (x, y, front))| {
+            *front
+                && *x > 20.0
+                && *y > 60.0
+                && *x < vw - 70.0
+                && *y < vh - 50.0
+                && sh
+                    .drawn
+                    .joints
+                    .iter()
+                    .all(|&(_, jx, jy)| (jx - x).hypot(jy - y) > 20.0)
+        })
+        .map(|(i, (x, y, _))| {
+            let th = std::f32::consts::TAU * i as f32 / RING_STEPS as f32;
+            ((vx + x, vy + y), r.tangent(&sh.drawn.camera, th))
+        })
+        .max_by(|a, b| {
+            let la = a.1.0.hypot(a.1.1);
+            let lb = b.1.0.hypot(b.1.1);
+            la.total_cmp(&lb)
+        })
 }
 
 /// Whether the pointer is on the picture's zoom buttons (a press there isn't a drag).
@@ -717,6 +961,18 @@ fn pose_tab(
                     continue;
                 }
                 let mut v = spec.pose[p][k];
+                // (its ring's colour)
+                let c = RING_COLOURS[k];
+                f.put(
+                    Quad::rect(
+                        r.x + 92.0,
+                        y + ROW / 2.0 - 5.0,
+                        10.0,
+                        10.0,
+                        [c[0], c[1], c[2], 1.0],
+                    )
+                    .radius(5.0),
+                );
                 slide(
                     f,
                     &format!("mannequin/angle-{k}"),

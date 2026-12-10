@@ -105,6 +105,11 @@ pub struct Camera {
 }
 
 impl Camera {
+    /// How long one screen pixel is at depth `z`, in the figure's units.
+    pub fn units_per_px(&self, z: f32) -> f32 {
+        z / self.scale.max(1e-6)
+    }
+
     /// A point on the picture: (x, y, depth); depth ≤ 0 behind the camera.
     pub fn project(&self, p: V3) -> (f32, f32, f32) {
         let q = sub(p, self.at);

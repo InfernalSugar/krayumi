@@ -504,3 +504,52 @@ keywords = [
   "mannequin",
   "reset",
 ]
+
+[[feature]]
+id = "guides.pose-rings"
+title = "Rotation rings on the mannequin"
+area = "guides"
+summary = "Click a joint on the pose mannequin and three coloured rings appear round it: drag the red one to bend, the green one to twist and the blue one to tilt to the side, exactly and one angle at a time."
+where = [
+  "canvas:Pose mannequin…",
+  "window:Pose mannequin",
+]
+about = [
+  "Dragging a joint's handle swings the whole bone towards the pointer, which is quick but turns several angles at once. The rings turn one: grab a ring and drag along it, and the joint turns about that ring's axis only, like the rings in 3D programs.",
+  "Red is bend (forward and back), green is twist (round the bone) and blue is side (out to the side). The sliders on the Pose tab have the same coloured dots. A joint that can't turn one way (an elbow doesn't tilt sideways) has no ring for it.",
+  "The angle shows beside the pointer while you drag. Hold Shift to turn in steps of 15°. Every ring stays within the joint's limits, as the sliders do.",
+  "The part of a ring behind the joint is fainter, so you can tell which way round it goes. A whole drag is one step of the pose's Undo.",
+]
+how = [
+  "Right-click the canvas › More › Pose mannequin….",
+  "Click a joint (a white dot) to pick it: its rings appear.",
+  "Point at a ring until it thickens, then drag along it.",
+  "Hold Shift while dragging for 15° steps.",
+]
+uses = [
+  "Turning a head without tipping it, or tilting it without turning it.",
+  "Twisting a forearm or a torso, which a drag can't do.",
+  "Exact angles to match a reference.",
+]
+notes = [
+  "If a joint's handle is nearer the pointer than a ring, the handle is taken: zoom in (Pop out, then scroll) to reach a ring easily.",
+]
+tips = [
+  "Zoom to joint first: the rings stay the same size on screen, the figure gets bigger, so small turns are easy.",
+]
+demo = "mannequin-rings"
+practice = "Turn the head."
+related = [
+  "guides.mannequin",
+  "guides.pose-room",
+]
+keywords = [
+  "rings",
+  "rotate",
+  "gizmo",
+  "twist",
+  "bend",
+  "tilt",
+  "angle",
+  "mannequin",
+]

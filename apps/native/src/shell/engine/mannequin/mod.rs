@@ -290,6 +290,8 @@ pub struct Mannequin {
     pub close: Close,
     /// a pan of the closer look under way: where the pointer was
     pub panning: Option<(f32, f32)>,
+    /// a rotation ring being dragged
+    pub ring: Option<RingDrag>,
     /// gesture poses shown (for the practice lessons)
     pub gesture_poses: u32,
     /// guides placed (for the practice lessons)
@@ -301,12 +303,27 @@ pub struct Mannequin {
     pub undone: Vec<Spec>,
     /// the pose as last settled (a change from it is a step, when no drag is under way)
     pub settled: Option<Spec>,
+    /// angles turned with a ring (for the practice lessons)
+    pub ringed: u32,
     /// poses mirrored or limbs copied across (for the practice lessons)
     pub sided: u32,
     /// the mannequin has the keyboard's Ctrl+Z (popped out, or clicked last)
     pub keys: bool,
     /// where the card's picture is on screen (x, y, w, h; set as it's drawn)
     pub area: [f32; 4],
+}
+
+/// A ring being dragged: the joint, which angle (bend, twist, side), the angle as the drag
+/// began and how far it's turned since (degrees), where on the ring it's held (radians)
+/// and where the pointer was.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RingDrag {
+    pub joint: usize,
+    pub k: usize,
+    pub start: f32,
+    pub turned: f32,
+    pub at: f32,
+    pub last: (f32, f32),
 }
 
 /// The picture on screen and what it was drawn for.
