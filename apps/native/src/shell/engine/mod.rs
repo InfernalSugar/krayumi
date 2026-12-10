@@ -44,6 +44,7 @@ pub mod greyscale;
 #[cfg(test)]
 mod greyscale_tests;
 pub mod guide_sets;
+pub mod guided;
 pub mod hose;
 pub mod impasto;
 pub mod import;
@@ -53,6 +54,7 @@ pub mod ink_over;
 mod ink_tests;
 pub mod library;
 pub mod line_colour;
+pub mod line_fix;
 pub mod line_weight;
 pub mod lines;
 pub mod lines_geom;
@@ -72,6 +74,7 @@ pub mod past;
 mod past_tests;
 pub mod pdf_in;
 pub mod pixel_art;
+pub mod practice_art;
 pub mod quickshape;
 pub mod redraw;
 pub mod replay;
@@ -92,6 +95,7 @@ pub mod strokelog;
 pub mod timelapse;
 pub mod together;
 pub mod tools;
+pub mod warmup;
 
 use brush::Painter;
 use brushes::LineTexture as _;
@@ -591,6 +595,10 @@ pub struct Engine {
     pub bones: bones::BonesCache,
     /// Line weight: the lines as they were while its window is open
     pub line_weight: Option<line_weight::WeightJob>,
+    /// Select line's corrections (smooth, simplify, taper) showing, and a drag of the line
+    /// width brush
+    pub line_fix: Option<line_fix::FixJob>,
+    pub line_width: Option<line_fix::WidthRun>,
     /// Convert to line layer… while its window is open
     pub scan_lines: Option<scan_lines::ScanJob>,
     /// a replay open in the Replay window
@@ -788,6 +796,8 @@ impl Engine {
             lipsync: Default::default(),
             bones: Default::default(),
             line_weight: None,
+            line_fix: None,
+            line_width: None,
             scan_lines: None,
             replay: None,
             beats: Default::default(),
@@ -1314,6 +1324,11 @@ impl Engine {
             return drills::act(self, s, n);
         }
         if let Action::Other(n) = a
+            && (n == guided::OPEN || n.starts_with("Guided: "))
+        {
+            return guided::act(self, s, n);
+        }
+        if let Action::Other(n) = a
             && (n == panels::OPEN || n.starts_with("Panels: "))
         {
             return panels::act(self, s, n);
@@ -1322,6 +1337,12 @@ impl Engine {
             && (n == scan_lines::OPEN || n.starts_with("Scan lines: "))
         {
             return scan_lines::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
+            && n == practice_art::OPEN
+        {
+            practice_art::open(self, s);
+            return true;
         }
         if let Action::Other(n) = a
             && (n == line_weight::OPEN || n.starts_with("Line weight: "))
@@ -1449,6 +1470,8 @@ impl Engine {
         panels::prune(self, s);
         // a drill asked for in this tab, a timed round's end
         drills::tick(self, s);
+        // Coach mode: your strokes for the guide under way checked
+        guided::tick(self, s);
         // a brush's own steady-lines preset comes back with it
         crate::shell::engine::brushes::steady::follow(s);
         // roughs no longer inked over (undone) forgotten
@@ -1589,6 +1612,18 @@ impl Engine {
                 && on.and_then(|l| s.tones.get(&l)) == Some(&tools::colour::tone_of(c))
             {
                 s.tone_strokes += 1;
+                // (which kind: Multiply darkens, so it's a shadow; the rest light)
+                let dark = on.is_some_and(|l| {
+                    self.painter
+                        .layers()
+                        .iter()
+                        .any(|x| x.id == l && x.props.blend == brush::Blend::Multiply)
+                });
+                if dark {
+                    s.shadow_strokes += 1;
+                } else {
+                    s.light_strokes += 1;
+                }
             }
             remember_colour(s, c);
         }

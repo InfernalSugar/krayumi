@@ -1,7 +1,8 @@
 //! The Drawing library window (beside the canvas): each set with its drawings as small
 //! pictures. A click puts one on the frame shown (linked), Shift+click puts a copy, a
 //! right-click takes it out of the set. Add this drawing (to the set picked, or a new set
-//! named as typed), Export the set as a pack, Import a pack, Delete a set.
+//! named as typed), Export the set as a pack, Import a pack, Delete a set. S23-T05: the
+//! rig animations saved from Bones are listed too.
 
 use krayumi_gpu::Quad;
 use krayumi_ui::a11y::Role;
@@ -153,6 +154,22 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     }
                     let rows = set.items.len().div_ceil(per);
                     y += rows as f32 * (CELL + 24.0) + 12.0;
+                }
+                // the rig animations saved from Bones (S23-T05)
+                if !s.cycles.is_empty() {
+                    let l = f.lay_out("Saved animations · put them on a rig in Bones › Pose", &Style::body(12.0, kit::subtle()).weight(700), Some(w));
+                    f.put_text(&l, x, y + 4.0);
+                    y += l.height + 12.0;
+                    for (ci, c) in s.cycles.iter().enumerate() {
+                        let l = f.lay_out(&format!("{} · {} frames · {} bones", c.name, c.frames.len(), c.bones.len()), &Style::body(14.0, t.ink).weight(700), Some(w - 90.0));
+                        f.put_text(&l, x, y + (30.0 - l.height) / 2.0);
+                        let dr = Rect::new(x + w - 70.0, y + 1.0, 70.0, 28.0);
+                        if kit::pill(f, &format!("library/cycle-delete/{ci}"), dr, "Delete", Kind::Ghost, true) {
+                            acts.push(format!("{}{ci}", crate::shell::engine::bones::CYCLE_DELETE));
+                        }
+                        f.describe(&format!("library/cycle-delete/{ci}"), Role::Button, &format!("Delete the saved animation {}", c.name));
+                        y += 36.0;
+                    }
                 }
                 let _ = f.alloc(0.0, (y - top).max(0.0));
                 measured = y - top + 12.0;

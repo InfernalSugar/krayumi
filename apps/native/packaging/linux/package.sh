@@ -16,7 +16,7 @@ bin="$root/target/release/krayumi"
 [ -x "$bin" ] || { echo "no release build at $bin"; exit 1; }
 version=$("$bin" --version | awk '{print $NF}')
 arch=$(uname -m)
-icon="$root/apps/studio/src-tauri/icons/128x128@2x.png"
+icon="$root/apps/native/packaging/icons/icon-256.png"
 # Rhubarb (lip-sync), fetched by apps/studio/scripts/fetch-rhubarb.mjs: it goes beside the
 # app in lib/krayumi/rhubarb (with its speech models and its licence)
 rhubarb="$root/apps/studio/src-tauri/rhubarb"

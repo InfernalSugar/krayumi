@@ -405,6 +405,8 @@ pub struct State {
     pub page: Option<crate::shell::engine::panels::Page>,
     /// the Drills window and the drill being played (`engine::drills`)
     pub drills: crate::shell::engine::drills::DrillsUi,
+    /// Coach mode: guided drawing through a picture (`engine::guided`)
+    pub guided: crate::shell::engine::guided::GuidedUi,
     pub panels_ui: crate::shell::engine::panels::PanelsUi,
     /// roughs being inked over, as they were (`engine::ink_over`), and how often Ink over
     /// the rough was used (for practice)
@@ -445,6 +447,9 @@ pub struct State {
     pub wand_line_picks: u32,
     /// strokes begun on a shading layer in its tone (for practice)
     pub tone_strokes: u32,
+    /// of those, on a shadow (Multiply) layer and on a highlight one (for practice)
+    pub shadow_strokes: u32,
+    pub light_strokes: u32,
     /// selections kept with the project (`engine::saved_sel`)
     pub selections: Vec<crate::shell::engine::saved_sel::SavedSel>,
     /// the ease new keys get
@@ -467,6 +472,8 @@ pub struct State {
     pub library_ui: crate::shell::engine::library::LibraryUi,
     /// bones: each rigged layer's rig (kept in the timeline, as the mouth charts are)
     pub rigs: std::collections::BTreeMap<u32, crate::shell::engine::bones::Rig>,
+    /// rig animations saved to reuse on other characters (S23-T05)
+    pub cycles: Vec<ppstudio::RigCycle>,
     /// the Bones card
     pub bones_ui: crate::shell::engine::bones::BonesUi,
     /// frames coming in (an image sequence, a video's): how many so far
@@ -494,7 +501,7 @@ pub struct State {
     pub adjust: Option<crate::shell::engine::adjust::AdjustUi>,
     /// the update offered, its download (the corner card)
     pub update: crate::shell::update_ui::UpdateUi,
-    /// the start-up logo while the app loads
+    /// the start-up screen while the app loads
     pub splash: crate::shell::splash::Splash,
     /// Report a bug: its window (the bug button in the top-right corner)
     pub bug: crate::shell::bug_ui::BugUi,
@@ -812,6 +819,7 @@ impl State {
             thick: Vec::new(),
             page: None,
             drills: Default::default(),
+            guided: Default::default(),
             panels_ui: Default::default(),
             ink_overs: Vec::new(),
             inked_over: 0,
@@ -832,6 +840,8 @@ impl State {
             flatted: 0,
             wand_line_picks: 0,
             tone_strokes: 0,
+            shadow_strokes: 0,
+            light_strokes: 0,
             artboards: Vec::new(),
             paint3d: Default::default(),
             mannequin: Default::default(),
@@ -879,6 +889,7 @@ impl State {
             library: Vec::new(),
             library_ui: Default::default(),
             rigs: Default::default(),
+            cycles: Vec::new(),
             bones_ui: Default::default(),
             lipsync: None,
             replay: None,

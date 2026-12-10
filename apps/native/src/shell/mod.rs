@@ -46,6 +46,7 @@ pub mod gamut_ui;
 pub mod gestures;
 pub mod gradient_ui;
 pub mod guide;
+pub mod guided_ui;
 pub mod header;
 pub mod help;
 pub mod help_ui;
@@ -322,6 +323,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     scan_ui::build(f, r.canvas, s);
     replay_ui::build(f, win, r.canvas, s);
     drills_ui::build(f, win, r.canvas, s);
+    guided_ui::build(f, win, r.canvas, s);
     sketch_ui::build(f, canvas, s);
     colorize_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
@@ -357,7 +359,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     guide::build(f, win, s);
     spotlight::build(f, win, s);
     tour::build(f, win, s);
-    // the start-up logo, over it all while the app loads
+    // the start-up screen, over it all while the app loads
     splash::build(f, win, s);
     // (local builds with devtools: the timings overlay, F12)
     #[cfg(feature = "devtools")]
@@ -389,7 +391,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "greyscale"
-        | "project-greyscale" | "normal-map" => {
+        | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -674,6 +676,164 @@ pub fn screen_state(name: &str) -> Option<State> {
                 s.frame = 14;
             }
         }
+        // the Bones card's Sliders tab: a face, a smile slider and a head-turn pad (S23-T04)
+        "pose-sliders" => {
+            use crate::shell::engine::bones::{
+                Bone, BonesUi, PoseKey, PoseSlider, Rig, SliderKey, SliderPose,
+            };
+            s.workspace = crate::state::Workspace::Animate;
+            if let Some(t) = s.sheet.tracks.iter().find(|t| t.kind == 'C') {
+                let layer = t.layer;
+                let (w, h) = (s.view.doc_w as f32, s.view.doc_h as f32);
+                let p = |x: f32, y: f32| (w * x, h * y);
+                let bone = |a: (f32, f32), b: (f32, f32), parent: Option<usize>| Bone {
+                    head: a,
+                    tail: b,
+                    parent,
+                };
+                let key = |frame, at: [f32; 2]| SliderKey {
+                    frame,
+                    at,
+                    ease: "inout".into(),
+                };
+                let rig = Rig {
+                    bones: vec![
+                        bone(p(0.45, 0.85), p(0.45, 0.6), None),
+                        bone(p(0.45, 0.6), p(0.45, 0.5), Some(0)),
+                        bone(p(0.45, 0.5), p(0.4, 0.52), Some(1)),
+                        bone(p(0.45, 0.5), p(0.5, 0.52), Some(1)),
+                        bone(p(0.45, 0.5), p(0.45, 0.3), Some(1)),
+                    ],
+                    rest: t.drawing_at(0).max(1),
+                    keys: vec![
+                        PoseKey {
+                            frame: 0,
+                            turns: vec![0.0; 5],
+                            ease: "inout".into(),
+                        },
+                        PoseKey {
+                            frame: 23,
+                            turns: vec![0.15, 0.0, 0.0, 0.0, 0.0],
+                            ease: "inout".into(),
+                        },
+                    ],
+                    step: 1,
+                    sliders: vec![
+                        PoseSlider {
+                            name: "Smile".into(),
+                            pad: false,
+                            poses: vec![SliderPose {
+                                at: [1.0, 0.0],
+                                turns: vec![0.0, 0.0, 0.4, -0.4, 0.0],
+                            }],
+                            keys: vec![key(0, [0.0, 0.0]), key(12, [1.0, 0.0])],
+                        },
+                        PoseSlider {
+                            name: "Head turn".into(),
+                            pad: true,
+                            poses: vec![
+                                SliderPose {
+                                    at: [-1.0, 0.0],
+                                    turns: vec![0.0, -0.35, 0.0, 0.0, 0.0],
+                                },
+                                SliderPose {
+                                    at: [1.0, 0.0],
+                                    turns: vec![0.0, 0.35, 0.0, 0.0, 0.0],
+                                },
+                                SliderPose {
+                                    at: [0.0, -1.0],
+                                    turns: vec![0.0, -0.2, 0.0, 0.0, 0.2],
+                                },
+                            ],
+                            keys: vec![key(0, [-1.0, 0.0]), key(23, [1.0, -1.0])],
+                        },
+                    ],
+                    ..Rig::default()
+                };
+                s.rigs.insert(layer, rig);
+                s.bones_ui = BonesUi {
+                    open: true,
+                    layer,
+                    mode: 4,
+                    slider: 1,
+                    ..BonesUi::default()
+                };
+                s.frame = 16;
+            }
+        }
+        // the Bones card's Pose tab: an animation saved, put on another character (S23-T05)
+        "reuse" => {
+            use crate::shell::engine::bones::{self, Bone, BonesUi, Rig};
+            s.workspace = crate::state::Workspace::Animate;
+            if let Some(t) = s.sheet.tracks.iter().find(|t| t.kind == 'C') {
+                let layer = t.layer;
+                let (w, h) = (s.view.doc_w as f32, s.view.doc_h as f32);
+                let p = |x: f32, y: f32| (w * x, h * y);
+                let bone = |a: (f32, f32), b: (f32, f32), parent: Option<usize>| Bone {
+                    head: a,
+                    tail: b,
+                    parent,
+                };
+                let names: Vec<String> = ["pelvis", "thigh L", "shin L", "thigh R", "shin R"]
+                    .map(String::from)
+                    .to_vec();
+                let mut rig = Rig {
+                    bones: vec![
+                        bone(p(0.45, 0.35), p(0.45, 0.55), None),
+                        bone(p(0.45, 0.55), p(0.42, 0.72), Some(0)),
+                        bone(p(0.42, 0.72), p(0.42, 0.9), Some(1)),
+                        bone(p(0.45, 0.55), p(0.48, 0.72), Some(0)),
+                        bone(p(0.48, 0.72), p(0.48, 0.9), Some(3)),
+                    ],
+                    names: names.clone(),
+                    rest: t.drawing_at(0).max(1),
+                    step: 2,
+                    ..Rig::default()
+                };
+                let walk = ppstudio::RigCycle {
+                    name: "Walk".into(),
+                    bones: rig
+                        .bones
+                        .iter()
+                        .zip(&names)
+                        .map(|(b, n)| ppstudio::RigBone {
+                            head: [b.head.0 * 1.4, b.head.1 * 1.4],
+                            tail: [b.tail.0 * 1.4, b.tail.1 * 1.4],
+                            parent: b.parent.map(|p| p as u32),
+                            spring: None,
+                            name: n.clone(),
+                        })
+                        .collect(),
+                    frames: (0..=16)
+                        .map(|f| {
+                            let a = (f as f32 / 16.0 * std::f32::consts::TAU).sin();
+                            ppstudio::CycleFrame {
+                                turns: vec![
+                                    0.0,
+                                    0.4 * a,
+                                    0.4 * (-a).max(0.0),
+                                    -0.4 * a,
+                                    0.4 * a.max(0.0),
+                                ],
+                                shift: [f as f32 * 4.0, 0.0],
+                            }
+                        })
+                        .collect(),
+                };
+                let map = bones::auto_map(&walk, &rig);
+                bones::use_cycle(&mut rig, &walk, 0, 2, &map, true);
+                s.cycles = vec![walk];
+                s.rigs.insert(layer, rig);
+                s.bones_ui = BonesUi {
+                    open: true,
+                    layer,
+                    mode: 1,
+                    cycle_times: 2,
+                    ..BonesUi::default()
+                };
+                s.frame = 6;
+            }
+        }
         "coach" => {
             s.workspace = crate::state::Workspace::Animate;
             s.coach = crate::shell::engine::coach::CoachUi::demo(
@@ -810,9 +970,10 @@ pub fn screen_state(name: &str) -> Option<State> {
                     });
             }
         }
-        // the start-up logo, its animation done
+        // the start-up screen, its animation done
         "splash" => {
-            s.splash = splash::Splash::shown_for(1.0);
+            s.splash = splash::Splash::shown_for(1.4);
+            s.splash.check = splash::Check::Checking;
         }
         // the update's window, a new version offered (this release's own notes)
         "update" => {
@@ -1895,7 +2056,7 @@ fn run_window_once(
         })
     };
     s.update.can_install = crate::update::updatable().is_some();
-    // the start-up logo while the app loads (the update check above has started already);
+    // the start-up screen while the app loads (the update check above has started already);
     // none on the first start after an update, which goes straight in
     s.splash = splash::Splash::begin(
         started,
@@ -1903,6 +2064,9 @@ fn run_window_once(
         check,
         &s.settings.last_version,
     );
+    if s.splash.on && updater.is_some() {
+        s.splash.check = splash::Check::Checking;
+    }
     if !check && s.settings.last_version != crate::update::VERSION {
         s.settings.last_version = crate::update::VERSION.into();
         crate::settings::save(&s.settings);
@@ -2189,7 +2353,7 @@ fn run_window_once(
                         other => Err(other),
                     });
                 }
-                // the start-up logo: a click, a key or the pen skips it, and goes no further
+                // the start-up screen: a click, a key or the pen skips it, and goes no further
                 if s.splash.on {
                     let now = std::time::Instant::now();
                     items.retain(|it| {
@@ -3366,7 +3530,7 @@ fn run_window_once(
         {
             win.set_clipboard_picture(&rgba, w, h, png);
         }
-        // the start-up logo: loaded once the engine is made (a project to reopen opened)
+        // the start-up screen: loaded once the engine is made (a project to reopen opened)
         // and the start page's lists are read
         if s.splash.tick(
             eng.is_some() && !s.home.loading(),
@@ -3380,6 +3544,13 @@ fn run_window_once(
             for h in u.heard() {
                 update_ui::heard(&mut s, h);
                 dirty = true;
+                // the start-up screen's status line: what the first check found
+                if s.splash.on && s.splash.check == splash::Check::Checking {
+                    s.splash.check = match &s.update.now {
+                        crate::update::Stage::Offered(o) => splash::Check::Found(o.version.clone()),
+                        _ => splash::Check::UpToDate,
+                    };
+                }
             }
             for ask in std::mem::take(&mut s.update.asks) {
                 dirty = true;

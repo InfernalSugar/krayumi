@@ -3507,8 +3507,46 @@ fn a_rig_is_saved_with_its_rest_drawing() {
             },
         )]
         .into(),
+        sliders: vec![crate::shell::engine::bones::PoseSlider {
+            name: "Head turn".into(),
+            pad: true,
+            poses: vec![crate::shell::engine::bones::SliderPose {
+                at: [1.0, 0.0],
+                turns: vec![0.2, -0.1],
+            }],
+            keys: vec![crate::shell::engine::bones::SliderKey {
+                frame: 3,
+                at: [0.5, -0.25],
+                ease: "inout".into(),
+            }],
+        }],
+        names: vec!["upper arm".into(), "forearm".into()],
+        root: vec![
+            crate::shell::engine::bones::RootKey {
+                frame: 0,
+                at: (0.0, 0.0),
+            },
+            crate::shell::engine::bones::RootKey {
+                frame: 6,
+                at: (12.5, -3.0),
+            },
+        ],
     };
     s.rigs.insert(layer, rig.clone());
+    s.cycles = vec![ppstudio::RigCycle {
+        name: "Wave".into(),
+        bones: vec![ppstudio::RigBone {
+            head: [0.0, 0.0],
+            tail: [10.0, 0.0],
+            parent: None,
+            spring: None,
+            name: "arm".into(),
+        }],
+        frames: vec![ppstudio::CycleFrame {
+            turns: vec![0.5],
+            shift: [1.0, 2.0],
+        }],
+    }];
     let out = d.join("again.ppstudio");
     assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
     let (mut e2, mut s2) = engine();
@@ -3520,6 +3558,10 @@ fn a_rig_is_saved_with_its_rest_drawing() {
     assert_eq!(r2.pins.len(), 1);
     assert_eq!(r2.paint, rig.paint);
     assert_eq!(r2.springs, rig.springs);
+    assert_eq!(r2.sliders, rig.sliders);
+    assert_eq!(r2.names, rig.names);
+    assert_eq!(r2.root, rig.root);
+    assert_eq!(s2.cycles, s.cycles);
     assert!(s2.sheet.tracks.iter().any(|t| t.layer == *l2));
     crate::shell::engine::frames::load_drawings(&mut e2, &[r2.rest]);
     assert!(

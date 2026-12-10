@@ -236,6 +236,17 @@ pub struct Settings {
     pub tour_offered: bool,
     /// the practice tasks done (`set/task`)
     pub practice_done: Vec<String>,
+    /// the warm-up (Help › Drills and lessons…): offered when the app opens (off unless
+    /// turned on), its length in minutes (3, 5 or 10), weak spots first, its drills
+    pub warmup_offer: bool,
+    pub warmup_minutes: u32,
+    pub warmup_weak: bool,
+    pub warmup_drills: Vec<String>,
+    /// Coach mode's pace: the ghost of one stroke (0), the pass (1) or the whole guide (2);
+    /// the start dot and arrow; sketch first (0, from the gesture) or ink first (1)
+    pub coach_show: u8,
+    pub coach_hints: bool,
+    pub coach_order: u8,
     /// rulers along the canvas, in `units` ("px", "in", "cm"; `ppi` pixels an inch)
     pub rulers: bool,
     /// View › Navigator: the overview card over the canvas's corner
@@ -261,7 +272,7 @@ pub struct Settings {
     /// a version the person chose to skip ("": none)
     pub skip_version: String,
     /// the version that ran last ("": none yet): another one means this start is the first
-    /// after an update, which goes straight in (no start-up logo)
+    /// after an update, which goes straight in (no start-up screen)
     pub last_version: String,
     /// use the pen's pressure and tilt (off: every stroke at a steady medium pressure)
     pub pen_pressure: bool,
@@ -492,6 +503,16 @@ impl Default for Settings {
             tours_done: Vec::new(),
             tour_offered: false,
             practice_done: Vec::new(),
+            warmup_offer: false,
+            warmup_minutes: 5,
+            warmup_weak: false,
+            warmup_drills: crate::shell::engine::warmup::POOL
+                .iter()
+                .map(|x| x.to_string())
+                .collect(),
+            coach_show: 0,
+            coach_hints: true,
+            coach_order: 0,
             rulers: false,
             navigator: false,
             device_maps: Default::default(),

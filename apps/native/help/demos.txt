@@ -182,6 +182,29 @@ line 800 120,50 200,20
 wait 800
 end
 
+demo line-correction
+say Select line can clean up a wobbly line
+linelayer
+tool Brush
+brush pencilpilot-mapping-pen
+colour #16161A
+size 8
+stroke 700 40,120 70,110 100,130 130,108 160,132 190,110 220,130 250,112 280,128
+wait 300
+tool Select line
+click 160,132
+say Smooth, Simplify and Taper ends
+act Lines: fix 0.7 0.3 0.8
+wait 700
+act Lines: fix keep
+say Thicker: drag over a line to widen it just there
+act Lines: width thicker
+size 50
+line 900 140,120 190,120
+wait 800
+act Lines: width pick
+end
+
 demo line-cut-bend
 say On a line layer the Eraser can cut strokes
 linelayer
@@ -768,6 +791,263 @@ frame 11
 wait 90
 frame 12
 wait 90
+wait 900
+end
+
+demo pose-sliders
+tool Brush
+colour #16161A
+size 8
+stroke 500 180,200 180,140
+stroke 700 180,82 208,96 210,124 180,138 152,124 150,96 180,82
+colour #E8492F
+size 6
+stroke 400 166,120 180,124 194,120
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Bones…
+act Bones: add 180 200 180 140
+act Bones: add 180 140 180 118
+act Bones: add 180 118 166 120
+act Bones: add 180 118 194 120
+act Bones: add 180 118 180 82
+act Bones: step 1
+frame 1
+act Bones: key 0 0 0 0 0
+frame 24
+act Bones: key 0.15 0 0 0 0
+say The body's own keys: a small lean
+act Bones: slider new slider
+act Bones: slider name 0 Smile
+act Bones: slider pose 0 1 0 0.15 0 0.4 -0.4 0
+act Bones: slider new pad
+act Bones: slider name 1 Head turn
+act Bones: slider pose 1 1 0 0.15 0.35 0 0 0
+act Bones: slider pose 1 -1 0 0.15 -0.35 0 0 0
+say A smile slider and a head-turn pad: each pose saved once
+frame 1
+act Bones: slider key 0 0 0
+act Bones: slider key 1 -1 0
+frame 12
+act Bones: slider key 0 1 0
+frame 24
+act Bones: slider key 1 1 0
+say Keyed over the shot, on top of the lean: the body's keys don't change
+act Bones: make
+frame 1
+wait 80
+frame 2
+wait 80
+frame 3
+wait 80
+frame 4
+wait 80
+frame 5
+wait 80
+frame 6
+wait 80
+frame 7
+wait 80
+frame 8
+wait 80
+frame 9
+wait 80
+frame 10
+wait 80
+frame 11
+wait 80
+frame 12
+wait 80
+frame 13
+wait 80
+frame 14
+wait 80
+frame 15
+wait 80
+frame 16
+wait 80
+frame 17
+wait 80
+frame 18
+wait 80
+frame 19
+wait 80
+frame 20
+wait 80
+frame 21
+wait 80
+frame 22
+wait 80
+frame 23
+wait 80
+frame 24
+wait 80
+wait 900
+end
+
+demo reuse
+tool Brush
+colour #16161A
+size 6
+stroke 400 100,60 100,100
+stroke 400 100,100 100,140 100,180
+stroke 400 100,100 100,140 100,180
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Bones…
+act Bones: add 100 60 100 100
+act Bones: add 100 100 100 140
+act Bones: add 100 140 100 180
+act Bones: add 100 100 100 140
+act Bones: add 100 140 100 180
+act Bones: name 0 pelvis
+act Bones: name 1 thigh L
+act Bones: name 2 shin L
+act Bones: name 3 thigh R
+act Bones: name 4 shin R
+act Bones: step 1
+frame 1
+act Bones: key 0 0.4 0 -0.4 0.3
+act Bones: root 0 6
+frame 5
+act Bones: key 0 0 0.5 0 0
+act Bones: root 10 0
+frame 9
+act Bones: key 0 -0.4 0.3 0.4 0
+act Bones: root 20 6
+frame 13
+act Bones: key 0 0 0 0 0.5
+act Bones: root 30 0
+frame 17
+act Bones: key 0 0.4 0 -0.4 0.3
+act Bones: root 40 6
+act Bones: make
+say A walk made once, on a tall character
+act Bones: cycle save Walk
+act Bones: close
+newlayer
+colour #E8492F
+stroke 400 250,110 250,130
+stroke 400 250,130 242,150 242,170
+stroke 400 250,130 258,150 258,170
+frame 1
+act Bones…
+act Bones: add 250 110 250 130
+act Bones: add 250 130 258 150
+act Bones: add 250 150 258 170
+act Bones: add 250 130 242 150
+act Bones: add 242 150 242 170
+act Bones: name 0 pelvis
+act Bones: name 1 thigh R
+act Bones: name 2 shin R
+act Bones: name 3 thigh L
+act Bones: name 4 shin L
+act Bones: step 1
+say A short character with the same bone names
+act Bones: cycle use 0 2 1
+act Bones: make
+say The walk put on it twice: made to its size, its feet on its floor
+frame 1
+wait 70
+frame 2
+wait 70
+frame 3
+wait 70
+frame 4
+wait 70
+frame 5
+wait 70
+frame 6
+wait 70
+frame 7
+wait 70
+frame 8
+wait 70
+frame 9
+wait 70
+frame 10
+wait 70
+frame 11
+wait 70
+frame 12
+wait 70
+frame 13
+wait 70
+frame 14
+wait 70
+frame 15
+wait 70
+frame 16
+wait 70
+frame 17
+wait 70
+frame 18
+wait 70
+frame 19
+wait 70
+frame 20
+wait 70
+frame 21
+wait 70
+frame 22
+wait 70
+frame 23
+wait 70
+frame 24
+wait 70
+frame 25
+wait 70
+frame 26
+wait 70
+frame 27
+wait 70
+frame 28
+wait 70
+frame 29
+wait 70
+frame 30
+wait 70
+frame 31
+wait 70
+frame 32
+wait 70
+frame 33
+wait 70
 wait 900
 end
 
@@ -1819,6 +2099,25 @@ stroke 800 120,80 135,150 200,185
 wait 900
 end
 
+demo cel-practice
+say Give me a drawing: clean lines to colour
+act Practice: cel-shading drawing
+wait 400
+say Set up colour layers, then Fill all regions
+act Set up colour layers
+act Fill all regions
+wait 500
+say Shadow in its violet tone
+layer active 2
+tool Brush
+size 24
+stroke 800 120,60 110,120 150,170
+wait 300
+say Then the lines take their flats' colours
+act Colour lines from flats
+wait 800
+end
+
 demo shading-tints
 workspace Colour
 tool Brush
@@ -1960,4 +2259,40 @@ act Normal map: mode direction
 size 30
 stroke 700 140,80 220,80
 wait 1400
+end
+
+demo warm-up
+canvas 360 220
+tool Brush
+colour #16161A
+size 3
+say A warm-up: a few quick rounds, each one timed
+line 500 40,60 160,40
+wait 200
+line 500 50,100 170,80
+wait 300
+say Ellipses next, loose and confident
+stroke 1200 260,60 320,90 270,130 200,100 230,60 262,60
+wait 300
+say Then angles: the next round comes by itself
+line 500 60,190 150,140
+line 500 200,190 320,150
+wait 700
+end
+
+demo coach-mode
+canvas 360 220
+tool Brush
+colour #16161A
+size 4
+say A ghost shows the next stroke: draw over it
+stroke 900 180,30 170,110 185,200
+wait 300
+say Big shapes next, then the contours
+stroke 1200 180,40 240,80 230,150 180,190 120,150 120,80 180,40
+wait 300
+say Then the details, one by one
+line 400 160,90 175,90
+line 400 190,90 205,90
+wait 700
 end

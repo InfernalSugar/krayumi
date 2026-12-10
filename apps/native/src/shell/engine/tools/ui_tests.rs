@@ -2784,6 +2784,8 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         }
         Wait::Checked => s.check.runs += 1,
         Wait::DrillRound => s.drills.rounds_done += 1,
+        Wait::WarmedUp => s.drills.warmups_done += 1,
+        Wait::Coached => s.guided.passed += 1,
         Wait::LessonRead => s.drills.lessons_read += 1,
         Wait::PastChanged => s.tooling.past_changes += 1,
         Wait::Branched => {
@@ -2847,6 +2849,8 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
             );
         }
         Wait::ShadeToned => s.tone_strokes += 1,
+        Wait::ShadowToned => s.shadow_strokes += 1,
+        Wait::LightToned => s.light_strokes += 1,
         Wait::ShadeTint => s.shade_picks += 1,
         Wait::Proportions => s.check.prop_runs += 1,
         Wait::LinesColoured => s.lines_coloured += 1,
@@ -3443,4 +3447,131 @@ fn a_puppet_warp_shows_live_on_the_gpu() {
     sh.pass();
     assert!(sh.s.tooling.warp.is_none() && sh.s.moving.is_none());
     sh.save("puppet-warp-kept");
+}
+
+/// The warm-up (#627): its block in the Drills window, a round's card, the summary card.
+/// Saved with `PP_SAVE` to look at.
+#[test]
+fn the_warm_up_draws() {
+    use crate::shell::engine::{drills as dr, warmup};
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.e = Engine::new(dr::W, dr::H);
+    sh.doc = None;
+    (sh.s.view.doc_w, sh.s.view.doc_h) = (dr::W, dr::H);
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.s.view.reset(sh.canvas);
+    sh.size = (1440.0, 900.0);
+    sh.s.drills.open = true;
+    sh.pass();
+    sh.pass();
+    sh.save("warmup-list");
+    assert!(
+        sh.ui.rect_of("drills/warm/start").is_some(),
+        "Start the warm-up shows"
+    );
+    sh.s.drills.open = false;
+    let plan: Vec<String> = ["ghosted-lines", "ellipse-pages"]
+        .iter()
+        .map(|x| x.to_string())
+        .collect();
+    dr::begin(&mut sh.e, &mut sh.s, &warmup::encode(&plan), 42);
+    sh.pass();
+    sh.pass();
+    sh.save("warmup-round");
+    for _ in 0..2 {
+        sh.s.actions
+            .push(crate::state::Action::Other(dr::DONE.into()));
+        sh.pass();
+        sh.s.actions
+            .push(crate::state::Action::Other(dr::NEXT.into()));
+        sh.pass();
+    }
+    sh.pass();
+    sh.save("warmup-summary");
+    let ss = sh.s.drills.session.as_ref().unwrap();
+    assert_eq!(ss.phase, dr::Phase::Done);
+    assert!(sh.ui.rect_of("drill/keep").is_some() && sh.ui.rect_of("drill/close-warm").is_some());
+}
+
+/// Coach mode (S7): the setup card, the ghost and the coach's card, a check that's off, and
+/// the end. Saved with `PP_SAVE` to look at.
+#[test]
+fn coach_mode_draws() {
+    use crate::shell::engine::guided as gd;
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.e = Engine::new(800, 600);
+    sh.doc = None;
+    (sh.s.view.doc_w, sh.s.view.doc_h) = (800, 600);
+    sh.s.sheet.demo = false;
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.size = (1440.0, 900.0);
+    sh.pass();
+    sh.s.view.reset(sh.canvas);
+    // a picture to be coached through: a head (an oval), two eyes, a long body line
+    let src = sh.e.painter.active_layer();
+    let (w, h) = (800usize, 600usize);
+    let mut px = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let (fx, fy) = (x as f32, y as f32);
+            let oval = (((fx - 400.0) / 70.0).powi(2) + ((fy - 140.0) / 90.0).powi(2)).sqrt();
+            let eye = (fy - 120.0).abs() < 2.5
+                && ((fx - 370.0).abs() < 14.0 || (fx - 430.0).abs() < 14.0);
+            let body =
+                (fx - (400.0 + (fy - 230.0) * 0.15)).abs() < 2.5 && (230.0..560.0).contains(&fy);
+            if (oval - 1.0).abs() < 0.035 || eye || body {
+                px[(y * w + x) * 4..(y * w + x) * 4 + 4].copy_from_slice(&[20, 20, 20, 255]);
+            }
+        }
+    }
+    sh.e.painter.replace_layer_rgba(src, &px, false);
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.s.actions
+        .push(crate::state::Action::Other(gd::OPEN.into()));
+    sh.pass();
+    sh.pass();
+    sh.save("coach-setup");
+    let ids: Vec<u32> = sh.s.sheet.tracks.iter().map(|t| t.layer).collect();
+    assert!(
+        sh.ui.rect_of(&format!("guided/start/{src}")).is_some(),
+        "the picture's layer listed: {src} in {ids:?}"
+    );
+    sh.s.actions
+        .push(crate::state::Action::Other(format!("{}{src}", gd::START)));
+    sh.pass();
+    sh.pass();
+    sh.save("coach-ghost");
+    assert!(sh.s.guided.run.is_some(), "{}", sh.s.guided.error);
+    assert!(sh.ui.rect_of("guided/ink").is_some());
+    // a line far off: the check says so
+    let c = sh.canvas;
+    sh.canvas_drag(&[
+        (c.x + 40.0, c.bottom() - 40.0),
+        (c.x + 90.0, c.bottom() - 60.0),
+        (c.x + 140.0, c.bottom() - 45.0),
+    ]);
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.pass();
+    sh.save("coach-off");
+    let r = sh.s.guided.run.as_ref().unwrap();
+    assert_eq!(r.check.map(|c| c.verdict()), Some(gd::Verdict::Off));
+    assert!(sh.ui.rect_of("guided/retry").is_some());
+    // ink everything: the end
+    for _ in 0..200 {
+        if sh.s.guided.run.as_ref().unwrap().finished() {
+            break;
+        }
+        sh.s.actions
+            .push(crate::state::Action::Other(gd::INK_PASS.into()));
+        sh.pass();
+    }
+    sh.pass();
+    sh.save("coach-done");
+    assert!(sh.ui.rect_of("guided/finish").is_some());
 }

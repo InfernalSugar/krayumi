@@ -104,7 +104,7 @@ pub fn card(f: &mut Frame, win: Rect, s: &mut State) {
     #[cfg(test)]
     s.update.hits.clear();
     let u = &s.update;
-    // (an update found while the start-up logo shows: its window once the logo has gone)
+    // (an update found while the start-up screen shows: its window once the screen has gone)
     if u.hidden || matches!(u.now, Stage::None) || s.splash.on {
         return;
     }

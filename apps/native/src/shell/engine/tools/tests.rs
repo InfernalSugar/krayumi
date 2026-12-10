@@ -4890,3 +4890,236 @@ fn warps_keep_pastes_undo_whole_and_leave_no_empty_steps() {
         "the pasted picture is there"
     );
 }
+
+/// S20-T08: Select line's corrections on a picked stroke: Smooth takes a wobble out with
+/// the ends kept, Taper thins the ends; shown live, one undo step when kept.
+#[test]
+fn line_correction_smooths_and_tapers_the_picked_stroke() {
+    let (mut e, mut s, line) = line_layer();
+    // a wobbly stroke under the three straight ones
+    s.tool = Tool::Brush;
+    e.down(&s, 50.0, 240.0, 1.0, (0.0, 0.0), 0);
+    for i in 1..=50 {
+        let y = 240.0 + if i % 2 == 0 { 4.0 } else { -4.0 };
+        e.moved(50.0 + i as f32 * 4.0, y, 1.0, (0.0, 0.0), i * 8);
+    }
+    e.up();
+    e.tick(&mut s, std::time::Instant::now());
+    let before = lines_tool::strokes_of(&mut e, line);
+    assert_eq!(before.len(), 4);
+    s.tool = Tool::Lines;
+    click(&mut e, &mut s, (150.0, 240.0));
+    let id = s.tooling.line_sel.clone().expect("picked").ids[0].clone();
+    let was = before.iter().find(|x| x.id == id).unwrap().clone();
+    let wobble = |st: &krayumi_together::lines::LineStroke| {
+        let n = st.pts.len() / 6;
+        (n / 5..n * 4 / 5)
+            .map(|i| (st.pts[i * 6 + 1] - 240.0).abs())
+            .fold(0.0f32, f32::max)
+    };
+    // the sliders moved: shown live
+    s.tooling.line_fix.smooth = 0.6;
+    s.tooling.line_fix.taper = 0.8;
+    assert!(other(&mut e, &mut s, "Lines: fix"));
+    e.tick(&mut s, std::time::Instant::now());
+    assert!(s.tooling.line_fix.live);
+    // let go: kept, the sliders back at 0
+    assert!(other(&mut e, &mut s, "Lines: fix keep"));
+    e.tick(&mut s, std::time::Instant::now());
+    assert!(!s.tooling.line_fix.live && !s.tooling.line_fix.any());
+    let list = lines_tool::strokes_of(&mut e, line);
+    let now = list.iter().find(|x| x.id == id).expect("still a stroke");
+    assert!(
+        wobble(now) < wobble(&was) * 0.5,
+        "smoothed: {} → {}",
+        wobble(&was),
+        wobble(now)
+    );
+    let n = now.pts.len() / 6;
+    assert!((now.pts[0] - was.pts[0]).abs() < 0.01 && (now.pts[1] - was.pts[1]).abs() < 0.01);
+    let m = was.pts.len() / 6;
+    assert!(
+        (now.pts[(n - 1) * 6] - was.pts[(m - 1) * 6]).abs() < 0.01,
+        "the end kept"
+    );
+    // tapered: the ends drawn thinner than the middle (pressure lower, or the size shared)
+    assert!(
+        now.pts[2] < now.pts[(n / 2) * 6 + 2] || now.size != was.size,
+        "tapered"
+    );
+    // the other strokes untouched
+    for x in list.iter().filter(|x| x.id != id) {
+        assert_eq!(Some(x), before.iter().find(|b| b.id == x.id));
+    }
+    assert_eq!(lines_tool::redraw_diff(&mut e, line), 0);
+    // one undo: as it was
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert_eq!(lines_tool::strokes_of(&mut e, line), before);
+}
+
+/// S20-T08: the line width brush thickens a line only where it's dragged over it; the
+/// line stays a stroke; one undo step.
+#[test]
+fn the_line_width_brush_thickens_only_where_it_passes() {
+    let (mut e, mut s, line) = line_layer();
+    // an inking pen whose width follows pressure, drawn at middling pressure
+    s.brush_id = "pencilpilot-mapping-pen".into();
+    s.set_brush_px(8.0);
+    e.down(&s, 50.0, 250.0, 0.6, (0.0, 0.0), 0);
+    for i in 1..=50 {
+        e.moved(50.0 + i as f32 * 4.0, 250.0, 0.6, (0.0, 0.0), i * 8);
+    }
+    e.up();
+    e.tick(&mut s, std::time::Instant::now());
+    let before = lines_tool::strokes_of(&mut e, line);
+    s.tool = Tool::Lines;
+    s.set_brush_px(30.0);
+    assert!(other(&mut e, &mut s, "Lines: width thicker"));
+    assert_eq!(s.tooling.line_width, super::super::line_fix::Width::Thicker);
+    let edge = |e: &Engine, x: u32| {
+        (235..=265)
+            .filter(|y| layer_alpha(e, line, x, *y) > 100)
+            .count()
+    };
+    let (mid0, end0) = (edge(&e, 150), edge(&e, 70));
+    // rubbed back and forth over the middle of the pen line
+    e.pointer(&mut s, Phase::Down, at(145.0, 250.0));
+    for i in 1..=24 {
+        let x = if i % 2 == 0 { 145.0 } else { 155.0 };
+        e.pointer(&mut s, Phase::Move, at(x, 250.0));
+    }
+    e.pointer(&mut s, Phase::Up, at(150.0, 250.0));
+    e.tick(&mut s, std::time::Instant::now());
+    let list = lines_tool::strokes_of(&mut e, line);
+    assert_eq!(list.len(), 4, "still four strokes");
+    assert!(
+        edge(&e, 150) > mid0,
+        "thicker at the brush: {mid0} → {}",
+        edge(&e, 150)
+    );
+    assert_eq!(edge(&e, 70), end0, "the same away from it");
+    assert_eq!(list[2], before[2], "the line above wasn't reached");
+    assert_eq!(lines_tool::redraw_diff(&mut e, line), 0);
+    assert!(e.apply(&mut s, &Action::Undo));
+    assert_eq!(lines_tool::strokes_of(&mut e, line), before);
+    // Pick again: Select line picks
+    assert!(other(&mut e, &mut s, "Lines: width pick"));
+    click(&mut e, &mut s, (150.0, 120.0));
+    assert!(s.tooling.line_sel.is_some());
+}
+
+/// S20-T05: the cel-shading practice's flow, start to finish, on the drawing it gives:
+/// colour layers, flats, a shadow and a highlight in their tones, the lines coloured; each
+/// step shows in what the practice checks.
+#[test]
+fn the_cel_shading_practice_runs_start_to_finish_on_its_drawing() {
+    use crate::shell::engine::practice_art;
+    let (mut e, mut s) = sheet_engine();
+    let n = e.painter.layers().len();
+    assert!(other(&mut e, &mut s, practice_art::OPEN));
+    e.tick(&mut s, std::time::Instant::now());
+    let line = e.painter.active_layer();
+    let ls = e.painter.layers();
+    assert_eq!(ls.len(), n + 1);
+    let l = ls.iter().find(|l| l.id == line).unwrap();
+    assert!(l.props.lines && l.props.name == practice_art::NAME);
+    assert!(lines_tool::strokes_of(&mut e, line).len() >= 9);
+    assert_eq!(
+        lines_tool::redraw_diff(&mut e, line),
+        0,
+        "drawn from its strokes"
+    );
+    // undo takes the strokes, then the layer; redo brings them back
+    let ink = |e: &Engine, l: u32| {
+        e.painter
+            .layer_rgba(l)
+            .chunks(4)
+            .filter(|p| p[3] > 100)
+            .count()
+    };
+    let drawn = ink(&e, line);
+    assert!(drawn > 1000);
+    let mut undos = 0;
+    while e.painter.layers().len() > n {
+        assert!(e.apply(&mut s, &Action::Undo));
+        e.tick(&mut s, std::time::Instant::now());
+        undos += 1;
+    }
+    assert!(undos <= 3, "{undos} undos");
+    for _ in 0..undos {
+        assert!(e.apply(&mut s, &Action::Redo));
+        e.tick(&mut s, std::time::Instant::now());
+    }
+    let line = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.props.name == practice_art::NAME)
+        .unwrap()
+        .id;
+    assert_eq!(ink(&e, line), drawn, "redone");
+    colour::activate(&mut e, &mut s, line);
+    // the colour layers
+    other(&mut e, &mut s, "Set up colour layers");
+    e.tick(&mut s, std::time::Instant::now());
+    // the flats: every closed area (face, hair, fringe, eyes, neck, top…)
+    let flatted = s.flatted;
+    other(&mut e, &mut s, "Fill all regions");
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(s.flatted, flatted + 1);
+    let ls = e.painter.layers();
+    let find = |p: &str| ls.iter().find(|l| l.props.name.starts_with(p)).unwrap().id;
+    let (flats, shadow, light) = (find("Colour ("), find("Shadow ("), find("Highlight ("));
+    // the face's middle and the top's middle are flatted, outside the drawing isn't
+    let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+    let side = w.min(h) * 0.92;
+    let at = |x: f32, y: f32| {
+        (
+            ((w - side) / 2.0 + x * side) as u32,
+            ((h - side) / 2.0 + y * side) as u32,
+        )
+    };
+    for (x, y, what) in [(0.5, 0.5, "face"), (0.5, 0.88, "top"), (0.5, 0.24, "hair")] {
+        let (px, py) = at(x, y);
+        assert!(layer_alpha(&e, flats, px, py) > 200, "the {what} flatted");
+    }
+    let (ox, oy) = at(0.05, 0.05);
+    assert_eq!(layer_alpha(&e, flats, ox, oy), 0, "outside stays clear");
+    // a shadow on the Shadow layer, in its tone
+    colour::activate(&mut e, &mut s, shadow);
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Brush;
+    let (a, b) = (at(0.4, 0.55), at(0.6, 0.55));
+    drag(
+        &mut e,
+        &mut s,
+        (a.0 as f32, a.1 as f32),
+        (b.0 as f32, b.1 as f32),
+    );
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!((s.shadow_strokes, s.light_strokes), (1, 0));
+    // a highlight on the Highlight layer
+    colour::activate(&mut e, &mut s, light);
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Brush;
+    let (a, b) = (at(0.4, 0.25), at(0.6, 0.25));
+    drag(
+        &mut e,
+        &mut s,
+        (a.0 as f32, a.1 as f32),
+        (b.0 as f32, b.1 as f32),
+    );
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!((s.shadow_strokes, s.light_strokes), (1, 1));
+    // the lines coloured from the flats
+    let coloured = s.lines_coloured;
+    colour::activate(&mut e, &mut s, line);
+    other(&mut e, &mut s, "Colour lines from flats");
+    e.tick(&mut s, std::time::Instant::now());
+    assert_eq!(s.lines_coloured, coloured + 1);
+    let list = lines_tool::strokes_of(&mut e, line);
+    assert!(
+        list.iter().any(|x| x.color != "#1c1a22"),
+        "some lines took their flats' colours"
+    );
+}

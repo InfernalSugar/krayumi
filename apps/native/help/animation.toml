@@ -832,6 +832,8 @@ related = [
   "anim.motion",
   "anim.library",
   "anim.springs",
+  "anim.pose-sliders",
+  "anim.reuse",
 ]
 keywords = [
   "bones",
@@ -908,4 +910,139 @@ keywords = [
   "tail",
   "cloth",
   "bake",
+]
+
+[[feature]]
+id = "anim.pose-sliders"
+title = "Pose sliders: blend saved poses without touching keys"
+area = "animation"
+summary = "Save poses on a slider (a smile) or a 2D pad (a head turning left–right and up–down). Moving it blends them and adds the blend on top of the animation, so the keys are never changed. Its value can be keyed over a shot."
+where = [
+  "window:Bones",
+  "timeline:Bones…",
+]
+demo = "pose-sliders"
+about = [
+  "Expressions and head turns get posed again and again. A pose slider saves them once: a smile, a blink, a head turning. After that, one slider (or one dot on a pad) puts the character in that pose, or anywhere between.",
+  "A slider runs one way, from nothing added (0 %) to its pose (100 %). You can save more poses along it, say a half smile at 50 %, and it passes through each. A pad runs two ways: its 3 × 3 grid can hold a pose in each spot, such as left and right across, and up and down. A spot with no pose is worked out for you. An empty corner adds its two sides together, so left plus up makes left-and-up.",
+  "What a slider adds goes on top of the keyed pose. The body's own keys stay exactly as they are, and the head turn rides on top of whatever the body is doing.",
+  "Drag the slider or the pad's dot and let go: its value is keyed on the frame you're on. Key it on other frames and it eases between them, as pose keys do. Make the frames draws everything, keys and sliders together.",
+  "To make a pose: turn on Make poses for it, move the slider to a spot, drag the bones' ends into the pose, and click Save the pose here. Saving a pose again on the same spot replaces it.",
+]
+how = [
+  "Rig the character in Bones: the body, the head on it, and small bones for the mouth corners or eyelids.",
+  "Open the Sliders tab and click + Slider. Name it (Smile).",
+  "Turn on Make poses for it. The slider is at 100 %. Drag the mouth-corner bones up and click Save the pose here. Turn Make poses off.",
+  "Click + Pad (Head turn). Make poses for it: put the dot on the right, turn the head right, save. Do the same on the left, and up or down if you like.",
+  "Go to a frame and drag the slider or the pad's dot, then let go: that's a key. Key it again on another frame.",
+  "Scrub the timeline: the face moves on top of the body's keys. Click Make the frames.",
+]
+uses = [
+  "Expressions: a smile, a frown, a blink, a mouth open for a vowel.",
+  "Head turns and looks: left–right across a pad, up–down down it.",
+  "Hand poses: open, fist and point on one slider.",
+]
+notes = [
+  "Sliders work on bone rigs. Drawing swaps (the drawing library's parts) aren't driven by sliders yet.",
+  "Posing a bone in Pose keys it without the sliders' part, so a smile is never baked into the body's keys.",
+  "A slider with no keys adds nothing. Its pose shows only where it's keyed, or while you drag it.",
+]
+tips = [
+  "Save the full pose at 100 % first, then add an in-between at 50 % only if the straight blend looks wrong.",
+  "Put the head-turn pad's poses on the edges (left, right, up, down) and let the corners work themselves out. Save a corner only if it needs fixing.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a layer's name",
+  "Bones…",
+  "Sliders",
+]
+practice = "Save a pose on a slider in the Bones card's Sliders tab."
+related = [
+  "anim.bones",
+  "anim.springs",
+  "anim.motion-curves",
+]
+keywords = [
+  "slider",
+  "pose slider",
+  "pad",
+  "controller",
+  "master controller",
+  "attribute controller",
+  "expression",
+  "smile",
+  "head turn",
+  "blend",
+  "pose library",
+  "facial",
+]
+
+[[feature]]
+id = "anim.reuse"
+title = "Reuse an animation on another character"
+area = "animation"
+summary = "Save a rig's animation, a walk or a run, in the drawing library, and put it on any other character with the same bones. It's made to that character's size, and its feet stay on its own floor."
+where = [
+  "window:Bones",
+  "timeline:Bones…",
+  "window:Drawing library",
+]
+demo = "reuse"
+about = [
+  "A walk or a run made once should work for every character. Save the keys as an animation in the Bones card's Pose tab: every frame from the first key to the last goes into the drawing library, with the bones it was made on.",
+  "Open Bones on another character and, in Pose, pick the saved animation and click Put it on from frame. Each bone follows the saved bone of the same name, so name the bones in the Draw tab: thigh L, shin L and so on. Unnamed bones follow the bone in the same place. Each bone shows which one it follows. Click it to pick another, or nothing.",
+  "The other character can be bigger or smaller, and its legs can be drawn apart or bent. Each bone turns as much as the saved one did, from its own rest pose. The whole-body moves (a hip bobbing, the body travelling) are made to its size. With Keep the feet on the floor on, the character is lifted or lowered on each frame so its lowest point touches the floor as the saved animation's did. The floor is where its lowest point is at rest.",
+  "Once, ×2, ×3 or ×4 puts the animation on again right after itself, carrying on from where it ended, so a walk cycle walks on. It's written as keys on every frame (on ones, twos or threes), replacing the keys that were there. Then Make the frames draws it, and any key can be tweaked by posing it.",
+  "In Pose, drag the first bone's start to move the whole character on a frame. That's how a walk's hip bob and travel are keyed.",
+]
+how = [
+  "On the first character, name the bones in Bones › Draw (pelvis, thigh L, shin L, thigh R, shin R).",
+  "Key the walk in Pose: turn the legs, and drag the first bone's start to bob and move the body. Then click Save the keys as an animation.",
+  "Open Bones on the second character, draw its bones and give them the same names.",
+  "In Pose, pick the saved animation, check which bone follows which, choose how many times, and click Put it on from frame.",
+  "Click Make the frames.",
+]
+uses = [
+  "One walk, run or jump for a whole cast of characters.",
+  "A gesture (a wave, a shrug) reused on background characters.",
+  "A cycle made on a rough stand-in, then put on the finished character.",
+]
+notes = [
+  "Saved animations are kept with the project, listed in the drawing library, and can be deleted there.",
+  "Bones that follow nothing stay as they are at rest.",
+  "The floor is found from the bones, not the paint: put the leg bones' ends at the soles.",
+]
+tips = [
+  "Name the bones before you animate, the same way on every character.",
+  "Make the cycle's first and last frames the same pose: then ×2 and on loop smoothly.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a layer's name",
+  "Bones…",
+  "Pose",
+  "Save the keys as an animation",
+]
+practice = "Save a rig's keys as an animation in the Bones card's Pose tab."
+related = [
+  "anim.bones",
+  "anim.library",
+  "anim.pose-sliders",
+]
+keywords = [
+  "retarget",
+  "reuse",
+  "walk cycle",
+  "run cycle",
+  "cycle",
+  "skeleton controller",
+  "copy animation",
+  "bone names",
+  "walk",
+  "feet",
+  "floor",
+  "root",
 ]

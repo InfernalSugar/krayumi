@@ -39,6 +39,8 @@ pub struct Snap {
     library: Vec<crate::shell::engine::library::LibSet>,
     /// the bones' rigs
     rigs: std::collections::BTreeMap<u32, crate::shell::engine::bones::Rig>,
+    /// the saved rig animations
+    cycles: Vec<ppstudio::RigCycle>,
     /// the motion keys (their curves and paths too)
     motion: BTreeMap<u32, Vec<ppstudio::MotionKey>>,
     /// the palettes (kept in the timeline, as the current app's)
@@ -63,6 +65,7 @@ impl Snap {
             && self.mouths == o.mouths
             && self.library == o.library
             && self.rigs == o.rigs
+            && self.cycles == o.cycles
             && self.motion == o.motion
             && self.rev == o.rev
             && self.loop_range == o.loop_range
@@ -115,6 +118,7 @@ fn snap(e: &Engine, s: &State) -> Snap {
         mouths: s.mouths.clone(),
         library: s.library.clone(),
         rigs: s.rigs.clone(),
+        cycles: s.cycles.clone(),
         motion: s.motion.clone(),
         // (none yet: the one shown)
         palettes: if s.palettes.is_empty() {
@@ -338,6 +342,7 @@ fn put(e: &mut Engine, s: &mut State, to: &Snap) {
     s.mouths = to.mouths.clone();
     s.library = to.library.clone();
     s.rigs = to.rigs.clone();
+    s.cycles = to.cycles.clone();
     s.motion = to.motion.clone();
     crate::shell::palettes::show(s);
     // the clips as they were (their waveforms, made since, kept)

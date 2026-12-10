@@ -435,6 +435,8 @@ pub const WINDOWS: &[&str] = &[
     "Line weight",
     "Drills",
     "Drill",
+    "Coach me",
+    "Coach",
     "Manga panels",
     "Convert to line layer",
     "Find beats",

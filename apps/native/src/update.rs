@@ -3,7 +3,7 @@
 //! manifest (`latest.json`, Tauri's updater format) on the `native-beta-channel` release,
 //! which this reads. Never installed without asking.
 //!
-//! - **Looking:** as the app starts (while its start-up logo shows) and every 6 hours, unless Settings says not to
+//! - **Looking:** as the app starts (while its start-up screen shows) and every 6 hours, unless Settings says not to
 //!   (`checkUpdates`); never in a development build. A version the person skipped
 //!   (`skipVersion`) isn't offered again unless they press Check now.
 //! - **Installing:** an AppImage replaces itself: the new one is downloaded beside it, its
@@ -29,7 +29,7 @@ pub const CHANNEL_URL: &str =
 /// The release key's public half (the current app's, in its `tauri.conf.json`): minisign's
 /// public key file, base64.
 pub const PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZFQThDQzI5N0M1NzM4QjMKUldTek9GZDhLY3lvYnZXWjB6Y2hpSFcxajhXV3JxbmQxVklpalNlNWxLU1BNY3NBd0U4M0hHVWkK";
-/// The first look, at once (on its own thread: the start-up logo never waits for it); then
+/// The first look, at once (on its own thread: the start-up screen never waits for it); then
 /// every few hours.
 pub const FIRST_CHECK: Duration = Duration::ZERO;
 pub const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);

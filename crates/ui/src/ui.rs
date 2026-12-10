@@ -1294,6 +1294,11 @@ impl Frame<'_> {
     /// atlas under `key` and put there again only when its pixels change (in the same place
     /// while its size doesn't).
     pub fn picture(&mut self, key: &str, w: u32, h: u32, rgba: &[u8], r: Rect) {
+        self.picture_faded(key, w, h, rgba, r, 1.0);
+    }
+
+    /// [`Frame::picture`], `opacity` opaque (a screen fading out).
+    pub fn picture_faded(&mut self, key: &str, w: u32, h: u32, rgba: &[u8], r: Rect, opacity: f32) {
         if w == 0 || h == 0 || rgba.len() != (w * h * 4) as usize {
             return;
         }
@@ -1338,7 +1343,7 @@ impl Frame<'_> {
             }
         };
         if let Some(uv) = uv {
-            self.put(Quad::image(r.x, r.y, r.w, r.h, uv, 1.0));
+            self.put(Quad::image(r.x, r.y, r.w, r.h, uv, opacity));
         }
     }
 

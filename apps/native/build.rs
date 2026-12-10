@@ -166,7 +166,7 @@ fn windows_resources() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
-    let icon = Path::new(env!("CARGO_MANIFEST_DIR")).join("../studio/src-tauri/icons/icon.ico");
+    let icon = Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/icons/icon.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
     let mut res = winresource::WindowsResource::new();
     res.set_icon_with_id(&icon.to_string_lossy(), "1")

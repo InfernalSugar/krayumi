@@ -278,6 +278,9 @@ pub struct Timeline {
     /// bones: rigs that bend a layer's drawing into poses
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rigs: Vec<Rig>,
+    /// rig animations saved to reuse on other characters (S23-T05)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cycles: Vec<RigCycle>,
     /// what drawings are in the animation: drawing id → "key", "breakdown" or "inbetween"
     #[serde(
         default,
@@ -521,7 +524,69 @@ pub struct Rig {
     /// weights painted by hand: [bone, x, y, radius]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paint: Vec<[f32; 4]>,
+    /// pose sliders and pads (S23-T04)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sliders: Vec<RigSlider>,
+    /// the root's moves (S23-T05): [frame, x, y], the bones that start nowhere moved
+    /// by as much (canvas pixels), straight between
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub root: Vec<[f32; 3]>,
 }
+
+/// A rig animation saved to reuse (S23-T05): the bones it was made on (at rest, named),
+/// and its pose on each frame (each bone's own turn, the root's move).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct RigCycle {
+    pub name: String,
+    pub bones: Vec<RigBone>,
+    pub frames: Vec<CycleFrame>,
+}
+
+/// A saved animation's pose on a frame.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct CycleFrame {
+    pub turns: Vec<f32>,
+    #[serde(default)]
+    pub shift: [f32; 2],
+}
+
+/// The most saved animations a project, and frames one, can have.
+pub const CYCLES_MAX: usize = 256;
+pub const CYCLE_FRAMES_MAX: usize = 2000;
+
+/// A pose slider (S23-T04): saved poses at points along a slider (0 to 1) or on a pad
+/// (-1 to 1 each way, a 3 × 3 grid); moving it blends them and adds the blend on top of
+/// the keyed pose, so the keys are never changed. Its value can be keyed.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct RigSlider {
+    pub name: String,
+    /// a 2D pad (else a slider)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pad: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub poses: Vec<SliderPose>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<SliderKey>,
+}
+
+/// A pose saved on a slider: where, and each bone's turn added there (radians).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct SliderPose {
+    pub at: [f32; 2],
+    pub turns: Vec<f32>,
+}
+
+/// A slider's value keyed on a frame, eased to the next.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct SliderKey {
+    pub frame: u32,
+    pub at: [f32; 2],
+    pub ease: String,
+}
+
+/// The most sliders a rig, and poses or keys a slider, can have.
+pub const RIG_SLIDERS_MAX: usize = 32;
+pub const SLIDER_POSES_MAX: usize = 64;
 
 /// The most painted dabs a rig keeps.
 pub const RIG_PAINT_MAX: usize = 20_000;
@@ -540,6 +605,9 @@ pub struct RigBone {
     /// a springy bone (S23-T03): [stiffness, damping, gravity], each 0 to 1
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spring: Option<[f32; 3]>,
+    /// its name (S23-T05: an animation goes to the bone of the same name)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
 }
 
 /// A rig's pose on a frame: each bone's own turn (radians), eased to the next.
@@ -895,6 +963,7 @@ impl Project {
                     mouth_charts: Vec::new(),
                     library: Vec::new(),
                     rigs: Vec::new(),
+                    cycles: Vec::new(),
                     drawing_kinds: BTreeMap::new(),
                     layer_stages: BTreeMap::new(),
                     layer_tones: BTreeMap::new(),
@@ -1405,10 +1474,53 @@ impl Project {
                 || rig
                     .paint
                     .iter()
-                    .any(|d| d[0] < 0.0 || d[0] as usize >= n || !(d[3] > 0.0 && d[3] < 10_000.0));
+                    .any(|d| d[0] < 0.0 || d[0] as usize >= n || !(d[3] > 0.0 && d[3] < 10_000.0))
+                || rig.root.len() > RIG_KEYS_MAX
+                || rig
+                    .root
+                    .iter()
+                    .any(|k| k.iter().any(|x| !x.is_finite()) || k[0] < 0.0)
+                || rig.bones.iter().any(|b| b.name.chars().count() > 100)
+                || rig.sliders.len() > RIG_SLIDERS_MAX
+                || rig.sliders.iter().any(|sl| {
+                    let ok = |a: &[f32; 2]| {
+                        let lo = if sl.pad { -1.0 } else { 0.0 };
+                        a.iter().all(|x| x.is_finite() && (lo..=1.0).contains(x))
+                    };
+                    sl.name.chars().count() > 200
+                        || sl.poses.len() > SLIDER_POSES_MAX
+                        || sl.keys.len() > RIG_KEYS_MAX
+                        || sl.poses.iter().any(|p| {
+                            !ok(&p.at)
+                                || p.turns.len() > n
+                                || p.turns.iter().any(|t| !t.is_finite())
+                        })
+                        || sl
+                            .keys
+                            .iter()
+                            .any(|k| !ok(&k.at) || !EASES.contains(&k.ease.as_str()))
+                });
             if bad {
                 return Err(Error::Invalid(format!("the rig on layer {}", rig.layer)));
             }
+        }
+        if m.timeline.cycles.len() > CYCLES_MAX
+            || m.timeline.cycles.iter().any(|c| {
+                let n = c.bones.len();
+                c.name.chars().count() > 200
+                    || n > RIG_BONES_MAX
+                    || c.frames.len() > CYCLE_FRAMES_MAX
+                    || c.bones.iter().enumerate().any(|(i, b)| {
+                        b.parent.is_some_and(|p| p as usize >= i)
+                            || b.name.chars().count() > 100
+                            || b.head.iter().chain(&b.tail).any(|x| !x.is_finite())
+                    })
+                    || c.frames.iter().any(|f| {
+                        f.turns.len() > n || f.turns.iter().chain(&f.shift).any(|x| !x.is_finite())
+                    })
+            })
+        {
+            return Err(Error::Invalid("the saved animations".into()));
         }
         if m.timeline.library.len() > LIBRARY_SETS_MAX {
             return Err(Error::Invalid("the drawing library".into()));

@@ -512,6 +512,7 @@ pub fn project(
         })
         .collect();
     // the bones' rigs (their rest drawings written, on a frame or not)
+    m.timeline.cycles = s.cycles.clone();
     m.timeline.rigs = s
         .rigs
         .iter()
@@ -529,6 +530,7 @@ pub fn project(
                         tail: [b.tail.0, b.tail.1],
                         parent: b.parent.map(|x| x as u32),
                         spring: r.springs.get(&i).map(|sp| [sp.stiff, sp.damp, sp.gravity]),
+                        name: r.names.get(i).cloned().unwrap_or_default(),
                     })
                     .collect(),
                 keys: r
@@ -553,6 +555,12 @@ pub fn project(
                     .paint
                     .iter()
                     .map(|d| [d.0 as f32, d.1, d.2, d.3])
+                    .collect(),
+                sliders: r.sliders.clone(),
+                root: r
+                    .root
+                    .iter()
+                    .map(|k| [k.frame as f32, k.at.0, k.at.1])
                     .collect(),
             })
         })

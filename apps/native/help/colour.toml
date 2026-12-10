@@ -973,6 +973,55 @@ keywords = [
 ]
 
 [[feature]]
+id = "colour.cel-practice"
+title = "Practice: cel-shade a character"
+area = "colour"
+summary = "A guided practice that walks you through anime colouring from start to finish on a drawing it gives you: colour layers, flats, shadow, highlight, then coloured lines. Krayumi checks each step as you do it."
+where = [
+  "help:Practice…",
+]
+about = [
+  "Cel shading is how anime and most game art is coloured: flat colours under the lines, hard-edged shadows and highlights over them, and lines that take a darker shade of the colour beside them. This practice runs the whole flow, one task at a time, in a card at the bottom left of the window. The canvas stays yours: every task is done with the real tools.",
+  "Give me a drawing puts a character's head and shoulders, in clean closed lines, on a new line layer called Practice lines, sized to your canvas. You can use your own line art instead: pick its layer and skip the first task.",
+  "Each task is ticked when Krayumi sees it done in your project: the colour layers set up, the areas flatted, a stroke painted on the Shadow layer in its tone, one on the Highlight layer, and the lines coloured from the flats. Hint gives a tip, Show me opens the Help for the tool, Skip moves on, Stop puts it away; Help › Practice… carries on where you were.",
+]
+how = [
+  "Open Help › Practice… and pick Cel-shade a character.",
+  "Click Give me a drawing on the card (or pick your own line layer and click Skip).",
+  "Fill tool › settings ⚙ › Set up colour layers.",
+  "Fill all regions, then click areas with the Fill to give them their colours.",
+  "Pick Shadow and paint shadows with the Brush; pick Highlight and paint highlights.",
+  "Fill tool › settings ⚙ › Colour lines from flats.",
+]
+uses = [
+  "Learning the anime colouring flow by doing it once, start to finish.",
+  "Warming up before colouring your own character.",
+]
+notes = [
+  "The drawing is ordinary line art: once the practice is done it's yours to keep, change or delete.",
+]
+tips = [
+  "Shadows read best on one side: pick where the light comes from (say the top left) and keep every shadow on the other side.",
+]
+demo = "cel-practice"
+practice = "Colour the practice drawing from start to finish: colour layers, flats, shadow, highlight, coloured lines."
+related = [
+  "colour.cel-shading",
+  "colour.fill-all",
+  "colour.shading-tints",
+  "colour.line-colour",
+]
+keywords = [
+  "anime colouring",
+  "cel shading",
+  "practice",
+  "lesson",
+  "flats",
+  "shadow",
+  "highlight",
+]
+
+[[feature]]
 id = "colour.shading-tints"
 title = "Shading tints"
 area = "colour"

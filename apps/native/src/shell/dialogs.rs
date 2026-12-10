@@ -646,7 +646,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     kit::setting(
         f,
         "Reduce motion",
-        "No sliding or easing; a still start-up logo; Help's previews stay still until played",
+        "No sliding or easing; a still start-up screen; Help's previews stay still until played",
         ROW,
         |f, r| {
             kit::switch(f, "settings/reduce-motion", r, &mut st.reduce_motion);
@@ -695,6 +695,15 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
         ROW,
         |f, r| {
             kit::switch(f, "settings/scrub", r, &mut st.scrub_sound);
+        },
+    );
+    kit::setting(
+        f,
+        "Offer a warm-up when I start",
+        "A few minutes of scored drills when the app opens; always one click to skip",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/warmup-offer", r, &mut st.warmup_offer);
         },
     );
     kit::setting(f, "Open the last project at start", "", ROW, |f, r| {
