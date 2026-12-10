@@ -1685,9 +1685,24 @@ fn figure_tab(
         *picked = None;
     }
     y += ROW;
-    // 3D figures: yours, and adding one (a VRoid Studio .vrm)
+    // 3D figures: Krayumi's own, yours, and adding one (a VRoid Studio .vrm)
     if !spec.figure.is_hand() {
-        label(f, "3D figure", Rect::new(r.x, y, r.w, ROW));
+        use crate::shell::engine::mannequin::model::BUILTIN;
+        label(f, "Built-in", Rect::new(r.x, y, r.w, ROW));
+        let names: Vec<String> = BUILTIN.iter().map(|b| b.2.to_string()).collect();
+        let lit = BUILTIN.iter().position(|b| b.0 == spec.model);
+        let (hit, used) = pills(
+            f,
+            "mannequin/builtin",
+            Rect::new(r.x + 110.0, y, r.w - 110.0, ROW),
+            &names,
+            lit,
+        );
+        if let Some(i) = hit {
+            acts.push(format!("{FIGURE_OP}{}", BUILTIN[i].0));
+        }
+        y += used;
+        label(f, "Yours", Rect::new(r.x, y, r.w, ROW));
         let mut names: Vec<String> = vec!["None".into()];
         names.extend(figs.list.iter().map(|(_, t)| t.clone()));
         names.push(if figs.busy {
@@ -1770,7 +1785,9 @@ fn figure_tab(
                 y += lay.height + 12.0;
             }
         }
-        if y + ROW <= r.bottom() + 1.0 {
+        if y + ROW <= r.bottom() + 1.0
+            && !crate::shell::engine::mannequin::model::is_builtin(&spec.model)
+        {
             let text = "Remove from my figures";
             let bw = kit::pill_width(f, text) - 8.0;
             if kit::pill(
