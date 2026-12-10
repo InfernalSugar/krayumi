@@ -70,6 +70,7 @@ pub mod past;
 mod past_tests;
 pub mod pdf_in;
 pub mod pixel_art;
+pub mod practice_art;
 pub mod quickshape;
 pub mod redraw;
 pub mod replay;
@@ -1313,6 +1314,12 @@ impl Engine {
             return scan_lines::apply(self, s, n);
         }
         if let Action::Other(n) = a
+            && n == practice_art::OPEN
+        {
+            practice_art::open(self, s);
+            return true;
+        }
+        if let Action::Other(n) = a
             && (n == line_weight::OPEN || n.starts_with("Line weight: "))
         {
             return line_weight::apply(self, s, n);
@@ -1578,6 +1585,18 @@ impl Engine {
                 && on.and_then(|l| s.tones.get(&l)) == Some(&tools::colour::tone_of(c))
             {
                 s.tone_strokes += 1;
+                // (which kind: Multiply darkens, so it's a shadow; the rest light)
+                let dark = on.is_some_and(|l| {
+                    self.painter
+                        .layers()
+                        .iter()
+                        .any(|x| x.id == l && x.props.blend == brush::Blend::Multiply)
+                });
+                if dark {
+                    s.shadow_strokes += 1;
+                } else {
+                    s.light_strokes += 1;
+                }
             }
             remember_colour(s, c);
         }

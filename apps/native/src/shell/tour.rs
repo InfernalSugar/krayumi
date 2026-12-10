@@ -185,6 +185,9 @@ pub enum Wait {
     UpdateChecked,
     /// a motion key's timing curve shaped, or its path bent (S23-T01)
     MotionShaped,
+    /// a stroke in its tone on a shadow (Multiply) shading layer, and on a highlight one
+    ShadowToned,
+    LightToned,
 }
 
 /// What a step lights up.
@@ -210,6 +213,9 @@ pub struct Step {
     pub workspace: Option<Workspace>,
     pub hint: Option<&'static str>,
     pub feature: Option<&'static str>,
+    /// a practice task's own button: its label and the action it does (a drawing to
+    /// work on, for instance)
+    pub act: Option<(&'static str, &'static str)>,
 }
 
 const fn step(target: Target, title: &'static str, note: &'static str, wait: Wait) -> Step {
@@ -221,10 +227,17 @@ const fn step(target: Target, title: &'static str, note: &'static str, wait: Wai
         workspace: None,
         hint: None,
         feature: None,
+        act: None,
     }
 }
 
 impl Step {
+    /// A button on the practice card that does `action`.
+    fn act(mut self, label: &'static str, action: &'static str) -> Step {
+        self.act = Some((label, action));
+        self
+    }
+
     fn in_ws(mut self, w: Workspace) -> Step {
         self.workspace = Some(w);
         self
@@ -786,6 +799,11 @@ pub const SETS: &[Set] = &[
         id: "colour",
         title: "Colour",
         tasks: practice_colour,
+    },
+    Set {
+        id: "cel",
+        title: "Cel-shade a character",
+        tasks: practice_cel,
     },
     Set {
         id: "review",
@@ -2196,6 +2214,57 @@ fn practice_colour() -> Vec<Step> {
     ]
 }
 
+/// S20-T05: the anime colouring flow, start to finish, on a drawing it gives (or your
+/// own): colour layers, flats, a shadow and a highlight in their tones, the lines
+/// coloured. Each step is checked from the project.
+fn practice_cel() -> Vec<Step> {
+    vec![
+        task(
+            "A drawing to colour",
+            "Click Give me a drawing for a character's head and shoulders in clean lines on a new line layer. (Using your own line art instead? Pick its layer and click Skip.)",
+            Wait::Did(&["act:Practice: cel-shading drawing"]),
+            "colour.cel-practice",
+            "Give me a drawing is the button on this card.",
+        )
+        .act("Give me a drawing", crate::shell::engine::practice_art::OPEN),
+        task(
+            "The colour layers",
+            "With the line layer picked: Fill tool › settings ⚙ › Set up colour layers. It makes Colour under the lines and Shadow and Highlight over it.",
+            Wait::Did(&["act:Set up colour layers"]),
+            "colour.cel-shading",
+            "Pick the Fill tool, then its settings: the gear on the pill at the canvas's top left.",
+        ),
+        task(
+            "Flats",
+            "Flat every area at once: Fill tool › settings ⚙ › Fill all regions. Then click inside an area with the Fill to give it the colour you want (skin, hair, clothes).",
+            Wait::Flatted,
+            "colour.fill-all",
+            "Fill all regions is in the Fill's settings, under Set up colour layers.",
+        ),
+        task(
+            "Shadow",
+            "Pick the Shadow layer in the Layer tab and paint the shadows with the Brush: under the hair, down one side of the face and neck. It already has its violet tone, and it can't spill outside the flats.",
+            Wait::ShadowToned,
+            "colour.cel-shading",
+            "The Colour tab's Shading row suggests a shadow tint for any colour, if you'd like another.",
+        ),
+        task(
+            "Highlight",
+            "Pick the Highlight layer and paint a few highlights: a shine on the hair, a glint on the shoulder.",
+            Wait::LightToned,
+            "colour.cel-shading",
+            "Highlight is just above Shadow in the Layer tab.",
+        ),
+        task(
+            "Colour the lines",
+            "Soften the line art: Fill tool › settings ⚙ › Colour lines from flats. Each line takes a darker shade of the colour beside it.",
+            Wait::LinesColoured,
+            "colour.line-colour",
+            "Set Line colour strength beside the button first: about 70% keeps some darkness.",
+        ),
+    ]
+}
+
 fn practice_review() -> Vec<Step> {
     vec![
         task(
@@ -2553,6 +2622,8 @@ struct Snap {
     flatted: u32,
     wand_line_picks: u32,
     tone_strokes: u32,
+    shadow_strokes: u32,
+    light_strokes: u32,
     mixer_picks: u32,
     check_runs: u32,
     drill_rounds: u32,
@@ -2597,6 +2668,8 @@ impl Snap {
             flatted: s.flatted,
             wand_line_picks: s.wand_line_picks,
             tone_strokes: s.tone_strokes,
+            shadow_strokes: s.shadow_strokes,
+            light_strokes: s.light_strokes,
             mixer_picks: s.mixer.picks,
             check_runs: s.check.runs,
             drill_rounds: s.drills.rounds_done,
@@ -2818,6 +2891,8 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Locked => any(|l| l.locked),
         Wait::Colorized => !s.colorize.is_empty(),
         Wait::ShadeToned => s.tone_strokes > was.tone_strokes,
+        Wait::ShadowToned => s.shadow_strokes > was.shadow_strokes,
+        Wait::LightToned => s.light_strokes > was.light_strokes,
         Wait::ShadeTint => s.shade_picks > was.shade_picks,
         Wait::LinesColoured => s.lines_coloured > was.lines_coloured,
         Wait::Panels => s.page.as_ref().is_some_and(|p| p.panels.len() >= 3),
@@ -2932,6 +3007,11 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             return;
         }
         Some("practice/hint") => run.hint = true,
+        Some("practice/act") => {
+            if let Some((_, a)) = st.act {
+                s.actions.push(Action::Other(a.into()));
+            }
+        }
         Some("practice/show") => {
             if let Some(feat) = st.feature {
                 s.help.show(Some(feat));
@@ -3085,6 +3165,9 @@ fn practice_card(
         ];
         if st.hint.is_some() && !run.hint {
             buttons.push(("practice/hint", "Hint", Kind::Secondary));
+        }
+        if let Some((label, _)) = st.act {
+            buttons.push(("practice/act", label, Kind::Primary));
         }
         if st.feature.is_some() {
             buttons.push(("practice/show", "Show me", Kind::Primary));
