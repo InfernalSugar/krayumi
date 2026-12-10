@@ -250,9 +250,21 @@ pub struct PdfPages {
     /// for print: the press's ICC profile and its name (the pages are CMYK, and the file says
     /// which press it's made for: an output intent, as PDF/X has)
     cmyk: Option<(Vec<u8>, String)>,
+    /// the page's size on paper (points) when not 96 pixels an inch: a printed sheet
+    points: Option<(f64, f64)>,
 }
 
+/// A4 portrait, in points.
+pub const A4_POINTS: (f64, f64) = (595.28, 841.89);
+
 impl PdfPages {
+    /// The same pages printed this size (points; a picture stretched to fill it): a sheet
+    /// drawn at any resolution comes out A4.
+    pub fn on_paper(mut self, points: (f64, f64)) -> PdfPages {
+        self.points = Some(points);
+        self
+    }
+
     pub fn new(w: u32, h: u32, space: Space) -> PdfPages {
         PdfPages {
             w,
@@ -260,6 +272,7 @@ impl PdfPages {
             space,
             pages: Vec::new(),
             cmyk: None,
+            points: None,
         }
     }
 
@@ -272,6 +285,7 @@ impl PdfPages {
             space: Space::Srgb,
             pages: Vec::new(),
             cmyk: Some((icc.to_vec(), name.to_string())),
+            points: None,
         }
     }
 
@@ -310,7 +324,9 @@ impl PdfPages {
         // objects: 1 catalog, 2 pages, 3 info; then a page's: page, contents, image, mask
         let n = self.pages.len();
         let page_id = |i: usize| 4 + i * 4;
-        let (pw, ph) = (self.w as f64 * 0.75, self.h as f64 * 0.75);
+        let (pw, ph) = self
+            .points
+            .unwrap_or((self.w as f64 * 0.75, self.h as f64 * 0.75));
         let obj = |out: &mut Vec<u8>, offsets: &mut Vec<usize>, id: usize, body: &[u8]| {
             if offsets.len() < id {
                 offsets.resize(id, 0);

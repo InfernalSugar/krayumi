@@ -94,6 +94,7 @@ pub mod sound;
 mod stroke_probe;
 pub mod strokelog;
 pub mod timelapse;
+pub mod timesheet;
 pub mod together;
 pub mod tools;
 pub mod warmup;
@@ -1362,6 +1363,11 @@ impl Engine {
                 || n.starts_with(frames::retime::PREFIX))
         {
             return frames::retime::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
+            && (n == timesheet::OPEN || n == timesheet::CLOSE || n.starts_with(timesheet::PREFIX))
+        {
+            return timesheet::apply(self, s, n);
         }
         if let Action::Other(n) = a
             && (n == line_weight::OPEN || n.starts_with("Line weight: "))

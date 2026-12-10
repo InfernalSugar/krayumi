@@ -2886,3 +2886,31 @@ scene 24
 wait 40
 wait 600
 end
+
+demo timesheets
+say Three drawings, timed on the timeline
+tool Brush
+colour #E8492F
+size 14
+stroke 400 60,150 80,170 60,190 40,170 60,150
+act Extend frame
+act Insert blank keyframe
+stroke 400 180,60 200,80 180,100 160,80 180,60
+act Insert blank keyframe
+stroke 400 300,150 320,170 300,190 280,170 300,150
+act Extend frame
+act Extend frame
+say The timesheet: each drawing's number where it starts, a line while it's held
+sheet
+wait 1800
+say Hold the first drawing longer: the sheet follows
+frame 1
+act Extend frame
+act Extend frame
+sheet
+wait 1800
+say Export it as XDTS or a PDF to print, or import a sheet's timing
+act Timesheets…
+sheet
+wait 1200
+end
