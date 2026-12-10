@@ -72,6 +72,7 @@ pub mod path_preview;
 pub mod pdf_ui;
 pub mod pentest_ui;
 pub mod player_ui;
+pub mod pose_window;
 pub mod redraw_ui;
 pub mod refine_ui;
 pub mod refs;
@@ -1767,6 +1768,13 @@ fn run_window_once(
     }
     let mut r = Renderer2d::new(&gpu)?;
     let mut ui = Ui::new(win.scale() as f32 * s.settings.ui_scale);
+    // the pose room's own window, while it's open
+    let mut pose_win: Option<pose_window::PoseWindow> = None;
+    // (checks: `KRAYUMI_POSE_WINDOW` opens the pose room in its own window at start)
+    if std::env::var_os("KRAYUMI_POSE_WINDOW").is_some() {
+        s.mannequin.open = true;
+        s.mannequin.wants_window = true;
+    }
     // the theme: as Settings says, or as the system is (asked off this thread; light
     // until it answers)
     let system_dark = engine::files::listing::Pending::start(dialog::prefers_dark);
@@ -1969,6 +1977,37 @@ fn run_window_once(
         }
         // (local builds with devtools: the frame's work is timed from here to presenting)
         krayumi_probe::frame_begin();
+        // the pose room in its own window: opened when asked, its pose and its actions taken
+        // in, closed when it ends (or brought back from here)
+        if std::mem::take(&mut s.mannequin.wants_window)
+            && pose_win.is_none()
+            && (!check || std::env::var_os("KRAYUMI_POSE_WINDOW").is_some())
+        {
+            pose_win = Some(pose_window::PoseWindow::open(&s, win.waker()));
+            s.mannequin.in_window = true;
+            s.mannequin.popped = false;
+            s.mannequin.windowed += 1;
+            dirty = true;
+        }
+        if let Some(pw) = pose_win.as_mut() {
+            if pw.sync(&mut s) {
+                dirty = true;
+            }
+            if std::mem::take(&mut s.mannequin.bring_back) {
+                pw.close();
+            }
+            if let Some(end) = pw.ended() {
+                pose_win = None;
+                s.mannequin.in_window = false;
+                if end == pose_window::Closed::Done {
+                    s.mannequin.open = false;
+                }
+                dirty = true;
+            }
+        } else {
+            s.mannequin.in_window = false;
+            s.mannequin.bring_back = false;
+        }
         let cr = canvas_rect;
         // the input since the last read: to the engine (strokes), the view or the interface
         // (a macro: it's read again just before drawing, below)

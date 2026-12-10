@@ -5478,6 +5478,18 @@ mod tests {
             assert_eq!(h.s.mannequin.spec, pose);
             click(&mut h, "mannequin/fit");
             assert_eq!(h.s.mannequin.close, Default::default());
+            // its own window: asked for from the pose room; while it's out, a note here
+            click(&mut h, "mannequin/own-window");
+            assert!(h.s.mannequin.wants_window);
+            h.s.mannequin.wants_window = false;
+            h.s.mannequin.in_window = true;
+            mm(&mut h);
+            h.save("mannequin-in-window");
+            click(&mut h, "mannequin/bring-back");
+            assert!(h.s.mannequin.bring_back);
+            h.s.mannequin.bring_back = false;
+            h.s.mannequin.in_window = false;
+            mm(&mut h);
             // Escape pops back in (the first one closes a menu an earlier window left open)
             for _ in 0..2 {
                 h.ui.key(krayumi_ui::ui::Key {

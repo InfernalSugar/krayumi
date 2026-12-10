@@ -123,6 +123,8 @@ pub enum Wait {
     Figured,
     /// a 3D figure's face set, and a guide placed
     Faced,
+    /// the pose room opened in its own window, and a guide placed
+    Windowed,
     /// a chibi (under 4 heads tall) placed as a guide and drawn over
     Chibi,
     /// pixel art on, and something drawn with it
@@ -1348,6 +1350,13 @@ fn practice_drawing() -> Vec<Step> {
             Wait::Faced,
             "guides.pose-faces",
             "The Face tab shows next to Camera when a 3D figure is posed.",
+        ),
+        task(
+            "Pose on the side",
+            "Open Pose mannequin in its own window (Own window), pose there, Place as guide, then draw over it on a new layer in the main window.",
+            Wait::Windowed,
+            "guides.pose-window",
+            "Own window is at the top of the Pose mannequin card.",
         ),
         task(
             "A chibi",
@@ -2690,6 +2699,11 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
                     .guides
                     .iter()
                     .any(|(_, sp)| !sp.model.is_empty())
+                && s.tooling.history_done > was.drawn + 1
+        }
+        Wait::Windowed => {
+            s.mannequin.windowed > 0
+                && !s.mannequin.guides.is_empty()
                 && s.tooling.history_done > was.drawn + 1
         }
         Wait::Chibi => {
