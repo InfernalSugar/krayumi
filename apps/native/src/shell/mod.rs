@@ -96,6 +96,7 @@ pub mod strips;
 pub mod stroke_ui;
 pub mod style_ui;
 pub mod tabs_ui;
+pub mod timesheet_ui;
 pub mod together_ui;
 pub mod tone_ui;
 pub mod tools;
@@ -321,6 +322,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     bones_ui::build(f, r.canvas, s);
     line_weight_ui::build(f, r.canvas, s);
     retime_ui::build(f, r.canvas, s);
+    timesheet_ui::build(f, r.canvas, s);
     panels_ui::build(f, r.canvas, s);
     scan_ui::build(f, r.canvas, s);
     replay_ui::build(f, win, r.canvas, s);
@@ -400,8 +402,8 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
-        | "transitions" | "cut-settings" | "greyscale" | "project-greyscale" | "normal-map"
-        | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents" => {
+        | "transitions" | "cut-settings" | "timesheets" | "greyscale" | "project-greyscale"
+        | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -635,6 +637,11 @@ pub fn screen_state(name: &str) -> Option<State> {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(1);
+        }
+        // the Timesheets window over the demo cut (S23-T09)
+        "timesheets" => {
+            s.workspace = crate::state::Workspace::Animate;
+            s.timesheet.open = true;
         }
         // the Re-time card on frames 1–12 of the first layer, to 16 (S23-T13)
         "retime" => {

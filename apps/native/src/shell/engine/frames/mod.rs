@@ -364,7 +364,7 @@ impl Frames {
     }
 
     /// A drawing changed: its thumbnail and onion skin are made again.
-    fn mark(&mut self, drawing: u32) {
+    pub(crate) fn mark(&mut self, drawing: u32) {
         self.stale.insert(drawing);
         self.onion.forget(drawing);
         self.gpu.forget.push(drawing as u64);

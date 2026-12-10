@@ -65,6 +65,9 @@ pub enum Step {
     /// frame n (from 1) of the whole scene shown, cut after cut, with the transitions
     /// between them as an export makes them (any other step goes back to the canvas)
     Scene(u32),
+    /// the open cut's printed timesheet shown (its first page's top), not the canvas (any
+    /// other step goes back to the canvas)
+    Sheet,
     NewLayer,
     LineLayer,
     Type(String),
@@ -207,6 +210,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
                     .parse()
                     .map_err(|_| at("scene <frame from 1>".into()))?,
             ),
+            "sheet" => Step::Sheet,
             "gradient" => {
                 let mut words = rest.split_whitespace();
                 let shape = words
@@ -376,6 +380,8 @@ pub struct Run {
     pub ended: bool,
     /// showing this frame of the whole scene (`scene n`), not the canvas
     scene: Option<u32>,
+    /// showing the printed timesheet (`sheet`), not the canvas
+    sheet: bool,
 }
 
 /// Frame `i` of the open scene as an export makes it: each picture over white, the
@@ -412,6 +418,28 @@ fn scene_picture(e: &mut Engine, s: &State, i: u32) -> Option<Vec<u8>> {
     Some(px)
 }
 
+/// A part of the open cut's printed timesheet, `w` × `h`: its top rows, from the dialogue column's end
+/// column across the layers' columns, large enough to read.
+fn sheet_picture(s: &State, w: u32, h: u32) -> Vec<u8> {
+    use crate::shell::engine::timesheet;
+    let svg = timesheet::page_svg(&timesheet::sheet_of(s, false), 0);
+    // (4 px a millimetre: the page 840 × 1188; from 70 mm across and 31 mm down)
+    let k = 4.0f32;
+    let (pw, ph) = ((210.0 * k) as u32, (297.0 * k) as u32);
+    let Some(px) = drills::render::rasterize(&svg, pw, ph) else {
+        return Vec::new();
+    };
+    let (x0, y0) = ((70.0 * k) as u32, (31.0 * k) as u32);
+    let mut out = vec![255u8; (w * h * 4) as usize];
+    for y in 0..h.min(ph - y0) {
+        let from = (((y0 + y) * pw + x0) * 4) as usize;
+        let n = (w.min(pw - x0) * 4) as usize;
+        let to = (y * w * 4) as usize;
+        out[to..to + n].copy_from_slice(&px[from..from + n]);
+    }
+    out
+}
+
 impl std::fmt::Debug for Run {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "demo::Run({}, {} ms)", self.id, self.t)
@@ -446,6 +474,7 @@ impl Run {
             pointer: None,
             caption: String::new(),
             scene: None,
+            sheet: false,
             picture: Arc::new(Vec::new()),
             stamp: 1,
             changed: true,
@@ -573,6 +602,9 @@ impl Run {
         if !matches!(step, Step::Scene(_) | Step::Wait(_) | Step::Say(_)) {
             self.scene = None;
         }
+        if !matches!(step, Step::Sheet | Step::Wait(_) | Step::Say(_)) {
+            self.sheet = false;
+        }
         match step {
             Step::Gradient(shape, ramp) => {
                 self.s.tooling.gradient_shape = *shape;
@@ -611,6 +643,10 @@ impl Run {
             Step::Frame(n) => self.act(Action::GoToFrame(n - 1)),
             Step::Scene(n) => {
                 self.scene = Some(n.saturating_sub(1));
+                self.changed = true;
+            }
+            Step::Sheet => {
+                self.sheet = true;
                 self.changed = true;
             }
             Step::NewLayer => self.act(Action::NewLayer),
@@ -696,6 +732,8 @@ impl Run {
         // (a sketchbook: its own view, the demo's size)
         let px = if let Some(i) = self.scene {
             scene_picture(&mut self.e, &self.s, i).unwrap_or_default()
+        } else if self.sheet {
+            sheet_picture(&self.s, w, h)
         } else if self.e.sketch.is_some() {
             crate::shell::engine::sketch::redraw_next(&mut self.e);
             crate::shell::engine::sketch::picture(&mut self.e, &mut self.s, w, h)

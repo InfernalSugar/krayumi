@@ -69,6 +69,7 @@ pub fn menu_items(s: &State, (si, ci, scene): (usize, usize, bool)) -> Vec<Item>
         item("Rename cut…", ""),
         item("Duplicate cut", ""),
         item("New cut after this", ""),
+        item(crate::shell::engine::timesheet::OPEN, ""),
         Item::Sep,
         Item::Head("Into the next cut".into()),
     ]);
@@ -102,6 +103,14 @@ pub fn menu_picked(s: &mut State, (si, ci, scene): (usize, usize, bool), picked:
             arg,
         )));
     };
+    if picked == crate::shell::engine::timesheet::OPEN {
+        // (the sheet of the cut right-clicked: it's opened first)
+        if !scene && (si, ci) != (s.cuts.scene, s.cuts.cut) {
+            push(s, ops::GO, "");
+        }
+        s.actions.push(Action::Other(picked.into()));
+        return;
+    }
     if let Some(label) = picked.strip_prefix("→ ") {
         if let Some((id, ..)) = TRANSITIONS.iter().find(|t| t.1 == label) {
             push(s, ops::TRANSITION, id);

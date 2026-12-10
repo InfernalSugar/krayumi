@@ -978,6 +978,13 @@ fn practice_timing() -> Vec<Step> {
             "Right-click a frame on the timeline › Drawing library….",
         ),
         task(
+            "Timesheets",
+            "Open the Timesheets window.",
+            Wait::Did(&["act:Timesheets…"]),
+            "anim.timesheets",
+            "Right-click the Cut tray on the timeline › Timesheets….",
+        ),
+        task(
             "Re-time a range",
             "Pick some frames (Shift+click) and re-time them to a new length.",
             Wait::Did(&["act:Re-time: *"]),

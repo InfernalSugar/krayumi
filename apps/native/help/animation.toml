@@ -1305,3 +1305,64 @@ keywords = [
   "spacing",
   "range",
 ]
+
+[[feature]]
+id = "anim.timesheets"
+title = "Timesheets: XDTS and a printable PDF"
+area = "animation"
+summary = "Take a cut's timing to Clip Studio Paint, OpenToonz or TVPaint as an XDTS timesheet, print it as a classic exposure sheet, or set your layers' timing from someone else's XDTS."
+where = [
+  "window:Timesheets",
+]
+demo = "timesheets"
+about = [
+  "Studios pass timing around as timesheets (exposure sheets, X-sheets). XDTS is the file Clip Studio Paint, OpenToonz and TVPaint 12 exchange; Krayumi reads and writes it, so a cut's timing can go out to another app and come back.",
+  "Right-click the Cut tray › Timesheets…. Export XDTS… writes the open cut: a track for each layer (named as the layer, the back layer first) with each drawing's number on the frame it starts. Import timing from XDTS… reads a sheet and sets the exposures of the layers named as its tracks (capitals aside), by drawing number. A number the layer doesn't have yet becomes a new, empty drawing to draw into, and a track no layer is named as is listed so you can rename a layer and import again. It's one undo step.",
+  "Export a printable PDF… makes the sheet to print, A4 with 72 frames a page: frame numbers with a heavy line every second, the action and dialogue notes from the exposure sheet, a column for each layer (a drawing's number where it starts, a line down while it's held, × for a blank; keys circled, breakdowns boxed), the camera and the transition into the next cut, and a memo box to write in by hand. More than eight layers go on further pages beside it.",
+]
+how = [
+  "Right-click the Cut tray on the timeline › Timesheets….",
+  "Click Export XDTS… (or Export a printable PDF…) and choose where to save it.",
+  "To bring timing in: name your layers as the sheet's tracks, then Import timing from XDTS… and pick the file.",
+]
+uses = [
+  "Handing a cut's timing to someone working in Clip Studio Paint, OpenToonz or TVPaint.",
+  "Taking a director's timing from their sheet into your layers.",
+  "Printing exposure sheets for a review or to animate on paper.",
+]
+notes = [
+  "XDTS carries the timing only: drawings' pictures stay in the project.",
+  "In XDTS files a layer's drawings are numbered in the order they were made (on the timeline they're numbered as they first show), so importing the same sheet again gives the same timing (a number the layer hasn't got makes a new empty drawing each time). A name like 12a counts as 12.",
+  "Two tracks of the same name: only the first sets its layer's timing.",
+  "A drawing the sheet doesn't use leaves the layer's timing and so loses its number; the drawings after it count one lower. Import a sheet onto the timing it was made from (Ctrl+Z puts the old timing back).",
+  "Importing changes only the layers whose names match a track; the rest keep their timing.",
+  "The PDF's pages are drawn as pictures at 150 dots an inch: they print sharp but the text can't be selected.",
+]
+tips = [
+  "Write action and dialogue notes in the Sheet tab first: they're printed in their columns.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click the Cut tray",
+  "Timesheets…",
+]
+practice = "Open the Timesheets window."
+related = [
+  "anim.timeline",
+  "scenes.cuts",
+]
+keywords = [
+  "timesheet",
+  "exposure sheet",
+  "x-sheet",
+  "dope sheet",
+  "xdts",
+  "clip studio",
+  "opentoonz",
+  "tvpaint",
+  "print",
+  "pdf",
+  "import timing",
+  "export timing",
+]
