@@ -2627,32 +2627,29 @@ wait 700
 end
 
 demo retime
-say Three drawings on twos: six frames
+say Three drawings, one a frame: quick
 tool Brush
 colour #E8492F
 size 14
 stroke 400 60,150 80,170 60,190 40,170 60,150
-act Hold on 2s
 act Insert blank keyframe
 stroke 400 180,60 200,80 180,100 160,80 180,60
-act Hold on 2s
 act Insert blank keyframe
 stroke 400 300,150 320,170 300,190 280,170 300,150
-act Hold on 2s
 frame 1
 wait 90
 frame 2
 wait 90
 frame 3
 wait 90
-frame 4
+frame 1
 wait 90
-frame 5
+frame 2
 wait 90
-frame 6
+frame 3
 wait 90
-say Re-time frames 1–6 to 12: the same drawings, spaced evenly
-act Re-time: 0 5 12 layer even
+say Re-time frames 1–3 to 9: the same drawings, spaced evenly
+act Re-time: 0 2 9 layer even
 frame 1
 wait 90
 frame 2
@@ -2670,12 +2667,6 @@ wait 90
 frame 8
 wait 90
 frame 9
-wait 90
-frame 10
-wait 90
-frame 11
-wait 90
-frame 12
 wait 90
 wait 600
 end

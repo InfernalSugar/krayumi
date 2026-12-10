@@ -13,7 +13,7 @@ use crate::shell::kit;
 use crate::state::{Action, State};
 
 const W: f32 = 380.0;
-const H: f32 = 400.0;
+const H: f32 = 420.0;
 
 /// Where each drawing of the active layer starts in the range (frame within it, its mark)
 /// before and after, for the preview.
@@ -79,13 +79,13 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 kit::subtle(),
                 500,
             );
+            kit::text(f, "New length (frames)", 13.0, t.ink, 700);
             f.row(36.0, |f| {
-                kit::text(f, "New length", 13.0, t.ink, 700);
                 let n = ui.new_len().unwrap_or(ui.old_len());
                 if f.button("retime/less", "−", Kind::Secondary).clicked && n > 1 {
                     ui.len = (n - 1).to_string();
                 }
-                f.text_field("retime/len", &mut ui.len, "frames", 70.0);
+                f.text_field("retime/len", &mut ui.len, "frames", 80.0);
                 if f.button("retime/more", "+", Kind::Secondary).clicked && n < MOST {
                     ui.len = (n + 1).to_string();
                 }
