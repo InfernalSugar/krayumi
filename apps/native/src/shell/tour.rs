@@ -1013,6 +1013,13 @@ fn practice_timing() -> Vec<Step> {
             "Right-click a layer's name on the timeline › Bones…, key a pose on two frames, go to a frame between them, then Pose › Dip › Key the breakdown here.",
         ),
         task(
+            "Deformers",
+            "Add a deformer in the Bones card's Bend tab.",
+            Wait::Did(&["act:Bones: deform new *"]),
+            "anim.deformers",
+            "Right-click a layer's name on the timeline › Bones… › Bend › + Envelope (or + Curve, then click along a limb and Finish the curve).",
+        ),
+        task(
             "Animation coach",
             "Run the animation coach on a layer you animated.",
             Wait::Did(&["act:Animation coach…"]),

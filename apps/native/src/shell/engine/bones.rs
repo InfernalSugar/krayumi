@@ -160,10 +160,23 @@ fn segment_distance(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
 /// drawn where it lands (read back through the triangle, between pixels).
 pub fn bend_picture(
     rgba: &[u8],
+    wh: (u32, u32),
+    bones: &[Bone],
+    paint: &[Dab],
+    placed: &[Placed],
+) -> Vec<u8> {
+    bend_picture_with(rgba, wh, bones, paint, placed, &|p| p)
+}
+
+/// As [`bend_picture`], each point moved by `pre` first (the deformers, S23-T07), then by
+/// the bones.
+pub fn bend_picture_with(
+    rgba: &[u8],
     (w, h): (u32, u32),
     bones: &[Bone],
     paint: &[Dab],
     placed: &[Placed],
+    pre: &dyn Fn((f32, f32)) -> (f32, f32),
 ) -> Vec<u8> {
     let (w, h) = (w as usize, h as usize);
     let mut out = vec![0u8; w * h * 4];
@@ -193,7 +206,7 @@ pub fn bend_picture(
     let src = |i: usize, j: usize| (gx0 + (i * cell) as f32, gy0 + (j * cell) as f32);
     let moved: Vec<(f32, f32)> = (0..=rows)
         .flat_map(|j| (0..=cols).map(move |i| (i, j)))
-        .map(|(i, j)| bend(bones, paint, placed, src(i, j)))
+        .map(|(i, j)| bend(bones, paint, placed, pre(src(i, j))))
         .collect();
     let at = |i: usize, j: usize| moved[j * (cols + 1) + i];
     let sample = |x: f32, y: f32| -> [f32; 4] {
@@ -499,6 +512,7 @@ pub struct Drive<'a> {
     pub keys: &'a [PoseKey],
     pub sliders: &'a [PoseSlider],
     pub root: &'a [RootKey],
+    pub deformers: &'a [super::deform::Deformer],
 }
 
 impl<'a> Drive<'a> {
@@ -508,6 +522,7 @@ impl<'a> Drive<'a> {
             keys,
             sliders: &[],
             root: &[],
+            deformers: &[],
         }
     }
 
@@ -553,7 +568,12 @@ impl<'a> Drive<'a> {
                     .iter()
                     .flat_map(|s| s.keys.iter().map(|k| k.frame)),
             )
-            .chain(self.root.iter().map(|k| k.frame));
+            .chain(self.root.iter().map(|k| k.frame))
+            .chain(
+                self.deformers
+                    .iter()
+                    .flat_map(|d| d.keys.iter().map(|k| k.frame)),
+            );
         frames.fold(None, |acc, f| match acc {
             None => Some((f, f)),
             Some((a, b)) => Some((a.min(f), b.max(f))),
@@ -1130,6 +1150,17 @@ pub const UNPAINT: &str = "Bones: unpaint";
 pub const SPRING: &str = "Bones: spring ";
 /// the springs' swings written as pose keys (and the springs taken off)
 pub const BAKE: &str = "Bones: bake springs";
+/// a new deformer (S23-T07): this, then "envelope", "mesh", "squash" (over the rest
+/// drawing's paint) or "curve x y x y …" (its points)
+pub const DEFORM_NEW: &str = "Bones: deform new ";
+/// a deformer's points keyed on the frame shown: this, then "i x y x y …" (a squash:
+/// "i amount angle")
+pub const DEFORM_KEY: &str = "Bones: deform key ";
+/// this, then the deformer's number
+pub const DEFORM_UNKEY: &str = "Bones: deform unkey ";
+pub const DEFORM_REMOVE: &str = "Bones: deform remove ";
+/// how far a curve bends the drawing each side: this, then "i pixels"
+pub const DEFORM_REACH: &str = "Bones: deform reach ";
 /// the breakdown proposed keyed on the frame shown (S23-T06): this, then "favour arc"
 pub const BREAKDOWN: &str = "Bones: breakdown ";
 /// the root's move keyed on the frame shown (S23-T05): this, then "x y"
@@ -1186,6 +1217,8 @@ pub struct Rig {
     pub names: Vec<String>,
     /// the root's moves (S23-T05)
     pub root: Vec<RootKey>,
+    /// deformers (S23-T07): the rest drawing bent before the bones bend it
+    pub deformers: Vec<super::deform::Deformer>,
 }
 
 impl Rig {
@@ -1195,6 +1228,7 @@ impl Rig {
             keys: &self.keys,
             sliders: &self.sliders,
             root: &self.root,
+            deformers: &self.deformers,
         }
     }
 
@@ -1233,6 +1267,8 @@ pub enum BoneDrag {
     Paint,
     /// moving the whole rig (S23-T05): the root's move when grabbed, and where
     Move((f32, f32), (f32, f32)),
+    /// a deformer's handle (S23-T07)
+    Handle(usize),
 }
 
 /// The Bones card (in [`State::bones_ui`]).
@@ -1271,6 +1307,13 @@ pub struct BonesUi {
     pub cycle_times: u32,
     /// the feet not kept on the floor
     pub cycle_feet_off: bool,
+    /// the deformer picked (S23-T07), its points while a handle is dragged (or its squash
+    /// as [amount, angle]), and a curve's points being placed
+    pub deform: usize,
+    pub deform_draft: Option<Vec<(f32, f32)>>,
+    pub placing: Option<Vec<(f32, f32)>>,
+    /// a curve's reach while its slider is dragged
+    pub reach_draft: Option<f32>,
     /// the breakdown (S23-T06): which key it favours (None: halfway), its arc (-1 rise to
     /// 1 dip), whether the ghost shows it, and on which frame
     pub bd_favour: Option<f32>,
@@ -1279,12 +1322,28 @@ pub struct BonesUi {
     pub bd_frame: u32,
 }
 
+/// Every deformer's points shown on the frame shown: the one being dragged as it is.
+pub fn shown_deform(s: &State, r: &Rig) -> Vec<Vec<(f32, f32)>> {
+    let mut now = super::deform::at_frame(&r.deformers, s.frame as f32);
+    if s.bones_ui.mode == 5
+        && let Some(d) = s.bones_ui.deform_draft.as_ref()
+        && let Some(slot) = now.get_mut(s.bones_ui.deform)
+        && slot.len() == d.len()
+    {
+        *slot = d.clone();
+    }
+    now
+}
+
 /// The root's move shown on the frame shown: a breakdown's proposed, else the keys'.
 pub fn shown_shift(s: &State) -> (f32, f32) {
     let Some(r) = s.rigs.get(&s.bones_ui.layer) else {
         return (0.0, 0.0);
     };
     let ui = &s.bones_ui;
+    if ui.mode == 5 {
+        return (0.0, 0.0);
+    }
     if ui.mode == 1
         && ui.bd_show
         && ui.bd_frame == s.frame
@@ -1305,6 +1364,10 @@ pub fn shown_turns(s: &State) -> Vec<f32> {
     let n = r.bones.len();
     if matches!(ui.drag, Some(BoneDrag::Turn(_))) && ui.turns.len() == n {
         return ui.turns.clone();
+    }
+    if ui.mode == 5 {
+        // (bending works on the drawing at rest)
+        return vec![0.0; n];
     }
     if ui.mode == 1
         && ui.bd_show
@@ -1377,7 +1440,7 @@ pub fn shrink_rgba(px: &[u8], w: u32, h: u32, max: u32) -> (Vec<u8>, u32, u32) {
 
 /// Each frame, posing: the ghost made again when the pose changed. Whether it did.
 pub fn tick(e: &mut Engine, s: &mut State) -> bool {
-    if !s.bones_ui.open || !matches!(s.bones_ui.mode, 1 | 4) {
+    if !s.bones_ui.open || !matches!(s.bones_ui.mode, 1 | 4 | 5) {
         if s.bones_ui.ghost.is_some() {
             s.bones_ui.ghost = None;
             return true;
@@ -1398,6 +1461,17 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         let mut h = blake3::Hasher::new();
         for t in &turns {
             h.update(&t.to_le_bytes());
+        }
+        for v in shown_deform(s, &r).iter().flatten() {
+            h.update(&v.0.to_le_bytes());
+            h.update(&v.1.to_le_bytes());
+        }
+        for d in &r.deformers {
+            for p in &d.rest {
+                h.update(&p[0].to_le_bytes());
+                h.update(&p[1].to_le_bytes());
+            }
+            h.update(&d.reach.to_le_bytes());
         }
         let sh = shown_shift(s);
         h.update(&sh.0.to_le_bytes());
@@ -1450,7 +1524,13 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         .collect();
     let moved = shown_shift(s);
     let placed = pose_at(&bones, &turns, (moved.0 * k, moved.1 * k));
-    let mut px = bend_picture(small, (*sw, *sh), &bones, &paint, &placed);
+    // the deformers at the small size (the one being dragged as it is)
+    let now = shown_deform(s, &r);
+    let ds = &r.deformers;
+    let mut px = bend_picture_with(small, (*sw, *sh), &bones, &paint, &placed, &|p| {
+        let q = super::deform::map_all(ds, &now, (p.0 / k, p.1 / k));
+        (q.0 * k, q.1 * k)
+    });
     // tinted the bones' orange, a little see-through: a ghost over the drawing
     for p in px.chunks_mut(4) {
         if p[3] > 0 {
@@ -1567,6 +1647,8 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             r.keys.retain(|k| k.frame != f);
             r.root.retain(|k| k.frame != f);
         }
+    } else if let Some(rest) = name.strip_prefix("Bones: deform ") {
+        return deform_action(e, s, rest);
     } else if let Some(rest) = name.strip_prefix(BREAKDOWN) {
         let v = nums(rest);
         let f = s.frame;
@@ -1913,7 +1995,10 @@ pub fn make(e: &mut Engine, s: &mut State) {
     let mut f = a;
     while f <= b {
         let placed = pose_at(&r.bones, &turns_of(f), r.shift_on(f));
-        let px = bend_picture(&rest, (w, h), &r.bones, &r.paint, &placed);
+        let now = super::deform::at_frame(&r.deformers, f as f32);
+        let px = bend_picture_with(&rest, (w, h), &r.bones, &r.paint, &placed, &|p| {
+            super::deform::map_all(&r.deformers, &now, p)
+        });
         let d = e.painter.new_drawing();
         e.painter.put_drawing(d, &px);
         e.frames.mark_changed(d);
@@ -2569,6 +2654,162 @@ mod app_tests {
     }
 
     #[test]
+    fn a_rubber_hose_arm_bends_with_one_curve_and_a_ball_squashes_keeping_its_area() {
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        s.frame = 0;
+        s.onion = false;
+        s.fps = 24;
+        let mut e = Engine::new(400, 320);
+        e.tick(&mut s, Instant::now());
+        let li = s.sheet.tracks.iter().position(|t| t.kind == 'C').unwrap();
+        s.active_layer = li;
+        let layer = s.sheet.tracks[li].layer;
+        let d = s.sheet.tracks[li].drawing_at(0);
+        // the arm: a bar 16 px thick from x 100 to 300 at y 100
+        let mut px = vec![0u8; 400 * 320 * 4];
+        for y in 92..108 {
+            for x in 100..300 {
+                let i = (y * 400 + x) * 4;
+                px[i..i + 4].copy_from_slice(&[30, 30, 30, 255]);
+            }
+        }
+        crate::shell::engine::frames::load_drawings(&mut e, &[d]);
+        e.painter.put_drawing(d, &px);
+        let act = |e: &mut Engine, s: &mut State, n: String| {
+            e.apply(s, &Action::Other(n));
+            e.tick(s, Instant::now());
+        };
+        act(&mut e, &mut s, OPEN.into());
+        s.bones_ui.mode = 5;
+        // one curve along it, no bones at all
+        act(
+            &mut e,
+            &mut s,
+            format!("{DEFORM_NEW}curve 100 100 200 100 300 100"),
+        );
+        act(&mut e, &mut s, format!("{DEFORM_REACH}0 20"));
+        assert_eq!(s.rigs[&layer].deformers.len(), 1);
+        s.frame = 0;
+        act(
+            &mut e,
+            &mut s,
+            format!("{DEFORM_KEY}0 100 100 200 100 300 100"),
+        );
+        s.frame = 23;
+        // bent down in a smooth hook
+        act(
+            &mut e,
+            &mut s,
+            format!("{DEFORM_KEY}0 100 100 190 130 170 220"),
+        );
+        act(&mut e, &mut s, format!("{STEP}1"));
+        act(&mut e, &mut s, MAKE.into());
+        let t = &s.sheet.tracks[li];
+        let last = t.drawing_at(23);
+        let first = t.drawing_at(0);
+        assert_ne!(last, first);
+        crate::shell::engine::frames::load_drawings(&mut e, &[last, first]);
+        let out = e.painter.drawing_rgba(last);
+        let ink = |x: f32, y: f32| {
+            let (x, y) = (x.round() as usize, y.round() as usize);
+            x < 400 && y < 320 && out[(y * 400 + x) * 4 + 3] > 128
+        };
+        // ink all along the bent line (smooth, no tears), none where the hand was
+        let bent = crate::shell::engine::deform::spline(
+            &[(100.0, 100.0), (190.0, 130.0), (170.0, 220.0)],
+            20,
+        );
+        for q in bent.iter().take(bent.len() - 2) {
+            assert!(ink(q.0, q.1), "a gap at {q:?}");
+        }
+        assert!(!ink(290.0, 100.0), "the hand moved away");
+        // as much paint, about: bending keeps the arm's thickness
+        let count = |v: &[u8]| v.chunks(4).filter(|p| p[3] > 128).count() as f32;
+        let (a, b) = (count(&px), count(&out));
+        assert!((b / a - 1.0).abs() < 0.15, "{a} → {b}");
+        // frame 1 is as drawn
+        assert!((count(&e.painter.drawing_rgba(first)) / a - 1.0).abs() < 0.02);
+    }
+
+    #[test]
+    fn a_bouncing_ball_squashes_and_stretches_keeping_its_area() {
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        s.frame = 0;
+        s.onion = false;
+        s.fps = 24;
+        let mut e = Engine::new(400, 320);
+        e.tick(&mut s, Instant::now());
+        let li = s.sheet.tracks.iter().position(|t| t.kind == 'C').unwrap();
+        s.active_layer = li;
+        let layer = s.sheet.tracks[li].layer;
+        let d = s.sheet.tracks[li].drawing_at(0);
+        let mut ball = vec![0u8; 400 * 320 * 4];
+        for y in 0..320i32 {
+            for x in 0..400i32 {
+                if (x - 200).pow(2) + (y - 150).pow(2) < 30 * 30 {
+                    let i = ((y * 400 + x) * 4) as usize;
+                    ball[i..i + 4].copy_from_slice(&[200, 60, 40, 255]);
+                }
+            }
+        }
+        crate::shell::engine::frames::load_drawings(&mut e, &[d]);
+        e.painter.put_drawing(d, &ball);
+        let act = |e: &mut Engine, s: &mut State, n: String| {
+            e.apply(s, &Action::Other(n));
+            e.tick(s, Instant::now());
+        };
+        let count = |v: &[u8]| v.chunks(4).filter(|p| p[3] > 128).count() as f32;
+        act(&mut e, &mut s, OPEN.into());
+        act(&mut e, &mut s, format!("{STEP}1"));
+        s.bones_ui.mode = 5;
+        act(&mut e, &mut s, format!("{DEFORM_NEW}squash"));
+        let sq = s.rigs[&layer].deformers[0].clone();
+        assert_eq!(sq.kind, "squash");
+        assert!(
+            (sq.rest[0][1] - 180.0).abs() < 1.5,
+            "the bottom: {:?}",
+            sq.rest
+        );
+        for (f, amount) in [(0u32, 0.0f32), (6, 0.5), (12, -0.4), (18, 0.0)] {
+            s.frame = f;
+            act(&mut e, &mut s, format!("{DEFORM_KEY}0 {amount} 90"));
+        }
+        act(&mut e, &mut s, MAKE.into());
+        let area = count(&ball);
+        let t = &s.sheet.tracks[li];
+        let ds: Vec<u32> = (0..=18).map(|f| t.drawing_at(f)).collect();
+        crate::shell::engine::frames::load_drawings(&mut e, &ds);
+        for (f, d) in ds.iter().enumerate() {
+            let a2 = count(&e.painter.drawing_rgba(*d));
+            assert!(
+                (a2 / area - 1.0).abs() < 0.04,
+                "frame {}: {a2} vs {area}",
+                f + 1
+            );
+        }
+        // stretched on frame 7: taller than wide; squashed on 13: wider than tall, on the floor
+        let size = |d: u32| {
+            let v = e.painter.drawing_rgba(d);
+            let (mut x0, mut y0, mut x1, mut y1) = (400, 320, 0, 0);
+            for y in 0..320 {
+                for x in 0..400 {
+                    if v[(y * 400 + x) * 4 + 3] > 128 {
+                        (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+                    }
+                }
+            }
+            (x1 - x0, y1 - y0, y1)
+        };
+        let (w6, h6, _) = size(ds[6]);
+        let (w12, h12, bottom) = size(ds[12]);
+        assert!(h6 > w6 + 20, "stretched: {w6} × {h6}");
+        assert!(w12 > h12 + 20, "squashed: {w12} × {h12}");
+        assert!((bottom as i32 - 179).abs() <= 2, "on the floor: {bottom}");
+    }
+
+    #[test]
     fn sliders_and_pads_blend_their_poses() {
         let sl = PoseSlider {
             name: "s".into(),
@@ -3126,4 +3367,128 @@ pub fn joint_arcs(r: &Rig, f: u32, favour: f32, arc: f32, steps: usize) -> Vec<V
             Some((0..=steps).map(|k| at(k as f32 / steps as f32)).collect())
         })
         .collect()
+}
+
+/// The paint's box in a drawing (straight RGBA8): x0 y0 x1 y1, or None if it's empty.
+fn paint_box(px: &[u8], w: u32, h: u32) -> Option<(f32, f32, f32, f32)> {
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for y in 0..h {
+        for x in 0..w {
+            if px[((y * w + x) * 4 + 3) as usize] > 0 {
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x);
+                y1 = y1.max(y);
+            }
+        }
+    }
+    (x0 != u32::MAX).then_some((x0 as f32, y0 as f32, x1 as f32 + 1.0, y1 as f32 + 1.0))
+}
+
+/// The deformers' actions (S23-T07), `rest` after "Bones: deform ".
+fn deform_action(e: &mut Engine, s: &mut State, rest: &str) -> bool {
+    use super::deform::{self, DeformKey};
+    let layer = s.bones_ui.layer;
+    let f = s.frame;
+    let (word, args) = rest.split_once(' ').unwrap_or((rest, ""));
+    let nums: Vec<f32> = args
+        .split(' ')
+        .filter_map(|x| x.parse().ok())
+        .filter(|x: &f32| x.is_finite())
+        .collect();
+    let Some(rest_drawing) = s.rigs.get(&layer).map(|r| r.rest) else {
+        return true;
+    };
+    if word == "new" {
+        let (kind, pts) = args.split_once(' ').unwrap_or((args.trim(), ""));
+        let made = if kind == "curve" {
+            let v: Vec<f32> = pts.split(' ').filter_map(|x| x.parse().ok()).collect();
+            let rest: Vec<[f32; 2]> = v
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .take(ppstudio::DEFORM_POINTS_MAX)
+                .map(|c| [c[0], c[1]])
+                .collect();
+            (rest.len() >= 2).then(|| deform::Deformer {
+                kind: "curve".into(),
+                rest,
+                cols: 0,
+                reach: 24.0,
+                keys: Vec::new(),
+            })
+        } else {
+            frames::load_drawings(e, &[rest_drawing]);
+            let (w, h) = (e.painter.width(), e.painter.height());
+            let px = e.painter.drawing_rgba(rest_drawing);
+            paint_box(&px, w, h).and_then(|b| deform::new_over(kind, b))
+        };
+        let Some(r) = s.rigs.get_mut(&layer) else {
+            return true;
+        };
+        match made {
+            Some(d) if r.deformers.len() < ppstudio::DEFORMERS_MAX => {
+                r.deformers.push(d);
+                s.bones_ui.deform = r.deformers.len() - 1;
+                s.bones_ui.deform_draft = None;
+                s.bones_ui.placing = None;
+            }
+            Some(_) => s.project.note = "A rig can have 16 deformers.".into(),
+            None => s.project.note = "Nothing to bend: draw on the rigged drawing first.".into(),
+        }
+        return true;
+    }
+    let Some(r) = s.rigs.get_mut(&layer) else {
+        return true;
+    };
+    let Some(i) = nums
+        .first()
+        .map(|i| *i as usize)
+        .filter(|i| *i < r.deformers.len())
+    else {
+        return true;
+    };
+    let d = &mut r.deformers[i];
+    match word {
+        "key" => {
+            let want = if d.kind == "squash" { 1 } else { d.rest.len() };
+            let pts: Vec<[f32; 2]> = nums[1..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| [c[0], c[1]])
+                .collect();
+            if pts.len() == want {
+                let pts = if d.kind == "squash" {
+                    vec![[pts[0][0].clamp(-0.9, 3.0), pts[0][1]]]
+                } else {
+                    pts
+                };
+                if let Some(k) = d.keys.iter_mut().find(|k| k.frame == f) {
+                    k.pts = pts;
+                } else if d.keys.len() < ppstudio::RIG_KEYS_MAX {
+                    d.keys.push(DeformKey {
+                        frame: f,
+                        pts,
+                        ease: "inout".into(),
+                    });
+                    d.keys.sort_by_key(|k| k.frame);
+                }
+            }
+            s.bones_ui.deform_draft = None;
+        }
+        "unkey" => d.keys.retain(|k| k.frame != f),
+        "remove" => {
+            r.deformers.remove(i);
+            s.bones_ui.deform = s.bones_ui.deform.min(r.deformers.len().saturating_sub(1));
+            s.bones_ui.deform_draft = None;
+        }
+        "reach" => {
+            if let Some(v) = nums.get(1) {
+                d.reach = v.clamp(1.0, 2000.0);
+            }
+        }
+        _ => return false,
+    }
+    true
 }

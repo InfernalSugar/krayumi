@@ -390,7 +390,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "greyscale"
-        | "project-greyscale" | "pose-sliders" | "reuse" | "breakdown" => {
+        | "project-greyscale" | "pose-sliders" | "reuse" | "breakdown" | "bend" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -878,6 +878,49 @@ pub fn screen_state(name: &str) -> Option<State> {
                     ..BonesUi::default()
                 };
                 s.frame = 8;
+            }
+        }
+        // the Bones card's Bend tab: a curve bending a rubber-hose arm (S23-T07)
+        "bend" => {
+            use crate::shell::engine::bones::{BonesUi, Rig};
+            use crate::shell::engine::deform::{DeformKey, Deformer};
+            s.workspace = crate::state::Workspace::Animate;
+            if let Some(t) = s.sheet.tracks.iter().find(|t| t.kind == 'C') {
+                let layer = t.layer;
+                let (w, h) = (s.view.doc_w as f32, s.view.doc_h as f32);
+                let p = |x: f32, y: f32| [w * x, h * y];
+                let rest = vec![p(0.2, 0.4), p(0.35, 0.4), p(0.5, 0.4)];
+                let rig = Rig {
+                    rest: t.drawing_at(0).max(1),
+                    step: 1,
+                    deformers: vec![Deformer {
+                        kind: "curve".into(),
+                        rest: rest.clone(),
+                        cols: 0,
+                        reach: 24.0,
+                        keys: vec![
+                            DeformKey {
+                                frame: 0,
+                                pts: rest,
+                                ease: "inout".into(),
+                            },
+                            DeformKey {
+                                frame: 12,
+                                pts: vec![p(0.2, 0.4), p(0.36, 0.5), p(0.32, 0.75)],
+                                ease: "inout".into(),
+                            },
+                        ],
+                    }],
+                    ..Rig::default()
+                };
+                s.rigs.insert(layer, rig);
+                s.bones_ui = BonesUi {
+                    open: true,
+                    layer,
+                    mode: 5,
+                    ..BonesUi::default()
+                };
+                s.frame = 12;
             }
         }
         "coach" => {

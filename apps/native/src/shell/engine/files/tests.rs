@@ -3521,6 +3521,17 @@ fn a_rig_is_saved_with_its_rest_drawing() {
             }],
         }],
         names: vec!["upper arm".into(), "forearm".into()],
+        deformers: vec![crate::shell::engine::deform::Deformer {
+            kind: "curve".into(),
+            rest: vec![[10.0, 10.0], [50.0, 10.0], [90.0, 10.0]],
+            cols: 0,
+            reach: 12.0,
+            keys: vec![crate::shell::engine::deform::DeformKey {
+                frame: 2,
+                pts: vec![[10.0, 10.0], [50.0, 20.0], [70.0, 40.0]],
+                ease: "inout".into(),
+            }],
+        }],
         root: vec![
             crate::shell::engine::bones::RootKey {
                 frame: 0,
@@ -3561,6 +3572,7 @@ fn a_rig_is_saved_with_its_rest_drawing() {
     assert_eq!(r2.sliders, rig.sliders);
     assert_eq!(r2.names, rig.names);
     assert_eq!(r2.root, rig.root);
+    assert_eq!(r2.deformers, rig.deformers);
     assert_eq!(s2.cycles, s.cycles);
     assert!(s2.sheet.tracks.iter().any(|t| t.layer == *l2));
     crate::shell::engine::frames::load_drawings(&mut e2, &[r2.rest]);

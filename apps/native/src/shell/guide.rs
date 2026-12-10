@@ -194,6 +194,7 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("game/", "file.games"),
         ("library/", "anim.library"),
         ("bones/sliders", "anim.pose-sliders"),
+        ("bones/bend", "anim.deformers"),
         ("bones/breakdown", "anim.breakdown"),
         ("bones/cycle", "anim.reuse"),
         ("bones/name/", "anim.reuse"),

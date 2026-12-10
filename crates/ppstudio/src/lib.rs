@@ -528,10 +528,51 @@ pub struct Rig {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sliders: Vec<RigSlider>,
     /// the root's moves (S23-T05): [frame, x, y], the bones that start nowhere moved
-    /// by as much (canvas pixels), straight between
+    /// by as much (canvas pixels), on a smooth curve through them
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub root: Vec<[f32; 3]>,
+    /// deformers (S23-T07): the rest drawing bent before the bones bend it
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deformers: Vec<Deformer>,
 }
+
+/// A deformer (S23-T07): `kind` is "curve" (a bendy line through a limb: `rest` its
+/// points, `reach` how far each side it bends the drawing), "envelope" (handles round an
+/// outline: `rest` the outline), "mesh" (a grid: `rest` its points row by row, `cols` a
+/// row) or "squash" (squash and stretch keeping the area: `rest` the point it squashes
+/// towards; a key's one point is [amount, angle in degrees]). Its keys move the points.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Deformer {
+    pub kind: String,
+    pub rest: Vec<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub cols: u32,
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub reach: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<DeformKey>,
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
+fn is_zero_f32(v: &f32) -> bool {
+    *v == 0.0
+}
+
+/// A deformer's points on a frame, eased to the next.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct DeformKey {
+    pub frame: u32,
+    pub pts: Vec<[f32; 2]>,
+    pub ease: String,
+}
+
+/// The kinds of deformer; the most a rig has, and points one has.
+pub const DEFORMER_KINDS: [&str; 4] = ["curve", "envelope", "mesh", "squash"];
+pub const DEFORMERS_MAX: usize = 16;
+pub const DEFORM_POINTS_MAX: usize = 256;
 
 /// A rig animation saved to reuse (S23-T05): the bones it was made on (at rest, named),
 /// and its pose on each frame (each bone's own turn, the root's move).
@@ -1481,6 +1522,26 @@ impl Project {
                     .iter()
                     .any(|k| k.iter().any(|x| !x.is_finite()) || k[0] < 0.0)
                 || rig.bones.iter().any(|b| b.name.chars().count() > 100)
+                || rig.deformers.len() > DEFORMERS_MAX
+                || rig.deformers.iter().any(|d| {
+                    let fin = |p: &[f32; 2]| p.iter().all(|x| x.is_finite());
+                    let want = if d.kind == "squash" { 1 } else { d.rest.len() };
+                    !DEFORMER_KINDS.contains(&d.kind.as_str())
+                        || d.rest.is_empty()
+                        || d.rest.len() > DEFORM_POINTS_MAX
+                        || !d.rest.iter().all(fin)
+                        || (d.kind == "mesh"
+                            && (d.cols < 2
+                                || d.rest.len() % d.cols as usize != 0
+                                || d.rest.len() / (d.cols as usize) < 2))
+                        || !(d.reach.is_finite() && (0.0..10_000.0).contains(&d.reach))
+                        || d.keys.len() > RIG_KEYS_MAX
+                        || d.keys.iter().any(|k| {
+                            k.pts.len() != want
+                                || !k.pts.iter().all(fin)
+                                || !EASES.contains(&k.ease.as_str())
+                        })
+                })
                 || rig.sliders.len() > RIG_SLIDERS_MAX
                 || rig.sliders.iter().any(|sl| {
                     let ok = |a: &[f32; 2]| {

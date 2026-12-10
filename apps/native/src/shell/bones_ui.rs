@@ -16,13 +16,14 @@ use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::bones::{
     self, ADD, BAKE, BREAKDOWN, BoneDrag as Drag, CLOSE, CYCLE_DELETE, CYCLE_NAME, CYCLE_SAVE,
-    CYCLE_USE, KEY, MAKE, NAME, PAINT, PIN, ROOT, SLIDER_KEY, SLIDER_NAME, SLIDER_NEW, SLIDER_POSE,
-    SLIDER_REMOVE, SLIDER_UNKEY, SLIDER_UNPOSE, SPRING, STEP, UNDO_BONE, UNKEY, UNPAINT,
+    CYCLE_USE, DEFORM_KEY, DEFORM_NEW, DEFORM_REACH, DEFORM_REMOVE, DEFORM_UNKEY, KEY, MAKE, NAME,
+    PAINT, PIN, ROOT, SLIDER_KEY, SLIDER_NAME, SLIDER_NEW, SLIDER_POSE, SLIDER_REMOVE,
+    SLIDER_UNKEY, SLIDER_UNPOSE, SPRING, STEP, UNDO_BONE, UNKEY, UNPAINT,
 };
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 340.0;
+const W: f32 = 380.0;
 const BONE: [f32; 4] = [0.95, 0.55, 0.12, 1.0];
 /// a springy bone's colour
 const SPRINGY: [f32; 4] = [0.16, 0.66, 0.78, 1.0];
@@ -38,6 +39,18 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let posing = s.bones_ui.mode == 1;
     let weighting = s.bones_ui.mode == 2;
     let springing = s.bones_ui.mode == 3;
+    let bending = s.bones_ui.mode == 5;
+    // (bend: the picked deformer's points shown, the one being dragged as it is)
+    let mut deform_draft = s.bones_ui.deform_draft.clone();
+    let mut placing = s.bones_ui.placing.clone();
+    let bend_pick = s.bones_ui.deform.min(rig.deformers.len().saturating_sub(1));
+    let bend_pts: Vec<(f32, f32)> = match (rig.deformers.get(bend_pick), &deform_draft) {
+        (Some(d), Some(v)) if d.kind != "squash" && v.len() == d.rest.len() => v.clone(),
+        (Some(d), _) if d.kind != "squash" => {
+            crate::shell::engine::deform::points_at(d, s.frame as f32)
+        }
+        _ => Vec::new(),
+    };
     let slidering = s.bones_ui.mode == 4;
     // (sliders: bones are dragged only while making the slider's poses)
     let slider_posing = slidering && s.bones_ui.slider_edit && !rig.sliders.is_empty();
@@ -63,7 +76,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         }
         _ => bones::shown_shift(s),
     };
-    let placed = if posing || springing || slidering {
+    let placed = if posing || springing || slidering || bending {
         bones::pose_at(&rig.bones, &turns, live_shift)
     } else {
         bones::pose(&rig.bones, &vec![0.0; n])
@@ -105,7 +118,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         let doc = s.view.to_doc(canvas, p.x, p.y);
         let screen = |q: (f32, f32)| s.view.to_screen(canvas, q.0, q.1);
         // posing: the drawing bent as the bones are, a ghost over it
-        if (posing || slidering)
+        if (posing || slidering || bending)
             && let Some((gw, gh, px, key)) = &s.bones_ui.ghost
         {
             let a = screen((0.0, 0.0));
@@ -182,7 +195,95 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         if let Some(Drag::Draw(a)) = dragging {
             f.put(Quad::segment(screen(a), (p.x, p.y), 4.0, alpha(BONE, 0.5)));
         }
-        if res.held && p.pressed && dragging.is_none() && !card.contains(p.x, p.y) {
+        // bend: the picked deformer's handles, its line or outline or grid; a curve placed
+        if bending {
+            if let Some(pl) = &placing {
+                for w in pl.windows(2) {
+                    f.put(Quad::segment(
+                        screen(w[0]),
+                        screen(w[1]),
+                        3.0,
+                        alpha(SPRINGY, 0.7),
+                    ));
+                }
+                for q in pl {
+                    let c = screen(*q);
+                    f.put(Quad::rect(c.0 - 5.0, c.1 - 5.0, 10.0, 10.0, SPRINGY).radius(5.0));
+                }
+            } else if let Some(d) = rig.deformers.get(bend_pick) {
+                let lines: Vec<((f32, f32), (f32, f32))> = match d.kind.as_str() {
+                    "curve" => {
+                        let sp = crate::shell::engine::deform::spline(&bend_pts, 12);
+                        sp.windows(2).map(|w| (w[0], w[1])).collect()
+                    }
+                    "envelope" => (0..bend_pts.len())
+                        .map(|i| (bend_pts[i], bend_pts[(i + 1) % bend_pts.len()]))
+                        .collect(),
+                    "mesh" => {
+                        let cols = d.cols.max(2) as usize;
+                        let mut v = Vec::new();
+                        for (i, q) in bend_pts.iter().enumerate() {
+                            if (i + 1) % cols != 0 && i + 1 < bend_pts.len() {
+                                v.push((*q, bend_pts[i + 1]));
+                            }
+                            if i + cols < bend_pts.len() {
+                                v.push((*q, bend_pts[i + cols]));
+                            }
+                        }
+                        v
+                    }
+                    _ => Vec::new(),
+                };
+                for (a, b) in lines {
+                    f.put(Quad::segment(
+                        screen(a),
+                        screen(b),
+                        2.0,
+                        alpha(SPRINGY, 0.75),
+                    ));
+                }
+                for q in &bend_pts {
+                    let c = screen(*q);
+                    f.put(
+                        Quad::rect(c.0 - 6.0, c.1 - 6.0, 12.0, 12.0, t.card)
+                            .radius(6.0)
+                            .border(2.5, SPRINGY),
+                    );
+                }
+                if d.kind == "squash"
+                    && let Some(pv) = d.rest.first()
+                {
+                    let c = screen((pv[0], pv[1]));
+                    f.put(Quad::rect(c.0 - 6.0, c.1 - 6.0, 12.0, 12.0, SPRINGY).radius(6.0));
+                }
+            }
+            if res.held && p.pressed && dragging.is_none() && !card.contains(p.x, p.y) {
+                if let Some(pl) = placing.as_mut() {
+                    if pl.len() < 16 {
+                        pl.push(doc);
+                    }
+                } else if let Some(k) = bend_pts
+                    .iter()
+                    .enumerate()
+                    .map(|(k, q)| {
+                        let c = screen(*q);
+                        (k, (c.0 - p.x).hypot(c.1 - p.y))
+                    })
+                    .filter(|(_, d)| *d < 14.0)
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(k, _)| k)
+                {
+                    deform_draft = Some(bend_pts.clone());
+                    drag_now = Some(Drag::Handle(k));
+                }
+            }
+            if let (Some(Drag::Handle(k)), Some(v)) = (dragging, deform_draft.as_mut())
+                && k < v.len()
+            {
+                v[k] = doc;
+            }
+        }
+        if !bending && res.held && p.pressed && dragging.is_none() && !card.contains(p.x, p.y) {
             // (weights: a press on a bone picks it; elsewhere it paints)
             let on_bone = rig.bones.iter().enumerate().find(|(i, b)| {
                 let (a, c) = (screen(placed[*i].head), screen(bones::tail(b, &placed[*i])));
@@ -276,6 +377,13 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                         from.1 + doc.1 - grab.1
                     ));
                 }
+                Some(Drag::Handle(_)) => {
+                    if let Some(v) = &deform_draft {
+                        let pts: Vec<String> =
+                            v.iter().map(|q| format!("{:.2} {:.2}", q.0, q.1)).collect();
+                        acts.push(format!("{DEFORM_KEY}{bend_pick} {}", pts.join(" ")));
+                    }
+                }
                 Some(Drag::Paint) => {
                     let v: Vec<String> = dabs
                         .iter()
@@ -298,13 +406,14 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         f.put(Quad::rect(card.x, card.y, card.w, card.h, t.card).radius(20.0).border(1.0, t.line).shadow(16.0));
         f.column_in(card.inset(16.0), 8.0, |f| {
             f.heading("Bones");
-            f.tabs("bones/mode", &["Draw", "Pose", "Weights", "Springs", "Sliders"], &mut mode);
+            f.tabs("bones/mode", &["Draw", "Pose", "Weights", "Springs", "Sliders", "Bend"], &mut mode);
             let help = match mode {
                 0 => "Drag on the drawing to draw a bone. Start on a bone's end to join it (it turns with that bone).",
                 1 => "Go to a frame and drag a bone's end to pose it: a key is set there. Drag the first bone's start to move the whole character. Pose at least two frames.",
                 2 => "Click a bone to pick it, then paint over the parts that should follow it. Painted areas follow their bone; the rest stays automatic.",
                 3 => "Click a bone (a ponytail, a tail) and make it springy: it lags behind the bones it hangs from, swings and settles, with no keys of its own.",
-                _ => "Save poses on a slider (a smile) or a pad (a head turn). Moving it blends them on top of the keys, which stay as they are. Let go to key it on this frame.",
+                4 => "Save poses on a slider (a smile) or a pad (a head turn). Moving it blends them on top of the keys, which stay as they are. Let go to key it on this frame.",
+                _ => "Bend the drawing where bones can't: a curve through a rubber-hose limb, an envelope round an outline, a free mesh, or squash and stretch. Keyed on frames like poses.",
             };
             kit::text(f, help, 12.0, kit::subtle(), 500);
             // the rest scrolls, the buttons stay at the bottom
@@ -315,7 +424,9 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             let mut measured = content;
             f.scroll_area("bones/body", body_h, content, |f| {
                 let start = f.alloc(0.0, 0.0).y;
-                    if mode == 4 {
+                    if mode == 5 {
+                        bend_part(f, s, &rig, &mut acts);
+                    } else if mode == 4 {
                         sliders_part(f, s, &rig, &mut acts);
                     } else {
                         kit::text(f, &format!("{n} bone{}", if n == 1 { "" } else { "s" }), 13.0, t.ink, 700);
@@ -455,6 +566,15 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         s.bones_ui.radius = radius;
     }
     s.bones_ui.turns = turns;
+    if bending {
+        // (only what the canvas changed: the card's own changes stay)
+        if matches!(dragging, Some(Drag::Handle(_))) || matches!(drag_now, Some(Drag::Handle(_))) {
+            s.bones_ui.deform_draft = deform_draft;
+        }
+        if placing.is_some() && s.bones_ui.placing.is_some() {
+            s.bones_ui.placing = placing;
+        }
+    }
     if let Some(p) = slider_pose {
         s.bones_ui.slider_pose = Some(p);
     }
@@ -903,5 +1023,181 @@ fn breakdown_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec
     .clicked
     {
         acts.push(format!("{BREAKDOWN}{favour:.4} {arc:.4}"));
+    }
+}
+
+/// The Bend tab's part of the card (S23-T07): the deformers, adding one, the picked one's
+/// squash or a curve's reach, its keys.
+fn bend_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<String>) {
+    use crate::shell::engine::deform;
+    let t = f.theme();
+    if let Some(pts) = s.bones_ui.placing.clone() {
+        kit::text(
+            f,
+            &format!(
+                "Click along the limb, from one end to the other: {} point{} so far.",
+                pts.len(),
+                if pts.len() == 1 { "" } else { "s" }
+            ),
+            13.0,
+            t.ink,
+            600,
+        );
+        f.row(32.0, |f| {
+            if pts.len() >= 2
+                && f.button("bones/bend/finish", "Finish the curve", Kind::Secondary)
+                    .clicked
+            {
+                let v: Vec<String> = pts
+                    .iter()
+                    .map(|p| format!("{:.1} {:.1}", p.0, p.1))
+                    .collect();
+                acts.push(format!("{DEFORM_NEW}curve {}", v.join(" ")));
+            }
+            if f.button("bones/bend/cancel", "Cancel", Kind::Ghost).clicked {
+                s.bones_ui.placing = None;
+            }
+        });
+        return;
+    }
+    let picked = s.bones_ui.deform.min(rig.deformers.len().saturating_sub(1));
+    if let Some(d) = rig.deformers.get(picked) {
+        let more = if rig.deformers.len() > 1 { " ›" } else { "" };
+        if f.button(
+            "bones/bend/pick",
+            &format!("{}{more}", deform::name_of(d, picked)),
+            Kind::Secondary,
+        )
+        .clicked
+            && rig.deformers.len() > 1
+        {
+            s.bones_ui.deform = (picked + 1) % rig.deformers.len();
+            s.bones_ui.deform_draft = None;
+        }
+    }
+    f.row(32.0, |f| {
+        if f.button("bones/bend/new-curve", "+ Curve", Kind::Ghost)
+            .clicked
+        {
+            s.bones_ui.placing = Some(Vec::new());
+        }
+        if f.button("bones/bend/new-envelope", "+ Envelope", Kind::Ghost)
+            .clicked
+        {
+            acts.push(format!("{DEFORM_NEW}envelope"));
+        }
+    });
+    f.row(32.0, |f| {
+        if f.button("bones/bend/new-mesh", "+ Mesh", Kind::Ghost)
+            .clicked
+        {
+            acts.push(format!("{DEFORM_NEW}mesh"));
+        }
+        if f.button("bones/bend/new-squash", "+ Squash & stretch", Kind::Ghost)
+            .clicked
+        {
+            acts.push(format!("{DEFORM_NEW}squash"));
+        }
+    });
+    let Some(d) = rig.deformers.get(picked) else {
+        kit::text(
+            f,
+            "No deformers yet. A curve bends a limb like a hose, an envelope reshapes an outline, a mesh warps freely, squash and stretch keeps the area.",
+            12.0,
+            kit::subtle(),
+            500,
+        );
+        return;
+    };
+    if d.kind == "squash" {
+        let now = deform::points_at(d, s.frame as f32)[0];
+        let mut v = match &s.bones_ui.deform_draft {
+            Some(x) if x.len() == 1 => x[0],
+            _ => now,
+        };
+        let way = if v.0.abs() < 0.02 {
+            "as drawn".to_string()
+        } else if v.0 > 0.0 {
+            format!("stretched {}%", (v.0 * 100.0).round())
+        } else {
+            format!("squashed {}%", (-v.0 * 100.0).round())
+        };
+        kit::text(
+            f,
+            &format!("Squash ◂ ▸ stretch: {way}"),
+            12.0,
+            kit::subtle(),
+            600,
+        );
+        let a = f.slider("bones/bend/amount", &mut v.0, -0.6, 1.0, W - 48.0);
+        kit::text(f, &format!("Along {:.0}°", v.1), 12.0, kit::subtle(), 600);
+        let b = f.slider("bones/bend/angle", &mut v.1, 0.0, 180.0, W - 48.0);
+        let held = a.held || b.held;
+        if held || a.changed || b.changed {
+            s.bones_ui.deform_draft = Some(vec![v]);
+        } else if s.bones_ui.deform_draft.is_some() {
+            acts.push(format!("{DEFORM_KEY}{picked} {:.4} {:.2}", v.0, v.1));
+            s.bones_ui.deform_draft = None;
+        }
+        kit::text(
+            f,
+            "It squashes towards the dot (the bottom of the paint): the area stays the same.",
+            12.0,
+            kit::subtle(),
+            500,
+        );
+    } else {
+        if d.kind == "curve" {
+            let mut reach = s.bones_ui.reach_draft.unwrap_or(d.reach).max(1.0);
+            kit::text(
+                f,
+                &format!("Reach: {reach:.0} px each side"),
+                12.0,
+                kit::subtle(),
+                600,
+            );
+            let r = f.slider("bones/bend/reach", &mut reach, 4.0, 160.0, W - 48.0);
+            if r.held || r.changed {
+                s.bones_ui.reach_draft = Some(reach);
+            } else if let Some(v) = s.bones_ui.reach_draft.take()
+                && (v - d.reach).abs() > 0.5
+            {
+                acts.push(format!("{DEFORM_REACH}{picked} {v:.1}"));
+            }
+        }
+        kit::text(
+            f,
+            "Drag its handles on the canvas: a key is set on this frame. It bends the drawing at rest; the bones pose it after.",
+            12.0,
+            kit::subtle(),
+            500,
+        );
+    }
+    let keys: Vec<String> = d.keys.iter().map(|k| (k.frame + 1).to_string()).collect();
+    kit::text(
+        f,
+        &if keys.is_empty() {
+            "Not keyed yet".to_string()
+        } else {
+            format!("Keyed on frames {}", keys.join(", "))
+        },
+        12.0,
+        kit::subtle(),
+        500,
+    );
+    if d.keys.iter().any(|k| k.frame == s.frame)
+        && f.button("bones/bend/unkey", "Remove this frame's key", Kind::Ghost)
+            .clicked
+    {
+        acts.push(format!("{DEFORM_UNKEY}{picked}"));
+    }
+    if f.button(
+        "bones/bend/remove",
+        &format!("Remove {}", deform::name_of(d, picked)),
+        Kind::Ghost,
+    )
+    .clicked
+    {
+        acts.push(format!("{DEFORM_REMOVE}{picked}"));
     }
 }
