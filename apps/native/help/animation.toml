@@ -834,6 +834,7 @@ related = [
   "anim.springs",
   "anim.pose-sliders",
   "anim.reuse",
+  "anim.breakdown",
 ]
 keywords = [
   "bones",
@@ -1045,4 +1046,67 @@ keywords = [
   "feet",
   "floor",
   "root",
+]
+
+[[feature]]
+id = "anim.breakdown"
+title = "Breakdown assistant: the middle pose on an arc"
+area = "animation"
+summary = "Between two pose keys, the Bones card proposes the breakdown: favour one key or the other, make it dip or rise on an arc, see the path each joint takes, and key it with a click."
+where = [
+  "window:Bones",
+  "timeline:Bones…",
+]
+demo = "breakdown"
+about = [
+  "Straight in-betweens look mechanical. The breakdown, the drawing that decides how you get from one key to the next, gives a move its life: a head that dips as it turns, an arm that swings through a lower arc.",
+  "In the Bones card's Pose tab, go to a frame between two keys. The Breakdown part proposes the pose there. Favour slides it towards the first key or the second, which changes the timing. Arc bends the path off the straight line, down the screen (Dip) or up it (Rise), by up to a quarter of how far the part goes.",
+  "The proposal shows in the orange ghost, and dots show the path each joint takes from the first key, through the breakdown, to the second. Key the breakdown here makes it a key like any other.",
+  "The arc moves the part that travels most. Its parent joint turns to carry it there: for an arm, the shoulder. If it has no parent, or the whole character is moving, the whole character moves. Moves of the whole character follow a smooth curve through their keys, so a dip is a curve, not a corner.",
+  "The animation coach notices a long move that's dead straight and suggests a breakdown. Once the breakdown dips or rises, the coach sees an arc.",
+]
+how = [
+  "Pose the bones on two frames (the keys) in Bones › Pose.",
+  "Go to a frame between them.",
+  "Under Breakdown, click Dip (or Rise), or drag Arc and Favour.",
+  "Watch the ghost and the dots, then click Key the breakdown here.",
+  "Click Make the frames, and run the animation coach to check the arcs.",
+]
+uses = [
+  "A head turn that dips in the middle, so it doesn't slide.",
+  "An arm or leg swing on a curve.",
+  "Favouring a key to make a move start slow and end fast.",
+]
+notes = [
+  "The breakdown is worked out from the two keys either side, not the frames already made.",
+  "A breakdown keyed is an ordinary key: pose it by hand afterwards, or remove it.",
+]
+tips = [
+  "A small dip goes a long way: try 20–40 %.",
+  "Favour the key the move is heading to for a fast start and a slow settle.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a layer's name",
+  "Bones…",
+  "Pose",
+  "Breakdown",
+]
+practice = "Key a breakdown between two keys in the Bones card's Pose tab."
+related = [
+  "anim.bones",
+  "anim.coach",
+  "anim.motion-curves",
+]
+keywords = [
+  "breakdown",
+  "in-between",
+  "inbetween",
+  "arc",
+  "dip",
+  "favour",
+  "favor",
+  "path of action",
+  "pose assistant",
 ]

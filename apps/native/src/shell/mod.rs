@@ -390,7 +390,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "greyscale"
-        | "project-greyscale" | "pose-sliders" | "reuse" => {
+        | "project-greyscale" | "pose-sliders" | "reuse" | "breakdown" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -823,6 +823,61 @@ pub fn screen_state(name: &str) -> Option<State> {
                     ..BonesUi::default()
                 };
                 s.frame = 6;
+            }
+        }
+        // the Bones card's Pose tab: a breakdown proposed between two keys (S23-T06)
+        "breakdown" => {
+            use crate::shell::engine::bones::{Bone, BonesUi, PoseKey, Rig, RootKey};
+            s.workspace = crate::state::Workspace::Animate;
+            if let Some(t) = s.sheet.tracks.iter().find(|t| t.kind == 'C') {
+                let layer = t.layer;
+                let (w, h) = (s.view.doc_w as f32, s.view.doc_h as f32);
+                let p = |x: f32, y: f32| (w * x, h * y);
+                let key = |frame, turns: Vec<f32>| PoseKey {
+                    frame,
+                    turns,
+                    ease: "inout".into(),
+                };
+                let rig = Rig {
+                    bones: vec![
+                        Bone {
+                            head: p(0.25, 0.75),
+                            tail: p(0.25, 0.55),
+                            parent: None,
+                        },
+                        Bone {
+                            head: p(0.25, 0.55),
+                            tail: p(0.25, 0.3),
+                            parent: Some(0),
+                        },
+                    ],
+                    rest: t.drawing_at(0).max(1),
+                    keys: vec![key(0, vec![0.0, 0.0]), key(16, vec![0.0, 0.3])],
+                    root: vec![
+                        RootKey {
+                            frame: 0,
+                            at: (0.0, 0.0),
+                        },
+                        RootKey {
+                            frame: 16,
+                            at: (w * 0.45, 0.0),
+                        },
+                    ],
+                    step: 2,
+                    ..Rig::default()
+                };
+                s.rigs.insert(layer, rig);
+                s.bones_ui = BonesUi {
+                    open: true,
+                    layer,
+                    mode: 1,
+                    bd_favour: Some(0.5),
+                    bd_arc: 0.5,
+                    bd_show: true,
+                    bd_frame: 8,
+                    ..BonesUi::default()
+                };
+                s.frame = 8;
             }
         }
         "coach" => {

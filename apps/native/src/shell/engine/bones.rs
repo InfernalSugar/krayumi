@@ -451,7 +451,7 @@ pub fn slider_turns(sl: &PoseSlider, at: (f32, f32), n: usize) -> Vec<f32> {
 }
 
 /// The root's move keyed on a frame (S23-T05): the whole rig moved by as much (canvas
-/// pixels), straight between keys: a hip bobbing, a body travelling.
+/// pixels), on a smooth curve through the keys: a hip bobbing, a body travelling.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RootKey {
     pub frame: u32,
@@ -476,9 +476,19 @@ pub fn shift_at(keys: &[RootKey], frame: f32) -> (f32, f32) {
         .min(keys.len() - 2);
     let (a, b) = (&keys[i], &keys[i + 1]);
     let t = ((frame - a.frame as f32) / (b.frame - a.frame).max(1) as f32).clamp(0.0, 1.0);
+    // a smooth curve through the keys (S23-T06: a breakdown's dip is an arc, not a corner)
+    let p0 = keys.get(i.wrapping_sub(1)).map_or(a.at, |k| k.at);
+    let p3 = keys.get(i + 2).map_or(b.at, |k| k.at);
+    let cr = |p0: f32, p1: f32, p2: f32, p3: f32| {
+        let (t2, t3) = (t * t, t * t * t);
+        0.5 * (2.0 * p1
+            + (p2 - p0) * t
+            + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+            + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3)
+    };
     (
-        a.at.0 + (b.at.0 - a.at.0) * t,
-        a.at.1 + (b.at.1 - a.at.1) * t,
+        cr(p0.0, a.at.0, b.at.0, p3.0),
+        cr(p0.1, a.at.1, b.at.1, p3.1),
     )
 }
 
@@ -1120,6 +1130,8 @@ pub const UNPAINT: &str = "Bones: unpaint";
 pub const SPRING: &str = "Bones: spring ";
 /// the springs' swings written as pose keys (and the springs taken off)
 pub const BAKE: &str = "Bones: bake springs";
+/// the breakdown proposed keyed on the frame shown (S23-T06): this, then "favour arc"
+pub const BREAKDOWN: &str = "Bones: breakdown ";
 /// the root's move keyed on the frame shown (S23-T05): this, then "x y"
 pub const ROOT: &str = "Bones: root ";
 /// a bone named (S23-T05): this, then "bone name"
@@ -1259,6 +1271,28 @@ pub struct BonesUi {
     pub cycle_times: u32,
     /// the feet not kept on the floor
     pub cycle_feet_off: bool,
+    /// the breakdown (S23-T06): which key it favours (None: halfway), its arc (-1 rise to
+    /// 1 dip), whether the ghost shows it, and on which frame
+    pub bd_favour: Option<f32>,
+    pub bd_arc: f32,
+    pub bd_show: bool,
+    pub bd_frame: u32,
+}
+
+/// The root's move shown on the frame shown: a breakdown's proposed, else the keys'.
+pub fn shown_shift(s: &State) -> (f32, f32) {
+    let Some(r) = s.rigs.get(&s.bones_ui.layer) else {
+        return (0.0, 0.0);
+    };
+    let ui = &s.bones_ui;
+    if ui.mode == 1
+        && ui.bd_show
+        && ui.bd_frame == s.frame
+        && let Some((_, sh)) = breakdown_on(r, s.frame, ui.bd_favour.unwrap_or(0.5), ui.bd_arc)
+    {
+        return sh;
+    }
+    r.shift_on(s.frame)
 }
 
 /// The pose shown on the frame shown: a bone being dragged, a slider's pose being made or
@@ -1271,6 +1305,15 @@ pub fn shown_turns(s: &State) -> Vec<f32> {
     let n = r.bones.len();
     if matches!(ui.drag, Some(BoneDrag::Turn(_))) && ui.turns.len() == n {
         return ui.turns.clone();
+    }
+    if ui.mode == 1
+        && ui.bd_show
+        && ui.bd_frame == s.frame
+        && let Some((t, _)) = breakdown_on(r, s.frame, ui.bd_favour.unwrap_or(0.5), ui.bd_arc)
+    {
+        // (keys are without the sliders: they're added on top)
+        let extra = r.slider_turns_on(s.frame, None);
+        return t.iter().zip(&extra).map(|(a, b)| a + b).collect();
     }
     if ui.mode == 4 {
         if let Some(p) = ui.slider_pose.as_ref().filter(|p| p.len() == n) {
@@ -1356,7 +1399,7 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         for t in &turns {
             h.update(&t.to_le_bytes());
         }
-        let sh = r.shift_on(s.frame);
+        let sh = shown_shift(s);
         h.update(&sh.0.to_le_bytes());
         h.update(&sh.1.to_le_bytes());
         for b in &r.bones {
@@ -1405,7 +1448,7 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         .iter()
         .map(|d| (d.0, d.1 * k, d.2 * k, d.3 * k))
         .collect();
-    let moved = r.shift_on(s.frame);
+    let moved = shown_shift(s);
     let placed = pose_at(&bones, &turns, (moved.0 * k, moved.1 * k));
     let mut px = bend_picture(small, (*sw, *sh), &bones, &paint, &placed);
     // tinted the bones' orange, a little see-through: a ghost over the drawing
@@ -1523,6 +1566,39 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         if let Some(r) = s.rigs.get_mut(&layer) {
             r.keys.retain(|k| k.frame != f);
             r.root.retain(|k| k.frame != f);
+        }
+    } else if let Some(rest) = name.strip_prefix(BREAKDOWN) {
+        let v = nums(rest);
+        let f = s.frame;
+        if let (Some(r), &[favour, arc]) = (s.rigs.get_mut(&layer), &v[..]) {
+            match breakdown_on(r, f, favour, arc) {
+                Some((turns, shift)) => {
+                    let ease = r
+                        .keys
+                        .iter()
+                        .rfind(|k| k.frame < f)
+                        .map_or("inout".to_string(), |k| k.ease.clone());
+                    r.keys.push(PoseKey {
+                        frame: f,
+                        turns,
+                        ease,
+                    });
+                    r.keys.sort_by_key(|k| k.frame);
+                    if shift != r.shift_on(f) || !r.root.is_empty() {
+                        r.root.retain(|k| k.frame != f);
+                        r.root.push(RootKey {
+                            frame: f,
+                            at: shift,
+                        });
+                        r.root.sort_by_key(|k| k.frame);
+                    }
+                    s.bones_ui.bd_show = false;
+                }
+                None => {
+                    s.project.note =
+                        "A breakdown goes between two keys: go to a frame between them.".into()
+                }
+            }
         }
     } else if let Some(rest) = name.strip_prefix(ROOT) {
         let v = nums(rest);
@@ -2358,6 +2434,141 @@ mod app_tests {
     }
 
     #[test]
+    fn a_head_turns_breakdown_dips_on_an_arc_in_two_clicks_and_the_coach_is_happy() {
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        s.frame = 0;
+        s.onion = false;
+        s.fps = 24;
+        let mut e = Engine::new(400, 320);
+        e.tick(&mut s, Instant::now());
+        let li = s.sheet.tracks.iter().position(|t| t.kind == 'C').unwrap();
+        s.active_layer = li;
+        let layer = s.sheet.tracks[li].layer;
+        // a head (a disc) on a neck
+        let d = s.sheet.tracks[li].drawing_at(0);
+        let mut px = vec![0u8; 400 * 320 * 4];
+        for y in 0..320i32 {
+            for x in 0..400i32 {
+                let inside = (x - 80).pow(2) + (y - 130).pow(2) < 22 * 22
+                    || ((76..84).contains(&x) && (150..200).contains(&y));
+                if inside {
+                    let i = ((y * 400 + x) * 4) as usize;
+                    px[i..i + 4].copy_from_slice(&[30, 30, 30, 255]);
+                }
+            }
+        }
+        crate::shell::engine::frames::load_drawings(&mut e, &[d]);
+        e.painter.put_drawing(d, &px);
+        let act = |e: &mut Engine, s: &mut State, n: String| {
+            e.apply(s, &Action::Other(n));
+            e.tick(s, Instant::now());
+        };
+        act(&mut e, &mut s, OPEN.into());
+        act(&mut e, &mut s, format!("{ADD}80 200 80 150"));
+        act(&mut e, &mut s, format!("{ADD}80 150 80 108"));
+        act(&mut e, &mut s, format!("{STEP}2"));
+        // the turn: the head across the screen, turning a little as it goes
+        s.frame = 0;
+        act(&mut e, &mut s, format!("{KEY}0 0"));
+        act(&mut e, &mut s, format!("{ROOT}0 0"));
+        s.frame = 16;
+        act(&mut e, &mut s, format!("{KEY}0 0.3"));
+        act(&mut e, &mut s, format!("{ROOT}220 0"));
+        s.sheet.loop_range = Some((0, 16));
+        let coach = |e: &mut Engine, s: &mut State| {
+            act(e, s, MAKE.into());
+            act(e, s, crate::shell::engine::coach::RUN.into());
+            s.coach
+                .report
+                .clone()
+                .unwrap_or_else(|| panic!("a report: {}", s.coach.error))
+        };
+        let before = coach(&mut e, &mut s);
+        assert!(
+            before.notes.iter().any(|n| n.title.contains("straight")),
+            "a straight in-between is flagged: {:#?}",
+            before.notes
+        );
+        // two clicks on the middle frame: Dip, then Key the breakdown here
+        s.frame = 8;
+        s.bones_ui.mode = 1;
+        act(&mut e, &mut s, format!("{BREAKDOWN}0.5 0.5"));
+        let r = s.rigs[&layer].clone();
+        assert_eq!(r.keys.len(), 3);
+        assert_eq!(r.keys[1].frame, 8);
+        // it dips: the root halfway across and lower
+        let mid = r.shift_on(8);
+        assert!((mid.0 - 110.0).abs() < 1.0, "{mid:?}");
+        assert!(mid.1 > 20.0, "dips: {mid:?}");
+        // the frames either side are on a smooth curve, not a corner
+        let (a, b, c) = (r.shift_on(6), r.shift_on(8), r.shift_on(10));
+        assert!(
+            a.1 > 10.0 && c.1 > 10.0 && a.1 < b.1 && c.1 < b.1,
+            "{a:?} {b:?} {c:?}"
+        );
+        let after = coach(&mut e, &mut s);
+        assert!(
+            !after
+                .notes
+                .iter()
+                .any(|n| n.kind == critique::motion::Kind::Arc),
+            "on an arc now: {:#?}",
+            after.notes
+        );
+    }
+
+    #[test]
+    fn a_breakdown_favours_a_key_and_bends_the_parent_joint() {
+        // an arm swinging at the shoulder (the upper arm still, the forearm turning)
+        let bones = super::tests::arm_pub();
+        let a: Vec<f32> = vec![0.0, 0.0];
+        let b: Vec<f32> = vec![0.0, 1.2];
+        // no arc: straight between, as the favour says
+        let (t, sh) = breakdown(&bones, (&a, (0.0, 0.0)), (&b, (0.0, 0.0)), 0.25, 0.0);
+        assert!((t[1] - 0.3).abs() < 1e-6 && sh == (0.0, 0.0));
+        // a dip: the forearm (moving most) carried down by its parent, the upper arm
+        let (t, sh) = breakdown(&bones, (&a, (0.0, 0.0)), (&b, (0.0, 0.0)), 0.5, 1.0);
+        assert_eq!(sh, (0.0, 0.0));
+        assert!(t[0].abs() > 0.01, "the shoulder turns: {t:?}");
+        let straight = pose(&bones, &[0.0, 0.6]);
+        let dipped = pose(&bones, &t);
+        assert!(tail(&bones[1], &dipped[1]).1 > tail(&bones[1], &straight[1]).1 + 5.0);
+        // a rise goes the other way
+        let (t2, _) = breakdown(&bones, (&a, (0.0, 0.0)), (&b, (0.0, 0.0)), 0.5, -1.0);
+        assert!(t2[0] * t[0] < 0.0);
+        // the arcs shown: one path per moving joint, through the breakdown
+        let mut r = Rig {
+            bones: bones.clone(),
+            keys: vec![
+                PoseKey {
+                    frame: 0,
+                    turns: a.clone(),
+                    ease: "linear".into(),
+                },
+                PoseKey {
+                    frame: 10,
+                    turns: b.clone(),
+                    ease: "linear".into(),
+                },
+            ],
+            ..Rig::default()
+        };
+        let paths = joint_arcs(&r, 5, 0.5, 1.0, 8);
+        // (the elbow moves too: the shoulder turns for the dip)
+        assert_eq!(paths.len(), 2);
+        let (turns, _) = breakdown_on(&r, 5, 0.5, 1.0).unwrap();
+        let m = tail(&bones[1], &pose(&bones, &turns)[1]);
+        assert!((paths[1][4].0 - m.0).abs() < 0.01 && (paths[1][4].1 - m.1).abs() < 0.01);
+        // with no arc, the elbow stays put: one path
+        assert_eq!(joint_arcs(&r, 5, 0.5, 0.0, 8).len(), 1);
+        // on a key: no breakdown
+        assert!(breakdown_on(&r, 10, 0.5, 1.0).is_none());
+        r.keys.clear();
+        assert!(joint_arcs(&r, 5, 0.5, 1.0, 8).is_empty());
+    }
+
+    #[test]
     fn sliders_and_pads_blend_their_poses() {
         let sl = PoseSlider {
             name: "s".into(),
@@ -2789,4 +3000,130 @@ fn cycle_action(s: &mut State, rest: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+// ---- the breakdown assistant (S23-T06) ----
+
+/// The keys either side of frame `f` (not on a key): their indices.
+pub fn keys_around(keys: &[PoseKey], f: u32) -> Option<(usize, usize)> {
+    let a = keys.iter().rposition(|k| k.frame < f)?;
+    let b = keys.iter().position(|k| k.frame > f)?;
+    (b == a + 1).then_some((a, b))
+}
+
+/// A breakdown between two keys: each bone's own turn and the root's move. `favour` runs
+/// from the first key's pose (0) to the second's (1); `arc` bends the path of the part
+/// that moves most off the straight line between the keys, by up to a quarter of how far
+/// it goes: down the screen (a dip) for more than 0, up (a rise) for less. The part's
+/// parent joint turns to carry it there, or, with no parent (or the whole rig moving),
+/// the whole rig moves.
+pub fn breakdown(
+    bones: &[Bone],
+    a: (&[f32], (f32, f32)),
+    b: (&[f32], (f32, f32)),
+    favour: f32,
+    arc: f32,
+) -> (Vec<f32>, (f32, f32)) {
+    let n = bones.len();
+    let t = favour.clamp(0.0, 1.0);
+    let get = |v: &[f32], i: usize| v.get(i).copied().unwrap_or(0.0);
+    let mut turns: Vec<f32> = (0..n)
+        .map(|i| get(a.0, i) + (get(b.0, i) - get(a.0, i)) * t)
+        .collect();
+    let mut shift = (a.1.0 + (b.1.0 - a.1.0) * t, a.1.1 + (b.1.1 - a.1.1) * t);
+    let arc = arc.clamp(-1.0, 1.0);
+    if n == 0 || arc.abs() < 1e-4 {
+        return (turns, shift);
+    }
+    // the part that moves most: its end, at each key
+    let (pa, pb) = (pose_at(bones, a.0, a.1), pose_at(bones, b.0, b.1));
+    let Some((m, chord)) = (0..n)
+        .map(|i| {
+            let (ta, tb) = (tail(&bones[i], &pa[i]), tail(&bones[i], &pb[i]));
+            (i, (tb.0 - ta.0, tb.1 - ta.1))
+        })
+        .max_by(|x, y| x.1.0.hypot(x.1.1).total_cmp(&y.1.0.hypot(y.1.1)))
+    else {
+        return (turns, shift);
+    };
+    let len = chord.0.hypot(chord.1);
+    if len < 1.0 {
+        return (turns, shift);
+    }
+    // across the line, the way that's down the screen (sideways for an up-down move: right)
+    let mut perp = (-chord.1 / len, chord.0 / len);
+    if perp.1 < -1e-3 || (perp.1.abs() <= 1e-3 && perp.0 < 0.0) {
+        perp = (-perp.0, -perp.1);
+    }
+    let d = arc * 0.25 * len;
+    let rig_moves = (b.1.0 - a.1.0).hypot(b.1.1 - a.1.1) > 0.5;
+    let joint = bones[m].parent.filter(|_| !rig_moves);
+    if let Some(p) = joint {
+        // the parent turned a little: how far the end goes across the line
+        let tip = |turns: &[f32]| tail(&bones[m], &pose_at(bones, turns, shift)[m]);
+        let base = tip(&turns);
+        let mut nudged = turns.clone();
+        nudged[p] += 0.01;
+        let q = tip(&nudged);
+        let rate = ((q.0 - base.0) * perp.0 + (q.1 - base.1) * perp.1) / 0.01;
+        if rate.abs() > 1e-3 {
+            turns[p] += (d / rate).clamp(-0.8, 0.8);
+            return (turns, shift);
+        }
+    }
+    shift.0 += perp.0 * d;
+    shift.1 += perp.1 * d;
+    (turns, shift)
+}
+
+/// The breakdown proposed on frame `f` (between two keys), with the root's move there.
+pub fn breakdown_on(r: &Rig, f: u32, favour: f32, arc: f32) -> Option<(Vec<f32>, (f32, f32))> {
+    let (ia, ib) = keys_around(&r.keys, f)?;
+    let (ka, kb) = (&r.keys[ia], &r.keys[ib]);
+    Some(breakdown(
+        &r.bones,
+        (&ka.turns, r.shift_on(ka.frame)),
+        (&kb.turns, r.shift_on(kb.frame)),
+        favour,
+        arc,
+    ))
+}
+
+/// The path each joint's end takes through a breakdown: from the first key, through the
+/// breakdown, to the second (a smooth curve, `steps` + 1 points), for the joints that move.
+pub fn joint_arcs(r: &Rig, f: u32, favour: f32, arc: f32, steps: usize) -> Vec<Vec<(f32, f32)>> {
+    let Some((ia, ib)) = keys_around(&r.keys, f) else {
+        return Vec::new();
+    };
+    let Some((turns, shift)) = breakdown_on(r, f, favour, arc) else {
+        return Vec::new();
+    };
+    let (ka, kb) = (&r.keys[ia], &r.keys[ib]);
+    let pa = pose_at(&r.bones, &ka.turns, r.shift_on(ka.frame));
+    let pb = pose_at(&r.bones, &kb.turns, r.shift_on(kb.frame));
+    let pm = pose_at(&r.bones, &turns, shift);
+    let t = favour.clamp(0.05, 0.95);
+    (0..r.bones.len())
+        .filter_map(|i| {
+            let (a, m, b) = (
+                tail(&r.bones[i], &pa[i]),
+                tail(&r.bones[i], &pm[i]),
+                tail(&r.bones[i], &pb[i]),
+            );
+            if (b.0 - a.0).hypot(b.1 - a.1) < 3.0 && (m.0 - a.0).hypot(m.1 - a.1) < 3.0 {
+                return None;
+            }
+            // a curve through a (u 0), m (u t), b (u 1)
+            let at = |u: f32| {
+                let l0 = (u - t) * (u - 1.0) / (t * 1.0);
+                let l1 = u * (u - 1.0) / (t * (t - 1.0));
+                let l2 = u * (u - t) / (1.0 - t);
+                (
+                    a.0 * l0 + m.0 * l1 + b.0 * l2,
+                    a.1 * l0 + m.1 * l1 + b.1 * l2,
+                )
+            };
+            Some((0..=steps).map(|k| at(k as f32 / steps as f32)).collect())
+        })
+        .collect()
 }
