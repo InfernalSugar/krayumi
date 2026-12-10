@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Engine;
 use super::tools::colour;
+use super::warmup;
 use crate::state::{Action, State, Tool};
 
 /// The Help menu's item.
@@ -32,6 +33,15 @@ pub const CLOSE: &str = "Drills: close";
 pub const TAB: &str = "Drills: tab ";
 pub const LESSON: &str = "Drills: lesson ";
 pub const LESSONS_BACK: &str = "Drills: lessons";
+/// The warm-up (`engine::warmup`): start one as Settings choose; its length (then the
+/// minutes), weak spots first or not, a drill in or out (then its id); at its end, keep the
+/// tab (Save as…) or close it, nothing kept.
+pub const WARM: &str = "Drills: warm up";
+pub const WARM_LENGTH: &str = "Drills: warm length ";
+pub const WARM_WEAK: &str = "Drills: warm weak";
+pub const WARM_TOGGLE: &str = "Drills: warm drill ";
+pub const KEEP_IT: &str = "Drills: keep";
+pub const DISCARD: &str = "Drills: discard";
 /// The drills' canvas (the website's).
 pub const W: u32 = 800;
 pub const H: u32 = 600;
@@ -103,6 +113,36 @@ pub struct Session {
     pub praise: Option<String>,
     /// the canvas to be fitted beside the card (a new round)
     pub fit: bool,
+    /// when the last round was scored (a warm-up moves on by itself)
+    pub scored_at: Option<Instant>,
+    /// a warm-up: its rounds' drills, and its summary once done
+    pub warmup: Option<WarmRun>,
+}
+
+/// A warm-up being played: each round's drill, the summary at the end.
+#[derive(Debug, Clone, Default)]
+pub struct WarmRun {
+    pub plan: Vec<String>,
+    pub summary: Option<warmup::Summary>,
+}
+
+impl Session {
+    /// The rounds in all: the warm-up's, or the drill's.
+    pub fn total(&self) -> u32 {
+        match &self.warmup {
+            Some(w) => w.plan.len() as u32,
+            None => drills::drill(&self.id).map_or(1, |d| d.rounds),
+        }
+    }
+
+    /// This round's time limit in seconds (None: untimed).
+    pub fn limit(&self) -> Option<u32> {
+        let d = drills::drill(&self.id)?;
+        match self.warmup {
+            Some(_) => Some(warmup::round_secs(d)),
+            None => d.seconds_per_round,
+        }
+    }
 }
 
 /// The Drills window and the drill under way (in [`State::drills`]).
@@ -123,6 +163,8 @@ pub struct DrillsUi {
     pub lesson: Option<String>,
     /// lessons opened (for practice)
     pub lessons_read: u32,
+    /// warm-ups finished (for practice)
+    pub warmups_done: u32,
     /// lesson diagrams drawn: key → (w, h, straight RGBA8)
     pub pictures: std::collections::HashMap<String, (u32, u32, Arc<Vec<u8>>)>,
 }
@@ -232,7 +274,7 @@ pub fn skill_scores(d: &mut DrillsUi) -> Vec<(&'static str, &'static str, Option
 /// Asks for a drill: in a new tab (or here, on the start page), its canvas made, then the
 /// first round.
 pub fn ask(s: &mut State, id: &str) {
-    if drills::drill(id).is_none() {
+    if drills::drill(id).is_none() && warmup::decode(id).is_none() {
         return;
     }
     s.drills.open = false;
@@ -266,25 +308,37 @@ pub fn tick(e: &mut Engine, s: &mut State) {
         }
     }
     let timed = s.drills.session.as_ref().and_then(|ss| {
-        let d = drills::drill(&ss.id)?;
         (ss.phase == Phase::Drawing)
-            .then_some(d.seconds_per_round?)
+            .then_some(ss.limit()?)
             .map(|secs| ss.started.elapsed().as_secs() >= secs as u64)
     });
     if timed == Some(true) {
         done(e, s);
+    }
+    // a warm-up's scored round shows for a moment, then the next comes
+    let move_on = s.drills.session.as_ref().is_some_and(|ss| {
+        ss.warmup.is_some()
+            && ss.phase == Phase::Scored
+            && ss
+                .scored_at
+                .is_some_and(|t| t.elapsed().as_millis() >= warmup::SHOW_MS)
+    });
+    if move_on {
+        next(e, s);
     }
 }
 
 /// Seconds left in a timed round (None: not timed).
 pub fn seconds_left(s: &State) -> Option<u64> {
     let ss = s.drills.session.as_ref()?;
-    let secs = drills::drill(&ss.id)?.seconds_per_round? as u64;
+    let secs = ss.limit()? as u64;
     Some(secs.saturating_sub(ss.started.elapsed().as_secs()))
 }
 
 /// The drill begins on this tab's canvas: its two layers, its brush, round one.
 pub fn begin(e: &mut Engine, s: &mut State, id: &str, seed: u32) {
+    let plan = warmup::decode(id);
+    let id = plan.as_ref().map_or(id, |p| p[0].as_str());
     let Some(d) = drills::drill(id) else {
         return;
     };
@@ -303,12 +357,7 @@ pub fn begin(e: &mut Engine, s: &mut State, id: &str, seed: u32) {
     }
     super::frames::sync(e, s);
     colour::activate(e, s, draw);
-    s.tool = Tool::Brush;
-    let (brush, px) = brush_of(&d.brush);
-    if crate::shell::engine::brushes::parsed(brush).is_some() {
-        s.brush_id = brush.into();
-    }
-    s.set_brush_px(px);
+    use_brush(s, d);
     s.colour = [0.086, 0.086, 0.1, 1.0];
     s.drills.session = Some(Session {
         id: id.to_string(),
@@ -325,9 +374,24 @@ pub fn begin(e: &mut Engine, s: &mut State, id: &str, seed: u32) {
         tips: Vec::new(),
         praise: None,
         fit: true,
+        scored_at: None,
+        warmup: plan.map(|plan| WarmRun {
+            plan,
+            summary: None,
+        }),
     });
     s.project.unsaved = false;
     setup_round(e, s);
+}
+
+/// The drill's own brush (the website's drill toolbar).
+fn use_brush(s: &mut State, d: &drills::Drill) {
+    s.tool = Tool::Brush;
+    let (brush, px) = brush_of(&d.brush);
+    if crate::shell::engine::brushes::parsed(brush).is_some() {
+        s.brush_id = brush.into();
+    }
+    s.set_brush_px(px);
 }
 
 /// The layer's pixels put in place without an undo step (unlocking it for a moment).
@@ -471,6 +535,7 @@ pub fn done(e: &mut Engine, s: &mut State) {
     ss.tips = tips;
     ss.praise = praise;
     ss.phase = Phase::Scored;
+    ss.scored_at = Some(Instant::now());
     s.drills.rounds_done += 1;
     if blind {
         set_hidden(e, dl, false);
@@ -482,10 +547,25 @@ pub fn next(e: &mut Engine, s: &mut State) {
     let Some(ss) = s.drills.session.as_mut() else {
         return;
     };
-    let Some(d) = drills::drill(&ss.id) else {
+    if ss.phase == Phase::Done {
         return;
-    };
-    if ss.scores.len() as u32 >= d.rounds {
+    }
+    if ss.warmup.is_some() {
+        if ss.scores.len() as u32 >= ss.total() {
+            finish_warmup(s);
+            return;
+        }
+        ss.round += 1;
+        if let Some(w) = &ss.warmup {
+            ss.id = w.plan[(ss.round as usize).min(w.plan.len() - 1)].clone();
+        }
+        if let Some(d) = drills::drill(&ss.id) {
+            use_brush(s, d);
+        }
+        setup_round(e, s);
+        return;
+    }
+    if ss.scores.len() as u32 >= ss.total() {
         ss.phase = Phase::Done;
         let avg = ss.scores.iter().sum::<f64>() / ss.scores.len().max(1) as f64;
         let r = DrillResult {
@@ -499,6 +579,43 @@ pub fn next(e: &mut Engine, s: &mut State) {
     }
     ss.round += 1;
     setup_round(e, s);
+}
+
+/// A warm-up's end: each drill's result and the warm-up's kept, the summary made.
+fn finish_warmup(s: &mut State) {
+    let Some(ss) = s.drills.session.as_mut() else {
+        return;
+    };
+    let Some(w) = ss.warmup.as_ref() else {
+        return;
+    };
+    ss.phase = Phase::Done;
+    let plan = w.plan.clone();
+    let scores = ss.scores.clone();
+    let at = now_ms();
+    let kept = warmup::results_of(&plan, &scores, at);
+    let avg = kept.last().map_or(1.0, |r| r.avg);
+    let before = results(&mut s.drills).clone();
+    let summary = warmup::summarise(&before, avg, at);
+    for r in kept {
+        save_result(&mut s.drills, r);
+    }
+    if let Some(w) = s.drills.session.as_mut().and_then(|ss| ss.warmup.as_mut()) {
+        w.summary = Some(summary);
+    }
+    s.drills.warmups_done += 1;
+}
+
+/// A warm-up as Settings choose it, in a tab of its own.
+pub fn warm_up(s: &mut State) {
+    let p = warmup::plan(
+        &mut s.drills,
+        &s.settings.warmup_drills.clone(),
+        s.settings.warmup_minutes,
+        s.settings.warmup_weak,
+        now_seed(),
+    );
+    ask(s, &warmup::encode(&p));
 }
 
 /// The actions; whether `name` was one.
@@ -531,11 +648,59 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 ss.seed = ss.seed.wrapping_add(104_729);
                 ss.round = 0;
                 ss.scores.clear();
+                if let Some(w) = ss.warmup.as_mut() {
+                    w.summary = None;
+                    ss.id = w.plan[0].clone();
+                }
+                if let Some(d) = drills::drill(&ss.id) {
+                    use_brush(s, d);
+                }
             }
             setup_round(e, s);
         }
         STOP => {
             s.drills.session = None;
+        }
+        WARM => warm_up(s),
+        WARM_WEAK => s.settings.warmup_weak = !s.settings.warmup_weak,
+        n if n.starts_with(WARM_LENGTH) => {
+            if let Ok(m) = n[WARM_LENGTH.len()..].trim().parse::<u32>()
+                && warmup::LENGTHS.contains(&m)
+            {
+                s.settings.warmup_minutes = m;
+            }
+        }
+        n if n.starts_with(WARM_TOGGLE) => {
+            let id = n[WARM_TOGGLE.len()..].trim();
+            if warmup::POOL.contains(&id) {
+                let list = &mut s.settings.warmup_drills;
+                if list.iter().any(|x| x == id) {
+                    // (one always stays)
+                    if list.len() > 1 {
+                        list.retain(|x| x != id);
+                    }
+                } else {
+                    list.push(id.to_string());
+                }
+            }
+        }
+        KEEP_IT => {
+            // kept: an ordinary project from now on
+            s.drills.session = None;
+            s.actions.push(Action::File(super::files::SAVE_AS.into()));
+        }
+        DISCARD => {
+            // thrown away: nothing of it is saved or recovered
+            s.drills.session = None;
+            s.project.unsaved = false;
+            if let Some(t) = s.tabs.names.get_mut(s.tabs.at) {
+                t.unsaved = false;
+            }
+            if s.tabs.names.len() > 1 {
+                s.tabs.ask = Some(crate::shell::tabs_ui::TabAsk::Close(s.tabs.at));
+            } else {
+                s.home.show();
+            }
         }
         n if n.starts_with(START) => ask(s, n[START.len()..].trim()),
         _ => return false,
@@ -775,5 +940,134 @@ mod tests {
         );
         done(&mut e, &mut s);
         assert_eq!(op(&e), 1.0, "shown once scored");
+    }
+
+    #[test]
+    fn a_warm_up_plays_its_rounds_in_turn_and_sums_up() {
+        let plan: Vec<String> = [
+            "ghosted-lines",
+            "ellipse-pages",
+            "angle-matching",
+            "ghosted-lines",
+        ]
+        .iter()
+        .map(|x| x.to_string())
+        .collect();
+        let (mut e, mut s) = drill(&warmup::encode(&plan), 11);
+        let ss = s.drills.session.as_ref().unwrap();
+        assert_eq!(ss.id, "ghosted-lines");
+        assert_eq!(ss.total(), 4);
+        assert_eq!(
+            ss.limit(),
+            Some(warmup::ROUND_SECS),
+            "warm-up rounds are timed"
+        );
+        for (i, id) in plan.iter().enumerate() {
+            assert_eq!(&s.drills.session.as_ref().unwrap().id, id, "round {i}");
+            draw(&mut e, &mut s, &line((200.0, 300.0), (600.0, 300.0)));
+            // the time runs out: scored by itself
+            s.drills.session.as_mut().unwrap().started =
+                Instant::now() - std::time::Duration::from_secs(60);
+            tick(&mut e, &mut s);
+            assert_eq!(s.drills.session.as_ref().unwrap().phase, Phase::Scored);
+            // a moment later, the next round (or the end) comes by itself
+            tick(&mut e, &mut s);
+            assert_eq!(
+                s.drills.session.as_ref().unwrap().phase,
+                Phase::Scored,
+                "not at once"
+            );
+            s.drills.session.as_mut().unwrap().scored_at =
+                Some(Instant::now() - std::time::Duration::from_secs(5));
+            tick(&mut e, &mut s);
+        }
+        let ss = s.drills.session.as_ref().unwrap();
+        assert_eq!(ss.phase, Phase::Done);
+        assert_eq!(ss.scores.len(), 4);
+        let sum = ss
+            .warmup
+            .as_ref()
+            .unwrap()
+            .summary
+            .clone()
+            .expect("summed up");
+        assert!(sum.line.starts_with("Your first warm-up"), "{}", sum.line);
+        assert_eq!(sum.streak, 1);
+        assert_eq!(s.drills.warmups_done, 1);
+        // kept: each drill's result, then the warm-up's
+        let ids: Vec<String> = results(&mut s.drills)
+            .iter()
+            .map(|r| r.id.clone())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "ghosted-lines",
+                "ellipse-pages",
+                "angle-matching",
+                warmup::ID
+            ]
+        );
+        assert!(last(&mut s.drills, "ellipse-pages").is_some());
+        // Again: the same routine, from its first drill
+        assert!(act(&mut e, &mut s, AGAIN));
+        let ss = s.drills.session.as_ref().unwrap();
+        assert_eq!(
+            (ss.id.as_str(), ss.round, ss.phase),
+            ("ghosted-lines", 0, Phase::Drawing)
+        );
+        assert!(ss.warmup.as_ref().unwrap().summary.is_none());
+    }
+
+    #[test]
+    fn closing_a_warm_up_keeps_nothing_and_keep_it_saves() {
+        let plan = vec!["ellipse-pages".to_string()];
+        let (mut e, mut s) = drill(&warmup::encode(&plan), 2);
+        draw(&mut e, &mut s, &line((200.0, 300.0), (600.0, 300.0)));
+        s.project.unsaved = true;
+        assert!(act(&mut e, &mut s, DISCARD));
+        assert!(s.drills.session.is_none());
+        assert!(!s.project.unsaved, "nothing to save or recover");
+        assert!(s.home.shown, "the only tab: back to the start page");
+        let (mut e, mut s) = drill(&warmup::encode(&plan), 2);
+        assert!(act(&mut e, &mut s, KEEP_IT));
+        assert!(s.drills.session.is_none());
+        assert!(
+            s.actions
+                .iter()
+                .any(|a| matches!(a, Action::File(n) if n == super::super::files::SAVE_AS))
+        );
+    }
+
+    #[test]
+    fn the_warm_ups_choices_change_the_settings() {
+        let mut s = State::demo();
+        let mut e = Engine::new(64, 64);
+        assert_eq!(s.settings.warmup_minutes, 5);
+        assert!(!s.settings.warmup_offer, "off by default");
+        assert!(act(&mut e, &mut s, &format!("{WARM_LENGTH}10")));
+        assert_eq!(s.settings.warmup_minutes, 10);
+        assert!(act(&mut e, &mut s, &format!("{WARM_LENGTH}7")));
+        assert_eq!(s.settings.warmup_minutes, 10, "only 3, 5 or 10");
+        assert!(act(&mut e, &mut s, WARM_WEAK));
+        assert!(s.settings.warmup_weak);
+        assert!(act(&mut e, &mut s, &format!("{WARM_TOGGLE}ghosted-lines")));
+        assert!(
+            !s.settings
+                .warmup_drills
+                .iter()
+                .any(|x| x == "ghosted-lines")
+        );
+        for id in warmup::POOL {
+            act(&mut e, &mut s, &format!("{WARM_TOGGLE}{id}"));
+        }
+        assert!(!s.settings.warmup_drills.is_empty(), "one always stays");
+        // Warm up asks for a tab with the routine
+        s.home.shown = false;
+        assert!(act(&mut e, &mut s, WARM));
+        let id = s.tabs.drill_after.clone().expect("a tab asked for");
+        let p = warmup::decode(&id).expect("a warm-up");
+        assert_eq!(p.len(), warmup::rounds_for(10));
+        assert!(p.iter().all(|x| s.settings.warmup_drills.contains(x)));
     }
 }

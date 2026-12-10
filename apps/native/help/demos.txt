@@ -1942,3 +1942,22 @@ look grey
 say The Grayscale view looks the same as before
 wait 1400
 end
+
+demo warm-up
+canvas 360 220
+tool Brush
+colour #16161A
+size 3
+say A warm-up: a few quick rounds, each one timed
+line 500 40,60 160,40
+wait 200
+line 500 50,100 170,80
+wait 300
+say Ellipses next, loose and confident
+stroke 1200 260,60 320,90 270,130 200,100 230,60 262,60
+wait 300
+say Then angles: the next round comes by itself
+line 500 60,190 150,140
+line 500 200,190 320,150
+wait 700
+end

@@ -557,6 +557,56 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.warmup"
+title = "Warm-up"
+area = "start"
+summary = "A short scored routine before you draw: a few timed rounds of lines, ellipses, angles, line weight, corner marks or a quick gesture, one after another. At the end it says how you did against last week."
+where = [
+  "help:Drills and lessons…",
+  "window:Drills",
+  "window:Drill",
+  "settings:General",
+]
+about = [
+  "A warm-up picks up to four of the warm-up drills and plays their rounds in turn: 4 rounds for 3 minutes, 6 for 5 minutes, 12 for 10 minutes. Each round is timed (40 seconds, or the drill's own time), scored when the time is up or when you press Done, and the next round comes by itself a few seconds later.",
+  "It plays in a tab of its own, so your project isn't touched. At the end, Close throws the tab away and nothing is kept; Keep it saves the drawing as a project.",
+  "The summary compares this warm-up with last week's average, shows the last four weeks and how many days in a row you've practised. Each drill's rounds also count as that drill's latest result, so its score and the skill radar move too.",
+  "Weak spots first starts with the drills you scored lowest on lately. You choose the length and which drills it may use in the Drills tab.",
+]
+how = [
+  "Click Warm up on the start page, or Help › Drills and lessons… › Start the warm-up.",
+  "Copy each round's target before the time is up (or press Done: score it).",
+  "At the end, read the summary, then Close (nothing kept) or Keep it.",
+]
+uses = [
+  "Five minutes of loosening up before a drawing session.",
+  "Watching your lines get steadier week by week.",
+]
+notes = [
+  "Settings › General › Offer a warm-up when I start: off unless you turn it on; when on, the start page offers one each time the app opens, and Skip says no.",
+  "At least one drill always stays chosen.",
+]
+tips = [
+  "Weak spots first spends the warm-up where it helps most.",
+  "Don't rush the first round: a warm-up is about steady, confident lines, not speed.",
+]
+practice = "Play a warm-up to the end and read its summary."
+demo = "warm-up"
+related = [
+  "start.drills",
+  "start.practice",
+]
+keywords = [
+  "warm up",
+  "warmup",
+  "routine",
+  "drills",
+  "ellipses",
+  "lines",
+  "streak",
+]
+
+[[feature]]
 id = "start.practice"
 title = "Practice"
 area = "start"

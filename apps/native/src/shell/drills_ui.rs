@@ -8,8 +8,10 @@ use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::drills::{
-    self as dr, AGAIN, CLOSE, DONE, NEXT, PROMPT_H, PROMPT_W, Phase, START, STOP,
+    self as dr, AGAIN, CLOSE, DISCARD, DONE, KEEP_IT, NEXT, PROMPT_H, PROMPT_W, Phase, START, STOP,
+    WARM, WARM_LENGTH, WARM_TOGGLE, WARM_WEAK,
 };
+use crate::shell::engine::warmup;
 use crate::shell::kit;
 use crate::state::{Action, State};
 
@@ -73,12 +75,55 @@ fn groups() -> Vec<(&'static str, Vec<&'static drills::Drill>)> {
     out
 }
 
+/// Offered once a run of the app (Settings › General › Offer a warm-up when I start).
+static OFFERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn build(f: &mut Frame, win: Rect, card_rect: Rect, s: &mut State) {
+    offer(f, win, s);
     if s.drills.open {
         list(f, win, s);
     }
     if s.drills.session.is_some() && !s.home.shown {
         session(f, card_rect, s);
+    }
+}
+
+/// The warm-up offered on the start page when the app opens, if Settings ask for it (and
+/// after the first-run tour's offer).
+fn offer(f: &mut Frame, win: Rect, s: &mut State) {
+    use std::sync::atomic::Ordering;
+    if !s.settings.warmup_offer
+        || !s.settings.tour_offered
+        || !s.home.shown
+        || s.drills.session.is_some()
+        || OFFERED.load(Ordering::Relaxed)
+    {
+        return;
+    }
+    let text = format!(
+        "{} minutes of short, scored rounds (lines, ellipses, angles) before you draw. In a tab of its own: nothing is kept unless you choose.",
+        s.settings.warmup_minutes
+    );
+    let pressed = crate::shell::spotlight::light(
+        f,
+        win,
+        None,
+        None,
+        "Warm up first?",
+        &text,
+        None,
+        &[
+            ("warmup/offer-yes", "Warm up", Kind::Primary),
+            ("warmup/offer-no", "Skip", Kind::Ghost),
+        ],
+    );
+    match pressed {
+        Some(0) => {
+            OFFERED.store(true, Ordering::Relaxed);
+            s.actions.push(Action::Other(WARM.into()));
+        }
+        Some(_) => OFFERED.store(true, Ordering::Relaxed),
+        None => {}
     }
 }
 
@@ -136,6 +181,11 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
         ),
     };
     let gs = groups();
+    let warm = (
+        s.settings.warmup_minutes,
+        s.settings.warmup_weak,
+        s.settings.warmup_drills.clone(),
+    );
     f.overlay(|f| {
         let t = f.theme();
         card(f, r);
@@ -184,6 +234,7 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
                             drills::drills().len()
                         );
                         y += para(f, x, y, rw, &sub, 13.0, kit::subtle(), 500) + 14.0;
+                        y += warm_block(f, x, y, rw, &warm, &mut acts);
                         for (name, list) in &gs {
                             y += para(f, x, y, rw, name, 16.0, t.ink, 800) + 6.0;
                             for d in list {
@@ -284,7 +335,11 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
                             y += para(f, x, y, rw, "No drills played yet: start one in the Drills tab.", 13.0, kit::subtle(), 500) + 6.0;
                         }
                         for r in res.iter().rev().take(10) {
-                            let name = drills::drill(&r.id).map_or(r.id.as_str(), |d| d.name.as_str());
+                            let name = if r.id == warmup::ID {
+                                "Warm-up"
+                            } else {
+                                drills::drill(&r.id).map_or(r.id.as_str(), |d| d.name.as_str())
+                            };
                             y += para(f, x, y, rw, &format!("{name}: {:.1}", r.avg), 13.0, t.ink, 600) + 4.0;
                         }
                     }
@@ -296,6 +351,134 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
         f.set_value(&key, measured);
     });
     s.actions.extend(acts);
+}
+
+/// The Drills tab's warm-up: its length, weak spots first, its drills, Start. Its height.
+fn warm_block(
+    f: &mut Frame,
+    x: f32,
+    y0: f32,
+    rw: f32,
+    warm: &(u32, bool, Vec<String>),
+    acts: &mut Vec<Action>,
+) -> f32 {
+    let t = f.theme();
+    let (minutes, weak, chosen) = warm;
+    let mut y = y0;
+    y += para(f, x, y, rw, "Warm-up", 16.0, t.ink, 800) + 4.0;
+    y += para(
+        f,
+        x,
+        y,
+        rw,
+        "A few timed rounds from the warm-up drills, one after another: each is scored when its time is up and the next comes by itself. In a tab of its own, thrown away unless you keep it.",
+        12.0,
+        kit::subtle(),
+        500,
+    ) + 8.0;
+    // the length
+    let mut bx = x;
+    for m in warmup::LENGTHS {
+        let label = format!("{m} min");
+        let bw = kit::pill_width(f, &label);
+        let id = format!("drills/warm/length/{m}");
+        if kit::pill(
+            f,
+            &id,
+            Rect::new(bx, y, bw, 32.0),
+            &label,
+            if *minutes == m {
+                Kind::Primary
+            } else {
+                Kind::Ghost
+            },
+            true,
+        ) {
+            acts.push(Action::Other(format!("{WARM_LENGTH}{m}")));
+        }
+        f.describe(
+            &id,
+            krayumi_ui::a11y::Role::Button,
+            &format!("Warm up for {m} minutes"),
+        );
+        bx += bw + 6.0;
+    }
+    let wl = if *weak {
+        "✓ Weak spots first"
+    } else {
+        "Weak spots first"
+    };
+    let ww = kit::pill_width(f, wl);
+    if kit::pill(
+        f,
+        "drills/warm/weak",
+        Rect::new(bx + 8.0, y, ww, 32.0),
+        wl,
+        if *weak { Kind::Secondary } else { Kind::Ghost },
+        true,
+    ) {
+        acts.push(Action::Other(WARM_WEAK.into()));
+    }
+    f.describe(
+        "drills/warm/weak",
+        krayumi_ui::a11y::Role::Button,
+        "Favour the drills with your lowest recent scores",
+    );
+    y += 40.0;
+    // the drills in it
+    let mut bx = x;
+    for id in warmup::POOL {
+        let Some(d) = drills::drill(id) else {
+            continue;
+        };
+        let on = chosen.iter().any(|c| c == id);
+        let label = if on {
+            format!("✓ {}", d.name)
+        } else {
+            d.name.clone()
+        };
+        let bw = kit::pill_width(f, &label);
+        if bx + bw > x + rw {
+            bx = x;
+            y += 38.0;
+        }
+        let pid = format!("drills/warm/drill/{id}");
+        if kit::pill(
+            f,
+            &pid,
+            Rect::new(bx, y, bw, 32.0),
+            &label,
+            if on { Kind::Secondary } else { Kind::Ghost },
+            true,
+        ) {
+            acts.push(Action::Other(format!("{WARM_TOGGLE}{id}")));
+        }
+        f.describe(
+            &pid,
+            krayumi_ui::a11y::Role::Button,
+            &format!("{} in the warm-up", d.name),
+        );
+        bx += bw + 6.0;
+    }
+    y += 42.0;
+    let sw = kit::pill_width(f, "Start the warm-up");
+    if kit::pill(
+        f,
+        "drills/warm/start",
+        Rect::new(x, y, sw, 36.0),
+        "Start the warm-up",
+        Kind::Primary,
+        true,
+    ) {
+        acts.push(Action::Other(WARM.into()));
+    }
+    f.describe(
+        "drills/warm/start",
+        krayumi_ui::a11y::Role::Button,
+        "Start the warm-up",
+    );
+    y += 36.0 + 22.0;
+    y - y0
 }
 
 /// A list row: title, what it is, a button on the right. Its height.
@@ -416,7 +599,12 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
         let x = inner.x;
         let iw = inner.w;
         let mut y = inner.y;
-        y += para(f, x, y, iw - 40.0, &d.name, 18.0, t.ink, 800) + 2.0;
+        let title = if ss.warmup.is_some() {
+            format!("Warm-up: {}", d.name)
+        } else {
+            d.name.clone()
+        };
+        y += para(f, x, y, iw - 40.0, &title, 18.0, t.ink, 800) + 2.0;
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
         if kit::pill(f, "drill/stop", cr, "×", Kind::Ghost, true) {
             acts.push(Action::Other(STOP.into()));
@@ -426,12 +614,13 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
             krayumi_ui::a11y::Role::Button,
             "Stop the drill",
         );
+        let total = ss.total();
         let status = match ss.phase {
-            Phase::Done => format!("All {} rounds done", d.rounds),
+            Phase::Done => format!("All {total} rounds done"),
             _ => format!(
                 "Round {} of {}{}",
                 ss.round + 1,
-                d.rounds,
+                total,
                 left.map_or(String::new(), |l| format!("  ·  {l} s left"))
             ),
         };
@@ -493,8 +682,12 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
                 if let Some(p) = &ss.praise {
                     y += para(f, x, y, iw, &format!("✓ {p}"), 13.0, t.ink, 600) + 8.0;
                 }
-                let last = ss.scores.len() as u32 >= d.rounds;
-                let label = if last { "See the result" } else { "Next round" };
+                let last = ss.scores.len() as u32 >= total;
+                let label = match (last, ss.warmup.is_some()) {
+                    (true, _) => "See the result",
+                    (false, true) => "Next round now",
+                    (false, false) => "Next round",
+                };
                 if kit::pill(
                     f,
                     "drill/next",
@@ -504,6 +697,79 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
                     true,
                 ) {
                     acts.push(Action::Other(NEXT.into()));
+                }
+            }
+            Phase::Done if ss.warmup.is_some() => {
+                let sum = ss
+                    .warmup
+                    .as_ref()
+                    .and_then(|w| w.summary.clone())
+                    .unwrap_or_default();
+                let avg = ss.scores.iter().sum::<f64>() / ss.scores.len().max(1) as f64;
+                y += para(f, x, y, iw, &format!("{avg:.1} / 10"), 26.0, t.ink, 800) + 4.0;
+                y += para(f, x, y, iw, &sum.line, 14.0, t.ink, 600) + 8.0;
+                let weeks: Vec<String> = sum
+                    .weeks
+                    .iter()
+                    .map(|w| w.map_or("–".into(), |v| format!("{v:.1}")))
+                    .collect();
+                y += para(
+                    f,
+                    x,
+                    y,
+                    iw,
+                    &format!("Last four weeks: {}", weeks.join("  ·  ")),
+                    13.0,
+                    kit::subtle(),
+                    600,
+                ) + 4.0;
+                let days = if sum.streak == 1 {
+                    "Practised today".to_string()
+                } else {
+                    format!("{} days in a row", sum.streak)
+                };
+                y += para(f, x, y, iw, &days, 13.0, t.coral, 700) + 12.0;
+                let half = (iw - 8.0) / 2.0;
+                if kit::pill(
+                    f,
+                    "drill/close-warm",
+                    Rect::new(x, y, half, 40.0),
+                    "Close",
+                    Kind::Primary,
+                    true,
+                ) {
+                    acts.push(Action::Other(DISCARD.into()));
+                }
+                f.describe(
+                    "drill/close-warm",
+                    krayumi_ui::a11y::Role::Button,
+                    "Close the warm-up, nothing kept",
+                );
+                if kit::pill(
+                    f,
+                    "drill/keep",
+                    Rect::new(x + half + 8.0, y, half, 40.0),
+                    "Keep it",
+                    Kind::Secondary,
+                    true,
+                ) {
+                    acts.push(Action::Other(KEEP_IT.into()));
+                }
+                f.describe(
+                    "drill/keep",
+                    krayumi_ui::a11y::Role::Button,
+                    "Keep the warm-up's drawing as a project",
+                );
+                y += 48.0;
+                if kit::pill(
+                    f,
+                    "drill/again",
+                    Rect::new(x, y, iw, 36.0),
+                    "Again",
+                    Kind::Ghost,
+                    true,
+                ) {
+                    acts.push(Action::Other(AGAIN.into()));
                 }
             }
             Phase::Done => {

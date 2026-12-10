@@ -299,6 +299,19 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     ) {
         s.pen_test = Some(crate::shell::pentest_ui::PenTest::new());
     }
+    let warm_w = kit::pill_width(f, "Warm up");
+    x -= warm_w + 8.0;
+    if kit::pill(
+        f,
+        "home/warm-up",
+        Rect::new(x, cy - 22.0, warm_w, 44.0),
+        "Warm up",
+        Kind::Ghost,
+        true,
+    ) {
+        s.actions
+            .push(Action::Other(crate::shell::engine::drills::WARM.into()));
+    }
     let about_w = kit::pill_width(f, "About");
     x -= about_w + 8.0;
     if kit::pill(
