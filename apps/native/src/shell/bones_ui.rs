@@ -2,7 +2,8 @@
 //! brush's): drag to draw a bone (from another's tail: its child), or, posing, drag a
 //! bone's tail to turn it (a key on the frame shown when let go). The card: Draw bones /
 //! Pose, the keys, on ones / twos / threes, pins (another layer turning with a bone),
-//! Make the frames, Close.
+//! Make the frames, Close. S23-T03: Springs, a bone picked made springy (stiffness,
+//! damping, gravity: it lags, swings and settles on its own), and Bake into keys.
 
 use krayumi_gpu::Quad;
 use krayumi_ui::a11y::Role;
@@ -10,13 +11,16 @@ use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::bones::{
-    self, ADD, BoneDrag as Drag, CLOSE, KEY, MAKE, PAINT, PIN, STEP, UNDO_BONE, UNKEY, UNPAINT,
+    self, ADD, BAKE, BoneDrag as Drag, CLOSE, KEY, MAKE, PAINT, PIN, SPRING, STEP, UNDO_BONE,
+    UNKEY, UNPAINT,
 };
 use crate::shell::kit;
 use crate::state::{Action, State};
 
 const W: f32 = 340.0;
 const BONE: [f32; 4] = [0.95, 0.55, 0.12, 1.0];
+/// a springy bone's colour
+const SPRINGY: [f32; 4] = [0.16, 0.66, 0.78, 1.0];
 
 pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     if s.home.shown || !s.bones_ui.open {
@@ -28,6 +32,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     };
     let posing = s.bones_ui.mode == 1;
     let weighting = s.bones_ui.mode == 2;
+    let springing = s.bones_ui.mode == 3;
     let radius = if s.bones_ui.radius > 0.0 {
         s.bones_ui.radius
     } else {
@@ -40,10 +45,10 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let dragging: Option<Drag> = s.bones_ui.drag;
     let mut turns: Vec<f32> = match dragging {
         Some(Drag::Turn(_)) if s.bones_ui.turns.len() == n => s.bones_ui.turns.clone(),
-        _ => bones::turns_at(&rig.keys, s.frame, n),
+        _ => rig.turns_on(s.frame, s.fps),
     };
     let mut drag_now = dragging;
-    let placed = if posing {
+    let placed = if posing || springing {
         bones::pose(&rig.bones, &turns)
     } else {
         bones::pose(&rig.bones, &vec![0.0; n])
@@ -113,8 +118,17 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         // the bones
         for (i, b) in rig.bones.iter().enumerate() {
             let (h, tl) = (screen(placed[i].head), screen(bones::tail(b, &placed[i])));
-            let width = if weighting && i == picked { 10.0 } else { 6.0 };
-            f.put(Quad::segment(h, tl, width, alpha(BONE, 0.85)));
+            let width = if (weighting || springing) && i == picked {
+                10.0
+            } else {
+                6.0
+            };
+            let colour = if rig.springs.contains_key(&i) {
+                SPRINGY
+            } else {
+                BONE
+            };
+            f.put(Quad::segment(h, tl, width, alpha(colour, 0.85)));
             f.put(
                 Quad::rect(h.0 - 6.0, h.1 - 6.0, 12.0, 12.0, t.card)
                     .radius(6.0)
@@ -135,7 +149,13 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 let t = (((p.x - a.0) * dx + (p.y - a.1) * dy) / l2).clamp(0.0, 1.0);
                 (p.x - a.0 - t * dx).hypot(p.y - a.1 - t * dy) < 10.0
             });
-            let grab = if weighting {
+            let grab = if springing {
+                // (springs: a press on a bone picks it)
+                if let Some((i, _)) = on_bone {
+                    picked = i;
+                }
+                None
+            } else if weighting {
                 match on_bone {
                     Some((i, _)) => {
                         picked = i;
@@ -214,64 +234,123 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         f.put(Quad::rect(card.x, card.y, card.w, card.h, t.card).radius(20.0).border(1.0, t.line).shadow(16.0));
         f.column_in(card.inset(16.0), 8.0, |f| {
             f.heading("Bones");
-            f.tabs("bones/mode", &["Draw bones", "Pose", "Weights"], &mut mode);
+            f.tabs("bones/mode", &["Draw", "Pose", "Weights", "Springs"], &mut mode);
             let help = match mode {
                 0 => "Drag on the drawing to draw a bone. Start on a bone's end to join it (it turns with that bone).",
                 1 => "Go to a frame and drag a bone's end to pose it: a key is set there. Pose at least two frames. The orange ghost shows the drawing bent.",
-                _ => "Click a bone to pick it, then paint over the parts that should follow it. Painted areas follow their bone; the rest stays automatic.",
+                2 => "Click a bone to pick it, then paint over the parts that should follow it. Painted areas follow their bone; the rest stays automatic.",
+                _ => "Click a bone (a ponytail, a tail) and make it springy: it lags behind the bones it hangs from, swings and settles, with no keys of its own.",
             };
             kit::text(f, help, 12.0, kit::subtle(), 500);
-            kit::text(f, &format!("{n} bone{}", if n == 1 { "" } else { "s" }), 13.0, t.ink, 700);
-            if n > 0 && f.button("bones/undo", "Remove the last bone", Kind::Ghost).clicked {
-                acts.push(UNDO_BONE.into());
-            }
-            if mode == 2 && n > 0 {
-                kit::text(f, &format!("Painting for bone {} · brush {:.0} px", picked + 1, radius), 13.0, t.ink, 700);
-                let mut r = radius;
-                if f.slider("bones/radius", &mut r, 4.0, 120.0, W - 32.0).changed {
-                    s.bones_ui.radius = r;
-                }
-                if !rig.paint.is_empty() && f.button("bones/unpaint", "Clear painted weights", Kind::Ghost).clicked {
-                    acts.push(UNPAINT.into());
-                }
-            }
-            let keys: Vec<String> = rig.keys.iter().map(|k| (k.frame + 1).to_string()).collect();
-            kit::text(
-                f,
-                &if keys.is_empty() { "No keys yet".to_string() } else { format!("Keys on frames {}", keys.join(", ")) },
-                13.0,
-                t.ink,
-                600,
-            );
-            if rig.keys.iter().any(|k| k.frame == s.frame)
-                && f.button("bones/unkey", "Remove this frame's key", Kind::Ghost).clicked
-            {
-                acts.push(UNKEY.into());
-            }
-            let mut step = (rig.step.clamp(1, 3) - 1) as usize;
-            if f.tabs("bones/step", &["On ones", "On twos", "On threes"], &mut step).changed {
-                acts.push(format!("{STEP}{}", step + 1));
-            }
-            // pins: the other cel layers, each to a bone or none (a click: the next)
-            for (i, tr) in s.sheet.tracks.iter().enumerate() {
-                if tr.layer == layer || n == 0 {
-                    continue;
-                }
-                let name = s.layers.get(i).map_or(String::new(), |l| l.name.clone());
-                let at = rig.pins.get(&tr.layer).copied();
-                let label = match at {
-                    Some(b) => format!("{name}: turns with bone {} ›", b + 1),
-                    None => format!("{name}: not pinned ›"),
-                };
-                if f.button(&format!("bones/pin/{}", tr.layer), &label, Kind::Ghost).clicked {
-                    let next = match at {
-                        None => "0".to_string(),
-                        Some(b) if b + 1 < n => (b + 1).to_string(),
-                        _ => "none".into(),
-                    };
-                    acts.push(format!("{PIN}{} {next}", tr.layer));
-                }
-            }
+            // the rest scrolls, the buttons stay at the bottom
+            let top = f.alloc(0.0, 0.0).y;
+            let body_h = (card.bottom() - 16.0 - 44.0 - top).max(60.0);
+            let key = "bones/body/height";
+            let content = f.value(key, body_h).max(body_h);
+            let mut measured = content;
+            f.scroll_area("bones/body", body_h, content, |f| {
+                let start = f.alloc(0.0, 0.0).y;
+                    kit::text(f, &format!("{n} bone{}", if n == 1 { "" } else { "s" }), 13.0, t.ink, 700);
+                    if n > 0 && f.button("bones/undo", "Remove the last bone", Kind::Ghost).clicked {
+                        acts.push(UNDO_BONE.into());
+                    }
+                    if mode == 2 && n > 0 {
+                        kit::text(f, &format!("Painting for bone {} · brush {:.0} px", picked + 1, radius), 13.0, t.ink, 700);
+                        let mut r = radius;
+                        if f.slider("bones/radius", &mut r, 4.0, 120.0, W - 32.0).changed {
+                            s.bones_ui.radius = r;
+                        }
+                        if !rig.paint.is_empty() && f.button("bones/unpaint", "Clear painted weights", Kind::Ghost).clicked {
+                            acts.push(UNPAINT.into());
+                        }
+                    }
+                    if mode == 3 && n > 0 {
+                        let had = rig.springs.get(&picked).copied();
+                        let mut on = had.is_some();
+                        if f.toggle("bones/springy", &format!("Bone {} is springy", picked + 1), &mut on).changed {
+                            acts.push(match on {
+                                true => {
+                                    let d = bones::Spring::default();
+                                    format!("{SPRING}{picked} {} {} {}", d.stiff, d.damp, d.gravity)
+                                }
+                                false => format!("{SPRING}{picked} off"),
+                            });
+                        }
+                        if let Some(sp) = had {
+                            // the sliders: the values while dragging, set when let go
+                            let mut v = match s.bones_ui.spring_draft {
+                                Some((b, d)) if b == picked => d,
+                                _ => sp,
+                            };
+                            let mut held = false;
+                            let mut changed = false;
+                            for (k, label) in ["Stiffness", "Damping", "Gravity"].iter().enumerate() {
+                                let x = match k {
+                                    0 => &mut v.stiff,
+                                    1 => &mut v.damp,
+                                    _ => &mut v.gravity,
+                                };
+                                kit::text(f, &format!("{label}  {}%", (*x * 100.0).round()), 13.0, t.ink, 600);
+                                let res = f.slider(&format!("bones/spring/{k}"), x, 0.0, 1.0, W - 32.0);
+                                held |= res.held;
+                                changed |= res.changed;
+                            }
+                            if held || changed {
+                                s.bones_ui.spring_draft = Some((picked, v));
+                            }
+                            if !held && s.bones_ui.spring_draft.is_some() {
+                                s.bones_ui.spring_draft = None;
+                                if v != sp {
+                                    acts.push(format!("{SPRING}{picked} {} {} {}", v.stiff, v.damp, v.gravity));
+                                }
+                            }
+                        }
+                        if !rig.springs.is_empty()
+                            && f.button("bones/bake", "Bake springs into keys", Kind::Ghost).clicked
+                        {
+                            acts.push(BAKE.into());
+                        }
+                    }
+                    let keys: Vec<String> = rig.keys.iter().map(|k| (k.frame + 1).to_string()).collect();
+                    kit::text(
+                        f,
+                        &if keys.is_empty() { "No keys yet".to_string() } else { format!("Keys on frames {}", keys.join(", ")) },
+                        13.0,
+                        t.ink,
+                        600,
+                    );
+                    if rig.keys.iter().any(|k| k.frame == s.frame)
+                        && f.button("bones/unkey", "Remove this frame's key", Kind::Ghost).clicked
+                    {
+                        acts.push(UNKEY.into());
+                    }
+                    let mut step = (rig.step.clamp(1, 3) - 1) as usize;
+                    if f.tabs("bones/step", &["On ones", "On twos", "On threes"], &mut step).changed {
+                        acts.push(format!("{STEP}{}", step + 1));
+                    }
+                    // pins: the other cel layers, each to a bone or none (a click: the next)
+                    for (i, tr) in s.sheet.tracks.iter().enumerate() {
+                        if tr.layer == layer || n == 0 {
+                            continue;
+                        }
+                        let name = s.layers.get(i).map_or(String::new(), |l| l.name.clone());
+                        let at = rig.pins.get(&tr.layer).copied();
+                        let label = match at {
+                            Some(b) => format!("{name}: turns with bone {} ›", b + 1),
+                            None => format!("{name}: not pinned ›"),
+                        };
+                        if f.button(&format!("bones/pin/{}", tr.layer), &label, Kind::Ghost).clicked {
+                            let next = match at {
+                                None => "0".to_string(),
+                                Some(b) if b + 1 < n => (b + 1).to_string(),
+                                _ => "none".into(),
+                            };
+                            acts.push(format!("{PIN}{} {next}", tr.layer));
+                        }
+                    }
+                measured = f.alloc(0.0, 0.0).y - start;
+            });
+            f.set_value(key, measured);
             f.row(36.0, |f| {
                 let ready = rig.keys.len() >= 2;
                 if f.button("bones/make", "Make the frames", if ready { Kind::Primary } else { Kind::Secondary }).clicked && ready {

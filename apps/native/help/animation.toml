@@ -831,6 +831,7 @@ practice = "Open Bones on a cel layer with a drawing."
 related = [
   "anim.motion",
   "anim.library",
+  "anim.springs",
 ]
 keywords = [
   "bones",
@@ -840,4 +841,71 @@ keywords = [
   "cut-out",
   "puppet",
   "pose",
+]
+
+[[feature]]
+id = "anim.springs"
+title = "Springs: follow-through for hair, tails and cloth"
+area = "animation"
+summary = "Make a bone springy and it swings on its own: a ponytail, a tail or a scarf lags behind as the body moves, swings past and settles, with no keys of its own."
+where = [
+  "window:Bones",
+  "timeline:Bones…",
+]
+demo = "springs"
+about = [
+  "Follow-through and overlap make animation feel alive, but they are slow to key by hand: a ponytail should drag behind when the head turns, swing past when it stops, and settle. Springs do that for you.",
+  "In the Bones card, open Springs, click a bone (a ponytail, a tail, an ear, the end of a scarf) and turn on Bone is springy. Pose only the main bones, the head or the body, as usual. The springy bone isn't posed by the keys any more: it hangs from the bone it's joined to, lags behind it, swings and settles by itself. A chain of springy bones swings like a rope.",
+  "Stiffness is how hard it pulls back to its pose: low for long, heavy hair that swings slowly, high for a short tail that snaps back. Damping is how fast the swing dies down: low swings on and on, high settles at once. Gravity makes it droop towards the bottom of the screen.",
+  "While you pose, the bones and the orange ghost show the springs on the frame you're on. Make the frames keeps going after the last key until the springs have settled (at most three seconds), so the swing isn't cut off.",
+  "Bake springs into keys turns the swing into a pose key on every frame (on ones, twos or threes) and switches the springs off. Then you can tweak any frame by posing it, like any other key.",
+]
+how = [
+  "Draw bones over the drawing: the main bone first (the head), then the springy one starting at its end (the ponytail).",
+  "Open the Springs tab, click the ponytail's bone and turn on Bone is springy.",
+  "In Pose, key the head on two frames: straight, then turned. Leave the ponytail alone.",
+  "Scrub the timeline: the ponytail lags, swings past and settles. Change Stiffness, Damping and Gravity until it feels right.",
+  "Click Make the frames, or Bake springs into keys first to tweak a frame by hand.",
+]
+uses = [
+  "A ponytail or long hair that swings when a character turns its head.",
+  "A tail, an antenna, ears or a scarf that follows through after a jump.",
+  "Cloth ends and ribbons that settle after a move.",
+]
+notes = [
+  "Springs only move springy bones, and only in turning: a bone keeps its length.",
+  "Baking replaces the keys from the first key to where the springs settle; keys after that stay.",
+  "Gravity pulls towards the bottom of the screen, so a bone drawn sideways droops.",
+]
+tips = [
+  "Several short springy bones in a chain swing more naturally than one long one.",
+  "Start soft (low Stiffness) with a little Damping, then stiffen it until the swing is the size you want.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a layer's name",
+  "Bones…",
+  "Springs",
+]
+practice = "Make a bone springy in the Bones card's Springs tab."
+related = [
+  "anim.bones",
+  "anim.motion-curves",
+]
+keywords = [
+  "spring",
+  "springs",
+  "dynamic",
+  "physics",
+  "follow-through",
+  "overlap",
+  "overlapping action",
+  "secondary motion",
+  "jiggle",
+  "hair",
+  "ponytail",
+  "tail",
+  "cloth",
+  "bake",
 ]

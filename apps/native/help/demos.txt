@@ -771,6 +771,151 @@ wait 90
 wait 900
 end
 
+demo springs
+tool Brush
+colour #16161A
+size 8
+stroke 500 180,200 180,140
+stroke 700 180,82 208,96 210,124 180,138 152,124 150,96 180,82
+colour #E8492F
+size 10
+stroke 600 182,110 196,130 208,150 216,170
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Bones…
+act Bones: add 180 200 180 110
+act Bones: add 180 110 216 170
+act Bones: step 1
+frame 1
+act Bones: key 0 0
+frame 9
+act Bones: key 0.5 0
+say The head turns; the ponytail is stuck to it
+act Bones: make
+frame 1
+wait 80
+frame 2
+wait 80
+frame 3
+wait 80
+frame 4
+wait 80
+frame 5
+wait 80
+frame 6
+wait 80
+frame 7
+wait 80
+frame 8
+wait 80
+frame 9
+wait 80
+frame 10
+wait 80
+frame 11
+wait 80
+frame 12
+wait 80
+frame 13
+wait 80
+frame 14
+wait 80
+frame 15
+wait 80
+frame 16
+wait 80
+frame 17
+wait 80
+frame 18
+wait 80
+frame 19
+wait 80
+frame 20
+wait 80
+frame 21
+wait 80
+frame 22
+wait 80
+frame 23
+wait 80
+frame 24
+wait 80
+wait 300
+say Make the ponytail's bone springy: it drags behind, swings past and settles
+act Bones: spring 1 0.2 0.25 0
+act Bones: make
+frame 1
+wait 80
+frame 2
+wait 80
+frame 3
+wait 80
+frame 4
+wait 80
+frame 5
+wait 80
+frame 6
+wait 80
+frame 7
+wait 80
+frame 8
+wait 80
+frame 9
+wait 80
+frame 10
+wait 80
+frame 11
+wait 80
+frame 12
+wait 80
+frame 13
+wait 80
+frame 14
+wait 80
+frame 15
+wait 80
+frame 16
+wait 80
+frame 17
+wait 80
+frame 18
+wait 80
+frame 19
+wait 80
+frame 20
+wait 80
+frame 21
+wait 80
+frame 22
+wait 80
+frame 23
+wait 80
+frame 24
+wait 80
+wait 900
+end
+
 demo frames
 say F7: a blank keyframe for the next drawing
 tool Brush

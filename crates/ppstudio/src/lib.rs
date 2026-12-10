@@ -537,6 +537,9 @@ pub struct RigBone {
     pub tail: [f32; 2],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<u32>,
+    /// a springy bone (S23-T03): [stiffness, damping, gravity], each 0 to 1
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spring: Option<[f32; 3]>,
 }
 
 /// A rig's pose on a frame: each bone's own turn (radians), eased to the next.
@@ -1384,11 +1387,12 @@ impl Project {
                 || n > RIG_BONES_MAX
                 || rig.keys.len() > RIG_KEYS_MAX
                 || !(1..=3).contains(&rig.step)
-                || rig
-                    .bones
-                    .iter()
-                    .enumerate()
-                    .any(|(i, b)| b.parent.is_some_and(|p| p as usize >= i))
+                || rig.bones.iter().enumerate().any(|(i, b)| {
+                    b.parent.is_some_and(|p| p as usize >= i)
+                        || b.spring.is_some_and(|v| {
+                            v.iter().any(|x| !x.is_finite() || !(0.0..=1.0).contains(x))
+                        })
+                })
                 || rig
                     .keys
                     .iter()

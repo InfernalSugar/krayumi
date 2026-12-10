@@ -523,10 +523,12 @@ pub fn project(
                 bones: r
                     .bones
                     .iter()
-                    .map(|b| ppstudio::RigBone {
+                    .enumerate()
+                    .map(|(i, b)| ppstudio::RigBone {
                         head: [b.head.0, b.head.1],
                         tail: [b.tail.0, b.tail.1],
                         parent: b.parent.map(|x| x as u32),
+                        spring: r.springs.get(&i).map(|sp| [sp.stiff, sp.damp, sp.gravity]),
                     })
                     .collect(),
                 keys: r
