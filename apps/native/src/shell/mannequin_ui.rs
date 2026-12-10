@@ -25,7 +25,10 @@ use crate::shell::engine::mannequin::{
     MIRROR_OP, REDO_OP, REFERENCE_OP, RESET_JOINT_OP, SAVE_OP, Shown, Spec, UNDO_OP,
     copy_side_name, mine, random_spec,
 };
-use crate::shell::engine::mannequin::{HAND_OP, IkDrag, PIN_OP, RingDrag};
+use crate::shell::engine::mannequin::{
+    FIGURE_OP, FORGET_FIGURE_OP, GUIDE_COLOURS_OP, HAND_OP, IkDrag, OWN_COLOURS_OP, PIN_OP,
+    RingDrag,
+};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
@@ -70,6 +73,10 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     if !s.mannequin.open || s.home.shown {
         return;
     }
+    // a figure being chosen or read: picked up when it's there
+    if crate::shell::engine::mannequin::take_read(s) {
+        f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(120));
+    }
     let popped = s.mannequin.popped;
     let (rect, view, side) = layout(f, card, popped);
     let inner = rect.inset(PAD);
@@ -107,6 +114,12 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let mine_list: Vec<String> = mine(m).iter().map(|(n, _)| n.clone()).collect();
     let free_name = crate::shell::engine::mannequin::free_name(mine(m));
     let closer = m.close;
+    let figs = Figures {
+        list: crate::shell::engine::mannequin::figures(m).to_vec(),
+        busy: m.asking.0.is_some() || m.reading.0.is_some(),
+        licence: m.spec.figure_model().map(|x| x.licence.clone()),
+    };
+    let mut add_figure = false;
     // the picked joint's rotation rings, as the picture shows them
     let shown_pose = m.shown.as_ref().map(|sh| sh.spec.pose.clone());
     let ring_geo: Vec<Ring> = match (&drawn, picked, &shown_pose) {
@@ -353,7 +366,15 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 &free_name,
                 &mut acts,
             ),
-            1 => figure_tab(f, rows, &mut spec, &mut picked),
+            1 => figure_tab(
+                f,
+                rows,
+                &mut spec,
+                &mut picked,
+                &figs,
+                &mut acts,
+                &mut add_figure,
+            ),
             _ => camera_tab(f, rows, &mut spec),
         }
         y = rows.bottom() + 8.0;
@@ -682,6 +703,19 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     }
     m.tab = tab;
     m.picked = picked;
+    if add_figure {
+        m.asking = crate::shell::engine::mannequin::Waiting(Some(crate::shell::dialog::ask(
+            crate::shell::dialog::Ask {
+                title: "Add a VRoid figure".into(),
+                save: false,
+                name: None,
+                filters: vec![(
+                    "VRoid or glTF figure".into(),
+                    vec!["*.vrm".into(), "*.glb".into(), "*.gltf".into()],
+                )],
+            },
+        )));
+    }
     s.actions.extend(acts.into_iter().map(Action::Other));
     if close {
         s.mannequin.open = false;
@@ -1107,9 +1141,12 @@ fn pose_tab(
                     .map_or(7, |d| d.as_nanos() as u64))
                 | 1;
             // (a random pose, seen as it was)
-            let keep = spec.view;
+            let keep = spec.clone();
             *spec = random_spec(spec.figure, spec.heads, spec.build, &mut seed);
-            spec.view = keep;
+            spec.view = keep.view;
+            spec.model = keep.model;
+            spec.own_colours = keep.own_colours;
+            spec.faces = keep.faces;
         } else {
             spec.pose = rig::ready(spec.figure, i);
         }
@@ -1268,7 +1305,24 @@ fn joint_rows(
     }
 }
 
-fn figure_tab(f: &mut Frame, r: Rect, spec: &mut Spec, picked: &mut Option<usize>) {
+/// The Figure tab's 3D figures: yours (id, title), whether one's being read, and what the
+/// one posed may be used for.
+struct Figures {
+    list: Vec<(String, String)>,
+    busy: bool,
+    licence: Option<crate::shell::engine::mannequin::model::Licence>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn figure_tab(
+    f: &mut Frame,
+    r: Rect,
+    spec: &mut Spec,
+    picked: &mut Option<usize>,
+    figs: &Figures,
+    acts: &mut Vec<String>,
+    add: &mut bool,
+) {
     let mut y = r.y;
     label(f, "Figure", Rect::new(r.x, y, r.w, ROW));
     let names: Vec<&str> = Figure::ALL.iter().map(|g| g.name()).collect();
@@ -1282,7 +1336,7 @@ fn figure_tab(f: &mut Frame, r: Rect, spec: &mut Spec, picked: &mut Option<usize
         Rect::new(r.x + 110.0, y, r.w - 110.0, ROW),
         &names,
         &mut i,
-    ) && Figure::ALL[i] != spec.figure
+    ) && (Figure::ALL[i] != spec.figure || !spec.model.is_empty())
     {
         let view = spec.view;
         let build = spec.build;
@@ -1292,6 +1346,107 @@ fn figure_tab(f: &mut Frame, r: Rect, spec: &mut Spec, picked: &mut Option<usize
         *picked = None;
     }
     y += ROW;
+    // 3D figures: yours, and adding one (a VRoid Studio .vrm)
+    if !spec.figure.is_hand() {
+        label(f, "3D figure", Rect::new(r.x, y, r.w, ROW));
+        let mut names: Vec<String> = vec!["None".into()];
+        names.extend(figs.list.iter().map(|(_, t)| t.clone()));
+        names.push(if figs.busy {
+            "Reading the figure…".into()
+        } else {
+            "Add a VRoid figure…".into()
+        });
+        let lit = if spec.model.is_empty() {
+            Some(0)
+        } else {
+            figs.list
+                .iter()
+                .position(|(id, _)| *id == spec.model)
+                .map(|i| i + 1)
+        };
+        let (hit, used) = pills(
+            f,
+            "mannequin/model",
+            Rect::new(r.x + 110.0, y, r.w - 110.0, ROW),
+            &names,
+            lit,
+        );
+        match hit {
+            Some(0) => acts.push(FIGURE_OP.into()),
+            Some(i) if i == names.len() - 1 => {
+                if !figs.busy {
+                    *add = true;
+                }
+            }
+            Some(i) => {
+                if let Some((id, _)) = figs.list.get(i - 1) {
+                    acts.push(format!("{FIGURE_OP}{id}"));
+                }
+            }
+            None => {}
+        }
+        y += used;
+    }
+    // a 3D figure posed: its colours, what it may be used for, taking it out
+    if !spec.model.is_empty() {
+        label(f, "Colours", Rect::new(r.x, y, r.w, ROW));
+        let mut c = if spec.own_colours { 0 } else { 1 };
+        if kit::choices(
+            f,
+            "mannequin/colours",
+            Rect::new(r.x + 110.0, y, r.w - 110.0, ROW),
+            &["Its own", "Guide blue"],
+            &mut c,
+        ) {
+            acts.push(
+                if c == 0 {
+                    OWN_COLOURS_OP
+                } else {
+                    GUIDE_COLOURS_OP
+                }
+                .into(),
+            );
+        }
+        y += ROW;
+        match &figs.licence {
+            Some(l) => {
+                let mut text = l.title.clone();
+                if !l.author.is_empty() {
+                    text = format!("{text} by {}", l.author);
+                }
+                if !l.use_.is_empty() {
+                    text = format!("{text} · {}", l.use_);
+                }
+                let lay = f.lay_out(&text, &Style::body(12.0, kit::subtle()), Some(r.w));
+                f.put_text(&lay, r.x, y + 4.0);
+                y += lay.height + 12.0;
+            }
+            None => {
+                let lay = f.lay_out(
+                    "This figure isn't on this computer: the simple mannequin stands in.",
+                    &Style::body(12.0, kit::subtle()),
+                    Some(r.w),
+                );
+                f.put_text(&lay, r.x, y + 4.0);
+                y += lay.height + 12.0;
+            }
+        }
+        if y + ROW <= r.bottom() + 1.0 {
+            let text = "Remove from my figures";
+            let bw = kit::pill_width(f, text) - 8.0;
+            if kit::pill(
+                f,
+                "mannequin/forget-figure",
+                Rect::new(r.x, y, bw, ROW - 4.0),
+                text,
+                Kind::Ghost,
+                true,
+            ) {
+                acts.push(format!("{FORGET_FIGURE_OP}{}", spec.model));
+            }
+        }
+        return;
+    }
     if !spec.figure.is_hand() {
         let mut heads = spec.heads;
         let show = |v: f32| format!("{} heads", (v * 4.0).round() / 4.0);

@@ -773,7 +773,17 @@ pub fn open_bytes(
     }
     // the 3D model painted on, and how it's seen
     s.paint3d = Default::default();
-    if let Some(r) = m.models.first()
+    // (the pose guides' 3D figures: kept among your figures, so the guides pose them)
+    for r in m.models.iter().filter(|r| r.file.ends_with(".vrm")) {
+        let id = r.file.trim_end_matches(".vrm");
+        if crate::shell::engine::mannequin::model::bytes_of(id).is_none()
+            && let Ok(bytes) = o.entry(&format!("models/{}", r.file), ppstudio::MODEL_MAX)
+        {
+            let _ = crate::shell::engine::mannequin::model::add_figure(&bytes);
+        }
+    }
+    s.mannequin.figures = None;
+    if let Some(r) = m.models.iter().find(|r| !r.file.ends_with(".vrm"))
         && let Ok(bytes) = o.entry(&format!("models/{}", r.file), ppstudio::MODEL_MAX)
     {
         let (open, cam) = crate::shell::engine::paint3d::from_json(m.extra.get("paint3d"));

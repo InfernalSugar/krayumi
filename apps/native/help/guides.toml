@@ -657,3 +657,59 @@ keywords = [
   "curl",
   "mannequin",
 ]
+
+[[feature]]
+id = "guides.pose-figures"
+title = "Pose your own 3D anime figures (VRoid)"
+area = "guides"
+summary = "Add a character you made in VRoid Studio (a .vrm file) and pose it like the mannequin: every pose, ring, reach, pin and hand pose works on it. Place it as a guide in its own colours or the guide's blue."
+where = [
+  "canvas:Pose mannequin…",
+  "window:Pose mannequin",
+]
+about = [
+  "The simple mannequin shows a pose; your own character shows the pose on them, with their hair, clothes and proportions. VRoid Studio (free) makes anime characters and exports them as .vrm files: add one on the Figure tab with Add a VRoid figure…, and it's posed in place of the mannequin.",
+  "Everything you can do to the mannequin works on it: the ready-made poses, dragging joints, the rotation rings, Move hands & feet, pins, the hands' poses and fingers, Mirror and Undo. Its hair and clothes follow the body.",
+  "Colours shows the figure in its own colours or in the guide's pale blue. Place as guide draws it at the canvas's size; Use as reference puts it in the Reference panel in its own colours.",
+  "Your figures are kept in the app's settings folder and listed on the Figure tab in every project. A project with a guide of one keeps a copy of it inside, so it opens with that figure on any computer.",
+  "The tab shows what the figure's maker allows (personal or commercial use). Krayumi never uploads your figures anywhere.",
+]
+how = [
+  "In VRoid Studio, export your character (Export as VRM).",
+  "Right-click the canvas › More › Pose mannequin…, then the Figure tab.",
+  "Click Add a VRoid figure… and pick the .vrm file. It's posed straight away.",
+  "Pose it, then Place as guide and draw over it on a new layer.",
+  "Click None to go back to the simple mannequin; Remove from my figures takes it off the list.",
+]
+uses = [
+  "Your own characters in any pose, from any angle, with their real proportions and outfit.",
+  "Checking how a costume folds when the character sits or crouches.",
+  "Consistent characters across many panels.",
+]
+notes = [
+  "glTF and GLB figures with a humanoid skeleton (as Mixamo's) work too.",
+  "Hair and clothes go with the bone they hang from; they don't swing as VRoid's physics would.",
+  "Figures are shown on the processor: a very detailed figure takes a moment to redraw at a large size. While you drag, the picture is drawn rougher to keep up.",
+]
+tips = [
+  "Guide blue makes a calmer guide to draw over; Its own colours helps with colour and costume.",
+  "VRoid's sample models have their own terms: check them before you share pictures made from them.",
+]
+demo = "mannequin-figures"
+practice = "Your own figure."
+related = [
+  "guides.mannequin",
+  "guides.pose-room",
+]
+keywords = [
+  "vroid",
+  "vrm",
+  "3d figure",
+  "3d model",
+  "anime",
+  "character",
+  "pose",
+  "glb",
+  "gltf",
+  "mixamo",
+]

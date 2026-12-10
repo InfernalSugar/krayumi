@@ -119,6 +119,8 @@ pub enum Wait {
     Reached,
     /// a body's hand posed (a ready-made hand pose or curled), and a guide placed
     Fisted,
+    /// a guide of a 3D figure placed
+    Figured,
     /// a chibi (under 4 heads tall) placed as a guide and drawn over
     Chibi,
     /// pixel art on, and something drawn with it
@@ -1323,6 +1325,13 @@ fn practice_drawing() -> Vec<Step> {
             Wait::Fisted,
             "guides.pose-fingers",
             "The hand's tip is the dot at the knuckles; its poses replace the body's in the Pose tab.",
+        ),
+        task(
+            "Your own figure",
+            "Export a character from VRoid Studio as .vrm, add it on Pose mannequin's Figure tab, pose it, Place as guide and draw over it on a new layer.",
+            Wait::Figured,
+            "guides.pose-figures",
+            "Figure tab › Add a VRoid figure….",
         ),
         task(
             "A chibi",
@@ -2650,6 +2659,13 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
             };
             (s.mannequin.hands_posed > 0 || s.mannequin.guides.iter().any(|(_, sp)| curled(sp)))
                 && !s.mannequin.guides.is_empty()
+                && s.tooling.history_done > was.drawn + 1
+        }
+        Wait::Figured => {
+            s.mannequin
+                .guides
+                .iter()
+                .any(|(_, sp)| !sp.model.is_empty())
                 && s.tooling.history_done > was.drawn + 1
         }
         Wait::Chibi => {
