@@ -42,6 +42,82 @@ const ROW: f32 = 36.0;
 /// How near a joint's handle a press picks it (px).
 const NEAR: f32 = 14.0;
 
+thread_local! {
+    /// This thread draws the pose window (not the main one).
+    static POSE_WINDOW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Marks this thread as the pose window's.
+pub fn mark_pose_window() {
+    POSE_WINDOW.with(|p| p.set(true));
+}
+
+fn is_pose_window() -> bool {
+    POSE_WINDOW.with(|p| p.get())
+}
+
+/// The main window's note while the pose room is in its own window.
+fn in_window_note(f: &mut Frame, card: Rect, s: &mut State) {
+    let (w, h) = (340.0, 112.0);
+    let rect = Rect::new(card.right() - w - 16.0, card.y + 16.0, w, h);
+    let mut back = false;
+    let mut done = false;
+    f.overlay(|f| {
+        let t = f.theme();
+        f.block(rect);
+        f.put(
+            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
+                .radius(18.0)
+                .border(1.0, t.line)
+                .shadow(14.0),
+        );
+        let inner = rect.inset(PAD);
+        kit::put_line(
+            f,
+            "Posing in its own window",
+            inner.x,
+            inner.y + 4.0,
+            15.0,
+            t.ink,
+            800,
+            None,
+        );
+        let l = f.lay_out(
+            "Place as guide there draws it here.",
+            &Style::body(12.0, kit::subtle()),
+            Some(inner.w),
+        );
+        f.put_text(&l, inner.x, inner.y + 28.0);
+        let y = inner.bottom() - 36.0;
+        let text = "Bring it back";
+        let bw = kit::pill_width(f, text);
+        back = kit::pill(
+            f,
+            "mannequin/bring-back",
+            Rect::new(inner.x, y, bw, 36.0),
+            text,
+            Kind::Secondary,
+            true,
+        );
+        let dw = kit::pill_width(f, "Done");
+        done = kit::pill(
+            f,
+            "mannequin/window-done",
+            Rect::new(inner.right() - dw, y, dw, 36.0),
+            "Done",
+            Kind::Ghost,
+            true,
+        );
+    });
+    if back {
+        s.mannequin.bring_back = true;
+    }
+    if done {
+        s.mannequin.bring_back = true;
+        s.mannequin.open = false;
+    }
+}
+
 /// The tabs, their rows, the buttons and the gesture row, top to bottom: their height less
 /// the tab's rows.
 const BELOW_ROWS: f32 = 48.0 + 8.0 + 48.0 + 40.0;
@@ -76,6 +152,11 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     // a figure being chosen or read: picked up when it's there
     if crate::shell::engine::mannequin::take_read(s) {
         f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(120));
+    }
+    // in its own window: a note in its place, and a way to bring it back
+    if s.mannequin.in_window {
+        in_window_note(f, card, s);
+        return;
     }
     let popped = s.mannequin.popped;
     let (rect, view, side) = layout(f, card, popped);
@@ -120,6 +201,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         licence: m.spec.figure_model().map(|x| x.licence.clone()),
     };
     let mut add_figure = false;
+    let mut own_window = false;
+    // (this is the pose window itself: no Own window button)
+    let s_window = is_pose_window();
     // a 3D figure's expressions (its Face tab)
     let faces: Vec<String> = figs
         .licence
@@ -189,12 +273,27 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         ) {
             toggle_pop = true;
         }
+        // its own window (to put on another monitor), if this is the main window
+        if !s_window {
+            let text = "Own window";
+            let bw = kit::pill_width(f, text);
+            if kit::pill(
+                f,
+                "mannequin/own-window",
+                Rect::new(inner.right() - pw - 8.0 - bw, inner.y, bw, 36.0),
+                text,
+                Kind::Ghost,
+                true,
+            ) {
+                own_window = true;
+            }
+        }
         if popped {
             let note = "Drag a joint to pose · drag elsewhere to turn · Shift+drag to move · scroll to zoom";
             let n = f.lay_out(note, &Style::body(12.0, kit::subtle()), None);
             f.put_text(
                 &n,
-                inner.right() - pw - 16.0 - n.width,
+                inner.right() - pw - 16.0 - n.width - if s_window { 0.0 } else { 120.0 },
                 inner.y + (36.0 - n.height) / 2.0,
             );
         }
@@ -719,6 +818,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     }
     m.tab = tab;
     m.picked = picked;
+    if own_window {
+        m.wants_window = true;
+    }
     if m.gaze_held && !gaze_held {
         m.faced += 1;
     }

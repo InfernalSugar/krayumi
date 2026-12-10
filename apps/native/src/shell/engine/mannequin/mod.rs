@@ -522,6 +522,13 @@ pub struct Mannequin {
     pub shown: Option<Shown>,
     /// popped out: the pose room, filling the window
     pub popped: bool,
+    /// the pose room's in its own window (the main window shows a note); asked for it
+    pub in_window: bool,
+    pub wants_window: bool,
+    /// the main window asks its pose window to come back
+    pub bring_back: bool,
+    /// pose windows opened (for the practice lessons)
+    pub windowed: u32,
     /// the closer look on screen (zoom and pan; not the guide's)
     pub close: Close,
     /// a pan of the closer look under way: where the pointer was
@@ -867,6 +874,21 @@ pub fn free_name(list: &[(String, Spec)]) -> String {
 
 /// The mannequin's actions. Whether `name` was one.
 pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
+    act_with(Some(e), s, name)
+}
+
+/// Whether action `name` needs the drawing (a guide layer, the Reference panel): the pose
+/// window sends those to the main window; the rest it does itself ([`act_pose`]).
+pub fn needs_drawing(name: &str) -> bool {
+    name == GUIDE_OP || name == REFERENCE_OP || name == GESTURE_STOP || name.starts_with(GESTURE_OP)
+}
+
+/// A mannequin action that only changes the pose (no drawing): the pose window's own.
+pub fn act_pose(s: &mut State, name: &str) -> bool {
+    !needs_drawing(name) && act_with(None, s, name)
+}
+
+fn act_with(e: Option<&mut Engine>, s: &mut State, name: &str) -> bool {
     // (a change made on the card and not yet a step becomes one first; an action that
     // changes the pose is then a step of its own)
     let ours = name.starts_with("Mannequin: ");
@@ -883,7 +905,18 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
     known
 }
 
-fn act_on(e: &mut Engine, s: &mut State, name: &str) -> bool {
+fn act_on(e: Option<&mut Engine>, s: &mut State, name: &str) -> bool {
+    if needs_drawing(name) {
+        let Some(e) = e else {
+            return false;
+        };
+        return act_drawing(e, s, name);
+    }
+    act_pose_only(s, name)
+}
+
+/// The actions that need the drawing.
+fn act_drawing(e: &mut Engine, s: &mut State, name: &str) -> bool {
     match name {
         GUIDE_OP => {
             place_guide(e, s);
@@ -913,6 +946,14 @@ fn act_on(e: &mut Engine, s: &mut State, name: &str) -> bool {
             // (the first pose comes at once)
             tick(e, s, Instant::now());
         }
+        _ => return false,
+    }
+    true
+}
+
+/// The actions that only change the pose.
+fn act_pose_only(s: &mut State, name: &str) -> bool {
+    match name {
         n if n.starts_with(SAVE_OP) => {
             let name = n[SAVE_OP.len()..].trim().to_string();
             if name.is_empty() {
@@ -1177,7 +1218,10 @@ pub fn settle(m: &mut Mannequin, under_way: bool) {
 
 /// Whether the mannequin's open and has the keyboard's undo.
 pub fn has_keys(s: &State) -> bool {
-    s.mannequin.open && !s.home.shown && (s.mannequin.popped || s.mannequin.keys)
+    s.mannequin.open
+        && !s.home.shown
+        && !s.mannequin.in_window
+        && (s.mannequin.popped || s.mannequin.keys)
 }
 
 /// The gesture practice: the next random pose in the Reference panel when it's due (the

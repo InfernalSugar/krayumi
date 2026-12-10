@@ -763,3 +763,49 @@ keywords = [
   "gaze",
   "vroid",
 ]
+
+[[feature]]
+id = "guides.pose-window"
+title = "Pose in its own window (another monitor)"
+area = "guides"
+summary = "Own window takes the pose room out into a window of its own: drag it to another monitor and pose there, with the drawing still in front of you in the main window."
+where = [
+  "canvas:Pose mannequin…",
+  "window:Pose mannequin",
+]
+about = [
+  "Pop out fills Krayumi's window with the pose room, which covers your drawing. Own window opens the pose room as a separate window instead: put it on a second monitor, make it as big as you like, and pose there while you draw in the main window.",
+  "Everything in the pose room works in the window: posing, rings, Move hands & feet, the hands, 3D figures and their faces, Undo (Ctrl+Z there undoes the pose; in the main window it undoes the drawing). Place as guide and Use as reference in the pose window put the figure into the drawing in the main window.",
+  "While the pose window is open, the main window shows a small note in its place. Bring it back (or Pop in in the pose window, or its close button) puts the pose room back into the main window; Done puts the mannequin away.",
+]
+how = [
+  "Right-click the canvas › More › Pose mannequin….",
+  "Click Own window at the card's top.",
+  "Drag the new window to the monitor you want and pose there.",
+  "Click Place as guide in it: the guide appears in your drawing.",
+  "Click Pop in (or Bring it back in the main window) when you're done.",
+]
+uses = [
+  "Two monitors: the figure large on one, the drawing on the other.",
+  "Posing while you look at the drawing, without covering it.",
+]
+notes = [
+  "The pose window has its own graphics: it needs a little more memory while it's open.",
+]
+tips = [
+  "Leave the pose window open and update the guide as you go: Place as guide replaces the guide you're posing.",
+]
+demo = "mannequin-window"
+practice = "Pose on the side."
+related = [
+  "guides.pose-room",
+  "guides.mannequin",
+]
+keywords = [
+  "window",
+  "second monitor",
+  "two screens",
+  "pop out",
+  "separate",
+  "mannequin",
+]

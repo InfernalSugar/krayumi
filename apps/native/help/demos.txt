@@ -1121,6 +1121,17 @@ act Mannequin: guide
 wait 1400
 end
 
+demo mannequin-window
+canvas 300 260
+say Pose in a window of its own, on another monitor
+act Mannequin: guide
+wait 900
+say Place as guide there: it lands here
+act Mannequin: joint 10 0 0 120
+act Mannequin: guide
+wait 1400
+end
+
 demo mannequin-chibi
 canvas 300 260
 say A chibi: 2.5 heads tall, with a big head
