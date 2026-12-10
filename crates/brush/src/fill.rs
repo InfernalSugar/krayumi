@@ -407,8 +407,8 @@ mod tests {
         for (shape, mid, edge) in [
             (Shape::Reflected, (100, 51), (1, 50)),
             (Shape::Diamond, (100, 51), (199, 50)),
-            // (round the middle from the right: just below it starts, just above it ends)
-            (Shape::Angle, (190, 51), (190, 48)),
+            // (round the middle from the right: just above it starts, just below it ends)
+            (Shape::Angle, (190, 48), (190, 52)),
         ] {
             let f = Fill::Gradient {
                 ramp: bw,

@@ -115,6 +115,7 @@ pub fn editor(
     saved: &mut Vec<Saved>,
     extra: &[(&str, Ramp)],
     palette: &[[f32; 4]],
+    opacity: bool,
 ) -> bool {
     let t = f.theme();
     let before = *ramp;
@@ -152,7 +153,7 @@ pub fn editor(
         f.put(Quad::rect(x - w / 2.0 + 2.0, y0 + 2.0, w - 4.0, h - 4.0, fill).radius(2.0));
     };
     let mut pressed_stop = false;
-    for (i, a) in al.iter().enumerate() {
+    for (i, a) in al.iter().enumerate().filter(|_| opacity) {
         let x = x_of(a.at);
         let hit = Rect::new(x - 8.0, bar.y - 16.0, 16.0, 16.0);
         let wid = format!("{name}/alpha/{i}");
@@ -262,7 +263,7 @@ pub fn editor(
             let i = sorted(&mut cs, |s| s.at, last);
             ed.sel = Sel::Colour(i);
             ed.grab = Some(Grab::Stop { colour: true, i });
-        } else if ro.held && al.len() < MAX_STOPS {
+        } else if ro.held && opacity && al.len() < MAX_STOPS {
             al.push(AlphaStop {
                 at,
                 alpha: a,
@@ -344,7 +345,11 @@ pub fn editor(
     } else {
         kit::put_line(
             f,
-            "Click under the bar: a colour · over it: opacity · drag a stop off: gone",
+            if opacity {
+                "Click under the bar: a colour · over it: opacity · drag a stop off: gone"
+            } else {
+                "Click under the bar for a colour · drag a stop off to take it away"
+            },
             r.x + 10.0,
             r.y + 16.0 + BAR_H + 22.0,
             12.0,
@@ -607,6 +612,9 @@ pub struct ToolWin {
     pub edit: RampEdit,
     /// the tool's gradient when it opened (Cancel: back to it)
     before: Option<(Option<Ramp>, Shape, bool)>,
+    /// the gradient it opened on (OK with nothing changed: the tool keeps following the
+    /// brush colour if it did)
+    start: Option<Ramp>,
 }
 
 pub const TOOL_WINDOW: &str = "dialog/gradient";
@@ -621,6 +629,7 @@ pub fn open_tool(s: &mut State) {
         was: false,
         edit: RampEdit::default(),
         before: Some((tl.gradient_ramp, tl.gradient_shape, tl.gradient_dither)),
+        start: Some(gradients::tool_ramp(s)),
     };
     // (the gradient as it is now becomes the tool's own while editing)
     s.tooling.gradient_ramp = Some(gradients::tool_ramp(s));
@@ -664,6 +673,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 &mut saved,
                 &[],
                 &palette,
+                true,
             );
             let mut y = er.bottom() + 8.0;
             let t = f.theme();
@@ -719,9 +729,12 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             }
         },
     );
-    s.tooling.gradient_ramp = Some(ramp);
-    s.tooling.gradient_shape = shape;
-    s.tooling.gradient_dither = dither;
+    // (only while it's open: once closed, Cancel's putting back stands)
+    if s.dialogs.gradient.open {
+        s.tooling.gradient_ramp = Some(ramp);
+        s.tooling.gradient_shape = shape;
+        s.tooling.gradient_dither = dither;
+    }
     s.settings.gradient_presets = saved;
     let w = &mut s.dialogs.gradient;
     w.edit = edit;
@@ -731,10 +744,15 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     }
     match done {
         Some(keep) => {
-            if !keep && let Some((r, sh, d)) = w.before {
-                s.tooling.gradient_ramp = r;
-                s.tooling.gradient_shape = sh;
-                s.tooling.gradient_dither = d;
+            if let Some((r, sh, d)) = w.before {
+                if !keep {
+                    s.tooling.gradient_ramp = r;
+                    s.tooling.gradient_shape = sh;
+                    s.tooling.gradient_dither = d;
+                } else if r.is_none() && s.tooling.gradient_ramp == w.start {
+                    // (OK with the colours untouched: still the brush colour's)
+                    s.tooling.gradient_ramp = None;
+                }
             }
             let w = &mut s.dialogs.gradient;
             w.open = false;

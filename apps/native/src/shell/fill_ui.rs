@@ -292,6 +292,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                         &mut saved,
                         &[],
                         &palette,
+                        true,
                     ) {
                         set.ramp = Some(ramp);
                     }

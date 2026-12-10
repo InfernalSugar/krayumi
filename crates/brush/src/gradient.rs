@@ -298,8 +298,9 @@ impl Shape {
                 along.abs() + across.abs()
             }
             Shape::Angle => {
-                let a = fy.atan2(fx) - dy.atan2(dx);
-                // (clockwise on the screen, from the end's direction)
+                // (counter-clockwise on the screen from the end's direction, as
+                // Photoshop's angle gradient goes)
+                let a = dy.atan2(dx) - fy.atan2(fx);
                 a.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU
             }
         };
@@ -425,7 +426,8 @@ mod tests {
         // (a circle has the same t all round; a diamond doesn't)
         assert!(Shape::Diamond.t_at(f, t, 85.0, 85.0) > Shape::Radial.t_at(f, t, 85.0, 85.0));
         assert!(Shape::Angle.t_at(f, t, 150.0, 50.0) < 0.01);
-        assert!((Shape::Angle.t_at(f, t, 50.0, 100.0) - 0.25).abs() < 1e-4);
+        // (counter-clockwise on the screen: below the start is three quarters round)
+        assert!((Shape::Angle.t_at(f, t, 50.0, 100.0) - 0.75).abs() < 1e-4);
         assert!((Shape::Angle.t_at(f, t, 0.0, 50.0) - 0.5).abs() < 1e-4);
         for s in Shape::ALL {
             assert_eq!(Shape::from_id(s.id()), Some(s));

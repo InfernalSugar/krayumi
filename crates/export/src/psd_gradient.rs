@@ -4,7 +4,7 @@
 //!
 //! Photoshop keeps a stop's place as 0–4096 and its midpoint (0–100) on the stop AFTER the
 //! midpoint (the first stop's is unused); the app keeps the midpoint on the stop before it.
-//! Its colours here are RGB (`RGBC`, 0–255) or grey (`Grsc`); a stop in the foreground or
+//! Its colours here are RGB, grey, HSB, CMYK or Lab (another model: not read); a stop in the foreground or
 //! background colour reads as black or white.
 
 use serde_json::{Value, json};
@@ -167,34 +167,18 @@ pub fn read_gdfl(b: &[u8]) -> Option<Value> {
     };
     let cs = list("Clrs");
     let cm = mids(&cs);
-    let mut colours: Vec<(f64, String, f64)> = cs
-        .iter()
-        .zip(&cm)
-        .map(|(c, m)| {
-            let rgb = c.desc("Clr ").map_or_else(
-                || {
-                    // (the foreground or background colour: black or white)
-                    if c.word("Type") == Some("BckC") {
-                        [255.0; 3]
-                    } else {
-                        [0.0; 3]
-                    }
-                },
-                |k| match k.class.as_str() {
-                    "Grsc" => {
-                        let g = 255.0 - n(k, "Gry ").unwrap_or(0.0) * 2.55;
-                        [g; 3]
-                    }
-                    _ => [
-                        n(k, "Rd  ").unwrap_or(0.0),
-                        n(k, "Grn ").unwrap_or(0.0),
-                        n(k, "Bl  ").unwrap_or(0.0),
-                    ],
-                },
-            );
-            (at(c), hex(rgb), *m)
-        })
-        .collect();
+    // (a colour model it can't read: the layer isn't read, so the import says so rather
+    // than showing it black)
+    let mut colours: Vec<(f64, String, f64)> = Vec::with_capacity(cs.len());
+    for (c, m) in cs.iter().zip(&cm) {
+        let rgb = match c.desc("Clr ") {
+            // (the foreground or background colour: black or white)
+            None if c.word("Type") == Some("BckC") => [255.0; 3],
+            None => [0.0; 3],
+            Some(k) => colour_of(k, &n)?,
+        };
+        colours.push((at(c), hex(rgb), *m));
+    }
     if colours.is_empty() {
         return None;
     }
@@ -262,6 +246,69 @@ pub fn read_gdfl(b: &[u8]) -> Option<Value> {
     }))
 }
 
+/// A descriptor colour as RGB 0–255: RGB (`RGBC`), grey (`Grsc`, % of black), HSB
+/// (`HSBC`), CMYK (`CMYC`, plain ink sums, no profile) or Lab (`LbCl`, D50 to sRGB); None
+/// for any other.
+fn colour_of(k: &Desc, n: &impl Fn(&Desc, &str) -> Option<f64>) -> Option<[f64; 3]> {
+    let v = |key: &str| n(k, key).unwrap_or(0.0);
+    Some(match k.class.as_str() {
+        "RGBC" => [v("Rd  "), v("Grn "), v("Bl  ")],
+        "Grsc" => [255.0 - v("Gry ") * 2.55; 3],
+        "HSBC" => {
+            let (h, s, b) = (
+                v("H   ").rem_euclid(360.0) / 60.0,
+                v("Strt") / 100.0,
+                v("Brgh") / 100.0,
+            );
+            let c = b * s;
+            let x = c * (1.0 - (h % 2.0 - 1.0).abs());
+            let (r, g, bl) = match h as u32 {
+                0 => (c, x, 0.0),
+                1 => (x, c, 0.0),
+                2 => (0.0, c, x),
+                3 => (0.0, x, c),
+                4 => (x, 0.0, c),
+                _ => (c, 0.0, x),
+            };
+            let m = b - c;
+            [(r + m) * 255.0, (g + m) * 255.0, (bl + m) * 255.0]
+        }
+        "CMYC" => {
+            let k = v("Blck") / 100.0;
+            ["Cyn ", "Mgnt", "Ylw "].map(|key| 255.0 * (1.0 - v(key) / 100.0) * (1.0 - k))
+        }
+        "LbCl" => {
+            let (l, a, b) = (v("Lmnc"), v("A   "), v("B   "));
+            let fy = (l + 16.0) / 116.0;
+            let (fx, fz) = (fy + a / 500.0, fy - b / 200.0);
+            let f = |t: f64| {
+                if t > 6.0 / 29.0 {
+                    t * t * t
+                } else {
+                    3.0 * (6.0f64 / 29.0).powi(2) * (t - 4.0 / 29.0)
+                }
+            };
+            // (D50 white, then Bradford-adapted to sRGB's D65 primaries)
+            let (x, y, z) = (0.9642 * f(fx), f(fy), 0.8251 * f(fz));
+            let lin = [
+                3.1339 * x - 1.6169 * y - 0.4906 * z,
+                -0.9785 * x + 1.9160 * y + 0.0334 * z,
+                0.0720 * x - 0.2290 * y + 1.4057 * z,
+            ];
+            lin.map(|c| {
+                let c = c.clamp(0.0, 1.0);
+                255.0
+                    * if c <= 0.003_130_8 {
+                        12.92 * c
+                    } else {
+                        1.055 * c.powf(1.0 / 2.4) - 0.055
+                    }
+            })
+        }
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -290,6 +337,51 @@ mod tests {
         let b = write_gdfl(&fill).unwrap();
         let back = read_gdfl(&b).unwrap();
         assert_eq!(back, fill);
+    }
+
+    #[test]
+    fn hsb_cmyk_and_lab_stops_read_as_their_colours() {
+        let desc = |class: &str, items: &[(&str, f64)]| Desc {
+            class: class.into(),
+            items: items
+                .iter()
+                .map(|(k, v)| (k.to_string(), Val::Double(*v)))
+                .collect(),
+        };
+        let n = |d: &Desc, k: &str| match d.get(k)? {
+            Val::Double(v) => Some(*v),
+            _ => None,
+        };
+        let rgb = |d: Desc| colour_of(&d, &n).map(hex);
+        assert_eq!(
+            rgb(desc(
+                "HSBC",
+                &[("H   ", 120.0), ("Strt", 100.0), ("Brgh", 100.0)]
+            ))
+            .unwrap(),
+            "#00ff00"
+        );
+        assert_eq!(
+            rgb(desc(
+                "CMYC",
+                &[("Cyn ", 100.0), ("Mgnt", 0.0), ("Ylw ", 0.0), ("Blck", 0.0)]
+            ))
+            .unwrap(),
+            "#00ffff"
+        );
+        assert_eq!(
+            rgb(desc(
+                "LbCl",
+                &[("Lmnc", 100.0), ("A   ", 0.0), ("B   ", 0.0)]
+            ))
+            .unwrap(),
+            "#ffffff"
+        );
+        assert_eq!(
+            rgb(desc("LbCl", &[("Lmnc", 0.0), ("A   ", 0.0), ("B   ", 0.0)])).unwrap(),
+            "#000000"
+        );
+        assert!(rgb(desc("BkCl", &[])).is_none(), "a model it can't read");
     }
 
     #[test]

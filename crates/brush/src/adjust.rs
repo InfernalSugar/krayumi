@@ -836,8 +836,13 @@ mod tests {
             };
             let m = gradient_tiles(&TileMap::new(), &g, &AREA);
             // (an angle starts along the line from the start: a little way out along it)
-            let x = if shape == Shape::Angle { 60 } else { 1 };
-            let (c, a) = at(&m, x, 64);
+            // (just above the line: an angle goes round counter-clockwise from it)
+            let (x, y) = if shape == Shape::Angle {
+                (60, 63)
+            } else {
+                (1, 64)
+            };
+            let (c, a) = at(&m, x, y);
             assert!(c[0] > 0.9 && a > 0.95, "{shape:?} starts red: {c:?} {a}");
             if shape != Shape::Angle {
                 let (c, a) = at(&m, 100, 64);

@@ -3334,6 +3334,25 @@ fn the_gradient_editor_adds_and_takes_stops() {
         return;
     };
     sh.s.tool = Tool::Gradient;
+    // the brush colour's gradient: a stop added and Cancel pressed: still the brush colour's
+    // (and OK with nothing changed keeps it so)
+    assert_eq!(sh.s.tooling.gradient_ramp, None);
+    crate::shell::gradient_ui::open_tool(&mut sh.s);
+    sh.pass();
+    sh.pass();
+    let under = sh.ui.rect_of("gradient/under").unwrap();
+    sh.click((under.x + under.w * 0.5, under.y + 10.0));
+    let c = sh.ui.rect_of("gradient/cancel").unwrap();
+    sh.click((c.x + c.w / 2.0, c.y + c.h / 2.0));
+    sh.pass();
+    assert_eq!(sh.s.tooling.gradient_ramp, None, "Cancel: as it was");
+    crate::shell::gradient_ui::open_tool(&mut sh.s);
+    sh.pass();
+    sh.pass();
+    let ok = sh.ui.rect_of("gradient/ok").unwrap();
+    sh.click((ok.x + ok.w / 2.0, ok.y + ok.h / 2.0));
+    sh.pass();
+    assert_eq!(sh.s.tooling.gradient_ramp, None, "OK, nothing changed");
     crate::shell::gradient_ui::open_tool(&mut sh.s);
     sh.pass();
     sh.pass();

@@ -290,6 +290,7 @@ fn body(
                         saved,
                         &extra,
                         palette,
+                        false,
                     ) {
                         // (a preset's colours exactly: that preset)
                         ui.map = MAPS.iter().position(|(_, _, st)| {
