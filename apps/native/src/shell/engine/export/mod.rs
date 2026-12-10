@@ -466,7 +466,7 @@ pub struct Fx {
     /// the frame over it: its pairs, its camera (an index into [`Plan::cameras`]), opacity
     /// (with a shape: how far the shape has grown, the frame showing whole inside it)
     pub over: Option<(Vec<u32>, usize, f32)>,
-    /// a wipe or an iris (S23-T12)
+    /// a wipe or an iris (S23-T13)
     pub shape: Option<cuts::Shape>,
 }
 

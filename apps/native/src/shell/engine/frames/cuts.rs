@@ -126,7 +126,7 @@ pub const ASPECTS: [(&str, f64); 5] = [
     ("9:16", 9.0 / 16.0),
 ];
 
-/// How a cut goes into the next (`exporting.ts` `TRANSITIONS`, and S23-T12's): its id in the
+/// How a cut goes into the next (`exporting.ts` `TRANSITIONS`, and S23-T13's): its id in the
 /// file ("" a hard cut), its name, what it does.
 pub const TRANSITIONS: [(&str, &str, &str); 7] = [
     ("", "Cut", "A hard cut"),

@@ -504,7 +504,7 @@ pub struct State {
     pub storyboard: crate::shell::engine::board::BoardUi,
     /// the Batch export window (S23-T11)
     pub batch: crate::shell::engine::batch::BatchUi,
-    /// the Re-time card (S23-T13)
+    /// the Re-time card (S23-T14)
     pub retime: Option<crate::shell::engine::frames::retime::RetimeUi>,
     /// the Timesheets window (S23-T09)
     pub timesheet: crate::shell::engine::timesheet::TimesheetUi,

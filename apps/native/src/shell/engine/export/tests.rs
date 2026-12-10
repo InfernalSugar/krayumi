@@ -1806,7 +1806,7 @@ fn a_gradient_fill_layer_goes_to_a_psd_and_back() {
     let _ = std::fs::remove_dir_all(d);
 }
 
-/// S23-T12: two cuts joined by a 12-frame dissolve export (as a PNG sequence) with the blend
+/// S23-T13: two cuts joined by a 12-frame dissolve export (as a PNG sequence) with the blend
 /// on the 12 frames round the cut and nowhere else; a wipe shows the next cut's first frame
 /// on the left, the outgoing frame on the right.
 #[test]
