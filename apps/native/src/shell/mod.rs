@@ -398,7 +398,8 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "greyscale"
-        | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents" => {
+        | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend"
+        | "parents" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -1209,7 +1210,38 @@ pub fn render_png(
     let sketch = std::mem::take(&mut s.sketch);
     // the engine sets up the layers, drawings and thumbnails on its first tick
     e.tick(s, std::time::Instant::now());
-        | "Normal map" => {
+    // (a normal map asked for: made on the engine, its window's pictures with it)
+    let normals: Vec<crate::state::Action> = s
+        .actions
+        .iter()
+        .filter(|a| matches!(a, crate::state::Action::Other(n) if n.starts_with("Normal map")))
+        .cloned()
+        .collect();
+    if !normals.is_empty() {
+        s.actions.retain(|a| !normals.contains(a));
+        for a in &normals {
+            e.apply(s, a);
+        }
+        e.tick(s, std::time::Instant::now());
+    }
+    // (layers named by their place before they had ids, [`track_ref`]: S23-T08)
+    if s.parents
+        .keys()
+        .chain(s.parents.values())
+        .any(|l| *l >= TRACK_REF)
+    {
+        let after: Vec<u32> = s.sheet.tracks.iter().map(|t| t.layer).collect();
+        let to = |l: u32| match (u32::MAX - l) as usize {
+            i if l >= TRACK_REF && i < after.len() => after[i],
+            _ => l,
+        };
+        s.parents = s.parents.iter().map(|(c, p)| (to(*c), to(*p))).collect();
+        s.pivots = s.pivots.iter().map(|(l, p)| (to(*l), *p)).collect();
+        s.motion = std::mem::take(&mut s.motion)
+            .into_iter()
+            .map(|(l, k)| (to(l), k))
+            .collect();
+        s.motion_ui = s.motion_ui.map(to);
         e.tick(s, std::time::Instant::now());
     }
     // (the motion card's screenshot: its keys moved to the first layer once the layers have
