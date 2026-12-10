@@ -402,6 +402,7 @@ pub fn project(
                 }),
                 action: c.action.clone(),
                 dialogue: c.dialogue.clone(),
+                camera_move: c.camera_move.clone(),
                 ..Default::default()
             };
             cut.set_transition(c.transition.as_deref(), c.transition_len);

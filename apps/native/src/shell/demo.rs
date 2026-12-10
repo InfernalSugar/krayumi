@@ -65,6 +65,9 @@ pub enum Step {
     /// frame n (from 1) of the whole scene shown, cut after cut, with the transitions
     /// between them as an export makes them (any other step goes back to the canvas)
     Scene(u32),
+    /// the storyboard's first page shown (its top), not the canvas (any other step goes back
+    /// to the canvas)
+    Board,
     /// the open cut's printed timesheet shown (its first page's top), not the canvas (any
     /// other step goes back to the canvas)
     Sheet,
@@ -205,6 +208,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
                 shift: word == "shiftclick",
             },
             "act" => Step::Act(rest.to_string()),
+            "board" => Step::Board,
             "scene" => Step::Scene(
                 rest.trim()
                     .parse()
@@ -380,6 +384,8 @@ pub struct Run {
     pub ended: bool,
     /// showing this frame of the whole scene (`scene n`), not the canvas
     scene: Option<u32>,
+    /// showing the storyboard's page (`board`), not the canvas
+    board: bool,
     /// showing the printed timesheet (`sheet`), not the canvas
     sheet: bool,
 }
@@ -440,6 +446,57 @@ fn sheet_picture(s: &State, w: u32, h: u32) -> Vec<u8> {
     out
 }
 
+/// The storyboard's first page (landscape, three a page) fitted across `w` × `h`, its top.
+fn board_picture(e: &mut Engine, s: &State, w: u32, h: u32) -> Vec<u8> {
+    use crate::shell::engine::board;
+    let ps = board::panels(s);
+    let (bg, over) = board::page_svg("", &ps, s.fps.max(1), false, false, 0, 1);
+    // (the page drawn so 140 mm fill `w`: the first panel and a half, readable)
+    let k = w as f64 / 140.0;
+    let (pw_all, ph) = ((297.0 * k).round() as u32, (210.0 * k).round() as u32);
+    let Some(mut px) = drills::render::rasterize(&bg, pw_all, ph) else {
+        return Vec::new();
+    };
+    for (kk, (pb, _)) in board::panel_boxes(false, false)
+        .iter()
+        .enumerate()
+        .take(ps.len())
+    {
+        let p = &ps[kk];
+        let fit = (pb[2] / p.aspect).min(pb[3]);
+        let (iw, ih) = (fit * p.aspect, fit);
+        let x0 = ((pb[0] + (pb[2] - iw) / 2.0) * k).round() as u32;
+        let y0 = ((pb[1] + (pb[3] - ih) / 2.0) * k).round() as u32;
+        let (pw, phh) = (((iw * k) as u32).max(1), ((ih * k) as u32).max(1));
+        let pic = board::picture(e, s, p.cut, (pw, phh));
+        for y in 0..phh.min(ph.saturating_sub(y0)) {
+            let n = (pw.min(pw_all.saturating_sub(x0)) * 4) as usize;
+            let to = (((y0 + y) * pw_all + x0) * 4) as usize;
+            px[to..to + n].copy_from_slice(&pic[(y * pw * 4) as usize..(y * pw * 4) as usize + n]);
+        }
+    }
+    if let Some(top) = drills::render::rasterize(&over, pw_all, ph) {
+        for (d, o) in px.chunks_mut(4).zip(top.chunks(4)) {
+            let a = o[3] as u32;
+            for (c, oc) in d[..3].iter_mut().zip(&o[..3]) {
+                *c = ((*oc as u32 * a + *c as u32 * (255 - a)) / 255) as u8;
+            }
+        }
+    }
+    // (from 8 mm across and 20 mm down)
+    let (x0, y0) = (
+        (8.0 * k) as u32,
+        ((20.0 * k) as u32).min(ph.saturating_sub(h)),
+    );
+    let mut out = vec![255u8; (w * h * 4) as usize];
+    for y in 0..h.min(ph - y0) {
+        let from = (((y0 + y) * pw_all + x0) * 4) as usize;
+        let n = (w.min(pw_all - x0) * 4) as usize;
+        out[(y * w * 4) as usize..(y * w * 4) as usize + n].copy_from_slice(&px[from..from + n]);
+    }
+    out
+}
+
 impl std::fmt::Debug for Run {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "demo::Run({}, {} ms)", self.id, self.t)
@@ -475,6 +532,7 @@ impl Run {
             caption: String::new(),
             scene: None,
             sheet: false,
+            board: false,
             picture: Arc::new(Vec::new()),
             stamp: 1,
             changed: true,
@@ -599,6 +657,9 @@ impl Run {
 
     /// An instant step's effect (once, as it starts).
     fn step_once(&mut self, step: &Step) {
+        if !matches!(step, Step::Board | Step::Wait(_) | Step::Say(_)) {
+            self.board = false;
+        }
         if !matches!(step, Step::Scene(_) | Step::Wait(_) | Step::Say(_)) {
             self.scene = None;
         }
@@ -641,6 +702,10 @@ impl Run {
             Step::Act(a) => self.act(Action::Other(a.clone())),
             Step::Undo => self.act(Action::Undo),
             Step::Frame(n) => self.act(Action::GoToFrame(n - 1)),
+            Step::Board => {
+                self.board = true;
+                self.changed = true;
+            }
             Step::Scene(n) => {
                 self.scene = Some(n.saturating_sub(1));
                 self.changed = true;
@@ -730,7 +795,9 @@ impl Run {
         // (the painter's own picture: a stroke shows as it's drawn, as on the canvas; a
         // frame rendered would leave out the stroke in progress until it ends)
         // (a sketchbook: its own view, the demo's size)
-        let px = if let Some(i) = self.scene {
+        let px = if self.board {
+            board_picture(&mut self.e, &self.s, w, h)
+        } else if let Some(i) = self.scene {
             scene_picture(&mut self.e, &self.s, i).unwrap_or_default()
         } else if self.sheet {
             sheet_picture(&self.s, w, h)

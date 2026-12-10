@@ -16,6 +16,7 @@ pub mod adjust;
 pub mod align;
 pub mod artboards;
 pub mod beats;
+pub mod board;
 pub mod bones;
 pub mod branches;
 #[cfg(test)]
@@ -1370,6 +1371,11 @@ impl Engine {
             return timesheet::apply(self, s, n);
         }
         if let Action::Other(n) = a
+            && (n == board::OPEN || n == board::CLOSE || n.starts_with(board::PREFIX))
+        {
+            return board::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
             && (n == line_weight::OPEN || n.starts_with("Line weight: "))
         {
             return line_weight::apply(self, s, n);
@@ -1607,6 +1613,10 @@ impl Engine {
             | krayumi_probe::measure("tick.lipsync.tick", || lipsync::tick(self, s))
             | krayumi_probe::measure("tick.replay.tick", || replay::tick(self, s))
             | krayumi_probe::measure("tick.bones.tick", || bones::tick(self, s))
+            | krayumi_probe::measure("tick.board", || {
+                board::tick(self, s);
+                false
+            })
             | krayumi_probe::measure("tick.beats.tick", || beats::tick(self, s))
             | krayumi_probe::measure("tick.import.tick", || import::tick(self, s))
             | krayumi_probe::measure("tick.pdf_in.tick", || pdf_in::tick(self, s))

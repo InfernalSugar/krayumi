@@ -498,6 +498,8 @@ pub struct State {
     pub redraw: Option<crate::shell::engine::redraw::RedrawUi>,
     /// Line weight: the window, while it's open
     pub line_weight: Option<crate::shell::engine::line_weight::WeightUi>,
+    /// the Storyboard window (S23-T10)
+    pub storyboard: crate::shell::engine::board::BoardUi,
     /// the Re-time card (S23-T13)
     pub retime: Option<crate::shell::engine::frames::retime::RetimeUi>,
     /// the Timesheets window (S23-T09)
@@ -910,6 +912,7 @@ impl State {
             pdf: None,
             redraw: None,
             line_weight: None,
+            storyboard: Default::default(),
             retime: None,
             timesheet: Default::default(),
             scan_lines: None,

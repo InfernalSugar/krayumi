@@ -2914,3 +2914,30 @@ act Timesheets…
 sheet
 wait 1200
 end
+
+demo storyboard
+act Cut op: delete 0 0
+say Each cut is a panel: draw its first frame
+tool Brush
+colour #16161A
+size 6
+stroke 700 60,170 120,90 180,170
+stroke 500 120,90 120,60
+act Board: note 0 0 action She looks up
+act Board: note 0 0 dialogue What's that?
+act Board: camera 0 0 pan-right
+act Cut op: rename 0 0 Look
+act Cut op: new-cut 0 0
+act Cut op: go 0 1
+act Cut op: rename 0 1 Balloon
+stroke 700 220,60 260,100 300,60 260,30 220,60
+act Board: note 0 1 action A balloon drifts by
+say The storyboard: panels with notes, lengths and camera arrows
+act Storyboard…
+board
+wait 2400
+say Change a note and the panel follows
+act Board: note 0 0 action She points at the sky
+board
+wait 2000
+end

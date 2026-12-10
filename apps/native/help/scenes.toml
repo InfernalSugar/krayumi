@@ -105,3 +105,60 @@ keywords = [
   "cut",
   "shot",
 ]
+
+[[feature]]
+id = "scenes.storyboard"
+title = "Storyboard pages"
+area = "scenes"
+summary = "See the scene's cuts as storyboard panels, with each one's action, dialogue, length and camera move, export them as a PDF to review (3 or 6 panels a page), and play them as the animatic."
+where = [
+  "window:Storyboard",
+]
+demo = "storyboard"
+about = [
+  "Storyboards are reviewed as pages of panels. Right-click the Cut tray › Storyboard… shows the open scene's cuts that way: each panel is its cut's first frame (only the storyboard stage's layers, if any layer is in that stage), with the cut's name and length, its action and dialogue, and its camera move drawn as arrows over the picture.",
+  "The Action and Dialogue under a panel are the cut's exposure-sheet notes on its first frame: type in them and the note changes on the exposure sheet too, and a note written in the Sheet tab shows in the panel. Notes on later frames are listed under them. Camera › steps through Still, Pan left and right, Tilt up and down, Push in and Pull out.",
+  "Export PDF… prints the panels for review: choose 3 or 6 a page and landscape or portrait (portrait with 3 a page puts the notes beside each picture). Play as animatic plays the whole scene from its first cut, each panel held for its cut's length, with the transitions between them.",
+]
+how = [
+  "Right-click the Cut tray on the timeline › Storyboard….",
+  "Type each panel's action and dialogue, and click Camera › for its move.",
+  "Pick 3 or 6 a page and landscape or portrait, then Export PDF….",
+  "Click Play as animatic to watch the panels in time.",
+]
+uses = [
+  "Sending a storyboard to a director or client as a PDF.",
+  "Writing the action and dialogue for each shot while you board.",
+  "Checking the timing of the boards as an animatic before animating.",
+]
+notes = [
+  "One panel per cut: a cut with several boards in it shows its first frame.",
+  "The PDF's pages are pictures at 150 dots an inch: sharp to print, but the text can't be selected.",
+  "The camera move is a note for the panel; it doesn't move the cut's camera.",
+]
+tips = [
+  "Put your board drawings on layers in the Storyboard stage: the panels then show only those, even after clean-up layers are added.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click the Cut tray",
+  "Storyboard…",
+]
+practice = "Open the Storyboard window."
+related = [
+  "scenes.cuts",
+  "anim.stages",
+]
+keywords = [
+  "storyboard",
+  "board",
+  "panels",
+  "animatic",
+  "shot list",
+  "pdf",
+  "print",
+  "camera move",
+  "pan",
+  "zoom",
+]

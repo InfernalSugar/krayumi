@@ -207,6 +207,7 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("strips/range-end", "anim.retime"),
         ("cut/transition", "scenes.transitions"),
         ("strips/transition-length", "scenes.transitions"),
+        ("board/", "scenes.storyboard"),
         ("bones/spring", "anim.springs"),
         ("bones/bake", "anim.springs"),
         ("bones/", "anim.bones"),

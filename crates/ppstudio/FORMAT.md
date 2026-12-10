@@ -188,7 +188,9 @@ exported files (a PNG's `pHYs`, a PSD's resolution).
   show) with their own kind in `transitionStyle`: `fade-black` / `fade-white` (the cut
   fades out to black or white and the next fades in from it), `wipe` (the next cut is
   uncovered from the left edge across) or `iris` (the next cut opens in a circle from the
-  middle). `transitionFrames` (2–240) is a transition's length in frames (none: half a
+  middle). A cut's `cameraMove` is the camera move its storyboard panel shows (S23-T10:
+  `pan-left`, `pan-right`, `pan-up`, `pan-down`, `zoom-in` or `zoom-out`; a note for the
+  board, it doesn't move the camera). `transitionFrames` (2–240) is a transition's length in frames (none: half a
   second; a flash is always 5), centred on the cut.
 - **Drawing marks** (`drawingKinds`) say what a drawing is in the animation: `key`,
   `breakdown` or `inbetween`. Apps show them on the timeline and the exposure sheet (keys

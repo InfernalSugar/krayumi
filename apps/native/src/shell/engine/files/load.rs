@@ -768,6 +768,11 @@ pub fn open_bytes(
                         .filter(|t| crate::shell::engine::frames::cuts::known_transition(t))
                         .map(str::to_string),
                     transition_len: c.transition_kind().and(c.transition_frames),
+                    // (an unknown move: still)
+                    camera_move: c
+                        .camera_move
+                        .clone()
+                        .filter(|m| ppstudio::CAMERA_MOVES.contains(&m.as_str())),
                     action: c.action.clone(),
                     dialogue: c.dialogue.clone(),
                 })
