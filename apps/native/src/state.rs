@@ -320,6 +320,17 @@ pub struct State {
     pub actions_ui: bool,
     /// the motion keys card, open on this layer (painter id)
     pub motion_ui: Option<u32>,
+    /// the motion path's anchor (S23-T01): the card's layer and its middle at rest
+    /// (canvas px), worked out when the card opens on it
+    pub motion_anchor: Option<(u32, (f32, f32))>,
+    /// the card's curve or a slider held (not an undo step until let go)
+    pub motion_held: bool,
+    /// a timing curve copied in the card, to paste on another key
+    pub motion_curve_copy: Option<[f32; 4]>,
+    /// timing curves shaped and paths bent so far (the practice's check)
+    pub motion_shaped: u32,
+    /// the motion card's tab: 0 the keys, 1 the timing curve
+    pub motion_tab: usize,
     /// layer comps (`engine::comps`), the one last shown or kept, and their card open
     pub comps: Vec<crate::shell::engine::comps::Comp>,
     pub comp_on: Option<usize>,
@@ -775,6 +786,11 @@ impl State {
             colorize: Default::default(),
             motion: Default::default(),
             motion_ui: None,
+            motion_anchor: None,
+            motion_held: false,
+            motion_curve_copy: None,
+            motion_shaped: 0,
+            motion_tab: 0,
             comps: Vec::new(),
             comp_on: None,
             comps_ui: false,

@@ -2073,6 +2073,17 @@ fn shares_motion_keys_by_shared_layer_keeping_unshared_ones() {
     );
     assert_eq!(got[&2], local.motion[&2]);
     assert_eq!(back(None), local.motion);
+    // a key's own timing curve and its path handles go along (S23-T01); a curve whose
+    // times aren't 0–1 doesn't
+    let got = back(Some(json!({"m:1": [
+        {"frame": 0, "ease": "curve", "curve": [0.2, 0, 0.1, 1.4], "pathOut": [30, -40]},
+        {"frame": 8, "ease": "curve", "curve": [1.5, 0, 0.1, 1], "pathIn": [-20, "x"]}
+    ]})));
+    assert_eq!(got[&1][0]["ease"], "curve");
+    assert_eq!(got[&1][0]["curve"], json!([0.2, 0, 0.1, 1.4]));
+    assert_eq!(got[&1][0]["pathOut"], json!([30, -40]));
+    assert!(got[&1][1].get("curve").is_none());
+    assert!(got[&1][1].get("pathIn").is_none());
 }
 
 /// Groups inside groups: shared as they are (an outer group holding only a group too),

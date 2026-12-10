@@ -511,6 +511,8 @@ pub struct Engine {
     /// a press that let a picked stroke go: it and its moves do nothing more (as the
     /// current app's tap away)
     letting_go: bool,
+    /// a drag on the motion path going on (S23-T01)
+    pub motion_drag: Option<motion::Drag>,
     /// Snap shapes for the stroke in progress
     /// a snapped stroke kept as drawn, to be made its shape at the next tick: its layer,
     /// id, shape
@@ -742,6 +744,7 @@ impl Engine {
             hold: None,
             grabbed: false,
             letting_go: false,
+            motion_drag: None,
             shape: ShapeHold::default(),
             taper: Taper::default(),
             filter: Filter::default(),
@@ -968,6 +971,14 @@ impl Engine {
         // the crop frame, while it's up: presses move, size and turn it
         if s.tooling.crop.is_some() {
             crop::pointer(s, phase, (p.x, p.y));
+            return;
+        }
+        // the motion path, while the motion card is open: presses on it drag its keys,
+        // handles and bends (elsewhere the tool works as ever)
+        if self.sketch.is_none()
+            && (self.motion_drag.is_some() || (phase == Phase::Down && !self.is_stroking()))
+            && motion::path_pointer(self, s, phase, (p.x, p.y))
+        {
             return;
         }
         if self.sketch.is_some() {
@@ -1356,6 +1367,7 @@ impl Engine {
                         || matches!(a, Action::Other(n) if crate::shell::palettes::apply(s, n))
                         || files::apply(self, s, a)
                         || matches!(a, Action::Other(n) if crop::apply(self, s, n))
+                        || matches!(a, Action::Other(n) if motion::apply(self, s, n))
                         || matches!(a, Action::Other(n) if canvas_size::apply_action(self, s, n))
                         || matches!(a, Action::Other(n) if redraw::apply_action(self, s, n))
                         || matches!(a, Action::Other(n) if align::apply(self, s, n))

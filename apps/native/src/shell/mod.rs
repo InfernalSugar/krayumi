@@ -385,7 +385,8 @@ pub fn screen_state(name: &str) -> Option<State> {
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
         | "update" | "pdf" | "floating" | "adjust" | "adjust-balance" | "palettes"
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
-        | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette" => {
+        | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
+        | "motion" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -577,6 +578,24 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.game_export.open = true;
             s.game_export.scale = 2;
             s.game_export.target = 4;
+        }
+        // the motion keys card on a layer with an own curve and a bent path (S23-T01)
+        "motion" => {
+            s.workspace = crate::state::Workspace::Animate;
+            let layer = s.sheet.tracks.first().map_or(1, |t| t.layer);
+            let mut a = ppstudio::MotionKey::plain(0, 1.0, (0.0, 120.0), 1.0, 0.0, "curve");
+            a.curve = Some([0.7, 0.0, 0.9, 0.6]);
+            a.path_out = Some([120.0, -200.0]);
+            let mut b = ppstudio::MotionKey::plain(16, 1.0, (500.0, 120.0), 1.0, 0.0, "inout");
+            b.path_in = Some([-120.0, -200.0]);
+            s.motion.insert(layer, vec![a, b]);
+            s.motion_ui = Some(layer);
+            s.frame = 6;
+            // (KRAYUMI_SHOT_TAB=0: the keys tab)
+            s.motion_tab = std::env::var("KRAYUMI_SHOT_TAB")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1);
         }
         "coach" => {
             s.workspace = crate::state::Workspace::Animate;
@@ -797,6 +816,18 @@ pub fn render_png(
     let sketch = std::mem::take(&mut s.sketch);
     // the engine sets up the layers, drawings and thumbnails on its first tick
     e.tick(s, std::time::Instant::now());
+    // (the motion card's screenshot: its keys moved to the first layer once the layers have
+    // their ids, and the path's anchor worked out)
+    if let Some(l) = s.motion_ui
+        && let Some(first) = s.sheet.tracks.first().map(|t| t.layer)
+        && first != l
+    {
+        if let Some(keys) = s.motion.remove(&l) {
+            s.motion.insert(first, keys);
+        }
+        s.motion_ui = Some(first);
+        e.tick(s, std::time::Instant::now());
+    }
     if sketch.on {
         engine::sketch::start_new(&mut e, s);
         e.tick(s, std::time::Instant::now());

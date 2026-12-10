@@ -603,6 +603,107 @@ end
 
 # ---- animation ----
 
+
+demo motion-curves
+tool Brush
+colour #E8492F
+size 16
+stroke 400 50,138 62,150 50,162 38,150 50,138
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+say Two motion keys: the ball slides across at an even speed
+act Motion: key 1 0 0 linear
+act Motion: key 12 240 0 linear
+frame 1
+wait 90
+frame 2
+wait 90
+frame 3
+wait 90
+frame 4
+wait 90
+frame 5
+wait 90
+frame 6
+wait 90
+frame 7
+wait 90
+frame 8
+wait 90
+frame 9
+wait 90
+frame 10
+wait 90
+frame 11
+wait 90
+frame 12
+wait 90
+wait 300
+say Its own timing curve: a slow start and a fast finish
+act Motion: key 1 0 0 curve 0.7 0 0.9 0.6
+frame 1
+wait 90
+frame 2
+wait 90
+frame 3
+wait 90
+frame 4
+wait 90
+frame 5
+wait 90
+frame 6
+wait 90
+frame 7
+wait 90
+frame 8
+wait 90
+frame 9
+wait 90
+frame 10
+wait 90
+frame 11
+wait 90
+frame 12
+wait 90
+wait 300
+say Bend the path on the canvas: now it flies in an arc
+act Motion: bend 1 80 -110 -80 -110
+frame 1
+wait 90
+frame 2
+wait 90
+frame 3
+wait 90
+frame 4
+wait 90
+frame 5
+wait 90
+frame 6
+wait 90
+frame 7
+wait 90
+frame 8
+wait 90
+frame 9
+wait 90
+frame 10
+wait 90
+frame 11
+wait 90
+frame 12
+wait 90
+wait 900
+end
+
 demo frames
 say F7: a blank keyframe for the next drawing
 tool Brush

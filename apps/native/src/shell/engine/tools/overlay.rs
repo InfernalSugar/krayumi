@@ -835,6 +835,7 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
     shape_bar(f, card, s);
     crop_frame(f, card, s);
     panels_frame(f, card, s);
+    motion_path(f, card, s);
     selection_menu(f, card, s);
     keys(f, s);
     transform_follows_the_tool(s);
@@ -3192,6 +3193,97 @@ fn crop_frame(f: &mut Frame, card: Rect, s: &mut State) {
     }
     if let Some(fr) = s.tooling.crop.as_mut() {
         fr.typed = typed;
+    }
+}
+
+/// The motion path (S23-T01), while the motion card is open: the line the layer travels,
+/// a dot on each frame (close dots: slow, far apart: fast), the keys (the one on this
+/// frame filled) and the handles where it bends. Drags on them are `motion::path_pointer`'s.
+fn motion_path(f: &mut Frame, card: Rect, s: &mut State) {
+    use crate::shell::engine::motion;
+    let (Some(layer), Some((al, anchor))) = (s.motion_ui, s.motion_anchor) else {
+        return;
+    };
+    if al != layer {
+        return;
+    }
+    let Some(keys) = s.motion.get(&layer) else {
+        return;
+    };
+    let t = f.theme();
+    let inner = card.inset(12.0);
+    let v = s.view;
+    let to = |p: (f32, f32)| v.to_screen(inner, p.0, p.1);
+    let pv = motion::path_view(keys, anchor);
+    let clip = [card.x, card.y, card.right(), card.bottom()];
+    let inside =
+        |p: (f32, f32)| p.0 >= clip[0] && p.0 <= clip[2] && p.1 >= clip[1] && p.1 <= clip[3];
+    let white = [1.0, 1.0, 1.0, 0.95];
+    let path_c = [0.27, 0.45, 0.95, 1.0];
+    // the line (dark with a light core: it shows on paper and on paint alike)
+    for w in pv.line.windows(2) {
+        let (a, b) = (to(w[0]), to(w[1]));
+        if inside(a) || inside(b) {
+            f.put(Quad::segment(a, b, 4.0, alpha(t.ink, 0.55)));
+            f.put(Quad::segment(a, b, 2.0, path_c));
+        }
+    }
+    // a tick on each frame
+    for p in pv.ticks.iter().map(|p| to(*p)).filter(|p| inside(*p)) {
+        f.put(
+            Quad::rect(p.0 - 3.0, p.1 - 3.0, 6.0, 6.0, white)
+                .radius(3.0)
+                .border(1.5, path_c),
+        );
+    }
+    // the handles
+    for (_, kp, hin, hout) in &pv.handles {
+        let kp = to(*kp);
+        for h in [hin, hout].into_iter().flatten() {
+            let h = to(*h);
+            f.put(Quad::segment(kp, h, 1.5, alpha(t.ink, 0.8)));
+            f.put(
+                Quad::rect(h.0 - 5.0, h.1 - 5.0, 10.0, 10.0, path_c)
+                    .radius(5.0)
+                    .border(1.5, white),
+            );
+        }
+    }
+    // the keys
+    for (frame, p) in &pv.keys {
+        let p = to(*p);
+        if !inside(p) {
+            continue;
+        }
+        let here = *frame == s.frame;
+        f.put(
+            Quad::rect(
+                p.0 - 7.0,
+                p.1 - 7.0,
+                14.0,
+                14.0,
+                if here { t.coral } else { white },
+            )
+            .radius(3.0)
+            .border(2.0, t.coral),
+        );
+    }
+    // where the layer is now
+    let now = motion::motion_at(keys, s.frame);
+    let p = to((anchor.0 + now.dx, anchor.1 + now.dy));
+    if inside(p) {
+        f.put(Quad::segment(
+            (p.0 - 9.0, p.1),
+            (p.0 + 9.0, p.1),
+            2.0,
+            t.coral,
+        ));
+        f.put(Quad::segment(
+            (p.0, p.1 - 9.0),
+            (p.0, p.1 + 9.0),
+            2.0,
+            t.coral,
+        ));
     }
 }
 

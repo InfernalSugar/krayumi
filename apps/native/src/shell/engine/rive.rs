@@ -257,28 +257,38 @@ pub fn encode(name: &str, (w, h): (u32, u32), fps: u32, frames: u32, layers: &[V
         r.begin(KEYED_OBJECT);
         r.u(OBJECT_ID, node);
         r.end();
-        type Get = fn(&ppstudio::MotionKey, f32, f32) -> f32;
-        let props: [(u64, Get); 5] = [
-            (NODE_X, |k, cx, _| cx + k.x),
-            (NODE_Y, |k, _, cy| cy + k.y),
+        // (Rive keys its values one by one, evenly or held: a stretch eased or bent goes
+        // in as a key on each frame, so it plays as Krayumi plays it)
+        let mut steps: Vec<(u32, brush::style::Motion, bool)> = Vec::new();
+        for (i, k) in l.motion.iter().enumerate() {
+            let hold = k.ease == "hold";
+            steps.push((k.frame, super::motion::motion_at(&l.motion, k.frame), hold));
+            if let Some(b) = l.motion.get(i + 1)
+                && !hold
+                && (k.ease != "linear" || super::motion::bend(k, b).is_some())
+            {
+                for f in k.frame + 1..b.frame {
+                    steps.push((f, super::motion::motion_at(&l.motion, f), false));
+                }
+            }
+        }
+        type Get = fn(&brush::style::Motion, f32, f32) -> f32;
+        let props: [(u64, Get); 6] = [
+            (NODE_X, |m, cx, _| cx + m.dx),
+            (NODE_Y, |m, _, cy| cy + m.dy),
             // (a motion turns anticlockwise in degrees; Rive turns clockwise in radians)
-            (ROTATION, |k, _, _| -k.angle.to_radians()),
-            (SCALE_X, |k, _, _| k.scale),
-            (OPACITY, |k, _, _| k.opacity),
+            (ROTATION, |m, _, _| -m.angle.to_radians()),
+            (SCALE_X, |m, _, _| m.scale),
+            (OPACITY, |m, _, _| m.opacity),
+            (SCALE_Y, |m, _, _| m.scale),
         ];
         for (pk, get) in props {
             r.begin(KEYED_PROPERTY);
             r.u(PROPERTY_KEY, pk);
             r.end();
-            for k in &l.motion {
-                key(&mut r, k.frame, get(k, cx, cy), k.ease == "hold");
+            for (f, m, hold) in &steps {
+                key(&mut r, *f, get(m, cx, cy), *hold);
             }
-        }
-        r.begin(KEYED_PROPERTY);
-        r.u(PROPERTY_KEY, SCALE_Y);
-        r.end();
-        for k in &l.motion {
-            key(&mut r, k.frame, k.scale, k.ease == "hold");
         }
     }
     r.bytes
@@ -411,6 +421,9 @@ mod tests {
                     scale: 1.0,
                     angle: 0.0,
                     ease: "linear".into(),
+                    curve: None,
+                    path_in: None,
+                    path_out: None,
                 },
                 ppstudio::MotionKey {
                     frame: 23,
@@ -420,6 +433,9 @@ mod tests {
                     scale: 1.5,
                     angle: 90.0,
                     ease: "linear".into(),
+                    curve: None,
+                    path_in: None,
+                    path_out: None,
                 },
             ],
         }]

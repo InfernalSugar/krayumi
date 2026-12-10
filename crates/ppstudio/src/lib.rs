@@ -327,12 +327,95 @@ pub struct MotionKey {
     pub scale: f32,
     /// degrees, anticlockwise
     pub angle: f32,
-    /// how it goes to the next key: linear, in, out, inout or hold
+    /// how it goes to the next key: linear, in, out, inout, hold, or curve (its own
+    /// timing curve, [`MotionKey::curve`])
     pub ease: String,
+    /// the timing curve to the next key when the ease is "curve" (S23-T01): a cubic
+    /// Bézier from (0, 0) to (1, 1) through (x1, y1) and (x2, y2), as CSS's
+    /// `cubic-bezier`; x is the time between the keys, y how far along it has got
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curve: Option<[f32; 4]>,
+    /// the motion path's handles at this key (px from its position): towards the key
+    /// before and the key after. Without them the layer goes in a straight line.
+    #[serde(default, rename = "pathIn", skip_serializing_if = "Option::is_none")]
+    pub path_in: Option<[f32; 2]>,
+    #[serde(default, rename = "pathOut", skip_serializing_if = "Option::is_none")]
+    pub path_out: Option<[f32; 2]>,
+}
+
+impl MotionKey {
+    /// A key with no curve and no path handles.
+    pub fn plain(
+        frame: u32,
+        opacity: f32,
+        (x, y): (f32, f32),
+        scale: f32,
+        angle: f32,
+        ease: &str,
+    ) -> MotionKey {
+        MotionKey {
+            frame,
+            opacity,
+            x,
+            y,
+            scale,
+            angle,
+            ease: ease.to_string(),
+            curve: None,
+            path_in: None,
+            path_out: None,
+        }
+    }
+
+    /// Its curve and handles are in range (a curve's x within 0–1, its y and the
+    /// handles finite and within reach).
+    pub fn shape_ok(&self) -> bool {
+        let curve = self.curve.is_none_or(|c| {
+            (0.0..=1.0).contains(&c[0])
+                && (0.0..=1.0).contains(&c[2])
+                && [c[1], c[3]]
+                    .iter()
+                    .all(|v| (-CURVE_Y_MAX..=CURVE_Y_MAX + 1.0).contains(v))
+        });
+        let handle = |h: Option<[f32; 2]>| {
+            h.is_none_or(|h| {
+                h.iter()
+                    .all(|v| v.is_finite() && v.abs() <= PATH_HANDLE_MAX)
+            })
+        };
+        curve && handle(self.path_in) && handle(self.path_out)
+    }
+
+    /// Its curve and handles brought into range (and dropped when they aren't numbers).
+    pub fn fix_shape(&mut self) {
+        if let Some(c) = &mut self.curve {
+            if c.iter().all(|v| v.is_finite()) {
+                c[0] = c[0].clamp(0.0, 1.0);
+                c[2] = c[2].clamp(0.0, 1.0);
+                c[1] = c[1].clamp(-CURVE_Y_MAX, CURVE_Y_MAX + 1.0);
+                c[3] = c[3].clamp(-CURVE_Y_MAX, CURVE_Y_MAX + 1.0);
+            } else {
+                self.curve = None;
+            }
+        }
+        for h in [&mut self.path_in, &mut self.path_out] {
+            if let Some(v) = h {
+                if v.iter().all(|x| x.is_finite()) {
+                    *v = v.map(|x| x.clamp(-PATH_HANDLE_MAX, PATH_HANDLE_MAX));
+                } else {
+                    *h = None;
+                }
+            }
+        }
+    }
 }
 
 /// The eases a key can have.
-pub const EASES: [&str; 5] = ["linear", "in", "out", "inout", "hold"];
+pub const EASES: [&str; 6] = ["linear", "in", "out", "inout", "hold", "curve"];
+/// How far a timing curve's handles may go past 0 and 1 (an overshoot, a wind-up).
+pub const CURVE_Y_MAX: f32 = 2.0;
+/// How far a path handle may reach from its key (px).
+pub const PATH_HANDLE_MAX: f32 = 100_000.0;
 /// How many keys a layer keeps.
 pub const MOTION_KEYS_MAX: usize = 500;
 
@@ -1265,6 +1348,7 @@ impl Project {
                 && keys.windows(2).all(|w| w[0].frame < w[1].frame)
                 && keys.iter().all(|k| {
                     EASES.contains(&k.ease.as_str())
+                        && k.shape_ok()
                         && (0.0..=1.0).contains(&k.opacity)
                         && (0.01..=100.0).contains(&k.scale)
                         && [k.x, k.y, k.angle].iter().all(|v| v.is_finite())
@@ -1704,6 +1788,7 @@ impl Project {
                 if !EASES.contains(&k.ease.as_str()) {
                     k.ease = "linear".into();
                 }
+                k.fix_shape();
             }
             keys.sort_by_key(|k| k.frame);
             keys.dedup_by_key(|k| k.frame);

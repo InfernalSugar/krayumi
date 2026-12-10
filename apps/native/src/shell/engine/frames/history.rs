@@ -39,6 +39,8 @@ pub struct Snap {
     library: Vec<crate::shell::engine::library::LibSet>,
     /// the bones' rigs
     rigs: std::collections::BTreeMap<u32, crate::shell::engine::bones::Rig>,
+    /// the motion keys (their curves and paths too)
+    motion: BTreeMap<u32, Vec<ppstudio::MotionKey>>,
     /// the palettes (kept in the timeline, as the current app's)
     palettes: Vec<crate::shell::palettes::NamedPalette>,
     /// every scene and cut (the open one's slot out of date: `tracks` are its), which was
@@ -58,6 +60,7 @@ impl Snap {
             && self.mouths == o.mouths
             && self.library == o.library
             && self.rigs == o.rigs
+            && self.motion == o.motion
             && self.rev == o.rev
             && self.loop_range == o.loop_range
             && self.clips.len() == o.clips.len()
@@ -106,6 +109,7 @@ fn snap(e: &Engine, s: &State) -> Snap {
         mouths: s.mouths.clone(),
         library: s.library.clone(),
         rigs: s.rigs.clone(),
+        motion: s.motion.clone(),
         // (none yet: the one shown)
         palettes: if s.palettes.is_empty() {
             vec![(s.palette_name.clone(), s.palette.clone())]
@@ -124,6 +128,8 @@ fn settled(e: &Engine, s: &State) -> bool {
         && !e.is_stroking()
         && !s.strips.dragging_sound()
         && !s.strips.dragging_cel()
+        && e.motion_drag.is_none()
+        && !s.motion_held
         && s.sheet.tracks.iter().all(|t| t.layer != 0)
 }
 
@@ -321,6 +327,7 @@ fn put(e: &mut Engine, s: &mut State, to: &Snap) {
     s.mouths = to.mouths.clone();
     s.library = to.library.clone();
     s.rigs = to.rigs.clone();
+    s.motion = to.motion.clone();
     crate::shell::palettes::show(s);
     // the clips as they were (their waveforms, made since, kept)
     let mut clips = to.clips.clone();
