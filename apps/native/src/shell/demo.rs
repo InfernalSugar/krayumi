@@ -65,6 +65,9 @@ pub enum Step {
     /// frame n (from 1) of the whole scene shown, cut after cut, with the transitions
     /// between them as an export makes them (any other step goes back to the canvas)
     Scene(u32),
+    /// a sample paper animation's shot n shown, as photographed (crooked, on a table) or
+    /// lined up and cleaned (any other step goes back to the canvas)
+    Paper(u32, bool),
     /// the storyboard's first page shown (its top), not the canvas (any other step goes back
     /// to the canvas)
     Board,
@@ -209,6 +212,14 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
             },
             "act" => Step::Act(rest.to_string()),
             "board" => Step::Board,
+            "paper" => {
+                let mut it = rest.split_whitespace();
+                let n = it
+                    .next()
+                    .and_then(|x| x.parse().ok())
+                    .ok_or_else(|| at("paper <shot> raw|clean".into()))?;
+                Step::Paper(n, it.next() == Some("clean"))
+            }
             "scene" => Step::Scene(
                 rest.trim()
                     .parse()
@@ -384,6 +395,8 @@ pub struct Run {
     pub ended: bool,
     /// showing this frame of the whole scene (`scene n`), not the canvas
     scene: Option<u32>,
+    /// showing a sample paper animation's shot (`paper n raw|clean`), not the canvas
+    paper: Option<(u32, bool)>,
     /// showing the storyboard's page (`board`), not the canvas
     board: bool,
     /// showing the printed timesheet (`sheet`), not the canvas
@@ -497,6 +510,48 @@ fn board_picture(e: &mut Engine, s: &State, w: u32, h: u32) -> Vec<u8> {
     out
 }
 
+/// A sample paper animation's shot `n` (a ball going across), `w` × `h`: as photographed,
+/// or lined up by its pegs to the first shot and cleaned (over white).
+fn paper_picture(n: u32, clean: bool, w: u32, h: u32) -> Vec<u8> {
+    use crate::shell::engine::paper;
+    let shot = |i: u32| {
+        let a = ((i * 37 % 11) as f32 - 5.0) * 0.5;
+        let sh = (((i * 13) % 9) as f32 - 4.0) * 3.0;
+        let ball = (
+            70.0 + i as f32 * 22.0,
+            110.0 - (i as f32 * 0.7).sin() * 30.0,
+        );
+        paper::sample_sheet(w, h, ball, a, (sh, -sh * 0.6), i + 1)
+    };
+    let p = shot(n);
+    if !clean {
+        return p
+            .rgb
+            .chunks(3)
+            .flat_map(|c| [c[0], c[1], c[2], 255])
+            .collect();
+    }
+    let reference = shot(0);
+    let o = paper::PaperOpts {
+        drop: 1,
+        dirt: 4,
+        ..Default::default()
+    };
+    let (Some(r), Some(here)) = (paper::find_pegs(&reference), paper::find_pegs_sized(&p)) else {
+        return vec![255; (w * h * 4) as usize];
+    };
+    let mine: Vec<(f32, f32)> = here.iter().map(|(x, y, _)| (*x, *y)).collect();
+    let t = paper::similarity(&mine, &r);
+    let px = paper::clean_pegged(&p, t, &here, (w, h), (w, h), &o);
+    px.chunks(4)
+        .flat_map(|c| {
+            let a = c[3] as u32;
+            let f = |v: u8| ((v as u32 * a + 255 * (255 - a)) / 255) as u8;
+            [f(c[0]), f(c[1]), f(c[2]), 255]
+        })
+        .collect()
+}
+
 impl std::fmt::Debug for Run {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "demo::Run({}, {} ms)", self.id, self.t)
@@ -533,6 +588,7 @@ impl Run {
             scene: None,
             sheet: false,
             board: false,
+            paper: None,
             picture: Arc::new(Vec::new()),
             stamp: 1,
             changed: true,
@@ -657,6 +713,9 @@ impl Run {
 
     /// An instant step's effect (once, as it starts).
     fn step_once(&mut self, step: &Step) {
+        if !matches!(step, Step::Paper(..) | Step::Wait(_) | Step::Say(_)) {
+            self.paper = None;
+        }
         if !matches!(step, Step::Board | Step::Wait(_) | Step::Say(_)) {
             self.board = false;
         }
@@ -704,6 +763,10 @@ impl Run {
             Step::Frame(n) => self.act(Action::GoToFrame(n - 1)),
             Step::Board => {
                 self.board = true;
+                self.changed = true;
+            }
+            Step::Paper(n, clean) => {
+                self.paper = Some((*n, *clean));
                 self.changed = true;
             }
             Step::Scene(n) => {
@@ -795,7 +858,9 @@ impl Run {
         // (the painter's own picture: a stroke shows as it's drawn, as on the canvas; a
         // frame rendered would leave out the stroke in progress until it ends)
         // (a sketchbook: its own view, the demo's size)
-        let px = if self.board {
+        let px = if let Some((n, clean)) = self.paper {
+            paper_picture(n, clean, w, h)
+        } else if self.board {
             board_picture(&mut self.e, &self.s, w, h)
         } else if let Some(i) = self.scene {
             scene_picture(&mut self.e, &self.s, i).unwrap_or_default()

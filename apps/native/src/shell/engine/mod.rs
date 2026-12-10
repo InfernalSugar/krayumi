@@ -72,6 +72,7 @@ pub mod normal_map;
 mod normal_map_tests;
 pub mod paint3d;
 pub mod panels;
+pub mod paper;
 pub mod past;
 #[cfg(test)]
 mod past_tests;
@@ -605,6 +606,8 @@ pub struct Engine {
     /// width brush
     pub line_fix: Option<line_fix::FixJob>,
     pub line_width: Option<line_fix::WidthRun>,
+    /// the paper animation window's preview being made (S23-T12)
+    pub paper_preview: Option<paper::PreviewRun>,
     /// the batch export's queue running (S23-T11)
     pub batch: Option<batch::Runner>,
     /// Convert to line layer… while its window is open
@@ -807,6 +810,7 @@ impl Engine {
             line_weight: None,
             line_fix: None,
             line_width: None,
+            paper_preview: None,
             batch: None,
             scan_lines: None,
             replay: None,
@@ -1385,6 +1389,11 @@ impl Engine {
             return batch::apply(self, s, n);
         }
         if let Action::Other(n) = a
+            && (n == paper::OPEN || n == paper::CLOSE || n.starts_with(paper::PREFIX))
+        {
+            return paper::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
             && (n == line_weight::OPEN || n.starts_with("Line weight: "))
         {
             return line_weight::apply(self, s, n);
@@ -1622,6 +1631,7 @@ impl Engine {
             | krayumi_probe::measure("tick.lipsync.tick", || lipsync::tick(self, s))
             | krayumi_probe::measure("tick.replay.tick", || replay::tick(self, s))
             | krayumi_probe::measure("tick.bones.tick", || bones::tick(self, s))
+            | krayumi_probe::measure("tick.paper", || paper::tick(self, s))
             | krayumi_probe::measure("tick.board", || {
                 board::tick(self, s);
                 false

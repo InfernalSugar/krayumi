@@ -992,6 +992,13 @@ fn practice_timing() -> Vec<Step> {
             "Click a cel, Shift+click a later one, then drag the coral tab at the end of the picked frames (or right-click › Re-time…).",
         ),
         task(
+            "Paper animation",
+            "Open the Paper animation window.",
+            Wait::Did(&["act:Import paper animation…"]),
+            "anim.paper",
+            "Right-click the Cut tray on the timeline › Import paper animation….",
+        ),
+        task(
             "Bones",
             "Open Bones on a cel layer with a drawing.",
             Wait::Did(&["act:Bones…"]),

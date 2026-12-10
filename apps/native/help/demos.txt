@@ -2962,3 +2962,89 @@ wait 300
 frame 3
 wait 900
 end
+
+demo paper-animation
+say Shots of a paper animation: crooked, on a table, with a blue pencil line
+paper 0 raw
+wait 120
+paper 1 raw
+wait 120
+paper 2 raw
+wait 120
+paper 3 raw
+wait 120
+paper 4 raw
+wait 120
+paper 5 raw
+wait 120
+paper 6 raw
+wait 120
+paper 7 raw
+wait 120
+paper 0 raw
+wait 120
+paper 1 raw
+wait 120
+paper 2 raw
+wait 120
+paper 3 raw
+wait 120
+paper 4 raw
+wait 120
+paper 5 raw
+wait 120
+paper 6 raw
+wait 120
+paper 7 raw
+wait 120
+say Lined up by the peg holes, the paper, dirt and blue line gone
+paper 0 clean
+wait 120
+paper 1 clean
+wait 120
+paper 2 clean
+wait 120
+paper 3 clean
+wait 120
+paper 4 clean
+wait 120
+paper 5 clean
+wait 120
+paper 6 clean
+wait 120
+paper 7 clean
+wait 120
+paper 0 clean
+wait 120
+paper 1 clean
+wait 120
+paper 2 clean
+wait 120
+paper 3 clean
+wait 120
+paper 4 clean
+wait 120
+paper 5 clean
+wait 120
+paper 6 clean
+wait 120
+paper 7 clean
+wait 120
+paper 0 clean
+wait 120
+paper 1 clean
+wait 120
+paper 2 clean
+wait 120
+paper 3 clean
+wait 120
+paper 4 clean
+wait 120
+paper 5 clean
+wait 120
+paper 6 clean
+wait 120
+paper 7 clean
+wait 120
+wait 600
+end

@@ -73,6 +73,7 @@ pub mod palette_files;
 pub mod palettes;
 pub mod panel;
 pub mod panels_ui;
+pub mod paper_ui;
 pub mod path_preview;
 pub mod pdf_ui;
 pub mod pentest_ui;
@@ -323,6 +324,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     library_ui::build(f, r.canvas, s);
     bones_ui::build(f, r.canvas, s);
     line_weight_ui::build(f, r.canvas, s);
+    paper_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
     // (over the canvas, the panel and the timeline: room for six panels)
     board_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
     batch_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
