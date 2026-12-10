@@ -275,7 +275,11 @@ fn every_new_edit_is_one_undo_and_one_redo_step() {
             tag.into(),
             one_step(&mut e, &mut s, |e, s| {
                 s.tool = Tool::Gradient;
-                s.tooling.gradient_radial = radial;
+                s.tooling.gradient_shape = if radial {
+                    brush::gradient::Shape::Radial
+                } else {
+                    brush::gradient::Shape::Linear
+                };
                 if radial {
                     s.tooling.gradient_end = Some([0.1, 0.8, 0.2]);
                 }

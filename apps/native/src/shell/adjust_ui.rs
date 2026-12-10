@@ -50,6 +50,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let rect = Rect::new(card.right() - W - 16.0, y, W, h);
     let mut actions = Vec::new();
     let colour = s.colour;
+    let palette: Vec<[f32; 4]> = s.palette.iter().map(|(_, c)| *c).collect();
+    let mut saved = s.settings.gradient_presets.clone();
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);
@@ -71,7 +73,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         );
         f.column_in(rect.inset(PAD), 10.0, |f| {
             let y0 = f.remaining().y;
-            body(f, &mut ui, colour, &mut actions);
+            body(f, &mut ui, colour, &mut actions, &mut saved, &palette);
             let used = (f.remaining().y - y0 - 10.0).max(40.0);
             if (f.value(&key, used) - used).abs() > 0.5 {
                 f.set_value(&key, used);
@@ -81,6 +83,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     });
     s.adjust = Some(ui);
     s.actions.extend(actions);
+    s.settings.gradient_presets = saved;
 }
 
 fn height(ui: &AdjustUi) -> f32 {
@@ -89,6 +92,9 @@ fn height(ui: &AdjustUi) -> f32 {
         0 => &[42.0, 42.0, 42.0, 42.0, 42.0, 36.0],
         1 => &[44.0, CURVE, 4.0, 34.0],
         2 => &[42.0, 42.0, 42.0, 42.0, 42.0],
+        3 if crate::shell::engine::adjust::map_ramp(ui).is_some() => {
+            &[crate::shell::gradient_ui::EDITOR_H, 44.0]
+        }
         3 => &[44.0, 44.0, 44.0, 44.0, 44.0],
         BALANCE => &[44.0, 42.0, 42.0, 42.0, 36.0, 30.0],
         _ => {
@@ -138,7 +144,14 @@ fn slider(
     }
 }
 
-fn body(f: &mut Frame, ui: &mut AdjustUi, colour: [f32; 4], actions: &mut Vec<Action>) {
+fn body(
+    f: &mut Frame,
+    ui: &mut AdjustUi,
+    colour: [f32; 4],
+    actions: &mut Vec<Action>,
+    saved: &mut Vec<crate::shell::engine::gradients::Saved>,
+    palette: &[[f32; 4]],
+) {
     let on_layer = ui.layer.is_some();
     f.heading(if on_layer {
         "Adjustment layer"
@@ -248,16 +261,49 @@ fn body(f: &mut Frame, ui: &mut AdjustUi, colour: [f32; 4], actions: &mut Vec<Ac
             }
         }
         3 => {
-            for (i, (_, name, _)) in MAPS.iter().enumerate() {
-                let on = ui.map == Some(i);
-                if f.button(
-                    &format!("adjust/map-{i}"),
-                    name,
-                    if on { Kind::Primary } else { Kind::Secondary },
-                )
-                .clicked
-                {
-                    ui.map = if on { None } else { Some(i) };
+            match crate::shell::engine::adjust::map_ramp(ui) {
+                // none yet: a preset to start from
+                None => {
+                    for (i, (_, name, _)) in MAPS.iter().enumerate() {
+                        if f.button(&format!("adjust/map-{i}"), name, Kind::Secondary)
+                            .clicked
+                        {
+                            ui.map = Some(i);
+                            ui.map_ramp = None;
+                        }
+                    }
+                }
+                // its colours in the gradient editor (the presets among its presets)
+                Some(mut ramp) => {
+                    let extra: Vec<(&str, brush::gradient::Ramp)> = MAPS
+                        .iter()
+                        .map(|(_, n, st)| (*n, crate::shell::engine::gradients::preset(st)))
+                        .collect();
+                    let r = f.alloc(0.0, crate::shell::gradient_ui::EDITOR_H);
+                    if crate::shell::gradient_ui::editor(
+                        f,
+                        "adjust/map",
+                        Rect::new(r.x - 10.0, r.y, r.w + 10.0, r.h),
+                        &mut ramp,
+                        &mut ui.map_edit,
+                        [colour[0], colour[1], colour[2]],
+                        saved,
+                        &extra,
+                        palette,
+                        false,
+                    ) {
+                        // (a preset's colours exactly: that preset)
+                        ui.map = MAPS.iter().position(|(_, _, st)| {
+                            crate::shell::engine::gradients::preset(st) == ramp
+                        });
+                        ui.map_ramp = ui.map.is_none().then_some(ramp);
+                    }
+                    if f.button("adjust/map-off", "No gradient map", Kind::Secondary)
+                        .clicked
+                    {
+                        ui.map = None;
+                        ui.map_ramp = None;
+                    }
                 }
             }
         }

@@ -647,20 +647,16 @@ impl PaintCanvas {
         b1: f32,
         a1: f32,
     ) {
-        use brush::adjust::{Gradient, GradientKind};
-        self.inner.gradient_preview(Gradient {
-            kind: if radial {
-                GradientKind::Radial
-            } else {
-                GradientKind::Linear
-            },
-            from: (x0, y0),
-            to: (x1, y1),
-            c0: [r0, g0, b0],
+        use brush::adjust::Gradient;
+        self.inner.gradient_preview(Gradient::two(
+            radial,
+            (x0, y0),
+            (x1, y1),
+            [r0, g0, b0],
             a0,
-            c1: [r1, g1, b1],
+            [r1, g1, b1],
             a1,
-        });
+        ));
     }
 
     /// Keep the preview (one undo step); false if nothing changed.

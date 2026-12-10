@@ -1732,3 +1732,76 @@ fn an_animation_goes_to_procreate_and_comes_back_as_a_timeline() {
     }
     let _ = std::fs::remove_dir_all(d);
 }
+
+/// S19-T03: a gradient fill layer with three stops, an opacity stop and a diamond shape goes
+/// into a PSD as Photoshop's own gradient fill, and comes back as the same fill.
+#[test]
+fn a_gradient_fill_layer_goes_to_a_psd_and_back() {
+    use crate::shell::engine::fill::{FillSet, tick};
+    use brush::gradient::{AlphaStop, ColourStop, Ramp, Shape};
+    let (mut e, mut s) = demo();
+    let ramp = Ramp::new(
+        &[
+            ColourStop {
+                at: 0.0,
+                colour: [1.0, 0.0, 0.0],
+                mid: 0.3,
+            },
+            ColourStop {
+                at: 0.5,
+                colour: [0.0, 1.0, 0.0],
+                mid: 0.5,
+            },
+            ColourStop {
+                at: 1.0,
+                colour: [0.0, 0.0, 1.0],
+                mid: 0.5,
+            },
+        ],
+        &[
+            AlphaStop {
+                at: 0.0,
+                alpha: 1.0,
+                mid: 0.5,
+            },
+            AlphaStop {
+                at: 1.0,
+                alpha: 0.5,
+                mid: 0.5,
+            },
+        ],
+    );
+    s.dialogs.fill.show_new([1.0, 0.0, 0.0]);
+    tick(&mut e, &mut s);
+    s.dialogs.fill.set.kind = 1;
+    s.dialogs.fill.set.ramp = Some(ramp);
+    s.dialogs.fill.set.shape = Shape::Diamond;
+    tick(&mut e, &mut s);
+    s.dialogs.fill.open = false;
+    tick(&mut e, &mut s);
+    let d = tmp("gdfl");
+    s.export.format = Format::Psd;
+    start(&mut e, &mut s, d.join("g.psd"));
+    let t = Instant::now();
+    while !matches!(s.export.status, Status::Done(_) | Status::Failed(_))
+        && t.elapsed() < Duration::from_secs(60)
+    {
+        e.tick(&mut s, Instant::now());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(s.export.status, Status::Done(d.join("g.psd")));
+    let r = krayumi_export::psd_read::read_psd(&std::fs::read(d.join("g.psd")).unwrap()).unwrap();
+    let fill = r
+        .layers
+        .iter()
+        .find_map(|l| l.fill.clone())
+        .expect("a gradient fill layer");
+    let back = FillSet::parse(&fill.to_string()).unwrap();
+    assert_eq!(back.kind, 1);
+    assert_eq!(back.shape, Shape::Diamond);
+    let got = back.ramp.expect("its stops");
+    assert_eq!(got.colours().len(), 3);
+    assert!((got.colours()[0].mid - 0.3).abs() < 1e-3);
+    assert!((got.alphas()[1].alpha - 0.5).abs() < 1e-3);
+    let _ = std::fs::remove_dir_all(d);
+}

@@ -5,6 +5,8 @@
 use hokusai::TILE_SIZE;
 use hokusai::tile::empty_tile;
 
+use crate::gradient::dithered;
+pub use crate::gradient::{Ramp, Shape};
 use crate::layers::{Blend, merge_pixel, premul_fix15, unpremul_srgb};
 use crate::{TileKey, TileMap};
 
@@ -123,22 +125,36 @@ impl ColourAdjust {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum GradientKind {
-    Linear,
-    Radial,
-}
-
-/// A gradient from (x0, y0) in `c0` (with alpha `a0`) to (x1, y1) in `c1` / `a1`.
+/// A gradient laid from `from` to `to` (the Gradient tool's): its shape, its colours and
+/// opacities ([`Ramp`]), and whether it's dithered.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Gradient {
-    pub kind: GradientKind,
+    pub shape: Shape,
     pub from: (f32, f32),
     pub to: (f32, f32),
-    pub c0: [f32; 3],
-    pub a0: f32,
-    pub c1: [f32; 3],
-    pub a1: f32,
+    pub ramp: Ramp,
+    pub dither: bool,
+}
+
+impl Gradient {
+    /// Two colours (`c0` with alpha `a0` to `c1` / `a1`), linear or radial, not dithered.
+    pub fn two(
+        radial: bool,
+        from: (f32, f32),
+        to: (f32, f32),
+        c0: [f32; 3],
+        a0: f32,
+        c1: [f32; 3],
+        a1: f32,
+    ) -> Gradient {
+        Gradient {
+            shape: if radial { Shape::Radial } else { Shape::Linear },
+            from,
+            to,
+            ramp: Ramp::two(c0, a0, c1, a1),
+            dither: false,
+        }
+    }
 }
 
 /// Where the changes may land.
@@ -546,28 +562,16 @@ pub fn adjust_tiles(orig: &TileMap, a: &ColourAdjust, area: &Area<'_>) -> TileMa
 
 /// The layer with a gradient painted over it (normal blending).
 pub fn gradient_tiles(orig: &TileMap, g: &Gradient, area: &Area<'_>) -> TileMap {
-    let (dx, dy) = (g.to.0 - g.from.0, g.to.1 - g.from.1);
-    let len2 = (dx * dx + dy * dy).max(1e-6);
-    let len = len2.sqrt();
     let (tw, th) = (
         (area.width as i64 + TS - 1) / TS,
         (area.height as i64 + TS - 1) / TS,
     );
     let keys = (0..th).flat_map(|ty| (0..tw).map(move |tx| (tx as i32, ty as i32)));
     finish(orig, orig, keys, area, |x, y, p| {
-        let (fx, fy) = (x as f32 + 0.5 - g.from.0, y as f32 + 0.5 - g.from.1);
-        let t = match g.kind {
-            GradientKind::Linear => (fx * dx + fy * dy) / len2,
-            GradientKind::Radial => (fx * fx + fy * fy).sqrt() / len,
-        }
-        .clamp(0.0, 1.0);
-        let lerp = |a: f32, b: f32| a + (b - a) * t;
-        let c = [
-            lerp(g.c0[0], g.c1[0]),
-            lerp(g.c0[1], g.c1[1]),
-            lerp(g.c0[2], g.c1[2]),
-        ];
-        let src = premul_fix15(c, lerp(g.a0, g.a1));
+        let t = g.shape.t_at(g.from, g.to, x as f32 + 0.5, y as f32 + 0.5);
+        let (c, a) = g.ramp.sample(t);
+        let c = if g.dither { dithered(c, x, y) } else { c };
+        let src = premul_fix15(c, a);
         merge_pixel(p, src, 1.0, Blend::Normal)
     })
 }
@@ -800,17 +804,77 @@ mod tests {
         );
     }
 
+    /// Three colour stops, each opacity its own, in each of the five shapes; dithered.
+    #[test]
+    fn many_stops_in_every_shape() {
+        use crate::gradient::{AlphaStop, ColourStop};
+        let stop = |at, colour| ColourStop {
+            at,
+            colour,
+            mid: 0.5,
+        };
+        let op = |at, alpha| AlphaStop {
+            at,
+            alpha,
+            mid: 0.5,
+        };
+        let ramp = Ramp::new(
+            &[
+                stop(0.0, [1.0, 0.0, 0.0]),
+                stop(0.5, [0.0, 1.0, 0.0]),
+                stop(1.0, [0.0, 0.0, 1.0]),
+            ],
+            &[op(0.0, 1.0), op(0.5, 0.5), op(1.0, 1.0)],
+        );
+        for shape in Shape::ALL {
+            let g = Gradient {
+                shape,
+                from: (0.0, 64.0),
+                to: (200.0, 64.0),
+                ramp,
+                dither: true,
+            };
+            let m = gradient_tiles(&TileMap::new(), &g, &AREA);
+            // (an angle starts along the line from the start: a little way out along it)
+            // (just above the line: an angle goes round counter-clockwise from it)
+            let (x, y) = if shape == Shape::Angle {
+                (60, 63)
+            } else {
+                (1, 64)
+            };
+            let (c, a) = at(&m, x, y);
+            assert!(c[0] > 0.9 && a > 0.95, "{shape:?} starts red: {c:?} {a}");
+            if shape != Shape::Angle {
+                let (c, a) = at(&m, 100, 64);
+                assert!(
+                    c[1] > 0.9 && (a - 0.5).abs() < 0.05,
+                    "{shape:?} green, half: {c:?} {a}"
+                );
+            }
+        }
+        // (reflected: the same either side of the start)
+        let g = Gradient {
+            shape: Shape::Reflected,
+            from: (128.0, 64.0),
+            to: (228.0, 64.0),
+            ramp,
+            dither: false,
+        };
+        let m = gradient_tiles(&TileMap::new(), &g, &AREA);
+        assert_eq!(at(&m, 78, 64), at(&m, 177, 64));
+    }
+
     #[test]
     fn gradients() {
-        let g = Gradient {
-            kind: GradientKind::Linear,
-            from: (0.0, 0.0),
-            to: (256.0, 0.0),
-            c0: [1.0, 0.0, 0.0],
-            a0: 1.0,
-            c1: [0.0, 0.0, 1.0],
-            a1: 1.0,
-        };
+        let g = Gradient::two(
+            false,
+            (0.0, 0.0),
+            (256.0, 0.0),
+            [1.0, 0.0, 0.0],
+            1.0,
+            [0.0, 0.0, 1.0],
+            1.0,
+        );
         let m = gradient_tiles(&TileMap::new(), &g, &AREA);
         assert!(at(&m, 2, 60).0[0] > 0.95);
         assert!(at(&m, 253, 60).0[2] > 0.95);
@@ -818,15 +882,14 @@ mod tests {
         assert!(mid[0] > 0.3 && mid[2] > 0.3);
         // to transparent: fades out
         let fade = Gradient {
-            c1: [1.0, 0.0, 0.0],
-            a1: 0.0,
+            ramp: Ramp::two([1.0, 0.0, 0.0], 1.0, [1.0, 0.0, 0.0], 0.0),
             ..g
         };
         let m = gradient_tiles(&TileMap::new(), &fade, &AREA);
         assert!(at(&m, 2, 60).1 > 0.95 && at(&m, 250, 60).1 < 0.05);
         // radial: centre is c0
         let r = Gradient {
-            kind: GradientKind::Radial,
+            shape: Shape::Radial,
             from: (128.0, 64.0),
             to: (128.0, 0.0),
             ..g

@@ -192,43 +192,26 @@ fn hex_rgb(s: &str) -> Option<[u8; 3]> {
 
 /// `mapTable`: a gradient map as 256 colours, dark to light; none for none.
 fn map_table(v: &Value) -> Option<[[u8; 3]; 256]> {
-    let stops = v.as_array()?;
-    let mut s: Vec<(f64, [u8; 3])> = stops
+    // (each stop: where, its colour, and its midpoint to the next, ½ if not said)
+    let stops: Vec<brush::gradient::ColourStop> = v
+        .as_array()?
         .iter()
         .filter_map(|x| {
             let rgb = hex_rgb(x.get("color")?.as_str()?)?;
-            Some((
-                clamp01(x.get("at").and_then(Value::as_f64).unwrap_or(0.0)),
-                rgb,
-            ))
+            Some(brush::gradient::ColourStop {
+                at: clamp01(x.get("at").and_then(Value::as_f64).unwrap_or(0.0)) as f32,
+                colour: rgb.map(|c| c as f32 / 255.0),
+                mid: x
+                    .get("mid")
+                    .and_then(Value::as_f64)
+                    .map_or(0.5, |m| m as f32),
+            })
         })
         .collect();
-    if s.is_empty() {
+    if stops.is_empty() {
         return None;
     }
-    s.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-    let mut out = [[0u8; 3]; 256];
-    for (i, o) in out.iter_mut().enumerate() {
-        let t = i as f64 / 255.0;
-        let mut k = 0;
-        while k < s.len() - 1 && t > s[k + 1].0 {
-            k += 1;
-        }
-        let a = s[k];
-        let b = s[(k + 1).min(s.len() - 1)];
-        let f = if t <= a.0 {
-            0.0
-        } else if t >= b.0 || b.0 == a.0 {
-            1.0
-        } else {
-            (t - a.0) / (b.0 - a.0)
-        };
-        for c in 0..3 {
-            let (x, y) = (a.1[c] as f64, b.1[c] as f64);
-            o[c] = js_round(x + (y - x) * f) as u8;
-        }
-    }
-    Some(out)
+    Some(brush::gradient::Ramp::new(&stops, &[]).lut())
 }
 
 /// An adjustment layer's settings (the file's `adjust`) as the engine takes them.

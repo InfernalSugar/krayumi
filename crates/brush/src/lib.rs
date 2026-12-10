@@ -27,6 +27,7 @@ pub mod colorize;
 pub mod fill;
 pub mod filters;
 pub mod gpu_dabs;
+pub mod gradient;
 pub mod layers;
 mod lines;
 mod link;
@@ -13806,15 +13807,15 @@ mod tests {
         assert_eq!(p.rgba(), &before[..]);
         // gradient
         assert!(p.adjust_begin());
-        p.gradient_preview(adjust::Gradient {
-            kind: adjust::GradientKind::Linear,
-            from: (0.0, 0.0),
-            to: (256.0, 0.0),
-            c0: [0.0, 0.0, 1.0],
-            a0: 1.0,
-            c1: [0.0, 0.0, 1.0],
-            a1: 0.0,
-        });
+        p.gradient_preview(adjust::Gradient::two(
+            false,
+            (0.0, 0.0),
+            (256.0, 0.0),
+            [0.0, 0.0, 1.0],
+            1.0,
+            [0.0, 0.0, 1.0],
+            0.0,
+        ));
         assert!(p.adjust_commit());
         p.flush();
         assert!(px(&p, 4, 10)[2] > 200 && px(&p, 4, 10)[0] < 40);

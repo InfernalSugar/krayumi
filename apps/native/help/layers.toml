@@ -736,13 +736,14 @@ where = [
   "layer:New fill layer…",
 ]
 about = [
-  "A fill layer is a layer whose content is described rather than painted: a solid colour, a gradient (its colours, its angle, straight or radial) or a pattern (dots, stripes, checks or a grid). It covers the whole canvas and is redrawn whenever you change it, or when the canvas changes size.",
+  "A fill layer is a layer whose content is described rather than painted: a solid colour, a gradient (any colours and opacities from the gradient editor, its angle and shape: linear, radial, reflected, diamond or angle) or a pattern (dots, stripes, checks or a grid). It covers the whole canvas and is redrawn whenever you change it, or when the canvas changes size.",
+  "A gradient fill layer is saved into Photoshop files as Photoshop's own gradient fill layer, and one in a Photoshop file opens as a fill layer here, still editable.",
   "Because it's editable, it's the easy way to make backgrounds and tints you might change later: open it again, pick another colour, and the whole layer updates. Combine it with a mask to limit it to part of the picture, or with a blend mode to tint what's under it.",
 ]
 how = [
   "Right-click a layer › New fill layer…. The Fill layer window opens.",
   "Pick the kind: Colour, Gradient or Pattern.",
-  "Set it up: pick the colour; or the gradient's colours, angle and whether it's radial; or the pattern and its colours and size.",
+  "Set it up: pick the colour; or the gradient's colours (in its editor), shape, angle and dither; or the pattern and its colours and size.",
   "Click Done. The fill layer is added and covers the canvas.",
   "To change it later, right-click it › Change the fill….",
   "To limit it to part of the picture, add a mask and paint black where it shouldn't show.",
@@ -763,6 +764,7 @@ practice = "Add a gradient fill layer under your drawing."
 related = [
   "layers.masks",
   "tool.gradient",
+  "colour.gradient-editor",
   "layers.speed-lines",
 ]
 keywords = [

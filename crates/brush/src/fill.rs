@@ -8,23 +8,28 @@
 use hokusai::TILE_SIZE;
 use hokusai::tile::empty_tile;
 
+use crate::gradient::{Ramp, Shape, dithered};
 use crate::layers::premul_fix15;
 use crate::speed_lines::{SpeedLines, lines_tiles};
 use crate::style::PatternKind;
 use crate::{Edit, Layer, LayerProps, Painter, Snapshot, TileKey, TileMap, UndoSurface};
 
 /// What a fill layer fills with. Colours are the project's (sRGB or Display P3), 0–1.
+// (a gradient's stops are kept in place, ~0.5 KB, so a fill stays a plain copy)
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Fill {
     /// one colour all over
     Colour([f32; 3]),
-    /// `from` to `to`: across the canvas along `angle` (degrees, 0 = left to right,
-    /// 90 = bottom to top), or (`radial`) from the middle out to the corners
+    /// a gradient's colours and opacities: across the canvas along `angle` (degrees,
+    /// 0 = left to right, 90 = bottom to top) for Linear; out from the middle for the
+    /// others (Radial to the corners; Reflected, Diamond to the edges along `angle`; Angle
+    /// round it, starting at `angle`); dithered or not
     Gradient {
-        from: [f32; 3],
-        to: [f32; 3],
+        ramp: Ramp,
         angle: f32,
-        radial: bool,
+        shape: Shape,
+        dither: bool,
     },
     /// `colour` in a pattern of `scale` px cells, over `back` (None: see-through)
     Pattern {
@@ -43,23 +48,34 @@ impl Fill {
         match *self {
             Fill::Colour(c) => (c, 1.0),
             Fill::Gradient {
-                from,
-                to,
+                ramp,
                 angle,
-                radial,
+                shape,
+                dither,
             } => {
                 let (cx, cy) = (w / 2.0, h / 2.0);
-                let t = if radial {
-                    let r = (cx * cx + cy * cy).sqrt().max(1.0);
-                    ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() / r
-                } else {
-                    let a = angle.to_radians();
-                    let (dx, dy) = (a.cos(), -a.sin());
-                    let span = (dx.abs() * w + dy.abs() * h).max(1.0) / 2.0;
-                    ((x - cx) * dx + (y - cy) * dy) / span * 0.5 + 0.5
+                let a = angle.to_radians();
+                let (dx, dy) = (a.cos(), -a.sin());
+                // (half the canvas along the angle; the corners for a circle)
+                let span = (dx.abs() * w + dy.abs() * h).max(1.0) / 2.0;
+                let (from, to) = match shape {
+                    Shape::Linear => (
+                        (cx - dx * span, cy - dy * span),
+                        (cx + dx * span, cy + dy * span),
+                    ),
+                    Shape::Radial => {
+                        let r = (cx * cx + cy * cy).sqrt().max(1.0);
+                        ((cx, cy), (cx + dx * r, cy + dy * r))
+                    }
+                    _ => ((cx, cy), (cx + dx * span, cy + dy * span)),
                 };
-                let t = t.clamp(0.0, 1.0);
-                ([0, 1, 2].map(|i| from[i] + (to[i] - from[i]) * t), 1.0)
+                let (c, al) = ramp.sample(shape.t_at(from, to, x, y));
+                let c = if dither {
+                    dithered(c, x.floor() as i64, y.floor() as i64)
+                } else {
+                    c
+                };
+                (c, al)
             }
             Fill::Pattern {
                 kind,
@@ -353,11 +369,12 @@ mod tests {
     #[test]
     fn gradients_run_along_their_angle_or_out_from_the_middle() {
         let mut p = Painter::new(200, 100);
+        let bw = Ramp::two([0.0; 3], 1.0, [1.0; 3], 1.0);
         let g = Fill::Gradient {
-            from: [0.0; 3],
-            to: [1.0; 3],
+            ramp: bw,
             angle: 0.0,
-            radial: false,
+            shape: Shape::Linear,
+            dither: false,
         };
         let id = p.add_fill_layer("G", &g, "g");
         let (l, _) = unpremul_srgb(px(&p, id, 2, 50));
@@ -365,10 +382,10 @@ mod tests {
         assert!(l[0] < 0.05 && r[0] > 0.95, "{l:?} {r:?}");
         // 90°: bottom to top (dark at the bottom)
         let up = Fill::Gradient {
-            from: [0.0; 3],
-            to: [1.0; 3],
+            ramp: bw,
             angle: 90.0,
-            radial: false,
+            shape: Shape::Linear,
+            dither: false,
         };
         assert!(p.fill_preview(id, &up, "up"));
         assert!(p.fill_commit());
@@ -376,15 +393,34 @@ mod tests {
         let (t, _) = unpremul_srgb(px(&p, id, 100, 1));
         assert!(b[0] < 0.05 && t[0] > 0.95, "{b:?} {t:?}");
         let radial = Fill::Gradient {
-            from: [0.0; 3],
-            to: [1.0; 3],
+            ramp: bw,
             angle: 0.0,
-            radial: true,
+            shape: Shape::Radial,
+            dither: false,
         };
         assert!(p.fill_preview(id, &radial, "r"));
         let (m, _) = unpremul_srgb(px(&p, id, 100, 50));
         let (c, _) = unpremul_srgb(px(&p, id, 0, 0));
         assert!(m[0] < 0.05 && c[0] > 0.9, "{m:?} {c:?}");
+        // reflected: dark in the middle, light at both sides; diamond and angle from the
+        // middle too
+        for (shape, mid, edge) in [
+            (Shape::Reflected, (100, 51), (1, 50)),
+            (Shape::Diamond, (100, 51), (199, 50)),
+            // (round the middle from the right: just above it starts, just below it ends)
+            (Shape::Angle, (190, 48), (190, 52)),
+        ] {
+            let f = Fill::Gradient {
+                ramp: bw,
+                angle: 0.0,
+                shape,
+                dither: true,
+            };
+            assert!(p.fill_preview(id, &f, "x"));
+            let (m, _) = unpremul_srgb(px(&p, id, mid.0, mid.1));
+            let (e, _) = unpremul_srgb(px(&p, id, edge.0, edge.1));
+            assert!(e[0] > m[0] + 0.15, "{shape:?}: {m:?} {e:?}");
+        }
     }
 
     #[test]

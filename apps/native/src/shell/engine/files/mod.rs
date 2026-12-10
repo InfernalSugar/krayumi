@@ -1616,6 +1616,7 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
                         group: 0,
                         style: None,
                         adjust: None,
+                        fill: None,
                         text: None,
                     }],
                     groups: Vec::new(),
@@ -2053,6 +2054,7 @@ pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Ve
             group: 0,
             style: None,
             adjust: None,
+            fill: None,
             text: None,
         };
         vec![&blank]
@@ -2084,7 +2086,8 @@ pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Ve
             // (a text layer: kept editable, as the app's text)
             text: l.text.as_ref().map(text_of),
             lines: false,
-            fill: None,
+            // (a fill layer: Photoshop's gradient fill, as the app's)
+            fill: l.fill.as_ref().map(|v| v.to_string()),
             smart: None,
             copy_of: None,
             link: None,

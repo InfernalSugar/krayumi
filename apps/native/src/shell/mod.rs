@@ -44,6 +44,7 @@ pub mod game_ui;
 pub mod gamut;
 pub mod gamut_ui;
 pub mod gestures;
+pub mod gradient_ui;
 pub mod guide;
 pub mod header;
 pub mod help;
@@ -386,7 +387,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "update" | "pdf" | "floating" | "adjust" | "adjust-balance" | "palettes"
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
-        | "motion" => {
+        | "motion" | "gradient" | "fill-gradient" | "adjust-map" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -657,6 +658,29 @@ pub fn screen_state(name: &str) -> Option<State> {
                 "filter:gaussian".into(),
                 crate::shell::palette::now() - 300_000,
             );
+        }
+        "gradient" => {
+            s.tool = crate::state::Tool::Gradient;
+            crate::shell::gradient_ui::open_tool(&mut s);
+            s.tooling.gradient_ramp = Some(crate::shell::engine::gradients::preset(
+                crate::shell::engine::gradients::PRESETS[1].1,
+            ));
+            s.dialogs.gradient.edit.sel = crate::shell::gradient_ui::Sel::Colour(1);
+        }
+        "fill-gradient" => {
+            s.dialogs.fill.show_new([1.0, 0.0, 0.0]);
+            s.dialogs.fill.set.kind = 1;
+            s.dialogs.fill.set.shape = brush::gradient::Shape::Diamond;
+            s.dialogs.fill.set.ramp = Some(crate::shell::engine::gradients::preset(
+                crate::shell::engine::gradients::PRESETS[4].1,
+            ));
+        }
+        "adjust-map" => {
+            s.adjust = Some(crate::shell::engine::adjust::AdjustUi {
+                kind: 3,
+                map: Some(2),
+                ..Default::default()
+            });
         }
         "adjust" => {
             s.adjust = Some(crate::shell::engine::adjust::AdjustUi {

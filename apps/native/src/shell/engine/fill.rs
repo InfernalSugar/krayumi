@@ -9,6 +9,7 @@
 //! the lines drawn again live and kept as one undo step when let go.
 
 use brush::fill::Fill;
+use brush::gradient::{Ramp, Shape};
 use brush::speed_lines::{SpeedKind, SpeedLines};
 use brush::style::PatternKind;
 use serde_json::{Value, json};
@@ -49,9 +50,13 @@ pub struct FillSet {
     pub colour: [f32; 3],
     /// a gradient's last colour
     pub to: [f32; 3],
+    /// a gradient's own stops (the gradient editor's; None: `colour` to `to`)
+    pub ramp: Option<Ramp>,
     /// degrees, 0 = left to right, 90 = bottom to top
     pub angle: f32,
-    pub radial: bool,
+    pub shape: Shape,
+    /// a gradient dithered (no banding)
+    pub dither: bool,
     pub pattern: PatternKind,
     /// a pattern's cell, px
     pub scale: f32,
@@ -67,8 +72,10 @@ impl Default for FillSet {
             kind: 0,
             colour: [1.0; 3],
             to: [0.0; 3],
+            ramp: None,
             angle: 0.0,
-            radial: false,
+            shape: Shape::Linear,
+            dither: true,
             pattern: PatternKind::Dots,
             scale: 24.0,
             back: None,
@@ -146,13 +153,31 @@ impl FillSet {
     /// The file's description (FORMAT.md, "Fill layers").
     pub fn spec(&self) -> String {
         let v = match self.kind {
-            1 => json!({
-                "kind": "gradient",
-                "from": hex3(self.colour),
-                "to": hex3(self.to),
-                "angle": self.angle.round().rem_euclid(360.0),
-                "radial": self.radial,
-            }),
+            1 => {
+                // (from, to and radial too: what older versions read)
+                let r = self.gradient();
+                let ends = (
+                    r.colours()[0].colour,
+                    r.colours()[r.colours().len() - 1].colour,
+                );
+                let mut v = json!({
+                    "kind": "gradient",
+                    "from": hex3(ends.0),
+                    "to": hex3(ends.1),
+                    "angle": self.angle.round().rem_euclid(360.0),
+                    "radial": self.shape == Shape::Radial,
+                    "shape": self.shape.id(),
+                });
+                if self.dither {
+                    v["dither"] = json!(true);
+                }
+                if let Some(r) = &self.ramp {
+                    let g = super::gradients::to_json(r);
+                    v["stops"] = g["stops"].clone();
+                    v["alphas"] = g["alphas"].clone();
+                }
+                v
+            }
             2 => json!({
                 "kind": "pattern",
                 "pattern": self.pattern.as_str(),
@@ -255,7 +280,22 @@ impl FillSet {
             angle: num("angle")
                 .filter(|a| a.is_finite())
                 .map_or(d.angle, |a| a.rem_euclid(360.0)),
-            radial: v.get("radial").and_then(Value::as_bool).unwrap_or(false),
+            ramp: v.get("stops").and(super::gradients::from_json(&v)),
+            shape: v
+                .get("shape")
+                .and_then(Value::as_str)
+                .and_then(Shape::from_id)
+                .unwrap_or(if v.get("radial").and_then(Value::as_bool) == Some(true) {
+                    Shape::Radial
+                } else {
+                    Shape::Linear
+                }),
+            // (gradients made before dithering: as they were)
+            dither: if kind == 1 {
+                v.get("dither").and_then(Value::as_bool).unwrap_or(false)
+            } else {
+                d.dither
+            },
             pattern: v
                 .get("pattern")
                 .and_then(Value::as_str)
@@ -304,6 +344,12 @@ impl FillSet {
         };
     }
 
+    /// A gradient's colours: its own stops, or `colour` to `to`.
+    pub fn gradient(&self) -> Ramp {
+        self.ramp
+            .unwrap_or_else(|| Ramp::two(self.colour, 1.0, self.to, 1.0))
+    }
+
     /// Whether it's speed or focus lines.
     pub fn lines_kind(&self) -> bool {
         self.kind == SPEED || self.kind == FOCUS
@@ -331,10 +377,10 @@ impl FillSet {
     pub fn fill(&self) -> Fill {
         match self.kind {
             1 => Fill::Gradient {
-                from: self.colour,
-                to: self.to,
+                ramp: self.gradient(),
                 angle: self.angle,
-                radial: self.radial,
+                shape: self.shape,
+                dither: self.dither,
             },
             2 => Fill::Pattern {
                 kind: self.pattern,
@@ -677,7 +723,17 @@ mod tests {
                 colour: [0.0, 0.0, 1.0],
                 to: [1.0, 1.0, 0.0],
                 angle: 45.0,
-                radial: true,
+                shape: Shape::Radial,
+                ..Default::default()
+            },
+            FillSet {
+                kind: 1,
+                ramp: Some(super::super::gradients::preset(
+                    super::super::gradients::PRESETS[1].1,
+                )),
+                angle: 30.0,
+                shape: Shape::Diamond,
+                dither: true,
                 ..Default::default()
             },
             FillSet {
@@ -704,7 +760,20 @@ mod tests {
             FillSet::parse(r##"{"kind":"gradient","from":"#ff0000","to":"#0000ff","angle":-90}"##)
                 .unwrap();
         assert_eq!(g.angle, 270.0);
-        assert!(matches!(g.fill(), Fill::Gradient { radial: false, .. }));
+        assert!(matches!(
+            g.fill(),
+            Fill::Gradient {
+                shape: Shape::Linear,
+                dither: false,
+                ..
+            }
+        ));
+        // (an older radial gradient: radial)
+        let r = FillSet::parse(
+            r##"{"kind":"gradient","from":"#ff0000","to":"#0000ff","radial":true}"##,
+        )
+        .unwrap();
+        assert_eq!((r.shape, r.ramp), (Shape::Radial, None));
     }
 
     #[test]

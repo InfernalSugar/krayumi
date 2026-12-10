@@ -1963,30 +1963,68 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             }
             return;
         }
-        // Gradient: linear or radial; ending see-through or in a colour (the current app's)
+        // Gradient: its shape; ending see-through or in a colour (the current app's), or its
+        // own colours from the gradient editor; dithered
         if s.tool == Tool::Gradient {
+            use brush::gradient::Shape;
             f.heading("Gradient settings");
-            let mut k = tl.gradient_radial as usize;
-            if f.tabs(
-                "canvas/settings/gradient-kind",
-                &["Linear", "Radial"],
-                &mut k,
-            )
-            .changed
+            let at = Shape::ALL
+                .iter()
+                .position(|x| *x == tl.gradient_shape)
+                .unwrap_or(0);
+            for (row, (from, names)) in [(0, &["Linear", "Radial", "Reflected"][..]), (3, &["Diamond", "Angle"][..])]
+                .into_iter()
+                .enumerate()
             {
-                tl.gradient_radial = k == 1;
+                let mut k = at.wrapping_sub(from);
+                if f.tabs(&format!("canvas/settings/gradient-shape-{row}"), names, &mut k)
+                    .changed
+                {
+                    tl.gradient_shape = Shape::ALL[from + k];
+                }
             }
-            let mut end = tl.gradient_end.is_some() as usize;
-            if f.tabs(
-                "canvas/settings/gradient-end",
-                &["To see-through", "To a colour"],
-                &mut end,
+            if let Some(r) = tl.gradient_ramp {
+                let b = f.alloc(0.0, 24.0);
+                crate::shell::gradient_ui::swatch(f, b, &r);
+                if f.button(
+                    "canvas/settings/gradient-brush",
+                    "Use the brush colour instead",
+                    Kind::Secondary,
+                )
+                .clicked
+                {
+                    tl.gradient_ramp = None;
+                }
+            } else {
+                let mut end = tl.gradient_end.is_some() as usize;
+                if f.tabs(
+                    "canvas/settings/gradient-end",
+                    &["To see-through", "To a colour"],
+                    &mut end,
+                )
+                .changed
+                {
+                    // (the current app's end colour to start with)
+                    tl.gradient_end =
+                        (end == 1).then_some([0x3d as f32 / 255.0, 0x6b as f32 / 255.0, 1.0]);
+                }
+            }
+            if f.button(
+                "canvas/settings/gradient-edit",
+                crate::shell::gradient_ui::EDIT,
+                Kind::Secondary,
             )
-            .changed
+            .clicked
             {
-                // (the current app's end colour to start with)
-                tl.gradient_end =
-                    (end == 1).then_some([0x3d as f32 / 255.0, 0x6b as f32 / 255.0, 1.0]);
+                f.close();
+                crate::shell::gradient_ui::open_tool(s);
+                return;
+            }
+            let mut v = tl.gradient_dither;
+            if f.toggle("canvas/settings/gradient-dither", "Dither", &mut v)
+                .changed
+            {
+                tl.gradient_dither = v;
             }
             return;
         }

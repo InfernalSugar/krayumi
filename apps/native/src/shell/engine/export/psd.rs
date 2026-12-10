@@ -354,12 +354,19 @@ impl Doc {
                 }
             } else {
                 // (a text layer: its pixels, and its words as Photoshop's editable type)
-                let info = Some(&props.text)
+                let mut info: Vec<([u8; 4], Vec<u8>)> = Some(&props.text)
                     .filter(|t| !t.is_empty())
                     .and_then(|t| crate::shell::engine::files::text_for_psd(t))
                     .map(|t| (*b"TySh", krayumi_export::psd_text::write_tysh(&t)))
                     .into_iter()
                     .collect();
+                // (a gradient fill layer: Photoshop's own gradient fill, its pixels too)
+                if let Some(b) = serde_json::from_str::<serde_json::Value>(&props.fill)
+                    .ok()
+                    .and_then(|v| krayumi_export::psd_gradient::write_gdfl(&v))
+                {
+                    info.push((*b"GdFl", b));
+                }
                 PsdLayer {
                     name: props.name.clone(),
                     opacity: decimal(props.opacity),

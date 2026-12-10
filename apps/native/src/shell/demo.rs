@@ -37,6 +37,8 @@ use crate::state::{Action, State, Tool};
 /// One step of a demo.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
+    /// the Gradient tool's shape and its own stops (`#hex@at`…; none: the brush colour)
+    Gradient(brush::gradient::Shape, Option<Box<brush::gradient::Ramp>>),
     Tool(Tool),
     Workspace(crate::state::Workspace),
     Brush(String),
@@ -197,6 +199,30 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
                 shift: word == "shiftclick",
             },
             "act" => Step::Act(rest.to_string()),
+            "gradient" => {
+                let mut words = rest.split_whitespace();
+                let shape = words
+                    .next()
+                    .and_then(brush::gradient::Shape::from_id)
+                    .ok_or_else(|| at("gradient <shape> #hex@at…".into()))?;
+                let mut stops = Vec::new();
+                for w in words {
+                    let (h, a) = w
+                        .split_once('@')
+                        .ok_or_else(|| at(format!("gradient stop {w}?")))?;
+                    let c = crate::shell::engine::files::load::hex_colour(h)
+                        .ok_or_else(|| at(format!("colour {h}?")))?;
+                    stops.push(brush::gradient::ColourStop {
+                        at: a.parse().map_err(|_| at(format!("where {a}?")))?,
+                        colour: [c[0], c[1], c[2]],
+                        mid: 0.5,
+                    });
+                }
+                Step::Gradient(
+                    shape,
+                    (!stops.is_empty()).then(|| Box::new(brush::gradient::Ramp::new(&stops, &[]))),
+                )
+            }
             "undo" => Step::Undo,
             "frame" => Step::Frame(
                 rest.parse::<u32>()
@@ -274,6 +300,7 @@ fn length(s: &Step) -> u32 {
         // (setting up shows nothing: no wait, so the picture starts moving at once)
         Step::Say(_)
         | Step::Tool(_)
+        | Step::Gradient(..)
         | Step::Colour(_)
         | Step::Size(_)
         | Step::Brush(_)
@@ -499,6 +526,10 @@ impl Run {
     /// An instant step's effect (once, as it starts).
     fn step_once(&mut self, step: &Step) {
         match step {
+            Step::Gradient(shape, ramp) => {
+                self.s.tooling.gradient_shape = *shape;
+                self.s.tooling.gradient_ramp = ramp.as_deref().copied();
+            }
             Step::Tool(t) => self.s.tool = *t,
             Step::Workspace(w) => self.s.workspace = *w,
             Step::Brush(b) => self.s.brush_id = b.clone(),

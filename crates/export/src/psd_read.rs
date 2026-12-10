@@ -29,6 +29,9 @@ pub struct ReadLayer {
     /// an adjustment layer: its settings as the app's AdjustSpec (no pixels of its own:
     /// `rgba` is clear, `mask` its mask). Colour balance (`blnc`) so far
     pub adjust: Option<serde_json::Value>,
+    /// a fill layer: its fill as the app describes it (ppstudio FORMAT.md, "Fill
+    /// layers"). Photoshop's gradient fills (`GdFl`) so far
+    pub fill: Option<serde_json::Value>,
     /// a text layer kept editable (its words, runs and box); `rgba` still its pixels
     pub text: Option<crate::psd_text::ReadText>,
 }
@@ -298,6 +301,8 @@ struct Record {
     effects: Option<Vec<u8>>,
     /// a colour balance adjustment's block (`blnc`)
     balance: Option<Vec<u8>>,
+    /// a gradient fill layer's block (`GdFl`)
+    gradient: Option<Vec<u8>>,
     /// a text layer's type tool block (`TySh`)
     tysh: Option<Vec<u8>>,
 }
@@ -549,6 +554,7 @@ fn read_record(s: &mut In, big: bool) -> R<Record> {
     let mut keys = HashSet::new();
     let mut effects: Option<Vec<u8>> = None;
     let mut balance: Option<Vec<u8>> = None;
+    let mut gradient: Option<Vec<u8>> = None;
     let mut tysh: Option<Vec<u8>> = None;
     while s.p + 12 <= end {
         let bsig = s.str(4)?;
@@ -576,6 +582,8 @@ fn read_record(s: &mut In, big: bool) -> R<Record> {
             tysh = Some(s.bytes(len.min(end.saturating_sub(s.p)))?.to_vec());
         } else if key == "blnc" {
             balance = Some(s.bytes(len.min(end.saturating_sub(s.p)))?.to_vec());
+        } else if key == "GdFl" {
+            gradient = Some(s.bytes(len.min(end.saturating_sub(s.p)))?.to_vec());
         } else if key == "lmfx" || (key == "lfx2" && effects.is_none()) {
             effects = Some(s.bytes(len.min(end.saturating_sub(s.p)))?.to_vec());
         }
@@ -596,6 +604,7 @@ fn read_record(s: &mut In, big: bool) -> R<Record> {
         keys,
         effects,
         balance,
+        gradient,
         tysh,
     })
 }
@@ -927,13 +936,44 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
                         "keepLight": keep,
                     },
                 })),
+                fill: None,
+                text: None,
+            });
+            continue;
+        }
+        // a gradient fill layer: a fill layer of the app's own (drawn from its description)
+        if let Some(fill) = r
+            .gradient
+            .as_deref()
+            .and_then(crate::psd_gradient::read_gdfl)
+        {
+            let rev: String = r.blend.chars().rev().collect();
+            layers.push(ReadLayer {
+                name: if r.name.is_empty() {
+                    "Gradient Fill".into()
+                } else {
+                    r.name.clone()
+                },
+                rgba: vec![0; w * h * 4],
+                opacity: r.opacity,
+                blend: blend_of(&r.blend)
+                    .or_else(|| blend_of(&rev))
+                    .unwrap_or("normal")
+                    .into(),
+                visible: r.visible,
+                clip: r.clip,
+                mask: mask_of(r, w, h),
+                group: open.last().map_or(0, |&f| folders[f].group),
+                style: None,
+                adjust: None,
+                fill: Some(fill),
                 text: None,
             });
             continue;
         }
         if r.keys.iter().any(|k| ADJUSTMENTS.contains(&k.as_str())) {
             note(
-                "Adjustment and fill layers other than Colour Balance were left out (their effect isn't in the pixels).",
+                "Adjustment and fill layers other than Colour Balance and gradient fills were left out (their effect isn't in the pixels).",
             );
             continue;
         }
@@ -986,6 +1026,7 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             group: open.last().map_or(0, |&f| folders[f].group),
             style,
             adjust: None,
+            fill: None,
             text,
         });
     }
@@ -1048,6 +1089,7 @@ pub fn read_psd(bytes: &[u8]) -> R<ReadPsd> {
             group: 0,
             style: None,
             adjust: None,
+            fill: None,
             text: None,
         });
     }

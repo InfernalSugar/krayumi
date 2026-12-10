@@ -44,6 +44,65 @@ keywords = [
 ]
 
 [[feature]]
+id = "colour.gradient-editor"
+title = "Gradient editor"
+area = "colour"
+summary = "Make a gradient with as many colours as you like, each with its own place, opacity that changes along the way, and midpoints that move where two colours meet. Save it, start from a preset or your palette. The Gradient tool, gradient fill layers and the gradient map all use it."
+where = [
+  "tool:Gradient",
+  "window:Gradient",
+  "window:Fill layer",
+]
+demo = "gradient-editor"
+about = [
+  "A gradient is a bar of colour. Under the bar are its colour stops: each says which colour is at that place. Over the bar are its opacity stops: each says how see-through it is there, so a gradient can fade out and back in. Between two stops the colours blend; the small diamond between the picked stop and the next is the midpoint, where the two are half and half. Drag it to make one colour reach further.",
+  "The same editor appears in three places: the Gradient tool's window (Edit gradient… in its settings), the Fill layer window when its kind is Gradient, and the Adjust panel's Gradient map, which turns the picture's dark-to-light into the gradient's colours.",
+  "Shapes: Linear runs straight across; Radial goes round from the middle; Reflected is linear mirrored back from the start; Diamond spreads out in a diamond; Angle sweeps round like the hand of a clock. Dither adds an invisible speckle so soft gradients don't show steps (banding).",
+  "Presets: the built-in ones, the gradient maps' (in the gradient map), and your own: Save keeps the gradient you made (right-click a saved one to forget it). Palette makes a gradient through your palette's colours, evenly spaced.",
+]
+how = [
+  "Open it: the Gradient tool's settings › Edit gradient…, a fill layer's Gradient kind, or Adjust (Ctrl+U) › Gradient map.",
+  "Click under the bar to add a colour stop there; click over it to add an opacity stop.",
+  "Drag a stop along the bar to move it; drag it well away from the bar and let go to take it away.",
+  "Click a stop: Use the brush colour gives it the colour you paint with; the sliders set its opacity, where it is and its midpoint to the next stop.",
+  "Pick a shape and turn Dither on or off (the tool's and fill layer's).",
+  "Press Save to keep it with your presets, or Reverse to turn it round.",
+]
+uses = [
+  "Skies with three or four colours, sunsets, a light that fades out and back.",
+  "Metal and glass: sharp, close stops.",
+  "Colour grading with a gradient map: shadows one colour, highlights another, the middle a third.",
+]
+notes = [
+  "A gradient holds up to 16 colour stops and 16 opacity stops.",
+  "The gradient map uses the colours only; its opacity comes from the layer.",
+  "Gradient fill layers go to Photoshop files and back as Photoshop's own gradient fills, every stop kept.",
+]
+tips = [
+  "Hold Shift while dragging the Gradient tool to keep its direction to 45° steps.",
+  "Set a stop to Use the brush colour after picking a colour from the picture with the eyedropper.",
+]
+practice = "Open the gradient editor from the Gradient tool's settings, add a third colour, and lay a diamond gradient."
+related = [
+  "tool.gradient",
+  "layers.fill",
+  "colour.adjustments",
+]
+keywords = [
+  "gradient",
+  "stops",
+  "multi-colour",
+  "midpoint",
+  "dither",
+  "banding",
+  "presets",
+  "reflected",
+  "diamond",
+  "angle",
+  "conic",
+]
+
+[[feature]]
 id = "colour.adjustments"
 title = "Adjustments"
 area = "colour"

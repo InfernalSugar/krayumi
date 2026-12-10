@@ -280,10 +280,13 @@ pub struct ToolsUi {
     pub clone_aligned: bool,
     pub clone_all_layers: bool,
     pub clone_heal: bool,
-    /// Gradient: radial (else linear), and its end in the colour (`gradient_end`, sRGB) or
-    /// see-through (None), as the current app's
-    pub gradient_radial: bool,
+    /// Gradient: its shape; its end in the colour (`gradient_end`, sRGB) or see-through
+    /// (None), as the current app's, unless it has its own colours (`gradient_ramp`, made
+    /// in its window: `gradient_ui`); dithered or not
+    pub gradient_shape: brush::gradient::Shape,
     pub gradient_end: Option<[f32; 3]>,
+    pub gradient_ramp: Option<brush::gradient::Ramp>,
+    pub gradient_dither: bool,
     /// the Pen's path being made, and whether its stroke tapers at the ends
     pub pen: pen::PenPath,
     pub pen_taper: bool,
@@ -463,8 +466,10 @@ impl Default for ToolsUi {
             clone_aligned: true,
             clone_all_layers: false,
             clone_heal: false,
-            gradient_radial: false,
+            gradient_shape: brush::gradient::Shape::Linear,
             gradient_end: None,
+            gradient_ramp: None,
+            gradient_dither: true,
             pen: pen::PenPath::default(),
             pen_taper: true,
             measure: None,
@@ -754,7 +759,7 @@ pub fn stroke_opacity(s: &State) -> f32 {
     opacity(s)
 }
 
-pub(super) fn opacity(s: &State) -> f32 {
+pub(crate) fn opacity(s: &State) -> f32 {
     (s.panel.opacity / 100.0).clamp(super::brushes::OPACITY_MIN, 1.0)
 }
 
@@ -1126,23 +1131,12 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                 }
                 let moved = moved || (to.0 - from.0).hypot(to.1 - from.1) >= 1.0;
                 if moved {
-                    let c0 = s.colour;
-                    let (c1, a1) = match s.tooling.gradient_end {
-                        Some(c) => (c, opacity(s)),
-                        None => ([c0[0], c0[1], c0[2]], 0.0),
-                    };
                     e.painter.gradient_preview(brush::adjust::Gradient {
-                        kind: if s.tooling.gradient_radial {
-                            brush::adjust::GradientKind::Radial
-                        } else {
-                            brush::adjust::GradientKind::Linear
-                        },
+                        shape: s.tooling.gradient_shape,
                         from,
                         to,
-                        c0: [c0[0], c0[1], c0[2]],
-                        a0: opacity(s),
-                        c1,
-                        a1,
+                        ramp: super::gradients::tool_ramp(s),
+                        dither: s.tooling.gradient_dither,
                     });
                 }
                 e.tools.drag = Drag::Gradient { from, moved };
