@@ -80,6 +80,7 @@ pub mod redraw_ui;
 pub mod refine_ui;
 pub mod refs;
 pub mod replay_ui;
+pub mod retime_ui;
 pub mod ring;
 pub mod scan_ui;
 pub mod scenes_ui;
@@ -319,6 +320,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     library_ui::build(f, r.canvas, s);
     bones_ui::build(f, r.canvas, s);
     line_weight_ui::build(f, r.canvas, s);
+    retime_ui::build(f, r.canvas, s);
     panels_ui::build(f, r.canvas, s);
     scan_ui::build(f, r.canvas, s);
     replay_ui::build(f, win, r.canvas, s);
@@ -397,9 +399,9 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "update" | "pdf" | "floating" | "adjust" | "adjust-balance" | "palettes"
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
-        | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "greyscale"
-        | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend"
-        | "parents" => {
+        | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
+        | "greyscale" | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse"
+        | "breakdown" | "bend" | "parents" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -633,6 +635,20 @@ pub fn screen_state(name: &str) -> Option<State> {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(1);
+        }
+        // the Re-time card on frames 1–12 of the first layer, to 16 (S23-T13)
+        "retime" => {
+            s.workspace = crate::state::Workspace::Animate;
+            s.active_layer = 0;
+            s.strips.range = Some((
+                0,
+                crate::shell::engine::frames::FrameRange { from: 0, to: 11 },
+            ));
+            crate::shell::engine::frames::retime::open(&mut s);
+            if let Some(r) = &mut s.retime {
+                r.len = "16".into();
+                r.keep_keys = true;
+            }
         }
         // the Bones card's Springs tab: a head and a springy ponytail (S23-T03)
         "springs" => {

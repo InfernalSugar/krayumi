@@ -1357,6 +1357,11 @@ impl Engine {
             return true;
         }
         if let Action::Other(n) = a
+            && (n == frames::retime::OPEN || n.starts_with(frames::retime::PREFIX))
+        {
+            return frames::retime::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
             && (n == line_weight::OPEN || n.starts_with("Line weight: "))
         {
             return line_weight::apply(self, s, n);

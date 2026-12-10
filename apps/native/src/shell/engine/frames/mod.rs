@@ -20,6 +20,7 @@ pub mod gpu;
 mod held;
 pub mod history;
 pub mod onion;
+pub mod retime;
 pub mod sheet;
 pub mod store;
 mod thumbs;

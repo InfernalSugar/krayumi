@@ -708,4 +708,34 @@ mod tests {
         assert!(undo(&mut e, &mut s));
         assert_eq!(holds(&s, 0)[0], 9);
     }
+
+    #[test]
+    fn a_range_re_timed_is_one_step_with_its_motion_keys() {
+        let (mut e, mut s) = plain();
+        let layer = s.sheet.tracks[0].layer;
+        let before = s.sheet.tracks[0].cels.clone();
+        let end0: u32 = before.iter().map(|c| c.hold).sum();
+        s.motion.insert(
+            layer,
+            vec![
+                ppstudio::MotionKey::plain(0, 1.0, (0.0, 0.0), 1.0, 0.0, "linear"),
+                ppstudio::MotionKey::plain(6, 1.0, (40.0, 0.0), 1.0, 0.0, "linear"),
+                ppstudio::MotionKey::plain(end0 - 1, 1.0, (80.0, 0.0), 1.0, 0.0, "linear"),
+            ],
+        );
+        e.tick(&mut s, Instant::now());
+        let motion0 = s.motion.clone();
+        s.active_layer = 0;
+        // frames 1–12 to 16
+        op(&mut e, &mut s, "Re-time: 0 11 16 layer even");
+        let after = s.sheet.tracks[0].cels.clone();
+        assert_eq!(after.iter().map(|c| c.hold).sum::<u32>(), end0 + 4);
+        let ks: Vec<u32> = s.motion[&layer].iter().map(|k| k.frame).collect();
+        assert_eq!(ks, vec![0, 8, end0 + 3], "scaled inside, moved along after");
+        assert!(undo(&mut e, &mut s));
+        assert_eq!(s.sheet.tracks[0].cels, before, "one step");
+        assert_eq!(s.motion, motion0);
+        assert!(redo(&mut e, &mut s));
+        assert_eq!(s.sheet.tracks[0].cels, after);
+    }
 }

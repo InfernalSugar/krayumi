@@ -359,6 +359,9 @@ pub struct StripsState {
     pub play_mode: usize,
     /// the ruler's in (true) or out handle being dragged
     range_drag: Option<bool>,
+    /// the picked frames' end being dragged (S23-T13): where the pointer went down, the
+    /// range's length then
+    retime_drag: Option<(f32, u32)>,
     /// the last frame the review player's scrub asked for (so a drag asks once per frame)
     scrub_last: Option<u32>,
     /// whether a dropdown's menu was open when its button was pressed (that press closes it)
@@ -411,6 +414,7 @@ impl Default for StripsState {
             show: 0,
             play_range: 0,
             range_drag: None,
+            retime_drag: None,
             play_mode: 1,
             scrub_last: None,
             pressed_open: false,
@@ -1781,6 +1785,68 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
                 open_above(f, "strips/frame", &items, p.x, p.y, strip);
             }
         }
+        // the picked frames' end: a tab to drag, the frames re-timed to where it's let go
+        // (S23-T13; the cel menu's Re-time… for every layer or keys kept)
+        if let Some((rl, r)) = s.strips.range
+            && rl == li
+            && layer.kind == 'C'
+        {
+            use crate::shell::engine::frames::retime;
+            let r = r.clean();
+            let len = r.len();
+            let now = s.strips.retime_drag.map_or(len, |(x0, l0)| {
+                (l0 as i64 + ((f.pointer().x - x0) / cw).round() as i64)
+                    .clamp(1, retime::MOST as i64) as u32
+            });
+            let ex = left + (r.from + now) as f32 * cw;
+            let tab = Rect::new(ex - 8.0, ny - 24.0, 16.0, 11.0);
+            let res = act(f, id("strips/range-end"), tab);
+            if res.held && f.pointer().pressed && s.strips.retime_drag.is_none() {
+                s.strips.retime_drag = Some((f.pointer().x, len));
+            }
+            let dragging = s.strips.retime_drag.is_some();
+            if dragging && now != len {
+                let rx = left + r.from as f32 * cw;
+                put(
+                    f,
+                    Quad::rect(rx, ny - 13.0, now as f32 * cw, 26.0, [0.0; 4])
+                        .radius(6.0)
+                        .border(2.0, SUN)
+                        .clip(clip),
+                );
+                let l = text(f, &format!("{len} → {now}"), 11.0, 700, SUN);
+                text_at(f, &l, (ex + 6.0).min(g.right() - l.width - 4.0), ny - 18.0);
+            }
+            put(
+                f,
+                Quad::rect(ex - 1.0, ny - 14.0, 2.0, 28.0, alpha(CORAL, 0.95)).clip(clip),
+            );
+            put(
+                f,
+                Quad::rect(tab.x, tab.y, tab.w, tab.h, CORAL)
+                    .radius(3.0)
+                    .border(
+                        1.0,
+                        alpha(ON_DARK, if res.hovered || dragging { 0.9 } else { 0.4 }),
+                    )
+                    .clip(clip),
+            );
+            if res.hovered || dragging {
+                f.want_resize_cursor();
+            }
+            if dragging && !f.pointer().down {
+                s.strips.retime_drag = None;
+                if now != len {
+                    s.active_layer = li;
+                    s.actions.push(Action::Other(format!(
+                        "{}{} {} {now} layer even",
+                        retime::PREFIX,
+                        r.from,
+                        r.to
+                    )));
+                }
+            }
+        }
         // cels being moved (one, or a picked block): where they'll land (a slot outlined, a
         // bar at its start) and lifted copies under the pointer, so the drag shows as it goes
         if let Some(d) = s.strips.cel_drag
@@ -2324,6 +2390,7 @@ fn frame_menu(s: &State, layer: usize, drawing: usize) -> Vec<M> {
         item(ops::CYCLE[2], ""),
         item(ops::CYCLE_BACK, ""),
         item(ops::BOIL, ""),
+        item(crate::shell::engine::frames::retime::OPEN, ""),
         M::Sep,
         item(crate::shell::engine::library::OPEN, ""),
     ]
