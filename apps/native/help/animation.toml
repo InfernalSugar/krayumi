@@ -833,6 +833,7 @@ related = [
   "anim.library",
   "anim.springs",
   "anim.pose-sliders",
+  "anim.reuse",
 ]
 keywords = [
   "bones",
@@ -976,4 +977,72 @@ keywords = [
   "blend",
   "pose library",
   "facial",
+]
+
+[[feature]]
+id = "anim.reuse"
+title = "Reuse an animation on another character"
+area = "animation"
+summary = "Save a rig's animation, a walk or a run, in the drawing library, and put it on any other character with the same bones. It's made to that character's size, and its feet stay on its own floor."
+where = [
+  "window:Bones",
+  "timeline:Bones…",
+  "window:Drawing library",
+]
+demo = "reuse"
+about = [
+  "A walk or a run made once should work for every character. Save the keys as an animation in the Bones card's Pose tab: every frame from the first key to the last goes into the drawing library, with the bones it was made on.",
+  "Open Bones on another character and, in Pose, pick the saved animation and click Put it on from frame. Each bone follows the saved bone of the same name, so name the bones in the Draw tab: thigh L, shin L and so on. Unnamed bones follow the bone in the same place. Each bone shows which one it follows. Click it to pick another, or nothing.",
+  "The other character can be bigger or smaller, and its legs can be drawn apart or bent. Each bone turns as much as the saved one did, from its own rest pose. The whole-body moves (a hip bobbing, the body travelling) are made to its size. With Keep the feet on the floor on, the character is lifted or lowered on each frame so its lowest point touches the floor as the saved animation's did. The floor is where its lowest point is at rest.",
+  "Once, ×2, ×3 or ×4 puts the animation on again right after itself, carrying on from where it ended, so a walk cycle walks on. It's written as keys on every frame (on ones, twos or threes), replacing the keys that were there. Then Make the frames draws it, and any key can be tweaked by posing it.",
+  "In Pose, drag the first bone's start to move the whole character on a frame. That's how a walk's hip bob and travel are keyed.",
+]
+how = [
+  "On the first character, name the bones in Bones › Draw (pelvis, thigh L, shin L, thigh R, shin R).",
+  "Key the walk in Pose: turn the legs, and drag the first bone's start to bob and move the body. Then click Save the keys as an animation.",
+  "Open Bones on the second character, draw its bones and give them the same names.",
+  "In Pose, pick the saved animation, check which bone follows which, choose how many times, and click Put it on from frame.",
+  "Click Make the frames.",
+]
+uses = [
+  "One walk, run or jump for a whole cast of characters.",
+  "A gesture (a wave, a shrug) reused on background characters.",
+  "A cycle made on a rough stand-in, then put on the finished character.",
+]
+notes = [
+  "Saved animations are kept with the project, listed in the drawing library, and can be deleted there.",
+  "Bones that follow nothing stay as they are at rest.",
+  "The floor is found from the bones, not the paint: put the leg bones' ends at the soles.",
+]
+tips = [
+  "Name the bones before you animate, the same way on every character.",
+  "Make the cycle's first and last frames the same pose: then ×2 and on loop smoothly.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a layer's name",
+  "Bones…",
+  "Pose",
+  "Save the keys as an animation",
+]
+practice = "Save a rig's keys as an animation in the Bones card's Pose tab."
+related = [
+  "anim.bones",
+  "anim.library",
+  "anim.pose-sliders",
+]
+keywords = [
+  "retarget",
+  "reuse",
+  "walk cycle",
+  "run cycle",
+  "cycle",
+  "skeleton controller",
+  "copy animation",
+  "bone names",
+  "walk",
+  "feet",
+  "floor",
+  "root",
 ]

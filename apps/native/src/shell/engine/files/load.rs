@@ -476,6 +476,7 @@ pub fn open_bytes(
         })
         .collect();
     // the bones' rigs, by the painter's ids
+    s.cycles = m.timeline.cycles.clone();
     s.rigs = m
         .timeline
         .rigs
@@ -532,6 +533,19 @@ pub fn open_bytes(
                         })
                         .collect(),
                     sliders: r.sliders.clone(),
+                    names: r.bones.iter().map(|b| b.name.clone()).collect(),
+                    root: {
+                        let mut v: Vec<crate::shell::engine::bones::RootKey> = r
+                            .root
+                            .iter()
+                            .map(|k| crate::shell::engine::bones::RootKey {
+                                frame: k[0] as u32,
+                                at: (k[1], k[2]),
+                            })
+                            .collect();
+                        v.sort_by_key(|k| k.frame);
+                        v
+                    },
                 },
             ))
         })

@@ -388,7 +388,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "greyscale"
-        | "project-greyscale" | "pose-sliders" => {
+        | "project-greyscale" | "pose-sliders" | "reuse" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -748,6 +748,79 @@ pub fn screen_state(name: &str) -> Option<State> {
                     ..BonesUi::default()
                 };
                 s.frame = 16;
+            }
+        }
+        // the Bones card's Pose tab: an animation saved, put on another character (S23-T05)
+        "reuse" => {
+            use crate::shell::engine::bones::{self, Bone, BonesUi, Rig};
+            s.workspace = crate::state::Workspace::Animate;
+            if let Some(t) = s.sheet.tracks.iter().find(|t| t.kind == 'C') {
+                let layer = t.layer;
+                let (w, h) = (s.view.doc_w as f32, s.view.doc_h as f32);
+                let p = |x: f32, y: f32| (w * x, h * y);
+                let bone = |a: (f32, f32), b: (f32, f32), parent: Option<usize>| Bone {
+                    head: a,
+                    tail: b,
+                    parent,
+                };
+                let names: Vec<String> = ["pelvis", "thigh L", "shin L", "thigh R", "shin R"]
+                    .map(String::from)
+                    .to_vec();
+                let mut rig = Rig {
+                    bones: vec![
+                        bone(p(0.45, 0.35), p(0.45, 0.55), None),
+                        bone(p(0.45, 0.55), p(0.42, 0.72), Some(0)),
+                        bone(p(0.42, 0.72), p(0.42, 0.9), Some(1)),
+                        bone(p(0.45, 0.55), p(0.48, 0.72), Some(0)),
+                        bone(p(0.48, 0.72), p(0.48, 0.9), Some(3)),
+                    ],
+                    names: names.clone(),
+                    rest: t.drawing_at(0).max(1),
+                    step: 2,
+                    ..Rig::default()
+                };
+                let walk = ppstudio::RigCycle {
+                    name: "Walk".into(),
+                    bones: rig
+                        .bones
+                        .iter()
+                        .zip(&names)
+                        .map(|(b, n)| ppstudio::RigBone {
+                            head: [b.head.0 * 1.4, b.head.1 * 1.4],
+                            tail: [b.tail.0 * 1.4, b.tail.1 * 1.4],
+                            parent: b.parent.map(|p| p as u32),
+                            spring: None,
+                            name: n.clone(),
+                        })
+                        .collect(),
+                    frames: (0..=16)
+                        .map(|f| {
+                            let a = (f as f32 / 16.0 * std::f32::consts::TAU).sin();
+                            ppstudio::CycleFrame {
+                                turns: vec![
+                                    0.0,
+                                    0.4 * a,
+                                    0.4 * (-a).max(0.0),
+                                    -0.4 * a,
+                                    0.4 * a.max(0.0),
+                                ],
+                                shift: [f as f32 * 4.0, 0.0],
+                            }
+                        })
+                        .collect(),
+                };
+                let map = bones::auto_map(&walk, &rig);
+                bones::use_cycle(&mut rig, &walk, 0, 2, &map, true);
+                s.cycles = vec![walk];
+                s.rigs.insert(layer, rig);
+                s.bones_ui = BonesUi {
+                    open: true,
+                    layer,
+                    mode: 1,
+                    cycle_times: 2,
+                    ..BonesUi::default()
+                };
+                s.frame = 6;
             }
         }
         "coach" => {

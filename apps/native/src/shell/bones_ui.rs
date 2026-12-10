@@ -5,7 +5,8 @@
 //! Make the frames, Close. S23-T03: Springs, a bone picked made springy (stiffness,
 //! damping, gravity: it lags, swings and settles on its own), and Bake into keys.
 //! S23-T04: Sliders, poses saved along a slider or on a 2D pad, blended and added on top
-//! of the keys; the slider's value keyed on frames.
+//! of the keys; the slider's value keyed on frames. S23-T05: bones named (Draw), and in
+//! Pose an animation saved to the drawing library and put on another rig.
 
 use krayumi_gpu::Quad;
 use krayumi_ui::a11y::Role;
@@ -13,9 +14,9 @@ use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::bones::{
-    self, ADD, BAKE, BoneDrag as Drag, CLOSE, KEY, MAKE, PAINT, PIN, SLIDER_KEY, SLIDER_NAME,
-    SLIDER_NEW, SLIDER_POSE, SLIDER_REMOVE, SLIDER_UNKEY, SLIDER_UNPOSE, SPRING, STEP, UNDO_BONE,
-    UNKEY, UNPAINT,
+    self, ADD, BAKE, BoneDrag as Drag, CLOSE, CYCLE_DELETE, CYCLE_NAME, CYCLE_SAVE, CYCLE_USE, KEY,
+    MAKE, NAME, PAINT, PIN, ROOT, SLIDER_KEY, SLIDER_NAME, SLIDER_NEW, SLIDER_POSE, SLIDER_REMOVE,
+    SLIDER_UNKEY, SLIDER_UNPOSE, SPRING, STEP, UNDO_BONE, UNKEY, UNPAINT,
 };
 use crate::shell::kit;
 use crate::state::{Action, State};
@@ -52,8 +53,17 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let mut turns: Vec<f32> = bones::shown_turns(s);
     let mut drag_now = dragging;
     let mut slider_pose: Option<Vec<f32>> = None;
+    // the root's move shown: being dragged, else the keys'
+    let live_shift = match dragging {
+        Some(Drag::Move(from, grab)) => {
+            let p = f.pointer();
+            let d = s.view.to_doc(canvas, p.x, p.y);
+            (from.0 + d.0 - grab.0, from.1 + d.1 - grab.1)
+        }
+        _ => rig.shift_on(s.frame),
+    };
     let placed = if posing || springing || slidering {
-        bones::pose(&rig.bones, &turns)
+        bones::pose_at(&rig.bones, &turns, live_shift)
     } else {
         bones::pose(&rig.bones, &vec![0.0; n])
     };
@@ -177,7 +187,8 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 None
             } else if posing || slider_posing {
                 // the nearest posed tail, within reach on screen
-                rig.bones
+                let tail = rig
+                    .bones
                     .iter()
                     .enumerate()
                     .map(|(i, b)| {
@@ -186,7 +197,17 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                     })
                     .filter(|(_, d)| *d < 24.0)
                     .min_by(|a, b| a.1.total_cmp(&b.1))
-                    .map(|(i, _)| Drag::Turn(i))
+                    .map(|(i, _)| Drag::Turn(i));
+                // (posing: a root bone's start moves the whole rig, S23-T05)
+                let root = rig.bones.iter().enumerate().any(|(i, b)| {
+                    let q = screen(placed[i].head);
+                    b.parent.is_none() && (q.0 - p.x).hypot(q.1 - p.y) < 14.0
+                });
+                if posing && root {
+                    Some(Drag::Move(rig.shift_on(s.frame), doc))
+                } else {
+                    tail
+                }
             } else {
                 Some(Drag::Draw(doc))
             };
@@ -222,6 +243,13 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                     let v: Vec<String> = turns.iter().map(|x| format!("{x:.5}")).collect();
                     acts.push(format!("{KEY}{}", v.join(" ")));
                 }
+                Some(Drag::Move(from, grab)) => {
+                    acts.push(format!(
+                        "{ROOT}{:.2} {:.2}",
+                        from.0 + doc.0 - grab.0,
+                        from.1 + doc.1 - grab.1
+                    ));
+                }
                 Some(Drag::Paint) => {
                     let v: Vec<String> = dabs
                         .iter()
@@ -247,7 +275,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             f.tabs("bones/mode", &["Draw", "Pose", "Weights", "Springs", "Sliders"], &mut mode);
             let help = match mode {
                 0 => "Drag on the drawing to draw a bone. Start on a bone's end to join it (it turns with that bone).",
-                1 => "Go to a frame and drag a bone's end to pose it: a key is set there. Pose at least two frames. The orange ghost shows the drawing bent.",
+                1 => "Go to a frame and drag a bone's end to pose it: a key is set there. Drag the first bone's start to move the whole character. Pose at least two frames.",
                 2 => "Click a bone to pick it, then paint over the parts that should follow it. Painted areas follow their bone; the rest stays automatic.",
                 3 => "Click a bone (a ponytail, a tail) and make it springy: it lags behind the bones it hangs from, swings and settles, with no keys of its own.",
                 _ => "Save poses on a slider (a smile) or a pad (a head turn). Moving it blends them on top of the keys, which stay as they are. Let go to key it on this frame.",
@@ -267,6 +295,18 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                         kit::text(f, &format!("{n} bone{}", if n == 1 { "" } else { "s" }), 13.0, t.ink, 700);
                         if n > 0 && f.button("bones/undo", "Remove the last bone", Kind::Ghost).clicked {
                             acts.push(UNDO_BONE.into());
+                        }
+                        // names: an animation goes to the bone of the same name (S23-T05)
+                        if mode == 0 && n > 0 {
+                            kit::text(f, "Names (an animation reused goes to the bone of the same name)", 12.0, kit::subtle(), 500);
+                            for i in 0..n {
+                                let mut nm = rig.names.get(i).cloned().unwrap_or_default();
+                                let before = nm.clone();
+                                f.text_field(&format!("bones/name/{i}"), &mut nm, &format!("Bone {}", i + 1), W - 48.0);
+                                if nm != before {
+                                    acts.push(format!("{NAME}{i} {nm}"));
+                                }
+                            }
                         }
                     }
                     if mode == 2 && n > 0 {
@@ -334,10 +374,13 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                         t.ink,
                         600,
                     );
-                    if rig.keys.iter().any(|k| k.frame == s.frame)
+                    if (rig.keys.iter().any(|k| k.frame == s.frame) || rig.root.iter().any(|k| k.frame == s.frame))
                         && f.button("bones/unkey", "Remove this frame's key", Kind::Ghost).clicked
                     {
                         acts.push(UNKEY.into());
+                    }
+                    if mode == 1 {
+                        reuse_part(f, s, &rig, &mut acts);
                     }
                     let mut step = (rig.step.clamp(1, 3) - 1) as usize;
                     if f.tabs("bones/step", &["On ones", "On twos", "On threes"], &mut step).changed {
@@ -638,5 +681,120 @@ fn sliders_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<S
     .clicked
     {
         acts.push(format!("{SLIDER_REMOVE}{picked}"));
+    }
+}
+
+/// The Pose tab's Reuse part (S23-T05): the keys saved as an animation in the drawing
+/// library; a saved animation put on this rig from the frame shown, its bones matched
+/// by name (or picked), so many times over, the feet kept on the floor.
+fn reuse_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<String>) {
+    let t = f.theme();
+    let n = rig.bones.len();
+    if n == 0 {
+        return;
+    }
+    kit::text(f, "Reuse on another character", 13.0, t.ink, 700);
+    let ready = rig.drive().span().is_some_and(|(a, b)| b > a);
+    if ready
+        && f.button(
+            "bones/cycle/save",
+            "Save the keys as an animation",
+            Kind::Ghost,
+        )
+        .clicked
+    {
+        acts.push(CYCLE_SAVE.trim_end().to_string());
+    }
+    if s.cycles.is_empty() {
+        kit::text(
+            f,
+            "Saved animations go in the drawing library, to put on any rig with the same bones (name them in Draw).",
+            12.0,
+            kit::subtle(),
+            500,
+        );
+        return;
+    }
+    let ci = s.bones_ui.cycle.min(s.cycles.len() - 1);
+    let c = s.cycles[ci].clone();
+    let more = if s.cycles.len() > 1 { " ›" } else { "" };
+    if f.button(
+        "bones/cycle/pick",
+        &format!("{} · {} frames{more}", c.name, c.frames.len()),
+        Kind::Secondary,
+    )
+    .clicked
+        && s.cycles.len() > 1
+    {
+        s.bones_ui.cycle = (ci + 1) % s.cycles.len();
+        s.bones_ui.cycle_map = None;
+    }
+    let mut name = c.name.clone();
+    if f.text_field("bones/cycle/name", &mut name, "Name", W - 48.0)
+        .changed
+        && name != c.name
+    {
+        acts.push(format!("{CYCLE_NAME}{ci} {name}"));
+    }
+    // which bone follows which: by name, or as picked (a click: the next)
+    let mut map = match &s.bones_ui.cycle_map {
+        Some(m) if m.len() == n => m.clone(),
+        _ => bones::auto_map(&c, rig),
+    };
+    let src_name = |j: usize| match c.bones.get(j).map(|b| b.name.trim()) {
+        Some(nm) if !nm.is_empty() => nm.to_string(),
+        _ => format!("bone {}", j + 1),
+    };
+    let mut changed = false;
+    for (i, m) in map.iter_mut().enumerate() {
+        let from = m.map_or("nothing".to_string(), src_name);
+        let label = format!("{} ← {from} ›", rig.bone_name(i));
+        if f.button(&format!("bones/cycle/map/{i}"), &label, Kind::Ghost)
+            .clicked
+        {
+            *m = match *m {
+                None if !c.bones.is_empty() => Some(0),
+                Some(j) if j + 1 < c.bones.len() => Some(j + 1),
+                _ => None,
+            };
+            changed = true;
+        }
+    }
+    if changed {
+        s.bones_ui.cycle_map = Some(map.clone());
+    }
+    let mut times = (s.bones_ui.cycle_times.clamp(1, 4) - 1) as usize;
+    if f.tabs("bones/cycle/times", &["Once", "×2", "×3", "×4"], &mut times)
+        .changed
+    {
+        s.bones_ui.cycle_times = times as u32 + 1;
+    }
+    let mut feet = !s.bones_ui.cycle_feet_off;
+    if f.toggle("bones/cycle/feet", "Keep the feet on the floor", &mut feet)
+        .changed
+    {
+        s.bones_ui.cycle_feet_off = !feet;
+    }
+    let label = format!("Put it on from frame {}", s.frame + 1);
+    if f.button("bones/cycle/use", &label, Kind::Secondary).clicked {
+        let m: Vec<String> = map
+            .iter()
+            .map(|m| m.map_or("-1".to_string(), |j| j.to_string()))
+            .collect();
+        acts.push(format!(
+            "{CYCLE_USE}{ci} {} {} map {}",
+            times + 1,
+            u8::from(feet),
+            m.join(" ")
+        ));
+    }
+    if f.button(
+        "bones/cycle/delete",
+        &format!("Delete {}", c.name),
+        Kind::Ghost,
+    )
+    .clicked
+    {
+        acts.push(format!("{CYCLE_DELETE}{ci}"));
     }
 }

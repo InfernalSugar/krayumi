@@ -997,6 +997,13 @@ fn practice_timing() -> Vec<Step> {
             "Right-click a layer's name on the timeline › Bones…, draw the bones, then Sliders › + Slider › Make poses for it › pose the bones › Save the pose here.",
         ),
         task(
+            "Reuse an animation",
+            "Save a rig's keys as an animation in the Bones card's Pose tab.",
+            Wait::Did(&["act:Bones: cycle save*"]),
+            "anim.reuse",
+            "Right-click a layer's name on the timeline › Bones…, key a pose on two frames, then Pose › Save the keys as an animation.",
+        ),
+        task(
             "Animation coach",
             "Run the animation coach on a layer you animated.",
             Wait::Did(&["act:Animation coach…"]),
