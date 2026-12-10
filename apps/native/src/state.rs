@@ -498,6 +498,8 @@ pub struct State {
     pub redraw: Option<crate::shell::engine::redraw::RedrawUi>,
     /// Line weight: the window, while it's open
     pub line_weight: Option<crate::shell::engine::line_weight::WeightUi>,
+    /// the paper animation window (S23-T12)
+    pub paper: crate::shell::engine::paper::PaperUi,
     /// the Storyboard window (S23-T10)
     pub storyboard: crate::shell::engine::board::BoardUi,
     /// the Batch export window (S23-T11)
@@ -914,6 +916,7 @@ impl State {
             pdf: None,
             redraw: None,
             line_weight: None,
+            paper: Default::default(),
             storyboard: Default::default(),
             batch: Default::default(),
             retime: None,

@@ -1366,3 +1366,69 @@ keywords = [
   "import timing",
   "export timing",
 ]
+
+[[feature]]
+id = "anim.paper"
+title = "Paper animation: scans lined up by their pegs and cleaned"
+area = "animation"
+summary = "Bring in a folder of scans or phone photos of drawings on pegged paper: each one is lined up by its peg holes and cleaned of the paper, dirt and coloured pencil, so the frames play without wobble on a clean background."
+where = [
+  "window:Paper animation",
+]
+demo = "paper-animation"
+about = [
+  "Animating on paper and scanning (or photographing) each drawing leaves every frame a little crooked, so the animation wobbles, and the paper's colour, its grain and any dirt come along. Right-click the Cut tray › Import paper animation… fixes both.",
+  "Choose a folder: its pictures, in name order (scan_01, scan_02…), are the drawings. Line up by the peg holes finds each picture's peg holes (the round hole and slots, or any row of round or slotted marks) along its top or bottom edge, and turns, sizes and moves every picture so its pegs sit where the first one's do: the drawings stay put on the paper, as on a lightbox. A picture whose pegs it can't find is left as it is, and the note after importing says how many.",
+  "Then the clean-up: the paper's colour goes, and what's darker than it becomes ink, as strong as it was dark. The first slider sets how faint is still paper (smudges, grain, a line seen through from the back); the second takes away dirt smaller than that size; Drop out takes away blue or red pencil (construction lines). The table round a photo goes too. The preview shows the first two pictures cleaned, one in red and one in blue over each other: lined up, they make one dark line.",
+  "Import as frames puts them on a new layer on top, one drawing each, on ones, twos or threes, from the playhead. It's one undo step.",
+]
+how = [
+  "Right-click the Cut tray on the timeline › Import paper animation….",
+  "Click Choose a folder of scans… and pick the folder.",
+  "Leave Line up by the peg holes on; set On twos (or ones, threes).",
+  "Move the sliders until the preview's paper and dirt are gone but the lines are whole; pick Drop out: Blue pencil if you sketched in blue.",
+  "Click Import as frames, then play.",
+]
+uses = [
+  "Traditional animation drawn on punched paper and scanned.",
+  "Phone photos of a flipbook or pencil test, taken crooked.",
+  "Cleaning up roughs drawn over blue construction lines.",
+]
+notes = [
+  "The pegs have to show in every picture, in the same margin (top or bottom), and be darker than the paper (scan with the lid open, or the paper on something dark).",
+  "Each picture is scaled to fit the canvas as the first one is; a canvas the paper's shape shows it biggest.",
+  "Pegs are looked for along the paper's top and bottom (the paper can be smaller than the photo), in a row tilted up to about 20°.",
+  "A picture that won't read is skipped; the note after importing says how many.",
+  "On a photo, ink as dark as the table and drawn right up to the paper's edge is taken for the table; scans, and lines lighter than the table, keep it.",
+]
+tips = [
+  "Photograph against a dark surface: the holes show dark and the table goes with the clean-up.",
+  "If lines break up, lower the first slider; if grey smudges stay, raise it.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click the Cut tray",
+  "Import paper animation…",
+]
+practice = "Open the Paper animation window."
+related = [
+  "anim.timeline",
+]
+keywords = [
+  "paper",
+  "scan",
+  "scans",
+  "pegs",
+  "peg holes",
+  "pegbar",
+  "registration",
+  "line up",
+  "stabilize",
+  "wobble",
+  "clean up",
+  "pencil test",
+  "photos",
+  "blue pencil",
+  "drop out",
+]

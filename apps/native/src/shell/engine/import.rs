@@ -247,6 +247,13 @@ pub struct Importing {
     depth: usize,
     /// each drawing's hold (a GIF's frames: their delays)
     holds: Vec<u32>,
+    /// the frames are the drawing itself (paper animation): the layer on top, as opaque as
+    /// any, not a reference under the rest
+    pub own: bool,
+    /// how many pictures had no pegs found (paper animation: the reading thread counts)
+    pub paper_unpegged: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
+    /// how many pictures couldn't be read and were skipped (paper animation)
+    pub paper_skipped: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
 }
 
 /// Whether an import is going on (for the status card).
@@ -277,6 +284,9 @@ fn begin(
         drawing_on: e.painter.active_layer(),
         depth: e.painter.undo_depth(),
         holds: Vec::new(),
+        own: false,
+        paper_unpegged: None,
+        paper_skipped: None,
     };
     s.project.note = "Importing…".into();
     s.frames_in = Some(0);
@@ -316,6 +326,52 @@ pub fn import_sequence(e: &mut Engine, s: &mut State, first: &Path) {
         });
     if spawned.is_ok() {
         begin(e, s, name, rx, stop);
+    }
+}
+
+/// A folder of scans or photos of a paper animation (S23-T12): each lined up by its pegs and
+/// cleaned (`paper`), a drawing each on a new layer on top, held `opts.hold` frames.
+pub fn import_paper(
+    e: &mut Engine,
+    s: &mut State,
+    files: Vec<PathBuf>,
+    opts: super::paper::PaperOpts,
+) {
+    if busy(e) || files.is_empty() {
+        return;
+    }
+    let (cw, ch) = (e.painter.width(), e.painter.height());
+    let (tx, rx) = mpsc::sync_channel(4);
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let st = stop.clone();
+    let unpegged = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let un = unpegged.clone();
+    let skipped = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let sk = skipped.clone();
+    let hold = opts.hold.clamp(1, 4);
+    let spawned = std::thread::Builder::new()
+        .name("paper import".into())
+        .spawn(move || {
+            let r = super::paper::process(&files, (cw, ch), &opts, &mut |i, px| {
+                !st.load(std::sync::atomic::Ordering::Relaxed)
+                    && tx.send(Msg::Frame(made(cw, ch, &px, i == 0), hold)).is_ok()
+            });
+            match r {
+                Ok((n, skipped)) => {
+                    un.store(n, std::sync::atomic::Ordering::Relaxed);
+                    sk.store(skipped, std::sync::atomic::Ordering::Relaxed);
+                    let _ = tx.send(Msg::Done(Ok(())));
+                }
+                Err(m) => {
+                    let _ = tx.send(Msg::Done(Err(m)));
+                }
+            }
+        });
+    if spawned.is_ok() {
+        begin(e, s, "Paper animation".into(), rx, stop);
+        e.importing.own = true;
+        e.importing.paper_unpegged = Some(unpegged);
+        e.importing.paper_skipped = Some(skipped);
     }
 }
 
@@ -528,12 +584,31 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         super::tools::colour::activate(e, s, im.drawing_on);
     }
     let plural = if n == 1 { "" } else { "s" };
+    let unpegged = im
+        .paper_unpegged
+        .as_ref()
+        .map_or(0, |a| a.load(std::sync::atomic::Ordering::Relaxed));
+    let skipped = im
+        .paper_skipped
+        .as_ref()
+        .map_or(0, |a| a.load(std::sync::atomic::Ordering::Relaxed));
     s.project.note = match r {
         Err(m) => format!("Couldn’t import: {m}"),
         Ok(()) if stopped => format!("Import stopped after {n} frame{plural}."),
         Ok(()) if n == 0 => "Couldn’t import: no frames came.".into(),
+        Ok(()) if unpegged > 0 => format!(
+            "Imported {n} frame{plural} onto “{}”; {unpegged} had no pegs found and weren't lined up.",
+            im.name
+        ),
         Ok(()) => format!("Imported {n} frame{plural} onto “{}”.", im.name),
     };
+    if skipped > 0 {
+        s.project.note.push_str(&format!(
+            " {skipped} picture{} couldn't be read and {} skipped.",
+            if skipped == 1 { "" } else { "s" },
+            if skipped == 1 { "was" } else { "were" }
+        ));
+    }
     true
 }
 
@@ -564,6 +639,11 @@ fn make_layer(e: &mut Engine, s: &mut State) -> bool {
     let id = e.painter.add_layer(&e.importing.name.clone());
     if id == 0 {
         return false;
+    }
+    if e.importing.own {
+        e.importing.layer = id;
+        super::frames::sync(e, s);
+        return true;
     }
     e.painter.move_layer(id, 0);
     if let Some(l) = e.painter.layers().iter().find(|l| l.id == id) {

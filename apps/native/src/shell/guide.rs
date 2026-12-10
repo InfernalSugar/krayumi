@@ -209,6 +209,7 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("strips/transition-length", "scenes.transitions"),
         ("board/", "scenes.storyboard"),
         ("batch/", "file.batch-export"),
+        ("paper/", "anim.paper"),
         ("bones/spring", "anim.springs"),
         ("bones/bake", "anim.springs"),
         ("bones/", "anim.bones"),
