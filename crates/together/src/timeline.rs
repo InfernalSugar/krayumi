@@ -38,8 +38,9 @@ pub struct Cut {
     /// exposure-sheet notes, frame → text
     pub action: BTreeMap<u32, String>,
     pub dialogue: BTreeMap<u32, String>,
-    /// "flash", "dissolve", "fade-black", "fade-white", "wipe" or "iris" (none: a hard cut;
-    /// an older app reads the newer ones as a hard cut)
+    /// "flash", "dissolve", "fade-black", "fade-white", "wipe" or "iris" (none: a hard cut);
+    /// shared as the file keeps them: a newer kind as "dissolve" with `transitionStyle`, so
+    /// an older app shows a dissolve
     pub transition: Option<String>,
     /// the transition's length in frames (none: its default)
     pub transition_frames: Option<u32>,
@@ -355,7 +356,14 @@ pub fn to_shared(
                         cut["dialogue"] = notes_json(&c.dialogue);
                     }
                     if let Some(t) = &c.transition {
-                        cut["transition"] = t.clone().into();
+                        // (as the file keeps them: a kind the studio doesn't know goes as a
+                        // dissolve, its own kind beside it)
+                        if t == "flash" || t == "dissolve" {
+                            cut["transition"] = t.clone().into();
+                        } else {
+                            cut["transition"] = "dissolve".into();
+                            cut["transitionStyle"] = t.clone().into();
+                        }
                         if let Some(n) = c.transition_frames {
                             cut["transitionFrames"] = n.into();
                         }
@@ -628,10 +636,18 @@ pub fn from_shared(
                     height: h,
                 })
             });
+            // (as the studio reads them; a newer kind beside a dissolve, as the file has it)
             let transition = match c.get("transition").and_then(Value::as_str) {
-                Some(
-                    t @ ("flash" | "dissolve" | "fade-black" | "fade-white" | "wipe" | "iris"),
-                ) => Some(t.to_string()),
+                Some(t @ ("flash" | "dissolve")) => {
+                    match c.get("transitionStyle").and_then(Value::as_str) {
+                        Some(k @ ("fade-black" | "fade-white" | "wipe" | "iris"))
+                            if t == "dissolve" =>
+                        {
+                            Some(k.to_string())
+                        }
+                        _ => Some(t.to_string()),
+                    }
+                }
                 _ => None,
             };
             let transition_frames = c

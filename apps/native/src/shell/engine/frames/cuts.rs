@@ -547,8 +547,9 @@ pub fn out_frames(
                         "iris" => Some(Shape::Iris),
                         _ => None,
                     };
+                    // (a wipe or an iris all the way across on its last frame)
                     let alpha = if shape.is_some() {
-                        x.clamp(0.0, 1.0) as f32
+                        ((t as f64 - from as f64 + 1.0) / n as f64).clamp(0.0, 1.0) as f32
                     } else {
                         s_curve(x) as f32
                     };

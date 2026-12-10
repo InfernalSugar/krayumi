@@ -1393,10 +1393,11 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     let trans = transitions_here(s);
     let tr_handle = trans.out.filter(|t| t.drag).map(|t| {
         let n = s.strips.trans_drag.map_or(t.len, |(x0, n0)| {
-            (n0 as i64 + 2 * ((x0 - p.x) / cw).round() as i64)
+            (n0 as i64 + (2.0 * (x0 - p.x) / cw).round() as i64)
                 .clamp(2, frames::cuts::TRANSITION_MOST as i64) as u32
         });
-        (n, left + (s.frames as f32 - (n / 2) as f32) * cw)
+        // (never past the cut's start: a long one on a short cut stays in reach)
+        (n, left + (s.frames as f32 - (n / 2) as f32).max(0.5) * cw)
     });
     let tr_hit = tr_handle.map(|(_, x)| Rect::new(x - 6.0, g.y + RULER_H - 12.0, 12.0, 12.0));
     // (a press on the in or out handle is theirs, not a scrub)

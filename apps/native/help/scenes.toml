@@ -75,7 +75,7 @@ uses = [
 notes = [
   "A transition only shows between two cuts of a scene: the last cut's has nothing to go into.",
   "Exports of one cut, and files written one at a time (PSD, a PNG a layer), have no transitions.",
-  "A white flash is always five frames; the others are 2 to 240 frames long.",
+  "A white flash has a set length (it darkens the last 3 frames and whitens the next 3); the others are 2 to 240 frames long.",
   "Older Krayumi versions open these projects with a dissolve in place of the newer transitions.",
 ]
 tips = [
