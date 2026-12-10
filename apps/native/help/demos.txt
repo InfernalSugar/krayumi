@@ -2668,6 +2668,8 @@ frame 8
 wait 90
 frame 9
 wait 90
+wait 600
+end
 
 demo transitions
 say Two cuts: a sun, then a moon
