@@ -102,6 +102,7 @@ pub mod timesheet;
 pub mod together;
 pub mod tools;
 pub mod video_ref;
+pub mod walk;
 pub mod warmup;
 
 use brush::Painter;
@@ -1484,7 +1485,8 @@ impl Engine {
                     if let Action::Other(n) = a
                         && (sound::mixer::apply(self, s, n)
                             || video_ref::apply(self, s, n)
-                            || clips::apply(self, s, n))
+                            || clips::apply(self, s, n)
+                            || walk::apply(self, s, n))
                     {
                         return true;
                     }

@@ -3252,3 +3252,141 @@ frame 6
 wait 90
 wait 400
 end
+
+demo walk-cycle
+say The ground, on its own layer
+tool Brush
+colour #3D6BFF
+size 4
+line 300 0,202 360,202
+stroke 200 30,202 24,214
+stroke 200 90,202 84,214
+stroke 200 150,202 144,214
+stroke 200 210,202 204,214
+stroke 200 270,202 264,214
+stroke 200 330,202 324,214
+act Set hold: 0 48
+say A walk on the spot over it: six frames, the planted foot sliding back
+newlayer
+colour #16161A
+size 4
+stroke 250 176,96 180,104 176,112 172,104 176,96
+stroke 250 176,112 176,170
+stroke 250 176,170 178,198
+stroke 250 172,199 186,199
+stroke 250 176,170 138,186
+stroke 250 132,187 146,187
+act Insert blank keyframe
+stroke 250 176,96 180,104 176,112 172,104 176,96
+stroke 250 176,112 176,170
+stroke 250 176,170 170,198
+stroke 250 164,199 178,199
+stroke 250 176,170 154,186
+stroke 250 148,187 162,187
+act Insert blank keyframe
+stroke 250 176,96 180,104 176,112 172,104 176,96
+stroke 250 176,112 176,170
+stroke 250 176,170 162,198
+stroke 250 156,199 170,199
+stroke 250 176,170 170,186
+stroke 250 164,187 178,187
+act Insert blank keyframe
+stroke 250 176,96 180,104 176,112 172,104 176,96
+stroke 250 176,112 176,170
+stroke 250 176,170 154,198
+stroke 250 148,199 162,199
+stroke 250 176,170 186,186
+stroke 250 180,187 194,187
+act Insert blank keyframe
+stroke 250 176,96 180,104 176,112 172,104 176,96
+stroke 250 176,112 176,170
+stroke 250 176,170 146,198
+stroke 250 140,199 154,199
+stroke 250 176,170 202,186
+stroke 250 196,187 210,187
+act Insert blank keyframe
+stroke 250 176,96 180,104 176,112 172,104 176,96
+stroke 250 176,112 176,170
+stroke 250 176,170 138,198
+stroke 250 132,199 146,199
+stroke 250 176,170 218,186
+stroke 250 212,187 226,187
+say The helper measures the stride, loops the walk and slides the ground at the foot's speed
+act Walk cycle…
+act Walk: length 36
+act Walk: apply
+act Walk: close
+frame 1
+wait 70
+frame 2
+wait 70
+frame 3
+wait 70
+frame 4
+wait 70
+frame 5
+wait 70
+frame 6
+wait 70
+frame 7
+wait 70
+frame 8
+wait 70
+frame 9
+wait 70
+frame 10
+wait 70
+frame 11
+wait 70
+frame 12
+wait 70
+frame 13
+wait 70
+frame 14
+wait 70
+frame 15
+wait 70
+frame 16
+wait 70
+frame 17
+wait 70
+frame 18
+wait 70
+frame 19
+wait 70
+frame 20
+wait 70
+frame 21
+wait 70
+frame 22
+wait 70
+frame 23
+wait 70
+frame 24
+wait 70
+frame 25
+wait 70
+frame 26
+wait 70
+frame 27
+wait 70
+frame 28
+wait 70
+frame 29
+wait 70
+frame 30
+wait 70
+frame 31
+wait 70
+frame 32
+wait 70
+frame 33
+wait 70
+frame 34
+wait 70
+frame 35
+wait 70
+frame 36
+wait 70
+wait 400
+end

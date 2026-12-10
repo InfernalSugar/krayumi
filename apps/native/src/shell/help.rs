@@ -395,6 +395,7 @@ pub const TOOL_SETTINGS_ITEMS: &[(&str, &[&str])] = &[
 
 /// The windows and cards the app opens (by their heading).
 pub const WINDOWS: &[&str] = &[
+    "Walk cycle",
     "Animated clips",
     "Reference video",
     "Sound mixer",

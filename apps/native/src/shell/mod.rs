@@ -111,6 +111,7 @@ pub mod update_ui;
 pub mod video_ref_ui;
 pub mod view;
 pub mod views_ui;
+pub mod walk_ui;
 pub mod workspaces;
 
 use krayumi_gpu::{Canvas, Compositor, FrameImage, Gpu, Renderer2d};
@@ -335,6 +336,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     sound_mixer_ui::build(f, r.canvas, s);
     video_ref_ui::build(f, r.canvas, s);
     clips_ui::build(f, r.canvas, s);
+    walk_ui::build(f, r.canvas, s);
     timesheet_ui::build(f, r.canvas, s);
     panels_ui::build(f, r.canvas, s);
     scan_ui::build(f, r.canvas, s);
@@ -415,9 +417,9 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
-        | "sound-mixer" | "video-ref" | "clips" | "transitions" | "cut-settings" | "timesheets"
-        | "storyboard" | "batch-export" | "greyscale" | "project-greyscale" | "normal-map"
-        | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents" => {
+        | "sound-mixer" | "video-ref" | "clips" | "walk-cycle" | "transitions" | "cut-settings"
+        | "timesheets" | "storyboard" | "batch-export" | "greyscale" | "project-greyscale"
+        | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -658,6 +660,34 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.timesheet.open = true;
         }
         // the Sound mixer: music ducked under the demo's line, faded out (S23-T16)
+        // the Walk cycle card: a measured stride and a slipping frame (S23-T19)
+        "walk-cycle" => {
+            use crate::shell::engine::walk::{self, FootCheck, WalkUi};
+            s.workspace = crate::state::Workspace::Animate;
+            let foot = |at: usize| -> Vec<f32> {
+                (0..600)
+                    .map(|x| if (at..at + 30).contains(&x) { 5.0 } else { 0.0 })
+                    .collect()
+            };
+            let profiles: Vec<Vec<f32>> = (0..12).map(|k| foot(300 - 6 * (k % 6))).collect();
+            s.walk = Some(WalkUi {
+                layer: s.sheet.tracks.first().map_or(0, |t| t.layer),
+                from: 0,
+                to: 11,
+                stride: -72.0,
+                bg: s.sheet.tracks.get(3).map(|t| t.layer),
+                len: 48,
+                profiles,
+                ground: 1000,
+                peek: 1,
+                check: Some(FootCheck {
+                    slips: vec![(4, 3.0)],
+                    planted: 10,
+                }),
+                ..Default::default()
+            });
+            let _ = walk::SLIP;
+        }
         // the Animated clips card: a flame clip placed, out of step (S23-T17)
         "clips" => {
             use crate::shell::engine::clips::{AnimClip, ClipUse, ClipsCard, Mode};

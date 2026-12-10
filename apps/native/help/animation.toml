@@ -1568,3 +1568,69 @@ keywords = [
   "out of step",
   "offset",
 ]
+
+[[feature]]
+id = "anim.walk-cycle"
+title = "Walk-cycle helper: loop a walk while the background slides"
+area = "animation"
+summary = "Loop a walk or run drawn on the spot, and slide the background under it at exactly the speed the planted foot moves back, so the feet don't skate. It measures the stride for you and checks the feet."
+where = [
+  "window:Walk cycle",
+]
+demo = "walk-cycle"
+about = [
+  "A walk drawn on the spot only looks right if the background moves by exactly as much as the planted foot slides back each frame. A little too fast or too slow and the feet skate. The walk-cycle helper works that speed out and sets it up for you.",
+  "Pick the cycle's frames on the character's layer (click the first cel, Shift+click the last) and choose Walk cycle… from their right-click menu. The helper looks at each frame's paint along the ground line (the lowest paint in the cycle) and matches it to the next frame's. The foot that stays on the ground is what matches as it slides, which gives the stride: how far the planted foot travels in one cycle.",
+  "You can set the stride yourself too. The foot picture shows one frame's paint on the ground in grey and the next frame's in coral, moved back by the stride. Drag the coral foot onto the grey one, or use − and + (a pixel a frame at a time). Measure works it out again.",
+  "The foot check runs through the cycle: on every pair of frames where a foot stays down, does it move by the stride's speed? It lists the frames where it slips, so you know which drawings to fix.",
+  "Pick the layer that slides (the background, or the ground) and how long to loop the walk. Apply repeats the cycle over that many frames and gives the background two motion keys that slide it at the foot's speed the whole time. It's one undo step.",
+]
+how = [
+  "Draw the walk on the spot on its own cel layer, and the background on another layer.",
+  "Click the walk's first cel, Shift+click its last, then right-click › Walk cycle….",
+  "Check the stride: drag the coral foot onto the grey one if it's off, and read the foot check.",
+  "Pick the layer to slide and how many frames to loop over.",
+  "Click Apply, then play it.",
+]
+uses = [
+  "Walks, runs and sneaks across a long background.",
+  "Checking a cycle for foot slipping before it's coloured.",
+  "Panning the ground under a character running on the spot.",
+]
+notes = [
+  "For a long background, make the canvas wider than the camera (Canvas size) and paint the background across it: the slide keeps going for as long as it lasts.",
+  "The stride is measured from the paint along the ground line, so the feet should be the lowest thing drawn.",
+  "A bone-rigged walk works once its frames are made (Bones › Make the frames): the helper reads the drawings.",
+  "The background's motion keys can be changed afterwards like any others.",
+]
+tips = [
+  "A walk to the right slides the ground to the left: the stride shows which way.",
+  "If the check lists a frame, look at that drawing's planted foot: it's usually a few pixels off.",
+  "Slide a mid-ground layer at half the speed with its own motion keys for depth.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Pick the walk's frames, right-click",
+  "Walk cycle…",
+]
+practice = "Open the walk-cycle helper on a walk and apply it."
+related = [
+  "anim.motion",
+  "anim.reuse",
+  "anim.timeline",
+]
+keywords = [
+  "walk",
+  "walk cycle",
+  "run cycle",
+  "stride",
+  "pan",
+  "background",
+  "slide",
+  "foot slip",
+  "skating",
+  "planted foot",
+  "contact",
+  "loop",
+]
