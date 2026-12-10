@@ -1532,7 +1532,7 @@ impl Project {
                         || !d.rest.iter().all(fin)
                         || (d.kind == "mesh"
                             && (d.cols < 2
-                                || d.rest.len() % d.cols as usize != 0
+                                || !d.rest.len().is_multiple_of(d.cols as usize)
                                 || d.rest.len() / (d.cols as usize) < 2))
                         || !(d.reach.is_finite() && (0.0..10_000.0).contains(&d.reach))
                         || d.keys.len() > RIG_KEYS_MAX
