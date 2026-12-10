@@ -713,3 +713,53 @@ keywords = [
   "gltf",
   "mixamo",
 ]
+
+[[feature]]
+id = "guides.pose-faces"
+title = "Faces on 3D figures: expressions, blinking, the mouth, the eyes"
+area = "guides"
+summary = "A 3D figure with expressions gets a Face tab: pick a mood (Happy, Angry, Sad, Relaxed, Surprised or the figure's own) and how strong, close the eyes, shape the mouth (A, I, U, E, O) and drag where the eyes look."
+where = [
+  "canvas:Pose mannequin…",
+  "window:Pose mannequin",
+]
+about = [
+  "VRoid figures come with expressions. The Face tab shows the ones the figure has: a mood, one at a time, with its Strength; Eyes closed for a blink or a sleepy look; the mouth's shapes for talking or shouting, with how far it's Open.",
+  "Eyes look is a small pad: drag the dot and the eyes turn that way (the middle is straight ahead; Look ahead puts them back). A figure whose eyes are bones turns them as far as its maker allowed; one that uses look expressions blends those.",
+  "The face is part of the pose: it's kept with the guide layer and with your saved poses, and Undo steps back through it.",
+]
+how = [
+  "Pose a 3D figure (Figure tab › 3D figure).",
+  "Open the Face tab.",
+  "Click a mood and set its Strength; drag Eyes closed or pick a mouth shape.",
+  "Drag the dot in Eyes look to aim the eyes.",
+]
+uses = [
+  "Expression sheets: the same character, happy, angry, sad, from the same angle.",
+  "A pose whose face fits it: a shout while punching, a smile while waving.",
+]
+notes = [
+  "The simple mannequin has no face: the Face tab shows only for 3D figures with expressions.",
+  "A mood that closes the eyes (Happy) hides where they look.",
+]
+tips = [
+  "Half Strength is often more natural than full.",
+  "Eyes looking away from the camera with the head turned towards it reads as shy or sly.",
+]
+demo = "mannequin-faces"
+practice = "Make a face."
+related = [
+  "guides.pose-figures",
+  "guides.mannequin",
+]
+keywords = [
+  "face",
+  "expression",
+  "emotion",
+  "smile",
+  "blink",
+  "mouth",
+  "eyes",
+  "gaze",
+  "vroid",
+]

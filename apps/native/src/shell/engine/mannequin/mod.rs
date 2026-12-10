@@ -53,6 +53,14 @@ pub const FORGET_FIGURE_OP: &str = "Mannequin: forget figure ";
 /// a 3D figure in its own colours, or the guide's blue
 pub const OWN_COLOURS_OP: &str = "Mannequin: own colours";
 pub const GUIDE_COLOURS_OP: &str = "Mannequin: guide colours";
+/// `<name> <0–1>`: a 3D figure's expression set (0 takes it off; the five moods and the
+/// five mouth shapes each replace the others of their kind)
+pub const FACE_OP: &str = "Mannequin: face ";
+/// `<x> <y>`: where a 3D figure's eyes look (−1–1)
+pub const GAZE_OP: &str = "Mannequin: gaze ";
+/// Expressions one at a time of: the moods, the mouth's shapes.
+pub const MOODS: [&str; 5] = ["happy", "angry", "sad", "relaxed", "surprised"];
+pub const MOUTHS: [&str; 5] = ["aa", "ih", "ou", "ee", "oh"];
 /// `<side> <i>`: a body's hand (0 left, 1 right) in the hand figure's ready-made pose `i`
 pub const HAND_OP: &str = "Mannequin: hand ";
 /// `<side> <0–1>`: a body's hand curled from open to a fist
@@ -99,6 +107,8 @@ pub struct Spec {
     pub own_colours: bool,
     /// a 3D figure's expressions on (name, how much)
     pub faces: Vec<(String, f32)>,
+    /// where a 3D figure's eyes look: −1–1 to its left, and up (0, 0: ahead)
+    pub gaze: [f32; 2],
 }
 
 /// A hand or foot pinned: the wrist or ankle, and where it's held (the figure's units, as
@@ -128,6 +138,7 @@ impl Spec {
             model: String::new(),
             own_colours: true,
             faces: Vec::new(),
+            gaze: [0.0; 2],
         }
     }
 
@@ -139,6 +150,33 @@ impl Spec {
             && self.build == o.build
             && self.pose == o.pose
             && self.pins == o.pins
+            && self.faces == o.faces
+            && self.gaze == o.gaze
+    }
+
+    /// Expression `name` at `w` (0 takes it off); a mood or mouth shape replaces the others
+    /// of its kind.
+    pub fn set_face(&mut self, name: &str, w: f32) {
+        let kind: &[&str] = if MOODS.contains(&name) {
+            &MOODS
+        } else if MOUTHS.contains(&name) {
+            &MOUTHS
+        } else {
+            &[]
+        };
+        self.faces
+            .retain(|(n, _)| n != name && !kind.contains(&n.as_str()));
+        if w > 0.0 && w.is_finite() && !name.is_empty() {
+            self.faces.push((name.to_string(), w.min(1.0)));
+        }
+    }
+
+    /// How much expression `name` is on.
+    pub fn face(&self, name: &str) -> f32 {
+        self.faces
+            .iter()
+            .find(|(n, _)| n == name)
+            .map_or(0.0, |f| f.1)
     }
 
     /// Whether `end` (a wrist or ankle) is pinned.
@@ -331,17 +369,11 @@ impl Spec {
         fast: bool,
         held: Option<render::Camera>,
     ) -> render::Drawn {
+        let (eyes, looks) = m.eyes_for(self.gaze);
+        let mut faces = self.faces.clone();
+        faces.extend(looks);
         m.draw(
-            &self.pose,
-            &self.faces,
-            None,
-            &self.view,
-            w,
-            h,
-            colours,
-            close,
-            fast,
-            held,
+            &self.pose, &faces, eyes, &self.view, w, h, colours, close, fast, held,
         )
     }
 
@@ -507,6 +539,10 @@ pub struct Mannequin {
     pub reached: u32,
     /// a body's hands posed or curled (for the practice lessons)
     pub hands_posed: u32,
+    /// a 3D figure's expressions or eyes set (for the practice lessons)
+    pub faced: u32,
+    /// the eyes' pad being dragged
+    pub gaze_held: bool,
     /// gesture poses shown (for the practice lessons)
     pub gesture_poses: u32,
     /// guides placed (for the practice lessons)
@@ -648,6 +684,7 @@ pub fn random_spec(figure: Figure, heads: f32, build: usize, seed: &mut u64) -> 
         model: String::new(),
         own_colours: true,
         faces: Vec::new(),
+        gaze: [0.0; 2],
     }
     .fixed()
 }
@@ -911,6 +948,25 @@ fn act_on(e: &mut Engine, s: &mut State, name: &str) -> bool {
             {
                 s.mannequin.spec = sp;
                 s.mannequin.sided += 1;
+            }
+        }
+        n if n.starts_with(FACE_OP) => {
+            let rest = n[FACE_OP.len()..].trim();
+            if let Some((name, w)) = rest.rsplit_once(' ')
+                && let Ok(w) = w.trim().parse::<f32>()
+            {
+                s.mannequin.spec.set_face(name.trim(), w);
+                s.mannequin.faced += 1;
+            }
+        }
+        n if n.starts_with(GAZE_OP) => {
+            let v: Vec<f32> = n[GAZE_OP.len()..]
+                .split_whitespace()
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            if let [x, y] = v[..] {
+                s.mannequin.spec.gaze = [x, y];
+                s.mannequin.spec = s.mannequin.spec.clone().fixed();
             }
         }
         OWN_COLOURS_OP => s.mannequin.spec.own_colours = true,

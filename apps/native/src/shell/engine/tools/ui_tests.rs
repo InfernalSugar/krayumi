@@ -2683,6 +2683,15 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
                 .push((1, crate::shell::engine::mannequin::Spec::default()));
             s.tooling.history_done += 2;
         }
+        Wait::Faced => {
+            s.mannequin.faced += 1;
+            let sp = crate::shell::engine::mannequin::Spec {
+                model: "abcd".into(),
+                ..Default::default()
+            };
+            s.mannequin.guides.push((1, sp));
+            s.tooling.history_done += 2;
+        }
         Wait::Figured => {
             let sp = crate::shell::engine::mannequin::Spec {
                 model: "abcd".into(),
