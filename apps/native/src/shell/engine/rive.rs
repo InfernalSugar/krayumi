@@ -351,7 +351,8 @@ pub fn layers(e: &mut Engine, s: &State) -> (Vec<VLayer>, Vec<String>) {
         out.push(VLayer {
             name: l.name.clone(),
             drawings,
-            motion: s.motion.get(&t.layer).cloned().unwrap_or_default(),
+            // (parents and pivots baked into its own keys: S23-T08)
+            motion: super::motion::effective_keys(s, t.layer),
         });
     }
     (out, left)

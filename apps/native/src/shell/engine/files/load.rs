@@ -634,6 +634,33 @@ pub fn open_bytes(
     s.guide_sets = crate::shell::engine::guide_sets::from_json(m.extra.get("guideSets"));
     // selections kept with the project
     s.selections = crate::shell::engine::saved_sel::from_json(m.extra.get("selections"));
+    // parent layers and pivots (S23-T08), by the painter's ids
+    let layer_of = |k: &str| painter_of.get(&k.parse::<u32>().ok()?).copied();
+    s.parents = m
+        .extra
+        .get("layerParents")
+        .and_then(|v| v.as_object())
+        .map(|o| {
+            o.iter()
+                .filter_map(|(c, p)| Some((layer_of(c)?, *painter_of.get(&(p.as_u64()? as u32))?)))
+                .filter(|(c, p)| c != p)
+                .collect()
+        })
+        .unwrap_or_default();
+    s.pivots = m
+        .extra
+        .get("layerPivots")
+        .and_then(|v| v.as_object())
+        .map(|o| {
+            o.iter()
+                .filter_map(|(l, p)| {
+                    let a = p.as_array()?;
+                    let (x, y) = (a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32);
+                    (x.is_finite() && y.is_finite()).then_some((layer_of(l)?, (x, y)))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     // keyframes, by the painter's ids
     s.motion = m
         .timeline

@@ -3582,6 +3582,37 @@ fn a_rig_is_saved_with_its_rest_drawing() {
     );
 }
 
+/// Parent layers and pivots (S23-T08) are saved with the project and read back.
+#[test]
+fn parents_and_pivots_are_saved() {
+    let d = dir("parents");
+    let path = d.join("chase.ppstudio");
+    web_project(&path);
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path));
+    let ls: Vec<u32> = s.sheet.tracks.iter().map(|t| t.layer).collect();
+    assert!(ls.len() >= 2);
+    s.parents.insert(ls[1], ls[0]);
+    s.pivots.insert(ls[1], (12.5, 40.0));
+    let out = d.join("again.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    let name = |s: &State, l: u32| {
+        let i = s.sheet.tracks.iter().position(|t| t.layer == l).unwrap();
+        s.layers[i].name.clone()
+    };
+    let (c, p) = s2
+        .parents
+        .iter()
+        .next()
+        .map(|(c, p)| (*c, *p))
+        .expect("a parent");
+    assert_eq!(name(&s2, c), name(&s, ls[1]));
+    assert_eq!(name(&s2, p), name(&s, ls[0]));
+    assert_eq!(s2.pivots.get(&c), Some(&(12.5, 40.0)));
+}
+
 /// Export this palette…: Adobe's .ase unless the name says .gpl, and it reads back.
 #[test]
 fn a_palette_exports_as_ase_or_gpl_and_reads_back() {

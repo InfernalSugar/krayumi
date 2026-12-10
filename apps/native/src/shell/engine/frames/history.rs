@@ -43,6 +43,9 @@ pub struct Snap {
     cycles: Vec<ppstudio::RigCycle>,
     /// the motion keys (their curves and paths too)
     motion: BTreeMap<u32, Vec<ppstudio::MotionKey>>,
+    /// parent layers and pivots (S23-T08)
+    parents: BTreeMap<u32, u32>,
+    pivots: BTreeMap<u32, (f32, f32)>,
     /// the palettes (kept in the timeline, as the current app's)
     palettes: Vec<crate::shell::palettes::NamedPalette>,
     /// the palette shown (not a change of its own: it comes back with a step's, as a
@@ -67,6 +70,8 @@ impl Snap {
             && self.rigs == o.rigs
             && self.cycles == o.cycles
             && self.motion == o.motion
+            && self.parents == o.parents
+            && self.pivots == o.pivots
             && self.rev == o.rev
             && self.loop_range == o.loop_range
             && self.clips.len() == o.clips.len()
@@ -120,6 +125,8 @@ fn snap(e: &Engine, s: &State) -> Snap {
         rigs: s.rigs.clone(),
         cycles: s.cycles.clone(),
         motion: s.motion.clone(),
+        parents: s.parents.clone(),
+        pivots: s.pivots.clone(),
         // (none yet: the one shown)
         palettes: if s.palettes.is_empty() {
             vec![(s.palette_name.clone(), s.palette.clone())]
@@ -344,6 +351,8 @@ fn put(e: &mut Engine, s: &mut State, to: &Snap) {
     s.rigs = to.rigs.clone();
     s.cycles = to.cycles.clone();
     s.motion = to.motion.clone();
+    s.parents = to.parents.clone();
+    s.pivots = to.pivots.clone();
     crate::shell::palettes::show(s);
     // the clips as they were (their waveforms, made since, kept)
     let mut clips = to.clips.clone();

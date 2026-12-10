@@ -1454,6 +1454,28 @@ pub fn project(
             crate::shell::engine::guide_sets::to_json(&s.guide_sets),
         );
     }
+    // parent layers and pivots (S23-T08), by the file's layer ids
+    let fid_of = |p: &u32| doc.layer_ids.get(p).copied().filter(|f| here.contains(f));
+    let parents: serde_json::Map<String, serde_json::Value> = s
+        .parents
+        .iter()
+        .filter_map(|(c, p)| Some((fid_of(c)?.to_string(), json!(fid_of(p)?))))
+        .collect();
+    if parents.is_empty() {
+        extra.remove("layerParents");
+    } else {
+        extra.insert("layerParents".into(), serde_json::Value::Object(parents));
+    }
+    let pivots: serde_json::Map<String, serde_json::Value> = s
+        .pivots
+        .iter()
+        .filter_map(|(l, p)| Some((fid_of(l)?.to_string(), json!([p.0, p.1]))))
+        .collect();
+    if pivots.is_empty() {
+        extra.remove("layerPivots");
+    } else {
+        extra.insert("layerPivots".into(), serde_json::Value::Object(pivots));
+    }
     // selections kept with the project
     if s.selections.is_empty() {
         extra.remove("selections");

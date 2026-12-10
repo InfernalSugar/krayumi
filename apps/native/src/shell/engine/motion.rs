@@ -238,12 +238,16 @@ pub fn motion_at_time(keys: &[MotionKey], time: f32) -> Motion {
     }
 }
 
-/// Every keyed layer's look at `frame` (painter ids).
+/// Every moving layer's look at `frame` (painter ids): its keys, about its pivot, carried
+/// by its parents (S23-T08).
 pub fn motions_at(s: &State, frame: u32) -> Vec<(u32, Motion)> {
-    s.motion
-        .iter()
-        .filter(|(_, keys)| !keys.is_empty())
-        .map(|(l, keys)| (*l, motion_at(keys, frame)))
+    let mut ids: Vec<u32> = s.motion.keys().copied().collect();
+    ids.extend(s.parents.keys().copied());
+    ids.sort_unstable();
+    ids.dedup();
+    ids.into_iter()
+        .filter(|l| moves(s, *l))
+        .map(|l| (l, world_motion(s, l, frame as f32)))
         .collect()
 }
 
@@ -253,9 +257,8 @@ pub fn show(e: &mut Engine, s: &mut State) {
     follow_card(e, s);
     let ids: Vec<u32> = e.painter.layers().iter().map(|l| l.id).collect();
     for id in ids {
-        let m = s.motion.get(&id).filter(|k| !k.is_empty());
-        e.painter
-            .set_layer_motion(id, m.map(|keys| motion_at(keys, s.frame)));
+        let m = moves(s, id).then(|| world_motion(s, id, s.frame as f32));
+        e.painter.set_layer_motion(id, m);
     }
 }
 
@@ -542,12 +545,16 @@ pub fn path_pointer(e: &mut Engine, s: &mut State, phase: super::Phase, p: (f32,
 /// Motion keys from an action (Help's previews, recorded actions), on the active layer:
 /// `Motion: key <frame> <x> <y> <ease> [x1 y1 x2 y2]` (frames counted from 1; the four
 /// numbers are an own curve), `Motion: bend <key> <out x> <out y> <in x> <in y>` (the path
-/// from key number `key` to the next bent by those handles), `Motion: straight <key>`.
+/// from key number `key` to the next bent by those handles), `Motion: straight <key>`,
+/// `Motion: turn <frame> <degrees>`; and parents and pivots (`parent_action`).
 pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
     let Some(rest) = name.strip_prefix("Motion: ") else {
         return false;
     };
     let w: Vec<&str> = rest.split_whitespace().collect();
+    if matches!(w.first().copied(), Some("parent" | "pivot" | "peg")) {
+        return parent_action(e, s, &w);
+    }
     let n = |i: usize| w.get(i).and_then(|v| v.parse::<f32>().ok());
     let layer = e.painter.active_layer();
     let keys = s.motion.entry(layer).or_default();
@@ -588,6 +595,20 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             keys[i + 1].path_in = Some([ix, iy]);
             s.motion_shaped += 1;
         }
+        Some("turn") => {
+            // a key's turn (S23-T08): `Motion: turn <frame> <degrees>`
+            let (Some(f), Some(deg)) = (n(1), n(2)) else {
+                return false;
+            };
+            let frame = (f.max(1.0) as u32) - 1;
+            let mut k = keys
+                .iter()
+                .find(|k| k.frame == frame)
+                .cloned()
+                .unwrap_or_else(|| MotionKey::plain(frame, 1.0, (0.0, 0.0), 1.0, 0.0, "linear"));
+            k.angle = deg;
+            set_key(keys, k);
+        }
         Some("straight") => {
             let Some(i) = n(1) else { return false };
             straighten(keys, (i.max(1.0) as usize) - 1);
@@ -600,9 +621,403 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
     true
 }
 
+// ---- parents and pivots (S23-T08) ----
+
+/// Where `p` goes with a motion on a `w` × `h` canvas (as the painter moves a layer).
+pub fn apply_motion(m: &Motion, (w, h): (f32, f32), p: (f32, f32)) -> (f32, f32) {
+    let c = (w / 2.0, h / 2.0);
+    let (s, co) = m.angle.to_radians().sin_cos();
+    let (ux, uy) = (p.0 - c.0, p.1 - c.1);
+    // (anticlockwise on screen, y down)
+    (
+        c.0 + m.dx + m.scale * (ux * co + uy * s),
+        c.1 + m.dy + m.scale * (-ux * s + uy * co),
+    )
+}
+
+/// Where a point came from before a motion (the motion undone).
+pub fn unapply_motion(m: &Motion, (w, h): (f32, f32), q: (f32, f32)) -> (f32, f32) {
+    let c = (w / 2.0, h / 2.0);
+    let (s, co) = m.angle.to_radians().sin_cos();
+    let k = 1.0 / m.scale.max(1e-4);
+    let (ux, uy) = (q.0 - c.0 - m.dx, q.1 - c.1 - m.dy);
+    (c.0 + k * (ux * co - uy * s), c.1 + k * (ux * s + uy * co))
+}
+
+/// A parent's motion, then a child's on top: one motion (a turn, a size and a shift
+/// carried by another are still a turn, a size and a shift).
+pub fn compose(parent: &Motion, child: &Motion) -> Motion {
+    let (s, co) = parent.angle.to_radians().sin_cos();
+    let (x, y) = (child.dx, child.dy);
+    Motion {
+        opacity: (parent.opacity * child.opacity).clamp(0.0, 1.0),
+        dx: parent.dx + parent.scale * (x * co + y * s),
+        dy: parent.dy + parent.scale * (-x * s + y * co),
+        scale: parent.scale * child.scale,
+        angle: parent.angle + child.angle,
+    }
+}
+
+/// A layer's own motion at a time, turning and sizing about its pivot (none: the canvas's
+/// middle, as ever).
+pub fn own_motion(s: &State, layer: u32, time: f32) -> Motion {
+    let keys = s.motion.get(&layer).map_or(&[][..], |k| &k[..]);
+    let m = motion_at_time(keys, time);
+    let Some(&p) = s.pivots.get(&layer) else {
+        return m;
+    };
+    // about the pivot: q = p + d + sR(x − p) = c + [d + (p − c) − sR(p − c)] + sR(x − c)
+    let (w, h) = (s.view.doc_w as f32, s.view.doc_h as f32);
+    let r = apply_motion(
+        &Motion {
+            dx: 0.0,
+            dy: 0.0,
+            ..m
+        },
+        (w, h),
+        p,
+    );
+    Motion {
+        dx: m.dx + p.0 - r.0,
+        dy: m.dy + p.1 - r.1,
+        ..m
+    }
+}
+
+/// A layer's parents, nearest first (a loop, or more than 32 deep, stops there).
+pub fn ancestors(s: &State, layer: u32) -> Vec<u32> {
+    let mut out = Vec::new();
+    let mut at = layer;
+    while let Some(&p) = s.parents.get(&at) {
+        if p == layer || out.contains(&p) || out.len() >= 32 {
+            break;
+        }
+        out.push(p);
+        at = p;
+    }
+    out
+}
+
+/// Whether a layer moves at all: its own keys, or a parent's.
+pub fn moves(s: &State, layer: u32) -> bool {
+    let has = |l: u32| s.motion.get(&l).is_some_and(|k| !k.is_empty());
+    has(layer) || ancestors(s, layer).into_iter().any(has)
+}
+
+/// A layer as it shows at a time: its parents' motions carrying its own.
+pub fn world_motion(s: &State, layer: u32, time: f32) -> Motion {
+    let chain = ancestors(s, layer);
+    let mut m = Motion::NONE;
+    for l in chain.iter().rev() {
+        m = compose(&m, &own_motion(s, *l, time));
+    }
+    compose(&m, &own_motion(s, layer, time))
+}
+
+/// A layer's keys as an exporter that knows nothing of parents and pivots wants them:
+/// its own, or (with a parent or a pivot) one on every frame of the cut, as it shows.
+pub fn effective_keys(s: &State, layer: u32) -> Vec<MotionKey> {
+    let own = s.motion.get(&layer).cloned().unwrap_or_default();
+    if !s.parents.contains_key(&layer) && !s.pivots.contains_key(&layer) {
+        return own;
+    }
+    if !moves(s, layer) {
+        return Vec::new();
+    }
+    (0..s.frames.max(1))
+        .take(ppstudio::MOTION_KEYS_MAX)
+        .map(|f| {
+            let m = world_motion(s, layer, f as f32);
+            MotionKey::plain(f, m.opacity, (m.dx, m.dy), m.scale, m.angle, "linear")
+        })
+        .collect()
+}
+
+/// Whether making `parent` the parent of `child` would make a loop.
+pub fn would_loop(s: &State, child: u32, parent: u32) -> bool {
+    parent == child || ancestors(s, parent).contains(&child)
+}
+
+/// The parents' and pivots' actions: `Motion: parent <child> <parent>|none`, `Motion: pivot
+/// <layer> <x> <y>|none`, `Motion: peg [<layer>]` (an empty layer to carry it, else the
+/// active one).
+fn parent_action(e: &mut Engine, s: &mut State, w: &[&str]) -> bool {
+    // a layer: its painter id, "active", or "#n" (the n-th on the timeline, as Help's
+    // previews and recorded actions name them)
+    let active = s.sheet.tracks.get(s.active_layer).map(|t| t.layer);
+    let layer_of = |v: &str| -> Option<f32> {
+        if v == "active" {
+            return active.map(|l| l as f32);
+        }
+        if let Some(i) = v.strip_prefix('#') {
+            return s
+                .sheet
+                .tracks
+                .get(i.parse::<usize>().ok()?)
+                .map(|t| t.layer as f32);
+        }
+        v.parse::<f32>().ok()
+    };
+    // the layer named at word `i`; the number at word `i`
+    let lay = |i: usize| w.get(i).and_then(|v| layer_of(v)).map(|v| v as u32);
+    let num = |i: usize| w.get(i).and_then(|v| v.parse::<f32>().ok());
+    match w.first().copied() {
+        Some("parent") => {
+            let Some(child) = lay(1) else {
+                return false;
+            };
+            match lay(2) {
+                Some(p) if !would_loop(s, child, p) => {
+                    s.parents.insert(child, p);
+                }
+                Some(_) => {
+                    s.project.note =
+                        "That layer is carried by this one: it can't carry it too.".into()
+                }
+                None => {
+                    s.parents.remove(&child);
+                }
+            }
+        }
+        Some("pivot") => {
+            let Some(layer) = lay(1) else {
+                return false;
+            };
+            match (num(2), num(3)) {
+                (Some(x), Some(y)) if x.is_finite() && y.is_finite() => {
+                    s.pivots.insert(layer, (x, y));
+                }
+                _ => {
+                    s.pivots.remove(&layer);
+                }
+            }
+        }
+        Some("peg") => {
+            // an empty layer, named a peg, carrying the layer given (or the active one)
+            let child = lay(1).unwrap_or_else(|| e.painter.active_layer());
+            e.apply(s, &crate::state::Action::NewLayer);
+            let peg = e.painter.active_layer();
+            if peg == child {
+                return true;
+            }
+            let k = s
+                .layers
+                .iter()
+                .filter(|l| l.name.starts_with("Peg"))
+                .count()
+                + 1;
+            if let Some(pl) = e.painter.layers().iter().find(|l| l.id == peg) {
+                let mut props = pl.props.clone();
+                props.name = format!("Peg {k}");
+                e.painter.set_layer_props(peg, props, false);
+            }
+            if !would_loop(s, child, peg) {
+                if let Some(&old) = s.parents.get(&child) {
+                    s.parents.insert(peg, old);
+                }
+                s.parents.insert(child, peg);
+            }
+            s.motion_ui = Some(peg);
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// Presses on the canvas for the pivot (the motion card open): placing it, or dragging
+/// its mark. Whether it took the press.
+pub fn pivot_pointer(e: &mut Engine, s: &mut State, phase: super::Phase, p: (f32, f32)) -> bool {
+    use super::Phase;
+    let Some(layer) = s.motion_ui else {
+        return false;
+    };
+    let wh = (s.view.doc_w as f32, s.view.doc_h as f32);
+    // a point on screen, in the layer's own (unmoved) place
+    let own =
+        |s: &State, q: (f32, f32)| unapply_motion(&world_motion(s, layer, s.frame as f32), wh, q);
+    match phase {
+        Phase::Down => {
+            if s.pivot_pick {
+                let q = own(s, p);
+                s.actions.push(crate::state::Action::Other(format!(
+                    "Motion: pivot {layer} {:.2} {:.2}",
+                    q.0, q.1
+                )));
+                s.pivot_pick = false;
+                return true;
+            }
+            let Some(&pv) = s.pivots.get(&layer) else {
+                return false;
+            };
+            let shown = apply_motion(&world_motion(s, layer, s.frame as f32), wh, pv);
+            let reach = 12.0 / s.view.zoom.max(0.01);
+            if (shown.0 - p.0).hypot(shown.1 - p.1) > reach {
+                return false;
+            }
+            e.pivot_drag = Some(layer);
+            true
+        }
+        Phase::Move => {
+            if e.pivot_drag != Some(layer) {
+                return false;
+            }
+            // (the layer stays where it shows while its pivot moves under it: the pivot
+            // alone moves, so a turn keyed later turns about the new place)
+            let q = own(s, p);
+            s.pivots.insert(layer, q);
+            true
+        }
+        Phase::Up => e.pivot_drag.take().is_some(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn near(a: (f32, f32), b: (f32, f32)) -> bool {
+        (a.0 - b.0).hypot(a.1 - b.1) < 0.05
+    }
+
+    #[test]
+    fn a_parent_then_a_child_is_one_motion() {
+        let wh = (400.0, 300.0);
+        let p = Motion {
+            opacity: 0.8,
+            dx: 30.0,
+            dy: -12.0,
+            scale: 1.5,
+            angle: 35.0,
+        };
+        let c = Motion {
+            opacity: 0.5,
+            dx: -7.0,
+            dy: 21.0,
+            scale: 0.7,
+            angle: -80.0,
+        };
+        let both = compose(&p, &c);
+        for q in [(0.0, 0.0), (123.0, 45.0), (390.0, 280.0)] {
+            let a = apply_motion(&both, wh, q);
+            let b = apply_motion(&p, wh, apply_motion(&c, wh, q));
+            assert!(near(a, b), "{a:?} {b:?}");
+            assert!(near(unapply_motion(&both, wh, a), q));
+        }
+        assert!((both.opacity - 0.4).abs() < 1e-6);
+        // the painter's own reading of a motion agrees (a point back through it)
+        let m = Motion {
+            dx: 10.0,
+            dy: 0.0,
+            angle: 90.0,
+            ..Motion::NONE
+        };
+        // a quarter turn anticlockwise on screen: right of the middle goes up
+        assert!(near(apply_motion(&m, wh, (300.0, 150.0)), (210.0, 50.0)));
+    }
+
+    #[test]
+    fn a_car_body_carries_its_wheels_which_keep_their_own_turn_keys() {
+        let mut s = State::demo();
+        s.view.doc_w = 400;
+        s.view.doc_h = 300;
+        s.frames = 25;
+        let (body, wheel) = (901u32, 902u32);
+        // the body drives 200 px right over a second; the wheel only turns (two full turns
+        // clockwise), about its axle
+        s.motion
+            .insert(body, vec![key(0, 0.0, "linear"), key(24, 200.0, "linear")]);
+        let turn = |frame, angle| MotionKey {
+            angle,
+            ..key(frame, 0.0, "linear")
+        };
+        s.motion.insert(wheel, vec![turn(0, 0.0), turn(24, -720.0)]);
+        s.parents.insert(wheel, body);
+        s.pivots.insert(wheel, (150.0, 200.0));
+        let wh = (400.0, 300.0);
+        let at = |s: &State, f: u32, p: (f32, f32)| {
+            apply_motion(&world_motion(s, wheel, f as f32), wh, p)
+        };
+        // the axle goes with the body
+        assert!(near(at(&s, 12, (150.0, 200.0)), (250.0, 200.0)));
+        assert!(near(at(&s, 24, (150.0, 200.0)), (350.0, 200.0)));
+        // an eighth of the way: a quarter turn clockwise: the top of the wheel at its right
+        assert!(near(at(&s, 3, (150.0, 180.0)), (195.0, 200.0)));
+        // a quarter of the way: half a turn: the top of the wheel at the bottom
+        assert!(
+            near(at(&s, 6, (150.0, 180.0)), (200.0, 220.0)),
+            "{:?}",
+            at(&s, 6, (150.0, 180.0))
+        );
+        // the keys: the body's one move, the wheel's turns, untouched
+        assert_eq!(s.motion[&wheel][1].x, 0.0);
+        assert_eq!(s.motion[&body].len(), 2);
+        // a child with no keys of its own goes with its parent too
+        let hub = 903u32;
+        s.parents.insert(hub, body);
+        assert!(moves(&s, hub));
+        let all = motions_at(&s, 12);
+        let hub_m = all.iter().find(|(l, _)| *l == hub).unwrap().1;
+        assert!((hub_m.dx - 100.0).abs() < 1e-3);
+        // a loop isn't allowed
+        assert!(would_loop(&s, body, wheel));
+        assert!(!would_loop(&s, hub, wheel));
+        // exporters that know no parents get the wheel as it shows, frame by frame
+        let baked = effective_keys(&s, wheel);
+        assert_eq!(baked.len(), 25);
+        let m = motion_at(&baked, 12);
+        let w = world_motion(&s, wheel, 12.0);
+        assert!((m.dx - w.dx).abs() < 1e-3 && (m.angle - w.angle).abs() < 1e-3);
+        // and the body, with neither, its own keys
+        assert_eq!(effective_keys(&s, body), s.motion[&body]);
+    }
+
+    #[test]
+    fn parents_pivots_and_pegs_from_actions_with_undo() {
+        use crate::state::Action;
+        use std::time::Instant;
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        s.frame = 0;
+        let mut e = Engine::new(400, 320);
+        e.tick(&mut s, Instant::now());
+        let ls: Vec<u32> = s.sheet.tracks.iter().map(|t| t.layer).collect();
+        let (body, wheel) = (ls[0], ls[1]);
+        let act = |e: &mut Engine, s: &mut State, n: String| {
+            e.apply(s, &Action::Other(n));
+            e.tick(s, Instant::now());
+        };
+        act(&mut e, &mut s, format!("Motion: parent {wheel} {body}"));
+        assert_eq!(s.parents.get(&wheel), Some(&body));
+        // the other way round would loop: refused
+        act(&mut e, &mut s, format!("Motion: parent {body} {wheel}"));
+        assert!(!s.parents.contains_key(&body));
+        act(&mut e, &mut s, format!("Motion: pivot {wheel} 150 200"));
+        assert_eq!(s.pivots.get(&wheel), Some(&(150.0, 200.0)));
+        // a peg: a new empty layer carrying the wheel, itself carried by the body
+        let before = s.sheet.tracks.len();
+        act(&mut e, &mut s, format!("Motion: peg {wheel}"));
+        assert_eq!(s.sheet.tracks.len(), before + 1);
+        let peg = s.parents[&wheel];
+        assert_ne!(peg, body);
+        assert_eq!(s.parents.get(&peg), Some(&body));
+        let pi = s.sheet.tracks.iter().position(|t| t.layer == peg).unwrap();
+        assert!(
+            s.layers[pi].name.starts_with("Peg"),
+            "{}",
+            s.layers[pi].name
+        );
+        // undo takes the parent back off, step by step
+        e.apply(&mut s, &Action::Undo);
+        e.tick(&mut s, Instant::now());
+        e.apply(&mut s, &Action::Undo);
+        e.tick(&mut s, Instant::now());
+        assert_eq!(s.parents.get(&wheel), Some(&body), "the peg undone");
+        assert!(!s.pivots.contains_key(&wheel), "the pivot undone");
+        act(&mut e, &mut s, format!("Motion: parent {wheel} none"));
+        assert!(!s.parents.contains_key(&wheel));
+        act(&mut e, &mut s, format!("Motion: pivot {wheel} none"));
+        assert!(!s.pivots.contains_key(&wheel));
+    }
 
     fn key(frame: u32, x: f32, ease: &str) -> MotionKey {
         MotionKey {

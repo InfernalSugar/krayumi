@@ -8,6 +8,9 @@
 //! to another key. Under the curve, its timing chart: where each frame lands between the
 //! two keys, as an animator draws one. While the card is open the canvas shows the path
 //! (`overlay::motion_path`), which can be bent there.
+//!
+//! S23-T08: its third tab, the layer's parent (its moves carry this one; a peg is an empty
+//! layer to carry it) and its pivot (placed with a click, its mark dragged on the canvas).
 
 use krayumi_gpu::Quad;
 use krayumi_ui::a11y::Role;
@@ -51,7 +54,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let win = f.window();
     let y = (card.bottom() - H - 16.0).max(win.y + 8.0);
     let rect = Rect::new(card.x + 16.0, y, W, H);
-    let mut tab = s.motion_tab.min(1);
+    let mut tab = s.motion_tab.min(2);
+    let mut acts: Vec<String> = Vec::new();
+    let mut pick_pivot = s.pivot_pick;
     let mut set: Option<ppstudio::MotionKey> = None;
     let mut remove = false;
     let mut close = false;
@@ -83,7 +88,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let left = rect.inset(PAD);
         f.column_in(left, 8.0, |f| {
             f.heading(&format!("Motion: {name}"));
-            f.tabs("motion/tab", &["Keys", "Timing curve"], &mut tab);
+            f.tabs("motion/tab", &["Keys", "Timing curve", "Parent"], &mut tab);
             if tab != 0 {
                 return;
             }
@@ -197,6 +202,14 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 });
             }
         });
+        // ---- the parent and the pivot (S23-T08) ----
+        if tab == 2 {
+            let right = Rect::new(left.x, left.y + 84.0, left.w, left.h - 84.0);
+            f.column_in(right, 8.0, |f| {
+                parent_part(f, s, layer, &mut acts, &mut pick_pivot);
+            });
+            return;
+        }
         // ---- the timing curve ----
         if tab != 1 {
             return;
@@ -426,6 +439,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     });
     s.motion_ease = ease;
     s.motion_tab = tab;
+    s.pivot_pick = pick_pivot && tab == 2;
+    s.actions.extend(acts.into_iter().map(Action::Other));
     s.motion_held = held;
     if copy.is_some() {
         s.motion_curve_copy = copy;
@@ -454,5 +469,120 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     }
     if close {
         s.motion_ui = None;
+    }
+}
+
+/// The Parent tab (S23-T08): the layer carrying this one (a click: the next that can), a
+/// new peg to carry it, the layers it carries, its pivot.
+fn parent_part(
+    f: &mut Frame,
+    s: &State,
+    layer: u32,
+    acts: &mut Vec<String>,
+    pick_pivot: &mut bool,
+) {
+    use crate::shell::engine::motion::would_loop;
+    let t = f.theme();
+    let w = f.remaining().w;
+    let say = |f: &mut Frame, text: &str, size: f32, weight: u16, c: [f32; 4]| {
+        let l = f.lay_out(text, &Style::body(size, c).weight(weight), Some(w));
+        let r = f.alloc(0.0, l.height);
+        f.put_text(&l, r.x, r.y);
+    };
+    let name_of = |l: u32| {
+        s.sheet
+            .tracks
+            .iter()
+            .position(|tr| tr.layer == l)
+            .and_then(|i| s.layers.get(i))
+            .map_or("a layer".to_string(), |x| x.name.clone())
+    };
+    say(
+        f,
+        "A parent carries this layer: its moves, size and turn come first, this layer's own keys on top.",
+        12.0,
+        500,
+        kit::subtle(),
+    );
+    // the layers that can carry it (not itself, not one it carries)
+    let can: Vec<u32> = s
+        .sheet
+        .tracks
+        .iter()
+        .map(|tr| tr.layer)
+        .filter(|l| *l != layer && !would_loop(s, layer, *l))
+        .collect();
+    let now = s.parents.get(&layer).copied();
+    let label = match now {
+        Some(p) => format!("Parent: {} ›", name_of(p)),
+        None => "Parent: none ›".to_string(),
+    };
+    if f.button("motion/parent", &label, Kind::Secondary).clicked {
+        let next = match now.and_then(|p| can.iter().position(|l| *l == p)) {
+            None if !can.is_empty() && now.is_none() => Some(can[0]),
+            Some(i) if i + 1 < can.len() => Some(can[i + 1]),
+            _ => None,
+        };
+        acts.push(match next {
+            Some(p) => format!("Motion: parent {layer} {p}"),
+            None => format!("Motion: parent {layer} none"),
+        });
+    }
+    if f.button(
+        "motion/peg",
+        "+ Peg (an empty layer to carry it)",
+        Kind::Ghost,
+    )
+    .clicked
+    {
+        acts.push(format!("Motion: peg {layer}"));
+    }
+    let kids: Vec<String> = s
+        .parents
+        .iter()
+        .filter(|(_, p)| **p == layer)
+        .map(|(c, _)| name_of(*c))
+        .collect();
+    if !kids.is_empty() {
+        say(
+            f,
+            &format!("Carries: {}", kids.join(", ")),
+            13.0,
+            600,
+            t.ink,
+        );
+    }
+    // the pivot
+    let pivot = s.pivots.get(&layer).copied();
+    say(
+        f,
+        &match pivot {
+            Some(p) => format!("Pivot: {:.0}, {:.0} (drag its mark to move it)", p.0, p.1),
+            None => "Pivot: the canvas's middle".to_string(),
+        },
+        13.0,
+        600,
+        t.ink,
+    );
+    say(
+        f,
+        "It turns and sizes about its pivot: put a wheel's on its axle.",
+        12.0,
+        500,
+        kit::subtle(),
+    );
+    let label = if *pick_pivot {
+        "Click the canvas to place it…"
+    } else {
+        "Place the pivot"
+    };
+    if f.button("motion/pivot", label, Kind::Ghost).clicked {
+        *pick_pivot = !*pick_pivot;
+    }
+    if pivot.is_some()
+        && f.button("motion/pivot-reset", "Back to the middle", Kind::Ghost)
+            .clicked
+    {
+        acts.push(format!("Motion: pivot {layer} none"));
     }
 }

@@ -1177,3 +1177,66 @@ keywords = [
   "bend",
   "volume",
 ]
+
+[[feature]]
+id = "anim.parents"
+title = "Parent layers and pegs: children follow a parent's moves"
+area = "animation"
+summary = "Set a layer as another's parent and its motion keys (moves, size, turn) carry the child, which keeps its own keys on top. Pivots set where a layer turns. A peg is an empty layer with only keys."
+where = [
+  "window:Motion keys",
+  "layer:Motion keys…",
+]
+demo = "parents"
+about = [
+  "Moving an arm with its hand, or a car with its wheels and passengers, shouldn't mean keying every layer. Give the pieces a parent: the parent's motion keys carry them, and each still has its own keys on top.",
+  "In a layer's Motion card, open the Parent tab and click Parent to pick the layer that carries it. Clicking again goes through the layers that can; a layer can't be carried by one it carries. A parent can have a parent too, so a hand rides on a forearm that rides on an upper arm.",
+  "A layer turns and sizes about its pivot. With none, that's the middle of the canvas, as before. Click Place the pivot, then click the canvas: put a wheel's pivot on its axle, a forearm's on the elbow. The pivot shows as an orange ring while the card is open. Drag it to move it.",
+  "+ Peg makes an empty layer that carries this one: a peg only has keys. It's handy for moving a group of layers together, or for adding a sway on top of a walk without touching the walk's keys.",
+  "Playback, video and picture exports show each layer carried by its parents. Lottie and Rive exports get the carried motion baked into the layer's keys, one on every frame.",
+]
+how = [
+  "Draw the car body on one layer and each wheel on its own layer.",
+  "Open a wheel's Motion card (Layers menu › Motion keys…), go to Parent, and click Parent until it says the body.",
+  "Click Place the pivot, then click the wheel's middle.",
+  "Key the wheel turning (Turn) on the first and last frames.",
+  "Open the body's Motion card and key it moving across: the wheels go with it, still turning.",
+]
+uses = [
+  "A vehicle and its wheels, or a character and what it carries.",
+  "Cut-out characters: hand on forearm on upper arm, each turning at its joint.",
+  "A peg to move a whole group, or to add a camera-shake-like sway on top.",
+]
+notes = [
+  "The motion path on the canvas shows the layer's own keys, not where its parent carries it.",
+  "Opacity multiplies down the chain: a parent at 50 % makes its children 50 % too.",
+  "Parents and pivots are kept with the project, for every cut.",
+]
+tips = [
+  "Set pivots before keying turns: moving a pivot later changes how the keyed turns look.",
+  "Give a peg the group's moves and leave each piece's own keys for its own small moves.",
+]
+show = "region/strip"
+way = [
+  "Layers",
+  "Motion keys…",
+  "Parent",
+]
+practice = "Give a layer a parent in the Motion card's Parent tab."
+related = [
+  "anim.motion",
+  "anim.motion-curves",
+  "anim.bones",
+]
+keywords = [
+  "parent",
+  "parenting",
+  "peg",
+  "pegs",
+  "pivot",
+  "child layer",
+  "hierarchy",
+  "group motion",
+  "follow",
+  "carry",
+]
