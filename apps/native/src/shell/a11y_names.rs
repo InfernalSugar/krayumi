@@ -151,6 +151,53 @@ const NAMES: &[(&str, Role, &str)] = &[
         Role::Button,
         "Close the reference video card",
     ),
+    ("clips/name", Role::TextInput, "A new clip's name"),
+    (
+        "clips/make",
+        Role::Button,
+        "Make a clip from the picked frames",
+    ),
+    ("clips/pick/{n}", Role::Button, "Show clip {n}'s places"),
+    ("clips/delete/{n}", Role::Button, "Delete clip {n}"),
+    (
+        "clips/place/{n}",
+        Role::Button,
+        "Place clip {n} at the playhead",
+    ),
+    ("clips/unlink/{n}", Role::Button, "Unlink place {n}"),
+    (
+        "clips/start-less/{n}",
+        Role::Button,
+        "Place {n} starts a frame earlier",
+    ),
+    (
+        "clips/start-more/{n}",
+        Role::Button,
+        "Place {n} starts a frame later",
+    ),
+    (
+        "clips/length-less/{n}",
+        Role::Button,
+        "Place {n} a frame shorter",
+    ),
+    (
+        "clips/length-more/{n}",
+        Role::Button,
+        "Place {n} a frame longer",
+    ),
+    (
+        "clips/offset-less/{n}",
+        Role::Button,
+        "Place {n} a frame less into the clip",
+    ),
+    (
+        "clips/offset-more/{n}",
+        Role::Button,
+        "Place {n} a frame further into the clip",
+    ),
+    ("clips/speed/{n}", Role::Button, "Place speed {n}"),
+    ("clips/mode/{n}", Role::Button, "Place plays {n}"),
+    ("clips/close", Role::Button, "Close animated clips"),
     (
         "strips/sound-lipsync/{n}",
         Role::Button,

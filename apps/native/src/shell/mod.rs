@@ -21,6 +21,7 @@ pub mod brushes_ui;
 pub mod bug_ui;
 pub mod canvas;
 pub mod check_ui;
+pub mod clips_ui;
 pub mod coach_ui;
 pub mod colorize_ui;
 pub mod colour_values;
@@ -333,6 +334,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     retime_ui::build(f, r.canvas, s);
     sound_mixer_ui::build(f, r.canvas, s);
     video_ref_ui::build(f, r.canvas, s);
+    clips_ui::build(f, r.canvas, s);
     timesheet_ui::build(f, r.canvas, s);
     panels_ui::build(f, r.canvas, s);
     scan_ui::build(f, r.canvas, s);
@@ -413,7 +415,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
-        | "sound-mixer" | "video-ref" | "transitions" | "cut-settings" | "timesheets"
+        | "sound-mixer" | "video-ref" | "clips" | "transitions" | "cut-settings" | "timesheets"
         | "storyboard" | "batch-export" | "greyscale" | "project-greyscale" | "normal-map"
         | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents" => {
             let mut s = State::demo();
@@ -656,6 +658,36 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.timesheet.open = true;
         }
         // the Sound mixer: music ducked under the demo's line, faded out (S23-T16)
+        // the Animated clips card: a flame clip placed, out of step (S23-T17)
+        "clips" => {
+            use crate::shell::engine::clips::{AnimClip, ClipUse, ClipsCard, Mode};
+            s.workspace = crate::state::Workspace::Animate;
+            let (l0, l1) = (
+                s.sheet.tracks.first().map_or(0, |t| t.layer),
+                s.sheet.tracks.get(1).map_or(0, |t| t.layer),
+            );
+            s.anim_clips = vec![AnimClip {
+                id: 1,
+                name: "Fire".into(),
+                layer: l0,
+                from: 0,
+                to: 5,
+                cut: (s.cuts.scene, s.cuts.cut),
+            }];
+            s.clip_uses = vec![ClipUse {
+                clip: 1,
+                layer: l1,
+                start: 0,
+                len: 24,
+                offset: 2,
+                speed: 1.0,
+                mode: Mode::Loop,
+            }];
+            s.clips_card = Some(ClipsCard {
+                pick: Some(1),
+                name: String::new(),
+            });
+        }
         "video-ref" => {
             use crate::shell::engine::video_ref::{self, Tint, VideoCard, VideoRef};
             s.workspace = crate::state::Workspace::Animate;

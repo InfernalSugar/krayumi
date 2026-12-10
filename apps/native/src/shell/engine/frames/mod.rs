@@ -281,6 +281,8 @@ pub struct Frames {
     masks_seen: Option<(u64, usize)>,
     /// drawings whose thumbnails are out of date
     stale: BTreeSet<u32>,
+    /// drawings changed since animated clips last looked (S23-T17)
+    edited: BTreeSet<u32>,
     /// a thumbnail being made on another thread (a drawing kept out of the painter): which,
     /// from what, and where it comes
     thumb_going: Option<(
@@ -358,6 +360,11 @@ impl Frames {
         }
     }
 
+    /// The drawings changed since the last call (animated clips follow them).
+    pub(crate) fn take_edited(&mut self) -> BTreeSet<u32> {
+        std::mem::take(&mut self.edited)
+    }
+
     /// [`Self::mark`], for the engine's other parts (a linked picture read again).
     pub(crate) fn mark_changed(&mut self, drawing: u32) {
         self.mark(drawing);
@@ -366,6 +373,7 @@ impl Frames {
     /// A drawing changed: its thumbnail and onion skin are made again.
     pub(crate) fn mark(&mut self, drawing: u32) {
         self.stale.insert(drawing);
+        self.edited.insert(drawing);
         self.onion.forget(drawing);
         self.gpu.forget.push(drawing as u64);
         self.gpu.warm.done = None;

@@ -1794,6 +1794,11 @@ pub(super) fn replace(e: &mut Engine, s: &mut State, painter: Painter) {
     s.board = crate::shell::moodboard_ui::Board::empty(s.board.open);
     s.paint3d = Default::default();
     e.paint3d = Default::default();
+    // (an opened project brings its own clips; their copies are found again once it's in)
+    s.anim_clips.clear();
+    s.clip_uses.clear();
+    s.clips_card = None;
+    e.clips = Default::default();
     s.doc_id = s.doc_id.wrapping_add(1);
 }
 
@@ -1818,6 +1823,8 @@ pub fn mark_clean(e: &mut Engine, s: &State) {
 pub(crate) fn mark_saved(e: &mut Engine, s: &mut State) {
     // (a document just opened or made: its sound's clips first, as they're saved)
     super::sound::load_doc(e, s, Instant::now());
+    // (animated clips' places: their copies as the file has them)
+    super::clips::adopt(e, s);
     e.files.saved_edits = e.painter.history_changes();
     e.files.saved = Some(Snapshot::of(s));
     e.files.unsaved_since = None;
