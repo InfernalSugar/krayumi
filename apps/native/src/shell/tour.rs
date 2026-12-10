@@ -1656,6 +1656,27 @@ fn practice_layers() -> Vec<Step> {
             "The note under the sizes says the largest side.",
         ),
         task(
+            "Bend on a grid",
+            "Open Transform's settings, press Mesh warp, and drag the grid's middle point.",
+            Wait::Did(&["act:Transform: mesh warp"]),
+            "transform.mesh-warp",
+            "Transform (V) › the gear on its pill › Mesh warp.",
+        ),
+        task(
+            "A puppet",
+            "Open Transform's settings, press Puppet warp, add three pins and drag one.",
+            Wait::Did(&["act:Transform: puppet warp"]),
+            "transform.puppet-warp",
+            "Transform (V) › the gear on its pill › Puppet warp; click to pin.",
+        ),
+        task(
+            "New perspective",
+            "Open Transform's settings, press Perspective warp, press Pull and drag a corner.",
+            Wait::Did(&["act:Transform: perspective warp"]),
+            "transform.perspective-warp",
+            "Transform (V) › the gear on its pill › Perspective warp.",
+        ),
+        task(
             "Move them together",
             "Pick two layers with Ctrl+click and move them together with Transform.",
             Wait::Did(&["act:Transform: commit"]),

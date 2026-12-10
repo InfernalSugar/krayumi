@@ -49,6 +49,7 @@ mod text;
 pub mod texture;
 pub mod tone;
 pub mod vectorise;
+pub mod warp;
 pub mod wash;
 
 pub use layers::{Blend, LayerProps, srgb_table};
@@ -1106,6 +1107,7 @@ struct TransformSession {
 type PixelBox = (i64, i64, i64, i64);
 
 /// Part of a transform drawn with one projective map (see `render_float`).
+#[derive(Clone)]
 struct Piece {
     /// destination → source
     inv: [f32; 9],
@@ -5539,6 +5541,29 @@ impl Painter {
         self.render_float(t, pieces, true)
     }
 
+    /// A warp's fine grid (S19-T01: mesh, perspective and puppet warps): every layer the
+    /// transform carries drawn through it, each cell with its own projective map, the cells
+    /// in the grid's order (the first drawn in front where the paint folds over itself).
+    /// The grid's box is in canvas pixels, so layers lifted from different boxes bend alike.
+    pub fn transform_preview_grid(&mut self, g: &warp::Grid) -> bool {
+        let Some(mut t) = self.transform.take() else {
+            return false;
+        };
+        let pieces = grid_pieces(g);
+        if pieces.is_empty() {
+            self.transform = Some(t);
+            return false;
+        }
+        let ok = self.render_float(&mut t, pieces.clone(), true);
+        self.transform = Some(t);
+        let mut more = std::mem::take(&mut self.transform_more);
+        for x in &mut more {
+            self.render_float(x, pieces.clone(), false);
+        }
+        self.transform_more = more;
+        ok
+    }
+
     /// Repaint the transform's old and new areas: the layer without the lifted
     /// pixels, then the lifted pixels through each piece's map (a pixel is drawn
     /// by the first piece that covers it). `track` remembers which pixels got
@@ -9458,6 +9483,30 @@ pub(crate) fn h_apply(h: [f32; 9], x: f32, y: f32) -> Option<(f32, f32)> {
 }
 
 /// Bounding box (inclusive, padded by a pixel) of four points.
+/// A warp grid's cells as pieces, in its order (a folded cell is skipped rather than drawn
+/// inside out; cells reach half a pixel over so they meet edge to edge).
+fn grid_pieces(g: &warp::Grid) -> Vec<Piece> {
+    g.cells_in_order()
+        .into_iter()
+        .filter(|&i| i < g.cols * g.rows)
+        .filter_map(|i| {
+            let (c, r) = (i % g.cols, i / g.cols);
+            let ([x0, y0, x1, y1], quad) = g.cell(i);
+            let inv = rect_to_quad((x0, y0, x1, y1), quad).and_then(h_invert)?;
+            Some(Piece {
+                inv,
+                bbox: quad_bbox(&quad),
+                src: (
+                    x0 - if c == 0 { 1.0 } else { 0.5 },
+                    y0 - if r == 0 { 1.0 } else { 0.5 },
+                    x1 + if c + 1 == g.cols { 1.0 } else { 0.5 },
+                    y1 + if r + 1 == g.rows { 1.0 } else { 0.5 },
+                ),
+            })
+        })
+        .collect()
+}
+
 fn quad_bbox(q: &[(f32, f32); 4]) -> (i64, i64, i64, i64) {
     let xs = q.map(|p| p.0);
     let ys = q.map(|p| p.1);
@@ -14226,5 +14275,32 @@ mod symmetry_tests {
                 .len(),
             3
         );
+    }
+}
+
+#[cfg(test)]
+mod warp_commit_timing {
+    use super::*;
+
+    /// Drawing a 4K layer through a warp grid (what Done does; release, --ignored).
+    #[test]
+    #[ignore = "timing"]
+    fn warp_commit_timing() {
+        let (w, h) = (3840u32, 2160u32);
+        let mut p = Painter::new(w, h);
+        let id = p.add_layer("L");
+        p.set_active_layer(id);
+        p.replace_layer_rgba(id, &vec![200u8; (w * h * 4) as usize], false);
+        let b = p.transform_begin();
+        assert_eq!(b.len(), 4);
+        let mut g = warp::Puppet::new([b[0], b[1], b[2], b[3]]);
+        g.add_pin((100.0, 1000.0));
+        let i = g.add_pin((3700.0, 1000.0));
+        g.pins[i].at.1 -= 300.0;
+        g.solve(8);
+        let t = std::time::Instant::now();
+        assert!(p.transform_preview_grid(&g.grid()));
+        println!("commit draw: {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
+        p.transform_commit();
     }
 }
