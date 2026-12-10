@@ -96,6 +96,16 @@ pub fn apply(s: &mut State, name: &str) -> bool {
                 }
             }
         }
+        // a copy with the same colour names, to change into another lighting ("Night"):
+        // shown, to change its colours (linked colours, S23-T02)
+        "variant" => {
+            if s.palettes.len() < MAX_PALETTES {
+                let (n, c) = s.palettes[i].clone();
+                let name = clean(&format!("{n} (variant)"), "Variant");
+                s.palettes.push((name, c));
+                s.palette_at = s.palettes.len() - 1;
+            }
+        }
         "rename-palette" => {
             let p = &mut s.palettes[i];
             p.0 = clean(arg, &p.0);

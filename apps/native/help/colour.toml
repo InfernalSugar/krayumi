@@ -275,6 +275,57 @@ keywords = [
 ]
 
 [[feature]]
+id = "colour.linked"
+title = "Linked colours and palette variants"
+area = "colour"
+summary = "Change a palette colour and everything painted with it changes too, on every frame; keep day and night versions of a palette and switch the whole drawing between them."
+where = [
+  "colour:Change it everywhere to the colour you’re painting with",
+  "palette:Make a variant (day, night…)",
+]
+demo = "linked-colours"
+about = [
+  "A palette colour is linked to everything painted with it. Pick a new colour, right-click the palette colour and choose Change it everywhere to the colour you're painting with: the swatch changes, and so does every pixel painted in it, on every layer, frame and cut. The soft edges where a line meets the colour are worked out again too, so no ring of the old colour stays. Lines kept as editable strokes in that colour change too. It's one step, so one undo puts everything back.",
+  "A variant is a copy of a palette with the same colour names, for another lighting or time of day: Day, Night, Sunset. Make one from the palette's menu, rename it and change its colours. Then show the palette the drawing is in, open its menu and pick Switch the drawing to the variant: every colour changes into the variant's colour with the same name, everywhere at once, and the variant is shown.",
+]
+how = [
+  "To change one colour: pick the new colour, then right-click the colour in the palette › Change it everywhere to the colour you're painting with.",
+  "To make a variant: the palette's menu (its name, or ⋯) › Make a variant (day, night…). The copy is shown: rename it (Rename palette…) and change its colours (right-click a colour › Make it the colour you're painting with).",
+  "To switch: show the palette the drawing is in (‹ ›), open its menu › Switch the drawing to the variant.",
+]
+uses = [
+  "A character's shirt changed after the animation is done, on every frame at once.",
+  "The same scene at day and at night.",
+  "Trying out colour schemes on a finished shot, and undoing the ones you don't like.",
+]
+notes = [
+  "Colours are linked by their exact colour, so anything painted in that exact colour changes, whether it was filled or drawn. Give colours that should stay apart slightly different values.",
+  "Variants match colours by name: give the colours the same names in both.",
+  "It isn't possible while drawing together.",
+]
+tips = [
+  "Fill your flats with palette colours (click a swatch, then fill): they stay linked to it.",
+  "Lay the shading on its own layers with their own palette colours, so night can change the shadow colours separately.",
+]
+practice = "Change a palette colour everywhere it's painted, or switch the drawing to a palette variant."
+related = [
+  "colour.palettes",
+  "colour.swatch",
+  "colour.colorize",
+]
+keywords = [
+  "linked colours",
+  "colour model",
+  "recolour",
+  "colour swap",
+  "palette variant",
+  "day night",
+  "colour styling",
+  "palette style",
+  "flats",
+]
+
+[[feature]]
 id = "colour.colorize"
 title = "Colorize mask"
 area = "colour"

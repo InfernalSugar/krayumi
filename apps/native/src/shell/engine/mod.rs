@@ -53,6 +53,7 @@ pub mod line_weight;
 pub mod lines;
 pub mod lines_geom;
 pub mod link;
+pub mod linked;
 pub mod lipsync;
 pub mod lottie;
 pub mod mannequin;
@@ -1353,6 +1354,7 @@ impl Engine {
                         || matches!(a, Action::Other(n) if actions::apply(self, s, n))
                         || matches!(a, Action::Other(n) if colorize::apply(self, s, n));
                     adjusted
+                        || matches!(a, Action::Other(n) if linked::apply(self, s, n))
                         || matches!(a, Action::Other(n) if crate::shell::palettes::apply(s, n))
                         || files::apply(self, s, a)
                         || matches!(a, Action::Other(n) if crop::apply(self, s, n))

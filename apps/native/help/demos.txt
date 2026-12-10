@@ -370,6 +370,50 @@ end
 
 # ---- colour ----
 
+
+demo linked-colours
+tool Brush
+colour #16161A
+size 5
+stroke 700 90,40 150,50 160,150 80,160 70,60 90,40
+tool Fill
+colour #E8492F
+click 115,100
+act Insert blank keyframe
+tool Brush
+colour #16161A
+stroke 700 210,40 270,50 280,150 200,160 190,60 210,40
+tool Fill
+colour #E8492F
+click 235,100
+frame 1
+wait 400
+frame 2
+wait 400
+say Pick blue, right-click Coral › Change it everywhere
+colour #3D6BFF
+act Palette: everywhere 1
+wait 300
+frame 1
+wait 500
+frame 2
+wait 500
+say A night variant of the palette: Ink and Coral darker
+act Palette: variant
+colour #2A2F4A
+act Palette: set 1
+colour #8C7B9E
+act Palette: set 0
+act Palette: pick 0
+say Switch the drawing to it: every colour at once
+act Palette: switch-to 1
+wait 500
+frame 1
+wait 500
+frame 2
+wait 1200
+end
+
 demo adjust
 tool Brush
 size 30

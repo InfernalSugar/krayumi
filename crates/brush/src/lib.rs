@@ -34,6 +34,7 @@ mod live_copy;
 /// Pixel art: whole pixels, pixel-perfect lines, dithering (S14-T10).
 pub mod pixel;
 mod quick_mask;
+mod relink;
 mod sel_stroke;
 mod select;
 mod shape;
