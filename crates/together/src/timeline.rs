@@ -159,20 +159,36 @@ pub fn read_keys(v: Option<&Value>) -> Vec<Value> {
         let ease = o
             .get("ease")
             .and_then(Value::as_str)
-            .filter(|e| ["linear", "in", "out", "inout", "hold"].contains(e))
+            .filter(|e| ["linear", "in", "out", "inout", "hold", "curve"].contains(e))
             .unwrap_or("linear");
-        out.push((
-            frame,
-            js::object(vec![
-                ("frame", frame.into()),
-                ("opacity", js::num(num(o, "opacity", 0.0, 1.0, 1.0))),
-                ("x", js::num(num(o, "x", -1e5, 1e5, 0.0))),
-                ("y", js::num(num(o, "y", -1e5, 1e5, 0.0))),
-                ("scale", js::num(num(o, "scale", 0.01, 100.0, 1.0))),
-                ("angle", js::num(num(o, "angle", -1e5, 1e5, 0.0))),
-                ("ease", ease.into()),
-            ]),
-        ));
+        // (a timing curve and the path's handles, when it has them: S23-T01)
+        let nums = |k: &str, n: usize, lo: f64, hi: f64| -> Option<Value> {
+            let a = o.get(k)?.as_array()?;
+            let v: Vec<f64> = a.iter().filter_map(Value::as_f64).collect();
+            (a.len() == n && v.len() == n && v.iter().all(|x| x.is_finite()))
+                .then(|| Value::Array(v.iter().map(|x| js::num(x.clamp(lo, hi))).collect()))
+        };
+        let mut fields = vec![
+            ("frame", frame.into()),
+            ("opacity", js::num(num(o, "opacity", 0.0, 1.0, 1.0))),
+            ("x", js::num(num(o, "x", -1e5, 1e5, 0.0))),
+            ("y", js::num(num(o, "y", -1e5, 1e5, 0.0))),
+            ("scale", js::num(num(o, "scale", 0.01, 100.0, 1.0))),
+            ("angle", js::num(num(o, "angle", -1e5, 1e5, 0.0))),
+            ("ease", ease.into()),
+        ];
+        if let Some(c) = nums("curve", 4, -2.0, 3.0).filter(|c| {
+            let x = |i: usize| c[i].as_f64().unwrap_or(-1.0);
+            (0.0..=1.0).contains(&x(0)) && (0.0..=1.0).contains(&x(2))
+        }) {
+            fields.push(("curve", c));
+        }
+        for k in ["pathIn", "pathOut"] {
+            if let Some(h) = nums(k, 2, -1e5, 1e5) {
+                fields.push((k, h));
+            }
+        }
+        out.push((frame, js::object(fields)));
     }
     // (sorted, the first key on a frame kept)
     out.sort_by_key(|(f, _)| *f);

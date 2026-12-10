@@ -611,6 +611,65 @@ keywords = [
 ]
 
 [[feature]]
+id = "anim.motion-curves"
+title = "Timing curves and motion paths"
+area = "animation"
+summary = "Shape how a motion key speeds up and slows down with its own timing curve, and bend the path a layer travels into an arc, right on the canvas."
+where = [
+  "window:Motion keys",
+  "layer:Motion keys…",
+]
+demo = "motion-curves"
+about = [
+  "The five eases are only starting points. The Motion keys card shows the timing curve from the key at or before this frame to the next one: across is time, up is how far along the layer has got. Drag its two round handles to shape it. A steep part is fast, a flat part is slow. Take a handle above the top for an overshoot that settles back, or below the bottom for a wind-up before it goes.",
+  "Under the curve is its timing chart, as animators draw one: a tick for each frame between the two keys. Ticks close together mean the layer is moving slowly there, and ticks far apart mean it's moving fast.",
+  "While the card is open, the canvas shows the layer's path: the line it travels, a dot on each frame (the spacing at a glance), its keys as squares and, where it bends, round handles. Drag the line itself to bend it into an arc, a key to move it, and a handle to shape the bend. The two handles of a key stay opposite each other so the path stays smooth; hold Alt to move one side only.",
+  "The layer travels along a bent path at the speed its curve says, measured along the path, so an even curve gives even spacing on an arc. Playback, every export and Lottie files all move the same way.",
+]
+how = [
+  "Right-click a layer › Motion keys….",
+  "Set a key on one frame and another on a later frame (move a slider on each).",
+  "In Timing curve, pick a starting point (Ease in, Slow in, fast out, Overshoot…) or drag the curve's handles.",
+  "On the canvas, drag the middle of the path to bend it into an arc; drag the round handles to shape the bend.",
+  "Play to check it. Copy curve and Paste curve give another key the same timing; Straighten path makes the path a line again.",
+]
+uses = [
+  "A ball thrown in an arc that slows at the top and speeds up as it falls.",
+  "A logo that overshoots its spot and settles, or a camera move that winds up before it goes.",
+  "Giving many keys the exact same feel with Copy curve and Paste curve.",
+]
+notes = [
+  "A timing curve shapes everything the key moves at once: position, size, turn and opacity.",
+  "The path shows the layer's middle; turning and sizing still happen about the canvas's middle.",
+  "Rive files get a key on every frame of an eased or bent stretch, so they play the same.",
+]
+tips = [
+  "Real things rarely move at an even speed: start from Ease in and out, then push one end.",
+  "For a bounce, use one key per contact and per top, with arcs between them.",
+]
+practice = "Give a slide a slow start and a fast finish on its timing curve, or bend its path into an arc on the canvas."
+related = [
+  "anim.motion",
+  "anim.coach",
+]
+keywords = [
+  "curve editor",
+  "graph editor",
+  "function curve",
+  "bezier",
+  "timing curve",
+  "spacing",
+  "timing chart",
+  "motion path",
+  "arc",
+  "slow in",
+  "slow out",
+  "overshoot",
+  "anticipation",
+  "ease",
+]
+
+[[feature]]
 id = "anim.coach"
 title = "Animation coach"
 area = "animation"

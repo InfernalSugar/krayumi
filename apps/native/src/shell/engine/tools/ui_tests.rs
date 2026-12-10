@@ -2888,6 +2888,7 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         }
         Wait::ReduceMotion => s.settings.reduce_motion = !s.settings.reduce_motion,
         Wait::UpdateChecked => s.update.checks += 1,
+        Wait::MotionShaped => s.motion_shaped += 1,
         Wait::Navigator => {
             s.settings.navigator = true;
             let card = krayumi_ui::ui::Rect::new(0.0, 0.0, 1200.0, 800.0);

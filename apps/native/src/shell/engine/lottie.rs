@@ -17,8 +17,20 @@ use super::frames;
 use super::tools::lines_tool;
 use crate::state::State;
 
-/// A value, animated from motion keys (or still).
-fn prop(keys: &[(u32, Vec<f32>, bool)], still: Vec<f32>) -> Value {
+/// A key of an animated value: its frame, its value, its timing curve to the next key
+/// (None: it holds) and, for the position, the path's handles out of it and into the next
+/// key (Lottie's `to` and `ti`, offsets as Krayumi keeps them).
+type LKey = (
+    u32,
+    Vec<f32>,
+    Option<[f32; 4]>,
+    Option<([f32; 2], [f32; 2])>,
+);
+
+/// A value, animated from motion keys (or still). The eases go in as Lottie's Bézier
+/// easing (the same curves); a position's bends as its spatial tangents, which Lottie
+/// also follows by distance, as Krayumi does.
+fn prop(keys: &[LKey], still: Vec<f32>) -> Value {
     if keys.len() < 2 {
         let v = keys.first().map_or(still, |k| k.1.clone());
         return json!({"a": 0, "k": v});
@@ -27,15 +39,21 @@ fn prop(keys: &[(u32, Vec<f32>, bool)], still: Vec<f32>) -> Value {
     let k: Vec<Value> = keys
         .iter()
         .enumerate()
-        .map(|(i, (t, v, hold))| {
+        .map(|(i, (t, v, curve, path))| {
             if i + 1 == n {
-                json!({"t": t, "s": v})
-            } else if *hold {
-                json!({"t": t, "s": v, "h": 1})
-            } else {
-                let d = v.len();
-                json!({"t": t, "s": v, "i": {"x": vec![1.0; d], "y": vec![1.0; d]}, "o": {"x": vec![0.0; d], "y": vec![0.0; d]}})
+                return json!({"t": t, "s": v});
             }
+            let Some(c) = curve else {
+                return json!({"t": t, "s": v, "h": 1});
+            };
+            // (a spatial value's easing is one curve for all of it)
+            let d = if path.is_some() { 1 } else { v.len() };
+            let mut o = json!({"t": t, "s": v, "o": {"x": vec![c[0]; d], "y": vec![c[1]; d]}, "i": {"x": vec![c[2]; d], "y": vec![c[3]; d]}});
+            if let Some((to, ti)) = path {
+                o["to"] = json!(to);
+                o["ti"] = json!(ti);
+            }
+            o
         })
         .collect();
     json!({"a": 1, "k": k})
@@ -44,25 +62,35 @@ fn prop(keys: &[(u32, Vec<f32>, bool)], still: Vec<f32>) -> Value {
 /// A layer's transform from its motion keys (the motion turns and sizes about the canvas's
 /// middle: the anchor there).
 fn transform(keys: &[ppstudio::MotionKey], (w, h): (u32, u32)) -> Value {
+    use super::motion::curve_of;
     let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
-    let hold = |k: &ppstudio::MotionKey| k.ease == "hold";
-    let p: Vec<(u32, Vec<f32>, bool)> = keys
+    let each = |get: &dyn Fn(&ppstudio::MotionKey) -> Vec<f32>| -> Vec<LKey> {
+        keys.iter()
+            .map(|k| (k.frame, get(k), curve_of(k), None))
+            .collect()
+    };
+    let p: Vec<LKey> = keys
         .iter()
-        .map(|k| (k.frame, vec![cx + k.x, cy + k.y], hold(k)))
+        .enumerate()
+        .map(|(i, k)| {
+            let next = keys.get(i + 1);
+            let path = next.map(|b| {
+                let to = k.path_out.unwrap_or([0.0, 0.0]);
+                let ti = b.path_in.unwrap_or([0.0, 0.0]);
+                // (no handles either side: straight, as Krayumi goes)
+                if super::motion::bend(k, b).is_none() {
+                    ([0.0, 0.0], [0.0, 0.0])
+                } else {
+                    (to, ti)
+                }
+            });
+            (k.frame, vec![cx + k.x, cy + k.y], curve_of(k), path)
+        })
         .collect();
     // (a motion turns anticlockwise; Lottie's rotation turns clockwise)
-    let r: Vec<(u32, Vec<f32>, bool)> = keys
-        .iter()
-        .map(|k| (k.frame, vec![-k.angle], hold(k)))
-        .collect();
-    let s: Vec<(u32, Vec<f32>, bool)> = keys
-        .iter()
-        .map(|k| (k.frame, vec![k.scale * 100.0, k.scale * 100.0], hold(k)))
-        .collect();
-    let o: Vec<(u32, Vec<f32>, bool)> = keys
-        .iter()
-        .map(|k| (k.frame, vec![k.opacity * 100.0], hold(k)))
-        .collect();
+    let r = each(&|k| vec![-k.angle]);
+    let s = each(&|k| vec![k.scale * 100.0, k.scale * 100.0]);
+    let o = each(&|k| vec![k.opacity * 100.0]);
     json!({
         "a": {"a": 0, "k": [cx, cy]},
         "p": prop(&p, vec![cx, cy]),
@@ -273,5 +301,26 @@ mod tests {
         assert_eq!(gr[1]["ty"], "st");
         assert_eq!(gr[1]["c"]["k"][0], 1.0);
         assert!(doc["assets"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn eases_curves_and_bent_paths_go_in_as_lotties_own() {
+        let mut a = ppstudio::MotionKey::plain(0, 1.0, (0.0, 0.0), 1.0, 0.0, "curve");
+        a.curve = Some([0.7, 0.0, 0.9, 0.6]);
+        a.path_out = Some([60.0, -120.0]);
+        let b = ppstudio::MotionKey::plain(20, 1.0, (200.0, 0.0), 1.0, 0.0, "in");
+        let c = ppstudio::MotionKey::plain(30, 1.0, (200.0, 50.0), 1.0, 0.0, "linear");
+        let t = transform(&[a, b, c], (400, 300));
+        let p = &t["p"]["k"];
+        assert_eq!(p[0]["o"]["x"], json!([0.7f32]));
+        assert_eq!(p[0]["i"]["y"], json!([0.6f32]));
+        assert_eq!(p[0]["to"], json!([60.0, -120.0]));
+        assert_eq!(p[0]["ti"], json!([0.0, 0.0]));
+        // a straight stretch: no tangents, its ease as a curve
+        assert_eq!(p[1]["to"], json!([0.0, 0.0]));
+        assert_eq!(p[1]["i"]["y"], json!([1.0f32 / 3.0]));
+        // the opacity eases the same way, one curve each value
+        assert_eq!(t["o"]["k"][0]["o"]["x"], json!([0.7f32]));
+        assert!(t["o"]["k"][2].get("o").is_none());
     }
 }

@@ -331,6 +331,9 @@ pub fn pin_key(p: &Placed, frame: u32, ease: &str, (w, h): (u32, u32)) -> ppstud
         // (a clockwise turn on screen is an anticlockwise one of minus as much)
         angle: -p.turn.to_degrees(),
         ease: ease.to_string(),
+        curve: None,
+        path_in: None,
+        path_out: None,
     }
 }
 

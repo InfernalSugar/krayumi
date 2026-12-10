@@ -181,6 +181,8 @@ pub enum Wait {
     ReduceMotion,
     /// About's Check now pressed
     UpdateChecked,
+    /// a motion key's timing curve shaped, or its path bent (S23-T01)
+    MotionShaped,
 }
 
 /// What a step lights up.
@@ -930,6 +932,13 @@ fn practice_timing() -> Vec<Step> {
             Wait::Did(&["layer:Motion keys…"]),
             "anim.motion",
             "Right-click a layer › Motion keys….",
+        ),
+        task(
+            "Timing curves and paths",
+            "Give a slide a slow start and a fast finish on its timing curve, or bend its path into an arc on the canvas.",
+            Wait::MotionShaped,
+            "anim.motion-curves",
+            "Right-click a layer › Motion keys…, set two keys, then drag the curve's handles or the path on the canvas.",
         ),
         task(
             "Lip-sync",
@@ -2483,6 +2492,7 @@ struct Snap {
     frame: u32,
     reduce_motion: bool,
     update_checks: u32,
+    motion_shaped: u32,
 }
 
 fn cels(s: &State) -> usize {
@@ -2529,6 +2539,7 @@ impl Snap {
             frame: s.frame,
             reduce_motion: s.settings.reduce_motion,
             update_checks: s.update.checks,
+            motion_shaped: s.motion_shaped,
         }
     }
 }
@@ -2749,6 +2760,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::SettingsAt(n) => s.dialogs.settings.open && s.dialogs.settings.section == *n,
         Wait::ReduceMotion => s.settings.reduce_motion != was.reduce_motion,
         Wait::UpdateChecked => s.update.checks > was.update_checks,
+        Wait::MotionShaped => s.motion_shaped > was.motion_shaped,
     }
 }
 
