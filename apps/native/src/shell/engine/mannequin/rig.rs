@@ -170,6 +170,9 @@ pub struct Joint {
     signs: [f32; 3],
     /// a handle shows on it (an end point turns its parent: a hand's tip turns the wrist)
     pub handle: bool,
+    /// the axes its angles turn about, at rest (the world's, except a body's fingers: their
+    /// bend curls towards the palm however the hand hangs)
+    frame: M3,
 }
 
 /// One shape of the figure: an ellipsoid that moves with a joint, at `centre` in the rest
@@ -215,7 +218,24 @@ pub mod body {
     pub const R_KNEE: usize = 19;
     pub const R_ANKLE: usize = 20;
     pub const R_TOE: usize = 21;
-    pub const COUNT: usize = 22;
+    /// the fingers follow: each hand's 5 × 4 (as [`super::hand`]'s, without its wrist)
+    pub const FINGERS: usize = 22;
+    pub const COUNT: usize = FINGERS + 2 * 20;
+    /// side 0 left, 1 right; finger `f` (0 thumb … 4 little); its `k`th joint (0 base … 3
+    /// the end)
+    pub fn finger(side: usize, f: usize, k: usize) -> usize {
+        FINGERS + side * 20 + f * 4 + k
+    }
+    /// The side whose hand joint `j` is in (its wrist, the hand's tip or a finger).
+    pub fn hand_side(j: usize) -> Option<usize> {
+        match j {
+            L_WRIST | L_HAND => Some(0),
+            R_WRIST | R_HAND => Some(1),
+            j if (FINGERS..FINGERS + 20).contains(&j) => Some(0),
+            j if (FINGERS + 20..COUNT).contains(&j) => Some(1),
+            _ => None,
+        }
+    }
 }
 
 /// Hand joint numbers: the wrist, then each finger's three (thumb, index … little), then
@@ -243,6 +263,7 @@ fn j(
         limits,
         signs,
         handle: true,
+        frame: ID,
     }
 }
 
@@ -274,6 +295,67 @@ fn blob(joint: usize, centre: V3, r: V3) -> Shape {
         axes: [[r[0], 0.0, 0.0], [0.0, r[1], 0.0], [0.0, 0.0, r[2]]],
     }
 }
+
+/// How a body's hand sits (side 0 left, 1 right): the hand figure's (a right hand,
+/// fingers up, palm to the viewer) turned to hang with the palm inward and the thumb
+/// forward, as a place (the left mirrored) and as its joints' turning axes.
+fn hand_turn(side: usize) -> (M3, M3) {
+    // the right hand: thumb side forward, fingers down, palm towards the middle (+x)
+    let right: M3 = [[0.0, 0.0, 1.0], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]];
+    if side == 1 {
+        return (right, right);
+    }
+    let sx: M3 = [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    (mm(&sx, &right), mm(&sx, &mm(&right, &sx)))
+}
+
+/// The body's finger joints' names, left then right (as [`body::finger`] numbers them).
+const FINGER_NAMES: [[&str; 20]; 2] = [
+    [
+        "Left thumb base",
+        "Left thumb middle",
+        "Left thumb tip",
+        "Left thumb end",
+        "Left index base",
+        "Left index middle",
+        "Left index tip",
+        "Left index end",
+        "Left middle base",
+        "Left middle middle",
+        "Left middle tip",
+        "Left middle end",
+        "Left ring base",
+        "Left ring middle",
+        "Left ring tip",
+        "Left ring end",
+        "Left little base",
+        "Left little middle",
+        "Left little tip",
+        "Left little end",
+    ],
+    [
+        "Right thumb base",
+        "Right thumb middle",
+        "Right thumb tip",
+        "Right thumb end",
+        "Right index base",
+        "Right index middle",
+        "Right index tip",
+        "Right index end",
+        "Right middle base",
+        "Right middle middle",
+        "Right middle tip",
+        "Right middle end",
+        "Right ring base",
+        "Right ring middle",
+        "Right ring tip",
+        "Right ring end",
+        "Right little base",
+        "Right little middle",
+        "Right little tip",
+        "Right little end",
+    ],
+];
 
 /// The body: `heads` tall, `build` (1 average) heavy.
 pub fn body_rig(figure: Figure, heads: f32, build: f32) -> Rig {
@@ -514,32 +596,54 @@ pub fn body_rig(figure: Figure, heads: f32, build: f32) -> Rig {
             [0.18 * b, 0.17 * b, 0.15 * b],
         ));
     }
-    for (sh, el, wr, tip, side) in [
-        (L_SHOULDER, L_ELBOW, L_WRIST, L_HAND, 1.0),
-        (R_SHOULDER, R_ELBOW, R_WRIST, R_HAND, -1.0),
+    for (sh, el, wr) in [
+        (L_SHOULDER, L_ELBOW, L_WRIST),
+        (R_SHOULDER, R_ELBOW, R_WRIST),
     ] {
         shapes.push(blob(sh, at[sh], [0.23 * b; 3]));
         shapes.push(seg(sh, at[sh], at[el], 0.19 * b, 1.0));
         shapes.push(blob(el, at[el], [0.15 * b; 3]));
         shapes.push(seg(el, at[el], at[wr], 0.15 * b, 0.85));
-        // a mitten (flat, palm inward) and a thumb, forward
-        let mid = mul(add(at[wr], at[tip]), 0.5);
-        shapes.push(Shape {
-            joint: wr,
-            centre: mid,
-            axes: [
-                [0.07 * side * limb, 0.0, 0.0],
-                [0.0, 0.42 * limb, 0.0],
-                [0.0, 0.0, 0.2 * limb],
-            ],
-        });
-        shapes.push(seg(
-            wr,
-            add(at[wr], mul([0.0, -0.12, 0.12], limb)),
-            add(at[wr], mul([0.02 * side, -0.4, 0.26], limb)),
-            0.06 * limb,
-            1.0,
-        ));
+    }
+    // the hands: the hand figure's palm and fingers, smaller, hanging, palms inward
+    for (side, wr, tip) in [(0, L_WRIST, L_HAND), (1, R_WRIST, R_HAND)] {
+        let hand = hand_rig(b.sqrt());
+        let (place, frame) = hand_turn(side);
+        let scale = 0.38 * limb;
+        let put = |v: V3| add(at[wr], mv(&place, mul(v, scale)));
+        // (the hand's tip handle at the knuckles: it turns the wrist)
+        joints[tip].at = put([0.05, 1.12, 0.0]);
+        for sh in &hand.shapes {
+            shapes.push(Shape {
+                joint: if sh.joint == 0 {
+                    wr
+                } else {
+                    finger(side, 0, 0) + sh.joint - 1
+                },
+                centre: put(sh.centre),
+                axes: sh.axes.map(|a| mv(&place, mul(a, scale))),
+            });
+        }
+        for (i, hj) in hand.joints.iter().enumerate().skip(1) {
+            let parent = match hj.parent {
+                Some(0) | None => wr,
+                Some(q) => finger(side, 0, 0) + q - 1,
+            };
+            let sg = hj.signs;
+            let mut jt = j(
+                FINGER_NAMES[side][i - 1],
+                Some(parent),
+                put(hj.at),
+                hj.limits,
+                if side == 0 {
+                    [sg[0], -sg[1], -sg[2]]
+                } else {
+                    sg
+                },
+            );
+            jt.frame = frame;
+            joints.push(jt);
+        }
     }
     for (hp, kn, an, toe) in [
         (L_HIP, L_KNEE, L_ANKLE, L_TOE),
@@ -669,7 +773,8 @@ impl Rig {
         let jt = &self.joints[i];
         let a = self.clamp(i, a);
         let s = jt.signs;
-        euler(a[1] * s[1], a[0] * s[0], a[2] * s[2])
+        let e = euler(a[1] * s[1], a[0] * s[0], a[2] * s[2]);
+        mm(&jt.frame, &mm(&e, &transpose(&jt.frame)))
     }
 
     /// Angles kept in the joint's limits.
@@ -689,7 +794,8 @@ impl Rig {
     /// its limits.
     pub fn angles_for(&self, i: usize, parent_world: &M3, w: &M3) -> V3 {
         let local = mm(&transpose(parent_world), w);
-        let (a, b, c) = euler_of(&local);
+        let f = &self.joints[i].frame;
+        let (a, b, c) = euler_of(&mm(&transpose(f), &mm(&local, f)));
         let s = self.joints[i].signs;
         self.clamp(i, [b / s[0], a / s[1], c / s[2]])
     }
@@ -703,7 +809,7 @@ impl Rig {
         let jt = &self.joints[i];
         let a = self.clamp(i, pose.get(i).copied().unwrap_or_default());
         let s = jt.signs;
-        let pw = jt.parent.map_or(ID, |q| posed[q].0);
+        let pw = mm(&jt.parent.map_or(ID, |q| posed[q].0), &jt.frame);
         let twist = mv(&pw, [0.0, s[1], 0.0]);
         let after_twist = mm(&pw, &ry(a[1] * s[1]));
         let bend = mv(&after_twist, [s[0], 0.0, 0.0]);
@@ -991,6 +1097,46 @@ pub const HAND_POSES: &[HandReady] = &[
 ];
 
 /// A ready-made pose's angles for every joint of the figure.
+/// The hand figure's Relaxed pose (in [`HAND_POSES`]).
+pub const HAND_RELAXED: usize = 1;
+
+/// Hand pose `i` (of [`HAND_POSES`]) put on a body's hand (side 0 left, 1 right).
+pub fn put_hand(pose: &mut [V3], side: usize, i: usize) {
+    let h = ready(Figure::Hand, i);
+    for (k, a) in h.iter().enumerate().skip(1) {
+        if let Some(p) = pose.get_mut(body::finger(side, 0, 0) + k - 1) {
+            *p = *a;
+        }
+    }
+}
+
+/// A body's hand (side) curled `t` of the way from Open (0) to a fist (1).
+pub fn curl_hand(pose: &mut [V3], side: usize, t: f32) {
+    let open = ready(Figure::Hand, 0);
+    let fist = ready(Figure::Hand, 2);
+    let t = t.clamp(0.0, 1.0);
+    for k in 1..open.len() {
+        if let Some(p) = pose.get_mut(body::finger(side, 0, 0) + k - 1) {
+            *p = [0, 1, 2].map(|c| open[k][c] + (fist[k][c] - open[k][c]) * t);
+        }
+    }
+}
+
+/// How curled a body's hand is (0 open, 1 a fist): its fingers' middle joints' bend.
+pub fn hand_curl(pose: &[V3], side: usize) -> f32 {
+    let fist = ready(Figure::Hand, 2);
+    let open = ready(Figure::Hand, 0);
+    let mut sum = 0.0;
+    for f in 1..5 {
+        let k = hand::joint(f, 1);
+        let v = pose
+            .get(body::finger(side, 0, 0) + k - 1)
+            .map_or(0.0, |a| a[0]);
+        sum += ((v - open[k][0]) / (fist[k][0] - open[k][0]).max(1.0)).clamp(0.0, 1.0);
+    }
+    sum / 4.0
+}
+
 pub fn ready(figure: Figure, i: usize) -> Vec<V3> {
     if figure.is_hand() {
         let mut p = vec![[0.0; 3]; hand::COUNT];
@@ -1008,6 +1154,10 @@ pub fn ready(figure: Figure, i: usize) -> Vec<V3> {
         p
     } else {
         let mut p = vec![[0.0; 3]; body::COUNT];
+        // (relaxed hands)
+        for side in 0..2 {
+            put_hand(&mut p, side, HAND_RELAXED);
+        }
         if let Some(r) = BODY_POSES.get(i) {
             for &(jt, a) in r.set {
                 p[jt] = a;

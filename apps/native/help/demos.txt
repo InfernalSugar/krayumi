@@ -1082,6 +1082,21 @@ act Mannequin: guide
 wait 1400
 end
 
+demo mannequin-fingers
+canvas 300 260
+say Hands with fingers: a fist
+act Mannequin: joint 6 0 0 60
+act Mannequin: joint 7 90 0 0
+act Mannequin: hand 0 2
+act Mannequin: guide
+wait 1000
+say And pointing with the other hand
+act Mannequin: joint 10 70 0 20
+act Mannequin: hand 1 3
+act Mannequin: guide
+wait 1400
+end
+
 demo mannequin-chibi
 canvas 300 260
 say A chibi: 2.5 heads tall, with a big head

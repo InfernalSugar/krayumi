@@ -5477,6 +5477,36 @@ mod tests {
                 mm(&mut h);
             }
             assert!(!h.s.mannequin.popped);
+            // a body's hand up close: its poses in the Pose tab, its fingers' handles
+            {
+                h.s.mannequin.popped = true;
+                h.s.mannequin.spec = crate::shell::engine::mannequin::Spec::of(
+                    crate::shell::engine::mannequin::rig::Figure::Woman,
+                );
+                h.s.mannequin.picked = Some(body::finger(0, 1, 1));
+                h.s.mannequin.tab = 0;
+                for _ in 0..2 {
+                    mm(&mut h);
+                }
+                let d = h.s.mannequin.shown.as_ref().unwrap().drawn.clone();
+                let &(_, x, y) = d.joints.iter().find(|(j, ..)| *j == body::L_HAND).unwrap();
+                let [_, _, vw, vh] = h.s.mannequin.area;
+                h.s.mannequin.close = h.s.mannequin.close.onto(6.0, [x - vw / 2.0, y - vh / 2.0]);
+                for _ in 0..2 {
+                    mm(&mut h);
+                }
+                h.save("mannequin-hand-close");
+                click(&mut h, "mannequin/hand-2");
+                let fist = "Mannequin: hand 0 2";
+                assert!(
+                    h.s.actions
+                        .iter()
+                        .any(|a| matches!(a, crate::state::Action::Other(o) if o == fist)),
+                    "Fist asks for {fist}"
+                );
+                h.s.mannequin.popped = false;
+                h.s.mannequin.close = Default::default();
+            }
             h.s.mannequin.open = false;
         }
         // the 3D view: empty, then a cube with a checked picture on it
