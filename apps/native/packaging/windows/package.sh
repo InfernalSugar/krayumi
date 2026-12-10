@@ -15,7 +15,7 @@ stage="$out/stage"
 rm -rf "$stage"
 mkdir -p "$stage"
 cp "$bin" "$stage/krayumi.exe"
-cp "$root/apps/studio/src-tauri/icons/icon.ico" "$stage/icon.ico"
+cp "$root/apps/native/packaging/icons/icon.ico" "$stage/icon.ico"
 # the content packs, beside the app (`packs\`)
 mkdir -p "$stage/packs"
 for d in "$root"/content/packs/*/; do

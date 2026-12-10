@@ -623,7 +623,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     kit::setting(
         f,
         "Reduce motion",
-        "No sliding or easing; a still start-up logo; Help's previews stay still until played",
+        "No sliding or easing; a still start-up screen; Help's previews stay still until played",
         ROW,
         |f, r| {
             kit::switch(f, "settings/reduce-motion", r, &mut st.reduce_motion);

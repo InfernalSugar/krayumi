@@ -487,7 +487,7 @@ pub struct State {
     pub adjust: Option<crate::shell::engine::adjust::AdjustUi>,
     /// the update offered, its download (the corner card)
     pub update: crate::shell::update_ui::UpdateUi,
-    /// the start-up logo while the app loads
+    /// the start-up screen while the app loads
     pub splash: crate::shell::splash::Splash,
     /// Report a bug: its window (the bug button in the top-right corner)
     pub bug: crate::shell::bug_ui::BugUi,

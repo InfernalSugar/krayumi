@@ -356,7 +356,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     guide::build(f, win, s);
     spotlight::build(f, win, s);
     tour::build(f, win, s);
-    // the start-up logo, over it all while the app loads
+    // the start-up screen, over it all while the app loads
     splash::build(f, win, s);
     // (local builds with devtools: the timings overlay, F12)
     #[cfg(feature = "devtools")]
@@ -784,9 +784,10 @@ pub fn screen_state(name: &str) -> Option<State> {
                     });
             }
         }
-        // the start-up logo, its animation done
+        // the start-up screen, its animation done
         "splash" => {
-            s.splash = splash::Splash::shown_for(1.0);
+            s.splash = splash::Splash::shown_for(1.4);
+            s.splash.check = splash::Check::Checking;
         }
         // the update's window, a new version offered (this release's own notes)
         "update" => {
@@ -1855,7 +1856,7 @@ fn run_window_once(
         })
     };
     s.update.can_install = crate::update::updatable().is_some();
-    // the start-up logo while the app loads (the update check above has started already);
+    // the start-up screen while the app loads (the update check above has started already);
     // none on the first start after an update, which goes straight in
     s.splash = splash::Splash::begin(
         started,
@@ -1863,6 +1864,9 @@ fn run_window_once(
         check,
         &s.settings.last_version,
     );
+    if s.splash.on && updater.is_some() {
+        s.splash.check = splash::Check::Checking;
+    }
     if !check && s.settings.last_version != crate::update::VERSION {
         s.settings.last_version = crate::update::VERSION.into();
         crate::settings::save(&s.settings);
@@ -2149,7 +2153,7 @@ fn run_window_once(
                         other => Err(other),
                     });
                 }
-                // the start-up logo: a click, a key or the pen skips it, and goes no further
+                // the start-up screen: a click, a key or the pen skips it, and goes no further
                 if s.splash.on {
                     let now = std::time::Instant::now();
                     items.retain(|it| {
@@ -3326,7 +3330,7 @@ fn run_window_once(
         {
             win.set_clipboard_picture(&rgba, w, h, png);
         }
-        // the start-up logo: loaded once the engine is made (a project to reopen opened)
+        // the start-up screen: loaded once the engine is made (a project to reopen opened)
         // and the start page's lists are read
         if s.splash.tick(
             eng.is_some() && !s.home.loading(),
@@ -3340,6 +3344,13 @@ fn run_window_once(
             for h in u.heard() {
                 update_ui::heard(&mut s, h);
                 dirty = true;
+                // the start-up screen's status line: what the first check found
+                if s.splash.on && s.splash.check == splash::Check::Checking {
+                    s.splash.check = match &s.update.now {
+                        crate::update::Stage::Offered(o) => splash::Check::Found(o.version.clone()),
+                        _ => splash::Check::UpToDate,
+                    };
+                }
             }
             for ask in std::mem::take(&mut s.update.asks) {
                 dirty = true;
