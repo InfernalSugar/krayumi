@@ -26,7 +26,7 @@ fn tablist() -> [f32; 4] {
     krayumi_ui::theme::current().tablist
 }
 
-const MENU: &str = "canvas/menu";
+pub(crate) const MENU: &str = "canvas/menu";
 const SETTINGS: &str =
     "M4 7h10M18 7h2M4 17h4M12 17h8M16 5a2 2 0 1 0 0.01 0ZM10 15a2 2 0 1 0 0.01 0Z";
 
@@ -1134,10 +1134,10 @@ pub const COLOUR_BLIND: &str = "Colour-blind view";
 pub const RADIAL_CUSTOM: &str = "Radial: custom count…";
 
 /// Radial symmetry's copies offered in the canvas menu.
-const RADIAL_COPIES: [u32; 8] = [3, 4, 5, 6, 8, 12, 16, 24];
+pub(crate) const RADIAL_COPIES: [u32; 8] = [3, 4, 5, 6, 8, 12, 16, 24];
 
 /// Rotate view's choices: how far (degrees, clockwise; none: straight again).
-const ROTATIONS: [(&str, Option<f32>); 8] = [
+pub(crate) const ROTATIONS: [(&str, Option<f32>); 8] = [
     ("15° right", Some(15.0)),
     ("15° left", Some(-15.0)),
     ("45° right", Some(45.0)),

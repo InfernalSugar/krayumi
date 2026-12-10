@@ -210,6 +210,13 @@ pub const ACTIONS: &[Shortcut] = &[
     ),
     a("full-screen", "Full screen", "View", "F11", k("F11")),
     a(
+        "command-palette",
+        "Command palette: type any action",
+        "View",
+        "Ctrl+Space",
+        ctrl("space"),
+    ),
+    a(
         "check",
         "Check my drawing",
         "View",

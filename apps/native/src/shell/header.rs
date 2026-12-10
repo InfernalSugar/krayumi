@@ -80,9 +80,9 @@ pub const PENCIL: &str = "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z";
 pub(crate) const UNDO: &str = "M9 14 4 9l5-5 M4 9h11a5 5 0 0 1 0 10h-3";
 pub(crate) const REDO: &str = "m15 14 5-5-5-5 M20 9H9a5 5 0 0 0 0 10h3";
 
-const FILE_MENU: &str = "header/file";
-const VIEW_MENU: &str = "header/view";
-const HELP_MENU: &str = "header/help";
+pub(crate) const FILE_MENU: &str = "header/file";
+pub(crate) const VIEW_MENU: &str = "header/view";
+pub(crate) const HELP_MENU: &str = "header/help";
 
 /// The File menu: (item, shortcut); an empty item is a separator. Each item is pushed as
 /// [`Action::File`] with its text. The recent files go after Open… (each pushed as

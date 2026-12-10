@@ -794,6 +794,26 @@ pub const CANCEL: &str = "Adjust: cancel";
 
 /// The panel's actions. Whether `name` was one.
 pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
+    // "Adjust the layer: Curves" / "…: gaussian" (the command palette's): the panel opens on
+    // that kind, or on that filter
+    if let Some(what) = name.strip_prefix(OPEN).and_then(|r| r.strip_prefix(": ")) {
+        let kind = KINDS.iter().position(|k| *k == what);
+        let filter = FILTERS.iter().position(|(id, _)| *id == what);
+        if kind.is_none() && filter.is_none() {
+            return false;
+        }
+        apply(e, s, OPEN);
+        if let Some(ui) = s.adjust.as_mut() {
+            if let Some(k) = kind {
+                ui.kind = k;
+            } else if let Some(i) = filter {
+                ui.kind = FILTER_KIND;
+                ui.filter = i;
+                ui.fa = filter_info(FILTERS[i].0).1;
+            }
+        }
+        return true;
+    }
     match name {
         OPEN => {
             if s.adjust.is_some() {

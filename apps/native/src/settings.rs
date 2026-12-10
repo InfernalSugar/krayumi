@@ -463,6 +463,9 @@ pub struct Settings {
     pub ring: Vec<String>,
     /// how many of the last colours the quick ring shows round its foot (0–10)
     pub ring_colours: u32,
+    /// the command palette: when each command was last run from it (its id: milliseconds
+    /// since 1970), the latest 200
+    pub palette_used: std::collections::BTreeMap<String, u64>,
     /// the start page's gallery: sorted by "date", "name" or "own", and the own order of
     /// each folder (its path: file names)
     pub gallery_sort: String,
@@ -588,6 +591,7 @@ impl Default for Settings {
             floating_panels: Default::default(),
             ring: crate::shell::ring::SPOTS.iter().map(|x| x.key()).collect(),
             ring_colours: 5,
+            palette_used: Default::default(),
             gallery_sort: "date".into(),
             gallery_order: Default::default(),
             app_palettes: Vec::new(),

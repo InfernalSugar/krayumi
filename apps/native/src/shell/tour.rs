@@ -1181,6 +1181,13 @@ fn practice_files() -> Vec<Step> {
             "Help › About Krayumi › Check now.",
         ),
         task(
+            "Command palette",
+            "Press Ctrl+Space, type gaus and press Enter: Gaussian blur opens on your layer.",
+            Wait::Did(&["act:Adjust the layer: gaussian"]),
+            "start.command-palette",
+            "Ctrl+Space anywhere in the studio.",
+        ),
+        task(
             "Help",
             "Open Help from the Help menu and search for a tool.",
             Wait::Did(&["help:Help…"]),

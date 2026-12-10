@@ -316,6 +316,54 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.command-palette"
+title = "Command palette"
+area = "start"
+summary = "Press Ctrl+Space and type what you want to do: blur, flip, new layer, onion. Every tool, shortcut, menu item, filter, adjustment, layer action, settings page and Help card is there. Enter runs it; Alt+Enter opens its Help."
+where = [
+  "key:command-palette",
+]
+about = [
+  "Krayumi can do a lot, and you don't have to remember where each thing lives. The command palette is a search box over everything: the tools, every action that has a key, the File, View and Help menus, the canvas, selection and layer menus, the timeline's layer menu, the adjustments and all the filters, the settings pages, the workspaces and every Help card.",
+  "Type a few letters of any word in its name, and the best matches come first. The letters don't have to be next to each other: gsn finds Gaussian blur. Each row says where the command lives and its key, so the palette also teaches you the shortcut for next time.",
+  "With nothing typed it lists what you used last, newest first, with how long ago. Something that can't run right now (a selection command with nothing selected) is still listed, greyed, saying what it needs.",
+]
+how = [
+  "Press Ctrl+Space (change the key in Settings › Keyboard shortcuts).",
+  "Type part of what you want, such as gaus or flip.",
+  "Pick with the Up and Down arrows, or the mouse.",
+  "Press Enter to run it, or Alt+Enter to open its Help card instead.",
+  "Press Escape to close it without running anything.",
+]
+uses = [
+  "Running a filter without opening Adjust and finding its tab.",
+  "Finding a feature you know exists but not where.",
+  "Learning keys: each row shows the command's shortcut.",
+]
+notes = [
+  "Menu items run through their own menus, exactly as if you'd clicked them.",
+  "Screen readers hear each row's name, where it lives and its key, and how many were found.",
+]
+tips = [
+  "Press Ctrl+Space then Enter straight away to run the last thing you used again.",
+]
+practice = "Open the command palette, type gaus and run Gaussian blur."
+related = [
+  "start.help",
+  "settings.shortcuts",
+  "colour.adjustments",
+]
+keywords = [
+  "command",
+  "search",
+  "find",
+  "run",
+  "actions",
+  "palette",
+  "ctrl+space",
+]
+
+[[feature]]
 id = "start.help"
 title = "Help"
 area = "start"

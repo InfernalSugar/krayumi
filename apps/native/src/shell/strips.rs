@@ -814,6 +814,17 @@ fn menu_button(
     }
 }
 
+/// The timeline's layer menu's items for the active layer (the command palette's).
+pub(crate) fn layer_menu_items(s: &State) -> Vec<String> {
+    layer_options(s, s.active_layer)
+        .into_iter()
+        .filter_map(|m| match m {
+            M::Item(t, _) => Some(t),
+            _ => None,
+        })
+        .collect()
+}
+
 fn layer_options(s: &State, layer: usize) -> Vec<M> {
     let Some(l) = s.layers.get(layer) else {
         return vec![];
@@ -841,7 +852,7 @@ fn layer_options(s: &State, layer: usize) -> Vec<M> {
     ]
 }
 
-fn layer_option_picked(s: &mut State, layer: usize, picked: &str) {
+pub(crate) fn layer_option_picked(s: &mut State, layer: usize, picked: &str) {
     let Some(l) = s.layers.get_mut(layer) else {
         return;
     };

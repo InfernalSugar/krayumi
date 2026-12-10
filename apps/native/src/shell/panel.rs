@@ -3429,6 +3429,19 @@ fn notes(f: &mut Frame, body: Rect, s: &mut State) {
 
 /// A menu's heading and items (text, hint; "-" for a separator), for item `i` of the list
 /// the menu `name` is for.
+/// The layer menu's items (text, key) for the active layer (the command palette's).
+pub(crate) fn layer_menu_items(s: &State) -> Vec<(String, String)> {
+    menu_items(s, LAYER_MENU, s.active_layer)
+        .map(|(_, items)| items.into_iter().filter(|(t, _)| t != "-").collect())
+        .unwrap_or_default()
+}
+
+/// Picks the layer menu's `item` for the active layer, as a click in its menu would.
+pub(crate) fn pick_layer_item(f: &mut Frame, s: &mut State, item: &str) {
+    s.panel.menu_for = s.active_layer;
+    f.pick(LAYER_MENU, item);
+}
+
 fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, String)>)> {
     let it = |list: &[(&str, &str)]| -> Vec<(String, String)> {
         list.iter()
