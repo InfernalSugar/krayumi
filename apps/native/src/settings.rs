@@ -242,6 +242,11 @@ pub struct Settings {
     pub warmup_minutes: u32,
     pub warmup_weak: bool,
     pub warmup_drills: Vec<String>,
+    /// Coach mode's pace: the ghost of one stroke (0), the pass (1) or the whole guide (2);
+    /// the start dot and arrow; sketch first (0, from the gesture) or ink first (1)
+    pub coach_show: u8,
+    pub coach_hints: bool,
+    pub coach_order: u8,
     /// rulers along the canvas, in `units` ("px", "in", "cm"; `ppi` pixels an inch)
     pub rulers: bool,
     /// View › Navigator: the overview card over the canvas's corner
@@ -505,6 +510,9 @@ impl Default for Settings {
                 .iter()
                 .map(|x| x.to_string())
                 .collect(),
+            coach_show: 0,
+            coach_hints: true,
+            coach_order: 0,
             rulers: false,
             navigator: false,
             device_maps: Default::default(),

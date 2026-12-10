@@ -2096,3 +2096,20 @@ line 500 60,190 150,140
 line 500 200,190 320,150
 wait 700
 end
+
+demo coach-mode
+canvas 360 220
+tool Brush
+colour #16161A
+size 4
+say A ghost shows the next stroke: draw over it
+stroke 900 180,30 170,110 185,200
+wait 300
+say Big shapes next, then the contours
+stroke 1200 180,40 240,80 230,150 180,190 120,150 120,80 180,40
+wait 300
+say Then the details, one by one
+line 400 160,90 175,90
+line 400 190,90 205,90
+wait 700
+end

@@ -46,6 +46,7 @@ pub mod gamut_ui;
 pub mod gestures;
 pub mod gradient_ui;
 pub mod guide;
+pub mod guided_ui;
 pub mod header;
 pub mod help;
 pub mod help_ui;
@@ -321,6 +322,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     scan_ui::build(f, r.canvas, s);
     replay_ui::build(f, win, r.canvas, s);
     drills_ui::build(f, win, r.canvas, s);
+    guided_ui::build(f, win, r.canvas, s);
     sketch_ui::build(f, canvas, s);
     colorize_ui::build(f, r.canvas, s);
     together_ui::canvas(f, r.canvas, s);
