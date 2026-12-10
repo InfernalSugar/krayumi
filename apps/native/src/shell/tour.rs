@@ -1004,6 +1004,13 @@ fn practice_timing() -> Vec<Step> {
             "Pick frames on the timeline, right-click › Animated clips…, Make clip, then Place.",
         ),
         task(
+            "Walk cycle",
+            "Open the walk-cycle helper on a walk and apply it.",
+            Wait::Did(&["act:Walk: apply"]),
+            "anim.walk-cycle",
+            "Pick a walk's frames on the timeline, right-click › Walk cycle…, then Apply.",
+        ),
+        task(
             "Re-time a range",
             "Pick some frames (Shift+click) and re-time them to a new length.",
             Wait::Did(&["act:Re-time: *"]),

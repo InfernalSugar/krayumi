@@ -1798,6 +1798,7 @@ pub(super) fn replace(e: &mut Engine, s: &mut State, painter: Painter) {
     s.anim_clips.clear();
     s.clip_uses.clear();
     s.clips_card = None;
+    s.walk = None;
     e.clips = Default::default();
     s.doc_id = s.doc_id.wrapping_add(1);
 }
