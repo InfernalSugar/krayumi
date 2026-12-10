@@ -12,8 +12,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rayon::prelude::*;
-
 use hokusai::TILE_SIZE;
 
 use super::{Edit, Painter, lines};
@@ -252,26 +250,32 @@ impl Painter {
         // (a drawing on a layer and kept too: once is enough)
         let mut seen_d = HashSet::new();
         todo.retain(|(d, _)| seen_d.insert(*d));
-        let done: Vec<(u32, TileMap, usize)> = todo
-            .par_iter()
-            .filter_map(|(d, t)| relink_tiles(t, &pairs).map(|(t, k)| (*d, t, k)))
-            .collect();
+        let one = |(d, t): &(u32, &TileMap)| relink_tiles(t, &pairs).map(|(t, k)| (*d, t, k));
+        #[cfg(not(target_arch = "wasm32"))]
+        let done: Vec<(u32, TileMap, usize)> = {
+            use rayon::prelude::*;
+            todo.par_iter().filter_map(one).collect()
+        };
+        #[cfg(target_arch = "wasm32")]
+        let done: Vec<(u32, TileMap, usize)> = todo.iter().filter_map(one).collect();
         let n: usize = done.iter().map(|x| x.2).sum();
         let drawings: Vec<(u32, TileMap)> = done.into_iter().map(|(d, t, _)| (d, t)).collect();
-        let bases: Vec<(u32, lines::Base)> = self
-            .bases
-            .iter()
-            .collect::<Vec<_>>()
-            .par_iter()
-            .filter_map(|&(&d, b)| {
-                let after = lines::transform_base(
-                    b,
-                    |t| relink_tiles(t, &pairs).map_or_else(|| t.clone(), |(t, _)| t),
-                    |k| vec![k],
-                );
-                (after != *b).then_some((d, after))
-            })
-            .collect();
+        let base_one = |&(&d, b): &(&u32, &lines::Base)| {
+            let after = lines::transform_base(
+                b,
+                |t| relink_tiles(t, &pairs).map_or_else(|| t.clone(), |(t, _)| t),
+                |k| vec![k],
+            );
+            (after != *b).then_some((d, after))
+        };
+        let all_bases: Vec<(&u32, &lines::Base)> = self.bases.iter().collect();
+        #[cfg(not(target_arch = "wasm32"))]
+        let bases: Vec<(u32, lines::Base)> = {
+            use rayon::prelude::*;
+            all_bases.par_iter().filter_map(base_one).collect()
+        };
+        #[cfg(target_arch = "wasm32")]
+        let bases: Vec<(u32, lines::Base)> = all_bases.iter().filter_map(base_one).collect();
         if drawings.is_empty() && bases.is_empty() {
             return 0;
         }
