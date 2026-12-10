@@ -606,6 +606,11 @@ pub fn open_bytes(
     // (a numbered palette numbers the palette as opened)
     s.pixel_slots.clear();
     e.painter.set_nearest(s.pixel.on);
+    // normal-map layers (by the painter's ids)
+    s.normals = crate::shell::engine::normal_map::from_json(m.extra.get("normalMaps"), |f| {
+        painter_of.get(&f).copied()
+    });
+    s.normal_ui = None;
     // greyscale project
     s.grey = crate::shell::engine::greyscale::from_json(m.extra.get("greyscale"));
     e.greyscale = s.grey.on;

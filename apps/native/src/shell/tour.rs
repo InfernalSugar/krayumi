@@ -1515,6 +1515,13 @@ fn practice_layers() -> Vec<Step> {
             "Ctrl+click layers in the Layer tab; the Align button is in the bar under the list.",
         ),
         task(
+            "Light it like a game",
+            "Add a normal-map layer, make it from the picture, and move the light in the preview.",
+            Wait::Did(&["act:Normal map: from*"]),
+            "layers.normal-map",
+            "Right-click a layer › Normal map… › New normal-map layer, then Shape and shading.",
+        ),
+        task(
             "Thick oils",
             "Turn on Thick paint for a layer, paint blue, then drag yellow through it while it's wet.",
             Wait::Oiled,

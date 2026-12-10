@@ -62,6 +62,9 @@ pub mod lipsync;
 pub mod lottie;
 pub mod mannequin;
 pub mod motion;
+pub mod normal_map;
+#[cfg(test)]
+mod normal_map_tests;
 pub mod paint3d;
 pub mod panels;
 pub mod past;
@@ -567,6 +570,8 @@ pub struct Engine {
     pub clone_kept: Option<(f32, f32)>,
     /// a pixel-art stroke in progress (`pixel_art`)
     pub pixel_stroke: Option<pixel_art::PixelStroke>,
+    /// a normal-map stroke in progress (`normal_map`)
+    pub normal_stroke: Option<normal_map::NormalStroke>,
     /// the project is greyscale (`greyscale`): pasted and imported pixels go grey
     pub greyscale: bool,
     /// an image hose's stroke in progress (`hose`)
@@ -772,6 +777,7 @@ impl Engine {
             twist_now: 0.0,
             clone_kept: None,
             pixel_stroke: None,
+            normal_stroke: None,
             greyscale: false,
             hose_stroke: None,
             oil: None,
@@ -1129,6 +1135,13 @@ impl Engine {
             impasto::pointer(self, s, phase, p);
             return;
         }
+        // a normal-map layer: the Brush paints normals
+        if (self.normal_stroke.is_some() || (normal_map::takes(self, s) && phase == Phase::Down))
+            && !self.is_stroking()
+        {
+            normal_map::pointer(self, s, phase, p);
+            return;
+        }
         // pixel art: the Brush and Eraser set whole pixels, Fill fills exactly
         if (self.pixel_stroke.is_some() || (pixel_art::takes(s) && phase == Phase::Down))
             && !self.is_stroking()
@@ -1265,6 +1278,12 @@ impl Engine {
             && n.starts_with("Pixel art: ")
         {
             return pixel_art::apply(self, s, n);
+        }
+        // normal maps
+        if let Action::Other(n) = a
+            && (n.starts_with("Normal map") && normal_map::apply(self, s, n))
+        {
+            return true;
         }
         // greyscale's switches, and Start colouring
         if let Action::Other(n) = a
@@ -1587,6 +1606,8 @@ impl Engine {
         krayumi_probe::measure("tick.frames.history.record", || {
             frames::history::record(self, s, false)
         });
+        // the Normal map window's pictures follow the drawing
+        let normals = krayumi_probe::measure("tick.normal_map.tick", || normal_map::tick(self, s));
         // (and a colour set during the tick: the interface shows its grey too)
         let greyed = greyed | greyscale::enforce(s);
         p | f
@@ -1603,6 +1624,7 @@ impl Engine {
             | checked
             | shaped
             | greyed
+            | normals
     }
 
     /// When [`Engine::tick`] next has something to do (the shell sleeps until then).

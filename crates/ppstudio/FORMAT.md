@@ -284,6 +284,15 @@ exported files (a PNG's `pHYs`, a PSD's resolution).
   notes over the one canvas: the drawing is the same for every reader, and a reader
   that doesn't know them ignores them.
 
+## Normal maps
+
+- `extra.normalMaps` (optional, added within version 1): `{ "layers", "mode", "strength",
+  "lean", "depth", "light" }`. `layers`: the file's layer ids of **normal-map layers**,
+  whose colours are tangent-space normals in the OpenGL style (red right, green up, blue
+  out; flat is 128 128 255), as Godot and Unity read them. They're ordinary RGBA tiles: a
+  reader that doesn't know them shows them as plain layers. The rest are the app's brush
+  and preview settings.
+
 ## Greyscale projects
 
 - `extra.greyscale` (optional, added within version 1): `{ "on", "steps" }`. `on`: a

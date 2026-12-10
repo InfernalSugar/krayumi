@@ -3603,6 +3603,11 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                         tick(s.thick.iter().any(|t| t.colour == lid)),
                     ));
                 }
+                // normal maps (ticked on a normal-map layer)
+                items.push((
+                    crate::shell::engine::normal_map::OPEN.into(),
+                    tick(s.normals.layers.contains(&lid)),
+                ));
             } else {
                 items.push(("Change the adjustment…".into(), String::new()));
             }
@@ -3846,6 +3851,10 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
         "Duplicate" => op(s, ops::DUPLICATE_LAYER),
         ops::COMBINE_DOWN => op(s, ops::COMBINE_DOWN),
         ops::FLATTEN => op(s, ops::FLATTEN),
+        // (the layer right-clicked is the active one)
+        x if x == crate::shell::engine::normal_map::OPEN => {
+            op(s, crate::shell::engine::normal_map::OPEN)
+        }
         THICK_ITEM => {
             use crate::shell::engine::impasto as im;
             let lid = s.sheet.tracks.get(i).map_or(0, |t| t.layer);

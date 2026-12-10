@@ -608,6 +608,15 @@ pub fn sprite_sheet(
     }
     let hidden = export::hidden_for(s, 0, None);
     let mut sheet = vec![0u8; (sw * sh * 4) as usize];
+    // normal maps: a sheet of their own beside it, frame for frame (S14-T13)
+    let only_normals: Vec<u32> = e
+        .painter
+        .layers()
+        .iter()
+        .map(|l| l.id)
+        .filter(|id| !s.normals.layers.contains(id))
+        .collect();
+    let mut normal_sheet = (!s.normals.layers.is_empty()).then(|| sheet.clone());
     let ms = match &cycle {
         Some((_, speed)) if still_cycle => (1000.0 / *speed as f64).round() as u32,
         _ => (1000.0 / s.fps.max(1) as f64).round() as u32,
@@ -643,6 +652,20 @@ pub fn sprite_sheet(
             let dst = (((cy + y) * sw + cx) * 4) as usize;
             sheet[dst..dst + (fw * 4) as usize].copy_from_slice(&px[src..src + (fw * 4) as usize]);
         }
+        if let Some(ns) = normal_sheet.as_mut() {
+            let mut np = e.painter.render_frame_alpha(&pairs, 1, &only_normals);
+            if np.len() == (w * h * 4) as usize {
+                if k > 1 {
+                    np = export::resize::grow(&np, w, h, k);
+                }
+                for y in 0..fh {
+                    let src = (y * fw * 4) as usize;
+                    let dst = (((cy + y) * sw + cx) * 4) as usize;
+                    ns[dst..dst + (fw * 4) as usize]
+                        .copy_from_slice(&np[src..src + (fw * 4) as usize]);
+                }
+            }
+        }
         frames_json.insert(
             format!("{stem} {f}"),
             serde_json::json!({
@@ -662,6 +685,16 @@ pub fn sprite_sheet(
     } else {
         image::save_buffer(png, &sheet, sw, sh, image::ColorType::Rgba8)
             .map_err(|e| e.to_string())?;
+    }
+    if let Some(ns) = &normal_sheet {
+        image::save_buffer(
+            super::normal_map::beside(png),
+            ns,
+            sw,
+            sh,
+            image::ColorType::Rgba8,
+        )
+        .map_err(|e| e.to_string())?;
     }
     let file = png
         .file_name()

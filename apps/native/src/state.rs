@@ -424,6 +424,10 @@ pub struct State {
     /// greyscale project (paint the values in grey, then colour them), kept with the project
     /// (`engine::greyscale`)
     pub grey: crate::shell::engine::greyscale::Greyscale,
+    /// normal-map layers and their settings, kept with the project (`engine::normal_map`)
+    pub normals: crate::shell::engine::normal_map::NormalMaps,
+    /// the Normal map window, when open
+    pub normal_ui: Option<crate::shell::engine::normal_map::NormalUi>,
     /// guide sets kept with the project (`engine::guide_sets`)
     pub guide_sets: Vec<crate::shell::engine::guide_sets::GuideSet>,
     /// the gamut mask on the colour wheel, kept with the project (`shell::gamut`)
@@ -817,6 +821,8 @@ impl State {
             pixel_recolours: Vec::new(),
             pixel: Default::default(),
             grey: Default::default(),
+            normals: Default::default(),
+            normal_ui: None,
             guide_sets: Vec::new(),
             gamut: None,
             gamut_picks: 0,

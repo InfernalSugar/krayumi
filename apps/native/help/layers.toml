@@ -1064,6 +1064,56 @@ keywords = [
 ]
 
 [[feature]]
+id = "layers.normal-map"
+title = "Normal maps for lighting in games"
+area = "layers"
+summary = "A normal map says which way each part of your drawing faces, so game engines like Godot and Unity can light flat 2D art with moving lights. Paint one with the Brush, or make it from the picture, and preview the lighting."
+where = [
+  "layer:Normal map…",
+]
+about = [
+  "Each colour on a normal-map layer is a direction: red leans right, green leans up, blue faces you. A flat surface is a soft blue (128, 128, 255). Game engines read it beside the sprite and light every pixel as if it had depth.",
+  "Right-click a layer › Normal map… opens its window. New normal-map layer adds one over the picture, flat wherever the picture is painted. On a normal-map layer the Brush paints directions: where your pen tilts, the surface faces; with a mouse, the way you draw it. Flat smooths bumps away. Every dab keeps the normals the right length.",
+  "Make it from the picture does it for you. Light as height treats light parts as raised. Shape and shading rounds the drawing from its outline, like a pillow, so even flat-coloured sprites look solid, with the shading as smaller bumps. Bumpiness sets how strong.",
+  "The lit preview shows your picture lit through the normal map: move the pointer over it and the light follows. Normal-map layers are left out of the picture when you export. PNG and sprite-sheet exports save the normal map beside it, with _normal added to the name, frame for frame.",
+]
+how = [
+  "Right-click the layer your character is on › Normal map… › New normal-map layer.",
+  "Press Shape and shading for a quick start, or paint with the Brush: tilt the pen (or draw in a direction) towards where each part faces.",
+  "Move the pointer over the lit preview to check the lighting. Normalise tidies up after lots of painting.",
+  "Export as PNG or a sprite sheet: name_normal.png goes beside it. In Godot, use it as the normal map of a CanvasTexture.",
+]
+uses = [
+  "2D game sprites lit by moving lights (torches, day and night).",
+  "Pixel art and hand-painted tiles that react to light.",
+]
+notes = [
+  "The colours follow the OpenGL style, green up, as Godot and Unity read them. Engines that want green down (DirectX style) need the green channel flipped.",
+  "Normal-map layers don't show in the exported picture; hide the layer while you paint the colours if it covers them.",
+]
+tips = [
+  "Start with Shape and shading, then paint over it: highlights where light should catch, flat where it shouldn't.",
+  "A low light in the preview shows bumps the most.",
+]
+demo = "normal-map"
+practice = "Add a normal-map layer, make it from the picture, and move the light in the preview."
+related = [
+  "layers.thick-paint",
+  "drawing.pixel-art",
+]
+keywords = [
+  "normal map",
+  "normals",
+  "lighting",
+  "2D lights",
+  "Godot",
+  "Unity",
+  "game",
+  "sprite",
+  "bump",
+]
+
+[[feature]]
 id = "layers.line-weight"
 title = "Line weight"
 area = "layers"

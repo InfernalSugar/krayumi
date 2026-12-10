@@ -192,6 +192,8 @@ enum Asking {
     GamutExport,
     /// where a pixel-art sprite sheet goes (its JSON beside it)
     Sprites,
+    /// where the normal map's PNG goes
+    Normals,
     /// an image hose's pictures: one, a sheet, a Krita image pipe
     HosePicture,
     HoseSheet,
@@ -676,6 +678,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 || n == crate::shell::gamut_ui::IMPORT
                 || n == crate::shell::gamut_ui::EXPORT
                 || n == super::pixel_art::SHEET
+                || n == super::normal_map::EXPORT
                 || n == crate::shell::hose_ui::ADD_PICTURE
                 || n == crate::shell::hose_ui::ADD_SHEET
                 || n == crate::shell::hose_ui::ADD_GIH
@@ -1024,6 +1027,21 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                     )],
                 });
                 e.files.dialog = Some((asking, a));
+            }
+        }
+        super::normal_map::EXPORT => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "Save the normal map".into(),
+                    save: true,
+                    name: Some(format!(
+                        "{}{}.png",
+                        s.project.name,
+                        super::normal_map::SUFFIX
+                    )),
+                    filters: vec![("PNG".into(), vec!["*.png".into()])],
+                });
+                e.files.dialog = Some((Asking::Normals, a));
             }
         }
         super::pixel_art::SHEET => {
@@ -1790,6 +1808,8 @@ pub fn new_sized(e: &mut Engine, s: &mut State, w: u32, h: u32) {
     s.notes.clear();
     s.grey = Default::default();
     e.greyscale = false;
+    s.normals = Default::default();
+    s.normal_ui = None;
     super::frames::derive(s);
     super::frames::tick(e, s, Instant::now());
     e.painter.clear_history();
@@ -2962,6 +2982,21 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                     }
                     Err(err) => w.note = format!("Couldn’t add it: {err}"),
                 }
+            }
+            (Asking::Normals, Some(p)) => {
+                let p = if p.extension().is_none() {
+                    p.with_extension("png")
+                } else {
+                    p
+                };
+                let note = match super::normal_map::save_png(e, s, &p) {
+                    Ok(()) => format!("Saved the normal map at {}", p.display()),
+                    Err(err) => format!("Couldn’t save the normal map: {err}"),
+                };
+                if let Some(ui) = s.normal_ui.as_mut() {
+                    ui.note = note.clone();
+                }
+                s.project.note = note;
             }
             (Asking::Sprites, Some(p)) => {
                 // (the Export window's ×2, ×4 or ×8, if picked)
