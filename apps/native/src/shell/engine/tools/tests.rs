@@ -4830,3 +4830,63 @@ fn picked_layers_bend_together_in_a_puppet_warp() {
         assert_eq!(e.painter.layer_rgba(i), before[k], "layer {k} back");
     }
 }
+
+/// S19-T01: a warp on a pasted picture keeps the paste; Ctrl+Z mid-warp puts the whole warp
+/// back; a warp changed nothing is put back with no step (switching warps, or Done).
+#[test]
+fn warps_keep_pastes_undo_whole_and_leave_no_empty_steps() {
+    use super::warps;
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Brush;
+    s.set_brush_px(14.0);
+    drag(&mut e, &mut s, (100.0, 150.0), (300.0, 150.0));
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Transform;
+    let steps = e.painter.history_steps().0.len();
+    // untouched warps, one after another, then Done: no steps
+    for w in [warps::MESH, warps::PUPPET, warps::PERSPECTIVE] {
+        other(&mut e, &mut s, w);
+        assert!(s.tooling.warp.is_some());
+    }
+    other(&mut e, &mut s, "Transform: commit");
+    assert_eq!(
+        e.painter.history_steps().0.len(),
+        steps,
+        "nothing changed: no steps"
+    );
+    // Ctrl+Z mid-warp: the warp's gone and the layer as it was
+    let before = e.painter.layer_rgba(e.painter.active_layer());
+    other(&mut e, &mut s, warps::MESH);
+    let p = match s.tooling.warp.as_ref().map(|w| &w.kind) {
+        Some(warps::WarpKind::Mesh(m)) => m.points[12],
+        _ => panic!("a mesh"),
+    };
+    drag(&mut e, &mut s, p, (p.0, p.1 + 30.0));
+    assert!(e.apply(&mut s, &Action::Undo));
+    e.tick(&mut s, std::time::Instant::now());
+    assert!(s.tooling.warp.is_none() && s.tooling.transform.is_none());
+    assert!(!e.painter.transforming());
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), before);
+    // a pasted picture warped: Done keeps it, one step for the paste
+    let rgba = vec![255u8; 40 * 30 * 4];
+    super::import_picture(&mut e, &mut s, "Pasted picture", 40, 30, rgba);
+    assert!(e.tools.pasting);
+    other(&mut e, &mut s, warps::PUPPET);
+    assert!(!e.tools.pasting, "the paste put down first");
+    let r = s.tooling.transform.unwrap().rect;
+    click(&mut e, &mut s, (r[0] + 2.0, r[1] + 2.0));
+    drag(
+        &mut e,
+        &mut s,
+        (r[0] + 2.0, r[1] + 2.0),
+        (r[0] + 12.0, r[1] + 12.0),
+    );
+    other(&mut e, &mut s, "Transform: commit");
+    assert!(!e.tools.pasting && s.tooling.warp.is_none());
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    assert!(
+        l.chunks(4).any(|p| p[3] > 200),
+        "the pasted picture is there"
+    );
+}

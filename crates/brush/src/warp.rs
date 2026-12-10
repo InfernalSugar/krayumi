@@ -121,12 +121,17 @@ impl MeshWarp {
     /// The same bend on a grid of another size (each new point where the old warp puts it;
     /// handles a third of the way to the next point).
     pub fn resized(&self, cols: usize, rows: usize) -> MeshWarp {
-        let mut m = MeshWarp::new(self.rect, cols, rows);
-        let g = self.grid(FINE);
+        MeshWarp::from_grid(&self.grid(FINE), cols, rows)
+    }
+
+    /// A `cols`×`rows` mesh following a fine grid's bend (each point where the grid puts
+    /// it; handles a third of the way to the next point).
+    pub fn from_grid(g: &Grid, cols: usize, rows: usize) -> MeshWarp {
+        let mut m = MeshWarp::new(g.rect, cols, rows);
         for r in 0..=m.rows {
             for c in 0..=m.cols {
                 let (u, v) = (c as f32 / m.cols as f32, r as f32 / m.rows as f32);
-                m.points[r * (m.cols + 1) + c] = grid_at(&g, u, v);
+                m.points[r * (m.cols + 1) + c] = grid_at(g, u, v);
             }
         }
         // (handles along the new edges)
@@ -360,6 +365,27 @@ fn outside(q: &[P; 4], p: P) -> f32 {
         .fold(f32::MAX, f32::min)
 }
 
+/// The point of quad `q` (its edges or inside) nearest `p`.
+fn nearest_on(q: &[P; 4], p: P) -> P {
+    if in_quad(q, p) {
+        return p;
+    }
+    (0..4)
+        .map(|k| {
+            let (a, b) = (q[k], q[(k + 1) % 4]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / (dx * dx + dy * dy).max(1e-6))
+                .clamp(0.0, 1.0);
+            (a.0 + dx * t, a.1 + dy * t)
+        })
+        .min_by(|a, b| {
+            (a.0 - p.0)
+                .hypot(a.1 - p.1)
+                .total_cmp(&(b.0 - p.0).hypot(b.1 - p.1))
+        })
+        .unwrap_or(p)
+}
+
 /// Whether a quad is usable: its corners go round one way, none folded through.
 pub fn proper_quad(q: &[P; 4]) -> bool {
     let cross = |k: usize| {
@@ -465,10 +491,16 @@ impl PerspectiveWarp {
                 .enumerate()
                 .filter(|(i, _)| maps[*i].is_some())
                 .min_by(|a, b| outside(a.1, p).total_cmp(&outside(b.1, p)));
-            if let Some((i, _)) = best
-                && let Some(q) = maps[i].as_ref().and_then(|m| h_apply(m, p.0, p.1))
+            if let Some((i, plane)) = best
+                && let Some(m) = maps[i].as_ref()
             {
-                *n = q;
+                // (past the plane's horizon the map turns the picture over: such points go
+                // to the nearest point of the plane's edge instead)
+                let w = m[6] * p.0 + m[7] * p.1 + m[8];
+                let src = if w > 1e-3 { p } else { nearest_on(plane, p) };
+                if let Some(q) = h_apply(m, src.0, src.1) {
+                    *n = q;
+                }
             }
         }
         g
@@ -561,6 +593,15 @@ impl Puppet {
                 d(self.rest[a]).total_cmp(&d(self.rest[b]))
             })
             .unwrap_or(0)
+    }
+
+    /// Whether `p` is on the bent mesh, or within `reach` of a point of it (a press far off
+    /// the picture adds no pin).
+    pub fn near_mesh(&self, p: P, reach: f32) -> bool {
+        let cell = ((self.rect[2] - self.rect[0]) / self.cols as f32)
+            .max((self.rect[3] - self.rect[1]) / self.rows as f32);
+        let r = reach.max(cell);
+        self.now.iter().any(|q| (q.0 - p.0).hypot(q.1 - p.1) <= r)
     }
 
     /// A pin where `p` is on the picture now (its nearest mesh point); its index. A point
@@ -888,6 +929,44 @@ mod tests {
         assert!(p.move_corner(true, 1, 1, (480.0, 60.0)));
         assert_eq!(p.planes[1][1], (480.0, 60.0));
         assert_eq!(p.moved, p.planes);
+    }
+
+    #[test]
+    fn nothing_goes_past_the_horizon() {
+        // one small plane in the middle, its top pulled nearly to a point
+        let mut p = PerspectiveWarp {
+            rect: [0.0, 0.0, 400.0, 300.0],
+            planes: vec![[
+                (150.0, 100.0),
+                (250.0, 100.0),
+                (250.0, 200.0),
+                (150.0, 200.0),
+            ]],
+            moved: vec![],
+        };
+        p.moved = p.planes.clone();
+        assert!(p.move_corner(false, 0, 0, (195.0, 100.0)));
+        assert!(p.move_corner(false, 0, 1, (205.0, 100.0)));
+        let g = p.grid(FINE);
+        let m = quad_to_quad(&p.planes[0], &p.moved[0]).unwrap();
+        // every node is where some point of the picture on the plane's good side goes
+        for n in &g.nodes {
+            assert!(n.0.is_finite() && n.1.is_finite());
+            assert!(n.1 > 90.0, "nothing flipped up past the horizon: {n:?}");
+        }
+        let _ = m;
+    }
+
+    #[test]
+    fn a_mesh_resized_down_and_back_keeps_its_bend_from_the_source() {
+        let mut m = MeshWarp::new(R, 4, 4);
+        m.points[6].1 += 100.0;
+        let src = m.grid(FINE * 2);
+        let back = MeshWarp::from_grid(&MeshWarp::from_grid(&src, 2, 2).grid(FINE), 4, 4);
+        let kept = MeshWarp::from_grid(&src, 4, 4);
+        let d = |a: &MeshWarp| (a.points[6].1 - m.points[6].1).abs();
+        assert!(d(&kept) < 1.0, "from the source: exact");
+        assert!(d(&back) > d(&kept), "through 2×2 without the source: lossy");
     }
 
     #[test]

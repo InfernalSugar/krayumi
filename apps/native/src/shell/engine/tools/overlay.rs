@@ -3510,7 +3510,7 @@ fn warp_settings(f: &mut Frame, s: &mut State) {
             if *laying {
                 note(
                     f,
-                    "Drag the planes' corners onto the picture's surfaces (a wall, a floor), then Pull.",
+                    "Drag the planes' corners onto the picture's surfaces (a wall, a floor), then Pull. Moving a plane here starts its pull again.",
                 );
                 let mut two = 1usize;
                 if let WarpKind::Perspective(p, _) = &w.kind {

@@ -1346,6 +1346,13 @@ fn xf_forget(s: &mut State) {
 /// change (or again after it). Whether there was one: with none, Undo goes on to the
 /// painter (which puts the transform away).
 pub fn xf_step(e: &mut Engine, s: &mut State, back: bool) -> bool {
+    // a warp under way: Undo puts the whole warp back (Redo has nothing to do)
+    if s.tooling.warp.is_some() {
+        if back && matches!(e.tools.drag, Drag::None) {
+            xf_cancel(e, s);
+        }
+        return true;
+    }
     let Some(now) = s.tooling.transform else {
         return false;
     };

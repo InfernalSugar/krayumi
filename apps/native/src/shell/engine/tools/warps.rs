@@ -58,6 +58,11 @@ pub struct WarpEdit {
     /// the mesh point or pin picked
     pub sel: Option<usize>,
     pub hold: Option<Hold>,
+    /// it's been changed (untouched, Done or another warp puts it back with no step)
+    pub touched: bool,
+    /// a mesh's bend before its grid was resized, finely (resizing again samples this,
+    /// so going down and back up doesn't lose the shape); dropped when a point moves
+    pub mesh_source: Option<Grid>,
 }
 
 impl WarpEdit {
@@ -84,8 +89,15 @@ impl WarpEdit {
 /// lifts. A transform already moved or shaped is kept first, so the warp starts from the
 /// paint as it is now.
 pub fn start(e: &mut Engine, s: &mut State, name: &str) {
-    if let Some(b) = s.tooling.transform
-        && (b.shape != MoveShape::Plain || b.m != geom::IDENTITY || s.tooling.warp.is_some())
+    // (a warp not changed yet: put back, no step)
+    if s.tooling.warp.as_ref().is_some_and(|w| !w.touched) {
+        super::xf_cancel(e, s);
+    }
+    // (a paste, or a transform already moved or shaped: kept first)
+    if e.tools.pasting
+        || s.tooling.transform.is_some_and(|b| {
+            b.shape != MoveShape::Plain || b.m != geom::IDENTITY || s.tooling.warp.is_some()
+        })
     {
         xf_commit(e, s);
     }
@@ -111,6 +123,8 @@ pub fn start(e: &mut Engine, s: &mut State, name: &str) {
         stamp: 0,
         sel: None,
         hold: None,
+        touched: false,
+        mesh_source: None,
     };
     w.grid = w.grid_now();
     s.tooling.warp = Some(w);
@@ -140,6 +154,11 @@ pub fn show(e: &mut Engine, s: &mut State) {
 
 /// Keeps the warp: every layer it carries drawn through its grid, one undo step.
 pub fn commit(e: &mut Engine, s: &mut State) {
+    // (unchanged: put back, no step)
+    if s.tooling.warp.as_ref().is_some_and(|w| !w.touched) {
+        super::xf_cancel(e, s);
+        return;
+    }
     let Some(w) = s.tooling.warp.take() else {
         return;
     };
@@ -201,11 +220,12 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, at: (f32, f32)) {
                             ))
                         }
                         Some(i) => Some(Hold::Pin(i, p.pins[i].at, at)),
-                        // (an empty place: a new pin there)
-                        None => {
+                        // (an empty place on the picture: a new pin there; far off it, none)
+                        None if p.near_mesh(at, reach) => {
                             let i = p.add_pin(at);
                             Some(Hold::Pin(i, p.pins[i].at, at))
                         }
+                        None => None,
                     }
                 }
                 WarpKind::Perspective(p, laying) => {
@@ -227,6 +247,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, at: (f32, f32)) {
                 None => None,
             };
             if matches!(w.kind, WarpKind::Puppet(_)) {
+                w.touched |= w.hold.is_some();
                 show(e, s);
             }
         }
@@ -234,6 +255,11 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, at: (f32, f32)) {
             let Some(hold) = w.hold else {
                 return;
             };
+            w.touched = true;
+            // (a mesh point or handle moved: the bend is the mesh's own again)
+            if matches!(hold, Hold::Point(_) | Hold::Handle(..)) {
+                w.mesh_source = None;
+            }
             match (&mut w.kind, hold) {
                 (WarpKind::Mesh(m), Hold::Point(i)) => m.points[i] = at,
                 (WarpKind::Mesh(m), Hold::Handle(i, k)) => {
@@ -272,10 +298,11 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
     match name {
         MESH | PUPPET | PERSPECTIVE => start(e, s, name),
         CHANGED => {
-            if let Some(w) = s.tooling.warp.as_mut()
-                && let WarpKind::Puppet(p) = &mut w.kind
-            {
-                p.solve(8);
+            if let Some(w) = s.tooling.warp.as_mut() {
+                w.touched = true;
+                if let WarpKind::Puppet(p) = &mut w.kind {
+                    p.solve(8);
+                }
             }
             show(e, s);
         }
