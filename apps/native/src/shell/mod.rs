@@ -13,6 +13,7 @@ pub mod adjust_ui;
 pub mod align_ui;
 pub mod artboards_ui;
 pub mod beats_ui;
+pub mod board_ui;
 pub mod bones_ui;
 pub mod branches_ui;
 pub mod brushes_ui;
@@ -321,6 +322,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     library_ui::build(f, r.canvas, s);
     bones_ui::build(f, r.canvas, s);
     line_weight_ui::build(f, r.canvas, s);
+    // (over the canvas, the panel and the timeline: room for six panels)
+    board_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
     retime_ui::build(f, r.canvas, s);
     timesheet_ui::build(f, r.canvas, s);
     panels_ui::build(f, r.canvas, s);
@@ -402,8 +405,9 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
-        | "transitions" | "cut-settings" | "timesheets" | "greyscale" | "project-greyscale"
-        | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents" => {
+        | "transitions" | "cut-settings" | "timesheets" | "storyboard" | "greyscale"
+        | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend"
+        | "parents" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -656,6 +660,20 @@ pub fn screen_state(name: &str) -> Option<State> {
                 r.len = "16".into();
                 r.keep_keys = true;
             }
+        }
+        // the Storyboard window over the demo scene, notes and a camera move (S23-T10)
+        "storyboard" => {
+            s.workspace = crate::state::Workspace::Animate;
+            let sc = &mut s.cuts.edit()[0];
+            sc.cuts[0]
+                .action
+                .insert(0, "She looks up at the sky".into());
+            sc.cuts[0].camera_move = Some("pan-right".into());
+            sc.cuts[1].action.insert(0, "A balloon drifts by".into());
+            sc.cuts[1].dialogue.insert(0, "What's that?".into());
+            sc.cuts[1].action.insert(20, "it pops".into());
+            sc.cuts[1].camera_move = Some("zoom-in".into());
+            s.storyboard.open = true;
         }
         // the Bones card's Springs tab: a head and a springy ponytail (S23-T03)
         // the Cut window with a dissolve of 12 frames into the next cut (S23-T12)

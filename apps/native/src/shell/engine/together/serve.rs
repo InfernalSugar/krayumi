@@ -511,6 +511,11 @@ fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
                 }),
                 transition: c.transition.clone(),
                 transition_len: c.transition.as_ref().and(c.transition_frames),
+                // (not shared: this app's own, kept from the same cut)
+                camera_move: old
+                    .get(si)
+                    .and_then(|o| o.cuts.iter().find(|x| x.id == c.id))
+                    .and_then(|x| x.camera_move.clone()),
                 action: c.action.clone(),
                 dialogue: c.dialogue.clone(),
             });

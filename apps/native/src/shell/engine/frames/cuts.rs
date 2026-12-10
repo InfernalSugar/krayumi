@@ -208,6 +208,8 @@ pub struct CutData {
     pub transition: Option<String>,
     /// how long it is, in frames (None: its default, [`transition_frames`])
     pub transition_len: Option<u32>,
+    /// the storyboard's camera move (`board::MOVES`; None: still)
+    pub camera_move: Option<String>,
     pub action: BTreeMap<u32, String>,
     pub dialogue: BTreeMap<u32, String>,
 }

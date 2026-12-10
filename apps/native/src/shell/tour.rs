@@ -1068,6 +1068,13 @@ fn practice_timing() -> Vec<Step> {
             "scenes.transitions",
             "Make a second cut, then right-click the first in the Cut tray › Into the next cut › Dissolve.",
         ),
+        task(
+            "Storyboard",
+            "Open the Storyboard window.",
+            Wait::Did(&["act:Storyboard…"]),
+            "scenes.storyboard",
+            "Right-click the Cut tray on the timeline › Storyboard….",
+        ),
     ]
 }
 

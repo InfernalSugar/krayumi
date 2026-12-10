@@ -759,6 +759,13 @@ pub struct Cut {
         skip_serializing_if = "Option::is_none"
     )]
     pub transition_frames: Option<u32>,
+    /// the camera move its storyboard panel shows (S23-T10): one of [`CAMERA_MOVES`]
+    #[serde(
+        default,
+        rename = "cameraMove",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub camera_move: Option<String>,
 }
 
 /// The transitions newer than "flash" and "dissolve" (S23-T12), kept in
@@ -795,6 +802,16 @@ impl Cut {
         self.transition_frames = kind.and(frames);
     }
 }
+
+/// The camera moves a storyboard panel can show.
+pub const CAMERA_MOVES: [&str; 6] = [
+    "pan-left",
+    "pan-right",
+    "pan-up",
+    "pan-down",
+    "zoom-in",
+    "zoom-out",
+];
 
 /// A rectangle of the canvas, in canvas pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
