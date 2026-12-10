@@ -2071,6 +2071,13 @@ fn practice_colour() -> Vec<Step> {
             "The palette is in the Colour tab; right-click one of its colours.",
         ),
         task(
+            "Linked colours",
+            "Change a palette colour everywhere it's painted, or switch the drawing to a palette variant.",
+            Wait::Did(&["act:Palette: everywhere *", "act:Palette: switch-to *"]),
+            "colour.linked",
+            "Pick a new colour, then right-click a colour in the palette › Change it everywhere to the colour you're painting with.",
+        ),
+        task(
             "Check the values",
             "Look at your picture in greys, then in Notan.",
             Wait::Did(&[

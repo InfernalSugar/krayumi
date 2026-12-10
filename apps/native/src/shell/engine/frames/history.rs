@@ -43,6 +43,9 @@ pub struct Snap {
     motion: BTreeMap<u32, Vec<ppstudio::MotionKey>>,
     /// the palettes (kept in the timeline, as the current app's)
     palettes: Vec<crate::shell::palettes::NamedPalette>,
+    /// the palette shown (not a change of its own: it comes back with a step's, as a
+    /// drawing switched to a variant)
+    palette_at: usize,
     /// every scene and cut (the open one's slot out of date: `tracks` are its), which was
     /// open, and the model's edits then
     scenes: std::sync::Arc<Vec<super::cuts::SceneData>>,
@@ -84,6 +87,9 @@ pub struct History {
     next: u32,
     /// the next change goes with the painter's last step
     pub join: bool,
+    /// the next step keeps which palette is shown, though nothing else of the timeline
+    /// changed (a drawing switched to a palette variant)
+    pub palette_step: bool,
 }
 
 fn snap(e: &Engine, s: &State) -> Snap {
@@ -116,6 +122,7 @@ fn snap(e: &Engine, s: &State) -> Snap {
         } else {
             s.palettes.clone()
         },
+        palette_at: s.palette_at,
         scenes: s.cuts.scenes.clone(),
         at: (s.cuts.scene, s.cuts.cut),
         rev: s.cuts.rev,
@@ -149,8 +156,11 @@ pub fn record(e: &mut Engine, s: &State, join: bool) {
         h.base = Some(now);
         return;
     }
-    let base = h.base.as_ref().expect("known");
-    if base.same(&now) {
+    let base = h.base.as_mut().expect("known");
+    let shown = std::mem::take(&mut h.palette_step) && base.palette_at != now.palette_at;
+    if base.same(&now) && !shown {
+        // (another palette shown since: the step to come starts from it)
+        base.palette_at = now.palette_at;
         return;
     }
     h.next += 1;
@@ -324,6 +334,7 @@ fn put(e: &mut Engine, s: &mut State, to: &Snap) {
     s.stages = to.stages.clone();
     s.tones = to.tones.clone();
     s.palettes = to.palettes.clone();
+    s.palette_at = to.palette_at;
     s.mouths = to.mouths.clone();
     s.library = to.library.clone();
     s.rigs = to.rigs.clone();

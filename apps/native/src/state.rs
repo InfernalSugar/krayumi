@@ -262,6 +262,8 @@ pub struct State {
     /// every palette of the project (the one shown is `palette_at`'s, mirrored above)
     pub palettes: Vec<crate::shell::palettes::NamedPalette>,
     pub palette_at: usize,
+    /// palette colours changed everywhere and drawings switched to a variant (practice)
+    pub relinks: u32,
     /// the cut being worked on
     pub cut_name: String,
     /// the Brush's brush and the Eraser's (ids in the brush library: `shell/engine/brushes`)
@@ -713,6 +715,7 @@ impl State {
             colour_name: "Ink".into(),
             palettes: Vec::new(),
             palette_at: 0,
+            relinks: 0,
             palette_name: "Mina’s palette".into(),
             cut_name: "Cut 2".into(),
             palette: vec![

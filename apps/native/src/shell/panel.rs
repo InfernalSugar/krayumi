@@ -58,6 +58,14 @@ const REFERENCE_ITEM: &str = "Reference: colour inside its lines";
 const PAINT_BLEND_MENU: &str = "panel/paint-blend-menu";
 /// Pixel art: a palette colour swapped for the one painted with, everywhere.
 const SWAP_ITEM: &str = "Swap it everywhere for the colour you’re painting with";
+/// Linked colours (S23-T02): the colour, and everything painted with it, changed.
+pub const EVERYWHERE_ITEM: &str = "Change it everywhere to the colour you’re painting with";
+/// A palette's variant: a copy with the same colour names (Day → Night).
+pub const VARIANT_ITEM: &str = "Make a variant (day, night…)";
+/// The drawing's colours changed into another palette's of the same names.
+fn switch_item(name: &str) -> String {
+    format!("Switch the drawing to “{name}”")
+}
 /// The colour mixer's button (a palette).
 const MIXER_ICON: &str = "M12 3a9 9 0 1 0 0 18c1 0 1.5-.7 1.5-1.5 0-.9-.8-1.4-.8-2.2 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.3-4-7.8-9-7.8Z M7.5 11a1 1 0 1 0 .01 0Z M10.5 7.5a1 1 0 1 0 .01 0Z M15 7.5a1 1 0 1 0 .01 0Z";
 const STAGE_MENU: &str = "panel/stage-menu";
@@ -3461,6 +3469,9 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             // pixel art: the colour changed everywhere it's painted, and in the palette
             if s.pixel.on && hex_name(s.colour) != hx {
                 items.push((SWAP_ITEM.into(), String::new()));
+            } else if hex_name(s.colour) != hx {
+                // linked colours: the same, for any drawing (its blended edges too)
+                items.push((EVERYWHERE_ITEM.into(), String::new()));
             }
             items.push(("-".into(), String::new()));
             items.push(("Delete".into(), String::new()));
@@ -3472,11 +3483,22 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 ("New palette", ""),
                 ("Rename palette…", ""),
                 ("Palette from a picture…", ""),
+                (VARIANT_ITEM, ""),
+            ]);
+            // its variants: the drawing switched to one (linked colours)
+            let vs = crate::shell::engine::linked::variants(s);
+            if !vs.is_empty() {
+                items.push(("-".into(), String::new()));
+                for (_, n) in &vs {
+                    items.push((switch_item(n), String::new()));
+                }
+            }
+            items.extend(it(&[
                 ("-", ""),
                 (PAL_IMPORT, ""),
                 (PAL_EXPORT, ""),
                 (PAL_TO_APP, ""),
-            ]);
+            ]));
             // the content packs' palettes, each named with its pack
             let from = crate::shell::palettes::from_packs();
             if !from.is_empty() {
@@ -4068,6 +4090,17 @@ fn menus(f: &mut Frame, s: &mut State) {
                     continue;
                 }
                 "Delete" => format!("Palette: remove {i}"),
+                EVERYWHERE_ITEM => format!("{}{i}", crate::shell::engine::linked::EVERYWHERE),
+                VARIANT_ITEM => "Palette: variant".into(),
+                x if x.starts_with("Switch the drawing to “") => {
+                    match crate::shell::engine::linked::variants(s)
+                        .into_iter()
+                        .find(|(_, n)| switch_item(n) == x)
+                    {
+                        Some((j, _)) => format!("{}{j}", crate::shell::engine::linked::SWITCH),
+                        None => continue,
+                    }
+                }
                 SWAP_ITEM => {
                     let from = hex_name(s.palette[i].1);
                     let to = hex_name(s.colour);
@@ -6391,6 +6424,7 @@ mod tests {
             "Rename…",
             "-",
             "Copy hex code",
+            EVERYWHERE_ITEM,
             "-",
             "Delete",
         ];
@@ -6409,6 +6443,12 @@ mod tests {
         );
         assert_eq!(h.s.copy_text, hx);
         assert!(h.s.actions.is_empty(), "{:?}", h.s.actions);
+        // linked colours: changed everywhere it's painted
+        h.right_click("swatch/6");
+        let m = h.s.panel.menu_at;
+        h.click_at(m.x + 30.0, entry_y(m.y, &items, EVERYWHERE_ITEM));
+        assert_eq!(h.s.actions, [Action::Other("Palette: everywhere 6".into())]);
+        h.s.actions.clear();
 
         // a note: Jump to frame 23
         h.s.workspace = Workspace::Review;
