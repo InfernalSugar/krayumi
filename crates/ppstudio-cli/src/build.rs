@@ -274,6 +274,7 @@ pub fn build(spec: &Spec, base: &Path, out: &Path) -> Result<serde_json::Value, 
                 action: c.action.clone(),
                 dialogue: c.dialogue.clone(),
                 transition: c.transition.clone(),
+                ..Default::default()
             });
         }
         let mut audio = Vec::new();

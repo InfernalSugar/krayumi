@@ -201,6 +201,7 @@ fn timeline_built(e: &Engine, s: &State) -> Timeline {
                 action: c.action.clone(),
                 dialogue: c.dialogue.clone(),
                 transition: c.transition.clone(),
+                transition_frames: c.transition.as_ref().and(c.transition_len),
                 ..Default::default()
             };
             for (p, cels) in &c.tracks {
@@ -509,6 +510,7 @@ fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
                     h: k.height,
                 }),
                 transition: c.transition.clone(),
+                transition_len: c.transition.as_ref().and(c.transition_frames),
                 action: c.action.clone(),
                 dialogue: c.dialogue.clone(),
             });

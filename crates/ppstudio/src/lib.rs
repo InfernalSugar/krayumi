@@ -740,9 +740,60 @@ pub struct Cut {
     /// exposure-sheet notes, frame → text: what's said
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub dialogue: BTreeMap<u32, String>,
-    /// how the cut goes into the next one: "flash" or "dissolve" (none: a hard cut)
+    /// how the cut goes into the next one: "flash" or "dissolve" (none: a hard cut). A
+    /// transition older apps don't know is written as "dissolve" here, with its own kind in
+    /// [`Cut::transition_style`], so they show a dissolve rather than refuse the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transition: Option<String>,
+    /// the transition's own kind (S23-T12): one of [`TRANSITION_STYLES`]
+    #[serde(
+        default,
+        rename = "transitionStyle",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub transition_style: Option<String>,
+    /// the transition's length in frames (none: half a second)
+    #[serde(
+        default,
+        rename = "transitionFrames",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub transition_frames: Option<u32>,
+}
+
+/// The transitions newer than "flash" and "dissolve" (S23-T12), kept in
+/// [`Cut::transition_style`].
+pub const TRANSITION_STYLES: [&str; 4] = ["fade-black", "fade-white", "wipe", "iris"];
+/// The longest a transition may be (frames).
+pub const TRANSITION_FRAMES_MAX: u32 = 240;
+
+impl Cut {
+    /// Its transition as the app knows it: the style if it has one, else the plain kind.
+    pub fn transition_kind(&self) -> Option<&str> {
+        self.transition_style
+            .as_deref()
+            .or(self.transition.as_deref())
+    }
+
+    /// Sets its transition (`kind` "flash", "dissolve" or one of [`TRANSITION_STYLES`]),
+    /// written so older apps read a dissolve for the newer ones.
+    pub fn set_transition(&mut self, kind: Option<&str>, frames: Option<u32>) {
+        match kind {
+            Some(k) if TRANSITION_STYLES.contains(&k) => {
+                self.transition = Some("dissolve".into());
+                self.transition_style = Some(k.into());
+            }
+            Some(k) => {
+                self.transition = Some(k.into());
+                self.transition_style = None;
+            }
+            None => {
+                self.transition = None;
+                self.transition_style = None;
+            }
+        }
+        self.transition_frames = kind.and(frames);
+    }
 }
 
 /// A rectangle of the canvas, in canvas pixels.
@@ -1653,6 +1704,17 @@ impl Project {
             {
                 return Err(Error::Invalid(format!("a cut's transition: {t}")));
             }
+            if let Some(t) = &cut.transition_style
+                && !TRANSITION_STYLES.contains(&t.as_str())
+            {
+                return Err(Error::Invalid(format!("a cut's transition: {t}")));
+            }
+            if cut
+                .transition_frames
+                .is_some_and(|n| !(2..=TRANSITION_FRAMES_MAX).contains(&n))
+            {
+                return Err(Error::Invalid("a cut's transition length".into()));
+            }
             for (layer, track) in &cut.tracks {
                 if !m.layers.iter().any(|l| l.id == *layer) {
                     return Err(Error::Invalid(format!("a cut names layer {layer}")));
@@ -2435,6 +2497,7 @@ mod tests {
                     .into_iter()
                     .collect(),
                 transition: Some("flash".into()),
+                ..Default::default()
             }],
             ..Default::default()
         }];

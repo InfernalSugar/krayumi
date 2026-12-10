@@ -11,7 +11,7 @@ where = [
 ]
 about = [
   "Longer animations are split into scenes, and each scene into cuts: one continuous shot each. In Krayumi each cut has its own frames, layers' timing and camera, so you work on one shot at a time, and the scene plays the cuts one after another.",
-  "Each cut's settings hold its name and length, its camera (the frame's shape, 16:9, 4:3, 1:1, 2.39:1 or 9:16, its zoom and safe areas) and the transition into the next cut: a plain cut, a dissolve (an eased half-second blend) or a white flash.",
+  "Each cut's settings hold its name and length, its camera (the frame's shape, 16:9, 4:3, 1:1, 2.39:1 or 9:16, its zoom and safe areas) and the transition into the next cut: a plain cut, a white flash, a dissolve, a fade through black or white, a wipe or an iris (see Transitions between cuts).",
 ]
 how = [
   "In the Animate workspace, use the Scene and Cut trays on the timeline to see and switch between them.",
@@ -44,4 +44,64 @@ keywords = [
   "shot",
   "camera",
   "transition",
+]
+
+[[feature]]
+id = "scenes.transitions"
+title = "Transitions between cuts"
+area = "scenes"
+summary = "Join two cuts with a fade through black or white, a dissolve, a wipe or an iris, as long as you like, shown on the timeline, played and in every export."
+where = [
+  "window:Scenes and cuts",
+]
+demo = "transitions"
+about = [
+  "Out of the box a scene cuts straight from one shot to the next. A transition joins them instead: the first shot fades to black or white and the next fades in from it, one blends into the other (a dissolve), the next one slides in from the left (a wipe), or it opens in a circle from the middle (an iris). A white flash is there too, for impacts.",
+  "A transition belongs to the cut it leaves: right-click the Cut tray › Into the next cut, or open Cut settings… and step through them with ‹ and ›. Transition length is in frames (empty: half a second); it's centred on the cut, half on each shot, so the film keeps its length.",
+  "On the timeline the transition shows as a violet band at the foot of the ruler: at the end of the cut it leaves (with its name and length) and at the start of the cut it goes into. Drag the small handle at the band's start: further left makes it longer, back right makes it shorter.",
+  "Play with The whole scene to see it (the play-range menu by the play button), and every export of the scene or of every scene has it baked in: videos, GIFs and PNG sequences alike.",
+]
+how = [
+  "Make two cuts (Cut tray › New cut after this) and draw something in each.",
+  "Right-click the first cut in the Cut tray › Into the next cut › Dissolve (or open Cut settings… and pick it with ‹ ›).",
+  "Set Transition length in Cut settings, or drag the handle on the violet band at the ruler's foot.",
+  "Play The whole scene, or export the scene, to see it.",
+]
+uses = [
+  "A dissolve to show time passing, a fade through black between scenes.",
+  "A white flash or a fade through white for a hit, a dream or a memory.",
+  "A wipe or an iris for a cartoon or retro feel.",
+]
+notes = [
+  "A transition only shows between two cuts of a scene: the last cut's has nothing to go into.",
+  "Exports of one cut, and files written one at a time (PSD, a PNG a layer), have no transitions.",
+  "A white flash has a set length (it darkens the last 3 frames and whitens the next 3); the others are 2 to 240 frames long.",
+  "Older Krayumi versions open these projects with a dissolve in place of the newer transitions.",
+]
+tips = [
+  "A fade through black of a second (24 frames) is the classic end of a scene.",
+  "Keep the important action out of the transition's frames: both shots are half-covered there.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click the Cut tray",
+  "Into the next cut",
+]
+practice = "Give a cut a transition into the next one."
+related = [
+  "scenes.cuts",
+]
+keywords = [
+  "transition",
+  "dissolve",
+  "cross-dissolve",
+  "fade",
+  "fade to black",
+  "fade to white",
+  "wipe",
+  "iris",
+  "flash",
+  "cut",
+  "shot",
 ]

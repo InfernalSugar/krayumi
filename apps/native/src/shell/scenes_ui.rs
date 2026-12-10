@@ -163,6 +163,8 @@ pub struct CutWin {
     pub about: (usize, usize, bool),
     pub name: String,
     pub length: String,
+    /// the transition's length in frames, as typed ("": its default)
+    pub tlen: String,
     /// the camera's x, y, w, h
     pub cam: [String; 4],
 }
@@ -185,6 +187,7 @@ impl CutWin {
         };
         self.name = c.name.clone();
         self.length = s.frames[si][ci].to_string();
+        self.tlen = c.transition_len.map_or(String::new(), |n| n.to_string());
         self.fill_camera(Camera::of(c.camera, s.doc.0, s.doc.1));
     }
 
@@ -200,7 +203,7 @@ pub fn open_cut_settings(s: &mut State) {
     s.dialogs.cut.show(snap, about);
 }
 
-const SIZE: (f32, f32) = (640.0, 640.0);
+const SIZE: (f32, f32) = (640.0, 700.0);
 const ROW: f32 = 56.0;
 
 /// The Cut or Scene window, when it's up.
@@ -218,6 +221,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     }
     let (dw, dh) = (s.view.doc_w, s.view.doc_h);
     let fps = s.fps.max(1);
+    let s_fps = fps;
     let (camera, transition, cut_name) = if valid && !scene {
         let c = &s.cuts.scenes[si].cuts[ci];
         (
@@ -273,17 +277,78 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                         },
                     );
                 });
-                kit::setting(f, "Into the next cut", "", ROW, |f, r| {
-                    let names: Vec<&str> = TRANSITIONS.iter().map(|t| t.1).collect();
-                    let was_i = TRANSITIONS
-                        .iter()
-                        .position(|t| t.0 == transition)
-                        .unwrap_or(0);
+                let was_i = TRANSITIONS
+                    .iter()
+                    .position(|t| t.0 == transition)
+                    .unwrap_or(0);
+                let note = TRANSITIONS[was_i].2;
+                kit::setting(f, "Into the next cut", note, ROW, |f, r| {
+                    // (seven of them: stepped through, the name between the arrows)
+                    let y = r.y + (r.h - 40.0) / 2.0;
+                    let n = TRANSITIONS.len();
                     let mut i = was_i;
-                    if kit::choices(f, "cut/transition", r, &names, &mut i) && i != was_i {
+                    if kit::pill(
+                        f,
+                        "cut/transition-prev",
+                        Rect::new(r.x, y, 40.0, 40.0),
+                        "‹",
+                        Kind::Secondary,
+                        true,
+                    ) {
+                        i = (was_i + n - 1) % n;
+                    }
+                    f.describe(
+                        "cut/transition-prev",
+                        krayumi_ui::a11y::Role::Button,
+                        "Previous transition",
+                    );
+                    let name = Rect::new(r.x + 48.0, y, 190.0, 40.0);
+                    f.name_rect("cut/transition", name);
+                    let l = f.lay_out(
+                        TRANSITIONS[was_i].1,
+                        &krayumi_ui::text::Style::body(14.0, f.theme().ink).weight(700),
+                        Some(name.w),
+                    );
+                    f.put_text(
+                        &l,
+                        name.x + (name.w - l.width) / 2.0,
+                        y + (40.0 - l.height) / 2.0,
+                    );
+                    if kit::pill(
+                        f,
+                        "cut/transition-next",
+                        Rect::new(name.right() + 8.0, y, 40.0, 40.0),
+                        "›",
+                        Kind::Secondary,
+                        true,
+                    ) {
+                        i = (was_i + 1) % n;
+                    }
+                    f.describe(
+                        "cut/transition-next",
+                        krayumi_ui::a11y::Role::Button,
+                        "Next transition",
+                    );
+                    if i != was_i {
                         out.push((ops::TRANSITION, TRANSITIONS[i].0.into()));
                     }
                 });
+                if !transition.is_empty() && transition != "flash" {
+                    let fps = s_fps;
+                    let note = format!(
+                        "Frames, centred on the cut (empty: {})",
+                        cuts::transition_frames(&transition, None, fps)
+                    );
+                    kit::setting(f, "Transition length", &note, ROW, |f, r| {
+                        f.column_in(
+                            Rect::new(r.x, r.y + (r.h - 44.0) / 2.0, 120.0, 44.0),
+                            0.0,
+                            |f| {
+                                f.text_field("cut/transition-length", &mut w.tlen, "", 120.0);
+                            },
+                        );
+                    });
+                }
                 kit::setting(
                     f,
                     "Camera",
@@ -407,6 +472,20 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 && n != cuts::len_of(s, si, ci)
             {
                 push(s, ops::LENGTH, &n.to_string());
+            }
+            // the transition's length: a number, or empty for its default
+            let typed = w.tlen.trim();
+            let want = if typed.is_empty() {
+                Some(0)
+            } else {
+                typed.parse::<u32>().ok()
+            };
+            let had = s.cuts.scenes[si].cuts[ci].transition_len.unwrap_or(0);
+            if let Some(n) = want
+                && n != had
+                && !transition.is_empty()
+            {
+                push(s, ops::TRANSITION_LEN, &n.to_string());
             }
             let v: Vec<f64> = w.cam.iter().filter_map(|x| x.trim().parse().ok()).collect();
             if let [x, y, cw, ch] = v[..]

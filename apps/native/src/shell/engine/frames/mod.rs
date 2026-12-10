@@ -2835,6 +2835,11 @@ fn scene_fx(e: &Engine, s: &mut State, i: u32) {
         dim: o.dim,
         white: o.white,
         held: held.and_then(|(src, a)| Some((e.frames.held.get(&src)?.clone(), a))),
+        // (a wipe's or an iris's held picture shows whole, inside or outside the shape)
+        shape: o
+            .shape
+            .zip(o.over)
+            .map(|(sh, (_, a))| (sh, a, !o.held_under)),
     });
 }
 

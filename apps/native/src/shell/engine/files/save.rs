@@ -391,7 +391,7 @@ pub fn project(
                 }
                 tracks.insert(layer, ex);
             }
-            cuts.push(Cut {
+            let mut cut = Cut {
                 name: c.name.clone(),
                 tracks,
                 camera: c.camera.map(|k| ppstudio::Camera {
@@ -402,8 +402,10 @@ pub fn project(
                 }),
                 action: c.action.clone(),
                 dialogue: c.dialogue.clone(),
-                transition: c.transition.clone(),
-            });
+                ..Default::default()
+            };
+            cut.set_transition(c.transition.as_deref(), c.transition_len);
+            cuts.push(cut);
         }
         scenes.push(ppstudio::Scene {
             name: sc.name.clone(),

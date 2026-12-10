@@ -126,9 +126,9 @@ pub const ASPECTS: [(&str, f64); 5] = [
     ("9:16", 9.0 / 16.0),
 ];
 
-/// How a cut goes into the next (`exporting.ts` `TRANSITIONS`): its id in the file ("" a
-/// hard cut), its name, what it does.
-pub const TRANSITIONS: [(&str, &str, &str); 3] = [
+/// How a cut goes into the next (`exporting.ts` `TRANSITIONS`, and S23-T12's): its id in the
+/// file ("" a hard cut), its name, what it does.
+pub const TRANSITIONS: [(&str, &str, &str); 7] = [
     ("", "Cut", "A hard cut"),
     (
         "flash",
@@ -138,13 +138,60 @@ pub const TRANSITIONS: [(&str, &str, &str); 3] = [
     (
         "dissolve",
         "Dissolve",
-        "An eased half-second blend into the next shot",
+        "The shot blends into the next (half a second, or the length you give it)",
+    ),
+    (
+        "fade-black",
+        "Fade through black",
+        "The shot fades out to black and the next fades in from it",
+    ),
+    (
+        "fade-white",
+        "Fade through white",
+        "The shot fades out to white and the next fades in from it",
+    ),
+    (
+        "wipe",
+        "Wipe",
+        "The next shot slides in over this one from the left, edge first",
+    ),
+    (
+        "iris",
+        "Iris",
+        "The next shot opens in a circle from the middle",
     ),
 ];
 /// The flash: the outgoing shot's brightness on its last 3 frames, then white landing on the
 /// next.
 pub const FLASH_DIM: [f32; 3] = [0.88, 0.76, 0.65];
 pub const FLASH_WHITE: [f32; 3] = [1.0, 0.55, 0.2];
+/// The longest a transition may be (frames).
+pub const TRANSITION_MOST: u32 = 240;
+
+/// A transition's shape: where the next shot shows over this one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    /// from the left edge across
+    Wipe,
+    /// a circle from the middle
+    Iris,
+}
+
+/// How long a transition is (frames): its own length, else the default (half a second); a
+/// flash is always 5 frames.
+pub fn transition_frames(kind: &str, len: Option<u32>, fps: u32) -> u32 {
+    if kind == "flash" {
+        return (FLASH_DIM.len() + FLASH_WHITE.len() - 1) as u32;
+    }
+    len.unwrap_or(((DISSOLVE_SECONDS * fps as f64).round() as u32).max(2))
+        .clamp(2, TRANSITION_MOST)
+}
+
+/// Whether `t` is a transition the app knows.
+pub fn known_transition(t: &str) -> bool {
+    TRANSITIONS.iter().any(|x| !x.0.is_empty() && x.0 == t)
+}
+
 /// The dissolve's length (seconds).
 pub const DISSOLVE_SECONDS: f64 = 0.5;
 
@@ -157,8 +204,10 @@ pub struct CutData {
     pub name: String,
     pub tracks: BTreeMap<u32, Vec<Cel>>,
     pub camera: Option<Camera>,
-    /// "flash" or "dissolve" (None: a hard cut)
+    /// one of [`TRANSITIONS`] (None: a hard cut)
     pub transition: Option<String>,
+    /// how long it is, in frames (None: its default, [`transition_frames`])
+    pub transition_len: Option<u32>,
     pub action: BTreeMap<u32, String>,
     pub dialogue: BTreeMap<u32, String>,
 }
@@ -375,6 +424,9 @@ pub struct OutFrame {
     /// (a dissolve after its cut: `src` is the outgoing cut's last frame, held, and `over`
     /// the incoming cut playing)
     pub held_under: bool,
+    /// the frame over it shows only inside this shape, grown to `over`'s amount (a wipe, an
+    /// iris: `over` is then always the incoming cut)
+    pub shape: Option<Shape>,
 }
 
 impl OutFrame {
@@ -385,6 +437,7 @@ impl OutFrame {
             white: None,
             over: None,
             held_under: false,
+            shape: None,
         }
     }
 }
@@ -418,6 +471,9 @@ pub struct PlayFx {
     pub white: Option<f32>,
     /// the held picture and its opacity
     pub held: Option<(Arc<HeldPic>, f32)>,
+    /// a wipe or an iris: its shape, how far it's got (0–1), and whether the held picture is
+    /// the incoming cut (shown inside the shape; else the outgoing one, shown outside it)
+    pub shape: Option<(Shape, f32, bool)>,
 }
 
 /// Smooth in and out (0 → 1).
@@ -431,7 +487,7 @@ fn s_curve(x: f64) -> f64 {
 /// `outputFrames`). `transition` says how a cut goes into the next.
 pub fn out_frames(
     cuts: &[(usize, usize, u32, u32)],
-    transition: &dyn Fn(usize, usize) -> Option<String>,
+    transition: &dyn Fn(usize, usize) -> Option<(String, Option<u32>)>,
     fps: u32,
 ) -> Vec<OutFrame> {
     let mut out: Vec<OutFrame> = Vec::new();
@@ -446,28 +502,57 @@ pub fn out_frames(
     }
     for b in starts {
         let (si, ci, _) = out[b - 1].src;
-        match transition(si, ci).as_deref() {
-            Some("flash") => {
-                for (k, d) in FLASH_DIM.iter().enumerate() {
-                    if let Some(i) = (b + k).checked_sub(FLASH_DIM.len()) {
-                        out[i].dim = Some(*d);
-                    }
-                }
-                for (k, w) in FLASH_WHITE.iter().enumerate() {
-                    if let Some(f) = out.get_mut(b + k) {
-                        f.white = Some(*w);
-                    }
+        let Some((kind, len)) = transition(si, ci) else {
+            continue;
+        };
+        if kind == "flash" {
+            for (k, d) in FLASH_DIM.iter().enumerate() {
+                if let Some(i) = (b + k).checked_sub(FLASH_DIM.len()) {
+                    out[i].dim = Some(*d);
                 }
             }
-            Some("dissolve") => {
-                let n = ((DISSOLVE_SECONDS * fps as f64).round() as usize).max(2);
-                let from = b as i64 - (n / 2) as i64;
-                let last_a = out[b - 1].src;
-                let first_b = out[b].src;
-                let lo = from.max(0) as usize;
-                let hi = ((from + n as i64) as usize).min(out.len());
-                for (t, o) in out.iter_mut().enumerate().take(hi).skip(lo) {
-                    let alpha = s_curve((t as f64 - from as f64 + 0.5) / n as f64) as f32;
+            for (k, w) in FLASH_WHITE.iter().enumerate() {
+                if let Some(f) = out.get_mut(b + k) {
+                    f.white = Some(*w);
+                }
+            }
+            continue;
+        }
+        if !known_transition(&kind) {
+            continue;
+        }
+        // (centred on the cut: half on the outgoing shot, half on the incoming one)
+        let n = transition_frames(&kind, len, fps) as usize;
+        let from = b as i64 - (n / 2) as i64;
+        let last_a = out[b - 1].src;
+        let first_b = out[b].src;
+        let lo = from.max(0) as usize;
+        let hi = ((from + n as i64) as usize).min(out.len());
+        for (t, o) in out.iter_mut().enumerate().take(hi).skip(lo) {
+            // how far through it is (0–1), at the frame's middle
+            let x = (t as f64 - from as f64 + 0.5) / n as f64;
+            match kind.as_str() {
+                "fade-black" | "fade-white" => {
+                    // out to the colour by the cut, in from it after
+                    let k = s_curve((1.0 - (2.0 * x - 1.0).abs()).clamp(0.0, 1.0)) as f32;
+                    if kind == "fade-black" {
+                        o.dim = Some(1.0 - k);
+                    } else {
+                        o.white = Some(k);
+                    }
+                }
+                _ => {
+                    let shape = match kind.as_str() {
+                        "wipe" => Some(Shape::Wipe),
+                        "iris" => Some(Shape::Iris),
+                        _ => None,
+                    };
+                    // (a wipe or an iris all the way across on its last frame)
+                    let alpha = if shape.is_some() {
+                        ((t as f64 - from as f64 + 1.0) / n as f64).clamp(0.0, 1.0) as f32
+                    } else {
+                        s_curve(x) as f32
+                    };
                     let (under, over) = if t < b {
                         (o.src, first_b)
                     } else {
@@ -479,10 +564,10 @@ pub fn out_frames(
                         white: None,
                         over: Some((over, alpha)),
                         held_under: t >= b,
+                        shape,
                     };
                 }
             }
-            _ => {}
         }
     }
     out
@@ -496,13 +581,13 @@ pub fn scene_cuts(s: &State, si: usize) -> Vec<(usize, usize, u32, u32)> {
         .collect()
 }
 
-/// How cut `ci` of scene `si` goes into the next.
-pub fn transition_of(s: &State, si: usize, ci: usize) -> Option<String> {
+/// How cut `ci` of scene `si` goes into the next, and its own length (frames) if it has one.
+pub fn transition_of(s: &State, si: usize, ci: usize) -> Option<(String, Option<u32>)> {
     s.cuts
         .scenes
         .get(si)
         .and_then(|sc| sc.cuts.get(ci))
-        .and_then(|c| c.transition.clone())
+        .and_then(|c| Some((c.transition.clone()?, c.transition_len)))
 }
 
 /// What each layer shows on a frame of any cut: (painter layer, drawing) pairs flattened,
@@ -565,7 +650,10 @@ pub mod ops {
     /// arg: frames
     pub const LENGTH: &str = "length";
     /// arg: "flash", "dissolve" or "" (a hard cut)
+    /// arg: one of [`super::TRANSITIONS`]' ids, as in "Cut op: transition 0 1 dissolve"
     pub const TRANSITION: &str = "transition";
+    /// arg: the transition's length in frames (0: its default)
+    pub const TRANSITION_LEN: &str = "transition-length";
     /// arg: "x y w h", or "" (the whole canvas)
     pub const CAMERA: &str = "camera";
 
@@ -814,11 +902,18 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> Option<bool> {
             set_length(&mut scenes[si].cuts[ci], n, &static_layers, blank_on);
         }
         ops::TRANSITION => {
-            let t = match arg.trim() {
-                "flash" | "dissolve" => Some(arg.trim().to_string()),
-                _ => None,
-            };
+            let t = Some(arg.trim().to_string()).filter(|t| known_transition(t));
             s.cuts.edit()[si].cuts[ci].transition = t;
+        }
+        ops::TRANSITION_LEN => {
+            let Ok(n) = arg.trim().parse::<u32>() else {
+                return Some(false);
+            };
+            let len = (n > 0).then(|| n.clamp(2, TRANSITION_MOST));
+            if s.cuts.scenes[si].cuts[ci].transition_len == len {
+                return Some(false);
+            }
+            s.cuts.edit()[si].cuts[ci].transition_len = len;
         }
         ops::CAMERA => {
             let v: Vec<f64> = arg

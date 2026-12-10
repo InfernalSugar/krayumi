@@ -98,8 +98,8 @@ fn the_whole_scenes_frames_with_its_transitions() {
     // out of the second (as `outputFrames` lays them)
     let cuts = [(0, 0, 0, 23), (0, 1, 0, 11), (0, 2, 0, 23)];
     let tr = |_s: usize, c: usize| match c {
-        0 => Some("flash".to_string()),
-        1 => Some("dissolve".to_string()),
+        0 => Some(("flash".to_string(), None)),
+        1 => Some(("dissolve".to_string(), None)),
         _ => None,
     };
     let out = out_frames(&cuts, &tr, 24);
@@ -432,4 +432,57 @@ fn each_scene_keeps_its_own_sound() {
     op(&mut e, &mut s, ops::GO, 0, 0, "");
     assert!(s.sound.clips.is_empty());
     assert_eq!(s.sound.cut_start, 0);
+}
+
+/// S23-T12: a transition's own length, centred on the cut; fades through black and white,
+/// a wipe and an iris.
+#[test]
+fn transitions_have_a_length_and_the_new_kinds() {
+    let cuts = [(0, 0, 0, 23), (0, 1, 0, 23)];
+    let with = |kind: &str, len: Option<u32>| {
+        let k = kind.to_string();
+        out_frames(&cuts, &move |_, c| (c == 0).then(|| (k.clone(), len)), 24)
+    };
+    // a 12-frame dissolve: 6 frames each side of the cut, rising
+    let d = with("dissolve", Some(12));
+    let over: Vec<usize> = (0..48).filter(|&i| d[i].over.is_some()).collect();
+    assert_eq!(over, (18..30).collect::<Vec<_>>());
+    let a: Vec<f32> = over.iter().map(|&i| d[i].over.unwrap().1).collect();
+    assert!(a.windows(2).all(|w| w[0] < w[1]), "{a:?}");
+    // the default is half a second
+    let d = with("dissolve", None);
+    assert_eq!(d.iter().filter(|o| o.over.is_some()).count(), 12);
+    // through black: brightness down to nearly none at the cut, back up after
+    let f = with("fade-black", Some(10));
+    let dims: Vec<f32> = (19..29).map(|i| f[i].dim.unwrap()).collect();
+    assert!(
+        dims[0] > 0.8 && dims[4] < 0.1 && dims[5] < 0.1 && dims[9] > 0.8,
+        "{dims:?}"
+    );
+    assert!(f[18].dim.is_none() && f[29].dim.is_none());
+    assert!(f.iter().all(|o| o.over.is_none()));
+    let f = with("fade-white", Some(10));
+    assert!(f[23].white.unwrap() > 0.9);
+    // a wipe and an iris: shaped, growing, the incoming cut over
+    for (k, sh) in [("wipe", Shape::Wipe), ("iris", Shape::Iris)] {
+        let w = with(k, Some(8));
+        let ks: Vec<(f32, Shape)> = (20..28)
+            .map(|i| (w[i].over.unwrap().1, w[i].shape.unwrap()))
+            .collect();
+        assert!(ks.iter().all(|x| x.1 == sh));
+        assert!(ks.windows(2).all(|p| p[0].0 < p[1].0));
+        assert_eq!(
+            w[20].over.unwrap().0,
+            (0, 1, 0),
+            "the incoming cut's first frame"
+        );
+        assert_eq!(w[25].over.unwrap().0, (0, 1, 1), "the incoming cut playing");
+    }
+    // a length out of range is held in range
+    assert_eq!(transition_frames("dissolve", Some(1), 24), 2);
+    assert_eq!(
+        transition_frames("dissolve", Some(999), 24),
+        TRANSITION_MOST
+    );
+    assert_eq!(transition_frames("flash", Some(40), 24), 5);
 }

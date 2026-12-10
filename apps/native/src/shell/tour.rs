@@ -1054,6 +1054,13 @@ fn practice_timing() -> Vec<Step> {
             "scenes.cuts",
             "Right-click the Scene or Cut tray on the timeline › Cut settings….",
         ),
+        task(
+            "Transitions",
+            "Give a cut a transition into the next one.",
+            Wait::Did(&["act:Cut op: transition *"]),
+            "scenes.transitions",
+            "Make a second cut, then right-click the first in the Cut tray › Into the next cut › Dissolve.",
+        ),
     ]
 }
 
