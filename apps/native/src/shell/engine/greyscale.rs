@@ -158,6 +158,13 @@ pub fn grey_rgba8(px: &mut [u8]) {
     }
 }
 
+/// A colour (sRGB, 8 bits) as its grey.
+pub fn grey_rgb8(c: [u8; 3]) -> [u8; 3] {
+    let mut p = [c[0], c[1], c[2], 255];
+    grey_rgba8(&mut p);
+    [p[0], p[1], p[2]]
+}
+
 /// The value swatches: `steps` greys, evenly apart in lightness, black to white.
 pub fn value_steps(steps: u8) -> Vec<f32> {
     let n = steps.max(2) as usize;

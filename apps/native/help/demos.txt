@@ -1917,6 +1917,7 @@ line 800 283,173 283,140
 wait 600
 act Transform: commit
 wait 900
+end
 
 demo greyscale
 act Greyscale: on

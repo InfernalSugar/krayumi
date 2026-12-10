@@ -218,3 +218,26 @@ fn the_setting_is_saved_with_the_project_and_a_new_project_can_start_grey() {
     e2.tick(&mut s2, Instant::now());
     assert!(s2.grey.on, "the value study starts grey");
 }
+
+#[test]
+fn a_palette_colour_changed_everywhere_goes_down_grey() {
+    let (mut e, mut s) = engine();
+    other(&mut e, &mut s, gs::TURN_ON);
+    // (solid grey pixels: the pencil's paint is never quite solid)
+    assert!(e.painter.set_pixels(
+        &[(100, 100)],
+        8,
+        brush::pixel::PixelPaint::Colour([128, 128, 128])
+    ));
+    // the layer's own colour where the paint is solid
+    let layer = |e: &Engine| e.painter.layer_rgba(e.painter.active_layer());
+    let solid = |px: &[u8]| -> Option<[u8; 4]> {
+        px.as_chunks::<4>().0.iter().find(|p| p[3] == 255).copied()
+    };
+    let was = solid(&layer(&e)).expect("solid paint");
+    let from = [was[0], was[1], was[2]];
+    let n = super::linked::relink(&mut e, &mut s, &[(from, [230, 30, 30])]).unwrap();
+    assert!(n > 0);
+    let now = solid(&layer(&e)).unwrap();
+    assert!(is_grey(now) && now != was, "changed, and grey: {now:?}");
+}

@@ -149,6 +149,17 @@ pub fn relink(
     if pairs.is_empty() {
         return Ok(0);
     }
+    // (a greyscale project: the new colours go down as their greys)
+    let greyed: Vec<([u8; 3], [u8; 3])>;
+    let pairs = if s.grey.on {
+        greyed = pairs
+            .iter()
+            .map(|(o, n)| (*o, super::greyscale::grey_rgb8(*n)))
+            .collect();
+        &greyed[..]
+    } else {
+        pairs
+    };
     s.playing = false;
     // every drawing in the painter (the ones put away come back: the step changes them all)
     let kept: Vec<u32> = e.frames.store.drawings.keys().copied().collect();
