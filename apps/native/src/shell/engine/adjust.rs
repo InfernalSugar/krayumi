@@ -802,7 +802,15 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         if kind.is_none() && filter.is_none() {
             return false;
         }
-        apply(e, s, OPEN);
+        // (open already: it switches to it; on an adjustment layer, a filter needs the
+        // pixels, so the panel opens again on the layer)
+        let on_layer = s.adjust.as_ref().is_some_and(|u| u.layer.is_some());
+        if s.adjust.is_none() || (on_layer && filter.is_some()) {
+            if s.adjust.is_some() {
+                apply(e, s, OPEN);
+            }
+            apply(e, s, OPEN);
+        }
         if let Some(ui) = s.adjust.as_mut() {
             if let Some(k) = kind {
                 ui.kind = k;

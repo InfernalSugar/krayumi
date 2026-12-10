@@ -43,6 +43,9 @@ pub struct PaletteUi {
     pub note: Option<String>,
     /// its pop-up was opened (closed since by a click outside: the palette closes)
     shown: bool,
+    /// a menu item picked through its menu: passes left for the menu to take it (its menu
+    /// isn't shown, say the panel's hidden: then it's forgotten, and the note says why)
+    waiting: Option<(u8, String)>,
 }
 
 /// How a command runs.
@@ -378,7 +381,7 @@ pub fn score(c: &Command, q: &str) -> Option<i32> {
         total -= 50;
     }
     if c.off.is_some() {
-        total -= 20;
+        total -= 60;
     }
     Some(total)
 }
@@ -514,10 +517,12 @@ pub fn run(f: &mut Frame, s: &mut State, c: &Command) {
         Run::Key(k) => s.key_taps.push(k),
         Run::Menu(name, item) => {
             f.pick(name, item);
+            s.command_palette.waiting = Some((3, c.label.clone()));
             f.again_at(Instant::now());
         }
         Run::Layer(item) => {
             crate::shell::panel::pick_layer_item(f, s, item);
+            s.command_palette.waiting = Some((3, c.label.clone()));
             f.again_at(Instant::now());
         }
         Run::Timeline(item) => {
@@ -591,6 +596,19 @@ pub fn keys(f: &mut Frame, s: &mut State) {
 
 /// The pop-up, at the top of the window.
 pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
+    // a menu item still not taken by its menu (not shown now): forgotten, and said
+    if let Some((left, label)) = s.command_palette.waiting.take()
+        && f.picking()
+    {
+        if left > 0 {
+            s.command_palette.waiting = Some((left - 1, label));
+            f.again_at(Instant::now());
+        } else {
+            f.forget_pick();
+            f.close();
+            s.project.note = format!("{label} couldn't run: its menu isn't showing.");
+        }
+    }
     if !s.command_palette.open {
         if f.is_open(NAME) {
             f.close();

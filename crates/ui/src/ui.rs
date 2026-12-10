@@ -2232,6 +2232,15 @@ impl Frame<'_> {
 
     /// Open the menu or pop-up `name` at (x, y) (logical), closing any other.
     pub fn open(&mut self, name: &str, x: f32, y: f32) {
+        // (an item waiting for another menu: that menu has closed, it's forgotten)
+        if self
+            .ui
+            .to_pick
+            .as_ref()
+            .is_some_and(|(m, _)| *m != id(name))
+        {
+            self.ui.to_pick = None;
+        }
         self.ui.open = Some(Open { id: id(name), x, y });
         // (a menu opens with none of its submenus open)
         self.ui.values.remove(&id(&format!("{name}/sub")));

@@ -3266,6 +3266,11 @@ fn the_command_palette_runs_what_it_finds() {
     let a = sh.s.adjust.as_ref().expect("Adjust is open");
     assert_eq!(a.kind, adjust::FILTER_KIND);
     assert_eq!(adjust::FILTERS[a.filter].0, "gaussian");
+    // another filter while Adjust is open: it switches to it
+    run(&mut sh, "gaus");
+    run(&mut sh, "box blur");
+    let a = sh.s.adjust.as_ref().expect("Adjust stays open");
+    assert_eq!(adjust::FILTERS[a.filter].0, "box");
     sh.key("Escape", None, false, false);
     assert!(sh.s.adjust.is_none());
     // a View menu item, through the View menu
@@ -3280,10 +3285,25 @@ fn the_command_palette_runs_what_it_finds() {
     let list = palette::found(&sh.s, "");
     assert_eq!(list[0].id, "layer:Duplicate");
     assert_eq!(list[1].id, "view:Flip view");
+    let n = sh.s.layers.len();
+    // a menu that isn't showing (the panel hidden): its item is forgotten, and said
+    run(&mut sh, "view panel");
+    run(&mut sh, "layer dup");
+    for _ in 0..4 {
+        sh.pass();
+    }
+    assert_eq!(sh.s.layers.len(), n, "nothing ran");
+    assert!(
+        sh.s.project.note.contains("isn't showing"),
+        "{}",
+        sh.s.project.note
+    );
+    assert!(!sh.ui.overlay_open(), "no menu left open");
+    run(&mut sh, "view panel");
     // Escape closes it, running nothing
     sh.key("space", None, true, false);
     sh.typed("new lay");
     sh.key("Escape", None, false, false);
     assert!(!sh.s.command_palette.open);
-    assert_eq!(sh.s.layers.len(), n + 1);
+    assert_eq!(sh.s.layers.len(), n);
 }
