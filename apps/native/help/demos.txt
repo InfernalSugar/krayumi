@@ -1161,6 +1161,122 @@ wait 70
 wait 900
 end
 
+demo deformers
+tool Brush
+colour #16161A
+size 12
+line 500 60,80 200,80
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Bones…
+act Bones: step 1
+act Bones: deform new curve 60 80 130 80 200 80
+act Bones: deform reach 0 16
+frame 1
+act Bones: deform key 0 60 80 130 80 200 80
+frame 16
+act Bones: deform key 0 60 80 140 110 120 170
+act Bones: make
+say A curve bends a rubber-hose arm smoothly
+frame 1
+wait 70
+frame 2
+wait 70
+frame 3
+wait 70
+frame 4
+wait 70
+frame 5
+wait 70
+frame 6
+wait 70
+frame 7
+wait 70
+frame 8
+wait 70
+frame 9
+wait 70
+frame 10
+wait 70
+frame 11
+wait 70
+frame 12
+wait 70
+frame 13
+wait 70
+frame 14
+wait 70
+frame 15
+wait 70
+frame 16
+wait 70
+wait 400
+act Bones: close
+newlayer
+colour #E8492F
+size 30
+stroke 300 300,120 301,121
+frame 1
+act Bones…
+act Bones: step 1
+act Bones: deform new squash
+act Bones: deform key 0 0 90
+frame 6
+act Bones: deform key 0 0.5 90
+frame 11
+act Bones: deform key 0 -0.4 90
+frame 16
+act Bones: deform key 0 0 90
+act Bones: make
+say Squash and stretch keeps the ball's area
+frame 1
+wait 70
+frame 2
+wait 70
+frame 3
+wait 70
+frame 4
+wait 70
+frame 5
+wait 70
+frame 6
+wait 70
+frame 7
+wait 70
+frame 8
+wait 70
+frame 9
+wait 70
+frame 10
+wait 70
+frame 11
+wait 70
+frame 12
+wait 70
+frame 13
+wait 70
+frame 14
+wait 70
+frame 15
+wait 70
+frame 16
+wait 70
+wait 900
+end
+
 demo springs
 tool Brush
 colour #16161A

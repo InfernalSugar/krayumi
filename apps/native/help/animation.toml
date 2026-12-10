@@ -835,6 +835,7 @@ related = [
   "anim.pose-sliders",
   "anim.reuse",
   "anim.breakdown",
+  "anim.deformers",
 ]
 keywords = [
   "bones",
@@ -1109,4 +1110,70 @@ keywords = [
   "favor",
   "path of action",
   "pose assistant",
+]
+
+[[feature]]
+id = "anim.deformers"
+title = "Deformers: curves, envelopes, meshes, squash and stretch"
+area = "animation"
+summary = "Bend a drawing where bones are too stiff: a curve through a rubber-hose limb, an envelope of handles round an outline, a free mesh, or squash and stretch that keeps the area. Each is keyed on frames and mixes with bones."
+where = [
+  "window:Bones",
+  "timeline:Bones…",
+]
+demo = "deformers"
+about = [
+  "Bones turn stiff pieces at their joints. Rubber-hose limbs, soft shapes and squash and stretch need the drawing itself to bend. Deformers do that, in the Bones card's Bend tab.",
+  "A curve is a bendy line through a limb. Click + Curve, then click along the limb from one end to the other and Finish the curve. Drag its handles on a frame and the limb follows the line smoothly, keeping its thickness. Reach is how far each side of the line the drawing follows it.",
+  "An envelope is eight handles round the drawing's outline. Pull one and the shape swells or squeezes smoothly inside. A mesh is a 4 × 4 grid over the drawing: each part follows the corners round it.",
+  "Squash and stretch stretches the drawing one way and squeezes it the other by as much, so its area stays the same. It works towards the dot at the bottom of the paint, so a ball squashes onto the floor. Slide Squash ◂ ▸ stretch and pick the angle. Let go to key it.",
+  "Dragging a handle, or letting go of a slider, keys the deformer on the frame you're on. Between keys it eases, as poses do. Deformers bend the drawing at rest, and then the bones pose it, so a curve can bend an arm that a bone swings. Make the frames draws it all as real drawings, so playback and export show it exactly.",
+]
+how = [
+  "Open Bones on a cel layer with a drawing, and go to the Bend tab.",
+  "Click + Curve, click three or four points along the limb, then Finish the curve.",
+  "On the first frame, drag a handle a little and back to key it as drawn.",
+  "Go to a later frame and drag the handles to bend the limb.",
+  "Click Make the frames.",
+]
+uses = [
+  "Rubber-hose arms and legs that bend in a smooth curve.",
+  "A bouncing ball that stretches as it falls and squashes on the floor.",
+  "Cloth, tails and soft bellies reshaped with an envelope or a mesh.",
+]
+notes = [
+  "Deformers work on the drawing at rest, so the Bend tab shows the bones unposed. The bones pose the bent drawing after.",
+  "A rig can have up to 16 deformers. They apply in the order they were made.",
+  "Squash and stretch keeps the area exactly. The pixels are drawn again, so very thin lines may change by a pixel.",
+]
+tips = [
+  "Key the deformer as drawn on the first frame, so the bend eases in from there.",
+  "For a bounce, stretch on the frames before and after the contact, and squash on the contact frame.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a layer's name",
+  "Bones…",
+  "Bend",
+]
+practice = "Add a deformer in the Bones card's Bend tab."
+related = [
+  "anim.bones",
+  "anim.springs",
+  "anim.motion",
+]
+keywords = [
+  "deformer",
+  "deform",
+  "curve deformer",
+  "envelope",
+  "mesh",
+  "warp",
+  "rubber hose",
+  "squash",
+  "stretch",
+  "squash and stretch",
+  "bend",
+  "volume",
 ]

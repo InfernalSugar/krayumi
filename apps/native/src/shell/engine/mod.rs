@@ -30,6 +30,7 @@ pub mod colorize;
 pub mod colours;
 pub mod comps;
 pub mod crop;
+pub mod deform;
 pub mod drills;
 pub mod export;
 pub mod files;
