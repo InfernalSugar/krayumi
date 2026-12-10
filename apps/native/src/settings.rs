@@ -261,7 +261,7 @@ pub struct Settings {
     /// a version the person chose to skip ("": none)
     pub skip_version: String,
     /// the version that ran last ("": none yet): another one means this start is the first
-    /// after an update, which goes straight in (no start-up logo)
+    /// after an update, which goes straight in (no start-up screen)
     pub last_version: String,
     /// use the pen's pressure and tilt (off: every stroke at a steady medium pressure)
     pub pen_pressure: bool,
