@@ -1081,6 +1081,13 @@ fn practice_timing() -> Vec<Step> {
 fn practice_files() -> Vec<Step> {
     vec![
         task(
+            "Batch export",
+            "Open the Batch export window.",
+            Wait::Did(&["act:Batch export…"]),
+            "file.batch-export",
+            "Right-click the Cut tray on the timeline › Batch export….",
+        ),
+        task(
             "Your projects in folders",
             "On the start page, make a folder in Your projects, then drag a project onto it.",
             Wait::Did(&["gallery:moved"]),

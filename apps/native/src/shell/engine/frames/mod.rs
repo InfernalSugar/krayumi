@@ -250,7 +250,7 @@ fn flip_index(i: usize, n: usize) -> usize {
 pub struct Frames {
     /// a flip going on (R held)
     flip: Option<Flip>,
-    ready: bool,
+    pub(crate) ready: bool,
     /// the painter's layers made at the start (top first), until the state has their ids
     boot: Vec<u32>,
     /// the layers as the interface had them after the last sync (and each opacity)

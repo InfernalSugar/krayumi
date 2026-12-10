@@ -12,6 +12,7 @@ pub mod actions_ui;
 pub mod adjust_ui;
 pub mod align_ui;
 pub mod artboards_ui;
+pub mod batch_ui;
 pub mod beats_ui;
 pub mod board_ui;
 pub mod bones_ui;
@@ -324,6 +325,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     line_weight_ui::build(f, r.canvas, s);
     // (over the canvas, the panel and the timeline: room for six panels)
     board_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
+    batch_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
     retime_ui::build(f, r.canvas, s);
     timesheet_ui::build(f, r.canvas, s);
     panels_ui::build(f, r.canvas, s);
@@ -405,9 +407,9 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
-        | "transitions" | "cut-settings" | "timesheets" | "storyboard" | "greyscale"
-        | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend"
-        | "parents" => {
+        | "transitions" | "cut-settings" | "timesheets" | "storyboard" | "batch-export"
+        | "greyscale" | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse"
+        | "breakdown" | "bend" | "parents" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -674,6 +676,36 @@ pub fn screen_state(name: &str) -> Option<State> {
             sc.cuts[1].action.insert(20, "it pops".into());
             sc.cuts[1].camera_move = Some("zoom-in".into());
             s.storyboard.open = true;
+        }
+        // the Batch export window with a queue part done (S23-T11)
+        "batch-export" => {
+            use crate::shell::engine::batch::{Format, Item, ItemState};
+            s.workspace = crate::state::Workspace::Animate;
+            let mk = |name: &str, f: Format, st: ItemState| {
+                let mut i = Item::new(
+                    std::path::PathBuf::from(format!("/films/{name}.ppstudio")),
+                    None,
+                );
+                i.format = f;
+                i.state = st;
+                i
+            };
+            s.batch.items = vec![
+                mk(
+                    "Ep1 shot 01",
+                    Format::Mp4,
+                    ItemState::Done("/films/Ep1 shot 01.mp4".into()),
+                ),
+                mk("Ep1 shot 02", Format::Mp4, ItemState::Running(31, 72)),
+                mk("Ep1 shot 03", Format::Prores, ItemState::Waiting),
+                mk(
+                    "Ep1 shot 04",
+                    Format::Gif,
+                    ItemState::Failed("couldn't open it: damaged project".into()),
+                ),
+            ];
+            s.batch.running = true;
+            s.batch.open = true;
         }
         // the Bones card's Springs tab: a head and a springy ponytail (S23-T03)
         // the Cut window with a dissolve of 12 frames into the next cut (S23-T12)

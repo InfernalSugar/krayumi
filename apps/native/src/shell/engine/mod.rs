@@ -15,6 +15,7 @@ pub mod actions;
 pub mod adjust;
 pub mod align;
 pub mod artboards;
+pub mod batch;
 pub mod beats;
 pub mod board;
 pub mod bones;
@@ -604,6 +605,8 @@ pub struct Engine {
     /// width brush
     pub line_fix: Option<line_fix::FixJob>,
     pub line_width: Option<line_fix::WidthRun>,
+    /// the batch export's queue running (S23-T11)
+    pub batch: Option<batch::Runner>,
     /// Convert to line layer… while its window is open
     pub scan_lines: Option<scan_lines::ScanJob>,
     /// a replay open in the Replay window
@@ -804,6 +807,7 @@ impl Engine {
             line_weight: None,
             line_fix: None,
             line_width: None,
+            batch: None,
             scan_lines: None,
             replay: None,
             beats: Default::default(),
@@ -1376,6 +1380,11 @@ impl Engine {
             return board::apply(self, s, n);
         }
         if let Action::Other(n) = a
+            && (n == batch::OPEN || n == batch::CLOSE || n.starts_with(batch::PREFIX))
+        {
+            return batch::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
             && (n == line_weight::OPEN || n.starts_with("Line weight: "))
         {
             return line_weight::apply(self, s, n);
@@ -1617,6 +1626,7 @@ impl Engine {
                 board::tick(self, s);
                 false
             })
+            | krayumi_probe::measure("tick.batch", || batch::tick(self, s))
             | krayumi_probe::measure("tick.beats.tick", || beats::tick(self, s))
             | krayumi_probe::measure("tick.import.tick", || import::tick(self, s))
             | krayumi_probe::measure("tick.pdf_in.tick", || pdf_in::tick(self, s))
