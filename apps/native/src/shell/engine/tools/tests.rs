@@ -5006,6 +5006,8 @@ fn the_line_width_brush_thickens_only_where_it_passes() {
     assert!(other(&mut e, &mut s, "Lines: width pick"));
     click(&mut e, &mut s, (150.0, 120.0));
     assert!(s.tooling.line_sel.is_some());
+}
+
 /// S20-T05: the cel-shading practice's flow, start to finish, on the drawing it gives:
 /// colour layers, flats, a shadow and a highlight in their tones, the lines coloured; each
 /// step shows in what the practice checks.
