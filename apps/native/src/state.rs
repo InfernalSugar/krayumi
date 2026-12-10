@@ -326,6 +326,8 @@ pub struct State {
     pub comps_ui: bool,
     /// the Help window (`shell::help_ui`)
     pub help: crate::shell::help_ui::HelpUi,
+    /// the command palette (Ctrl+Space)
+    pub command_palette: crate::shell::palette::PaletteUi,
     /// a tour under way, and the tours' list open (`shell::tour`)
     pub tour: Option<crate::shell::tour::Run>,
     pub tours_ui: bool,
@@ -811,6 +813,7 @@ impl State {
             keyboard_used: false,
             did: Default::default(),
             help: Default::default(),
+            command_palette: Default::default(),
             spotlight: None,
             guide: Default::default(),
             tour: None,

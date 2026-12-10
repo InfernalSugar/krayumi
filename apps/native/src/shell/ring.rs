@@ -100,6 +100,11 @@ const NOT_ON_RING: &[&str] = &[
 /// Each action's name on the ring (short: it has a wedge's room) and its icon.
 const ACTION_LOOKS: &[(&str, &str, &str)] = &[
     (
+        "command-palette",
+        "Commands",
+        "M4 5h16v14H4Z M7 9l3 3-3 3 M12 15h5",
+    ),
+    (
         "pick-screen",
         "Screen colour",
         "M3 4h18v12H3Z M8 20h8 M12 16v4 M14 8l-4 4",

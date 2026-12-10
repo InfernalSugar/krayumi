@@ -3250,3 +3250,69 @@ fn the_drills_window_and_a_drills_card_draw() {
     assert_eq!(ss.phase, dr::Phase::Scored);
     assert!(ss.scores[0] > 3.0, "{:?}", ss.scores);
 }
+
+/// The command palette (S19-T11): Ctrl+Space opens it, typing finds, Enter runs what's
+/// picked through the app's own code (a filter opens in Adjust; a View menu item and a layer
+/// menu item go through their menus), and what was used last comes first next time.
+#[test]
+fn the_command_palette_runs_what_it_finds() {
+    use crate::shell::engine::adjust;
+    use crate::shell::palette;
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    let run = |sh: &mut Shell, q: &str| {
+        sh.key("space", None, true, false);
+        assert!(sh.s.command_palette.open, "Ctrl+Space opens it");
+        sh.typed(q);
+        sh.key("Return", None, false, false);
+        assert!(!sh.s.command_palette.open, "Enter runs and closes it");
+        sh.pass();
+        sh.pass();
+    };
+    // a filter: Adjust opens on it
+    run(&mut sh, "gaus");
+    let a = sh.s.adjust.as_ref().expect("Adjust is open");
+    assert_eq!(a.kind, adjust::FILTER_KIND);
+    assert_eq!(adjust::FILTERS[a.filter].0, "gaussian");
+    // another filter while Adjust is open: it switches to it
+    run(&mut sh, "gaus");
+    run(&mut sh, "box blur");
+    let a = sh.s.adjust.as_ref().expect("Adjust stays open");
+    assert_eq!(adjust::FILTERS[a.filter].0, "box");
+    sh.key("Escape", None, false, false);
+    assert!(sh.s.adjust.is_none());
+    // a View menu item, through the View menu
+    let flip = sh.s.view.flip;
+    run(&mut sh, "flip view");
+    assert_ne!(sh.s.view.flip, flip, "the view flipped");
+    // the layer's menu, for the active layer
+    let n = sh.s.layers.len();
+    run(&mut sh, "layer dup");
+    assert_eq!(sh.s.layers.len(), n + 1, "the layer was duplicated");
+    // nothing typed: the last used first
+    let list = palette::found(&sh.s, "");
+    assert_eq!(list[0].id, "layer:Duplicate");
+    assert_eq!(list[1].id, "view:Flip view");
+    let n = sh.s.layers.len();
+    // a menu that isn't showing (the panel hidden): its item is forgotten, and said
+    run(&mut sh, "view panel");
+    run(&mut sh, "layer dup");
+    for _ in 0..4 {
+        sh.pass();
+    }
+    assert_eq!(sh.s.layers.len(), n, "nothing ran");
+    assert!(
+        sh.s.project.note.contains("isn't showing"),
+        "{}",
+        sh.s.project.note
+    );
+    assert!(!sh.ui.overlay_open(), "no menu left open");
+    run(&mut sh, "view panel");
+    // Escape closes it, running nothing
+    sh.key("space", None, true, false);
+    sh.typed("new lay");
+    sh.key("Escape", None, false, false);
+    assert!(!sh.s.command_palette.open);
+    assert_eq!(sh.s.layers.len(), n);
+}

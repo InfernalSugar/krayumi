@@ -233,6 +233,9 @@ pub struct Ui {
     /// the items picked from menus since they were last taken (menu name, item text): the
     /// app's practice tasks check them
     picks: Vec<(String, String)>,
+    /// a menu item to be picked as if clicked, the next time its menu is asked for
+    /// (`Frame::pick`: the command palette runs menu items through their own menus)
+    to_pick: Option<(Id, String)>,
     /// whether the last pass asked for the left-right arrows as the pointer
     resize_cursor: bool,
     /// eased values (`Frame::eased`): where each is, when it was last moved, and where it
@@ -331,6 +334,7 @@ impl Ui {
             values: HashMap::new(),
             sub_shown: None,
             picks: Vec::new(),
+            to_pick: None,
             resize_cursor: false,
             eased: HashMap::new(),
             glides: HashMap::new(),
@@ -2228,6 +2232,15 @@ impl Frame<'_> {
 
     /// Open the menu or pop-up `name` at (x, y) (logical), closing any other.
     pub fn open(&mut self, name: &str, x: f32, y: f32) {
+        // (an item waiting for another menu: that menu has closed, it's forgotten)
+        if self
+            .ui
+            .to_pick
+            .as_ref()
+            .is_some_and(|(m, _)| *m != id(name))
+        {
+            self.ui.to_pick = None;
+        }
         self.ui.open = Some(Open { id: id(name), x, y });
         // (a menu opens with none of its submenus open)
         self.ui.values.remove(&id(&format!("{name}/sub")));
@@ -2252,6 +2265,12 @@ impl Frame<'_> {
     /// item clicked closes it, and its text is returned.
     pub fn menu(&mut self, name: &str, build: impl FnOnce(&mut Menu)) -> Option<String> {
         let o = self.ui.open.filter(|o| o.id == id(name))?;
+        // (an item picked for the person: as if clicked, without drawing the menu)
+        if let Some((_, item)) = self.ui.to_pick.take_if(|(m, _)| *m == id(name)) {
+            self.close();
+            self.ui.picks.push((name.to_string(), item.clone()));
+            return Some(item);
+        }
         let mut m = Menu {
             items: Vec::new(),
             max_h: None,
@@ -2526,6 +2545,24 @@ impl Frame<'_> {
             }
             _ => None,
         }
+    }
+
+    /// Pick `item` of the menu `name` as a click would (a submenu's choice as
+    /// "item › choice"): the menu opens, and the next time it's asked for it gives `item`
+    /// without being drawn. The menu's own code carries the item out, as for a click.
+    pub fn pick(&mut self, name: &str, item: &str) {
+        self.open(name, 0.0, 0.0);
+        self.ui.to_pick = Some((id(name), item.to_string()));
+    }
+
+    /// Whether an item [`Frame::pick`] asked for is still waiting for its menu.
+    pub fn picking(&self) -> bool {
+        self.ui.to_pick.is_some()
+    }
+
+    /// Forget an item [`Frame::pick`] asked for (its menu wasn't asked for).
+    pub fn forget_pick(&mut self) {
+        self.ui.to_pick = None;
     }
 
     /// The items picked from menus since the last call (menu name, item text; a submenu's

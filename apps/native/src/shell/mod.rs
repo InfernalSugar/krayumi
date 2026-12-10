@@ -63,6 +63,7 @@ pub mod motion_ui;
 pub mod navigator_ui;
 pub mod notes_ui;
 pub mod paint3d_ui;
+pub mod palette;
 pub mod palette_files;
 pub mod palettes;
 pub mod panel;
@@ -244,6 +245,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         &s.settings.layout,
     );
     guide::keys(f, s);
+    // (the command palette's keys first: while it's open the arrows and Enter are its)
+    palette::keys(f, s);
     header::build(f, r.header, s);
     if let Some(tr) = r.tools {
         tools::build(f, tr, s);
@@ -346,6 +349,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     crash_ui::window(f, win, s);
     bug_ui::window(f, win, s);
     update_ui::card(f, win, s);
+    palette::build(f, win, s);
     // guide mode, then Help's Show me: over everything
     guide::build(f, win, s);
     spotlight::build(f, win, s);
@@ -380,7 +384,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
         | "update" | "pdf" | "floating" | "adjust" | "adjust-balance" | "palettes"
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
-        | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" => {
+        | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -626,6 +630,14 @@ pub fn screen_state(name: &str) -> Option<State> {
             }
         }
         // the Adjust panel, on Curves
+        "palette" => {
+            crate::shell::palette::toggle(&mut s);
+            s.command_palette.query = "blur".into();
+            s.settings.palette_used.insert(
+                "filter:gaussian".into(),
+                crate::shell::palette::now() - 300_000,
+            );
+        }
         "adjust" => {
             s.adjust = Some(crate::shell::engine::adjust::AdjustUi {
                 kind: 1,
@@ -2699,7 +2711,10 @@ fn run_window_once(
                                 }
                                 shortcuts::Routed::Same => {}
                             }
-                            if k.name == "space" && !ui.typing() && !(k.pressed && k.mods.shift) {
+                            if k.name == "space"
+                                && !ui.typing()
+                                && !(k.pressed && (k.mods.shift || k.mods.ctrl))
+                            {
                                 space = k.pressed;
                             }
                             // flipping, as animators flip paper: R held (Shift+R: the keys and
