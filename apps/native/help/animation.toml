@@ -1241,3 +1241,67 @@ keywords = [
   "follow",
   "carry",
 ]
+
+[[feature]]
+id = "anim.retime"
+title = "Re-time a range: stretch or squeeze frames"
+area = "animation"
+summary = "Make a piece of the animation longer or shorter (\"16 frames, not 12\"): its drawings stay in order and are spaced evenly over the new length, and its motion keys move with them."
+where = [
+  "window:Re-time",
+]
+demo = "retime"
+about = [
+  "Timing changes after a review: an action should take 16 frames instead of 12, or a fall should be quicker. Re-time does that in one go instead of changing holds one at a time.",
+  "Pick the frames on the timeline (click a cel, then Shift+click a later one). A coral tab appears at the end of the picked frames: drag it right to stretch them, or left to squeeze them. The new length shows as you drag, and the frames are re-timed when you let go.",
+  "For more control, right-click the picked frames and choose Re-time…. Type the new length (or step it with − and +), pick This layer or Every layer, and watch the preview: each drawing's first frame before and after. Re-time applies it.",
+  "The drawings keep their order and are spaced as evenly as the new length allows. Motion keys and bone poses on the layer are scaled with them, and everything after the range moves along by the difference. With Every layer, the exposure sheet's notes and the scene's sync markers in the range move too, and lip-sync mouths move with their layer.",
+  "Keep keys on their frames leaves every drawing marked Key where it is (as long as it still fits) and only spaces out the drawings between the keys, so the key poses stay on the beats you timed them to.",
+  "It's one undo step: Ctrl+Z puts the old timing back.",
+]
+how = [
+  "Click the first cel of the action on the timeline, then Shift+click its last cel.",
+  "Drag the small coral tab at the bottom of the picked frames' end to the new length, and let go.",
+  "Or right-click the picked frames › Re-time…, type the new length, choose This layer or Every layer, and click Re-time.",
+]
+uses = [
+  "A director's note: \"make this 16 frames, not 12\".",
+  "Slowing down or speeding up a whole action on every layer, notes and markers included.",
+  "Evening out uneven holds: re-time a range to the same length.",
+]
+notes = [
+  "Squeezed below one frame a drawing, some in-betweens are left out (keys and breakdowns are kept first).",
+  "Sound clips don't stretch: the sync markers move, so re-time the sound's own range only when the timing should change against it.",
+  "Static layers aren't re-timed: they show one drawing all cut long.",
+  "With This layer, only that layer's frames after the range move along; the other layers stay where they are, so re-time Every layer to keep them in step.",
+]
+tips = [
+  "Re-time a walk to a new length, then cycle it: the steps stay even.",
+  "Use Every layer for a whole action, This layer to re-time one part (a hand) against the rest.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Click a cel, Shift+click a later one",
+  "Drag the coral tab at their end",
+]
+practice = "Pick some frames (Shift+click) and re-time them to a new length."
+related = [
+  "anim.holds",
+  "anim.timeline",
+  "anim.motion",
+]
+keywords = [
+  "retime",
+  "re-time",
+  "stretch",
+  "squeeze",
+  "scale time",
+  "timing",
+  "speed up",
+  "slow down",
+  "longer",
+  "shorter",
+  "spacing",
+  "range",
+]

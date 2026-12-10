@@ -978,6 +978,13 @@ fn practice_timing() -> Vec<Step> {
             "Right-click a frame on the timeline › Drawing library….",
         ),
         task(
+            "Re-time a range",
+            "Pick some frames (Shift+click) and re-time them to a new length.",
+            Wait::Did(&["act:Re-time: *"]),
+            "anim.retime",
+            "Click a cel, Shift+click a later one, then drag the coral tab at the end of the picked frames (or right-click › Re-time…).",
+        ),
+        task(
             "Bones",
             "Open Bones on a cel layer with a drawing.",
             Wait::Did(&["act:Bones…"]),

@@ -202,6 +202,8 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("bones/cycle", "anim.reuse"),
         ("bones/name/", "anim.reuse"),
         ("library/cycle", "anim.reuse"),
+        ("retime/", "anim.retime"),
+        ("strips/range-end", "anim.retime"),
         ("bones/spring", "anim.springs"),
         ("bones/bake", "anim.springs"),
         ("bones/", "anim.bones"),
