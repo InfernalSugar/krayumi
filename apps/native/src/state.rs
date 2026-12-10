@@ -441,6 +441,9 @@ pub struct State {
     pub wand_line_picks: u32,
     /// strokes begun on a shading layer in its tone (for practice)
     pub tone_strokes: u32,
+    /// of those, on a shadow (Multiply) layer and on a highlight one (for practice)
+    pub shadow_strokes: u32,
+    pub light_strokes: u32,
     /// selections kept with the project (`engine::saved_sel`)
     pub selections: Vec<crate::shell::engine::saved_sel::SavedSel>,
     /// the ease new keys get
@@ -826,6 +829,8 @@ impl State {
             flatted: 0,
             wand_line_picks: 0,
             tone_strokes: 0,
+            shadow_strokes: 0,
+            light_strokes: 0,
             artboards: Vec::new(),
             paint3d: Default::default(),
             mannequin: Default::default(),

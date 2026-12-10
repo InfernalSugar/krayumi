@@ -2847,6 +2847,8 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
             );
         }
         Wait::ShadeToned => s.tone_strokes += 1,
+        Wait::ShadowToned => s.shadow_strokes += 1,
+        Wait::LightToned => s.light_strokes += 1,
         Wait::ShadeTint => s.shade_picks += 1,
         Wait::Proportions => s.check.prop_runs += 1,
         Wait::LinesColoured => s.lines_coloured += 1,

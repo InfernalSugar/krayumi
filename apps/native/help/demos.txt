@@ -1954,6 +1954,25 @@ stroke 800 120,80 135,150 200,185
 wait 900
 end
 
+demo cel-practice
+say Give me a drawing: clean lines to colour
+act Practice: cel-shading drawing
+wait 400
+say Set up colour layers, then Fill all regions
+act Set up colour layers
+act Fill all regions
+wait 500
+say Shadow in its violet tone
+layer active 2
+tool Brush
+size 24
+stroke 800 120,60 110,120 150,170
+wait 300
+say Then the lines take their flats' colours
+act Colour lines from flats
+wait 800
+end
+
 demo shading-tints
 workspace Colour
 tool Brush
