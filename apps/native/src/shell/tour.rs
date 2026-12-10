@@ -963,6 +963,13 @@ fn practice_timing() -> Vec<Step> {
             "Right-click a layer's name on the timeline › Bones….",
         ),
         task(
+            "Springs",
+            "Make a bone springy in the Bones card's Springs tab.",
+            Wait::Did(&["act:Bones: spring *"]),
+            "anim.springs",
+            "Right-click a layer's name on the timeline › Bones…, draw two joined bones, then Springs › click the second › Bone is springy.",
+        ),
+        task(
             "Animation coach",
             "Run the animation coach on a layer you animated.",
             Wait::Did(&["act:Animation coach…"]),

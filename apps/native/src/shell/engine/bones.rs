@@ -282,6 +282,11 @@ pub struct PoseKey {
 
 /// The turns at `frame` from the keys (sorted by frame), eased as motion keys are.
 pub fn turns_at(keys: &[PoseKey], frame: u32, n: usize) -> Vec<f32> {
+    turns_at_f(keys, frame as f32, n)
+}
+
+/// The turns at a moment between frames (the springs step between them).
+pub fn turns_at_f(keys: &[PoseKey], frame: f32, n: usize) -> Vec<f32> {
     let get = |k: &PoseKey| -> Vec<f32> {
         (0..n)
             .map(|i| k.turns.get(i).copied().unwrap_or(0.0))
@@ -290,15 +295,19 @@ pub fn turns_at(keys: &[PoseKey], frame: u32, n: usize) -> Vec<f32> {
     let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
         return vec![0.0; n];
     };
-    if frame <= first.frame {
+    if frame <= first.frame as f32 {
         return get(first);
     }
-    if frame >= last.frame {
+    if frame >= last.frame as f32 {
         return get(last);
     }
-    let i = keys.iter().rposition(|k| k.frame <= frame).unwrap_or(0);
+    let i = keys
+        .iter()
+        .rposition(|k| k.frame as f32 <= frame)
+        .unwrap_or(0)
+        .min(keys.len() - 2);
     let (a, b) = (&keys[i], &keys[i + 1]);
-    let t = (frame - a.frame) as f32 / (b.frame - a.frame).max(1) as f32;
+    let t = ((frame - a.frame as f32) / (b.frame - a.frame).max(1) as f32).clamp(0.0, 1.0);
     let t = match a.ease.as_str() {
         "in" => t * t,
         "out" => 1.0 - (1.0 - t) * (1.0 - t),
@@ -308,6 +317,245 @@ pub fn turns_at(keys: &[PoseKey], frame: u32, n: usize) -> Vec<f32> {
     };
     let (ta, tb) = (get(a), get(b));
     ta.iter().zip(&tb).map(|(p, q)| p + (q - p) * t).collect()
+}
+
+/// A springy bone (S23-T03): it isn't posed by hand but lags behind the bones it hangs
+/// from, swings and settles, like hair, a tail or a scarf. Each setting runs 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spring {
+    /// how hard it pulls back to its pose: 0 floppy and slow, 1 stiff and quick
+    pub stiff: f32,
+    /// how fast a swing dies down: 0 swings on and on, 1 settles at once
+    pub damp: f32,
+    /// how much it droops (pulled straight down the screen)
+    pub gravity: f32,
+}
+
+impl Default for Spring {
+    fn default() -> Self {
+        Spring {
+            stiff: 0.2,
+            damp: 0.25,
+            gravity: 0.0,
+        }
+    }
+}
+
+impl Spring {
+    /// Its natural swing (radians a second) and its damping ratio.
+    fn omega_zeta(&self) -> (f32, f32) {
+        let hz = 0.2 + 5.8 * self.stiff.clamp(0.0, 1.0).powi(2);
+        let zeta = 0.04 + 0.96 * self.damp.clamp(0.0, 1.0);
+        (std::f32::consts::TAU * hz, zeta)
+    }
+}
+
+/// Steps the springs take between two frames.
+const SUBSTEPS: u32 = 8;
+/// The longest the springs keep going after the last key to settle (seconds).
+pub const SETTLE_MAX_S: f32 = 3.0;
+
+/// A springy bone's moving end: where it is and how fast it goes (canvas pixels).
+#[derive(Debug, Clone, Copy)]
+struct Tip {
+    p: (f32, f32),
+    v: (f32, f32),
+}
+
+/// Springs running over the keys' poses, a frame at a time.
+pub struct SpringRun<'a> {
+    bones: &'a [Bone],
+    keys: &'a [PoseKey],
+    springs: &'a std::collections::BTreeMap<usize, Spring>,
+    fps: f32,
+    frame: u32,
+    tips: Vec<Option<Tip>>,
+    placed: Vec<Placed>,
+}
+
+fn wrap_angle(a: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    (a + PI).rem_euclid(TAU) - PI
+}
+
+impl<'a> SpringRun<'a> {
+    /// Starts at `frame`, each springy bone at rest in the keys' pose there.
+    pub fn new(
+        bones: &'a [Bone],
+        keys: &'a [PoseKey],
+        springs: &'a std::collections::BTreeMap<usize, Spring>,
+        frame: u32,
+        fps: u32,
+    ) -> Self {
+        let n = bones.len();
+        let placed = pose(bones, &turns_at(keys, frame, n));
+        let tips = (0..n)
+            .map(|i| {
+                springs.contains_key(&i).then(|| Tip {
+                    p: tail(&bones[i], &placed[i]),
+                    v: (0.0, 0.0),
+                })
+            })
+            .collect();
+        SpringRun {
+            bones,
+            keys,
+            springs,
+            fps: fps.max(1) as f32,
+            frame,
+            tips,
+            placed,
+        }
+    }
+
+    /// The frame it's on.
+    pub fn frame(&self) -> u32 {
+        self.frame
+    }
+
+    /// The bones placed on this frame, springs and all.
+    pub fn placed(&self) -> &[Placed] {
+        &self.placed
+    }
+
+    /// Each bone's own turn on this frame (as a pose key holds them).
+    pub fn turns(&self) -> Vec<f32> {
+        self.bones
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                let parent = b
+                    .parent
+                    .and_then(|p| self.placed.get(p))
+                    .map_or(0.0, |p| p.turn);
+                self.placed[i].turn - parent
+            })
+            .collect()
+    }
+
+    /// Whether every spring is barely moving now (a swing's turning point too, for an
+    /// instant: see [`last_frame`]).
+    pub fn still(&self) -> bool {
+        self.tips.iter().enumerate().all(|(i, t)| {
+            let Some(t) = t else { return true };
+            let len = (self.bones[i].tail.0 - self.bones[i].head.0)
+                .hypot(self.bones[i].tail.1 - self.bones[i].head.1);
+            t.v.0.hypot(t.v.1) < (len * 0.03).max(1.5)
+        })
+    }
+
+    /// One frame on.
+    pub fn step(&mut self) {
+        let n = self.bones.len();
+        let dt = 1.0 / (self.fps * SUBSTEPS as f32);
+        for k in 1..=SUBSTEPS {
+            let t = self.frame as f32 + k as f32 / SUBSTEPS as f32;
+            let own = turns_at_f(self.keys, t, n);
+            let mut placed: Vec<Placed> = Vec::with_capacity(n);
+            for (i, b) in self.bones.iter().enumerate() {
+                let parent = b.parent.and_then(|p| placed.get(p).copied());
+                let head = parent.map_or(b.head, |p| p.apply(b.head));
+                let keyed_turn =
+                    parent.map_or(0.0, |p| p.turn) + own.get(i).copied().unwrap_or(0.0);
+                let turn = match (self.tips[i].as_mut(), self.springs.get(&i)) {
+                    (Some(tip), Some(sp)) => {
+                        let rest = (b.tail.1 - b.head.1).atan2(b.tail.0 - b.head.0);
+                        let len = (b.tail.0 - b.head.0).hypot(b.tail.1 - b.head.1).max(1.0);
+                        let want_dir = rest + keyed_turn;
+                        let want = (head.0 + len * want_dir.cos(), head.1 + len * want_dir.sin());
+                        let (w, z) = sp.omega_zeta();
+                        let g = sp.gravity.clamp(0.0, 1.0) * len * 60.0;
+                        let a = (
+                            w * w * (want.0 - tip.p.0) - 2.0 * z * w * tip.v.0,
+                            w * w * (want.1 - tip.p.1) - 2.0 * z * w * tip.v.1 + g,
+                        );
+                        tip.v.0 += a.0 * dt;
+                        tip.v.1 += a.1 * dt;
+                        let moved = (tip.p.0 + tip.v.0 * dt, tip.p.1 + tip.v.1 * dt);
+                        // the bone keeps its length: the end on a circle round the head
+                        let (dx, dy) = (moved.0 - head.0, moved.1 - head.1);
+                        let d = dx.hypot(dy);
+                        let dir = if d > 1e-4 {
+                            (dx / d, dy / d)
+                        } else {
+                            (want_dir.cos(), want_dir.sin())
+                        };
+                        let p = (head.0 + dir.0 * len, head.1 + dir.1 * len);
+                        // its speed: how far it really went (the head carries it along)
+                        tip.v = ((p.0 - tip.p.0) / dt, (p.1 - tip.p.1) / dt);
+                        tip.p = p;
+                        let ang = dir.1.atan2(dir.0);
+                        keyed_turn + wrap_angle(ang - rest - keyed_turn)
+                    }
+                    _ => keyed_turn,
+                };
+                placed.push(Placed {
+                    head,
+                    turn,
+                    rest_head: b.head,
+                });
+            }
+            self.placed = placed;
+        }
+        self.frame += 1;
+    }
+}
+
+/// Each bone's own turns on frames `from` to `to` (inclusive), the springy bones lagging
+/// and swinging as the springs say, run from the first key. Without springs: the keys'.
+pub fn turns_with_springs(
+    bones: &[Bone],
+    keys: &[PoseKey],
+    springs: &std::collections::BTreeMap<usize, Spring>,
+    fps: u32,
+    from: u32,
+    to: u32,
+) -> Vec<Vec<f32>> {
+    let n = bones.len();
+    let start = keys.first().map_or(from, |k| k.frame);
+    if springs.is_empty() || from <= start && to < start {
+        return (from..=to).map(|f| turns_at(keys, f, n)).collect();
+    }
+    let mut out = Vec::new();
+    // (before the first key: as it is there)
+    for _ in from..start.min(to + 1) {
+        out.push(turns_at(keys, start, n));
+    }
+    let mut run = SpringRun::new(bones, keys, springs, start, fps);
+    while run.frame() <= to {
+        if run.frame() >= from {
+            out.push(run.turns());
+        }
+        run.step();
+    }
+    out
+}
+
+/// The last frame to make: the last key's, or, with springs, the frame they've settled by
+/// (at most [`SETTLE_MAX_S`] later).
+pub fn last_frame(
+    bones: &[Bone],
+    keys: &[PoseKey],
+    springs: &std::collections::BTreeMap<usize, Spring>,
+    fps: u32,
+) -> Option<u32> {
+    let (first, last) = (keys.first()?.frame, keys.last()?.frame);
+    if springs.is_empty() {
+        return Some(last);
+    }
+    let mut run = SpringRun::new(bones, keys, springs, first, fps);
+    while run.frame() < last {
+        run.step();
+    }
+    let cap = last + (SETTLE_MAX_S * fps.max(1) as f32) as u32;
+    // (still for a few frames running: not just the top of a swing)
+    let mut calm: u32 = 0;
+    while run.frame() < cap && calm < 4 {
+        run.step();
+        calm = if run.still() { calm + 1 } else { 0 };
+    }
+    // (the still frames but the first aren't needed)
+    Some(run.frame().saturating_sub(calm.saturating_sub(1)).max(last))
 }
 
 /// A layer pinned to a bone, as a motion key at a pose (canvas `w` × `h`): the layer turned
@@ -361,6 +609,151 @@ mod tests {
                 parent: Some(0),
             },
         ]
+    }
+
+    /// A head turning on its neck (bone 0) and a ponytail hanging from it (bone 1): the
+    /// head keyed straight on frame 1 and turned on frame 13, the ponytail never keyed.
+    fn head_and_ponytail() -> (Vec<Bone>, Vec<PoseKey>) {
+        let bones = vec![
+            Bone {
+                head: (200.0, 200.0),
+                tail: (200.0, 120.0),
+                parent: None,
+            },
+            Bone {
+                head: (200.0, 120.0),
+                tail: (240.0, 180.0),
+                parent: Some(0),
+            },
+        ];
+        let keys = vec![
+            PoseKey {
+                frame: 0,
+                turns: vec![0.0, 0.0],
+                ease: "inout".into(),
+            },
+            PoseKey {
+                frame: 12,
+                turns: vec![0.6, 0.0],
+                ease: "inout".into(),
+            },
+        ];
+        (bones, keys)
+    }
+
+    #[test]
+    fn a_ponytail_swings_and_settles_with_no_keys_of_its_own() {
+        let (bones, keys) = head_and_ponytail();
+        let springs: std::collections::BTreeMap<usize, Spring> =
+            [(1usize, Spring::default())].into();
+        // without springs it's stuck to the head
+        let stiff = turns_with_springs(&bones, &keys, &Default::default(), 24, 0, 30);
+        assert!(stiff.iter().all(|t| t[1] == 0.0));
+        let end = last_frame(&bones, &keys, &springs, 24).unwrap();
+        assert!(end > 12 && end <= 12 + 72, "settled on frame {end}");
+        let t = turns_with_springs(&bones, &keys, &springs, 24, 0, end);
+        assert_eq!(t.len() as u32, end + 1);
+        // the head is the keys' alone
+        for (f, tf) in t.iter().enumerate() {
+            assert!((tf[0] - turns_at(&keys, f as u32, 2)[0]).abs() < 1e-5);
+        }
+        // at rest on the first frame
+        assert!(t[0][1].abs() < 1e-4, "{}", t[0][1]);
+        // while the head turns (clockwise on screen), the ponytail drags behind
+        assert!(t[6][1] < -0.02, "lags: {}", t[6][1]);
+        let most = t.iter().map(|x| x[1]).fold(0.0f32, f32::min);
+        assert!(most < -0.1, "lags most: {most}");
+        // once the head stops, it swings past and back
+        let past = t[12..].iter().map(|x| x[1]).fold(f32::MIN, f32::max);
+        assert!(past > 0.01, "swings past: {past}");
+        // and settles where it hangs on the head
+        assert!(
+            t[end as usize][1].abs() < 0.03,
+            "settled: {}",
+            t[end as usize][1]
+        );
+        // the same frames asked for one at a time give the same
+        let one = turns_with_springs(&bones, &keys, &springs, 24, 6, 6);
+        assert!((one[0][1] - t[6][1]).abs() < 1e-6);
+        // keeps its length: the ponytail's end on its circle round its head
+        let pl = pose(&bones, &t[8]);
+        let len = (pl[1].head.0 - tail(&bones[1], &pl[1]).0)
+            .hypot(pl[1].head.1 - tail(&bones[1], &pl[1]).1);
+        assert!((len - 72.111).abs() < 0.05, "{len}");
+    }
+
+    #[test]
+    fn spring_settings_change_the_swing() {
+        let (bones, keys) = head_and_ponytail();
+        let run = |sp: Spring| {
+            let m: std::collections::BTreeMap<usize, Spring> = [(1usize, sp)].into();
+            turns_with_springs(&bones, &keys, &m, 24, 0, 60)
+        };
+        let lag = |t: &Vec<Vec<f32>>| t[6][1].abs();
+        let soft = run(Spring {
+            stiff: 0.1,
+            ..Spring::default()
+        });
+        let hard = run(Spring {
+            stiff: 0.9,
+            ..Spring::default()
+        });
+        assert!(
+            lag(&soft) > lag(&hard) * 2.0,
+            "{} {}",
+            lag(&soft),
+            lag(&hard)
+        );
+        // more damping: a smaller swing past where it hangs, after the stop
+        let swing = |t: &Vec<Vec<f32>>| t[12..].iter().map(|x| x[1]).fold(0.0, f32::max);
+        let loose = run(Spring {
+            damp: 0.05,
+            ..Spring::default()
+        });
+        let damped = run(Spring {
+            damp: 0.9,
+            ..Spring::default()
+        });
+        assert!(swing(&loose) > swing(&damped) * 2.0);
+        // gravity: a ponytail held still droops (towards straight down: a turn the
+        // positive way here)
+        let still: Vec<PoseKey> = keys
+            .iter()
+            .map(|k| PoseKey {
+                turns: vec![0.0, 0.0],
+                ..k.clone()
+            })
+            .collect();
+        let heavy: std::collections::BTreeMap<usize, Spring> = [(
+            1usize,
+            Spring {
+                gravity: 1.0,
+                ..Spring::default()
+            },
+        )]
+        .into();
+        let t = turns_with_springs(&bones, &still, &heavy, 24, 0, 60);
+        assert!(t[60][1] > 0.05 && t[60][1] < 0.6, "{}", t[60][1]);
+        // nothing blows up, even at the ends of the sliders
+        for sp in [
+            Spring {
+                stiff: 1.0,
+                damp: 0.0,
+                gravity: 1.0,
+            },
+            Spring {
+                stiff: 0.0,
+                damp: 1.0,
+                gravity: 1.0,
+            },
+        ] {
+            assert!(
+                run(sp)
+                    .iter()
+                    .flatten()
+                    .all(|x| x.is_finite() && x.abs() < 7.0)
+            );
+        }
     }
 
     fn near(a: (f32, f32), b: (f32, f32)) -> bool {
@@ -489,6 +882,10 @@ pub const MAKE: &str = "Bones: make";
 /// weights painted for a bone: this, then "bone x y r x y r …"
 pub const PAINT: &str = "Bones: paint ";
 pub const UNPAINT: &str = "Bones: unpaint";
+/// a bone made springy (or not): this, then "bone stiff damp gravity" or "bone off"
+pub const SPRING: &str = "Bones: spring ";
+/// the springs' swings written as pose keys (and the springs taken off)
+pub const BAKE: &str = "Bones: bake springs";
 
 /// The live ghost's longer side at most (pixels): small, so it follows a drag.
 const GHOST_MAX: u32 = 512;
@@ -506,6 +903,17 @@ pub struct Rig {
     pub pins: std::collections::BTreeMap<u32, usize>,
     /// weights painted by hand (which bone an area follows)
     pub paint: Vec<Dab>,
+    /// springy bones (S23-T03): bone → its spring
+    pub springs: std::collections::BTreeMap<usize, Spring>,
+}
+
+impl Rig {
+    /// Each bone's own turns on frame `f`: the keys', the springy bones swinging.
+    pub fn turns_on(&self, f: u32, fps: u32) -> Vec<f32> {
+        turns_with_springs(&self.bones, &self.keys, &self.springs, fps, f, f)
+            .pop()
+            .unwrap_or_default()
+    }
 }
 
 /// A drag on the canvas: drawing a bone from a point, or turning bone i.
@@ -535,6 +943,8 @@ pub struct BonesUi {
     pub dabs: Vec<(f32, f32)>,
     /// posing: the drawing bent as the bones are now, small (w, h, RGBA, what it's of)
     pub ghost: Option<(u32, u32, std::sync::Arc<Vec<u8>>, u64)>,
+    /// a spring's sliders being dragged: the bone and the values so far (set when let go)
+    pub spring_draft: Option<(usize, Spring)>,
 }
 
 /// The engine's side: the rest drawing made small for the ghost (rest, painter edits, w,
@@ -598,7 +1008,7 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
     }
     let turns = match s.bones_ui.drag {
         Some(BoneDrag::Turn(_)) if s.bones_ui.turns.len() == n => s.bones_ui.turns.clone(),
-        _ => turns_at(&r.keys, s.frame, n),
+        _ => r.turns_on(s.frame, s.fps),
     };
     let edits = e.painter.edits();
     // what the ghost is of: the pose, the bones, the paint, the drawing
@@ -718,6 +1128,7 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             }
             r.pins.retain(|_, b| *b < n);
             r.paint.retain(|d| d.0 < n);
+            r.springs.retain(|b, _| *b < n);
         }
     } else if let Some(rest) = name.strip_prefix(KEY) {
         let turns = nums(rest);
@@ -777,6 +1188,31 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 }
             }
         }
+    } else if let Some(rest) = name.strip_prefix(SPRING) {
+        let w: Vec<&str> = rest.split(' ').collect();
+        if let Some(r) = s.rigs.get_mut(&layer)
+            && let Some(Ok(b)) = w.first().map(|b| b.parse::<usize>())
+            && b < r.bones.len()
+        {
+            let v: Vec<f32> = w[1..].iter().filter_map(|x| x.parse().ok()).collect();
+            match v[..] {
+                [stiff, damp, gravity] => {
+                    r.springs.insert(
+                        b,
+                        Spring {
+                            stiff: stiff.clamp(0.0, 1.0),
+                            damp: damp.clamp(0.0, 1.0),
+                            gravity: gravity.clamp(0.0, 1.0),
+                        },
+                    );
+                }
+                _ => {
+                    r.springs.remove(&b);
+                }
+            }
+        }
+    } else if name == BAKE {
+        bake(s);
     } else if name == MAKE {
         make(e, s);
     } else {
@@ -809,6 +1245,58 @@ pub fn open(s: &mut State) {
     };
 }
 
+/// The springs' swings written as pose keys, one on each frame made (on ones, twos or
+/// threes), from the first key until they've settled, and the springs taken off: now
+/// they're keys, any frame can be tweaked by hand.
+pub fn bake(s: &mut State) {
+    let layer = s.bones_ui.layer;
+    let Some(r) = s.rigs.get(&layer).cloned() else {
+        return;
+    };
+    if r.springs.is_empty() {
+        s.project.note = "No springy bones to bake: make a bone springy first.".into();
+        return;
+    }
+    let Some(first) = r.keys.first() else {
+        s.project.note = "Pose the bones on two frames or more first (a key on each).".into();
+        return;
+    };
+    let a = first.frame;
+    let b = last_frame(&r.bones, &r.keys, &r.springs, s.fps).unwrap_or(a);
+    let all = turns_with_springs(&r.bones, &r.keys, &r.springs, s.fps, a, b);
+    let step = r.step.max(1);
+    let mut keys: Vec<PoseKey> = Vec::new();
+    let mut f = a;
+    while f <= b && keys.len() < ppstudio::RIG_KEYS_MAX {
+        keys.push(PoseKey {
+            frame: f,
+            turns: all[(f - a) as usize].clone(),
+            ease: "linear".into(),
+        });
+        f += step;
+    }
+    // (the last frame always a key: where it settled)
+    if keys.last().is_some_and(|k| k.frame != b) && keys.len() < ppstudio::RIG_KEYS_MAX {
+        keys.push(PoseKey {
+            frame: b,
+            turns: all[(b - a) as usize].clone(),
+            ease: "linear".into(),
+        });
+    }
+    // (keys after the stretch baked stay as they were)
+    keys.extend(r.keys.iter().filter(|k| k.frame > b).cloned());
+    let n = keys.len();
+    if let Some(r) = s.rigs.get_mut(&layer) {
+        r.keys = keys;
+        r.springs.clear();
+    }
+    s.project.note = format!(
+        "Baked the springs into {n} keys, frames {} to {}: tweak any of them by posing.",
+        a + 1,
+        b + 1
+    );
+}
+
 /// Draws every frame from the first key to the last as the rest drawing bent, on the
 /// rigged layer, and the pinned layers' motion keys: one undo step.
 pub fn make(e: &mut Engine, s: &mut State) {
@@ -827,13 +1315,17 @@ pub fn make(e: &mut Engine, s: &mut State) {
     frames::load_drawings(e, &[r.rest]);
     let (w, h) = (e.painter.width(), e.painter.height());
     let rest = e.painter.drawing_rgba(r.rest);
-    let (a, b) = (first.frame, last.frame);
+    let a = first.frame;
+    let _ = last.frame;
+    // (springs: on until they've settled)
+    let b = last_frame(&r.bones, &r.keys, &r.springs, s.fps).unwrap_or(a);
     let step = r.step.max(1);
-    let n = r.bones.len();
+    let all = turns_with_springs(&r.bones, &r.keys, &r.springs, s.fps, a, b);
+    let turns_of = |f: u32| all[(f - a) as usize].clone();
     let mut made: Vec<(u32, u32)> = Vec::new();
     let mut f = a;
     while f <= b {
-        let placed = pose(&r.bones, &turns_at(&r.keys, f, n));
+        let placed = pose(&r.bones, &turns_of(f));
         let px = bend_picture(&rest, (w, h), &r.bones, &r.paint, &placed);
         let d = e.painter.new_drawing();
         e.painter.put_drawing(d, &px);
@@ -855,7 +1347,7 @@ pub fn make(e: &mut Engine, s: &mut State) {
         let keys: Vec<ppstudio::MotionKey> = made
             .iter()
             .map(|(f, _)| {
-                let placed = pose(&r.bones, &turns_at(&r.keys, *f, n));
+                let placed = pose(&r.bones, &turns_of(*f));
                 pin_key(&placed[*bone], *f, "linear", (w, h))
             })
             .collect();
@@ -954,6 +1446,90 @@ mod app_tests {
         e.apply(&mut s, &Action::Undo);
         e.tick(&mut s, Instant::now());
         assert_eq!(s.sheet.tracks[li].drawing_at(23), before);
+    }
+
+    #[test]
+    fn a_springy_ponytail_is_made_and_baked_into_keys_to_tweak() {
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        s.frame = 0;
+        s.onion = false;
+        s.fps = 24;
+        let mut e = Engine::new(400, 320);
+        e.tick(&mut s, Instant::now());
+        let li = s.sheet.tracks.iter().position(|t| t.kind == 'C').unwrap();
+        s.active_layer = li;
+        let layer = s.sheet.tracks[li].layer;
+        // a head and a ponytail
+        let d = s.sheet.tracks[li].drawing_at(0);
+        let mut px = vec![0u8; 400 * 320 * 4];
+        for y in 120..200 {
+            for x in 190..210 {
+                let i = (y * 400 + x) * 4;
+                px[i..i + 4].copy_from_slice(&[30, 30, 30, 255]);
+            }
+        }
+        for k in 0..60 {
+            let (x, y) = (200 + k * 2 / 3, 120 + k);
+            for dx in 0..6 {
+                let i = ((y * 400 + x + dx) * 4) as usize;
+                px[i..i + 4].copy_from_slice(&[200, 120, 40, 255]);
+            }
+        }
+        crate::shell::engine::frames::load_drawings(&mut e, &[d]);
+        e.painter.put_drawing(d, &px);
+        let act = |e: &mut Engine, s: &mut State, n: String| {
+            e.apply(s, &Action::Other(n));
+            e.tick(s, Instant::now());
+        };
+        act(&mut e, &mut s, OPEN.into());
+        act(&mut e, &mut s, format!("{ADD}200 200 200 120"));
+        act(&mut e, &mut s, format!("{ADD}200 120 240 180"));
+        assert_eq!(s.rigs[&layer].bones[1].parent, Some(0));
+        s.frame = 0;
+        act(&mut e, &mut s, format!("{KEY}0 0"));
+        s.frame = 12;
+        act(&mut e, &mut s, format!("{KEY}0.6 0"));
+        act(&mut e, &mut s, format!("{STEP}1"));
+        act(&mut e, &mut s, format!("{SPRING}1 0.4 0.3 0"));
+        assert_eq!(s.rigs[&layer].springs.len(), 1);
+        // a bone that isn't there, or values outside 0 to 1, aren't taken as they are
+        act(&mut e, &mut s, format!("{SPRING}5 0.4 0.3 0"));
+        act(&mut e, &mut s, format!("{SPRING}1 3 -1 0.5"));
+        let sp = s.rigs[&layer].springs[&1];
+        assert_eq!((sp.stiff, sp.damp, sp.gravity), (1.0, 0.0, 0.5));
+        act(&mut e, &mut s, format!("{SPRING}1 0.4 0.3 0"));
+        // Make the frames: on past the last key until the ponytail settles
+        act(&mut e, &mut s, MAKE.into());
+        let r = s.rigs[&layer].clone();
+        let end = last_frame(&r.bones, &r.keys, &r.springs, 24).unwrap();
+        assert!(end > 12);
+        let t = &s.sheet.tracks[li];
+        assert_ne!(t.drawing_at(end), 0, "made up to frame {}", end + 1);
+        assert_ne!(t.drawing_at(end), t.drawing_at(12));
+        assert!(s.frames > end, "the cut grew to {}", s.frames);
+        // bake: a key on every frame, the springs gone, the same swing
+        let before = turns_with_springs(&r.bones, &r.keys, &r.springs, 24, 0, end);
+        act(&mut e, &mut s, BAKE.into());
+        let r2 = s.rigs[&layer].clone();
+        assert!(r2.springs.is_empty());
+        assert_eq!(r2.keys.len() as u32, end + 1);
+        for f in 0..=end {
+            let now = turns_at(&r2.keys, f, 2);
+            assert!((now[1] - before[f as usize][1]).abs() < 1e-5, "frame {f}");
+        }
+        // tweak one: pose frame 8 by hand
+        s.frame = 8;
+        act(&mut e, &mut s, format!("{KEY}{} 0.3", before[8][0]));
+        assert!((turns_at(&s.rigs[&layer].keys, 8, 2)[1] - 0.3).abs() < 1e-6);
+        // undo takes the tweak back, then the bake
+        e.apply(&mut s, &Action::Undo);
+        e.tick(&mut s, Instant::now());
+        assert!((turns_at(&s.rigs[&layer].keys, 8, 2)[1] - before[8][1]).abs() < 1e-5);
+        e.apply(&mut s, &Action::Undo);
+        e.tick(&mut s, Instant::now());
+        assert_eq!(s.rigs[&layer].springs.len(), 1);
+        assert_eq!(s.rigs[&layer].keys.len(), 2);
     }
 
     #[test]

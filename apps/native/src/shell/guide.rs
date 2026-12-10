@@ -193,6 +193,8 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("coach/", "anim.coach"),
         ("game/", "file.games"),
         ("library/", "anim.library"),
+        ("bones/spring", "anim.springs"),
+        ("bones/bake", "anim.springs"),
         ("bones/", "anim.bones"),
         ("weight/", "layers.line-weight"),
         ("replay/", "file.replay"),

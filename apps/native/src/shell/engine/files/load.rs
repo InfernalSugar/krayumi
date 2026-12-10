@@ -515,6 +515,22 @@ pub fn open_bytes(
                         .iter()
                         .map(|d| (d[0] as usize, d[1], d[2], d[3]))
                         .collect(),
+                    springs: r
+                        .bones
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, b)| {
+                            let [stiff, damp, gravity] = b.spring?;
+                            Some((
+                                i,
+                                crate::shell::engine::bones::Spring {
+                                    stiff,
+                                    damp,
+                                    gravity,
+                                },
+                            ))
+                        })
+                        .collect(),
                 },
             ))
         })

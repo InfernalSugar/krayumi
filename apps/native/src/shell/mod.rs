@@ -387,7 +387,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "update" | "pdf" | "floating" | "adjust" | "adjust-balance" | "palettes"
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
-        | "motion" | "gradient" | "fill-gradient" | "adjust-map" => {
+        | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -597,6 +597,56 @@ pub fn screen_state(name: &str) -> Option<State> {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(1);
+        }
+        // the Bones card's Springs tab: a head and a springy ponytail (S23-T03)
+        "springs" => {
+            use crate::shell::engine::bones::{Bone, BonesUi, PoseKey, Rig, Spring};
+            s.workspace = crate::state::Workspace::Animate;
+            if let Some(t) = s.sheet.tracks.iter().find(|t| t.kind == 'C') {
+                let layer = t.layer;
+                let (w, h) = (s.view.doc_w as f32, s.view.doc_h as f32);
+                let neck = (w * 0.45, h * 0.8);
+                let top = (w * 0.45, h * 0.35);
+                let rig = Rig {
+                    bones: vec![
+                        Bone {
+                            head: neck,
+                            tail: top,
+                            parent: None,
+                        },
+                        Bone {
+                            head: top,
+                            tail: (w * 0.6, h * 0.6),
+                            parent: Some(0),
+                        },
+                    ],
+                    rest: t.drawing_at(0).max(1),
+                    keys: vec![
+                        PoseKey {
+                            frame: 0,
+                            turns: vec![0.0, 0.0],
+                            ease: "inout".into(),
+                        },
+                        PoseKey {
+                            frame: 12,
+                            turns: vec![0.5, 0.0],
+                            ease: "inout".into(),
+                        },
+                    ],
+                    step: 1,
+                    springs: [(1usize, Spring::default())].into(),
+                    ..Rig::default()
+                };
+                s.rigs.insert(layer, rig);
+                s.bones_ui = BonesUi {
+                    open: true,
+                    layer,
+                    mode: 3,
+                    bone: 1,
+                    ..BonesUi::default()
+                };
+                s.frame = 14;
+            }
         }
         "coach" => {
             s.workspace = crate::state::Workspace::Animate;
