@@ -388,7 +388,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "greyscale"
-        | "project-greyscale" => {
+        | "project-greyscale" | "pose-sliders" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -663,6 +663,91 @@ pub fn screen_state(name: &str) -> Option<State> {
                     ..BonesUi::default()
                 };
                 s.frame = 14;
+            }
+        }
+        // the Bones card's Sliders tab: a face, a smile slider and a head-turn pad (S23-T04)
+        "pose-sliders" => {
+            use crate::shell::engine::bones::{
+                Bone, BonesUi, PoseKey, PoseSlider, Rig, SliderKey, SliderPose,
+            };
+            s.workspace = crate::state::Workspace::Animate;
+            if let Some(t) = s.sheet.tracks.iter().find(|t| t.kind == 'C') {
+                let layer = t.layer;
+                let (w, h) = (s.view.doc_w as f32, s.view.doc_h as f32);
+                let p = |x: f32, y: f32| (w * x, h * y);
+                let bone = |a: (f32, f32), b: (f32, f32), parent: Option<usize>| Bone {
+                    head: a,
+                    tail: b,
+                    parent,
+                };
+                let key = |frame, at: [f32; 2]| SliderKey {
+                    frame,
+                    at,
+                    ease: "inout".into(),
+                };
+                let rig = Rig {
+                    bones: vec![
+                        bone(p(0.45, 0.85), p(0.45, 0.6), None),
+                        bone(p(0.45, 0.6), p(0.45, 0.5), Some(0)),
+                        bone(p(0.45, 0.5), p(0.4, 0.52), Some(1)),
+                        bone(p(0.45, 0.5), p(0.5, 0.52), Some(1)),
+                        bone(p(0.45, 0.5), p(0.45, 0.3), Some(1)),
+                    ],
+                    rest: t.drawing_at(0).max(1),
+                    keys: vec![
+                        PoseKey {
+                            frame: 0,
+                            turns: vec![0.0; 5],
+                            ease: "inout".into(),
+                        },
+                        PoseKey {
+                            frame: 23,
+                            turns: vec![0.15, 0.0, 0.0, 0.0, 0.0],
+                            ease: "inout".into(),
+                        },
+                    ],
+                    step: 1,
+                    sliders: vec![
+                        PoseSlider {
+                            name: "Smile".into(),
+                            pad: false,
+                            poses: vec![SliderPose {
+                                at: [1.0, 0.0],
+                                turns: vec![0.0, 0.0, 0.4, -0.4, 0.0],
+                            }],
+                            keys: vec![key(0, [0.0, 0.0]), key(12, [1.0, 0.0])],
+                        },
+                        PoseSlider {
+                            name: "Head turn".into(),
+                            pad: true,
+                            poses: vec![
+                                SliderPose {
+                                    at: [-1.0, 0.0],
+                                    turns: vec![0.0, -0.35, 0.0, 0.0, 0.0],
+                                },
+                                SliderPose {
+                                    at: [1.0, 0.0],
+                                    turns: vec![0.0, 0.35, 0.0, 0.0, 0.0],
+                                },
+                                SliderPose {
+                                    at: [0.0, -1.0],
+                                    turns: vec![0.0, -0.2, 0.0, 0.0, 0.2],
+                                },
+                            ],
+                            keys: vec![key(0, [-1.0, 0.0]), key(23, [1.0, -1.0])],
+                        },
+                    ],
+                    ..Rig::default()
+                };
+                s.rigs.insert(layer, rig);
+                s.bones_ui = BonesUi {
+                    open: true,
+                    layer,
+                    mode: 4,
+                    slider: 1,
+                    ..BonesUi::default()
+                };
+                s.frame = 16;
             }
         }
         "coach" => {

@@ -521,7 +521,44 @@ pub struct Rig {
     /// weights painted by hand: [bone, x, y, radius]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paint: Vec<[f32; 4]>,
+    /// pose sliders and pads (S23-T04)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sliders: Vec<RigSlider>,
 }
+
+/// A pose slider (S23-T04): saved poses at points along a slider (0 to 1) or on a pad
+/// (-1 to 1 each way, a 3 × 3 grid); moving it blends them and adds the blend on top of
+/// the keyed pose, so the keys are never changed. Its value can be keyed.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct RigSlider {
+    pub name: String,
+    /// a 2D pad (else a slider)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pad: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub poses: Vec<SliderPose>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<SliderKey>,
+}
+
+/// A pose saved on a slider: where, and each bone's turn added there (radians).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct SliderPose {
+    pub at: [f32; 2],
+    pub turns: Vec<f32>,
+}
+
+/// A slider's value keyed on a frame, eased to the next.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct SliderKey {
+    pub frame: u32,
+    pub at: [f32; 2],
+    pub ease: String,
+}
+
+/// The most sliders a rig, and poses or keys a slider, can have.
+pub const RIG_SLIDERS_MAX: usize = 32;
+pub const SLIDER_POSES_MAX: usize = 64;
 
 /// The most painted dabs a rig keeps.
 pub const RIG_PAINT_MAX: usize = 20_000;
@@ -1405,7 +1442,26 @@ impl Project {
                 || rig
                     .paint
                     .iter()
-                    .any(|d| d[0] < 0.0 || d[0] as usize >= n || !(d[3] > 0.0 && d[3] < 10_000.0));
+                    .any(|d| d[0] < 0.0 || d[0] as usize >= n || !(d[3] > 0.0 && d[3] < 10_000.0))
+                || rig.sliders.len() > RIG_SLIDERS_MAX
+                || rig.sliders.iter().any(|sl| {
+                    let ok = |a: &[f32; 2]| {
+                        let lo = if sl.pad { -1.0 } else { 0.0 };
+                        a.iter().all(|x| x.is_finite() && (lo..=1.0).contains(x))
+                    };
+                    sl.name.chars().count() > 200
+                        || sl.poses.len() > SLIDER_POSES_MAX
+                        || sl.keys.len() > RIG_KEYS_MAX
+                        || sl.poses.iter().any(|p| {
+                            !ok(&p.at)
+                                || p.turns.len() > n
+                                || p.turns.iter().any(|t| !t.is_finite())
+                        })
+                        || sl
+                            .keys
+                            .iter()
+                            .any(|k| !ok(&k.at) || !EASES.contains(&k.ease.as_str()))
+                });
             if bad {
                 return Err(Error::Invalid(format!("the rig on layer {}", rig.layer)));
             }

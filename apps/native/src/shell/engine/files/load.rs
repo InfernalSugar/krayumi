@@ -531,6 +531,7 @@ pub fn open_bytes(
                             ))
                         })
                         .collect(),
+                    sliders: r.sliders.clone(),
                 },
             ))
         })
