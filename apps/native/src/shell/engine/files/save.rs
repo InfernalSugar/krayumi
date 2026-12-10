@@ -556,7 +556,24 @@ pub fn project(
                     .iter()
                     .map(|d| [d.0 as f32, d.1, d.2, d.3])
                     .collect(),
-                sliders: r.sliders.clone(),
+                sliders: r
+                    .sliders
+                    .iter()
+                    .map(|sl| ppstudio::RigSlider {
+                        swaps: sl
+                            .swaps
+                            .iter()
+                            .filter_map(|w| {
+                                let lf = fid(w.layer);
+                                (lf != 0 && here.contains(&lf)).then(|| ppstudio::SliderSwap {
+                                    layer: lf,
+                                    ..w.clone()
+                                })
+                            })
+                            .collect(),
+                        ..sl.clone()
+                    })
+                    .collect(),
                 deformers: r.deformers.clone(),
                 root: r
                     .root
@@ -569,6 +586,21 @@ pub fn project(
     for (p, r) in &s.rigs {
         if here.contains(&fid(*p)) && r.rest != 0 && seen.insert(r.rest) {
             drawings.push((r.rest, *p));
+        }
+    }
+    // (drawings a pose slider swaps in: S23-T04 follow-up)
+    for r in s.rigs.values() {
+        for w in r.sliders.iter().flat_map(|sl| &sl.swaps) {
+            if let Some(d) = w
+                .drawing
+                .strip_prefix('D')
+                .and_then(|d| d.parse::<u32>().ok())
+                && d != 0
+                && here.contains(&fid(w.layer))
+                && seen.insert(d)
+            {
+                drawings.push((d, w.layer));
+            }
         }
     }
     for set in &s.library {

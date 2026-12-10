@@ -532,7 +532,24 @@ pub fn open_bytes(
                             ))
                         })
                         .collect(),
-                    sliders: r.sliders.clone(),
+                    sliders: r
+                        .sliders
+                        .iter()
+                        .map(|sl| ppstudio::RigSlider {
+                            swaps: sl
+                                .swaps
+                                .iter()
+                                .filter_map(|w| {
+                                    id_of(&w.drawing)?;
+                                    Some(ppstudio::SliderSwap {
+                                        layer: *painter_of.get(&w.layer)?,
+                                        ..w.clone()
+                                    })
+                                })
+                                .collect(),
+                            ..sl.clone()
+                        })
+                        .collect(),
                     names: r.bones.iter().map(|b| b.name.clone()).collect(),
                     deformers: r.deformers.clone(),
                     root: {

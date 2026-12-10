@@ -17,7 +17,7 @@ use krayumi_ui::ui::{Frame, Kind, Rect, id};
 use crate::shell::engine::bones::{
     self, ADD, BAKE, BREAKDOWN, BoneDrag as Drag, CLOSE, CYCLE_DELETE, CYCLE_NAME, CYCLE_SAVE,
     CYCLE_USE, DEFORM_KEY, DEFORM_NEW, DEFORM_REACH, DEFORM_REMOVE, DEFORM_UNKEY, KEY, MAKE, NAME,
-    PAINT, PIN, ROOT, SLIDER_KEY, SLIDER_NAME, SLIDER_NEW, SLIDER_POSE, SLIDER_REMOVE,
+    PAINT, PIN, ROOT, SLIDER_KEY, SLIDER_NAME, SLIDER_NEW, SLIDER_POSE, SLIDER_REMOVE, SLIDER_SWAP,
     SLIDER_UNKEY, SLIDER_UNPOSE, SPRING, STEP, UNDO_BONE, UNKEY, UNPAINT,
 };
 use crate::shell::kit;
@@ -796,6 +796,52 @@ fn sliders_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<S
                 "{SLIDER_UNPOSE}{picked} {:.4} {:.4}",
                 spot.0, spot.1
             ));
+        }
+        // drawings swapped in at this spot (a mouth, an eye): one a library set
+        let sets = crate::shell::engine::library::sets(s);
+        if sets.is_empty() {
+            kit::text(
+                f,
+                "To swap drawings too (a mouth for a smile), put them in a drawing library set.",
+                12.0,
+                kit::subtle(),
+                500,
+            );
+        }
+        let near = |a: [f32; 2]| {
+            if sl.pad {
+                bones::pad_cell((a[0], a[1])) == bones::pad_cell(spot)
+            } else {
+                (a[0] - spot.0).abs() < 0.04
+            }
+        };
+        for (si, (set, _)) in sets.iter().enumerate() {
+            let now = sl
+                .swaps
+                .iter()
+                .find(|w| w.layer == set.layer && near(w.at))
+                .and_then(|w| w.drawing.strip_prefix('D')?.parse::<u32>().ok());
+            let at = now.and_then(|d| set.items.iter().position(|(_, x)| *x == d));
+            let label = match at {
+                Some(k) => format!("{}: {} ›", set.name, set.items[k].0),
+                None => format!("{}: no swap ›", set.name),
+            };
+            if f.button(&format!("bones/sliders/swap/{si}"), &label, Kind::Ghost)
+                .clicked
+            {
+                let next = match at {
+                    None if !set.items.is_empty() => Some(0),
+                    Some(k) if k + 1 < set.items.len() => Some(k + 1),
+                    _ => None,
+                };
+                acts.push(format!(
+                    "{SLIDER_SWAP}{picked} {:.4} {:.4} {} {}",
+                    spot.0,
+                    spot.1,
+                    set.layer,
+                    next.map_or("none".to_string(), |k| set.items[k].1.to_string())
+                ));
+            }
         }
     }
     let keys: Vec<String> = sl.keys.iter().map(|k| (k.frame + 1).to_string()).collect();

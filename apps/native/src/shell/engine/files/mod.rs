@@ -210,6 +210,9 @@ enum Asking {
     /// where a drawing library set's pack goes; a pack to read in
     LibExport(super::library::LibSet),
     LibImport,
+    /// where a saved rig animation goes; one to read in (S23-T05 follow-up)
+    MoveExport(ppstudio::RigCycle),
+    MoveImport,
     /// where a replay goes; a replay to open
     ReplayShare,
     ReplayOpen,
@@ -1256,6 +1259,34 @@ pub fn ask_library_export(e: &mut Engine, s: &State, set: super::library::LibSet
         filters: vec![("Krayumi library pack".into(), vec!["*.krlib".into()])],
     });
     e.files.dialog = Some((Asking::LibExport(set), a));
+}
+
+/// A saved rig animation: where its file goes (`.krmove`).
+pub fn ask_move_export(e: &mut Engine, s: &State, c: ppstudio::RigCycle) {
+    if e.files.dialog.is_some() || s.home.shown {
+        return;
+    }
+    let a = dialog::ask(Ask {
+        title: "Save the animation to use in other projects".into(),
+        save: true,
+        name: Some(format!("{}.krmove", c.name)),
+        filters: vec![("Krayumi animation".into(), vec!["*.krmove".into()])],
+    });
+    e.files.dialog = Some((Asking::MoveExport(c), a));
+}
+
+/// A saved rig animation to read in.
+pub fn ask_move_import(e: &mut Engine, s: &State) {
+    if e.files.dialog.is_some() || s.home.shown {
+        return;
+    }
+    let a = dialog::ask(Ask {
+        title: "Add an animation".into(),
+        save: false,
+        name: None,
+        filters: vec![("Krayumi animation".into(), vec!["*.krmove".into()])],
+    });
+    e.files.dialog = Some((Asking::MoveImport, a));
 }
 
 /// The drawing library: a pack to read in.
@@ -2874,6 +2905,23 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                         p.display()
                     ),
                     Err(err) => format!("Couldn’t save the pack: {err}"),
+                };
+            }
+            (Asking::MoveExport(c), Some(p)) => {
+                let p = if p.extension().is_none() {
+                    p.with_extension("krmove")
+                } else {
+                    p
+                };
+                s.project.note = match super::bones::write_move(&c, &p) {
+                    Ok(()) => format!("Saved “{}” to {}", c.name, p.display()),
+                    Err(err) => format!("Couldn’t save the animation: {err}"),
+                };
+            }
+            (Asking::MoveImport, Some(p)) => {
+                s.project.note = match super::bones::read_move(&p) {
+                    Ok(c) => super::bones::add_cycle(s, c),
+                    Err(err) => format!("Couldn’t read the animation: {err}"),
                 };
             }
             (Asking::LibImport, Some(p)) => {

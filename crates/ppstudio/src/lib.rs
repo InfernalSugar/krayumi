@@ -608,7 +608,22 @@ pub struct RigSlider {
     pub poses: Vec<SliderPose>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keys: Vec<SliderKey>,
+    /// drawings swapped by it (a mouth, an eye): at a spot, a layer shows a drawing
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub swaps: Vec<SliderSwap>,
 }
+
+/// A drawing swap saved on a slider (S23-T04 follow-up): at spot `at`, layer `layer`
+/// shows drawing `drawing`. Between spots, the nearest spot's drawing shows.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct SliderSwap {
+    pub at: [f32; 2],
+    pub layer: u32,
+    pub drawing: String,
+}
+
+/// The most drawing swaps a slider can have.
+pub const SLIDER_SWAPS_MAX: usize = 128;
 
 /// A pose saved on a slider: where, and each bone's turn added there (radians).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -1560,6 +1575,12 @@ impl Project {
                             .keys
                             .iter()
                             .any(|k| !ok(&k.at) || !EASES.contains(&k.ease.as_str()))
+                        || sl.swaps.len() > SLIDER_SWAPS_MAX
+                        || sl.swaps.iter().any(|w| {
+                            !ok(&w.at)
+                                || !m.layers.iter().any(|l| l.id == w.layer)
+                                || !m.drawings.contains_key(&w.drawing)
+                        })
                 });
             if bad {
                 return Err(Error::Invalid(format!("the rig on layer {}", rig.layer)));
