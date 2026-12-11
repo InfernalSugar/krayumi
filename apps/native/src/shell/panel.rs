@@ -5343,6 +5343,34 @@ mod tests {
             );
             assert_eq!(h.s.mannequin.picked, Some(body::L_ELBOW));
             h.save("mannequin-pulled");
+            // turning round the figure: it turns while the button's still down
+            {
+                let [vx, vy, _, vh] = h.s.mannequin.area;
+                let view = h.s.mannequin.spec.view;
+                let cam = |h: &Harness| h.s.mannequin.shown.as_ref().unwrap().drawn.camera;
+                let start = cam(&h);
+                for (dx, button) in [(0.0, 1), (40.0, 0), (80.0, 0)] {
+                    h.ui.pointer_moved(vx + 6.0 + dx, vy + vh / 2.0);
+                    if button > 0 {
+                        h.ui.pointer_button(true);
+                    }
+                    let s = &mut h.s;
+                    h.ui.pass(&mut h.r, W, H, |f| {
+                        crate::shell::mannequin_ui::build(f, Rect::new(0.0, 0.0, W, H), s)
+                    });
+                }
+                assert!(h.s.mannequin.drag.is_some(), "a turn under way");
+                assert_ne!(h.s.mannequin.spec.view.yaw, view.yaw);
+                assert_ne!(cam(&h).fwd, start.fwd, "the picture turned with it");
+                h.ui.pointer_button(false);
+                h.s.mannequin.spec.view = view;
+                for _ in 0..2 {
+                    let s = &mut h.s;
+                    h.ui.pass(&mut h.r, W, H, |f| {
+                        crate::shell::mannequin_ui::build(f, Rect::new(0.0, 0.0, W, H), s)
+                    });
+                }
+            }
             // the elbow's bend ring: dragged along, only the bend changes; one undo step
             {
                 let pass = |h: &mut Harness| {

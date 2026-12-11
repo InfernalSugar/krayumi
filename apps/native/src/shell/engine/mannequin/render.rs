@@ -122,6 +122,19 @@ impl Camera {
         }
     }
 
+    /// The same camera for a `w`×`h` picture of the same view (its width's scale).
+    pub fn resized(&self, w: u32, h: u32) -> Camera {
+        let k = w.max(1) as f32 / self.w.max(1.0);
+        Camera {
+            scale: self.scale * k,
+            w: w.max(1) as f32,
+            h: h.max(1) as f32,
+            ox: self.ox * k,
+            oy: self.oy * k,
+            ..*self
+        }
+    }
+
     /// How long one screen pixel is at depth `z`, in the figure's units.
     pub fn units_per_px(&self, z: f32) -> f32 {
         z / self.scale.max(1e-6)

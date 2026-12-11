@@ -1340,17 +1340,14 @@ impl Frame<'_> {
             hash = (hash ^ v).wrapping_mul(0x0000_0100_0000_01b3);
         }
         let premul = || -> Vec<u8> {
-            rgba.chunks(4)
-                .flat_map(|p| {
-                    let a = p[3] as u32;
-                    [
-                        (p[0] as u32 * a / 255) as u8,
-                        (p[1] as u32 * a / 255) as u8,
-                        (p[2] as u32 * a / 255) as u8,
-                        p[3],
-                    ]
-                })
-                .collect()
+            let mut out = rgba.to_vec();
+            for p in out.as_chunks_mut::<4>().0 {
+                let a = p[3] as u32;
+                for c in &mut p[..3] {
+                    *c = (*c as u32 * a / 255) as u8;
+                }
+            }
+            out
         };
         match self.ui.pictures.get(key) {
             Some(&(h0, _, _, uv)) if h0 == hash => uv,
