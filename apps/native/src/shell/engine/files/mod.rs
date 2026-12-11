@@ -1799,6 +1799,8 @@ pub(super) fn replace(e: &mut Engine, s: &mut State, painter: Painter) {
     s.clip_uses.clear();
     s.clips_card = None;
     s.walk = None;
+    s.fill_check = None;
+    e.fill_check = Default::default();
     s.shake = None;
     s.shots.close();
     e.clips = Default::default();

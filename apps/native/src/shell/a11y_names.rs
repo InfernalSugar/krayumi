@@ -226,6 +226,31 @@ const NAMES: &[(&str, Role, &str)] = &[
         Role::Image,
         "The film's progress by status",
     ),
+    (
+        "fill-check/lines/{n}",
+        Role::Button,
+        "Read the lines from layer {n}",
+    ),
+    (
+        "fill-check/colour/{n}",
+        Role::Button,
+        "Check the colour on layer {n}",
+    ),
+    (
+        "fill-check/go/{n}",
+        Role::Button,
+        "Go to mistake {n}'s frame",
+    ),
+    ("fill-check/fix/{n}", Role::Button, "Fix mistake {n}"),
+    ("fill-check/up", Role::Button, "The mistakes before"),
+    ("fill-check/down", Role::Button, "The next mistakes"),
+    ("fill-check/run", Role::Button, "Check the fills again"),
+    (
+        "fill-check/fix-all",
+        Role::Button,
+        "Fix every mistake that can be fixed",
+    ),
+    ("fill-check/close", Role::Button, "Close the fill check"),
     ("walk/less", Role::Button, "Shorter stride"),
     ("walk/more", Role::Button, "Longer stride"),
     (

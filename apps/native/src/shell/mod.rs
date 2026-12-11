@@ -39,6 +39,7 @@ pub mod dialogs;
 pub mod drills_ui;
 pub mod engine;
 pub mod export_ui;
+pub mod fill_check_ui;
 pub mod fill_ui;
 pub mod film_ui;
 pub mod gallery;
@@ -343,6 +344,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     video_ref_ui::build(f, r.canvas, s);
     clips_ui::build(f, r.canvas, s);
     walk_ui::build(f, r.canvas, s);
+    fill_check_ui::build(f, r.canvas, s);
     shake_ui::build(f, r.canvas, s);
     labels_ui::build(f, r.canvas, s);
     titles_ui::build(f, r.canvas, s);
@@ -430,11 +432,11 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
         | "sound-mixer" | "video-ref" | "video-ref-turned" | "clips" | "walk-cycle"
-        | "transitions" | "cut-settings" | "timesheets" | "storyboard" | "batch-export"
-        | "greyscale" | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse"
-        | "breakdown" | "bend" | "parents" | "camera-shake" | "shot-board" | "pose-test"
-        | "fast-playback" | "colour-labels" | "animate-title" | "frame-rate" | "burn-in"
-        | "hand-off" => {
+        | "fill-check" | "transitions" | "cut-settings" | "timesheets" | "storyboard"
+        | "batch-export" | "greyscale" | "project-greyscale" | "normal-map" | "pose-sliders"
+        | "reuse" | "breakdown" | "bend" | "parents" | "camera-shake" | "shot-board"
+        | "pose-test" | "fast-playback" | "colour-labels" | "animate-title" | "frame-rate"
+        | "burn-in" | "hand-off" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -787,6 +789,46 @@ pub fn screen_state(name: &str) -> Option<State> {
                     total: 24,
                 });
             }
+        }
+        // the Check fills card: three mistakes found, one fixed (S23-T28)
+        "fill-check" => {
+            use crate::shell::engine::fill_check::{FillCheckUi, Found, Kind};
+            use std::sync::Arc;
+            s.workspace = crate::state::Workspace::Animate;
+            let l = |i: usize| s.sheet.tracks.get(i).map_or(0, |t| t.layer);
+            let (lines, colour) = (l(0), l(1));
+            let found = |kind, frame, size, now, fix, fixed| Found {
+                kind,
+                frame,
+                layer: colour,
+                at: (120, 80),
+                size,
+                now,
+                fix,
+                pixels: Arc::new(Vec::new()),
+                fixed,
+            };
+            s.fill_check = Some(FillCheckUi {
+                lines,
+                colour,
+                from: 0,
+                to: 23,
+                found: vec![
+                    found(Kind::Hole, 4, 412, None, Some([0xF2, 0xC9, 0xA0]), false),
+                    found(Kind::Speck, 9, 3, None, None, true),
+                    found(
+                        Kind::WrongColour,
+                        15,
+                        2210,
+                        Some([0xE0, 0x30, 0x30]),
+                        Some([0x3D, 0x6B, 0xFF]),
+                        false,
+                    ),
+                ],
+                done: true,
+                picked: Some(0),
+                ..Default::default()
+            });
         }
         // the Walk cycle card: a measured stride and a slipping frame (S23-T19)
         "walk-cycle" => {

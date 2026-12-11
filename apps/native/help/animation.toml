@@ -2006,3 +2006,68 @@ keywords = [
   "ntsc",
   "resample",
 ]
+
+[[feature]]
+id = "anim.fill-check"
+title = "Check fills: find missed paint before export"
+area = "animation"
+summary = "Scan a cut's colour for the mistakes that flash on screen when it plays: an area inside the lines left unpainted, a tiny stray speck, or an area whose colour is different on one frame. Each is listed with its frame, and the clear ones are fixed with a click."
+where = [
+  "window:Check fills",
+]
+demo = "fill-check"
+about = [
+  "One unpainted shape or one wrong colour on a single frame is easy to miss while colouring and easy to see when the cut plays: it flashes. Check fills reads every drawing of the cut and lists those mistakes, so you can mend them before you export.",
+  "It reads a pair of layers: the line art and the colour layer under it (the pair Set up colour layers makes). The areas are the shapes the lines close off, as the Fill sees them; the area round the drawing is left out.",
+  "An unpainted area is one left mostly empty while the same area on a frame next to it is painted, or one painted only in part (a fill that stopped short of its lines). A stray speck is a little island of paint, a few pixels, on either layer, with nothing at that place on the frames either side: a dot you drew on purpose and kept from frame to frame isn't listed. A wrong colour is an area that differs from the same area on the frames before and after it, where those two agree.",
+  "Each mistake in the list has Go, which takes you to its frame, and Fix where the fix is clear: a hole is filled with the colour the area has next door (tucked under the lines), a speck is wiped, a wrong colour takes its neighbours' colour. Fix all mends every one it can, as one undo step.",
+]
+how = [
+  "Pick the line layer, or its Colour layer.",
+  "Right-click the cut in the timeline's Cut tray › Check fills…. To check only some frames, pick them first (click the first, Shift+click the last).",
+  "Wait for the scan, then read the list: Go shows each mistake's frame.",
+  "Click Fix on a mistake, or Fix all, then Check again.",
+]
+uses = [
+  "A last look at a coloured cut before it's exported or handed on.",
+  "Finding the one frame where a shirt was filled in the wrong colour.",
+  "Cleaning up specks of ink left over from clean-up.",
+]
+notes = [
+  "The lines should be closed (small gaps of a pixel count as closed): an area that leaks into the background isn't read.",
+  "Each drawing is read once, however long it's held.",
+  "An area left empty on purpose on every frame (a gap between an arm and the body) isn't listed: only one that's painted on a frame next to it.",
+  "The Lines and Colour rows in the card change which layers are read.",
+]
+tips = [
+  "Run it once more after fixing: a fix can uncover the next mistake behind it.",
+  "A colour change on purpose (a light flashing) can be listed: just leave it.",
+  "Long cuts are read a few drawings at a time, so you can keep looking round while it runs.",
+]
+show = "region/strip"
+way = [
+  "Cut tray",
+  "Right-click a cut",
+  "Check fills…",
+]
+practice = "Right-click the cut › Check fills… and fix what it finds."
+related = [
+  "colour.cel-shading",
+  "colour.fill-all",
+  "anim.timeline",
+]
+keywords = [
+  "fill check",
+  "missed fill",
+  "missing paint",
+  "unpainted",
+  "hole",
+  "gap",
+  "speck",
+  "stray pixel",
+  "wrong colour",
+  "colour check",
+  "ink and paint",
+  "qc",
+  "quality check",
+]
