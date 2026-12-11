@@ -24,6 +24,7 @@ pub mod check_ui;
 pub mod clips_ui;
 pub mod coach_ui;
 pub mod colorize_ui;
+pub mod colour_script_ui;
 pub mod colour_values;
 pub mod compose_ui;
 pub mod comps_ui;
@@ -351,6 +352,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     rate_ui::build(f, r.canvas, s);
     handoff_ui::build(f, r.canvas, s);
     shots_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
+    colour_script_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
     timesheet_ui::build(f, r.canvas, s);
     panels_ui::build(f, r.canvas, s);
     scan_ui::build(f, r.canvas, s);
@@ -432,11 +434,11 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
         | "sound-mixer" | "video-ref" | "video-ref-turned" | "clips" | "walk-cycle"
-        | "fill-check" | "transitions" | "cut-settings" | "timesheets" | "storyboard"
-        | "batch-export" | "greyscale" | "project-greyscale" | "normal-map" | "pose-sliders"
-        | "reuse" | "breakdown" | "bend" | "parents" | "camera-shake" | "shot-board"
-        | "pose-test" | "fast-playback" | "colour-labels" | "animate-title" | "frame-rate"
-        | "burn-in" | "hand-off" => {
+        | "fill-check" | "colour-script" | "transitions" | "cut-settings" | "timesheets"
+        | "storyboard" | "batch-export" | "greyscale" | "project-greyscale" | "normal-map"
+        | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents" | "camera-shake"
+        | "shot-board" | "pose-test" | "fast-playback" | "colour-labels" | "animate-title"
+        | "frame-rate" | "burn-in" | "hand-off" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -789,6 +791,11 @@ pub fn screen_state(name: &str) -> Option<State> {
                     total: 24,
                 });
             }
+        }
+        // the Colour script window: the demo's cuts (S23-T30)
+        "colour-script" => {
+            s.workspace = crate::state::Workspace::Animate;
+            s.colour_script.open = true;
         }
         // the Check fills card: three mistakes found, one fixed (S23-T28)
         "fill-check" => {

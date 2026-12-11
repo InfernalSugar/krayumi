@@ -3826,3 +3826,55 @@ wait 400
 frame 3
 wait 400
 end
+
+demo colour-script
+say Five cuts, from morning to night: each a quick colour key
+act Cut op: new-cut 0 1
+act Cut op: go 0 2
+tool Fill
+colour #9CD4F5
+click 180,110
+tool Brush
+colour #FFE27A
+size 40
+stroke 300 280,60 282,62
+act Cut op: new-cut 0 2
+act Cut op: go 0 3
+tool Fill
+colour #F5D08C
+click 180,110
+tool Brush
+colour #FFB347
+size 40
+stroke 300 260,90 262,92
+act Cut op: new-cut 0 3
+act Cut op: go 0 4
+tool Fill
+colour #F2925A
+click 180,110
+tool Brush
+colour #E8492F
+size 40
+stroke 300 240,150 242,152
+act Cut op: new-cut 0 4
+act Cut op: go 0 5
+tool Fill
+colour #7A5C8C
+click 180,110
+act Cut op: new-cut 0 5
+act Cut op: go 0 6
+tool Fill
+colour #1A2148
+click 180,110
+tool Brush
+colour #F4F1E0
+size 24
+stroke 300 90,50 92,52
+act Cut op: delete 0 0
+act Cut op: delete 0 0
+say The colour script: every cut in order, and the film's colour band across the top
+act Colour script…
+script
+wait 2400
+act Colour script: close
+end

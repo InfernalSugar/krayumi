@@ -83,6 +83,9 @@ pub enum Step {
     /// the shot board (S23-T20) drawn as a picture, not the canvas (any other step but
     /// `act` goes back to the canvas)
     Shots,
+    /// the colour script (S23-T30) drawn as a picture, not the canvas (any other step but
+    /// `act` goes back to the canvas)
+    Script,
     /// the pose test shown (S23-T26): 0 every frame, 1 keys and breakdowns, 2 keys
     Poses(usize),
     /// the picture shown at a playback quality (S23-T27): 0 full, 1 half, 2 quarter
@@ -274,6 +277,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
             "newlayer" => Step::NewLayer,
             "camera" => Step::Camera,
             "shots" => Step::Shots,
+            "script" => Step::Script,
             "poses" => Step::Poses(
                 rest.parse::<usize>()
                     .ok()
@@ -435,6 +439,7 @@ pub struct Run {
     camera: bool,
     /// showing the shot board (`shots`)
     shots: bool,
+    script: bool,
     /// the picture shrunk this many times and grown back (`quality`)
     shrink: u32,
 }
@@ -642,6 +647,7 @@ impl Run {
             mix: false,
             camera: false,
             shots: false,
+            script: false,
             shrink: 1,
             board: false,
             paper: None,
@@ -799,6 +805,12 @@ impl Run {
         ) {
             self.shots = false;
         }
+        if !matches!(
+            step,
+            Step::Script | Step::Wait(_) | Step::Say(_) | Step::Act(_)
+        ) {
+            self.script = false;
+        }
         match step {
             Step::Gradient(shape, ramp) => {
                 self.s.tooling.gradient_shape = *shape;
@@ -861,6 +873,10 @@ impl Run {
             }
             Step::Shots => {
                 self.shots = true;
+                self.changed = true;
+            }
+            Step::Script => {
+                self.script = true;
                 self.changed = true;
             }
             Step::Poses(n) => {
@@ -967,6 +983,8 @@ impl Run {
         } else if self.shots {
             let svg = crate::shell::engine::shots::board_svg(&self.s, w, h);
             drills::render::rasterize(&svg, w, h).unwrap_or_default()
+        } else if self.script {
+            script_picture(&mut self.e, &mut self.s, w, h)
         } else if self.mix {
             let svg = crate::shell::engine::sound::mixer::mix_svg(&self.s, w, h);
             drills::render::rasterize(&svg, w, h).unwrap_or_default()
@@ -1094,6 +1112,31 @@ impl Player {
     pub fn restart(&mut self) {
         self.0 = None;
     }
+}
+
+/// The colour script (S23-T30) as a `w` × `h` picture: every picture made, the strip
+/// fitted in, on paper.
+fn script_picture(e: &mut Engine, s: &mut State, w: u32, h: u32) -> Vec<u8> {
+    use crate::shell::engine::colour_script;
+    colour_script::make_all(e, s);
+    let (px, sw, sh) = colour_script::sheet(s);
+    let Some(img) = image::RgbaImage::from_raw(sw, sh, px) else {
+        return Vec::new();
+    };
+    let k = (w as f32 / sw as f32).min(h as f32 / sh as f32);
+    let (fw, fh) = (
+        ((sw as f32 * k) as u32).clamp(1, w),
+        ((sh as f32 * k) as u32).clamp(1, h),
+    );
+    let small = image::imageops::resize(&img, fw, fh, image::imageops::FilterType::Triangle);
+    let mut out = image::RgbaImage::from_pixel(w, h, image::Rgba([0xFB, 0xF8, 0xF3, 255]));
+    image::imageops::overlay(
+        &mut out,
+        &small,
+        ((w - fw) / 2) as i64,
+        ((h - fh) / 2) as i64,
+    );
+    out.into_raw()
 }
 
 #[cfg(test)]

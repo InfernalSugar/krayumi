@@ -2071,3 +2071,64 @@ keywords = [
   "qc",
   "quality check",
 ]
+
+[[feature]]
+id = "anim.colour-script"
+title = "Colour script: the whole film's colours at a glance"
+area = "animation"
+summary = "See every cut of the film side by side in order, each with its average colour, and one colour band across the top as long as the film. Mood shifts like day into night read at once. Click a picture to go to it, or export the lot as a picture."
+where = [
+  "window:Colour script",
+]
+demo = "colour-script"
+about = [
+  "Colour across a film is judged with the shots side by side, not one at a time: does the morning stay warm, does the light drain away towards the night scene, does one cut jump out? The colour script lays the whole film out for that.",
+  "Every cut of every scene shows as a small picture in film order, a scene to a row. Under each picture is its average colour. Across the top, one band carries those colours along the film, each as wide as its share of the film's length, so a long cut takes more of it.",
+  "A cut that changes colour as it goes (a sunset, a light switched on) can show more than one picture: pick 2, 3 or 4 a cut. They're spread over the cut, each standing for its part of it.",
+  "Click any picture to go to that cut and frame. Export picture… saves the band and the pictures as one PNG, to pin up or send round.",
+]
+how = [
+  "Right-click a cut (or a scene) in the timeline's Cut tray › Colour script….",
+  "Read the band across the top from left to right.",
+  "Pick how many pictures a cut: 1, 2, 3 or 4.",
+  "Click a picture to go to it, or Export picture… to save it all as a PNG.",
+]
+uses = [
+  "Checking that the light changes the way the story does: day into night, warm into cold.",
+  "Spotting a cut whose colour jumps out from the ones round it.",
+  "A colour script to show the team or a client before the colour is done.",
+]
+notes = [
+  "The pictures show each cut through its camera, as on the shot board.",
+  "A picture is made again when what it shows changes; they're made a few at a time while the window is open.",
+  "The average is taken over the whole picture: a small bright prop changes it little, a sky a lot.",
+]
+tips = [
+  "Plan the colour first: paint a quick flat colour key on each cut and look at the script before the real colour work starts.",
+  "Four a cut shows lighting changes inside a long cut.",
+]
+show = "region/strip"
+way = [
+  "Cut tray",
+  "Right-click a cut",
+  "Colour script…",
+]
+practice = "Open the colour script and show two pictures a cut."
+related = [
+  "anim.shot-board",
+  "anim.fill-check",
+  "anim.timeline",
+]
+keywords = [
+  "colour script",
+  "color script",
+  "colour key",
+  "color key",
+  "mood",
+  "lighting",
+  "day to night",
+  "palette",
+  "film colour",
+  "colour board",
+  "beat board",
+]
