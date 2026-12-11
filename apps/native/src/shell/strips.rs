@@ -360,6 +360,12 @@ pub struct StripsState {
     pub show: usize,
     pub play_range: usize,
     pub play_mode: usize,
+    /// the pose test (S23-T26): 0 every frame, 1 keys and breakdowns, 2 keys only
+    pub play_poses: usize,
+    /// how Play shows heavy scenes (S23-T27): 0 full, 1 half, 2 quarter quality
+    pub play_quality: usize,
+    /// the help's preview shows the pose test without playing
+    pub pose_demo: bool,
     /// the ruler's in (true) or out handle being dragged
     range_drag: Option<bool>,
     /// the picked frames' end being dragged (S23-T14): where the pointer went down, the
@@ -424,6 +430,9 @@ impl Default for StripsState {
             retime_drag: None,
             trans_drag: None,
             play_mode: 1,
+            play_poses: 0,
+            play_quality: 0,
+            pose_demo: false,
             scrub_last: None,
             pressed_open: false,
             menu_layer: 0,
@@ -2858,6 +2867,24 @@ fn play_items(s: &State) -> Vec<M> {
             .enumerate()
             .map(|(i, t)| item(t, check(s.strips.play_mode == i))),
     );
+    // the pose test (S23-T26)
+    v.push(M::Sep);
+    v.push(M::Head("Pose test".into()));
+    v.extend(
+        frames::fast::POSES
+            .iter()
+            .enumerate()
+            .map(|(i, t)| item(t, check(s.strips.play_poses == i))),
+    );
+    // how heavy scenes play (S23-T27)
+    v.push(M::Sep);
+    v.push(M::Head("Playback quality".into()));
+    v.extend(
+        frames::fast::QUALITIES
+            .iter()
+            .enumerate()
+            .map(|(i, t)| item(t, check(s.strips.play_quality == i))),
+    );
     v
 }
 
@@ -3103,6 +3130,14 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
         }
         if let Some(i) = PLAY_MODES.iter().position(|t| *t == p) {
             s.strips.play_mode = i;
+        }
+        if let Some(i) = frames::fast::POSES.iter().position(|t| *t == p) {
+            s.actions
+                .push(Action::Other(format!("{}{i}", frames::fast::POSE_ACT)));
+        }
+        if let Some(i) = frames::fast::QUALITIES.iter().position(|t| *t == p) {
+            s.actions
+                .push(Action::Other(format!("{}{i}", frames::fast::QUALITY_ACT)));
         }
     }
     if let Some(p) = show_menu(f, "strips/fps-menu", &fps_items(s))

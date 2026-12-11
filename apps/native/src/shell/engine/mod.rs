@@ -87,8 +87,10 @@ pub mod rive;
 pub mod saved_sel;
 pub mod scan_lines;
 pub mod sel_stroke;
+pub mod shake;
 pub mod shape_curves;
 pub mod shapes;
+pub mod shots;
 pub mod sketch;
 #[cfg(test)]
 mod sketch_tests;
@@ -1486,7 +1488,10 @@ impl Engine {
                         && (sound::mixer::apply(self, s, n)
                             || video_ref::apply(self, s, n)
                             || clips::apply(self, s, n)
-                            || walk::apply(self, s, n))
+                            || walk::apply(self, s, n)
+                            || shake::apply(self, s, n)
+                            || shots::apply(self, s, n)
+                            || frames::fast::apply(self, s, n))
                     {
                         return true;
                     }
@@ -1653,6 +1658,7 @@ impl Engine {
                 board::tick(self, s);
                 false
             })
+            | krayumi_probe::measure("tick.shots", || shots::tick(self, s))
             | krayumi_probe::measure("tick.batch", || batch::tick(self, s))
             | krayumi_probe::measure("tick.beats.tick", || beats::tick(self, s))
             | krayumi_probe::measure("tick.import.tick", || import::tick(self, s))

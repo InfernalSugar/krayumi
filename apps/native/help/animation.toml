@@ -1633,3 +1633,246 @@ keywords = [
   "contact",
   "loop",
 ]
+
+[[feature]]
+id = "anim.camera-shake"
+title = "Camera shake: impacts, rumbles, handheld and earthquakes"
+area = "animation"
+summary = "Shake a cut's camera with a preset (impact, rumble, handheld, earthquake), set its strength, speed and fall-off, and it goes on the camera as keys, one a frame. It plays and exports exactly the same, and every key can be moved by hand."
+where = [
+  "window:Camera shake",
+]
+demo = "camera-shake"
+about = [
+  "A shake makes a hit land, an explosion rumble or a scene feel filmed by hand. Camera shake puts one on a cut's camera: right-click the cut on the Cut tray (or in Scenes and cuts) and choose Camera shake….",
+  "Pick a preset. Impact is one hard jolt that dies away: a punch, a landing, a slammed door. Rumble is a fast, steady buzz: an engine, a train going by. Handheld is a slow, gentle drift, as if someone holds the camera. Earthquake is strong, heavy shaking with a sway under it.",
+  "Strength is how far it moves (100: a twentieth of the camera's width). Speed makes it shake faster or slower than the preset's own. Fall-off is how much it dies away by the end: none keeps going, all the way fades to nothing. Starts on and Lasts say which frames it shakes (This frame starts it on the frame you're on).",
+  "Apply lays the shake on the cut's camera as keys, one a frame, with a still key just before and just after, so it starts and ends at rest. Applying again over the same frames replaces them; keys elsewhere on the cut stay. Another take makes the same kind of shake with different movement.",
+  "A camera as big as the canvas has nowhere to move, so Zoom in so the edges never show zooms it in just enough (the whole cut the same, so the framing doesn't jump). Turn it off and the edges show when the shake moves past them.",
+  "The keys are drawn as a graph: sideways in coral, up and down in blue, the frame you're on as a line. Click one to pick it, then move it a pixel at a time with the arrows, or delete it. With no key picked, the arrows make a key on the frame you're on. Each change is one undo step.",
+  "The shake plays when you press Play (through the camera), when the whole scene plays, and in every export, all from the same keys.",
+]
+how = [
+  "Right-click a cut › Camera shake….",
+  "Pick a preset, then set its strength, speed and fall-off.",
+  "Set the frame it starts on and how long it lasts, then Apply.",
+  "Play it. To tweak a frame, click its key on the graph and nudge it with the arrows.",
+]
+uses = [
+  "A punch or a landing that hits hard (Impact, 4 to 8 frames).",
+  "A spaceship engine or a passing train (Rumble).",
+  "A documentary or found-footage look over a whole cut (Handheld, no fall-off).",
+  "An explosion nearby or the ground giving way (Earthquake).",
+]
+notes = [
+  "The shake moves the cut's camera, not the drawings: the canvas stays as you drew it.",
+  "A cut with no camera of its own shakes the whole canvas, zoomed in a little to hide the edges.",
+  "Strength is measured against the camera's width, so the same strength looks the same on a close-up and a wide shot.",
+  "Shake keys are shared with everyone drawing together, and saved in the project.",
+]
+tips = [
+  "Short and strong reads as a hit; long and gentle as a mood. Keep impacts under a third of a second.",
+  "Start an impact on the frame of the hit itself, not the one before.",
+  "Layer two shakes: a short impact on top of a long, light rumble.",
+  "If a shake looks too busy, lower its speed before its strength.",
+]
+show = "region/strip"
+way = [
+  "Cut tray",
+  "Right-click a cut",
+  "Camera shake…",
+]
+practice = "Put an impact shake on a cut and play it."
+related = [
+  "scenes.cuts",
+  "anim.timeline",
+  "anim.shot-board",
+]
+keywords = [
+  "camera shake",
+  "shake",
+  "impact",
+  "rumble",
+  "handheld",
+  "earthquake",
+  "jolt",
+  "wobble",
+  "screen shake",
+  "camera",
+  "explosion",
+]
+
+[[feature]]
+id = "anim.shot-board"
+title = "Shot board: every cut with its status, notes and who's on it"
+area = "animation"
+summary = "See the whole film on one board: every cut of every scene with its first frame, length, how far along it is (storyboard, rough, clean-up, colour, comp, done), a note and who's on it, filtered by status, with the film's progress."
+where = [
+  "window:Shot board",
+]
+demo = "shot-board"
+about = [
+  "Layers have stages, but a film is tracked shot by shot. The Shot board shows every cut of every scene as a card: its first frame, its scene and name, its length, its status and who's on it. Open it from a cut's or a scene's right-click menu: Shot board….",
+  "The bar along the top is the film's progress: each status's share of the cuts, done first. Beside the title it says how many cuts are done and how far along the film is: each cut counts by its step (storyboard none of the way, done all of it, the others between) and by its length, so a long cut counts for more.",
+  "The filter shows only the cuts at one status, with how many there are: Rough shows what still needs cleaning up, Done what's finished.",
+  "Click a card to pick it. Underneath, set its status, write a note (a dot on its card says it has one) and who's on it. Open this cut goes to it on the timeline and closes the board.",
+  "Drawing together, everyone sees the same board: a status, a note or an assignee changed on one board shows on all of them. They're saved in the project too, and each change is one undo step.",
+]
+how = [
+  "Right-click a cut or a scene › Shot board….",
+  "Click a cut's card to pick it.",
+  "Set its status, and write a note and who's on it.",
+  "Use the filter to see what's left at each status.",
+]
+uses = [
+  "Seeing what's left to do on a film at a glance.",
+  "Sharing out cuts between the people drawing together.",
+  "Keeping notes on what to fix in each shot.",
+]
+notes = [
+  "A new cut starts at Storyboard.",
+  "The status is the cut's, not a layer's: layer stages (Rough, Clean, Colour…) still work as before for what each layer is.",
+  "The pictures are each cut's first frame, with every layer showing.",
+]
+tips = [
+  "Move a cut on as soon as a step is finished, so the bar tells the truth.",
+  "Put your name on the cuts you're working on when drawing together, so no one doubles up.",
+  "Filter to Done before a review to play through only the finished shots.",
+]
+show = "region/strip"
+way = [
+  "Cut tray",
+  "Right-click a cut",
+  "Shot board…",
+]
+practice = "Open the shot board and change a cut's status."
+related = [
+  "scenes.storyboard",
+  "anim.camera-shake",
+  "anim.timeline",
+]
+keywords = [
+  "shot board",
+  "shots",
+  "status",
+  "progress",
+  "production",
+  "tracking",
+  "assignee",
+  "who",
+  "notes",
+  "cuts",
+  "done",
+  "pipeline",
+]
+
+[[feature]]
+id = "anim.pose-test"
+title = "Pose test: play only the keys, or keys and breakdowns"
+area = "animation"
+summary = "Play a shot with only its keys (or its keys and breakdowns) showing, each held for its real time, to check the story of the poses and the timing before in-betweening."
+demo = "pose-test"
+about = [
+  "Animating pose to pose, you draw the keys first, then the breakdowns, then the in-betweens. A pose test plays only the first of those, each held until the next, so you see whether the poses tell the story and the timing is right before you draw everything between them.",
+  "The Play menu (on the timeline's play controls) has Pose test: Every frame plays as normal; Keys and breakdowns shows each layer's last key or breakdown on every frame; Keys only shows only its last key. Frames still go by at the cut's speed, so each pose is held for exactly as long as it will be on screen.",
+  "It uses the marks you already put on cels: Key, Breakdown and In-between (the cel's right-click menu, or the K, B and I marks). A layer with no keys marked plays as it is, like a background; a blank frame stays blank.",
+  "While a pose test plays, a badge on the canvas says so. It only changes playback: scrubbing, the onion skin and exports show every frame as drawn.",
+]
+how = [
+  "Mark your key drawings Key, and your breakdowns Breakdown.",
+  "Open the Play menu › Pose test › Keys only (or Keys and breakdowns).",
+  "Press Play.",
+  "Back to Every frame when you're done.",
+]
+uses = [
+  "Checking the story of the poses before in-betweening.",
+  "Getting the timing of the keys right first (move them, play again).",
+  "Showing a director the poses only, at their real timing.",
+]
+notes = [
+  "Keys and breakdowns are marked on cels, so the same drawing can be a key in one place and not in another.",
+  "Playing the whole scene, every cut plays its pose test.",
+]
+tips = [
+  "If a pose test reads clearly, the finished animation will too: fix the poses first.",
+  "Use Keys and breakdowns to check arcs: the breakdown says which way the motion travels.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Play menu",
+  "Pose test",
+]
+practice = "Play a pose test with keys only."
+related = [
+  "anim.timeline",
+  "anim.fast-playback",
+  "anim.walk-cycle",
+]
+keywords = [
+  "pose test",
+  "keys only",
+  "pose to pose",
+  "keys",
+  "breakdowns",
+  "extremes",
+  "timing",
+  "playback",
+  "pose",
+]
+
+[[feature]]
+id = "anim.fast-playback"
+title = "Fast playback: lower quality for heavy scenes"
+area = "animation"
+summary = "Play big canvases with many layers in real time: at half or quarter quality, Play makes the frames smaller ahead of time and plays them without waiting, keeping those you haven't changed for next time. Exports are always full quality."
+demo = "fast-playback"
+about = [
+  "A 4K canvas with twenty layers is a lot to put together twenty-four times a second. Fast playback trades sharpness for speed while you work.",
+  "The Play menu has Playback quality: Full quality (every frame put together as it plays, the default), Half quality and Quarter quality. Below full, pressing Play makes each frame's picture at that size in the background, in the order it plays, and shows them as soon as they're ready. The first time through, frames not ready yet show as usual; after that it plays smoothly.",
+  "The pictures are kept by what they show. Press Play again and frames nothing changed on are ready at once. Paint on a drawing and only the frames showing it are made again. Frames that show the same drawings (on twos) share one picture.",
+  "While playing below full quality, a badge on the canvas says which quality and how many of the frames are ready. At a lower quality the canvas plays the whole camera fitted to the card.",
+  "Exports always put every frame together at full quality: this only changes how Play shows them.",
+]
+how = [
+  "Open the Play menu › Playback quality › Half quality (or Quarter quality).",
+  "Press Play. Let it play through once while the frames are made.",
+  "Back to Full quality to check fine detail.",
+]
+uses = [
+  "Big canvases, many layers or heavy effects that stutter when played.",
+  "Checking timing smoothly while working on a long, busy cut.",
+]
+notes = [
+  "The pictures use up to an eighth of the computer's memory (at most 1.5 GB). Past that, the rest of the frames play as usual.",
+  "Changing a layer's look (opacity, visibility, blend mode, style) makes the frames again.",
+]
+tips = [
+  "Half quality is usually sharp enough to judge timing; quarter for the very heaviest scenes.",
+  "Combine it with the pose test to play the keys of a heavy scene in real time.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Play menu",
+  "Playback quality",
+]
+practice = "Play a cut at half quality."
+related = [
+  "anim.timeline",
+  "anim.pose-test",
+]
+keywords = [
+  "playback",
+  "quality",
+  "half quality",
+  "quarter",
+  "proxy",
+  "preview",
+  "cache",
+  "slow playback",
+  "stutter",
+  "real time",
+  "fps",
+  "lag",
+]

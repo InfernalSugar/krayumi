@@ -202,6 +202,14 @@ fn timeline_built(e: &Engine, s: &State) -> Timeline {
                 dialogue: c.dialogue.clone(),
                 transition: c.transition.clone(),
                 transition_frames: c.transition.as_ref().and(c.transition_len),
+                shake: c
+                    .shake
+                    .iter()
+                    .map(|k| [k.frame as f64, k.x, k.y, k.zoom])
+                    .collect(),
+                status: c.status.clone(),
+                shot_note: c.shot_note.clone(),
+                assignee: c.assignee.clone(),
                 ..Default::default()
             };
             for (p, cels) in &c.tracks {
@@ -518,6 +526,19 @@ fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
                     .and_then(|x| x.camera_move.clone()),
                 action: c.action.clone(),
                 dialogue: c.dialogue.clone(),
+                shake: c
+                    .shake
+                    .iter()
+                    .map(|k| super::super::frames::cuts::ShakeKey {
+                        frame: k[0] as u32,
+                        x: k[1],
+                        y: k[2],
+                        zoom: k[3],
+                    })
+                    .collect(),
+                status: c.status.clone(),
+                shot_note: c.shot_note.clone(),
+                assignee: c.assignee.clone(),
             });
         }
         if cuts.is_empty() {

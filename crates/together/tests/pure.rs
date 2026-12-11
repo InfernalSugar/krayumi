@@ -277,6 +277,7 @@ fn local() -> Timeline {
                 transition: Some("dissolve".into()),
                 transition_frames: None,
                 tracks,
+                ..Default::default()
             }],
         }],
         statics: vec![2, 9],
@@ -519,4 +520,45 @@ fn the_drawing_library_goes_through_a_session_and_is_left_out_when_empty() {
             items: vec![("open".into(), 11), ("fist".into(), 12)],
         }]
     );
+}
+
+/// S23-T20 / T25: a cut's shot-board status, note, assignee and camera shake keys go to the
+/// session and come back; an unknown status is dropped.
+#[test]
+fn shot_status_and_shake_keys_are_shared() {
+    let mut tl = local();
+    let c = &mut tl.scenes[0].cuts[0];
+    c.status = Some("colour".into());
+    c.shot_note = "Fix the hands".into();
+    c.assignee = "Sam".into();
+    c.shake = vec![[3.0, 0.0, 0.0, 1.1], [4.0, 12.5, -4.0, 1.1]];
+    let lid_of = |l: u32| match l {
+        1 => Some("aaaaaaaaaaaa:1".to_string()),
+        2 => Some("aaaaaaaaaaaa:2".to_string()),
+        _ => None,
+    };
+    let mut out = to_shared(&tl, &lid_of, &mut |d| format!("aaaaaaaaaaaa:{d}"));
+    let mut next = 500;
+    let back = from_shared(
+        &out,
+        &|l| match l {
+            "aaaaaaaaaaaa:1" => Some(1),
+            "aaaaaaaaaaaa:2" => Some(2),
+            _ => None,
+        },
+        &mut |_| {
+            next += 1;
+            next
+        },
+        &tl,
+        &|l| l == 1 || l == 2,
+    );
+    let b = &back.scenes[0].cuts[0];
+    assert_eq!(b.status.as_deref(), Some("colour"));
+    assert_eq!(b.shot_note, "Fix the hands");
+    assert_eq!(b.assignee, "Sam");
+    assert_eq!(b.shake, vec![[3.0, 0.0, 0.0, 1.1], [4.0, 12.5, -4.0, 1.1]]);
+    out["scenes"][0]["cuts"][0]["status"] = "nonsense".into();
+    let back = from_shared(&out, &|_| None, &mut |_| 0, &tl, &|_| true);
+    assert_eq!(back.scenes[0].cuts[0].status, None);
 }

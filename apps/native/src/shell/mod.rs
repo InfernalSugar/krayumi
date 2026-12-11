@@ -90,9 +90,11 @@ pub mod scan_ui;
 pub mod scenes_ui;
 #[cfg(test)]
 mod screens_tests;
+pub mod shake_ui;
 pub mod shape_ui;
 pub mod shift_ui;
 pub mod shortcuts;
+pub mod shots_ui;
 pub mod sketch_ui;
 pub mod sound_mixer_ui;
 pub mod splash;
@@ -337,6 +339,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     video_ref_ui::build(f, r.canvas, s);
     clips_ui::build(f, r.canvas, s);
     walk_ui::build(f, r.canvas, s);
+    shake_ui::build(f, r.canvas, s);
+    shots_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
     timesheet_ui::build(f, r.canvas, s);
     panels_ui::build(f, r.canvas, s);
     scan_ui::build(f, r.canvas, s);
@@ -420,7 +424,8 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "sound-mixer" | "video-ref" | "video-ref-turned" | "clips" | "walk-cycle"
         | "transitions" | "cut-settings" | "timesheets" | "storyboard" | "batch-export"
         | "greyscale" | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse"
-        | "breakdown" | "bend" | "parents" => {
+        | "breakdown" | "bend" | "parents" | "camera-shake" | "shot-board" | "pose-test"
+        | "fast-playback" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -661,6 +666,61 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.timesheet.open = true;
         }
         // the Sound mixer: music ducked under the demo's line, faded out (S23-T16)
+        // the Camera shake card with an impact laid on the open cut, a key picked (S23-T25)
+        "camera-shake" => {
+            use crate::shell::engine::shake::{self, ShakeUi};
+            s.workspace = crate::state::Workspace::Animate;
+            let mut ui = ShakeUi::new((s.cuts.scene, s.cuts.cut), 2);
+            ui.len = 10;
+            let keys = shake::laid(&s, &ui);
+            let (si, ci) = ui.cut;
+            s.cuts.edit()[si].cuts[ci].shake = keys;
+            ui.key = Some(3);
+            s.frame = 4;
+            s.shake = Some(ui);
+        }
+        // the Shot board: three scenes of cuts at every status, one picked (S23-T20)
+        "shot-board" => {
+            use crate::shell::engine::frames::cuts::CutData;
+            s.workspace = crate::state::Workspace::Animate;
+            let names = [
+                "Wake up", "Stretch", "Window", "Coffee", "Door", "Street", "Bus",
+            ];
+            let scenes = s.cuts.edit();
+            for (si, sc) in scenes.iter_mut().enumerate() {
+                while sc.cuts.len() < 7 {
+                    let n = sc.cuts.len();
+                    sc.cuts.push(CutData {
+                        id: n as u32 + 1,
+                        name: names[n].into(),
+                        ..Default::default()
+                    });
+                }
+                for (ci, c) in sc.cuts.iter_mut().enumerate() {
+                    let st = (6 - (ci + si * 2).min(6)) % 6;
+                    c.status = (st > 0).then(|| ppstudio::SHOT_STATUSES[st].to_string());
+                }
+                sc.cuts[1].shot_note = "Hold the stretch two frames longer".into();
+                sc.cuts[2].assignee = "Sam".into();
+            }
+            s.shots.open = true;
+            s.shots.picked = Some((0, 1));
+        }
+        // playing a keys-only pose test at half quality: the badges (S23-T26, S23-T27)
+        "pose-test" | "fast-playback" => {
+            s.workspace = crate::state::Workspace::Animate;
+            s.playing = true;
+            s.strips.play_poses = if name == "pose-test" { 2 } else { 0 };
+            s.strips.play_quality = if name == "fast-playback" { 1 } else { 0 };
+            if name == "fast-playback" {
+                s.cuts.fast = Some(crate::shell::engine::frames::fast::FastShow {
+                    pic: None,
+                    quality: 1,
+                    ready: 18,
+                    total: 24,
+                });
+            }
+        }
         // the Walk cycle card: a measured stride and a slipping frame (S23-T19)
         "walk-cycle" => {
             use crate::shell::engine::walk::{self, FootCheck, WalkUi};
@@ -1625,9 +1685,27 @@ fn sync_held(
         .fx
         .as_ref()
         .and_then(|fx| fx.held.as_ref().map(|(h, _)| h))
+        // (playing fast: the frame's picture, S23-T27)
+        .or(s
+            .cuts
+            .fast
+            .as_ref()
+            .filter(|_| s.playing)
+            .and_then(|x| x.pic.as_ref()))
         .or(own.as_ref());
     match held {
         Some(h) if tex.as_ref().is_some_and(|(_, k)| *k == h.key) => {}
+        // (the same size: sent up into the one there, as playing fast does a frame)
+        Some(h)
+            if tex
+                .as_ref()
+                .is_some_and(|(c, _)| c.width == h.w && c.height == h.h) =>
+        {
+            if let Some((c, k)) = tex.as_mut() {
+                c.upload_all(&h.rgba);
+                *k = h.key;
+            }
+        }
         Some(h) => {
             let mut c = Canvas::new(gpu, h.w.max(1), h.h.max(1))?;
             c.set_p3(p3);

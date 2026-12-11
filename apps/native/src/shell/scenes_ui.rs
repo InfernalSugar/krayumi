@@ -40,6 +40,7 @@ pub fn menu_items(s: &State, (si, ci, scene): (usize, usize, bool)) -> Vec<Item>
             v.push(item("Go to this scene", ""));
         }
         v.extend([
+            item(crate::shell::engine::shots::OPEN, ""),
             item("Rename scene…", ""),
             item("Duplicate scene", ""),
             item("New scene after this", ""),
@@ -71,6 +72,8 @@ pub fn menu_items(s: &State, (si, ci, scene): (usize, usize, bool)) -> Vec<Item>
         item("New cut after this", ""),
         item(crate::shell::engine::timesheet::OPEN, ""),
         item(crate::shell::engine::board::OPEN, ""),
+        item(crate::shell::engine::shots::OPEN, ""),
+        item(crate::shell::engine::shake::OPEN, ""),
         item(crate::shell::engine::batch::OPEN, ""),
         item(crate::shell::engine::paper::OPEN, ""),
         Item::Sep,
@@ -108,6 +111,18 @@ pub fn menu_picked(s: &mut State, (si, ci, scene): (usize, usize, bool), picked:
     };
     if picked == crate::shell::engine::paper::OPEN {
         // (into the cut right-clicked: it's opened first)
+        if !scene && (si, ci) != (s.cuts.scene, s.cuts.cut) {
+            push(s, ops::GO, "");
+        }
+        s.actions.push(Action::Other(picked.into()));
+        return;
+    }
+    if picked == crate::shell::engine::shots::OPEN {
+        s.actions.push(Action::Other(picked.into()));
+        return;
+    }
+    if picked == crate::shell::engine::shake::OPEN {
+        // (the shake of the cut right-clicked: it's opened first)
         if !scene && (si, ci) != (s.cuts.scene, s.cuts.cut) {
             push(s, ops::GO, "");
         }
@@ -556,11 +571,12 @@ pub fn overlay(f: &mut Frame, card: Rect, inner: Rect, s: &State) {
         return;
     }
     let cut = s.cuts.open_cut();
-    if cut.camera.is_none() && !s.cuts.safe_areas {
+    if cut.camera.is_none() && !s.cuts.safe_areas && cut.shake.is_empty() {
         return;
     }
     let (dw, dh) = (s.view.doc_w, s.view.doc_h);
-    let c = Camera::of(cut.camera, dw, dh);
+    // (shaken on this frame, S23-T25)
+    let c = crate::shell::engine::frames::cuts::camera_at(s, s.cuts.scene, s.cuts.cut, s.frame);
     let v = s.view;
     let to = |x: f64, y: f64| v.to_screen(inner, x as f32, y as f32);
     let clip = [card.x, card.y, card.right(), card.bottom()];

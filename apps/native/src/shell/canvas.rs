@@ -44,6 +44,7 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
     // playing through a camera: only what's inside it shows, fitted to the card
     if let Some((v, cam)) = play_view(s, inner) {
         played(f, r, inner, s, v, cam);
+        play_badges(f, r, s);
         return inner;
     }
     // pixel art's colour cycling: the colours and how far round, for the frames drawn now
@@ -140,6 +141,7 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
             .cycling(cycling),
         );
     }
+    play_badges(f, r, s);
     inner
 }
 
@@ -180,8 +182,13 @@ pub fn play_view(s: &State, inner: Rect) -> Option<(View, Camera)> {
     let cam = match &s.cuts.fx {
         Some(fx) => fx.camera,
         None => {
-            let c = s.cuts.open_cut().camera?;
-            Camera::of(Some(c), s.view.doc_w, s.view.doc_h)
+            // (a cut with no camera plays as it's viewed, unless it shakes or plays fast:
+            // then through the whole canvas, shaken)
+            let cut = s.cuts.open_cut();
+            if cut.camera.is_none() && cut.shake.is_empty() && s.cuts.fast.is_none() {
+                return None;
+            }
+            crate::shell::engine::frames::cuts::camera_at(s, s.cuts.scene, s.cuts.cut, s.frame)
         }
     };
     let margin = 24.0;
@@ -208,18 +215,36 @@ fn played(f: &mut Frame, r: Rect, inner: Rect, s: &State, v: View, cam: Camera) 
     let a = v.to_screen(inner, cam.x as f32, cam.y as f32);
     let b = v.to_screen(inner, (cam.x + cam.w) as f32, (cam.y + cam.h) as f32);
     let rr = [a.0, a.1, b.0 - a.0, b.1 - a.1];
-    // (as it looks: grey, notan, a colour-blindness preview; playback too)
-    f.put(
-        Quad::canvas(
+    // (playing fast: the frame's picture, made small ahead, when it's made and no dissolve
+    // holds the second picture, S23-T27)
+    let fast = s
+        .cuts
+        .fast
+        .as_ref()
+        .and_then(|x| x.pic.as_ref())
+        .filter(|_| s.cuts.fx.as_ref().is_none_or(|fx| fx.held.is_none()));
+    let q = match fast {
+        Some(pic) => Quad::canvas(
+            rr,
+            pic_map(rr, cam, (pic.w, pic.h), (v.doc_w, v.doc_h)),
+            [pic.w as f32, pic.h as f32],
+            desk(),
+            false,
+        )
+        .second(),
+        None => Quad::canvas(
             rr,
             v.inverse_affine(inner, 1.0),
             [v.doc_w as f32, v.doc_h as f32],
             desk(),
             sharp(s, v.zoom),
-        )
-        .look(s.look.shader(), s.look.squint)
-        .vision(s.look.vision.index())
-        .cycling(s.pixel.on && s.pixel.cycle.on),
+        ),
+    };
+    // (as it looks: grey, notan, a colour-blindness preview; playback too)
+    f.put(
+        q.look(s.look.shader(), s.look.squint)
+            .vision(s.look.vision.index())
+            .cycling(s.pixel.on && s.pixel.cycle.on),
     );
     // (the reference video plays along, inside the camera)
     video_frame(
@@ -278,6 +303,67 @@ fn played(f: &mut Frame, r: Rect, inner: Rect, s: &State, v: View, cam: Camera) 
     }
     if let Some(w) = fx.white {
         f.put(Quad::rect(rr[0], rr[1], rr[2], rr[3], [1.0, 1.0, 1.0, w]));
+    }
+}
+
+/// The map from the screen into a picture of the whole canvas (`pw` × `ph`, made from a
+/// `dw` × `dh` canvas) that shows the camera `cam` in the screen rectangle `rr`.
+pub fn pic_map(rr: [f32; 4], cam: Camera, (pw, ph): (u32, u32), (dw, dh): (u32, u32)) -> [f32; 6] {
+    let kx = pw as f64 / dw.max(1) as f64;
+    let ky = ph as f64 / dh.max(1) as f64;
+    let sx = cam.w / rr[2].max(1e-3) as f64;
+    let sy = cam.h / rr[3].max(1e-3) as f64;
+    [
+        (sx * kx) as f32,
+        0.0,
+        0.0,
+        (sy * ky) as f32,
+        ((cam.x - rr[0] as f64 * sx) * kx) as f32,
+        ((cam.y - rr[1] as f64 * sy) * ky) as f32,
+    ]
+}
+
+/// While playing: what's different about it, top left of the card: the pose test (keys
+/// only, keys and breakdowns, S23-T26), and a quality below full with how many of its
+/// pictures are made (S23-T27).
+fn play_badges(f: &mut Frame, r: Rect, s: &State) {
+    use crate::shell::engine::frames::fast::{POSES, QUALITIES};
+    if !s.playing {
+        return;
+    }
+    let mut said: Vec<(String, [f32; 4])> = Vec::new();
+    let t = f.theme();
+    if s.strips.play_poses > 0 {
+        said.push((
+            format!("Pose test · {}", POSES[s.strips.play_poses.min(2)]),
+            t.coral,
+        ));
+    }
+    if let Some(fx) = &s.cuts.fast {
+        let ready = if fx.total > 0 && fx.ready < fx.total {
+            format!(" · {} of {} frames ready", fx.ready, fx.total)
+        } else {
+            String::new()
+        };
+        said.push((
+            format!("{}{ready}", QUALITIES[fx.quality.min(2)]),
+            [0.93, 0.66, 0.20, 1.0],
+        ));
+    }
+    // (bottom left: the brush's pill and the onion skin's are along the top)
+    let mut x = r.x + 20.0;
+    for (text, c) in said {
+        let l = f.lay_out(
+            &text,
+            &krayumi_ui::text::Style::body(12.0, [1.0; 4]).weight(700),
+            None,
+        );
+        let w = l.width + 20.0;
+        let b = Rect::new(x, r.bottom() - 44.0, w, 26.0);
+        f.put(Quad::rect(b.x, b.y, b.w, b.h, c).radius(13.0));
+        f.put_text(&l, b.x + 10.0, b.y + 6.0);
+        f.name_rect(&format!("canvas/badge/{text}"), b);
+        x += w + 8.0;
     }
 }
 

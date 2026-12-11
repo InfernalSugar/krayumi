@@ -113,8 +113,20 @@ pub fn length_words(frames: u32, fps: u32) -> String {
 
 /// Cut `ci`'s first frame through its camera, `w` × `h` (straight RGBA8 over white): the
 /// storyboard stage's layers if any layer is in it, else every layer.
-pub fn picture(e: &mut Engine, s: &State, ci: usize, (w, h): (u32, u32)) -> Vec<u8> {
-    let si = s.cuts.scene;
+pub fn picture(e: &mut Engine, s: &State, ci: usize, size: (u32, u32)) -> Vec<u8> {
+    picture_in(e, s, s.cuts.scene, ci, size, true)
+}
+
+/// Cut `ci` of scene `si`'s first frame (as [`picture`]; every layer unless `board_only`:
+/// the shot board's, S23-T20).
+pub fn picture_in(
+    e: &mut Engine,
+    s: &State,
+    si: usize,
+    ci: usize,
+    (w, h): (u32, u32),
+    board_only: bool,
+) -> Vec<u8> {
     let mut pairs = cuts::pairs_at(s, (si, ci, 0));
     let board: Vec<u32> = s
         .stages
@@ -122,7 +134,7 @@ pub fn picture(e: &mut Engine, s: &State, ci: usize, (w, h): (u32, u32)) -> Vec<
         .filter(|(_, st)| st.as_str() == "board")
         .map(|(l, _)| *l)
         .collect();
-    if !board.is_empty() {
+    if board_only && !board.is_empty() {
         for p in pairs.chunks_mut(2) {
             if !board.contains(&p[0]) {
                 p[1] = 0;

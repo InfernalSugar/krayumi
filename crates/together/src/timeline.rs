@@ -44,6 +44,12 @@ pub struct Cut {
     pub transition: Option<String>,
     /// the transition's length in frames (none: its default)
     pub transition_frames: Option<u32>,
+    /// camera shake keys: (frame, x, y, zoom) (sent only when there are some)
+    pub shake: Vec<[f64; 4]>,
+    /// the shot board's status, note and who's on it (sent only when set)
+    pub status: Option<String>,
+    pub shot_note: String,
+    pub assignee: String,
 }
 
 /// A sound file placed in a scene.
@@ -368,6 +374,29 @@ pub fn to_shared(
                             cut["transitionFrames"] = n.into();
                         }
                     }
+                    if !c.shake.is_empty() {
+                        cut["cameraShake"] = c
+                            .shake
+                            .iter()
+                            .map(|k| {
+                                js::object(vec![
+                                    ("frame", num(k[0])),
+                                    ("x", num(k[1])),
+                                    ("y", num(k[2])),
+                                    ("zoom", num(k[3])),
+                                ])
+                            })
+                            .collect();
+                    }
+                    if let Some(st) = &c.status {
+                        cut["status"] = st.clone().into();
+                    }
+                    if !c.shot_note.is_empty() {
+                        cut["shotNote"] = c.shot_note.clone().into();
+                    }
+                    if !c.assignee.is_empty() {
+                        cut["assignee"] = c.assignee.clone().into();
+                    }
                     let mut tracks = Map::new();
                     for (l, t) in &c.tracks {
                         if let Some(lid) = lid_of(*l) {
@@ -669,6 +698,20 @@ pub fn from_shared(
                 dialogue: notes(c.get("dialogue")),
                 transition,
                 transition_frames,
+                shake: shake_of(c.get("cameraShake")),
+                status: c
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .filter(|t| SHOT_STATUSES.contains(t))
+                    .map(str::to_string),
+                shot_note: c
+                    .get("shotNote")
+                    .and_then(Value::as_str)
+                    .map_or(String::new(), |t| slice16(t, 2000)),
+                assignee: c
+                    .get("assignee")
+                    .and_then(Value::as_str)
+                    .map_or(String::new(), |t| slice16(t, 100)),
             });
         }
         scenes.push(Scene {
@@ -855,4 +898,32 @@ pub fn from_shared(
             .and_then(Value::as_bool)
             .or(local.greyscale),
     }
+}
+
+/// The shot board's statuses, in order (as `ppstudio::SHOT_STATUSES`).
+pub const SHOT_STATUSES: [&str; 6] = ["storyboard", "rough", "clean-up", "colour", "comp", "done"];
+
+/// Camera shake keys as sent: in frame order, at most 5000, each finite (zoom 1–4).
+fn shake_of(v: Option<&Value>) -> Vec<[f64; 4]> {
+    let Some(a) = v.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out: Vec<[f64; 4]> = a
+        .iter()
+        .take(5000)
+        .filter_map(|k| {
+            let f = integer(k.get("frame"))?;
+            let (x, y) = (finite(k.get("x"))?, finite(k.get("y"))?);
+            let z = finite(k.get("zoom")).unwrap_or(1.0);
+            (0.0..100_000.0).contains(&f).then_some([
+                f,
+                x.clamp(-100_000.0, 100_000.0),
+                y.clamp(-100_000.0, 100_000.0),
+                z.clamp(1.0, 4.0),
+            ])
+        })
+        .collect();
+    out.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    out.dedup_by(|a, b| a[0] == b[0]);
+    out
 }

@@ -795,7 +795,38 @@ pub struct Cut {
         skip_serializing_if = "Option::is_none"
     )]
     pub camera_move: Option<String>,
+    /// camera shake keys (S23-T25): where the camera is moved to on each frame, over its
+    /// own frame; none: still
+    #[serde(default, rename = "cameraShake", skip_serializing_if = "Vec::is_empty")]
+    pub camera_shake: Vec<ShakeKey>,
+    /// the shot board (S23-T20): how far along the cut is (one of [`SHOT_STATUSES`]; none:
+    /// storyboard), a note, and who's on it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(default, rename = "shotNote", skip_serializing_if = "String::is_empty")]
+    pub shot_note: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub assignee: String,
 }
+
+/// A camera shake key (S23-T25): on cut frame `frame`, the camera moved by `x`, `y` canvas
+/// pixels and zoomed in by `zoom` (1: as it is), about its centre. Between keys it moves in
+/// a straight line; before the first and after the last it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct ShakeKey {
+    pub frame: u32,
+    pub x: f64,
+    pub y: f64,
+    #[serde(default = "unzoomed")]
+    pub zoom: f64,
+}
+
+fn unzoomed() -> f64 {
+    1.0
+}
+
+/// How far along a cut is, on the shot board (S23-T20), in order.
+pub const SHOT_STATUSES: [&str; 6] = ["storyboard", "rough", "clean-up", "colour", "comp", "done"];
 
 /// The transitions newer than "flash" and "dissolve" (S23-T13), kept in
 /// [`Cut::transition_style`].

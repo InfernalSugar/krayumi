@@ -77,6 +77,16 @@ pub enum Step {
     /// the scene's sounds shown as lanes with their volume lines (S23-T16), not the canvas
     /// (any other step but `act` goes back to the canvas)
     Mix,
+    /// the open cut's frame through its camera, shaken (S23-T25), not the whole canvas
+    /// (any other step but `act`, `frame` and `wait` goes back to the canvas)
+    Camera,
+    /// the shot board (S23-T20) drawn as a picture, not the canvas (any other step but
+    /// `act` goes back to the canvas)
+    Shots,
+    /// the pose test shown (S23-T26): 0 every frame, 1 keys and breakdowns, 2 keys
+    Poses(usize),
+    /// the picture shown at a playback quality (S23-T27): 0 full, 1 half, 2 quarter
+    Quality(usize),
     NewLayer,
     LineLayer,
     Type(String),
@@ -262,6 +272,20 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
                     .ok_or_else(|| at("frame <n> (from 1)".into()))?,
             ),
             "newlayer" => Step::NewLayer,
+            "camera" => Step::Camera,
+            "shots" => Step::Shots,
+            "poses" => Step::Poses(
+                rest.parse::<usize>()
+                    .ok()
+                    .filter(|n| *n <= 2)
+                    .ok_or_else(|| at("poses 0|1|2".into()))?,
+            ),
+            "quality" => Step::Quality(
+                rest.parse::<usize>()
+                    .ok()
+                    .filter(|n| *n <= 2)
+                    .ok_or_else(|| at("quality 0|1|2".into()))?,
+            ),
             "linelayer" => Step::LineLayer,
             "type" => Step::Type(rest.to_string()),
             "look" => {
@@ -407,6 +431,12 @@ pub struct Run {
     sheet: bool,
     /// showing the sounds' lanes (`mix`), not the canvas
     mix: bool,
+    /// showing the frame through the cut's camera (`camera`)
+    camera: bool,
+    /// showing the shot board (`shots`)
+    shots: bool,
+    /// the picture shrunk this many times and grown back (`quality`)
+    shrink: u32,
 }
 
 /// Frame `i` of the open scene as an export makes it: each picture over white, the
@@ -466,6 +496,22 @@ fn sheet_picture(s: &State, w: u32, h: u32) -> Vec<u8> {
 }
 
 /// The storyboard's first page (landscape, three a page) fitted across `w` × `h`, its top.
+/// The open cut's frame as an export makes it: through its camera on this frame (shaken),
+/// `w` × `h`.
+fn camera_picture(e: &mut Engine, s: &State, w: u32, h: u32) -> Vec<u8> {
+    use crate::shell::engine::export::worker;
+    use crate::shell::engine::frames::{self, cuts};
+    let (si, ci) = (s.cuts.scene, s.cuts.cut);
+    let pairs = cuts::pairs_at(s, (si, ci, s.frame));
+    let ds: Vec<u32> = pairs.chunks(2).map(|c| c[1]).collect();
+    frames::load_drawings(e, &ds);
+    let cam = cuts::camera_at(s, si, ci, s.frame);
+    let c = [cam.x, cam.y, cam.w, cam.h];
+    let k = worker::frame_shrink(c, (w, h));
+    let src = e.painter.render_frame(&pairs, k, &[]);
+    worker::framed_frame(&src, e.painter.frame_size(k), k, c, (w, h), false)
+}
+
 fn board_picture(e: &mut Engine, s: &State, w: u32, h: u32) -> Vec<u8> {
     use crate::shell::engine::board;
     let ps = board::panels(s);
@@ -594,6 +640,9 @@ impl Run {
             scene: None,
             sheet: false,
             mix: false,
+            camera: false,
+            shots: false,
+            shrink: 1,
             board: false,
             paper: None,
             picture: Arc::new(Vec::new()),
@@ -738,6 +787,18 @@ impl Run {
         ) {
             self.mix = false;
         }
+        if !matches!(
+            step,
+            Step::Camera | Step::Wait(_) | Step::Say(_) | Step::Act(_) | Step::Frame(_)
+        ) {
+            self.camera = false;
+        }
+        if !matches!(
+            step,
+            Step::Shots | Step::Wait(_) | Step::Say(_) | Step::Act(_)
+        ) {
+            self.shots = false;
+        }
         match step {
             Step::Gradient(shape, ramp) => {
                 self.s.tooling.gradient_shape = *shape;
@@ -792,6 +853,24 @@ impl Run {
             }
             Step::Mix => {
                 self.mix = true;
+                self.changed = true;
+            }
+            Step::Camera => {
+                self.camera = true;
+                self.changed = true;
+            }
+            Step::Shots => {
+                self.shots = true;
+                self.changed = true;
+            }
+            Step::Poses(n) => {
+                self.s.strips.play_poses = *n;
+                self.s.strips.pose_demo = *n > 0;
+                self.e.tick(&mut self.s, Instant::now());
+                self.changed = true;
+            }
+            Step::Quality(n) => {
+                self.shrink = crate::shell::engine::frames::fast::SHRINK[*n];
                 self.changed = true;
             }
             Step::NewLayer => self.act(Action::NewLayer),
@@ -883,6 +962,11 @@ impl Run {
             scene_picture(&mut self.e, &self.s, i).unwrap_or_default()
         } else if self.sheet {
             sheet_picture(&self.s, w, h)
+        } else if self.camera {
+            camera_picture(&mut self.e, &self.s, w, h)
+        } else if self.shots {
+            let svg = crate::shell::engine::shots::board_svg(&self.s, w, h);
+            drills::render::rasterize(&svg, w, h).unwrap_or_default()
         } else if self.mix {
             let svg = crate::shell::engine::sound::mixer::mix_svg(&self.s, w, h);
             drills::render::rasterize(&svg, w, h).unwrap_or_default()
@@ -913,6 +997,32 @@ impl Run {
                     o[c] = ((p[c] as u32 * a + 255 * (255 - a)) / 255) as u8;
                 }
             }
+        }
+        // (at a playback quality: shrunk and grown back, as playing fast shows it)
+        if self.shrink > 1 {
+            let k = self.shrink;
+            let mut small = out.clone();
+            for y in 0..h {
+                for x in 0..w {
+                    let (bx, by) = (x / k * k, y / k * k);
+                    let mut acc = [0u32; 3];
+                    let mut n = 0;
+                    for yy in by..(by + k).min(h) {
+                        for xx in bx..(bx + k).min(w) {
+                            let o = ((yy * w + xx) * 4) as usize;
+                            for c in 0..3 {
+                                acc[c] += out[o + c] as u32;
+                            }
+                            n += 1;
+                        }
+                    }
+                    let o = ((y * w + x) * 4) as usize;
+                    for c in 0..3 {
+                        small[o + c] = (acc[c] / n.max(1)) as u8;
+                    }
+                }
+            }
+            out = small;
         }
         // (how it shows, as the canvas's shader does: a colour-blindness preview, then grey)
         self.s.look.vision.simulate_rgba8(&mut out);

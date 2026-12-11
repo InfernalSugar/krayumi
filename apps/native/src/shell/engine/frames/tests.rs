@@ -1506,3 +1506,186 @@ fn a_reference_layer_keeps_the_brush_inside_its_lines() {
     let px = e.painter.layer_rgba(colour);
     assert!(px[((100 * W + 200) * 4 + 3) as usize] > 50);
 }
+
+/// S23-T27: at half quality, Play makes each frame's picture ahead (half the size, the
+/// frames of one drawing sharing one), shows them in place of compositing, and keeps those
+/// of frames nothing changed on for the next play.
+#[test]
+fn playing_fast_shows_pictures_made_ahead_and_keeps_those_of_untouched_frames() {
+    let (mut e, mut s) = plain();
+    go(&mut e, &mut s, 0);
+    stroke(&mut e, &mut s, 30.0);
+    settle(&mut e, &mut s);
+    s.strips.play_quality = 1;
+    let made = |e: &mut Engine| {
+        let t = Instant::now();
+        loop {
+            e.frames.fast.take();
+            if e.frames.fast.ready() == e.frames.fast.total || t.elapsed().as_secs() > 20 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let t0 = Instant::now();
+    apply(&mut e, &mut s, &Action::Play);
+    tick(&mut e, &mut s, t0);
+    let total = e.frames.fast.total;
+    assert!(
+        total > 1 && total < s.frames as usize,
+        "{total} pictures for {} frames",
+        s.frames
+    );
+    made(&mut e);
+    assert_eq!(e.frames.fast.ready(), total);
+    tick(&mut e, &mut s, t0 + Duration::from_millis(5));
+    let f = s.cuts.fast.clone().expect("playing fast");
+    let pic = f.pic.expect("the frame's picture");
+    assert_eq!((pic.w, pic.h), (W / 2, H / 2));
+    assert_eq!(f.quality, 1);
+    // frame 1's picture has the stroke (rows 20–40 of the canvas: 10–20 of the picture)
+    if s.frame == 0 {
+        let ink_rows = pic.rgba[(10 * pic.w * 4) as usize..(20 * pic.w * 4) as usize]
+            .chunks(4)
+            .filter(|p| p[3] > 0 && p[0] < 200)
+            .count();
+        assert!(ink_rows > 20, "{ink_rows}");
+    }
+    apply(&mut e, &mut s, &Action::Stop);
+    tick(&mut e, &mut s, t0 + Duration::from_millis(300));
+    assert!(s.cuts.fast.is_none());
+    // painted on frame 1 again: only its picture is made again
+    go(&mut e, &mut s, 0);
+    stroke(&mut e, &mut s, 80.0);
+    settle(&mut e, &mut s);
+    apply(&mut e, &mut s, &Action::Play);
+    tick(&mut e, &mut s, Instant::now());
+    assert_eq!(e.frames.fast.total, total);
+    assert_eq!(e.frames.fast.ready(), total - 1, "the rest kept");
+    made(&mut e);
+    assert_eq!(e.frames.fast.ready(), total);
+    apply(&mut e, &mut s, &Action::Stop);
+}
+
+/// S23-T26: playing a keys-only pose test, the painter shows each layer's last key.
+#[test]
+fn a_pose_test_plays_the_keys_at_their_timing() {
+    let (mut e, mut s) = plain();
+    let t = s.sheet.tracks.iter().position(|t| t.kind == 'C').unwrap();
+    let layer = s.sheet.tracks[t].layer;
+    // the first cel a key, the next two not, the fourth a breakdown
+    let cels = &mut s.sheet.tracks[t].cels;
+    cels[0].mark = Mark::Key;
+    cels[1].mark = Mark::None;
+    cels[2].mark = Mark::None;
+    cels[3].mark = Mark::Breakdown;
+    let hold0 = cels[0].hold;
+    let key = cels[0].drawing;
+    let bd = cels[3].drawing;
+    let start3: u32 = cels[..3].iter().map(|c| c.hold).sum();
+    s.strips.play_poses = 2;
+    s.frame = hold0;
+    s.playing = true;
+    assert!(show(&mut e, &s) || e.painter.layer_drawing(layer) == key);
+    assert_eq!(
+        e.painter.layer_drawing(layer),
+        key,
+        "keys only: the key held"
+    );
+    s.strips.play_poses = 1;
+    s.frame = start3;
+    show(&mut e, &s);
+    assert_eq!(
+        e.painter.layer_drawing(layer),
+        bd,
+        "keys and breakdowns: the breakdown"
+    );
+    // not playing: every frame as it is
+    s.playing = false;
+    s.frame = hold0;
+    show(&mut e, &s);
+    assert_eq!(
+        e.painter.layer_drawing(layer),
+        s.sheet.tracks[t].drawing_at(hold0)
+    );
+}
+
+/// S23-T27's measure (run by hand: `cargo test --release -- --ignored four_k`): a 4K
+/// canvas with 20 layers, each a drawing on every other frame, played at half quality. Once
+/// its pictures are made, a frame on show takes well under a 24 fps frame (41.7 ms).
+#[test]
+#[ignore]
+fn four_k_with_twenty_layers_plays_at_24_fps_at_half_quality() {
+    let (w, h) = (3840u32, 2160u32);
+    let mut s = State::demo();
+    s.sheet.demo = false;
+    s.onion = false;
+    let mut e = Engine::new(w, h);
+    tick(&mut e, &mut s, Instant::now());
+    // 20 cel layers, 48 frames, a drawing every 2 frames, each a band of paint
+    while s.layers.len() < 20 {
+        apply(&mut e, &mut s, &Action::NewLayer);
+        tick(&mut e, &mut s, Instant::now());
+    }
+    let frames = 48u32;
+    for li in 0..s.sheet.tracks.len() {
+        let mut cels = Vec::new();
+        for k in 0..frames / 2 {
+            let d = e.painter.new_drawing();
+            let mut px = vec![0u8; (w * h * 4) as usize];
+            let y0 = ((li as u32 * 97 + k * 31) % (h - 200)) as usize;
+            for y in y0..y0 + 120 {
+                for x in 0..w as usize {
+                    let o = (y * w as usize + x) * 4;
+                    px[o..o + 4].copy_from_slice(&[(li * 12) as u8, 40, 200, 255]);
+                }
+            }
+            assert!(e.painter.put_drawing(d, &px));
+            cels.push(Cel::new(d, 2, Mark::None));
+        }
+        s.sheet.tracks[li].kind = 'C';
+        s.sheet.tracks[li].cels = cels;
+    }
+    derive(&mut s);
+    settle(&mut e, &mut s);
+    s.strips.play_quality = 1;
+    let t0 = Instant::now();
+    apply(&mut e, &mut s, &Action::Play);
+    tick(&mut e, &mut s, t0);
+    let total = e.frames.fast.total;
+    loop {
+        e.frames.fast.take();
+        if e.frames.fast.ready() == total || t0.elapsed().as_secs() > 600 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let made = t0.elapsed();
+    assert_eq!(e.frames.fast.ready(), total);
+    // a second of play: each tick's cost
+    let start = Instant::now();
+    let mut worst = Duration::ZERO;
+    let mut shown = 0;
+    let mut last = s.frame;
+    for ms in (0..1000).step_by(5) {
+        let a = Instant::now();
+        tick(&mut e, &mut s, start + Duration::from_millis(ms));
+        worst = worst.max(a.elapsed());
+        if s.frame != last {
+            shown += 1;
+            last = s.frame;
+            assert!(
+                s.cuts.fast.as_ref().is_some_and(|f| f.pic.is_some()),
+                "frame {} pictured",
+                s.frame
+            );
+        }
+    }
+    eprintln!(
+        "4K × 20 layers, {frames} frames: {total} pictures made in {:.1} s; playing, the worst tick {:.2} ms; {shown} frames a second",
+        made.as_secs_f64(),
+        worst.as_secs_f64() * 1000.0
+    );
+    assert!(shown >= 23, "{shown} frames in a second");
+    assert!(worst < Duration::from_millis(20), "{worst:?}");
+}

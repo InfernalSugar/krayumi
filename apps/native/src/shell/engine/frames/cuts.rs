@@ -212,6 +212,79 @@ pub struct CutData {
     pub camera_move: Option<String>,
     pub action: BTreeMap<u32, String>,
     pub dialogue: BTreeMap<u32, String>,
+    /// camera shake keys (S23-T25), in frame order ([`camera_at`])
+    pub shake: Vec<ShakeKey>,
+    /// the shot board (S23-T20): its status (one of `ppstudio::SHOT_STATUSES`; None:
+    /// storyboard), a note and who's on it
+    pub status: Option<String>,
+    pub shot_note: String,
+    pub assignee: String,
+}
+
+/// A camera shake key: the camera moved by (`x`, `y`) canvas pixels and zoomed in by `zoom`
+/// about its centre, on cut frame `frame` (`ppstudio::ShakeKey`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShakeKey {
+    pub frame: u32,
+    pub x: f64,
+    pub y: f64,
+    pub zoom: f64,
+}
+
+/// Shake keys as read from a file: finite, zoom 1–4, in frame order, one a frame.
+pub fn shake_keys(keys: impl Iterator<Item = (u32, f64, f64, f64)>) -> Vec<ShakeKey> {
+    let mut v: Vec<ShakeKey> = keys
+        .filter(|(_, x, y, _)| x.is_finite() && y.is_finite())
+        .take(5000)
+        .map(|(frame, x, y, z)| ShakeKey {
+            frame,
+            x: x.clamp(-100_000.0, 100_000.0),
+            y: y.clamp(-100_000.0, 100_000.0),
+            zoom: if z.is_finite() {
+                z.clamp(1.0, 4.0)
+            } else {
+                1.0
+            },
+        })
+        .collect();
+    v.sort_by_key(|k| k.frame);
+    v.dedup_by_key(|k| k.frame);
+    v
+}
+
+/// The shake on frame `f` of `keys` (in frame order): (x, y, zoom), in a straight line
+/// between keys, held before the first and after the last; none: (0, 0, 1).
+pub fn shake_at(keys: &[ShakeKey], f: u32) -> (f64, f64, f64) {
+    let (Some(a), Some(b)) = (keys.first(), keys.last()) else {
+        return (0.0, 0.0, 1.0);
+    };
+    if f <= a.frame {
+        return (a.x, a.y, a.zoom);
+    }
+    if f >= b.frame {
+        return (b.x, b.y, b.zoom);
+    }
+    let i = keys.partition_point(|k| k.frame <= f);
+    let (p, q) = (keys[i - 1], keys[i]);
+    let t = (f - p.frame) as f64 / (q.frame - p.frame).max(1) as f64;
+    (
+        p.x + (q.x - p.x) * t,
+        p.y + (q.y - p.y) * t,
+        p.zoom + (q.zoom - p.zoom) * t,
+    )
+}
+
+/// A camera shaken: zoomed in by `zoom` about its centre, then moved by (`x`, `y`) (not
+/// kept on the canvas: a shake that's too strong shows past the edge, as it would on set).
+pub fn shaken(c: Camera, (x, y, zoom): (f64, f64, f64)) -> Camera {
+    let z = zoom.clamp(1.0, 4.0);
+    let (w, h) = (c.w / z, c.h / z);
+    Camera {
+        x: c.x + (c.w - w) / 2.0 + x,
+        y: c.y + (c.h - h) / 2.0 + y,
+        w,
+        h,
+    }
 }
 
 /// One scene: its cuts one after another, its sound clips and markers on scene frames.
@@ -240,6 +313,8 @@ pub struct Cuts {
     pub safe_areas: bool,
     /// the whole scene playing: what the canvas shows over the frame
     pub fx: Option<PlayFx>,
+    /// playing fast (S23-T27): the frame's picture, and the badge's counts
+    pub fast: Option<super::fast::FastShow>,
 }
 
 impl Default for Cuts {
@@ -268,6 +343,7 @@ impl Cuts {
             show_camera: true,
             safe_areas: false,
             fx: None,
+            fast: None,
         }
     }
 
@@ -405,6 +481,15 @@ pub fn camera_of(s: &State, si: usize, ci: usize) -> Camera {
         .and_then(|sc| sc.cuts.get(ci))
         .and_then(|c| c.camera);
     Camera::of(c, s.view.doc_w, s.view.doc_h)
+}
+
+/// A cut's camera on frame `f` of the cut: its camera, shaken by its shake keys (S23-T25).
+pub fn camera_at(s: &State, si: usize, ci: usize, f: u32) -> Camera {
+    let c = camera_of(s, si, ci);
+    match s.cuts.scenes.get(si).and_then(|sc| sc.cuts.get(ci)) {
+        Some(cut) if !cut.shake.is_empty() => shaken(c, shake_at(&cut.shake, f)),
+        _ => c,
+    }
 }
 
 // ---- the whole scene, cut after cut, with the transitions (`exporting.ts`) ----

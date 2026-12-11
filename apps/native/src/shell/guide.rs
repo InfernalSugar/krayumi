@@ -209,6 +209,8 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("retime/", "anim.retime"),
         ("clips/", "anim.clips"),
         ("walk/", "anim.walk-cycle"),
+        ("shake/", "anim.camera-shake"),
+        ("shots/", "anim.shot-board"),
         ("video-ref/", "anim.video-ref"),
         ("strips/range-end", "anim.retime"),
         ("cut/transition", "scenes.transitions"),
