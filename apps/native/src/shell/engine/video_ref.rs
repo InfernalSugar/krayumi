@@ -6,9 +6,11 @@
 //!   shows the video's frame `f − offset`, so playback, scrubbing and stepping all show the
 //!   frame the playhead is on, and the sound (placed by scene frame too) stays with it for as
 //!   long as the video lasts.
-//! - **How it looks:** as on a light table: only the video's darks show, in a tint (grey,
-//!   blue, red or green), its lights see-through, at an opacity, so the paper takes them and
-//!   the lines stay dark. Or in its own colours at an opacity.
+//! - **How it looks:** as on a light table, multiplied into the canvas: its darks in a tint
+//!   (grey, blue, red or green) or its own colours, its lights white, at an opacity. White
+//!   paper takes it; paint keeps its own darkness (a black line stays black). The window
+//!   draws it with the canvas's own map (`quads.wgsl` kind 7), so it turns, flips and zooms
+//!   with the view; exports and the live preview multiply the same way ([`composite`]).
 //! - **Exports leave it out** unless "Include in exports" is on (then a video or picture
 //!   export of the open cut, at the project's rate, has it under the drawing the same way).
 //! - **Saved with the project as a link** (the file's path; `extra.videoReference`): the
@@ -51,7 +53,7 @@ pub enum Tint {
     Blue,
     Red,
     Green,
-    /// its own colours, over the drawing
+    /// its own colours
     Colour,
 }
 
@@ -175,8 +177,6 @@ pub struct VideoPic {
     pub w: u32,
     pub h: u32,
     pub rgba: Arc<Vec<u8>>,
-    /// drawn over the drawing (its own colours) rather than under its lines
-    pub over: bool,
 }
 
 /// How the reading goes, for the card ([`State::video_status`]).
@@ -468,30 +468,22 @@ pub fn scene_frame(s: &State) -> i64 {
     s.sound.cut_start + s.frame as i64
 }
 
-/// A frame's pixels as it shows (straight RGBA): on a light table, its darks in the tint
-/// with its lights see-through; in colour, itself at the opacity.
-pub fn look(rgb: &[u8], v: &VideoRef) -> Vec<u8> {
+/// What a video pixel multiplies the canvas by, as on a light table (as the window's
+/// shader: `quads.wgsl` kind 7): its darks in the tint and its lights white (or its own
+/// colours), at the opacity. White paper takes it; paint as dark as it is stays so.
+pub fn look(rgb: [u8; 3], v: &VideoRef) -> [f32; 3] {
     let op = v.opacity.clamp(0.0, 1.0);
-    let mut out = Vec::with_capacity(rgb.len() / 3 * 4);
-    match v.tint {
-        Tint::Colour => {
-            let a = (op * 255.0).round() as u8;
-            for p in rgb.as_chunks::<3>().0 {
-                out.extend_from_slice(&[p[0], p[1], p[2], a]);
-            }
-        }
+    let c = rgb.map(|x| x as f32 / 255.0);
+    let by = match v.tint {
+        Tint::Colour => c,
         t => {
-            let [r, g, b] = t.rgb();
-            for p in rgb.as_chunks::<3>().0 {
-                // (Rec. 709 luma)
-                let lum =
-                    (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) / 255.0;
-                let a = (op * (1.0 - lum) * 255.0).round() as u8;
-                out.extend_from_slice(&[r, g, b, a]);
-            }
+            // (Rec. 709 luma: its darks in the tint, its lights white)
+            let lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+            t.rgb()
+                .map(|x| x as f32 / 255.0 + (1.0 - x as f32 / 255.0) * lum)
         }
-    }
-    out
+    };
+    by.map(|b| 1.0 + (b - 1.0) * op)
 }
 
 /// A frame (JPEG) decoded to RGB.
@@ -507,14 +499,12 @@ pub fn fitted(vw: u32, vh: u32, dw: u32, dh: u32) -> [f32; 4] {
     [(dw as f32 - w) / 2.0, (dh as f32 - h) / 2.0, w, h]
 }
 
-/// Puts a frame on a rendered picture (straight RGBA over paper, `w` × `h`, the canvas at
-/// that size) as the window shows it: on a light table only its darks, in the tint (the
-/// paper takes them; the lines stay dark), or in colour at its opacity.
+/// Puts a frame into a rendered picture (straight RGBA over paper, `w` × `h`, the canvas at
+/// that size) as the window shows it: multiplied in, as on a light table.
 pub fn composite(px: &mut [u8], (w, h): (u32, u32), jpeg: &[u8], v: &VideoRef) {
     let Some((vw, vh, rgb)) = decode(jpeg) else {
         return;
     };
-    let shown = look(&rgb, v);
     let [x0, y0, fw, fh] = fitted(vw, vh, w, h);
     let (xa, ya) = (x0.max(0.0) as u32, y0.max(0.0) as u32);
     let (xb, yb) = (
@@ -525,18 +515,11 @@ pub fn composite(px: &mut [u8], (w, h): (u32, u32), jpeg: &[u8], v: &VideoRef) {
         let sy = (((y as f32 + 0.5 - y0) / fh * vh as f32) as u32).min(vh - 1);
         for x in xa..xb {
             let sx = (((x as f32 + 0.5 - x0) / fw * vw as f32) as u32).min(vw - 1);
-            let s = ((sy * vw + sx) * 4) as usize;
-            let a = shown[s + 3] as u32;
-            if a == 0 {
-                continue;
-            }
+            let s = ((sy * vw + sx) * 3) as usize;
+            let k = look([rgb[s], rgb[s + 1], rgb[s + 2]], v);
             let o = ((y * w + x) * 4) as usize;
             for c in 0..3 {
-                let src = shown[s + c] as u32;
-                let dst = px[o + c] as u32;
-                // (as the window draws it: the frame over the picture at its alpha; on a
-                // light table its lights are see-through, so the paper takes its darks)
-                px[o + c] = ((src * a + dst * (255 - a)) / 255) as u8;
+                px[o + c] = (px[o + c] as f32 * k[c]).round().clamp(0.0, 255.0) as u8;
             }
         }
     }
@@ -703,7 +686,8 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         e.video.made = None;
         return s.video_pic.take().is_some() || changed;
     };
-    let look_key = format!("{}/{}", v.opacity, v.tint.id());
+    // (the frame's own pixels: how it looks is the window's shader's, at draw time)
+    let look_key = String::new();
     if e.video.made.as_ref() == Some(&(i, look_key.clone())) {
         return changed;
     }
@@ -717,8 +701,13 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         frame: i,
         w,
         h,
-        rgba: Arc::new(look(&rgb, &v)),
-        over: v.tint == Tint::Colour,
+        rgba: Arc::new(
+            rgb.as_chunks::<3>()
+                .0
+                .iter()
+                .flat_map(|p| [p[0], p[1], p[2], 255])
+                .collect(),
+        ),
     });
     e.video.made = Some((i, look_key));
     true
@@ -795,13 +784,24 @@ mod tests {
         let mut v = VideoRef::new("x");
         v.opacity = 1.0;
         v.tint = Tint::Grey;
-        // black video: fully the tint; white video: nothing
-        let l = look(&[0, 0, 0, 255, 255, 255], &v);
-        assert_eq!(&l[..4], &[40, 40, 46, 255]);
-        assert_eq!(l[7], 0);
+        // black video: the paper becomes the tint; white video: nothing changes
+        let k = look([0, 0, 0], &v);
+        assert!((k[0] - 40.0 / 255.0).abs() < 1e-4 && (k[2] - 46.0 / 255.0).abs() < 1e-4);
+        assert_eq!(look([255, 255, 255], &v), [1.0; 3]);
+        // a black line stays black over any of it
+        let mut px = vec![0u8, 0, 0, 255, 255, 255, 255, 255];
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 100)
+            .encode_image(&image::RgbImage::from_pixel(2, 1, image::Rgb([0, 0, 0])))
+            .unwrap();
+        composite(&mut px, (2, 1), &jpeg, &v);
+        assert_eq!(&px[..3], &[0, 0, 0], "the line");
+        assert!(px[4] < 60, "the paper took the tint: {}", px[4]);
+        // its own colours at half: halfway to them
         v.tint = Tint::Colour;
         v.opacity = 0.5;
-        assert_eq!(look(&[10, 20, 30], &v), vec![10, 20, 30, 128]);
+        let k = look([0, 255, 255], &v);
+        assert!((k[0] - 0.5).abs() < 1e-4 && (k[1] - 1.0).abs() < 1e-4);
     }
 
     #[test]

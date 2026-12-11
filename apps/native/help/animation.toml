@@ -1444,7 +1444,7 @@ where = [
 demo = "video-ref"
 about = [
   "Rotoscoping, and timing to live reference (acting, dance, sport), needs the video under the drawing. A reference video does that without turning the video into drawings: it's read once, at the project's frame rate, and each frame of the timeline shows the matching frame of the video. Playing, scrubbing and stepping a frame at a time all show the right video frame, and the sound stays with it.",
-  "It looks like a light table. Only the video's darks show, in a tint (blue, red, green or grey), and its lights are see-through, so your lines stay dark over it. Opacity sets how strong it is. Colour shows the video in its own colours instead, at the opacity.",
+  "It looks like a light table. The video is mixed into the paper: its darks in a tint (blue, red, green or grey) and its lights white, so your lines stay as dark as you drew them over it. Opacity sets how strong it is. Colour shows the video in its own colours the same way. It turns, flips and zooms with the canvas.",
   "Starts on frame sets which scene frame the video's first frame is on. Type it, nudge it with − and +, or click At playhead to start it where the playhead is. Use its sound puts the video's own sound on the timeline, starting on that same frame, so the video, its sound and your drawing play together.",
   "Exports leave the video out. Turn on Include in exports to have it in a video or picture export of the open cut, at the project's frame rate, looking as it does on the canvas (for example to send a test to someone).",
   "The project keeps a link to the video file, not a copy, so the project stays small. If the video is moved or deleted, the card says it can't find it: pick it again with Another video….",
@@ -1462,7 +1462,6 @@ uses = [
   "Checking a walk or a run against real footage.",
 ]
 notes = [
-  "It shows on a straight view: while the canvas is turned or flipped it's hidden.",
   "It's read at a smaller size (720 pixels on its longest side) to keep long videos in memory; for tracing every detail, Video frames… imports frames as drawings.",
   "Up to ten minutes at 24 fps are read.",
   "Exports of every scene, through a camera, or at another frame rate leave it out even when Include in exports is on.",
@@ -1533,7 +1532,7 @@ uses = [
 ]
 notes = [
   "Draw on the clip's own layer: a place's layer is laid out again from the clip, so paint added there by hand is replaced the next time the clip changes. Unlink a place first to change it on its own.",
-  "A clip and its places are in the cut they were made in.",
+  "A clip can be placed in any cut of any scene; each place is set up in the cut it's in. Places in other cuts catch up with the clip when you go to their cut.",
   "Each place holds copies of the clip's drawings (drawings show on one layer at a time); they're made again whenever the clip changes.",
 ]
 tips = [
@@ -1583,7 +1582,7 @@ about = [
   "Pick the cycle's frames on the character's layer (click the first cel, Shift+click the last) and choose Walk cycle… from their right-click menu. The helper looks at each frame's paint along the ground line (the lowest paint in the cycle) and matches it to the next frame's. The foot that stays on the ground is what matches as it slides, which gives the stride: how far the planted foot travels in one cycle.",
   "You can set the stride yourself too. The foot picture shows one frame's paint on the ground in grey and the next frame's in coral, moved back by the stride. Drag the coral foot onto the grey one, or use − and + (a pixel a frame at a time). Measure works it out again.",
   "The foot check runs through the cycle: on every pair of frames where a foot stays down, does it move by the stride's speed? It lists the frames where it slips, so you know which drawings to fix.",
-  "Pick the layer that slides (the background, or the ground) and how long to loop the walk. Apply repeats the cycle over that many frames and gives the background two motion keys that slide it at the foot's speed the whole time. It's one undo step.",
+  "Pick the layer that slides (the background, or the ground) and how long to loop the walk. Apply repeats the cycle over that many frames and gives the background motion keys that slide it at the foot's speed the whole time. Repeat it keeps a tiling background going for ever. It's one undo step.",
 ]
 how = [
   "Draw the walk on the spot on its own cel layer, and the background on another layer.",
@@ -1598,9 +1597,9 @@ uses = [
   "Panning the ground under a character running on the spot.",
 ]
 notes = [
-  "For a long background, make the canvas wider than the camera (Canvas size) and paint the background across it: the slide keeps going for as long as it lasts.",
+  "For a background that never runs out, paint it to tile across the canvas width (right-click the canvas › More › Wrap around shows the seam joined) and turn on Repeat it: a copy goes beside it and both jump back a canvas width whenever they have slid one, so a walk of any length works on any canvas. Or paint a long background on a canvas wider than the camera.",
   "The stride is measured from the paint along the ground line, so the feet should be the lowest thing drawn.",
-  "A bone-rigged walk works once its frames are made (Bones › Make the frames): the helper reads the drawings.",
+  "A walk posed with bones is read straight from its bones (the lowest bone ends are its feet), no frames made first. Apply repeats its pose keys and root moves cycle after cycle and makes the frames for the whole walk.",
   "The background's motion keys can be changed afterwards like any others.",
 ]
 tips = [

@@ -54,6 +54,34 @@ impl Quad {
         }
     }
 
+    /// The canvas as [`Quad::canvas`] (over `rect` through `map`) with a reference video
+    /// multiplied into it, as on a light table: the video (a picture in the atlas at
+    /// `atlas_uv`) fitted inside the canvas, centred, at `opacity`; `tint` its darks' colour
+    /// (None: the video's own colours). Only the video's part of the canvas is drawn, over
+    /// the canvas quad. It turns and flips with the view, as the canvas does.
+    pub fn canvas_video(
+        rect: [f32; 4],
+        map: [f32; 6],
+        size: [f32; 2],
+        sharp: bool,
+        atlas_uv: [f32; 4],
+        opacity: f32,
+        tint: Option<[u8; 3]>,
+    ) -> Quad {
+        let z = match tint {
+            Some([r, g, b]) => ((r as u32) << 16 | (g as u32) << 8 | b as u32) as f32,
+            None => -1.0,
+        };
+        Quad {
+            rect,
+            fill: atlas_uv,
+            border_color: [map[4], map[5], size[0], size[1]],
+            uv: [map[0], map[1], map[2], map[3]],
+            params: [opacity, if sharp { 1.0 } else { 0.0 }, z, 7.0],
+            clip: NO_CLIP,
+        }
+    }
+
     /// A piece of the second picture (the pixels being moved) shown through a projective
     /// map: over `rect` (frame pixels, the piece's bounds on screen), frame pixel → its
     /// pixel as `h` (row-major 3×3: `(h0·x + h1·y + h2, h3·x + h4·y + h5) / (h6·x + h7·y +
@@ -206,12 +234,15 @@ impl Quad {
             self.clip[2] *= s;
             return self;
         }
-        if self.params[3] == 4.0 {
-            // a canvas: its map now takes the scaled pixels; its corners scale
+        if self.params[3] == 4.0 || self.params[3] == 7.0 {
+            // a canvas: its map now takes the scaled pixels; its corners scale (a video's
+            // params.x is its opacity)
             for v in &mut self.uv {
                 *v /= s;
             }
-            self.params[0] *= s;
+            if self.params[3] == 4.0 {
+                self.params[0] *= s;
+            }
             if self.clip != NO_CLIP {
                 for v in &mut self.clip {
                     *v *= s;
@@ -248,7 +279,7 @@ impl Quad {
             self.clip[2] -= self.clip[0] * dx + self.clip[1] * dy;
             return self;
         }
-        if self.params[3] == 4.0 {
+        if self.params[3] == 4.0 || self.params[3] == 7.0 {
             // a canvas: the same canvas pixel shows (dx, dy) further on
             let [a, b, c, d] = self.uv;
             self.border_color[0] -= a * dx + b * dy;

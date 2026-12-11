@@ -1314,8 +1314,21 @@ impl Frame<'_> {
         opacity: f32,
         clip: Option<[f32; 4]>,
     ) {
+        if let Some(uv) = self.picture_uv(key, w, h, rgba) {
+            let q = Quad::image(r.x, r.y, r.w, r.h, uv, opacity);
+            self.put(match clip {
+                Some(c) => q.clip(c),
+                None => q,
+            });
+        }
+    }
+
+    /// A picture (straight RGBA8, `w` × `h`) put in the atlas under `key` (again only when
+    /// its pixels change, in the same place while its size doesn't), not drawn: where it is
+    /// there (u0, v0, u1, v1), for a quad of its own (None: it didn't fit).
+    pub fn picture_uv(&mut self, key: &str, w: u32, h: u32, rgba: &[u8]) -> Option<[f32; 4]> {
         if w == 0 || h == 0 || rgba.len() != (w * h * 4) as usize {
-            return;
+            return None;
         }
         // FNV-1a over the pixels: cheap enough for thumbnails every pass
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -1339,7 +1352,7 @@ impl Frame<'_> {
                 })
                 .collect()
         };
-        let uv = match self.ui.pictures.get(key) {
+        match self.ui.pictures.get(key) {
             Some(&(h0, _, _, uv)) if h0 == hash => uv,
             Some(&(_, w0, h1, Some(uv))) if (w0, h1) == (w, h) => {
                 // the same place, new pixels
@@ -1356,13 +1369,6 @@ impl Frame<'_> {
                 self.ui.pictures.insert(key.to_string(), (hash, w, h, uv));
                 uv
             }
-        };
-        if let Some(uv) = uv {
-            let q = Quad::image(r.x, r.y, r.w, r.h, uv, opacity);
-            self.put(match clip {
-                Some(c) => q.clip(c),
-                None => q,
-            });
         }
     }
 
