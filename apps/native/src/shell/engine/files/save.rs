@@ -1324,6 +1324,17 @@ pub fn project(
     if let Some(r) = &s.paint3d.source {
         p.models.insert(r.file.clone(), r.bytes.to_vec());
     }
+    // the 3D scene's file models (S19-T07: `.prop`, OBJ text)
+    for (file, bytes) in &s.scene3d.files {
+        if m.models.len() >= ppstudio::MODELS_MAX {
+            break;
+        }
+        m.models.push(ppstudio::ModelFile {
+            name: "3D scene prop".into(),
+            file: file.clone(),
+        });
+        p.models.insert(file.clone(), bytes.to_vec());
+    }
     // the 3D figures the pose guides use (so the project opens with them anywhere)
     let mut figures: Vec<&str> = s
         .mannequin
@@ -1417,6 +1428,14 @@ pub fn project(
         );
     }
     // the 3D view
+    match crate::shell::engine::scene3d::to_json(&s.scene3d) {
+        Some(v) => {
+            extra.insert("scene3d".into(), v);
+        }
+        None => {
+            extra.remove("scene3d");
+        }
+    }
     if s.paint3d.source.is_none() {
         extra.remove("paint3d");
     } else {

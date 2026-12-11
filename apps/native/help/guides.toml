@@ -811,3 +811,57 @@ keywords = [
   "separate",
   "mannequin",
 ]
+
+[[feature]]
+id = "guides.scene3d"
+title = "3D scene: props, rooms and streets to draw over"
+area = "guides"
+summary = "Place 3D props, a room or a street block, set the camera to match your perspective, and lay the scene down as a guide layer, shaded, flat or as lines."
+where = [
+  "view:3D scene…",
+  "window:3D scene",
+]
+about = [
+  "The 3D scene is for backgrounds and props, as the pose mannequin is for figures. Add things from the starter set (a chair, a table, a stool, a shelf, a box, a room with a door and a window, and a street block) or your own OBJ or glTF models. Then move, size and turn each one. The starter set is Krayumi's own, so it's free to use in anything you make.",
+  "The camera turns round the scene, looks up or down, moves nearer or farther and up or down, and takes a real lens: wide lenses (14 to 24 mm) stretch what's near, long ones flatten. Match perspective guides sets the lens, tilt and turn from your perspective guides' vanishing points, so the scene lines up with the perspective you've already set.",
+  "Lay down as a guide draws the scene through the camera onto a new faint, locked layer. The look is Shaded (lit from the light you set), Flat (each prop its own tone) or Lines (only the edges and folds, ready to ink over). Lay it down again after a change and it replaces the guide it laid down before.",
+  "The scene is kept with the project, your model files too, so you can open it and change it later.",
+]
+how = [
+  "Open View › 3D scene….",
+  "On Props, click Room (or Street), then Chair or Table. Pick a prop by its name to move, size or turn it.",
+  "On Camera, set the view, or click Match perspective guides if your perspective guides are on.",
+  "On Look, pick Shaded, Flat or Lines.",
+  "Click Lay down as a guide, then draw over it on a new layer.",
+]
+uses = [
+  "Interiors and street scenes in correct perspective, for comics and backgrounds.",
+  "Placing furniture consistently from panel to panel: same scene, different cameras.",
+  "Checking a perspective drawing against the real thing.",
+]
+notes = [
+  "A scene holds 64 props and keeps up to 6 model files of your own.",
+  "Model files come in sized so their longest side is about 1.5 m, standing on the ground. Size them from there.",
+]
+tips = [
+  "Lay down Lines for clean construction to ink over, or Shaded to see where the light falls.",
+  "Keep the guide layer below your drawing layer and turn it off when you're done.",
+]
+demo = "scene3d"
+practice = "Open View › 3D scene…, add a room and a chair, and lay it down as a guide."
+related = [
+  "guides.mannequin",
+  "guides",
+]
+keywords = [
+  "3d",
+  "props",
+  "room",
+  "background",
+  "furniture",
+  "street",
+  "camera",
+  "lens",
+  "obj",
+  "gltf",
+]

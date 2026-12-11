@@ -199,6 +199,8 @@ enum Asking {
     HoseSheet,
     HoseGih,
     Model,
+    /// a 3D model to add to the 3D scene (S19-T07)
+    Prop,
     ModelExport,
     Artboards,
     /// where a sketchbook's frame goes, as a PNG
@@ -685,6 +687,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 || n == TILE_PREVIEW
                 || n == ARTBOARDS
                 || n == super::paint3d::OPEN
+                || n == super::scene3d::ADD_FILE
                 || n == super::paint3d::EXPORT
                 || n == SVG
                 || n == crate::shell::gamut_ui::IMPORT
@@ -1093,6 +1096,20 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                     filters: vec![("PNG".into(), vec!["*.png".into()])],
                 });
                 e.files.dialog = Some((Asking::TilePreview, a));
+            }
+        }
+        super::scene3d::ADD_FILE => {
+            if e.files.dialog.is_none() {
+                let a = dialog::ask(Ask {
+                    title: "Add a 3D model to the scene".into(),
+                    save: false,
+                    name: None,
+                    filters: vec![(
+                        "3D models".into(),
+                        ["*.obj", "*.glb", "*.gltf"].map(String::from).to_vec(),
+                    )],
+                });
+                e.files.dialog = Some((Asking::Prop, a));
             }
         }
         super::paint3d::OPEN => {
@@ -3246,6 +3263,7 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 };
             }
             (Asking::Model, Some(p)) => super::paint3d::place(e, s, &p),
+            (Asking::Prop, Some(p)) => super::scene3d::add_file(e, s, &p),
             (Asking::ModelExport, Some(p)) => {
                 s.project.note = match super::paint3d::export(e, s, &p) {
                     Ok(()) => format!("Saved {} with its material and texture", p.display()),

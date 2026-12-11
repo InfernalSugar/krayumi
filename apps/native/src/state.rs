@@ -547,6 +547,8 @@ pub struct State {
     pub fill_check: Option<crate::shell::engine::fill_check::FillCheckUi>,
     /// the Camera shake card (S23-T25)
     pub shake: Option<crate::shell::engine::shake::ShakeUi>,
+    /// the 3D scene of props to draw over, and its window (S19-T07)
+    pub scene3d: crate::shell::engine::scene3d::SceneState,
     /// the Shot board window (S23-T20)
     pub shots: crate::shell::engine::shots::ShotsUi,
     /// the Sound mixer card (S23-T16)
@@ -1006,6 +1008,7 @@ impl State {
             pencil: None,
             pencil_layer: None,
             shake: None,
+            scene3d: Default::default(),
             shots: Default::default(),
             timesheet: Default::default(),
             scan_lines: None,
