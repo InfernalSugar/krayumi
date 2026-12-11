@@ -1529,6 +1529,13 @@ fn practice_drawing() -> Vec<Step> {
             "The Image hose row is at the top of the Brushes tab.",
         ),
         task(
+            "An animated brush",
+            "Draw two or more frames on a cel layer, then right-click them › Make an animated brush from these frames.",
+            Wait::Did(&["act:Make an animated brush from these frames"]),
+            "brushes.animated-brush",
+            "Or try the Fluttering leaves hose that comes with the app, on a cel layer, and play.",
+        ),
+        task(
             "Draw over a pose",
             "Open Pose mannequin, pick a pose, drag a joint, Place as guide, then draw a figure over it on a new layer.",
             Wait::Posed,

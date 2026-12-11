@@ -53,6 +53,11 @@ const NAMES: &[(&str, Role, &str)] = &[
     ("panel/hose/Leaves", Role::ListItem, "Image hose: Leaves"),
     ("panel/hose/Grass", Role::ListItem, "Image hose: Grass"),
     (
+        "panel/hose/Fluttering leaves",
+        Role::ListItem,
+        "Image hose: Fluttering leaves (animated)",
+    ),
+    (
         "panel/hose/Sparkles",
         Role::ListItem,
         "Image hose: Sparkles",
@@ -225,6 +230,16 @@ const NAMES: &[(&str, Role, &str)] = &[
         "shots/progress",
         Role::Image,
         "The film's progress by status",
+    ),
+    (
+        "hose/animated",
+        Role::Switch,
+        "Animated brush: each picture a frame",
+    ),
+    (
+        "hose/looped",
+        Role::Switch,
+        "Animated brush loops to the cut's end",
     ),
     ("track/pick", Role::Button, "Click the spot to follow"),
     (

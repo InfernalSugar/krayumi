@@ -74,6 +74,12 @@ pub struct Settings {
     /// tips are painted in the colour painted with (their own alpha its shape, their
     /// lightness its shading); off: as drawn
     pub tinted: bool,
+    /// an animated brush (S23-T21): the tips are an animation's frames, and a stroke lays
+    /// them down over the frames that follow (each step starting on its own tip)
+    pub animated: bool,
+    /// an animated brush loops to the end of the cut (off: it plays once, then holds its
+    /// last frame for as long as the drawing was held)
+    pub looped: bool,
 }
 
 impl Default for Settings {
@@ -86,6 +92,8 @@ impl Default for Settings {
             turn_jitter: 30.0,
             follow: true,
             tinted: false,
+            animated: false,
+            looped: false,
         }
     }
 }
@@ -241,6 +249,28 @@ pub fn built_in() -> &'static [Hose] {
                     size_jitter: 0.4,
                     turn_jitter: 12.0,
                     follow: false,
+                    ..Settings::default()
+                },
+                own: false,
+            },
+            // an animated brush (S23-T21): a leaf fluttering over four frames
+            Hose {
+                name: "Fluttering leaves".into(),
+                tips: vec![
+                    leaf(0.0, 0.42, [0.85, 0.55, 0.18]),
+                    leaf(0.4, 0.3, [0.88, 0.60, 0.20]),
+                    leaf(0.0, 0.12, [0.80, 0.50, 0.15]),
+                    leaf(-0.4, 0.3, [0.88, 0.60, 0.20]),
+                ],
+                set: Settings {
+                    pick: Pick::Order,
+                    spacing: 1.3,
+                    scatter: 0.6,
+                    size_jitter: 0.3,
+                    turn_jitter: 40.0,
+                    follow: false,
+                    animated: true,
+                    looped: true,
                     ..Settings::default()
                 },
                 own: false,
@@ -766,7 +796,7 @@ mod tests {
         let b = built_in();
         assert_eq!(
             b.iter().map(|h| h.name.as_str()).collect::<Vec<_>>(),
-            ["Leaves", "Grass", "Sparkles"]
+            ["Leaves", "Grass", "Fluttering leaves", "Sparkles"]
         );
         for h in b {
             assert!(h.tips.len() >= 3);
@@ -900,6 +930,9 @@ pub struct Stroke {
     painted: usize,
     steps: usize,
     hose: Hose,
+    /// an animated brush's: the layer and the drawing painted on, and its pixels before
+    /// the stroke (the frames after are laid from them)
+    before: Option<(u32, u32, Vec<u8>)>,
 }
 
 /// Whether the press goes to the image hose (one picked, the Brush in hand).
@@ -921,11 +954,28 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
             s.hose = None;
             return;
         };
+        let before = h.set.animated.then(|| {
+            let layer = e.painter.active_layer();
+            // (the drawing on the frame on show, as the timeline has it)
+            let d = s
+                .sheet
+                .tracks
+                .iter()
+                .find(|t| t.layer == layer)
+                .map_or(0, |t| t.drawing_at(s.frame));
+            let px = if d == 0 {
+                vec![0u8; (e.painter.width() * e.painter.height() * 4) as usize]
+            } else {
+                e.drawing_rgba(d)
+            };
+            (layer, d, px)
+        });
         e.hose_stroke = Some(Stroke {
             pts: vec![pt],
             painted: 0,
             steps: 0,
             hose: h,
+            before,
         });
     } else if let Some(st) = e.hose_stroke.as_mut() {
         let last = st.pts.last().copied();
@@ -957,6 +1007,11 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
             e.painter.join_last_edits();
         }
         if st.steps > 0 {
+            // an animated brush: the frames after it too (the same step)
+            if let Some(before) = st.before.take() {
+                let all = dabs(&st.hose.set, st.hose.tips.len(), size, &st.pts);
+                super::anim_brush::lay(e, s, &st.hose, &all, before);
+            }
             s.tooling.history_done += 1;
             s.project.unsaved = true;
         }

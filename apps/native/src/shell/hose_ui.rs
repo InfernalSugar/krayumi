@@ -473,12 +473,45 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 let (pw, ph, px) = preview(&w.hose(), colour);
                 f.picture("hose/preview", pw, ph, &px, pr);
             }
+            // an animated brush (S23-T21): the pictures are frames, laid over the frames
+            // after the stroke, once or looped
+            let ax = pr.right() + 16.0;
+            kit::put_line(f, "Animated", ax, y + 8.0, 13.0, t.ink, 600, None);
+            kit::switch(
+                f,
+                "hose/animated",
+                Rect::new(ax + 100.0, y, 60.0, 32.0),
+                &mut w.set.animated,
+            );
+            if w.set.animated {
+                kit::put_line(f, "Loop", ax, y + 48.0, 13.0, t.ink, 600, None);
+                kit::switch(
+                    f,
+                    "hose/looped",
+                    Rect::new(ax + 100.0, y + 40.0, 60.0, 32.0),
+                    &mut w.set.looped,
+                );
+                kit::put_line(
+                    f,
+                    if w.set.looped {
+                        "to the cut's end"
+                    } else {
+                        "plays once"
+                    },
+                    ax + 170.0,
+                    y + 48.0,
+                    12.0,
+                    kit::subtle(),
+                    600,
+                    None,
+                );
+            }
             if !w.note.is_empty() {
                 kit::put_line(
                     f,
                     &w.note,
                     pr.right() + 16.0,
-                    y + 8.0,
+                    y + 86.0,
                     12.0,
                     t.coral,
                     600,

@@ -14,6 +14,7 @@
 pub mod actions;
 pub mod adjust;
 pub mod align;
+pub mod anim_brush;
 pub mod artboards;
 pub mod batch;
 pub mod beats;
@@ -1521,6 +1522,7 @@ impl Engine {
                             || colour_script::apply(self, s, n)
                             || light::apply(self, s, n)
                             || track::apply(self, s, n)
+                            || anim_brush::apply(self, s, n)
                             || shake::apply(self, s, n)
                             || labels::apply(s, n)
                             || titles::apply(self, s, n)

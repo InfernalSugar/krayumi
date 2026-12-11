@@ -2673,6 +2673,7 @@ fn frame_menu(s: &State, layer: usize, drawing: usize) -> Vec<M> {
         item(crate::shell::engine::walk::OPEN, ""),
         item(crate::shell::engine::light::OPEN, ""),
         item(crate::shell::engine::track::OPEN, ""),
+        item(crate::shell::engine::anim_brush::MAKE, ""),
     ]
 }
 
