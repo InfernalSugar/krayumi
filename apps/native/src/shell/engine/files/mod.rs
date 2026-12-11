@@ -1442,10 +1442,19 @@ pub fn dropped(e: &mut Engine, s: &mut State, paths: Vec<PathBuf>) -> bool {
     };
     let mut any = false;
     // (a Photoshop file, dropped, opens as a project too)
-    if let Some(p) = paths
-        .iter()
-        .find(|p| ["ppstudio", "psd", "psb", "kra", "procreate"].contains(&ext(p).as_str()))
-    {
+    if let Some(p) = paths.iter().find(|p| {
+        [
+            "ppstudio",
+            "psd",
+            "psb",
+            "kra",
+            "procreate",
+            "clip",
+            "aseprite",
+            "ase",
+        ]
+        .contains(&ext(p).as_str())
+    }) {
         s.project.note.clear();
         first(e, s, Then::OpenPath(p.clone()));
         return true;
@@ -1660,7 +1669,7 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
                     name: None,
                     filters: vec![
                         (
-                            "Krayumi projects, Photoshop, Krita and Procreate files".into(),
+                            "Krayumi projects and other apps' files".into(),
                             vec![
                                 "*.ppstudio".into(),
                                 "*.krsketch".into(),
@@ -1668,6 +1677,9 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
                                 "*.psb".into(),
                                 "*.kra".into(),
                                 "*.procreate".into(),
+                                "*.clip".into(),
+                                "*.aseprite".into(),
+                                "*.ase".into(),
                             ],
                         ),
                         (FILTER.into(), vec!["*.ppstudio".into()]),
@@ -1675,6 +1687,8 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
                         ("Photoshop".into(), vec!["*.psd".into(), "*.psb".into()]),
                         ("Krita".into(), vec!["*.kra".into()]),
                         ("Procreate".into(), vec!["*.procreate".into()]),
+                        ("Clip Studio Paint".into(), vec!["*.clip".into()]),
+                        ("Aseprite".into(), vec!["*.aseprite".into(), "*.ase".into()]),
                     ],
                 });
                 e.files.dialog = Some((Asking::Open, a));
@@ -1908,10 +1922,11 @@ pub fn open_aside(e: &mut Engine, s: &mut State, path: &Path) -> bool {
     open_file(e, s, path, false)
 }
 
-/// Whether a file is a Photoshop, Krita or Procreate document (opened as a new project).
+/// Whether a file is a Photoshop, Krita, Procreate, Clip Studio or Aseprite document
+/// (opened as a new project).
 pub fn is_psd(path: &Path) -> bool {
     path.extension().and_then(|x| x.to_str()).is_some_and(|x| {
-        ["psd", "psb", "kra", "procreate"]
+        ["psd", "psb", "kra", "procreate", "clip", "aseprite", "ase"]
             .iter()
             .any(|k| x.eq_ignore_ascii_case(k))
     })
@@ -2031,6 +2046,203 @@ fn animation_project(
     let mut out = std::io::Cursor::new(Vec::new());
     p.write(&mut out).map_err(|e| e.to_string())?;
     Ok(out.into_inner())
+}
+
+/// The frame rate an Aseprite file's frame durations (ms) play at, and each frame's hold
+/// there: the shortest duration is one frame (at most 60 a second, at least 1), the rest
+/// held as near as whole frames go. Whether every duration came out exact.
+pub fn aseprite_timing(durations: &[u32]) -> (u32, Vec<u32>, bool) {
+    let shortest = durations
+        .iter()
+        .copied()
+        .filter(|&d| d > 0)
+        .min()
+        .unwrap_or(100);
+    let fps = ((1000.0 / shortest as f64).round() as u32).clamp(1, 60);
+    let frame_ms = 1000.0 / fps as f64;
+    let holds: Vec<u32> = durations
+        .iter()
+        .map(|&d| ((d as f64 / frame_ms).round() as u32).max(1))
+        .collect();
+    let exact = durations
+        .iter()
+        .zip(&holds)
+        .all(|(&d, &h)| (h as f64 * frame_ms - d as f64).abs() < 1.0);
+    (fps, holds, exact)
+}
+
+/// An Aseprite file as a project: its layers (and groups) as layers, its frames as one cut
+/// with each frame held for its duration, linked cels as one drawing shown again, its tags
+/// as markers, its palette as palettes, its slices kept (`extra.asepriteSlices`), and
+/// pixel-art mode on. With what didn't come in as it was.
+pub fn aseprite_project(
+    r: &krayumi_export::aseprite_read::ReadAseprite,
+) -> Result<(Vec<u8>, Vec<String>), String> {
+    if r.layers.is_empty() {
+        return Err("an Aseprite file with no layers".into());
+    }
+    use std::collections::BTreeMap;
+    let (fps, holds, exact) = aseprite_timing(&r.durations);
+    let app = format!("Krayumi {}", env!("CARGO_PKG_VERSION"));
+    let mut p = ppstudio::Project::new(&app, &save::now_rfc3339(), r.width, r.height, fps);
+    for (i, px) in r.pictures.iter().enumerate() {
+        p.put_drawing(&format!("A{}", i + 1), px, None)
+            .map_err(|e| e.to_string())?;
+    }
+    let mut tracks: BTreeMap<u32, Vec<ppstudio::Exposure>> = BTreeMap::new();
+    for (i, l) in r.layers.iter().enumerate() {
+        let id = i as u32 + 1;
+        p.manifest.layers.push(ppstudio::Layer {
+            id,
+            name: l.name.chars().take(60).collect(),
+            visible: l.visible,
+            opacity: l.opacity.clamp(0.0, 1.0),
+            blend: l.blend.clone(),
+            locked: false,
+            alpha_lock: false,
+            clip: false,
+            imported: false,
+            group: l.group as u32,
+            adjust: None,
+            style: None,
+            text: None,
+            lines: false,
+            fill: None,
+            smart: None,
+            copy_of: None,
+            link: None,
+            shape: None,
+        });
+        let mut track: Vec<ppstudio::Exposure> = Vec::new();
+        for (f, &hold) in holds.iter().enumerate() {
+            let drawing = r.cels[i]
+                .get(f)
+                .copied()
+                .flatten()
+                .map(|k| format!("A{}", k + 1));
+            match track.last_mut() {
+                Some(last) if last.drawing == drawing => last.length += hold,
+                _ => track.push(ppstudio::Exposure {
+                    drawing,
+                    length: hold,
+                }),
+            }
+        }
+        tracks.insert(id, track);
+    }
+    p.manifest.groups = r
+        .groups
+        .iter()
+        .enumerate()
+        .map(|(i, g)| ppstudio::Group {
+            id: i as u32 + 1,
+            name: g.name.chars().take(60).collect(),
+            visible: g.visible,
+            opacity: g.opacity.clamp(0.0, 1.0),
+            parent: g.parent as u32,
+            blend: g.blend.clone(),
+        })
+        .collect();
+    // tags → markers where each starts (frames counted in the project's, held, frames)
+    let starts: Vec<u32> = holds
+        .iter()
+        .scan(0u32, |at, &h| {
+            let here = *at;
+            *at += h;
+            Some(here)
+        })
+        .collect();
+    let markers = r
+        .tags
+        .iter()
+        .filter_map(|t| {
+            let at = *starts.get(t.from as usize)?;
+            let mut label = format!("{} (frames {}–{})", t.name, t.from + 1, t.to + 1);
+            if t.direction != "forward" {
+                label.push_str(&format!(", {}", t.direction.replace('-', " ")));
+            }
+            Some(ppstudio::Marker {
+                frame: at,
+                label: label.chars().take(200).collect(),
+                strength: None,
+            })
+        })
+        .collect();
+    let mut scene = load::new_scene(
+        "Scene 1",
+        ppstudio::Cut {
+            name: "Cut 1".into(),
+            tracks,
+            ..Default::default()
+        },
+    );
+    scene.markers = markers;
+    p.manifest.timeline.scenes = vec![scene];
+    p.manifest.timeline.frames = ppstudio::Timeline::flatten(&p.manifest.timeline.scenes, &[]);
+    // the palette, 64 colours a palette (see-through colours keep their colour)
+    let named: Vec<ppstudio::PaletteColour> = r
+        .palette
+        .iter()
+        .enumerate()
+        .map(|(i, (c, name))| ppstudio::PaletteColour {
+            name: if name.trim().is_empty() {
+                format!("Colour {}", i + 1)
+            } else {
+                name.chars().take(ppstudio::PALETTE_NAME_MAX).collect()
+            },
+            hex: format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]),
+        })
+        .collect();
+    let parts = named.chunks(ppstudio::PALETTE_COLOURS_MAX).count();
+    p.manifest.timeline.palettes = named
+        .chunks(ppstudio::PALETTE_COLOURS_MAX)
+        .take(ppstudio::PALETTES_MAX)
+        .enumerate()
+        .map(|(i, c)| ppstudio::Palette {
+            name: if parts == 1 {
+                "Aseprite palette".into()
+            } else {
+                format!("Aseprite palette {}", i + 1)
+            },
+            colours: c.to_vec(),
+        })
+        .collect();
+    let mut extra = serde_json::json!({ "scene": 0, "cut": 0, "frame": 0 });
+    let on = super::pixel_art::PixelArt {
+        on: true,
+        ..Default::default()
+    };
+    if let Some(v) = super::pixel_art::to_json(&on) {
+        extra["pixelArt"] = v;
+    }
+    if !r.slices.is_empty() {
+        extra["asepriteSlices"] = serde_json::json!(
+            r.slices
+                .iter()
+                .map(|s| serde_json::json!({ "name": s.name, "keys": s.keys }))
+                .collect::<Vec<_>>()
+        );
+    }
+    p.manifest.extra = extra;
+    p.manifest.active_layer = r.layers.len() as u32;
+    let mut notes = r.notes.clone();
+    if !exact {
+        notes.push(format!(
+            "Frame times were rounded to whole frames at {fps} frames a second."
+        ));
+    }
+    if r.palette.iter().any(|(c, _)| c[3] < 255) {
+        notes.push("See-through palette colours came in solid.".into());
+    }
+    if named.len() > ppstudio::PALETTES_MAX * ppstudio::PALETTE_COLOURS_MAX {
+        notes.push("Only the palette's first 2048 colours came in.".into());
+    }
+    if !r.slices.is_empty() {
+        notes.push("Slices were kept in the project file (Krayumi doesn’t show them yet).".into());
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    p.write(&mut out).map_err(|e| e.to_string())?;
+    Ok((out.into_inner(), notes))
 }
 
 /// The app's text (its JSON) as a PSD's type layer reads it: each run's whole look, the
@@ -2226,13 +2438,19 @@ pub fn psd_project(r: &krayumi_export::psd_read::ReadPsd, fps: u32) -> Result<Ve
 /// .ppstudio); what didn't come in as it was is said under the title.
 fn open_psd(e: &mut Engine, s: &mut State, path: &Path) -> bool {
     let name = stem(path);
-    let read = std::fs::read(path)
-        .map_err(|e| e.to_string())
-        .and_then(|b| match ext_of(path).as_str() {
-            "kra" => krayumi_export::kra_read::read_kra(&b),
-            "procreate" => krayumi_export::procreate_read::read_procreate(&b),
-            _ => krayumi_export::psd_read::read_psd(&b),
-        });
+    let bytes = std::fs::read(path).map_err(|e| e.to_string());
+    if matches!(ext_of(path).as_str(), "aseprite" | "ase") {
+        let made = bytes
+            .and_then(|b| krayumi_export::aseprite_read::read_aseprite(&b))
+            .and_then(|r| aseprite_project(&r));
+        return open_made(e, s, name, made);
+    }
+    let read = bytes.and_then(|b| match ext_of(path).as_str() {
+        "kra" => krayumi_export::kra_read::read_kra(&b),
+        "procreate" => krayumi_export::procreate_read::read_procreate(&b),
+        "clip" => krayumi_export::clip_read::read_clip(&b),
+        _ => krayumi_export::psd_read::read_psd(&b),
+    });
     open_read(e, s, name, read)
 }
 
@@ -2245,6 +2463,17 @@ fn open_read(
     read: Result<krayumi_export::psd_read::ReadPsd, String>,
 ) -> bool {
     let made = read.and_then(|r| Ok((psd_project(&r, s.settings.new_fps)?, r.notes)));
+    open_made(e, s, name, made)
+}
+
+/// A project made from another app's file (its bytes, and what didn't come in as it was)
+/// opened as a new, unsaved project named `name`.
+fn open_made(
+    e: &mut Engine,
+    s: &mut State,
+    name: String,
+    made: Result<(Vec<u8>, Vec<String>), String>,
+) -> bool {
     let (bytes, notes) = match made {
         Ok(x) => x,
         Err(err) => {

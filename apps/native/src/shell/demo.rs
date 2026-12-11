@@ -74,6 +74,9 @@ pub enum Step {
     /// the open cut's printed timesheet shown (its first page's top), not the canvas (any
     /// other step goes back to the canvas)
     Sheet,
+    /// a sample Aseprite sprite, opened by the app's reader, its frame n shown (from 1;
+    /// any other step goes back to the canvas)
+    Sprite(u32),
     /// the scene's sounds shown as lanes with their volume lines (S23-T16), not the canvas
     /// (any other step but `act` goes back to the canvas)
     Mix,
@@ -242,6 +245,11 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
                     .map_err(|_| at("scene <frame from 1>".into()))?,
             ),
             "sheet" => Step::Sheet,
+            "sprite" => Step::Sprite(
+                rest.trim()
+                    .parse()
+                    .map_err(|_| at("sprite <frame from 1>".into()))?,
+            ),
             "mix" => Step::Mix,
             "gradient" => {
                 let mut words = rest.split_whitespace();
@@ -433,6 +441,8 @@ pub struct Run {
     board: bool,
     /// showing the printed timesheet (`sheet`), not the canvas
     sheet: bool,
+    /// showing a sample Aseprite sprite's frame (`sprite n`), not the canvas
+    sprite: Option<u32>,
     /// showing the sounds' lanes (`mix`), not the canvas
     mix: bool,
     /// showing the frame through the cut's camera (`camera`)
@@ -569,6 +579,47 @@ fn board_picture(e: &mut Engine, s: &State, w: u32, h: u32) -> Vec<u8> {
 
 /// A sample paper animation's shot `n` (a ball going across), `w` × `h`: as photographed,
 /// or lined up by its pegs to the first shot and cleaned (over white).
+/// The sample Aseprite sprite's frame `n` (from 0) as the app opens it, each of its pixels
+/// a square, in the middle of a paper-white `w × h`.
+fn sprite_picture(n: u32, w: u32, h: u32) -> Vec<u8> {
+    use std::sync::OnceLock;
+    static SPRITE: OnceLock<Option<krayumi_export::aseprite_read::ReadAseprite>> = OnceLock::new();
+    let mut out: Vec<u8> = [255u8, 255, 255, 255]
+        .iter()
+        .copied()
+        .cycle()
+        .take((w * h * 4) as usize)
+        .collect();
+    let Some(r) = SPRITE
+        .get_or_init(|| {
+            krayumi_export::aseprite_read::read_aseprite(
+                &krayumi_export::aseprite_read::demo_sprite(),
+            )
+            .ok()
+        })
+        .as_ref()
+    else {
+        return out;
+    };
+    let pic = r.flattened((n as usize).min(r.durations.len().saturating_sub(1)));
+    let k = (w.min(h) / r.width.max(r.height)).max(1);
+    let (ox, oy) = (
+        (w.saturating_sub(r.width * k)) / 2,
+        (h.saturating_sub(r.height * k)) / 2,
+    );
+    for y in 0..h.min(r.height * k) {
+        for x in 0..w.min(r.width * k) {
+            let s = (((y / k) * r.width + x / k) * 4) as usize;
+            let a = pic[s + 3] as u32;
+            let d = (((oy + y) * w + ox + x) * 4) as usize;
+            for c in 0..3 {
+                out[d + c] = ((pic[s + c] as u32 * a + 255 * (255 - a) + 127) / 255) as u8;
+            }
+        }
+    }
+    out
+}
+
 fn paper_picture(n: u32, clean: bool, w: u32, h: u32) -> Vec<u8> {
     use crate::shell::engine::paper;
     let shot = |i: u32| {
@@ -644,6 +695,7 @@ impl Run {
             caption: String::new(),
             scene: None,
             sheet: false,
+            sprite: None,
             mix: false,
             camera: false,
             shots: false,
@@ -778,6 +830,9 @@ impl Run {
         if !matches!(step, Step::Paper(..) | Step::Wait(_) | Step::Say(_)) {
             self.paper = None;
         }
+        if !matches!(step, Step::Sprite(_) | Step::Wait(_) | Step::Say(_)) {
+            self.sprite = None;
+        }
         if !matches!(step, Step::Board | Step::Wait(_) | Step::Say(_)) {
             self.board = false;
         }
@@ -861,6 +916,10 @@ impl Run {
             }
             Step::Sheet => {
                 self.sheet = true;
+                self.changed = true;
+            }
+            Step::Sprite(n) => {
+                self.sprite = Some(n.saturating_sub(1));
                 self.changed = true;
             }
             Step::Mix => {
@@ -972,6 +1031,8 @@ impl Run {
         // (a sketchbook: its own view, the demo's size)
         let px = if let Some((n, clean)) = self.paper {
             paper_picture(n, clean, w, h)
+        } else if let Some(n) = self.sprite {
+            sprite_picture(n, w, h)
         } else if self.board {
             board_picture(&mut self.e, &self.s, w, h)
         } else if let Some(i) = self.scene {

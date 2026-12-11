@@ -23,6 +23,8 @@ use serde::{Deserialize, Serialize};
 
 pub use colour::Space;
 
+pub mod aseprite_read;
+pub mod clip_read;
 pub mod descriptor;
 pub mod effects;
 pub mod gif_read;
@@ -35,6 +37,7 @@ pub mod psd;
 pub mod psd_gradient;
 pub mod psd_read;
 pub mod psd_text;
+pub mod sqlite_read;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
