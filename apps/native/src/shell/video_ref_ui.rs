@@ -139,9 +139,9 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         put(
             f,
             if v.tint == Tint::Colour {
-                "Its own colours, see-through at the opacity."
+                "Its own colours, as on a light table: your lines stay dark."
             } else {
-                "A light table: only its darks show, in the tint, so your lines stay dark."
+                "A light table: its darks in the tint, its lights white; your lines stay dark."
             },
             11.0,
             kit::subtle(),

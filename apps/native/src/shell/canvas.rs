@@ -77,8 +77,9 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
         f,
         s,
         &v,
-        inner,
-        [inner.x, inner.y, inner.right(), inner.bottom()],
+        [r.x, r.y, r.w, r.h],
+        v.inverse_affine(inner, 1.0),
+        [r.x, r.y, r.right(), r.bottom()],
     );
     // wrap-around: the picture again on every side, so the tile's seams show joined
     if s.tooling.guides.wrap {
@@ -142,28 +143,30 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
     inner
 }
 
-/// The reference video's frame showing now, fitted inside the document as the view shows
-/// it, only inside `clip` (S23-T15). On a light table it darkens the paper (its lights are
-/// see-through), so the lines show over it; in colour it's over the drawing. A turned or
-/// flipped view doesn't show it (the picture can't turn).
-fn video_frame(f: &mut Frame, s: &State, v: &View, inner: Rect, clip: [f32; 4]) {
-    let Some(p) = &s.video_pic else {
+/// The reference video's frame showing now, multiplied into the canvas as on a light table
+/// (S23-T15): the canvas again through the same `map` (so it turns, flips and zooms with
+/// the view), the video's part of it only, inside `clip`.
+fn video_frame(f: &mut Frame, s: &State, v: &View, rect: [f32; 4], map: [f32; 6], clip: [f32; 4]) {
+    let (Some(p), Some(vr)) = (&s.video_pic, &s.video_ref) else {
         return;
     };
-    if v.angle.abs() > 1e-4 || v.flip {
+    let Some(uv) = f.picture_uv("canvas/video-ref", p.w, p.h, &p.rgba) else {
         return;
-    }
-    let [x, y, w, h] = crate::shell::engine::video_ref::fitted(p.w, p.h, v.doc_w, v.doc_h);
-    let a = v.to_screen(inner, x, y);
-    let b = v.to_screen(inner, x + w, y + h);
-    f.picture_clipped(
-        "canvas/video-ref",
-        p.w,
-        p.h,
-        &p.rgba,
-        Rect::new(a.0, a.1, b.0 - a.0, b.1 - a.1),
-        1.0,
-        Some(clip),
+    };
+    let tint = (vr.tint != crate::shell::engine::video_ref::Tint::Colour).then(|| vr.tint.rgb());
+    f.put(
+        Quad::canvas_video(
+            rect,
+            map,
+            [v.doc_w as f32, v.doc_h as f32],
+            sharp(s, v.zoom),
+            uv,
+            vr.opacity,
+            tint,
+        )
+        .look(s.look.shader(), false)
+        .vision(s.look.vision.index())
+        .clip(clip),
     );
 }
 
@@ -223,7 +226,8 @@ fn played(f: &mut Frame, r: Rect, inner: Rect, s: &State, v: View, cam: Camera) 
         f,
         s,
         &v,
-        inner,
+        rr,
+        v.inverse_affine(inner, 1.0),
         [rr[0], rr[1], rr[0] + rr[2], rr[1] + rr[3]],
     );
     let Some(fx) = &s.cuts.fx else {

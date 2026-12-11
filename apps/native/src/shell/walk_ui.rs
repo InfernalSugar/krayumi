@@ -12,7 +12,7 @@ use crate::shell::kit;
 use crate::state::{Action, State};
 
 const W: f32 = 460.0;
-const H: f32 = 462.0;
+const H: f32 = 500.0;
 
 /// The columns the foot picture shows: where any frame has paint on the ground, with room.
 fn span(ui: &WalkUi) -> (usize, usize) {
@@ -117,9 +117,10 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         put(
             f,
             &format!(
-                "Frames {}–{} of {character}: a {n}-frame cycle.",
+                "Frames {}–{} of {character}: a {n}-frame cycle{}.",
                 ui.from + 1,
-                ui.to + 1
+                ui.to + 1,
+                if ui.rigged { ", read from its bones" } else { "" }
             ),
             12.0,
             kit::subtle(),
@@ -302,7 +303,27 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         ) {
             acts.push(format!("{PREFIX}background none"));
         }
-        y += 42.0;
+        y += 40.0;
+        // a background that tiles: a copy beside it, both jumping back a width at a time
+        put(
+            f,
+            "Repeat it (a background painted to tile across the canvas)",
+            12.0,
+            t.ink,
+            600,
+            x,
+            y + 6.0,
+        );
+        let mut rep = ui.repeat;
+        if kit::switch(
+            f,
+            "walk/repeat",
+            Rect::new(x + iw - 52.0, y, 52.0, 28.0),
+            &mut rep,
+        ) {
+            acts.push(format!("{PREFIX}repeat {}", if rep { "on" } else { "off" }));
+        }
+        y += 38.0;
         // how long
         put(f, "Loop it over", 13.0, t.ink, 700, x, y + 8.0);
         if kit::pill(
@@ -337,7 +358,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         y += 44.0;
         put(
             f,
-            "Apply repeats the cycle and slides the layer at the foot's speed (one undo step). For a long background, make the canvas wider than the camera.",
+            "Apply repeats the cycle and slides the layer at the foot's speed (one undo step). A long background: paint it wider than the camera, or turn on Repeat it.",
             11.0,
             kit::subtle(),
             500,

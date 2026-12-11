@@ -15,11 +15,18 @@
 //!   the stride's speed? The frames where it slips (by more than a pixel and a half) are
 //!   listed.
 //!
-//! A bone-rigged walk works once its frames are made (Bones › Make the frames): the helper
-//! reads the drawings.
+//! A bone-rigged walk is read from its bones (no frames made first): the lowest bone ends
+//! of each pose are its feet. Apply repeats its pose keys (and its root's moves) cycle after
+//! cycle, then makes the frames (Bones › Make the frames) over the whole walk.
 //!
 //! Actions: `Walk cycle…`, `Walk: close`, `Walk: measure`, `Walk: stride <px a cycle>`,
-//! `Walk: background <layer id | none>`, `Walk: length <frames>`, `Walk: apply`.
+//! `Walk: background <layer id | none>`, `Walk: repeat on|off`, `Walk: length <frames>`,
+//! `Walk: apply`.
+//!
+//! **Repeat the background:** for a background painted to tile across the canvas width
+//! (Wrap-around helps paint it), a copy goes beside it and both slide together, jumping
+//! back a canvas width whenever they've slid one: a walk of any length on a canvas of any
+//! width.
 
 use super::Engine;
 use super::frames::{self, Mark};
@@ -78,6 +85,9 @@ pub struct WalkUi {
     pub stride: f32,
     /// the layer that slides (the painter's id)
     pub bg: Option<u32>,
+    /// the background repeats: a copy of it beside it, both jumping back a canvas width
+    /// whenever they've slid one (for a background painted to tile across the canvas)
+    pub repeat: bool,
     /// how many frames the walk is looped over
     pub len: u32,
     /// each cycle frame's paint along the ground line (a count a column), and the line
@@ -89,6 +99,8 @@ pub struct WalkUi {
     pub drag: Option<(f32, f32)>,
     pub check: Option<FootCheck>,
     pub note: String,
+    /// the walk is a bone rig's (read from its bones)
+    pub rigged: bool,
 }
 
 impl WalkUi {
@@ -207,6 +219,48 @@ pub fn check_feet(profiles: &[Vec<f32>], speed: f32) -> FootCheck {
     c
 }
 
+/// A rig's feet along the ground, as [`ground_profiles`] gives a drawing's: each pose's
+/// bone ends (heads and tails) on frames `from`–`to`, the lowest of all the ground, and
+/// those near it a little foot each (`w` columns). None: the rig isn't posed there.
+pub fn rig_profiles(
+    r: &super::bones::Rig,
+    (from, to): (u32, u32),
+    fps: u32,
+    (w, h): (u32, u32),
+) -> Option<(Vec<Vec<f32>>, u32)> {
+    let (a, b) = r.drive().span()?;
+    if r.bones.is_empty() || b < from || a > to {
+        return None;
+    }
+    let all = super::bones::turns_with_springs(&r.bones, r.drive(), &r.springs, fps, from, to);
+    let ends: Vec<Vec<(f32, f32)>> = (from..=to)
+        .map(|f| {
+            let placed = super::bones::pose_at(&r.bones, &all[(f - from) as usize], r.shift_on(f));
+            r.bones
+                .iter()
+                .zip(&placed)
+                .flat_map(|(bone, p)| [p.head, super::bones::tail(bone, p)])
+                .collect()
+        })
+        .collect();
+    let ground = ends.iter().flatten().map(|p| p.1).fold(f32::MIN, f32::max);
+    let band = (h / 60).max(4) as f32;
+    let profiles = ends
+        .iter()
+        .map(|pts| {
+            let mut v = vec![0f32; w as usize];
+            for p in pts.iter().filter(|p| p.1 >= ground - band) {
+                let x = p.0.round() as i64;
+                for k in (x - 8).max(0)..(x + 8).min(w as i64) {
+                    v[k as usize] += 1.0;
+                }
+            }
+            v
+        })
+        .collect();
+    Some((profiles, ground.max(0.0) as u32))
+}
+
 /// The track index of a layer (the painter's id).
 fn track_of(s: &State, layer: u32) -> Option<usize> {
     s.sheet.tracks.iter().position(|t| t.layer == layer)
@@ -237,9 +291,23 @@ fn read(e: &mut Engine, s: &mut State) {
         return;
     };
     frames::catch_up(e, s);
-    let pics = cycle_pictures(e, s, &ui);
     let size = (e.painter.width(), e.painter.height());
-    (ui.profiles, ui.ground) = ground_profiles(&pics, size);
+    // a bone rig's walk: from its bones; else from the drawings
+    match s
+        .rigs
+        .get(&ui.layer)
+        .and_then(|r| rig_profiles(r, (ui.from, ui.to), s.fps.max(1), size))
+    {
+        Some((p, g)) => {
+            (ui.profiles, ui.ground) = (p, g);
+            ui.rigged = true;
+        }
+        None => {
+            let pics = cycle_pictures(e, s, &ui);
+            (ui.profiles, ui.ground) = ground_profiles(&pics, size);
+            ui.rigged = false;
+        }
+    }
     ui.check = Some(check_feet(&ui.profiles, ui.speed()));
     s.walk = Some(ui);
 }
@@ -257,6 +325,13 @@ pub fn open(e: &mut Engine, s: &mut State) {
         .range
         .filter(|(l, _)| *l == li)
         .map(|(_, r)| r.clean())
+        .or_else(|| {
+            // (a rig's walk: its posed frames)
+            s.rigs
+                .get(&t.layer)
+                .and_then(|r| r.drive().span())
+                .map(|(a, b)| frames::FrameRange { from: a, to: b })
+        })
         .map_or((0, t.end().saturating_sub(1)), |r| (r.from, r.to));
     let layer = t.layer;
     // the background: the layer under it, if any
@@ -316,42 +391,159 @@ fn apply_walk(e: &mut Engine, s: &mut State) -> bool {
     };
     frames::catch_up(e, s);
     let n = ui.frames();
-    let t = &mut s.sheet.tracks[ti];
-    let cycle: Vec<(u32, Mark)> = t.spell(ui.to + 1)[ui.from as usize..=ui.to as usize].to_vec();
-    let end = (ui.from + ui.len).max(t.end());
-    let mut spelt = t.spell(end);
-    for k in 0..ui.len {
-        spelt[(ui.from + k) as usize] = cycle[(k % n) as usize];
+    let last = ui.from + ui.len - 1;
+    if ui.rigged
+        && let Some(r) = s.rigs.get_mut(&ui.layer)
+    {
+        // the pose keys and the root's moves of the cycle, again each cycle on (the first
+        // key of the next cycle is the cycle's first again: it loops), then the frames made
+        let keys: Vec<super::bones::PoseKey> = r
+            .keys
+            .iter()
+            .filter(|k| (ui.from..=ui.to).contains(&k.frame))
+            .cloned()
+            .collect();
+        let roots: Vec<super::bones::RootKey> = r
+            .root
+            .iter()
+            .filter(|k| (ui.from..=ui.to).contains(&k.frame))
+            .copied()
+            .collect();
+        r.keys.retain(|k| k.frame <= ui.to || k.frame > last);
+        r.root.retain(|k| k.frame <= ui.to || k.frame > last);
+        let mut c = 1;
+        while ui.from + c * n <= last {
+            for k in &keys {
+                let f = k.frame + c * n;
+                if f <= last {
+                    r.keys.push(super::bones::PoseKey {
+                        frame: f,
+                        ..k.clone()
+                    });
+                }
+            }
+            for k in &roots {
+                let f = k.frame + c * n;
+                if f <= last {
+                    r.root.push(super::bones::RootKey { frame: f, ..*k });
+                }
+            }
+            c += 1;
+        }
+        r.keys.sort_by_key(|k| k.frame);
+        r.root.sort_by_key(|k| k.frame);
+        s.bones_ui.layer = ui.layer;
+        super::bones::make(e, s);
+    } else {
+        let t = &mut s.sheet.tracks[ti];
+        let cycle: Vec<(u32, Mark)> =
+            t.spell(ui.to + 1)[ui.from as usize..=ui.to as usize].to_vec();
+        let end = (ui.from + ui.len).max(t.end());
+        let mut spelt = t.spell(end);
+        for k in 0..ui.len {
+            spelt[(ui.from + k) as usize] = cycle[(k % n) as usize];
+        }
+        t.unspell(&spelt);
     }
-    t.unspell(&spelt);
     // the background slides at the foot's speed, from where it is on the walk's first frame
     if let Some(bg) = ui.bg.filter(|b| *b != ui.layer) {
-        let keys = s.motion.entry(bg).or_default();
-        let last = ui.from + ui.len - 1;
-        let at = super::motion::motion_at(keys, ui.from);
+        let at = super::motion::motion_at(s.motion.get(&bg).map_or(&[][..], |k| k), ui.from);
         let (x0, y0) = (at.dx, at.dy);
-        keys.retain(|k| k.frame < ui.from || k.frame > last);
         let v = ui.speed();
-        super::motion::set_key(
-            keys,
-            ppstudio::MotionKey::plain(ui.from, 1.0, (x0, y0), 1.0, 0.0, "linear"),
-        );
-        super::motion::set_key(
-            keys,
-            ppstudio::MotionKey::plain(
-                last,
-                1.0,
-                (x0 + v * (last - ui.from) as f32, y0),
-                1.0,
-                0.0,
-                "linear",
-            ),
-        );
+        if ui.repeat {
+            // a copy of the background beside it (in front, the way it slides from)
+            let w = e.painter.width() as f32;
+            let li = s.active_layer;
+            if let Some(bi) = track_of(s, bg) {
+                s.active_layer = bi;
+                e.apply(
+                    s,
+                    &crate::state::Action::Other(frames::ops::DUPLICATE_LAYER.into()),
+                );
+                let copy = e.painter.active_layer();
+                if copy != bg {
+                    let side = if v <= 0.0 { w } else { -w };
+                    s.motion
+                        .insert(copy, repeat_keys(ui.from, last, v, w, (x0 + side, y0)));
+                }
+                s.active_layer = track_of(s, ui.layer).unwrap_or(li);
+                // (the copy, the keys and the walk's frames: one undo step)
+                e.frames.undo.join = true;
+            }
+            s.motion.insert(bg, {
+                let mut keys = s.motion.get(&bg).cloned().unwrap_or_default();
+                keys.retain(|k| k.frame < ui.from || k.frame > last);
+                for k in repeat_keys(ui.from, last, v, w, (x0, y0)) {
+                    super::motion::set_key(&mut keys, k);
+                }
+                keys
+            });
+        } else {
+            let keys = s.motion.entry(bg).or_default();
+            keys.retain(|k| k.frame < ui.from || k.frame > last);
+            super::motion::set_key(
+                keys,
+                ppstudio::MotionKey::plain(ui.from, 1.0, (x0, y0), 1.0, 0.0, "linear"),
+            );
+            super::motion::set_key(
+                keys,
+                ppstudio::MotionKey::plain(
+                    last,
+                    1.0,
+                    (x0 + v * (last - ui.from) as f32, y0),
+                    1.0,
+                    0.0,
+                    "linear",
+                ),
+            );
+        }
     }
     frames::sync(e, s);
     super::motion::show(e, s);
     s.project.unsaved = true;
     true
+}
+
+/// How far a repeating background has slid on walk frame `k`: `v` px a frame, brought back
+/// a canvas width (`w`) whenever it has slid one, so it stays within one width of where it
+/// started.
+pub fn wrapped(k: u32, v: f32, w: f32) -> f32 {
+    let off = v * k as f32;
+    let r = off.rem_euclid(w);
+    if v <= 0.0 && r > 0.0 { r - w } else { r }
+}
+
+/// The motion keys that slide a repeating background from frame `from` to `last` at `v` px a
+/// frame from `at`: straight on, and where it has slid a canvas width, a jump back (the
+/// frame before holds, the next starts again).
+pub fn repeat_keys(
+    from: u32,
+    last: u32,
+    v: f32,
+    w: f32,
+    (x0, y0): (f32, f32),
+) -> Vec<ppstudio::MotionKey> {
+    let key = |f: u32, ease: &str| {
+        ppstudio::MotionKey::plain(f, 1.0, (x0 + wrapped(f - from, v, w), y0), 1.0, 0.0, ease)
+    };
+    let mut keys = vec![key(from, "linear")];
+    for f in from..last {
+        let (a, b) = (wrapped(f - from, v, w), wrapped(f + 1 - from, v, w));
+        // (a jump: further than a frame's slide)
+        if (b - a).abs() > v.abs() + 0.5 {
+            if f != from {
+                keys.push(key(f, "hold"));
+            } else {
+                keys[0].ease = "hold".into();
+            }
+            keys.push(key(f + 1, "linear"));
+        }
+    }
+    if keys.last().is_none_or(|k| k.frame != last) {
+        keys.push(key(last, "linear"));
+    }
+    keys.truncate(ppstudio::MOTION_KEYS_MAX);
+    keys
 }
 
 /// Opens, closes or changes the walk. Returns whether it was its action.
@@ -384,6 +576,11 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         "background" => {
             if let Some(ui) = s.walk.as_mut() {
                 ui.bg = arg.trim().parse::<u32>().ok();
+            }
+        }
+        "repeat" => {
+            if let Some(ui) = s.walk.as_mut() {
+                ui.repeat = arg.trim() == "on";
             }
         }
         "length" => {
@@ -518,5 +715,175 @@ mod tests {
             .find(|t| t.layer == character)
             .unwrap();
         assert_eq!(t.end(), 12);
+    }
+
+    #[test]
+    fn a_long_walk_over_a_repeating_background_on_a_narrow_canvas() {
+        let (w, h) = (240, 140);
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        let mut e = Engine::new(w, h);
+        e.tick(&mut s, Instant::now());
+        let ds: Vec<u32> = walk(w, h, 6)
+            .iter()
+            .map(|px| {
+                let d = e.painter.new_drawing();
+                assert!(e.painter.put_drawing(d, px));
+                d
+            })
+            .collect();
+        s.active_layer = 0;
+        s.sheet.tracks[0].kind = 'C';
+        s.sheet.tracks[0].cels = ds.iter().map(|d| Cel::new(*d, 1, Mark::None)).collect();
+        frames::sync(&mut e, &mut s);
+        e.tick(&mut s, Instant::now());
+        let character = s.sheet.tracks[0].layer;
+        let bg = s
+            .sheet
+            .tracks
+            .iter()
+            .find(|t| t.layer != character)
+            .unwrap()
+            .layer;
+        let layers = e.painter.layers().len();
+        s.strips.range = Some((0, frames::FrameRange { from: 0, to: 11 }));
+        assert!(apply(&mut e, &mut s, OPEN));
+        assert!(apply(&mut e, &mut s, &format!("{PREFIX}background {bg}")));
+        assert!(apply(&mut e, &mut s, &format!("{PREFIX}repeat on")));
+        // 240 frames at 6 px: 1440 px, six canvas widths
+        assert!(apply(&mut e, &mut s, &format!("{PREFIX}length 240")));
+        assert!(apply(&mut e, &mut s, APPLY));
+        e.tick(&mut s, Instant::now());
+        assert_eq!(
+            e.painter.layers().len(),
+            layers + 1,
+            "a copy of the background"
+        );
+        let copy = *s
+            .motion
+            .keys()
+            .find(|l| **l != bg && **l != character)
+            .expect("the copy slides too");
+        let (ka, kb) = (s.motion[&bg].clone(), s.motion[&copy].clone());
+        let at =
+            |k: &[ppstudio::MotionKey], f: u32| crate::shell::engine::motion::motion_at(k, f).dx;
+        let wf = w as f32;
+        for f in 0..240u32 {
+            let (a, b) = (at(&ka, f), at(&kb, f));
+            // the two cover the canvas: one within a width to the left, the copy right of it
+            assert!(a <= 0.01 && a > -wf - 0.01, "frame {f}: {a}");
+            assert!((b - a - wf).abs() < 0.01, "frame {f}: the copy beside it");
+            // where the planted foot is against the tiled ground stays put while it's down
+            let phase = (f % 12) % 6;
+            let ground = |f: u32, ph: u32| (150.0 - 6.0 * ph as f32 - at(&ka, f)).rem_euclid(wf);
+            assert!(
+                (ground(f, phase) - ground(f - phase, 0)).abs() < 0.01,
+                "frame {f}"
+            );
+        }
+        // one undo step takes the copy, the keys and the loop away
+        assert!(e.apply(&mut s, &crate::state::Action::Undo));
+        assert_eq!(e.painter.layers().len(), layers);
+        let t = s
+            .sheet
+            .tracks
+            .iter()
+            .find(|t| t.layer == character)
+            .unwrap();
+        assert_eq!(t.end(), 12);
+    }
+
+    #[test]
+    fn a_repeating_slide_jumps_back_a_width_at_a_time() {
+        assert_eq!(wrapped(0, -6.0, 240.0), 0.0);
+        assert_eq!(wrapped(10, -6.0, 240.0), -60.0);
+        assert_eq!(wrapped(40, -6.0, 240.0), 0.0);
+        assert_eq!(wrapped(41, -6.0, 240.0), -6.0);
+        assert_eq!(wrapped(41, 6.0, 240.0), 6.0);
+        let k = repeat_keys(0, 100, -6.0, 240.0, (0.0, 0.0));
+        let at = |f: u32| crate::shell::engine::motion::motion_at(&k, f).dx;
+        for f in 0..=100 {
+            assert!((at(f) - wrapped(f, -6.0, 240.0)).abs() < 0.01, "frame {f}");
+        }
+    }
+
+    #[test]
+    fn a_bone_rigged_walk_is_read_from_its_bones_and_looped() {
+        use crate::shell::engine::bones::{Bone, PoseKey, Rig, RootKey};
+        let (w, h) = (240, 140);
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        let mut e = Engine::new(w, h);
+        e.tick(&mut s, Instant::now());
+        s.active_layer = 0;
+        s.sheet.tracks[0].kind = 'C';
+        let layer = s.sheet.tracks[0].layer;
+        let rest = e.painter.new_drawing();
+        assert!(
+            e.painter
+                .put_drawing(rest, &vec![0u8; (w * h * 4) as usize])
+        );
+        s.sheet.tracks[0].cels = vec![Cel::new(rest, 12, Mark::None)];
+        // a body and a foot; the root slides the planted foot back 6 px a frame for a step,
+        // then the next step starts 30 px on (no frames made: only keys)
+        s.rigs.insert(
+            layer,
+            Rig {
+                bones: vec![
+                    Bone {
+                        head: (150.0, 60.0),
+                        tail: (150.0, 120.0),
+                        parent: None,
+                    },
+                    Bone {
+                        head: (150.0, 120.0),
+                        tail: (150.0, 139.0),
+                        parent: Some(0),
+                    },
+                ],
+                rest,
+                keys: vec![
+                    PoseKey {
+                        frame: 0,
+                        turns: vec![0.0, 0.0],
+                        ease: "linear".into(),
+                    },
+                    PoseKey {
+                        frame: 11,
+                        turns: vec![0.0, 0.0],
+                        ease: "linear".into(),
+                    },
+                ],
+                step: 1,
+                root: (0..12)
+                    .map(|f| RootKey {
+                        frame: f,
+                        at: (-6.0 * (f % 6) as f32, 0.0),
+                    })
+                    .collect(),
+                ..Default::default()
+            },
+        );
+        frames::sync(&mut e, &mut s);
+        e.tick(&mut s, Instant::now());
+        assert!(apply(&mut e, &mut s, OPEN));
+        let ui = s.walk.clone().unwrap();
+        assert!(ui.rigged, "read from the bones");
+        assert_eq!((ui.from, ui.to), (0, 11), "its posed frames");
+        assert_eq!(ui.stride, -72.0);
+        assert!(ui.check.as_ref().unwrap().slips.is_empty());
+        assert!(apply(&mut e, &mut s, &format!("{PREFIX}length 36")));
+        assert!(apply(&mut e, &mut s, APPLY));
+        // the keys again each cycle, and the frames made over the whole walk
+        let r = &s.rigs[&layer];
+        assert!(r.keys.iter().any(|k| k.frame == 24));
+        assert!(
+            r.root
+                .iter()
+                .any(|k| k.frame == 33 && (k.at.0 + 18.0).abs() < 1e-4)
+        );
+        let t = s.sheet.tracks.iter().find(|t| t.layer == layer).unwrap();
+        assert!(t.end() >= 35, "made over 36 frames: {}", t.end());
+        assert_ne!(t.drawing_at(30), rest, "a made drawing");
     }
 }

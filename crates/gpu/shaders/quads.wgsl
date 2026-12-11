@@ -21,6 +21,12 @@
 //           params.y the flags as kind 4's
 //   kind 6: a line from (uv.x, uv.y) to (uv.z, uv.w), params.x wide, in the fill colour,
 //           its edges smoothed (the quad covers its bounds)
+//   kind 7: the canvas with a reference video multiplied into it, as on a light table (the
+//           paper takes the video; paint as dark as it is stays so): the canvas through
+//           kind 4's map (uv, border_color), the video a picture in the atlas (fill: its
+//           u0 v0 u1 v1) fitted inside the canvas, centred; params.x its opacity, params.y
+//           the flags as kind 4's, params.z its tint (RGB8 packed; negative: the video's
+//           own colours). Only the video's part of the canvas is drawn.
 // Colours are premultiplied; blending is "over".
 
 struct Push {
@@ -274,6 +280,44 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
             t = shown(t, flags);
         }
         return vec4<f32>(t.rgb * t.a, t.a) * cover * fade;
+    }
+    if (kind == 7.0) {
+        let size = i.map_t.zw;
+        let c = vec2<f32>(
+            i.map.x * i.px.x + i.map.y * i.px.y + i.map_t.x,
+            i.map.z * i.px.x + i.map.w * i.px.y + i.map_t.y,
+        );
+        // the video fitted inside the canvas, centred (its size from its place in the atlas)
+        let auv = i.fill;
+        let vsz = (auv.zw - auv.xy) * vec2<f32>(textureDimensions(atlas));
+        let k = min(size.x / max(vsz.x, 1.0), size.y / max(vsz.y, 1.0));
+        let fitted = vsz * k;
+        let o = (size - fitted) * 0.5;
+        let f = (c - o) / fitted;
+        if (f.x < 0.0 || f.y < 0.0 || f.x >= 1.0 || f.y >= 1.0) {
+            discard;
+        }
+        let flags = u32(i.params.y + 0.5);
+        var t: vec4<f32>;
+        if ((flags & 1u) == 1u) {
+            t = textureLoad(canvas, vec2<i32>(floor(c)), 0);
+        } else {
+            t = textureSampleLevel(canvas, samp, c / size, 0.0);
+        }
+        let v = textureSampleLevel(atlas, samp, mix(auv.xy, auv.zw, f), 0.0).rgb;
+        let op = clamp(i.params.x, 0.0, 1.0);
+        var by: vec3<f32>;
+        if (i.params.z < 0.0) {
+            by = v;
+        } else {
+            let p = u32(i.params.z + 0.5);
+            let tint = vec3<f32>(f32((p >> 16u) & 255u), f32((p >> 8u) & 255u), f32(p & 255u)) / 255.0;
+            let lum = dot(v, vec3<f32>(0.2126, 0.7152, 0.0722));
+            by = mix(tint, vec3<f32>(1.0), lum);
+        }
+        t = vec4<f32>(t.rgb * mix(vec3<f32>(1.0), by, op), t.a);
+        t = shown(t, flags);
+        return vec4<f32>(t.rgb * t.a, t.a);
     }
     if (kind == 1.0) {
         return i.fill * textureSampleLevel(atlas, samp, i.uv, 0.0).a;

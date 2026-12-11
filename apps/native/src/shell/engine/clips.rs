@@ -77,8 +77,8 @@ pub struct AnimClip {
     pub layer: u32,
     pub from: u32,
     pub to: u32,
-    /// the cut it's in (scene, cut)
-    pub cut: (usize, usize),
+    /// the cut it's in (its scene's id, its id: they stay when cuts are moved)
+    pub cut: (u32, u32),
 }
 
 impl AnimClip {
@@ -105,6 +105,8 @@ pub struct ClipUse {
     /// 0.25–4 (1: as drawn)
     pub speed: f32,
     pub mode: Mode,
+    /// the cut it's placed in (scene id, cut id)
+    pub cut: (u32, u32),
 }
 
 impl ClipUse {
@@ -132,6 +134,9 @@ pub type Made = (HashMap<u32, u32>, Vec<u32>, ClipUse);
 #[derive(Debug, Default)]
 pub struct ClipCopies {
     pub made: HashMap<u32, Made>,
+    /// clip drawings painted on while a place's cut wasn't open (by the place's layer): its
+    /// copies of them are made again when its cut opens
+    pub pending: HashMap<u32, BTreeSet<u32>>,
 }
 
 /// The card's state ([`State::clips_card`]).
@@ -143,13 +148,35 @@ pub struct ClipsCard {
     pub name: String,
 }
 
-/// A clip's drawings, one a frame (0: no drawing on that frame), from its layer's track in
-/// the open cut (None: its layer or cut isn't open).
-pub fn clip_frames(s: &State, c: &AnimClip) -> Option<Vec<u32>> {
-    if (s.cuts.scene, s.cuts.cut) != c.cut {
-        return None;
+/// The open cut (its scene's id, its id).
+pub fn open_cut(s: &State) -> (u32, u32) {
+    (
+        s.cuts.scenes.get(s.cuts.scene).map_or(0, |sc| sc.id),
+        s.cuts.open_cut().id,
+    )
+}
+
+/// A layer's cels in a cut: the timeline's for the open cut, else as the cut keeps them.
+fn cels_in(s: &State, cut: (u32, u32), layer: u32) -> Option<Vec<frames::Cel>> {
+    if cut == open_cut(s) {
+        return s
+            .sheet
+            .tracks
+            .iter()
+            .find(|t| t.layer == layer)
+            .map(|t| t.cels.clone());
     }
-    let t = s.sheet.tracks.iter().find(|t| t.layer == c.layer)?;
+    let sc = s.cuts.scenes.iter().find(|sc| sc.id == cut.0)?;
+    let c = sc.cuts.iter().find(|c| c.id == cut.1)?;
+    c.tracks.get(&layer).cloned()
+}
+
+/// A clip's drawings, one a frame (0: no drawing on that frame), from its layer in its cut
+/// (any cut: the open one's timeline, or as another cut keeps it). None: its layer or cut is
+/// gone.
+pub fn clip_frames(s: &State, c: &AnimClip) -> Option<Vec<u32>> {
+    let mut t = frames::Track::new(c.layer, 'C');
+    t.cels = cels_in(s, c.cut, c.layer)?;
     let spelt = t.spell(c.to + 1);
     Some(
         spelt[c.from as usize..=c.to as usize]
@@ -221,12 +248,11 @@ pub fn adopt(e: &mut Engine, s: &State) {
         let Some(c) = s.anim_clips.iter().find(|c| c.id == u.clip) else {
             continue;
         };
-        let (Some(src), Some(t)) = (
-            clip_frames(s, c),
-            s.sheet.tracks.iter().find(|t| t.layer == u.layer),
-        ) else {
+        let (Some(src), Some(cels)) = (clip_frames(s, c), cels_in(s, u.cut, u.layer)) else {
             continue;
         };
+        let mut t = frames::Track::new(u.layer, 'C');
+        t.cels = cels;
         let spelt = t.spell(u.start + u.len);
         let mut copies = HashMap::new();
         for k in 0..u.len {
@@ -249,6 +275,7 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
     if s.clip_uses.is_empty() {
         return false;
     }
+    let here = open_cut(s);
     let mut changed = false;
     for u in s.clip_uses.clone() {
         let Some(c) = s.anim_clips.iter().find(|c| c.id == u.clip).cloned() else {
@@ -257,14 +284,22 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         let Some(src) = clip_frames(s, &c) else {
             continue;
         };
+        let touched: BTreeSet<u32> = src.iter().copied().filter(|d| edited.contains(d)).collect();
+        if u.cut != here {
+            // (laid out when its cut opens; what was painted on meanwhile is remembered)
+            if !touched.is_empty() {
+                e.clips.pending.entry(u.layer).or_default().extend(touched);
+            }
+            continue;
+        }
+        let mut redo = e.clips.pending.remove(&u.layer).unwrap_or_default();
+        redo.extend(touched);
         let due = match e.clips.made.get(&u.layer) {
             None => true,
-            Some((_, seen, was)) => {
-                *seen != src || *was != u || src.iter().any(|d| edited.contains(d))
-            }
+            Some((_, seen, was)) => *seen != src || *was != u || !redo.is_empty(),
         };
         if due {
-            changed |= remake(e, s, &u, &src, &edited);
+            changed |= remake(e, s, &u, &src, &redo);
         }
     }
     if changed {
@@ -323,7 +358,7 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 layer: t.layer,
                 from,
                 to,
-                cut: (s.cuts.scene, s.cuts.cut),
+                cut: open_cut(s),
             });
             if let Some(card) = s.clips_card.as_mut() {
                 card.pick = Some(id);
@@ -339,7 +374,7 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 return true;
             };
             if clip_frames(s, &c).is_none() {
-                s.project.note = "A clip is placed in the cut it was made in.".into();
+                s.project.note = "This clip's layer or cut is gone.".into();
                 return true;
             }
             let n = s.clip_uses.iter().filter(|u| u.clip == c.id).count() + 1;
@@ -356,6 +391,7 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 offset: 0,
                 speed: 1.0,
                 mode: Mode::Loop,
+                cut: open_cut(s),
             });
             tick(e, s);
             s.project.unsaved = true;
@@ -448,7 +484,7 @@ pub fn to_json(s: &State, fid: impl Fn(u32) -> Option<u32>) -> Option<serde_json
         .filter_map(|c| {
             Some(serde_json::json!({
                 "id": c.id, "name": c.name, "layer": fid(c.layer)?,
-                "from": c.from, "to": c.to, "scene": c.cut.0, "cut": c.cut.1,
+                "from": c.from, "to": c.to, "sceneId": c.cut.0, "cutId": c.cut.1,
             }))
         })
         .collect();
@@ -459,6 +495,7 @@ pub fn to_json(s: &State, fid: impl Fn(u32) -> Option<u32>) -> Option<serde_json
             Some(serde_json::json!({
                 "clip": u.clip, "layer": fid(u.layer)?, "start": u.start, "length": u.len,
                 "offset": u.offset, "speed": u.speed, "mode": u.mode.id(),
+                "sceneId": u.cut.0, "cutId": u.cut.1,
             }))
         })
         .collect();
@@ -489,8 +526,8 @@ pub fn from_json(
                         from: from.min(to),
                         to: to.max(from),
                         cut: (
-                            u32_of(x, "scene").unwrap_or(0) as usize,
-                            u32_of(x, "cut").unwrap_or(0) as usize,
+                            u32_of(x, "sceneId").unwrap_or(0),
+                            u32_of(x, "cutId").unwrap_or(0),
                         ),
                     })
                 })
@@ -521,6 +558,10 @@ pub fn from_json(
                             .and_then(|v| v.as_str())
                             .and_then(Mode::from_id)
                             .unwrap_or(Mode::Loop),
+                        cut: (
+                            u32_of(x, "sceneId").unwrap_or(0),
+                            u32_of(x, "cutId").unwrap_or(0),
+                        ),
                     })
                 })
                 .collect()
@@ -542,6 +583,7 @@ mod tests {
             offset,
             speed,
             mode,
+            cut: (0, 0),
         }
     }
 
@@ -669,5 +711,85 @@ mod tests {
         let (clips, uses) = from_json(Some(&v), |f| Some(f as u32));
         assert_eq!(clips, s.anim_clips);
         assert_eq!(uses, s.clip_uses);
+    }
+
+    #[test]
+    fn a_clip_is_placed_in_another_cut_and_catches_up_when_its_cut_opens() {
+        use crate::shell::engine::frames::Cel;
+        use crate::shell::engine::frames::cuts::ops;
+        use crate::state::Action;
+        use std::time::Instant;
+        let (w, h) = (64, 32);
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        let mut e = Engine::new(w, h);
+        e.tick(&mut s, Instant::now());
+        let src: Vec<u32> = (0..6)
+            .map(|k| {
+                let d = e.painter.new_drawing();
+                assert!(e.painter.put_drawing(d, &marked(w, h, k, 200)));
+                d
+            })
+            .collect();
+        s.active_layer = 0;
+        s.sheet.tracks[0].kind = 'C';
+        s.sheet.tracks[0].cels = src.iter().map(|d| Cel::new(*d, 1, Mark::None)).collect();
+        frames::sync(&mut e, &mut s);
+        e.tick(&mut s, Instant::now());
+        let l0 = s.sheet.tracks[0].layer;
+        assert!(apply(&mut e, &mut s, &format!("{MAKE}0 5 Fire")));
+        let id = s.anim_clips[0].id;
+        let (sc, c0) = (s.cuts.scene, s.cuts.cut);
+        // a new cut, and the clip placed there
+        let go = |e: &mut Engine, s: &mut State, cut: usize| {
+            assert!(e.apply(
+                s,
+                &Action::Other(format!("{}{} {sc} {cut}", ops::PREFIX, ops::GO))
+            ));
+            for _ in 0..3 {
+                e.tick(s, Instant::now());
+            }
+        };
+        assert!(e.apply(
+            &mut s,
+            &Action::Other(format!("{}{} {sc} {c0}", ops::PREFIX, ops::NEW_CUT))
+        ));
+        for _ in 0..3 {
+            e.tick(&mut s, Instant::now());
+        }
+        let c1 = (0..s.cuts.open_scene().cuts.len())
+            .find(|c| *c != c0)
+            .unwrap();
+        go(&mut e, &mut s, c1);
+        assert_ne!(open_cut(&s), s.anim_clips[0].cut, "in another cut");
+        assert!(apply(&mut e, &mut s, &format!("{PLACE}{id} 0")));
+        e.tick(&mut s, Instant::now());
+        let u = s.clip_uses[0].clone();
+        assert_eq!(u.cut, open_cut(&s));
+        let copy3 = e.clips.made[&u.layer].0[&src[3]];
+        let shown = |s: &State| {
+            s.sheet
+                .tracks
+                .iter()
+                .find(|t| t.layer == u.layer)
+                .unwrap()
+                .drawing_at(3)
+        };
+        assert_eq!(shown(&s), copy3, "the clip's frame 4 on frame 4");
+        // back in the clip's cut, one of its drawings fixed (as a stroke does)
+        go(&mut e, &mut s, c0);
+        s.active_layer = s.sheet.tracks.iter().position(|t| t.layer == l0).unwrap();
+        assert!(e.apply(&mut s, &Action::GoToFrame(3)));
+        e.tick(&mut s, Instant::now());
+        assert!(e.painter.replace_layer_rgba(l0, &marked(w, h, 3, 90), true));
+        for _ in 0..3 {
+            e.tick(&mut s, Instant::now());
+        }
+        // the place's cut opened again: it caught up
+        go(&mut e, &mut s, c1);
+        let fresh = e.clips.made[&u.layer].0[&src[3]];
+        assert_ne!(fresh, copy3, "made again");
+        assert_eq!(shown(&s), fresh);
+        assert_eq!(&e.drawing_rgba(fresh)[12..16], &[90, 0, 0, 255]);
     }
 }

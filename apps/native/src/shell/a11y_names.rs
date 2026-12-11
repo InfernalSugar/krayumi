@@ -212,6 +212,7 @@ const NAMES: &[(&str, Role, &str)] = &[
     ("walk/peek-less", Role::Button, "The frame before"),
     ("walk/peek-more", Role::Button, "The next frame"),
     ("walk/bg/{n}", Role::Button, "Slide layer {n}"),
+    ("walk/repeat", Role::Switch, "Repeat the background"),
     ("walk/shorter", Role::Button, "Loop over fewer frames"),
     ("walk/longer", Role::Button, "Loop over more frames"),
     ("walk/apply", Role::Button, "Apply the walk"),

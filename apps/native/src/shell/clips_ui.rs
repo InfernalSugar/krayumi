@@ -48,6 +48,8 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         .cloned()
         .enumerate()
         .filter(|(_, u)| picked.as_ref().is_some_and(|c| c.id == u.clip))
+        // (the places in this cut: each is set up in its own cut)
+        .filter(|(_, u)| u.cut == crate::shell::engine::clips::open_cut(s))
         .collect();
     let (from, to) = picked_frames(s);
     let layer_name = s
@@ -192,7 +194,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             put(
                 f,
                 &if !open_here {
-                    format!("{}: its places are in the cut it was made in.", c.name)
+                    format!("{}: its layer or cut is gone.", c.name)
                 } else if places.is_empty() {
                     format!(
                         "{}: not placed yet. Place puts it on a new layer at the playhead.",

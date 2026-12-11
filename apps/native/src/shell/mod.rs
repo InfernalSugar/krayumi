@@ -417,9 +417,10 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
-        | "sound-mixer" | "video-ref" | "clips" | "walk-cycle" | "transitions" | "cut-settings"
-        | "timesheets" | "storyboard" | "batch-export" | "greyscale" | "project-greyscale"
-        | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents" => {
+        | "sound-mixer" | "video-ref" | "video-ref-turned" | "clips" | "walk-cycle"
+        | "transitions" | "cut-settings" | "timesheets" | "storyboard" | "batch-export"
+        | "greyscale" | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse"
+        | "breakdown" | "bend" | "parents" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -702,7 +703,7 @@ pub fn screen_state(name: &str) -> Option<State> {
                 layer: l0,
                 from: 0,
                 to: 5,
-                cut: (s.cuts.scene, s.cuts.cut),
+                cut: crate::shell::engine::clips::open_cut(&s),
             }];
             s.clip_uses = vec![ClipUse {
                 clip: 1,
@@ -712,13 +713,14 @@ pub fn screen_state(name: &str) -> Option<State> {
                 offset: 2,
                 speed: 1.0,
                 mode: Mode::Loop,
+                cut: crate::shell::engine::clips::open_cut(&s),
             }];
             s.clips_card = Some(ClipsCard {
                 pick: Some(1),
                 name: String::new(),
             });
         }
-        "video-ref" => {
+        "video-ref" | "video-ref-turned" => {
             use crate::shell::engine::video_ref::{self, Tint, VideoCard, VideoRef};
             s.workspace = crate::state::Workspace::Animate;
             let mut v = VideoRef::new(video_ref::SAMPLE);
@@ -727,6 +729,12 @@ pub fn screen_state(name: &str) -> Option<State> {
             v.offset = 2;
             s.video_ref = Some(v);
             s.video_card = Some(VideoCard { offset: "3".into() });
+            // (turned and flipped: the video turns and flips with the canvas)
+            if name == "video-ref-turned" {
+                s.video_card = None;
+                s.view.angle = 0.35;
+                s.view.flip = true;
+            }
         }
         "sound-mixer" => {
             use crate::shell::engine::sound::mixer;
