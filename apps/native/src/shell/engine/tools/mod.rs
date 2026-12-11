@@ -681,6 +681,8 @@ pub struct Tools {
     pub typesetter: Option<text::Typesetter>,
     /// font files imported (family, file name as kept in the project, bytes)
     pub fonts: Vec<(String, String, Vec<u8>)>,
+    /// installed fonts already looked for to keep with the project (S23-T18), by family
+    pub kept_system: std::collections::HashSet<String>,
     /// the floating pixels are a paste (on no layer until kept), not lifted
     pasting: bool,
     /// a press taken by "Continue filling" (its moves and letting go are too)
@@ -3871,6 +3873,37 @@ fn text_update(e: &mut Engine, s: &mut State) {
         .text_preview(&text::text_json(&spec), px.x, px.y, px.w, px.h, &px.rgba);
 }
 
+/// The installed fonts the texts use, found once to be kept with the project when it's
+/// saved (S23-T18: a title opens the same on a computer without them).
+pub fn keep_fonts(e: &mut Engine) {
+    let wanted: Vec<(String, bool, bool)> = e
+        .painter
+        .layers()
+        .iter()
+        .filter_map(|l| text::parse_text(&l.props.text))
+        .flat_map(|t| {
+            let mut v = vec![(t.font.clone(), t.bold, t.italic)];
+            for r in &t.runs {
+                v.push((
+                    r.font.clone().unwrap_or_else(|| t.font.clone()),
+                    r.bold.unwrap_or(t.bold),
+                    r.italic.unwrap_or(t.italic),
+                ));
+            }
+            v
+        })
+        .collect();
+    for (family, bold, italic) in wanted {
+        if e.tools.fonts.iter().any(|f| f.0 == family) || e.tools.kept_system.contains(&family) {
+            continue;
+        }
+        e.tools.kept_system.insert(family.clone());
+        if let Some((file, bytes)) = typesetter(e).font_file(&family, bold, italic) {
+            e.tools.fonts.push((family, file, bytes));
+        }
+    }
+}
+
 /// Keep the text (one undo step); a new one left empty goes.
 fn text_commit(e: &mut Engine, s: &mut State) {
     let Some(t) = s.tooling.text.take() else {
@@ -3883,6 +3916,7 @@ fn text_commit(e: &mut Engine, s: &mut State) {
         e.painter.text_cancel();
     } else {
         e.painter.text_commit();
+        keep_fonts(e);
     }
     super::frames::sync(e, s);
 }

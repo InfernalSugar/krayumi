@@ -1274,12 +1274,17 @@ pub fn project(
 
     // ---- the fonts imported that texts use (kept as files: it opens the same elsewhere;
     // those the file had stay with it) ----
+    // (installed fonts they use too: `tools::keep_fonts` found them, S23-T18)
     let used: std::collections::HashSet<String> = e
         .painter
         .layers()
         .iter()
         .filter_map(|l| super::super::tools::text::parse_text(&l.props.text))
-        .map(|t| t.font)
+        .flat_map(|t| {
+            let mut v = vec![t.font.clone()];
+            v.extend(t.runs.iter().filter_map(|r| r.font.clone()));
+            v
+        })
         .collect();
     for (family, file, bytes) in &e.tools.fonts {
         if used.contains(family) && !m.fonts.iter().any(|f| f.file == *file) {
@@ -1501,6 +1506,33 @@ pub fn project(
             }
             None => {
                 extra.remove("animClips");
+            }
+        }
+    }
+    // titles that animate (S23-T18), by the file's layer ids
+    {
+        let ids = doc.layer_ids.clone();
+        match crate::shell::engine::titles::to_json(s, |p| ids.get(&p).copied()) {
+            Some(v) => {
+                extra.insert("titles".into(), v);
+            }
+            None => {
+                extra.remove("titles");
+            }
+        }
+    }
+    // colour labels (S23-T31): layers' by the file's ids, groups' by theirs, the names
+    {
+        let ids = doc.layer_ids.clone();
+        let (l, g, n) = crate::shell::engine::labels::to_json(s, |p| ids.get(&p).copied());
+        for (k, v) in [("layerLabels", l), ("groupLabels", g), ("labelNames", n)] {
+            match v {
+                Some(v) => {
+                    extra.insert(k.into(), v);
+                }
+                None => {
+                    extra.remove(k);
+                }
             }
         }
     }

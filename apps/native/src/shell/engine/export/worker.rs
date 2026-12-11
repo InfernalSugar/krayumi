@@ -70,6 +70,8 @@ pub struct Job {
     /// the reference video under the frames, when it's asked for (S23-T15): the whole
     /// canvas, no camera, opaque frames at the project's rate
     pub video: Option<crate::shell::engine::video_ref::ExportVideo>,
+    /// review burn-in (S23-T29): each output frame's text on it
+    pub burn: Option<super::burn::Burn>,
 }
 
 /// From the window to the renderer, in order.
@@ -271,8 +273,9 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
         input: (video && rendered_size != job.out && !framed).then_some(rendered_size),
         fps: job.fps,
         transparent: job.transparent,
-        // (colour cycling sends every output frame on its own: a held frame cycles on)
-        frames: if job.cycle.is_some() {
+        // (colour cycling and burn-in send every output frame on its own: a held frame
+        // cycles on, or has its own number)
+        frames: if job.cycle.is_some() || job.burn.is_some() {
             job.total
         } else {
             job.frames
@@ -302,6 +305,7 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
         && !transparent
         && job.cameras.is_empty()
         && resize_to.is_none()
+        && job.burn.is_none()
         && k == 1;
     let (layers, runs) = (job.layers, job.runs);
     let cameras = job.cameras;
@@ -311,6 +315,7 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
         .clone()
         .map(|(c, speed)| (c, speed, job.fps.max(1)));
     let ref_video = job.video.clone();
+    let burn = job.burn.clone();
     std::thread::Builder::new()
         .name("export-render".into())
         .spawn(move || {
@@ -337,7 +342,7 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
                 layers,
                 runs,
                 (&cameras, out_size, deep16, cycle.as_ref()),
-                ref_video.as_ref(),
+                (ref_video.as_ref(), burn.as_ref()),
             );
             sh.rendered_all.store(true, Ordering::Relaxed);
             let _ = out_tx.send(Out::Done(stats, err));
@@ -390,8 +395,13 @@ fn render(
     layers: Vec<LayerSetup>,
     runs: Vec<Vec<u32>>,
     (cameras, out_size, deep16, cycle): Framing,
-    video: Option<&crate::shell::engine::video_ref::ExportVideo>,
+    (video, burn): (
+        Option<&crate::shell::engine::video_ref::ExportVideo>,
+        Option<&super::burn::Burn>,
+    ),
 ) -> (Stats, Option<String>) {
+    // (burn-in: the app's own font, drawn on each output frame)
+    let mut ts = burn.map(|_| crate::shell::engine::tools::text::Typesetter::own_font_only());
     let mut st = Stats::default();
     // (output frames so far: colour cycling goes round by time)
     let mut out_n: u32 = 0;
@@ -563,6 +573,9 @@ fn render(
                         let shift = ((out_n + r) as f32 / *fps as f32 * speed).floor() as u32;
                         let mut q = px.clone();
                         crate::shell::engine::pixel_art::cycle_pixels(&mut q, cols, shift);
+                        if let (Some(b), Some(ts)) = (burn, ts.as_mut()) {
+                            b.draw(ts, &mut q, resize_to.unwrap_or((rw, rh)), out_n + r);
+                        }
                         if yuv {
                             q = on(pool, || to_yuv(&q, rw, rh));
                         }
@@ -599,8 +612,42 @@ fn render(
                                 &vid.look,
                             );
                         }
+                        if let (Some(b), Some(ts)) = (burn, ts.as_mut()) {
+                            b.draw(ts, &mut q, (vw, vh), out_n + r);
+                        }
                         if yuv {
                             q = on(pool, || to_yuv(&q, vw, vh));
+                        }
+                        if out.send(Out::Frame(q, 1)).is_err() {
+                            return (st, None);
+                        }
+                    }
+                    out_n += repeat;
+                    for d in forget {
+                        if let Some(c) = p.take_drawing_copy(d) {
+                            sh.offer(c.into_buffers());
+                        }
+                        held.remove(&d);
+                    }
+                    st.rendered += 1;
+                    sh.rendered.store(st.rendered, Ordering::Relaxed);
+                    continue;
+                }
+                // burn-in (S23-T29): each output frame its own text (a held drawing becomes as
+                // many frames)
+                if let (Some(b), Some(ts)) = (burn, ts.as_mut())
+                    && px16.is_none()
+                {
+                    let size = if cameras.is_empty() {
+                        resize_to.unwrap_or((rw, rh))
+                    } else {
+                        (rw, rh)
+                    };
+                    for r in 0..repeat {
+                        let mut q = px.clone();
+                        b.draw(ts, &mut q, size, out_n + r);
+                        if yuv {
+                            q = on(pool, || to_yuv(&q, size.0, size.1));
                         }
                         if out.send(Out::Frame(q, 1)).is_err() {
                             return (st, None);

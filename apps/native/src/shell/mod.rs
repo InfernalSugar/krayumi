@@ -50,6 +50,7 @@ pub mod gestures;
 pub mod gradient_ui;
 pub mod guide;
 pub mod guided_ui;
+pub mod handoff_ui;
 pub mod header;
 pub mod help;
 pub mod help_ui;
@@ -57,6 +58,7 @@ pub mod history_ui;
 pub mod home;
 pub mod hose_ui;
 pub mod kit;
+pub mod labels_ui;
 pub mod layout;
 pub mod library_ui;
 pub mod line_weight_ui;
@@ -80,6 +82,7 @@ pub mod pdf_ui;
 pub mod pentest_ui;
 pub mod player_ui;
 pub mod pose_window;
+pub mod rate_ui;
 pub mod redraw_ui;
 pub mod refine_ui;
 pub mod refs;
@@ -104,6 +107,7 @@ pub mod stroke_ui;
 pub mod style_ui;
 pub mod tabs_ui;
 pub mod timesheet_ui;
+pub mod titles_ui;
 pub mod together_ui;
 pub mod tone_ui;
 pub mod tools;
@@ -340,6 +344,10 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     clips_ui::build(f, r.canvas, s);
     walk_ui::build(f, r.canvas, s);
     shake_ui::build(f, r.canvas, s);
+    labels_ui::build(f, r.canvas, s);
+    titles_ui::build(f, r.canvas, s);
+    rate_ui::build(f, r.canvas, s);
+    handoff_ui::build(f, r.canvas, s);
     shots_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
     timesheet_ui::build(f, r.canvas, s);
     panels_ui::build(f, r.canvas, s);
@@ -425,7 +433,8 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "transitions" | "cut-settings" | "timesheets" | "storyboard" | "batch-export"
         | "greyscale" | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse"
         | "breakdown" | "bend" | "parents" | "camera-shake" | "shot-board" | "pose-test"
-        | "fast-playback" => {
+        | "fast-playback" | "colour-labels" | "animate-title" | "frame-rate" | "burn-in"
+        | "hand-off" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -666,6 +675,64 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.timesheet.open = true;
         }
         // the Sound mixer: music ducked under the demo's line, faded out (S23-T16)
+        // colour labels on the demo's layers, the card up, the rows filtered (S23-T31)
+        "colour-labels" => {
+            s.workspace = crate::state::Workspace::Animate;
+            for i in 0..s.sheet.tracks.len() {
+                s.labels.insert(track_ref(i), [1, 6, 3, 1, 4][i % 5]);
+            }
+            s.label_names = vec!["Character".into(), String::new(), "Effects".into()];
+            s.labels_ui = true;
+            if std::env::var_os("KRAYUMI_SHOT_FILTER").is_some() {
+                s.label_show = 1;
+            }
+        }
+        // the Animate title card on a text layer (S23-T18)
+        "animate-title" => {
+            use crate::shell::engine::titles::{TitleAnim, TitleCard};
+            s.workspace = crate::state::Workspace::Animate;
+            let mut a = TitleAnim::new(track_ref(0), (1, 1));
+            a.start = 4;
+            s.title_card = Some(TitleCard {
+                anim: a,
+                had: false,
+                text: "THE END".into(),
+            });
+        }
+        // the report after 24 → 30 fps keeping the timing (S23-T24)
+        "frame-rate" => {
+            s.workspace = crate::state::Workspace::Animate;
+            s.rate_report = Some(crate::shell::engine::frames::rate::RateReport {
+                from: 24,
+                to: 30,
+                doubled: 14,
+                dropped: 0,
+                lines: vec![
+                    "Scene 1 · Cut 1 · Ink: 6 held longer".into(),
+                    "Scene 1 · Cut 2 · Ink: 5 held longer".into(),
+                    "Scene 2 · Cut 1 · Colour: 3 held longer".into(),
+                ],
+            });
+        }
+        // the Export window with review burn-in on (S23-T29)
+        "burn-in" => {
+            s.workspace = crate::state::Workspace::Animate;
+            s.export.open = true;
+            s.export.videos = Some(vec![
+                krayumi_export::Format::Mp4,
+                krayumi_export::Format::Prores,
+                krayumi_export::Format::Webm,
+            ]);
+            s.export.burn.on = true;
+            s.export.burn.watermark = "REVIEW".into();
+        }
+        // the Hand off to an editor window on a saved project (S23-T23)
+        "hand-off" => {
+            s.workspace = crate::state::Workspace::Animate;
+            s.project.path = Some(std::path::PathBuf::from("/films/Morning.ppstudio"));
+            s.project.unsaved = false;
+            s.handoff.open = true;
+        }
         // the Camera shake card with an impact laid on the open cut, a key picked (S23-T25)
         "camera-shake" => {
             use crate::shell::engine::shake::{self, ShakeUi};
@@ -1495,6 +1562,8 @@ pub fn render_png(
     if s.parents
         .keys()
         .chain(s.parents.values())
+        .chain(s.labels.keys())
+        .chain(s.title_card.iter().map(|c| &c.anim.layer))
         .any(|l| *l >= TRACK_REF)
     {
         let after: Vec<u32> = s.sheet.tracks.iter().map(|t| t.layer).collect();
@@ -1509,6 +1578,10 @@ pub fn render_png(
             .map(|(l, k)| (to(l), k))
             .collect();
         s.motion_ui = s.motion_ui.map(to);
+        s.labels = s.labels.iter().map(|(l, n)| (to(*l), *n)).collect();
+        if let Some(c) = s.title_card.as_mut() {
+            c.anim.layer = to(c.anim.layer);
+        }
         e.tick(s, std::time::Instant::now());
     }
     // (the motion card's screenshot: its keys moved to the first layer once the layers have

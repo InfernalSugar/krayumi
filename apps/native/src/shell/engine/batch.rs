@@ -47,6 +47,8 @@ pub struct Item {
     /// an index into [`STAGES`]
     pub stage: usize,
     pub state: ItemState,
+    /// a video without the cut's sound (the editor's hand-off lays the sound itself)
+    pub silent: bool,
 }
 
 impl Item {
@@ -57,6 +59,7 @@ impl Item {
             format: Format::Mp4,
             stage: 1,
             state: ItemState::Waiting,
+            silent: false,
         }
     }
 
@@ -236,6 +239,7 @@ pub fn export_one(
     s.export.size = 0;
     s.export.files = export::Files::Usual;
     s.export.fps = s.fps.max(1);
+    s.export.no_sound = item.silent;
     s.export.status = Status::Idle;
     let out = out.to_path_buf();
     export::start(&mut e, &mut s, out.clone());

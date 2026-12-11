@@ -309,6 +309,21 @@ pub struct State {
     /// each layer's production stage (the painter's layer id → one of
     /// `ppstudio::STAGES`); a layer with none belongs to every stage
     pub stages: std::collections::BTreeMap<u32, String>,
+    /// colour labels (S23-T31, `engine::labels`): layer (painter id) → label 1–8, group
+    /// (painter group id) → label; the labels' names (empty: their colours'); the rows the
+    /// timeline and layers panel show (0: every one); the Colour labels card is open
+    pub labels: std::collections::BTreeMap<u32, u8>,
+    pub group_labels: std::collections::BTreeMap<u32, u8>,
+    pub label_names: Vec<String>,
+    pub label_show: u8,
+    pub labels_ui: bool,
+    /// what changing the frame rate keeping the timing did (S23-T24), shown until closed
+    pub rate_report: Option<crate::shell::engine::frames::rate::RateReport>,
+    /// titles that animate (S23-T18) and the Animate title card
+    pub title_anims: Vec<crate::shell::engine::titles::TitleAnim>,
+    pub title_card: Option<crate::shell::engine::titles::TitleCard>,
+    /// the Hand off to an editor window (S23-T23)
+    pub handoff: crate::shell::engine::handoff::HandoffUi,
     /// shading layers' tones (painter's layer id → sRGB): picking the layer makes it the
     /// colour painted with (Set up colour layers' Shadow and Highlight; `tools::colour`)
     pub tones: std::collections::BTreeMap<u32, [u8; 3]>,
@@ -711,6 +726,9 @@ impl State {
         s.walk = None;
         s.shake = None;
         s.shots.close();
+        s.title_anims.clear();
+        s.title_card = None;
+        s.rate_report = None;
         s.frames = 1;
         s.frame = 0;
         s.fps = settings.new_fps;
@@ -843,6 +861,15 @@ impl State {
             pins: Vec::new(),
             pins_in: (0, 0),
             stages: Default::default(),
+            labels: Default::default(),
+            group_labels: Default::default(),
+            label_names: Vec::new(),
+            label_show: 0,
+            labels_ui: false,
+            rate_report: None,
+            title_anims: Vec::new(),
+            title_card: None,
+            handoff: Default::default(),
             tones: Default::default(),
             colorize: Default::default(),
             motion: Default::default(),

@@ -3656,3 +3656,132 @@ say Exports are always full quality
 quality 0
 wait 1200
 end
+
+demo titles
+say Type the title with the Text tool
+tool Text
+click 40,100
+act Text: size 40
+type THE END
+act Text: commit
+say Animate title › Title card: each letter fades up, it holds, then slides off
+act Animate title…
+act Title: preset title-card
+act Title: start 0
+act Title: apply
+act Title: close
+frame 1
+wait 90
+frame 3
+wait 90
+frame 5
+wait 90
+frame 7
+wait 90
+frame 9
+wait 90
+frame 11
+wait 90
+frame 13
+wait 90
+frame 15
+wait 90
+frame 17
+wait 400
+frame 40
+wait 90
+frame 43
+wait 90
+frame 46
+wait 90
+frame 49
+wait 90
+frame 52
+wait 300
+say Held whole in the middle: the same in playback and export
+frame 30
+wait 600
+end
+
+demo colour-labels
+say Five layers: a character, props and effects
+tool Brush
+colour #E8492F
+size 12
+stroke 400 60,150 80,170 60,190 40,170 60,150
+newlayer
+colour #3D6BFF
+stroke 400 180,60 200,80 180,100 160,80 180,60
+newlayer
+newlayer
+colour #F2C318
+stroke 400 300,150 320,170 300,190 280,170 300,150
+newlayer
+say Label each by what it is: a colour on its row
+layer active 0
+act Label: set 1
+layer active 1
+act Label: set 6
+layer active 2
+act Label: set 1
+layer active 3
+act Label: set 3
+layer active 4
+act Label: set 1
+act Label: name 1 Character
+wait 600
+say Show only the character's rows
+act Label: show 1
+wait 1200
+act Label: show 0
+wait 600
+end
+
+demo frame-rate
+say Three drawings at a second each
+tool Brush
+colour #E8492F
+size 14
+stroke 400 60,150 80,170 60,190 40,170 60,150
+act Insert blank keyframe
+stroke 400 180,60 200,80 180,100 160,80 180,60
+act Insert blank keyframe
+stroke 400 300,150 320,170 300,190 280,170 300,150
+act Set hold: 0 24
+act Set hold: 1 24
+act Set hold: 2 24
+wait 600
+say To 30 fps keeping the timing: each still a second long, more frames
+act Frame rate: keep 30
+wait 1500
+act Frame rate: close report
+end
+
+demo burn-in
+say A cut to send for review
+tool Brush
+colour #E8492F
+size 14
+stroke 400 60,150 80,170 60,190 40,170 60,150
+act Insert blank keyframe
+stroke 400 180,60 200,80 180,100 160,80 180,60
+say Export with Review burn-in: the cut, frame and timecode on every frame
+act Export: burn-in on
+wait 1500
+act Export: burn-in off
+act Export: close
+end
+
+demo hand-off
+say A film of cuts, finished in a video editor
+tool Brush
+colour #E8492F
+size 14
+stroke 400 60,150 80,170 60,190 40,170 60,150
+act Insert blank keyframe
+stroke 400 180,60 200,80 180,100 160,80 180,60
+say Each cut as its own file, its sound, and edit lists for your video editor
+act Hand off to an editor…
+wait 1800
+act Hand-off close
+end

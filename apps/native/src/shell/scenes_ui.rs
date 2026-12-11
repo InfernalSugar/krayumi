@@ -75,6 +75,7 @@ pub fn menu_items(s: &State, (si, ci, scene): (usize, usize, bool)) -> Vec<Item>
         item(crate::shell::engine::shots::OPEN, ""),
         item(crate::shell::engine::shake::OPEN, ""),
         item(crate::shell::engine::batch::OPEN, ""),
+        item(crate::shell::engine::handoff::OPEN, ""),
         item(crate::shell::engine::paper::OPEN, ""),
         Item::Sep,
         Item::Head("Into the next cut".into()),
@@ -129,7 +130,8 @@ pub fn menu_picked(s: &mut State, (si, ci, scene): (usize, usize, bool), picked:
         s.actions.push(Action::Other(picked.into()));
         return;
     }
-    if picked == crate::shell::engine::batch::OPEN {
+    if picked == crate::shell::engine::batch::OPEN || picked == crate::shell::engine::handoff::OPEN
+    {
         s.actions.push(Action::Other(picked.into()));
         return;
     }

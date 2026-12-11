@@ -2018,6 +2018,10 @@ fn layer_rows(s: &State) -> Vec<Row> {
     let mut rows = Vec::new();
     let mut before: Vec<u32> = Vec::new();
     for (i, l) in s.layers.iter().enumerate() {
+        // (rows filtered by a colour label: only its layers, and the groups they're in)
+        if !crate::shell::engine::labels::shown(s, i) {
+            continue;
+        }
         // the groups round it, outermost first: a header for each one it's just come into
         let chain = group_chain(s, l.group);
         let same = before
@@ -2637,6 +2641,12 @@ fn group_row(f: &mut Frame, s: &mut State, g: u32, gr: Rect) {
         f.put(Quad::rect(gr.x, gr.y, gr.w, gr.h, alpha(paper(), 0.6)).radius(10.0));
     }
     let grp = s.groups[gi].clone();
+    // its colour label (S23-T31)
+    if let Some(c) =
+        crate::shell::engine::labels::colour(crate::shell::engine::labels::group_label(s, g))
+    {
+        f.put(Quad::rect(gr.x + 1.0, gr.y + 8.0, 4.0, gr.h - 16.0, c).radius(2.0));
+    }
     // the fold
     let fr = Rect::new(gr.x + 4.0, gr.y + (gr.h - 28.0) / 2.0, 28.0, 28.0);
     hit!(s, fr, "fold/{g}");
@@ -2806,6 +2816,12 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
                 .radius(12.0)
                 .border(1.5, t.coral),
         );
+    }
+    // its colour label (S23-T31): a stripe down the row's left edge
+    if let Some(c) =
+        crate::shell::engine::labels::colour(crate::shell::engine::labels::label_of(s, i))
+    {
+        f.put(Quad::rect(lr.x + 2.0, lr.y + 8.0, 4.0, lr.h - 16.0, c).radius(2.0));
     }
     let mut x = lr.x + 8.0;
     if layer.clip {
@@ -3563,6 +3579,19 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 })
                 .map_or("none", |(_, n)| *n);
             items.push((format!("Stage: {stage}…"), String::new()));
+            // its colour label (S23-T31)
+            let label = crate::shell::engine::labels::label_of(s, i);
+            items.push((
+                format!(
+                    "{LABEL_ITEM}{}…",
+                    if label == 0 {
+                        "none".to_string()
+                    } else {
+                        crate::shell::engine::labels::name(s, label)
+                    }
+                ),
+                String::new(),
+            ));
             // a layer to trace this one on, in each later stage
             for st in crate::shell::engine::frames::trace_stages_of(s, i) {
                 items.push((crate::shell::engine::frames::trace_item(st), String::new()));
@@ -3628,6 +3657,8 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
             // a text or line layer made plain pixels (the current app's Rasterize /
             // Convert to pixels)
             if l.text {
+                // a title that animates (S23-T18)
+                items.push((crate::shell::engine::titles::OPEN.into(), String::new()));
                 items.push(("Rasterize".into(), String::new()));
             } else if l.lines || l.fill || l.smart || l.live_copy || l.linked || l.shape {
                 items.push(("Convert to pixels".into(), String::new()));
@@ -3681,6 +3712,7 @@ fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, S
                 ("Move group up", ""),
                 ("Move group down", ""),
                 (GROUP_BLEND_ITEM, ""),
+                (GROUP_LABEL_ITEM, ""),
                 ("-", ""),
                 ("Ungroup", ""),
                 ("Merge group", ""),
@@ -3784,6 +3816,10 @@ const THICK_ITEM: &str = "Thick paint (oils)";
 /// The Layers menu's layer comps item.
 const COMPS_ITEM: &str = "Layer comps…";
 
+/// A layer's menu item for its colour label ("Colour label: Red…"), and a group's.
+const LABEL_ITEM: &str = "Colour label: ";
+const GROUP_LABEL_ITEM: &str = "Colour label…";
+
 /// The Layers menu's Align and distribute item.
 const ALIGN_ITEM: &str = "Align and distribute…";
 
@@ -3800,6 +3836,11 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
             "Ungroup" => op(s, &ops::group_op(ops::UNGROUP, g)),
             "Merge group" => op(s, &ops::group_op(ops::MERGE_GROUP, g)),
             "Delete group" => op(s, &ops::group_op(ops::DELETE_GROUP, g)),
+            GROUP_LABEL_ITEM => {
+                // the Colour labels card, for this group
+                s.panel.group = Some(g);
+                op(s, crate::shell::engine::labels::OPEN);
+            }
             GROUP_BLEND_ITEM => {
                 // the blend modes, where this menu was (as a layer's)
                 let p = f.pointer();
@@ -3950,10 +3991,12 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
             }
         }
         "Rasterize" | "Convert to pixels" => op(s, "Layer: to pixels"),
+        x if x == crate::shell::engine::titles::OPEN => op(s, x),
         x if x == crate::shell::engine::line_weight::OPEN => op(s, x),
         x if x == crate::shell::engine::scan_lines::OPEN => op(s, x),
         "Leave group" => op(s, ops::LEAVE_GROUP),
         "Delete layer" => op(s, ops::DELETE_LAYER),
+        l if l.starts_with(LABEL_ITEM) => op(s, crate::shell::engine::labels::OPEN),
         st if st.starts_with("Stage:") => {
             // the stages, where this menu was
             let p = f.pointer();
@@ -6812,6 +6855,7 @@ mod tests {
             "-",
             "Blend mode: Multiply…",
             "Stage: none…",
+            "Colour label: none…",
             "New layer from this",
             "Clip to below",
             REFERENCE_ITEM,
@@ -6957,6 +7001,7 @@ mod tests {
             "Move group up",
             "Move group down",
             GROUP_BLEND_ITEM,
+            GROUP_LABEL_ITEM,
             "-",
             "Ungroup",
         ];

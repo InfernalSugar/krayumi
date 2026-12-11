@@ -49,6 +49,7 @@ pub mod greyscale;
 mod greyscale_tests;
 pub mod guide_sets;
 pub mod guided;
+pub mod handoff;
 pub mod hose;
 pub mod impasto;
 pub mod import;
@@ -56,6 +57,7 @@ pub mod ink;
 pub mod ink_over;
 #[cfg(test)]
 mod ink_tests;
+pub mod labels;
 pub mod library;
 pub mod line_colour;
 pub mod line_fix;
@@ -101,6 +103,7 @@ mod stroke_probe;
 pub mod strokelog;
 pub mod timelapse;
 pub mod timesheet;
+pub mod titles;
 pub mod together;
 pub mod tools;
 pub mod video_ref;
@@ -576,6 +579,8 @@ pub struct Engine {
     pub video: video_ref::VideoFrames,
     /// animated clips' places: their copies (S23-T17)
     pub clips: clips::ClipCopies,
+    /// titles that animate: the drawings and keys laid for them (S23-T18)
+    pub titles: titles::Titles,
     /// drawing together ([`together`]): nothing runs until Host or Join
     pub together: together::Together,
     /// linked pictures being read, and when their files were last looked at
@@ -619,6 +624,8 @@ pub struct Engine {
     pub paper_preview: Option<paper::PreviewRun>,
     /// the batch export's queue running (S23-T11)
     pub batch: Option<batch::Runner>,
+    /// a hand-off to editors under way (S23-T23)
+    pub handoff: Option<handoff::Running>,
     /// Convert to line layer… while its window is open
     pub scan_lines: Option<scan_lines::ScanJob>,
     /// a replay open in the Replay window
@@ -821,6 +828,7 @@ impl Engine {
             line_width: None,
             paper_preview: None,
             batch: None,
+            handoff: None,
             scan_lines: None,
             replay: None,
             beats: Default::default(),
@@ -841,6 +849,7 @@ impl Engine {
             sound: sound::Sounds::default(),
             video: video_ref::VideoFrames::default(),
             clips: clips::ClipCopies::default(),
+            titles: titles::Titles::default(),
             together: together::Together::default(),
             links: Default::default(),
             stab: Default::default(),
@@ -1385,6 +1394,13 @@ impl Engine {
             return frames::retime::apply(self, s, n);
         }
         if let Action::Other(n) = a
+            && (n == frames::rate::CLOSE || n.starts_with(frames::rate::PREFIX))
+        {
+            let done = frames::rate::apply(self, s, n);
+            frames::history::record(self, s, false);
+            return done;
+        }
+        if let Action::Other(n) = a
             && (n == timesheet::OPEN || n == timesheet::CLOSE || n.starts_with(timesheet::PREFIX))
         {
             return timesheet::apply(self, s, n);
@@ -1393,6 +1409,11 @@ impl Engine {
             && (n == board::OPEN || n == board::CLOSE || n.starts_with(board::PREFIX))
         {
             return board::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
+            && (n == handoff::OPEN || n == handoff::CLOSE || n.starts_with(handoff::PREFIX))
+        {
+            return handoff::apply(self, s, n);
         }
         if let Action::Other(n) = a
             && (n == batch::OPEN || n == batch::CLOSE || n.starts_with(batch::PREFIX))
@@ -1490,6 +1511,8 @@ impl Engine {
                             || clips::apply(self, s, n)
                             || walk::apply(self, s, n)
                             || shake::apply(self, s, n)
+                            || labels::apply(s, n)
+                            || titles::apply(self, s, n)
                             || shots::apply(self, s, n)
                             || frames::fast::apply(self, s, n))
                     {
@@ -1660,6 +1683,7 @@ impl Engine {
             })
             | krayumi_probe::measure("tick.shots", || shots::tick(self, s))
             | krayumi_probe::measure("tick.batch", || batch::tick(self, s))
+            | handoff::tick(self, s)
             | krayumi_probe::measure("tick.beats.tick", || beats::tick(self, s))
             | krayumi_probe::measure("tick.import.tick", || import::tick(self, s))
             | krayumi_probe::measure("tick.pdf_in.tick", || pdf_in::tick(self, s))
@@ -1717,7 +1741,8 @@ impl Engine {
         let n = krayumi_probe::measure("tick.sound.tick", || sound::tick(self, s, now))
             | sound::mixer::tick(self, s, now)
             | video_ref::tick(self, s)
-            | clips::tick(self, s);
+            | clips::tick(self, s)
+            | titles::tick(self, s);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         krayumi_probe::measure("tick.frames.history.record", || {
             frames::history::record(self, s, false)
@@ -1776,6 +1801,10 @@ impl Engine {
                 .map(|(t, cost)| t + cost.max(HELD_GAP)),
             files::next_tick_at(self, s),
             export::next_tick_at(self, s),
+            // (a hand-off to editors: its progress looked at every 200 ms)
+            self.handoff
+                .as_ref()
+                .map(|_| std::time::Instant::now() + std::time::Duration::from_millis(200)),
             sound::next_tick_at(self, s),
             sound::mixer::next_tick_at(s, s.playing),
             video_ref::next_tick_at(self, s),

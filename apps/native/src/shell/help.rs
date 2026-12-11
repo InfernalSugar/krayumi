@@ -324,6 +324,8 @@ pub const PANEL_MENU_ITEMS: &[(&str, &[&str])] = &[
             "Leave group",
             "Reference",
             "Stage",
+            "Colour label",
+            "Animate title…",
             "New next-stage layer from this",
         ],
     ),
@@ -336,6 +338,7 @@ pub const PANEL_MENU_ITEMS: &[(&str, &[&str])] = &[
             "Ungroup",
             "Merge group",
             crate::shell::panel::GROUP_BLEND_ITEM,
+            "Colour label…",
             "Delete group",
         ],
     ),
@@ -395,6 +398,10 @@ pub const TOOL_SETTINGS_ITEMS: &[(&str, &[&str])] = &[
 
 /// The windows and cards the app opens (by their heading).
 pub const WINDOWS: &[&str] = &[
+    "Colour labels",
+    "Animate title",
+    "Frame rate changed",
+    "Hand off to an editor",
     "Camera shake",
     "Shot board",
     "Walk cycle",

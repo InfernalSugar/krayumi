@@ -656,6 +656,18 @@ pub fn open_bytes(
         crate::shell::engine::clips::from_json(m.extra.get("animClips"), |f| {
             painter_of.get(&(f as u32)).copied()
         });
+    // titles that animate (S23-T18), by the painter's ids
+    s.title_anims = crate::shell::engine::titles::from_json(m.extra.get("titles"), |f| {
+        painter_of.get(&f).copied()
+    });
+    s.title_card = None;
+    e.titles = Default::default();
+    // colour labels (S23-T31): layers' by the painter's ids (groups': as they're made)
+    s.labels = crate::shell::engine::labels::map_from_json(m.extra.get("layerLabels"), |f| {
+        painter_of.get(&f).copied()
+    });
+    s.label_names = crate::shell::engine::labels::names_from_json(m.extra.get("labelNames"));
+    s.label_show = 0;
     // the reference video (S23-T15): a link to its file
     s.video_ref =
         crate::shell::engine::video_ref::VideoRef::from_json(m.extra.get("videoReference"));
@@ -1169,6 +1181,10 @@ fn restore_layers<R: Read + Seek + Clone>(
             }
         }
     }
+    // the groups' colour labels (S23-T31), by the groups just made
+    s.group_labels = crate::shell::engine::labels::map_from_json(m.extra.get("groupLabels"), |f| {
+        made.get(&f).copied()
+    });
     layer_ids
 }
 

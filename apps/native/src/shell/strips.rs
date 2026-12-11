@@ -1352,7 +1352,9 @@ const RULER_H: f32 = 24.0;
 
 fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     put(f, Quad::rect(g.x, g.y, g.w, g.h, GRID).radius(12.0));
-    let rows = s.layers.len() + s.sound.clips.len().max(1);
+    // (filtered by a colour label: only its rows, S23-T31)
+    let shown_rows = crate::shell::engine::labels::shown_rows(s);
+    let rows = shown_rows.len() + s.sound.clips.len().max(1);
     let rh = ((g.h - RULER_H) / rows as f32).clamp(20.0, 31.0);
     // (more rows than the room shows: the names' column scrolls them, and they're clipped
     // to the grid; nothing runs past it into the bar under it)
@@ -1528,14 +1530,27 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     // the rows: a layer each, then the sound (moved up by the scroll; clipped to the grid)
     let rows_from = f.here();
     REACH.set(Some(body));
-    for (li, layer) in s.layers.clone().iter().enumerate() {
-        let y = g.y + RULER_H + li as f32 * rh - oy;
+    let all_layers = s.layers.clone();
+    for (row, &li) in shown_rows.iter().enumerate() {
+        let layer = &all_layers[li];
+        let y = g.y + RULER_H + row as f32 * rh - oy;
         put(f, Quad::rect(g.x, y, g.w, 1.0, GRID_LINE));
         let name_r = Rect::new(g.x, y + 1.0, NAMES_W, rh - 1.0);
         if li == s.active_layer {
             let q = Quad::rect(name_r.x, name_r.y, name_r.w, name_r.h, ACTIVE_ROW);
             // the grid's rounded corner, bottom-left, isn't the row's business: clip square
             put(f, q.clip([g.x, g.y, g.right(), g.bottom()]));
+        }
+        // its colour label: a stripe down the row's left edge (S23-T31)
+        if let Some(c) =
+            crate::shell::engine::labels::colour(crate::shell::engine::labels::label_of(s, li))
+        {
+            put(
+                f,
+                Quad::rect(g.x + 1.0, name_r.y + 2.0, 4.0, name_r.h - 4.0, c)
+                    .radius(2.0)
+                    .clip([g.x, g.y, g.right(), g.bottom()]),
+            );
         }
         let ny = name_r.y + name_r.h / 2.0;
         let badge = Rect::new(g.x + NAMES_W - 8.0 - 20.0, ny - 10.0, 20.0, 20.0);
@@ -2040,6 +2055,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     let y = sound_rows(
         f,
         s,
+        shown_rows.len(),
         Rect::new(g.x, g.y - oy, g.w, g.h),
         rh,
         left,
@@ -2156,16 +2172,18 @@ const CLIP_FILL: [f32; 4] = hex(0x2C4A3B);
 /// The sound's rows under the layers: a clip each (its name, mute and remove; the clip
 /// along the frames with its waveform, dragged to move it along the scene). Returns the
 /// last row's top.
+#[allow(clippy::too_many_arguments)]
 fn sound_rows(
     f: &mut Frame,
     s: &mut State,
+    layer_rows: usize,
     g: Rect,
     rh: f32,
     left: f32,
     clip: [f32; 4],
     (fx, cw): (f32, f32),
 ) -> f32 {
-    let top = g.y + RULER_H + s.layers.len() as f32 * rh;
+    let top = g.y + RULER_H + layer_rows as f32 * rh;
     if s.sound.clips.is_empty() {
         put(f, Quad::rect(g.x, top, g.w, 1.0, GRID_LINE));
         let sy = top + 1.0 + (rh - 1.0) / 2.0;
@@ -2710,8 +2728,27 @@ fn show_items(s: &State) -> Vec<M> {
             .enumerate()
             .map(|(i, t)| item(t, check(s.strips.show == i))),
     );
+    // the rows by colour label (S23-T31): every row, or one label's (those in use)
+    use crate::shell::engine::labels;
+    v.push(M::Sep);
+    v.push(M::Head("Rows".into()));
+    v.push(item(ROWS_ALL, check(s.label_show == 0)));
+    let counts = labels::counts(s);
+    for n in 1..=labels::COUNT {
+        if counts[n as usize - 1] > 0 || s.label_show == n {
+            v.push(item(
+                &format!("{ROWS_ONLY}{}", labels::name(s, n)),
+                check(s.label_show == n),
+            ));
+        }
+    }
+    v.push(item(labels::OPEN, ""));
     v
 }
+
+/// The Show menu's rows: every one, or one colour label's.
+const ROWS_ALL: &str = "Every row";
+const ROWS_ONLY: &str = "Only: ";
 
 /// The stage view's menu: the presets, then stages picked one by one (a custom view).
 fn stage_items(s: &State) -> Vec<M> {
@@ -2895,8 +2932,14 @@ fn fps_items(s: &State) -> Vec<M> {
             .iter()
             .map(|r| item(&format!("{r} fps"), check(s.fps == *r))),
     );
+    // another rate with everything at the same second (S23-T24)
+    v.push(M::Sep);
+    v.push(item(KEEP_TIMING, ""));
     v
 }
+
+/// The frame rate menu's way to Project settings' Keep the timing.
+pub const KEEP_TIMING: &str = "Change it keeping the timing…";
 
 fn show_label(i: usize) -> &'static str {
     match i {
@@ -2961,8 +3004,9 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
         Some((x, cy)),
         None,
         Some(show),
-        RAISED,
-        ON_DARK,
+        // (rows filtered by a colour label: in its colour)
+        crate::shell::engine::labels::colour(s.label_show).unwrap_or(RAISED),
+        if s.label_show == 0 { ON_DARK } else { WHITE },
     );
     hit(s, "strips/show", r);
     menu_button(f, s, "strips/show-menu", res, &show_items(s), r, strip);
@@ -3119,7 +3163,21 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
     // the menus
     onion_popup(f, s);
     if let Some(p) = show_menu(f, "strips/show-menu", &show_items(s)) {
-        s.strips.show = SHOW.iter().position(|t| *t == p).unwrap_or(0);
+        use crate::shell::engine::labels;
+        if let Some(i) = SHOW.iter().position(|t| *t == p) {
+            s.strips.show = i;
+        } else if p == ROWS_ALL {
+            s.actions
+                .push(Action::Other(format!("{}show 0", labels::PREFIX)));
+        } else if let Some(n) = p
+            .strip_prefix(ROWS_ONLY)
+            .and_then(|x| (1..=labels::COUNT).find(|&n| labels::name(s, n) == x))
+        {
+            s.actions
+                .push(Action::Other(format!("{}show {n}", labels::PREFIX)));
+        } else if p == labels::OPEN {
+            s.actions.push(Action::Other(p));
+        }
     }
     if let Some(p) = show_menu(f, "strips/stage-menu", &stage_items(s)) {
         stage_picked(s, &p);
@@ -3140,10 +3198,13 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
                 .push(Action::Other(format!("{}{i}", frames::fast::QUALITY_ACT)));
         }
     }
-    if let Some(p) = show_menu(f, "strips/fps-menu", &fps_items(s))
-        && let Some(rate) = p.strip_suffix(" fps").and_then(|v| v.parse().ok())
-    {
-        s.fps = rate;
+    if let Some(p) = show_menu(f, "strips/fps-menu", &fps_items(s)) {
+        if p == KEEP_TIMING {
+            crate::shell::dialogs::open_project_settings(s);
+            s.dialogs.project.keep_timing = true;
+        } else if let Some(rate) = p.strip_suffix(" fps").and_then(|v| v.parse().ok()) {
+            s.fps = rate;
+        }
     }
 }
 

@@ -1300,3 +1300,65 @@ keywords = [
   "folder",
   "isolated group",
 ]
+
+[[feature]]
+id = "layers.colour-labels"
+title = "Colour labels for layers and timeline rows"
+area = "layers"
+summary = "Give layers and groups a colour (red for the character, blue for props, yellow for effects…), shown on their timeline rows and in the layers panel; show only one label's rows, or pick all its layers at once."
+where = [
+  "layer:Colour label",
+  "group:Colour label…",
+  "window:Colour labels",
+]
+demo = "colour-labels"
+about = [
+  "A big scene has dozens of layers. A colour label marks what each one is for: a stripe in its colour down the left of its row on the timeline and in the layers panel. Right-click a layer › Colour label… (or a group › Colour label…) opens the Colour labels card.",
+  "The swatches at the top set the label of the active layer, of all the layers picked together (Ctrl+click), or of the group you right-clicked. A layer with no label of its own takes its group's.",
+  "Each of the eight labels can be named for what it's for (Character, Props, Effects…); the names are kept with the project and show in the menus. Each row says how many layers have it.",
+  "Show only filters the timeline and the layers panel to that label's rows: a 30-layer scene shows just the character. The canvas still shows everything: it's a view, the drawing doesn't change. The Show button under the timeline turns the label's colour while rows are filtered; its menu has Every row and each label in use.",
+  "Pick picks every layer with the label together, to hide, lock, move, group or delete them in one go.",
+  "Labels are saved with the project, and changing one is an undo step.",
+]
+how = [
+  "Right-click a layer › Colour label….",
+  "Click a swatch to label it (Ctrl+click layers first to label several).",
+  "Type a name for the label, if you like.",
+  "Show only, to see just those rows; Show every row to see them all again.",
+]
+uses = [
+  "A character's rows red, props blue, effects yellow, backgrounds green.",
+  "Showing only the effects layers while you animate the smoke.",
+  "Picking all the character's layers to hide them while you work on the background.",
+]
+notes = [
+  "Filtering only changes which rows show; playback, exports and the canvas show every layer.",
+  "The active layer moves to one that shows when the rows are filtered.",
+]
+tips = [
+  "Label whole groups: their layers take the group's colour, and a layer can still have its own.",
+  "Keep the same colours from scene to scene, so everyone on the film reads them the same way.",
+]
+show = "region/strip"
+way = [
+  "Layers",
+  "Right-click a layer",
+  "Colour label…",
+]
+practice = "Give a layer a colour label, then show only that label's rows."
+related = [
+  "layers.groups",
+  "layers.several",
+  "anim.stages",
+]
+keywords = [
+  "colour label",
+  "color label",
+  "label",
+  "tag",
+  "colour code",
+  "filter layers",
+  "filter rows",
+  "timeline colours",
+  "organise layers",
+]

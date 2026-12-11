@@ -217,6 +217,8 @@ pub struct ProjectSettings {
     pub open: bool,
     was: bool,
     pub fps: String,
+    /// a new frame rate keeps the timing (S23-T24): picked, then changed with its button
+    pub keep_timing: bool,
     /// greyscale turned on for a picture with colour: convert it, or keep it? (S14-T19)
     pub grey_ask: bool,
     /// Start colouring's colour map: 0 none, then `greyscale::MAPS`, then the palette's
@@ -2271,7 +2273,22 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
     let mut was = s.dialogs.project.was;
     let (w, h) = (s.view.doc_w, s.view.doc_h);
     let name = s.project.name.clone();
-    let mut fps = s.fps;
+    // (keeping the timing: the rate picked waits for its button)
+    let keep = s.dialogs.project.keep_timing;
+    let mut fps = if keep {
+        s.dialogs
+            .project
+            .fps
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|v| (1..=FPS_MAX).contains(v))
+            .unwrap_or(s.fps)
+    } else {
+        s.fps
+    };
+    let now_fps = s.fps;
+    let mut convert: Option<u32> = None;
     let sharing = s.together.live();
     let mut change_canvas = false;
     let deep = s.project.deep;
@@ -2464,6 +2481,37 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
                     },
                 );
             });
+            kit::setting(
+                f,
+                "Keep the timing",
+                "Exposures, keys, sound and markers re-spaced so everything happens at the same second",
+                ROW,
+                |f, r| {
+                    kit::switch(f, "project/keep-timing", r, &mut p.keep_timing);
+                },
+            );
+            if p.keep_timing && fps != now_fps {
+                kit::setting(
+                    f,
+                    &format!("{now_fps} → {fps} fps"),
+                    "One undo step; a report says which drawings had to be held longer or left out",
+                    ROW,
+                    |f, r| {
+                        let label = format!("Change to {fps} fps");
+                        let w = kit::pill_width(f, &label) + 40.0;
+                        if kit::pill(
+                            f,
+                            "project/keep-timing-apply",
+                            Rect::new(r.x, r.y + (r.h - 40.0) / 2.0, w, 40.0),
+                            &label,
+                            Kind::Primary,
+                            true,
+                        ) {
+                            convert = Some(fps);
+                        }
+                    },
+                );
+            }
             if sharing {
                 kit::text(
                     f,
@@ -2530,7 +2578,12 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
             s.pixel.cycle.speed = c.speed;
         }
     }
-    if fps != s.fps {
+    if let Some(to) = convert {
+        s.actions.push(crate::state::Action::Other(format!(
+            "{}{to}",
+            crate::shell::engine::frames::rate::PREFIX
+        )));
+    } else if fps != s.fps && !s.dialogs.project.keep_timing {
         s.fps = fps;
     }
     if let Some(deep) = depth_to {
