@@ -797,11 +797,7 @@ pub struct Cut {
     pub camera_move: Option<String>,
     /// camera shake keys (S23-T25): where the camera is moved to on each frame, over its
     /// own frame; none: still
-    #[serde(
-        default,
-        rename = "cameraShake",
-        skip_serializing_if = "Vec::is_empty"
-    )]
+    #[serde(default, rename = "cameraShake", skip_serializing_if = "Vec::is_empty")]
     pub camera_shake: Vec<ShakeKey>,
     /// the shot board (S23-T20): how far along the cut is (one of [`SHOT_STATUSES`]; none:
     /// storyboard), a note, and who's on it

@@ -15,8 +15,8 @@
 //!   painter's own picture ([`picture`]) where the GPU can't.
 
 pub mod cuts;
-pub mod fast;
 mod demo;
+pub mod fast;
 pub mod gpu;
 mod held;
 pub mod history;

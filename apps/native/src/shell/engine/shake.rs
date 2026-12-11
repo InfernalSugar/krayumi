@@ -143,7 +143,8 @@ impl ShakeUi {
 
 /// A number from -1 to 1 for whole step `i` of take `seed` (the same every time).
 fn hash(seed: u32, i: i64) -> f64 {
-    let mut x = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (seed as u64).wrapping_mul(0xD1B5_4A32_D192_ED03);
+    let mut x = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ (seed as u64).wrapping_mul(0xD1B5_4A32_D192_ED03);
     x ^= x >> 31;
     x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
     x ^= x >> 29;
@@ -169,13 +170,18 @@ pub fn moves(ui: &ShakeUi, cam_w: f64, fps: u32) -> Vec<(f64, f64)> {
     let fps = fps.max(1) as f64;
     let speed = ui.speed.clamp(0.25, 4.0) as f64;
     let n = ui.len.clamp(1, MOST);
-    let seed = ui.take.wrapping_mul(7919).wrapping_add(p.id.len() as u32 * 131);
+    let seed = ui
+        .take
+        .wrapping_mul(7919)
+        .wrapping_add(p.id.len() as u32 * 131);
     (0..n)
         .map(|i| {
             let secs = i as f64 / fps;
             let u = i as f64 / n as f64;
             // (fall-off: 0 keeps going, 1 dies away as (1 − u)²)
-            let fade = (1.0 - u).max(0.0).powf(ui.falloff.clamp(0.0, 1.0) as f64 * 2.0);
+            let fade = (1.0 - u)
+                .max(0.0)
+                .powf(ui.falloff.clamp(0.0, 1.0) as f64 * 2.0);
             let along = |axis: u32| {
                 let fast = noise(seed + axis, secs * p.fast_hz * speed);
                 let slow = if p.slow > 0.0 {
@@ -211,7 +217,9 @@ pub fn zoom_to_fit(c: cuts::Camera, (dw, dh): (u32, u32), mx: f64, my: f64) -> f
             1.0 / (1.0 - (2.0 * more / w).min(0.6))
         }
     };
-    need(mx, room_x, c.w).max(need(my, room_y, c.h)).clamp(1.0, 1.5)
+    need(mx, room_x, c.w)
+        .max(need(my, room_y, c.h))
+        .clamp(1.0, 1.5)
 }
 
 /// `ui`'s shake laid on its cut's keys: frames `start..start + len` replaced (one before it
@@ -273,7 +281,12 @@ pub fn open(s: &mut State) {
     let mut ui = ShakeUi::new((s.cuts.scene, s.cuts.cut), s.frame);
     // (an existing shake: its zoom says whether it's fitted)
     if let Some(k) = s.cuts.open_cut().shake.first() {
-        ui.fit = k.zoom > 1.0 || s.cuts.open_cut().shake.iter().all(|k| k.x == 0.0 && k.y == 0.0);
+        ui.fit = k.zoom > 1.0
+            || s.cuts
+                .open_cut()
+                .shake
+                .iter()
+                .all(|k| k.x == 0.0 && k.y == 0.0);
     }
     s.shake = Some(ui);
 }
@@ -473,7 +486,10 @@ mod tests {
         for f in 0..20 {
             let c = camera_at(&s, si, ci, f);
             assert!(c.x >= -1e-6 && c.y >= -1e-6, "frame {f}: {c:?}");
-            assert!(c.x + c.w <= 1920.0 + 1e-6 && c.y + c.h <= 1080.0 + 1e-6, "frame {f}");
+            assert!(
+                c.x + c.w <= 1920.0 + 1e-6 && c.y + c.h <= 1080.0 + 1e-6,
+                "frame {f}"
+            );
         }
         // the hit: frame 4 moves, and hard (down); before and after, still
         let rest = camera_at(&s, si, ci, 0);
@@ -531,7 +547,10 @@ mod tests {
             u.strength = 100;
             u.len = 96;
             let m = moves(&u, 1000.0, 24);
-            assert!(m.iter().all(|(x, y)| x.abs() <= 50.0 + 1e-9 && y.abs() <= 50.0));
+            assert!(
+                m.iter()
+                    .all(|(x, y)| x.abs() <= 50.0 + 1e-9 && y.abs() <= 50.0)
+            );
             assert!(m.iter().any(|(x, _)| x.abs() > 1.0), "{} moves", p.id);
         }
     }

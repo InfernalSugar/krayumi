@@ -353,7 +353,11 @@ fn play_badges(f: &mut Frame, r: Rect, s: &State) {
     // (bottom left: the brush's pill and the onion skin's are along the top)
     let mut x = r.x + 20.0;
     for (text, c) in said {
-        let l = f.lay_out(&text, &krayumi_ui::text::Style::body(12.0, [1.0; 4]).weight(700), None);
+        let l = f.lay_out(
+            &text,
+            &krayumi_ui::text::Style::body(12.0, [1.0; 4]).weight(700),
+            None,
+        );
         let w = l.width + 20.0;
         let b = Rect::new(x, r.bottom() - 44.0, w, 26.0);
         f.put(Quad::rect(b.x, b.y, b.w, b.h, c).radius(13.0));

@@ -49,8 +49,20 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             ui.drafts_of = Some(k);
         } else {
             for (field, draft, was, now, word) in [
-                ("shots/note", &mut ui.note, &mut ui.note_was, &p.note, "note"),
-                ("shots/who", &mut ui.who, &mut ui.who_was, &p.assignee, "who"),
+                (
+                    "shots/note",
+                    &mut ui.note,
+                    &mut ui.note_was,
+                    &p.note,
+                    "note",
+                ),
+                (
+                    "shots/who",
+                    &mut ui.who,
+                    &mut ui.who_was,
+                    &p.assignee,
+                    "who",
+                ),
             ] {
                 if f.has_focus(field) {
                     continue;
@@ -121,7 +133,11 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         ) {
             acts.push(format!(
                 "{PREFIX}filter {}",
-                if fi == 0 { "all" } else { ppstudio::SHOT_STATUSES[fi - 1] }
+                if fi == 0 {
+                    "all"
+                } else {
+                    ppstudio::SHOT_STATUSES[fi - 1]
+                }
             ));
         }
         // the cards
@@ -170,7 +186,13 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             let pic = Rect::new(cell.x + 6.0, cell.y + 6.0, cw - 12.0, pic_h - 12.0);
             match s.shots.pics.get(&key) {
                 Some((_, px)) if !px.is_empty() => {
-                    f.picture(&format!("shots/pic/{}/{}", key.0, key.1), THUMB.0, THUMB.1, px, pic);
+                    f.picture(
+                        &format!("shots/pic/{}/{}", key.0, key.1),
+                        THUMB.0,
+                        THUMB.1,
+                        px,
+                        pic,
+                    );
                 }
                 _ => {
                     missing = true;
@@ -186,7 +208,14 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                 );
                 f.put_text(&l, cell.x + 8.0, y);
             };
-            line(f, &format!("{} · {}", sh.scene_name, sh.name), 12.0, t.ink, 700, ty);
+            line(
+                f,
+                &format!("{} · {}", sh.scene_name, sh.name),
+                12.0,
+                t.ink,
+                700,
+                ty,
+            );
             line(
                 f,
                 &format!(
@@ -210,13 +239,16 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                 &krayumi_ui::text::Style::body(10.0, [1.0; 4]).weight(800),
                 None,
             );
-            let pr = Rect::new(cell.x + 8.0, ty + 34.0, (tl.width + 16.0).min(cw - 16.0), 18.0);
+            let pr = Rect::new(
+                cell.x + 8.0,
+                ty + 34.0,
+                (tl.width + 16.0).min(cw - 16.0),
+                18.0,
+            );
             f.put(Quad::rect(pr.x, pr.y, pr.w, pr.h, COLOURS[sh.status]).radius(9.0));
             f.put_text(&tl, pr.x + 8.0, pr.y + (pr.h - tl.height) / 2.0);
             if !sh.note.is_empty() {
-                f.put(
-                    Quad::rect(cell.right() - 16.0, ty + 39.0, 8.0, 8.0, t.coral).radius(4.0),
-                );
+                f.put(Quad::rect(cell.right() - 16.0, ty + 39.0, 8.0, 8.0, t.coral).radius(4.0));
             }
             let name = format!("shots/cut/{}/{}", key.0, key.1);
             let res = f.interact(id(&name), cell);
@@ -276,23 +308,27 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         ) {
             acts.push(format!("{PREFIX}go {} {}", p.scene, p.cut));
         }
-        f.column_in(Rect::new(d.x + 12.0, d.y + 48.0, d.w - 24.0, d.h - 56.0), 8.0, |f| {
-            f.row(34.0, |f| {
-                let mut st = p.status;
-                if f.tabs("shots/status", &LABELS, &mut st).changed {
-                    acts.push(format!(
-                        "{STATUS}{} {} {}",
-                        p.scene,
-                        p.cut,
-                        ppstudio::SHOT_STATUSES[st]
-                    ));
-                }
-            });
-            f.row(36.0, |f| {
-                f.text_field("shots/note", &mut ui.note, "A note on this cut", d.w * 0.62);
-                f.text_field("shots/who", &mut ui.who, "Who's on it", d.w * 0.3);
-            });
-        });
+        f.column_in(
+            Rect::new(d.x + 12.0, d.y + 48.0, d.w - 24.0, d.h - 56.0),
+            8.0,
+            |f| {
+                f.row(34.0, |f| {
+                    let mut st = p.status;
+                    if f.tabs("shots/status", &LABELS, &mut st).changed {
+                        acts.push(format!(
+                            "{STATUS}{} {} {}",
+                            p.scene,
+                            p.cut,
+                            ppstudio::SHOT_STATUSES[st]
+                        ));
+                    }
+                });
+                f.row(36.0, |f| {
+                    f.text_field("shots/note", &mut ui.note, "A note on this cut", d.w * 0.62);
+                    f.text_field("shots/who", &mut ui.who, "Who's on it", d.w * 0.3);
+                });
+            },
+        );
     });
     if missing {
         // (the pictures come a few a frame)

@@ -240,7 +240,11 @@ pub fn shake_keys(keys: impl Iterator<Item = (u32, f64, f64, f64)>) -> Vec<Shake
             frame,
             x: x.clamp(-100_000.0, 100_000.0),
             y: y.clamp(-100_000.0, 100_000.0),
-            zoom: if z.is_finite() { z.clamp(1.0, 4.0) } else { 1.0 },
+            zoom: if z.is_finite() {
+                z.clamp(1.0, 4.0)
+            } else {
+                1.0
+            },
         })
         .collect();
     v.sort_by_key(|k| k.frame);

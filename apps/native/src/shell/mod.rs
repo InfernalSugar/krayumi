@@ -90,9 +90,11 @@ pub mod scan_ui;
 pub mod scenes_ui;
 #[cfg(test)]
 mod screens_tests;
+pub mod shake_ui;
 pub mod shape_ui;
 pub mod shift_ui;
 pub mod shortcuts;
+pub mod shots_ui;
 pub mod sketch_ui;
 pub mod sound_mixer_ui;
 pub mod splash;
@@ -112,8 +114,6 @@ pub mod video_ref_ui;
 pub mod view;
 pub mod views_ui;
 pub mod walk_ui;
-pub mod shake_ui;
-pub mod shots_ui;
 pub mod workspaces;
 
 use krayumi_gpu::{Canvas, Compositor, FrameImage, Gpu, Renderer2d};
@@ -683,7 +683,9 @@ pub fn screen_state(name: &str) -> Option<State> {
         "shot-board" => {
             use crate::shell::engine::frames::cuts::CutData;
             s.workspace = crate::state::Workspace::Animate;
-            let names = ["Wake up", "Stretch", "Window", "Coffee", "Door", "Street", "Bus"];
+            let names = [
+                "Wake up", "Stretch", "Window", "Coffee", "Door", "Street", "Bus",
+            ];
             let scenes = s.cuts.edit();
             for (si, sc) in scenes.iter_mut().enumerate() {
                 while sc.cuts.len() < 7 {
@@ -1694,7 +1696,11 @@ fn sync_held(
     match held {
         Some(h) if tex.as_ref().is_some_and(|(_, k)| *k == h.key) => {}
         // (the same size: sent up into the one there, as playing fast does a frame)
-        Some(h) if tex.as_ref().is_some_and(|(c, _)| c.width == h.w && c.height == h.h) => {
+        Some(h)
+            if tex
+                .as_ref()
+                .is_some_and(|(c, _)| c.width == h.w && c.height == h.h) =>
+        {
             if let Some((c, k)) = tex.as_mut() {
                 c.upload_all(&h.rgba);
                 *k = h.key;

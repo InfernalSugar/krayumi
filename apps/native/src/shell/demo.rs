@@ -793,7 +793,10 @@ impl Run {
         ) {
             self.camera = false;
         }
-        if !matches!(step, Step::Shots | Step::Wait(_) | Step::Say(_) | Step::Act(_)) {
+        if !matches!(
+            step,
+            Step::Shots | Step::Wait(_) | Step::Say(_) | Step::Act(_)
+        ) {
             self.shots = false;
         }
         match step {

@@ -3132,10 +3132,12 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
             s.strips.play_mode = i;
         }
         if let Some(i) = frames::fast::POSES.iter().position(|t| *t == p) {
-            s.actions.push(Action::Other(format!("{}{i}", frames::fast::POSE_ACT)));
+            s.actions
+                .push(Action::Other(format!("{}{i}", frames::fast::POSE_ACT)));
         }
         if let Some(i) = frames::fast::QUALITIES.iter().position(|t| *t == p) {
-            s.actions.push(Action::Other(format!("{}{i}", frames::fast::QUALITY_ACT)));
+            s.actions
+                .push(Action::Other(format!("{}{i}", frames::fast::QUALITY_ACT)));
         }
     }
     if let Some(p) = show_menu(f, "strips/fps-menu", &fps_items(s))

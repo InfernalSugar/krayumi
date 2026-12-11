@@ -73,7 +73,13 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         // the presets
         let names: Vec<&str> = PRESETS.iter().map(|p| p.name).collect();
         let mut pi = PRESETS.iter().position(|p| p.id == ui.preset).unwrap_or(0);
-        if kit::choices(f, "shake/preset", Rect::new(x, y, iw, 34.0), &names, &mut pi) {
+        if kit::choices(
+            f,
+            "shake/preset",
+            Rect::new(x, y, iw, 34.0),
+            &names,
+            &mut pi,
+        ) {
             acts.push(format!("{PREFIX}preset {}", PRESETS[pi].id));
         }
         y += 40.0;
@@ -119,7 +125,8 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             "strength",
             "Strength",
             format!("{}", ui.strength),
-            (ui.strength > 0).then(|| format!("{PREFIX}strength {}", ui.strength.saturating_sub(5))),
+            (ui.strength > 0)
+                .then(|| format!("{PREFIX}strength {}", ui.strength.saturating_sub(5))),
             (ui.strength < 100).then(|| format!("{PREFIX}strength {}", (ui.strength + 5).min(100))),
         ) {
             acts.push(a);
@@ -193,9 +200,22 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             acts.push(a);
         }
         y += 40.0;
-        put(f, "Zoom in so the edges never show", 12.0, t.ink, 600, x, y + 6.0);
+        put(
+            f,
+            "Zoom in so the edges never show",
+            12.0,
+            t.ink,
+            600,
+            x,
+            y + 6.0,
+        );
         let mut fit = ui.fit;
-        if kit::switch(f, "shake/fit", Rect::new(x + iw - 52.0, y, 52.0, 28.0), &mut fit) {
+        if kit::switch(
+            f,
+            "shake/fit",
+            Rect::new(x + iw - 52.0, y, 52.0, 28.0),
+            &mut fit,
+        ) {
             acts.push(format!("{PREFIX}fit {}", if fit { "on" } else { "off" }));
         }
         y += 36.0;
@@ -238,7 +258,13 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         let gr = Rect::new(x, y, iw, 64.0);
         f.put(Quad::rect(gr.x, gr.y, gr.w, gr.h, kit::well()).radius(10.0));
         let mid = gr.y + gr.h / 2.0;
-        f.put(Quad::rect(gr.x + 6.0, mid, gr.w - 12.0, 1.0, alpha(t.ink, 0.2)));
+        f.put(Quad::rect(
+            gr.x + 6.0,
+            mid,
+            gr.w - 12.0,
+            1.0,
+            alpha(t.ink, 0.2),
+        ));
         let reach = keys
             .iter()
             .map(|k| k.x.abs().max(k.y.abs()))
@@ -247,16 +273,34 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         let fy = |v: f64| mid - (v / reach) as f32 * (gr.h / 2.0 - 6.0);
         let blue = [0.36, 0.55, 0.95, 1.0];
         for w in keys.windows(2) {
-            f.put(Quad::segment((fx(w[0].frame), fy(w[0].x)), (fx(w[1].frame), fy(w[1].x)), 2.0, t.coral));
-            f.put(Quad::segment((fx(w[0].frame), fy(w[0].y)), (fx(w[1].frame), fy(w[1].y)), 2.0, blue));
+            f.put(Quad::segment(
+                (fx(w[0].frame), fy(w[0].x)),
+                (fx(w[1].frame), fy(w[1].x)),
+                2.0,
+                t.coral,
+            ));
+            f.put(Quad::segment(
+                (fx(w[0].frame), fy(w[0].y)),
+                (fx(w[1].frame), fy(w[1].y)),
+                2.0,
+                blue,
+            ));
         }
         // the frame on show
-        f.put(Quad::rect(fx(s.frame) - 0.5, gr.y + 4.0, 1.0, gr.h - 8.0, alpha(t.ink, 0.5)));
+        f.put(Quad::rect(
+            fx(s.frame) - 0.5,
+            gr.y + 4.0,
+            1.0,
+            gr.h - 8.0,
+            alpha(t.ink, 0.5),
+        ));
         for (i, k) in keys.iter().enumerate() {
             let on = picked == Some(i);
             let rad = if on { 5.0 } else { 3.0 };
             let c = if on { t.ink } else { t.coral };
-            f.put(Quad::rect(fx(k.frame) - rad, fy(k.x) - rad, rad * 2.0, rad * 2.0, c).radius(rad));
+            f.put(
+                Quad::rect(fx(k.frame) - rad, fy(k.x) - rad, rad * 2.0, rad * 2.0, c).radius(rad),
+            );
         }
         let res = f.interact(id("shake/keys"), gr);
         f.name_rect("shake/keys", gr);
@@ -293,7 +337,12 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             x,
             y + 9.0,
         );
-        let arrows = [("left", "←", -1, 0), ("right", "→", 1, 0), ("up", "↑", 0, -1), ("down", "↓", 0, 1)];
+        let arrows = [
+            ("left", "←", -1, 0),
+            ("right", "→", 1, 0),
+            ("up", "↑", 0, -1),
+            ("down", "↓", 0, 1),
+        ];
         for (i, (n, l, dx, dy)) in arrows.iter().enumerate() {
             if kit::pill(
                 f,
@@ -319,7 +368,12 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         if kit::pill(
             f,
             "shake/clear",
-            Rect::new(r.right() - 18.0 - 210.0, r.bottom() - 16.0 - 34.0, 110.0, 34.0),
+            Rect::new(
+                r.right() - 18.0 - 210.0,
+                r.bottom() - 16.0 - 34.0,
+                110.0,
+                34.0,
+            ),
             "Clear shake",
             Kind::Ghost,
             !keys.is_empty(),
@@ -329,7 +383,12 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         if kit::pill(
             f,
             "shake/close",
-            Rect::new(r.right() - 18.0 - 90.0, r.bottom() - 16.0 - 34.0, 90.0, 34.0),
+            Rect::new(
+                r.right() - 18.0 - 90.0,
+                r.bottom() - 16.0 - 34.0,
+                90.0,
+                34.0,
+            ),
             "Close",
             Kind::Secondary,
             true,

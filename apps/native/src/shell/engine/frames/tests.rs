@@ -1531,7 +1531,11 @@ fn playing_fast_shows_pictures_made_ahead_and_keeps_those_of_untouched_frames() 
     apply(&mut e, &mut s, &Action::Play);
     tick(&mut e, &mut s, t0);
     let total = e.frames.fast.total;
-    assert!(total > 1 && total < s.frames as usize, "{total} pictures for {} frames", s.frames);
+    assert!(
+        total > 1 && total < s.frames as usize,
+        "{total} pictures for {} frames",
+        s.frames
+    );
     made(&mut e);
     assert_eq!(e.frames.fast.ready(), total);
     tick(&mut e, &mut s, t0 + Duration::from_millis(5));
@@ -1583,16 +1587,27 @@ fn a_pose_test_plays_the_keys_at_their_timing() {
     s.frame = hold0;
     s.playing = true;
     assert!(show(&mut e, &s) || e.painter.layer_drawing(layer) == key);
-    assert_eq!(e.painter.layer_drawing(layer), key, "keys only: the key held");
+    assert_eq!(
+        e.painter.layer_drawing(layer),
+        key,
+        "keys only: the key held"
+    );
     s.strips.play_poses = 1;
     s.frame = start3;
     show(&mut e, &s);
-    assert_eq!(e.painter.layer_drawing(layer), bd, "keys and breakdowns: the breakdown");
+    assert_eq!(
+        e.painter.layer_drawing(layer),
+        bd,
+        "keys and breakdowns: the breakdown"
+    );
     // not playing: every frame as it is
     s.playing = false;
     s.frame = hold0;
     show(&mut e, &s);
-    assert_eq!(e.painter.layer_drawing(layer), s.sheet.tracks[t].drawing_at(hold0));
+    assert_eq!(
+        e.painter.layer_drawing(layer),
+        s.sheet.tracks[t].drawing_at(hold0)
+    );
 }
 
 /// S23-T27's measure (run by hand: `cargo test --release -- --ignored four_k`): a 4K
@@ -1659,7 +1674,11 @@ fn four_k_with_twenty_layers_plays_at_24_fps_at_half_quality() {
         if s.frame != last {
             shown += 1;
             last = s.frame;
-            assert!(s.cuts.fast.as_ref().is_some_and(|f| f.pic.is_some()), "frame {} pictured", s.frame);
+            assert!(
+                s.cuts.fast.as_ref().is_some_and(|f| f.pic.is_some()),
+                "frame {} pictured",
+                s.frame
+            );
         }
     }
     eprintln!(

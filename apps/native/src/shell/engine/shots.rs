@@ -173,7 +173,9 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
 }
 
 fn esc(t: &str) -> String {
-    t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    t.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn hex(c: [f32; 4]) -> String {
@@ -409,7 +411,11 @@ mod tests {
         assert_eq!(s.cuts.rev, rev + 1, "the same again: no edit");
         apply(&mut e, &mut s, &format!("{STATUS}0 3 storyboard"));
         assert_eq!(s.cuts.scenes[0].cuts[3].status, None);
-        apply(&mut e, &mut s, "Shots: note 1 2 Needs a stronger pose on 14");
+        apply(
+            &mut e,
+            &mut s,
+            "Shots: note 1 2 Needs a stronger pose on 14",
+        );
         apply(&mut e, &mut s, "Shots: who 1 2 Mira");
         // shared: the timeline as the session sends it, read back on another member's app
         use krayumi_together::timeline::{Cut, Scene, Timeline, from_shared, to_shared};
@@ -439,7 +445,9 @@ mod tests {
             ..Default::default()
         };
         let sent = to_shared(&tl, &|_| None, &mut |d| format!("aaaaaaaaaaaa:{d}"));
-        let got = from_shared(&sent, &|_| None, &mut |_| 0, &Timeline::default(), &|_| true);
+        let got = from_shared(&sent, &|_| None, &mut |_| 0, &Timeline::default(), &|_| {
+            true
+        });
         let c = &got.scenes[1].cuts[2];
         assert_eq!(c.status.as_deref(), Some("done"));
         assert_eq!(c.shot_note, "Needs a stronger pose on 14");

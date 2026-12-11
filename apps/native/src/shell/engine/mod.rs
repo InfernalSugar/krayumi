@@ -87,8 +87,10 @@ pub mod rive;
 pub mod saved_sel;
 pub mod scan_lines;
 pub mod sel_stroke;
+pub mod shake;
 pub mod shape_curves;
 pub mod shapes;
+pub mod shots;
 pub mod sketch;
 #[cfg(test)]
 mod sketch_tests;
@@ -102,8 +104,6 @@ pub mod timesheet;
 pub mod together;
 pub mod tools;
 pub mod video_ref;
-pub mod shake;
-pub mod shots;
 pub mod walk;
 pub mod warmup;
 
