@@ -4213,3 +4213,94 @@ wait 150
 sprite 4
 wait 500
 end
+
+demo spot-heal
+tool Brush
+colour #8A8FA0
+size 6
+stroke 500 20,40 340,40
+stroke 500 20,70 340,70
+stroke 500 20,100 340,100
+stroke 500 20,130 340,130
+stroke 500 20,160 340,160
+colour #16161A
+size 18
+stroke 200 180,100 182,102
+wait 200
+say Spot heal: brush over the speck, and let go
+act Clone: spot heal
+size 34
+stroke 500 168,100 194,100
+wait 1200
+end
+
+demo patch
+tool Brush
+colour #8A8FA0
+size 6
+stroke 500 20,40 340,40
+stroke 500 20,70 340,70
+stroke 500 20,100 340,100
+stroke 500 20,130 340,130
+stroke 500 20,160 340,160
+colour #E8492F
+size 26
+stroke 200 90,100 96,104
+wait 200
+say Select the mark, then drag it onto a clean area
+tool Select
+line 500 66,76 120,126
+act Clone: patch
+line 800 92,100 252,100
+wait 1200
+end
+
+demo content-aware-fill
+tool Brush
+colour #8A8FA0
+size 4
+stroke 120 -140,210 10,10
+stroke 120 -126,210 24,10
+stroke 120 -112,210 38,10
+stroke 120 -98,210 52,10
+stroke 120 -84,210 66,10
+stroke 120 -70,210 80,10
+stroke 120 -56,210 94,10
+stroke 120 -42,210 108,10
+stroke 120 -28,210 122,10
+stroke 120 -14,210 136,10
+stroke 120 0,210 150,10
+stroke 120 14,210 164,10
+stroke 120 28,210 178,10
+stroke 120 42,210 192,10
+stroke 120 56,210 206,10
+stroke 120 70,210 220,10
+stroke 120 84,210 234,10
+stroke 120 98,210 248,10
+stroke 120 112,210 262,10
+stroke 120 126,210 276,10
+stroke 120 140,210 290,10
+stroke 120 154,210 304,10
+stroke 120 168,210 318,10
+stroke 120 182,210 332,10
+stroke 120 196,210 346,10
+stroke 120 210,210 360,10
+stroke 120 224,210 374,10
+stroke 120 238,210 388,10
+stroke 120 252,210 402,10
+stroke 120 266,210 416,10
+stroke 120 280,210 430,10
+stroke 120 294,210 444,10
+stroke 120 308,210 458,10
+stroke 120 322,210 472,10
+stroke 120 336,210 486,10
+colour #16161A
+size 12
+stroke 600 140,80 170,120 210,85
+wait 200
+say Select what should go, then Content-aware fill
+tool Select
+line 500 124,64 226,134
+act Content-aware fill
+wait 1400
+end

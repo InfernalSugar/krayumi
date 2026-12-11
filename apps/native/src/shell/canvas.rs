@@ -540,6 +540,20 @@ fn pill(s: &State) -> (String, String, &'static str) {
                 "Smudge settings",
             );
         }
+        Tool::Clone if t.clone_mode == crate::shell::engine::heal::SPOT => {
+            return (
+                "Spot heal".into(),
+                "Brush over a spot: it fills from around it".into(),
+                "Clone settings",
+            );
+        }
+        Tool::Clone if t.clone_mode == crate::shell::engine::heal::PATCH => {
+            return (
+                "Patch".into(),
+                "Drag the selection onto a clean area".into(),
+                "Clone settings",
+            );
+        }
         Tool::Clone => {
             let how = if t.clone_from.is_none() || t.clone_setting {
                 "Alt+click to set the source".to_string()

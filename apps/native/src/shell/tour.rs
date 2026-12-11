@@ -190,6 +190,8 @@ pub enum Wait {
     /// a stroke in its tone on a shadow (Multiply) shading layer, and on a highlight one
     ShadowToned,
     LightToned,
+    /// a spot heal, a patch, a content-aware fill done (S19-T04)
+    Healed(usize),
 }
 
 /// What a step lights up.
@@ -1676,6 +1678,27 @@ fn practice_drawing() -> Vec<Step> {
             "Clone / heal is on the tool rail (J).",
         ),
         task(
+            "Heal a spot",
+            "Pick Clone / heal, choose Spot heal in its settings, and brush over a speck or a stray line.",
+            Wait::Healed(0),
+            "tool.spot-heal",
+            "Clone / heal is on the tool rail (J); Spot heal is in its settings.",
+        ),
+        task(
+            "Patch a mark",
+            "Lasso round a mark, pick Clone / heal › Patch, and drag the selection onto a clean area.",
+            Wait::Healed(1),
+            "tool.patch",
+            "Patch is in Clone / heal's settings; select first.",
+        ),
+        task(
+            "Fill from around",
+            "Select an area, right-click inside it and pick Content-aware fill.",
+            Wait::Healed(2),
+            "selection.content-aware-fill",
+            "Right-click inside a selection.",
+        ),
+        task(
             "A pen path",
             "Pick the Pen, click a few corners, close the path on its first point, and fill it.",
             Wait::Tool(Tool::Pen),
@@ -2847,6 +2870,7 @@ struct Snap {
     wand_line_picks: u32,
     tone_strokes: u32,
     shadow_strokes: u32,
+    heals: [u32; 3],
     light_strokes: u32,
     mixer_picks: u32,
     check_runs: u32,
@@ -2894,6 +2918,7 @@ impl Snap {
             wand_line_picks: s.wand_line_picks,
             tone_strokes: s.tone_strokes,
             shadow_strokes: s.shadow_strokes,
+            heals: s.heals,
             light_strokes: s.light_strokes,
             mixer_picks: s.mixer.picks,
             check_runs: s.check.runs,
@@ -3119,6 +3144,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Colorized => !s.colorize.is_empty(),
         Wait::ShadeToned => s.tone_strokes > was.tone_strokes,
         Wait::ShadowToned => s.shadow_strokes > was.shadow_strokes,
+        Wait::Healed(k) => s.heals[*k] > was.heals[*k],
         Wait::LightToned => s.light_strokes > was.light_strokes,
         Wait::ShadeTint => s.shade_picks > was.shade_picks,
         Wait::LinesColoured => s.lines_coloured > was.lines_coloured,

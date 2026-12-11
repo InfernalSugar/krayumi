@@ -319,10 +319,16 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
         "Quick mask",
         "-",
         "Fill selection",
+        "Content-aware fill",
         "Clear",
     ];
     let before = painted(&sh.e);
-    sh.click(Shell::menu_item(inside, &items, "Clear"));
+    // (where the menu is: moved up if it would run off the window's foot)
+    let menu = sh
+        .ui
+        .rect_of(&format!("{}/menu", super::overlay::SELECTION_MENU))
+        .expect("the selection's menu");
+    sh.click(Shell::menu_item((inside.0, menu.y), &items, "Clear"));
     assert!(!sh.ui.overlay_open());
     assert!(
         painted(&sh.e) < before,
@@ -2851,6 +2857,7 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         Wait::ShadeToned => s.tone_strokes += 1,
         Wait::ShadowToned => s.shadow_strokes += 1,
         Wait::LightToned => s.light_strokes += 1,
+        Wait::Healed(k) => s.heals[k] += 1,
         Wait::ShadeTint => s.shade_picks += 1,
         Wait::Proportions => s.check.prop_runs += 1,
         Wait::LinesColoured => s.lines_coloured += 1,

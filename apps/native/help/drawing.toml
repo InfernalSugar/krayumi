@@ -376,11 +376,104 @@ demo = "clone"
 practice = "Pick Clone / heal, Alt+click a part of your drawing, then paint somewhere else to copy it there."
 related = [
   "tool.brush",
+  "tool.spot-heal",
+  "tool.patch",
 ]
 keywords = [
   "stamp",
   "copy paint",
   "heal",
+]
+
+[[feature]]
+id = "tool.spot-heal"
+title = "Spot heal"
+area = "drawing"
+summary = "Brush over a speck of dust, a stray line or a small mistake, and it's filled from the texture around it. No source to set."
+where = [
+  "tool:Clone / heal",
+]
+about = [
+  "Spot heal is a mode of the Clone / heal tool. Brush over what you want gone; when you let go, everything the stroke covered is filled in from the picture around it: paper grain stays paper grain, hatching carries on through, a sky stays a sky. It looks for the most alike pieces of the picture nearby and builds the fill out of them (texture synthesis, the classic PatchMatch method), so nothing is invented: every pixel comes from your own picture.",
+  "It works on the layer you're on, and stays inside the selection if there is one. Alpha lock keeps the layer's see-through parts see-through. The fill takes a moment for a big area; the note under the project's name says when it's done, and the whole heal is one step to undo.",
+]
+how = [
+  "Pick Clone / heal on the tool rail, or press J.",
+  "Open its settings (the gear on the pill at the canvas's top left) and pick Spot heal.",
+  "Make the brush a little bigger than the spot ([ and ]).",
+  "Brush over the spot or along the stray line, and let go.",
+]
+uses = [
+  "Cleaning dust, specks and smudges off a scanned drawing.",
+  "Taking out a stray line or a slip without redrawing what's under it.",
+  "Removing a small object from a photo reference or a painted background.",
+]
+notes = [
+  "It works on paint layers. On a line layer, erase or reshape the line instead.",
+  "A big area fills best when there's plenty of the same texture around it. For a large area, select it and use Content-aware fill, or Patch to choose exactly where the fill comes from.",
+]
+tips = [
+  "Brush just past the edge of the mark, so none of it is left to be copied back in.",
+  "Several small strokes do better than one big one over different textures.",
+]
+demo = "spot-heal"
+practice = "Pick Clone / heal, choose Spot heal in its settings, and brush over a speck or a stray line."
+related = [
+  "tool.clone",
+  "tool.patch",
+  "selection.content-aware-fill",
+]
+keywords = [
+  "spot healing",
+  "heal",
+  "dust",
+  "remove",
+  "blemish",
+  "content aware",
+]
+
+[[feature]]
+id = "tool.patch"
+title = "Patch"
+area = "drawing"
+summary = "Select a damaged area, then drag the selection onto a clean one: the area takes what's there, blended so its edges match."
+where = [
+  "tool:Clone / heal",
+]
+about = [
+  "Patch is a mode of the Clone / heal tool for mending a bigger area when you want to choose where the mend comes from. Select the area with the Lasso or Select tool, then drag inside it with Patch: an outline follows to show where you're taking from. When you let go, the selected area is replaced by what's under the outline, and blended in (Poisson blending): the copy keeps its detail, while its colours and light shift smoothly to match the edges of where it lands, so there's no visible seam.",
+  "It works on the layer you're on and keeps to alpha lock. The whole patch is one step to undo.",
+]
+how = [
+  "Select the area to mend with the Lasso or Select tool.",
+  "Pick Clone / heal (J), open its settings and pick Patch.",
+  "Drag from inside the selection onto a clean area with the same kind of texture, and let go.",
+]
+uses = [
+  "Mending a stain or a torn corner of a scan from a clean part of the same paper.",
+  "Covering an object in a photo with a clean part of the background of your choosing.",
+]
+notes = [
+  "There has to be a selection: without one, Patch says so.",
+  "The area you drag to must be wholly on the picture.",
+]
+tips = [
+  "Drag to somewhere with the same texture running the same way; the blend fixes the colour, not the pattern.",
+  "Feather the selection a little for an even softer edge.",
+]
+demo = "patch"
+practice = "Lasso round a mark, pick Clone / heal › Patch, and drag the selection onto a clean area."
+related = [
+  "tool.spot-heal",
+  "tool.clone",
+  "tool.lasso-select",
+]
+keywords = [
+  "patch tool",
+  "mend",
+  "repair",
+  "seamless",
+  "poisson",
 ]
 
 [[feature]]
