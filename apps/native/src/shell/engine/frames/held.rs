@@ -24,12 +24,14 @@ enum Pixels {
 /// A frame to make: which, its pairs, its drawings' pixels (each drawing with the first
 /// frame showing it), its cut's camera.
 /// (and its keyframed layers' looks)
+/// (and the picture's key, when it's given: fast playback's, S23-T27)
 type HeldJob = (
     Source,
     Vec<u32>,
     Vec<(u32, Pixels)>,
     cuts::Camera,
     Vec<(u32, brush::style::Motion)>,
+    Option<u64>,
 );
 
 /// Held frames being made.
@@ -55,12 +57,28 @@ pub const SIDE: u32 = 1280;
 
 /// Starts making `want` (in that order) on another thread.
 pub fn start(e: &Engine, s: &State, want: Vec<Source>) -> Option<Making> {
-    if want.is_empty() {
+    let frames = want
+        .into_iter()
+        .map(|src| (src, cuts::pairs_at(s, src), None))
+        .collect();
+    start_with(e, s, frames, None)
+}
+
+/// Starts making `frames` (each its source, what it shows, and its picture's key if given),
+/// in that order, on another thread, `k` times smaller than the canvas (None: at most
+/// [`SIDE`]).
+pub fn start_with(
+    e: &Engine,
+    s: &State,
+    frames: Vec<(Source, Vec<u32>, Option<u64>)>,
+    k: Option<u32>,
+) -> Option<Making> {
+    if frames.is_empty() {
         return None;
     }
     let p = &e.painter;
     let (w, h) = (p.width(), p.height());
-    let k = w.max(h).div_ceil(SIDE).max(1);
+    let k = k.unwrap_or_else(|| w.max(h).div_ceil(SIDE)).max(1);
     let layers: Vec<(u32, LayerProps, Option<DrawingCopy>)> = p
         .layers()
         .iter()
@@ -75,8 +93,7 @@ pub fn start(e: &Engine, s: &State, want: Vec<Source>) -> Option<Making> {
     // that shows it)
     let mut seen: HashSet<u32> = HashSet::new();
     let mut jobs: Vec<HeldJob> = Vec::new();
-    for src in want {
-        let pairs = cuts::pairs_at(s, src);
+    for (src, pairs, key) in frames {
         let mut px = Vec::new();
         for d in pairs.chunks(2).map(|c| c[1]).filter(|d| *d != 0) {
             if !seen.insert(d) {
@@ -96,8 +113,9 @@ pub fn start(e: &Engine, s: &State, want: Vec<Source>) -> Option<Making> {
             src,
             pairs,
             px,
-            cuts::camera_of(s, src.0, src.1),
+            cuts::camera_at(s, src.0, src.1, src.2),
             crate::shell::engine::motion::motions_at(s, src.2),
+            key,
         ));
     }
     let (tx, rx) = mpsc::channel();
@@ -157,7 +175,7 @@ fn make(
     let pairs_all: Vec<(Source, Vec<u32>, cuts::Camera)> =
         jobs.iter().map(|j| (j.0, j.1.clone(), j.3)).collect();
     let mut held: Vec<u32> = Vec::new();
-    for (i, (src, pairs, px, camera, motion)) in jobs.into_iter().enumerate() {
+    for (i, (src, pairs, px, camera, motion, given)) in jobs.into_iter().enumerate() {
         if stop.load(Ordering::Relaxed) {
             return;
         }
@@ -184,7 +202,7 @@ fn make(
             .collect();
         let rgba = p.render_frame_moved(&local, k, &[], &moved);
         let (pw, ph) = p.frame_size(k);
-        let key = {
+        let key = given.unwrap_or_else(|| {
             use std::hash::{Hash, Hasher};
             let mut hs = std::collections::hash_map::DefaultHasher::new();
             (src, edits).hash(&mut hs);
@@ -194,7 +212,7 @@ fn make(
                 (m.scale.to_bits(), m.angle.to_bits()).hash(&mut hs);
             }
             hs.finish()
-        };
+        });
         let pic = Arc::new(HeldPic {
             key,
             w: pw,

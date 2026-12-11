@@ -403,6 +403,19 @@ pub fn project(
                 action: c.action.clone(),
                 dialogue: c.dialogue.clone(),
                 camera_move: c.camera_move.clone(),
+                camera_shake: c
+                    .shake
+                    .iter()
+                    .map(|k| ppstudio::ShakeKey {
+                        frame: k.frame,
+                        x: k.x,
+                        y: k.y,
+                        zoom: k.zoom,
+                    })
+                    .collect(),
+                status: c.status.clone(),
+                shot_note: c.shot_note.clone(),
+                assignee: c.assignee.clone(),
                 ..Default::default()
             };
             cut.set_transition(c.transition.as_deref(), c.transition_len);

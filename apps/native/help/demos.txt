@@ -3390,3 +3390,269 @@ frame 36
 wait 70
 wait 400
 end
+
+demo camera-shake
+say A tower on the ground, sixteen frames long
+tool Brush
+colour #16161A
+size 6
+line 300 0,190 360,190
+stroke 400 150,190 150,70 210,70 210,190
+stroke 300 165,95 195,95
+stroke 300 165,125 195,125
+act Set hold: 0 16
+say Camera shake › Impact: one hard jolt on frame 3 that dies away over 8 frames
+act Camera shake…
+act Shake: preset impact
+act Shake: start 2
+act Shake: length 8
+act Shake: apply
+act Shake: close
+camera
+frame 1
+wait 90
+frame 2
+wait 90
+frame 3
+wait 90
+frame 4
+wait 90
+frame 5
+wait 90
+frame 6
+wait 90
+frame 7
+wait 90
+frame 8
+wait 90
+frame 9
+wait 90
+frame 10
+wait 90
+frame 11
+wait 90
+frame 12
+wait 90
+frame 13
+wait 90
+frame 14
+wait 90
+say Earthquake: stronger and longer, with a sway under it
+act Camera shake…
+act Shake: preset earthquake
+act Shake: start 0
+act Shake: length 16
+act Shake: apply
+act Shake: close
+camera
+frame 1
+wait 90
+frame 2
+wait 90
+frame 3
+wait 90
+frame 4
+wait 90
+frame 5
+wait 90
+frame 6
+wait 90
+frame 7
+wait 90
+frame 8
+wait 90
+frame 9
+wait 90
+frame 10
+wait 90
+frame 11
+wait 90
+frame 12
+wait 90
+frame 13
+wait 90
+frame 14
+wait 90
+frame 15
+wait 90
+frame 16
+wait 90
+say Each frame is a key you can move by hand
+act Camera shake…
+act Shake: key 6
+act Shake: nudge 12 0
+act Shake: close
+camera
+frame 7
+wait 900
+end
+
+demo shot-board
+act Cut op: rename 0 0 Wake up
+act Cut op: new-cut 0 0
+act Cut op: rename 0 1 Stretch
+act Cut op: new-cut 0 1
+act Cut op: rename 0 2 Window
+act Cut op: new-cut 0 2
+act Cut op: rename 0 3 Coffee
+act Cut op: new-cut 0 3
+act Cut op: rename 0 4 Door
+act Cut op: new-cut 0 4
+act Cut op: rename 0 5 Street
+act Cut op: new-cut 0 5
+act Cut op: rename 0 6 Bus
+act Cut op: new-cut 0 6
+act Cut op: rename 0 7 Rain
+say Every cut of the film on one board, with how far along it is
+act Shot board…
+shots
+wait 1600
+say Set each cut's status as it moves on: rough, clean-up, colour, comp, done
+act Shots: status 0 0 done
+shots
+wait 500
+act Shots: status 0 1 done
+shots
+wait 500
+act Shots: status 0 2 colour
+shots
+wait 500
+act Shots: status 0 3 clean-up
+shots
+wait 500
+act Shots: status 0 4 rough
+act Shots: who 0 4 Sam
+shots
+wait 900
+say The bar fills as the film gets done; filter to see what's left
+act Shots: filter rough
+shots
+wait 1400
+act Shots: filter all
+shots
+wait 600
+act Shots: close
+end
+
+demo pose-test
+say Five drawings, two frames each: key, in-between, breakdown, in-between, key
+tool Brush
+colour #16161A
+size 8
+stroke 250 34,150 50,134 66,150 50,166 34,150
+act Key
+act Extend frame
+act Insert blank keyframe
+stroke 250 94,105 110,89 126,105 110,121 94,105
+act In-between
+act Extend frame
+act Insert blank keyframe
+stroke 250 164,80 180,64 196,80 180,96 164,80
+act Breakdown
+act Extend frame
+act Insert blank keyframe
+stroke 250 234,105 250,89 266,105 250,121 234,105
+act In-between
+act Extend frame
+act Insert blank keyframe
+stroke 250 294,150 310,134 326,150 310,166 294,150
+act Key
+act Extend frame
+say Played: every frame
+frame 1
+wait 140
+frame 2
+wait 140
+frame 3
+wait 140
+frame 4
+wait 140
+frame 5
+wait 140
+frame 6
+wait 140
+frame 7
+wait 140
+frame 8
+wait 140
+frame 9
+wait 140
+frame 10
+wait 140
+say Pose test › Keys only: each key held for its real time
+poses 2
+frame 1
+wait 140
+frame 2
+wait 140
+frame 3
+wait 140
+frame 4
+wait 140
+frame 5
+wait 140
+frame 6
+wait 140
+frame 7
+wait 140
+frame 8
+wait 140
+frame 9
+wait 140
+frame 10
+wait 140
+say Keys and breakdowns: is the arc there before the in-betweens?
+poses 1
+frame 1
+wait 140
+frame 2
+wait 140
+frame 3
+wait 140
+frame 4
+wait 140
+frame 5
+wait 140
+frame 6
+wait 140
+frame 7
+wait 140
+frame 8
+wait 140
+frame 9
+wait 140
+frame 10
+wait 140
+poses 0
+frame 5
+wait 600
+end
+
+demo fast-playback
+say A busy scene: many layers on a big canvas
+tool Brush
+size 10
+colour #3D6BFF
+stroke 500 20,180 340,40
+newlayer
+colour #E85D3A
+stroke 500 20,40 340,180
+newlayer
+colour #2EA36B
+stroke 400 180,20 180,200
+newlayer
+colour #16161A
+size 6
+stroke 250 164,110 180,94 196,110 180,126 164,110
+say Full quality: every layer composited on every frame
+wait 1400
+say Half quality: frames made smaller ahead, played without waiting
+quality 1
+wait 1600
+say Quarter quality: lighter still, for the heaviest scenes
+quality 2
+wait 1600
+say Exports are always full quality
+quality 0
+wait 1200
+end

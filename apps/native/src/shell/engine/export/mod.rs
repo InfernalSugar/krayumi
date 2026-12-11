@@ -512,8 +512,8 @@ impl Plan {
     /// Output frames of any cuts (`cuts::out_frames`).
     pub fn of(s: &State, out: &[cuts::OutFrame]) -> Plan {
         let mut cameras: Vec<[f64; 4]> = Vec::new();
-        let mut cam_of = |si: usize, ci: usize| {
-            let c = cuts::camera_of(s, si, ci);
+        let mut cam_of = |si: usize, ci: usize, fr: u32| {
+            let c = cuts::camera_at(s, si, ci, fr);
             let c = [c.x, c.y, c.w, c.h];
             match cameras.iter().position(|x| *x == c) {
                 Some(i) => i,
@@ -537,14 +537,14 @@ impl Plan {
             let f = PlanFrame {
                 pairs: pairs_of(o.src),
                 repeat: 1,
-                cam: cam_of(si, ci),
+                cam: cam_of(si, ci, fr),
                 motion: super::motion::motions_at(s, fr),
                 fx: Fx {
                     dim: o.dim,
                     white: o.white,
                     over: o
                         .over
-                        .map(|(src, a)| (pairs_of(src), cam_of(src.0, src.1), a)),
+                        .map(|(src, a)| (pairs_of(src), cam_of(src.0, src.1, src.2), a)),
                     shape: o.shape,
                 },
             };

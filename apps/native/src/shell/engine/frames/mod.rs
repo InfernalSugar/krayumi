@@ -15,6 +15,7 @@
 //!   painter's own picture ([`picture`]) where the GPU can't.
 
 pub mod cuts;
+pub mod fast;
 mod demo;
 pub mod gpu;
 mod held;
@@ -248,6 +249,10 @@ fn flip_index(i: usize, n: usize) -> usize {
 /// What playback and the drawings keep between frames.
 #[derive(Debug, Default)]
 pub struct Frames {
+    /// each drawing's revision: counted up when it changes ([`Frames::mark`])
+    pub revs: HashMap<u32, u64>,
+    /// fast playback's pictures (S23-T27)
+    pub fast: fast::Fast,
     /// a flip going on (R held)
     flip: Option<Flip>,
     pub(crate) ready: bool,
@@ -372,6 +377,9 @@ impl Frames {
 
     /// A drawing changed: its thumbnail and onion skin are made again.
     pub(crate) fn mark(&mut self, drawing: u32) {
+        // (its revision: pictures made of it, the shot board's, fast playback's, are made
+        // again)
+        *self.revs.entry(drawing).or_default() += 1;
         self.stale.insert(drawing);
         self.edited.insert(drawing);
         self.onion.forget(drawing);
@@ -388,6 +396,19 @@ impl Frames {
     /// its changed tiles go up then).
     pub fn remote_changed(&mut self, drawing: u32) {
         self.mark(drawing);
+    }
+
+    /// A sign of the revisions of the drawings in `pairs` (layer, drawing, …): it changes
+    /// when any of them is painted on.
+    pub fn revs_sig(&self, pairs: &[u32]) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for p in pairs.chunks(2) {
+            if let Some(d) = p.get(1).filter(|d| **d != 0) {
+                (d, self.revs.get(d).copied().unwrap_or(0)).hash(&mut h);
+            }
+        }
+        h.finish()
     }
 
     /// The painter's id for the interface's layer `i`.
@@ -711,7 +732,9 @@ pub(crate) fn show(e: &mut Engine, s: &State) -> bool {
         if e.frames.previews.contains(&id) {
             continue;
         }
-        let mut d = t.drawing_at(s.frame);
+        // (the pose test, while playing: the last key's drawing, S23-T26)
+        let mut d = fast::pose_drawing(&t.cels, t.kind, s.frame, fast::pose_mode(s))
+            .unwrap_or_else(|| t.drawing_at(s.frame));
         // a drawing just started on a blank frame stays until the sheet takes it
         let shows = e.painter.layer_drawing(id);
         if d == 0 && shows != 0 && e.frames.asked.chunks(2).any(|p| p == [id, 0]) {
@@ -2450,6 +2473,10 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     } else {
         e.frames.play = None;
         s.cuts.fx = None;
+        // (the fast pictures stay for the next play; none are made meanwhile)
+        if s.cuts.fast.take().is_some() {
+            e.frames.fast.stop();
+        }
     }
     // an opacity drag that rested: one undo step
     if let Some((_, _, at)) = &e.frames.opacity
@@ -2470,6 +2497,7 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         e.frames.edits_seen = hc;
         for d in [e.painter.undo_drawing(), e.painter.redo_drawing()] {
             e.frames.store.drawings.remove(&d);
+            *e.frames.revs.entry(d).or_default() += 1;
         }
     }
     // thumbnails
@@ -2591,8 +2619,10 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     {
         catch_up(e, s);
     }
-    let shown = show(e, s);
-    if shown {
+    // (playing fast: a frame whose picture is made is shown as it, not composited, S23-T27)
+    let pictured = fast::show_now(e, s);
+    let shown = !pictured && show(e, s);
+    if shown || pictured {
         changed = true;
     }
     // the painter's own picture catches up with what the GPU composited, a little at a time
@@ -2602,7 +2632,9 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         gpu::catch_up_some(e);
     }
     // (more asked for once this frame is drawn, not while: their decoding would slow it)
-    prefetch(e, s, !shown);
+    if !pictured {
+        prefetch(e, s, !shown);
+    }
     if e.frames.trim_at.is_some_and(|t| now >= t || s.playing) {
         e.frames.trim_at = None;
         trim(e, s);
@@ -2631,6 +2663,7 @@ fn idle(e: &Engine, s: &State) -> bool {
         && f.trim_at.is_none()
         && !f.ahead_due
         && !s.playing
+        && s.cuts.fast.is_none()
         && f.flip.is_none()
         && f.play.is_none()
         && f.opacity.is_none()
@@ -2691,18 +2724,28 @@ fn play_tick(e: &mut Engine, s: &mut State, now: Instant) {
                 scene: scene.clone(),
             });
             scene_fx(e, s, 0);
+            // (playing fast: the scene's pictures, in the order it plays)
+            if let Some(sc) = &scene {
+                let order: Vec<cuts::Source> = sc.iter().map(|o| live_of(o).0).collect();
+                fast::begin(e, s, &order);
+            }
             return;
         }
         let (a, b) = play_range(s);
         let jump = (!(a..=b).contains(&s.frame)).then_some(a);
+        let from = jump.unwrap_or(s.frame);
         e.frames.play = Some(Play {
             t0: now,
-            from: jump.unwrap_or(s.frame),
+            from,
             fps: s.fps,
             n: 0,
             jump,
             scene: None,
         });
+        // (playing fast: the cut's pictures, from where it starts, round to the start)
+        let (si, ci) = (s.cuts.scene, s.cuts.cut);
+        let order: Vec<cuts::Source> = (from..=b).chain(a..from).map(|f| (si, ci, f)).collect();
+        fast::begin(e, s, &order);
         return;
     }
     take_held(e);
@@ -2839,7 +2882,7 @@ fn scene_fx(e: &Engine, s: &mut State, i: u32) {
     let (live, held) = live_of(&o);
     s.cuts.fx = Some(cuts::PlayFx {
         index: i,
-        camera: cuts::camera_of(s, live.0, live.1),
+        camera: cuts::camera_at(s, live.0, live.1, live.2),
         dim: o.dim,
         white: o.white,
         held: held.and_then(|(src, a)| Some((e.frames.held.get(&src)?.clone(), a))),

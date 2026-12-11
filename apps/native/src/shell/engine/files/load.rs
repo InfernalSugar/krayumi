@@ -784,6 +784,16 @@ pub fn open_bytes(
                         .filter(|m| ppstudio::CAMERA_MOVES.contains(&m.as_str())),
                     action: c.action.clone(),
                     dialogue: c.dialogue.clone(),
+                    shake: crate::shell::engine::frames::cuts::shake_keys(
+                        c.camera_shake.iter().map(|k| (k.frame, k.x, k.y, k.zoom)),
+                    ),
+                    // (an unknown status: storyboard)
+                    status: c
+                        .status
+                        .clone()
+                        .filter(|t| ppstudio::SHOT_STATUSES.contains(&t.as_str())),
+                    shot_note: c.shot_note.clone(),
+                    assignee: c.assignee.clone(),
                 })
                 .collect(),
             audio: sc
@@ -812,6 +822,7 @@ pub fn open_bytes(
         show_camera: true,
         safe_areas: false,
         fx: None,
+        fast: None,
     };
     // (the open cut's slot as the sheet has it)
     s.cuts.park(&s.sheet);
