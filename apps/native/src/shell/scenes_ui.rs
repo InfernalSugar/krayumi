@@ -41,6 +41,7 @@ pub fn menu_items(s: &State, (si, ci, scene): (usize, usize, bool)) -> Vec<Item>
         }
         v.extend([
             item(crate::shell::engine::shots::OPEN, ""),
+            item(crate::shell::engine::colour_script::OPEN, ""),
             item("Rename scene…", ""),
             item("Duplicate scene", ""),
             item("New scene after this", ""),
@@ -73,6 +74,7 @@ pub fn menu_items(s: &State, (si, ci, scene): (usize, usize, bool)) -> Vec<Item>
         item(crate::shell::engine::timesheet::OPEN, ""),
         item(crate::shell::engine::board::OPEN, ""),
         item(crate::shell::engine::shots::OPEN, ""),
+        item(crate::shell::engine::colour_script::OPEN, ""),
         item(crate::shell::engine::shake::OPEN, ""),
         item(crate::shell::engine::batch::OPEN, ""),
         item(crate::shell::engine::handoff::OPEN, ""),
@@ -119,7 +121,9 @@ pub fn menu_picked(s: &mut State, (si, ci, scene): (usize, usize, bool), picked:
         s.actions.push(Action::Other(picked.into()));
         return;
     }
-    if picked == crate::shell::engine::shots::OPEN {
+    if picked == crate::shell::engine::shots::OPEN
+        || picked == crate::shell::engine::colour_script::OPEN
+    {
         s.actions.push(Action::Other(picked.into()));
         return;
     }

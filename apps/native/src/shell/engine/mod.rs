@@ -30,6 +30,7 @@ mod check_tests;
 pub mod clips;
 pub mod coach;
 pub mod colorize;
+pub mod colour_script;
 pub mod colours;
 pub mod comps;
 pub mod crop;
@@ -1515,6 +1516,7 @@ impl Engine {
                             || clips::apply(self, s, n)
                             || walk::apply(self, s, n)
                             || fill_check::apply(self, s, n)
+                            || colour_script::apply(self, s, n)
                             || shake::apply(self, s, n)
                             || labels::apply(s, n)
                             || titles::apply(self, s, n)
@@ -1748,6 +1750,7 @@ impl Engine {
             | video_ref::tick(self, s)
             | clips::tick(self, s)
             | fill_check::tick(self, s)
+            | colour_script::tick(self, s)
             | titles::tick(self, s);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         krayumi_probe::measure("tick.frames.history.record", || {

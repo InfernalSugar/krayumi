@@ -226,6 +226,24 @@ const NAMES: &[(&str, Role, &str)] = &[
         Role::Image,
         "The film's progress by status",
     ),
+    ("colour-script/per", Role::Button, "Pictures a cut"),
+    (
+        "colour-script/band",
+        Role::Image,
+        "The whole film's colour band",
+    ),
+    ("colour-script/up", Role::Button, "The rows before"),
+    ("colour-script/down", Role::Button, "The next rows"),
+    (
+        "colour-script/export",
+        Role::Button,
+        "Export the colour script as a picture",
+    ),
+    (
+        "colour-script/close",
+        Role::Button,
+        "Close the colour script",
+    ),
     (
         "fill-check/lines/{n}",
         Role::Button,

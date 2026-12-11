@@ -1800,6 +1800,7 @@ pub(super) fn replace(e: &mut Engine, s: &mut State, painter: Painter) {
     s.clips_card = None;
     s.walk = None;
     s.fill_check = None;
+    s.colour_script = Default::default();
     e.fill_check = Default::default();
     s.shake = None;
     s.shots.close();

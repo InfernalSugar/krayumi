@@ -406,6 +406,7 @@ pub const WINDOWS: &[&str] = &[
     "Shot board",
     "Walk cycle",
     "Check fills",
+    "Colour script",
     "Animated clips",
     "Reference video",
     "Sound mixer",

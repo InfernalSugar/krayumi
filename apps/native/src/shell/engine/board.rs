@@ -124,10 +124,24 @@ pub fn picture_in(
     s: &State,
     si: usize,
     ci: usize,
-    (w, h): (u32, u32),
+    size: (u32, u32),
     board_only: bool,
 ) -> Vec<u8> {
-    let mut pairs = cuts::pairs_at(s, (si, ci, 0));
+    picture_frame(e, s, (si, ci, 0), size, board_only, false)
+}
+
+/// Frame `f` of cut `ci` of scene `si` (as [`picture_in`]; `moving`: through the camera as
+/// it is on that frame, its moves and shake, else as the cut sets it: the colour script's,
+/// S23-T30).
+pub fn picture_frame(
+    e: &mut Engine,
+    s: &State,
+    (si, ci, f): (usize, usize, u32),
+    (w, h): (u32, u32),
+    board_only: bool,
+    moving: bool,
+) -> Vec<u8> {
+    let mut pairs = cuts::pairs_at(s, (si, ci, f));
     let board: Vec<u32> = s
         .stages
         .iter()
@@ -143,7 +157,11 @@ pub fn picture_in(
     }
     let ds: Vec<u32> = pairs.chunks(2).map(|c| c[1]).collect();
     frames::load_drawings(e, &ds);
-    let cam = cuts::camera_of(s, si, ci);
+    let cam = if moving {
+        cuts::camera_at(s, si, ci, f)
+    } else {
+        cuts::camera_of(s, si, ci)
+    };
     let c = [cam.x, cam.y, cam.w, cam.h];
     // (fitted in w × h: the camera's shape inside, white round it)
     let fit = (w as f64 / cam.w).min(h as f64 / cam.h);

@@ -2451,6 +2451,13 @@ fn practice_cel() -> Vec<Step> {
             "anim.fill-check",
             "Pick the line layer (or its Colour layer) first: the check reads that pair.",
         ),
+        task(
+            "Colour script",
+            "Right-click a cut in the timeline's Cut tray › Colour script…, and show two pictures a cut.",
+            Wait::Did(&["act:Colour script: per *"]),
+            "anim.colour-script",
+            "Colour script… is under Shot board… in the cut's menu.",
+        ),
     ]
 }
 
