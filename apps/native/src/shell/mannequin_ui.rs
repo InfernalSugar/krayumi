@@ -1743,27 +1743,33 @@ fn figure_tab(
         }
         y += used;
     }
-    // a 3D figure posed: its colours, what it may be used for, taking it out
+    // its colours (the standard mannequin's wood, a 3D figure's own), or the guide's blue
+    label(f, "Colours", Rect::new(r.x, y, r.w, ROW));
+    let mut c = if spec.own_colours { 0 } else { 1 };
+    let own = if spec.model.is_empty() {
+        "Wood"
+    } else {
+        "Its own"
+    };
+    if kit::choices(
+        f,
+        "mannequin/colours",
+        Rect::new(r.x + 110.0, y, r.w - 110.0, ROW),
+        &[own, "Guide blue"],
+        &mut c,
+    ) {
+        acts.push(
+            if c == 0 {
+                OWN_COLOURS_OP
+            } else {
+                GUIDE_COLOURS_OP
+            }
+            .into(),
+        );
+    }
+    y += ROW;
+    // a 3D figure posed: what it may be used for, taking it out
     if !spec.model.is_empty() {
-        label(f, "Colours", Rect::new(r.x, y, r.w, ROW));
-        let mut c = if spec.own_colours { 0 } else { 1 };
-        if kit::choices(
-            f,
-            "mannequin/colours",
-            Rect::new(r.x + 110.0, y, r.w - 110.0, ROW),
-            &["Its own", "Guide blue"],
-            &mut c,
-        ) {
-            acts.push(
-                if c == 0 {
-                    OWN_COLOURS_OP
-                } else {
-                    GUIDE_COLOURS_OP
-                }
-                .into(),
-            );
-        }
-        y += ROW;
         match &figs.licence {
             Some(l) => {
                 let mut text = l.title.clone();

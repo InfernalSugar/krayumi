@@ -357,9 +357,9 @@ where = [
   "layer:Pose the mannequin…",
 ]
 about = [
-  "Figures are hard to draw from imagination, especially from unusual angles. The pose mannequin is a wooden-artist's-mannequin you can pose in 3D: drag a joint and its bone swings towards the pointer, within limits a real body has (knees don't bend forwards). Drag anywhere else on the picture to turn round the figure; scroll to come closer on screen (the buttons at the picture's right do the same, and Fit goes back).",
+  "Figures are hard to draw from imagination, especially from unusual angles. The pose mannequin is a wooden artist's mannequin you can pose in 3D: drag a joint and its bone swings towards the pointer, within limits a real body has (knees don't bend forwards). Drag anywhere else on the picture to turn round the figure; scroll to come closer on screen (the buttons at the picture's right do the same, and Fit goes back).",
   "Pose has ready-made poses (Stand, Walk, Run, Sit, Crouch, Reach, Jump, Fight, Point, Kneel, Lie down) and Random. Click a joint to set its bend, twist and side exactly. Save pose keeps it as one of yours, in every project.",
-  "Figure picks a man, a woman, a child or a hand (with its own poses: Open, Relaxed, Fist, Point, Peace, Grip, Pinch), how many heads tall the figure is, and its build.",
+  "Figure picks a man, a woman, a child or a hand (with its own poses: Open, Relaxed, Fist, Point, Peace, Grip, Pinch), how many heads tall the figure is, and its build. Colours shows it in wood or in the guide's pale blue.",
   "Camera sets where you look from (round, and up or down) and the lens. A wide lens (18 or 24 mm) close to the figure gives strong foreshortening: from below, the feet loom and the head shrinks. A long lens (85 or 135 mm) flattens it. Size on canvas sets how big the figure is on the guide and the reference. Light moves the light round it, so you can study its shading.",
   "Place as guide adds a faint, locked layer of the figure to draw over; the pose stays with that layer, so its menu's Pose the mannequin… changes it later. Use as reference puts it in the Reference panel instead. Gesture practice shows a new random pose from a random angle in the Reference panel every 30 seconds, 1 or 2 minutes, for quick gesture drawing.",
 ]
@@ -378,7 +378,8 @@ uses = [
 ]
 notes = [
   "The guide is a picture on its own layer: hide it or turn its opacity down when you're done.",
-  "The figure is made of simple shapes, like a wooden mannequin: it shows the pose, not anatomy.",
+  "The figure is a wooden artist's mannequin, its pieces stretched to the heads and build you set: it shows the pose, not anatomy. Below about 4 heads its head is round, as a chibi's.",
+  "Its wooden pieces are from \"Wooden mannequin - Rigged\" by Juan Ignacio (jgilhutton), CC-BY 3.0.",
 ]
 tips = [
   "Light it from one side and use it as a reference to practise shading simple forms.",
@@ -662,13 +663,13 @@ keywords = [
 id = "guides.pose-figures"
 title = "3D anime figures: built-in and your own (VRoid)"
 area = "guides"
-summary = "Nine anime figures come with Krayumi (a man and a woman, young, adult and old; a child; a chibi boy and girl), and you can add your own characters made in VRoid Studio (.vrm). Pose them like the mannequin: every pose, ring, reach, pin and hand pose works on them."
+summary = "Five anime figures come with Krayumi (a young man, a young woman, a child, a chibi boy and girl), and you can add your own characters made in VRoid Studio (.vrm). Pose them like the mannequin: every pose, ring, reach, pin and hand pose works on them."
 where = [
   "canvas:Pose mannequin…",
   "window:Pose mannequin",
 ]
 about = [
-  "The simple mannequin shows a pose; a 3D figure shows it on a real character, with hair, clothes and proportions. The Figure tab's Built-in row has nine ready to use: a man and a woman, each young, adult and old; a child; a chibi boy and a chibi girl. They were made for Krayumi and may be used for anything, commercial work included.",
+  "The simple mannequin shows a pose; a 3D figure shows it on a real character, with hair, clothes and proportions. The Figure tab's Built-in row has five ready to use: a young man, a young woman, a child, a chibi boy and a chibi girl. (A pose or guide saved with the grown-up or old man or woman, which no longer come with Krayumi, opens on the young one.) They were made for Krayumi and may be used for anything, commercial work included.",
   "Your own characters work too: VRoid Studio (free) makes anime characters and exports them as .vrm files. Add one with Add a VRoid figure… under Yours, and it's posed in place of the mannequin.",
   "Everything you can do to the mannequin works on it: the ready-made poses, dragging joints, the rotation rings, Move hands & feet, pins, the hands' poses and fingers, Mirror and Undo. Its hair and clothes follow the body.",
   "Colours shows the figure in its own colours or in the guide's pale blue. Place as guide draws it at the canvas's size; Use as reference puts it in the Reference panel in its own colours.",

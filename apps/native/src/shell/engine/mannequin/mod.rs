@@ -17,6 +17,7 @@ pub mod ik;
 pub mod model;
 pub mod render;
 pub mod rig;
+pub mod wood;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -103,7 +104,8 @@ pub struct Spec {
     /// a 3D figure (its id in your figures, [`model`]) posed in place of the simple
     /// mannequin; empty: none
     pub model: String,
-    /// a 3D figure in its own colours (else the guide's blue)
+    /// in its own colours (the standard mannequin's wood, a 3D figure's), else the
+    /// guide's blue
     pub own_colours: bool,
     /// a 3D figure's expressions on (name, how much)
     pub faces: Vec<(String, f32)>,
@@ -312,6 +314,8 @@ impl Spec {
 
     /// Kept to what its figure can do (a pose from a file or another figure).
     pub fn fixed(mut self) -> Spec {
+        // (a built-in 3D figure no longer shipped: the one that took its place)
+        self.model = model::current_id(&self.model).to_string();
         self.heads = if self.heads.is_finite() {
             self.heads.clamp(rig::HEADS_MIN, rig::HEADS_MAX)
         } else {
@@ -404,7 +408,7 @@ impl Spec {
             &self.view,
             w,
             h,
-            &GUIDE,
+            self.look(),
             close,
             fast,
             held,
@@ -428,8 +432,13 @@ impl Spec {
             &self.view,
             w,
             h,
-            if wood { &WOOD } else { &GUIDE },
+            if wood { &WOOD } else { self.look() },
         )
+    }
+
+    /// The standard (wooden) mannequin's colours: its wood, or the guide's blue.
+    fn look(&self) -> &'static render::Look {
+        if self.own_colours { &WOOD } else { &GUIDE }
     }
 }
 
@@ -1384,6 +1393,31 @@ mod tests {
         assert_eq!(tiny.fixed().heads, 2.0);
         assert_eq!(f.pose.len(), rig::body::COUNT);
         assert_eq!(f.view.lens, 300.0);
+    }
+
+    #[test]
+    fn a_pose_saved_with_a_retired_built_in_figure_opens_on_its_young_one() {
+        // (the grown-up and old man and woman were taken out: the young one of each stands in)
+        for (old, now) in [
+            ("b0000002", "b0000001"),
+            ("b0000003", "b0000001"),
+            ("b0000005", "b0000004"),
+            ("b0000006", "b0000004"),
+        ] {
+            let v = json!({"figure": "woman", "model": old, "pose": []});
+            let s: Spec = serde_json::from_value(v).unwrap();
+            let s = s.fixed();
+            assert_eq!(s.model, now);
+            let m = s.figure_model().expect("the figure is there");
+            assert_eq!(s.pose.len(), m.rig.joints.len());
+            assert!(model::is_builtin(old) && model::bytes_of(old).is_some());
+        }
+        // the figures still shipped, and your own, keep their ids
+        for id in ["b0000001", "b0000007", "0123456789abcdef"] {
+            let mut s = Spec::of(Figure::Man);
+            s.model = id.into();
+            assert_eq!(s.fixed().model, id);
+        }
     }
 
     #[test]

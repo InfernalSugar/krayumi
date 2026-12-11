@@ -182,6 +182,9 @@ pub struct Shape {
     pub joint: usize,
     pub centre: V3,
     pub axes: [V3; 3],
+    /// drawn as this piece of the wooden mannequin ([`super::wood`]), filling the
+    /// ellipsoid's box, instead of the ellipsoid
+    pub piece: Option<u8>,
 }
 
 /// A figure ready to pose: its joints (parents first) and shapes.
@@ -285,7 +288,19 @@ fn seg(joint: usize, a: V3, b: V3, r: f32, depth: f32) -> Shape {
         joint,
         centre: mul(add(a, b), 0.5),
         axes: [mul(ax, l), mul(side, r), mul(fwd, r * depth)],
+        piece: None,
     }
+}
+
+/// `s` drawn as the wooden mannequin's `piece`.
+fn wood(mut s: Shape, piece: u8) -> Shape {
+    s.piece = Some(piece);
+    s
+}
+
+/// `s` drawn as the wooden mannequin's `piece` if `yes`.
+fn wood_if(yes: bool, s: Shape, piece: u8) -> Shape {
+    if yes { wood(s, piece) } else { s }
 }
 
 fn blob(joint: usize, centre: V3, r: V3) -> Shape {
@@ -293,6 +308,7 @@ fn blob(joint: usize, centre: V3, r: V3) -> Shape {
         joint,
         centre,
         axes: [[r[0], 0.0, 0.0], [0.0, r[1], 0.0], [0.0, 0.0, r[2]]],
+        piece: None,
     }
 }
 
@@ -546,42 +562,48 @@ pub fn body_rig(figure: Figure, heads: f32, build: f32) -> Rig {
     joints[PELVIS].handle = false;
     let b = build;
     let female = figure == Figure::Woman;
+    use super::wood::piece as wp;
     let mut shapes = vec![
         // the hips, belly and ribcage
-        blob(
-            PELVIS,
-            add(at[PELVIS], [0.0, 0.02, 0.0]),
-            [wide(hip + 0.32) * b, 0.42 * k.sqrt(), 0.42 * b],
-        ),
-        blob(
-            WAIST,
-            add(at[WAIST], [0.0, 0.05, 0.02]),
-            [wide(0.55) * b, 0.5 * k.sqrt(), 0.38 * b],
-        ),
-        blob(
-            CHEST,
-            add(at[CHEST], [0.0, 0.42 * k.sqrt(), 0.0]),
-            [wide(chest_w) * b, 0.7 * k.sqrt(), 0.47 * b],
-        ),
-        seg(NECK, at[NECK], at[HEAD], 0.2 * b.sqrt(), 1.0),
-        // the head, egg-shaped, and a nose: which way it faces
-        blob(
-            HEAD,
-            add(at[HEAD], mul([0.0, 0.48, 0.04], hs)),
-            // (a chibi's head is rounder too: wider and deeper as it grows)
-            {
-                let round = 1.0 + (hs - 1.0) * 0.6;
-                [0.36 * hs * round, 0.52 * hs, 0.44 * hs * round]
-            },
-        ),
-        blob(
-            HEAD,
-            // (out with the rounder head's face, so it still shows which way it faces)
-            add(
-                at[HEAD],
-                [0.0, 0.36 * hs, 0.47 * hs * (1.0 + (hs - 1.0) * 0.6)],
+        wood(
+            blob(
+                PELVIS,
+                add(at[PELVIS], [0.0, 0.02, 0.0]),
+                [wide(hip + 0.32) * b, 0.42 * k.sqrt(), 0.42 * b],
             ),
-            mul([0.07, 0.11, 0.08], hs),
+            wp::PELVIS,
+        ),
+        wood(
+            blob(
+                WAIST,
+                add(at[WAIST], [0.0, 0.05, 0.02]),
+                [wide(0.55) * b, 0.5 * k.sqrt(), 0.38 * b],
+            ),
+            wp::WAIST,
+        ),
+        wood(
+            blob(
+                CHEST,
+                add(at[CHEST], [0.0, 0.42 * k.sqrt(), 0.0]),
+                [wide(chest_w) * b, 0.7 * k.sqrt(), 0.47 * b],
+            ),
+            wp::CHEST,
+        ),
+        wood(seg(NECK, at[NECK], at[HEAD], 0.2 * b.sqrt(), 1.0), wp::NECK),
+        // the head, egg-shaped, its face flat in front: which way it faces (a big chibi
+        // head round: the wooden one stretched that wide turns into a bell)
+        wood_if(
+            hs < 1.15,
+            blob(
+                HEAD,
+                add(at[HEAD], mul([0.0, 0.48, 0.04], hs)),
+                // (a chibi's head is rounder too: wider and deeper as it grows)
+                {
+                    let round = 1.0 + (hs - 1.0) * 0.6;
+                    [0.36 * hs * round, 0.52 * hs, 0.44 * hs * round]
+                },
+            ),
+            wp::HEAD,
         ),
     ];
     if female {
@@ -596,14 +618,14 @@ pub fn body_rig(figure: Figure, heads: f32, build: f32) -> Rig {
             [0.18 * b, 0.17 * b, 0.15 * b],
         ));
     }
-    for (sh, el, wr) in [
-        (L_SHOULDER, L_ELBOW, L_WRIST),
-        (R_SHOULDER, R_ELBOW, R_WRIST),
+    for (sh, el, wr, upper, fore) in [
+        (L_SHOULDER, L_ELBOW, L_WRIST, wp::UPPER_ARM_L, wp::FOREARM_L),
+        (R_SHOULDER, R_ELBOW, R_WRIST, wp::UPPER_ARM_R, wp::FOREARM_R),
     ] {
         shapes.push(blob(sh, at[sh], [0.23 * b; 3]));
-        shapes.push(seg(sh, at[sh], at[el], 0.19 * b, 1.0));
+        shapes.push(wood(seg(sh, at[sh], at[el], 0.19 * b, 1.0), upper));
         shapes.push(blob(el, at[el], [0.15 * b; 3]));
-        shapes.push(seg(el, at[el], at[wr], 0.15 * b, 0.85));
+        shapes.push(wood(seg(el, at[el], at[wr], 0.15 * b, 0.85), fore));
     }
     // the hands: the hand figure's palm and fingers, smaller, hanging, palms inward
     for (side, wr, tip) in [(0, L_WRIST, L_HAND), (1, R_WRIST, R_HAND)] {
@@ -622,6 +644,7 @@ pub fn body_rig(figure: Figure, heads: f32, build: f32) -> Rig {
                 },
                 centre: put(sh.centre),
                 axes: sh.axes.map(|a| mv(&place, mul(a, scale))),
+                piece: sh.piece,
             });
         }
         for (i, hj) in hand.joints.iter().enumerate().skip(1) {
@@ -645,19 +668,34 @@ pub fn body_rig(figure: Figure, heads: f32, build: f32) -> Rig {
             joints.push(jt);
         }
     }
-    for (hp, kn, an, toe) in [
-        (L_HIP, L_KNEE, L_ANKLE, L_TOE),
-        (R_HIP, R_KNEE, R_ANKLE, R_TOE),
+    for (hp, kn, an, toe, [thigh, shin, foot]) in [
+        (
+            L_HIP,
+            L_KNEE,
+            L_ANKLE,
+            L_TOE,
+            [wp::THIGH_L, wp::SHIN_L, wp::FOOT_L],
+        ),
+        (
+            R_HIP,
+            R_KNEE,
+            R_ANKLE,
+            R_TOE,
+            [wp::THIGH_R, wp::SHIN_R, wp::FOOT_R],
+        ),
     ] {
-        shapes.push(seg(hp, at[hp], at[kn], 0.29 * b, 1.0));
+        shapes.push(wood(seg(hp, at[hp], at[kn], 0.29 * b, 1.0), thigh));
         shapes.push(blob(kn, at[kn], [0.19 * b; 3]));
-        shapes.push(seg(kn, at[kn], at[an], 0.2 * b, 1.0));
-        shapes.push(seg(
-            an,
-            add(at[an], mul([0.0, -0.12, -0.12], limb)),
-            at[toe],
-            0.15 * limb,
-            0.75,
+        shapes.push(wood(seg(kn, at[kn], at[an], 0.2 * b, 1.0), shin));
+        shapes.push(wood(
+            seg(
+                an,
+                add(at[an], mul([0.0, -0.12, -0.12], limb)),
+                at[toe],
+                0.15 * limb,
+                0.75,
+            ),
+            foot,
         ));
     }
     Rig { joints, shapes }
@@ -682,6 +720,7 @@ pub fn hand_rig(build: f32) -> Rig {
                 [0.0, 0.58, 0.0],
                 [0.0, 0.0, 0.16 * build],
             ],
+            piece: None,
         },
         blob(0, [0.0, -0.05, 0.0], [0.33 * build, 0.2, 0.16 * build]),
     ];

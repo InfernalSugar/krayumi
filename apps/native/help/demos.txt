@@ -2021,8 +2021,8 @@ end
 
 demo mannequin-figures
 canvas 300 260
-say Nine anime figures come with Krayumi
-act Mannequin: figure b0000005
+say Five anime figures come with Krayumi
+act Mannequin: figure b0000004
 act Mannequin: guide
 wait 900
 say It takes every pose the mannequin does
