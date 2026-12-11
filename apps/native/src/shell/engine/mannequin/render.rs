@@ -1,6 +1,7 @@
-//! Draws the posed mannequin on the processor: each shape a smooth ellipsoid, seen through
-//! a camera with a real lens (wide lenses foreshorten, long ones flatten), lit from one
-//! side, with an outline round every part (a guide reads by its parts' edges).
+//! Draws the posed mannequin on the processor: each shape a smooth ellipsoid or a piece of
+//! the wooden mannequin ([`super::wood`]), seen through a camera with a real lens (wide
+//! lenses foreshorten, long ones flatten), lit from one side, with an outline round every
+//! part (a guide reads by its parts' edges).
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -219,6 +220,36 @@ fn triangles(rig: &Rig, posed: &[(M3, V3)]) -> Vec<Tri> {
             let l2 = dot(v, v).max(1e-9);
             mul(v, 1.0 / l2)
         });
+        // a wooden piece in the ellipsoid's place, filling its box
+        if let Some(pc) = sh.piece.and_then(super::wood::get) {
+            let at_t = |t: V3| -> V3 {
+                place(add(
+                    sh.centre,
+                    add(mul(a[0], t[0]), add(mul(a[1], t[1]), mul(a[2], t[2]))),
+                ))
+            };
+            let nrm_t = |n: V3| -> V3 {
+                unit(mv(
+                    &w,
+                    add(mul(inv[0], n[0]), add(mul(inv[1], n[1]), mul(inv[2], n[2]))),
+                ))
+            };
+            let pts: Vec<(V3, V3)> = pc
+                .pos
+                .iter()
+                .zip(&pc.nrm)
+                .map(|(p, n)| (at_t(*p), nrm_t(*n)))
+                .collect();
+            out.extend(pc.tris.iter().map(|t| {
+                let [a, b, c] = t.map(|i| pts[i as usize]);
+                Tri {
+                    p: [a.0, b.0, c.0],
+                    n: [a.1, b.1, c.1],
+                    id: si as u16 + 1,
+                }
+            }));
+            continue;
+        }
         let point = |i: usize, k: usize| -> (V3, V3) {
             let th = std::f32::consts::PI * i as f32 / STACKS as f32;
             let ph = std::f32::consts::TAU * k as f32 / SLICES as f32;

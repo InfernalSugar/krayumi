@@ -1653,28 +1653,40 @@ pub fn id_of(bytes: &[u8]) -> String {
 /// The figures that come with Krayumi (`assets/figures/figures.zip`, made for it in VRoid
 /// Studio: see its LICENCE.md): their ids, files and names. The ids stay the same whatever
 /// version of a figure ships, so poses and guides keep them.
-pub const BUILTIN: [(&str, &str, &str); 9] = [
+pub const BUILTIN: [(&str, &str, &str); 5] = [
     ("b0000001", "man-young", "Man, young"),
-    ("b0000002", "man-adult", "Man, adult"),
-    ("b0000003", "man-old", "Man, old"),
     ("b0000004", "woman-young", "Woman, young"),
-    ("b0000005", "woman-adult", "Woman, adult"),
-    ("b0000006", "woman-old", "Woman, old"),
     ("b0000007", "child", "Child"),
     ("b0000008", "chibi-boy", "Chibi boy"),
     ("b0000009", "chibi-girl", "Chibi girl"),
 ];
 
+/// Built-in figures no longer shipped, and the one that takes each's place (a pose or
+/// guide saved with one opens on it): the grown-up and old man and woman, the young ones.
+const RETIRED: [(&str, &str); 4] = [
+    ("b0000002", "b0000001"),
+    ("b0000003", "b0000001"),
+    ("b0000005", "b0000004"),
+    ("b0000006", "b0000004"),
+];
+
+/// The figure that `id` names now: a retired built-in figure's replacement, else `id`.
+pub fn current_id(id: &str) -> &str {
+    RETIRED.iter().find(|r| r.0 == id).map_or(id, |r| r.1)
+}
+
 const BUILTIN_ZIP: &[u8] = include_bytes!("../../../../assets/figures/figures.zip");
 
 /// Whether `id` is one of the figures that come with Krayumi.
 pub fn is_builtin(id: &str) -> bool {
+    let id = current_id(id);
     BUILTIN.iter().any(|b| b.0 == id)
 }
 
 /// A built-in figure's file, out of the app.
 fn builtin_bytes(id: &str) -> Option<Vec<u8>> {
     use std::io::Read;
+    let id = current_id(id);
     let (_, stem, _) = BUILTIN.iter().find(|b| b.0 == id)?;
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(BUILTIN_ZIP)).ok()?;
     let mut f = z.by_name(&format!("{stem}.vrm")).ok()?;
@@ -1686,6 +1698,7 @@ fn builtin_bytes(id: &str) -> Option<Vec<u8>> {
 /// The figure `id`, loaded (from the cache, the app's own, or your figures' folder) if it
 /// can be.
 pub fn get(id: &str) -> Option<Arc<Model>> {
+    let id = current_id(id);
     if id.is_empty() {
         return None;
     }
@@ -2023,7 +2036,7 @@ pub(crate) mod tests {
                 );
             }
         }
-        assert!(is_builtin("b0000005") && !is_builtin("0123456789abcdef"));
+        assert!(is_builtin("b0000004") && !is_builtin("0123456789abcdef"));
     }
 
     #[test]
