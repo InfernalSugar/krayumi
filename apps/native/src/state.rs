@@ -532,6 +532,9 @@ pub struct State {
     pub clips_card: Option<crate::shell::engine::clips::ClipsCard>,
     /// the walk-cycle helper's card (S23-T19)
     pub walk: Option<crate::shell::engine::walk::WalkUi>,
+    /// the Pencil test window (S23-T22), and the layer it last shot onto
+    pub pencil: Option<crate::shell::engine::pencil_test::PencilUi>,
+    pub pencil_layer: Option<u32>,
     /// the Track a point card (S23-T33)
     pub track: Option<crate::shell::engine::track::TrackUi>,
     /// the Light and shadow card (S23-T32)
@@ -997,6 +1000,8 @@ impl State {
             colour_script: Default::default(),
             light: None,
             track: None,
+            pencil: None,
+            pencil_layer: None,
             shake: None,
             shots: Default::default(),
             timesheet: Default::default(),

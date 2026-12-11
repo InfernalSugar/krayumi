@@ -84,6 +84,7 @@ pub mod past;
 #[cfg(test)]
 mod past_tests;
 pub mod pdf_in;
+pub mod pencil_test;
 pub mod pixel_art;
 pub mod practice_art;
 pub mod quickshape;
@@ -584,6 +585,8 @@ pub struct Engine {
     pub video: video_ref::VideoFrames,
     /// animated clips' places: their copies (S23-T17)
     pub clips: clips::ClipCopies,
+    /// the pencil test's camera (S23-T22)
+    pub camera: pencil_test::Camera,
     /// the missed-fill checker's scan under way (S23-T28)
     pub fill_check: fill_check::Job,
     /// titles that animate: the drawings and keys laid for them (S23-T18)
@@ -857,6 +860,7 @@ impl Engine {
             video: video_ref::VideoFrames::default(),
             clips: clips::ClipCopies::default(),
             fill_check: fill_check::Job::default(),
+            camera: pencil_test::Camera::default(),
             titles: titles::Titles::default(),
             together: together::Together::default(),
             links: Default::default(),
@@ -1523,6 +1527,7 @@ impl Engine {
                             || light::apply(self, s, n)
                             || track::apply(self, s, n)
                             || anim_brush::apply(self, s, n)
+                            || pencil_test::apply(self, s, n)
                             || shake::apply(self, s, n)
                             || labels::apply(s, n)
                             || titles::apply(self, s, n)
@@ -1758,6 +1763,7 @@ impl Engine {
             | fill_check::tick(self, s)
             | colour_script::tick(self, s)
             | track::tick(self, s)
+            | pencil_test::tick(self, s)
             | titles::tick(self, s);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         krayumi_probe::measure("tick.frames.history.record", || {
@@ -1824,6 +1830,7 @@ impl Engine {
             sound::next_tick_at(self, s),
             sound::mixer::next_tick_at(s, s.playing),
             video_ref::next_tick_at(self, s),
+            pencil_test::next_tick_at(self, s),
             together::next_tick_at(self, s),
             crate::shell::refs::mirror_due(s, self.is_stroking()),
             tools::liquify_hold_at(self, s),

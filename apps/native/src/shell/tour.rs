@@ -1081,6 +1081,13 @@ fn practice_timing() -> Vec<Step> {
             "The layer you right-clicked is the one that moves; pick another under Moves.",
         ),
         task(
+            "Pencil test",
+            "Right-click the cut in the Cut tray › Pencil test…, put a drawing under the webcam and press Enter; shoot a few, then Play.",
+            Wait::Did(&["act:Pencil test: capture"]),
+            "anim.pencil-test",
+            "No webcam? An IP-camera app on your phone gives an address to type in.",
+        ),
+        task(
             "Re-time a range",
             "Pick some frames (Shift+click) and re-time them to a new length.",
             Wait::Did(&["act:Re-time: *"]),

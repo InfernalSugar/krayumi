@@ -409,6 +409,7 @@ pub const WINDOWS: &[&str] = &[
     "Colour script",
     "Light and shadow",
     "Track a point",
+    "Pencil test",
     "Animated clips",
     "Reference video",
     "Sound mixer",

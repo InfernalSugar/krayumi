@@ -2197,3 +2197,67 @@ keywords = [
   "sticker",
   "video",
 ]
+
+[[feature]]
+id = "anim.pencil-test"
+title = "Pencil test: shoot drawings from a webcam or a phone"
+area = "animation"
+summary = "Shoot drawings on paper one at a time with a webcam or your phone's camera, straight into frames, with the last drawing faded over the live picture. One key a frame, on ones or twos; then play it to test the timing."
+where = [
+  "window:Pencil test",
+]
+demo = "pencil-test"
+about = [
+  "Paper animators test their timing with a pencil test: each drawing shot in turn and played back, long before any clean-up. Stop-motion works the same way. The Pencil test window does it inside Krayumi.",
+  "Point a webcam (or your phone) at the drawing. The window shows the live picture with the last drawing shot faded over it, the onion skin, so you can line up the next one and see its spacing before you shoot it.",
+  "Press Enter (or Capture) to shoot. The drawing goes on the Pencil test layer as the next drawing, on ones or on twos, and the playhead moves on. Clean paper (on to start with) keeps the pencil and drops the paper, as paper animation's clean-up does. Off, the photo goes in as it is, fitted to the canvas.",
+  "A webcam plugged into this computer is listed under Camera. For a phone, use an IP-camera app on the same network and type the address it shows (http://… or rtsp://…), then Use phone. FFmpeg reads the camera, so it needs to be installed.",
+  "Each shot is one undo step: a bad one is undone with Ctrl+Z. Play runs the test from the first shot.",
+]
+how = [
+  "Right-click the cut in the timeline's Cut tray › Pencil test….",
+  "Pick the camera (or type a phone's address and click Use phone).",
+  "Choose On ones or On twos, and leave Clean paper on for pencil on white paper.",
+  "Put the first drawing under the camera and press Enter. Swap in the next one, line it up with the onion skin, press Enter again.",
+  "Click Play to watch the test.",
+]
+uses = [
+  "Testing the timing of paper animation before scanning or cleaning it up.",
+  "Stop-motion with clay, cut-outs or objects.",
+  "Shooting quick key poses drawn on paper into a project.",
+]
+notes = [
+  "Keep the camera and the paper still (a peg bar or tape helps): the drawings line up as shot.",
+  "At 24 fps on twos, 12 drawings make a second.",
+  "Paper animation (Import › Paper animation) lines scans up by their pegs, for the final frames.",
+  "The camera's picture is read no wider than 640 px: enough to judge timing.",
+]
+tips = [
+  "Light the paper evenly from the side, not from behind the camera, so there's no glare.",
+  "Turn the onion skin off to check a drawing on its own.",
+  "Shoot the keys first, play them, then fill in the in-betweens.",
+]
+show = "region/strip"
+way = [
+  "Cut tray",
+  "Right-click a cut",
+  "Pencil test…",
+]
+practice = "Shoot a few drawings with the pencil test and play them."
+related = [
+  "anim.paper",
+  "anim.onion",
+  "anim.timeline",
+]
+keywords = [
+  "pencil test",
+  "line test",
+  "capture",
+  "webcam",
+  "camera",
+  "phone",
+  "stop motion",
+  "paper",
+  "shoot",
+  "frame grab",
+]

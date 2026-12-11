@@ -4100,3 +4100,91 @@ frame 12
 wait 90
 wait 300
 end
+
+demo pencil-test
+say A pencil test: drawings on paper shot from a camera, one key a frame
+act Pencil test: sample
+act Pencil test: capture
+wait 250
+act Pencil test: capture
+wait 250
+act Pencil test: capture
+wait 250
+act Pencil test: capture
+wait 250
+act Pencil test: capture
+wait 250
+act Pencil test: capture
+wait 250
+act Pencil test: capture
+wait 250
+act Pencil test: capture
+wait 250
+act Pencil test: close
+say Played back on twos: the bounce's timing, before any clean-up
+frame 1
+wait 42
+frame 2
+wait 42
+frame 3
+wait 42
+frame 4
+wait 42
+frame 5
+wait 42
+frame 6
+wait 42
+frame 7
+wait 42
+frame 8
+wait 42
+frame 9
+wait 42
+frame 10
+wait 42
+frame 11
+wait 42
+frame 12
+wait 42
+frame 13
+wait 42
+frame 14
+wait 42
+frame 15
+wait 42
+frame 16
+wait 42
+frame 1
+wait 42
+frame 2
+wait 42
+frame 3
+wait 42
+frame 4
+wait 42
+frame 5
+wait 42
+frame 6
+wait 42
+frame 7
+wait 42
+frame 8
+wait 42
+frame 9
+wait 42
+frame 10
+wait 42
+frame 11
+wait 42
+frame 12
+wait 42
+frame 13
+wait 42
+frame 14
+wait 42
+frame 15
+wait 42
+frame 16
+wait 42
+wait 300
+end
