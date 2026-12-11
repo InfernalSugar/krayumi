@@ -2444,6 +2444,13 @@ fn practice_cel() -> Vec<Step> {
             "colour.line-colour",
             "Set Line colour strength beside the button first: about 70% keeps some darkness.",
         ),
+        task(
+            "Check the fills",
+            "Right-click the cut in the timeline's Cut tray › Check fills…. It lists holes, specks and colours that change for a frame; Fix all mends the clear ones.",
+            Wait::Did(&["act:Check fills…"]),
+            "anim.fill-check",
+            "Pick the line layer (or its Colour layer) first: the check reads that pair.",
+        ),
     ]
 }
 

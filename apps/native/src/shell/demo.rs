@@ -1170,7 +1170,12 @@ mod tests {
         // (PP_DEMO=<id>: that one only, at several moments, full size)
         if let Ok(only) = std::env::var("PP_DEMO") {
             let d = &demos()[&only];
-            for ms in [1500u32, 3000, 4200, 60_000] {
+            // (PP_MS=<ms>,<ms>…: those moments instead)
+            let moments: Vec<u32> = std::env::var("PP_MS")
+                .ok()
+                .map(|v| v.split(',').filter_map(|m| m.trim().parse().ok()).collect())
+                .unwrap_or_else(|| vec![1500, 3000, 4200, 60_000]);
+            for ms in moments {
                 let mut r = Run::new(&only, d);
                 r.advance_to(ms, true);
                 let img = image::RgbaImage::from_raw(d.w, d.h, r.picture.to_vec()).unwrap();

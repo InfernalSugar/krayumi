@@ -3785,3 +3785,44 @@ act Hand off to an editor…
 wait 1800
 act Hand-off close
 end
+
+demo fill-check
+say Three frames of a ball, coloured: frame 2 was missed
+tool Brush
+colour #16161A
+size 4
+stroke 600 120,60 160,80 165,120 130,150 95,125 90,85 120,60
+act Insert blank keyframe
+stroke 600 170,60 210,80 215,120 180,150 145,125 140,85 170,60
+act Insert blank keyframe
+stroke 600 220,60 260,80 265,120 230,150 195,125 190,85 220,60
+act Set up colour layers
+colour #E8492F
+frame 1
+click 128,105
+frame 3
+click 228,105
+frame 1
+wait 400
+frame 2
+wait 400
+frame 3
+wait 400
+say Check fills finds the unpainted ball on frame 2, and fixes it
+act Check fills…
+wait 300
+act Fill check: fix all
+act Fill check: close
+frame 1
+wait 400
+frame 2
+wait 400
+frame 3
+wait 400
+frame 1
+wait 400
+frame 2
+wait 400
+frame 3
+wait 400
+end

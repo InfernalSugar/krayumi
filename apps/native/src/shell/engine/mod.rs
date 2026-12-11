@@ -38,6 +38,7 @@ pub mod drills;
 pub mod export;
 pub mod files;
 pub mod fill;
+pub mod fill_check;
 pub mod film;
 pub mod frames;
 pub mod game_export;
@@ -579,6 +580,8 @@ pub struct Engine {
     pub video: video_ref::VideoFrames,
     /// animated clips' places: their copies (S23-T17)
     pub clips: clips::ClipCopies,
+    /// the missed-fill checker's scan under way (S23-T28)
+    pub fill_check: fill_check::Job,
     /// titles that animate: the drawings and keys laid for them (S23-T18)
     pub titles: titles::Titles,
     /// drawing together ([`together`]): nothing runs until Host or Join
@@ -849,6 +852,7 @@ impl Engine {
             sound: sound::Sounds::default(),
             video: video_ref::VideoFrames::default(),
             clips: clips::ClipCopies::default(),
+            fill_check: fill_check::Job::default(),
             titles: titles::Titles::default(),
             together: together::Together::default(),
             links: Default::default(),
@@ -1510,6 +1514,7 @@ impl Engine {
                             || video_ref::apply(self, s, n)
                             || clips::apply(self, s, n)
                             || walk::apply(self, s, n)
+                            || fill_check::apply(self, s, n)
                             || shake::apply(self, s, n)
                             || labels::apply(s, n)
                             || titles::apply(self, s, n)
@@ -1742,6 +1747,7 @@ impl Engine {
             | sound::mixer::tick(self, s, now)
             | video_ref::tick(self, s)
             | clips::tick(self, s)
+            | fill_check::tick(self, s)
             | titles::tick(self, s);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         krayumi_probe::measure("tick.frames.history.record", || {
