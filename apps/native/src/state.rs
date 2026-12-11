@@ -532,6 +532,8 @@ pub struct State {
     pub clips_card: Option<crate::shell::engine::clips::ClipsCard>,
     /// the walk-cycle helper's card (S23-T19)
     pub walk: Option<crate::shell::engine::walk::WalkUi>,
+    /// the Light and shadow card (S23-T32)
+    pub light: Option<crate::shell::engine::light::LightUi>,
     /// the colour script window (S23-T30)
     pub colour_script: crate::shell::engine::colour_script::ScriptUi,
     /// the missed-fill checker's card (S23-T28)
@@ -991,6 +993,7 @@ impl State {
             walk: None,
             fill_check: None,
             colour_script: Default::default(),
+            light: None,
             shake: None,
             shots: Default::default(),
             timesheet: Default::default(),

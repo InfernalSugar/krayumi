@@ -61,6 +61,7 @@ pub mod ink_over;
 mod ink_tests;
 pub mod labels;
 pub mod library;
+pub mod light;
 pub mod line_colour;
 pub mod line_fix;
 pub mod line_weight;
@@ -1517,6 +1518,7 @@ impl Engine {
                             || walk::apply(self, s, n)
                             || fill_check::apply(self, s, n)
                             || colour_script::apply(self, s, n)
+                            || light::apply(self, s, n)
                             || shake::apply(self, s, n)
                             || labels::apply(s, n)
                             || titles::apply(self, s, n)

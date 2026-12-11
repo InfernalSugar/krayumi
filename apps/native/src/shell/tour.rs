@@ -2452,6 +2452,13 @@ fn practice_cel() -> Vec<Step> {
             "Pick the line layer (or its Colour layer) first: the check reads that pair.",
         ),
         task(
+            "Light and shadow",
+            "Right-click the line layer's frames › Light and shadow…, drag the sun round the dial and Apply: every frame gets its shadow side.",
+            Wait::Did(&["act:Light: apply"]),
+            "colour.light-shadow",
+            "Pick the frames first (click the first, Shift+click the last), or it shades the whole cut.",
+        ),
+        task(
             "Colour script",
             "Right-click a cut in the timeline's Cut tray › Colour script…, and show two pictures a cut.",
             Wait::Did(&["act:Colour script: per *"]),

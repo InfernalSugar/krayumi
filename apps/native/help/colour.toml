@@ -1168,3 +1168,67 @@ keywords = [
   "bucket",
   "auto colour",
 ]
+
+[[feature]]
+id = "colour.light-shadow"
+title = "Light and shadow: shadows from a light direction, on every frame"
+area = "colour"
+summary = "Set where the light comes from and Krayumi paints a shadow and a highlight on every flat colour area, on every frame of the cut, on the Shadow and Highlight layers. Key the light to swing it round; every shadow can still be painted over."
+where = [
+  "window:Light and shadow",
+]
+demo = "light-shadow"
+about = [
+  "Shading every frame by hand is a big part of colour work, and the first pass is the same on every frame: the side away from the light goes dark. Light and shadow does that first pass for the whole cut from one light direction, so the shadow side stays the same as the character moves or turns.",
+  "Drag the sun round the dial (or nudge it 15° at a time). The ball beside it shows the result as you go. For every area the line art closes off and the colour layer paints, the part facing away from the light becomes shadow, as deep as Shadow depth says (a share of the area's own length along the light), and a thinner strip on the lit side becomes highlight.",
+  "Key the light to move it over the cut: set the angle, Key it on this frame, go to another frame and do the same. Between keys it turns the short way round. With no keys, one light covers the whole cut.",
+  "Apply paints the shadows and highlights onto the Shadow and Highlight layers (in their own tones, clipped to the colour), replacing what was on those layers on these frames. They're made first if they aren't there yet. Each frame's shadow is plain paint on its own drawing, held as long as its lines, so you can paint over it, rub some out or redraw it. It's all one undo step.",
+]
+how = [
+  "Line and colour a cut: Set up colour layers gives the Colour, Shadow and Highlight layers.",
+  "Pick the line layer's frames on the timeline (or none, for the whole cut), right-click › Light and shadow….",
+  "Drag the sun round the dial to where the light comes from. Key it on other frames to swing it round.",
+  "Set Shadow depth, and switch Highlights off if you don't want them.",
+  "Click Apply, then play the cut and paint over any shadow that needs it.",
+]
+uses = [
+  "A consistent shadow side on a character turning or walking.",
+  "A quick first pass of shading for a whole cut, refined by hand afterwards.",
+  "Light swinging round as a door opens or a car's headlights pass.",
+]
+notes = [
+  "The areas must be closed by the line art and painted on the colour layer: an unpainted area gets no shadow.",
+  "Apply replaces the Shadow and Highlight paint on the frames it shades: undo brings back what was there.",
+  "The shadow follows each area's outline: it doesn't know which way a round shape bulges, so a cheek or a fold may want a touch by hand.",
+  "The keys are kept while the card stays open in this session.",
+]
+tips = [
+  "Lower Shadow depth for flat, graphic shading; raise it for heavy, moody light.",
+  "Change the Shadow layer's tone (Fill's settings) before applying to warm or cool the shadows.",
+  "Shade a test frame first (pick one frame), look, then do the whole cut.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click the line layer's frames",
+  "Light and shadow…",
+]
+practice = "Open Light and shadow on a coloured cut and apply it."
+related = [
+  "colour.cel-shading",
+  "colour.fill-all",
+  "anim.fill-check",
+]
+keywords = [
+  "light",
+  "shadow",
+  "highlight",
+  "light direction",
+  "auto shading",
+  "automatic shadow",
+  "cel shading",
+  "shade",
+  "rim light",
+  "lighting",
+  "sun",
+]
