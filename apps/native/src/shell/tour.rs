@@ -1074,6 +1074,13 @@ fn practice_timing() -> Vec<Step> {
             "Pick a walk's frames on the timeline, right-click › Walk cycle…, then Apply.",
         ),
         task(
+            "Track a point",
+            "With a reference video (Reference video…), right-click a layer's frames › Track a point…, click a spot on the picture, Track, then Apply: the layer follows it.",
+            Wait::Did(&["act:Track: apply"]),
+            "anim.track-point",
+            "The layer you right-clicked is the one that moves; pick another under Moves.",
+        ),
+        task(
             "Re-time a range",
             "Pick some frames (Shift+click) and re-time them to a new length.",
             Wait::Did(&["act:Re-time: *"]),

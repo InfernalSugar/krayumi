@@ -3925,3 +3925,120 @@ wait 400
 frame 3
 wait 600
 end
+
+demo track-point
+say A reference video: a dancer swaying. A hat drawn on her head, on its own layer
+act Reference video: open sample:dancer
+act Reference video: opacity 0.6
+frame 1
+newlayer
+tool Brush
+colour #E8492F
+size 5
+stroke 500 164,50 180,22 196,50 164,50
+line 300 156,52 204,52
+act Set hold: 0 48
+say Track a point: click her head, Track, Apply: the hat follows it
+act Track a point…
+act Track: point 180 65
+act Track: run
+act Track: apply
+act Track: close
+frame 1
+wait 42
+frame 2
+wait 42
+frame 3
+wait 42
+frame 4
+wait 42
+frame 5
+wait 42
+frame 6
+wait 42
+frame 7
+wait 42
+frame 8
+wait 42
+frame 9
+wait 42
+frame 10
+wait 42
+frame 11
+wait 42
+frame 12
+wait 42
+frame 13
+wait 42
+frame 14
+wait 42
+frame 15
+wait 42
+frame 16
+wait 42
+frame 17
+wait 42
+frame 18
+wait 42
+frame 19
+wait 42
+frame 20
+wait 42
+frame 21
+wait 42
+frame 22
+wait 42
+frame 23
+wait 42
+frame 24
+wait 42
+frame 25
+wait 42
+frame 26
+wait 42
+frame 27
+wait 42
+frame 28
+wait 42
+frame 29
+wait 42
+frame 30
+wait 42
+frame 31
+wait 42
+frame 32
+wait 42
+frame 33
+wait 42
+frame 34
+wait 42
+frame 35
+wait 42
+frame 36
+wait 42
+frame 37
+wait 42
+frame 38
+wait 42
+frame 39
+wait 42
+frame 40
+wait 42
+frame 41
+wait 42
+frame 42
+wait 42
+frame 43
+wait 42
+frame 44
+wait 42
+frame 45
+wait 42
+frame 46
+wait 42
+frame 47
+wait 42
+frame 48
+wait 42
+wait 400
+end

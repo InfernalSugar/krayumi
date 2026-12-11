@@ -226,6 +226,23 @@ const NAMES: &[(&str, Role, &str)] = &[
         Role::Image,
         "The film's progress by status",
     ),
+    ("track/pick", Role::Button, "Click the spot to follow"),
+    (
+        "track/source/video",
+        Role::Button,
+        "Follow a spot on the reference video",
+    ),
+    (
+        "track/source/{n}",
+        Role::Button,
+        "Follow a spot on layer {n}",
+    ),
+    ("track/target/{n}", Role::Button, "Layer {n} moves with it"),
+    ("track/smaller", Role::Button, "Smaller patch"),
+    ("track/bigger", Role::Button, "Bigger patch"),
+    ("track/run", Role::Button, "Track the point"),
+    ("track/apply", Role::Button, "Apply the track to the layer"),
+    ("track/close", Role::Button, "Close track a point"),
     (
         "light/dial",
         Role::Slider,
