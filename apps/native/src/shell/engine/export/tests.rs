@@ -1876,3 +1876,113 @@ fn a_twelve_frame_dissolve_and_a_wipe_are_in_the_exported_frames() {
         "left: incoming, right: outgoing"
     );
 }
+
+/// How different two pictures are inside a box (mean of the colour differences, 0–255).
+fn box_diff(a: &[u8], b: &[u8], w: u32, (x0, y0, x1, y1): (u32, u32, u32, u32)) -> f64 {
+    let mut sum = 0f64;
+    let mut n = 0f64;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let i = ((y * w + x) * 4) as usize;
+            for c in 0..3 {
+                sum += (a[i + c] as f64 - b[i + c] as f64).abs();
+            }
+            n += 3.0;
+        }
+    }
+    sum / n.max(1.0)
+}
+
+#[test]
+fn a_review_png_sequence_has_the_cut_and_frame_on_every_frame_and_a_normal_one_does_not() {
+    let (mut e, mut s) = demo();
+    let (w, h) = (s.view.doc_w, s.view.doc_h);
+    // (the bottom-left box where the burn-in goes, and the top right it doesn't)
+    let burn_box = (4, h - h / 8, w / 4, h - 4);
+    let clear_box = (w - w / 4, 4, w - 4, h / 8);
+    let plan = Plan::new(&s, 0, s.frames - 1);
+    let held = plan
+        .frames
+        .iter()
+        .scan(0u32, |at, p| {
+            let f = *at;
+            *at += p.repeat;
+            Some((f, p.repeat))
+        })
+        .find(|(_, r)| *r > 1)
+        .map(|(f, _)| f)
+        .expect("a held drawing in the demo");
+    for burn in [false, true] {
+        let d = tmp(if burn { "burn" } else { "plain" });
+        s.export.format = Format::Png;
+        s.export.burn.on = burn;
+        let out = d.join("cut.png");
+        start(&mut e, &mut s, out.clone());
+        run_out(&mut e, &mut s, Duration::from_secs(120));
+        let files = names_in(&d);
+        assert_eq!(files.len() as u32, s.frames);
+        let read = |n: u32| {
+            read_png(&super::each::frame_file(
+                &out.with_extension(""),
+                n + 1,
+                s.frames,
+                "png",
+                "",
+            ))
+            .2
+        };
+        for f in [0, held, held + 1, s.frames - 1] {
+            let got = read(f);
+            let want = engine_frame(&mut e, &s, f);
+            assert!(
+                box_diff(&got, &want, w, clear_box) < 2.0,
+                "frame {f}: elsewhere untouched"
+            );
+            let in_box = box_diff(&got, &want, w, burn_box);
+            if burn {
+                assert!(in_box > 20.0, "frame {f}: the burn-in shows ({in_box:.1})");
+            } else {
+                assert!(
+                    in_box < 2.0,
+                    "frame {f}: a normal export has none ({in_box:.1})"
+                );
+            }
+        }
+        if burn {
+            // a drawing held over two frames: each frame its own number
+            let line = (4, h - h / 8, w * 3 / 4, h - 4);
+            assert!(box_diff(&read(held), &read(held + 1), w, line) > 0.1);
+        }
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+#[test]
+fn a_review_mp4_shows_the_burn_in_on_every_frame() {
+    let Some(ff) = krayumi_export::find_ffmpeg() else {
+        return;
+    };
+    if !krayumi_export::video_formats(&ff).contains(&Format::Mp4) {
+        return;
+    }
+    let (mut e, mut s) = demo();
+    let (w, h) = (s.view.doc_w, s.view.doc_h);
+    let d = tmp("burn-mp4");
+    let out = d.join("review.mp4");
+    s.export.format = Format::Mp4;
+    s.export.burn.on = true;
+    s.export.burn.watermark = "REVIEW".into();
+    start(&mut e, &mut s, out.clone());
+    run_out(&mut e, &mut s, Duration::from_secs(120));
+    assert_eq!(s.export.status, Status::Done(out.clone()));
+    let check = decode_check(&ff, &out, &mut e, &s, &[0, 20, 47], &d);
+    assert_eq!(check.frames, s.frames);
+    // (differs from the window's frame: the text, the watermark)
+    for (f, psnr) in &check.psnr {
+        assert!(*psnr < 35.0, "frame {f}: burnt in ({psnr:.1} dB)");
+    }
+    let (_, _, px) = read_png(&d.join("decoded-20.png"));
+    let want = engine_frame(&mut e, &s, 20);
+    assert!(box_diff(&px, &want, w, (4, h - h / 8, w / 4, h - 4)) > 20.0);
+    let _ = std::fs::remove_dir_all(d);
+}

@@ -422,7 +422,8 @@ pub struct TextPixels {
 }
 
 /// A styled text's glyph: x, y from the box's top, the glyph, its run, its size.
-type RichGlyph = (f32, f32, cosmic_text::CacheKey, usize, f32);
+/// (x, y, the glyph, its run, its size, the letter it's of: a char index into the text)
+type RichGlyph = (f32, f32, cosmic_text::CacheKey, usize, f32, usize);
 
 /// A shaped line's glyphs (x along it, the glyph, y) and its width and baseline.
 type Shaped = (Vec<(f32, cosmic_text::CacheKey, f32)>, f32, f32);
@@ -461,6 +462,10 @@ pub struct Typesetter {
     aliases: std::collections::HashMap<String, String>,
     /// whether the system's fonts are loaded (once, when a text first needs them)
     system: bool,
+    /// each letter's opacity (a char index into the text; past the end: whole), for titles
+    /// that fade in letter by letter (S23-T18). Set: texts are drawn the rich way, so every
+    /// frame of a title is laid out the same.
+    pub letter_alpha: Option<Vec<f32>>,
 }
 
 impl Default for Typesetter {
@@ -478,6 +483,7 @@ impl Typesetter {
             raster: SwashCache::new(),
             aliases: Default::default(),
             system: false,
+            letter_alpha: None,
         }
     }
 
@@ -516,6 +522,58 @@ impl Typesetter {
         };
         self.aliases.insert(name.to_string(), family);
         true
+    }
+
+    /// The file of an installed font a text uses (`family`, its bold and italic face when
+    /// there's one), to keep with the project so it opens the same where the font isn't
+    /// installed (S23-T18): a name for the file (its hash, its kind) and its bytes. None
+    /// for the generic families, an imported font, one that isn't installed, or a file over
+    /// 16 MB.
+    pub fn font_file(
+        &mut self,
+        family: &str,
+        bold: bool,
+        italic: bool,
+    ) -> Option<(String, Vec<u8>)> {
+        if GENERIC_FONTS.contains(&family) || self.aliases.contains_key(family) {
+            return None;
+        }
+        self.system_fonts();
+        let db = self.fonts.db();
+        let q = cosmic_text::fontdb::Query {
+            families: &[cosmic_text::fontdb::Family::Name(family)],
+            weight: if bold {
+                cosmic_text::fontdb::Weight::BOLD
+            } else {
+                cosmic_text::fontdb::Weight::NORMAL
+            },
+            style: if italic {
+                cosmic_text::fontdb::Style::Italic
+            } else {
+                cosmic_text::fontdb::Style::Normal
+            },
+            ..Default::default()
+        };
+        let id = db.query(&q)?;
+        let face = db.face(id)?;
+        if !face.families.iter().any(|(n, _)| n == family) {
+            return None;
+        }
+        let ext = match &face.source {
+            cosmic_text::fontdb::Source::File(p)
+            | cosmic_text::fontdb::Source::SharedFile(p, _) => p
+                .extension()
+                .map(|x| x.to_string_lossy().to_ascii_lowercase())
+                .filter(|x| matches!(x.as_str(), "ttf" | "otf" | "ttc"))
+                .unwrap_or_else(|| "ttf".into()),
+            cosmic_text::fontdb::Source::Binary(_) => return None,
+        };
+        let bytes = db.with_face_data(id, |data, _| data.to_vec())?;
+        if bytes.len() > 16 << 20 {
+            return None;
+        }
+        let hash = blake3::hash(&bytes).to_hex()[..16].to_string();
+        Some((format!("{hash}.{ext}"), bytes))
     }
 
     /// Whether a family is there to draw with (a generic one always is).
@@ -679,6 +737,17 @@ impl Typesetter {
         let mut lines = Vec::new();
         let mut glyphs = Vec::new();
         let (mut width, mut height) = (0f32, 0f32);
+        // (each paragraph's first byte in the whole text: a glyph's letter from its place)
+        let mut para_at = vec![0usize];
+        for (i, c) in s.text.char_indices() {
+            if c == '\n' {
+                para_at.push(i + 1);
+            }
+        }
+        let char_of = |line: usize, byte: usize| {
+            let b = para_at.get(line).copied().unwrap_or(0) + byte;
+            chars.partition_point(|c| c.0 < b)
+        };
         for run in buffer.layout_runs() {
             // (the visual line: its glyphs' span of the paragraph)
             let (from, to) = (
@@ -700,6 +769,7 @@ impl Typesetter {
                     p.cache_key,
                     g.metadata,
                     g.font_size,
+                    char_of(run.line_i, g.start),
                 ));
             }
             lines.push(TextLine {
@@ -787,9 +857,16 @@ impl Typesetter {
                 d[3] = a + d[3] * (1.0 - a);
                 cov[i] = cov[i].max(a);
             };
-        for (gi, &(gx, gy, key, run, size)) in glyphs.iter().enumerate() {
+        for (gi, &(gx, gy, key, run, size, letter)) in glyphs.iter().enumerate() {
             let l = &looks[run.min(looks.len() - 1)];
             let c = hex(&l.color);
+            // (titles that animate, S23-T18: each letter as faded in as it is)
+            let fade = self.letter_alpha.as_ref().map_or(1.0, |v| {
+                v.get(letter).copied().unwrap_or(1.0).clamp(0.0, 1.0)
+            });
+            if fade <= 0.0 {
+                continue;
+            }
             if let Some(img) = self.raster.get_image_uncached(&mut self.fonts, key) {
                 let (gw, gh) = (img.placement.width as usize, img.placement.height as usize);
                 let data: Vec<u8> = match img.content {
@@ -802,7 +879,7 @@ impl Typesetter {
                     let oy = (m + gy).round() as i32 - img.placement.top;
                     for yy in 0..gh {
                         for xx in 0..gw {
-                            let a = data[yy * gw + xx] as f32 / 255.0;
+                            let a = data[yy * gw + xx] as f32 / 255.0 * fade;
                             put(&mut px, &mut cov, ox + xx as i32, oy + yy as i32, a, c);
                         }
                     }
@@ -823,7 +900,7 @@ impl Typesetter {
                             &mut cov,
                             (m + gx).round() as i32 + xx,
                             uy + yy,
-                            1.0,
+                            fade,
                             c,
                         );
                     }
@@ -964,7 +1041,7 @@ impl Typesetter {
     /// Draw a text for a `cw`×`ch` canvas (the current app's `renderText`): nothing (w 0)
     /// when none of it lands there.
     pub fn render(&mut self, s: &TextSpec, cw: u32, ch: u32) -> TextPixels {
-        if s.rich() {
+        if s.rich() || self.letter_alpha.is_some() {
             return self.render_rich(s, cw, ch);
         }
         let layout = self.layout(s);

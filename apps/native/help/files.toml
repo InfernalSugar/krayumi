@@ -856,3 +856,59 @@ keywords = [
   "series",
   "episode",
 ]
+
+[[feature]]
+id = "file.burn-in"
+title = "Review exports with burn-in: shot, frame and timecode"
+area = "files"
+summary = "Print the cut's name, the frame number, the timecode, the date and a watermark on every frame of an export, so reviewers can give notes by shot and frame. A normal export has none of it."
+demo = "burn-in"
+about = [
+  "Studio dailies show which shot and frame you're looking at on the picture. In Export, turn on Review burn-in: every frame of the export gets a line of text in a dark box: the scene, the cut, Frame (the cut's own frame number) and the timecode (hours:minutes:seconds:frames from the export's start), and if you want them the project's name and today's date.",
+  "The buttons under the switch choose what's on the line (Project, Scene, Cut, Frame, TC for timecode, Date). The arrows put it in a corner or the middle of the top or bottom edge. S, M and L set its size (a share of the picture's height, so it reads the same at any size).",
+  "Type a watermark (REVIEW, DRAFT, a client's name) and it goes faintly across the middle of every frame.",
+  "A drawing held for several frames gets its own number on each one. Videos, GIFs, APNGs and picture sequences can have it; files written a frame or a layer at a time and PDFs don't.",
+  "Only the exports with the switch on carry it: turn it off for the final film.",
+]
+how = [
+  "Export (the button at the top right).",
+  "Turn on Review burn-in.",
+  "Choose what's on the line, where, and how big; type a watermark if you want one.",
+  "Export.",
+]
+uses = [
+  "A review MP4 for the director, who notes \"Cut 4, frame 37: hold longer\".",
+  "Dailies for a team, with the date on them.",
+  "A watermarked preview for a client.",
+]
+notes = [
+  "The text is drawn with the app's own font, the same on every computer.",
+  "Frame numbers are each cut's own, from 1; the timecode counts the whole export.",
+]
+tips = [
+  "Put the burn-in where the picture is quiet, usually the bottom left.",
+  "Keep the watermark short: one word reads best.",
+]
+show = "header/export"
+way = [
+  "Export",
+  "Review burn-in",
+]
+practice = "Turn on Review burn-in in Export."
+related = [
+  "file.export",
+  "file.batch-export",
+  "review.notes",
+]
+keywords = [
+  "burn-in",
+  "burn in",
+  "timecode",
+  "frame number",
+  "dailies",
+  "review",
+  "watermark",
+  "slate",
+  "overlay",
+  "shot name",
+]

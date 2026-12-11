@@ -31,6 +31,15 @@ pub struct Snap {
     clips: Vec<SoundClip>,
     /// each layer's production stage
     stages: BTreeMap<u32, String>,
+    /// colour labels (layers', groups') and their names (S23-T31)
+    labels: BTreeMap<u32, u8>,
+    group_labels: BTreeMap<u32, u8>,
+    label_names: Vec<String>,
+    /// the project's frame rate (S23-T24: changing it keeping the timing is one step), and
+    /// what it re-times besides the timeline: animated clips and their places
+    fps: u32,
+    anim_clips: Vec<crate::shell::engine::clips::AnimClip>,
+    clip_uses: Vec<crate::shell::engine::clips::ClipUse>,
     /// each shading layer's tone
     tones: BTreeMap<u32, [u8; 3]>,
     /// the mouth charts (lip-sync's, kept in the timeline)
@@ -63,6 +72,12 @@ impl Snap {
     fn same(&self, o: &Snap) -> bool {
         self.tracks == o.tracks
             && self.stages == o.stages
+            && self.labels == o.labels
+            && self.group_labels == o.group_labels
+            && self.label_names == o.label_names
+            && self.fps == o.fps
+            && self.anim_clips == o.anim_clips
+            && self.clip_uses == o.clip_uses
             && self.tones == o.tones
             && self.palettes == o.palettes
             && self.mouths == o.mouths
@@ -119,6 +134,12 @@ fn snap(e: &Engine, s: &State) -> Snap {
         loop_range: s.sheet.loop_range,
         clips: s.sound.clips.clone(),
         stages: s.stages.clone(),
+        labels: s.labels.clone(),
+        group_labels: s.group_labels.clone(),
+        label_names: s.label_names.clone(),
+        fps: s.fps,
+        anim_clips: s.anim_clips.clone(),
+        clip_uses: s.clip_uses.clone(),
         tones: s.tones.clone(),
         mouths: s.mouths.clone(),
         library: s.library.clone(),
@@ -344,6 +365,12 @@ fn put(e: &mut Engine, s: &mut State, to: &Snap) {
     }
     s.sheet.loop_range = to.loop_range;
     s.stages = to.stages.clone();
+    s.labels = to.labels.clone();
+    s.group_labels = to.group_labels.clone();
+    s.label_names = to.label_names.clone();
+    s.fps = to.fps;
+    s.anim_clips = to.anim_clips.clone();
+    s.clip_uses = to.clip_uses.clone();
     s.tones = to.tones.clone();
     s.palettes = to.palettes.clone();
     s.palette_at = to.palette_at;

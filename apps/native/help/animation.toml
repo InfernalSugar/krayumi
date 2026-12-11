@@ -1876,3 +1876,133 @@ keywords = [
   "fps",
   "lag",
 ]
+
+[[feature]]
+id = "anim.titles"
+title = "Titles that animate: letters fading in, typed on, sliding out"
+area = "animation"
+summary = "Make a text layer a title card, a credit or a sign in your film: it comes in letter by letter (or word by word, or all at once), holds, then fades or slides out. It plays, scrubs and exports exactly the same."
+where = [
+  "layer:Animate title…",
+  "window:Animate title",
+]
+demo = "titles"
+about = [
+  "Type a text with the Text tool, then right-click its layer › Animate title…. A card opens with three presets: Title card (each letter fades up, it holds a second, then slides off to the left), Credits (the whole text fades in, holds, fades out) and Sign (typed on a letter at a time, then stays).",
+  "Comes in: Type on (each letter appears, one after another), Letters fade (each letter fades up, the next starting a few frames later), Words fade (a word at a time) or Fade (all of it together). A letter every sets how many frames from one letter (or word) to the next; Each fades over sets how long each one's fade takes. Starts on is the frame it begins (Start on this frame takes the one you're on).",
+  "Held for is how many frames it stays whole. Goes out: Fade, or Slide ←, →, ↑ or ↓ (all the way off that side), over the frames you choose. None keeps it on screen.",
+  "Apply lays it on the text layer's timeline: coming in is drawn as frames (one for each step of the letters showing), then the whole text held. Going out is two motion keys on the layer (its opacity, or where it is), so you can move them, ease them or bend them like any other motion key. The cut is made long enough for all of it. It's one undo step.",
+  "Change the text later (click it with the Text tool, type, restyle it) and its title is laid out again by itself. Remove takes the title off; its frames stay as they are.",
+  "The fonts a text uses are kept in the project when you save it, the ones installed on your computer too, so the title looks the same on a computer that hasn't got them.",
+]
+how = [
+  "Type the title with the Text tool.",
+  "Right-click its layer › Animate title….",
+  "Pick a preset, or choose how it comes in and goes out, and when it starts.",
+  "Apply, then play it.",
+]
+uses = [
+  "A title card that fades in letter by letter and slides away.",
+  "End credits that fade in and out, one card after another.",
+  "A sign or a phone message typed on, a letter at a time.",
+  "A caption that appears word by word in time with a voice.",
+]
+notes = [
+  "Coming in is drawn on the text layer's frames, so it plays and exports at full speed and looks the same everywhere.",
+  "Every frame is drawn the same way, so the text doesn't jump when it's whole.",
+  "A title belongs to the cut it was made in; it's laid out again when its text changes there.",
+  "Titles are kept with the project, and re-timed with the rest when the frame rate changes keeping the timing.",
+]
+tips = [
+  "Two frames a letter reads well at 24 fps; one feels quick, four feels deliberate.",
+  "Give a title at least a second whole before it goes, so it can be read.",
+  "Ease the slide out: right-click the layer › Motion keys… and give its first key an ease in.",
+]
+show = "region/strip"
+way = [
+  "Layers",
+  "Right-click a text layer",
+  "Animate title…",
+]
+practice = "Animate a title: type a text, then right-click its layer › Animate title… and Apply."
+related = [
+  "tool.text",
+  "anim.motion",
+  "anim.timeline",
+]
+keywords = [
+  "title",
+  "titles",
+  "title card",
+  "credits",
+  "caption",
+  "type on",
+  "typewriter",
+  "letter by letter",
+  "animated text",
+  "kinetic type",
+  "lower third",
+  "sign",
+]
+
+[[feature]]
+id = "anim.frame-rate"
+title = "Change the frame rate keeping the timing"
+area = "animation"
+summary = "Move a project between 12, 24, 25 and 30 fps without the timing shifting: every drawing, key, sound clip and marker moves to the frame at the same second, and a report says which drawings had to be held longer or left out."
+where = [
+  "window:Frame rate changed",
+]
+demo = "frame-rate"
+about = [
+  "Changing the frame rate on its own changes how fast everything plays: a drawing on frame 12 is at half a second at 24 fps but four tenths at 30. File › Project settings… › Keep the timing changes the rate the other way: everything stays at the same second.",
+  "Turn on Keep the timing, pick the new rate, then press Change to N fps. Every cut of every scene gets the frames its length takes at the new rate, and its drawings are spaced over them in order. Motion keys, bone poses, camera shake keys, the exposure sheet's notes, transitions, the scenes' markers, the sound clips (where they start, their fades and volume keys), animated clips' places, titles, the reference video's start and frame notes all move to the frame at the same time. Lip-sync mouths are drawings on the timeline, so they stay on their sounds.",
+  "Rates don't divide evenly, so not every drawing can keep exactly its share. Going up (24 → 30) some drawings on ones get a second frame; going down (30 → 24) a few can't have a frame of their own and are left out. The report lists how many, and where, scene by scene and layer by layer.",
+  "It's one undo step: Undo puts the rate and everything it moved back as they were.",
+  "The frame rate menu under the timeline has Change it keeping the timing…, which opens Project settings with the switch on.",
+]
+how = [
+  "File › Project settings… (or the frame rate menu under the timeline › Change it keeping the timing…).",
+  "Turn on Keep the timing.",
+  "Pick the new rate, then press Change to N fps.",
+  "Read the report, then Done.",
+]
+uses = [
+  "A 24 fps film delivered for 25 fps (Europe) or 30 fps (the web, phones).",
+  "A 12 fps animatic moved to 24 for the final animation.",
+  "A project started at the wrong rate, fixed without re-timing every shot by hand.",
+]
+notes = [
+  "Without Keep the timing, the rate changes as before: the frames stay, so it plays faster or slower.",
+  "Drawings stay in their order; a drawing left out is one too short for a frame at the new rate.",
+  "Exporting at another rate (in Export) doesn't change the project; this does.",
+]
+tips = [
+  "Going from 24 to 48 or from 30 to 60 doubles every exposure exactly: nothing is held unevenly.",
+  "After going down, check the drawings the report lists: a quick in-between left out is usually fine, a key isn't.",
+]
+show = "region/strip"
+way = [
+  "File",
+  "Project settings…",
+  "Keep the timing",
+]
+practice = "Change the frame rate keeping the timing (Project settings › Keep the timing)."
+related = [
+  "file.project-settings",
+  "anim.retime",
+  "anim.timeline",
+]
+keywords = [
+  "frame rate",
+  "fps",
+  "24 fps",
+  "25 fps",
+  "30 fps",
+  "convert frame rate",
+  "change fps",
+  "keep timing",
+  "pal",
+  "ntsc",
+  "resample",
+]

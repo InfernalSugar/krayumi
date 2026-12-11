@@ -221,6 +221,13 @@ fn height(f: &mut Frame, s: &State) -> f32 {
                     v.extend([44.0, sm]);
                 }
             }
+            // review burn-in: the switch; on, its three rows
+            if burn_offered(x) {
+                v.push(26.0);
+                if x.burn.on {
+                    v.extend([36.0, 36.0, 44.0, 36.0]);
+                }
+            }
             if note(x).is_some() {
                 v.push(sm);
             }
@@ -579,10 +586,91 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             s.export.once = once;
         }
     }
+    burn_in(f, s);
     if let Some(n) = note(&s.export) {
         small(f, n, subtle(), 16.0);
     }
     buttons(f, s, actions);
+}
+
+/// Whether this export can have review burn-in (S23-T29): a video, an animation or a
+/// picture sequence (not files written a frame or a layer at a time).
+fn burn_offered(x: &crate::shell::engine::export::ExportUi) -> bool {
+    x.files == Files::Usual && !matches!(x.format, Format::Psd | Format::Pdf)
+}
+
+/// Review burn-in: the switch; on, which names and numbers, where, how big, a watermark.
+fn burn_in(f: &mut Frame, s: &mut State) {
+    use crate::shell::engine::export::burn::{PLACES, SIZES};
+    if !burn_offered(&s.export) {
+        return;
+    }
+    let mut on = s.export.burn.on;
+    if f.toggle(
+        "export/burn",
+        "Review burn-in (cut, frame, timecode)",
+        &mut on,
+    )
+    .changed
+    {
+        // (an action, so practice sees it)
+        s.actions.push(Action::Other(
+            if on {
+                crate::shell::engine::export::ops::BURN_ON
+            } else {
+                crate::shell::engine::export::ops::BURN_OFF
+            }
+            .into(),
+        ));
+    }
+    if !s.export.burn.on {
+        return;
+    }
+    let b = &mut s.export.burn;
+    let mut fields = [
+        ("project", "Project", b.project),
+        ("scene", "Scene", b.scene),
+        ("cut", "Cut", b.cut),
+        ("frame", "Frame", b.frame),
+        ("timecode", "Timecode", b.timecode),
+        ("date", "Date", b.date),
+    ];
+    for half in fields.chunks_mut(3) {
+        f.row(36.0, |f| {
+            for (key, label, on) in half.iter_mut() {
+                let kind = if *on { Kind::Primary } else { Kind::Secondary };
+                if f.button(&format!("export/burn-{key}"), label, kind).clicked {
+                    *on = !*on;
+                }
+            }
+        });
+    }
+    [b.project, b.scene, b.cut, b.frame, b.timecode, b.date] = fields.map(|x| x.2);
+    let arrows = ["↖", "↑", "↗", "↙", "↓", "↘"];
+    let mut place = b.place.min(PLACES.len() - 1);
+    if f.tabs("export/burn-place", &arrows, &mut place).changed {
+        b.place = place;
+    }
+    f.row(36.0, |f| {
+        f.text_field(
+            "export/burn-watermark",
+            &mut b.watermark,
+            "Watermark (none)",
+            170.0,
+        );
+        for (i, (_, name)) in SIZES.iter().enumerate() {
+            let kind = if b.size == i {
+                Kind::Primary
+            } else {
+                Kind::Secondary
+            };
+            if f.button(&format!("export/burn-size-{i}"), &name[..1], kind)
+                .clicked
+            {
+                b.size = i;
+            }
+        }
+    });
 }
 
 /// Export… and Cancel.
@@ -796,6 +884,9 @@ mod tests {
         s.stages.insert(s.sheet.tracks[0].layer, "rough".into());
         s.export.fps = 12;
         cases.push(("webm, stages, 12 fps", s));
+        let mut s = base();
+        s.export.burn.on = true;
+        cases.push(("mp4 with review burn-in", s));
         for (name, mut s) in cases {
             let got = left(&mut s);
             eprintln!("{name}: {got} left");

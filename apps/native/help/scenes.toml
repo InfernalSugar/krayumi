@@ -162,3 +162,69 @@ keywords = [
   "pan",
   "zoom",
 ]
+
+[[feature]]
+id = "scenes.hand-off"
+title = "Hand off to an editor: each cut and the edit list"
+area = "scenes"
+summary = "Export every cut as its own video or PNG sequence, the sound clips as they were imported, and edit lists (OpenTimelineIO, Final Cut XML, EDL) that rebuild the film in DaVinci Resolve, Premiere or Kdenlive with everything in the right place."
+where = [
+  "window:Hand off to an editor",
+]
+demo = "hand-off"
+about = [
+  "Films are often finished in a video editor: colour, sound mixing, titles, the final cut. Right-click the Cut tray › Hand off to an editor… makes everything the editor needs, in a folder beside the project named after it (\"Morning hand-off\").",
+  "Each cut of every scene is exported as its own file in media/, numbered in the film's order (\"03 Scene 1 - Window\"): an MP4 or ProRes video (without sound: the edit list lays it), or a PNG sequence in a folder of its own. The sound clips are copied into sound/ exactly as they were imported.",
+  "Three edit lists say where everything goes, at the project's frame rate: OpenTimelineIO (.otio: Resolve, Kdenlive, and Premiere through its plug-in), Final Cut Pro 7 XML (.xml: Premiere and Resolve) and an EDL (.edl: almost any editor). The scenes follow each other on one timeline; each cut where it is in its scene; each sound clip where it starts in its scene, on audio tracks of their own where they overlap. Muted clips aren't handed off.",
+  "The cuts are read from the saved project on a thread of their own, so you can keep working. Save first: it asks you to. The window shows which cut it's on; Stop ends it; Show in folder opens the folder when it's done.",
+]
+how = [
+  "Save the project.",
+  "Right-click the Cut tray › Hand off to an editor….",
+  "Choose MP4, ProRes or PNG sequence, then Hand off.",
+  "In your editor, import the .otio (Resolve, Kdenlive), the .xml (Premiere, Resolve) or the .edl.",
+]
+uses = [
+  "Finishing a short film in DaVinci Resolve: colour and sound there.",
+  "Sending a series' episode to an editor who works in Premiere.",
+  "Putting the animation into Kdenlive with live-action shots.",
+]
+notes = [
+  "Transitions between cuts aren't in the lists: the cuts are butted end to end, and the editor adds the dissolves.",
+  "A sound clip's part before its scene starts or after it ends is left out, as the film plays it.",
+  "Clip volumes, fades and volume keys aren't in the lists: they're mixed in the editor.",
+  "With PNG sequences, the OpenTimelineIO list is the one to use (it knows image sequences); the others point at each sequence's first picture.",
+]
+tips = [
+  "ProRes keeps the most quality for colour grading; MP4 files are smaller.",
+  "Hand off again after changes: the files are written over, and the editor relinks to the same names.",
+]
+show = "region/strip"
+way = [
+  "Cut tray",
+  "Right-click a cut",
+  "Hand off to an editor…",
+]
+practice = "Open Hand off to an editor from the Cut tray."
+related = [
+  "file.batch-export",
+  "scenes.cuts",
+  "file.export",
+]
+keywords = [
+  "hand off",
+  "handoff",
+  "edit list",
+  "edl",
+  "otio",
+  "opentimelineio",
+  "fcp xml",
+  "final cut",
+  "premiere",
+  "resolve",
+  "davinci",
+  "kdenlive",
+  "cut list",
+  "conform",
+  "editor",
+]

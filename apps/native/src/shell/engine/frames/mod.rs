@@ -21,6 +21,7 @@ pub mod gpu;
 mod held;
 pub mod history;
 pub mod onion;
+pub mod rate;
 pub mod retime;
 pub mod sheet;
 pub mod store;

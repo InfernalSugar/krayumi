@@ -15,6 +15,7 @@
 //! shows it. So the export holds only the drawings in use around the frame it's on, and the
 //! window pays a copy per drawing, spread over its ticks.
 
+pub mod burn;
 mod each;
 mod procreate;
 mod psd;
@@ -46,6 +47,9 @@ pub mod ops {
     pub const SHOW: &str = "Export: show in folder";
     /// back to the settings (after a failure)
     pub const BACK: &str = "Export: back";
+    /// review burn-in on or off (S23-T29; the dialog's switch, for previews and practice)
+    pub const BURN_ON: &str = "Export: burn-in on";
+    pub const BURN_OFF: &str = "Export: burn-in off";
 }
 
 /// The formats offered, in the dialog's order.
@@ -155,6 +159,10 @@ pub struct ExportUi {
     pub one_bit_dpi: u32,
     /// (shown: the canvas's resolution, from its screentones; [`canvas_dpi`])
     pub canvas_dpi: u32,
+    /// review burn-in (S23-T29): names, frame, timecode, date and a watermark on the frames
+    pub burn: burn::BurnSpec,
+    /// a video without its sound (the hand-off to editors, S23-T23: the edit list has it)
+    pub no_sound: bool,
 }
 
 /// `ExportUi::press` for the printer's own profile (after the presses that come with the app).
@@ -320,6 +328,8 @@ impl Default for ExportUi {
             one_bit: false,
             one_bit_dpi: 600,
             canvas_dpi: 600,
+            burn: Default::default(),
+            no_sound: false,
         }
     }
 }
@@ -709,6 +719,12 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             }
             true
         }
+        Action::Other(n) if n == ops::BURN_ON || n == ops::BURN_OFF => {
+            s.export.burn.on = n == ops::BURN_ON;
+            // (the switch is in the Export window: it's up)
+            s.export.open |= s.export.burn.on;
+            true
+        }
         Action::Other(n) if n == ops::START => {
             if !s.export.busy() && !s.export.available(s.export.format) {
                 // (said in the dialog, rather than nothing happening)
@@ -794,7 +810,7 @@ fn file_stem(cut: &str) -> String {
 }
 
 /// Opens the folder a file is in, in the file manager (on the person's click).
-fn show_in_folder(p: &std::path::Path) {
+pub(crate) fn show_in_folder(p: &std::path::Path) {
     // (only the app run by its owner opens the file manager: never a check or a test)
     if !crate::shell::dialog::system_windows_allowed() {
         return;
@@ -866,7 +882,11 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
     // they are, no transitions between them, as the current app's)
     let kind = each_kind(x);
     let out = out_frames_of(s, kind.is_some());
-    let plan = Plan::of(s, &resampled(&out, s.fps.max(1), x.fps));
+    let outs = resampled(&out, s.fps.max(1), x.fps);
+    let plan = Plan::of(s, &outs);
+    // review burn-in on each output frame (S23-T29; not files written a frame or layer at
+    // a time)
+    let burned = burn::for_export(s, &outs, if x.fps > 0 { x.fps } else { s.fps.max(1) });
     let (first, last) = range(s, x.loop_only);
     let sound_scenes = matches!(x.scope, 1 | 2).then(|| export_scenes(s));
     let x = &s.export;
@@ -936,7 +956,7 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         // (x264 with frame threads takes 1.4 GB at 1080p, 2 GB at 4K; sliced: 0.45, 1.2)
         lean: true,
         // a video: the sound of the same frames
-        sound: is_video(x.format)
+        sound: (is_video(x.format) && !x.no_sound)
             .then(|| match &sound_scenes {
                 Some(sc) => crate::shell::engine::sound::for_export_scenes(e, s, sc),
                 None => crate::shell::engine::sound::for_export(e, s, first, last),
@@ -970,6 +990,7 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
         } else {
             None
         },
+        burn: burned,
     };
     let total = job.total;
     let (tx, shared, done) = worker::spawn(job);

@@ -217,6 +217,8 @@ const NAMES: &[(&str, Role, &str)] = &[
     ("shake/nudge-right", Role::Button, "Move the key right"),
     ("shake/nudge-up", Role::Button, "Move the key up"),
     ("shake/nudge-down", Role::Button, "Move the key down"),
+    ("labels/none", Role::Button, "No colour label"),
+    ("labels/swatch/{n}", Role::Button, "Colour label {n}"),
     ("shots/up", Role::Button, "Shot board: the rows above"),
     ("shots/down", Role::Button, "Shot board: the rows below"),
     (
