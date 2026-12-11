@@ -4695,6 +4695,17 @@ mod tab_tests {
 
     #[test]
     fn two_projects_keep_their_own_drawing_and_undo() {
+        // (two whole engines and their tabs moved about: more than a test thread's usual
+        // 2 MB of stack in a debug build, where every frame keeps room for all its locals)
+        std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(two_projects_keep_their_own_drawing_and_undo_body)
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    fn two_projects_keep_their_own_drawing_and_undo_body() {
         let mut s = State::blank(Default::default());
         s.workspace = crate::state::Workspace::Draw;
         let mut e = engine::Engine::new(400, 300);

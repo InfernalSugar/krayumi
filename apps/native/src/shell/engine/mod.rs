@@ -591,7 +591,8 @@ pub struct Engine {
     /// the missed-fill checker's scan under way (S23-T28)
     pub fill_check: fill_check::Job,
     /// a spot heal, patch or content-aware fill working on its own thread (S19-T04)
-    pub heal: Option<heal::Job>,
+    /// (boxed: the engine is moved whole, so it stays as small as it can)
+    pub heal: Option<Box<heal::Job>>,
     /// heals done at once rather than on a thread (Help's live previews)
     pub heal_inline: bool,
     /// titles that animate: the drawings and keys laid for them (S23-T18)

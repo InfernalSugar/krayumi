@@ -217,14 +217,14 @@ fn start(e: &mut Engine, s: &mut State, mask: Vec<u8>, kind: Kind, what: &'stati
             .ok();
     }
     s.project.note = format!("{what}…");
-    e.heal = Some(Job {
+    e.heal = Some(Box::new(Job {
         layer,
         mask,
         alpha_lock: props.alpha_lock,
         rx,
         started: Instant::now(),
         what,
-    });
+    }));
     if inline {
         tick(e, s);
     }
