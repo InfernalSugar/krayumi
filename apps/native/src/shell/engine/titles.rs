@@ -250,6 +250,9 @@ pub struct Titles {
     pub made: std::collections::HashMap<u32, Vec<u32>>,
     /// the two keys going out was laid as, by layer (frames): laid again, they go first
     pub out_keys: std::collections::HashMap<u32, (u32, u32)>,
+    /// text layers whose text was changed here (drawing together, only the one who
+    /// changed it lays its title out again: the others get the frames from the session)
+    pub edited: std::collections::HashSet<u32>,
 }
 
 /// The card's state ([`State::title_card`]).
@@ -408,6 +411,11 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
             continue;
         };
         if json != s.title_anims[i].text {
+            // (drawing together: the one who changed the text lays it out; the rest take
+            // the frames, keys and title from the session)
+            if s.together.live() && !e.titles.edited.remove(&layer) {
+                continue;
+            }
             let mut t = s.title_anims[i].clone();
             if lay_out(e, s, &mut t) {
                 s.title_anims[i] = t;

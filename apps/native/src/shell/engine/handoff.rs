@@ -10,9 +10,10 @@
 //!
 //! The scenes follow each other on one timeline, each cut where it starts in its scene; a
 //! sound clip where it starts in its scene (the part before the scene, or after it, left
-//! out), on an audio track of its own where two overlap. Muted clips aren't handed off.
-//! Transitions between cuts aren't in the lists (the cuts are butted: the editor adds
-//! them); everything else is.
+//! out), on an audio track of its own where two overlap, with its loudness (gain, fades,
+//! volume keys) as level keyframes. Muted clips aren't handed off. Transitions between cuts
+//! go in as the app plays them, centred on the cut; each cut's file has handles (its first
+//! and last pictures held the frames a transition takes) for them to blend.
 //!
 //! The cuts are read from the saved project, on a thread of their own (as Batch export
 //! does), so the window goes on being used; it asks for the project to be saved first.
@@ -70,6 +71,32 @@ pub struct EditClip {
     pub seq: Option<(String, usize, u32)>,
     /// the file's own length (frames)
     pub file_len: u32,
+    /// a sound clip's loudness along it: (frame in its file, gain: 1 as recorded), from its
+    /// gain, fades and volume keys; empty: as recorded
+    pub level: Vec<(i64, f32)>,
+}
+
+/// A transition between video clip `after` and the next, as the app plays it: centred on
+/// the cut, `before` frames over the outgoing clip and `after_n` over the incoming one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EditTransition {
+    pub after: usize,
+    /// the app's kind (`cuts::TRANSITIONS`) and its name
+    pub kind: String,
+    pub name: String,
+    pub before: u32,
+    pub after_n: u32,
+}
+
+/// A cut to export: scene, cut, the label Batch finds it by, its file, and the frames its
+/// first and last pictures are held before and after it (handles for the transitions).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CutFile {
+    pub si: usize,
+    pub ci: usize,
+    pub label: String,
+    pub path: PathBuf,
+    pub pad: (u32, u32),
 }
 
 /// The film as an editor gets it.
@@ -81,6 +108,20 @@ pub struct EditList {
     pub video: Vec<EditClip>,
     /// audio tracks, each with clips that don't overlap
     pub audio: Vec<Vec<EditClip>>,
+    /// transitions between video clips, in order
+    pub transitions: Vec<EditTransition>,
+}
+
+impl EditList {
+    /// The transition after video clip `i` (into the next), if any.
+    pub fn transition_after(&self, i: usize) -> Option<&EditTransition> {
+        self.transitions.iter().find(|t| t.after == i)
+    }
+
+    /// The transition before video clip `i` (from the one before), if any.
+    pub fn transition_before(&self, i: usize) -> Option<&EditTransition> {
+        i.checked_sub(1).and_then(|p| self.transition_after(p))
+    }
 }
 
 impl EditList {
@@ -122,22 +163,52 @@ pub struct SoundPlace {
     pub file: String,
     pub start: i64,
     pub scene: (i64, i64),
+    /// its gain, and its fades and volume keys (S23-T16)
+    pub gain: f32,
+    pub mix: crate::shell::engine::sound::ClipMix,
 }
 
-/// The cuts (scene, cut, the label Batch finds it by, its file), the video clips, the
-/// sound clips to place and the timeline's name, for a hand-off into `dir`.
-#[allow(clippy::type_complexity)]
-pub fn plan(
-    s: &State,
-    dir: &Path,
-    picture: Format,
-) -> (
-    Vec<(usize, usize, String, PathBuf)>,
-    EditList,
-    Vec<SoundPlace>,
-) {
+/// How a transition between cuts goes to an editor: the frames before and after the cut it
+/// takes (as the app plays it), for clips `len_a` and `len_b` long.
+fn transition_span(kind: &str, len: Option<u32>, fps: u32, len_a: u32, len_b: u32) -> (u32, u32) {
+    let (b, a) = if kind == "flash" {
+        (cuts::FLASH_DIM.len() as u32, cuts::FLASH_WHITE.len() as u32)
+    } else {
+        let n = cuts::transition_frames(kind, len, fps);
+        (n / 2, n - n / 2)
+    };
+    (b.min(len_a), a.min(len_b))
+}
+
+/// A sound clip's loudness at the points it changes (frame in its file, gain), over the
+/// part used (`src`, `len`); empty when it's as recorded all along.
+pub fn level_points(p: &SoundPlace, file_len: u32, src: i64, len: u32) -> Vec<(i64, f32)> {
+    let end = src + len as i64;
+    let mut at: Vec<i64> = vec![
+        src,
+        end,
+        p.mix.fade_in as i64,
+        file_len as i64 - p.mix.fade_out as i64,
+    ];
+    at.extend(p.mix.keys.iter().map(|k| k.0));
+    at.retain(|f| *f >= src && *f <= end);
+    at.sort_unstable();
+    at.dedup();
+    let pts: Vec<(i64, f32)> = at
+        .into_iter()
+        .map(|f| (f, p.gain * p.mix.gain_at(f as f64, file_len)))
+        .collect();
+    if pts.iter().all(|(_, g)| (g - 1.0).abs() < 1e-4) {
+        Vec::new()
+    } else {
+        pts
+    }
+}
+
+/// The cuts to export (with their handles), the video clips and transitions, and the sound
+/// clips to place, for a hand-off into `dir`.
+pub fn plan(s: &State, dir: &Path, picture: Format) -> (Vec<CutFile>, EditList, Vec<SoundPlace>) {
     let fps = s.fps.max(1);
-    let mut cuts_out = Vec::new();
     let mut list = EditList {
         name: s.project.name.clone(),
         fps,
@@ -145,19 +216,57 @@ pub fn plan(
     };
     let cam = cuts::camera_of(s, 0, 0);
     list.size = (cam.w.round().max(1.0) as u32, cam.h.round().max(1.0) as u32);
+    // every cut in the film's order, and the transition out of each
+    let mut film_cuts: Vec<(usize, usize, u32)> = Vec::new();
+    for (si, sc) in s.cuts.scenes.iter().enumerate() {
+        for ci in 0..sc.cuts.len() {
+            film_cuts.push((si, ci, cuts::len_of(s, si, ci)));
+        }
+    }
+    for k in 0..film_cuts.len().saturating_sub(1) {
+        let (si, ci, len_a) = film_cuts[k];
+        let len_b = film_cuts[k + 1].2;
+        let Some((kind, len)) = cuts::transition_of(s, si, ci) else {
+            continue;
+        };
+        if kind != "flash" && !cuts::known_transition(&kind) {
+            continue;
+        }
+        let (before, after_n) = transition_span(&kind, len, fps, len_a, len_b);
+        let name = cuts::TRANSITIONS
+            .iter()
+            .find(|t| t.0 == kind)
+            .map_or_else(|| kind.clone(), |t| t.1.to_string());
+        list.transitions.push(EditTransition {
+            after: k,
+            kind,
+            name,
+            before,
+            after_n,
+        });
+    }
+    let mut cuts_out = Vec::new();
     let mut sounds = Vec::new();
     let mut film = 0i64;
     let mut n = 0;
     for (si, sc) in s.cuts.scenes.iter().enumerate() {
         let scene_start = film;
         for (ci, c) in sc.cuts.iter().enumerate() {
-            let len = cuts::len_of(s, si, ci);
+            let len = film_cuts[n].2;
+            // handles: the first picture held for the transition in, the last for the one out
+            let head = list.transition_before(n).map_or(0, |t| t.before);
+            let tail = list.transition_after(n).map_or(0, |t| t.after_n);
+            let file_len = len + head + tail;
             let stem = cut_stem(n, &sc.name, &c.name);
             let (path, seq) = if picture == Format::Png {
                 let d = dir.join("media").join(&stem);
                 (
                     d.join(format!("{stem}.png")),
-                    Some((format!("{stem}_"), 4.max(len.to_string().len()), len)),
+                    Some((
+                        format!("{stem}_"),
+                        4.max(file_len.to_string().len()),
+                        file_len,
+                    )),
                 )
             } else {
                 (
@@ -166,7 +275,13 @@ pub fn plan(
                     None,
                 )
             };
-            cuts_out.push((si, ci, format!("{} {}", sc.name, c.name), path.clone()));
+            cuts_out.push(CutFile {
+                si,
+                ci,
+                label: format!("{} {}", sc.name, c.name),
+                path: path.clone(),
+                pad: (head, tail),
+            });
             list.video.push(EditClip {
                 name: stem.clone(),
                 // (a sequence: the first picture's file)
@@ -175,36 +290,36 @@ pub fn plan(
                     None => path,
                 },
                 rec: film,
-                src: 0,
+                src: head as i64,
                 len,
                 seq,
-                file_len: len,
+                file_len,
+                level: Vec::new(),
             });
             film += len as i64;
             n += 1;
         }
         // the scene's sound: the open scene's as the timeline has it
-        let clips: Vec<(String, String, i64, bool)> = if si == s.cuts.scene {
-            s.sound
-                .clips
-                .iter()
-                .map(|c| (c.name.clone(), c.file.clone(), c.start, c.muted))
-                .collect()
+        let clips: Vec<&crate::shell::engine::sound::SoundClip> = if si == s.cuts.scene {
+            s.sound.clips.iter().collect()
         } else {
-            sc.audio
-                .iter()
-                .map(|c| (c.name.clone(), c.file.clone(), c.start, c.muted))
-                .collect()
+            sc.audio.iter().collect()
         };
-        for (name, file, start, muted) in clips {
-            if muted || file.is_empty() {
+        for c in clips {
+            if c.muted || c.file.is_empty() {
                 continue;
             }
             sounds.push(SoundPlace {
-                name: if name.is_empty() { file.clone() } else { name },
-                file,
-                start: scene_start + start,
+                name: if c.name.is_empty() {
+                    c.file.clone()
+                } else {
+                    c.name.clone()
+                },
+                file: c.file.clone(),
+                start: scene_start + c.start,
                 scene: (scene_start, film),
+                gain: c.gain,
+                mix: c.mix.clone(),
             });
         }
     }
@@ -233,14 +348,16 @@ pub fn place_sounds(
         if end <= rec {
             continue;
         }
+        let len = (end - rec) as u32;
         let clip = EditClip {
             name: p.name.clone(),
             path: dir.join("sound").join(safe(&p.file)),
             rec,
             src,
-            len: (end - rec) as u32,
+            len,
             seq: None,
             file_len,
+            level: level_points(p, file_len, src, len),
         };
         match tracks
             .iter_mut()
@@ -307,10 +424,16 @@ fn range(start: i64, len: i64, fps: u32) -> serde_json::Value {
     })
 }
 
-fn otio_track(name: &str, kind: &str, clips: &[EditClip], fps: u32) -> serde_json::Value {
+fn otio_track(
+    name: &str,
+    kind: &str,
+    clips: &[EditClip],
+    trans: &[EditTransition],
+    fps: u32,
+) -> serde_json::Value {
     let mut children = Vec::new();
     let mut at = 0i64;
-    for c in clips {
+    for (i, c) in clips.iter().enumerate() {
         if c.rec > at {
             children.push(serde_json::json!({
                 "OTIO_SCHEMA": "Gap.1",
@@ -349,9 +472,15 @@ fn otio_track(name: &str, kind: &str, clips: &[EditClip], fps: u32) -> serde_jso
                 "target_url": file_url(&c.path, ""),
             }),
         };
+        // (a sound clip's loudness: kept for tools that read it; editors mix it again)
+        let metadata = if c.level.is_empty() {
+            serde_json::json!({})
+        } else {
+            serde_json::json!({"krayumi": {"level": c.level}})
+        };
         children.push(serde_json::json!({
             "OTIO_SCHEMA": "Clip.1",
-            "metadata": {},
+            "metadata": metadata,
             "name": c.name,
             "source_range": range(c.src, c.len as i64, fps),
             "effects": [],
@@ -359,6 +488,21 @@ fn otio_track(name: &str, kind: &str, clips: &[EditClip], fps: u32) -> serde_jso
             "media_reference": media,
         }));
         at = c.rec + c.len as i64;
+        // the transition into the next clip: over the handles either side of the cut
+        if let Some(t) = trans.iter().find(|t| t.after == i) {
+            children.push(serde_json::json!({
+                "OTIO_SCHEMA": "Transition.1",
+                "metadata": {"krayumi": {"kind": t.kind}},
+                "name": t.name,
+                "transition_type": if t.kind == "dissolve" {
+                    "SMPTE_Dissolve"
+                } else {
+                    "Custom_Transition"
+                },
+                "in_offset": rt(t.before as i64, fps),
+                "out_offset": rt(t.after_n as i64, fps),
+            }));
+        }
     }
     serde_json::json!({
         "OTIO_SCHEMA": "Track.1",
@@ -374,9 +518,9 @@ fn otio_track(name: &str, kind: &str, clips: &[EditClip], fps: u32) -> serde_jso
 
 /// The edit list as OpenTimelineIO (JSON).
 pub fn otio(l: &EditList) -> String {
-    let mut tracks = vec![otio_track("V1", "Video", &l.video, l.fps)];
+    let mut tracks = vec![otio_track("V1", "Video", &l.video, &l.transitions, l.fps)];
     for (i, t) in l.audio.iter().enumerate() {
-        tracks.push(otio_track(&format!("A{}", i + 1), "Audio", t, l.fps));
+        tracks.push(otio_track(&format!("A{}", i + 1), "Audio", t, &[], l.fps));
     }
     let v = serde_json::json!({
         "OTIO_SCHEMA": "Timeline.1",
@@ -398,6 +542,27 @@ pub fn otio(l: &EditList) -> String {
 
 // ---- Final Cut Pro 7 XML (xmeml) ----
 
+/// A transition's effect as Final Cut Pro 7 XML names it.
+fn xml_effect(kind: &str) -> String {
+    let dip = |r: u8| {
+        format!(
+            "<effect><name>Dip to Color Dissolve</name><effectid>Dip to Color Dissolve</effectid><effectcategory>Dissolve</effectcategory><effecttype>transition</effecttype><mediatype>video</mediatype><parameter><parameterid>color</parameterid><name>Color</name><value><alpha>255</alpha><red>{r}</red><green>{r}</green><blue>{r}</blue></value></parameter></effect>"
+        )
+    };
+    let plain = |name: &str, cat: &str| {
+        format!(
+            "<effect><name>{name}</name><effectid>{name}</effectid><effectcategory>{cat}</effectcategory><effecttype>transition</effecttype><mediatype>video</mediatype></effect>"
+        )
+    };
+    match kind {
+        "fade-black" => dip(0),
+        "fade-white" | "flash" => dip(255),
+        "wipe" => plain("Edge Wipe", "Wipe"),
+        "iris" => plain("Iris Round", "Iris"),
+        _ => plain("Cross Dissolve", "Dissolve"),
+    }
+}
+
 /// The edit list as Final Cut Pro 7 XML (Premiere, Resolve).
 pub fn xmeml(l: &EditList) -> String {
     let rate = format!(
@@ -405,7 +570,12 @@ pub fn xmeml(l: &EditList) -> String {
         l.fps
     );
     let mut ids = 0;
-    let mut item = |c: &EditClip, audio: bool, o: &mut String| {
+    // (`start`/`end` -1 where a transition is: the clip runs on under it, `in`/`out` into
+    // its handles, as Final Cut writes them)
+    let mut item = |c: &EditClip,
+                    audio: bool,
+                    (before, after): (Option<u32>, Option<u32>),
+                    o: &mut String| {
         ids += 1;
         let media = if audio {
             "<audio><channelcount>2</channelcount></audio>".to_string()
@@ -419,14 +589,27 @@ pub fn xmeml(l: &EditList) -> String {
             .path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let start = before.map_or(c.rec, |_| -1);
+        let end = after.map_or(c.rec + c.len as i64, |_| -1);
+        let cin = c.src - before.unwrap_or(0) as i64;
+        let cout = c.src + c.len as i64 + after.unwrap_or(0) as i64;
+        let level = if c.level.is_empty() {
+            String::new()
+        } else {
+            let keys: String = c
+                .level
+                .iter()
+                .map(|(f, g)| format!("<keyframe><when>{f}</when><value>{g:.4}</value></keyframe>"))
+                .collect();
+            format!(
+                "          <filter><effect><name>Audio Levels</name><effectid>audiolevels</effectid><effectcategory>audiolevels</effectcategory><effecttype>audiolevels</effecttype><mediatype>audio</mediatype><parameter><parameterid>level</parameterid><name>Level</name><valuemin>0</valuemin><valuemax>3.98109</valuemax><value>{:.4}</value>{keys}</parameter></effect></filter>\n",
+                c.level[0].1
+            )
+        };
         o.push_str(&format!(
-            "        <clipitem id=\"clipitem-{ids}\">\n          <name>{}</name>\n          <duration>{}</duration>\n          {rate}\n          <start>{}</start>\n          <end>{}</end>\n          <in>{}</in>\n          <out>{}</out>\n          <file id=\"file-{ids}\">\n            <name>{}</name>\n            <pathurl>{}</pathurl>\n            {rate}\n            <duration>{}</duration>\n            <media>{media}</media>\n          </file>\n{}        </clipitem>\n",
+            "        <clipitem id=\"clipitem-{ids}\">\n          <name>{}</name>\n          <duration>{}</duration>\n          {rate}\n          <start>{start}</start>\n          <end>{end}</end>\n          <in>{cin}</in>\n          <out>{cout}</out>\n          <file id=\"file-{ids}\">\n            <name>{}</name>\n            <pathurl>{}</pathurl>\n            {rate}\n            <duration>{}</duration>\n            <media>{media}</media>\n          </file>\n{}{level}        </clipitem>\n",
             xml(&c.name),
             c.file_len,
-            c.rec,
-            c.rec + c.len as i64,
-            c.src,
-            c.src + c.len as i64,
             xml(&file_name),
             xml(&file_url(&c.path, "localhost")),
             c.file_len,
@@ -448,14 +631,26 @@ pub fn xmeml(l: &EditList) -> String {
         l.size.0,
         l.size.1
     ));
-    for c in &l.video {
-        item(c, false, &mut o);
+    for (i, c) in l.video.iter().enumerate() {
+        let before = l.transition_before(i).map(|t| t.before);
+        let after = l.transition_after(i).map(|t| t.after_n);
+        item(c, false, (before, after), &mut o);
+        if let Some(t) = l.transition_after(i) {
+            let cut = c.rec + c.len as i64;
+            o.push_str(&format!(
+                "        <transitionitem>\n          <start>{}</start>\n          <end>{}</end>\n          <alignment>{}</alignment>\n          {rate}\n          {}\n        </transitionitem>\n",
+                cut - t.before as i64,
+                cut + t.after_n as i64,
+                "center",
+                xml_effect(&t.kind)
+            ));
+        }
     }
     o.push_str("        </track>\n      </video>\n      <audio>\n");
     for t in &l.audio {
         o.push_str("        <track>\n");
         for c in t {
-            item(c, true, &mut o);
+            item(c, true, (None, None), &mut o);
         }
         o.push_str("        </track>\n");
     }
@@ -465,8 +660,9 @@ pub fn xmeml(l: &EditList) -> String {
 
 // ---- EDL ----
 
-/// The edit list as a CMX 3600 EDL: a video event a cut, an audio event a sound clip, each
-/// naming its file.
+/// The edit list as a CMX 3600 EDL: a video event a cut (a transition as a dissolve event
+/// into the incoming cut, its outgoing cut's event ending where it starts), an audio event
+/// a sound clip, each naming its file.
 pub fn edl(l: &EditList) -> String {
     let fps = l.fps;
     let tc = |f: i64| timecode(f.max(0) as u32, fps);
@@ -474,25 +670,58 @@ pub fn edl(l: &EditList) -> String {
         "TITLE: {}\nFCM: NON-DROP FRAME\n\n",
         l.name.replace('\n', " ")
     );
-    let mut n = 0;
-    let event = |n: &mut u32, c: &EditClip, kind: &str, o: &mut String| {
-        *n += 1;
-        o.push_str(&format!(
-            "{:03}  AX       {kind:<5} C        {} {} {} {}\n",
-            *n,
-            tc(c.src),
-            tc(c.src + c.len as i64),
-            tc(c.rec),
-            tc(c.rec + c.len as i64)
-        ));
-        let name = c
-            .path
+    let file = |c: &EditClip| {
+        c.path
             .file_name()
-            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        o.push_str(&format!("* FROM CLIP NAME: {name}\n\n"));
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
     };
-    for c in &l.video {
-        event(&mut n, c, "V", &mut o);
+    let mut n = 0u32;
+    for (i, c) in l.video.iter().enumerate() {
+        n += 1;
+        // (its event ends where the transition out of it starts)
+        let cut_back = l.transition_after(i).map_or(0, |t| t.before as i64);
+        let (rec_out, src_out) = (
+            c.rec + c.len as i64 - cut_back,
+            c.src + c.len as i64 - cut_back,
+        );
+        match l.transition_before(i) {
+            Some(t) => {
+                let p = &l.video[i - 1];
+                let at = c.rec - t.before as i64;
+                let p_out = p.src + p.len as i64 - t.before as i64;
+                let len = t.before + t.after_n;
+                o.push_str(&format!(
+                    "{n:03}  AX       V     C        {} {} {} {}\n",
+                    tc(p_out),
+                    tc(p_out),
+                    tc(at),
+                    tc(at)
+                ));
+                o.push_str(&format!(
+                    "{n:03}  AX       V     D {len:03}    {} {} {} {}\n",
+                    tc(c.src - t.before as i64),
+                    tc(src_out),
+                    tc(at),
+                    tc(rec_out)
+                ));
+                o.push_str(&format!(
+                    "* FROM CLIP NAME: {}\n* TO CLIP NAME: {}\n* TRANSITION: {}\n\n",
+                    file(p),
+                    file(c),
+                    t.name
+                ));
+            }
+            None => {
+                o.push_str(&format!(
+                    "{n:03}  AX       V     C        {} {} {} {}\n",
+                    tc(c.src),
+                    tc(src_out),
+                    tc(c.rec),
+                    tc(rec_out)
+                ));
+                o.push_str(&format!("* FROM CLIP NAME: {}\n\n", file(c)));
+            }
+        }
     }
     // (the sound from the timeline's start: a black filler before its first clip, so a
     // reader that starts each track at its first event keeps the clips' places)
@@ -511,7 +740,15 @@ pub fn edl(l: &EditList) -> String {
         ));
     }
     for c in sound {
-        event(&mut n, c, "AA", &mut o);
+        n += 1;
+        o.push_str(&format!(
+            "{n:03}  AX       AA    C        {} {} {} {}\n",
+            tc(c.src),
+            tc(c.src + c.len as i64),
+            tc(c.rec),
+            tc(c.rec + c.len as i64)
+        ));
+        o.push_str(&format!("* FROM CLIP NAME: {}\n\n", file(c)));
     }
     o
 }
@@ -552,7 +789,7 @@ pub fn write(
     project: &Path,
     dir: &Path,
     picture: Format,
-    cuts: &[(usize, usize, String, PathBuf)],
+    cuts: &[CutFile],
     mut list: EditList,
     sounds: &[SoundPlace],
     audio: &[String],
@@ -595,23 +832,25 @@ pub fn write(
     std::fs::write(dir.join(format!("{stem}.edl")), edl(&list)).map_err(|e| e.to_string())?;
     // each cut, as Batch export would
     let total = cuts.len() as u32;
-    for (k, (si, ci, label, path)) in cuts.iter().enumerate() {
+    for (k, c) in cuts.iter().enumerate() {
         if stop.load(Ordering::Relaxed) {
             return Err("stopped".into());
         }
         progress(k as u32, total);
-        if let Some(d) = path.parent() {
+        if let Some(d) = c.path.parent() {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }
-        let mut item = batch::Item::new(project.to_path_buf(), Some((*si, *ci, label.clone())));
+        let mut item = batch::Item::new(project.to_path_buf(), Some((c.si, c.ci, c.label.clone())));
         item.format = picture;
         item.silent = true;
-        batch::export_one(&item, path, settings, stop, &mut |_, _| {})
-            .map_err(|e| format!("{label}: {e}"))?;
+        item.pad = c.pad;
+        batch::export_one(&item, &c.path, settings, stop, &mut |_, _| {})
+            .map_err(|e| format!("{}: {e}", c.label))?;
     }
     progress(total, total);
+    let tr = list.transitions.len();
     Ok(format!(
-        "{total} cut{}, {} sound clip{} and the edit lists (.otio, .xml, .edl).",
+        "{total} cut{}, {} sound clip{}, {tr} transition{} and the edit lists (.otio, .xml, .edl).",
         if total == 1 { "" } else { "s" },
         list.audio.iter().map(Vec::len).sum::<usize>(),
         if list.audio.iter().map(Vec::len).sum::<usize>() == 1 {
@@ -619,6 +858,7 @@ pub fn write(
         } else {
             "s"
         },
+        if tr == 1 { "" } else { "s" },
     ))
 }
 
@@ -812,7 +1052,7 @@ mod tests {
         // butted one after another, each as long as its cut
         let mut at = 0;
         for (k, c) in list.video.iter().enumerate() {
-            let (si, ci) = (cuts[k].0, cuts[k].1);
+            let (si, ci) = (cuts[k].si, cuts[k].ci);
             assert_eq!(c.rec, at, "cut {k}");
             assert_eq!(c.len, cuts::len_of(&s, si, ci));
             at += c.len as i64;
@@ -918,11 +1158,16 @@ mod tests {
                 p.put_drawing(&id, &px, None).unwrap();
                 let len = 6 + k + si;
                 lens.push(len);
-                let c: ppstudio::Cut = serde_json::from_value(serde_json::json!({
+                // (scene 1's first cut dissolves into its second over 4 frames)
+                let mut cj = serde_json::json!({
                     "name": format!("Cut {}", k + 1),
                     "tracks": {"1": [{"drawing": id, "length": len}]},
-                }))
-                .unwrap();
+                });
+                if si == 0 && k == 0 {
+                    cj["transition"] = "dissolve".into();
+                    cj["transitionFrames"] = 4.into();
+                }
+                let c: ppstudio::Cut = serde_json::from_value(cj).unwrap();
                 cuts.push(c);
             }
             let audio: Vec<ppstudio::AudioClip> = vec![ppstudio::AudioClip {
@@ -989,6 +1234,8 @@ mod tests {
         for (k, len) in lens.iter().enumerate() {
             let (si, ci) = (k / 5, k % 5);
             let stem = cut_stem(k, &format!("Scene {}", si + 1), &format!("Cut {}", ci + 1));
+            // (cut 1 and cut 2 have two pictures held more each side of their dissolve)
+            let len = len + if k < 2 { 2 } else { 0 };
             let n = std::fs::read_dir(out.join("media").join(&stem))
                 .unwrap_or_else(|e| {
                     panic!(
@@ -998,7 +1245,7 @@ mod tests {
                     )
                 })
                 .count();
-            assert_eq!(n as u32, *len, "{stem}");
+            assert_eq!(n as u32, len, "{stem}");
         }
         // the sound, and the lists placing both lines where their scenes have them
         let sound: Vec<_> = std::fs::read_dir(out.join("sound")).unwrap().collect();
@@ -1007,7 +1254,11 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(out.join("Morning.otio")).unwrap())
                 .unwrap();
         let tracks = o["tracks"]["children"].as_array().unwrap();
-        assert_eq!(tracks[0]["children"].as_array().unwrap().len(), 10);
+        assert_eq!(
+            tracks[0]["children"].as_array().unwrap().len(),
+            11,
+            "10 cuts, a dissolve"
+        );
         let a1: Vec<&serde_json::Value> = tracks[1]["children"]
             .as_array()
             .unwrap()
@@ -1038,6 +1289,77 @@ mod tests {
             std::fs::rename(&out, &keep).unwrap();
         }
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn transitions_go_over_handles_and_sound_keeps_its_levels() {
+        let mut s = ten_cuts();
+        // scene 1: cut 1 dissolves into cut 2 over 12 frames, cut 2 fades through black
+        // into cut 3 (its default: half a second); scene 2's rain half as loud, faded in
+        {
+            let sc = &mut s.cuts.edit()[0];
+            sc.cuts[0].transition = Some("dissolve".into());
+            sc.cuts[0].transition_len = Some(12);
+            sc.cuts[1].transition = Some("fade-black".into());
+        }
+        s.sound.clips[0].gain = 0.5;
+        s.sound.clips[0].mix.fade_in = 4;
+        s.sound.clips[1].mix.keys = vec![(0, 1.0), (5, 2.0)];
+        let dir = Path::new("/f");
+        let (cuts, mut list, sounds) = plan(&s, dir, Format::Mp4);
+        assert_eq!(list.transitions.len(), 2);
+        let (d, f) = (&list.transitions[0], &list.transitions[1]);
+        assert_eq!(
+            (d.after, d.kind.as_str(), d.before, d.after_n),
+            (0, "dissolve", 6, 6)
+        );
+        assert_eq!((f.after, f.before, f.after_n), (1, 6, 6));
+        // handles: cut 1 its last picture 6 more; cut 2 its first 6 more and its last 6
+        assert_eq!(cuts[0].pad, (0, 6));
+        assert_eq!(cuts[1].pad, (6, 6));
+        assert_eq!(cuts[2].pad, (6, 0));
+        assert_eq!(
+            (list.video[1].src, list.video[1].file_len),
+            (6, list.video[1].len + 12)
+        );
+        // the timeline's places don't move: butted as before
+        assert_eq!(list.video[1].rec, list.video[0].len as i64);
+        let lens = HashMap::from([
+            ("rain.wav".to_string(), 200u32),
+            ("hit.wav".to_string(), 10),
+        ]);
+        place_sounds(&mut list, &sounds, &lens, dir);
+        let rain = &list.audio[0][0];
+        // (from frame 12 of the file: past the fade, half as loud)
+        assert!(
+            rain.level.iter().all(|(_, g)| (g - 0.5).abs() < 1e-4),
+            "{:?}",
+            rain.level
+        );
+        let hit = &list.audio[1][0];
+        assert_eq!(hit.level.first().map(|p| p.0), Some(0));
+        assert!(
+            (hit.level.last().unwrap().1 - 2.0).abs() < 1e-4,
+            "{:?}",
+            hit.level
+        );
+        // OTIO: a dissolve and a custom fade, between their clips
+        let o: serde_json::Value = serde_json::from_str(&otio(&list)).unwrap();
+        let v = o["tracks"]["children"][0]["children"].as_array().unwrap();
+        assert_eq!(v[1]["OTIO_SCHEMA"], "Transition.1");
+        assert_eq!(v[1]["transition_type"], "SMPTE_Dissolve");
+        assert_eq!(v[1]["in_offset"]["value"], 6.0);
+        assert_eq!(v[3]["transition_type"], "Custom_Transition");
+        assert_eq!(v[3]["name"], "Fade through black");
+        // FCP XML: the clips run on under the transition, into their handles
+        let x = xmeml(&list);
+        assert_eq!(x.matches("<transitionitem>").count(), 2);
+        assert!(x.contains("Cross Dissolve") && x.contains("Dip to Color Dissolve"));
+        assert!(x.contains("<end>-1</end>") && x.contains("<start>-1</start>"));
+        assert!(x.contains("<effectid>audiolevels</effectid>"));
+        // EDL: two dissolve events
+        let e = edl(&list);
+        assert_eq!(e.matches(" D 012 ").count(), 2, "{e}");
     }
 
     #[test]

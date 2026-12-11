@@ -1334,6 +1334,7 @@ uses = [
 notes = [
   "Filtering only changes which rows show; playback, exports and the canvas show every layer.",
   "The active layer moves to one that shows when the rows are filtered.",
+  "Drawing together, labels and their names are shared: a label set or taken off by someone who may draw on the layer shows for everyone. Show only is each person's own view.",
 ]
 tips = [
   "Label whole groups: their layers take the group's colour, and a layer can still have its own.",

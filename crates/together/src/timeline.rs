@@ -135,7 +135,21 @@ pub struct Timeline {
     /// a greyscale project (everyone paints in greys); None: not said (an app that doesn't
     /// know it leaves this one's as it is)
     pub greyscale: Option<bool>,
+    /// colour labels (S23-T31): layer → 1–8 (None: not said, as when a project has never
+    /// had labels: the timeline goes out as it always did)
+    pub labels: Option<BTreeMap<u32, u8>>,
+    /// groups' colour labels by this app's group id (the session's group ids are put in and
+    /// read by [`crate::Together`]: `groupLabels`)
+    pub group_labels: BTreeMap<u32, u8>,
+    /// the labels' names (None: not said: an app that doesn't know them leaves this one's)
+    pub label_names: Option<Vec<String>>,
+    /// titles that animate (S23-T18): each as the project keeps it, its `layer` this app's
+    /// (None: not said)
+    pub titles: Option<Vec<Value>>,
 }
+
+/// The most colour labels.
+pub const LABELS: u8 = 8;
 
 /// A colour as `#rrggbb` in lower case, if it is one.
 fn hex_colour(v: Option<&Value>) -> Option<String> {
@@ -528,7 +542,95 @@ pub fn to_shared(
     if let Some(g) = tl.greyscale {
         out["greyscale"] = Value::Bool(g);
     }
+    // colour labels and titles, once a project has them (then always: none is news too)
+    if let Some(l) = &tl.labels {
+        let mut labels = Map::new();
+        for (l, n) in l {
+            if let Some(lid) = lid_of(*l) {
+                labels.insert(lid, Value::from(*n));
+            }
+        }
+        out["labels"] = Value::Object(labels);
+    }
+    if let Some(names) = &tl.label_names {
+        out["labelNames"] = Value::from(names.clone());
+    }
+    if let Some(t) = &tl.titles {
+        let titles: Vec<Value> = t
+            .iter()
+            .filter_map(|t| {
+                let l = t.get("layer").and_then(Value::as_u64)?;
+                let lid = lid_of(l as u32)?;
+                let mut t = t.clone();
+                t["layer"] = lid.into();
+                Some(t)
+            })
+            .collect();
+        out["titles"] = Value::Array(titles);
+    }
     out
+}
+
+/// A title from the session, checked: its numbers in range, its kinds known (as
+/// `titles::from_json` reads a project's), its layer this app's (`layer`).
+fn read_title(t: &Value, layer: u32) -> Option<Value> {
+    let o = t.as_object()?;
+    let n = |k: &str| {
+        o.get(k)
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite())
+            .map_or(0, |v| v.clamp(0.0, 600.0) as u32)
+    };
+    let id = |k: &str| {
+        o.get(k)
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .map(|v| v as u32)
+    };
+    let kind = |k: &str, ok: &[&str]| {
+        o.get(k)
+            .and_then(Value::as_str)
+            .filter(|v| ok.contains(v))
+            .unwrap_or("none")
+            .to_string()
+    };
+    Some(js::object(vec![
+        ("layer", layer.into()),
+        ("scene", id("scene")?.into()),
+        ("cut", id("cut")?.into()),
+        ("start", n("start").into()),
+        (
+            "in",
+            kind(
+                "in",
+                &["none", "type-on", "letter-fade", "word-fade", "fade"],
+            )
+            .into(),
+        ),
+        ("per", n("per").max(1).into()),
+        ("fade", n("fade").max(1).into()),
+        ("hold", n("hold").into()),
+        (
+            "out",
+            kind(
+                "out",
+                &[
+                    "none",
+                    "fade",
+                    "slide-left",
+                    "slide-right",
+                    "slide-up",
+                    "slide-down",
+                ],
+            )
+            .into(),
+        ),
+        ("outLen", n("outLen").into()),
+        (
+            "text",
+            slice16(o.get("text").and_then(Value::as_str).unwrap_or(""), 20_000).into(),
+        ),
+    ]))
 }
 
 /// `Object.entries(v)` of a JSON value (an array's indices too, as JavaScript gives them).
@@ -877,7 +979,64 @@ pub fn from_shared(
             tones.insert(*l, hex.clone());
         }
     }
+    // colour labels: the session's, and this app's own unshared layers' (all of them, from
+    // an app that sends none)
+    let sent = s.get("labels").filter(|v| v.is_object());
+    let labels = match (sent, &local.labels) {
+        (None, l) => l.clone(),
+        (Some(sent), l) => {
+            let mut labels = BTreeMap::new();
+            for (lid, n) in entries(Some(sent)) {
+                if let (Some(l), Some(n)) = (
+                    id_of(&lid),
+                    n.as_u64().filter(|n| (1..=LABELS as u64).contains(n)),
+                ) {
+                    labels.insert(l, n as u8);
+                }
+            }
+            for (l, n) in l.iter().flatten() {
+                if !is_shared(*l) {
+                    labels.insert(*l, *n);
+                }
+            }
+            Some(labels)
+        }
+    };
+    let label_names = match s.get("labelNames").and_then(Value::as_array) {
+        Some(a) => Some(
+            a.iter()
+                .take(LABELS as usize)
+                .map(|n| slice16(n.as_str().unwrap_or(""), 24))
+                .collect(),
+        ),
+        None => local.label_names.clone(),
+    };
+    // titles: the session's (on layers here), and this app's on its own unshared layers
+    let titles = match s.get("titles").and_then(Value::as_array) {
+        None => local.titles.clone(),
+        Some(a) => {
+            let mut titles: Vec<Value> = a
+                .iter()
+                .take(256)
+                .filter_map(|t| {
+                    let l = id_of(t.get("layer")?.as_str()?)?;
+                    read_title(t, l)
+                })
+                .collect();
+            for t in local.titles.iter().flatten() {
+                let l = t.get("layer").and_then(Value::as_u64).unwrap_or(0) as u32;
+                if !is_shared(l) {
+                    titles.push(t.clone());
+                }
+            }
+            Some(titles)
+        }
+    };
     Timeline {
+        labels,
+        group_labels: local.group_labels.clone(),
+        label_names,
+        titles,
         scenes: if scenes.is_empty() {
             local.scenes.clone()
         } else {

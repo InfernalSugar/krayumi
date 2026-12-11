@@ -314,6 +314,7 @@ fn local() -> Timeline {
         .collect(),
         tones: Default::default(),
         greyscale: None,
+        ..Default::default()
     }
 }
 
@@ -561,4 +562,55 @@ fn shot_status_and_shake_keys_are_shared() {
     out["scenes"][0]["cuts"][0]["status"] = "nonsense".into();
     let back = from_shared(&out, &|_| None, &mut |_| 0, &tl, &|_| true);
     assert_eq!(back.scenes[0].cuts[0].status, None);
+}
+
+/// S23-T31 / T18: colour labels (layers', names) and titles go to the session and come back;
+/// a label out of range is dropped; a timeline without them leaves this app's as they are.
+#[test]
+fn colour_labels_and_titles_are_shared() {
+    let mut tl = local();
+    tl.labels = Some(BTreeMap::from([(1, 3), (2, 8), (9, 5)]));
+    tl.label_names = Some(vec!["Character".into(), String::new()]);
+    tl.titles = Some(vec![serde_json::json!({
+        "layer": 2, "scene": 1, "cut": 1, "start": 4, "in": "letter-fade", "per": 2,
+        "fade": 6, "hold": 24, "out": "slide-left", "outLen": 12, "text": "{}"
+    })]);
+    let lid_of = |l: u32| match l {
+        1 => Some("aaaaaaaaaaaa:1".to_string()),
+        2 => Some("aaaaaaaaaaaa:2".to_string()),
+        _ => None,
+    };
+    let id_of = |l: &str| match l {
+        "aaaaaaaaaaaa:1" => Some(1),
+        "aaaaaaaaaaaa:2" => Some(2),
+        _ => None,
+    };
+    let mut out = to_shared(&tl, &lid_of, &mut |d| format!("aaaaaaaaaaaa:{d}"));
+    assert_eq!(
+        out["labels"],
+        serde_json::json!({"aaaaaaaaaaaa:1": 3, "aaaaaaaaaaaa:2": 8})
+    );
+    assert_eq!(out["titles"][0]["layer"], "aaaaaaaaaaaa:2");
+    // another app, with its own layer 9 unshared
+    let mut other = local();
+    other.labels = Some(BTreeMap::from([(9, 5), (1, 1)]));
+    let back = from_shared(&out, &id_of, &mut |_| 0, &other, &|l| l == 1 || l == 2);
+    assert_eq!(back.labels, Some(BTreeMap::from([(1, 3), (2, 8), (9, 5)])));
+    assert_eq!(back.label_names.as_ref().unwrap()[0], "Character");
+    let t = &back.titles.as_ref().unwrap()[0];
+    assert_eq!(
+        (t["layer"].as_u64(), t["in"].as_str()),
+        (Some(2), Some("letter-fade"))
+    );
+    // checked: a label out of range, an unknown way in
+    out["labels"]["aaaaaaaaaaaa:1"] = 42.into();
+    out["titles"][0]["in"] = "explode".into();
+    let back = from_shared(&out, &id_of, &mut |_| 0, &other, &|l| l == 1 || l == 2);
+    assert_eq!(back.labels.as_ref().unwrap().get(&1), None);
+    assert_eq!(back.titles.as_ref().unwrap()[0]["in"], "none");
+    // a timeline without them (an app that doesn't know them): this app's stay
+    let plain = to_shared(&local(), &lid_of, &mut |d| format!("aaaaaaaaaaaa:{d}"));
+    assert!(plain.get("labels").is_none() && plain.get("titles").is_none());
+    let back = from_shared(&plain, &id_of, &mut |_| 0, &other, &|l| l == 1 || l == 2);
+    assert_eq!(back.labels, other.labels);
 }

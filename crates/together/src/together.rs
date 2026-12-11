@@ -579,7 +579,18 @@ impl Together {
         let ids = self.ids.clone();
         let lid_of = |l: u32| ids.iter().find(|(_, i)| **i == l).map(|(x, _)| x.clone());
         let mut did_of = |d: u32| self.did_of(d);
-        to_shared(&tl, &lid_of, &mut did_of)
+        let mut out = to_shared(&tl, &lid_of, &mut did_of);
+        // groups' colour labels, by the session's group ids (S23-T31: with the layers')
+        if tl.labels.is_some() {
+            let mut g = serde_json::Map::new();
+            for (id, n) in &tl.group_labels {
+                if let Some(gid) = self.gid_of(*id) {
+                    g.insert(gid, Value::from(*n));
+                }
+            }
+            out["groupLabels"] = Value::Object(g);
+        }
+        out
     }
 
     /// Hosting: share what's on the canvas (every layer, every frame, the timeline).
@@ -1716,7 +1727,22 @@ impl Together {
             |l: u32| known.contains(&l) && shared_here.get(&l).copied().unwrap_or(from.is_none());
         let (dids, did_of) = (&mut self.dids, &mut self.did_of);
         let mut lo = |did: &str| local_of(dids, did_of, c, did);
-        from_shared(tl, &id_of, &mut lo, &local, &is_shared)
+        let mut out = from_shared(tl, &id_of, &mut lo, &local, &is_shared);
+        // groups' colour labels, by the session's group ids (an app that sends none leaves
+        // this one's)
+        if let Some(g) = tl.get("groupLabels").and_then(Value::as_object) {
+            out.group_labels = g
+                .iter()
+                .filter_map(|(gid, n)| {
+                    let id = *self.gids.get(gid)?;
+                    let n = n
+                        .as_u64()
+                        .filter(|n| (1..=crate::timeline::LABELS as u64).contains(n))?;
+                    Some((id, n as u8))
+                })
+                .collect();
+        }
+        out
     }
 
     /// A message for this app alone (the project, when joining).

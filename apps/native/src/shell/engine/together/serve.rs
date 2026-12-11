@@ -45,6 +45,10 @@ pub struct Window {
     pub base: Option<TrackBase>,
     /// sound files the session has sent (to save with the project)
     sounds: HashMap<String, Arc<Vec<u8>>>,
+    /// colour labels and titles have been said in this session (S23-T31, T18): from then
+    /// on they always are, so taking the last one off reaches everyone
+    pub labels_said: bool,
+    pub titles_said: bool,
 }
 
 impl Window {
@@ -66,6 +70,15 @@ pub fn sheet_sig(e: &Engine, s: &State) -> u64 {
     // (a layer's stage is the timeline's too, and its colorize masks)
     s.stages.hash(&mut h);
     s.tones.hash(&mut h);
+    // (colour labels and titles: S23-T31, T18)
+    (&s.labels, &s.group_labels, &s.label_names).hash(&mut h);
+    for t in &s.title_anims {
+        (
+            t.layer, t.cut, t.start, t.per, t.fade, t.hold, t.out_len, &t.text,
+        )
+            .hash(&mut h);
+        (t.enter as u8, t.exit as u8).hash(&mut h);
+    }
     s.grey.on.hash(&mut h);
     for (k, c) in &s.colorize {
         (k, c.lines, c.flats, c.gap.to_bits()).hash(&mut h);
@@ -128,7 +141,10 @@ pub fn session_timeline(e: &Engine, s: &State) -> Option<Timeline> {
 
 fn timeline_of(e: &mut Engine, s: &State) -> Timeline {
     ensure_full(e, s);
-    timeline_built(e, s)
+    let tl = timeline_built(e, s);
+    e.together.win.labels_said |= tl.labels.is_some();
+    e.together.win.titles_said |= tl.titles.is_some();
+    tl
 }
 
 /// Whether the session's clips are the model's (then they're given back as they came: ids,
@@ -265,6 +281,29 @@ fn timeline_built(e: &Engine, s: &State) -> Timeline {
     }
     // a greyscale project (everyone paints in greys)
     tl.greyscale = Some(s.grey.on);
+    // colour labels and titles (S23-T31, T18): said once the project has had any (then
+    // always, so taking the last one off reaches everyone)
+    let had = e.together.win.full_tl.as_ref();
+    if !s.labels.is_empty()
+        || !s.group_labels.is_empty()
+        || !s.label_names.is_empty()
+        || had.is_some_and(|t| t.labels.is_some())
+        || e.together.win.labels_said
+    {
+        tl.labels = Some(s.labels.clone());
+        tl.group_labels = s.group_labels.clone();
+        tl.label_names = Some(s.label_names.clone());
+    }
+    if !s.title_anims.is_empty()
+        || had.is_some_and(|t| t.titles.is_some())
+        || e.together.win.titles_said
+    {
+        tl.titles = Some(
+            crate::shell::engine::titles::to_json(s, Some)
+                .and_then(|v| v.as_array().cloned())
+                .unwrap_or_default(),
+        );
+    }
     // keyframes, as this app has them
     tl.motion = s
         .motion
@@ -690,6 +729,29 @@ fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
         .filter(|(_, st)| ppstudio::STAGES.contains(&st.as_str()))
         .map(|(l, st)| (*l, st.clone()))
         .collect();
+    // colour labels and titles, as the session has them (S23-T31, T18)
+    if let Some(l) = &tl.labels {
+        s.labels = l
+            .iter()
+            .filter(|(_, n)| (1..=crate::shell::engine::labels::COUNT).contains(*n))
+            .map(|(l, n)| (*l, *n))
+            .collect();
+        s.group_labels = tl.group_labels.clone();
+        crate::shell::engine::labels::keep_active_shown(s);
+    }
+    if let Some(n) = &tl.label_names {
+        s.label_names = if n.iter().all(|x| x.trim().is_empty()) {
+            Vec::new()
+        } else {
+            n.clone()
+        };
+    }
+    if let Some(t) = &tl.titles {
+        s.title_anims = crate::shell::engine::titles::from_json(
+            Some(&serde_json::Value::Array(t.clone())),
+            Some,
+        );
+    }
     // a greyscale project, as the session has it
     if let Some(g) = tl.greyscale {
         s.grey.on = g;
@@ -1010,7 +1072,7 @@ pub fn serve(e: &mut Engine, s: &mut State, r: Req) -> Resp {
                 })
                 .collect(),
         ),
-        Req::Timeline => Resp::Timeline(timeline_of(e, s)),
+        Req::Timeline => Resp::Timeline(Box::new(timeline_of(e, s))),
         Req::SetTimeline(tl) => {
             put_timeline(e, s, tl);
             Resp::Unit

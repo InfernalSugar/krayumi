@@ -1912,6 +1912,7 @@ notes = [
   "Every frame is drawn the same way, so the text doesn't jump when it's whole.",
   "A title belongs to the cut it was made in; it's laid out again when its text changes there.",
   "Titles are kept with the project, and re-timed with the rest when the frame rate changes keeping the timing.",
+  "Drawing together, everyone gets the title, its frames and its keys. Whoever changes the text lays it out again; the others get the new frames from the session.",
 ]
 tips = [
   "Two frames a letter reads well at 24 fps; one feels quick, four feels deliberate.",
