@@ -109,6 +109,7 @@ pub mod timesheet;
 pub mod titles;
 pub mod together;
 pub mod tools;
+pub mod track;
 pub mod video_ref;
 pub mod walk;
 pub mod warmup;
@@ -1519,6 +1520,7 @@ impl Engine {
                             || fill_check::apply(self, s, n)
                             || colour_script::apply(self, s, n)
                             || light::apply(self, s, n)
+                            || track::apply(self, s, n)
                             || shake::apply(self, s, n)
                             || labels::apply(s, n)
                             || titles::apply(self, s, n)
@@ -1753,6 +1755,7 @@ impl Engine {
             | clips::tick(self, s)
             | fill_check::tick(self, s)
             | colour_script::tick(self, s)
+            | track::tick(self, s)
             | titles::tick(self, s);
         // (changes the interface made itself: a static layer, a clip moved or muted)
         krayumi_probe::measure("tick.frames.history.record", || {

@@ -2132,3 +2132,67 @@ keywords = [
   "colour board",
   "beat board",
 ]
+
+[[feature]]
+id = "anim.track-point"
+title = "Track a point: pin a drawing to something moving in a video"
+area = "animation"
+summary = "Pick a spot on the reference video (or on a layer's frames), and Krayumi follows it frame by frame. Its path becomes motion keys on a layer, so a hat, a glow or a sticker you drew stays on the moving thing without keying it by hand."
+where = [
+  "window:Track a point",
+]
+demo = "track-point"
+about = [
+  "Rotoscoping and effects over live footage often need a drawing to stay stuck to something that moves: a hat on a head, a glow on a hand, a label on a car. Keying it by hand frame after frame is slow and wobbly. Track a point does it for you.",
+  "Open it from the right-click menu of the frames of the layer that should move. The card shows the reference video (or a layer's frames, such as an image sequence brought in as frames) on the frame you're on. Click the spot to follow: something with detail, like a corner, a mark or an edge, not a plain patch. The yellow square is the patch that's looked for. Make it bigger for a large, soft thing and smaller for a small, sharp one.",
+  "Track follows the patch from frame to frame, looking near where it was heading and matching it to a fraction of a pixel. A change of light doesn't throw it, and it keeps up with something that slowly turns. If it loses the spot (it's hidden, or it changes too much), it stops and tells you where: go to that frame, click the spot again and track on.",
+  "Apply gives the layer under Moves a motion key on every tracked frame, moved by as much as the point has moved, from where the layer is on the first frame. It's one undo step. To carry several layers, parent them to that one.",
+]
+how = [
+  "Bring in a reference video (frames' right-click › Reference video…) and draw your sticker on its own layer.",
+  "Go to the first frame to track from, then right-click the sticker layer's frames › Track a point….",
+  "Click the spot to follow on the picture, and set the patch's size.",
+  "Click Track. If it stops early, click the spot again on that frame and Track on.",
+  "Click Apply, then play: the sticker stays on it.",
+]
+uses = [
+  "A hat, a mask or a glow stuck to a moving head or hand in live footage.",
+  "Labels and arrows that follow cars or players in a video.",
+  "Matching drawn effects to filmed action for rotoscoping.",
+]
+notes = [
+  "The keys follow the point's movement: they don't turn or scale the layer.",
+  "Each tracked frame gets a key; a very long track spreads its keys out (up to 500).",
+  "The layer's keys on the tracked frames are replaced.",
+  "Following a layer's frames works on what they look like over white paper.",
+]
+tips = [
+  "High-contrast spots track best: the corner of an eye, a button, a logo.",
+  "Track in short stretches through moments where the spot is hidden.",
+  "Draw the sticker on the first tracked frame, in place: it starts where you drew it.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a layer's frames",
+  "Track a point…",
+]
+practice = "Track a point on a reference video and apply it to a layer."
+related = [
+  "anim.video-ref",
+  "anim.motion",
+  "anim.parents",
+]
+keywords = [
+  "track",
+  "tracking",
+  "motion tracking",
+  "point tracking",
+  "follow",
+  "stick",
+  "pin",
+  "rotoscope",
+  "match move",
+  "sticker",
+  "video",
+]

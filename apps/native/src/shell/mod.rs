@@ -116,6 +116,7 @@ pub mod tone_ui;
 pub mod tools;
 pub mod touch;
 pub mod tour;
+pub mod track_ui;
 pub mod update_ui;
 pub mod video_ref_ui;
 pub mod view;
@@ -348,6 +349,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     walk_ui::build(f, r.canvas, s);
     fill_check_ui::build(f, r.canvas, s);
     light_ui::build(f, r.canvas, s);
+    track_ui::build(f, r.canvas, s);
     shake_ui::build(f, r.canvas, s);
     labels_ui::build(f, r.canvas, s);
     titles_ui::build(f, r.canvas, s);
@@ -436,11 +438,11 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
         | "sound-mixer" | "video-ref" | "video-ref-turned" | "clips" | "walk-cycle"
-        | "fill-check" | "colour-script" | "light" | "transitions" | "cut-settings"
-        | "timesheets" | "storyboard" | "batch-export" | "greyscale" | "project-greyscale"
-        | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents"
-        | "camera-shake" | "shot-board" | "pose-test" | "fast-playback" | "colour-labels"
-        | "animate-title" | "frame-rate" | "burn-in" | "hand-off" => {
+        | "fill-check" | "colour-script" | "light" | "track-point" | "transitions"
+        | "cut-settings" | "timesheets" | "storyboard" | "batch-export" | "greyscale"
+        | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend"
+        | "parents" | "camera-shake" | "shot-board" | "pose-test" | "fast-playback"
+        | "colour-labels" | "animate-title" | "frame-rate" | "burn-in" | "hand-off" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -793,6 +795,31 @@ pub fn screen_state(name: &str) -> Option<State> {
                     total: 24,
                 });
             }
+        }
+        // the Track a point card on the sample video (S23-T33)
+        "track-point" => {
+            use crate::shell::engine::{track, video_ref};
+            s.workspace = crate::state::Workspace::Animate;
+            s.video_ref = Some(video_ref::VideoRef::new(video_ref::SAMPLE));
+            s.frame = 0;
+            let target = s.sheet.tracks.first().map(|t| t.layer);
+            // (the dancer's head, where the sample video sits on the canvas)
+            let [x0, y0, fw, _] = video_ref::fitted(256, 144, s.view.doc_w, s.view.doc_h);
+            let k = fw / 256.0;
+            let head = |f: u32| {
+                let t = f as f32 / 48.0 * std::f32::consts::TAU;
+                (x0 + (128.0 + 40.0 * t.sin()) * k, y0 + 40.0 * k)
+            };
+            let path = (0..24u32).map(|f| (f, head(f))).collect();
+            s.track = Some(track::TrackUi {
+                from: 0,
+                to: 23,
+                point: Some(head(0)),
+                target,
+                path,
+                note: "Followed over 24 frames.".into(),
+                ..Default::default()
+            });
         }
         // the Light and shadow card: the light keyed twice (S23-T32)
         "light" => {
