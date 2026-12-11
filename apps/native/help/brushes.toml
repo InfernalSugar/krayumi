@@ -494,3 +494,67 @@ keywords = [
   "library",
 ]
 
+
+[[feature]]
+id = "brushes.animated-brush"
+title = "Animated brushes: stamp a looping drawing"
+area = "brushes"
+summary = "A brush whose pictures are an animation's frames. One stroke lays the animation down over the frames that follow, so falling leaves, a crowd, flickering lights or sparkles move without drawing each frame."
+where = [
+  "window:Image hose",
+]
+demo = "animated-brush"
+about = [
+  "Some things are slow to draw frame by frame and don't need to be: leaves fluttering down, a crowd bobbing, candle flames, sparkles. An animated brush paints them in one stroke and animates them for you.",
+  "It's an image hose whose pictures are frames of an animation. As you paint, it puts a picture down at each step along the stroke, with the size, turn and scatter the hose's settings give each step. On every frame after that, each step shows its next picture in the same place, so the whole stroke moves. Steps start on different frames of the animation, so they don't all move together.",
+  "An animated brush plays once (its last frame then stays for as long as the drawing you painted on was held) or loops to the end of the cut. Switch Loop in the hose's settings.",
+  "Make your own from frames you've drawn: pick them on a cel layer's row (click the first, Shift+click the last), right-click › Make an animated brush from these frames. Their paint is cut out together, so it stays in register, and kept as one of your image hoses, picked at once. Fluttering leaves comes with the app to try.",
+  "Paint on a cel layer: the frames after get drawings of their own (copies of what was there, or new ones). The stroke and everything it lays down is one undo step.",
+]
+how = [
+  "Draw a short animation on its own cel layer (two or more frames).",
+  "Pick its frames, right-click › Make an animated brush from these frames.",
+  "Pick the cel layer to paint on and go to the frame it should start on.",
+  "Paint a stroke, then play.",
+]
+uses = [
+  "Falling or fluttering leaves, petals and snow.",
+  "A crowd, a field of flowers swaying, flickering lights.",
+  "Sparkles and magic trails that twinkle.",
+]
+notes = [
+  "It lays its frames on a cel layer; on a static layer nothing moves.",
+  "Make it from drawings with nothing else on them: everything painted on those frames goes in.",
+  "The image hose editor's Animated switch turns any hose into an animated one (its pictures in order are the frames).",
+  "Up to 64 frames a brush.",
+]
+tips = [
+  "Draw the animation small and centred: the brush's size sets how big it's painted.",
+  "Scatter and Turn variety in the hose's settings stop a stroke looking like a row of copies.",
+  "Several short strokes started on different frames make it feel less even.",
+]
+show = "region/panel"
+way = [
+  "Brushes",
+  "Image hose",
+  "Fluttering leaves",
+]
+practice = "Make an animated brush from a few frames and paint with it."
+related = [
+  "brushes.image-hose",
+  "anim.timeline",
+  "anim.clips",
+]
+keywords = [
+  "animated brush",
+  "anim brush",
+  "animbrush",
+  "animated stamp",
+  "loop",
+  "leaves",
+  "crowd",
+  "flicker",
+  "sparkle",
+  "image hose",
+  "particles",
+]

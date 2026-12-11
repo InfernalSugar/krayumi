@@ -4042,3 +4042,61 @@ frame 48
 wait 42
 wait 400
 end
+
+demo animated-brush
+say An animated brush: a leaf fluttering over four frames
+act Hose: Fluttering leaves
+size 44
+frame 1
+say One stroke lays the leaves down, and every frame after they flutter
+stroke 900 30,60 120,150 220,70 330,160
+frame 1
+wait 90
+frame 2
+wait 90
+frame 3
+wait 90
+frame 4
+wait 90
+frame 5
+wait 90
+frame 6
+wait 90
+frame 7
+wait 90
+frame 8
+wait 90
+frame 9
+wait 90
+frame 10
+wait 90
+frame 11
+wait 90
+frame 12
+wait 90
+frame 1
+wait 90
+frame 2
+wait 90
+frame 3
+wait 90
+frame 4
+wait 90
+frame 5
+wait 90
+frame 6
+wait 90
+frame 7
+wait 90
+frame 8
+wait 90
+frame 9
+wait 90
+frame 10
+wait 90
+frame 11
+wait 90
+frame 12
+wait 90
+wait 300
+end
