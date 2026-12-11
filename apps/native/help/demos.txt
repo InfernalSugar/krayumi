@@ -3878,3 +3878,50 @@ script
 wait 2400
 act Colour script: close
 end
+
+demo light-shadow
+say A ball over three frames, lined and coloured
+tool Brush
+colour #16161A
+size 4
+stroke 700 120,50 162,68 170,110 140,150 100,140 82,100 92,62 120,50
+act Insert blank keyframe
+stroke 700 180,50 222,68 230,110 200,150 160,140 142,100 152,62 180,50
+act Insert blank keyframe
+stroke 700 240,50 282,68 290,110 260,150 220,140 202,100 212,62 240,50
+act Set up colour layers
+colour #F2C9A8
+frame 3
+click 246,100
+frame 2
+click 186,100
+frame 1
+click 126,100
+say Light and shadow: the light from the upper left, a shadow on every frame
+act Light and shadow…
+act Light: angle 135
+act Light: apply
+act Light: close
+frame 1
+wait 400
+frame 2
+wait 400
+frame 3
+wait 400
+say Swing the light round: keyed from the left to above
+act Light and shadow…
+frame 1
+act Light: angle 180
+act Light: key
+frame 3
+act Light: angle 90
+act Light: key
+act Light: apply
+act Light: close
+frame 1
+wait 400
+frame 2
+wait 400
+frame 3
+wait 600
+end

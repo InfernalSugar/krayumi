@@ -63,6 +63,7 @@ pub mod kit;
 pub mod labels_ui;
 pub mod layout;
 pub mod library_ui;
+pub mod light_ui;
 pub mod line_weight_ui;
 pub mod lipsync_ui;
 pub mod mannequin_ui;
@@ -346,6 +347,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     clips_ui::build(f, r.canvas, s);
     walk_ui::build(f, r.canvas, s);
     fill_check_ui::build(f, r.canvas, s);
+    light_ui::build(f, r.canvas, s);
     shake_ui::build(f, r.canvas, s);
     labels_ui::build(f, r.canvas, s);
     titles_ui::build(f, r.canvas, s);
@@ -434,11 +436,11 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
         | "sound-mixer" | "video-ref" | "video-ref-turned" | "clips" | "walk-cycle"
-        | "fill-check" | "colour-script" | "transitions" | "cut-settings" | "timesheets"
-        | "storyboard" | "batch-export" | "greyscale" | "project-greyscale" | "normal-map"
-        | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents" | "camera-shake"
-        | "shot-board" | "pose-test" | "fast-playback" | "colour-labels" | "animate-title"
-        | "frame-rate" | "burn-in" | "hand-off" => {
+        | "fill-check" | "colour-script" | "light" | "transitions" | "cut-settings"
+        | "timesheets" | "storyboard" | "batch-export" | "greyscale" | "project-greyscale"
+        | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents"
+        | "camera-shake" | "shot-board" | "pose-test" | "fast-playback" | "colour-labels"
+        | "animate-title" | "frame-rate" | "burn-in" | "hand-off" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -791,6 +793,20 @@ pub fn screen_state(name: &str) -> Option<State> {
                     total: 24,
                 });
             }
+        }
+        // the Light and shadow card: the light keyed twice (S23-T32)
+        "light" => {
+            use crate::shell::engine::light::LightUi;
+            s.workspace = crate::state::Workspace::Animate;
+            let l = |i: usize| s.sheet.tracks.get(i).map_or(0, |t| t.layer);
+            s.light = Some(LightUi {
+                lines: l(0),
+                colour: l(1),
+                from: 0,
+                to: 23,
+                keys: vec![(0, 135.0), (23, 45.0)],
+                ..Default::default()
+            });
         }
         // the Colour script window: the demo's cuts (S23-T30)
         "colour-script" => {

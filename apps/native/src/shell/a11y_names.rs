@@ -226,6 +226,28 @@ const NAMES: &[(&str, Role, &str)] = &[
         Role::Image,
         "The film's progress by status",
     ),
+    (
+        "light/dial",
+        Role::Slider,
+        "Where the light comes from: drag the sun round",
+    ),
+    (
+        "light/left",
+        Role::Button,
+        "Turn the light 15 degrees anticlockwise",
+    ),
+    (
+        "light/right",
+        Role::Button,
+        "Turn the light 15 degrees clockwise",
+    ),
+    ("light/unkey/{n}", Role::Button, "Remove light key {n}"),
+    ("light/key", Role::Button, "Key the light on this frame"),
+    ("light/shallower", Role::Button, "Shallower shadows"),
+    ("light/deeper", Role::Button, "Deeper shadows"),
+    ("light/highlights", Role::Switch, "Highlights too"),
+    ("light/apply", Role::Button, "Apply the light and shadow"),
+    ("light/close", Role::Button, "Close light and shadow"),
     ("colour-script/per", Role::Button, "Pictures a cut"),
     (
         "colour-script/band",
