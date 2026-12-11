@@ -36,6 +36,9 @@ pub struct Strands {
     pub wobble: f32,
     /// how long the thin ends are, 0 (none) – 1
     pub taper: f32,
+    /// another engine paints the stroke instead (S19-T06: see [`crate::engines`]); the
+    /// strand settings then don't count
+    pub engine: Option<crate::engines::Engine>,
 }
 
 impl Strands {
@@ -47,12 +50,27 @@ impl Strands {
             spread: ok(spread, 6.0).clamp(0.5, 40.0),
             wobble: ok(wobble, 0.0).clamp(0.0, 1.0),
             taper: ok(taper, 0.0).clamp(0.0, 1.0),
+            engine: None,
         })
+    }
+
+    /// Strokes painted by `engine` (see [`crate::engines`]).
+    pub fn engine(engine: crate::engines::Engine) -> Self {
+        Self {
+            count: 0,
+            spread: 1.0,
+            wobble: 0.0,
+            taper: 0.0,
+            engine: Some(engine),
+        }
     }
 
     /// How far from the stroke's path a strand's centre can go, as a multiple of the
     /// brush's radius (add the brush's own reach for where its dabs paint).
     pub fn reach(&self) -> f32 {
+        if let Some(e) = self.engine {
+            return e.reach();
+        }
         self.spread * (0.5 + 0.6 * self.wobble)
     }
 }
@@ -148,10 +166,24 @@ pub(crate) struct StrandPen {
     /// the way the stroke is going (smoothed); None until it moves
     dir: Option<(f32, f32)>,
     sized: Option<Sized>,
+    /// another engine paints it instead (and the rest stays empty)
+    engine: Option<Box<crate::engines::EnginePen>>,
 }
 
 impl StrandPen {
     pub fn new(cfg: Strands, seed: u32) -> Self {
+        if let Some(e) = cfg.engine {
+            return Self {
+                cfg,
+                strands: Vec::new(),
+                queue: VecDeque::new(),
+                last: None,
+                dist: 0.0,
+                dir: None,
+                sized: None,
+                engine: Some(Box::new(crate::engines::EnginePen::new(e, seed))),
+            };
+        }
         let n = cfg.count.clamp(2, MAX_STRANDS);
         let strands = (0..n)
             .map(|j| {
@@ -181,6 +213,7 @@ impl StrandPen {
             dist: 0.0,
             dir: None,
             sized: None,
+            engine: None,
         }
     }
 
@@ -205,6 +238,10 @@ impl StrandPen {
 
     /// One point of the stroke (6 numbers, as line strokes keep them).
     pub fn stroke_to(&mut self, brush: &Brush, s: &mut UndoSurface, p: &[f32]) {
+        if let Some(e) = self.engine.as_mut() {
+            e.stroke_to(brush, s, p);
+            return;
+        }
         let Some(p) = p.get(..6) else {
             return;
         };
@@ -249,6 +286,10 @@ impl StrandPen {
     /// The stroke ended: the points still waiting are drawn (their strands tapering
     /// off), then every strand finished.
     pub fn finish(&mut self, brush: &Brush, s: &mut UndoSurface) {
+        if let Some(e) = self.engine.as_mut() {
+            e.finish(brush, s);
+            return;
+        }
         let total = self.dist;
         while let Some(q) = self.queue.pop_front() {
             self.draw(brush, s, &q, Some(total));
@@ -362,6 +403,9 @@ impl Feel {
 
 impl StrandPen {
     pub(crate) fn feel(&mut self, f: &Feel) {
+        if let Some(e) = self.engine.as_mut() {
+            e.feel(f);
+        }
         for s in &mut self.strands {
             f.put(&mut s.state);
         }

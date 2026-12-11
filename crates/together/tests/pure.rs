@@ -614,3 +614,27 @@ fn colour_labels_and_titles_are_shared() {
     let back = from_shared(&plain, &id_of, &mut |_| 0, &other, &|l| l == 1 || l == 2);
     assert_eq!(back.labels, other.labels);
 }
+
+/// A brush engine rides with a line stroke's texture (S19-T06), and nothing that isn't an
+/// engine's plain settings text gets through.
+#[test]
+fn a_strokes_brush_engine_goes_and_comes_back() {
+    let p = pure();
+    let mut all = decode_lines(&from_base64(p["all"].as_str().unwrap()).unwrap()).unwrap();
+    let tex = all[1].texture.as_mut().unwrap();
+    tex.engine = Some("hatch angle=45 spacing=4 width=10".into());
+    let back = decode_lines(&encode_lines(&all)).unwrap();
+    assert_eq!(
+        back[1].texture.as_ref().unwrap().engine.as_deref(),
+        Some("hatch angle=45 spacing=4 width=10")
+    );
+    // (strokes without one stay without one)
+    assert_eq!(
+        back[0].texture.as_ref().and_then(|t| t.engine.clone()),
+        None
+    );
+    // something else in its place is dropped
+    all[1].texture.as_mut().unwrap().engine = Some("<script>".into());
+    let back = decode_lines(&encode_lines(&all)).unwrap();
+    assert_eq!(back[1].texture.as_ref().unwrap().engine, None);
+}

@@ -2779,6 +2779,13 @@ fn practice_around() -> Vec<Step> {
             "Pick a grain under Grain and tip picture, then open Grain movement.",
         ),
         task(
+            "Another engine",
+            "In the brush creator, pick Sketch or Hatching under Engine and draw a stroke.",
+            Wait::Drew,
+            "brush.engines",
+            "Engine is a page of its own in the brush creator.",
+        ),
+        task(
             "Two brushes in one",
             "In the brush creator, give a brush a second brush and draw a stroke.",
             Wait::Drew,

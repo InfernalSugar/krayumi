@@ -77,6 +77,8 @@ pub enum Step {
     /// a sample Aseprite sprite, opened by the app's reader, its frame n shown (from 1;
     /// any other step goes back to the canvas)
     Sprite(u32),
+    /// the brush painting with this engine for the rest of the demo ("": its own)
+    Engine(String),
     /// the scene's sounds shown as lanes with their volume lines (S23-T16), not the canvas
     /// (any other step but `act` goes back to the canvas)
     Mix,
@@ -249,6 +251,13 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
                 rest.trim()
                     .parse()
                     .map_err(|_| at("sprite <frame from 1>".into()))?,
+            ),
+            "engine" => Step::Engine(
+                (!rest.trim().is_empty() && rest.trim() != "none")
+                    .then(|| rest.trim().to_string())
+                    .filter(|e| brush::engines::Engine::parse(e).is_some())
+                    .or_else(|| (rest.trim() == "none").then(String::new))
+                    .ok_or_else(|| at("engine <spec>|none".into()))?,
             ),
             "mix" => Step::Mix,
             "gradient" => {
@@ -922,6 +931,9 @@ impl Run {
             Step::Sprite(n) => {
                 self.sprite = Some(n.saturating_sub(1));
                 self.changed = true;
+            }
+            Step::Engine(e) => {
+                self.s.tooling.engine_try = (!e.is_empty()).then(|| e.clone());
             }
             Step::Mix => {
                 self.mix = true;

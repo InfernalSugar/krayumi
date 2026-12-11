@@ -44,6 +44,9 @@ pub struct BrushTexture {
     pub strands: Option<BrushStrands>,
     /// how the grain moves and varies (None: fixed to the canvas, the same everywhere)
     pub grain_motion: Option<GrainMotion>,
+    /// another brush engine paints the stroke (S19-T06): its settings as the brush keeps
+    /// them (`brush::engines::Engine::spec`, e.g. "hatch angle=45 spacing=4 width=10")
+    pub engine: Option<String>,
 }
 
 /// A grain that moves with the dabs or varies (S18-T18), as a stroke keeps it.
@@ -402,6 +405,9 @@ fn meta_of(s: &LineStroke) -> J {
                 ]),
             ));
         }
+        if let Some(e) = &t.engine {
+            to.push(("engine", J::S(e.clone())));
+        }
         if let Some(st) = &t.strands {
             to.push((
                 "strands",
@@ -594,6 +600,16 @@ fn read_texture(v: Option<&Value>) -> Option<BrushTexture> {
         dual_scatter: n("dualScatter", 0.0),
         dual_count: n("dualCount", 1.0),
         strands: read_strands(t.get("strands")),
+        engine: t
+            .get("engine")
+            .and_then(Value::as_str)
+            .filter(|e| {
+                len16(e) <= 120
+                    && e.bytes().all(|c| {
+                        c.is_ascii_alphanumeric() || matches!(c, b' ' | b'=' | b'.' | b'-')
+                    })
+            })
+            .map(str::to_string),
         grain_motion: t.get("grainMotion").and_then(Value::as_object).map(|g| {
             let n = |k: &str, lo: f64, hi: f64| num_in(g.get(k), lo, hi).unwrap_or(0.0);
             GrainMotion {

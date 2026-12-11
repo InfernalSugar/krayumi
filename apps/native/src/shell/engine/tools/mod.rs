@@ -287,6 +287,9 @@ pub struct ToolsUi {
     /// spot-heal stroke or patch drag under way
     pub clone_mode: usize,
     pub heal_drag: Option<crate::shell::engine::heal::Drag>,
+    /// a brush engine Help's live previews try on the brush (`brush::engines::Engine`'s
+    /// spec; never saved to it)
+    pub engine_try: Option<String>,
     /// Gradient: its shape; its end in the colour (`gradient_end`, sRGB) or see-through
     /// (None), as the current app's, unless it has its own colours (`gradient_ramp`, made
     /// in its window: `gradient_ui`); dithered or not
@@ -479,6 +482,7 @@ impl Default for ToolsUi {
             clone_heal: false,
             clone_mode: 0,
             heal_drag: None,
+            engine_try: None,
             gradient_shape: brush::gradient::Shape::Linear,
             gradient_end: None,
             gradient_ramp: None,

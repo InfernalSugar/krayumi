@@ -4304,3 +4304,23 @@ line 500 124,64 226,134
 act Content-aware fill
 wait 1400
 end
+
+demo brush-engines
+tool Brush
+colour #16161A
+size 3
+say Sketch: the stroke and fine lines joining it
+engine sketch
+stroke 1400 40,150 90,60 150,140 200,60 250,150 300,70
+wait 300
+say Hatching: parallel lines along where you draw
+engine hatch angle=45 spacing=4 width=12
+stroke 900 40,190 180,175 320,190
+wait 300
+say Deform: no paint, it pushes what's there
+engine deform mode=swirl strength=1
+size 30
+stroke 900 150,110 165,100 180,110 165,120 150,110
+engine none
+wait 800
+end

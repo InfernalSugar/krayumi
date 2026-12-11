@@ -2401,6 +2401,33 @@ mod tests {
     }
 
     #[test]
+    fn sketch_and_hatching_strokes_replay_pixel_for_pixel() {
+        use crate::engines::Engine;
+        let b = pen();
+        for id in ["sketch", "hatch"] {
+            let mut p = Painter::new(300, 200);
+            p.set_strands(0, 0.0, 0.0, 0.0);
+            p.set_engine(Engine::default_of(id));
+            let a = p.add_line_layer("");
+            // (a stroke that goes back over itself: sketch joins, hatching overlaps)
+            let mut pts = wave(20.0, 280.0, 100.0);
+            pts.extend(wave(280.0, 40.0, 110.0));
+            live(&mut p, &b, 21, &pts);
+            let drawn = painted(&p, a);
+            assert!(drawn.len() > 3, "{id}");
+            let c = p.add_line_layer("");
+            redraw(&mut p, c, &keys(&drawn), &b, &[(21, &pts)]);
+            assert!(p.lines_push());
+            assert_eq!(painted(&p, c), drawn, "{id}");
+            // a plain stroke paints something else
+            p.set_engine(None);
+            assert!(p.lines_begin(a, &keys(&drawn)));
+            p.lines_stroke(&b, 21, &pts, 0);
+            assert!(p.lines_diff() > 0, "{id}");
+        }
+    }
+
+    #[test]
     fn strands_with_symmetry_replay_copy_by_copy() {
         let b = pen();
         let mut p = Painter::new(300, 200);

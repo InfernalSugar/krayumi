@@ -85,6 +85,9 @@ pub struct Texture {
     pub grain_motion: GrainMotion,
     /// a whole second brush along the same stroke (S18-T24)
     pub dual_brush: Option<DualBrush>,
+    /// another engine paints its strokes (S19-T06): sketch, hatching or deform, as
+    /// `brush::engines::Engine::spec` writes it (None: the brush's own dabs)
+    pub engine: Option<String>,
 }
 
 /// A dual brush's second brush: which, how it combines ("multiply", "subtract" or
@@ -170,6 +173,7 @@ impl Default for Texture {
             heading: None,
             grain_motion: GrainMotion::default(),
             dual_brush: None,
+            engine: None,
         }
     }
 }
@@ -179,13 +183,25 @@ impl Texture {
         self.strands.is_some_and(|s| s.count >= 2)
     }
 
+    /// The engine that paints its strokes, if it has one it knows.
+    pub fn engine(&self) -> Option<brush::engines::Engine> {
+        self.engine
+            .as_deref()
+            .and_then(brush::engines::Engine::parse)
+    }
+
     /// Whether its strokes must stay plain pixels (the current app's `paintsPixelsOnly`): a
     /// wash settles over the whole stroke and a stamp is one picture, which redrawing a few
     /// tiles of a stroke couldn't repeat.
     pub fn pixels_only(&self) -> bool {
         // (and a tip that turns with the pen: a line stroke's record has no place for it)
         // (and a dual brush's second brush: a line stroke keeps one brush)
-        self.wash.is_some() || self.stamp || self.heading.is_some() || self.dual_brush.is_some()
+        // (and an engine that moves the paint there: it reads it, so can't be redrawn)
+        self.wash.is_some()
+            || self.stamp
+            || self.heading.is_some()
+            || self.dual_brush.is_some()
+            || self.engine().is_some_and(|e| e.reads_paint())
     }
 
     /// Whether it changes how strokes look at all.
@@ -194,6 +210,7 @@ impl Texture {
             || self.tip.is_some()
             || self.dual.is_some()
             || self.strands_on()
+            || self.engine().is_some()
     }
 }
 
@@ -210,6 +227,8 @@ pub fn style(
         Some(s) => p.set_strands(s.count, s.spread, s.wobble, s.taper),
         None => p.set_strands(0, 0.0, 0.0, 0.0),
     }
+    // (another engine, in place of the strands)
+    p.set_engine(t.engine());
     // watercolour, stamps, a tip that turns with the pen (the current app's `settleStrokes`)
     let w = t.wash.unwrap_or(Wash {
         edge: 0.0,
