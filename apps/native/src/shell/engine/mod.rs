@@ -53,6 +53,7 @@ mod greyscale_tests;
 pub mod guide_sets;
 pub mod guided;
 pub mod handoff;
+pub mod heal;
 pub mod hose;
 pub mod impasto;
 pub mod import;
@@ -589,6 +590,11 @@ pub struct Engine {
     pub camera: pencil_test::Camera,
     /// the missed-fill checker's scan under way (S23-T28)
     pub fill_check: fill_check::Job,
+    /// a spot heal, patch or content-aware fill working on its own thread (S19-T04)
+    /// (boxed: the engine is moved whole, so it stays as small as it can)
+    pub heal: Option<Box<heal::Job>>,
+    /// heals done at once rather than on a thread (Help's live previews)
+    pub heal_inline: bool,
     /// titles that animate: the drawings and keys laid for them (S23-T18)
     pub titles: titles::Titles,
     /// drawing together ([`together`]): nothing runs until Host or Join
@@ -861,6 +867,8 @@ impl Engine {
             clips: clips::ClipCopies::default(),
             fill_check: fill_check::Job::default(),
             camera: pencil_test::Camera::default(),
+            heal: None,
+            heal_inline: false,
             titles: titles::Titles::default(),
             together: together::Together::default(),
             links: Default::default(),
@@ -1169,6 +1177,11 @@ impl Engine {
             if phase == Phase::Up {
                 self.tools.drop_press = false;
             }
+            return;
+        }
+        // Clone's Spot heal and Patch modes: their own strokes and drags
+        if heal::takes(s) && !self.is_stroking() {
+            heal::pointer(self, s, phase, p);
             return;
         }
         // Clone: Alt+click (or the press after "Set source") sets where it copies from
@@ -1523,6 +1536,7 @@ impl Engine {
                             || clips::apply(self, s, n)
                             || walk::apply(self, s, n)
                             || fill_check::apply(self, s, n)
+                            || heal::apply(self, s, n)
                             || colour_script::apply(self, s, n)
                             || light::apply(self, s, n)
                             || track::apply(self, s, n)
@@ -1761,6 +1775,7 @@ impl Engine {
             | video_ref::tick(self, s)
             | clips::tick(self, s)
             | fill_check::tick(self, s)
+            | heal::tick(self, s)
             | colour_script::tick(self, s)
             | track::tick(self, s)
             | pencil_test::tick(self, s)
@@ -1835,6 +1850,7 @@ impl Engine {
             crate::shell::refs::mirror_due(s, self.is_stroking()),
             tools::liquify_hold_at(self, s),
             colorize::next_tick_at(self, s),
+            heal::next_tick_at(self),
             // (it ticks only between strokes)
             mannequin::due(s).filter(|_| !self.is_stroking()),
         ]

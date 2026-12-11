@@ -28,6 +28,7 @@ pub mod fill;
 pub mod filters;
 pub mod gpu_dabs;
 pub mod gradient;
+pub mod inpaint;
 pub mod layers;
 mod lines;
 mod link;

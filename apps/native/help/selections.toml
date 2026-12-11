@@ -691,3 +691,43 @@ keywords = [
   "png",
   "share",
 ]
+
+[[feature]]
+id = "selection.content-aware-fill"
+title = "Content-aware fill"
+area = "selections"
+summary = "Fill the selection from the picture around it, as if what was there had never been."
+where = [
+  "selection:Content-aware fill",
+]
+about = [
+  "Content-aware fill fills everything inside the selection with texture built from the picture around it, in the same way as Spot heal (texture synthesis: every pixel comes from your own picture, nothing is generated). It's for taking something out of the picture: a signature, a sticker on a scanned page, an object in a background.",
+  "It works on the layer you're on and keeps to alpha lock. A big area takes a moment; the note under the project's name says when it's done, and it's one step to undo.",
+]
+how = [
+  "Select what you want gone with the Lasso or Select tool, a little bigger than it.",
+  "Right-click inside the selection and pick Content-aware fill.",
+]
+uses = [
+  "Removing a signature, a watermark or a sticker from a scanned page.",
+  "Clearing an object out of a background so you can paint something else there.",
+]
+notes = [
+  "It does best with plenty of the same texture around the selection. Where the hole swallows most of a small area of one texture, the fill may take the texture around that instead; Patch lets you say where to take from.",
+]
+tips = [
+  "Select a few pixels past the edge of what you're removing.",
+]
+demo = "content-aware-fill"
+practice = "Select an area, right-click inside it and pick Content-aware fill."
+related = [
+  "tool.spot-heal",
+  "tool.patch",
+  "tool.select",
+]
+keywords = [
+  "content aware",
+  "remove object",
+  "inpaint",
+  "fill selection",
+]

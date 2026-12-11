@@ -681,6 +681,7 @@ impl Run {
         s.colour = [0.09, 0.09, 0.1, 1.0];
         let mut e = Engine::new(demo.w, demo.h);
         e.tools.typesetter = Some(crate::shell::engine::tools::text::Typesetter::own_font_only());
+        e.heal_inline = true;
         let mut r = Run {
             id: id.to_string(),
             demo: demo.clone(),

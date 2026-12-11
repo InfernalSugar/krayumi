@@ -471,6 +471,8 @@ pub struct State {
     /// of those, on a shadow (Multiply) layer and on a highlight one (for practice)
     pub shadow_strokes: u32,
     pub light_strokes: u32,
+    /// spot heals, patches and content-aware fills done (for practice)
+    pub heals: [u32; 3],
     /// selections kept with the project (`engine::saved_sel`)
     pub selections: Vec<crate::shell::engine::saved_sel::SavedSel>,
     /// the ease new keys get
@@ -927,6 +929,7 @@ impl State {
             wand_line_picks: 0,
             tone_strokes: 0,
             shadow_strokes: 0,
+            heals: [0; 3],
             light_strokes: 0,
             artboards: Vec::new(),
             paint3d: Default::default(),

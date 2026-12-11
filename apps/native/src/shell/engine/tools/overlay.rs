@@ -684,6 +684,45 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
                 0.0,
             );
         }
+        // Spot heal: what the stroke covers, see-through; Patch: the selection's edge where
+        // it's been dragged to (what will fill it)
+        match &s.tooling.heal_drag {
+            Some(crate::shell::engine::heal::Drag::Spot(pts, size)) => {
+                let line: Vec<(f32, f32)> = pts.iter().map(|p| to((p[0], p[1]))).collect();
+                let wide = (size * v.zoom).max(2.0);
+                let tint = [ACCENT[0], ACCENT[1], ACCENT[2], 0.35];
+                if line.len() == 1 {
+                    // (a dab: a ring as wide as its radius is a disc)
+                    let c = line[0];
+                    let ring: Vec<(f32, f32)> = (0..24)
+                        .map(|i| {
+                            let a = i as f32 / 24.0 * std::f32::consts::TAU;
+                            (c.0 + wide / 4.0 * a.cos(), c.1 + wide / 4.0 * a.sin())
+                        })
+                        .collect();
+                    pen.path(&ring, true, wide / 2.0, tint, false);
+                } else {
+                    pen.path(&line, false, wide, tint, false);
+                }
+            }
+            Some(crate::shell::engine::heal::Drag::Patch(from, now)) => {
+                let (dx, dy) = (now[0] - from[0], now[1] - from[1]);
+                for l in &s.tooling.outline {
+                    let moved: Vec<(f32, f32)> =
+                        l.iter().map(|p| to((p.0 + dx, p.1 + dy))).collect();
+                    pen.path(&moved, true, 1.5, ACCENT, false);
+                }
+                pen.line(
+                    to((from[0], from[1])),
+                    to((now[0], now[1])),
+                    1.5,
+                    ACCENT,
+                    true,
+                    0.0,
+                );
+            }
+            None => {}
+        }
         // Liquify's reach round the pointer
         if s.tool == Tool::Liquify {
             // (dragging: where the drag is; else the pointer)
@@ -906,6 +945,7 @@ fn selection_menu(f: &mut Frame, card: Rect, s: &mut State) {
         load_menu(m, &kept);
         m.separator();
         m.item("Fill selection", "G");
+        m.item(crate::shell::engine::heal::CONTENT_FILL, "");
         m.danger("Clear", "Del");
     });
     if let Some(item) = picked {
@@ -2113,6 +2153,22 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             return;
         }
         f.heading("Clone settings");
+        {
+            use crate::shell::engine::heal;
+            let mut k = tl.clone_mode.min(heal::MODES.len() - 1);
+            if f.tabs("canvas/settings/clone-mode", &heal::MODES, &mut k).changed {
+                tl.clone_mode = k;
+                tl.heal_drag = None;
+            }
+            if k != 0 {
+                f.label(if k == heal::SPOT {
+                    "Brush over a speck or a stray line: it's filled from the texture around it when you let go."
+                } else {
+                    "Select the area to mend (Lasso), then drag it onto a clean area: it takes what's there, blended in."
+                });
+                return;
+            }
+        }
         if f.button(
             "canvas/settings/clone-source",
             "Set source",

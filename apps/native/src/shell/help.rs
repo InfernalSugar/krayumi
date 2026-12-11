@@ -260,6 +260,7 @@ pub const SELECTION_ITEMS: &[&str] = &[
     "Save selection",
     "Quick mask",
     "Fill selection",
+    "Content-aware fill",
     "Forget them all",
 ];
 
