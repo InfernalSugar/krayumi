@@ -3872,3 +3872,117 @@ fn a_figure_guide_takes_its_figure_along() {
     assert!(s2.mannequin.guides.iter().any(|(_, sp)| sp.model == id));
     assert!(s2.paint3d.source.is_none(), "not a model to paint on");
 }
+
+/// A Clip Studio file opens as a new project with its layers, folders and masks, and says
+/// what it left out.
+#[test]
+fn a_clip_studio_file_opens_with_its_layers() {
+    let d = dir("clip");
+    let path = d.join("Comic page.clip");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/export/tests/clip/clip-sample.clip"
+        ),
+        &path,
+    )
+    .unwrap();
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path), "{}", s.project.note);
+    settled(&mut e, &mut s);
+    assert_eq!(s.project.name, "Comic page");
+    assert_eq!((e.painter.width(), e.painter.height()), (928, 647));
+    let names: Vec<String> = e
+        .painter
+        .layers()
+        .iter()
+        .map(|l| l.props.name.clone())
+        .collect();
+    assert!(names.iter().any(|n| n == "Paper"), "{names:?}");
+    assert!(names.iter().any(|n| n == "multiply Copy"));
+    let m = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.props.name == "multiply Copy")
+        .unwrap()
+        .clone();
+    assert_eq!(m.props.blend, brush::Blend::Multiply);
+    assert!(s.project.note.contains("Left out"), "{}", s.project.note);
+    assert!(s.project.unsaved);
+}
+
+/// An Aseprite file opens as a timeline: its layers, each frame held for its time, linked
+/// cels as one drawing, tags as markers, its palette, and pixel-art mode on; each frame
+/// looks as Aseprite draws it.
+#[test]
+fn an_aseprite_file_opens_as_a_timeline() {
+    let fixtures = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/export/tests/aseprite"
+    );
+    let d = dir("aseprite");
+    let path = d.join("Walk.aseprite");
+    std::fs::copy(format!("{fixtures}/layers_and_tags.aseprite"), &path).unwrap();
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path), "{}", s.project.note);
+    settled(&mut e, &mut s);
+    assert_eq!(s.project.name, "Walk");
+    assert_eq!((e.painter.width(), e.painter.height()), (16, 16));
+    let r = krayumi_export::aseprite_read::read_aseprite(&std::fs::read(&path).unwrap()).unwrap();
+    let (fps, holds, _) = aseprite_timing(&r.durations);
+    assert_eq!(s.fps, fps);
+    assert_eq!(s.frames, holds.iter().sum::<u32>());
+    assert_eq!(s.cuts.scenes[0].markers.len(), 3);
+    assert!(s.pixel.on);
+    // each frame as Aseprite pictures it (where its picture is solid; onion skins off)
+    s.onion = false;
+    let mut at = 0;
+    for (k, hold) in holds.iter().enumerate() {
+        assert!(crate::shell::engine::frames::apply(
+            &mut e,
+            &mut s,
+            &crate::state::Action::GoToFrame(at)
+        ));
+        // (drawings decoded ahead arrive over a few ticks)
+        for _ in 0..64 {
+            let _ = crate::shell::engine::frames::picture(&mut e, &s);
+            let Some(t) = crate::shell::engine::frames::next_tick_at(&e, &s) else {
+                break;
+            };
+            std::thread::sleep(Duration::from_millis(1));
+            crate::shell::engine::frames::tick(&mut e, &mut s, t.max(Instant::now()));
+        }
+        let _ = crate::shell::engine::frames::picture(&mut e, &s);
+        let shown = e.painter.rgba().to_vec();
+        let want = r.flattened(k);
+        for (p, q) in shown.as_chunks::<4>().0.iter().zip(want.as_chunks::<4>().0) {
+            if q[3] == 255 {
+                assert!(
+                    p[..3].iter().zip(&q[..3]).all(|(a, b)| a.abs_diff(*b) <= 2),
+                    "frame {k}: {p:?} vs {q:?}"
+                );
+            }
+        }
+        at += hold;
+    }
+    // a palette file's colours come in as palettes
+    let path = d.join("Colours.aseprite");
+    std::fs::copy(format!("{fixtures}/palette.aseprite"), &path).unwrap();
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path), "{}", s.project.note);
+    settled(&mut e, &mut s);
+    let colours: usize = s.palettes.iter().map(|p| p.1.len()).sum();
+    assert!(colours >= 85, "{colours}");
+}
+
+#[test]
+fn aseprite_frame_times_become_holds() {
+    assert_eq!(aseprite_timing(&[100, 100, 200]), (10, vec![1, 1, 2], true));
+    assert_eq!(aseprite_timing(&[83, 83, 166]).0, 12);
+    let (fps, holds, exact) = aseprite_timing(&[100, 150]);
+    assert_eq!((fps, holds), (10, vec![1, 2]));
+    assert!(!exact);
+    // never faster than 60 frames a second
+    assert_eq!(aseprite_timing(&[1, 1]).0, 60);
+}

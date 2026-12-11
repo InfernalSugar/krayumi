@@ -4188,3 +4188,28 @@ frame 16
 wait 42
 wait 300
 end
+
+demo open-aseprite
+say An Aseprite sprite opens as a timeline: each frame a drawing, held for its time
+sprite 1
+wait 150
+sprite 2
+wait 150
+sprite 3
+wait 150
+sprite 4
+wait 300
+say Linked cels stay one drawing; tags become markers, the palette your palettes
+sprite 3
+wait 150
+sprite 2
+wait 150
+sprite 1
+wait 150
+sprite 2
+wait 150
+sprite 3
+wait 150
+sprite 4
+wait 500
+end

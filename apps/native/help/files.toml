@@ -42,13 +42,16 @@ keywords = [
 id = "file.open"
 title = "Open"
 area = "files"
-summary = "Open a Krayumi project, or a Photoshop, Krita or Procreate file with its layers."
+summary = "Open a Krayumi project, or a Photoshop, Krita, Procreate, Clip Studio or Aseprite file with its layers."
 where = [
   "file:Open…",
   "key:open",
 ]
 about = [
-  "Open… reads Krayumi projects (.ppstudio) and other apps' files: Photoshop (.psd), Krita (.kra) and Procreate (.procreate), keeping their layers, blend modes, masks and as much else as Krayumi has an equivalent for. Recent projects are listed under Open and on the start page.",
+  "Open… reads Krayumi projects (.ppstudio) and other apps' files: Photoshop (.psd), Krita (.kra), Procreate (.procreate), Clip Studio Paint (.clip) and Aseprite (.aseprite, .ase), keeping their layers, blend modes, masks and as much else as Krayumi has an equivalent for. Recent projects are listed under Open and on the start page.",
+  "A Clip Studio file comes in with its raster layers, folders, blend modes, opacity, clipping and masks, at its size and resolution. Vector and text layers come in as the pixels Clip Studio drew for them. Correction, gradient and colour-fill layers are settings rather than pixels, so they're left out, and you're told which.",
+  "An Aseprite file comes in as a timeline: every layer and group, every frame as a drawing held for as long as it showed (the shortest frame sets the frame rate), linked cels as one drawing shown again, its tags as markers on the timeline, its palette as palettes, and pixel-art mode on. Indexed and greyscale sprites come in as colour; tilemap layers come in as the pixels their tiles make.",
+  "Anything that didn't come in as it was is said under the project's name once it's open.",
 ]
 how = [
   "Open File › Open…, or press Ctrl+O.",
@@ -56,13 +59,15 @@ how = [
   "Or open File › Open › a recent project.",
 ]
 uses = [
-  "Continuing work started in Photoshop, Krita or Procreate.",
+  "Continuing work started in Photoshop, Krita, Procreate, Clip Studio Paint or Aseprite.",
+  "Bringing a pixel-art animation over from Aseprite with its timing, tags and palette.",
 ]
 notes = [
   "A project holds 32 layers at most; files with more are opened with the first 32, and you're told.",
 ]
 tips = []
 practice = "Open the Open window (Ctrl+O); cancel it if you like."
+demo = "open-aseprite"
 related = [
   "file.save",
   "file.import",
@@ -72,6 +77,11 @@ keywords = [
   "psd",
   "kra",
   "procreate",
+  "clip studio",
+  "clip",
+  "aseprite",
+  "ase",
+  "sprite",
 ]
 
 [[feature]]
