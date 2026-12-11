@@ -80,6 +80,7 @@ pub fn menu_items(s: &State, (si, ci, scene): (usize, usize, bool)) -> Vec<Item>
         item(crate::shell::engine::handoff::OPEN, ""),
         item(crate::shell::engine::paper::OPEN, ""),
         item(crate::shell::engine::fill_check::OPEN, ""),
+        item(crate::shell::engine::pencil_test::OPEN, ""),
         Item::Sep,
         Item::Head("Into the next cut".into()),
     ]);
@@ -127,7 +128,9 @@ pub fn menu_picked(s: &mut State, (si, ci, scene): (usize, usize, bool), picked:
         s.actions.push(Action::Other(picked.into()));
         return;
     }
-    if picked == crate::shell::engine::fill_check::OPEN {
+    if picked == crate::shell::engine::fill_check::OPEN
+        || picked == crate::shell::engine::pencil_test::OPEN
+    {
         // (the cut right-clicked: it's opened first)
         if !scene && (si, ci) != (s.cuts.scene, s.cuts.cut) {
             push(s, ops::GO, "");

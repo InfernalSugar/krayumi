@@ -82,6 +82,7 @@ pub mod panels_ui;
 pub mod paper_ui;
 pub mod path_preview;
 pub mod pdf_ui;
+pub mod pencil_ui;
 pub mod pentest_ui;
 pub mod player_ui;
 pub mod pose_window;
@@ -357,6 +358,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     handoff_ui::build(f, r.canvas, s);
     shots_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
     colour_script_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
+    pencil_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
     timesheet_ui::build(f, r.canvas, s);
     panels_ui::build(f, r.canvas, s);
     scan_ui::build(f, r.canvas, s);
@@ -438,11 +440,12 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
         | "sound-mixer" | "video-ref" | "video-ref-turned" | "clips" | "walk-cycle"
-        | "fill-check" | "colour-script" | "light" | "track-point" | "transitions"
-        | "cut-settings" | "timesheets" | "storyboard" | "batch-export" | "greyscale"
-        | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend"
-        | "parents" | "camera-shake" | "shot-board" | "pose-test" | "fast-playback"
-        | "colour-labels" | "animate-title" | "frame-rate" | "burn-in" | "hand-off" => {
+        | "fill-check" | "colour-script" | "light" | "track-point" | "pencil-test"
+        | "transitions" | "cut-settings" | "timesheets" | "storyboard" | "batch-export"
+        | "greyscale" | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse"
+        | "breakdown" | "bend" | "parents" | "camera-shake" | "shot-board" | "pose-test"
+        | "fast-playback" | "colour-labels" | "animate-title" | "frame-rate" | "burn-in"
+        | "hand-off" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -793,6 +796,29 @@ pub fn screen_state(name: &str) -> Option<State> {
                     quality: 1,
                     ready: 18,
                     total: 24,
+                });
+            }
+        }
+        // the Pencil test window: the sample camera, a drawing shot, the next one under the
+        // onion skin (S23-T22)
+        "pencil-test" => {
+            use crate::shell::engine::{pencil_test, video_ref};
+            s.workspace = crate::state::Workspace::Animate;
+            let pic = |k| video_ref::decode(&pencil_test::sample_shot(k));
+            if let (Some((w, h, now)), Some((lw, lh, last))) = (pic(3), pic(2)) {
+                let last: Vec<u8> = last
+                    .chunks(3)
+                    .flat_map(|p| [p[0], p[1], p[2], 255])
+                    .collect();
+                let live =
+                    pencil_test::live_view((w, h, &now), Some((lw, lh, &last)), pencil_test::ONION);
+                s.pencil = Some(pencil_test::PencilUi {
+                    source: "/dev/video0".into(),
+                    devices: vec!["/dev/video0".into()],
+                    shots: 3,
+                    live: Some((w, h, std::sync::Arc::new(live))),
+                    note: "Shot 3 (frame 5).".into(),
+                    ..Default::default()
                 });
             }
         }

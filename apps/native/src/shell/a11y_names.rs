@@ -241,6 +241,31 @@ const NAMES: &[(&str, Role, &str)] = &[
         Role::Switch,
         "Animated brush loops to the cut's end",
     ),
+    ("pencil/camera/{n}", Role::Button, "Use camera {n}"),
+    (
+        "pencil/connect",
+        Role::Button,
+        "Use the phone's camera at this address",
+    ),
+    (
+        "pencil/live",
+        Role::Image,
+        "The camera's live picture, the last shot faded over it",
+    ),
+    (
+        "pencil/onion",
+        Role::Switch,
+        "Onion skin: the last shot over the live picture",
+    ),
+    (
+        "pencil/clean",
+        Role::Switch,
+        "Clean paper: keep the pencil, drop the paper",
+    ),
+    ("pencil/hold", Role::Button, "On ones or on twos"),
+    ("pencil/capture", Role::Button, "Capture a drawing (Enter)"),
+    ("pencil/play", Role::Button, "Play the pencil test"),
+    ("pencil/close", Role::Button, "Close the pencil test"),
     ("track/pick", Role::Button, "Click the spot to follow"),
     (
         "track/source/video",

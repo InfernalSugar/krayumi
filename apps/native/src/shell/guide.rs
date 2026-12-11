@@ -213,6 +213,7 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("colour-script/", "anim.colour-script"),
         ("light/", "colour.light-shadow"),
         ("track/", "anim.track-point"),
+        ("pencil/", "anim.pencil-test"),
         ("shake/", "anim.camera-shake"),
         ("labels/", "layers.colour-labels"),
         ("title/", "anim.titles"),
