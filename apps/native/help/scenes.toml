@@ -190,9 +190,10 @@ uses = [
   "Putting the animation into Kdenlive with live-action shots.",
 ]
 notes = [
-  "Transitions between cuts aren't in the lists: the cuts are butted end to end, and the editor adds the dissolves.",
+  "Transitions go in the lists too, as the app plays them: centred on the cut. A dissolve is a dissolve everywhere; fades through black or white are dips to colour in the XML (and a named custom transition in OpenTimelineIO); wipes and irises are the XML's edge wipe and round iris. The EDL writes each as a dissolve over the same frames.",
+  "For the transitions to have pictures to blend, each cut's file has handles: its first picture held for the frames before it, its last for the frames after, as the app holds them. The lists start each cut after its handle, so the film's timing is the same.",
+  "Sound clips keep their loudness: their gain, fade in and out and volume keys go into the Final Cut XML as audio level keyframes (and into the OpenTimelineIO clip's notes). The EDL has no levels.",
   "A sound clip's part before its scene starts or after it ends is left out, as the film plays it.",
-  "Clip volumes, fades and volume keys aren't in the lists: they're mixed in the editor.",
   "With PNG sequences, the OpenTimelineIO list is the one to use (it knows image sequences); the others point at each sequence's first picture.",
 ]
 tips = [

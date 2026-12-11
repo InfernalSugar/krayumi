@@ -116,7 +116,7 @@ pub enum Resp {
     Pixels(Pixels, Vec<((i32, i32), Exact)>),
     Groups(Vec<PortGroup>),
     Layers(Vec<PortLayer>),
-    Timeline(Timeline),
+    Timeline(Box<Timeline>),
     Ids(Vec<u32>),
     Doc(u32, u32, u32),
     Sound(Option<(Arc<Vec<u8>>, String)>),
@@ -444,7 +444,7 @@ impl CanvasPort for RemotePort {
     }
     fn timeline(&self) -> Timeline {
         match self.call(Req::Timeline) {
-            Some(Resp::Timeline(t)) => t,
+            Some(Resp::Timeline(t)) => *t,
             _ => Timeline::default(),
         }
     }

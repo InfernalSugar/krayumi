@@ -163,6 +163,9 @@ pub struct ExportUi {
     pub burn: burn::BurnSpec,
     /// a video without its sound (the hand-off to editors, S23-T23: the edit list has it)
     pub no_sound: bool,
+    /// this cut's first and last frames held this many more frames before and after
+    /// (handles for an editor's transitions, as the app holds them in one)
+    pub pad: (u32, u32),
 }
 
 /// `ExportUi::press` for the printer's own profile (after the presses that come with the app).
@@ -330,6 +333,7 @@ impl Default for ExportUi {
             canvas_dpi: 600,
             burn: Default::default(),
             no_sound: false,
+            pad: (0, 0),
         }
     }
 }
@@ -1363,7 +1367,10 @@ pub fn out_frames_of(s: &State, plain: bool) -> Vec<cuts::OutFrame> {
     }
     let (first, last) = range(s, x.loop_only);
     let (si, ci) = (s.cuts.scene, s.cuts.cut);
-    (first..=last)
+    let (head, tail) = x.pad;
+    std::iter::repeat_n(first, head as usize)
+        .chain(first..=last)
+        .chain(std::iter::repeat_n(last, tail as usize))
         .map(|f| cuts::OutFrame::plain((si, ci, f)))
         .collect()
 }

@@ -718,6 +718,74 @@ fn stages_are_shared() {
     );
 }
 
+/// Colour labels (a layer's, their names) and titles go to the others, and a label or title
+/// taken off goes for both (S23-T31, T18). (Groups' labels go by the session's group ids,
+/// with groups made in the studio app: this app doesn't make shared groups.)
+#[test]
+fn colour_labels_and_titles_are_shared() {
+    let _one = one_at_a_time();
+    use crate::shell::engine::labels::PREFIX;
+    let (mut host, mut guest) = host_and_guest();
+    settle(&mut [&mut host, &mut guest], 300);
+    host.s.active_layer = 0;
+    let hid = host.s.sheet.tracks[0].layer;
+    let lid = host.e.together.lid_of(hid).cloned().unwrap();
+    host.s.actions.push(Action::Other(format!("{PREFIX}set 3")));
+    host.s
+        .actions
+        .push(Action::Other(format!("{PREFIX}name 3 Character")));
+    // a title on the same layer
+    let mut t = crate::shell::engine::titles::TitleAnim::new(hid, (1, 1));
+    t.text = "{}".into();
+    host.s.title_anims.push(t);
+    let on_guest = |g: &App| {
+        g.e.together
+            .view
+            .ids
+            .iter()
+            .find(|(l, _)| *l == lid)
+            .map(|(_, id)| *id)
+    };
+    until(
+        &mut [&mut host, &mut guest],
+        20,
+        "the label, its name and the title on the guest",
+        |a| {
+            on_guest(a[1]).is_some_and(|id| {
+                a[1].s.labels.get(&id) == Some(&3)
+                    && a[1].s.title_anims.first().is_some_and(|t| t.layer == id)
+            }) && crate::shell::engine::labels::name(&a[1].s, 3) == "Character"
+        },
+    );
+    // the guest takes the label off: the host has none either
+    let gid = on_guest(&guest).unwrap();
+    guest.s.active_layer = guest
+        .s
+        .sheet
+        .tracks
+        .iter()
+        .position(|t| t.layer == gid)
+        .unwrap();
+    guest
+        .s
+        .actions
+        .push(Action::Other(format!("{PREFIX}set 0")));
+    until(
+        &mut [&mut host, &mut guest],
+        20,
+        "no label on the host",
+        |a| !a[0].s.labels.contains_key(&hid),
+    );
+    // the title taken off by the guest (who may draw on the layer): gone on the host too
+    guest.s.title_anims.clear();
+    until(
+        &mut [&mut host, &mut guest],
+        20,
+        "no title on the host",
+        |a| a[0].s.title_anims.is_empty(),
+    );
+}
+
 /// Notes go both ways: one left here shows there (and someone joining gets them), a reply
 /// there comes back, one deleted goes for both.
 #[test]

@@ -3917,6 +3917,8 @@ fn text_commit(e: &mut Engine, s: &mut State) {
     } else {
         e.painter.text_commit();
         keep_fonts(e);
+        // (its title, if it has one, is laid out again here: S23-T18)
+        e.titles.edited.insert(t.layer);
     }
     super::frames::sync(e, s);
 }

@@ -49,6 +49,8 @@ pub struct Item {
     pub state: ItemState,
     /// a video without the cut's sound (the editor's hand-off lays the sound itself)
     pub silent: bool,
+    /// the cut's first and last frames held longer, before and after (handles)
+    pub pad: (u32, u32),
 }
 
 impl Item {
@@ -60,6 +62,7 @@ impl Item {
             stage: 1,
             state: ItemState::Waiting,
             silent: false,
+            pad: (0, 0),
         }
     }
 
@@ -240,6 +243,7 @@ pub fn export_one(
     s.export.files = export::Files::Usual;
     s.export.fps = s.fps.max(1);
     s.export.no_sound = item.silent;
+    s.export.pad = if item.cut.is_some() { item.pad } else { (0, 0) };
     s.export.status = Status::Idle;
     let out = out.to_path_buf();
     export::start(&mut e, &mut s, out.clone());
