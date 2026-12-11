@@ -526,6 +526,9 @@ fn manifest_texture(id: &str) -> Option<Texture> {
                         .and_then(|v| v.as_str())
                         .and_then(brush::engines::Engine::parse)
                         .map(|e| e.spec()),
+                    live: t.get("live").and_then(|l| {
+                        serde_json::from_value::<krayumi_brush_look::Live>(l.clone()).ok()
+                    }),
                 },
             );
         }

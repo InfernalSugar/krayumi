@@ -88,6 +88,40 @@ pub struct Texture {
     /// another engine paints its strokes (S19-T06): sketch, hatching or deform, as
     /// `brush::engines::Engine::spec` writes it (None: the brush's own dabs)
     pub engine: Option<String>,
+    /// live watercolour (S19-T08): the paint keeps flowing and drying after the stroke
+    /// (its edge and granulation are the wash's)
+    pub live: Option<Live>,
+}
+
+/// Live watercolour's own settings: how readily it flows (0–1) and how long it takes to
+/// dry (seconds).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Live {
+    pub flow: f32,
+    pub seconds: f32,
+}
+
+impl Default for Live {
+    fn default() -> Self {
+        Live {
+            flow: 0.6,
+            seconds: 10.0,
+        }
+    }
+}
+
+impl Live {
+    /// The engine's settings, with the wash's edge and granulation (or the usual ones).
+    pub fn engine(&self, wash: Option<Wash>) -> brush::live::LiveCfg {
+        let d = brush::live::LiveCfg::default();
+        brush::live::LiveCfg {
+            flow: self.flow.clamp(0.0, 1.0),
+            granulation: wash.map_or(d.granulation, |w| w.granulation),
+            edge: wash.map_or(d.edge, |w| w.edge),
+            life: (self.seconds.clamp(1.0, 120.0) * brush::live::STEPS_PER_SECOND as f32) as u32,
+        }
+    }
 }
 
 /// A dual brush's second brush: which, how it combines ("multiply", "subtract" or
@@ -174,6 +208,7 @@ impl Default for Texture {
             grain_motion: GrainMotion::default(),
             dual_brush: None,
             engine: None,
+            live: None,
         }
     }
 }
@@ -202,6 +237,7 @@ impl Texture {
             || self.heading.is_some()
             || self.dual_brush.is_some()
             || self.engine().is_some_and(|e| e.reads_paint())
+            || self.live.is_some()
     }
 
     /// Whether it changes how strokes look at all.
@@ -230,7 +266,8 @@ pub fn style(
     // (another engine, in place of the strands)
     p.set_engine(t.engine());
     // watercolour, stamps, a tip that turns with the pen (the current app's `settleStrokes`)
-    let w = t.wash.unwrap_or(Wash {
+    // (live watercolour does its own settling, as it flows: the wash's settings go to it)
+    let w = t.wash.filter(|_| t.live.is_none()).unwrap_or(Wash {
         edge: 0.0,
         bleed: 0.0,
         granulation: 0.0,

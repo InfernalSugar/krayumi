@@ -1552,6 +1552,13 @@ fn practice_drawing() -> Vec<Step> {
             "3D scene… is in the View menu.",
         ),
         task(
+            "Paint that runs",
+            "Paint a wash with a Keeps flowing brush, tilt the canvas so it runs, then Dry now.",
+            Wait::Did(&["act:Live paint: dry now"]),
+            "brush.live",
+            "Keeps flowing is on the brush creator's Watercolour page; the bar shows while paint is wet.",
+        ),
+        task(
             "Draw over a pose",
             "Open Pose mannequin, pick a pose, drag a joint, Place as guide, then draw a figure over it on a new layer.",
             Wait::Posed,

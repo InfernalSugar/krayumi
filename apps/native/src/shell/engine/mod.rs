@@ -72,6 +72,7 @@ pub mod lines_geom;
 pub mod link;
 pub mod linked;
 pub mod lipsync;
+pub mod live_paint;
 pub mod lottie;
 pub mod mannequin;
 pub mod motion;
@@ -598,6 +599,11 @@ pub struct Engine {
     pub heal_inline: bool,
     /// the 3D scene's meshes read so far (boxed: the engine is moved whole)
     pub scene_meshes: Box<scene3d::Meshes>,
+    /// live watercolour's wet paint, a flowing stroke under way, and washes dried
+    /// (boxed: the engine is moved whole)
+    pub live: Option<Box<live_paint::Session>>,
+    pub live_stroke: Option<Box<live_paint::Pending>>,
+    pub live_dried: u32,
     /// titles that animate: the drawings and keys laid for them (S23-T18)
     pub titles: titles::Titles,
     /// drawing together ([`together`]): nothing runs until Host or Join
@@ -870,6 +876,9 @@ impl Engine {
             clips: clips::ClipCopies::default(),
             fill_check: fill_check::Job::default(),
             scene_meshes: Default::default(),
+            live: None,
+            live_stroke: None,
+            live_dried: 0,
             camera: pencil_test::Camera::default(),
             heal: None,
             heal_inline: false,
@@ -1186,6 +1195,11 @@ impl Engine {
         // Clone's Spot heal and Patch modes: their own strokes and drags
         if heal::takes(s) && !self.is_stroking() {
             heal::pointer(self, s, phase, p);
+            return;
+        }
+        // live watercolour's hair dryer and blot
+        if live_paint::takes(self, s) && !self.is_stroking() {
+            live_paint::pointer(self, s, phase, p);
             return;
         }
         // Clone: Alt+click (or the press after "Set source") sets where it copies from
@@ -1520,6 +1534,8 @@ impl Engine {
             Action::Undo if tools::xf_step(self, s, true) => return true,
             Action::Redo if tools::xf_step(self, s, false) => return true,
             Action::Undo => {
+                // (wet paint: its flow so far is a step of its own, undone first)
+                live_paint::before_undo(self);
                 let done = frames::history::undo(self, s);
                 tools::refresh_selection(self, s);
                 return done;
@@ -1542,6 +1558,7 @@ impl Engine {
                             || fill_check::apply(self, s, n)
                             || heal::apply(self, s, n)
                             || scene3d::apply(self, s, n)
+                            || live_paint::apply(self, s, n)
                             || colour_script::apply(self, s, n)
                             || light::apply(self, s, n)
                             || track::apply(self, s, n)
@@ -1782,6 +1799,7 @@ impl Engine {
             | fill_check::tick(self, s)
             | heal::tick(self, s)
             | scene3d::tick(self, s)
+            | live_paint::tick(self, s)
             | colour_script::tick(self, s)
             | track::tick(self, s)
             | pencil_test::tick(self, s)
@@ -1858,6 +1876,7 @@ impl Engine {
             colorize::next_tick_at(self, s),
             heal::next_tick_at(self),
             scene3d::due(s),
+            live_paint::next_tick_at(self),
             // (it ticks only between strokes)
             mannequin::due(s).filter(|_| !self.is_stroking()),
         ]
@@ -2156,7 +2175,10 @@ impl Engine {
             pts: vec![(x, y, pressure)],
             rest: None,
             tol: 4.0 / s.view.zoom.max(1e-3),
-            on: s.settings.quick_shape && matches!(s.tool, Tool::Brush | Tool::Eraser),
+            // (not for live watercolour: a wet wash doesn't snap to a shape)
+            on: s.settings.quick_shape
+                && matches!(s.tool, Tool::Brush | Tool::Eraser)
+                && live_paint::cfg_of(s).is_none(),
             snapped: false,
             edit: None,
             held: None,
@@ -3035,6 +3057,9 @@ impl Engine {
         tilt: (f32, f32),
         ms: u32,
     ) {
+        // (live watercolour: what's wet dries or its flow is kept; a flowing stroke
+        // remembers the layer as it was)
+        live_paint::stroke_starts(self, s);
         // steady lines: the string's length is set on screen, so it feels the same at any
         // zoom (the current app's)
         let amount = match s.tool {
@@ -3465,6 +3490,8 @@ impl Engine {
         // the timeline's step: that one's the stroke's, not the shape's)
         self.shape_due = reshape;
         self.shape.drawn.clear();
+        // (a flowing stroke's paint becomes wet paint)
+        live_paint::stroke_ended(self);
     }
 
     /// QuickShape after the fact (S18-T08): the active layer's last stroke snapped to the shape

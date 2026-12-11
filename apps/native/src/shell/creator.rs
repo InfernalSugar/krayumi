@@ -932,6 +932,51 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                         c.set_wash(true);
                     }
                 }
+                // live: the paint keeps flowing and drying after the stroke (S19-T08)
+                y += 6.0;
+                let mut live = c.tex.live.is_some();
+                if check(
+                    f,
+                    &mut y,
+                    area,
+                    "creator/live",
+                    "Keeps flowing (live watercolour)",
+                    &mut live,
+                ) {
+                    c.tex.live = live.then(krayumi_brush_look::Live::default);
+                }
+                if let Some(l) = c.tex.live {
+                    let flow = sl(
+                        "live-flow",
+                        "Flow",
+                        "Stays put",
+                        "Runs",
+                        0.0,
+                        1.0,
+                        pct,
+                        "How readily the wet paint spreads, bleeds and runs.",
+                    );
+                    if let Some(v) = slider(f, &mut y, area, &flow, l.flow, true) {
+                        c.tex.live = Some(krayumi_brush_look::Live { flow: v, ..l });
+                    }
+                    let secs = |v: f32| format!("{} s", v.round());
+                    let dry = sl(
+                        "live-dry",
+                        "Drying time",
+                        "Quick",
+                        "Slow",
+                        2.0,
+                        60.0,
+                        secs,
+                        "How long it stays wet. Wet bar › Dry now dries it at once.",
+                    );
+                    if let Some(v) = slider(f, &mut y, area, &dry, l.seconds, true) {
+                        c.tex.live = Some(krayumi_brush_look::Live {
+                            seconds: v.round(),
+                            ..c.tex.live.unwrap_or(l)
+                        });
+                    }
+                }
             }
             Row::Engine => {
                 use brush::engines::{Deform, Engine};

@@ -549,6 +549,8 @@ pub struct State {
     pub shake: Option<crate::shell::engine::shake::ShakeUi>,
     /// the 3D scene of props to draw over, and its window (S19-T07)
     pub scene3d: crate::shell::engine::scene3d::SceneState,
+    /// live watercolour: wet paint, the canvas's tilt, the dryer or blot (S19-T08)
+    pub live: crate::shell::engine::live_paint::LiveUi,
     /// the Shot board window (S23-T20)
     pub shots: crate::shell::engine::shots::ShotsUi,
     /// the Sound mixer card (S23-T16)
@@ -1009,6 +1011,7 @@ impl State {
             pencil_layer: None,
             shake: None,
             scene3d: Default::default(),
+            live: Default::default(),
             shots: Default::default(),
             timesheet: Default::default(),
             scan_lines: None,

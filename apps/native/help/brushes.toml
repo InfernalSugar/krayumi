@@ -414,6 +414,58 @@ keywords = [
 ]
 
 [[feature]]
+id = "brush.live"
+title = "Live watercolour: paint that keeps flowing"
+area = "brushes"
+summary = "With Keeps flowing on, watercolour stays wet after the stroke: it spreads, bleeds, runs downhill when you tilt the canvas, and dries with a darker rim and grainy pigment."
+where = [
+  "window:Brush creator",
+  "panel:Brushes",
+]
+about = [
+  "Turn on Keeps flowing in the brush creator's Watercolour page and the brush's paint goes down wet. After you lift the pen it goes on moving: water runs from where it's deep to where it's shallow, carrying its pigment, and creeps into dry paper in soft blooms. Where the wash meets dry paper the pigment gathers, so it dries with a darker rim; in the paper's hollows it settles speckled (Granulation). Paint laid into wet paint mixes with it.",
+  "While paint is wet, a bar at the top of the canvas tilts the canvas left, up, down or right so the wet paint runs that way, or back to flat. Dry now dries it all at once. Hair dryer turns the pen into a dryer: wherever you drag, the paint stops where it is. Blot lifts wet paint, like a tissue or a dry brush, and a little of what's settled.",
+  "It dries by itself after its Drying time. Its Wet edge and Granulation are the Watercolour page's.",
+  "Undo takes back the flowing since the last stroke first, then the stroke. Drawing together, everyone ends up with the same dried picture.",
+]
+how = [
+  "Open the brush creator on a watercolour brush and go to Watercolour.",
+  "Turn on Keeps flowing; set Flow and Drying time.",
+  "Paint a wash and lift the pen: watch it spread.",
+  "While it's wet, use the bar at the top of the canvas: tilt it to make the paint run, blot or dry parts of it, or Dry now.",
+]
+uses = [
+  "Wet-in-wet skies, backgrounds and blooms.",
+  "Runs and drips, by tilting the canvas.",
+  "Soft lifted highlights, by blotting.",
+]
+notes = [
+  "Live strokes are kept as pixels, not editable line strokes.",
+  "Painting with a brush that doesn't flow, or on another layer, dries the wet paint as it is first.",
+]
+tips = [
+  "Lay a second colour into a wash while it's still wet and let them run together.",
+  "A short drying time and a little flow keeps edges crisp; a long one with lots of flow gives big blooms.",
+]
+demo = "live-paint"
+practice = "Paint a wash with a Keeps flowing brush, tilt the canvas so it runs, then Dry now."
+related = [
+  "brush.wet",
+  "brush.creator",
+]
+keywords = [
+  "watercolour",
+  "watercolor",
+  "live",
+  "wet",
+  "flow",
+  "tilt",
+  "bloom",
+  "granulation",
+  "rebelle",
+]
+
+[[feature]]
 id = "brush.wet"
 title = "Wet mix"
 area = "brushes"
