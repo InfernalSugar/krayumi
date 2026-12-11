@@ -669,7 +669,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 m.panning = Some((p.x, p.y));
             } else {
                 m.drag = Some((near, p.x, p.y));
-                m.held = Some(d.camera);
+                // (a joint pulled holds the camera still; turning round the figure doesn't,
+                // or the turn wouldn't show until the button's up)
+                m.held = near.map(|_| d.camera);
             }
         }
         if let Some(ikd) = m.ik_drag.clone() {

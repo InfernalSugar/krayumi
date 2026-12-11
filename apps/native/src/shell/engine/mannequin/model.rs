@@ -59,24 +59,39 @@ pub struct Texture {
 }
 
 impl Texture {
+    /// Where (u, v), 0–1 (repeating), falls: the four texels round it and how far across.
+    fn texels(&self, u: f32, v: f32) -> ([usize; 4], f32, f32) {
+        let (w, h) = (self.w as f32, self.h as f32);
+        let x = ((u - u.floor()) * w - 0.5).max(0.0);
+        let y = ((v - v.floor()) * h - 0.5).max(0.0);
+        let (x0, y0) = ((x as u32).min(self.w - 1), (y as u32).min(self.h - 1));
+        let (x1, y1) = ((x0 + 1).min(self.w - 1), (y0 + 1).min(self.h - 1));
+        let at = |x: u32, y: u32| ((y * self.w + x) * 4) as usize;
+        (
+            [at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1)],
+            x - x0 as f32,
+            y - y0 as f32,
+        )
+    }
+
+    /// Channel `c`'s value of the four texels, mixed (0–1).
+    fn mix(&self, i: [usize; 4], fx: f32, fy: f32, c: usize) -> f32 {
+        let [a, b, cc, d] = i.map(|i| self.rgba[i + c] as f32);
+        let top = a + (b - a) * fx;
+        let bot = cc + (d - cc) * fx;
+        (top + (bot - top) * fy) / 255.0
+    }
+
     /// The colour at (u, v), 0–1 (repeating), bilinear.
     fn sample(&self, u: f32, v: f32) -> [f32; 4] {
-        let (w, h) = (self.w as f32, self.h as f32);
-        let x = (u.rem_euclid(1.0) * w - 0.5).max(0.0);
-        let y = (v.rem_euclid(1.0) * h - 0.5).max(0.0);
-        let (x0, y0) = (x.floor() as u32, y.floor() as u32);
-        let (x1, y1) = ((x0 + 1).min(self.w - 1), (y0 + 1).min(self.h - 1));
-        let (fx, fy) = (x - x0 as f32, y - y0 as f32);
-        let px = |x: u32, y: u32| {
-            let i = ((y.min(self.h - 1) * self.w + x.min(self.w - 1)) * 4) as usize;
-            [0, 1, 2, 3].map(|c| self.rgba[i + c] as f32 / 255.0)
-        };
-        let (a, b, c, d) = (px(x0, y0), px(x1, y0), px(x0, y1), px(x1, y1));
-        [0, 1, 2, 3].map(|k| {
-            let top = a[k] + (b[k] - a[k]) * fx;
-            let bot = c[k] + (d[k] - c[k]) * fx;
-            top + (bot - top) * fy
-        })
+        let (i, fx, fy) = self.texels(u, v);
+        [0, 1, 2, 3].map(|c| self.mix(i, fx, fy, c))
+    }
+
+    /// [`Texture::sample`]'s alpha alone (a cut-out part's holes are found pixel by pixel).
+    fn alpha(&self, u: f32, v: f32) -> f32 {
+        let (i, fx, fy) = self.texels(u, v);
+        self.mix(i, fx, fy, 3)
     }
 }
 
@@ -1044,28 +1059,28 @@ impl Model {
                         on.get(&(p.mesh, t)).filter(|w| **w > 0.0).map(|w| (d, *w))
                     })
                     .collect();
-                let mut pos = Vec::with_capacity(p.pos.len());
-                let mut nrm = Vec::with_capacity(p.pos.len());
-                for v in 0..p.pos.len() {
-                    let mut x = p.pos[v];
-                    for (d, w) in &shapes {
-                        x = add(x, mul(d[v], *w));
-                    }
-                    let mut o = [0.0; 3];
-                    let mut n = [0.0; 3];
-                    for k in 0..4 {
-                        let w = p.weights[v][k];
-                        if w <= 0.0 {
-                            continue;
+                (0..p.pos.len())
+                    .into_par_iter()
+                    .with_min_len(4096)
+                    .map(|v| {
+                        let mut x = p.pos[v];
+                        for (d, w) in &shapes {
+                            x = add(x, mul(d[v], *w));
                         }
-                        let b = p.bones[v][k] as usize;
-                        o = add(o, mul(moved(b, x), w));
-                        n = add(n, mul(mv(&nodes[b].0, p.nrm[v]), w));
-                    }
-                    pos.push(o);
-                    nrm.push(unit(n));
-                }
-                (pos, nrm)
+                        let mut o = [0.0; 3];
+                        let mut n = [0.0; 3];
+                        for k in 0..4 {
+                            let w = p.weights[v][k];
+                            if w <= 0.0 {
+                                continue;
+                            }
+                            let b = p.bones[v][k] as usize;
+                            o = add(o, mul(moved(b, x), w));
+                            n = add(n, mul(mv(&nodes[b].0, p.nrm[v]), w));
+                        }
+                        (o, unit(n))
+                    })
+                    .unzip()
             })
             .collect()
     }
@@ -1074,6 +1089,38 @@ impl Model {
     /// while `fast`; `held` keeps the camera still during a drag).
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
+        &self,
+        pose: &[V3],
+        faces: &[(String, f32)],
+        eyes: Option<M3>,
+        view: &View,
+        w: u32,
+        h: u32,
+        colours: Colours,
+        close: Close,
+        fast: bool,
+        held: Option<super::render::Camera>,
+    ) -> Drawn {
+        // (a big picture while a drag is under way: drawn smaller and stretched, so it keeps
+        // up with the pointer; sharp again once it's let go)
+        if fast && w * h > FAST_MOST {
+            let k = (FAST_MOST as f32 / (w * h) as f32).sqrt();
+            let (sw, sh) = (
+                ((w as f32 * k).round() as u32).max(1),
+                ((h as f32 * k).round() as u32).max(1),
+            );
+            let held = held
+                .filter(|c| c.size() == (w as f32, h as f32))
+                .map(|c| c.resized(sw, sh));
+            let d = self.draw_at(pose, faces, eyes, view, sw, sh, colours, close, fast, held);
+            return stretched(d, w, h);
+        }
+        self.draw_at(pose, faces, eyes, view, w, h, colours, close, fast, held)
+    }
+
+    /// [`Model::draw`], at the picture's own size.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_at(
         &self,
         pose: &[V3],
         faces: &[(String, f32)],
@@ -1117,9 +1164,14 @@ impl Model {
         // what each pixel shows: its depth (1/z), the part and triangle, where in it
         let mut depth = vec![0f32; n];
         let mut what = vec![(u32::MAX, 0u32, 0f32, 0f32); n];
-        let proj: Vec<Vec<(f32, f32, f32)>> = mesh
-            .par_iter()
-            .map(|(pos, _)| pos.iter().map(|p| big.project(*p)).collect())
+        let proj: Vec<Vec<Px>> = mesh
+            .iter()
+            .map(|(pos, _)| {
+                pos.par_iter()
+                    .with_min_len(4096)
+                    .map(|p| big.project(*p))
+                    .collect()
+            })
             .collect();
         let tex_alpha = |p: &Prim, t: usize, b: (f32, f32, f32)| -> f32 {
             let m = &self.materials[p.material];
@@ -1128,29 +1180,55 @@ impl Model {
                 [0, 1].map(|c| p.uv[i[0]][c] * b.0 + p.uv[i[1]][c] * b.1 + p.uv[i[2]][c] * b.2);
             m.texture
                 .and_then(|t| self.textures.get(t))
-                .map_or(1.0, |tx| tx.sample(uv[0], uv[1])[3])
+                .map_or(1.0, |tx| tx.alpha(uv[0], uv[1]))
                 * m.colour[3]
         };
-        // the solid parts first (and the cut-out ones, their holes left open)
-        for (pi, p) in self.prims.iter().enumerate() {
-            let alpha = self.materials[p.material].alpha;
-            if alpha == Alpha::Blend {
-                continue;
-            }
-            raster(&proj[pi], &p.idx, bw, bh, |t, x, y, b, z| {
-                let i = (y * bw + x) as usize;
-                if z <= depth[i] {
-                    return;
+        // the solid parts first (and the cut-out ones, their holes left open), a band of
+        // rows a thread
+        let parts = |blend: bool| -> Vec<(u32, &[Px], &[u32])> {
+            self.prims
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| (self.materials[p.material].alpha == Alpha::Blend) == blend)
+                .map(|(pi, p)| (pi as u32, &proj[pi][..], &p.idx[..]))
+                .collect()
+        };
+        let rows = (BAND * bw) as usize;
+        let bands = banded(&parts(false), bw, bh);
+        depth
+            .par_chunks_mut(rows)
+            .zip(what.par_chunks_mut(rows))
+            .zip(bands.par_iter())
+            .enumerate()
+            .for_each(|(band, ((depth, what), tris))| {
+                let top = band as u32 * BAND;
+                for &(pi, t) in tris {
+                    let p = &self.prims[pi as usize];
+                    let alpha = self.materials[p.material].alpha;
+                    let t = t as usize;
+                    raster(
+                        &proj[pi as usize],
+                        &p.idx,
+                        t,
+                        bw,
+                        bh,
+                        (top, top + BAND),
+                        |x, y, b, z| {
+                            let i = ((y - top) * bw + x) as usize;
+                            if z <= depth[i] {
+                                return;
+                            }
+                            if let Alpha::Mask(cut) = alpha
+                                && tex_alpha(p, t, b) < cut
+                            {
+                                return;
+                            }
+                            depth[i] = z;
+                            what[i] = (pi, t as u32, b.0, b.1);
+                        },
+                    );
                 }
-                if let Alpha::Mask(cut) = alpha
-                    && tex_alpha(p, t, b) < cut
-                {
-                    return;
-                }
-                depth[i] = z;
-                what[i] = (pi as u32, t as u32, b.0, b.1);
             });
-        }
         // light: from round and above
         let (ly, lu) = (
             view.light.to_radians(),
@@ -1204,33 +1282,50 @@ impl Model {
             })
             .collect();
         // the see-through parts over it, each in turn (eyes' highlights, a fringe's edge)
-        for (pi, p) in self.prims.iter().enumerate() {
-            if self.materials[p.material].alpha != Alpha::Blend {
-                continue;
-            }
-            raster(&proj[pi], &p.idx, bw, bh, |t, x, y, b, z| {
-                let i = (y * bw + x) as usize;
-                if z < depth[i] {
-                    return;
-                }
-                let c = shade_of(pi, t, b.0, b.1);
-                let a = c[3].clamp(0.0, 1.0);
-                if a <= 0.0 {
-                    return;
-                }
-                let o = &mut colour[i];
-                for k in 0..3 {
-                    o[k] = c[k] * a + o[k] * (1.0 - a);
-                }
-                o[3] = a + o[3] * (1.0 - a);
-                if a > 0.5 {
-                    depth[i] = depth[i].max(z);
-                    if what[i].0 == u32::MAX {
-                        what[i] = (pi as u32, t as u32, b.0, b.1);
-                    }
+        let bands = banded(&parts(true), bw, bh);
+        colour
+            .par_chunks_mut(rows)
+            .zip(depth.par_chunks_mut(rows))
+            .zip(what.par_chunks_mut(rows))
+            .zip(bands.par_iter())
+            .enumerate()
+            .for_each(|(band, (((colour, depth), what), tris))| {
+                let top = band as u32 * BAND;
+                for &(pi, t) in tris {
+                    let (pi, t) = (pi as usize, t as usize);
+                    let p = &self.prims[pi];
+                    raster(
+                        &proj[pi],
+                        &p.idx,
+                        t,
+                        bw,
+                        bh,
+                        (top, top + BAND),
+                        |x, y, b, z| {
+                            let i = ((y - top) * bw + x) as usize;
+                            if z < depth[i] {
+                                return;
+                            }
+                            let c = shade_of(pi, t, b.0, b.1);
+                            let a = c[3].clamp(0.0, 1.0);
+                            if a <= 0.0 {
+                                return;
+                            }
+                            let o = &mut colour[i];
+                            for k in 0..3 {
+                                o[k] = c[k] * a + o[k] * (1.0 - a);
+                            }
+                            o[3] = a + o[3] * (1.0 - a);
+                            if a > 0.5 {
+                                depth[i] = depth[i].max(z);
+                                if what[i].0 == u32::MAX {
+                                    what[i] = (pi as u32, t as u32, b.0, b.1);
+                                }
+                            }
+                        },
+                    );
                 }
             });
-        }
         // outlines where the depth breaks (the figure's edge, an arm before the body)
         let line = match colours {
             Colours::Own => [0.16, 0.12, 0.14],
@@ -1359,67 +1454,187 @@ impl Model {
     }
 }
 
-/// Each triangle's pixels: `put(triangle, x, y, (b0, b1, b2), 1/z)`, nearest first not
-/// needed (the caller keeps the depth).
-fn raster(
-    proj: &[(f32, f32, f32)],
-    idx: &[u32],
-    bw: u32,
-    bh: u32,
-    mut put: impl FnMut(usize, u32, u32, (f32, f32, f32), f32),
-) {
-    for t in 0..idx.len() / 3 {
-        let s = [idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]].map(|i| proj[i as usize]);
-        if s.iter().any(|v| v.2 <= 0.02) {
-            continue;
-        }
-        let area = (s[1].0 - s[0].0) * (s[2].1 - s[0].1) - (s[2].0 - s[0].0) * (s[1].1 - s[0].1);
-        if area.abs() < 1e-8 {
-            continue;
-        }
-        let x0 = s
-            .iter()
-            .map(|v| v.0)
-            .fold(f32::MAX, f32::min)
-            .floor()
-            .max(0.0) as i64;
-        let x1 = s
-            .iter()
-            .map(|v| v.0)
-            .fold(f32::MIN, f32::max)
-            .ceil()
-            .min(bw as f32 - 1.0) as i64;
-        let y0 = s
-            .iter()
-            .map(|v| v.1)
-            .fold(f32::MAX, f32::min)
-            .floor()
-            .max(0.0) as i64;
-        let y1 = s
-            .iter()
-            .map(|v| v.1)
-            .fold(f32::MIN, f32::max)
-            .ceil()
-            .min(bh as f32 - 1.0) as i64;
-        if x1 < x0 || y1 < y0 {
-            continue;
-        }
-        let iz = s.map(|v| 1.0 / v.2);
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-                let e = |a: usize, b: usize| {
-                    (s[b].0 - s[a].0) * (py - s[a].1) - (s[b].1 - s[a].1) * (px - s[a].0)
-                };
-                let (w0, w1, w2) = (e(1, 2) / area, e(2, 0) / area, e(0, 1) / area);
-                if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+/// The most pixels a picture is drawn with while a drag is under way.
+const FAST_MOST: u32 = 600_000;
+
+/// `d` stretched to `w`×`h` (bilinear), its joints and camera with it.
+fn stretched(d: Drawn, w: u32, h: u32) -> Drawn {
+    let (kx, ky) = (d.w as f32 / w as f32, d.h as f32 / h as f32);
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    rgba.par_chunks_mut((w * 4) as usize)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let sy = ((y as f32 + 0.5) * ky - 0.5).clamp(0.0, (d.h - 1) as f32);
+            let (y0, fy) = (sy as u32, sy.fract());
+            let y1 = (y0 + 1).min(d.h - 1);
+            for (x, o) in row.chunks_mut(4).enumerate() {
+                let sx = ((x as f32 + 0.5) * kx - 0.5).clamp(0.0, (d.w - 1) as f32);
+                let (x0, fx) = (sx as u32, sx.fract());
+                let x1 = (x0 + 1).min(d.w - 1);
+                let px = |x: u32, y: u32| &d.rgba[((y * d.w + x) * 4) as usize..][..4];
+                let (a, b, c, e) = (px(x0, y0), px(x1, y0), px(x0, y1), px(x1, y1));
+                // (mixed by how much shows: no dark fringe where the figure ends)
+                let wt = [
+                    (1.0 - fx) * (1.0 - fy) * a[3] as f32,
+                    fx * (1.0 - fy) * b[3] as f32,
+                    (1.0 - fx) * fy * c[3] as f32,
+                    fx * fy * e[3] as f32,
+                ];
+                let total: f32 = wt.iter().sum();
+                if total <= 0.0 {
                     continue;
                 }
-                let z = w0 * iz[0] + w1 * iz[1] + w2 * iz[2];
-                // (perspective-right places inside the triangle)
-                let (a, b, c) = (w0 * iz[0] / z, w1 * iz[1] / z, w2 * iz[2] / z);
-                put(t, x as u32, y as u32, (a, b, c), z);
+                for k in 0..3 {
+                    let v = a[k] as f32 * wt[0]
+                        + b[k] as f32 * wt[1]
+                        + c[k] as f32 * wt[2]
+                        + e[k] as f32 * wt[3];
+                    o[k] = (v / total).round().clamp(0.0, 255.0) as u8;
+                }
+                o[3] = total.round().clamp(0.0, 255.0) as u8;
             }
+        });
+    Drawn {
+        w,
+        h,
+        rgba,
+        // (where the camera, made bigger, puts them)
+        joints: d
+            .joints
+            .into_iter()
+            .map(|(j, x, y)| {
+                let k = w as f32 / d.w as f32;
+                (
+                    j,
+                    w as f32 / 2.0 + (x - d.w as f32 / 2.0) * k,
+                    h as f32 / 2.0 + (y - d.h as f32 / 2.0) * k,
+                )
+            })
+            .collect(),
+        camera: d.camera.resized(w, h),
+    }
+}
+
+/// Rows of the picture one thread draws at a time.
+const BAND: u32 = 16;
+/// Triangles a thread sorts into bands at a time.
+const PIECE: usize = 8192;
+
+/// A projected corner: (x, y, depth).
+type Px = (f32, f32, f32);
+
+/// Triangle `t`'s corners on the picture and the pixels it may cover (x0, x1, y0, y1), or
+/// nothing when it isn't drawn (behind the camera, edge-on, off the picture).
+fn bounds(proj: &[Px], idx: &[u32], t: usize, bw: u32, bh: u32) -> Option<([Px; 3], [i64; 4])> {
+    let s = [idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]].map(|i| proj[i as usize]);
+    if s.iter().any(|v| v.2 <= 0.02) {
+        return None;
+    }
+    let area = (s[1].0 - s[0].0) * (s[2].1 - s[0].1) - (s[2].0 - s[0].0) * (s[1].1 - s[0].1);
+    if area.abs() < 1e-8 {
+        return None;
+    }
+    let x0 = s
+        .iter()
+        .map(|v| v.0)
+        .fold(f32::MAX, f32::min)
+        .floor()
+        .max(0.0) as i64;
+    let x1 = s
+        .iter()
+        .map(|v| v.0)
+        .fold(f32::MIN, f32::max)
+        .ceil()
+        .min(bw as f32 - 1.0) as i64;
+    let y0 = s
+        .iter()
+        .map(|v| v.1)
+        .fold(f32::MAX, f32::min)
+        .floor()
+        .max(0.0) as i64;
+    let y1 = s
+        .iter()
+        .map(|v| v.1)
+        .fold(f32::MIN, f32::max)
+        .ceil()
+        .min(bh as f32 - 1.0) as i64;
+    (x1 >= x0 && y1 >= y0).then_some((s, [x0, x1, y0, y1]))
+}
+
+/// Which triangles (part, triangle) of `parts` (each a part's number, its projected corners
+/// and its triangles) each band of rows of a `bw`×`bh` picture may show, in the parts' and
+/// triangles' order (so a pixel sees them in the same order as one by one).
+fn banded(parts: &[(u32, &[Px], &[u32])], bw: u32, bh: u32) -> Vec<Vec<(u32, u32)>> {
+    let nb = bh.div_ceil(BAND) as usize;
+    // (sorted a piece at a time side by side, the pieces' bands joined in order after)
+    let pieces: Vec<(usize, usize, usize)> = parts
+        .iter()
+        .enumerate()
+        .flat_map(|(k, (_, _, idx))| {
+            let n = idx.len() / 3;
+            (0..n)
+                .step_by(PIECE)
+                .map(move |a| (k, a, (a + PIECE).min(n)))
+        })
+        .collect();
+    let sorted: Vec<Vec<Vec<(u32, u32)>>> = pieces
+        .par_iter()
+        .map(|&(k, a, b)| {
+            let (pi, proj, idx) = parts[k];
+            let mut bands = vec![Vec::new(); nb];
+            for t in a..b {
+                if let Some((_, [_, _, y0, y1])) = bounds(proj, idx, t, bw, bh) {
+                    for band in
+                        &mut bands[(y0 as u32 / BAND) as usize..=(y1 as u32 / BAND) as usize]
+                    {
+                        band.push((pi, t as u32));
+                    }
+                }
+            }
+            bands
+        })
+        .collect();
+    (0..nb)
+        .into_par_iter()
+        .map(|band| {
+            sorted
+                .iter()
+                .flat_map(|s| s[band].iter().copied())
+                .collect()
+        })
+        .collect()
+}
+
+/// Triangle `t`'s pixels in rows `rows` (from, to): `put(x, y, (b0, b1, b2), 1/z)`, nearest
+/// first not needed (the caller keeps the depth).
+fn raster(
+    proj: &[Px],
+    idx: &[u32],
+    t: usize,
+    bw: u32,
+    bh: u32,
+    rows: (u32, u32),
+    mut put: impl FnMut(u32, u32, (f32, f32, f32), f32),
+) {
+    let Some((s, [x0, x1, y0, y1])) = bounds(proj, idx, t, bw, bh) else {
+        return;
+    };
+    let area = (s[1].0 - s[0].0) * (s[2].1 - s[0].1) - (s[2].0 - s[0].0) * (s[1].1 - s[0].1);
+    let iz = s.map(|v| 1.0 / v.2);
+    for y in y0.max(rows.0 as i64)..=y1.min(rows.1 as i64 - 1) {
+        for x in x0..=x1 {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let e = |a: usize, b: usize| {
+                (s[b].0 - s[a].0) * (py - s[a].1) - (s[b].1 - s[a].1) * (px - s[a].0)
+            };
+            let (w0, w1, w2) = (e(1, 2) / area, e(2, 0) / area, e(0, 1) / area);
+            if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+                continue;
+            }
+            let z = w0 * iz[0] + w1 * iz[1] + w2 * iz[2];
+            // (perspective-right places inside the triangle)
+            let (a, b, c) = (w0 * iz[0] / z, w1 * iz[1] / z, w2 * iz[2] / z);
+            put(x as u32, y as u32, (a, b, c), z);
         }
     }
 }
@@ -1809,6 +2024,85 @@ pub(crate) mod tests {
             }
         }
         assert!(is_builtin("b0000005") && !is_builtin("0123456789abcdef"));
+    }
+
+    #[test]
+    fn drawn_in_bands_the_picture_is_the_same_as_one_triangle_at_a_time() {
+        // overlapping triangles of two parts, some across many bands, some off the picture
+        let (bw, bh) = (97u32, 83u32);
+        let mut seed = 7u64;
+        let mut rnd = || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as f32 / (1u64 << 31) as f32
+        };
+        let parts: Vec<(Vec<Px>, Vec<u32>)> = (0..2)
+            .map(|_| {
+                let proj: Vec<Px> = (0..90)
+                    .map(|_| {
+                        (
+                            rnd() * 140.0 - 20.0,
+                            rnd() * 120.0 - 20.0,
+                            0.5 + rnd() * 3.0,
+                        )
+                    })
+                    .collect();
+                let idx = (0..90).map(|i| i as u32).collect();
+                (proj, idx)
+            })
+            .collect();
+        // one at a time
+        let n = (bw * bh) as usize;
+        let (mut d1, mut w1) = (vec![0f32; n], vec![(u32::MAX, 0u32); n]);
+        for (pi, (proj, idx)) in parts.iter().enumerate() {
+            for t in 0..idx.len() / 3 {
+                raster(proj, idx, t, bw, bh, (0, bh), |x, y, _, z| {
+                    let i = (y * bw + x) as usize;
+                    if z > d1[i] {
+                        d1[i] = z;
+                        w1[i] = (pi as u32, t as u32);
+                    }
+                });
+            }
+        }
+        // in bands
+        let list: Vec<(u32, &[Px], &[u32])> = parts
+            .iter()
+            .enumerate()
+            .map(|(pi, (p, i))| (pi as u32, &p[..], &i[..]))
+            .collect();
+        let (mut d2, mut w2) = (vec![0f32; n], vec![(u32::MAX, 0u32); n]);
+        let rows = (BAND * bw) as usize;
+        for (band, ((depth, what), tris)) in d2
+            .chunks_mut(rows)
+            .zip(w2.chunks_mut(rows))
+            .zip(banded(&list, bw, bh))
+            .enumerate()
+        {
+            let top = band as u32 * BAND;
+            for (pi, t) in tris {
+                let (proj, idx) = &parts[pi as usize];
+                raster(
+                    proj,
+                    idx,
+                    t as usize,
+                    bw,
+                    bh,
+                    (top, top + BAND),
+                    |x, y, _, z| {
+                        let i = ((y - top) * bw + x) as usize;
+                        if z > depth[i] {
+                            depth[i] = z;
+                            what[i] = (pi, t);
+                        }
+                    },
+                );
+            }
+        }
+        assert!(w1.iter().filter(|w| w.0 != u32::MAX).count() > n / 2);
+        assert_eq!(d1, d2);
+        assert_eq!(w1, w2);
     }
 
     #[test]

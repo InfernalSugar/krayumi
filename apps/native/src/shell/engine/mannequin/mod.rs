@@ -1314,6 +1314,51 @@ pub const LAYER_ITEM: &str = "Pose the mannequin…";
 mod tests {
     use super::*;
 
+    /// How long posing and turning round a 3D figure take, a picture at a time (run by
+    /// hand, in release: `cargo test --release -p krayumi-native --lib -- --ignored
+    /// posing_a_figure_is_quick --nocapture`).
+    #[test]
+    #[ignore]
+    fn posing_a_figure_is_quick() {
+        use std::time::Instant;
+        for (id, _, name) in model::BUILTIN {
+            let mut spec = Spec::of(Figure::Woman);
+            spec.model = id.to_string();
+            let m = spec.figure_model().unwrap();
+            let _ = spec.draw_close(64, 64, Close::default(), false, None);
+            for (w, h) in [(800u32, 520u32), (1600, 1000)] {
+                let rest = spec.draw_close(w, h, Close::default(), false, None);
+                let cam = rest.camera;
+                let time = |f: &mut dyn FnMut(usize)| {
+                    let t = Instant::now();
+                    for i in 0..10 {
+                        f(i);
+                    }
+                    t.elapsed().as_secs_f64() * 100.0
+                };
+                let mut sp = spec.clone();
+                let drag = time(&mut |i| {
+                    sp.pose[rig::body::L_ELBOW][0] = 10.0 + i as f32 * 3.0;
+                    let _ = sp.draw_close(w, h, Close::default(), true, Some(cam));
+                });
+                let mut sp = spec.clone();
+                let orbit = time(&mut |i| {
+                    sp.view.yaw = 5.0 + i as f32 * 3.0;
+                    let _ = sp.draw_close(w, h, Close::default(), true, None);
+                });
+                let mut sp = spec.clone();
+                let sharp = time(&mut |i| {
+                    sp.view.yaw = 5.0 + i as f32 * 3.0;
+                    let _ = sp.draw_close(w, h, Close::default(), false, None);
+                });
+                eprintln!(
+                    "{name:12} {:>7} tris {w}x{h}: drag {drag:6.1} ms, orbit {orbit:6.1} ms, at rest {sharp:6.1} ms",
+                    m.triangles()
+                );
+            }
+        }
+    }
+
     #[test]
     fn specs_go_through_json_and_odd_ones_are_mended() {
         let mut s = Spec::of(Figure::Woman);
@@ -1450,6 +1495,43 @@ mod tests {
         // fast is rougher, the same size
         let fast = spec.draw_close(w, h, c, true, None);
         assert_eq!(fast.rgba.len(), (w * h * 4) as usize);
+    }
+
+    #[test]
+    fn a_big_figure_drawn_smaller_during_a_drag_keeps_its_handles_in_place() {
+        let mut spec = Spec::of(Figure::Woman);
+        spec.model = model::BUILTIN[4].0.to_string();
+        let (w, h) = (1500u32, 900u32);
+        let rest = spec.draw_close(w, h, Close::default(), false, None);
+        // the camera held as the drag began: the same picture's size, the handles where
+        // they were
+        let fast = spec.draw_close(w, h, Close::default(), true, Some(rest.camera));
+        assert_eq!((fast.w, fast.h), (w, h));
+        assert_eq!(fast.rgba.len(), (w * h * 4) as usize);
+        assert_eq!(fast.camera.size(), (w as f32, h as f32));
+        assert_eq!(fast.joints.len(), rest.joints.len());
+        for (a, b) in rest.joints.iter().zip(&fast.joints) {
+            assert_eq!(a.0, b.0);
+            assert!(
+                (a.1 - b.1).abs() < 1.5 && (a.2 - b.2).abs() < 1.5,
+                "{a:?} {b:?}"
+            );
+        }
+        // and the figure covers about the same pixels
+        let covered = |d: &render::Drawn| d.rgba.chunks(4).filter(|p| p[3] > 128).count() as f32;
+        let (r, f) = (covered(&rest), covered(&fast));
+        assert!((r - f).abs() / r < 0.05, "{r} {f}");
+    }
+
+    #[test]
+    fn turning_round_the_figure_shows_while_the_drag_is_under_way() {
+        // (no camera held: each picture is seen from where the view is now)
+        let mut spec = Spec::of(Figure::Woman);
+        spec.model = model::BUILTIN[4].0.to_string();
+        let a = spec.draw_close(300, 300, Close::default(), true, None);
+        spec.view.yaw += 60.0;
+        let b = spec.draw_close(300, 300, Close::default(), true, None);
+        assert_ne!(a.rgba, b.rgba);
     }
 
     #[test]
