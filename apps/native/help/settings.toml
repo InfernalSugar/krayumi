@@ -516,3 +516,49 @@ keywords = [
   "vector",
   "vectorize",
 ]
+
+[[feature]]
+id = "settings.simple-mode"
+title = "Simple and Studio modes"
+area = "settings"
+summary = "Simple mode shows only the core tools and one panel, for learning without the clutter. Studio mode shows everything. Switch any time with Simple | Studio in the header."
+where = [
+  "settings:Features",
+]
+show = "header/mode/simple"
+about = [
+  "Simple mode keeps seven tools on the rail: Brush, Eraser, Smudge, Fill, Select, Transform and Eyedropper. The panel has two tabs: Brushes, and Layer, which shows the colour above your layers.",
+  "Studio mode is the whole app: every tool, the Colour, Sheet and History tabs, and every panel.",
+  "Simple mode only hides things. Every shortcut still works, your workspaces and settings stay as they are, and your projects open the same in either mode.",
+  "Help and the tours follow the mode: in Simple mode they leave out the tools you can't see.",
+  "The first time Krayumi opens, the setup asks which mode to start in.",
+]
+how = [
+  "Press Simple or Studio in the header, left of Undo.",
+  "Or open File › Settings… › Features and pick Start in: Simple or Studio.",
+]
+uses = [
+  "Learning to draw without dozens of tools in the way.",
+  "Handing the app to a child or a beginner.",
+  "Going back to Studio when you need the timeline sheet, history or a special tool.",
+]
+notes = [
+  "On a narrow window the header has no room for the switch: use Settings › Features.",
+]
+tips = [
+  "A tool's key still picks it in Simple mode, even when its button is hidden.",
+]
+practice = "Switch to Simple mode with the header's switch, then back to Studio."
+related = [
+  "settings.features",
+  "tool.brush",
+]
+keywords = [
+  "simple",
+  "studio",
+  "beginner",
+  "easy mode",
+  "less tools",
+  "clutter",
+  "mode",
+]

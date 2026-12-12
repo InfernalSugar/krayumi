@@ -257,6 +257,9 @@ pub struct Settings {
     /// is still to show (a fresh install, or Settings › Features › Run setup again)
     pub features_off: Vec<String>,
     pub setup_pending: bool,
+    /// Simple mode (`shell::mode`): the core tools and one panel; off (Studio) unless
+    /// chosen in the first-run setup, the header or Settings › Features
+    pub simple_mode: bool,
     /// the practice tasks done (`set/task`)
     pub practice_done: Vec<String>,
     /// the warm-up (Help › Drills and lessons…): offered when the app opens (off unless
@@ -531,6 +534,7 @@ impl Default for Settings {
             tour_offered: false,
             features_off: Vec::new(),
             setup_pending: false,
+            simple_mode: false,
             practice_done: Vec::new(),
             warmup_offer: false,
             drawing_time: true,

@@ -71,6 +71,7 @@ pub mod lipsync_ui;
 pub mod live_ui;
 pub mod mannequin_ui;
 pub mod mixer_ui;
+pub mod mode;
 pub mod moodboard_ui;
 pub mod motion_ui;
 pub mod navigator_ui;

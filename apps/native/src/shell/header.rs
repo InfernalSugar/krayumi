@@ -192,6 +192,9 @@ pub const TOOLS_SHOWN: &str = "Tools";
 /// View › Full screen (and F11): the window goes full screen, or back.
 pub const FULL_SCREEN: &str = "Full screen";
 
+/// The narrowest header with room for the Simple | Studio switch.
+const MODE_MIN_W: f32 = 1240.0;
+
 // the design's colours that the theme doesn't name
 
 /// Where the header's parts were drawn in the last pass.
@@ -204,6 +207,8 @@ pub struct HeaderLayout {
     pub tablist: Rect,
     /// in Settings' order (the four the app comes with first, in [`Workspace::ALL`] order)
     pub tabs: [Rect; crate::settings::MAX_WORKSPACES],
+    /// the Simple | Studio switch, left of Undo
+    pub mode: Rect,
     pub undo: Rect,
     pub redo: Rect,
     pub together: Rect,
@@ -322,7 +327,17 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             Some(i) => format!("Together · {}", i.members.len()),
             None => "Draw together".to_string(),
         };
-        let right = 2.0 * (44.0 + 8.0) + w(f, &together) + 32.0 + 8.0 + w(f, "Export") + 36.0;
+        let right = 2.0 * (44.0 + 8.0)
+            + w(f, &together)
+            + 32.0
+            + 8.0
+            + w(f, "Export")
+            + 36.0
+            + if r.w >= MODE_MIN_W {
+                crate::shell::mode::switch_width(f) + 12.0
+            } else {
+                0.0
+            };
         let file_view = w(f, "File") + w(f, "View") + w(f, "Help") + 3.0 * 28.0 + 8.0 + 24.0;
         56.0 + file_view + tabs + right + 2.0 * 24.0
     };
@@ -415,6 +430,21 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     };
     l.redo = Rect::new(l.together.x - 8.0 - 44.0, cy - 22.0, 44.0, 44.0);
     l.undo = Rect::new(l.redo.x - 8.0 - 44.0, cy - 22.0, 44.0, 44.0);
+    // (a narrow window: no room for it; Settings › Features has the same switch)
+    let mw = if r.w >= MODE_MIN_W {
+        crate::shell::mode::switch_width(f)
+    } else {
+        0.0
+    };
+    l.mode = Rect::new(
+        l.undo.x - if mw > 0.0 { 12.0 } else { 0.0 } - mw,
+        cy - 22.0,
+        mw,
+        44.0,
+    );
+    if mw > 0.0 {
+        crate::shell::mode::switch(f, l.mode, s);
+    }
     if icon_button(f, "header/undo", l.undo, UNDO, "Undo (Ctrl+Z)", s.can_undo) {
         s.actions.push(Action::Undo);
     }
@@ -440,7 +470,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         .map(|w| (w.id.clone(), w.name.clone()))
         .collect();
     // (between Help, the last menu, and Undo)
-    let room = (l.undo.x - l.help.right() - 24.0).max(120.0);
+    let room = (l.mode.x - l.help.right() - 24.0).max(120.0);
     let natural: Vec<f32> = defs
         .iter()
         .map(|(_, n)| f.lay_out(n, &label(t.ink), None).width + 32.0)
@@ -448,7 +478,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     let gaps = (defs.len().saturating_sub(1)) as f32 * 4.0 + 8.0;
     let widths = fit_widths(&natural, room - gaps);
     let total = widths.iter().sum::<f32>() + gaps;
-    let free = (l.undo.x - l.help.right() - total).max(0.0);
+    let free = (l.mode.x - l.help.right() - total).max(0.0);
     l.tablist = Rect::new(l.help.right() + free / 2.0, cy - 24.0, total, 48.0);
     let tl = l.tablist;
     f.put(Quad::rect(tl.x, tl.y, tl.w, tl.h, tablist()).radius(16.0));
@@ -901,6 +931,7 @@ mod tests {
         assert!(l.tabs.iter().take(4).all(|t| t.h == 40.0));
         assert!(l.file.right() < l.view.x && l.view.right() < l.tablist.x);
         assert!(l.tablist.right() < l.undo.x && l.undo.right() < l.redo.x);
+        assert!(l.tablist.right() <= l.mode.x && l.mode.right() < l.undo.x);
         assert!(l.redo.right() < l.together.x && l.together.right() < l.export.x);
         assert!(l.export.right() < l.bug.x && (l.bug.w, l.bug.h) == (44.0, 44.0));
         assert!(
