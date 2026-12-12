@@ -620,7 +620,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 TOOLS_CARD_W,
                 0.0,
             );
-            tools_card(f, at, tr, s);
+            tools_card(f, at, s);
         }
 
         // ---- left edge: size, eyedropper, opacity, undo, redo ----
@@ -775,7 +775,7 @@ fn tools_shown(s: &State) -> Vec<Tool> {
 
 /// The Tools card under the top right corner: every tool, its name and key, four a row. A
 /// tap picks one and puts the card away; so does a tap anywhere else, or Escape.
-fn tools_card(f: &mut Frame, at: Rect, button: Rect, s: &mut State) {
+fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
     let t = f.theme();
     let shown = tools_shown(s);
     let rows = shown.len().div_ceil(4) as f32;
@@ -834,7 +834,7 @@ fn tools_card(f: &mut Frame, at: Rect, button: Rect, s: &mut State) {
                 close = true;
             }
         }
-        // (a tap outside it, but not on its button: put away)
+        // (a tap outside it, its button too: put away)
         let p = f.pointer();
         if p.pressed && !r.contains(p.x, p.y) {
             close = true;
