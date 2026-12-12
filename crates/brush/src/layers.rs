@@ -551,6 +551,19 @@ pub fn composite_pixel_f(
     col: usize,
     paper: [f32; 3],
 ) -> [f32; 3] {
+    composite_pixel_raw(sources, row, col, paper).map(|v| v.clamp(0.0, 1.0))
+}
+
+/// [`composite_pixel_f`] before it's clamped: what the next layers go on from (a backdrop
+/// of bottom layers kept between frames, [`crate::FrameKeep`], continues exactly as if
+/// those layers were composited again).
+#[inline]
+pub fn composite_pixel_raw(
+    sources: &[TileSource<'_>],
+    row: usize,
+    col: usize,
+    paper: [f32; 3],
+) -> [f32; 3] {
     let mut dst = paper;
     // alpha of the nearest unclipped layer: what clipped layers above it show through
     let mut base = 0.0f32;
@@ -590,7 +603,7 @@ pub fn composite_pixel_f(
             dst[i] += (b[i] - dst[i]) * a;
         }
     }
-    dst.map(|v| v.clamp(0.0, 1.0))
+    dst
 }
 
 /// The sources for one pixel put together onto transparency (premultiplied fix15): a
