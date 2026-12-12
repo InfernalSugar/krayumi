@@ -682,6 +682,8 @@ pub struct Engine {
     keep: Keep,
     /// steady lines: the brush's tip on its string behind the pen
     stab: brushes::stabilizer::Stabilizer,
+    /// this stroke shows where its steadied line is heading (S19-T18)
+    stab_preview: bool,
     /// the input's time of the last point painted (ms)
     painted_ms: Option<u32>,
     /// the pictures (tips, grains) the painter has, by their ids
@@ -886,6 +888,7 @@ impl Engine {
             together: together::Together::default(),
             links: Default::default(),
             stab: Default::default(),
+            stab_preview: false,
             painted_ms: None,
             tex_ids: Default::default(),
             painted: Vec::new(),
@@ -3070,6 +3073,12 @@ impl Engine {
         };
         self.stab.length = brushes::stabilizer::string_length(amount) / s.view.zoom.max(0.01);
         self.stab.reset(None);
+        let sm = &s.settings.smoothing;
+        self.stab_preview = match s.tool {
+            Tool::Eraser => sm.eraser_preview,
+            Tool::Smudge => sm.smudge_preview,
+            _ => sm.brush_preview,
+        };
         self.painted_ms = Some(ms);
         // the tapers: the brush's (a mouse's when it has none), on screen, for the Brush and
         // the Eraser (none for a straight line the pen didn't draw)
@@ -3122,6 +3131,17 @@ impl Engine {
             size: s.brush_px(),
             moved: false,
         });
+    }
+
+    /// Stroke preview (S19-T18): while a steadied stroke trails the pen, where its line is
+    /// (document pixels) and where it's heading (the pen); none when Settings turned it off
+    /// for the tool, the stroke isn't steadied, or a shape holds it.
+    pub fn steady_trail(&self) -> Option<((f32, f32), (f32, f32))> {
+        if self.stroking.is_none() || !self.stab_preview || self.shape.snapped {
+            return None;
+        }
+        let (tip, pen) = self.stab.trail()?;
+        Some(((tip.x, tip.y), (pen.x, pen.y)))
     }
 
     pub fn moved(&mut self, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) {

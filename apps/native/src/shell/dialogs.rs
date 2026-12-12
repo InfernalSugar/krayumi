@@ -1007,6 +1007,19 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
         (0.0, 1.0),
         |v| format!("{}%", (v * 100.0).round()),
     );
+    kit::setting(
+        f,
+        "Stroke preview: brush",
+        "While steady lines trail the pen, a thin line shows where the stroke is heading",
+        ROW,
+        |f, r| {
+            let sm = &mut st.smoothing;
+            if kit::switch(f, "settings/stroke-preview-brush", r, &mut sm.brush_preview) {
+                // (Smudge goes with the brush)
+                sm.smudge_preview = sm.brush_preview;
+            }
+        },
+    );
     slider_row(
         f,
         "Steady lines: eraser",
@@ -1015,6 +1028,20 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
         &mut st.smoothing.eraser,
         (0.0, 1.0),
         |v| format!("{}%", (v * 100.0).round()),
+    );
+    kit::setting(
+        f,
+        "Stroke preview: eraser",
+        "The eraser's own",
+        ROW,
+        |f, r| {
+            kit::switch(
+                f,
+                "settings/stroke-preview-eraser",
+                r,
+                &mut st.smoothing.eraser_preview,
+            );
+        },
     );
     slider_row(
         f,

@@ -25,6 +25,8 @@
 //! saturation|brightness|contrast|blur <n>`, `adjust filter <id>`, `adjust a <n>` (the Adjust
 //! panel open: `act Adjust the layer`, then `act Adjust: apply`);
 //! `look grey|colour|<vision id>` (how the picture shows, as the canvas menu's views);
+//! `steady <percent>` (the tool's Steady lines); `preview on|off` (its stroke preview: a
+//! thin line from the steadied stroke to the pen, drawn while it trails);
 //! `still` (the demo changes no pixels: Hand, Measure).
 
 use std::collections::BTreeMap;
@@ -44,6 +46,10 @@ pub enum Step {
     Brush(String),
     Colour([f32; 3]),
     Size(f32),
+    /// the tool's Steady lines, 0–1
+    Steady(f32),
+    /// the tool's stroke preview on or off (S19-T18)
+    Preview(bool),
     Say(String),
     /// a drag along the points over `ms` (smooth: a curve through them; snap: the pen held
     /// still at its end, so QuickShape snaps it, before it lifts)
@@ -211,6 +217,19 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
             }
             "size" => Step::Size(rest.parse().map_err(|_| at("size <px>".into()))?),
             "say" => Step::Say(rest.to_string()),
+            "steady" => Step::Steady(
+                rest.trim()
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|v| (0.0..=100.0).contains(v))
+                    .map(|v| v / 100.0)
+                    .ok_or_else(|| at("steady <0–100>".into()))?,
+            ),
+            "preview" => Step::Preview(match rest.trim() {
+                "on" => true,
+                "off" => false,
+                _ => return Err(at("preview on|off".into())),
+            }),
             "stroke" | "line" | "snap" => {
                 let (ms, pts) = rest
                     .split_once(' ')
@@ -379,6 +398,8 @@ fn length(s: &Step) -> u32 {
         | Step::Gradient(..)
         | Step::Colour(_)
         | Step::Size(_)
+        | Step::Steady(_)
+        | Step::Preview(_)
         | Step::Brush(_)
         | Step::Workspace(_) => 0,
         _ => BEAT,
@@ -886,6 +907,15 @@ impl Run {
             Step::Brush(b) => self.s.brush_id = b.clone(),
             Step::Colour(c) => self.s.colour = [c[0], c[1], c[2], 1.0],
             Step::Size(px) => self.s.set_brush_px(*px),
+            Step::Steady(v) => crate::shell::engine::brushes::set_smoothing(&mut self.s, *v),
+            Step::Preview(on) => {
+                let sm = &mut self.s.settings.smoothing;
+                match self.s.tool {
+                    Tool::Eraser => sm.eraser_preview = *on,
+                    Tool::Smudge => sm.smudge_preview = *on,
+                    _ => sm.brush_preview = *on,
+                }
+            }
             Step::Say(c) => self.caption = c.clone(),
             Step::Look(l) => {
                 match l.as_str() {
@@ -1117,6 +1147,10 @@ impl Run {
             out = small;
         }
         // (how it shows, as the canvas's shader does: a colour-blindness preview, then grey)
+        // (a steadied stroke trailing the pen: its stroke preview, as the canvas draws it)
+        if let Some((a, b)) = self.e.steady_trail() {
+            preview_line(&mut out, (w, h), a, b, self.s.colour);
+        }
         self.s.look.vision.simulate_rgba8(&mut out);
         if self.s.look.grey {
             for o in out.chunks_mut(4) {
@@ -1127,6 +1161,32 @@ impl Run {
         }
         self.picture = Arc::new(out);
         self.stamp += 1;
+    }
+}
+
+/// The stroke preview drawn into a demo's picture: a thin line, dark under the brush's
+/// colour, from `a` to `b` (as `canvas::steady_preview_quads` on the canvas).
+fn preview_line(out: &mut [u8], (w, h): (u32, u32), a: (f32, f32), b: (f32, f32), c: [f32; 4]) {
+    let l = (b.0 - a.0).hypot(b.1 - a.1);
+    let n = l.ceil().max(1.0) as usize;
+    let mut blend = |x: f32, y: f32, rgb: [f32; 3], al: f32| {
+        let (xi, yi) = (x.round() as i64, y.round() as i64);
+        if xi < 0 || yi < 0 || xi >= w as i64 || yi >= h as i64 {
+            return;
+        }
+        let o = ((yi as u32 * w + xi as u32) * 4) as usize;
+        for k in 0..3 {
+            let v = out[o + k] as f32 / 255.0;
+            out[o + k] = ((v + (rgb[k] - v) * al) * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+    };
+    for k in 0..=n {
+        let u = k as f32 / n as f32;
+        let (x, y) = (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u);
+        for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+            blend(x + dx, y + dy, [0.09, 0.09, 0.1], 0.2);
+        }
+        blend(x, y, [c[0], c[1], c[2]], 0.8);
     }
 }
 
@@ -1275,6 +1335,34 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn the_stroke_preview_leads_a_steadied_stroke_and_goes_when_it_ends() {
+        let d = &demos()["stroke-preview"];
+        let mut r = Run::new("stroke-preview", d);
+        r.advance_to(1500, true);
+        let ((tx, ty), (px, py)) = r.e.steady_trail().expect("the preview shows mid-stroke");
+        assert!((px - tx).hypot(py - ty) > 20.0, "the line trails the pen");
+        // (drawn: the pixel where the pen is takes the preview's blue)
+        let o = ((py.round() as u32 * d.w + px.round() as u32) * 4) as usize;
+        let at = &r.picture[o..o + 3];
+        assert!(
+            at[2] > at[0] + 40,
+            "the preview is drawn at the pen: {at:?}"
+        );
+        // turned off, the same stroke shows none
+        let mut off = d.clone();
+        for st in &mut off.steps {
+            if *st == Step::Preview(true) {
+                *st = Step::Preview(false);
+            }
+        }
+        let mut o = Run::new("stroke-preview", &off);
+        o.advance_to(1500, true);
+        assert!(o.e.steady_trail().is_none());
+        r.advance_to(60_000, true);
+        assert!(r.e.steady_trail().is_none(), "gone once the pen lifts");
     }
 
     /// Every demo's last frame in one picture (PP_SAVE=<folder>), to look over.

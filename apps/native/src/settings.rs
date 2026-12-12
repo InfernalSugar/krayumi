@@ -29,12 +29,30 @@ pub enum Wheel {
 
 /// Steady lines: how much each painting tool's strokes are steadied, 0–1 (the current
 /// app's smoothing, one amount per tool: `pp.app.smoothing`).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
-#[serde(default)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Smoothing {
     pub brush: f32,
     pub eraser: f32,
     pub smudge: f32,
+    /// stroke preview (S19-T18): while the steadied line trails the pen, a thin line shows
+    /// where it's heading; one switch per tool, on unless turned off
+    pub brush_preview: bool,
+    pub eraser_preview: bool,
+    pub smudge_preview: bool,
+}
+
+impl Default for Smoothing {
+    fn default() -> Self {
+        Smoothing {
+            brush: 0.0,
+            eraser: 0.0,
+            smudge: 0.0,
+            brush_preview: true,
+            eraser_preview: true,
+            smudge_preview: true,
+        }
+    }
 }
 
 /// The fill's gap sizes, by `Settings::fill_gap`: their names and widths (px).

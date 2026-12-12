@@ -92,6 +92,19 @@ impl Stabilizer {
         Some(t.tip())
     }
 
+    /// Stroke preview (S19-T18): where the brush is and where the pen is, while the string
+    /// trails it (none with no string, or with the tip on the pen). The tip's catch-up at
+    /// pen-up runs straight along this line, so the finished stroke ends as previewed.
+    pub fn trail(&self) -> Option<(Tip, Tip)> {
+        let (Some(tip), Some(last)) = (self.tip, self.last) else {
+            return None;
+        };
+        if self.length <= 0.0 || (last.x - tip.x).hypot(last.y - tip.y) < 0.5 {
+            return None;
+        }
+        Some((tip.tip(), last.tip()))
+    }
+
     /// Pen-up: the tip's way to where the pen stopped (`step` document pixels apart; none
     /// when it's there).
     pub fn catch_up(&mut self, step: f32) -> Vec<Tip> {
@@ -122,6 +135,39 @@ impl Stabilizer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_preview_runs_from_the_tip_to_the_pen_and_the_stroke_ends_on_it() {
+        let mut s = Stabilizer {
+            length: 10.0,
+            ..Default::default()
+        };
+        s.reset(None);
+        let p = |x: f32, y: f32| (x, y);
+        assert!(s.trail().is_none());
+        s.push(0.0, 0.0, 0.5);
+        for k in 1..=30 {
+            s.push(k as f32, (k as f32 * 0.3).sin() * 4.0, 0.5);
+        }
+        let (tip, pen) = s.trail().expect("the string trails the pen");
+        assert!(((pen.x - tip.x).hypot(pen.y - tip.y) - 10.0).abs() < 0.01);
+        assert_eq!(p(pen.x, pen.y), p(30.0, (30.0f32 * 0.3).sin() * 4.0));
+        // the catch-up lies on the previewed line and ends at the pen
+        let way = s.catch_up(2.0);
+        for q in &way {
+            let cross = (pen.x - tip.x) * (q.y - tip.y) - (pen.y - tip.y) * (q.x - tip.x);
+            assert!(cross.abs() < 0.01, "off the preview: {q:?}");
+        }
+        let end = way.last().unwrap();
+        assert_eq!(p(end.x, end.y), p(pen.x, pen.y));
+        assert!(s.trail().is_none());
+        // no string, no preview
+        let mut none = Stabilizer::default();
+        none.reset(None);
+        none.push(0.0, 0.0, 0.5);
+        none.push(40.0, 0.0, 0.5);
+        assert!(none.trail().is_none());
+    }
 
     #[test]
     fn no_string_is_the_pen() {

@@ -1605,6 +1605,43 @@ pub fn cursor_quads(
         .collect()
 }
 
+/// Stroke preview (S19-T18): a thin line from where the steadied stroke has got to
+/// (`trail.0`, document pixels) to the pen (`trail.1`), the way the line will go, so strong
+/// steadying doesn't feel slow. Dark under light, faint, kept inside the card; device
+/// pixels (`scale`), drawn with the newest input like the brush's outline.
+pub fn steady_preview_quads(
+    s: &State,
+    card: Rect,
+    trail: Option<((f32, f32), (f32, f32))>,
+    scale: f32,
+) -> Vec<Quad> {
+    let Some((tip, pen)) = trail else {
+        return Vec::new();
+    };
+    let a = s.view.to_screen(card, tip.0, tip.1);
+    let b = s.view.to_screen(card, pen.0, pen.1);
+    let l = (b.0 - a.0).hypot(b.1 - a.1);
+    if l < 1.0 {
+        return Vec::new();
+    }
+    let clip = [card.x, card.y, card.right(), card.bottom()];
+    let [cr, cg, cb, _] = s.colour;
+    let mut out = Vec::new();
+    // (as small squares along it, as a turned tip's outline is: dark under, the brush's
+    // colour over, a light dot where the pen is)
+    let n = (l / 1.0).ceil().max(1.0) as usize;
+    for (w, col) in [(2.6f32, [0.09, 0.09, 0.1, 0.35]), (1.2, [cr, cg, cb, 0.75])] {
+        for k in 0..=n {
+            let u = k as f32 / n as f32;
+            let (x, y) = (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u);
+            out.push(Quad::rect(x - w / 2.0, y - w / 2.0, w, w, col));
+        }
+    }
+    out.into_iter()
+        .map(|q| q.clip(clip).scaled(scale))
+        .collect()
+}
+
 /// The loupe while a colour is picked (S18-T28), centred on the pointer `at` (logical):
 /// the pixels round it magnified in the middle, the picked one outlined, and round them a
 /// band, its top half the colour picked and its bottom half the colour painted with until
