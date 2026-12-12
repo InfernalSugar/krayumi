@@ -810,8 +810,10 @@ impl UndoSurface {
 /// Bottom layers kept composited from one frame to the next ([`Painter::render_frame_kept`]).
 #[derive(Debug, Default)]
 pub struct FrameKeep {
-    /// each layer's look on the frame before, bottom first
+    /// each layer's look on the frame before, bottom first, and how many frames in a row
+    /// it has looked the same
     last: Vec<LayerLook>,
+    still: Vec<u32>,
     /// the backdrop: how many bottom layers it holds, how they looked, each tile's pixels
     k: usize,
     looks: Vec<LayerLook>,
@@ -864,6 +866,10 @@ struct LayerLook {
 
 /// At least this many bottom layers alike before they're kept (fewer aren't worth it).
 const KEEP_MIN: usize = 2;
+/// A layer is kept once it has looked the same this many frames in a row (a drawing held
+/// on twos changes every other frame: never kept, so the backdrop isn't made again and
+/// again).
+const STILL_MIN: u32 = 2;
 
 struct ComposedTile {
     x0: i32,
@@ -8943,14 +8949,20 @@ impl Painter {
             keep.clear();
             keep.size = size;
         }
+        // how many frames in a row each layer has looked the same
+        let still: Vec<u32> = looks
+            .iter()
+            .enumerate()
+            .map(|(i, l)| match (keep.last.get(i), keep.still.get(i)) {
+                (Some(was), Some(n)) if was == l => n + 1,
+                _ => 0,
+            })
+            .collect();
+        keep.still = still;
         let mut k = if self.unbounded || self.has_isolated_groups() {
             0
         } else {
-            looks
-                .iter()
-                .zip(&keep.last)
-                .take_while(|(a, b)| a == b)
-                .count()
+            keep.still.iter().take_while(|n| **n >= STILL_MIN).count()
         };
         #[cfg(test)]
         let alike = k;
@@ -14773,6 +14785,41 @@ mod keep_tests {
     }
 
     #[test]
+    fn a_layer_held_on_twos_is_never_kept() {
+        let (w, h) = (64, 64);
+        let mut p = Painter::new(w, h);
+        let mut ids = Vec::new();
+        for i in 0..4u32 {
+            let id = p.add_layer(&format!("L{i}"));
+            p.replace_layer_rgba(id, &band(w, h, i * 8, 40, [90, 120, 200], 255), false);
+            ids.push(id);
+        }
+        p.ensure_drawings();
+        let top = ids[3];
+        let a = p.layer_drawing(top);
+        let b = p.copy_drawing(a);
+        let mut keep = FrameKeep::new();
+        let mut rebuilt = 0;
+        for f in 0..12 {
+            let d = if (f / 2) % 2 == 0 { a } else { b };
+            let pairs = [top, d];
+            assert_eq!(
+                p.render_frame_kept(&mut keep, &pairs, 1, &[], &[]),
+                p.render_frame_moved(&pairs, 1, &[], &[]),
+                "frame {f}"
+            );
+            rebuilt += keep.steps.last().is_some_and(|s| s.2) as u32;
+        }
+        // (the bottom layers made once; the top one never in the backdrop)
+        assert!(
+            keep.kept() >= KEEP_MIN && keep.kept() < 5,
+            "{:?}",
+            keep.steps
+        );
+        assert!(rebuilt <= 1, "made again {rebuilt} times: {:?}", keep.steps);
+    }
+
+    #[test]
     fn a_changed_drawing_is_forgotten() {
         let (w, h) = (64, 64);
         let mut p = Painter::new(w, h);
@@ -14788,8 +14835,9 @@ mod keep_tests {
         }
         p.ensure_drawings();
         let mut keep = FrameKeep::new();
-        let _ = p.render_frame_kept(&mut keep, &[], 1, &[], &[]);
-        let _ = p.render_frame_kept(&mut keep, &[], 1, &[], &[]);
+        for _ in 0..3 {
+            let _ = p.render_frame_kept(&mut keep, &[], 1, &[], &[]);
+        }
         assert!(keep.kept() >= KEEP_MIN);
         // the bottom layer painted over (same drawing id): forgotten, and right again
         p.replace_layer_rgba(a, &band(w, h, 0, 64, [0, 0, 255], 255), false);
