@@ -1420,6 +1420,13 @@ fn practice_files() -> Vec<Step> {
             "File › Settings… › Features, the last section.",
         ),
         task(
+            "Simple mode",
+            "Switch to Simple mode with the header's switch, then back to Studio.",
+            Wait::Did(&["mode:studio"]),
+            "settings.simple-mode",
+            "Simple | Studio, left of Undo in the header.",
+        ),
+        task(
             "Pen test",
             "Open the Pen test and draw in it.",
             Wait::Did(&["open:dialog/pen-test"]),
@@ -3042,7 +3049,9 @@ pub fn start(s: &mut State, id: &str) {
     let Some(t) = TOURS.iter().find(|t| t.id == id) else {
         return;
     };
-    begin(s, t.id, (t.steps)(), false, 0);
+    // (Simple mode: the steps about hidden tools and tabs are left out)
+    let steps = crate::shell::mode::tour_steps(&s.settings, (t.steps)());
+    begin(s, t.id, steps, false, 0);
 }
 
 /// Starts practice set `id` at task `at` (on a new project).
@@ -3804,6 +3813,8 @@ mod tests {
                         "import" => ["gif", "pdf"].contains(&what),
                         // (a side panel tab floated)
                         "panel" => what == "float",
+                        // (Simple or Studio mode switched to)
+                        "mode" => ["simple", "studio"].contains(&what),
                         // (an adjustment painted on)
                         "adjust" => what == "painted",
                         // (the quick ring: a colour chip, or any action on it)

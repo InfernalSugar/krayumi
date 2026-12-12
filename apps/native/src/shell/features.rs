@@ -120,6 +120,7 @@ pub fn hidden_help(st: &Settings) -> Vec<&'static str> {
         .iter()
         .filter(|x| !on(st, x.id))
         .flat_map(|x| x.help.iter().copied())
+        .chain(crate::shell::mode::hidden_help(st).iter().copied())
         .collect()
 }
 
@@ -169,6 +170,9 @@ pub struct FeaturesUi {
     /// the extras a project was opened with while off, asked about once a project (its
     /// file, the extra)
     pub asked: Vec<(Option<std::path::PathBuf>, &'static str)>,
+    /// Simple mode was on at the last pass (switched on: a hidden tool in hand goes back
+    /// to the brush; its key still picks it after)
+    pub simple_was: bool,
 }
 
 /// The setup's ticks, as Settings keep them: every extra on, or the basics only.
@@ -185,7 +189,7 @@ pub fn finish_setup(s: &mut State) {
     s.settings.setup_pending = false;
     s.features.was = false;
     // (a tool that's gone now: the brush)
-    if !tool_on(&s.settings, s.tool) {
+    if !tool_on(&s.settings, s.tool) || !crate::shell::mode::on_rail(&s.settings, s.tool) {
         s.tool = Tool::Brush;
     }
 }
@@ -207,6 +211,11 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) -> bool {
     if !tool_on(&s.settings, s.tool) {
         s.tool = Tool::Brush;
     }
+    let simple = crate::shell::mode::simple(&s.settings);
+    if simple && !s.features.simple_was && !crate::shell::mode::on_rail(&s.settings, s.tool) {
+        s.tool = Tool::Brush;
+    }
+    s.features.simple_was = simple;
     offer(f, win, s);
     false
 }
@@ -216,7 +225,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) -> bool {
 pub fn setup(f: &mut Frame, win: Rect, s: &mut State) {
     let mut open = true;
     let mut was = s.features.was;
-    let size = (620.0, 214.0 + FEATURES.len() as f32 * ROW);
+    let size = (620.0, 214.0 + MODE_ROW + FEATURES.len() as f32 * ROW);
     let inner = kit::modal_content(win, size);
     let st = &mut s.settings;
     let mut done = false;
@@ -240,6 +249,8 @@ pub fn setup(f: &mut Frame, win: Rect, s: &mut State) {
             );
             f.put_text(&l, inner.x, y);
             y += l.height + 16.0;
+            mode_row(f, st, inner.x, y, "setup");
+            y += MODE_ROW;
             rows(f, st, inner.x, y, inner.w, "setup");
             y += FEATURES.len() as f32 * ROW + 8.0;
             f.put(Quad::rect(inner.x, y, inner.w, 1.0, t.line));
@@ -281,6 +292,43 @@ pub fn setup(f: &mut Frame, win: Rect, s: &mut State) {
     }
 }
 
+const MODE_ROW: f32 = 60.0;
+
+/// "Start in: Simple | Studio" (S19-T13): which mode, from `y` (shared by the setup and
+/// Settings).
+fn mode_row(f: &mut Frame, st: &mut Settings, x: f32, y: f32, key: &str) {
+    let t = f.theme();
+    let l = f.lay_out(
+        "Start in",
+        &krayumi_ui::text::Style::body(15.0, t.ink).weight(700),
+        None,
+    );
+    f.put_text(&l, x, y + (44.0 - l.height) / 2.0);
+    let mut bx = x + l.width + 16.0;
+    for (name, text, simple) in [
+        ("mode/simple", "Simple: the core tools", true),
+        ("mode/studio", "Studio: everything", false),
+    ] {
+        let w = kit::pill_width(f, text);
+        let kind = if st.simple_mode == simple {
+            Kind::Primary
+        } else {
+            Kind::Secondary
+        };
+        if kit::pill(
+            f,
+            &format!("{key}/{name}"),
+            Rect::new(bx, y, w, 44.0),
+            text,
+            kind,
+            true,
+        ) {
+            st.simple_mode = simple;
+        }
+        bx += w + 10.0;
+    }
+}
+
 /// The extras' rows from `y`: name, line, switch (shared by the setup and Settings).
 fn rows(f: &mut Frame, st: &mut Settings, x: f32, y: f32, w: f32, key: &str) {
     let t = f.theme();
@@ -318,6 +366,9 @@ pub fn section(f: &mut Frame, st: &mut Settings) {
         400,
     );
     let _ = f.alloc(0.0, 8.0);
+    // Simple or Studio mode (the header's switch too)
+    let r = f.alloc(0.0, MODE_ROW);
+    mode_row(f, st, r.x, r.y, "dialog/settings");
     let w = f.remaining().w;
     let r = f.alloc(0.0, FEATURES.len() as f32 * ROW);
     rows(f, st, r.x, r.y, w, "dialog/settings");
