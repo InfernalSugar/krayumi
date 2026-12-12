@@ -1702,6 +1702,72 @@ keywords = [
   "explosion",
 ]
 
+
+[[feature]]
+id = "anim.particles"
+title = "Particles: rain, snow, sparks, dust and smoke"
+area = "animation"
+summary = "Make rain, snow, sparks, dust or smoke move by themselves, frame after frame, from the top of the picture, a point, a line you drew or a shape you selected. They go on a new layer, a drawing a frame, so playback and every export show exactly the same, and you can retime or paint on them like any frames."
+where = [
+  "window:Particles",
+]
+demo = "particles"
+about = [
+  "Drawing rain or snow by hand, frame by frame, takes hours. Particles does it for you: right-click a cut on the Cut tray (or in Scenes and cuts) and choose Particles….",
+  "Pick a preset: Rain (fast streaks that vanish when they hit a line), Snow (soft flakes that drift, swirl and settle on lines), Sparks (bright streaks that fly up, fall and bounce), Dust (faint motes that float) or Smoke (puffs that rise, grow and fade). Each sets every control below, and you can change any of them.",
+  "Comes from says where they're born: all along the top edge, at a point (set where with Point across and Point down), along the last stroke you drew, or anywhere inside the selection.",
+  "The sliders: Amount (how many a second), Speed, Direction (0° to the right, 90° down, −90° up) and Spread around it, Gravity (less than 0 floats up), Wind (pushes sideways), Turbulence (a smooth swirl), Lifetime, and the size and opacity each particle has at birth and at the end of its life. Birth: my colour and End: my colour take the colour you're painting with, and they blend between them as they age.",
+  "Each particle is drawn as a dot, a soft dot, a streak along its path, a snowflake, a spark with a glow, or a puff of smoke.",
+  "Meeting a line decides what happens when a particle reaches the lines on the layer you had picked: pass through, settle there (snow piling up on a roof), bounce off, or vanish. A particle born on a line, such as the line it comes from, only meets lines once it has left it.",
+  "The preview plays the first two seconds. Make puts the particles on a new layer called Particles: and the preset's name, above the layer you had picked: one drawing a frame, from the frame you're on, for as many frames as you set. Warm start begins with the picture already full, as if it had been snowing for a while; off, the first particles leave the emitter on the first frame. The same settings always make the same particles: Another take gives a different run. Make is one undo step.",
+]
+how = [
+  "Draw what the particles meet (a roof, the ground) and, if they come from a line, draw that line last.",
+  "Right-click a cut › Particles….",
+  "Pick a preset, then choose where they come from and adjust the sliders while the preview plays.",
+  "Set how many frames, then Make. Play to see them.",
+]
+uses = [
+  "Snow falling on a rooftop and piling up on it.",
+  "Rain over a whole scene, or sparks off a grinding wheel.",
+  "Dust in a sunbeam, or smoke rising from a chimney.",
+]
+notes = [
+  "The particles are ordinary frames on their own layer: move, retime, hide or paint on them like any other, and they're shared with everyone drawing together.",
+  "Snow is white by default: it shows over a coloured or dark picture. On white paper, pick another colour with Birth: my colour and End: my colour.",
+  "The frames are made at the cut's frame rate: change the rate and make them again for the smoothest motion.",
+]
+tips = [
+  "Put the particles layer under a foreground layer to have rain fall behind a character.",
+  "A little turbulence makes snow and dust look alive; a lot makes smoke billow.",
+  "For a heavier storm, raise Amount before Speed.",
+]
+show = "region/strip"
+way = [
+  "Cut tray",
+  "Right-click a cut",
+  "Particles…",
+]
+practice = "Draw a line, then make snow fall from it with Particles… and play it."
+related = [
+  "anim.camera-shake",
+  "brushes.animated-brush",
+  "anim.timeline",
+]
+keywords = [
+  "particles",
+  "particle system",
+  "emitter",
+  "rain",
+  "snow",
+  "sparks",
+  "dust",
+  "smoke",
+  "weather",
+  "effects",
+  "fx",
+]
+
 [[feature]]
 id = "anim.shot-board"
 title = "Shot board: every cut with its status, notes and who's on it"

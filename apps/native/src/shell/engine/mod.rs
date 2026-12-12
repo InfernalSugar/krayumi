@@ -83,6 +83,7 @@ mod normal_map_tests;
 pub mod paint3d;
 pub mod panels;
 pub mod paper;
+pub mod particles;
 pub mod past;
 #[cfg(test)]
 mod past_tests;
@@ -1580,6 +1581,7 @@ impl Engine {
                             || pencil_test::apply(self, s, n)
                             || shake::apply(self, s, n)
                             || recording::apply(self, s, n)
+                            || particles::apply(self, s, n)
                             || labels::apply(s, n)
                             || titles::apply(self, s, n)
                             || shots::apply(self, s, n)

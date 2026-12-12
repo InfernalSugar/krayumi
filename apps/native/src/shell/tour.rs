@@ -1020,6 +1020,13 @@ fn practice_timing() -> Vec<Step> {
             "Right-click a cut › Camera shake…, pick Impact, then Apply.",
         ),
         task(
+            "Let it snow",
+            "Draw a line, then make snow fall from it with Particles… and play it.",
+            Wait::Did(&["act:Particles: make"]),
+            "anim.particles",
+            "Right-click a cut › Particles…, pick Snow, choose Your last stroke under Comes from, then Make.",
+        ),
+        task(
             "Shot board",
             "Open the shot board and change a cut's status.",
             Wait::Did(&["act:Shots: status*"]),

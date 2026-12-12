@@ -81,6 +81,7 @@ pub mod palettes;
 pub mod panel;
 pub mod panels_ui;
 pub mod paper_ui;
+pub mod particles_ui;
 pub mod path_preview;
 pub mod pdf_ui;
 pub mod pencil_ui;
@@ -356,6 +357,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     track_ui::build(f, r.canvas, s);
     shake_ui::build(f, r.canvas, s);
     record_ui::build(f, r.canvas, s);
+    particles_ui::build(f, r.canvas, s);
     scene3d_ui::build(f, r.canvas, s);
     live_ui::build(f, r.canvas, s);
     labels_ui::build(f, r.canvas, s);
@@ -447,11 +449,11 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
         | "sound-mixer" | "video-ref" | "video-ref-turned" | "clips" | "walk-cycle"
         | "fill-check" | "colour-script" | "light" | "track-point" | "pencil-test"
-        | "record-sound" | "transitions" | "cut-settings" | "timesheets" | "storyboard"
-        | "batch-export" | "greyscale" | "project-greyscale" | "normal-map" | "pose-sliders"
-        | "reuse" | "breakdown" | "bend" | "parents" | "camera-shake" | "shot-board"
-        | "pose-test" | "fast-playback" | "colour-labels" | "animate-title" | "frame-rate"
-        | "burn-in" | "hand-off" => {
+        | "record-sound" | "particles" | "transitions" | "cut-settings" | "timesheets"
+        | "storyboard" | "batch-export" | "greyscale" | "project-greyscale" | "normal-map"
+        | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents" | "camera-shake"
+        | "shot-board" | "pose-test" | "fast-playback" | "colour-labels" | "animate-title"
+        | "frame-rate" | "burn-in" | "hand-off" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -834,6 +836,16 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.actions.push(crate::state::Action::Other(
                 crate::shell::engine::recording::OPEN.into(),
             ));
+        }
+        // the Particles window, snow playing in its preview (S19-T09)
+        "particles" => {
+            s.workspace = crate::state::Workspace::Animate;
+            for a in [
+                crate::shell::engine::particles::OPEN,
+                "Particles: preset snow",
+            ] {
+                s.actions.push(crate::state::Action::Other(a.into()));
+            }
         }
         // the Track a point card on the sample video (S23-T33)
         "track-point" => {
@@ -1681,7 +1693,8 @@ pub fn render_png(
         .iter()
         .filter(|a| {
             matches!(a, crate::state::Action::Other(n)
-                if n.starts_with("Normal map") || n.starts_with("Record"))
+                if n.starts_with("Normal map") || n.starts_with("Record")
+                    || n.starts_with("Particles"))
         })
         .cloned()
         .collect();

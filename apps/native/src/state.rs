@@ -551,6 +551,8 @@ pub struct State {
     pub shake: Option<crate::shell::engine::shake::ShakeUi>,
     /// the Record sound card (S19-T10)
     pub recording: Option<crate::shell::engine::recording::RecordUi>,
+    /// the Particles window (S19-T09)
+    pub particles: Option<crate::shell::engine::particles::ParticlesUi>,
     /// the 3D scene of props to draw over, and its window (S19-T07)
     pub scene3d: crate::shell::engine::scene3d::SceneState,
     /// live watercolour: wet paint, the canvas's tilt, the dryer or blot (S19-T08)
@@ -1016,6 +1018,7 @@ impl State {
             pencil_layer: None,
             shake: None,
             recording: None,
+            particles: None,
             scene3d: Default::default(),
             live: Default::default(),
             shots: Default::default(),
