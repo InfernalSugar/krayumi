@@ -81,7 +81,7 @@ const dayKey = (t: number) => {
 };
 
 /** Consecutive days with at least one drawing, ending today (or yesterday, so a streak survives until midnight). */
-export function streakDays(history: Attempt[], now = Date.now()): number {
+export function streakDays(history: Pick<Attempt, 'at'>[], now = Date.now()): number {
 	const days = new Set(history.map((a) => dayKey(a.at)));
 	let t = now;
 	if (!days.has(dayKey(t))) t -= DAY;
