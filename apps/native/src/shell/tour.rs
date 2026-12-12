@@ -2758,6 +2758,13 @@ fn practice_around() -> Vec<Step> {
             "File › Start page; your project is the first tile.",
         ),
         task(
+            "Your drawing time",
+            "Draw a few strokes, then go to the start page and find today's bar under Drawing time.",
+            Wait::Did(&["file:Start page"]),
+            "start.drawing-time",
+            "File › Start page, then scroll down to Drawing time; rest the pointer on a bar for that day.",
+        ),
+        task(
             "Line art in one click",
             "Pick the G nib, open the brush settings and click Line art under Steady preset, then ink a line that ends on another line.",
             Wait::SteadyPreset,

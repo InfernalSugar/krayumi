@@ -50,6 +50,8 @@ krayumi-grader = { path = "../../crates/grader" }
 krayumi-viewport = { path = "../../crates/viewport" }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 serde_json = "1"
+# drawing time: the local day (S19-T12)
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # settings, the start page's lists
 serde = { version = "1", features = ["derive"] }
 # drawings not showing, kept compressed

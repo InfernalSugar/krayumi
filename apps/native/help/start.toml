@@ -606,6 +606,60 @@ keywords = [
   "streak",
 ]
 
+
+[[feature]]
+id = "start.drawing-time"
+title = "Drawing time"
+area = "start"
+summary = "Krayumi counts how long you actually draw: per day, per project and per drill. The start page shows this week's total, today's, how many days in a row you've drawn, the last 30 days as bars, and where the time went. It's kept on this computer, and you can turn it off."
+where = [
+  "settings:General",
+]
+about = [
+  "Only drawing counts, not a window left open. Each press on the canvas with a tool that draws counts from the moment the pen goes down until it lifts, and a short pause between strokes (up to 30 seconds) counts too, because looking at the drawing is part of drawing. A longer pause isn't counted at all, so leaving the app open over lunch adds nothing.",
+  "The Drawing time card on the start page shows This week (from Monday), Today, and how many days in a row you've drawn. Below it, one bar per day for the last 30 days, today's in coral: rest the pointer on a bar for that day's time. Then the time per project and, if you've done drills or warm-ups, per drill.",
+  "A daily goal is optional: pick 15 minutes, 30 minutes, 1 hour or 2 hours in Settings › General. The card then shows a bar filling up and a line across the chart. It never reminds you or pops up: it's only there when you look.",
+  "Days you draw also count towards the warm-up's days in a row.",
+  "Everything stays on this computer, in a small file next to your settings. Turn off Count my drawing time in Settings › General and nothing more is counted, and the card goes away.",
+]
+how = [
+  "Draw as you always do: the time counts by itself.",
+  "Open the start page (File › Start page, or start the app) and scroll to Drawing time.",
+  "To set a goal, open Settings › General and pick a Daily drawing goal.",
+  "To stop counting, turn off Count my drawing time in the same place.",
+]
+uses = [
+  "Building a drawing habit: seeing the days in a row grow is a quiet push to keep going.",
+  "Knowing how long a commission or a project really took.",
+  "Seeing how much of your week went to practice drills and how much to your own work.",
+]
+notes = [
+  "Looking-around tools (Hand, Measure, the eyedropper) don't count; every tool that changes the drawing does.",
+  "Drills and warm-ups count under the project Drills, and per drill.",
+  "Days are your computer's own days, midnight to midnight.",
+]
+tips = [
+  "A small goal you can meet every day, like 15 minutes, builds the habit faster than a big one you miss.",
+]
+demo = "drawing-time"
+practice = "Draw a few strokes, then open the start page and find today's bar in Drawing time."
+related = [
+  "start.start-page",
+  "start.warmup",
+  "start.drills",
+]
+keywords = [
+  "drawing time",
+  "hours",
+  "time spent",
+  "creative hours",
+  "streak",
+  "habit",
+  "goal",
+  "statistics",
+  "stats",
+]
+
 [[feature]]
 id = "start.coach"
 title = "Coach mode"

@@ -426,6 +426,8 @@ pub struct State {
     pub page: Option<crate::shell::engine::panels::Page>,
     /// the Drills window and the drill being played (`engine::drills`)
     pub drills: crate::shell::engine::drills::DrillsUi,
+    /// drawing time counted (S19-T12, `engine::drawtime`)
+    pub drawtime: crate::shell::engine::drawtime::Tracker,
     /// Coach mode: guided drawing through a picture (`engine::guided`)
     pub guided: crate::shell::engine::guided::GuidedUi,
     pub panels_ui: crate::shell::engine::panels::PanelsUi,
@@ -911,6 +913,7 @@ impl State {
             thick: Vec::new(),
             page: None,
             drills: Default::default(),
+            drawtime: Default::default(),
             guided: Default::default(),
             panels_ui: Default::default(),
             ink_overs: Vec::new(),

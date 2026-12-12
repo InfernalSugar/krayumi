@@ -4361,3 +4361,18 @@ wait 1500
 act Live paint: dry now
 wait 500
 end
+
+demo drawing-time
+tool Brush
+size 6
+colour #16161A
+say Only drawing counts: the pen on the canvas, and short pauses between strokes
+stroke 900 40,150 110,60 190,120 300,50
+stroke 700 60,190 160,170 300,190
+wait 500
+hours
+say The start page shows each day of the last 30, and each project
+wait 2600
+say Turn it off in Settings › General; a daily goal is up to you
+wait 1600
+end

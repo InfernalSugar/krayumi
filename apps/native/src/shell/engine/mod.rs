@@ -36,6 +36,7 @@ pub mod colours;
 pub mod comps;
 pub mod crop;
 pub mod deform;
+pub mod drawtime;
 pub mod drills;
 pub mod export;
 pub mod files;
@@ -1047,6 +1048,12 @@ impl Engine {
 
     fn pointer_inner(&mut self, s: &mut State, phase: Phase, p: Sample) {
         self.frames.gpu.input_at = Some(std::time::Instant::now());
+        // drawing time (S19-T12): presses on the canvas counted
+        match phase {
+            Phase::Down => drawtime::press(s, true),
+            Phase::Up => drawtime::press(s, false),
+            _ => {}
+        }
         // (the pen's twist, for the points it paints)
         self.twist_now = s.tooling.twist;
         // a sketchbook: the card's picture is its view; framing drags a frame; tools that

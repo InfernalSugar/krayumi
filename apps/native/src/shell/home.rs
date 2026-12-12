@@ -14,6 +14,7 @@ use krayumi_ui::text::Style;
 use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
+use crate::shell::engine::drawtime;
 use crate::shell::engine::files::{self, listing, recent, recovery};
 use crate::shell::kit::well as well_fill;
 use crate::shell::kit::{self, subtle};
@@ -391,13 +392,17 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     };
     // the gallery: every project in the projects folder
     let gallery_h = crate::shell::gallery::height(f, s, w, PAD);
-    let gaps = [recovery_h, new_h, starters_h, recent_h, gallery_h]
-        .iter()
-        .filter(|h| **h > 0.0)
-        .count()
-        .saturating_sub(1) as f32
+    let drawtime_h = drawtime_h(s);
+    let gaps = [
+        recovery_h, new_h, starters_h, recent_h, drawtime_h, gallery_h,
+    ]
+    .iter()
+    .filter(|h| **h > 0.0)
+    .count()
+    .saturating_sub(1) as f32
         * 16.0;
-    let content_h = recovery_h + new_h + starters_h + recent_h + gallery_h + gaps + 16.0;
+    let content_h =
+        recovery_h + new_h + starters_h + recent_h + drawtime_h + gallery_h + gaps + 16.0;
     let view = Rect::new(x0, y, w, (win.bottom() - y).max(0.0));
     let key = "home/scroll";
     let max = (content_h - view.h).max(0.0);
@@ -430,6 +435,11 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             view,
         );
         cy += recent_h + 16.0;
+    }
+    if drawtime_h > 0.0 {
+        card(f, Rect::new(x0, cy, w, drawtime_h));
+        drawtime_card(f, Rect::new(x0, cy, w, drawtime_h).inset(PAD), s);
+        cy += drawtime_h + 16.0;
     }
     card(f, Rect::new(x0, cy, w, gallery_h));
     crate::shell::gallery::card(f, Rect::new(x0, cy, w, gallery_h).inset(PAD), s, view);
@@ -878,5 +888,182 @@ fn recent_card(
                 item.path.to_string_lossy()
             )));
         }
+    }
+}
+
+/// Drawing time's card (S19-T12): how high it is for what's been drawn.
+fn drawtime_h(s: &mut State) -> f32 {
+    if !s.settings.drawing_time {
+        return 0.0;
+    }
+    let today = drawtime::today();
+    let log = s.drawtime.log();
+    let rows = log
+        .projects(today, 30)
+        .len()
+        .max(log.skills(today, 30).len())
+        .min(5);
+    let goal = if s.settings.drawing_goal > 0 {
+        26.0
+    } else {
+        0.0
+    };
+    let lists = if rows > 0 {
+        16.0 + 22.0 + rows as f32 * 22.0
+    } else {
+        0.0
+    };
+    PAD * 2.0 + 36.0 + 12.0 + 24.0 + goal + 12.0 + CHART_H + 18.0 + lists
+}
+
+/// The 30 days' chart's height.
+const CHART_H: f32 = 96.0;
+
+/// Drawing time's card: this week, today (against the goal), days in a row, the last 30
+/// days as bars, and the time per project and per drill over them.
+fn drawtime_card(f: &mut Frame, r: Rect, s: &mut State) {
+    let t = f.theme();
+    heading(f, r, "Drawing time");
+    let today = drawtime::today();
+    let goal = s.settings.drawing_goal;
+    let log = s.drawtime.log().clone();
+    let week = log.this_week(today);
+    let now = log.on(today);
+    let streak = log.streak(today);
+    // (the way to turn it off, on the right of the heading)
+    let off = "Kept on this computer · Settings › General";
+    let ow = f
+        .lay_out(off, &Style::body(12.0, subtle()).weight(500), None)
+        .width
+        + 2.0;
+    if ow < r.w * 0.5 {
+        kit::put_line(
+            f,
+            off,
+            r.right() - ow,
+            r.y + 12.0,
+            12.0,
+            subtle(),
+            500,
+            None,
+        );
+    }
+    let mut y = r.y + 36.0 + 12.0;
+    let mut line = format!(
+        "This week: {} · Today: {}",
+        drawtime::shown(week),
+        if now > 0.0 {
+            drawtime::shown(now)
+        } else {
+            "nothing yet".into()
+        }
+    );
+    if streak > 1 {
+        line.push_str(&format!(" · {streak} days in a row"));
+    }
+    kit::put_line(f, &line, r.x, y, 16.0, t.ink, 700, Some(r.w));
+    y += 24.0;
+    // the goal: a bar filling up, no more (it never nags)
+    if goal > 0 {
+        let g = goal as f64 * 60.0;
+        let k = (now / g).clamp(0.0, 1.0) as f32;
+        let bw = (r.w * 0.4).min(360.0);
+        f.put(Quad::rect(r.x, y + 6.0, bw, 8.0, alpha(t.ink, 0.08)).radius(4.0));
+        if k > 0.0 {
+            f.put(Quad::rect(r.x, y + 6.0, (bw * k).max(8.0), 8.0, t.coral).radius(4.0));
+        }
+        let said = if now >= g {
+            format!("Today's goal of {} reached", drawtime::shown(g))
+        } else {
+            format!("{} of today's {}", drawtime::shown(now), drawtime::shown(g))
+        };
+        kit::put_line(
+            f,
+            &said,
+            r.x + bw + 12.0,
+            y + 1.0,
+            13.0,
+            subtle(),
+            600,
+            None,
+        );
+        y += 26.0;
+    }
+    y += 12.0;
+    // the last 30 days, one bar each, today's in coral
+    let days = log.last_days(today, 30);
+    let most = days
+        .iter()
+        .map(|d| d.1)
+        .fold(goal as f64 * 60.0, f64::max)
+        .max(60.0);
+    let n = days.len() as f32;
+    let gap = 4.0;
+    let bw = ((r.w - gap * (n - 1.0)) / n).max(2.0);
+    f.put(Quad::rect(r.x, y + CHART_H, r.w, 1.0, alpha(t.ink, 0.12)));
+    for (i, (d, secs)) in days.iter().enumerate() {
+        let x = r.x + i as f32 * (bw + gap);
+        let h = (*secs / most) as f32 * (CHART_H - 4.0);
+        let col = if *d == today {
+            t.coral
+        } else {
+            alpha(t.ink, 0.35)
+        };
+        if *secs > 0.0 {
+            f.put(Quad::rect(x, y + CHART_H - h.max(3.0), bw, h.max(3.0), col).radius(3.0));
+        }
+        let area = Rect::new(x, y, bw, CHART_H);
+        let name = format!("home/drawing-time/day/{i}");
+        let res = f.interact(id(&name), area);
+        let tip = format!(
+            "{}: {}",
+            d.format("%a %-d %b"),
+            if *secs > 0.0 {
+                drawtime::shown(*secs)
+            } else {
+                "no drawing".into()
+            }
+        );
+        f.describe(&name, krayumi_ui::a11y::Role::Image, &tip);
+        if res.hovered {
+            f.tooltip(id(&name), &tip, area);
+        }
+    }
+    // the goal's line across the chart
+    if goal > 0 {
+        let gy = y + CHART_H - (goal as f64 * 60.0 / most) as f32 * (CHART_H - 4.0);
+        f.put(Quad::rect(r.x, gy, r.w, 1.0, alpha(t.coral, 0.6)));
+    }
+    y += CHART_H + 4.0;
+    kit::put_line(f, "30 days ago", r.x, y, 11.0, subtle(), 500, None);
+    let tw = f.lay_out("Today", &Style::body(11.0, subtle()), None).width;
+    kit::put_line(f, "Today", r.right() - tw, y, 11.0, subtle(), 500, None);
+    y += 14.0;
+    // per project and per drill, over the 30 days
+    let projects = log.projects(today, 30);
+    let skills = log.skills(today, 30);
+    if projects.is_empty() && skills.is_empty() {
+        return;
+    }
+    y += 16.0;
+    let col_w = (r.w - 24.0) / 2.0;
+    let list = |f: &mut Frame, x: f32, title: &str, rows: &[(String, f64)], names: bool| {
+        kit::put_line(f, title, x, y, 13.0, subtle(), 700, None);
+        for (k, (name, secs)) in rows.iter().take(5).enumerate() {
+            let ry = y + 22.0 + k as f32 * 22.0;
+            let name = if names {
+                drawtime::skill_name(name)
+            } else {
+                name.clone()
+            };
+            let v = drawtime::shown(*secs);
+            let vw = f.lay_out(&v, &Style::body(14.0, t.ink), None).width;
+            kit::put_line(f, &name, x, ry, 14.0, t.ink, 600, Some(col_w - vw - 12.0));
+            kit::put_line(f, &v, x + col_w - vw, ry, 14.0, t.ink, 500, None);
+        }
+    };
+    list(f, r.x, "Per project", &projects, false);
+    if !skills.is_empty() {
+        list(f, r.x + col_w + 24.0, "Per drill", &skills, true);
     }
 }

@@ -708,6 +708,35 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
             kit::switch(f, "settings/warmup-offer", r, &mut st.warmup_offer);
         },
     );
+    kit::setting(
+        f,
+        "Count my drawing time",
+        "Hours drawn per day and per project, on the start page; idle time isn't counted",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/drawing-time", r, &mut st.drawing_time);
+        },
+    );
+    if st.drawing_time {
+        kit::setting(
+            f,
+            "Daily drawing goal",
+            "A gentle aim shown on the start page; it never reminds you",
+            ROW,
+            |f, r| {
+                let names = DRAWING_GOALS.map(|g| g.0);
+                let mut i = DRAWING_GOALS
+                    .iter()
+                    .position(|g| g.1 == st.drawing_goal)
+                    .unwrap_or(0);
+                if kit::choices(f, "settings/drawing-goal", r, &names, &mut i)
+                    && i < DRAWING_GOALS.len()
+                {
+                    st.drawing_goal = DRAWING_GOALS[i].1;
+                }
+            },
+        );
+    }
     kit::setting(f, "Open the last project at start", "", ROW, |f, r| {
         kit::switch(f, "settings/reopen", r, &mut st.reopen_last);
     });
@@ -1036,6 +1065,15 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
     );
     ring_setting(f, st, sw);
 }
+
+/// Daily drawing goals offered (minutes; 0: none).
+pub const DRAWING_GOALS: [(&str, u32); 5] = [
+    ("None", 0),
+    ("15 m", 15),
+    ("30 m", 30),
+    ("1 h", 60),
+    ("2 h", 120),
+];
 
 thread_local! {
     /// The pressure curve's point being dragged.

@@ -82,6 +82,10 @@ pub enum Step {
     /// the scene's sounds shown as lanes with their volume lines (S23-T16), not the canvas
     /// (any other step but `act` goes back to the canvas)
     Mix,
+    /// the start page's Drawing time card (S19-T12) drawn as a picture, from sample days
+    /// and the strokes the demo drew today, not the canvas (any other step but `act` goes
+    /// back to the canvas)
+    Hours,
     /// the open cut's frame through its camera, shaken (S23-T25), not the whole canvas
     /// (any other step but `act`, `frame` and `wait` goes back to the canvas)
     Camera,
@@ -260,6 +264,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
                     .ok_or_else(|| at("engine <spec>|none".into()))?,
             ),
             "mix" => Step::Mix,
+            "hours" => Step::Hours,
             "gradient" => {
                 let mut words = rest.split_whitespace();
                 let shape = words
@@ -454,6 +459,8 @@ pub struct Run {
     sprite: Option<u32>,
     /// showing the sounds' lanes (`mix`), not the canvas
     mix: bool,
+    /// showing Drawing time's card (`hours`), not the canvas
+    hours: bool,
     /// showing the frame through the cut's camera (`camera`)
     camera: bool,
     /// showing the shot board (`shots`)
@@ -688,6 +695,8 @@ impl Run {
         s.brush_id = "deevad-liner".into();
         s.set_brush_px(6.0);
         s.colour = [0.09, 0.09, 0.1, 1.0];
+        // (a preview's strokes aren't your drawing time)
+        s.settings.drawing_time = false;
         let mut e = Engine::new(demo.w, demo.h);
         e.tools.typesetter = Some(crate::shell::engine::tools::text::Typesetter::own_font_only());
         e.heal_inline = true;
@@ -707,6 +716,7 @@ impl Run {
             sheet: false,
             sprite: None,
             mix: false,
+            hours: false,
             camera: false,
             shots: false,
             script: false,
@@ -860,6 +870,12 @@ impl Run {
         }
         if !matches!(
             step,
+            Step::Hours | Step::Wait(_) | Step::Say(_) | Step::Act(_)
+        ) {
+            self.hours = false;
+        }
+        if !matches!(
+            step,
             Step::Camera | Step::Wait(_) | Step::Say(_) | Step::Act(_) | Step::Frame(_)
         ) {
             self.camera = false;
@@ -937,6 +953,10 @@ impl Run {
             }
             Step::Mix => {
                 self.mix = true;
+                self.changed = true;
+            }
+            Step::Hours => {
+                self.hours = true;
                 self.changed = true;
             }
             Step::Camera => {
@@ -1059,6 +1079,9 @@ impl Run {
             drills::render::rasterize(&svg, w, h).unwrap_or_default()
         } else if self.script {
             script_picture(&mut self.e, &mut self.s, w, h)
+        } else if self.hours {
+            let svg = crate::shell::engine::drawtime::sample_svg(w, h);
+            drills::render::rasterize(&svg, w, h).unwrap_or_default()
         } else if self.mix {
             let svg = crate::shell::engine::sound::mixer::mix_svg(&self.s, w, h);
             drills::render::rasterize(&svg, w, h).unwrap_or_default()

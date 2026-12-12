@@ -239,6 +239,10 @@ pub struct Settings {
     /// the warm-up (Help › Drills and lessons…): offered when the app opens (off unless
     /// turned on), its length in minutes (3, 5 or 10), weak spots first, its drills
     pub warmup_offer: bool,
+    /// drawing time (S19-T12): count how long you draw, shown on the start page (on unless
+    /// turned off), and a daily goal in minutes (0: none)
+    pub drawing_time: bool,
+    pub drawing_goal: u32,
     pub warmup_minutes: u32,
     pub warmup_weak: bool,
     pub warmup_drills: Vec<String>,
@@ -504,6 +508,8 @@ impl Default for Settings {
             tour_offered: false,
             practice_done: Vec::new(),
             warmup_offer: false,
+            drawing_time: true,
+            drawing_goal: 0,
             warmup_minutes: 5,
             warmup_weak: false,
             warmup_drills: crate::shell::engine::warmup::POOL
@@ -933,6 +939,8 @@ impl Settings {
         ] {
             *v = finite(*v, 0.0).clamp(0.0, 1.0);
         }
+        // (a daily drawing goal: at most a working day)
+        self.drawing_goal = self.drawing_goal.min(600);
         // the onion skin, as the current app's `cleanOnion`
         let o = &mut self.onion;
         o.before = o.before.min(5);
