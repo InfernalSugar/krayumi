@@ -32,12 +32,15 @@ const H_NO: u32 = 5u;
 const H_PK: u32 = 7u;
 // 1: the pixels are Display P3, shown converted to sRGB (the screen's)
 const H_DISPLAY: u32 = 8u;
+// the most layers each tile's tables have a row for (128, or 32 on a very big canvas)
+const H_ML: u32 = 9u;
 const REBUILD: u32 = 0x80000000u;
 const LAYERS: u32 = 16u;
-const ONIONS: u32 = 144u;
+// (room for 128 layers' descriptions, then 4 onion entries')
+const ONIONS: u32 = 528u;
 // each onion entry's shift (shift & trace): x, y, the turn's cosine and sine
-const ONION_SHIFTS: u32 = 160u;
-const DIRTY: u32 = 176u;
+const ONION_SHIFTS: u32 = 544u;
+const DIRTY: u32 = 560u;
 
 fn w(i: u32) -> u32 {
     return frame.words[i];
@@ -429,8 +432,9 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
     let nl = w(H_NL);
     let no = w(H_NO);
     let colour_table = DIRTY + nt;
-    let mask_table = colour_table + 32u * nt;
-    let onion_table = mask_table + 32u * nt;
+    let ml = w(H_ML);
+    let mask_table = colour_table + ml * nt;
+    let onion_table = mask_table + ml * nt;
     let adjust_table = onion_table + 4u * nt;
 
     var dst = vec3<f32>(1.0, 1.0, 1.0);

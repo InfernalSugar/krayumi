@@ -12,7 +12,8 @@
 //!   showing with changes not yet taken.
 //! - **Adjustment layers** are the shader's too (their change, its tables, through their
 //!   mask and opacity, as the brush engine's `colour_op`).
-//! - **What stays on the CPU:** layer styles, a mask being painted, more than 32 layers:
+//! - **What stays on the CPU:** layer styles, a mask being painted, more layers than the GPU
+//!   takes (128; 32 on a canvas past about 5800 × 5800, `krayumi_gpu::max_gpu_layers_for`):
 //!   the painter composites, as before ([`super::picture`]). Exports and PNGs are always
 //!   the CPU's.
 
@@ -297,7 +298,7 @@ fn can(e: &Engine) -> bool {
             (p.props.adjust.is_some() || p.props.style.any()) && !e.painter.is_editing_mask()
         })
     };
-    layers.len() <= krayumi_gpu::MAX_GPU_LAYERS
+    layers.len() <= krayumi_gpu::max_gpu_layers_for(e.painter.width(), e.painter.height())
         && layers
             .iter()
             .enumerate()
