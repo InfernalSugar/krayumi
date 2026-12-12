@@ -10,6 +10,8 @@ drills to practise them.
 
 > 🚧 Early development. See the [plan and milestones](docs/planning/README.md).
 
+**The app:** [getting started](docs/app/GETTING_STARTED.md) · [keyboard map](docs/app/KEYBOARD.md) · [the project file format](crates/ppstudio/FORMAT.md)
+
 ## How it works
 
 - **Website:** SvelteKit (TypeScript), in `apps/web`
