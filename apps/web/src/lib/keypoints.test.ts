@@ -75,4 +75,16 @@ describe('keypoints', () => {
 			.map((r) => r.id);
 		expect(bad).toEqual([]);
 	});
+
+	it('every anime reference has keypoints, so copying one grades Proportions (S20-T17)', () => {
+		const anime = references.filter((r) => r.category === 'anime');
+		expect(anime.length).toBeGreaterThan(0);
+		const missing = anime.filter((r) => refKeypoints(r).length === 0).map((r) => r.id);
+		expect(missing).toEqual([]);
+		// a copy tapped exactly on the marks pairs every point for the grader
+		for (const r of anime) {
+			const taps = refKeypoints(r).map((k) => onCanvas(k, r, 800, 600));
+			expect(keypointPairs(r, taps, 800, 600)).toHaveLength(taps.length);
+		}
+	});
 });
