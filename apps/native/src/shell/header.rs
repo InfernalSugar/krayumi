@@ -254,51 +254,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     // the project's name, and where it is and whether it's saved
     s.header.title = s.project.name.clone();
     s.header.subtitle = s.project.subtitle(&s.cut_name);
-    // the File menu's shortcuts (not while typing)
-    if !f.typing() {
-        let shift_s = f
-            .keys()
-            .iter()
-            .any(|k| k.ctrl && k.shift && k.name.eq_ignore_ascii_case("s"));
-        // (Ctrl+Shift+I is the selection's invert, not Import)
-        let shift_i = f
-            .keys()
-            .iter()
-            .any(|k| k.ctrl && k.shift && k.name.eq_ignore_ascii_case("i"));
-        for (key, item) in [
-            ("o", files::OPEN),
-            ("s", if shift_s { files::SAVE_AS } else { files::SAVE }),
-            ("q", files::QUIT),
-            ("i", files::IMPORT),
-        ] {
-            if key == "i" && shift_i {
-                continue;
-            }
-            if f.take_key(key, true) {
-                s.actions.push(Action::File(item.into()));
-            }
-        }
-        if f.take_key("p", true) {
-            s.actions
-                .push(Action::Other(crate::shell::engine::print::OPEN.into()));
-        }
-        if f.take_key("n", true) {
-            s.dialogs.new_project.show(&s.settings);
-        }
-        if f.take_key("comma", true) {
-            s.dialogs.settings.open = true;
-        }
-        if f.take_key("F11", false) {
-            s.actions.push(Action::Other(FULL_SCREEN.into()));
-        }
-        // Shift+F1: guide mode; F1: Help, on what's being used
-        if f.take_shift_key("F1") {
-            crate::shell::guide::toggle(s);
-        }
-        if f.take_key("F1", false) {
-            crate::shell::help_ui::open_here(s);
-        }
-    }
+    keys(f, s);
 
     // ---- left: the mark, the title, File and View ----
     l.mark = Rect::new(r.x, cy - 22.0, 44.0, 44.0);
@@ -536,6 +492,64 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         );
     }
 
+    menus(f, s);
+    s.header.layout = l;
+    // "Save first?" (New or Open with unsaved changes), over the window
+    files::popup::build(f, Rect::new(r.x, r.y, r.w, r.w * 0.6), s);
+}
+
+/// The header's keys (File's shortcuts, F11, F1 and Shift+F1): in either interface.
+pub(crate) fn keys(f: &mut Frame, s: &mut State) {
+    // the File menu's shortcuts (not while typing)
+    if !f.typing() {
+        let shift_s = f
+            .keys()
+            .iter()
+            .any(|k| k.ctrl && k.shift && k.name.eq_ignore_ascii_case("s"));
+        // (Ctrl+Shift+I is the selection's invert, not Import)
+        let shift_i = f
+            .keys()
+            .iter()
+            .any(|k| k.ctrl && k.shift && k.name.eq_ignore_ascii_case("i"));
+        for (key, item) in [
+            ("o", files::OPEN),
+            ("s", if shift_s { files::SAVE_AS } else { files::SAVE }),
+            ("q", files::QUIT),
+            ("i", files::IMPORT),
+        ] {
+            if key == "i" && shift_i {
+                continue;
+            }
+            if f.take_key(key, true) {
+                s.actions.push(Action::File(item.into()));
+            }
+        }
+        if f.take_key("p", true) {
+            s.actions
+                .push(Action::Other(crate::shell::engine::print::OPEN.into()));
+        }
+        if f.take_key("n", true) {
+            s.dialogs.new_project.show(&s.settings);
+        }
+        if f.take_key("comma", true) {
+            s.dialogs.settings.open = true;
+        }
+        if f.take_key("F11", false) {
+            s.actions.push(Action::Other(FULL_SCREEN.into()));
+        }
+        // Shift+F1: guide mode; F1: Help, on what's being used
+        if f.take_shift_key("F1") {
+            crate::shell::guide::toggle(s);
+        }
+        if f.take_key("F1", false) {
+            crate::shell::help_ui::open_here(s);
+        }
+    }
+}
+
+/// The File, View and Help menus (opened by the header's buttons, or by the canvas-first
+/// interface's corners), and what's picked in them.
+pub(crate) fn menus(f: &mut Frame, s: &mut State) {
     // ---- the menus (overlays) ----
     let recent = s.project.recent.clone();
     let mut recent_picked = Vec::new();
@@ -575,28 +589,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             p.to_string_lossy()
         )));
     } else if let Some(item) = picked {
-        match item.as_str() {
-            NEW_DIALOG => s.dialogs.new_project.show(&s.settings),
-            SETTINGS => s.dialogs.settings.open = true,
-            ABOUT => s.dialogs.about.open = true,
-            PROJECT_SETTINGS => crate::shell::dialogs::open_project_settings(s),
-            CANVAS_SIZE => {
-                let dpi = s.dpi();
-                s.dialogs.canvas.show(s.view.doc_w, s.view.doc_h, dpi)
-            }
-            crate::shell::engine::redraw::ITEM | crate::shell::engine::print::OPEN => {
-                s.actions.push(Action::Other(item))
-            }
-            "Crop to selection" => s.actions.push(Action::Other(
-                crate::shell::engine::canvas_size::CROP.into(),
-            )),
-            crate::shell::engine::colours::TO_P3
-            | crate::shell::engine::colours::TO_SRGB
-            | crate::shell::engine::colours::READ_AS_OTHER => s.actions.push(Action::Other(item)),
-            START_PAGE => s.home.show_from_studio(),
-            "Actions…" => s.actions_ui = true,
-            _ => s.actions.push(Action::File(item)),
-        }
+        file_item(s, item);
     }
     let onion = s.onion;
     let rulers = s.settings.rulers;
@@ -639,29 +632,8 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             }
         }
     });
-    match picked.as_deref() {
-        Some("Onion skin") => s.onion = !s.onion,
-        Some("Rulers") => s.settings.rulers = !s.settings.rulers,
-        Some(crate::shell::navigator_ui::ITEM) => s.settings.navigator = !s.settings.navigator,
-        Some(crate::shell::mixer_ui::ITEM) => crate::shell::mixer_ui::toggle(s),
-        Some(crate::shell::views_ui::ITEM) => crate::shell::views_ui::toggle(s),
-        Some(crate::shell::moodboard_ui::ITEM) => crate::shell::moodboard_ui::toggle(s),
-        Some(crate::shell::engine::scene3d::OPEN) => s.scene3d.open = true,
-        Some(crate::shell::engine::sprite::OPEN) => s.sprite.open = true,
-        Some(crate::shell::notes_ui::ITEM) => s.notes_ui.open = !s.notes_ui.open,
-        Some(crate::shell::notes_ui::ADD) => {
-            crate::shell::notes_ui::canvas_item(s, crate::shell::notes_ui::ADD);
-        }
-        Some(crate::shell::notes_ui::PINS) => s.settings.note_pins = !s.settings.note_pins,
-        Some(REFERENCE_SHOWN) => crate::shell::refs::toggle(s),
-        Some(crate::shell::engine::ref_find::OPEN) => s.ref_find.open = true,
-        Some(PANEL_SHOWN) => s.settings.layout.dock = !s.settings.layout.dock,
-        Some(TIMELINE_SHOWN) => s.settings.layout.bottom = !s.settings.layout.bottom,
-        Some(TOOLS_SHOWN) => s.settings.layout.rail = !s.settings.layout.rail,
-        Some(FULL_SCREEN) => s.actions.push(Action::Other(FULL_SCREEN.into())),
-        // (the canvas's own menu's items, carried out there: `canvas::view_item`)
-        Some(item) => s.header.view_item = Some(item.to_string()),
-        None => {}
+    if let Some(item) = picked {
+        view_item(s, &item);
     }
     let picked = f.menu(HELP_MENU, |m| {
         for (text, hint) in HELP_ITEMS {
@@ -672,30 +644,87 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             }
         }
     });
-    match picked.as_deref() {
-        Some(HELP) => crate::shell::help_ui::open_here(s),
-        Some(GUIDE) => crate::shell::guide::toggle(s),
-        Some(TOURS) => s.tours_ui = true,
-        Some(PRACTICE) => s.practice_ui = true,
-        Some(crate::shell::engine::replay::ITEM) => s
+    if let Some(item) = picked {
+        help_item(s, &item);
+    }
+}
+
+/// A File menu item picked (the header's File menu, or the canvas-first project menu).
+pub(crate) fn file_item(s: &mut State, item: String) {
+    match item.as_str() {
+        NEW_DIALOG => s.dialogs.new_project.show(&s.settings),
+        SETTINGS => s.dialogs.settings.open = true,
+        ABOUT => s.dialogs.about.open = true,
+        PROJECT_SETTINGS => crate::shell::dialogs::open_project_settings(s),
+        CANVAS_SIZE => {
+            let dpi = s.dpi();
+            s.dialogs.canvas.show(s.view.doc_w, s.view.doc_h, dpi)
+        }
+        crate::shell::engine::redraw::ITEM | crate::shell::engine::print::OPEN => {
+            s.actions.push(Action::Other(item))
+        }
+        "Crop to selection" => s.actions.push(Action::Other(
+            crate::shell::engine::canvas_size::CROP.into(),
+        )),
+        crate::shell::engine::colours::TO_P3
+        | crate::shell::engine::colours::TO_SRGB
+        | crate::shell::engine::colours::READ_AS_OTHER => s.actions.push(Action::Other(item)),
+        START_PAGE => s.home.show_from_studio(),
+        "Actions…" => s.actions_ui = true,
+        _ => s.actions.push(Action::File(item)),
+    }
+}
+
+/// A View menu item picked.
+pub(crate) fn view_item(s: &mut State, item: &str) {
+    match item {
+        "Onion skin" => s.onion = !s.onion,
+        "Rulers" => s.settings.rulers = !s.settings.rulers,
+        crate::shell::navigator_ui::ITEM => s.settings.navigator = !s.settings.navigator,
+        crate::shell::mixer_ui::ITEM => crate::shell::mixer_ui::toggle(s),
+        crate::shell::views_ui::ITEM => crate::shell::views_ui::toggle(s),
+        crate::shell::moodboard_ui::ITEM => crate::shell::moodboard_ui::toggle(s),
+        crate::shell::engine::scene3d::OPEN => s.scene3d.open = true,
+        crate::shell::engine::sprite::OPEN => s.sprite.open = true,
+        crate::shell::notes_ui::ITEM => s.notes_ui.open = !s.notes_ui.open,
+        crate::shell::notes_ui::ADD => {
+            crate::shell::notes_ui::canvas_item(s, crate::shell::notes_ui::ADD);
+        }
+        crate::shell::notes_ui::PINS => s.settings.note_pins = !s.settings.note_pins,
+        REFERENCE_SHOWN => crate::shell::refs::toggle(s),
+        crate::shell::engine::ref_find::OPEN => s.ref_find.open = true,
+        PANEL_SHOWN => s.settings.layout.dock = !s.settings.layout.dock,
+        TIMELINE_SHOWN => s.settings.layout.bottom = !s.settings.layout.bottom,
+        TOOLS_SHOWN => s.settings.layout.rail = !s.settings.layout.rail,
+        FULL_SCREEN => s.actions.push(Action::Other(FULL_SCREEN.into())),
+        // (the canvas's own menu's items, carried out there: `canvas::view_item`)
+        other => s.header.view_item = Some(other.to_string()),
+    }
+}
+
+/// A Help menu item picked.
+pub(crate) fn help_item(s: &mut State, item: &str) {
+    match item {
+        HELP => crate::shell::help_ui::open_here(s),
+        GUIDE => crate::shell::guide::toggle(s),
+        TOURS => s.tours_ui = true,
+        PRACTICE => s.practice_ui = true,
+        crate::shell::engine::replay::ITEM => s
             .actions
             .push(Action::Other(crate::shell::engine::replay::ITEM.into())),
-        Some(crate::shell::check_ui::ITEM) => s.actions.push(Action::Other("Check: run".into())),
-        Some(crate::shell::engine::drills::OPEN) => s.drills.open = true,
-        Some(crate::shell::engine::guided::OPEN) => s
+        crate::shell::check_ui::ITEM => s.actions.push(Action::Other("Check: run".into())),
+        crate::shell::engine::drills::OPEN => s.drills.open = true,
+        crate::shell::engine::guided::OPEN => s
             .actions
             .push(Action::Other(crate::shell::engine::guided::OPEN.into())),
-        Some(SHORTCUTS) => {
+        SHORTCUTS => {
             s.dialogs.settings.open = true;
             s.dialogs.settings.section = 3;
         }
-        Some(ABOUT) => s.dialogs.about.open = true,
-        Some(crate::shell::crash_ui::ITEM) => crate::shell::crash_ui::open_latest(s),
+        ABOUT => s.dialogs.about.open = true,
+        crate::shell::crash_ui::ITEM => crate::shell::crash_ui::open_latest(s),
         _ => {}
     }
-    s.header.layout = l;
-    // "Save first?" (New or Open with unsaved changes), over the window
-    files::popup::build(f, Rect::new(r.x, r.y, r.w, r.w * 0.6), s);
 }
 
 /// A text button in the nav (File, View): it opens its menu under it, and closes it when

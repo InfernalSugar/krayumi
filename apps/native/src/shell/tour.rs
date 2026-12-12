@@ -1420,6 +1420,13 @@ fn practice_files() -> Vec<Step> {
             "File › Settings… › Features, the last section.",
         ),
         task(
+            "Interface",
+            "Open Settings › Features and find Interface: Canvas first or Classic.",
+            Wait::SettingsAt(9),
+            "settings.interface",
+            "Project menu (or File) › Settings… › Features.",
+        ),
+        task(
             "Simple mode",
             "Switch to Simple mode with the header's switch, then back to Studio.",
             Wait::Did(&["mode:studio"]),

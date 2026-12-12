@@ -563,3 +563,49 @@ keywords = [
   "clutter",
   "mode",
 ]
+
+[[feature]]
+id = "settings.interface"
+title = "Canvas first: the four corners"
+area = "settings"
+summary = "The canvas fills the whole window and the controls sit quietly in its corners: the project and Adjust, Select and Transform top left, the mode top centre, tools, brushes, layers and colour top right, size and opacity on the left edge, zoom and Help bottom right. Settings › Features switches back to the classic header, tool rail and panel."
+where = [
+  "settings:Features",
+]
+about = [
+  "Top left: the coral mark goes to the start page. The project's name opens the project menu: everything the File menu had, the recent files, and View and Help one level in, with Draw together and Report a bug. Then Adjust (Ctrl+U), Select (M) and Transform (V).",
+  "Top centre: the mode chip switches between Draw, Animate, Colour, Review and your own modes, and opens the Sheet and History cards. Simple | Studio sits beside it.",
+  "Top right: Tools lists every tool (it shows the one you're using). Brushes, Layers and the colour swatch open their cards, floating under the corner: tap again to put them away, or drag a card anywhere. The eraser button switches between Eraser and Brush.",
+  "Left edge: drag the top slider for the brush size and the bottom one for its opacity; the eyedropper between them, then Undo and Redo.",
+  "Bottom right: the zoom (click it to fit the canvas) and Help (?).",
+  "In Animate the timeline floats over the foot of the canvas; in Review the player does. Every shortcut works as before, and touch-and-hold or right-click on the canvas still opens its menus.",
+]
+how = [
+  "Open File › Settings… › Features (in the project menu).",
+  "Under Interface, pick Canvas first or Classic.",
+]
+uses = [
+  "Giving the drawing the whole screen.",
+  "Going back to the classic layout while you learn where things moved.",
+]
+notes = [
+  "Installs from before this change open canvas first; Settings › Features › Interface › Classic brings the old layout back.",
+]
+tips = [
+  "Cards you open from the corners remember where you dragged them, per mode.",
+]
+practice = "Open Settings › Features and find Interface."
+related = [
+  "settings.features",
+  "settings.simple-mode",
+]
+keywords = [
+  "canvas first",
+  "corners",
+  "interface",
+  "layout",
+  "classic",
+  "header",
+  "full screen",
+  "procreate",
+]
