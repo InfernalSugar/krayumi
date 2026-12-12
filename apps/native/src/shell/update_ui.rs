@@ -98,6 +98,12 @@ fn notes(f: &mut Frame, x: f32, y0: f32, w: f32, text: &str) -> f32 {
     y - y0
 }
 
+/// Whether the update's window shows (over everything, the app dimmed behind it).
+pub fn showing(s: &State) -> bool {
+    let u = &s.update;
+    !(u.hidden || matches!(u.now, Stage::None) || s.splash.on)
+}
+
 /// The update's window, in the middle of `win` over everything (the app dimmed behind it):
 /// a new version offered (its notes in full), its download, then Restart.
 pub fn card(f: &mut Frame, win: Rect, s: &mut State) {

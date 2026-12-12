@@ -793,7 +793,8 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
         let text = format!("Shape: {} · click to change", s.tooling.shape_kind.name());
         let l = f.lay_out(&text, &Style::body(13.0, label()).weight(600), None);
         let (w, h) = (l.width + 28.0, l.height + 16.0);
-        let (x, y) = (card.x + 16.0, card.bottom() - 14.0 - h);
+        let ui = crate::shell::canvas::labels_room(card);
+        let (x, y) = (ui.x + 16.0, ui.bottom() - 14.0 - h);
         // (a click: the next kind)
         // (the chip and its pills are the interface's, not the canvas's: s.canvas_ui)
         s.canvas_ui.push(Rect::new(x, y, w, h));
@@ -1360,7 +1361,8 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         }
         _ => true,
     });
-    let (x, y) = (card.x + 16.0, card.y + 66.0);
+    let ui = crate::shell::canvas::labels_room(card);
+    let (x, y) = (ui.x + 16.0, ui.y + 66.0);
     if let Some(fill) = asked {
         // a click on the pill's button while it's open closes it
         if !was_open || fill != s.tooling.memo.fill_settings {
@@ -3136,8 +3138,9 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
         }
         + 13.0
         + 6.0;
-    let x = card.x + (card.w - w) / 2.0;
-    let y = card.y + 14.0;
+    let ui = crate::shell::canvas::labels_room(card);
+    let x = ui.x + (ui.w - w) / 2.0;
+    let y = ui.y + 14.0;
     let r = Rect::new(x, y, w, h);
     s.canvas_ui.push(r);
     f.put(
@@ -3316,7 +3319,8 @@ fn crop_frame(f: &mut Frame, card: Rect, s: &mut State) {
         + 4.0 * 4.0
         + size_l.width.max(2.0 * field_w + 20.0)
         + 16.0;
-    let r = Rect::new(card.x + (card.w - bar_w) / 2.0, card.y + 14.0, bar_w, h);
+    let ui = crate::shell::canvas::labels_room(card);
+    let r = Rect::new(ui.x + (ui.w - bar_w) / 2.0, ui.y + 14.0, bar_w, h);
     s.canvas_ui.push(r);
     f.put(
         Quad::rect(r.x, r.y + 4.0, r.w, r.h, [0.09, 0.09, 0.1, 0.12])

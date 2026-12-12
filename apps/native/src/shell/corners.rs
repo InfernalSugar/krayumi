@@ -68,10 +68,103 @@ pub const SOUND: [&str; 6] = [
 const M: f32 = 16.0;
 const B: f32 = 40.0;
 const PAD: f32 = 4.0;
-/// The left edge's width and where it starts.
+/// The left edge's width and where it starts (under the top left corner).
 const EDGE_W: f32 = 52.0;
-const EDGE_TOP: f32 = 226.0;
+const TOP_H: f32 = B + PAD * 2.0;
+const EDGE_TOP: f32 = M + TOP_H + 16.0;
 const SLIDER_H: f32 = 150.0;
+/// The shortest the left edge's sliders get in a short window.
+const SLIDER_MIN: f32 = 56.0;
+/// The left edge without its two sliders.
+const EDGE_FIXED: f32 = 12.0 * 2.0 + 3.0 * 22.0 + 36.0 + 4.0 * 10.0 + 1.0 + 2.0 * 36.0 + 10.0;
+/// The zoom and Help row's height.
+const ZOOM_H: f32 = 36.0;
+
+/// The left edge's rect in `win` and its sliders' height (none: no room for it).
+fn edge(win: Rect, strip: Rect) -> Option<(Rect, f32)> {
+    // (above a strip that runs under it; the timeline clears it)
+    let foot = if strip.h > 0.0 && strip.x < M + EDGE_W {
+        strip.y - 12.0
+    } else {
+        win.bottom() - M
+    };
+    let room = foot - (win.y + EDGE_TOP);
+    let sh = ((room - EDGE_FIXED) / 2.0).min(SLIDER_H);
+    if sh < SLIDER_MIN {
+        return None;
+    }
+    let r = Rect::new(win.x + M, win.y + EDGE_TOP, EDGE_W, EDGE_FIXED + 2.0 * sh);
+    Some((r, sh))
+}
+
+/// The mode's strip in `win` (none: its height 0).
+fn strip_of(win: Rect, s: &State) -> Rect {
+    let reg = regions(win.w, win.h, s.workspace, &s.settings.layout);
+    Rect::new(
+        win.x + reg.strip.x,
+        win.y + reg.strip.y,
+        reg.strip.w,
+        reg.strip.h,
+    )
+}
+
+/// Where the zoom and Help row's top is, in `win` (above the mode's strip).
+fn zoom_top(win: Rect, strip: Rect) -> f32 {
+    let foot = if strip.h > 0.0 { strip.y } else { win.bottom() };
+    foot - M - ZOOM_H
+}
+
+/// The part of `win` clear of the corners' controls: the left edge, the top clusters, the
+/// zoom row and the mode's strip. Cards, pop-ups and the canvas's own labels go in here; a
+/// fitted page too ([`fit_inset`]).
+pub fn room(win: Rect, s: &State) -> Rect {
+    let [l, t, r, b] = fit_inset(win, s);
+    Rect::new(
+        win.x + l,
+        win.y + t,
+        (win.w - l - r).max(0.0),
+        (win.h - t - b).max(0.0),
+    )
+}
+
+thread_local! {
+    /// This pass's room (the canvas-first interface's; none in the classic one).
+    static ROOM: std::cell::Cell<Option<Rect>> = const { std::cell::Cell::new(None) };
+}
+
+/// Sets this pass's room (from the shell, each pass): none in the classic interface.
+pub fn set_room(r: Option<Rect>) {
+    ROOM.with(|c| c.set(r));
+}
+
+/// The part of `card` clear of the corners' controls (the card itself in the classic
+/// interface, or if the room left is too small for a card).
+pub fn clear_of(card: Rect) -> Rect {
+    let Some(c) = ROOM.with(|c| c.get()) else {
+        return card;
+    };
+    let (x, y) = (c.x.max(card.x), c.y.max(card.y));
+    let (r, b) = (c.right().min(card.right()), c.bottom().min(card.bottom()));
+    if r - x > 240.0 && b - y > 200.0 {
+        Rect::new(x, y, r - x, b - y)
+    } else {
+        card
+    }
+}
+
+/// What the corners take from each side of `win` (left, top, right, bottom).
+pub fn fit_inset(win: Rect, s: &State) -> [f32; 4] {
+    let strip = strip_of(win, s);
+    let review = s.workspace == Workspace::Review;
+    let left = if !review && edge(win, strip).is_some() {
+        M + EDGE_W + 12.0
+    } else {
+        M
+    };
+    let top = M + TOP_H + 8.0;
+    let bottom = win.bottom() - zoom_top(win, strip) + 8.0;
+    [left, top, M, bottom]
+}
 
 const ADJUST: &str =
     "M4 21v-7 M4 10V3 M12 21v-9 M12 8V3 M20 21v-5 M20 12V3 M2 14h4 M10 8h4 M18 16h4";
@@ -113,6 +206,17 @@ pub fn regions(
         canvas: win,
         panel: Rect::new(width, 0.0, 0.0, height),
         strip,
+    }
+}
+
+/// Draws with `build` over the canvas and its cards (as menus are), or, while a window over
+/// the whole app is up (a modal's dimmed backdrop, the update), under it: dimmed with the
+/// rest of the app and out of the pointer's reach.
+fn layer<'a>(f: &mut Frame<'a>, on_top: bool, build: impl FnOnce(&mut Frame<'a>)) {
+    if on_top {
+        f.overlay(build);
+    } else {
+        build(f);
     }
 }
 
@@ -186,6 +290,8 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     s.header.subtitle = s.project.subtitle(&s.cut_name);
     let t = f.theme();
     let review = s.workspace == Workspace::Review;
+    // (under a modal window or the update's: drawn beneath it, dimmed, taking no presses)
+    let on_top = !f.covered_last_pass(win) && !crate::shell::update_ui::showing(s);
 
     // ---- top left: start page, project, Adjust, Select, Transform ----
     let name = if s.project.name.trim().is_empty() {
@@ -199,7 +305,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     let tools_w = if review { 0.0 } else { 1.0 + 8.0 + 3.0 * B };
     let tl = Rect::new(M, M, PAD * 2.0 + B + 4.0 + pw + tools_w, B + PAD * 2.0);
     let mut open_project = None;
-    f.overlay(|f| {
+    layer(f, on_top, |f| {
         cluster(f, tl, 16.0);
         let mut x = tl.x + PAD;
         let y = tl.y + PAD;
@@ -320,7 +426,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     let cx = win.x + win.w / 2.0;
     let chip = Rect::new(cx - all / 2.0, M, mw, B);
     let mut open_mode = None;
-    f.overlay(|f| {
+    layer(f, on_top, |f| {
         cluster(f, chip, B / 2.0);
         let res = f.interact(id("corners/mode"), chip);
         f.describe(
@@ -363,7 +469,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         let card_x = (win.right() - M - panel::CARD_W).max(win.x + M);
         let card_y = tr.bottom() + 16.0;
         let mut open_tools = None;
-        f.overlay(|f| {
+        layer(f, on_top, |f| {
             cluster(f, tr, 16.0);
             let mut x = tr.x + PAD;
             let y = tr.y + PAD;
@@ -381,17 +487,22 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 open_tools = Some(!open);
             }
             x += B;
-            let on = card_open(s, "Brushes");
+            // (the brush: a tap picks it, a tap while it's picked shows its card)
+            let on = card_open(s, "Brushes") || s.tool == Tool::Brush;
             if icon(
                 f,
                 "corners/brushes",
                 Rect::new(x, y, B, B),
                 BRUSHES,
-                "Brushes",
+                "Brush (B) · again: Brushes",
                 on,
                 true,
             ) {
-                toggle_card(s, "Brushes", card_x, card_y);
+                if s.tool == Tool::Brush {
+                    toggle_card(s, "Brushes", card_x, card_y);
+                } else {
+                    s.tool = Tool::Brush;
+                }
             }
             x += B;
             let er = s.tool == Tool::Eraser;
@@ -464,14 +575,10 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         }
 
         // ---- left edge: size, eyedropper, opacity, undo, redo ----
-        let er = Rect::new(
-            M,
-            EDGE_TOP,
-            EDGE_W,
-            12.0 * 2.0 + 2.0 * SLIDER_H + 3.0 * 22.0 + 36.0 + 4.0 * 10.0 + 1.0 + 2.0 * 36.0 + 10.0,
-        );
-        if er.bottom() < win.bottom() - M {
-            f.overlay(|f| {
+        // (shorter sliders in a short window; above a strip that runs under it)
+        let strip = strip_of(win, s);
+        if let Some((er, slider_h)) = edge(win, strip) {
+            layer(f, on_top, |f| {
                 cluster(f, er, EDGE_W / 2.0);
                 let cxe = er.x + EDGE_W / 2.0;
                 let mut y = er.y + 12.0;
@@ -482,13 +589,13 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 if let Some(nv) = vslider(
                     f,
                     "corners/size",
-                    Rect::new(cxe - 13.0, y, 26.0, SLIDER_H),
+                    Rect::new(cxe - 13.0, y, 26.0, slider_h),
                     (v - lo) / (hi - lo).max(0.01),
                 ) {
                     br::set_from_slider(s, lo + nv * (hi - lo));
                 }
                 f.describe("corners/size", krayumi_ui::a11y::Role::Slider, "Brush size");
-                y += SLIDER_H + 4.0;
+                y += slider_h + 4.0;
                 small(f, &br::size_text(s.brush_px()), cxe, y);
                 y += 22.0;
                 let pick = s.tool == Tool::Eyedropper;
@@ -509,13 +616,13 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 if let Some(nv) = vslider(
                     f,
                     "corners/opacity",
-                    Rect::new(cxe - 13.0, y, 26.0, SLIDER_H),
+                    Rect::new(cxe - 13.0, y, 26.0, slider_h),
                     (op - lo) / (100.0 - lo),
                 ) {
                     s.panel.opacity = (lo + nv * (100.0 - lo)).round().clamp(lo, 100.0);
                 }
                 f.describe("corners/opacity", krayumi_ui::a11y::Role::Slider, "Opacity");
-                y += SLIDER_H + 4.0;
+                y += slider_h + 4.0;
                 small(f, &format!("{}%", s.panel.opacity.round()), cxe, y);
                 y += 22.0 + 6.0;
                 f.put(Quad::rect(cxe - 14.0, y, 28.0, 1.0, t.line));
@@ -548,22 +655,18 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     }
 
     // ---- bottom right: the zoom and Help (above the mode's strip) ----
-    let strip_top = if s.workspace == Workspace::Draw || !s.settings.layout.bottom {
-        win.bottom()
-    } else {
-        win.bottom() - M - crate::shell::layout::strip_height(s.workspace).min(win.h * 0.4)
-    };
+    let strip = strip_of(win, s);
     let zt = format!("{}%", (s.view.zoom * 100.0).round());
     let zl = f.lay_out(&zt, &Style::body(13.0, t.ink).weight(600), None);
     let zr = Rect::new(
         win.right() - M - 36.0 - 6.0 - (zl.width + 24.0),
-        strip_top - M - 36.0,
+        zoom_top(win, strip),
         zl.width + 24.0,
         36.0,
     );
     let hr = Rect::new(win.right() - M - 36.0, zr.y, 36.0, 36.0);
     let mut open_help = None;
-    f.overlay(|f| {
+    layer(f, on_top, |f| {
         cluster(f, zr, 18.0);
         let res = f.interact(id("corners/zoom"), zr);
         f.describe(

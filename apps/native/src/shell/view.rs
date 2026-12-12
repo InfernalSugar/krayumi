@@ -16,20 +16,37 @@ pub const ZOOM_MAX: f32 = 64.0;
 /// Room left around the document when it's fitted to the card.
 const FIT_MARGIN: f32 = 24.0;
 
-// More room round a fitted document (logical px): the canvas-first interface's corners
-// stand over the canvas card's edges, so a fitted page clears them (0 otherwise). Per
-// thread: the shell's, set each pass.
+// More room round a fitted document (logical px, left, top, right, bottom): the
+// canvas-first interface's corners and the mode's strip stand over the canvas card's edges,
+// so a fitted page sits in the room between them (none otherwise). Per thread: the shell's,
+// set each pass.
 thread_local! {
-    static FIT_EXTRA: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+    static FIT_INSET: std::cell::Cell<[f32; 4]> = const { std::cell::Cell::new([0.0; 4]) };
 }
 
-/// Sets the room the corners take round a fitted page (each pass, from the shell).
-pub fn set_fit_extra(px: f32) {
-    FIT_EXTRA.with(|c| c.set(px.max(0.0)));
+/// Sets the room the corners take round a fitted page, each side (each pass, from the shell).
+pub fn set_fit_inset(sides: [f32; 4]) {
+    FIT_INSET.with(|c| c.set(sides.map(|v| v.max(0.0))));
 }
 
-fn fit_margin() -> f32 {
-    FIT_MARGIN + FIT_EXTRA.with(|c| c.get())
+fn fit_inset() -> [f32; 4] {
+    FIT_INSET.with(|c| c.get())
+}
+
+/// The fitted room's width and height in `card`, and its centre's offset from the card's.
+fn fit_room(card: Rect) -> (f32, f32, (f32, f32)) {
+    let [l, t, r, b] = fit_inset();
+    // (a window too small for the room: the plain card)
+    let (l, t, r, b) = if card.w - l - r < 200.0 || card.h - t - b < 160.0 {
+        (0.0, 0.0, 0.0, 0.0)
+    } else {
+        (l, t, r, b)
+    };
+    (
+        (card.w - l - r - 2.0 * FIT_MARGIN).max(1.0),
+        (card.h - t - b - 2.0 * FIT_MARGIN).max(1.0),
+        ((l - r) / 2.0, (t - b) / 2.0),
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -74,8 +91,7 @@ fn centre(r: Rect) -> (f32, f32) {
 impl View {
     /// The zoom that shows the whole document in `card`.
     pub fn fit_zoom(&self, card: Rect) -> f32 {
-        let w = (card.w - 2.0 * fit_margin()).max(1.0);
-        let h = (card.h - 2.0 * fit_margin()).max(1.0);
+        let (w, h, _) = fit_room(card);
         (w / self.doc_w as f32).min(h / self.doc_h as f32)
     }
 
@@ -85,15 +101,14 @@ impl View {
         self.zoom = self.fit_zoom(card);
         self.angle = 0.0;
         self.flip = false;
-        self.pan = (0.0, 0.0);
+        self.pan = fit_room(card).2;
         self.fitted = true;
     }
 
     /// The part (`x`, `y`, `w`, `h`, document px) fitted to `card`, upright and unflipped.
     pub fn show_part(&mut self, card: Rect, x: f32, y: f32, w: f32, h: f32) {
         self.glide = None;
-        let fw = (card.w - 2.0 * fit_margin()).max(1.0);
-        let fh = (card.h - 2.0 * fit_margin()).max(1.0);
+        let (fw, fh, off) = fit_room(card);
         self.zoom = (fw / w.max(1.0))
             .min(fh / h.max(1.0))
             .clamp(ZOOM_MIN, ZOOM_MAX);
@@ -101,8 +116,8 @@ impl View {
         self.flip = false;
         let (cx, cy) = (x + w / 2.0, y + h / 2.0);
         self.pan = (
-            -(cx - self.doc_w as f32 / 2.0) * self.zoom,
-            -(cy - self.doc_h as f32 / 2.0) * self.zoom,
+            off.0 - (cx - self.doc_w as f32 / 2.0) * self.zoom,
+            off.1 - (cy - self.doc_h as f32 / 2.0) * self.zoom,
         );
         self.fitted = false;
     }
@@ -112,7 +127,7 @@ impl View {
         self.fit = self.fit_zoom(card);
         if self.fitted {
             self.zoom = self.fit_zoom(card);
-            self.pan = (0.0, 0.0);
+            self.pan = fit_room(card).2;
         }
     }
 

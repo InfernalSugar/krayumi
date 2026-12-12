@@ -721,6 +721,9 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         rulers(f, card, s);
     }
     pixel_grid(f, card, s);
+    // where the pill and the chip go: the card's top corners, or in the canvas-first
+    // interface the room under its corners' controls
+    let ui = labels_room(card);
     // the pill
     let (title, line, button) = pill(s);
     let tl = f.lay_out(&title, &Style::display(15.0, t.ink).weight(600), None);
@@ -728,7 +731,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     let h = 44.0;
     let has_button = !button.is_empty();
     let w = 14.0 + tl.width + 8.0 + ll.width + if has_button { 8.0 + 32.0 + 8.0 } else { 14.0 };
-    let (x, y) = (card.x + 16.0, card.y + 14.0);
+    let (x, y) = (ui.x + 16.0, ui.y + 14.0);
     f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
     // (a press on the pill is its own: its button, never a dot under it)
     s.canvas_ui.push(Rect::new(x, y, w, h));
@@ -764,9 +767,9 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     // the corner chip
     let cl = f.lay_out(&corner(s), &Style::body(13.0, label()).weight(600), None);
     let (cw, ch) = (cl.width + 28.0, cl.height + 16.0);
-    let cx = card.right() - 16.0 - cw;
-    f.put(Quad::rect(cx, card.y + 14.0, cw, ch, paper()).radius(ch / 2.0));
-    f.put_text(&cl, cx + 14.0, card.y + 22.0);
+    let cx = ui.right() - 16.0 - cw;
+    f.put(Quad::rect(cx, ui.y + 14.0, cw, ch, paper()).radius(ch / 2.0));
+    f.put_text(&cl, cx + 14.0, ui.y + 22.0);
     // review: the Comment button (as a review tool's: on, a click on the drawing leaves
     // a note right there), and pins for the notes on this frame where they were left
     // (every workspace: the pins while View › Note pins is on, and a note being left)
@@ -778,7 +781,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             .commenting
             .then(|| f.interact(id("canvas/comment-area"), card));
         if in_review {
-            comment_button(f, card, cx, s);
+            comment_button(f, ui, cx, s);
         }
         let shown = in_review || s.settings.note_pins;
         let here: Vec<usize> = (0..s.notes.len())
@@ -1696,6 +1699,12 @@ pub fn loupe_quads(s: &State, at: Option<(f32, f32)>, scale: f32) -> Vec<Quad> {
 /// A selection tool is in hand (its +/− badge shows by the pointer).
 pub fn selecting(s: &State) -> bool {
     matches!(s.tool, Tool::Select | Tool::Lasso | Tool::Wand)
+}
+
+/// Where the canvas's own labels and pop-ups go: `card`, or in the canvas-first interface
+/// the part of it clear of the corners' controls.
+pub fn labels_room(card: Rect) -> Rect {
+    crate::shell::corners::clear_of(card)
 }
 
 /// Review's Comment button, left of the corner chip (`chip_x`): on, the drawing takes clicks

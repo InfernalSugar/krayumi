@@ -571,6 +571,9 @@ pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, panel_shown: bool,
         s.panel.card_grab = None;
     }
     let panel = s.panel.bar;
+    // (the canvas-first interface: the cards stay in the room its corners leave, never
+    // under their controls or over the timeline)
+    let win = if s.settings.corners() { canvas } else { win };
     for c in cards.iter() {
         let Some(&(name, content)) = tabs.iter().find(|t| t.0 == c.tab) else {
             continue;

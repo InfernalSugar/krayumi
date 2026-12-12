@@ -247,16 +247,17 @@ fn para(
 }
 
 fn panel(f: &mut Frame, card: Rect, s: &mut State) {
-    let w = (card.w * 0.34).clamp(340.0, 440.0);
+    let ui = crate::shell::corners::clear_of(card);
+    let w = (ui.w * 0.34).clamp(340.0, 440.0);
     // (short while there's nothing to show but where to turn checks on)
     let nothing =
         s.check.maths.is_none() && s.check.ai.is_none() && !s.check.ai_busy && !s.check.maths_busy;
     let h = if nothing {
-        560.0f32.min(card.h - 32.0)
+        560.0f32.min(ui.h - 32.0)
     } else {
-        (card.h - 32.0).clamp(320.0, 820.0)
+        (ui.h - 32.0).clamp(320.0, 820.0)
     };
-    let rect = Rect::new(card.right() - w - 16.0, card.y + 16.0, w, h);
+    let rect = Rect::new(ui.right() - w - 16.0, ui.y + 16.0, w, h);
     let c = s.check.clone();
     let mut acts: Vec<Action> = Vec::new();
     let mut open_settings = false;
