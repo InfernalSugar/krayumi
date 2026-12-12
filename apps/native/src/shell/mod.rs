@@ -90,6 +90,8 @@ pub mod pencil_ui;
 pub mod pentest_ui;
 pub mod player_ui;
 pub mod pose_window;
+pub mod print_ui;
+pub mod printing;
 pub mod rate_ui;
 pub mod record_ui;
 pub mod redraw_ui;
@@ -130,8 +132,6 @@ pub mod view;
 pub mod views_ui;
 pub mod walk_ui;
 pub mod webtoon_ui;
-pub mod print_ui;
-pub mod printing;
 pub mod workspaces;
 
 use krayumi_gpu::{Canvas, Compositor, FrameImage, Gpu, Renderer2d};

@@ -91,6 +91,7 @@ pub mod pdf_in;
 pub mod pencil_test;
 pub mod pixel_art;
 pub mod practice_art;
+pub mod print;
 pub mod quickshape;
 pub mod recording;
 pub mod redraw;
@@ -122,7 +123,6 @@ pub mod track;
 pub mod video_ref;
 pub mod walk;
 pub mod warmup;
-pub mod print;
 pub mod webtoon;
 
 use brush::Painter;
