@@ -2842,6 +2842,13 @@ fn practice_around() -> Vec<Step> {
             "Drag a point of the curve; click to add one, drag one off to take it away.",
         ),
         task(
+            "See where it's heading",
+            "Turn Steady lines up high in the Brushes tab, then draw a slow curve and watch the thin stroke preview lead the way to your pen.",
+            Wait::Drew,
+            "drawing.stroke-preview",
+            "The preview shows while the line trails the pen; Settings › Pen and canvas turns it off for each tool.",
+        ),
+        task(
             "Crop on the canvas",
             "Put the crop frame up with Shift+C, turn it a little and crop.",
             Wait::Did(&["act:Crop: apply", "key:crop"]),

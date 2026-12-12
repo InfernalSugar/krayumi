@@ -106,6 +106,56 @@ keywords = [
   "snap to ink",
 ]
 
+
+[[feature]]
+id = "drawing.stroke-preview"
+title = "Stroke preview"
+area = "drawing"
+summary = "With Steady lines turned up, the line trails behind your pen. Stroke preview draws a thin line from the end of the stroke to your pen, showing exactly where the stroke is heading, so strong steadying never feels slow."
+where = [
+  "settings:Pen and canvas",
+  "panel:Brushes",
+]
+about = [
+  "Steady lines hangs the brush on a string behind the pen: wobbles shorter than the string never reach the paper, but the line lags behind your hand. The stronger the steadying, the longer the lag.",
+  "Stroke preview fills that gap. While the line is catching up, a thin line in your brush colour runs from where the stroke has got to, right up to the pen. It moves with the pen at once, with no lag.",
+  "When you lift the pen, the stroke catches up along that same line, so the finished stroke ends exactly where the preview showed.",
+  "Each tool has its own switch: Stroke preview: brush (Smudge goes with it) and Stroke preview: eraser. Both are on to begin with, and the preview only appears while a stroke is being steadied.",
+]
+how = [
+  "Turn Steady lines up in the Brushes tab, or pick the Line art steady preset.",
+  "Draw slowly: the thin line runs from the stroke to your pen.",
+  "Lift the pen: the stroke finishes along the preview.",
+  "To hide it, open Settings › Pen and canvas and turn off Stroke preview for that tool.",
+]
+uses = [
+  "Inking long, smooth curves with strong steadying without losing track of where the line will go.",
+  "Lettering and line art with a mouse, where steadying is strong and the lag is long.",
+]
+notes = [
+  "The preview is only shown, never painted: nothing appears on the layer until the stroke catches up.",
+  "A shape held by QuickShape has its own outline, so the preview steps aside while you hold one.",
+]
+tips = [
+  "Aim with the preview: if the thin line points the right way, the stroke will follow it.",
+]
+demo = "stroke-preview"
+practice = "Turn Steady lines up high and draw a slow curve, watching the thin line lead the way."
+related = [
+  "drawing.steady-presets",
+  "settings.pen-feel",
+  "tool.brush",
+]
+keywords = [
+  "stroke preview",
+  "stabilizer",
+  "stabiliser",
+  "lag",
+  "steady",
+  "smoothing",
+  "string",
+]
+
 [[feature]]
 id = "tool.eraser"
 title = "Eraser"

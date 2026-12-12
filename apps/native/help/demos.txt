@@ -1893,6 +1893,19 @@ stroke 700 90,200 90,150
 wait 1400
 end
 
+demo stroke-preview
+tool Brush
+size 8
+colour #2F6FD6
+steady 100
+preview on
+say Strong steadying: the thin line shows where the stroke is heading
+stroke 2600 40,170 100,60 180,40 260,90 320,170
+wait 700
+say Lift the pen: the stroke finishes along it
+wait 1400
+end
+
 demo proportions
 tool Brush
 size 5

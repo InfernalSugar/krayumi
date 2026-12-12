@@ -4373,6 +4373,12 @@ fn run_window_once(
             space || over_ui,
             ui.scale,
         );
+        // (a steadied stroke: where its line is heading, under the outline)
+        let trail = match (&eng, drag) {
+            (Some(e), Drag::Engine) => e.steady_trail(),
+            _ => None,
+        };
+        let trail_quads = canvas::steady_preview_quads(&s, canvas_rect, trail, ui.scale);
         let select_badge = canvas::select_badge_quads(
             &s,
             canvas_rect,
@@ -4383,6 +4389,7 @@ fn run_window_once(
         );
         // (the selection badge isn't the brush's outline: the system's arrow stays)
         let badge_only = outline_quads.is_empty();
+        outline_quads.splice(0..0, trail_quads);
         outline_quads.extend(select_badge);
         // a colour being picked: the loupe over the rest
         outline_quads.extend(canvas::loupe_quads(&s, cursor_at, ui.scale));

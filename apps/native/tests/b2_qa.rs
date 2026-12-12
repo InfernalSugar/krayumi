@@ -641,6 +641,8 @@ fn settings_persist() {
             brush: 0.55,
             eraser: 0.2,
             smudge: 0.0,
+            brush_preview: false,
+            ..Default::default()
         },
         pressure_firmness: 1.8,
         autosave_seconds: 60,
