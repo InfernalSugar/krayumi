@@ -41,6 +41,16 @@ jobs:
         with:
           key: native-release
       - run: cargo build --release --locked -p krayumi-native
+      # the performance budgets (S11-T02): 1080p with 32 layers at 24 frames a second, and
+      # the memory a tablet can give
+      - name: Performance budgets
+        run: target/release/krayumi --perf-check --json perf.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-check
+          path: perf.json
+          if-no-files-found: ignore
       - name: appimagetool
         run: |
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage

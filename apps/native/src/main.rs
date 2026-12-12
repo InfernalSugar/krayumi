@@ -13,6 +13,9 @@
 //!                                                app's own windows: home (the start page),
 //!                                                new, settings, about, licences
 //!   krayumi --pen-check [--replay 10] …      Phase 1's pen check (see pencheck.rs)
+//!   krayumi --perf-check [--json p.json]     the performance budgets: 1080p, 32 layers at
+//!                                                24 frames a second, and memory (no window;
+//!                                                exit 1 when one is missed: perfcheck.rs)
 //!   krayumi --devtools-replay s.json …       a recorded stroke run again, timed (local
 //!               [--repeat 3] [--hold 600]        builds with devtools only: docs/DEVTOOLS.md)
 //!               [--drag 60]
@@ -144,6 +147,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     if a.iter().any(|x| x == "--pen-check") {
         return pencheck::run();
+    }
+    if a.iter().any(|x| x == "--perf-check") {
+        if let Err(e) = krayumi_native::perfcheck::run(val("--json")) {
+            eprintln!("krayumi: {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
     }
     if let Err(e) = check_args(&a) {
         eprintln!("krayumi: {e}\n\n{}", usage());
