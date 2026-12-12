@@ -562,6 +562,25 @@ pub fn clashes(map: &Keymap, id: &str, combo: &str) -> Vec<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    /// docs/app/KEYBOARD.md lists every shortcut with the key it starts with (made from
+    /// [`ACTIONS`]: a new or changed one must be added there too).
+    #[test]
+    fn the_keyboard_map_lists_every_shortcut() {
+        let doc = include_str!("../../../../docs/app/KEYBOARD.md");
+        let mut missing = Vec::new();
+        for a in ACTIONS {
+            let row = format!("| {} | `{}` |", a.label, a.key.replace('|', "\\|"));
+            if !doc.contains(&row) {
+                missing.push(row);
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "add these rows to docs/app/KEYBOARD.md:\n{}",
+            missing.join("\n")
+        );
+    }
+
     use super::*;
 
     #[test]

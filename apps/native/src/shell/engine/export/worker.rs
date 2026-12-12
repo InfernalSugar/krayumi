@@ -430,6 +430,8 @@ fn render(
     let merged_id = |r: usize| MERGED + r as u32;
     let mut held: HashMap<u32, usize> = HashMap::new();
     let (rw, rh) = p.frame_size(k);
+    // the bottom layers alike from frame to frame, composited once (opaque pictures only)
+    let keep = std::cell::RefCell::new(brush::FrameKeep::new());
     loop {
         if sh.cancel.load(Ordering::Relaxed) {
             return (st, None);
@@ -449,6 +451,7 @@ fn render(
                 if let Some(c) = copy {
                     held.insert(d, c.bytes());
                     p.put_drawing_copy(d, c);
+                    keep.borrow_mut().forget_drawing(d);
                 }
                 st.held_max = st.held_max.max(held.values().sum());
             }
@@ -468,6 +471,7 @@ fn render(
                     let acc = std::mem::replace(&mut merging[r].0, DrawingCopy::empty());
                     held.insert(merged_id(r), acc.bytes());
                     p.put_drawing_copy(merged_id(r), acc);
+                    keep.borrow_mut().forget_drawing(merged_id(r));
                     for (k, l) in runs[r].iter().enumerate() {
                         let (Some(&id), Some(lp)) = (ids.get(l), props.get(l)) else {
                             continue;
@@ -516,11 +520,13 @@ fn render(
                 let painter = &p;
                 let render = |pairs: &[u32], k: u32| {
                     let pairs = local(pairs);
+                    let mut kept = keep.borrow_mut();
+                    let kept: &mut brush::FrameKeep = &mut kept;
                     on(pool, || {
                         if transparent {
                             painter.render_frame_alpha_moved(&pairs, k, &[], &moved)
                         } else {
-                            painter.render_frame_moved(&pairs, k, &[], &moved)
+                            painter.render_frame_kept(kept, &pairs, k, &[], &moved)
                         }
                     })
                 };

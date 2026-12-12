@@ -27,16 +27,33 @@ const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/layers.spv"));
 pub const TILE: u32 = 64;
 /// One tile's bytes (8 a pixel).
 pub const TILE_BYTES: u64 = (TILE * TILE * 8) as u64;
-/// Most layers in a frame, and onion skin entries.
-pub const MAX_LAYERS: usize = 32;
+/// Most layers in a frame (on a canvas up to [`BIG_CANVAS_TILES`] tiles), and onion skin
+/// entries.
+pub const MAX_LAYERS: usize = 128;
 pub const MAX_ONION: usize = 4;
+/// A bigger canvas (more 64-pixel tiles than this: past about 5800 × 5800) keeps
+/// [`BIG_CANVAS_LAYERS`]: each tile lists a slot for each layer, so the frame's
+/// description grows with tiles × layers.
+pub const BIG_CANVAS_TILES: usize = 8192;
+pub const BIG_CANVAS_LAYERS: usize = 32;
 const EMPTY: u32 = u32::MAX;
 /// The frame description's parts (words; see `shaders/layers.wgsl`).
 const LAYERS_AT: usize = 16;
-const ONIONS_AT: usize = 144;
+const ONIONS_AT: usize = LAYERS_AT + 4 * MAX_LAYERS;
 /// each onion entry's shift: x, y, and the turn's cosine and sine
-const ONION_SHIFTS_AT: usize = 160;
-const DIRTY_AT: usize = 176;
+const ONION_SHIFTS_AT: usize = ONIONS_AT + 4 * MAX_ONION;
+const DIRTY_AT: usize = ONION_SHIFTS_AT + 4 * MAX_ONION;
+
+/// The most layers the GPU composites on a canvas `width` × `height` (more: the painter
+/// composites on the CPU).
+pub fn max_layers_for(width: u32, height: u32) -> usize {
+    let ntiles = (width.div_ceil(TILE) * height.div_ceil(TILE)) as usize;
+    if ntiles > BIG_CANVAS_TILES {
+        BIG_CANVAS_LAYERS
+    } else {
+        MAX_LAYERS
+    }
+}
 /// A tile to composite whose prefix (see [`Compositor::set_frame`]) is made again.
 const REBUILD: u32 = 1 << 31;
 /// Layers unchanged for this many frames in a row, from the bottom, are kept composited
@@ -207,7 +224,13 @@ pub struct Compositor {
     prefix_ok: Vec<bool>,
     /// the pixels are Display P3: shown converted to sRGB ([`Compositor::set_p3_display`])
     p3_display: bool,
+    /// the most layers this canvas composites ([`max_layers_for`]): each tile's table has a
+    /// row for each
+    max_layers: usize,
     changed_at: [u64; MAX_LAYERS],
+    /// the layer rows the last frame filled (rows past both this and the frame's layers
+    /// are empty already, and aren't looked at again)
+    rows_used: usize,
     frames: u64,
     /// sources whose tiles changed since the last frame
     touched: std::collections::HashSet<u64>,
@@ -389,19 +412,17 @@ impl Compositor {
             .max()
             .unwrap_or(budget * 4);
         let picture = width as u64 * height as u64 * 4;
+        let ml = max_layers_for(width, height);
         // the picture, the kept bottom layers (16 bytes a pixel), the staging buffer, the
         // frame's description and the colour table
         let fixed = picture * 5
             + STAGING_TILES as u64 * TILE_BYTES
-            + (DIRTY_AT + ntiles * (1 + 2 * MAX_LAYERS + MAX_ONION) + MAX_LAYERS * ADJUST_WORDS)
-                as u64
-                * 4
+            + (DIRTY_AT + ntiles * (1 + 2 * ml + MAX_ONION) + ml * ADJUST_WORDS) as u64 * 4
             + 32769 * 4;
         let max_slots = (budget.min(heap / 4).saturating_sub(fixed).min(max_range) / TILE_BYTES)
             .max(ntiles as u64) as u32;
         let capacity = (2 * ntiles as u32).clamp(256, max_slots);
-        let frame_words =
-            DIRTY_AT + ntiles * (1 + 2 * MAX_LAYERS + MAX_ONION) + MAX_LAYERS * ADJUST_WORDS;
+        let frame_words = DIRTY_AT + ntiles * (1 + 2 * ml + MAX_ONION) + ml * ADJUST_WORDS;
         let storage = vk::BufferUsageFlags::STORAGE_BUFFER;
         let atlas = Buf::new(
             gpu,
@@ -517,7 +538,7 @@ impl Compositor {
                 onion: Vec::new(),
                 adjusts: Vec::new(),
                 in_frame: Default::default(),
-                shown: vec![EMPTY - 1; ntiles * (2 * MAX_LAYERS + MAX_ONION)],
+                shown: vec![EMPTY - 1; ntiles * (2 * ml + MAX_ONION)],
                 dirty: vec![true; ntiles],
                 any_dirty: true,
                 done: Vec::new(),
@@ -526,7 +547,9 @@ impl Compositor {
                 prefix_k: 0,
                 prefix_ok: vec![false; ntiles],
                 p3_display: false,
+                max_layers: ml,
                 changed_at: [0; MAX_LAYERS],
+                rows_used: ml,
                 frames: 0,
                 touched: Default::default(),
                 dabs: None,
@@ -912,7 +935,8 @@ impl Compositor {
     }
 
     pub fn set_frame(&mut self, gpu: &Gpu, layers: &[GpuLayer], onion: &[OnionLayer]) {
-        let layers = &layers[..layers.len().min(MAX_LAYERS)];
+        let ml = self.max_layers;
+        let layers = &layers[..layers.len().min(ml)];
         let onion = &onion[..onion.len().min(MAX_ONION)];
         // (frames are counted when something changes: a pause doesn't make the layers that
         // change on every other frame look still)
@@ -962,22 +986,13 @@ impl Compositor {
         // the slots every tile shows with now, against what it showed with
         let n = self.ntiles;
         let empty = vec![EMPTY; n];
-        let lists: Vec<(usize, Option<usize>, Option<u64>)> = (0..MAX_LAYERS)
+        // (rows past the layers of this frame and the last are empty already)
+        let rows = self.layers.len().max(self.rows_used).min(ml);
+        self.rows_used = self.layers.len();
+        let lists: Vec<(usize, Option<usize>, Option<u64>)> = (0..rows)
             .map(|l| (l, Some(l), self.layers.get(l).map(|x| x.source)))
-            .chain((0..MAX_LAYERS).map(|l| {
-                (
-                    MAX_LAYERS + l,
-                    Some(l),
-                    self.layers.get(l).and_then(|x| x.mask),
-                )
-            }))
-            .chain((0..MAX_ONION).map(|e| {
-                (
-                    2 * MAX_LAYERS + e,
-                    None,
-                    self.onion.get(e).map(|x| x.source),
-                )
-            }))
+            .chain((0..rows).map(|l| (ml + l, Some(l), self.layers.get(l).and_then(|x| x.mask))))
+            .chain((0..MAX_ONION).map(|e| (2 * ml + e, None, self.onion.get(e).map(|x| x.source))))
             .collect();
         // (a shifted onion entry shows its tiles elsewhere: any change, every tile again)
         let shifted = self.onion.iter().any(OnionLayer::shifted);
@@ -1075,6 +1090,7 @@ impl Compositor {
         words[6] = nd as u32;
         words[7] = self.prefix_k as u32;
         words[8] = self.p3_display as u32;
+        words[9] = self.max_layers as u32;
         for (l, x) in self.layers.iter().enumerate() {
             let at = LAYERS_AT + l * 4;
             words[at] = x.opacity.to_bits();
@@ -1101,7 +1117,7 @@ impl Compositor {
         words[tables..tables + self.shown.len()].copy_from_slice(&self.shown);
         // the adjustments, after them
         let adj = tables + self.shown.len();
-        for (k, a) in self.adjusts.iter().take(MAX_LAYERS).enumerate() {
+        for (k, a) in self.adjusts.iter().take(self.max_layers).enumerate() {
             a.write(&mut words[adj + k * ADJUST_WORDS..adj + (k + 1) * ADJUST_WORDS]);
         }
         self.done = words[DIRTY_AT..DIRTY_AT + nd]
@@ -1524,5 +1540,41 @@ impl Drop for Compositor {
             d.destroy_pipeline_layout(self.layout, None);
             d.destroy_descriptor_set_layout(self.set_layout, None);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The frame description's layout here and in the shader are the same.
+    #[test]
+    fn the_shader_reads_the_frame_as_it_is_written() {
+        let wgsl = include_str!("../shaders/layers.wgsl");
+        for (name, at) in [
+            ("LAYERS", LAYERS_AT),
+            ("ONIONS", ONIONS_AT),
+            ("ONION_SHIFTS", ONION_SHIFTS_AT),
+            ("DIRTY", DIRTY_AT),
+        ] {
+            let line = format!("const {name}: u32 = {at}u;");
+            assert!(wgsl.contains(&line), "the shader has `{line}`");
+        }
+        assert!(wgsl.contains("const H_ML: u32 = 9u;"));
+        assert!(wgsl.contains("let mask_table = colour_table + ml * nt;"));
+    }
+
+    #[test]
+    fn big_canvases_keep_fewer_layers_on_the_gpu() {
+        assert_eq!(max_layers_for(1920, 1080), MAX_LAYERS);
+        assert_eq!(max_layers_for(3840, 2160), MAX_LAYERS);
+        assert_eq!(max_layers_for(16384, 16384), BIG_CANVAS_LAYERS);
+        // (a frame's description for the biggest canvas: under 20 MB)
+        let ntiles = (16384usize / 64) * (16384 / 64);
+        let words = DIRTY_AT + ntiles * (1 + 2 * BIG_CANVAS_LAYERS + MAX_ONION);
+        assert!(words * 4 < 20 << 20);
+        // (and the most tiles that keep 128: under 10 MB)
+        let words = DIRTY_AT + BIG_CANVAS_TILES * (1 + 2 * MAX_LAYERS + MAX_ONION);
+        assert!(words * 4 < 10 << 20);
     }
 }

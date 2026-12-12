@@ -807,6 +807,70 @@ impl UndoSurface {
 }
 
 /// A composited tile: its area on the canvas and its pixels (sRGB, row by row).
+/// Bottom layers kept composited from one frame to the next ([`Painter::render_frame_kept`]).
+#[derive(Debug, Default)]
+pub struct FrameKeep {
+    /// each layer's look on the frame before, bottom first, and how many frames in a row
+    /// it has looked the same
+    last: Vec<LayerLook>,
+    still: Vec<u32>,
+    /// the backdrop: how many bottom layers it holds, how they looked, each tile's pixels
+    k: usize,
+    looks: Vec<LayerLook>,
+    tiles: HashMap<TileKey, Vec<[f32; 3]>>,
+    size: (u32, u32),
+    /// frames made on a kept backdrop (for checks)
+    pub reused: u64,
+    /// each call's decision, for tests: (layers alike, kept, rebuilt)
+    #[cfg(test)]
+    pub steps: Vec<(usize, usize, bool)>,
+}
+
+impl FrameKeep {
+    pub fn new() -> FrameKeep {
+        FrameKeep::default()
+    }
+
+    /// Nothing kept: the next frame composites every layer.
+    pub fn clear(&mut self) {
+        let reused = self.reused;
+        *self = FrameKeep {
+            reused,
+            ..FrameKeep::default()
+        };
+    }
+
+    /// Drawing `d`'s pixels changed (put again under its id): a backdrop showing it goes.
+    pub fn forget_drawing(&mut self, d: u32) {
+        if self.looks.iter().chain(&self.last).any(|l| l.drawing == d) {
+            self.clear();
+        }
+    }
+
+    /// How many bottom layers the last frame kept.
+    pub fn kept(&self) -> usize {
+        self.k
+    }
+}
+
+/// How a layer looks on a frame, as far as keeping it goes.
+#[derive(Debug, Clone, PartialEq)]
+struct LayerLook {
+    id: u32,
+    drawing: u32,
+    props: LayerProps,
+    groups: Vec<(u32, bool, u32)>,
+    hidden: bool,
+    moved: bool,
+}
+
+/// At least this many bottom layers alike before they're kept (fewer aren't worth it).
+const KEEP_MIN: usize = 2;
+/// A layer is kept once it has looked the same this many frames in a row (a drawing held
+/// on twos changes every other frame: never kept, so the backdrop isn't made again and
+/// again).
+const STILL_MIN: u32 = 2;
+
 struct ComposedTile {
     x0: i32,
     y0: i32,
@@ -1788,7 +1852,8 @@ impl Painter {
         {
             return None;
         }
-        let t = self.composite_tile_on(key, None, None, [1.0; 3], &self.view_hidden, false)?;
+        let t =
+            self.composite_tile_on(key, None, None, [1.0; 3], &self.view_hidden, false, None)?;
         let mut out = vec![255u8; TILE_SIZE * TILE_SIZE * 4];
         let tw = (t.x1 - t.x0) as usize;
         for (row, y) in (t.y0..t.y1).enumerate() {
@@ -7892,7 +7957,7 @@ impl Painter {
         key: TileKey,
         over: Option<&HashMap<u32, Option<&TileMap>>>,
     ) -> Option<ComposedTile> {
-        self.composite_tile_on(key, over, None, [1.0; 3], &self.view_hidden, false)
+        self.composite_tile_on(key, over, None, [1.0; 3], &self.view_hidden, false, None)
     }
 
     /// One tile composited over a paper of colour `paper` (white for the canvas).
@@ -8057,6 +8122,7 @@ impl Painter {
         composite_tile_alpha(&sources)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn composite_tile_on(
         &self,
         (tx, ty): TileKey,
@@ -8065,6 +8131,7 @@ impl Painter {
         paper_rgb: [f32; 3],
         hidden: &HashSet<u32>,
         deep: bool,
+        backdrop: Option<&[[f32; 3]]>,
     ) -> Option<ComposedTile> {
         let ts = TILE_SIZE as i32;
         let (w, h) = (self.width as i32, self.height as i32);
@@ -8094,20 +8161,28 @@ impl Painter {
             .all(|s| s.tile.is_none() && s.adjust.is_none());
         let mut px = Vec::with_capacity(((px1 - cx0) * (py1 - cy0)) as usize);
         let paper8 = paper_rgb.map(|v| (v * 255.0).round() as u8);
+        // (bottom layers kept from the frame before: each pixel's own paper)
+        let rw = (px1 - cx0) as usize;
+        let back = |y: i32, x: i32| -> [f32; 3] {
+            backdrop.map_or(paper_rgb, |b| {
+                b[(y - cy0) as usize * rw + (x - cx0) as usize]
+            })
+        };
         if deep {
             let to16 = |c: [f32; 3]| c.map(|v| (v * 65535.0).round() as u16);
             let mut px16 = Vec::with_capacity(((px1 - cx0) * (py1 - cy0)) as usize);
             for y in cy0..py1 {
                 let row = (y - py0) as usize;
                 for x in cx0..px1 {
+                    let under = back(y, x);
                     px16.push(if paper {
-                        to16(paper_rgb)
+                        to16(under.map(|v| v.clamp(0.0, 1.0)))
                     } else {
                         to16(layers::composite_pixel_f(
                             &sources,
                             row,
                             (x - px0) as usize,
-                            paper_rgb,
+                            under,
                         ))
                     });
                 }
@@ -8136,6 +8211,17 @@ impl Painter {
         };
         for y in cy0..py1 {
             let row = (y - py0) as usize;
+            if backdrop.is_some() {
+                for x in cx0..px1 {
+                    let under = back(y, x);
+                    px.push(if paper {
+                        under.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+                    } else {
+                        composite_pixel_on(&sources, row, (x - px0) as usize, under)
+                    });
+                }
+                continue;
+            }
             if let Some((t, op)) = plain {
                 for x in cx0..px1 {
                     let p = t[row][(x - px0) as usize];
@@ -8788,7 +8874,7 @@ impl Painter {
     ) -> Vec<u8> {
         let (w, h) = (self.width as usize, self.height as usize);
         let mut out = vec![0xffu8; w * h * 8];
-        for t in self.composed_frame(pairs, [1.0; 3], hidden, motions, true) {
+        for t in self.composed_frame(pairs, [1.0; 3], hidden, motions, true, None) {
             let tw = (t.x1 - t.x0) as usize;
             for (row, y) in (t.y0..t.y1).enumerate() {
                 let o = (y as usize * w + t.x0 as usize) * 8;
@@ -8812,8 +8898,184 @@ impl Painter {
         motions: &[(u32, style::Motion)],
     ) -> Vec<u8> {
         let k = shrink.max(1) as usize;
-        let done = self.composed_frame(pairs, paper, hidden, motions, false);
+        let done = self.composed_frame(pairs, paper, hidden, motions, false, None);
         self.assemble_frame(done, k)
+    }
+
+    /// [`Painter::render_frame_moved`] for frame after frame (playback, exports): the bottom
+    /// layers that look the same as on the frame before (the same drawing, settings and
+    /// groups, not moved, styled or clipped into from above) are composited once and kept
+    /// in `keep`, and each frame composites only the layers over them. The picture is the
+    /// same as `render_frame_moved`'s to the byte. `keep` is the caller's: clear it
+    /// ([`FrameKeep::clear`], [`FrameKeep::forget_drawing`]) when a drawing's pixels may
+    /// have changed without its id changing.
+    pub fn render_frame_kept(
+        &self,
+        keep: &mut FrameKeep,
+        pairs: &[u32],
+        shrink: u32,
+        hidden: &[u32],
+        motions: &[(u32, style::Motion)],
+    ) -> Vec<u8> {
+        let paper = [1.0f32; 3];
+        let hid: HashSet<u32> = hidden.iter().copied().collect();
+        let shows = |l: &Layer| {
+            pairs
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .find(|p| p[0] == l.id)
+                .map_or(l.drawing, |p| p[1])
+        };
+        let looks: Vec<LayerLook> = self
+            .layers
+            .iter()
+            .map(|l| LayerLook {
+                id: l.id,
+                drawing: shows(l),
+                props: l.props.clone(),
+                groups: self
+                    .chain(l.group)
+                    .iter()
+                    .map(|g| (g.id, g.visible, g.opacity.to_bits()))
+                    .collect(),
+                hidden: hid.contains(&l.id),
+                moved: motions.iter().any(|(id, m)| *id == l.id && !m.is_none()),
+            })
+            .collect();
+        // (the size changed, or a group with its own blend: nothing kept)
+        let size = (self.width, self.height);
+        if keep.size != size {
+            keep.clear();
+            keep.size = size;
+        }
+        // how many frames in a row each layer has looked the same
+        let still: Vec<u32> = looks
+            .iter()
+            .enumerate()
+            .map(|(i, l)| match (keep.last.get(i), keep.still.get(i)) {
+                (Some(was), Some(n)) if was == l => n + 1,
+                _ => 0,
+            })
+            .collect();
+        keep.still = still;
+        let mut k = if self.unbounded || self.has_isolated_groups() {
+            0
+        } else {
+            keep.still.iter().take_while(|n| **n >= STILL_MIN).count()
+        };
+        #[cfg(test)]
+        let alike = k;
+        // (only plain layers: not moved, styled or a mask being painted)
+        k = (0..k)
+            .take_while(|&i| {
+                let l = &self.layers[i];
+                !looks[i].moved
+                    && !l.props.style.any()
+                    && l.props.style.motion.is_none()
+                    && !l.editing_mask
+            })
+            .count();
+        // (a layer clipped to one in the backdrop needs it composited again)
+        while k > 0 && self.layers.get(k).is_some_and(|l| l.props.clip) {
+            k -= 1;
+        }
+        if k < KEEP_MIN {
+            k = 0;
+        }
+        keep.last = looks.clone();
+        if k == 0 {
+            #[cfg(test)]
+            keep.steps.push((alike, 0, false));
+            keep.k = 0;
+            keep.tiles.clear();
+            return self.render_frame_on(pairs, shrink, paper, hidden, motions);
+        }
+        let rebuild = keep.k != k || keep.looks.as_slice() != &looks[..k];
+        #[cfg(test)]
+        keep.steps.push((alike, k, rebuild));
+        #[cfg(test)]
+        let _ = &looks;
+        if rebuild {
+            keep.tiles = self.backdrop(pairs, k, &hid, paper);
+            keep.k = k;
+            keep.looks = looks[..k].to_vec();
+        } else {
+            keep.reused += 1;
+        }
+        // the frame: the layers over the backdrop (the backdrop's are hidden here)
+        let mut over_hidden: Vec<u32> = hidden.to_vec();
+        over_hidden.extend(self.layers[..k].iter().map(|l| l.id));
+        let done = self.composed_frame(
+            pairs,
+            paper,
+            &over_hidden,
+            motions,
+            false,
+            Some(&keep.tiles),
+        );
+        self.assemble_frame(done, shrink.max(1) as usize)
+    }
+
+    /// The bottom `k` layers composited over `paper`, each tile's pixels unclamped (see
+    /// [`layers::composite_pixel_raw`]).
+    fn backdrop(
+        &self,
+        pairs: &[u32],
+        k: usize,
+        hidden: &HashSet<u32>,
+        paper: [f32; 3],
+    ) -> HashMap<TileKey, Vec<[f32; 3]>> {
+        let over: HashMap<u32, Option<&TileMap>> = pairs
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&[l, d]| (l, self.drawing_tiles(d)))
+            .collect();
+        let mut hid = hidden.clone();
+        hid.extend(self.layers[k..].iter().map(|l| l.id));
+        let none_restyled: HashMap<u32, TileMap> = HashMap::new();
+        let made: HashMap<u32, Box<TilePixels>> = HashMap::new();
+        let clipping = self.layers.iter().any(|l| l.props.clip);
+        let ts = TILE_SIZE as i32;
+        let (w, h) = (self.width as i32, self.height as i32);
+        let keys: Vec<TileKey> = (0..(h + ts - 1) / ts)
+            .flat_map(|ty| (0..(w + ts - 1) / ts).map(move |tx| (tx, ty)))
+            .collect();
+        let one = |&(tx, ty): &TileKey| -> (TileKey, Vec<[f32; 3]>) {
+            let (px0, py0) = (tx * ts, ty * ts);
+            let (px1, py1) = ((px0 + ts).min(w), (py0 + ts).min(h));
+            let sources = self.scope_sources(
+                0,
+                (tx, ty),
+                Some(&over),
+                Some(&none_restyled),
+                &hid,
+                &made,
+                clipping,
+            );
+            let mut px = Vec::with_capacity(((px1 - px0) * (py1 - py0)) as usize);
+            for y in py0..py1 {
+                for x in px0..px1 {
+                    px.push(layers::composite_pixel_raw(
+                        &sources,
+                        (y - py0) as usize,
+                        (x - px0) as usize,
+                        paper,
+                    ));
+                }
+            }
+            ((tx, ty), px)
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use rayon::prelude::*;
+            keys.par_iter().map(one).collect()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            keys.iter().map(one).collect()
+        }
     }
 
     /// Every tile of a frame composited (see [`Painter::render_frame_on`]); with `deep`,
@@ -8825,6 +9087,7 @@ impl Painter {
         hidden: &[u32],
         motions: &[(u32, style::Motion)],
         deep: bool,
+        backdrop: Option<&HashMap<TileKey, Vec<[f32; 3]>>>,
     ) -> Vec<ComposedTile> {
         // each layer's style on this frame: its motion as given, none if not given (the
         // motion on show is the frame on show's, not this one's)
@@ -8889,7 +9152,16 @@ impl Painter {
             use rayon::prelude::*;
             keys.par_iter()
                 .filter_map(|&key| {
-                    self.composite_tile_on(key, Some(&over), Some(&restyled), paper, &hidden, deep)
+                    let b = backdrop.and_then(|b| b.get(&key)).map(Vec::as_slice);
+                    self.composite_tile_on(
+                        key,
+                        Some(&over),
+                        Some(&restyled),
+                        paper,
+                        &hidden,
+                        deep,
+                        b,
+                    )
                 })
                 .collect()
         };
@@ -8897,7 +9169,8 @@ impl Painter {
         let done: Vec<ComposedTile> = keys
             .iter()
             .filter_map(|&key| {
-                self.composite_tile_on(key, Some(&over), Some(&restyled), paper, &hidden, deep)
+                let b = backdrop.and_then(|b| b.get(&key)).map(Vec::as_slice);
+                self.composite_tile_on(key, Some(&over), Some(&restyled), paper, &hidden, deep, b)
             })
             .collect();
         done
@@ -14412,5 +14685,167 @@ mod warp_commit_timing {
         assert!(p.transform_preview_grid(&g.grid()));
         println!("commit draw: {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
         p.transform_commit();
+    }
+}
+
+#[cfg(test)]
+mod keep_tests {
+    use super::*;
+
+    /// A layer's picture: a band of `c`, `a` opaque, rows `y0..y1`.
+    fn band(w: u32, h: u32, y0: u32, y1: u32, c: [u8; 3], a: u8) -> Vec<u8> {
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        for y in y0..y1.min(h) {
+            for x in 0..w {
+                let o = ((y * w + x) * 4) as usize;
+                px[o..o + 3].copy_from_slice(&c);
+                px[o + 3] = if (x + y) % 7 == 0 { a / 2 } else { a };
+            }
+        }
+        px
+    }
+
+    #[test]
+    fn kept_frames_are_the_same_as_made_whole() {
+        let (w, h) = (150, 90);
+        let mut p = Painter::new(w, h);
+        let mut ids = Vec::new();
+        for i in 0..8u32 {
+            let id = p.add_layer(&format!("L{i}"));
+            assert!(p.replace_layer_rgba(
+                id,
+                &band(
+                    w,
+                    h,
+                    i * 9,
+                    i * 9 + 30,
+                    [(40 * i) as u8, 200, (255 - 30 * i) as u8],
+                    200
+                ),
+                false
+            ));
+            ids.push(id);
+        }
+        p.ensure_drawings();
+        // blend modes in the backdrop, a clipped layer above it, a hidden one
+        for (i, b) in [
+            (1, Blend::Multiply),
+            (3, Blend::Screen),
+            (5, Blend::Overlay),
+        ] {
+            let mut pr = p
+                .layers()
+                .iter()
+                .find(|l| l.id == ids[i])
+                .unwrap()
+                .props
+                .clone();
+            pr.blend = b;
+            pr.opacity = 0.8;
+            p.set_layer_props(ids[i], pr, false);
+        }
+        let mut pr = p
+            .layers()
+            .iter()
+            .find(|l| l.id == ids[7])
+            .unwrap()
+            .props
+            .clone();
+        pr.clip = true;
+        p.set_layer_props(ids[7], pr, false);
+        // the top two animate: two drawings each, alternating
+        let top = [ids[6], ids[7]];
+        let first: Vec<u32> = top.iter().map(|l| p.layer_drawing(*l)).collect();
+        let second: Vec<u32> = first.iter().map(|d| p.copy_drawing(*d)).collect();
+        let mut keep = FrameKeep::new();
+        let mut seen = Vec::new();
+        for f in 0..6 {
+            let pairs: Vec<u32> = top
+                .iter()
+                .zip(if f % 2 == 0 { &first } else { &second })
+                .flat_map(|(l, d)| [*l, *d])
+                .collect();
+            let hidden = if f == 4 { vec![ids[2]] } else { vec![] };
+            let whole = p.render_frame_moved(&pairs, 1, &hidden, &[]);
+            let kept = p.render_frame_kept(&mut keep, &pairs, 1, &hidden, &[]);
+            assert_eq!(whole, kept, "frame {f}");
+            let half = p.render_frame_moved(&pairs, 2, &hidden, &[]);
+            let kept_half = p.render_frame_kept(&mut keep, &pairs, 2, &hidden, &[]);
+            assert_eq!(half, kept_half, "frame {f} at half size");
+            seen.push((keep.kept(), keep.reused));
+        }
+        // the bottom layers were kept (the clipped top one stopped it below its base)
+        let drawings: Vec<u32> = p.layers().iter().map(|l| l.drawing).collect();
+        assert!(
+            keep.reused > 0,
+            "the backdrop was used again: (kept, reused) after each frame {seen:?}; steps (alike, kept, rebuilt) {:?}; layers' drawings {drawings:?}; first {first:?}, second {second:?}",
+            keep.steps
+        );
+        assert!(keep.kept() >= KEEP_MIN);
+    }
+
+    #[test]
+    fn a_layer_held_on_twos_is_never_kept() {
+        let (w, h) = (64, 64);
+        let mut p = Painter::new(w, h);
+        let mut ids = Vec::new();
+        for i in 0..4u32 {
+            let id = p.add_layer(&format!("L{i}"));
+            p.replace_layer_rgba(id, &band(w, h, i * 8, 40, [90, 120, 200], 255), false);
+            ids.push(id);
+        }
+        p.ensure_drawings();
+        let top = ids[3];
+        let a = p.layer_drawing(top);
+        let b = p.copy_drawing(a);
+        let mut keep = FrameKeep::new();
+        let mut rebuilt = 0;
+        for f in 0..12 {
+            let d = if (f / 2) % 2 == 0 { a } else { b };
+            let pairs = [top, d];
+            assert_eq!(
+                p.render_frame_kept(&mut keep, &pairs, 1, &[], &[]),
+                p.render_frame_moved(&pairs, 1, &[], &[]),
+                "frame {f}"
+            );
+            rebuilt += keep.steps.last().is_some_and(|s| s.2) as u32;
+        }
+        // (the bottom layers made once; the top one never in the backdrop)
+        assert!(
+            keep.kept() >= KEEP_MIN && keep.kept() < 5,
+            "{:?}",
+            keep.steps
+        );
+        assert!(rebuilt <= 1, "made again {rebuilt} times: {:?}", keep.steps);
+    }
+
+    #[test]
+    fn a_changed_drawing_is_forgotten() {
+        let (w, h) = (64, 64);
+        let mut p = Painter::new(w, h);
+        let a = p.add_layer("a");
+        let b = p.add_layer("b");
+        let c = p.add_layer("c");
+        for (i, id) in [a, b, c].into_iter().enumerate() {
+            p.replace_layer_rgba(
+                id,
+                &band(w, h, i as u32 * 10, 40, [200, 50, 20], 255),
+                false,
+            );
+        }
+        p.ensure_drawings();
+        let mut keep = FrameKeep::new();
+        for _ in 0..3 {
+            let _ = p.render_frame_kept(&mut keep, &[], 1, &[], &[]);
+        }
+        assert!(keep.kept() >= KEEP_MIN);
+        // the bottom layer painted over (same drawing id): forgotten, and right again
+        p.replace_layer_rgba(a, &band(w, h, 0, 64, [0, 0, 255], 255), false);
+        keep.forget_drawing(p.layer_drawing(a));
+        assert_eq!(keep.kept(), 0);
+        assert_eq!(
+            p.render_frame_kept(&mut keep, &[], 1, &[], &[]),
+            p.render_frame(&[], 1, &[])
+        );
     }
 }

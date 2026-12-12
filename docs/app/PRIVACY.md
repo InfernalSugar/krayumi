@@ -1,0 +1,86 @@
+# Privacy in the Krayumi app
+
+Krayumi is made to work on your computer, offline. It has no accounts you must make, no
+adverts, no tracking and no analytics. Your drawings and projects stay on your computer
+unless you choose to send something. This page lists every time the app goes online, what
+it sends, and where.
+
+Last changed: 12 December 2026.
+
+## What never leaves your computer
+
+- Your projects, drawings, layers, sounds and reference pictures.
+- Your settings, brushes, palettes and practice progress.
+- Drawing time (the hours you've drawn), crash reports and recovery copies.
+- Your file names and folders.
+
+## When the app goes online
+
+### Checking for updates
+
+Every six hours while it's open, the app downloads a small file from GitHub (the
+release list on github.com/InfernalSugar/krayumi) to see whether there's a newer beta.
+Nothing about you or your work is sent: GitHub sees an ordinary download, with your
+internet address, as any website does. You can turn update checks off in
+Help › About Krayumi ("Tell me when there's a new version").
+
+### Reporting a bug (only when you press Send)
+
+The bug button sends what you typed to krayumi.com, which files it as a public issue on
+GitHub. If you leave "Include the app's details" on, it adds the app's version, your
+system, your screen size and the workspace and tool you were using. It never sends a
+project, a file path, your name or your email. A crash report goes with it only if you
+choose to send one after a crash. Reports that can't be sent are kept on your computer
+and tried again later.
+
+### Check my drawing with AI (off unless you turn it on)
+
+Only if you turn on Check with AI (File › Settings… › Drawing checks) and give it your
+own account. Then a copy of your drawing (at most 1568 pixels on its long side)
+and the canvas size go to the service you chose: OpenAI, Anthropic, an OpenAI-style
+service at an address you give, or your ChatGPT account through OpenAI's own Codex app.
+Nothing else is sent. Your key is kept in a file only you can read, and only ever sent
+to that service. That service's own privacy policy applies to what it receives.
+
+### Drawing together (only in a session you start or join)
+
+The layers you share travel to the other people in the session, directly between the
+apps where it can, otherwise through a relay server: iroh's public relays (run by n0,
+the makers of iroh), or your own if you set one in Settings. Only people with the
+session's code can join.
+
+### Community brushes and your account (only if you link one)
+
+If you link the app to your krayumi.com account (File › Settings… › Account), the app
+keeps a token for it in a file only you can read, and downloads the brush packs you
+published or saved there. The website's own privacy policy covers your account.
+
+### Find references (only when you search)
+
+View › Find references… sends what you type to Openverse (api.openverse.org) and
+downloads the pictures' thumbnails and, when you add one, the picture, from where they
+are kept (Wikimedia Commons, museums, NASA and others). Those sites see an ordinary
+download, with your internet address. What you've seen is kept in the app's cache
+folder on your computer.
+
+### Opening links
+
+Links you click (a help page, a picture's source, the website) open in your own web
+browser.
+
+## Where the app keeps things
+
+In your own user folders: settings in the config folder, recovery copies, crash reports
+and bug reports waiting to be sent in the state folder, and downloads in the cache
+folder (on Linux: ~/.config/app.krayumi.native, ~/.local/state/app.krayumi.native and
+~/.cache/app.krayumi.native). Deleting them removes them; uninstalling the app doesn't
+touch your projects.
+
+## Children
+
+The app collects nothing, so it's safe for any age. Drawing together and community
+brushes are with people you choose; the website's rules cover community brushes.
+
+## Questions
+
+Open an issue at github.com/InfernalSugar/krayumi, or use the bug button in the app.

@@ -356,6 +356,37 @@ models are the file's own (`tiles/<hash>`…), so a tile two branches share is s
 it split, for merging), kept as given. Readers that don't know branches open the top-level
 project and ignore `branches/`; a file they write has no branches.
 
+## The app's own keys in `extra`
+
+`extra` is the app's: readers keep it as they found it (see "Rules for readers"). The
+native app's keys, for anyone writing tools that read Krayumi projects. Layers in them are
+named by the file's layer ids. Every key is optional; an app that doesn't know one leaves it.
+
+| Key | What |
+|---|---|
+| `scene`, `cut`, `frame` | where the project was left open |
+| `brushId`, `size`, `color` | the brush, its size and the colour in use |
+| `loop` | the timeline's in and out points |
+| `guides`, `assistLayers` | the guides, and the layers that draw with their assist |
+| `notes` | review notes on frames |
+| `colourStatus` | each cut's colour status |
+| `timingCharts` | hand-drawn timing charts on the timeline |
+| `layerParents`, `layerPivots` | parent layers (pegs) and their pivots |
+| `animClips` | animated clips and where they're placed |
+| `titles` | titles that animate |
+| `videoReference` | the reference video: a link to its file |
+| `mannequins` | pose guide layers |
+| `inkOver` | roughs being inked over |
+| `thickPaint` | thick-paint layers |
+| `mangaPage` | a manga page's panels |
+| `gamutMask` | the gamut mask on the colour wheel |
+| `mixer` | the colour mixer pad |
+| `scene3d` | the 3D view |
+| `pixelArt` | pixel-art mode and its settings |
+| `sprite` | game sprite data: `tags` (`name`, `from`, `to`, `dir` 0 forward, 1 reverse, 2 ping-pong), `slices` (`name`, `rect` x, y, w, h, `nine` the 9-slice middle or null) and `tilemaps` (`layer`, `tileWidth`, `tileHeight`, `columns`, `rows`, `cells` in Tiled's numbering, `tiles` as base64 RGBA) |
+| `refCredits` | the reference pictures' credits, by their file in `references/`: `title`, `author`, `authorUrl`, `license`, `licenseUrl`, `pageUrl`, `provider` |
+| `normalMaps`, `greyscale`, `artboards`, `paint3d` | described above |
+
 ## Rules for readers
 - Check `format` and `version` first. A newer version means "update the app".
 - Every frame's layers and drawings must exist, and every tile a drawing names must be in

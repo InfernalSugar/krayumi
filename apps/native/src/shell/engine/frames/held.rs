@@ -175,6 +175,8 @@ fn make(
     let pairs_all: Vec<(Source, Vec<u32>, cuts::Camera)> =
         jobs.iter().map(|j| (j.0, j.1.clone(), j.3)).collect();
     let mut held: Vec<u32> = Vec::new();
+    // the bottom layers alike from frame to frame, composited once
+    let mut keep = brush::FrameKeep::new();
     for (i, (src, pairs, px, camera, motion, given)) in jobs.into_iter().enumerate() {
         if stop.load(Ordering::Relaxed) {
             return;
@@ -188,6 +190,7 @@ fn make(
             };
             if let Some(c) = copy {
                 p.put_drawing_copy(d, c);
+                keep.forget_drawing(d);
                 held.push(d);
             }
         }
@@ -200,7 +203,7 @@ fn make(
             .iter()
             .filter_map(|(l, m)| Some((*ids.get(l)?, *m)))
             .collect();
-        let rgba = p.render_frame_moved(&local, k, &[], &moved);
+        let rgba = p.render_frame_kept(&mut keep, &local, k, &[], &moved);
         let (pw, ph) = p.frame_size(k);
         let key = given.unwrap_or_else(|| {
             use std::hash::{Hash, Hasher};
@@ -226,11 +229,12 @@ fn make(
         // (drawings no later frame shows: let go)
         let later: Vec<(Source, Vec<u32>, cuts::Camera)> = pairs_all[i + 1..].to_vec();
         held.retain(|d| {
-            let keep = later.iter().any(|j| j.1.chunks(2).any(|c| c[1] == *d));
-            if !keep {
+            let wanted = later.iter().any(|j| j.1.chunks(2).any(|c| c[1] == *d));
+            if !wanted {
                 let _ = p.take_drawing_copy(*d);
+                keep.forget_drawing(*d);
             }
-            keep
+            wanted
         });
     }
 }

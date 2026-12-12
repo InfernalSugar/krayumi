@@ -107,7 +107,7 @@ impl Atlas for NoAtlas {
 }
 pub use layers::{
     Compositor, GpuAdjust, GpuLayer, MAX_LAYERS as MAX_GPU_LAYERS, OnionLayer, TILE_BYTES, TilePx,
-    TilesBack, tile_hash,
+    TilesBack, max_layers_for as max_gpu_layers_for, tile_hash,
 };
 
 /// The device extensions the platform's presentation needs (Linux: handing images to the
