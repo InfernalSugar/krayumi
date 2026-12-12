@@ -563,6 +563,8 @@ pub struct State {
     /// the reference pictures' credits, by their file (pictures found in the app)
     pub ref_credits: std::collections::BTreeMap<String, crate::shell::engine::ref_find::Credit>,
     pub webtoon: Option<crate::shell::engine::webtoon::WebtoonUi>,
+    /// the Print card (S19-T16)
+    pub print: Option<crate::shell::engine::print::PrintUi>,
     /// the 3D scene of props to draw over, and its window (S19-T07)
     pub scene3d: crate::shell::engine::scene3d::SceneState,
     /// live watercolour: wet paint, the canvas's tilt, the dryer or blot (S19-T08)
@@ -1035,6 +1037,7 @@ impl State {
             particles: None,
             webtoon: None,
             sprite: Default::default(),
+            print: None,
             ref_find: Default::default(),
             ref_credits: Default::default(),
             scene3d: Default::default(),

@@ -92,6 +92,8 @@ pub mod pencil_ui;
 pub mod pentest_ui;
 pub mod player_ui;
 pub mod pose_window;
+pub mod print_ui;
+pub mod printing;
 pub mod rate_ui;
 pub mod record_ui;
 pub mod redraw_ui;
@@ -368,6 +370,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     particles_ui::build(f, r.canvas, s);
     webtoon_ui::build(f, r.canvas, s);
     sprite_ui::build(f, r.canvas, s);
+    print_ui::build(f, r.canvas, s);
     find_ui::build(f, r.canvas, s);
     scene3d_ui::build(f, r.canvas, s);
     live_ui::build(f, r.canvas, s);
@@ -460,7 +463,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
         | "sound-mixer" | "video-ref" | "video-ref-turned" | "clips" | "walk-cycle"
         | "fill-check" | "colour-script" | "light" | "track-point" | "pencil-test"
-        | "record-sound" | "particles" | "webtoon" | "transitions" | "cut-settings"
+        | "record-sound" | "particles" | "webtoon" | "print" | "transitions" | "cut-settings"
         | "timesheets" | "storyboard" | "batch-export" | "greyscale" | "project-greyscale"
         | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents"
         | "camera-shake" | "shot-board" | "pose-test" | "fast-playback" | "colour-labels"
@@ -863,6 +866,12 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.workspace = crate::state::Workspace::Draw;
             s.actions.push(crate::state::Action::Other(
                 crate::shell::engine::webtoon::OPEN.into(),
+            ));
+        }
+        "print" => {
+            s.workspace = crate::state::Workspace::Draw;
+            s.actions.push(crate::state::Action::Other(
+                crate::shell::engine::print::OPEN.into(),
             ));
         }
         // the Track a point card on the sample video (S23-T33)
@@ -1713,7 +1722,8 @@ pub fn render_png(
             matches!(a, crate::state::Action::Other(n)
                 if n.starts_with("Normal map") || n.starts_with("Record")
                     || n.starts_with("Particles")
-                    || n.starts_with("Webtoon"))
+                    || n.starts_with("Webtoon")
+                    || n.starts_with("Print"))
         })
         .cloned()
         .collect();

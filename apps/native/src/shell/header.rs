@@ -102,6 +102,7 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
     ("Video frames…", ""),
     ("Film of the drawing…", ""),
     ("Export…", "Ctrl+E"),
+    (crate::shell::engine::print::OPEN, "Ctrl+P"),
     ("Actions…", ""),
     ("", ""),
     ("Project settings…", ""),
@@ -276,6 +277,10 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             if f.take_key(key, true) {
                 s.actions.push(Action::File(item.into()));
             }
+        }
+        if f.take_key("p", true) {
+            s.actions
+                .push(Action::Other(crate::shell::engine::print::OPEN.into()));
         }
         if f.take_key("n", true) {
             s.dialogs.new_project.show(&s.settings);
@@ -579,7 +584,9 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
                 let dpi = s.dpi();
                 s.dialogs.canvas.show(s.view.doc_w, s.view.doc_h, dpi)
             }
-            crate::shell::engine::redraw::ITEM => s.actions.push(Action::Other(item)),
+            crate::shell::engine::redraw::ITEM | crate::shell::engine::print::OPEN => {
+                s.actions.push(Action::Other(item))
+            }
             "Crop to selection" => s.actions.push(Action::Other(
                 crate::shell::engine::canvas_size::CROP.into(),
             )),

@@ -4499,3 +4499,10 @@ colour #3D6BFF
 line 500 2,2 13,2
 wait 1400
 end
+
+demo print
+say A page as it'll print: the drawing at its size, with crop marks
+print
+say File › Print…: fit the page or 100 % at the project's DPI
+wait 3000
+end
