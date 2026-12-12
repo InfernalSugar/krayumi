@@ -4388,6 +4388,8 @@ say The start page shows each day of the last 30, and each project
 wait 2600
 say Turn it off in Settings › General; a daily goal is up to you
 wait 1600
+end
+
 demo particles
 tool Brush
 colour #16161A
