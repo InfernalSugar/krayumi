@@ -1,10 +1,11 @@
-//! Performance budgets (S11-T02, #212): `krayumi --perf-check` builds a heavy project in
-//! memory (1920 × 1080, 32 painted layers, a quarter of each covered, some see-through,
-//! a few with blend modes), then makes its whole picture a frame at a time, as playback,
-//! fast playback and exports do, and measures:
+//! Performance budgets (S11-T02, #212): `krayumi --perf-check` builds a heavy animated project
+//! in memory (1920 × 1080, 32 painted layers, a quarter of each covered, some see-through,
+//! a few with blend modes; the top [`ANIMATED`] layers show another drawing every frame),
+//! then makes its frames one after another on the CPU, as fast playback and exports do
+//! (the unchanged bottom layers kept between frames: `brush::FrameKeep`), and measures:
 //!
 //! - **Frame time:** the median must fit 24 frames a second ([`FRAME_BUDGET_MS`]) and the
-//!   slowest frame twice that.
+//!   slowest frame four times that (the first frames make the kept layers).
 //! - **Memory:** what the project and its frames took (the process's resident memory, on
 //!   Linux) must fit [`MEMORY_BUDGET_MB`], what a 4 GB tablet can give a drawing app.
 //!
@@ -21,6 +22,8 @@ pub const HEIGHT: u32 = 1080;
 pub const LAYERS: u32 = 32;
 /// How many frames are timed.
 pub const FRAMES: usize = 48;
+/// The top layers that animate (a new drawing every frame).
+pub const ANIMATED: u32 = 4;
 /// 24 frames a second.
 pub const FRAME_BUDGET_MS: f64 = 1000.0 / 24.0;
 /// A 4 GB tablet's share for a drawing app.
@@ -36,6 +39,8 @@ pub struct Report {
     pub frames: usize,
     pub median_ms: f64,
     pub slowest_ms: f64,
+    /// a frame made whole, every layer composited again (for comparison)
+    pub whole_ms: f64,
     pub frame_budget_ms: f64,
     /// resident memory the project and its frames took (None: not measured here)
     pub memory_mb: Option<f64>,
@@ -53,11 +58,11 @@ impl Report {
                 self.median_ms, self.frame_budget_ms
             ));
         }
-        if self.slowest_ms > 2.0 * self.frame_budget_ms {
+        if self.slowest_ms > 4.0 * self.frame_budget_ms {
             out.push(format!(
                 "the slowest frame takes {:.1} ms, over {:.1} ms",
                 self.slowest_ms,
-                2.0 * self.frame_budget_ms
+                4.0 * self.frame_budget_ms
             ));
         }
         if let Some(m) = self.memory_mb
@@ -138,12 +143,29 @@ pub fn measure(w: u32, h: u32, layers: u32, frames: usize) -> Result<Report, Str
         }
         made += 1;
     }
-    // (once first: what's made once per project isn't playback)
-    let _ = p.render_frame(&[], 1, &[]);
+    p.ensure_drawings();
+    // the top layers animate: a second drawing each, shown every other frame
+    let ids: Vec<u32> = p.layers().iter().map(|l| l.id).collect();
+    let top: Vec<u32> = ids.iter().rev().take(ANIMATED as usize).copied().collect();
+    let first: Vec<u32> = top.iter().map(|l| p.layer_drawing(*l)).collect();
+    let second: Vec<u32> = first.iter().map(|d| p.copy_drawing(*d)).collect();
+    let pairs = |f: usize| -> Vec<u32> {
+        top.iter()
+            .zip(if f % 2 == 0 { &first } else { &second })
+            .flat_map(|(l, d)| [*l, *d])
+            .collect()
+    };
+    // (a frame made whole, for comparison)
+    let t = Instant::now();
+    std::hint::black_box(p.render_frame(&pairs(0), 1, &[]));
+    let whole_ms = t.elapsed().as_secs_f64() * 1000.0;
+    // the frames one after another, as playback and exports make them (the first few make
+    // the kept bottom layers: they count too)
+    let mut keep = brush::FrameKeep::new();
     let mut times = Vec::with_capacity(frames);
-    for _ in 0..frames.max(1) {
+    for f in 0..frames.max(1) {
         let t = Instant::now();
-        let px = p.render_frame(&[], 1, &[]);
+        let px = p.render_frame_kept(&mut keep, &pairs(f), 1, &[], &[]);
         std::hint::black_box(&px);
         times.push(t.elapsed().as_secs_f64() * 1000.0);
     }
@@ -156,6 +178,7 @@ pub fn measure(w: u32, h: u32, layers: u32, frames: usize) -> Result<Report, Str
         frames: times.len(),
         median_ms: times[times.len() / 2],
         slowest_ms: *times.last().unwrap_or(&0.0),
+        whole_ms,
         frame_budget_ms: FRAME_BUDGET_MS,
         memory_mb: before.zip(after).map(|(b, a)| (a - b).max(0.0)),
         memory_budget_mb: MEMORY_BUDGET_MB,
@@ -174,6 +197,10 @@ pub fn run(json: Option<String>) -> Result<(), String> {
     println!(
         "  frame: {:.1} ms median, {:.1} ms slowest (budget {:.1} ms: 24 frames a second)",
         r.median_ms, r.slowest_ms, r.frame_budget_ms
+    );
+    println!(
+        "  (a frame made whole, every layer again: {:.1} ms)",
+        r.whole_ms
     );
     match r.memory_mb {
         Some(m) => println!("  memory: {m:.0} MB (budget {:.0} MB)", r.memory_budget_mb),
@@ -198,9 +225,9 @@ mod tests {
 
     #[test]
     fn a_small_project_is_measured() {
-        let r = measure(160, 90, 6, 3).expect("measured");
-        assert!(r.layers >= 6);
-        assert_eq!(r.frames, 3);
+        let r = measure(160, 90, 8, 6).expect("measured");
+        assert!(r.layers >= 8);
+        assert_eq!(r.frames, 6);
         assert!(r.median_ms >= 0.0 && r.slowest_ms >= r.median_ms);
     }
 
@@ -223,6 +250,7 @@ mod tests {
             frames: 1,
             median_ms: 10.0,
             slowest_ms: 20.0,
+            whole_ms: 100.0,
             frame_budget_ms: FRAME_BUDGET_MS,
             memory_mb: Some(100.0),
             memory_budget_mb: MEMORY_BUDGET_MB,

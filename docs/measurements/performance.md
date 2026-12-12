@@ -6,8 +6,10 @@ missed. Run it yourself with `krayumi --perf-check [--json perf.json]`.
 
 | Budget | Limit | How it's measured |
 |---|---|---|
-| Playback | a 1920 × 1080 picture with 32 painted layers made in at most 41.7 ms (24 frames a second), median of 48 frames; the slowest at most twice that | `perfcheck.rs`: the whole picture made on the CPU, as exports and fast playback make it. The canvas itself is drawn on the graphics card, which is faster |
+| Playback | a 1920 × 1080 scene with 32 painted layers, the top 4 animating, made in at most 41.7 ms a frame (24 frames a second), median of 48 frames in a row; the slowest at most four times that | `perfcheck.rs`: frames made one after another on the CPU, as fast playback and exports make them, the unchanged bottom layers kept between frames (`brush::FrameKeep`). On screen, up to 128 layers are drawn on the graphics card (32 on canvases past about 5800 × 5800), which is faster |
 | Memory | the project and its frames take at most 1.5 GB | the process's resident memory before and after (Linux), the share a 4 GB tablet can give a drawing app |
+
+The report also gives a frame made whole (every layer composited again), for comparison.
 
 The layers: each covers a quarter of the canvas with a soft-edged hole, every fourth is
 half see-through, every eighth has a blend mode (Multiply, Screen, Overlay). The CI run's
