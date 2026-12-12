@@ -573,9 +573,9 @@ where = [
   "settings:Features",
 ]
 about = [
-  "Top left: the coral mark goes to the start page. The project's name opens the project menu: everything the File menu had, the recent files, and View and Help one level in, with Draw together and Report a bug. Then Adjust (Ctrl+U), Select (M) and Transform (V).",
+  "Top left: the coral mark goes to the start page. The project's name opens the project menu: everything the File menu had, the recent files, Film (storyboard, shot board, colour script, timesheets, fill check, titles, colour labels, camera shake, particles, batch export, hand-off) and Sound and video (mixer, recording, reference video, tracking, pencil test, paper animation) one level in, then View and Help, Draw together and Report a bug. Then Adjust (Ctrl+U), Select (M) and Transform (V).",
   "Top centre: the mode chip switches between Draw, Animate, Colour, Review and your own modes, and opens the Sheet and History cards. Simple | Studio sits beside it.",
-  "Top right: Tools lists every tool (it shows the one you're using). Brushes, Layers and the colour swatch open their cards, floating under the corner: tap again to put them away, or drag a card anywhere. The eraser button switches between Eraser and Brush.",
+  "Top right: Tools opens a card of every tool with its key (the button shows the one you're using); tap one, or anywhere else, to put it away. Brushes, Layers and the colour swatch open their cards, floating under the corner: tap again to put them away, or drag a card anywhere. The eraser button switches between Eraser and Brush.",
   "Left edge: drag the top slider for the brush size and the bottom one for its opacity; the eyedropper between them, then Undo and Redo.",
   "Bottom right: the zoom (click it to fit the canvas) and Help (?).",
   "In Animate the timeline floats over the foot of the canvas; in Review the player does. Every shortcut works as before, and touch-and-hold or right-click on the canvas still opens its menus.",
