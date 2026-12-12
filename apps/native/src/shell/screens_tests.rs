@@ -580,6 +580,8 @@ fn the_gallery_shows_the_projects_folder_and_works_on_several() {
     s.settings.project_folder = projects.to_string_lossy().into_owned();
     s.settings.recent_count = 0;
     s.settings.gallery_sort = "name".into();
+    // (the drawing time card off: the tiles in the window)
+    s.settings.drawing_time = false;
     let Some(mut a) = App::new(s) else {
         return;
     };

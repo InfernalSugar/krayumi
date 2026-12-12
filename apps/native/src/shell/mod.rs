@@ -4206,6 +4206,13 @@ fn run_window_once(
             kept = s.settings.clone();
             dirty = true;
         }
+        // drawing time: kept every half minute while it changes, and at quitting (checks
+        // never write it)
+        if !check {
+            let quitting = s.quit_now;
+            s.drawtime
+                .save(crate::shell::engine::drawtime::clock(), quitting);
+        }
         if std::mem::take(&mut s.quit_now) {
             eprintln!("krayumi: quitting");
             win.close();

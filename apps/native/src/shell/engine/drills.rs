@@ -596,7 +596,13 @@ fn finish_warmup(s: &mut State) {
     let kept = warmup::results_of(&plan, &scores, at);
     let avg = kept.last().map_or(1.0, |r| r.avg);
     let before = results(&mut s.drills).clone();
-    let summary = warmup::summarise(&before, avg, at);
+    let mut summary = warmup::summarise(&before, avg, at);
+    // (days drawn count towards the streak too: drawing time's, today included)
+    if s.settings.drawing_time {
+        let today = crate::shell::engine::drawtime::today();
+        let drew = s.drawtime.log().streak(today);
+        summary.streak = summary.streak.max(drew);
+    }
     for r in kept {
         save_result(&mut s.drills, r);
     }
