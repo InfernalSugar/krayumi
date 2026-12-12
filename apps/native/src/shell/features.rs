@@ -66,7 +66,7 @@ pub const FEATURES: [Feature; 5] = [
         id: PIXEL,
         name: "Pixel art",
         about: "Whole pixels for sprites and games: no smoothing, a pixel grid, palette-only colours (File › Project settings…).",
-        help: &["drawing.pixel-art"],
+        help: &["drawing.pixel-art", "drawing.game-sprite"],
         items: &[],
     },
     Feature {

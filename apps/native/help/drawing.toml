@@ -995,3 +995,62 @@ keywords = [
   "values",
 ]
 
+
+[[feature]]
+id = "drawing.game-sprite"
+title = "Game sprites: tags, slices and tilemaps"
+area = "drawing"
+summary = "For game art: named tags over frame ranges (each an animation), named slices (with 9-slice), and tilemap layers painted with tiles, where editing a tile changes every use. All go into the sprite sheet export as game engines read it."
+where = [
+  "view:Game sprite: tags, slices, tiles…",
+  "window:Game sprite",
+]
+show = "header/view"
+about = [
+  "View › Game sprite: tags, slices, tiles… opens a card with three tabs.",
+  "Tags: each is a name over a range of frames (idle, run, jump), played forward (→), in reverse (←) or ping-pong (↔). Set the timeline's in and out points, then Add a tag. Tags show as coloured bands on the timeline's ruler.",
+  "Slices: named boxes on the canvas, such as a hit box or a button. Add one from the selection's box (or the whole canvas). Turn on 9-slice for a box whose middle stretches while its corners stay the same. Slices are outlined on the canvas while the card is open.",
+  "Tiles: New tilemap layer makes a layer with a grid of 8, 16, 32 or 64 pixel cells. With pixel art on, paint a cell with the pixel pencil and it becomes a tile. Pick a tile, turn on Place tiles, and click or drag on the canvas to stamp it; Flip ↔, Flip ↕ and Turn ↻ change how the next one lies. Turn Place tiles off and paint on any cell: the tile itself changes, so every cell that uses it changes too.",
+  "Export › Sprite sheet writes the tags as frameTags and the slices (with their 9-slice centre) in the JSON beside the sheet, as Aseprite does: Godot's and Unity's Aseprite importers read it. Each tilemap is written as its tileset picture and a Tiled map (.tmj) beside the sheet.",
+  "An Aseprite file opened in Krayumi brings its tags and slices in as these.",
+]
+how = [
+  "Turn on pixel art (File › Project settings…).",
+  "Open View › Game sprite: tags, slices, tiles….",
+  "Tags: set the in and out points on the timeline, then press Add a tag and type its name.",
+  "Slices: select a box, then press Add a slice; switch on 9-slice if it stretches.",
+  "Tiles: press a tile size for a new tilemap layer, paint a cell, then Place tiles and click cells.",
+  "Export a sprite sheet to get the JSON, the tileset and the map.",
+]
+uses = [
+  "A character's idle, walk and attack animations in one sprite sheet.",
+  "A level's ground and walls painted from a small set of tiles.",
+  "A UI panel that stretches without its corners going blurry.",
+]
+notes = [
+  "A tilemap layer has one map for the whole cut.",
+  "9-slice starts as the middle third each way.",
+]
+tips = [
+  "Keep tiles small (16 px is common) and reuse them: one edit fixes every copy.",
+]
+demo = "game-sprite"
+practice = "Make a tilemap layer, paint a tile, then place it in three cells."
+related = [
+  "drawing.pixel-art",
+  "anim.markers",
+]
+keywords = [
+  "tilemap",
+  "tileset",
+  "tiles",
+  "slices",
+  "9-slice",
+  "nine slice",
+  "tags",
+  "aseprite",
+  "godot",
+  "unity",
+  "game",
+  "sprite",
+]

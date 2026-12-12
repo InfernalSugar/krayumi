@@ -2905,6 +2905,13 @@ fn practice_around() -> Vec<Step> {
             "Export in the header, then Webtoon strips…; Export… asks where the strips go.",
         ),
         task(
+            "Tilemap",
+            "Make a tilemap layer, paint a tile, then place it in three cells.",
+            Wait::Did(&["act:Sprite: place on"]),
+            "drawing.game-sprite",
+            "View › Game sprite: tags, slices, tiles… › Tiles: a tile size, paint a cell, then Place tiles.",
+        ),
+        task(
             "Print",
             "Open File › Print…, pick your paper, and print or save it as a PDF.",
             Wait::Did(&["act:Print: go", "act:Print: pdf*"]),

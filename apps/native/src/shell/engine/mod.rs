@@ -112,6 +112,7 @@ mod sketch_tests;
 pub mod solid;
 pub mod sound;
 pub mod spacing;
+pub mod sprite;
 #[cfg(test)]
 mod stroke_probe;
 pub mod strokelog;
@@ -1592,6 +1593,7 @@ impl Engine {
                             || recording::apply(self, s, n)
                             || particles::apply(self, s, n)
                             || webtoon::apply(self, s, n)
+                            || sprite::apply(self, s, n)
                             || print::apply(self, s, n)
                             || ref_find::apply(self, s, n)
                             || labels::apply(s, n)
@@ -1727,6 +1729,7 @@ impl Engine {
         }
         // (a numbered palette's colour changed: every pixel of it)
         krayumi_probe::measure("tick.pixel_art.tick", || pixel_art::tick(self, s));
+        sprite::tick(self, s);
         // (a selection a tool made, let go of: its step)
         self.painter.note_selection();
         krayumi_probe::measure("tick.frames.history.record", || {

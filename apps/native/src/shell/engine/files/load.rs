@@ -669,6 +669,13 @@ pub fn open_bytes(
         painter_of.get(&f).copied()
     });
     s.normal_ui = None;
+    // game sprite data: tags, slices, tilemaps (by the painter's ids; an Aseprite file's
+    // slices as it came in)
+    s.sprite = crate::shell::engine::sprite::from_json(
+        m.extra.get("sprite"),
+        m.extra.get("asepriteSlices"),
+        |f| painter_of.get(&f).copied(),
+    );
     // the reference pictures' credits (found in the app)
     s.ref_credits = crate::shell::engine::ref_find::credits_from_json(m.extra.get("refCredits"));
     // greyscale project

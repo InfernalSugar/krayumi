@@ -556,6 +556,8 @@ pub struct State {
     /// the Particles window (S19-T09)
     pub particles: Option<crate::shell::engine::particles::ParticlesUi>,
     /// the Webtoon strips card (S19-T17)
+    /// game sprite data: tags, slices, tilemaps, and their card (S19-T15)
+    pub sprite: crate::shell::engine::sprite::Sprite,
     /// the Find references card (S19-T14)
     pub ref_find: crate::shell::engine::ref_find::FindUi,
     /// the reference pictures' credits, by their file (pictures found in the app)
@@ -1034,6 +1036,7 @@ impl State {
             recording: None,
             particles: None,
             webtoon: None,
+            sprite: Default::default(),
             print: None,
             ref_find: Default::default(),
             ref_credits: Default::default(),

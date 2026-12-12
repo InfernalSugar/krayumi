@@ -116,6 +116,7 @@ pub mod sketch_ui;
 pub mod sound_mixer_ui;
 pub mod splash;
 pub mod spotlight;
+pub mod sprite_ui;
 pub mod strips;
 pub mod stroke_ui;
 pub mod style_ui;
@@ -368,6 +369,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     record_ui::build(f, r.canvas, s);
     particles_ui::build(f, r.canvas, s);
     webtoon_ui::build(f, r.canvas, s);
+    sprite_ui::build(f, r.canvas, s);
     print_ui::build(f, r.canvas, s);
     find_ui::build(f, r.canvas, s);
     scene3d_ui::build(f, r.canvas, s);

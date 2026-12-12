@@ -1915,6 +1915,7 @@ pub fn new_sized(e: &mut Engine, s: &mut State, w: u32, h: u32) {
     s.grey = Default::default();
     e.greyscale = false;
     s.normals = Default::default();
+    s.sprite = Default::default();
     s.ref_credits.clear();
     s.normal_ui = None;
     super::frames::derive(s);
@@ -2241,6 +2242,41 @@ pub fn aseprite_project(
                 .collect::<Vec<_>>()
         );
     }
+    // its tags and slices as the sprite's (S19-T15): tags over the project's frames
+    let tags: Vec<serde_json::Value> = r
+        .tags
+        .iter()
+        .filter_map(|t| {
+            let from = *starts.get(t.from as usize)?;
+            let to = starts.get(t.to as usize)? + holds.get(t.to as usize)?.saturating_sub(1);
+            let dir = match t.direction.as_str() {
+                "reverse" => 1,
+                "ping-pong" | "pingpong" | "ping-pong-reverse" => 2,
+                _ => 0,
+            };
+            Some(serde_json::json!({
+                "name": t.name.chars().take(60).collect::<String>(),
+                "from": from,
+                "to": to.max(from),
+                "dir": dir,
+            }))
+        })
+        .collect();
+    let slices: Vec<serde_json::Value> = r
+        .slices
+        .iter()
+        .filter_map(|s| {
+            let (_, b) = s.keys.first()?;
+            let v = b.map(|x| x.max(0) as u32);
+            Some(serde_json::json!({
+                "name": s.name.chars().take(60).collect::<String>(),
+                "rect": v,
+            }))
+        })
+        .collect();
+    if !tags.is_empty() || !slices.is_empty() {
+        extra["sprite"] = serde_json::json!({ "tags": tags, "slices": slices });
+    }
     p.manifest.extra = extra;
     p.manifest.active_layer = r.layers.len() as u32;
     let mut notes = r.notes.clone();
@@ -2256,7 +2292,7 @@ pub fn aseprite_project(
         notes.push("Only the palette's first 2048 colours came in.".into());
     }
     if !r.slices.is_empty() {
-        notes.push("Slices were kept in the project file (Krayumi doesn’t show them yet).".into());
+        notes.push("Slices came in as the sprite's slices (View › Game sprite).".into());
     }
     let mut out = std::io::Cursor::new(Vec::new());
     p.write(&mut out).map_err(|e| e.to_string())?;

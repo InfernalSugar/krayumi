@@ -4471,6 +4471,35 @@ say Export › Webtoon strips: numbered pictures, cut in the gutters between pan
 wait 3000
 end
 
+demo game-sprite
+canvas 64 64
+act Pixel art: on
+act Sprite: tilemap 16
+tool Brush
+size 1
+colour #1FA37A
+say A tilemap layer: paint a cell to make a tile
+line 500 2,13 13,13
+line 400 7,3 7,12
+colour #E8492F
+click 4,5
+wait 300
+say Place tiles: click cells to stamp it, flipped or turned
+act Sprite: tile 0
+act Sprite: place on
+click 24,8
+click 40,8
+act Sprite: flip x
+click 56,8
+click 8,24
+wait 400
+say Edit one tile: every cell that uses it changes
+act Sprite: place off
+colour #3D6BFF
+line 500 2,2 13,2
+wait 1400
+end
+
 demo print
 say A page as it'll print: the drawing at its size, with crop marks
 print
