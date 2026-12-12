@@ -8113,6 +8113,7 @@ impl Painter {
         composite_tile_alpha(&sources)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn composite_tile_on(
         &self,
         (tx, ty): TileKey,
@@ -14733,6 +14734,7 @@ mod keep_tests {
         let first: Vec<u32> = top.iter().map(|l| p.layer_drawing(*l)).collect();
         let second: Vec<u32> = first.iter().map(|d| p.copy_drawing(*d)).collect();
         let mut keep = FrameKeep::new();
+        let mut seen = Vec::new();
         for f in 0..6 {
             let pairs: Vec<u32> = top
                 .iter()
@@ -14746,9 +14748,14 @@ mod keep_tests {
             let half = p.render_frame_moved(&pairs, 2, &hidden, &[]);
             let kept_half = p.render_frame_kept(&mut keep, &pairs, 2, &hidden, &[]);
             assert_eq!(half, kept_half, "frame {f} at half size");
+            seen.push((keep.kept(), keep.reused));
         }
         // the bottom layers were kept (the clipped top one stopped it below its base)
-        assert!(keep.reused > 0, "the backdrop was used again");
+        let drawings: Vec<u32> = p.layers().iter().map(|l| l.drawing).collect();
+        assert!(
+            keep.reused > 0,
+            "the backdrop was used again: (kept, reused) after each frame {seen:?}; layers' drawings {drawings:?}; first {first:?}, second {second:?}"
+        );
         assert!(keep.kept() >= KEEP_MIN);
     }
 
