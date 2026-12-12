@@ -346,6 +346,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     let order: Vec<usize> = tab_order(s)
         .into_iter()
         .filter(|&i| !floated.iter().any(|n| n == tabs[i].0))
+        .filter(|&i| crate::shell::mode::tab_shown(&s.settings, tabs[i].0))
         .collect();
     if !tabs.is_empty() && order.is_empty() {
         // (a card's title let go here docks it)
@@ -387,6 +388,17 @@ fn show(f: &mut Frame, body: Rect, c: Content, s: &mut State) {
         Content::Colour if s.workspace == Workspace::Colour => named_palette(f, body, s),
         Content::Colour => colour_field(f, body, s),
         Content::Brushes => brushes(f, body, s),
+        // (Simple mode: one panel, the colour above the layers)
+        Content::Layers if crate::shell::mode::simple(&s.settings) => {
+            let top = (body.h * 0.5).clamp(0.0, 420.0);
+            colour_field(f, Rect::new(body.x, body.y, body.w, top), s);
+            let y = body.y + top + GAP;
+            layers(
+                f,
+                Rect::new(body.x, y, body.w, (body.bottom() - y).max(0.0)),
+                s,
+            );
+        }
         Content::Layers => layers(f, body, s),
         Content::Notes => notes(f, body, s),
         Content::Sheet => sheet(f, body, s),
@@ -528,7 +540,19 @@ pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, panel_shown: bool,
         let mut seen = std::collections::HashSet::new();
         v.retain(|c| tabs.iter().any(|t| t.0 == c.tab) && seen.insert(c.tab.clone()));
     }
-    let Some(cards) = s.settings.floating_panels.get(&key).cloned() else {
+    // (Simple mode: the cards of its hidden tabs aren't shown, but kept for Studio)
+    let Some(cards) = s
+        .settings
+        .floating_panels
+        .get(&key)
+        .map(|v| {
+            v.iter()
+                .filter(|c| crate::shell::mode::tab_shown(&s.settings, &c.tab))
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+        .filter(|v| !v.is_empty())
+    else {
         s.panel.card_grab = None;
         return;
     };
@@ -547,7 +571,7 @@ pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, panel_shown: bool,
         s.panel.card_grab = None;
     }
     let panel = s.panel.bar;
-    for (k, c) in cards.iter().enumerate() {
+    for c in cards.iter() {
         let Some(&(name, content)) = tabs.iter().find(|t| t.0 == c.tab) else {
             continue;
         };
@@ -623,8 +647,9 @@ pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, panel_shown: bool,
                 show(f, body, content, s);
             }
         });
+        // (by its tab: Simple mode's list leaves some of the kept cards out)
         let cards = s.settings.floating_panels.entry(key.clone()).or_default();
-        let Some(card) = cards.get_mut(k) else {
+        let Some(card) = cards.iter_mut().find(|x| x.tab == name) else {
             continue;
         };
         if fold {

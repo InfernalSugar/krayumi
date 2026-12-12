@@ -669,6 +669,8 @@ pub fn open_bytes(
         painter_of.get(&f).copied()
     });
     s.normal_ui = None;
+    // the reference pictures' credits (found in the app)
+    s.ref_credits = crate::shell::engine::ref_find::credits_from_json(m.extra.get("refCredits"));
     // greyscale project
     s.grey = crate::shell::engine::greyscale::from_json(m.extra.get("greyscale"));
     e.greyscale = s.grey.on;
