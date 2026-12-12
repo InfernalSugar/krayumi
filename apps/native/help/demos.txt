@@ -4388,6 +4388,47 @@ say The start page shows each day of the last 30, and each project
 wait 2600
 say Turn it off in Settings › General; a daily goal is up to you
 wait 1600
+demo particles
+tool Brush
+colour #16161A
+size 6
+say The ground, and a line for the snow to fall from
+line 300 0,200 360,200
+colour #3D6BFF
+size 3
+stroke 600 40,40 180,28 320,42
+act Set hold: 0 36
+say Particles… › Snow from your last stroke: it falls and settles on the ground
+act Particles…
+act Particles: preset snow
+act Particles: from stroke
+act Particles: colour start
+act Particles: colour end
+act Particles: warm off
+act Particles: set speed 140
+act Particles: set gravity 120
+act Particles: set rate 120
+act Particles: set frames 36
+act Particles: make
+act Particles: close
+frame 4
+wait 120
+frame 8
+wait 120
+frame 12
+wait 120
+frame 16
+wait 120
+frame 20
+wait 120
+frame 24
+wait 120
+frame 28
+wait 120
+frame 32
+wait 120
+frame 36
+wait 1400
 end
 
 demo record-sound

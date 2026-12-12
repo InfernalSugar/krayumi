@@ -76,6 +76,7 @@ pub fn menu_items(s: &State, (si, ci, scene): (usize, usize, bool)) -> Vec<Item>
         item(crate::shell::engine::shots::OPEN, ""),
         item(crate::shell::engine::colour_script::OPEN, ""),
         item(crate::shell::engine::shake::OPEN, ""),
+        item(crate::shell::engine::particles::OPEN, ""),
         item(crate::shell::engine::batch::OPEN, ""),
         item(crate::shell::engine::handoff::OPEN, ""),
         item(crate::shell::engine::paper::OPEN, ""),
@@ -138,7 +139,9 @@ pub fn menu_picked(s: &mut State, (si, ci, scene): (usize, usize, bool), picked:
         s.actions.push(Action::Other(picked.into()));
         return;
     }
-    if picked == crate::shell::engine::shake::OPEN {
+    if picked == crate::shell::engine::shake::OPEN
+        || picked == crate::shell::engine::particles::OPEN
+    {
         // (the shake of the cut right-clicked: it's opened first)
         if !scene && (si, ci) != (s.cuts.scene, s.cuts.cut) {
             push(s, ops::GO, "");

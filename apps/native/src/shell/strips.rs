@@ -4798,6 +4798,16 @@ mod tests {
         assert!(h.s.dialogs.cut.open);
         assert_eq!(h.s.dialogs.cut.name, "Cut 2");
         assert_eq!(h.s.dialogs.cut.length, "48");
+        // (the cut's menu closed first: it covers the strip's buttons)
+        h.ui.key(krayumi_ui::ui::Key {
+            name: "Escape".into(),
+            text: None,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        });
+        h.pass();
+        h.pass();
         // the camera button: its frame on and off
         let was = h.s.cuts.show_camera;
         h.click_at(h.at("strips/camera").x + 6.0, h.at("strips/camera").y + 6.0);

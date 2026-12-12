@@ -202,6 +202,16 @@ const NAMES: &[(&str, Role, &str)] = &[
     ),
     ("clips/speed/{n}", Role::Button, "Place speed {n}"),
     ("clips/mode/{n}", Role::Button, "Place plays {n}"),
+    (
+        "particles/frames-less",
+        Role::Button,
+        "Fewer particle frames",
+    ),
+    (
+        "particles/frames-more",
+        Role::Button,
+        "More particle frames",
+    ),
     ("shake/strength-less", Role::Button, "Weaker shake"),
     ("shake/strength-more", Role::Button, "Stronger shake"),
     ("shake/speed-less", Role::Button, "Slower shake"),
