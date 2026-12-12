@@ -375,6 +375,12 @@ const NAMES: &[(&str, Role, &str)] = &[
         "Lip-sync sound {n}",
     ),
     (
+        "strips/sound-record/{n}",
+        Role::Button,
+        "Record sound from the frame shown ({n})",
+    ),
+    ("record/level", Role::Image, "Microphone level"),
+    (
         "strips/sound-beats/{n}",
         Role::Button,
         "Find beats in sound {n}",

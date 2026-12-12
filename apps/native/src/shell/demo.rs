@@ -719,6 +719,8 @@ impl Run {
         // (a preview's strokes aren't your drawing time)
         s.settings.drawing_time = false;
         let mut e = Engine::new(demo.w, demo.h);
+        // (recording: a made-up voice, never the computer's microphone)
+        e.recorder = Some(krayumi_sound::record::Recorder::sample_voice());
         e.tools.typesetter = Some(crate::shell::engine::tools::text::Typesetter::own_font_only());
         e.heal_inline = true;
         let mut r = Run {

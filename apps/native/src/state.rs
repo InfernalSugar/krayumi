@@ -549,6 +549,8 @@ pub struct State {
     pub fill_check: Option<crate::shell::engine::fill_check::FillCheckUi>,
     /// the Camera shake card (S23-T25)
     pub shake: Option<crate::shell::engine::shake::ShakeUi>,
+    /// the Record sound card (S19-T10)
+    pub recording: Option<crate::shell::engine::recording::RecordUi>,
     /// the 3D scene of props to draw over, and its window (S19-T07)
     pub scene3d: crate::shell::engine::scene3d::SceneState,
     /// live watercolour: wet paint, the canvas's tilt, the dryer or blot (S19-T08)
@@ -1013,6 +1015,7 @@ impl State {
             pencil: None,
             pencil_layer: None,
             shake: None,
+            recording: None,
             scene3d: Default::default(),
             live: Default::default(),
             shots: Default::default(),

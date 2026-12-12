@@ -973,6 +973,13 @@ fn practice_timing() -> Vec<Step> {
             "Import a sound, then press the mouth icon on its row of the timeline.",
         ),
         task(
+            "Scratch dialogue",
+            "Right-click the timeline's ruler › Record sound here…, record a line, then play it back.",
+            Wait::Did(&["act:Record: stop", "act:Record: toggle"]),
+            "sound.record",
+            "Pick your microphone, check the Level meter moves, then Record (R) and Stop (R or Space).",
+        ),
+        task(
             "Drawing library",
             "Open the drawing library from a frame on the timeline.",
             Wait::Did(&["act:Drawing library…"]),

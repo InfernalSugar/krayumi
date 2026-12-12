@@ -17,6 +17,7 @@ pub mod decode;
 pub mod mix;
 pub mod peaks;
 pub mod player;
+pub mod record;
 
 /// A clip's loudness along its length (S23-T16): faded in over its first `fade_in` samples,
 /// out over its last `fade_out`, and volume keys between (a sample in the clip and a gain;

@@ -215,6 +215,8 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("track/", "anim.track-point"),
         ("pencil/", "anim.pencil-test"),
         ("shake/", "anim.camera-shake"),
+        ("record/", "sound.record"),
+        ("strips/sound-record", "sound.record"),
         ("labels/", "layers.colour-labels"),
         ("title/", "anim.titles"),
         ("handoff/", "scenes.hand-off"),
