@@ -1524,6 +1524,11 @@ pub fn project(
         Some(v) => extra.insert("sprite".into(), v),
         None => extra.remove("sprite"),
     };
+    // the reference pictures' credits (found in the app)
+    match crate::shell::engine::ref_find::credits_json(s) {
+        Some(v) => extra.insert("refCredits".into(), v),
+        None => extra.remove("refCredits"),
+    };
     // greyscale project
     match crate::shell::engine::greyscale::to_json(&s.grey) {
         Some(v) => extra.insert("greyscale".into(), v),

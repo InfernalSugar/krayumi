@@ -220,6 +220,7 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("particles/", "anim.particles"),
         ("webtoon/", "export.webtoon"),
         ("sprite/", "drawing.game-sprite"),
+        ("find/", "view.find-references"),
         ("labels/", "layers.colour-labels"),
         ("title/", "anim.titles"),
         ("handoff/", "scenes.hand-off"),

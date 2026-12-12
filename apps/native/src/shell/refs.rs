@@ -693,6 +693,7 @@ fn viewer(f: &mut Frame, body: Rect, s: &mut State, at: &str) {
     let top: &[(&str, &str)] = if has {
         &[
             ("add", "Add…"),
+            ("find", "Find…"),
             ("prev", "‹"),
             ("next", "›"),
             ("flip", "Flip"),
@@ -701,7 +702,7 @@ fn viewer(f: &mut Frame, body: Rect, s: &mut State, at: &str) {
             ("remove", "Remove"),
         ]
     } else {
-        &[("add", "Add…")]
+        &[("add", "Add…"), ("find", "Find…")]
     };
     let (rects, top_h) = flow(f, top, body.x, body.y, body.w);
     for ((name, text), r) in top.iter().zip(&rects) {
@@ -729,6 +730,7 @@ fn viewer(f: &mut Frame, body: Rect, s: &mut State, at: &str) {
             "add" => s
                 .actions
                 .push(Action::Other(super::engine::files::REF_ADD.into())),
+            "find" => s.ref_find.open = true,
             "prev" if refs.at > 0 => {
                 refs.at -= 1;
                 refs.view = RefView::default();
@@ -761,7 +763,7 @@ fn viewer(f: &mut Frame, body: Rect, s: &mut State, at: &str) {
     let (chip_rects, chips_h) = flow(f, &CHIPS, body.x, 0.0, body.w);
     let note_h = f
         .lay_out(
-            &note(&s.tooling.refs),
+            &note(s),
             &Style::body(12.0, t.ink).weight(600),
             Some(body.w),
         )
@@ -944,7 +946,7 @@ fn viewer(f: &mut Frame, body: Rect, s: &mut State, at: &str) {
         }
     }
     let l = f.lay_out(
-        &note(&s.tooling.refs),
+        &note(s),
         &Style::body(12.0, alpha(t.ink, 0.6)).weight(600),
         Some(body.w),
     );
@@ -952,8 +954,16 @@ fn viewer(f: &mut Frame, body: Rect, s: &mut State, at: &str) {
 }
 
 /// The line under the viewer: the picture's name, which of how many, what a press does.
-fn note(refs: &Refs) -> String {
-    let name = refs.current().map_or("", |p| p.name.as_str());
+fn note(s: &State) -> String {
+    let refs = &s.tooling.refs;
+    // (a picture found in the app: its credit, as its licence asks)
+    let credit = refs
+        .current()
+        .and_then(|p| crate::shell::engine::ref_find::credit_of(s, &p.file));
+    let name = match credit {
+        Some(c) => c.line(),
+        None => refs.current().map_or(String::new(), |p| p.name.clone()),
+    };
     format!(
         "{} · {} of {}{}",
         name,

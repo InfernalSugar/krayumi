@@ -558,6 +558,10 @@ pub struct State {
     /// the Webtoon strips card (S19-T17)
     /// game sprite data: tags, slices, tilemaps, and their card (S19-T15)
     pub sprite: crate::shell::engine::sprite::Sprite,
+    /// the Find references card (S19-T14)
+    pub ref_find: crate::shell::engine::ref_find::FindUi,
+    /// the reference pictures' credits, by their file (pictures found in the app)
+    pub ref_credits: std::collections::BTreeMap<String, crate::shell::engine::ref_find::Credit>,
     pub webtoon: Option<crate::shell::engine::webtoon::WebtoonUi>,
     /// the 3D scene of props to draw over, and its window (S19-T07)
     pub scene3d: crate::shell::engine::scene3d::SceneState,
@@ -1031,6 +1035,8 @@ impl State {
             particles: None,
             webtoon: None,
             sprite: Default::default(),
+            ref_find: Default::default(),
+            ref_credits: Default::default(),
             scene3d: Default::default(),
             live: Default::default(),
             shots: Default::default(),

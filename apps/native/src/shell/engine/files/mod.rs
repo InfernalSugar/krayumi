@@ -1916,6 +1916,7 @@ pub fn new_sized(e: &mut Engine, s: &mut State, w: u32, h: u32) {
     e.greyscale = false;
     s.normals = Default::default();
     s.sprite = Default::default();
+    s.ref_credits.clear();
     s.normal_ui = None;
     super::frames::derive(s);
     super::frames::tick(e, s, Instant::now());

@@ -151,11 +151,64 @@ tips = []
 practice = "Show the reference pictures beside the canvas, and add one."
 related = [
   "view.bars",
+  "view.find-references",
 ]
 keywords = [
   "reference",
   "photo",
   "model sheet",
+]
+
+[[feature]]
+id = "view.find-references"
+title = "Find references"
+area = "view"
+summary = "Search licence-clean pictures to draw from by topic and category, without leaving Krayumi, and add one to your reference pictures with its credit kept. Random for a gesture session adds five at once."
+where = [
+  "view:Find references…",
+  "window:Find references",
+]
+show = "header/view"
+about = [
+  "View › Find references… (or Find… in the reference pictures) opens a search over openly licensed pictures: photos from Wikimedia Commons, NASA and national parks for Real life, Animals and Environment, and museums' public-domain works for Master studies.",
+  "Type what you want (horse, teapot, portrait) and press Search, or pick one of the category's topics. Difficulty (Beginner to Hard) is measured on each picture the same way the website does, so you can pick how much detail you're ready for.",
+  "Click a picture to add it to the project's reference pictures. Its credit (title, author, licence and where it's from) is kept with it and shows under it, as its licence asks.",
+  "Random for a gesture session adds five random pictures of the category: step through them with ‹ and › and draw each quickly.",
+  "Only CC0, public-domain and CC BY pictures from trusted collections are shown, never sites where anyone can upload anything. Mature and sensitive pictures, and ones whose title or tags name unsafe things or brands' characters, are left out, as on the website.",
+  "Every search and thumbnail is kept on your computer, so Find still shows the pictures it has seen when you're offline.",
+]
+how = [
+  "Open View › Find references….",
+  "Pick a category, then search or pick a topic.",
+  "Pick a difficulty if you like.",
+  "Click a picture to add it to your reference pictures.",
+]
+uses = [
+  "Finding a horse to study without opening a browser.",
+  "Quick gesture practice from random pictures.",
+  "Master studies from museum paintings and drawings.",
+]
+notes = [
+  "Searching needs the internet the first time; what's been seen stays available offline.",
+  "Anime and cartoon references aren't in Find yet: they come from the website's library.",
+]
+tips = [
+  "Use the reference's Grey and Grid buttons to study values and proportions.",
+]
+practice = "Open Find references, search for a horse, and add one to your reference pictures."
+related = [
+  "view.references",
+]
+keywords = [
+  "find",
+  "search",
+  "reference",
+  "photo",
+  "gesture",
+  "openverse",
+  "public domain",
+  "licence",
+  "credit",
 ]
 
 [[feature]]

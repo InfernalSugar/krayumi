@@ -314,6 +314,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         .into_iter()
         .filter(|t| !s.tools.hidden.contains(t))
         .filter(|t| crate::shell::features::tool_on(&s.settings, *t))
+        .filter(|t| crate::shell::mode::on_rail(&s.settings, *t))
         .collect();
     // the tools' keys (not while a text field has the keyboard, nor while text is typed on
     // the canvas: typing never switches tools)
