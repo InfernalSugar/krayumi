@@ -135,7 +135,12 @@ pub fn rasterise(scene: &Scene, meshes: &[Option<&Mesh>], w: u32, h: u32) -> Buf
     for (pi, (p, m)) in scene.props.iter().zip(meshes).enumerate() {
         let Some(m) = m else { continue };
         let (pos, nrm) = placed(m, p);
-        for (t, tn) in pos.as_chunks::<3>().0.iter().zip(nrm.as_chunks::<3>().0.iter()) {
+        for (t, tn) in pos
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(nrm.as_chunks::<3>().0.iter())
+        {
             let c = [v.cam(t[0]), v.cam(t[1]), v.cam(t[2])];
             let cn = [tn[0], tn[1], tn[2]];
             for (c, cn) in clip_near(c, cn) {

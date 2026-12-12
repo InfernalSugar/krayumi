@@ -169,7 +169,13 @@ mod tests {
             let lowest = m.pos.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
             assert!(lowest > -0.2 && lowest <= 0.0, "{id}: {lowest}");
             // faces turn outward: each triangle's winding agrees with its normal
-            for t in m.pos.as_chunks::<3>().0.iter().zip(m.nrm.as_chunks::<3>().0.iter()) {
+            for t in m
+                .pos
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .zip(m.nrm.as_chunks::<3>().0.iter())
+            {
                 let (p, n) = t;
                 let e1 = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]];
                 let e2 = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
