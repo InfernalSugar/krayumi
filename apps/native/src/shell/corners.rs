@@ -603,6 +603,12 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                     .radius(14.0)
                     .border(2.0, t.card),
             );
+            // (a ring round it: a colour near the card's own still shows, dark theme too)
+            f.put(
+                Quad::rect(cr.x + 5.0, cr.y + 5.0, 30.0, 30.0, [0.0; 4])
+                    .radius(15.0)
+                    .border(1.5, alpha(t.ink, 0.45)),
+            );
             if res.hovered {
                 f.tooltip(id("corners/colour"), "Colour", cr);
             }

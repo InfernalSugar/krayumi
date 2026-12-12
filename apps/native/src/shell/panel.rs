@@ -390,7 +390,9 @@ fn show(f: &mut Frame, body: Rect, c: Content, s: &mut State) {
         Content::Brushes => brushes(f, body, s),
         // (Simple mode: one panel, the colour above the layers)
         Content::Layers if crate::shell::mode::simple(&s.settings) => {
-            let top = (body.h * 0.5).clamp(0.0, 420.0);
+            // (the colour field as tall as it needs, up to half a short card: never over
+            // the layers under it)
+            let top = SIMPLE_COLOUR_H.min((body.h - 160.0).max(body.h * 0.5));
             colour_field(f, Rect::new(body.x, body.y, body.w, top), s);
             let y = body.y + top + GAP;
             layers(
@@ -415,6 +417,17 @@ pub const CARD_W: f32 = 312.0;
 const CARD_TITLE: f32 = 44.0;
 /// Edges a card comes within this of are snapped to.
 const SNAP: f32 = 16.0;
+
+/// Simple mode's colour field over the layers (the Colour card's content).
+const SIMPLE_COLOUR_H: f32 = 420.0;
+
+/// A floating card's height for `c`, in Simple mode the Layer card's with the colour over it.
+fn card_h_for(c: Content, st: &crate::settings::Settings) -> f32 {
+    match c {
+        Content::Layers if crate::shell::mode::simple(st) => card_h(c) + SIMPLE_COLOUR_H + GAP,
+        c => card_h(c),
+    }
+}
 
 fn card_h(c: Content) -> f32 {
     match c {
@@ -581,7 +594,7 @@ pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, panel_shown: bool,
         let h = if c.folded {
             CARD_TITLE
         } else {
-            card_h(content).min(win.h - 16.0)
+            card_h_for(content, &s.settings).min(win.h - 16.0)
         };
         let r = Rect::new(
             c.x.clamp(win.x + 4.0, (win.right() - CARD_W - 4.0).max(win.x + 4.0)),

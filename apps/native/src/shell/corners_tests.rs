@@ -325,3 +325,17 @@ fn in_simple_mode_the_colour_shows_the_layer_card() {
         "nothing shown for the colour in Simple mode: {floated:?}"
     );
 }
+
+#[test]
+fn simple_modes_layer_card_has_room_for_the_colour_over_the_layers() {
+    let mut s = demo(Workspace::Draw);
+    s.settings.simple_mode = true;
+    let mut sh = Shot::new(s, 1440.0, 900.0);
+    sh.click("corners/layers");
+    let card = sh.rect("window/Layer card").expect("the Layer card");
+    // (the colour field alone is 420 px: the layers need room under it)
+    assert!(
+        card.h > 650.0,
+        "the Layer card {card:?} is too short for the colour and layers"
+    );
+}
