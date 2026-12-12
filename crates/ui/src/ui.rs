@@ -904,6 +904,22 @@ impl Frame<'_> {
         self.blocking.push(rect);
     }
 
+    /// What was drawn over everything at the last pass (menus, pop-ups, cards), logical.
+    pub fn blocks_last_pass(&self) -> &[Rect] {
+        &self.ui.blocking
+    }
+
+    /// Whether something drawn over everything at the last pass covered all of `r` (a
+    /// modal window's dimmed backdrop over the whole window).
+    pub fn covered_last_pass(&self, r: Rect) -> bool {
+        self.ui.blocking.iter().any(|b| {
+            b.x <= r.x + 0.5
+                && b.y <= r.y + 0.5
+                && b.right() >= r.right() - 0.5
+                && b.bottom() >= r.bottom() - 0.5
+        })
+    }
+
     /// What's open over everything so far this pass (menus, pop-ups, cards), logical.
     pub fn overlays_now(&self) -> &[Rect] {
         &self.blocking

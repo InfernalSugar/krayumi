@@ -46,8 +46,15 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let key = format!("adjust/content/{}", ui.kind);
     let h = f.value(&key, height(&ui) - 2.0 * PAD) + 2.0 * PAD;
     let win = f.window();
-    let y = (card.y + 70.0).min(win.bottom() - h - 8.0).max(win.y + 8.0);
-    let rect = Rect::new(card.right() - W - 16.0, y, W, h);
+    // (in the canvas-first interface: clear of the corners' controls)
+    let room = crate::shell::corners::clear_of(card);
+    let foot = if room == card {
+        win.bottom() - 8.0
+    } else {
+        room.bottom().min(win.bottom() - 8.0)
+    };
+    let y = (room.y + 70.0).min(foot - h).max(win.y + 8.0);
+    let rect = Rect::new(room.right() - W - 16.0, y, W, h);
     let mut actions = Vec::new();
     let colour = s.colour;
     let palette: Vec<[f32; 4]> = s.palette.iter().map(|(_, c)| *c).collect();

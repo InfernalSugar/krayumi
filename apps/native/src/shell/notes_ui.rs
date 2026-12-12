@@ -352,8 +352,9 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
     if !s.notes_ui.open || s.home.shown {
         return;
     }
-    let h = (card.h - 32.0).min(640.0);
-    let rect = Rect::new(card.right() - W - 16.0, card.y + 16.0, W, h);
+    let ui = crate::shell::corners::clear_of(card);
+    let h = (ui.h - 32.0).min(640.0);
+    let rect = Rect::new(ui.right() - W - 16.0, ui.y + 16.0, W, h);
     let mut close = false;
     let mut acts: Vec<(usize, &'static str)> = Vec::new();
     let mut post: Option<(usize, String)> = None;

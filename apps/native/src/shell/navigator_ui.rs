@@ -33,7 +33,8 @@ pub fn place(card: Rect, s: &State) -> (Rect, Rect) {
     let k = (room / dw).min(PIC_MAX_H / dh);
     let (pw, ph) = (dw * k, dh * k);
     let h = PAD + 26.0 + 8.0 + ph + 8.0 + 32.0 + PAD;
-    let rect = Rect::new(card.right() - W - 16.0, card.bottom() - h - 16.0, W, h);
+    let ui = crate::shell::corners::clear_of(card);
+    let rect = Rect::new(ui.right() - W - 16.0, ui.bottom() - h - 16.0, W, h);
     let pic = Rect::new(rect.x + (W - pw) / 2.0, rect.y + PAD + 34.0, pw, ph);
     (rect, pic)
 }

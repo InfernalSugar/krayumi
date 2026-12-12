@@ -30,6 +30,8 @@ pub mod colour_values;
 pub mod compose_ui;
 pub mod comps_ui;
 pub mod corners;
+#[cfg(test)]
+mod corners_tests;
 pub mod crash_ui;
 pub mod creator;
 pub mod creator_advanced;
@@ -277,8 +279,13 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // (the canvas-first interface: the canvas is the whole window, the controls in its
     // corners, S18-T51; else the classic header, rail and panel)
     let corners_ui = s.settings.corners();
-    // (a fitted page clears the corners' controls)
-    view::set_fit_extra(if corners_ui { 56.0 } else { 0.0 });
+    // (a fitted page sits in the room the corners' controls and the strip leave)
+    view::set_fit_inset(if corners_ui {
+        corners::fit_inset(win, s)
+    } else {
+        [0.0; 4]
+    });
+    corners::set_room(corners_ui.then(|| corners::room(win, s)));
     let r = if corners_ui {
         corners::regions(width, height, s.workspace, &s.settings.layout)
     } else {
@@ -348,71 +355,127 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // (the Adjust panel's keys before the canvas tools': Escape puts the adjustment back)
     adjust_ui::keys(f, s);
     canvas::overlays(f, r.canvas, s);
+    // where the cards over the canvas go: the canvas card, or in the canvas-first interface
+    // the room its corners leave (never under the corners' controls or over the timeline)
+    let room = canvas::labels_room(r.canvas);
     shift_ui::build(f, r.canvas, s);
     adjust_ui::build(f, r.canvas, s);
-    actions_ui::build(f, r.canvas, s);
-    motion_ui::build(f, r.canvas, s);
-    comps_ui::build(f, r.canvas, s);
+    actions_ui::build(f, room, s);
+    motion_ui::build(f, room, s);
+    comps_ui::build(f, room, s);
     artboards_ui::build(f, r.canvas, s);
     navigator_ui::build(f, r.canvas, s);
-    mixer_ui::build(f, r.canvas, s);
+    mixer_ui::build(f, room, s);
     devices_ui::card(f, r.canvas, s);
     views_ui::window(f, whole_card, s);
     moodboard_ui::build(f, r.canvas, s);
     notes_ui::window(f, r.canvas, s);
-    paint3d_ui::build(f, r.canvas, s);
+    paint3d_ui::build(f, room, s);
     mannequin_ui::build(f, r.canvas, s);
     check_ui::build(f, r.canvas, s);
     coach_ui::build(f, r.canvas, s);
-    library_ui::build(f, r.canvas, s);
+    library_ui::build(f, room, s);
     bones_ui::build(f, r.canvas, s);
-    line_weight_ui::build(f, r.canvas, s);
-    paper_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
+    line_weight_ui::build(f, room, s);
+    paper_ui::build(
+        f,
+        if corners_ui {
+            room
+        } else {
+            r.canvas.union(&r.panel).union(&r.strip)
+        },
+        s,
+    );
     // (over the canvas, the panel and the timeline: room for six panels)
-    board_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
-    batch_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
-    retime_ui::build(f, r.canvas, s);
+    board_ui::build(
+        f,
+        if corners_ui {
+            room
+        } else {
+            r.canvas.union(&r.panel).union(&r.strip)
+        },
+        s,
+    );
+    batch_ui::build(
+        f,
+        if corners_ui {
+            room
+        } else {
+            r.canvas.union(&r.panel).union(&r.strip)
+        },
+        s,
+    );
+    retime_ui::build(f, room, s);
     chart_ui::guide(f, r.canvas, s);
-    chart_ui::build(f, r.canvas, s);
-    sound_mixer_ui::build(f, r.canvas, s);
-    video_ref_ui::build(f, r.canvas, s);
-    clips_ui::build(f, r.canvas, s);
-    walk_ui::build(f, r.canvas, s);
-    fill_check_ui::build(f, r.canvas, s);
-    light_ui::build(f, r.canvas, s);
+    chart_ui::build(f, room, s);
+    sound_mixer_ui::build(f, room, s);
+    video_ref_ui::build(f, room, s);
+    clips_ui::build(f, room, s);
+    walk_ui::build(f, room, s);
+    fill_check_ui::build(f, room, s);
+    light_ui::build(f, room, s);
     track_ui::build(f, r.canvas, s);
-    shake_ui::build(f, r.canvas, s);
-    record_ui::build(f, r.canvas, s);
-    particles_ui::build(f, r.canvas, s);
-    webtoon_ui::build(f, r.canvas, s);
+    shake_ui::build(f, room, s);
+    record_ui::build(f, room, s);
+    particles_ui::build(f, room, s);
+    webtoon_ui::build(f, room, s);
     sprite_ui::build(f, r.canvas, s);
-    print_ui::build(f, r.canvas, s);
-    find_ui::build(f, r.canvas, s);
-    scene3d_ui::build(f, r.canvas, s);
-    live_ui::build(f, r.canvas, s);
-    labels_ui::build(f, r.canvas, s);
-    titles_ui::build(f, r.canvas, s);
-    rate_ui::build(f, r.canvas, s);
-    handoff_ui::build(f, r.canvas, s);
-    shots_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
-    colour_script_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
-    pencil_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
-    timesheet_ui::build(f, r.canvas, s);
-    panels_ui::build(f, r.canvas, s);
-    scan_ui::build(f, r.canvas, s);
+    print_ui::build(f, room, s);
+    find_ui::build(f, room, s);
+    scene3d_ui::build(f, room, s);
+    live_ui::build(f, room, s);
+    labels_ui::build(f, room, s);
+    titles_ui::build(f, room, s);
+    rate_ui::build(f, room, s);
+    handoff_ui::build(f, room, s);
+    shots_ui::build(
+        f,
+        if corners_ui {
+            room
+        } else {
+            r.canvas.union(&r.panel).union(&r.strip)
+        },
+        s,
+    );
+    colour_script_ui::build(
+        f,
+        if corners_ui {
+            room
+        } else {
+            r.canvas.union(&r.panel).union(&r.strip)
+        },
+        s,
+    );
+    pencil_ui::build(
+        f,
+        if corners_ui {
+            room
+        } else {
+            r.canvas.union(&r.panel).union(&r.strip)
+        },
+        s,
+    );
+    timesheet_ui::build(f, room, s);
+    panels_ui::build(f, room, s);
+    scan_ui::build(f, room, s);
     replay_ui::build(f, win, r.canvas, s);
     drills_ui::build(f, win, r.canvas, s);
     guided_ui::build(f, win, r.canvas, s);
     sketch_ui::build(f, canvas, s);
-    colorize_ui::build(f, r.canvas, s);
+    colorize_ui::build(f, room, s);
     together_ui::canvas(f, r.canvas, s);
     if r.panel.w > 0.0 {
         panel::build(f, r.panel, s);
     }
     // the side panel's tabs torn off: cards over the canvas
-    panel::floating_cards(f, win, r.canvas, r.panel.w > 0.0, s);
+    panel::floating_cards(f, win, room, r.panel.w > 0.0, s);
     if r.strip.h > 0.0 {
         strips::build(f, r.strip, s);
+        // (the canvas-first interface: the strip is over the canvas, and a press, a drag or
+        // the wheel there is the timeline's, never the drawing's or the view's)
+        if corners_ui {
+            s.canvas_ui.push(r.strip);
+        }
     }
     // (the regions by name, for Help's Show me)
     f.name_rect("region/canvas", r.canvas);
@@ -420,6 +483,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     f.name_rect("region/strip", r.strip);
     if corners_ui {
         corners::build(f, win, s);
+        tools::without_rail(f, s);
         // "Save first?" (New or Open with unsaved changes), over the window
         files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
     } else {
@@ -3037,7 +3101,9 @@ fn run_window_once(
                 let mut items: Vec<Result<InputEvent, touch::Out>> = Vec::new();
                 // (the gestures that are on; a held finger counts on the canvas only)
                 touches.gestures = gestures::set_of(&s.settings);
-                touches.canvas = Some((cr.x, cr.y, cr.w, cr.h));
+                // (the canvas-first interface: the part clear of the corners and the strip)
+                let held_on = corners::clear_of(cr);
+                touches.canvas = Some((held_on.x, held_on.y, held_on.w, held_on.h));
                 for ev in win.take_input() {
                     match to_shell(ev, s.settings.ui_scale as f64) {
                         InputEvent::Touch(t) => {
@@ -3393,7 +3459,8 @@ fn run_window_once(
                                 drag = Drag::Size(x as f32, y as f32, s.brush_scale);
                             } else if pressed
                                 && view_here(x, y, &ui)
-                                && (middle || (moves_view(&s, space) && !on_canvas_ui(&s, x, y)))
+                                && !on_canvas_ui(&s, x, y)
+                                && (middle || moves_view(&s, space))
                             {
                                 drag = if shift && !middle {
                                     let c = (cr.x + cr.w / 2.0, cr.y + cr.h / 2.0);
@@ -3466,7 +3533,7 @@ fn run_window_once(
                             // over the drawing the wheel moves the view, or zooms (Settings;
                             // Ctrl zooms either way: a touchpad's pinch too); the interface's
                             // scroll areas take it everywhere else
-                            if view_here(x, y, &ui) {
+                            if view_here(x, y, &ui) && !on_canvas_ui(&s, x, y) {
                                 let set = &s.settings;
                                 if set.wheel == crate::settings::Wheel::Zoom || ctrl {
                                     let steps = if wheel { dy / 10.0 } else { dy / 40.0 };
