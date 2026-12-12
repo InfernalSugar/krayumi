@@ -471,6 +471,11 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     panel::floating_cards(f, win, room, r.panel.w > 0.0, s);
     if r.strip.h > 0.0 {
         strips::build(f, r.strip, s);
+        // (the canvas-first interface: the strip is over the canvas, and a press, a drag or
+        // the wheel there is the timeline's, never the drawing's or the view's)
+        if corners_ui {
+            s.canvas_ui.push(r.strip);
+        }
     }
     // (the regions by name, for Help's Show me)
     f.name_rect("region/canvas", r.canvas);
@@ -478,6 +483,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     f.name_rect("region/strip", r.strip);
     if corners_ui {
         corners::build(f, win, s);
+        tools::without_rail(f, s);
         // "Save first?" (New or Open with unsaved changes), over the window
         files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
     } else {
@@ -3095,7 +3101,9 @@ fn run_window_once(
                 let mut items: Vec<Result<InputEvent, touch::Out>> = Vec::new();
                 // (the gestures that are on; a held finger counts on the canvas only)
                 touches.gestures = gestures::set_of(&s.settings);
-                touches.canvas = Some((cr.x, cr.y, cr.w, cr.h));
+                // (the canvas-first interface: the part clear of the corners and the strip)
+                let held_on = corners::clear_of(cr);
+                touches.canvas = Some((held_on.x, held_on.y, held_on.w, held_on.h));
                 for ev in win.take_input() {
                     match to_shell(ev, s.settings.ui_scale as f64) {
                         InputEvent::Touch(t) => {
@@ -3451,7 +3459,8 @@ fn run_window_once(
                                 drag = Drag::Size(x as f32, y as f32, s.brush_scale);
                             } else if pressed
                                 && view_here(x, y, &ui)
-                                && (middle || (moves_view(&s, space) && !on_canvas_ui(&s, x, y)))
+                                && !on_canvas_ui(&s, x, y)
+                                && (middle || moves_view(&s, space))
                             {
                                 drag = if shift && !middle {
                                     let c = (cr.x + cr.w / 2.0, cr.y + cr.h / 2.0);
@@ -3524,7 +3533,7 @@ fn run_window_once(
                             // over the drawing the wheel moves the view, or zooms (Settings;
                             // Ctrl zooms either way: a touchpad's pinch too); the interface's
                             // scroll areas take it everywhere else
-                            if view_here(x, y, &ui) {
+                            if view_here(x, y, &ui) && !on_canvas_ui(&s, x, y) {
                                 let set = &s.settings;
                                 if set.wheel == crate::settings::Wheel::Zoom || ctrl {
                                     let steps = if wheel { dy / 10.0 } else { dy / 40.0 };

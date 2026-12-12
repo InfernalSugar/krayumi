@@ -220,10 +220,45 @@ fn layer<'a>(f: &mut Frame<'a>, on_top: bool, build: impl FnOnce(&mut Frame<'a>)
     }
 }
 
+thread_local! {
+    /// What the corners blocked this pass and the last (their clusters, the Tools card):
+    /// a press on another window over them isn't theirs.
+    static OWN: std::cell::RefCell<(Vec<Rect>, Vec<Rect>)> =
+        const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+}
+
+/// `r` is the corners': the pointer there is theirs (blocked, and kept as their own).
+fn own(f: &mut Frame, r: Rect) {
+    f.block(r);
+    OWN.with(|o| o.borrow_mut().0.push(r));
+}
+
+/// Whether something else drawn over everything at the last pass is over the corners:
+/// a window over the whole app (a modal's backdrop), or a window, card or menu under the
+/// pointer. The corners then go beneath it and take no press this pass.
+fn under_something(f: &Frame, win: Rect) -> bool {
+    let p = f.pointer();
+    OWN.with(|o| {
+        let mut o = o.borrow_mut();
+        // (last pass's own; this pass's starts empty)
+        o.1 = std::mem::take(&mut o.0);
+        f.blocks_last_pass()
+            .iter()
+            .filter(|b| !o.1.iter().any(|m| m == *b))
+            .any(|b| {
+                b.contains(p.x, p.y)
+                    || (b.x <= win.x + 0.5
+                        && b.y <= win.y + 0.5
+                        && b.right() >= win.right() - 0.5
+                        && b.bottom() >= win.bottom() - 0.5)
+            })
+    })
+}
+
 /// A cluster's frosted card.
 fn cluster(f: &mut Frame, r: Rect, radius: f32) {
     let t = f.theme();
-    f.block(r);
+    own(f, r);
     f.put(
         Quad::rect(r.x, r.y + 1.0, r.w, r.h, alpha(t.ink, 0.10))
             .radius(radius)
@@ -291,7 +326,15 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     let t = f.theme();
     let review = s.workspace == Workspace::Review;
     // (under a modal window or the update's: drawn beneath it, dimmed, taking no presses)
-    let on_top = !f.covered_last_pass(win) && !crate::shell::update_ui::showing(s);
+    // (under another window, card or menu that's over the pointer: beneath it, so the
+    // press is that window's alone)
+    let on_top = !under_something(f, win) && !crate::shell::update_ui::showing(s);
+
+    // (the pop-ups the classic header's buttons anchor, Export and Draw together: under
+    // the top right corner, where Export was)
+    let anchor = Rect::new(win.right() - M - 1.0, win.y + M, 1.0, TOP_H);
+    s.header.layout.export = anchor;
+    s.header.layout.together = anchor;
 
     // ---- top left: start page, project, Adjust, Select, Transform ----
     let name = if s.project.name.trim().is_empty() {
@@ -535,7 +578,13 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             let cr = Rect::new(x, y, B, B);
             let res = f.interact(id("corners/colour"), cr);
             f.describe("corners/colour", krayumi_ui::a11y::Role::Button, "Colour");
-            let on = card_open(s, "Colour");
+            // (Simple mode has no Colour card: the colour is over the layers, in Layer)
+            let colour_tab = if crate::shell::mode::tab_shown(&s.settings, "Colour") {
+                "Colour"
+            } else {
+                "Layer"
+            };
+            let on = card_open(s, colour_tab);
             if on || res.hovered {
                 f.put(
                     Quad::rect(
@@ -558,7 +607,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 f.tooltip(id("corners/colour"), "Colour", cr);
             }
             if res.clicked {
-                toggle_card(s, "Colour", card_x, card_y);
+                toggle_card(s, colour_tab, card_x, card_y);
             }
         });
         if let Some(o) = open_tools {
@@ -732,8 +781,11 @@ fn tools_card(f: &mut Frame, at: Rect, button: Rect, s: &mut State) {
     let rows = shown.len().div_ceil(4) as f32;
     let r = Rect::new(at.x, at.y, at.w, 16.0 + 30.0 + rows * (CELL_H + 6.0) + 10.0);
     let mut close = false;
+    let win = f.window();
     f.overlay(|f| {
-        f.block(r);
+        // (while it's open a tap anywhere is its: it closes it, never draws a dot)
+        own(f, win);
+        own(f, r);
         f.name_rect("window/Tools", r);
         f.put(
             Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
@@ -784,7 +836,7 @@ fn tools_card(f: &mut Frame, at: Rect, button: Rect, s: &mut State) {
         }
         // (a tap outside it, but not on its button: put away)
         let p = f.pointer();
-        if p.pressed && !r.contains(p.x, p.y) && !button.contains(p.x, p.y) {
+        if p.pressed && !r.contains(p.x, p.y) {
             close = true;
         }
     });

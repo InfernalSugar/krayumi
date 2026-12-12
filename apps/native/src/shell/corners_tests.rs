@@ -251,3 +251,77 @@ fn the_left_edge_shows_in_a_short_window() {
         assert!(sh.rect(name).is_some(), "{name} is gone at 1280x600");
     }
 }
+
+#[test]
+fn a_press_on_the_timeline_is_the_timelines_never_the_drawings() {
+    // (the window sends a press inside `canvas_ui` to the interface, not the engine: the
+    // timeline over the canvas must be in it, or New, dragging frames and the wheel there
+    // draw or move the view instead)
+    for ws in [Workspace::Animate, Workspace::Colour] {
+        let sh = Shot::new(demo(ws), 1440.0, 900.0);
+        let strip = sh.rect("region/strip").expect("the strip");
+        let (cx, cy) = (strip.x + strip.w / 2.0, strip.y + strip.h / 2.0);
+        assert!(
+            sh.s.canvas_ui.iter().any(|r| r.contains(cx, cy)),
+            "{ws:?}: the strip {strip:?} isn't the interface's: {:?}",
+            sh.s.canvas_ui
+        );
+        assert!(
+            sh.s.canvas_ui
+                .iter()
+                .any(|r| r.contains(strip.x + 4.0, strip.y + 4.0)),
+            "{ws:?}: the strip's top left corner"
+        );
+    }
+}
+
+#[test]
+fn the_rings_colour_pop_up_shows_and_puts_away() {
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    let mut atlas = NoAtlas;
+    let s = &mut sh.s;
+    sh.ui.pass(&mut atlas, 1440.0, 900.0, |f| {
+        crate::shell::tools::open_colours_at(f, s, (700.0, 450.0));
+    });
+    sh.pass();
+    sh.pass();
+    let p =
+        sh.s.tools
+            .layout
+            .popup
+            .as_ref()
+            .expect("the colour pop-up is drawn");
+    let r = p.rect;
+    assert!(r.w > 0.0 && r.h > 0.0);
+    // a press outside it puts it away (an unseen open pop-up would keep the pen off the canvas)
+    sh.ui.pointer_moved(r.right() + 200.0, r.y + 10.0);
+    sh.pass();
+    sh.ui.pointer_button(true);
+    sh.pass();
+    sh.ui.pointer_button(false);
+    sh.pass();
+    sh.pass();
+    assert!(sh.s.tools.layout.popup.is_none(), "the pop-up stayed open");
+    assert!(!sh.ui.overlay_open(), "a menu is still open");
+}
+
+#[test]
+fn export_opens_under_the_top_right_corner() {
+    let sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    let a = sh.s.header.layout.export;
+    assert!(a.right() > 1440.0 - 40.0 && a.bottom() <= 80.0, "{a:?}");
+    assert_eq!(sh.s.header.layout.together, a);
+}
+
+#[test]
+fn in_simple_mode_the_colour_shows_the_layer_card() {
+    let mut s = demo(Workspace::Draw);
+    s.settings.simple_mode = true;
+    let mut sh = Shot::new(s, 1440.0, 900.0);
+    sh.click("corners/colour");
+    let floated = crate::shell::panel::floated(&sh.s);
+    assert!(
+        floated.iter().any(|t| t == "Layer"),
+        "nothing shown for the colour in Simple mode: {floated:?}"
+    );
+}

@@ -904,6 +904,11 @@ impl Frame<'_> {
         self.blocking.push(rect);
     }
 
+    /// What was drawn over everything at the last pass (menus, pop-ups, cards), logical.
+    pub fn blocks_last_pass(&self) -> &[Rect] {
+        &self.ui.blocking
+    }
+
     /// Whether something drawn over everything at the last pass covered all of `r` (a
     /// modal window's dimmed backdrop over the whole window).
     pub fn covered_last_pass(&self, r: Rect) -> bool {

@@ -161,6 +161,34 @@ pub fn key_tool(s: &mut State, t: Tool) {
     }
 }
 
+/// The canvas-first interface (no rail): the colour pop-up the canvas's ring opens, and the
+/// tools' menus, which the rail would draw. (Without it the pop-up would stay open unseen,
+/// and the canvas take no pen until Escape.)
+pub fn without_rail(f: &mut Frame, s: &mut State) {
+    let open = f.is_open(POPUP);
+    if open && !s.tools.was_open {
+        s.tools.opened_with = s.colour;
+    }
+    if !open && s.tools.was_open && s.tools.opened_with != s.colour {
+        remember(s);
+    }
+    s.tools.was_open = open;
+    s.tools.layout = ToolsLayout::default();
+    if open {
+        let win = f.window();
+        // (opened with no place: beside the left edge, under the top left corner)
+        if s.tools.popup_at.is_none() {
+            s.tools.popup_at = Some((
+                win.x + 84.0,
+                win.y + 72.0 + popup_height(s.palette.len()) / 2.0,
+            ));
+        }
+        let rail = Rect::new(win.x, win.y, 0.0, 0.0);
+        s.tools.layout.popup = Some(popup(f, rail, rail, s));
+    }
+    tool_menu(f, s);
+}
+
 /// The colour pop-up opened at `at` (its left, its middle height), from the canvas's ring.
 pub fn open_colours_at(f: &mut Frame, s: &mut State, at: (f32, f32)) {
     s.tools.popup_at = Some(at);
