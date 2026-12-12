@@ -95,6 +95,7 @@ enum Row {
     S(Slider),
     Follow,
     Textures,
+    Engine,
     Strands,
     Wash,
     Stamp,
@@ -392,6 +393,7 @@ fn groups() -> &'static [(&'static str, Vec<Row>)] {
             ("Grain and tip picture", vec![Row::Textures]),
             ("Grain movement", vec![Row::GrainMotion]),
             ("Second brush", vec![Row::Second]),
+            ("Engine", vec![Row::Engine]),
             ("Strands", vec![Row::Strands]),
             ("Watercolour", vec![Row::Wash]),
             ("Stamp", vec![Row::Stamp]),
@@ -928,6 +930,175 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                         let w = &mut c.wash_shown;
                         *[&mut w.edge, &mut w.bleed, &mut w.granulation][i] = v;
                         c.set_wash(true);
+                    }
+                }
+            }
+            Row::Engine => {
+                use brush::engines::{Deform, Engine};
+                intro(
+                    f,
+                    &mut y,
+                    area,
+                    "Another way of painting the stroke. Sketch adds fine construction lines between nearby points of the stroke. Hatching fills the stroke's path with parallel lines. Deform paints nothing: it pushes, grows, shrinks or swirls the paint under it.",
+                );
+                let now = c.tex.engine();
+                let mut at = match now {
+                    None => 0,
+                    Some(Engine::Sketch { .. }) => 1,
+                    Some(Engine::Hatch { .. }) => 2,
+                    Some(Engine::Deform { .. }) => 3,
+                };
+                if crate::shell::kit::choices(
+                    f,
+                    "creator/engine",
+                    Rect::new(area.x, y, area.w, 28.0),
+                    &["Own dabs", "Sketch", "Hatching", "Deform"],
+                    &mut at,
+                ) {
+                    c.tex.engine = (at > 0)
+                        .then(|| Engine::default_of(Engine::IDS[at - 1]))
+                        .flatten()
+                        .map(|e| e.spec());
+                }
+                y += 34.0;
+                let Some(mut e) = c.tex.engine() else {
+                    continue;
+                };
+                let deg = |v: f32| format!("{}°", v.round());
+                let times = |v: f32| format!("{v:.1}× the size");
+                let list: Vec<(Slider, f32)> = match e {
+                    Engine::Sketch {
+                        reach,
+                        density,
+                        weight,
+                    } => vec![
+                        (
+                            sl(
+                                "engine-reach",
+                                "Reach",
+                                "Near",
+                                "Far",
+                                2.0,
+                                40.0,
+                                times,
+                                "How far apart points of the stroke may be joined.",
+                            ),
+                            reach,
+                        ),
+                        (
+                            sl(
+                                "engine-density",
+                                "Lines",
+                                "Few",
+                                "Many",
+                                0.0,
+                                1.0,
+                                pct,
+                                "How many of the possible joins are drawn.",
+                            ),
+                            density,
+                        ),
+                        (
+                            sl(
+                                "engine-weight",
+                                "Line weight",
+                                "Faint",
+                                "Bold",
+                                0.05,
+                                1.0,
+                                pct,
+                                "How thick and dark the joining lines are.",
+                            ),
+                            weight,
+                        ),
+                    ],
+                    Engine::Hatch {
+                        angle,
+                        spacing,
+                        width,
+                    } => vec![
+                        (
+                            sl("engine-angle", "Angle", "-90°", "90°", -90.0, 90.0, deg, ""),
+                            angle,
+                        ),
+                        (
+                            sl(
+                                "engine-spacing",
+                                "Spacing",
+                                "Tight",
+                                "Open",
+                                1.5,
+                                20.0,
+                                times,
+                                "The gap between lines.",
+                            ),
+                            spacing,
+                        ),
+                        (
+                            sl(
+                                "engine-width",
+                                "Width",
+                                "Narrow",
+                                "Wide",
+                                1.0,
+                                40.0,
+                                times,
+                                "How wide a band the stroke hatches. Pressing harder widens it.",
+                            ),
+                            width,
+                        ),
+                    ],
+                    Engine::Deform { mode, strength } => {
+                        let mut m = Deform::ALL.iter().position(|d| *d == mode).unwrap_or(0);
+                        if crate::shell::kit::choices(
+                            f,
+                            "creator/engine-deform",
+                            Rect::new(area.x, y, area.w, 28.0),
+                            &["Push", "Grow", "Shrink", "Swirl"],
+                            &mut m,
+                        ) {
+                            e = Engine::Deform {
+                                mode: Deform::ALL[m],
+                                strength,
+                            };
+                            c.tex.engine = Some(e.spec());
+                        }
+                        y += 34.0;
+                        vec![(
+                            sl(
+                                "engine-strength",
+                                "Strength",
+                                "Gentle",
+                                "Strong",
+                                0.0,
+                                1.0,
+                                pct,
+                                "Deform works on the layer's paint as it is, so it isn't kept as an editable line.",
+                            ),
+                            strength,
+                        )]
+                    }
+                };
+                for (i, (sd, v)) in list.iter().enumerate() {
+                    if let Some(v) = slider(f, &mut y, area, sd, *v, true) {
+                        match &mut e {
+                            Engine::Sketch {
+                                reach,
+                                density,
+                                weight,
+                            } => *[reach, density, weight][i.min(2)] = v,
+                            Engine::Hatch {
+                                angle,
+                                spacing,
+                                width,
+                            } => match i {
+                                0 => *angle = v.round(),
+                                1 => *spacing = (v * 2.0).round() / 2.0,
+                                _ => *width = v.round().max(1.0),
+                            },
+                            Engine::Deform { strength, .. } => *strength = v,
+                        }
+                        c.tex.engine = Some(e.spec());
                     }
                 }
             }

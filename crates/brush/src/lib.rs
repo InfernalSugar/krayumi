@@ -24,6 +24,7 @@ pub mod adjust;
 pub mod canvas_map;
 mod clone;
 pub mod colorize;
+pub mod engines;
 pub mod fill;
 pub mod filters;
 pub mod gpu_dabs;
@@ -1867,6 +1868,16 @@ impl Painter {
     /// `wobble` and `taper` 0–1.
     pub fn set_strands(&mut self, count: u32, spread: f32, wobble: f32, taper: f32) {
         self.strands = strands::Strands::new(count, spread, wobble, taper);
+    }
+
+    /// Paint the next strokes with another engine (see [`engines`]; None: as the strand
+    /// settings say). Set after [`Painter::set_strands`], which it takes the place of.
+    pub fn set_engine(&mut self, engine: Option<engines::Engine>) {
+        if let Some(e) = engine {
+            self.strands = Some(strands::Strands::engine(e));
+        } else if self.strands.is_some_and(|s| s.engine.is_some()) {
+            self.strands = None;
+        }
     }
 
     /// Settle the next strokes as watercolour (see [`wash`]): wet edge, bleed and
@@ -3864,6 +3875,11 @@ impl Painter {
             .exp();
         (!smudges || (self.gpu_smudge && read <= GPU_SMUDGE_READ))
             && l.surface.clone.is_none()
+            // (an engine that moves the paint there reads it as it goes)
+            && !self
+                .strands
+                .and_then(|s| s.engine)
+                .is_some_and(|e| e.reads_paint())
             && !l.editing_mask
             && !l.props.style.any()
             && l.props.adjust.is_none()

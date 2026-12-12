@@ -1957,7 +1957,7 @@ impl Engine {
     /// The painter's next strokes textured as the current brush is (strands, a picture tip,
     /// grain), before a stroke starts.
     fn style_strokes(&mut self, s: &State) {
-        let t = brushes::texture(s.paint_brush());
+        let t = brushes::texture_now(s);
         brushes::style(&mut self.painter, &t, &mut self.tex_ids);
     }
 
@@ -3312,7 +3312,12 @@ impl Engine {
             stroke.reach = Some(reach as f64);
         }
         // (its texture with it: drawn again, it's textured as it was painted)
-        stroke.texture = brushes::texture(id).for_line();
+        stroke.texture = if id == s.paint_brush() {
+            brushes::texture_now(s)
+        } else {
+            brushes::texture(id)
+        }
+        .for_line();
         // (its feel with it: drawn again at the zoom it was drawn at, twisted as the pen
         // was, blended to the same second colour; left out at the end when plain)
         stroke.feel = Some(lines::feel_kept(&self.feel));

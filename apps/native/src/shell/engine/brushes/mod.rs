@@ -380,6 +380,7 @@ impl LineTexture for Texture {
                     taper: s.taper as f64,
                 }
             }),
+            engine: self.engine().map(|e| e.spec()),
             grain_motion: (!self.grain_motion.plain()).then(|| {
                 let g = self.grain_motion;
                 krayumi_together::lines::GrainMotion {
@@ -424,6 +425,8 @@ impl LineTexture for Texture {
                     subtract: g.subtract,
                     pressure: g.pressure as f32,
                 }),
+            // (another engine: the stroke is redrawn by it, as a peer's is)
+            engine: t.engine.clone(),
             ..Texture::default()
         }
     }
@@ -518,6 +521,11 @@ fn manifest_texture(id: &str) -> Option<Texture> {
                                 .map_or(1.0, |v| (v as f32).clamp(0.1, 4.0)),
                         })
                     }),
+                    engine: t
+                        .get("engine")
+                        .and_then(|v| v.as_str())
+                        .and_then(brush::engines::Engine::parse)
+                        .map(|e| e.spec()),
                 },
             );
         }
@@ -542,6 +550,16 @@ pub fn texture(id: &str) -> Texture {
             wobble: 0.3,
             taper: 0.7,
         });
+    }
+    t
+}
+
+/// The texture the current brush paints with now: its own, with the engine Help's live
+/// previews try on it (`Tooling::engine_try`; never saved to the brush).
+pub fn texture_now(s: &crate::state::State) -> Texture {
+    let mut t = texture(s.paint_brush());
+    if let Some(e) = s.tooling.engine_try.as_deref() {
+        t.engine = brush::engines::Engine::parse(e).map(|e| e.spec());
     }
     t
 }
@@ -791,6 +809,35 @@ pub fn check_override(s: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A brush engine goes with a line stroke and comes back (so it's redrawn, and drawn
+    /// by peers, by the engine); Deform's strokes stay pixels; a live preview's engine is
+    /// only for the strokes it draws.
+    #[test]
+    fn a_brush_engine_rides_with_its_strokes() {
+        let mut t = Texture {
+            engine: Some("sketch reach=20 density=0.5 weight=0.4".into()),
+            ..Texture::default()
+        };
+        assert!(t.on() && !t.pixels_only());
+        let line = t.for_line().unwrap();
+        assert_eq!(
+            line.engine.as_deref(),
+            Some("sketch reach=20 density=0.5 weight=0.4")
+        );
+        assert_eq!(Texture::of_line(Some(&line)).engine(), t.engine());
+        t.engine = Some("deform mode=swirl strength=0.6".into());
+        assert!(t.pixels_only());
+        // a preview's engine on the current brush, never on the brush itself
+        let mut s = crate::state::State::demo();
+        let before = texture(s.paint_brush());
+        s.tooling.engine_try = Some("hatch angle=30".into());
+        assert!(matches!(
+            texture_now(&s).engine(),
+            Some(brush::engines::Engine::Hatch { angle, .. }) if angle == 30.0
+        ));
+        assert_eq!(texture(s.paint_brush()), before);
+    }
 
     #[test]
     fn the_library_is_the_current_apps() {

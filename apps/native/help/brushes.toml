@@ -363,6 +363,57 @@ keywords = [
 ]
 
 [[feature]]
+id = "brush.engines"
+title = "Brush engines: sketch, hatching, deform"
+area = "brushes"
+summary = "Other ways for a brush to paint a stroke: Sketch adds construction lines, Hatching lays parallel lines, Deform pushes the paint that's there."
+where = [
+  "window:Brush creator",
+  "panel:Brushes",
+]
+about = [
+  "On the creator's Engine page, pick how the brush paints. Own dabs is the usual way: the brush's dabs along the stroke.",
+  "Sketch draws the stroke plus fine lines joining it to recent nearby points of the same stroke, fewer the further apart, so going back and forth over a shape builds up a web of construction lines. Reach says how far apart points may be joined, Lines how many joins are drawn, and Line weight how thick and dark they are.",
+  "Hatching fills the band your stroke sweeps with parallel lines at a set Angle and Spacing, fixed to the canvas, so strokes side by side line up. Pressing harder widens the band. Going over an area again never draws a line twice.",
+  "Deform paints nothing. It pushes the paint under the brush along the stroke, grows it, shrinks it or swirls it, more in the middle than at the edge.",
+  "Every engine paints with the brush itself: its tip, colour, grain and dynamics. Sketch and hatching strokes are worked out from your stroke alone, so they stay editable line strokes and look exactly the same for everyone drawing together.",
+]
+how = [
+  "Open the brush creator and go to Engine.",
+  "Pick Sketch, Hatching or Deform.",
+  "Set its sliders while watching the try-out stroke, then draw.",
+]
+uses = [
+  "Loose construction drawing and gesture sketches (Sketch).",
+  "Shading by hatching with even lines, at any angle (Hatching).",
+  "Nudging a shape, a bulge or a swirl into paint that's already there (Deform).",
+]
+notes = [
+  "Deform works on the paint as it is, so its strokes are kept as pixels rather than editable line strokes.",
+  "An engine takes the place of Strands while it's on.",
+]
+tips = [
+  "For hatching, a thin, hard brush and a spacing of 3 to 6 times its size reads best.",
+  "Sketch over the same shape a few times: the lines build up where you go back over it.",
+]
+demo = "brush-engines"
+practice = "In the brush creator, pick Sketch or Hatching under Engine and draw a stroke."
+related = [
+  "brush.creator",
+  "brush.dual",
+  "tool.liquify",
+]
+keywords = [
+  "brush engine",
+  "sketch brush",
+  "hatching",
+  "hatch",
+  "deform",
+  "swirl",
+  "krita",
+]
+
+[[feature]]
 id = "brush.wet"
 title = "Wet mix"
 area = "brushes"
