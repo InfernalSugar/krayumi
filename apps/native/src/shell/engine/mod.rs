@@ -91,6 +91,7 @@ pub mod pdf_in;
 pub mod pencil_test;
 pub mod pixel_art;
 pub mod practice_art;
+pub mod print;
 pub mod quickshape;
 pub mod recording;
 pub mod redraw;
@@ -1591,6 +1592,7 @@ impl Engine {
                             || recording::apply(self, s, n)
                             || particles::apply(self, s, n)
                             || webtoon::apply(self, s, n)
+                            || print::apply(self, s, n)
                             || ref_find::apply(self, s, n)
                             || labels::apply(s, n)
                             || titles::apply(self, s, n)
