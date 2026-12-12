@@ -228,6 +228,9 @@ pub struct Ui {
     focus: Option<Id>,
     /// Escape took the focus away this pass (a field left without its change)
     escaped: bool,
+    /// Escape pressed this pass and not used by a menu (one put away) or a text field
+    /// (left): what puts the window it's pressed over away
+    esc_now: bool,
     editing: Editing,
     values: HashMap<Id, f32>,
     /// where the open menu's submenu was drawn (logical), for checks
@@ -337,6 +340,7 @@ impl Ui {
             rects_now: HashMap::new(),
             focus: None,
             escaped: false,
+            esc_now: false,
             editing: Editing::default(),
             values: HashMap::new(),
             sub_shown: None,
@@ -642,12 +646,16 @@ impl Ui {
         self.sub_shown = None;
         // Escape closes what's open
         self.escaped = false;
+        self.esc_now = false;
         if self.keys.iter().any(|k| k.name == "Escape") {
             if self.open.take().is_some() {
                 self.keys.retain(|k| k.name != "Escape");
             } else if self.focus.take().is_some() {
                 self.keys.retain(|k| k.name != "Escape");
                 self.escaped = true;
+                self.esc_now = true;
+            } else {
+                self.esc_now = true;
             }
         }
         let open_before = self.open;
@@ -1802,6 +1810,12 @@ impl Frame<'_> {
     /// let go of).
     pub fn escaped(&self) -> bool {
         self.ui.escaped
+    }
+
+    /// Whether Escape was pressed this pass for what's open (a window or card made by the
+    /// app, not a menu: Escape put that away first). Left with it a text field counts too.
+    pub fn escape_pressed(&self) -> bool {
+        self.ui.esc_now
     }
 
     /// A one-line text field, `w` wide. Clicking it focuses it; typing edits `value`

@@ -3343,6 +3343,8 @@ fn run_window_once(
                     let engine_here = |x: f64, y: f64, s: &State, ui: &Ui| {
                         model_here(x, y, s, ui).is_some()
                             || (engine::Engine::takes_canvas_input(s)
+                                // (the start page over it: its clicks are its own)
+                                && !s.home.shown
                                 && !ui.overlay_open()
                                 && !ui.over_overlay(x as f32, y as f32)
                                 && !s.canvas_ui.iter().any(|r| r.contains(x as f32, y as f32))

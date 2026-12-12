@@ -41,7 +41,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let l = f.lay_out("Drawing library", &Style::display(18.0, t.ink).weight(800), None);
         f.put_text(&l, inner.x, inner.y + 4.0);
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "library/close", cr, "×", Kind::Ghost, true) {
+        if kit::pill(f, "library/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {
             acts.push(CLOSE.into());
         }
         f.describe("library/close", Role::Button, "Close the drawing library");

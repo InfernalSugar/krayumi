@@ -868,7 +868,7 @@ fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
             close = true;
         }
     });
-    if close || f.escaped() {
+    if close || f.escape_pressed() {
         TOOLS_OPEN.with(|o| o.set(false));
     }
 }

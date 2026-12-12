@@ -348,7 +348,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     if renamed {
         s.project.unsaved = true;
     }
-    if f.escaped() && acts.is_empty() {
+    if f.escape_pressed() && acts.is_empty() {
         acts.push(CLOSE.into());
     }
     s.actions.extend(acts.into_iter().map(Action::Other));

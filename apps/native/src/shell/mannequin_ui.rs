@@ -585,7 +585,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let held = f.mods();
     // (Escape pops back in; the card has no text fields, so an Escape that only took the
     // keyboard from one of its buttons counts too)
-    if popped && (f.take_plain_key("Escape") || f.escaped()) {
+    if popped && (f.take_plain_key("Escape") || f.escape_pressed()) {
         toggle_pop = true;
     }
     let m = &mut s.mannequin;

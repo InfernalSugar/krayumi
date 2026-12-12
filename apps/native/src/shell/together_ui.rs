@@ -235,7 +235,7 @@ fn start(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     }
     f.row(44.0, |f| {
         f.then_right();
-        if f.button("together/close", "Close", Kind::Ghost).clicked {
+        if f.button("together/close", "Close", Kind::Ghost).clicked || crate::shell::kit::esc(f) {
             actions.push(Action::Other(ops::CLOSE.into()));
         }
     });

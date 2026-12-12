@@ -205,7 +205,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
     if let Some(w) = want {
         ask(w);
     }
-    if f.escaped() {
+    if f.escape_pressed() {
         acts.push(CLOSE.into());
     }
     for a in acts {

@@ -157,7 +157,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     {
         ask(what, s);
     }
-    if close || f.escaped() {
+    if close || f.escape_pressed() {
         s.actions.push(Action::Other(CLOSE.into()));
     }
 }

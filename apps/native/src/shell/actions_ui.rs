@@ -77,7 +77,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 } else if f.button("actions/record", "Record", Kind::Primary).clicked {
                     push.push(RECORD.into());
                 }
-                if f.button("actions/close", "Close", Kind::Secondary).clicked {
+                if f.button("actions/close", "Close", Kind::Secondary).clicked || crate::shell::kit::esc(f) {
                     close = true;
                 }
             });

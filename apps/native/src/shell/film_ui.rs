@@ -89,14 +89,14 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             }
             f.row(10.0, |f| {
                 if busy {
-                    if f.button("film/cancel", "Cancel", Kind::Secondary).clicked {
+                    if f.button("film/cancel", "Cancel", Kind::Secondary).clicked || crate::shell::kit::esc(f) {
                         act = Some("Film: cancel");
                     }
                 } else {
                     if f.button("film/make", "Make the film…", Kind::Primary).clicked {
                         act = Some("Film: make");
                     }
-                    if f.button("film/close", "Close", Kind::Secondary).clicked {
+                    if f.button("film/close", "Close", Kind::Secondary).clicked || crate::shell::kit::esc(f) {
                         act = Some("Film: close");
                     }
                 }

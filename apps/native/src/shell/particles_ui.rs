@@ -407,7 +407,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             bx -= 8.0;
         }
     });
-    if f.escaped() {
+    if f.escape_pressed() {
         acts.push(CLOSE.into());
     }
     for a in acts {

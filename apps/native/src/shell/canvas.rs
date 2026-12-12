@@ -1842,7 +1842,7 @@ fn comment_here(f: &mut Frame, card: Rect, s: &mut State, area: Option<krayumi_u
     let post = small_button(f, "canvas/comment-post", post_r, "Post", true)
         || (f.has_focus("canvas/comment-text") && f.take_key("Return", false));
     let cancel = small_button(f, "canvas/comment-cancel", cancel_r, "Cancel", false)
-        || f.escaped()
+        || f.escape_pressed()
         || (!f.typing() && f.take_key("Escape", false));
     // this frame's, or the whole project's
     let whole_r = Rect::new(r.x + 10.0, by, 128.0, 30.0);

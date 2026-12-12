@@ -305,7 +305,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
     if random {
         gesture(s);
     }
-    if close || (f.escaped() && !busy) {
+    if close || (f.escape_pressed() && !busy) {
         s.ref_find.open = false;
     }
 }

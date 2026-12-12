@@ -334,7 +334,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         // (the pictures come a few a frame)
         f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(30));
     }
-    if f.escaped() && !f.has_focus("shots/note") && !f.has_focus("shots/who") {
+    if f.escape_pressed() && !f.has_focus("shots/note") && !f.has_focus("shots/who") {
         acts.push(CLOSE.into());
     }
     ui.pics = std::mem::take(&mut s.shots.pics);

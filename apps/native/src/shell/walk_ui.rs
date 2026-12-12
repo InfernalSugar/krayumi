@@ -386,7 +386,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             acts.push(CLOSE.into());
         }
     });
-    if f.escaped() {
+    if f.escape_pressed() {
         acts.push(CLOSE.into());
     }
     if s.walk.is_some() {

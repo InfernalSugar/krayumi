@@ -130,7 +130,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             });
         });
     });
-    if f.escaped() {
+    if f.escape_pressed() {
         act = Some(CLOSE.into());
     }
     if s.retime.is_some() {

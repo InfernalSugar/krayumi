@@ -147,7 +147,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 {
                     act = Some(beats::REMOVE);
                 }
-                if f.button("beats/close", "Close", Kind::Secondary).clicked {
+                if f.button("beats/close", "Close", Kind::Secondary).clicked || crate::shell::kit::esc(f) {
                     act = Some(beats::CLOSE);
                 }
             });

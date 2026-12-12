@@ -183,7 +183,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 {
                     remove = true;
                 }
-                if f.button("motion/close", "Done", Kind::Primary).clicked {
+                if f.button("motion/close", "Done", Kind::Primary).clicked || crate::shell::kit::esc(f) {
                     close = true;
                 }
             });

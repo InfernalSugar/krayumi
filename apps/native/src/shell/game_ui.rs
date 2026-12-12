@@ -61,7 +61,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 if f.button("game/export", "Export…", Kind::Primary).clicked {
                     act = Some(format!("{DO}{at}"));
                 }
-                if f.button("game/close", "Close", Kind::Secondary).clicked {
+                if f.button("game/close", "Close", Kind::Secondary).clicked || crate::shell::kit::esc(f) {
                     act = Some(CLOSE.into());
                 }
             });
