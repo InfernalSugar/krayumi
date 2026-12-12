@@ -92,6 +92,9 @@ pub enum Step {
     /// and the strokes the demo drew today, not the canvas (any other step but `act` goes
     /// back to the canvas)
     Hours,
+    /// a sample tall page cut into webtoon strips (S19-T17), not the canvas (any other step
+    /// but `act` goes back to the canvas)
+    Webtoon,
     /// the open cut's frame through its camera, shaken (S23-T25), not the whole canvas
     /// (any other step but `act`, `frame` and `wait` goes back to the canvas)
     Camera,
@@ -284,6 +287,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
             ),
             "mix" => Step::Mix,
             "hours" => Step::Hours,
+            "webtoon" => Step::Webtoon,
             "gradient" => {
                 let mut words = rest.split_whitespace();
                 let shape = words
@@ -482,6 +486,8 @@ pub struct Run {
     mix: bool,
     /// showing Drawing time's card (`hours`), not the canvas
     hours: bool,
+    /// showing webtoon strips (`webtoon`), not the canvas
+    webtoon: bool,
     /// showing the frame through the cut's camera (`camera`)
     camera: bool,
     /// showing the shot board (`shots`)
@@ -740,6 +746,7 @@ impl Run {
             sprite: None,
             mix: false,
             hours: false,
+            webtoon: false,
             camera: false,
             shots: false,
             script: false,
@@ -899,6 +906,12 @@ impl Run {
         }
         if !matches!(
             step,
+            Step::Webtoon | Step::Wait(_) | Step::Say(_) | Step::Act(_)
+        ) {
+            self.webtoon = false;
+        }
+        if !matches!(
+            step,
             Step::Camera | Step::Wait(_) | Step::Say(_) | Step::Act(_) | Step::Frame(_)
         ) {
             self.camera = false;
@@ -989,6 +1002,10 @@ impl Run {
             }
             Step::Hours => {
                 self.hours = true;
+                self.changed = true;
+            }
+            Step::Webtoon => {
+                self.webtoon = true;
                 self.changed = true;
             }
             Step::Camera => {
@@ -1111,6 +1128,9 @@ impl Run {
             drills::render::rasterize(&svg, w, h).unwrap_or_default()
         } else if self.script {
             script_picture(&mut self.e, &mut self.s, w, h)
+        } else if self.webtoon {
+            let svg = crate::shell::engine::webtoon::sample_svg(w, h);
+            drills::render::rasterize(&svg, w, h).unwrap_or_default()
         } else if self.hours {
             let svg = crate::shell::engine::drawtime::sample_svg(w, h);
             drills::render::rasterize(&svg, w, h).unwrap_or_default()

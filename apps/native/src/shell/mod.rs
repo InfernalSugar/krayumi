@@ -127,6 +127,7 @@ pub mod video_ref_ui;
 pub mod view;
 pub mod views_ui;
 pub mod walk_ui;
+pub mod webtoon_ui;
 pub mod workspaces;
 
 use krayumi_gpu::{Canvas, Compositor, FrameImage, Gpu, Renderer2d};
@@ -358,6 +359,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     shake_ui::build(f, r.canvas, s);
     record_ui::build(f, r.canvas, s);
     particles_ui::build(f, r.canvas, s);
+    webtoon_ui::build(f, r.canvas, s);
     scene3d_ui::build(f, r.canvas, s);
     live_ui::build(f, r.canvas, s);
     labels_ui::build(f, r.canvas, s);
@@ -449,11 +451,11 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
         | "sound-mixer" | "video-ref" | "video-ref-turned" | "clips" | "walk-cycle"
         | "fill-check" | "colour-script" | "light" | "track-point" | "pencil-test"
-        | "record-sound" | "particles" | "transitions" | "cut-settings" | "timesheets"
-        | "storyboard" | "batch-export" | "greyscale" | "project-greyscale" | "normal-map"
-        | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents" | "camera-shake"
-        | "shot-board" | "pose-test" | "fast-playback" | "colour-labels" | "animate-title"
-        | "frame-rate" | "burn-in" | "hand-off" => {
+        | "record-sound" | "particles" | "webtoon" | "transitions" | "cut-settings"
+        | "timesheets" | "storyboard" | "batch-export" | "greyscale" | "project-greyscale"
+        | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents"
+        | "camera-shake" | "shot-board" | "pose-test" | "fast-playback" | "colour-labels"
+        | "animate-title" | "frame-rate" | "burn-in" | "hand-off" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -846,6 +848,13 @@ pub fn screen_state(name: &str) -> Option<State> {
             ] {
                 s.actions.push(crate::state::Action::Other(a.into()));
             }
+        }
+        // the Webtoon strips card on the sample project (S19-T17)
+        "webtoon" => {
+            s.workspace = crate::state::Workspace::Draw;
+            s.actions.push(crate::state::Action::Other(
+                crate::shell::engine::webtoon::OPEN.into(),
+            ));
         }
         // the Track a point card on the sample video (S23-T33)
         "track-point" => {
@@ -1694,7 +1703,8 @@ pub fn render_png(
         .filter(|a| {
             matches!(a, crate::state::Action::Other(n)
                 if n.starts_with("Normal map") || n.starts_with("Record")
-                    || n.starts_with("Particles"))
+                    || n.starts_with("Particles")
+                    || n.starts_with("Webtoon"))
         })
         .cloned()
         .collect();

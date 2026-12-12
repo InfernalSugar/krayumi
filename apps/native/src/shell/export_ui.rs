@@ -188,10 +188,11 @@ fn height(f: &mut Frame, s: &State) -> f32 {
             }
             // the frames, the size, the frame rate (a label and tabs each), the summary
             v.extend([sm, 44.0, sm, 44.0, sm, 44.0, sm]);
-            // the sprite sheet (pixel art), and For games and the web
+            // the sprite sheet (pixel art), Webtoon strips, and For games and the web
             if s.pixel.on {
                 v.push(f.theme().control_height);
             }
+            v.push(f.theme().control_height);
             v.push(f.theme().control_height);
             if !s.stages.is_empty() {
                 v.extend([sm, 44.0]);
@@ -390,6 +391,19 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     {
         s.actions.push(crate::state::Action::Other(
             crate::shell::engine::pixel_art::SHEET.into(),
+        ));
+    }
+    // a tall canvas as numbered webtoon strips (S19-T17)
+    if f.button(
+        "export/webtoon",
+        "Webtoon strips…",
+        krayumi_ui::ui::Kind::Secondary,
+    )
+    .clicked
+    {
+        s.export.open = false;
+        s.actions.push(crate::state::Action::Other(
+            crate::shell::engine::webtoon::OPEN.into(),
         ));
     }
     // for game engines and web pages: atlases, Godot, Unity, Lottie

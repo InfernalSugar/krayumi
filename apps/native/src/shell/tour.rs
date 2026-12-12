@@ -2863,6 +2863,20 @@ fn practice_around() -> Vec<Step> {
             "Drag a point of the curve; click to add one, drag one off to take it away.",
         ),
         task(
+            "Manga lettering",
+            "Turn on Vertical (manga) in the Text tool's settings and letter a speech bubble in two columns.",
+            Wait::Did(&["act:Text: commit"]),
+            "text.vertical",
+            "The gear on the pill › Vertical (manga): top to bottom; Enter starts the next column.",
+        ),
+        task(
+            "Webtoon strips",
+            "Open Export › Webtoon strips…, pick 1280 px and export the strips to a folder.",
+            Wait::Did(&["act:Webtoon: export*"]),
+            "export.webtoon",
+            "Export in the header, then Webtoon strips…; Export… asks where the strips go.",
+        ),
+        task(
             "See where it's heading",
             "Turn Steady lines up high in the Brushes tab, then draw a slow curve and watch the thin stroke preview lead the way to your pen.",
             Wait::Drew,

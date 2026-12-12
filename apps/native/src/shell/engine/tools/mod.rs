@@ -20,6 +20,7 @@ pub mod lines_tool;
 pub mod overlay;
 pub mod pen;
 pub mod text;
+pub mod vertical;
 pub mod warps;
 
 use crate::shell::view::MoveShape;
@@ -2068,6 +2069,15 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 }
                 text_update(e, s);
             }
+        }
+        // manga's vertical text, on or off (S19-T17)
+        v @ ("Text: vertical on" | "Text: vertical off") => {
+            let on = v.ends_with("on");
+            match &mut s.tooling.text {
+                Some(t) => t.spec.vertical = on,
+                None => s.tooling.text_style.vertical = on,
+            }
+            text_update(e, s);
         }
         "Text: commit" => text_commit(e, s),
         "Text: cancel" => text_cancel(e, s),

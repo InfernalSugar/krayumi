@@ -1756,7 +1756,7 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         Tool::Gradient => 210.0,
         Tool::Lasso => 290.0,
         Tool::Lines => 300.0,
-        Tool::Text => 600.0,
+        Tool::Text => 640.0,
         _ => 300.0,
     };
     f.popup_fit(SETTINGS, x, y, w, h, 22.0, 16.0, 1.0, |f| {
@@ -1797,6 +1797,12 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 f.toggle("canvas/settings/text-bold", "Bold", &mut st.bold);
                 f.toggle("canvas/settings/text-italic", "Italic", &mut st.italic);
             });
+            // manga's vertical text: top to bottom, columns right to left (S19-T17)
+            f.toggle(
+                "canvas/settings/text-vertical",
+                "Vertical (manga): top to bottom",
+                &mut st.vertical,
+            );
             let mut al = ["left", "center", "right", "justify"]
                 .iter()
                 .position(|a| *a == st.align)
@@ -1813,7 +1819,18 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             for (name, lab, key, lo, hi, unit) in [
                 ("text-lh", "Line height", 0usize, 0.5f32, 4.0f32, "×"),
                 ("text-ls", "Letter spacing", 1, -50.0, 200.0, " px"),
-                ("text-wrap", "Wrap width (0: none)", 2, 0.0, 4000.0, " px"),
+                (
+                    "text-wrap",
+                    if st.vertical {
+                        "Column height (0: none)"
+                    } else {
+                        "Wrap width (0: none)"
+                    },
+                    2,
+                    0.0,
+                    4000.0,
+                    " px",
+                ),
                 ("text-turn", "Turn", 3, -180.0, 180.0, "°"),
             ] {
                 let val = [st.line_height, st.letter_spacing, st.width, st.rotate][key];

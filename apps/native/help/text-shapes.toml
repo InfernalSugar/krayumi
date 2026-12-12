@@ -143,3 +143,52 @@ keywords = [
   "vector shape",
   "svg",
 ]
+
+[[feature]]
+id = "text.vertical"
+title = "Vertical text for manga"
+area = "text-shapes"
+summary = "Set text top to bottom with the columns running right to left, as manga speech bubbles are lettered: Japanese, Chinese and Korean letters stay upright, punctuation and brackets take their vertical places, Latin words lie on their side, and short numbers sit across one square (tate-chu-yoko)."
+where = [
+  "tool:Text",
+]
+about = [
+  "Manga letters its speech bubbles vertically. Turn on Vertical (manga) in the Text tool's settings (the gear on the pill at the canvas's top left) and the text runs down its column; each new line starts a new column to the left.",
+  "Japanese, Chinese and Korean letters stand upright, one square each. The small marks 、 and 。 move to the top right of their square, and brackets, dashes, the ellipsis, the long vowel mark ー and the wave dash 〜 turn a quarter to run down the column, as vertical text sets them. This works with any font.",
+  "Latin words (English, names, sound effects) lie on their side, reading downwards. Up to three digits, or !! and !?, sit side by side across one square (tate-chu-yoko), so 12月 reads naturally.",
+  "In vertical text the Wrap width becomes the Column height: with it set, a column that reaches it carries on in the next column to the left. Line height sets how far apart the columns are. Sizes, colours, bold and outlines work as in normal text, and the text stays editable.",
+]
+how = [
+  "Pick the Text tool and open its settings (the gear on the pill).",
+  "Turn on Vertical (manga): top to bottom.",
+  "Click in the speech bubble and type. Press Enter for the next column.",
+  "Set Column height to fit the bubble, and Line height to space the columns.",
+]
+uses = [
+  "Lettering manga speech bubbles in Japanese.",
+  "Vertical signs, titles and sound effects.",
+]
+notes = [
+  "Turn on Vertical (manga) before typing for the best results: the typing caret follows the columns roughly, not letter by letter.",
+  "The text is kept as vertical in the project, and opens again as vertical.",
+]
+tips = [
+  "Use a Japanese font (for example Noto Sans CJK JP) so every letter has the right shape.",
+  "A slightly larger Line height (1.4 or so) makes columns easier to read.",
+]
+demo = "text-vertical"
+practice = "Turn on Vertical (manga) in the Text settings and letter a two-column speech bubble."
+related = [
+  "text.styles",
+  "export.webtoon",
+]
+keywords = [
+  "vertical",
+  "tategaki",
+  "manga",
+  "japanese",
+  "columns",
+  "tate-chu-yoko",
+  "speech bubble",
+  "lettering",
+]

@@ -4446,3 +4446,27 @@ say It's a sound clip on the timeline, from that frame
 mix
 wait 2400
 end
+
+demo text-vertical
+say Text settings › Vertical (manga): the letters run down the column
+tool Text
+act Text: vertical on
+act Text: size 30
+click 250,50
+type WHOOSH
+wait 300
+act Text: commit
+click 190,50
+type 12
+wait 900
+act Text: commit
+say Latin lies on its side; Japanese stands upright, columns right to left
+wait 1600
+end
+
+demo webtoon
+say A tall page of panels
+webtoon
+say Export › Webtoon strips: numbered pictures, cut in the gutters between panels
+wait 3000
+end
