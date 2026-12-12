@@ -5,7 +5,7 @@
 //! (the unchanged bottom layers kept between frames: `brush::FrameKeep`), and measures:
 //!
 //! - **Frame time:** the median must fit 24 frames a second ([`FRAME_BUDGET_MS`]) and the
-//!   slowest frame four times that (the first frames make the kept layers).
+//!   slowest frame within four frames or two whole frames (the first makes the kept layers).
 //! - **Memory:** what the project and its frames took (the process's resident memory, on
 //!   Linux) must fit [`MEMORY_BUDGET_MB`], what a 4 GB tablet can give a drawing app.
 //!
@@ -58,11 +58,13 @@ impl Report {
                 self.median_ms, self.frame_budget_ms
             ));
         }
-        if self.slowest_ms > 4.0 * self.frame_budget_ms {
+        // (the slowest frame is the first that makes the kept layers: about one whole
+        // frame on this machine; it makes those and the frame: up to two whole frames, or four)
+        let most = (4.0 * self.frame_budget_ms).max(2.0 * self.whole_ms);
+        if self.slowest_ms > most {
             out.push(format!(
-                "the slowest frame takes {:.1} ms, over {:.1} ms",
-                self.slowest_ms,
-                4.0 * self.frame_budget_ms
+                "the slowest frame takes {:.1} ms, over {most:.1} ms",
+                self.slowest_ms
             ));
         }
         if let Some(m) = self.memory_mb

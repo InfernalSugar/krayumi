@@ -290,8 +290,9 @@ const STEP: f32 = 50.0; // 44 and the design's 6 px gap
 const SWATCH: f32 = 40.0;
 pub const POPUP_W: f32 = 300.0;
 
-pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
-    let t = f.theme();
+/// Each workspace keeps its own tool, and the tool follows what's picked: in either
+/// interface.
+pub fn track(s: &mut State) {
     // each workspace keeps its own tool
     if s.tools.seen != Some(s.workspace) {
         if let Some(old) = s.tools.seen {
@@ -301,21 +302,10 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         s.tools.seen = Some(s.workspace);
     }
     follow_tool(s);
-    let mut layout = ToolsLayout::default();
-    f.put(Quad::rect(r.x, r.y, r.w, r.h, t.dark).radius(24.0));
+}
 
-    // ---- the tools ----
-    let mut y = r.y + 10.0;
-    let shown: Vec<Tool> = s
-        .tools
-        .rail
-        .clone()
-        .unwrap_or_else(|| rail_tools(s.workspace).to_vec())
-        .into_iter()
-        .filter(|t| !s.tools.hidden.contains(t))
-        .filter(|t| crate::shell::features::tool_on(&s.settings, *t))
-        .filter(|t| crate::shell::mode::on_rail(&s.settings, *t))
-        .collect();
+/// The tools' keys: in either interface (the rail's, or the canvas-first corners').
+pub fn keys(f: &mut Frame, s: &mut State) {
     // the tools' keys (not while a text field has the keyboard, nor while text is typed on
     // the canvas: typing never switches tools)
     let typing = f.typing() || s.tooling.text.is_some();
@@ -341,6 +331,27 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             key_tool(s, tool);
         }
     }
+}
+
+pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
+    let t = f.theme();
+    track(s);
+    let mut layout = ToolsLayout::default();
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, t.dark).radius(24.0));
+
+    // ---- the tools ----
+    let mut y = r.y + 10.0;
+    let shown: Vec<Tool> = s
+        .tools
+        .rail
+        .clone()
+        .unwrap_or_else(|| rail_tools(s.workspace).to_vec())
+        .into_iter()
+        .filter(|t| !s.tools.hidden.contains(t))
+        .filter(|t| crate::shell::features::tool_on(&s.settings, *t))
+        .filter(|t| crate::shell::mode::on_rail(&s.settings, *t))
+        .collect();
+    keys(f, s);
     // (more tools than room above the swatch: the gaps go first, then the buttons shrink,
     // so the column always fits its card)
     // (still too many, as Everything's every tool in a short column: two columns of

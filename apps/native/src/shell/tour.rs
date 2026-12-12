@@ -1420,6 +1420,13 @@ fn practice_files() -> Vec<Step> {
             "File › Settings… › Features, the last section.",
         ),
         task(
+            "Interface",
+            "Open Settings › Features and find Interface: Canvas first or Classic.",
+            Wait::SettingsAt(9),
+            "settings.interface",
+            "Project menu (or File) › Settings… › Features.",
+        ),
+        task(
             "Simple mode",
             "Switch to Simple mode with the header's switch, then back to Studio.",
             Wait::Did(&["mode:studio"]),
@@ -3113,9 +3120,14 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Drew => s.tooling.history_done > was.drawn,
         Wait::Brush => s.brush_id != was.brush,
         Wait::Colour => s.colour.map(f32::to_bits) != was.colour,
-        Wait::PanelTab(l) => crate::shell::panel::tabs_for(s.workspace)
-            .get(s.panel_tab[s.workspace.index()])
-            .is_some_and(|t| t.0 == *l),
+        Wait::PanelTab(l) => {
+            crate::shell::panel::tabs_for(s.workspace)
+                .get(s.panel_tab[s.workspace.index()])
+                .is_some_and(|t| t.0 == *l)
+                // (canvas first: its card open from the corner)
+                || (s.settings.corners()
+                    && crate::shell::panel::floated(s).iter().any(|t| t.as_str() == *l))
+        }
         Wait::MoreLayers => s.layers.len() > was.layers,
         Wait::Undo => s.tooling.history_done < was.drawn,
         Wait::Menu(m) => f.is_open(m),
@@ -3279,18 +3291,18 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
 fn target_rect(f: &Frame, st: &Step, s: &State) -> Option<Rect> {
     match &st.target {
         Target::Nothing => None,
-        Target::Element(e) => f.rect_of(e),
+        Target::Element(e) => crate::shell::corners::rect_of(f, s, e),
         Target::PanelTab(l) => crate::shell::panel::tabs_for(s.workspace)
             .iter()
             .position(|t| t.0 == *l)
-            .and_then(|i| f.rect_of(&format!("panel/tab/{i}"))),
+            .and_then(|i| crate::shell::corners::rect_of(f, s, &format!("panel/tab/{i}"))),
         Target::WorkspaceTab(n) => s
             .settings
             .workspaces
             .iter()
             .take(crate::settings::MAX_WORKSPACES)
             .position(|w| w.name == *n)
-            .and_then(|i| f.rect_of(&format!("header/tab/{i}"))),
+            .and_then(|i| crate::shell::corners::rect_of(f, s, &format!("header/tab/{i}"))),
     }
 }
 

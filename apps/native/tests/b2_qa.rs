@@ -724,7 +724,15 @@ fn damaged_settings() -> Vec<&'static str> {
         assert!(got.is_ok(), "{name}: loading panicked");
         let got = got.unwrap();
         if *name == "wrong kinds" {
-            assert_eq!(got, Settings::default());
+            // (a settings file, readable, from before the interface was a setting: it
+            // opens canvas first, S18-T51)
+            assert_eq!(
+                got,
+                Settings {
+                    interface: settings::CORNERS.into(),
+                    ..Settings::default()
+                }
+            );
         } else {
             assert_eq!(got, Settings::default(), "{name}");
         }

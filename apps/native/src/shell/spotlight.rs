@@ -437,7 +437,9 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         match spot.open {
             Open::Nothing => {}
             Open::Menu(m) => {
-                if let Some(b) = f.rect_of(&format!("{m}/button")) {
+                // (canvas first: the menu that has it now, under its corner)
+                let (m, button) = crate::shell::corners::menu_for(s, m);
+                if let Some(b) = f.rect_of(&button) {
                     f.open(m, b.x, b.bottom() + 6.0);
                 }
             }
@@ -450,7 +452,15 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 s.dialogs.settings.open = true;
                 s.dialogs.settings.section = i;
             }
-            Open::PanelTab(i) => s.panel_tab[s.workspace.index()] = i,
+            Open::PanelTab(i) => {
+                s.panel_tab[s.workspace.index()] = i;
+                // (canvas first: its card, floating under the corner)
+                if s.settings.corners()
+                    && let Some(tab) = crate::shell::panel::tabs_for(s.workspace).get(i)
+                {
+                    crate::shell::corners::show_card(s, tab.0, win);
+                }
+            }
         }
     }
     spot.passes += 1;
@@ -458,10 +468,13 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     if spot.passes < 3 {
         f.again_at(now);
     }
-    let target = spot.element.as_deref().and_then(|e| f.rect_of(e));
+    let target = spot
+        .element
+        .as_deref()
+        .and_then(|e| crate::shell::corners::rect_of(f, s, e));
     // what it was in went away (its menu closed): done
     let menu_gone = match spot.open {
-        Open::Menu(m) => spot.passes > 2 && !f.is_open(m),
+        Open::Menu(m) => spot.passes > 2 && !f.is_open(crate::shell::corners::menu_for(s, m).0),
         Open::CanvasMenu => spot.passes > 2 && !f.is_open("canvas/menu"),
         _ => false,
     };

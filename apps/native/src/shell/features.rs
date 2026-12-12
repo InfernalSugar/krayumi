@@ -329,6 +329,37 @@ fn mode_row(f: &mut Frame, st: &mut Settings, x: f32, y: f32, key: &str) {
     }
 }
 
+/// "Interface: Canvas first | Classic" (S18-T51), in Settings › Features.
+fn interface_row(f: &mut Frame, st: &mut Settings, x: f32, y: f32) {
+    let t = f.theme();
+    let l = f.lay_out(
+        "Interface",
+        &krayumi_ui::text::Style::body(15.0, t.ink).weight(700),
+        None,
+    );
+    f.put_text(&l, x, y + (44.0 - l.height) / 2.0);
+    let mut bx = x + l.width + 16.0;
+    for (name, text, value) in [
+        ("canvas-first", "Canvas first", crate::settings::CORNERS),
+        ("classic", "Classic", crate::settings::CLASSIC),
+    ] {
+        let w = kit::pill_width(f, text);
+        let on = (st.interface == crate::settings::CLASSIC) == (value == crate::settings::CLASSIC);
+        let kind = if on { Kind::Primary } else { Kind::Secondary };
+        if kit::pill(
+            f,
+            &format!("dialog/settings/interface/{name}"),
+            Rect::new(bx, y, w, 44.0),
+            text,
+            kind,
+            true,
+        ) {
+            st.interface = value.into();
+        }
+        bx += w + 10.0;
+    }
+}
+
 /// The extras' rows from `y`: name, line, switch (shared by the setup and Settings).
 fn rows(f: &mut Frame, st: &mut Settings, x: f32, y: f32, w: f32, key: &str) {
     let t = f.theme();
@@ -369,6 +400,9 @@ pub fn section(f: &mut Frame, st: &mut Settings) {
     // Simple or Studio mode (the header's switch too)
     let r = f.alloc(0.0, MODE_ROW);
     mode_row(f, st, r.x, r.y, "dialog/settings");
+    // the interface: canvas first (the corners), or the classic header, rail and panel
+    let r = f.alloc(0.0, MODE_ROW);
+    interface_row(f, st, r.x, r.y);
     let w = f.remaining().w;
     let r = f.alloc(0.0, FEATURES.len() as f32 * ROW);
     rows(f, st, r.x, r.y, w, "dialog/settings");

@@ -29,6 +29,7 @@ pub mod colour_script_ui;
 pub mod colour_values;
 pub mod compose_ui;
 pub mod comps_ui;
+pub mod corners;
 pub mod crash_ui;
 pub mod creator;
 pub mod creator_advanced;
@@ -273,19 +274,32 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     }
     // the workspace in use: its layout, tab and tools
     workspaces::sync(s);
-    let r = layout::regions_with(
-        width,
-        height,
-        s.workspace,
-        s.settings.left_handed,
-        &s.settings.layout,
-    );
+    // (the canvas-first interface: the canvas is the whole window, the controls in its
+    // corners, S18-T51; else the classic header, rail and panel)
+    let corners_ui = s.settings.corners();
+    let r = if corners_ui {
+        corners::regions(width, height, s.workspace, &s.settings.layout)
+    } else {
+        layout::regions_with(
+            width,
+            height,
+            s.workspace,
+            s.settings.left_handed,
+            &s.settings.layout,
+        )
+    };
     guide::keys(f, s);
     // (the command palette's keys first: while it's open the arrows and Enter are its)
     palette::keys(f, s);
-    header::build(f, r.header, s);
-    if let Some(tr) = r.tools {
-        tools::build(f, tr, s);
+    if corners_ui {
+        header::keys(f, s);
+        tools::track(s);
+        tools::keys(f, s);
+    } else {
+        header::build(f, r.header, s);
+        if let Some(tr) = r.tools {
+            tools::build(f, tr, s);
+        }
     }
     // (where a pen on the reference draws: the viewer says, if it shows this pass)
     s.tooling.refs.pen_area = None;
@@ -402,7 +416,13 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     f.name_rect("region/canvas", r.canvas);
     f.name_rect("region/panel", r.panel);
     f.name_rect("region/strip", r.strip);
-    edges(f, &r, s);
+    if corners_ui {
+        corners::build(f, win, s);
+        // "Save first?" (New or Open with unsaved changes), over the window
+        files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
+    } else {
+        edges(f, &r, s);
+    }
     refs::float_window(f, win, s);
     export_ui::build(f, s);
     lipsync_ui::build(f, win, s);

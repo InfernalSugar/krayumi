@@ -260,6 +260,12 @@ pub struct Settings {
     /// Simple mode (`shell::mode`): the core tools and one panel; off (Studio) unless
     /// chosen in the first-run setup, the header or Settings › Features
     pub simple_mode: bool,
+    /// the interface: "corners" (canvas first: the whole window is the canvas, the controls
+    /// in its four corners, S18-T51) or "classic" (the header, the tool rail and the side
+    /// panel). A settings file without it (every install before the change) gets
+    /// "corners"; the defaults the tests start from are classic.
+    #[serde(default = "corners")]
+    pub interface: String,
     /// the practice tasks done (`set/task`)
     pub practice_done: Vec<String>,
     /// the warm-up (Help › Drills and lessons…): offered when the app opens (off unless
@@ -535,6 +541,7 @@ impl Default for Settings {
             features_off: Vec::new(),
             setup_pending: false,
             simple_mode: false,
+            interface: "classic".into(),
             practice_done: Vec::new(),
             warmup_offer: false,
             drawing_time: true,
@@ -889,7 +896,20 @@ pub fn parse_hex(v: &str) -> Option<[f32; 3]> {
     ])
 }
 
+/// The canvas-first interface's name in Settings.
+pub const CORNERS: &str = "corners";
+pub const CLASSIC: &str = "classic";
+
+fn corners() -> String {
+    CORNERS.into()
+}
+
 impl Settings {
+    /// Whether the canvas-first interface is in use.
+    pub fn corners(&self) -> bool {
+        self.interface != CLASSIC
+    }
+
     /// A fresh install's settings: the defaults, the extras that start off turned off, and
     /// the first-run setup to show.
     pub fn fresh_install() -> Settings {
@@ -899,6 +919,7 @@ impl Settings {
                 .map(|x| x.to_string())
                 .collect(),
             setup_pending: true,
+            interface: CORNERS.into(),
             ..Settings::default()
         }
     }
@@ -1075,6 +1096,8 @@ impl Settings {
         // (settings from before workspaces: the layout in use becomes each one's, so
         // nothing moves, as the current app's `cleanWorkspaces`)
         let had_workspaces = map.contains_key("workspaces");
+        // (settings from before the canvas-first interface: they get it, S18-T51)
+        let had_interface = map.contains_key("interface");
         let mut v = serde_json::to_value(Settings::default()).unwrap_or_default();
         if let serde_json::Value::Object(base) = &mut v {
             for (k, mut x) in map {
@@ -1102,6 +1125,9 @@ impl Settings {
             for w in &mut s.workspaces {
                 w.layout = s.layout;
             }
+        }
+        if !had_interface {
+            s.interface = CORNERS.into();
         }
         s
     }
