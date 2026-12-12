@@ -819,6 +819,9 @@ pub struct FrameKeep {
     size: (u32, u32),
     /// frames made on a kept backdrop (for checks)
     pub reused: u64,
+    /// each call's decision, for tests: (layers alike, kept, rebuilt)
+    #[cfg(test)]
+    pub steps: Vec<(usize, usize, bool)>,
 }
 
 impl FrameKeep {
@@ -8949,6 +8952,8 @@ impl Painter {
                 .take_while(|(a, b)| a == b)
                 .count()
         };
+        #[cfg(test)]
+        let alike = k;
         // (only plain layers: not moved, styled or a mask being painted)
         k = (0..k)
             .take_while(|&i| {
@@ -8968,11 +8973,18 @@ impl Painter {
         }
         keep.last = looks.clone();
         if k == 0 {
+            #[cfg(test)]
+            keep.steps.push((alike, 0, false));
             keep.k = 0;
             keep.tiles.clear();
             return self.render_frame_on(pairs, shrink, paper, hidden, motions);
         }
-        if keep.k != k || keep.looks.as_slice() != &looks[..k] {
+        let rebuild = keep.k != k || keep.looks.as_slice() != &looks[..k];
+        #[cfg(test)]
+        keep.steps.push((alike, k, rebuild));
+        #[cfg(test)]
+        let _ = &looks;
+        if rebuild {
             keep.tiles = self.backdrop(pairs, k, &hid, paper);
             keep.k = k;
             keep.looks = looks[..k].to_vec();
@@ -14754,7 +14766,8 @@ mod keep_tests {
         let drawings: Vec<u32> = p.layers().iter().map(|l| l.drawing).collect();
         assert!(
             keep.reused > 0,
-            "the backdrop was used again: (kept, reused) after each frame {seen:?}; layers' drawings {drawings:?}; first {first:?}, second {second:?}"
+            "the backdrop was used again: (kept, reused) after each frame {seen:?}; steps (alike, kept, rebuilt) {:?}; layers' drawings {drawings:?}; first {first:?}, second {second:?}",
+            keep.steps
         );
         assert!(keep.kept() >= KEEP_MIN);
     }
