@@ -31,7 +31,6 @@ use crate::state::{Action, State, Tool, Workspace};
 /// The corners' menus.
 pub const PROJECT_MENU: &str = "corners/project";
 pub const MODE_MENU: &str = "corners/mode";
-pub const TOOLS_MENU: &str = "corners/tools";
 
 /// The project menu's own items (beside the File menu's).
 pub const VIEW_SUB: &str = "View";
@@ -39,6 +38,32 @@ pub const HELP_SUB: &str = "Help";
 pub const TOGETHER: &str = "Draw together…";
 pub const BUG: &str = "Report a bug…";
 pub const CUSTOMISE: &str = "Customise modes…";
+pub const FILM_SUB: &str = "Film";
+pub const SOUND_SUB: &str = "Sound and video";
+
+/// The project menu's Film submenu: each item is the action that opens it.
+pub const FILM: [&str; 11] = [
+    crate::shell::engine::board::OPEN,
+    crate::shell::engine::shots::OPEN,
+    crate::shell::engine::colour_script::OPEN,
+    crate::shell::engine::timesheet::OPEN,
+    crate::shell::engine::fill_check::OPEN,
+    crate::shell::engine::titles::OPEN,
+    crate::shell::engine::labels::OPEN,
+    crate::shell::engine::shake::OPEN,
+    crate::shell::engine::particles::OPEN,
+    crate::shell::engine::batch::OPEN,
+    crate::shell::engine::handoff::OPEN,
+];
+/// And Sound and video.
+pub const SOUND: [&str; 6] = [
+    crate::shell::engine::sound::mixer::OPEN,
+    crate::shell::engine::recording::OPEN,
+    crate::shell::engine::video_ref::OPEN,
+    crate::shell::engine::track::OPEN,
+    crate::shell::engine::pencil_test::OPEN,
+    crate::shell::engine::paper::OPEN,
+];
 
 const M: f32 = 16.0;
 const B: f32 = 40.0;
@@ -140,6 +165,14 @@ fn toggle_card(s: &mut State, tab: &str, x: f32, y: f32) {
         panel::dock_tab(s, tab);
     } else {
         panel::float_tab(s, tab, x, y);
+    }
+}
+
+/// A card of the side panel's shown, floating under the top right corner (Help's Show me).
+pub fn show_card(s: &mut State, tab: &str, win: Rect) {
+    if !card_open(s, tab) {
+        let x = (win.right() - M - panel::CARD_W).max(win.x + M);
+        panel::float_tab(s, tab, x, M + B + PAD * 2.0 + 8.0);
     }
 }
 
@@ -334,7 +367,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             cluster(f, tr, 16.0);
             let mut x = tr.x + PAD;
             let y = tr.y + PAD;
-            let open = f.is_open(TOOLS_MENU);
+            let open = TOOLS_OPEN.with(|o| o.get());
             let (_, _, path) = tool_info(s.tool);
             if icon(
                 f,
@@ -344,9 +377,8 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 "Tools: every tool",
                 open,
                 true,
-            ) && !open
-            {
-                open_tools = Some((x, y + B + 6.0));
+            ) {
+                open_tools = Some(!open);
             }
             x += B;
             let on = card_open(s, "Brushes");
@@ -418,8 +450,17 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 toggle_card(s, "Colour", card_x, card_y);
             }
         });
-        if let Some((x, y)) = open_tools {
-            f.open(TOOLS_MENU, x - 200.0, y);
+        if let Some(o) = open_tools {
+            TOOLS_OPEN.with(|c| c.set(o));
+        }
+        if TOOLS_OPEN.with(|o| o.get()) {
+            let at = Rect::new(
+                tr.right() - TOOLS_CARD_W,
+                tr.bottom() + 8.0,
+                TOOLS_CARD_W,
+                0.0,
+            );
+            tools_card(f, at, tr, s);
         }
 
         // ---- left edge: size, eyedropper, opacity, undo, redo ----
@@ -562,6 +603,152 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     menus(f, s);
 }
 
+thread_local! {
+    /// The Tools card is open.
+    static TOOLS_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+const TOOLS_CARD_W: f32 = 374.0;
+const CELL_H: f32 = 70.0;
+
+/// The tools this interface offers (Simple mode's, and none of an extra that's off).
+fn tools_shown(s: &State) -> Vec<Tool> {
+    ALL_TOOLS
+        .iter()
+        .copied()
+        .filter(|t| crate::shell::features::tool_on(&s.settings, *t))
+        .filter(|t| crate::shell::mode::on_rail(&s.settings, *t))
+        .collect()
+}
+
+/// The Tools card under the top right corner: every tool, its name and key, four a row. A
+/// tap picks one and puts the card away; so does a tap anywhere else, or Escape.
+fn tools_card(f: &mut Frame, at: Rect, button: Rect, s: &mut State) {
+    let t = f.theme();
+    let shown = tools_shown(s);
+    let rows = shown.len().div_ceil(4) as f32;
+    let r = Rect::new(at.x, at.y, at.w, 16.0 + 30.0 + rows * (CELL_H + 6.0) + 10.0);
+    let mut close = false;
+    f.overlay(|f| {
+        f.block(r);
+        f.name_rect("window/Tools", r);
+        f.put(
+            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
+                .radius(18.0)
+                .shadow(18.0),
+        );
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                .radius(18.0)
+                .border(1.0, t.line),
+        );
+        let hl = f.lay_out("Tools", &Style::body(15.0, t.ink).weight(700), None);
+        f.put_text(&hl, r.x + 14.0, r.y + 14.0);
+        let cw = (r.w - 28.0 - 3.0 * 6.0) / 4.0;
+        for (i, tool) in shown.iter().enumerate() {
+            let (name, key, path) = tool_info(*tool);
+            let c = Rect::new(
+                r.x + 14.0 + (i % 4) as f32 * (cw + 6.0),
+                r.y + 46.0 + (i / 4) as f32 * (CELL_H + 6.0),
+                cw,
+                CELL_H,
+            );
+            let wname = format!("corners/tool/{name}");
+            let res = f.interact(id(&wname), c);
+            f.describe(
+                &wname,
+                krayumi_ui::a11y::Role::Button,
+                &format!("{name} ({key})"),
+            );
+            let on = s.tool == *tool;
+            let (bg, fg) = if on {
+                (t.ink, t.on_ink)
+            } else if res.hovered {
+                (alpha(t.ink, 0.10), t.ink)
+            } else {
+                (alpha(t.ink, 0.05), t.ink)
+            };
+            f.put(Quad::rect(c.x, c.y, c.w, c.h, bg).radius(10.0));
+            f.icon(path, c.x + (c.w - 22.0) / 2.0, c.y + 9.0, 22.0, fg);
+            let nl = f.lay_out(name, &Style::body(11.5, fg).weight(600), Some(c.w - 4.0));
+            f.put_text(&nl, c.x + (c.w - nl.width.min(c.w - 4.0)) / 2.0, c.y + 36.0);
+            let kl = f.lay_out(key, &Style::body(10.5, alpha(fg, 0.7)).weight(500), None);
+            f.put_text(&kl, c.x + (c.w - kl.width) / 2.0, c.y + 52.0);
+            if res.clicked {
+                s.tool = *tool;
+                close = true;
+            }
+        }
+        // (a tap outside it, but not on its button: put away)
+        let p = f.pointer();
+        if p.pressed && !r.contains(p.x, p.y) && !button.contains(p.x, p.y) {
+            close = true;
+        }
+    });
+    if close || f.escaped() {
+        TOOLS_OPEN.with(|o| o.set(false));
+    }
+}
+
+/// What stands in for one of the classic interface's controls here (Help's Show me, the
+/// tours): the corner that has it now.
+pub fn stand_in(s: &State, name: &str) -> Option<String> {
+    if let Some(rest) = name.strip_prefix("header/file/text/") {
+        return Some(format!("{PROJECT_MENU}/text/{rest}"));
+    }
+    if name.starts_with("header/view/") {
+        return Some(format!("{PROJECT_MENU}/text/{VIEW_SUB}"));
+    }
+    let to = match name {
+        "header/file" | "header/file/button" | "header/view" | "header/view/button"
+        | "header/export" | "header/together" | "header/greyscale" | "bug/button" => {
+            "corners/project"
+        }
+        "header/help" | "header/help/button" => "corners/help",
+        "header/mark" => "corners/start",
+        "header/undo" => "corners/undo",
+        "header/redo" => "corners/redo",
+        "panel/size" => "corners/size",
+        "panel/opacity" => "corners/opacity",
+        "tools/swatch" => "corners/colour",
+        n if n.starts_with("header/tab/") => "corners/mode",
+        n if n.starts_with("tools/") => "corners/tools",
+        n if n.starts_with("panel/tab/") => {
+            let i: usize = n["panel/tab/".len()..].parse().ok()?;
+            match panel::tabs_for(s.workspace).get(i)?.0 {
+                "Brushes" => "corners/brushes",
+                "Colour" => "corners/colour",
+                "Layer" => "corners/layers",
+                _ => "corners/mode",
+            }
+        }
+        _ => return None,
+    };
+    Some(to.to_string())
+}
+
+/// Where a control is: itself, or (in this interface) the corner that stands in for it.
+pub fn rect_of(f: &Frame, s: &State, name: &str) -> Option<Rect> {
+    f.rect_of(name).or_else(|| {
+        if !s.settings.corners() {
+            return None;
+        }
+        stand_in(s, name).and_then(|n| f.rect_of(&n))
+    })
+}
+
+/// The menu Help's Show me opens for a classic menu, and its button.
+pub fn menu_for(s: &State, menu: &'static str) -> (&'static str, String) {
+    if !s.settings.corners() {
+        return (menu, format!("{menu}/button"));
+    }
+    match menu {
+        header::FILE_MENU | header::VIEW_MENU => (PROJECT_MENU, "corners/project".into()),
+        header::HELP_MENU => (header::HELP_MENU, "corners/help".into()),
+        m => (m, format!("{m}/button")),
+    }
+}
+
 /// A vertical slider (its value 0–1, the top 1): the new value while it's dragged.
 fn vslider(f: &mut Frame, name: &str, r: Rect, v: f32) -> Option<f32> {
     let t = f.theme();
@@ -638,6 +825,11 @@ fn menus(f: &mut Frame, s: &mut State) {
             }
         }
         m.separator();
+        let film: Vec<(&str, &str)> = FILM.iter().map(|x| (*x, "")).collect();
+        let sound: Vec<(&str, &str)> = SOUND.iter().map(|x| (*x, "")).collect();
+        m.sub(FILM_SUB, "", &film);
+        m.sub(SOUND_SUB, "", &sound);
+        m.separator();
         m.sub(VIEW_SUB, "", &view);
         m.sub(HELP_SUB, "", &help);
         if together {
@@ -656,6 +848,11 @@ fn menus(f: &mut Frame, s: &mut State) {
             header::view_item(s, v);
         } else if let Some(h) = item.strip_prefix(&format!("{HELP_SUB} › ")) {
             header::help_item(s, h);
+        } else if let Some(a) = item
+            .strip_prefix(&format!("{FILM_SUB} › "))
+            .or_else(|| item.strip_prefix(&format!("{SOUND_SUB} › ")))
+        {
+            s.actions.push(Action::Other(a.into()));
         } else if item == TOGETHER {
             s.actions.push(Action::Other("Draw together".into()));
         } else if item == BUG {
@@ -715,27 +912,6 @@ fn menus(f: &mut Frame, s: &mut State) {
         }
     }
 
-    // the tools
-    let shown: Vec<Tool> = ALL_TOOLS
-        .iter()
-        .copied()
-        .filter(|t| crate::shell::features::tool_on(&s.settings, *t))
-        .filter(|t| crate::shell::mode::on_rail(&s.settings, *t))
-        .collect();
-    let now = s.tool;
-    let picked = f.menu(TOOLS_MENU, |m| {
-        m.head("Tools");
-        for t in &shown {
-            let (name, key, _) = tool_info(*t);
-            m.item(name, if *t == now { "✓" } else { key });
-        }
-    });
-    if let Some(item) = picked
-        && let Some(t) = shown.iter().find(|t| tool_info(**t).0 == item)
-    {
-        s.tool = *t;
-    }
-
     // the header's menus (Help, from "?")
     header::menus(f, s);
 }
@@ -757,6 +933,37 @@ mod tests {
         assert!(a.strip.h > 0.0 && a.strip.bottom() <= 900.0 - M + 0.01);
         assert!(a.strip.x >= M + EDGE_W);
         assert_eq!(a.canvas, r.canvas);
+    }
+
+    #[test]
+    fn classic_controls_have_a_corner_that_stands_in() {
+        let mut s = State::demo();
+        s.workspace = Workspace::Draw;
+        assert_eq!(
+            stand_in(&s, "tools/Brush").as_deref(),
+            Some("corners/tools")
+        );
+        assert_eq!(
+            stand_in(&s, "header/file/text/Print…").as_deref(),
+            Some("corners/project/text/Print…")
+        );
+        assert_eq!(
+            stand_in(&s, "header/tab/2").as_deref(),
+            Some("corners/mode")
+        );
+        let i = panel::tabs_for(Workspace::Draw)
+            .iter()
+            .position(|t| t.0 == "Layer")
+            .unwrap();
+        assert_eq!(
+            stand_in(&s, &format!("panel/tab/{i}")).as_deref(),
+            Some("corners/layers")
+        );
+        assert_eq!(stand_in(&s, "canvas/pill"), None);
+        // every Film and Sound item is an action the app knows
+        for a in FILM.iter().chain(SOUND.iter()) {
+            assert!(!a.is_empty());
+        }
     }
 
     #[test]
