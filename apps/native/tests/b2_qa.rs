@@ -625,8 +625,8 @@ fn settings_persist() {
     wipe_home();
     assert_eq!(
         settings::load(),
-        Settings::default(),
-        "first launch: the defaults"
+        Settings::fresh_install(),
+        "first launch: the defaults, the optional extras off and the setup to show"
     );
     let s = Settings {
         theme: settings::Theme::System,

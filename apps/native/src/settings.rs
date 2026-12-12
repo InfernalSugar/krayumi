@@ -1117,10 +1117,13 @@ pub fn file() -> std::path::PathBuf {
 /// the next change written over it loses nothing.
 pub fn load() -> Settings {
     let f = file();
-    let Ok(bytes) = std::fs::read(&f) else {
+    let bytes = match std::fs::read(&f) {
+        Ok(b) => b,
         // a fresh install: the specialist extras off until asked for, and the first-run
         // setup to choose them (an update has a settings file: everything stays as it was)
-        return Settings::fresh_install();
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Settings::fresh_install(),
+        // (there but unreadable: the defaults, as ever)
+        Err(_) => return Settings::default(),
     };
     let readable = std::str::from_utf8(&bytes)
         .ok()
