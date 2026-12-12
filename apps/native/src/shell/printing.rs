@@ -177,7 +177,10 @@ mod win {
                 DeleteDC(dc);
                 return Err("the printer didn't start".into());
             }
-            let (dw, dh) = (GetDeviceCaps(dc, HORZRES), GetDeviceCaps(dc, VERTRES));
+            let (dw, dh) = (
+                GetDeviceCaps(dc, HORZRES as i32),
+                GetDeviceCaps(dc, VERTRES as i32),
+            );
             let k = (dw as f64 / w.max(1) as f64).min(dh as f64 / h.max(1) as f64);
             let (tw, th) = ((w as f64 * k) as i32, (h as f64 * k) as i32);
             let (x, y) = ((dw - tw) / 2, (dh - th) / 2);
