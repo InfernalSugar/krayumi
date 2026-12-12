@@ -151,7 +151,7 @@ pub fn measure(w: u32, h: u32, layers: u32, frames: usize) -> Result<Report, Str
     let second: Vec<u32> = first.iter().map(|d| p.copy_drawing(*d)).collect();
     let pairs = |f: usize| -> Vec<u32> {
         top.iter()
-            .zip(if f % 2 == 0 { &first } else { &second })
+            .zip(if f.is_multiple_of(2) { &first } else { &second })
             .flat_map(|(l, d)| [*l, *d])
             .collect()
     };
