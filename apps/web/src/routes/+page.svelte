@@ -8,13 +8,17 @@
 	import { categories } from '#lib/categories.js';
 	import { liveAvailable } from '#lib/live.js';
 	import { attempts, streakDays, type Attempt } from '#lib/progress.js';
+	import { loadDrillResults } from '#lib/drills.js';
 	import { SYNCED } from '#lib/sync.js';
 
 	/** With Endless references every category is drawable. */
 	let live = $state(false);
 	onMount(() => {
-		history = attempts();
-		const reload = () => (history = attempts());
+		const reload = () => {
+			history = attempts();
+			drillDays = loadDrillResults();
+		};
+		reload();
 		window.addEventListener(SYNCED, reload);
 		liveAvailable().then((ok) => (live = ok));
 		return () => window.removeEventListener(SYNCED, reload);
@@ -23,7 +27,9 @@
 	const days = [0, 1, 2, 3, 4, 5, 6];
 	let history = $state<Attempt[]>([]);
 	const last = $derived(history.at(-1));
-	const streak = $derived(streakDays(history));
+	// a drill or a warm-up keeps the streak going too
+	let drillDays = $state<{ at: number }[]>([]);
+	const streak = $derived(streakDays([...history, ...drillDays]));
 </script>
 
 <svelte:head>
@@ -54,6 +60,7 @@
 			</p>
 			<div class="actions">
 				<Button href="/draw">Start drawing →</Button>
+				<Button href="/warmup" variant="outline">Warm up first</Button>
 				<Button href="#how" variant="outline">How it works</Button>
 			</div>
 		</Tile>

@@ -20,8 +20,12 @@
 	import { imageUrl, pickReference, type Reference } from '#lib/references.js';
 	import { fetchLiveReference, recentRefs, rememberRef } from '#lib/live.js';
 	import RefCredit from '#lib/RefCredit.svelte';
+	import { loadDrillResults } from '#lib/drills.js';
+	import { attempts } from '#lib/progress.js';
+	import { SHOW_MS, drillsOf, resultsOf, roundSecs, summarise, type Summary } from '#lib/warmup.js';
 
-	let { drill }: { drill: Drill } = $props();
+	/** A warm-up (M6-T07): each round's drill in turn, scored by itself, a summary at the end. */
+	let { drill, warmup }: { drill: Drill; warmup?: { plan: string[] } } = $props();
 
 	const W = 800;
 	const H = 600;
@@ -44,10 +48,17 @@
 	let eraser = $state(false);
 	let size = $state(1);
 	let gradeError = $state('');
+	const planDrills = $derived(warmup ? drillsOf(warmup.plan) : []);
+	/** This round's drill: the drill, or the warm-up's round. */
+	const cur = $derived(warmup ? planDrills[Math.min(round, planDrills.length - 1)] : drill);
+	const total = $derived(warmup ? planDrills.length : drill.rounds);
+	let summary = $state<Summary | null>(null);
+	let showTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const brushId = $derived(DRILL_BRUSHES.find((b) => b.id === brush)!.brushId);
-	const isLast = $derived(round + 1 >= drill.rounds);
-	const countdown = $derived(drill.secondsPerRound ? drill.secondsPerRound - elapsed : null);
+	const isLast = $derived(round + 1 >= total);
+	const limit = $derived(warmup ? roundSecs(cur) : cur.secondsPerRound);
+	const countdown = $derived(limit ? limit - elapsed : null);
 	const clockSeconds = $derived(Math.max(0, countdown ?? elapsed));
 	const clock = $derived(
 		`${String(Math.floor(clockSeconds / 60)).padStart(2, '0')}:${String(clockSeconds % 60).padStart(2, '0')}`
@@ -61,12 +72,13 @@
 		const v = results.map((r) => r.lineConfidence).filter((x): x is number => x !== null);
 		return v.length ? Math.round((v.reduce((s, x) => s + x, 0) / v.length) * 100) : null;
 	});
-	const hideInk = $derived(!!drill.blind && phase !== 'revealed');
+	const hideInk = $derived(!!cur.blind && phase !== 'revealed');
 
 	const primaryLabel = $derived.by(() => {
 		if (phase === 'grading') return 'Scoring…';
 		if (phase === 'revealed') return isLast ? 'See results →' : 'Next round →';
-		if (drill.blind) return 'Finish & reveal';
+		if (warmup) return status.blank ? 'Skip round →' : 'Score this round →';
+		if (cur.blind) return 'Finish & reveal';
 		if (isLast) return 'Finish drill →';
 		return status.blank ? 'Skip round →' : 'Next round →';
 	});
@@ -99,9 +111,10 @@
 		canvasReady = false;
 		eraser = false;
 		gradeError = '';
+		if (warmup) brush = cur.brush;
 		const rng = seeded(seed + round * 7919);
-		const t = drill.target(rng, W, H);
-		reference = drill.kind === 'reference' ? await loadSubject() : null;
+		const t = cur.target(rng, W, H);
+		reference = cur.kind === 'reference' ? await loadSubject() : null;
 		target = t;
 		loading = false;
 	}
@@ -125,19 +138,38 @@
 			r = { score: 1, graderScore: 1, lineConfidence: null, line: null };
 		}
 		results = [...results, r];
-		if (drill.blind) phase = 'revealed';
+		if (warmup) {
+			// the score shows for a moment, then the next round comes by itself
+			phase = 'revealed';
+			const at = results.length;
+			clearTimeout(showTimer);
+			showTimer = setTimeout(() => {
+				if (phase === 'revealed' && results.length === at) advance();
+			}, SHOW_MS);
+		} else if (cur.blind) phase = 'revealed';
 		else advance();
 	}
 
 	function advance() {
-		if (results.length >= drill.rounds) return finish();
+		clearTimeout(showTimer);
+		if (results.length >= total) return finish();
 		round++;
 		setupRound();
 	}
 
 	function finish() {
 		phase = 'done';
-		saveDrillResult({ id: drill.id, at: Date.now(), avg, rounds: [...scores] });
+		const now = Date.now();
+		if (warmup) {
+			const before = loadDrillResults();
+			for (const r of resultsOf(warmup.plan, scores, now)) saveDrillResult(r);
+			summary = summarise(
+				before,
+				avg,
+				now,
+				attempts().map((a) => a.at)
+			);
+		} else saveDrillResult({ id: drill.id, at: now, avg, rounds: [...scores] });
 	}
 
 	function primary() {
@@ -149,12 +181,13 @@
 		seed = (seed + 104729) >>> 0;
 		round = 0;
 		results = [];
+		summary = null;
 		setupRound();
 	}
 
 	onMount(() => {
 		warmGrader();
-		brush = drill.brush;
+		brush = cur.brush;
 		const fromUrl = Number(page.url.searchParams.get('seed'));
 		seed = Number.isFinite(fromUrl) && fromUrl > 0 ? fromUrl : Date.now() % 2147483647;
 		setupRound();
@@ -163,7 +196,10 @@
 			elapsed++;
 			if (countdown !== null && countdown <= 0) endRound();
 		}, 1000);
-		return () => clearInterval(id);
+		return () => {
+			clearInterval(id);
+			clearTimeout(showTimer);
+		};
 	});
 
 	function onkey(e: KeyboardEvent) {
@@ -182,22 +218,55 @@
 </script>
 
 <svelte:window onkeydown={onkey} />
-<svelte:head><title>{drill.name} · Drills · Krayumi</title></svelte:head>
+<svelte:head><title>{warmup ? 'Warm-up' : `${cur.name} · Drills`} · Krayumi</title></svelte:head>
 
 {#if phase === 'done'}
 	<div class="pp-page">
 		<div class="top">
 			<div>
-				<a class="pp-eyebrow back" href="/drills">Drills · {SKILL_NAMES[drill.skill]}</a>
-				<h1>{drill.name}</h1>
+				{#if warmup}
+					<a class="pp-eyebrow back" href="/warmup">Warm-up</a>
+					<h1>Warmed up</h1>
+				{:else}
+					<a class="pp-eyebrow back" href="/drills">Drills · {SKILL_NAMES[cur.skill]}</a>
+					<h1>{cur.name}</h1>
+				{/if}
 			</div>
 		</div>
+		{#if summary}
+			<section class="summary pp-bento warm" aria-label="Warm-up summary">
+				<Tile tone="yellow" span={2} label="This warm-up">
+					<span class="pp-eyebrow dark">This warm-up</span>
+					<p class="mid" data-testid="warmup-line">{summary.line}</p>
+				</Tile>
+				<Tile span={1} label="Four weeks">
+					<h2>Four weeks</h2>
+					<ol class="bars weeks" aria-label="Warm-up average by week, oldest first">
+						{#each summary.weeks as w, i (i)}
+							<li class:best={i === summary.weeks.length - 1}>
+								<span class="bar" style="height: {(w ?? 0) * 10}%"></span>
+								<span class="val">{w === null ? '–' : fmt(w)}</span>
+								<span class="num">{i === summary.weeks.length - 1 ? 'This' : `${3 - i} ago`}</span>
+							</li>
+						{/each}
+					</ol>
+				</Tile>
+				<Tile tone="lilac" label="Days in a row">
+					<span class="pp-eyebrow dark">Days in a row</span>
+					<p class="mid" data-testid="warmup-streak">{summary.streak}</p>
+				</Tile>
+			</section>
+		{/if}
 		<section class="summary pp-bento" aria-label="Drill summary">
 			<Tile tone="ink" span={2} rows={2} label="Average score">
 				<span class="pp-eyebrow on-ink">Average score</span>
 				<p class="big" data-testid="drill-average">{fmt(avg)}<small>/10</small></p>
 				<p class="on-ink-muted">
-					{drill.rounds} rounds of {drill.name.toLowerCase()}. Saved to your progress.
+					{#if warmup}
+						{total} rounds, {new Set(warmup.plan).size} drills. Saved to your progress.
+					{:else}
+						{total} rounds of {cur.name.toLowerCase()}. Saved to your progress.
+					{/if}
 				</p>
 			</Tile>
 			<Tile span={2} label="Rounds">
@@ -223,7 +292,11 @@
 			<Tile span={4} label="What next">
 				<div class="actions">
 					<Button onclick={again}>Again ↻</Button>
-					<Button variant="outline" href="/lessons">Back to lessons</Button>
+					{#if warmup}
+						<Button variant="outline" href="/draw">Start drawing →</Button>
+					{:else}
+						<Button variant="outline" href="/lessons">Back to lessons</Button>
+					{/if}
 					<Button variant="soft" href="/drills">All drills</Button>
 				</div>
 			</Tile>
@@ -232,12 +305,17 @@
 {:else}
 	<Studio>
 		{#snippet title()}
-			<a class="pp-eyebrow back" href="/drills">Drills · {SKILL_NAMES[drill.skill]}</a>
-			<h1>{drill.name}</h1>
+			{#if warmup}
+				<a class="pp-eyebrow back" href="/warmup">Warm-up</a>
+				<h1>Warm-up · {cur.name}</h1>
+			{:else}
+				<a class="pp-eyebrow back" href="/drills">Drills · {SKILL_NAMES[cur.skill]}</a>
+				<h1>{cur.name}</h1>
+			{/if}
 		{/snippet}
 		{#snippet actions()}
-			<span class="chip round" aria-label="Round {round + 1} of {drill.rounds}">
-				Round <b>{round + 1} / {drill.rounds}</b>
+			<span class="chip round" aria-label="Round {round + 1} of {total}">
+				Round <b>{round + 1} / {total}</b>
 			</span>
 			<span
 				class="chip timer"
@@ -330,7 +408,13 @@
 					{/if}
 					{#if phase === 'revealed'}
 						<p class="reveal" role="status">
-							Here’s your blind contour. Line confidence: {fmt(results.at(-1)?.score ?? 1)}/10
+							{#if warmup}
+								Round {round + 1}: {fmt(results.at(-1)?.score ?? 1)}/10. {isLast
+									? 'That’s the last one.'
+									: 'The next one comes by itself.'}
+							{:else}
+								Here’s your blind contour. Line confidence: {fmt(results.at(-1)?.score ?? 1)}/10
+							{/if}
 						</p>
 					{/if}
 				</div>
@@ -339,9 +423,9 @@
 		{#snippet dockTop()}
 			<Tile as="section" label="Target">
 				<div class="tile-head">
-					<h2>{drill.kind === 'reference' ? 'Picture' : 'Target'}</h2>
-					{#if drill.blind}<span class="badge">Looking exercise</span>{/if}
-					{#if drill.creative}<span class="badge">Creative exercise</span>{/if}
+					<h2>{cur.kind === 'reference' ? 'Picture' : 'Target'}</h2>
+					{#if cur.blind}<span class="badge">Looking exercise</span>{/if}
+					{#if cur.creative}<span class="badge">Creative exercise</span>{/if}
 				</div>
 				{#if loading || !target}
 					<div class="target skeleton" aria-busy="true">Getting the next one…</div>
@@ -364,7 +448,7 @@
 			<Tile as="section" label="How to">
 				<h2>How to</h2>
 				<ol class="howto">
-					{#each drill.howTo as step, i (i)}<li>{step}</li>{/each}
+					{#each cur.howTo as step, i (i)}<li>{step}</li>{/each}
 				</ol>
 				{#if results.length}
 					<p class="so-far" aria-label="Scores so far">
@@ -645,6 +729,17 @@
 	}
 	.bars li.best .bar {
 		background: var(--pp-accent);
+	}
+	.warm {
+		margin-bottom: 16px;
+	}
+	.warm .mid {
+		font-size: 26px;
+		line-height: 1.2;
+		letter-spacing: -0.01em;
+	}
+	.bars.weeks {
+		height: 120px;
 	}
 	.actions {
 		display: flex;

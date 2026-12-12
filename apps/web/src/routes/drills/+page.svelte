@@ -26,6 +26,10 @@
 			{total} short, scored exercises for the basics: lines, perspective, proportions, shapes and values.
 			Every round is a fresh target, so you never run out.
 		</p>
+		<p class="warm">
+			<a href="/warmup">Warm up →</a> A few minutes of lines, ellipses and angles, picked for you, before
+			you draw.
+		</p>
 		<nav class="jump" aria-label="Skills">
 			{#each groups as g (g.skill)}
 				<a href="#skill-{g.skill}">{g.name} <span>{g.drills.length}</span></a>
@@ -79,6 +83,10 @@
 		font-size: 17px;
 		line-height: 1.5;
 		margin: 8px 0 0;
+	}
+	.warm a {
+		font-weight: 700;
+		color: var(--pp-accent-ink);
 	}
 	.jump {
 		display: flex;
