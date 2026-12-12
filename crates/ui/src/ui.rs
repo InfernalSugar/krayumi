@@ -206,6 +206,8 @@ struct Open {
 #[derive(Debug, Clone, Default)]
 struct Editing {
     caret: usize,
+    /// Ctrl+A: the whole text picked (what's typed next replaces it)
+    all: bool,
 }
 
 /// The interface between passes.
@@ -250,6 +252,11 @@ pub struct Ui {
     open: Option<Open>,
     /// where overlays were in the last pass: the pointer is theirs there
     blocking: Vec<Rect>,
+    /// The menus and pop-ups of the last pass, with their depth (1: opened from the page or
+    /// a card; 2: from inside one of those): a widget under one, drawn at a lower depth,
+    /// doesn't take the pointer, though it's in the overlay too (a card's own controls under
+    /// the menu it opened).
+    tops: Vec<(Rect, u32)>,
     hover: Option<(Id, Instant)>,
     icons: HashMap<(String, u32), Option<[f32; 4]>>,
     /// pictures in the atlas by key: their pixels' hash, size and place
@@ -342,6 +349,7 @@ impl Ui {
             reduce_motion: false,
             open: None,
             blocking: Vec::new(),
+            tops: Vec::new(),
             hover: None,
             icons: HashMap::new(),
             pictures: HashMap::new(),
@@ -649,6 +657,9 @@ impl Ui {
             r,
             quads: Vec::new(),
             overlay: Vec::new(),
+            top: Vec::new(),
+            tops: Vec::new(),
+            depth: 0,
             blocking: Vec::new(),
             areas: vec![Area {
                 rect: Rect::new(0.0, 0.0, w, h),
@@ -665,11 +676,18 @@ impl Ui {
         f.focus_ring();
         let Frame {
             mut quads,
-            overlay,
+            mut overlay,
+            top,
+            tops,
             blocking,
             hovered_any,
             ..
         } = f;
+        // (menus and pop-ups over the rest of the overlay, the deeper last)
+        for layer in top {
+            overlay.extend(layer);
+        }
+        self.tops = tops;
         self.rects = std::mem::take(&mut self.rects_now);
         if self.a11y_wanted {
             crate::a11y::name_from_texts(&mut self.nodes_now, &self.texts_now);
@@ -766,6 +784,14 @@ pub struct Frame<'a> {
     r: &'a mut dyn Atlas,
     quads: Vec<Quad>,
     overlay: Vec<Quad>,
+    /// What menus and pop-ups drew, by depth (index 0: depth 1): drawn over the overlay, the
+    /// deeper over the shallower, so a menu opened from a card shows over the rest of that
+    /// card, whatever the card draws after it.
+    top: Vec<Vec<Quad>>,
+    /// The menus and pop-ups this pass, with their depth.
+    tops: Vec<(Rect, u32)>,
+    /// How deep in menus and pop-ups what's being drawn is (0: neither).
+    depth: u32,
     blocking: Vec<Rect>,
     areas: Vec<Area>,
     in_overlay: bool,
@@ -1093,7 +1119,37 @@ impl Frame<'_> {
 
     fn pointer_free(&self) -> bool {
         let p = self.ui.pointer;
-        self.in_overlay || !self.ui.blocking.iter().any(|b| b.contains(p.x, p.y))
+        (self.in_overlay || !self.ui.blocking.iter().any(|b| b.contains(p.x, p.y)))
+            && !self.under_top(p.x, p.y)
+    }
+
+    /// Whether (`x`, `y`) is under a menu or pop-up drawn over what's being drawn now (at the
+    /// last pass): a card's controls under the menu that card opened.
+    fn under_top(&self, x: f32, y: f32) -> bool {
+        self.ui
+            .tops
+            .iter()
+            .any(|(r, d)| *d > self.depth && r.contains(x, y))
+    }
+
+    /// Starts drawing a menu or pop-up: it goes over the rest of the overlay. Gives what
+    /// [`Frame::end_top`] wants.
+    fn begin_top(&mut self) -> usize {
+        self.depth += 1;
+        self.overlay.len()
+    }
+
+    /// Ends the menu or pop-up [`Frame::begin_top`] started (`rects`: where it shows).
+    fn end_top(&mut self, from: usize, rects: &[Rect]) {
+        let d = self.depth.max(1);
+        let from = from.min(self.overlay.len());
+        let drawn: Vec<Quad> = self.overlay.drain(from..).collect();
+        while self.top.len() < d as usize {
+            self.top.push(Vec::new());
+        }
+        self.top[d as usize - 1].extend(drawn);
+        self.tops.extend(rects.iter().map(|r| (*r, d)));
+        self.depth -= 1;
     }
 
     /// Hover, press, click and right-click on `rect` for the widget `id` (custom widgets).
@@ -1101,7 +1157,8 @@ impl Frame<'_> {
         self.ui.rects_now.insert(id, rect);
         // under a window or menu drawn over it: out of the keyboard's reach
         let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
-        let blocked = !self.in_overlay && self.ui.blocking.iter().any(|b| b.contains(cx, cy));
+        let blocked = (!self.in_overlay && self.ui.blocking.iter().any(|b| b.contains(cx, cy)))
+            || self.under_top(cx, cy);
         let mut node = Node::new(id, Role::Generic, rect);
         node.blocked = blocked;
         node.focusable = !blocked;
@@ -1771,6 +1828,7 @@ impl Frame<'_> {
             if self.ui.focus != Some(me) {
                 self.ui.editing.caret = value.len();
             }
+            self.ui.editing.all = false;
             self.ui.focus = Some(me);
             // (Tab from here goes on from this field)
             self.ui.kb = Some(me);
@@ -1785,7 +1843,28 @@ impl Frame<'_> {
         if focused {
             let keys = std::mem::take(&mut self.ui.keys);
             let mut caret = self.ui.editing.caret.min(value.len());
+            let mut all = self.ui.editing.all;
             for k in &keys {
+                // Ctrl+A picks the whole text; typing, BackSpace or Delete then replace it
+                if k.ctrl && !k.alt && k.name.eq_ignore_ascii_case("a") {
+                    all = !value.is_empty();
+                    caret = value.len();
+                    continue;
+                }
+                if all {
+                    let wipe = matches!(k.name.as_str(), "BackSpace" | "Delete");
+                    if wipe || (k.text.is_some() && !k.ctrl) {
+                        value.clear();
+                        caret = 0;
+                        res.changed = true;
+                        all = false;
+                        if wipe {
+                            continue;
+                        }
+                    } else if matches!(k.name.as_str(), "Left" | "Right" | "Home" | "End") {
+                        all = false;
+                    }
+                }
                 match k.name.as_str() {
                     "BackSpace" => {
                         if let Some((i, _)) = value[..caret].char_indices().next_back() {
@@ -1826,11 +1905,13 @@ impl Frame<'_> {
                 }
             }
             self.ui.editing.caret = caret;
+            self.ui.editing.all = all;
             // keys the field didn't use stay for others (Escape was handled before the pass)
             self.ui.keys = keys
                 .into_iter()
                 .filter(|k| {
                     k.text.is_none()
+                        && !(k.ctrl && k.name.eq_ignore_ascii_case("a"))
                         && !matches!(
                             k.name.as_str(),
                             "BackSpace" | "Delete" | "Left" | "Right" | "Home" | "End"
@@ -1864,6 +1945,19 @@ impl Frame<'_> {
         } else {
             self.quads.len()
         };
+        // (the whole text picked: shown so)
+        if focused && self.ui.editing.all && !value.is_empty() {
+            self.put(
+                Quad::rect(
+                    rect.x + pad - 2.0,
+                    ty,
+                    (laid.width + 4.0).min(rect.w - pad),
+                    laid.height.max(t.text),
+                    alpha(t.coral, 0.28),
+                )
+                .radius(3.0),
+            );
+        }
         self.put_text(&laid, rect.x + pad, ty);
         let sc = self.s();
         let clip = [
@@ -2322,6 +2416,8 @@ impl Frame<'_> {
         let t = self.ui.theme;
         let was = self.in_overlay;
         self.in_overlay = true;
+        let top_from = self.begin_top();
+        let mut top_rects = Vec::new();
         let pad = 6.0;
         // measure
         let laid: Vec<(Laid, Option<Laid>)> = m
@@ -2389,6 +2485,7 @@ impl Frame<'_> {
         let rect = Rect::new(x, y, w, h);
         self.ui.rects_now.insert(id(&format!("{name}/menu")), rect);
         self.blocking.push(rect);
+        top_rects.push(rect);
         self.put(
             Quad::rect(rect.x, rect.y + 8.0, w, h, alpha(t.ink, 0.18))
                 .radius(16.0)
@@ -2537,6 +2634,7 @@ impl Frame<'_> {
             let sr = Rect::new(sx, sy, sw, sh);
             self.ui.sub_shown = Some(sr);
             self.blocking.push(sr);
+            top_rects.push(sr);
             self.put(
                 Quad::rect(sr.x, sr.y + 8.0, sw, sh, alpha(t.ink, 0.18))
                     .radius(16.0)
@@ -2571,6 +2669,7 @@ impl Frame<'_> {
             }
         }
         self.set_value(&sub_key, sub_open);
+        self.end_top(top_from, &top_rects);
         self.in_overlay = was;
         if let Some(picked) = sub_chosen {
             self.set_value(&sub_key, -1.0);
@@ -2665,6 +2764,7 @@ impl Frame<'_> {
         let t = self.ui.theme;
         let was = self.in_overlay;
         self.in_overlay = true;
+        let top_from = self.begin_top();
         self.blocking.push(rect);
         self.put(
             Quad::rect(
@@ -2694,6 +2794,7 @@ impl Frame<'_> {
                 m.insert_str(0, "(padding) ");
             }
         }
+        self.end_top(top_from, &[rect]);
         self.in_overlay = was;
     }
 
@@ -2732,6 +2833,7 @@ impl Frame<'_> {
         let was = self.in_overlay;
         self.in_overlay = true;
         let rect = Rect::new(anchor.x, anchor.bottom() + 8.0, w, h);
+        let top_from = self.begin_top();
         self.blocking.push(rect);
         self.put(
             Quad::rect(rect.x + 2.0, rect.y + 8.0, w, h, alpha(t.ink, 0.14))
@@ -2743,6 +2845,7 @@ impl Frame<'_> {
         let (from, blocks_from) = (self.overlay.len(), self.blocking.len());
         self.within(inner, Dir::Column, t.gap * 1.5, build);
         self.check_spill(name, rect, from, blocks_from);
+        self.end_top(top_from, &[rect]);
         self.in_overlay = was;
     }
 

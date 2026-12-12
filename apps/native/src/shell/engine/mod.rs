@@ -1318,8 +1318,10 @@ impl Engine {
     /// Whether a press on the canvas at this document point goes to the engine with the
     /// current tool (the Hand, and Review, move the view instead).
     pub fn takes_canvas_input(s: &State) -> bool {
-        // (not while a note's place is being picked: that click is the note's)
-        s.workspace != crate::state::Workspace::Review
+        // (not while a note's place is being picked: that click is the note's; nor under
+        // the start page, whose clicks once painted a dot on the drawing hidden below)
+        !s.home.shown
+            && s.workspace != crate::state::Workspace::Review
             && s.tool != Tool::Hand
             && !s.panel.commenting
     }

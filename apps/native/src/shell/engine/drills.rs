@@ -664,9 +664,6 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
             }
             setup_round(e, s);
         }
-        STOP => {
-            s.drills.session = None;
-        }
         WARM => warm_up(s),
         WARM_WEAK => s.settings.warmup_weak = !s.settings.warmup_weak,
         n if n.starts_with(WARM_LENGTH) => {
@@ -695,7 +692,9 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
             s.drills.session = None;
             s.actions.push(Action::File(super::files::SAVE_AS.into()));
         }
-        DISCARD => {
+        // (stopped part way: as thrown away, never left in its own project with the drill's
+        // guide layer and no card to carry on with)
+        STOP | DISCARD => {
             // thrown away: nothing of it is saved or recovered
             s.drills.session = None;
             s.project.unsaved = false;

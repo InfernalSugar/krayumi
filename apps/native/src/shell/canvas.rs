@@ -767,7 +767,21 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     // the corner chip
     let cl = f.lay_out(&corner(s), &Style::body(13.0, label()).weight(600), None);
     let (cw, ch) = (cl.width + 28.0, cl.height + 16.0);
-    let cx = ui.right() - 16.0 - cw;
+    let mut cx = ui.right() - 16.0 - cw;
+    // (a floating card over its place: it goes left of the card, where there's room)
+    let cy = ui.y + 14.0;
+    for _ in 0..4 {
+        let Some(c) = s.panel.cards_shown.iter().find(|c| {
+            c.x < cx + cw + 8.0 && c.right() + 8.0 > cx && c.y < cy + ch && c.bottom() > cy
+        }) else {
+            break;
+        };
+        let left = c.x - 8.0 - cw;
+        if left < ui.x + ui.w / 2.0 {
+            break;
+        }
+        cx = left;
+    }
     f.put(Quad::rect(cx, ui.y + 14.0, cw, ch, paper()).radius(ch / 2.0));
     f.put_text(&cl, cx + 14.0, ui.y + 22.0);
     // review: the Comment button (as a review tool's: on, a click on the drawing leaves

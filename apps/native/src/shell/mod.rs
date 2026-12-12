@@ -3355,8 +3355,9 @@ fn run_window_once(
                         s.canvas_ui.iter().any(|r| r.contains(x as f32, y as f32))
                     };
                     // a press here moves the view (the Hand, Space held, the middle button, Review)
-                    let view_here = |x: f64, y: f64, ui: &Ui| {
-                        !ui.overlay_open()
+                    let view_here = |x: f64, y: f64, s: &State, ui: &Ui| {
+                        !s.home.shown
+                            && !ui.overlay_open()
                             && !ui.over_overlay(x as f32, y as f32)
                             && cr.contains(x as f32, y as f32)
                     };
@@ -3458,7 +3459,7 @@ fn run_window_once(
                                 // Ctrl+Alt+drag: the brush's size, watching its outline
                                 drag = Drag::Size(x as f32, y as f32, s.brush_scale);
                             } else if pressed
-                                && view_here(x, y, &ui)
+                                && view_here(x, y, &s, &ui)
                                 && !on_canvas_ui(&s, x, y)
                                 && (middle || moves_view(&s, space))
                             {
@@ -3533,7 +3534,7 @@ fn run_window_once(
                             // over the drawing the wheel moves the view, or zooms (Settings;
                             // Ctrl zooms either way: a touchpad's pinch too); the interface's
                             // scroll areas take it everywhere else
-                            if view_here(x, y, &ui) && !on_canvas_ui(&s, x, y) {
+                            if view_here(x, y, &s, &ui) && !on_canvas_ui(&s, x, y) {
                                 let set = &s.settings;
                                 if set.wheel == crate::settings::Wheel::Zoom || ctrl {
                                     let steps = if wheel { dy / 10.0 } else { dy / 40.0 };
@@ -3699,7 +3700,7 @@ fn run_window_once(
                             {
                                 drag = Drag::Size(x as f32, y as f32, s.brush_scale);
                             } else if down
-                                && view_here(x, y, &ui)
+                                && view_here(x, y, &s, &ui)
                                 && moves_view(&s, space)
                                 && !on_canvas_ui(&s, x, y)
                             {
@@ -4280,6 +4281,11 @@ fn run_window_once(
                 if let Some(k) = comp_cell.borrow_mut().as_mut() {
                     k.forget_all();
                 }
+                s.tabs.kept_copies = others
+                    .iter()
+                    .flatten()
+                    .filter_map(|(o, _)| o.project.recovery.clone())
+                    .collect();
                 let mut e = made;
                 engine::frames::shown_again(&mut e);
                 e.tick(&mut s, std::time::Instant::now());

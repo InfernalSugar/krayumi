@@ -181,7 +181,8 @@ fn along(f: &mut Frame, canvas: Rect, s: &mut State, r: &crate::shell::engine::r
         f.put(Quad::rect(x - 7.0, y - 7.0, 14.0, 14.0, alpha(GHOST, 0.8)).radius(7.0));
     }
     let w = 320.0;
-    let rect = Rect::new(canvas.right() - w - 16.0, canvas.bottom() - 190.0, w, 174.0);
+    let ui = crate::shell::corners::clear_of(canvas);
+    let rect = Rect::new(ui.right() - w - 16.0, ui.bottom() - 190.0, w, 174.0);
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);

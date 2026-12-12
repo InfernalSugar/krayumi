@@ -303,8 +303,30 @@ fn toggle_card(s: &mut State, tab: &str, x: f32, y: f32) {
     if panel::floated(s).iter().any(|t| t == tab) {
         panel::dock_tab(s, tab);
     } else {
+        let (x, y) = free_spot(s, x, y);
         panel::float_tab(s, tab, x, y);
     }
+}
+
+/// Where a card opened at (`x`, `y`) goes: there, or left of the cards already open there
+/// (never one on top of another), or there after all where no room is left.
+fn free_spot(s: &State, x: f32, y: f32) -> (f32, f32) {
+    let mut at = x;
+    for _ in 0..8 {
+        let Some(c) = s
+            .panel
+            .cards_shown
+            .iter()
+            .find(|c| c.x < at + panel::CARD_W && c.right() > at && c.y < y + 120.0 && c.bottom() > y)
+        else {
+            return (at, y);
+        };
+        at = c.x - 12.0 - panel::CARD_W;
+        if at < M {
+            break;
+        }
+    }
+    (x, y)
 }
 
 /// A card of the side panel's shown, floating under the top right corner (Help's Show me).
