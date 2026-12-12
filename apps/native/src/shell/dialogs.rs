@@ -124,6 +124,8 @@ pub struct About {
     was: bool,
     /// the licences showing (rather than the credits)
     pub licences: bool,
+    /// the privacy policy showing
+    pub privacy: bool,
 }
 
 /// The Canvas size window: the sides as typed (in `unit`), the side locked to the other,
@@ -2002,6 +2004,10 @@ fn together(f: &mut Frame, st: &mut Settings) {
 /// The licences of everything built into the app (generated: `tools/licences/notices.sh`).
 pub const NOTICES: &str = include_str!("../../licences/third-party.txt");
 
+/// The app's privacy policy (docs/app/PRIVACY.md): every time it goes online, and what it
+/// sends.
+pub const PRIVACY: &str = include_str!("../../../../docs/app/PRIVACY.md");
+
 const ABOUT_SIZE: (f32, f32) = (680.0, 700.0);
 
 /// The credits, a paragraph each: (heading, text).
@@ -2039,22 +2045,29 @@ fn about(f: &mut Frame, win: Rect, s: &mut State) {
         &mut was,
         win,
         ABOUT_SIZE,
-        if a.licences {
+        if a.privacy {
+            "Privacy"
+        } else if a.licences {
             "Licences"
         } else {
             "About Krayumi"
         },
         |f| {
             let t = f.theme();
-            if a.licences {
+            if a.licences || a.privacy {
                 let area = f.remaining();
                 let back = Rect::new(area.x, area.y, kit::pill_width(f, "Back"), 44.0);
                 if kit::pill(f, "dialog/about/back", back, "Back", Kind::Secondary, true) {
                     a.licences = false;
+                    a.privacy = false;
                 }
                 f.alloc(0.0, 44.0);
                 let view = f.remaining();
-                notices_view(f, view);
+                if a.privacy {
+                    text_view(f, view, PRIVACY, "dialog/about/privacy-text");
+                } else {
+                    text_view(f, view, NOTICES, "dialog/about/notices");
+                }
                 return;
             }
             let row = f.alloc(0.0, 56.0);
@@ -2143,6 +2156,18 @@ fn about(f: &mut Frame, win: Rect, s: &mut State) {
             ) {
                 a.licences = true;
             }
+            let w3 = kit::pill_width(f, "Privacy");
+            let b3 = Rect::new(b2.right() + 10.0, row.y, w3, 44.0);
+            if kit::pill(
+                f,
+                "dialog/about/privacy",
+                b3,
+                "Privacy",
+                Kind::Secondary,
+                true,
+            ) {
+                a.privacy = true;
+            }
             if let Some(line) = &update.checked {
                 kit::text(f, line, 13.0, subtle(), 500);
             }
@@ -2164,12 +2189,11 @@ pub fn notice_count() -> usize {
 }
 
 /// The notices, scrolled; only the lines in view are laid out.
-fn notices_view(f: &mut Frame, view: Rect) {
+fn text_view(f: &mut Frame, view: Rect, text: &str, key: &str) {
     let t = f.theme();
     const LINE: f32 = 17.0;
-    let lines: Vec<&str> = NOTICES.lines().collect();
+    let lines: Vec<&str> = text.lines().collect();
     let content = lines.len() as f32 * LINE;
-    let key = "dialog/about/notices";
     let max = (content - view.h).max(0.0);
     let free = true;
     let off = f.glide_scroll(key, view, max, free);
@@ -3528,6 +3552,27 @@ mod tests {
                 })
                 .collect(),
         )
+    }
+
+    #[test]
+    fn the_privacy_policy_shows_whole_and_names_every_way_online() {
+        // (the About window shows it a line at a time: no line too long to read)
+        for l in PRIVACY.lines() {
+            assert!(
+                l.chars().count() <= 96,
+                "too long for the About window: {l}"
+            );
+        }
+        for what in [
+            "Checking for updates",
+            "Reporting a bug",
+            "Check my drawing with AI",
+            "Drawing together",
+            "Community brushes",
+            "Find references",
+        ] {
+            assert!(PRIVACY.contains(what), "the privacy policy covers {what}");
+        }
     }
 
     #[test]

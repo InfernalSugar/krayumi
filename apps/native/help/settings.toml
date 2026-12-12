@@ -121,6 +121,7 @@ about = [
   "Krayumi looks for a new version as it starts (while its start-up screen shows) and every six hours (Help › About Krayumi can turn that off, or look now with Check now). New versions come from Krayumi's releases on GitHub, and each is signed: the app checks the signature before installing anything, and never installs without asking.",
   "When one is out, a pop-up in the middle of the window says which, with What's new. Update downloads it (the progress shows in the corner), then Restart now saves your work and starts the new version. On Linux the AppImage replaces itself; on Windows the installer runs quietly once Krayumi has closed, then Krayumi starts again. Later puts it away until the next look; Skip this version stops offering that one.",
   "A copy that can't replace itself (the .deb on Linux, the portable .zip on Windows) offers Download instead, which opens the releases page.",
+  "Help › About Krayumi › Privacy shows the app's privacy policy: every time the app goes online (update checks, bug reports, the optional AI critique, drawing together, your account, Find references) and exactly what it sends. Your drawings never leave your computer unless you send them. Licences lists everything the app is built from.",
 ]
 how = [
   "When the pop-up shows, press Update (or Later).",
