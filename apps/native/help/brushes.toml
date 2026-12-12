@@ -364,9 +364,9 @@ keywords = [
 
 [[feature]]
 id = "brush.engines"
-title = "Brush engines: sketch, hatching, deform"
+title = "Brush engines: sketch, hatching, deform, bristle, particle"
 area = "brushes"
-summary = "Other ways for a brush to paint a stroke: Sketch adds construction lines, Hatching lays parallel lines, Deform pushes the paint that's there."
+summary = "Other ways for a brush to paint a stroke: Sketch adds construction lines, Hatching lays parallel lines, Deform pushes the paint that's there, Bristle paints separate hairs, Particle throws flying dots."
 where = [
   "window:Brush creator",
   "panel:Brushes",
@@ -376,20 +376,24 @@ about = [
   "Sketch draws the stroke plus fine lines joining it to recent nearby points of the same stroke, fewer the further apart, so going back and forth over a shape builds up a web of construction lines. Reach says how far apart points may be joined, Lines how many joins are drawn, and Line weight how thick and dark they are.",
   "Hatching fills the band your stroke sweeps with parallel lines at a set Angle and Spacing, fixed to the canvas, so strokes side by side line up. Pressing harder widens the band. Going over an area again never draws a line twice.",
   "Deform paints nothing. It pushes the paint under the brush along the stroke, grows it, shrinks it or swirls it, more in the middle than at the edge.",
+  "Bristle paints with separate hairs, like a real brush: each hair is a line of its own, and each carries its own paint, so with a low Paint load they run dry one by one and the stroke breaks into dry-brush streaks. Spread says how wide the hairs splay (wider when you press harder), and Smear lets the hairs drag the colours they pass through.",
+  "Particle throws dots off the stroke as you draw: they fly apart (Scatter), fall or rise (Gravity) and leave a trail of dots for as long as they live (Trail). Use it for sparks, rain, snow, dust, smoke and spray.",
   "Every engine paints with the brush itself: its tip, colour, grain and dynamics. Sketch and hatching strokes are worked out from your stroke alone, so they stay editable line strokes and look exactly the same for everyone drawing together.",
 ]
 how = [
   "Open the brush creator and go to Engine.",
-  "Pick Sketch, Hatching or Deform.",
+  "Pick Sketch, Hatch, Deform, Bristle or Particle.",
   "Set its sliders while watching the try-out stroke, then draw.",
 ]
 uses = [
   "Loose construction drawing and gesture sketches (Sketch).",
   "Shading by hatching with even lines, at any angle (Hatching).",
   "Nudging a shape, a bulge or a swirl into paint that's already there (Deform).",
+  "Dry-brush texture, hair and grass that thin out at the end (Bristle).",
+  "Sparks, falling rain or snow, and rising embers (Particle).",
 ]
 notes = [
-  "Deform works on the paint as it is, so its strokes are kept as pixels rather than editable line strokes.",
+  "Deform, and Bristle with Smear, work on the paint as it is, so their strokes are kept as pixels rather than editable line strokes.",
   "An engine takes the place of Strands while it's on.",
 ]
 tips = [
@@ -410,6 +414,11 @@ keywords = [
   "hatch",
   "deform",
   "swirl",
+  "bristle",
+  "dry brush",
+  "particle",
+  "spray",
+  "sparks",
   "krita",
 ]
 

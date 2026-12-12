@@ -984,7 +984,7 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                     f,
                     &mut y,
                     area,
-                    "Another way of painting the stroke. Sketch adds fine construction lines between nearby points of the stroke. Hatching fills the stroke's path with parallel lines. Deform paints nothing: it pushes, grows, shrinks or swirls the paint under it.",
+                    "Another way of painting the stroke. Sketch adds fine construction lines between nearby points of the stroke. Hatching fills the stroke's path with parallel lines. Deform paints nothing: it pushes, grows, shrinks or swirls the paint under it. Bristle paints separate hairs that run dry. Particle throws dots that fly and fall.",
                 );
                 let now = c.tex.engine();
                 let mut at = match now {
@@ -992,12 +992,14 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                     Some(Engine::Sketch { .. }) => 1,
                     Some(Engine::Hatch { .. }) => 2,
                     Some(Engine::Deform { .. }) => 3,
+                    Some(Engine::Bristle { .. }) => 4,
+                    Some(Engine::Particle { .. }) => 5,
                 };
                 if crate::shell::kit::choices(
                     f,
                     "creator/engine",
                     Rect::new(area.x, y, area.w, 28.0),
-                    &["Own dabs", "Sketch", "Hatching", "Deform"],
+                    &["Dabs", "Sketch", "Hatch", "Deform", "Bristle", "Particle"],
                     &mut at,
                 ) {
                     c.tex.engine = (at > 0)
@@ -1123,6 +1125,124 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                             strength,
                         )]
                     }
+                    Engine::Bristle {
+                        hairs,
+                        spread,
+                        load,
+                        smear,
+                    } => vec![
+                        (
+                            sl(
+                                "engine-hairs",
+                                "Hairs",
+                                "Few",
+                                "Many",
+                                3.0,
+                                48.0,
+                                |v| format!("{}", v.round()),
+                                "Each hair paints a line of its own.",
+                            ),
+                            hairs,
+                        ),
+                        (
+                            sl(
+                                "engine-spread",
+                                "Spread",
+                                "Narrow",
+                                "Wide",
+                                0.5,
+                                6.0,
+                                times,
+                                "How wide the hairs splay. Pressing harder splays them more.",
+                            ),
+                            spread,
+                        ),
+                        (
+                            sl(
+                                "engine-load",
+                                "Paint load",
+                                "Dry",
+                                "Loaded",
+                                0.0,
+                                1.0,
+                                pct,
+                                "Little paint: the hairs run dry and break into streaks. Full: they never do.",
+                            ),
+                            load,
+                        ),
+                        (
+                            sl(
+                                "engine-smear",
+                                "Smear",
+                                "None",
+                                "Lots",
+                                0.0,
+                                1.0,
+                                pct,
+                                "The hairs drag the colours they pass through. Smearing strokes stay pixels.",
+                            ),
+                            smear,
+                        ),
+                    ],
+                    Engine::Particle {
+                        count,
+                        gravity,
+                        scatter,
+                        life,
+                    } => vec![
+                        (
+                            sl(
+                                "engine-count",
+                                "Particles",
+                                "Few",
+                                "Many",
+                                1.0,
+                                40.0,
+                                |v| format!("{}", v.round()),
+                                "How many fly off every step of the stroke.",
+                            ),
+                            count,
+                        ),
+                        (
+                            sl(
+                                "engine-gravity",
+                                "Gravity",
+                                "Rise",
+                                "Fall",
+                                -1.0,
+                                1.0,
+                                |v| format!("{v:.1}"),
+                                "Fall for rain and drips, rise for smoke and embers.",
+                            ),
+                            gravity,
+                        ),
+                        (
+                            sl(
+                                "engine-scatter",
+                                "Scatter",
+                                "Tight",
+                                "Wide",
+                                0.0,
+                                1.0,
+                                pct,
+                                "How hard they're flung apart.",
+                            ),
+                            scatter,
+                        ),
+                        (
+                            sl(
+                                "engine-life",
+                                "Trail",
+                                "Short",
+                                "Long",
+                                5.0,
+                                200.0,
+                                |v| format!("{} steps", v.round()),
+                                "How long each one flies, leaving dots.",
+                            ),
+                            life,
+                        ),
+                    ],
                 };
                 for (i, (sd, v)) in list.iter().enumerate() {
                     if let Some(v) = slider(f, &mut y, area, sd, *v, true) {
@@ -1142,6 +1262,28 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                                 _ => *width = v.round().max(1.0),
                             },
                             Engine::Deform { strength, .. } => *strength = v,
+                            Engine::Bristle {
+                                hairs,
+                                spread,
+                                load,
+                                smear,
+                            } => match i {
+                                0 => *hairs = v.round(),
+                                1 => *spread = (v * 10.0).round() / 10.0,
+                                2 => *load = v,
+                                _ => *smear = v,
+                            },
+                            Engine::Particle {
+                                count,
+                                gravity,
+                                scatter,
+                                life,
+                            } => match i {
+                                0 => *count = v.round(),
+                                1 => *gravity = (v * 10.0).round() / 10.0,
+                                2 => *scatter = v,
+                                _ => *life = v.round(),
+                            },
                         }
                         c.tex.engine = Some(e.spec());
                     }
