@@ -105,8 +105,8 @@ pub struct Sprite {
     /// clicks on a tilemap layer place the tile (else the pencil edits tiles)
     pub placing: bool,
     /// the tilemaps after each step (`history_done` then), so undo and redo bring them back
-    history: Vec<(u64, Vec<TileMap>)>,
-    seen: u64,
+    history: Vec<(usize, Vec<TileMap>)>,
+    seen: usize,
     /// a drag placing tiles: the layer's pixels before it
     pub(crate) drag: Option<(u32, Vec<u8>)>,
 }
