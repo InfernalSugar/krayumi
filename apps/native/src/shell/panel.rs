@@ -3477,6 +3477,12 @@ pub(crate) fn pick_layer_item(f: &mut Frame, s: &mut State, item: &str) {
 }
 
 fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, String)>)> {
+    // (an optional extra that's off: its items don't show)
+    menu_items_all(s, name, i)
+        .map(|(t, items)| (t, crate::shell::features::filter_items(&s.settings, items)))
+}
+
+fn menu_items_all(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, String)>)> {
     let it = |list: &[(&str, &str)]| -> Vec<(String, String)> {
         list.iter()
             .map(|(t, h)| (t.to_string(), h.to_string()))

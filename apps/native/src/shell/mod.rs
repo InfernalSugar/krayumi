@@ -41,6 +41,7 @@ pub mod dialogs;
 pub mod drills_ui;
 pub mod engine;
 pub mod export_ui;
+pub mod features;
 pub mod fill_check_ui;
 pub mod fill_ui;
 pub mod film_ui;

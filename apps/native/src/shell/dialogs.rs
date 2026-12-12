@@ -225,7 +225,7 @@ pub struct ProjectSettings {
     pub grey_map: usize,
 }
 
-pub const SECTIONS: [&str; 9] = [
+pub const SECTIONS: [&str; 10] = [
     "General",
     "Pen and canvas",
     "Brushes",
@@ -235,7 +235,13 @@ pub const SECTIONS: [&str; 9] = [
     crate::shell::devices_ui::SECTION,
     crate::shell::check_ui::SECTION,
     crate::shell::account_ui::SECTION,
+    FEATURES_SECTION,
 ];
+
+/// Settings › Features (the optional extras: `shell::features`), the last section.
+pub const FEATURES_SECTION: &str = "Features";
+/// Settings › Drawing together, hidden while that extra is off.
+const TOGETHER_SECTION: usize = 5;
 
 /// The windows that are up (drawn last, over everything), filling `win`.
 pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
@@ -482,8 +488,18 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
             let area = f.remaining();
             // the sections, down the left
             let nav = Rect::new(area.x, area.y, 196.0, area.h);
+            let together_on = crate::shell::features::on(st, crate::shell::features::TOGETHER);
+            if !together_on && sw.section == TOGETHER_SECTION {
+                sw.section = 0;
+            }
+            let mut row = 0usize;
             for (i, name) in SECTIONS.iter().enumerate() {
-                let r = Rect::new(nav.x, nav.y + i as f32 * 48.0, nav.w, 44.0);
+                // (an extra that's off: its section doesn't show)
+                if i == TOGETHER_SECTION && !together_on {
+                    continue;
+                }
+                let r = Rect::new(nav.x, nav.y + row as f32 * 48.0, nav.w, 44.0);
+                row += 1;
                 let res = f.interact(id(&format!("dialog/settings/section/{i}")), r);
                 let on = sw.section == i;
                 let (bg, fg) = if on {
@@ -539,6 +555,7 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                             6 => crate::shell::devices_ui::section(f, st, devs),
                             7 => crate::shell::check_ui::section(f, st, chk, &mut chk_acts),
                             8 => crate::shell::account_ui::section(f, acct),
+                            9 => crate::shell::features::section(f, st),
                             _ => together(f, st),
                         }
                         measured = f.alloc(0.0, 0.0).y - top + 12.0;
@@ -2359,6 +2376,7 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
     let deep = s.project.deep;
     let mut depth_to = None;
     let mut pixel = s.pixel;
+    let pixel_feature = crate::shell::features::on(&s.settings, crate::shell::features::PIXEL);
     let palette_n = s.palette.len().max(1) as i32;
     let mut grey = s.grey;
     let mut grey_do: Option<String> = None;
@@ -2406,15 +2424,18 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
                     }
                 },
             );
-            kit::setting(
-                f,
-                "Pixel art",
-                "Whole pixels: no smoothing, a pixel grid, crisp scaling",
-                ROW,
-                |f, r| {
-                    kit::switch(f, "project/pixel-art", r, &mut pixel.on);
-                },
-            );
+            // (the extra off: the switch shows only to turn a project's pixel art off)
+            if pixel_feature || pixel.on {
+                kit::setting(
+                    f,
+                    "Pixel art",
+                    "Whole pixels: no smoothing, a pixel grid, crisp scaling",
+                    ROW,
+                    |f, r| {
+                        kit::switch(f, "project/pixel-art", r, &mut pixel.on);
+                    },
+                );
+            }
             if pixel.on {
                 kit::setting(
                     f,

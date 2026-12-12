@@ -161,6 +161,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     );
     let inner = kit::modal_content(win, size);
     let keys = s.settings.keys.clone();
+    let hidden = crate::shell::features::hidden_help(&s.settings);
     let mut pick: Option<String> = None;
     // the card's Show me (where the feature is, lit up)
     let show = s
@@ -252,9 +253,10 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 }
                 let list_h = inner.h - 52.0;
                 if h.search.trim().is_empty() {
-                    area_list(f, h, list_h, &mut pick);
+                    area_list(f, h, list_h, &mut pick, &hidden);
                 } else {
-                    let found = search(&h.search);
+                    let mut found = search(&h.search);
+                    found.retain(|x| !hidden.contains(&x.id.as_str()));
                     if found.is_empty() {
                         let l = f.lay_out(
                             "Nothing found. Try another word.",
@@ -366,15 +368,22 @@ const FOLD_SECS: f32 = 0.22;
 
 /// The areas, each a heading that folds and unfolds (smoothly) the features in it: a
 /// feature added later shows under its area's heading. Sets `pick` to a feature clicked.
-fn area_list(f: &mut Frame, h: &mut HelpUi, list_h: f32, pick: &mut Option<String>) {
+fn area_list(
+    f: &mut Frame,
+    h: &mut HelpUi,
+    list_h: f32,
+    pick: &mut Option<String>,
+    hidden: &[&str],
+) {
     let t = f.theme();
     let areas: Vec<(&str, &str, Vec<&Feature>)> = AREAS
         .iter()
         .map(|(id, name)| {
+            // (an optional extra that's off: its entries aren't listed)
             let list: Vec<&Feature> = catalogue()
                 .features
                 .iter()
-                .filter(|x| x.area == *id)
+                .filter(|x| x.area == *id && !hidden.contains(&x.id.as_str()))
                 .collect();
             (*id, *name, list)
         })

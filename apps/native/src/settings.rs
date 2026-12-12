@@ -252,6 +252,11 @@ pub struct Settings {
     /// the tours done (their ids), and whether the first one's been offered
     pub tours_done: Vec<String>,
     pub tour_offered: bool,
+    /// the optional extras turned off (`shell::features::FEATURES` ids; none: all on, as
+    /// every install before the first-run setup had them), and whether the first-run setup
+    /// is still to show (a fresh install, or Settings › Features › Run setup again)
+    pub features_off: Vec<String>,
+    pub setup_pending: bool,
     /// the practice tasks done (`set/task`)
     pub practice_done: Vec<String>,
     /// the warm-up (Help › Drills and lessons…): offered when the app opens (off unless
@@ -524,6 +529,8 @@ impl Default for Settings {
             check_off: Vec::new(),
             tours_done: Vec::new(),
             tour_offered: false,
+            features_off: Vec::new(),
+            setup_pending: false,
             practice_done: Vec::new(),
             warmup_offer: false,
             drawing_time: true,
@@ -879,6 +886,19 @@ pub fn parse_hex(v: &str) -> Option<[f32; 3]> {
 }
 
 impl Settings {
+    /// A fresh install's settings: the defaults, the extras that start off turned off, and
+    /// the first-run setup to show.
+    pub fn fresh_install() -> Settings {
+        Settings {
+            features_off: crate::shell::features::OFF_ON_A_FRESH_INSTALL
+                .iter()
+                .map(|x| x.to_string())
+                .collect(),
+            setup_pending: true,
+            ..Settings::default()
+        }
+    }
+
     /// Every value within what the app takes (a hand-edited or older file).
     pub fn clean(mut self) -> Settings {
         let d = Settings::default();
@@ -1097,8 +1117,13 @@ pub fn file() -> std::path::PathBuf {
 /// the next change written over it loses nothing.
 pub fn load() -> Settings {
     let f = file();
-    let Ok(bytes) = std::fs::read(&f) else {
-        return Settings::default();
+    let bytes = match std::fs::read(&f) {
+        Ok(b) => b,
+        // a fresh install: the specialist extras off until asked for, and the first-run
+        // setup to choose them (an update has a settings file: everything stays as it was)
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Settings::fresh_install(),
+        // (there but unreadable: the defaults, as ever)
+        Err(_) => return Settings::default(),
     };
     let readable = std::str::from_utf8(&bytes)
         .ok()

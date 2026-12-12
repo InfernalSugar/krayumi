@@ -213,7 +213,11 @@ fn context(e: &Engine) -> String {
 /// The Check actions (`Check: …`). Whether `name` was one.
 pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
     match name {
-        "Check: run" => run(e, s, s.settings.check_maths, s.settings.check_ai),
+        "Check: run" => {
+            let ai = s.settings.check_ai
+                && crate::shell::features::on(&s.settings, crate::shell::features::AI);
+            run(e, s, s.settings.check_maths, ai)
+        }
         // (Help's preview: the maths checks whatever Settings say)
         "Check: run maths" => run(e, s, true, false),
         "Check: close" => {

@@ -313,6 +313,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         .unwrap_or_else(|| rail_tools(s.workspace).to_vec())
         .into_iter()
         .filter(|t| !s.tools.hidden.contains(t))
+        .filter(|t| crate::shell::features::tool_on(&s.settings, *t))
         .collect();
     // the tools' keys (not while a text field has the keyboard, nor while text is typed on
     // the canvas: typing never switches tools)
@@ -320,14 +321,20 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     // (every tool's key works, on the rail or not, as the current app's)
     // (U is the Shape tool's own: again, it changes the kind)
     // (Shift+ keys first: a plain key's check doesn't tell Shift, so G would take Shift+G)
-    for &tool in ALL_TOOLS.iter().filter(|t| !typing && **t != Tool::Shape) {
+    let feats = |t: &Tool| crate::shell::features::tool_on(&s.settings, *t);
+    let keyed: Vec<Tool> = ALL_TOOLS
+        .iter()
+        .copied()
+        .filter(|t| !typing && *t != Tool::Shape && feats(t))
+        .collect();
+    for &tool in &keyed {
         if let Some(k) = tool_info(tool).1.strip_prefix("Shift+")
             && f.take_shift_key(k)
         {
             key_tool(s, tool);
         }
     }
-    for &tool in ALL_TOOLS.iter().filter(|t| !typing && **t != Tool::Shape) {
+    for &tool in &keyed {
         let key = tool_info(tool).1;
         if key.len() == 1 && f.take_plain_key(key) {
             key_tool(s, tool);
