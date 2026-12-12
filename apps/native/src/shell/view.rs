@@ -16,9 +16,9 @@ pub const ZOOM_MAX: f32 = 64.0;
 /// Room left around the document when it's fitted to the card.
 const FIT_MARGIN: f32 = 24.0;
 
-/// More room round a fitted document (logical px): the canvas-first interface's corners
-/// stand over the canvas card's edges, so a fitted page clears them (0 otherwise). Per
-/// thread: the shell's, set each pass.
+// More room round a fitted document (logical px): the canvas-first interface's corners
+// stand over the canvas card's edges, so a fitted page clears them (0 otherwise). Per
+// thread: the shell's, set each pass.
 thread_local! {
     static FIT_EXTRA: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
 }
