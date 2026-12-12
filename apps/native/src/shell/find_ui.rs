@@ -24,7 +24,7 @@ pub const GESTURE_COUNT: usize = 5;
 
 enum Msg {
     Found(Vec<Found>, bool, Option<String>),
-    Picture(Found, Result<Vec<u8>, String>),
+    Picture(Box<Found>, Result<Vec<u8>, String>),
     Done,
 }
 
@@ -75,7 +75,7 @@ fn fetch(s: &mut State, picks: Vec<Found>) {
     start(move |tx| {
         for f in picks {
             let r = ref_find::fetch(&f);
-            let _ = tx.send(Msg::Picture(f, r));
+            let _ = tx.send(Msg::Picture(Box::new(f), r));
         }
     });
 }
@@ -91,7 +91,7 @@ fn gesture(s: &mut State) {
     start(move |tx| {
         for f in ref_find::random(cat, GESTURE_COUNT, seed) {
             let r = ref_find::fetch(&f);
-            let _ = tx.send(Msg::Picture(f, r));
+            let _ = tx.send(Msg::Picture(Box::new(f), r));
         }
     });
 }
@@ -123,7 +123,7 @@ fn poll(f: &mut Frame, s: &mut State) {
                 s.ref_find.results = found;
             }
             Msg::Picture(found, Ok(bytes)) => {
-                s.ref_find.ready.push((found, bytes));
+                s.ref_find.ready.push((*found, bytes));
                 added = true;
             }
             Msg::Picture(_, Err(why)) => {
