@@ -16,6 +16,22 @@ pub const ZOOM_MAX: f32 = 64.0;
 /// Room left around the document when it's fitted to the card.
 const FIT_MARGIN: f32 = 24.0;
 
+/// More room round a fitted document (logical px): the canvas-first interface's corners
+/// stand over the canvas card's edges, so a fitted page clears them (0 otherwise). Per
+/// thread: the shell's, set each pass.
+thread_local! {
+    static FIT_EXTRA: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+}
+
+/// Sets the room the corners take round a fitted page (each pass, from the shell).
+pub fn set_fit_extra(px: f32) {
+    FIT_EXTRA.with(|c| c.set(px.max(0.0)));
+}
+
+fn fit_margin() -> f32 {
+    FIT_MARGIN + FIT_EXTRA.with(|c| c.get())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct View {
     pub doc_w: u32,
@@ -58,8 +74,8 @@ fn centre(r: Rect) -> (f32, f32) {
 impl View {
     /// The zoom that shows the whole document in `card`.
     pub fn fit_zoom(&self, card: Rect) -> f32 {
-        let w = (card.w - 2.0 * FIT_MARGIN).max(1.0);
-        let h = (card.h - 2.0 * FIT_MARGIN).max(1.0);
+        let w = (card.w - 2.0 * fit_margin()).max(1.0);
+        let h = (card.h - 2.0 * fit_margin()).max(1.0);
         (w / self.doc_w as f32).min(h / self.doc_h as f32)
     }
 
@@ -76,8 +92,8 @@ impl View {
     /// The part (`x`, `y`, `w`, `h`, document px) fitted to `card`, upright and unflipped.
     pub fn show_part(&mut self, card: Rect, x: f32, y: f32, w: f32, h: f32) {
         self.glide = None;
-        let fw = (card.w - 2.0 * FIT_MARGIN).max(1.0);
-        let fh = (card.h - 2.0 * FIT_MARGIN).max(1.0);
+        let fw = (card.w - 2.0 * fit_margin()).max(1.0);
+        let fh = (card.h - 2.0 * fit_margin()).max(1.0);
         self.zoom = (fw / w.max(1.0))
             .min(fh / h.max(1.0))
             .clamp(ZOOM_MIN, ZOOM_MAX);

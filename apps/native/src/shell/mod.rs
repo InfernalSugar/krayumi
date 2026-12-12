@@ -277,6 +277,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // (the canvas-first interface: the canvas is the whole window, the controls in its
     // corners, S18-T51; else the classic header, rail and panel)
     let corners_ui = s.settings.corners();
+    // (a fitted page clears the corners' controls)
+    view::set_fit_extra(if corners_ui { 56.0 } else { 0.0 });
     let r = if corners_ui {
         corners::regions(width, height, s.workspace, &s.settings.layout)
     } else {
