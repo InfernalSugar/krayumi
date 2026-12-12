@@ -421,6 +421,7 @@ pub const WINDOWS: &[&str] = &[
     "Storyboard",
     "Batch export",
     "Re-time",
+    "Timing chart",
     "Timesheets",
     "New project",
     "Settings",

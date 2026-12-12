@@ -1641,6 +1641,21 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
                 (a, h, m, d, label)
             })
             .collect();
+        // timing charts (S8-T01): from a key with one to the next key, a tick where each
+        // in-between goes
+        let charted: Vec<(u32, u32, Vec<f32>)> = {
+            let keys: Vec<(u32, u32)> = cel_spans
+                .iter()
+                .filter(|c| matches!(c.2, Mark::Key | Mark::Breakdown) && c.3 != 0)
+                .map(|c| (c.0, c.3))
+                .collect();
+            keys.windows(2)
+                .filter_map(|w| {
+                    let c = s.sheet.charts.get(&w[0].1)?;
+                    Some((w[0].0, w[1].0, c.clone()))
+                })
+                .collect()
+        };
         for (n, (start, hold, mark, drawing, label)) in cel_spans.into_iter().enumerate() {
             let blank = drawing == 0 && layer.kind != 'S';
             let cx = left + start as f32 * cw + 1.0;
@@ -1834,6 +1849,24 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
                 s.strips.menu_drawing = n;
                 let items = frame_menu(s, li, n);
                 open_above(f, "strips/frame", &items, p.x, p.y, strip);
+            }
+        }
+        for (a, b, ticks) in &charted {
+            let (x0, x1) = (left + *a as f32 * cw, left + *b as f32 * cw);
+            put(
+                f,
+                Quad::rect(
+                    x0 + 3.0,
+                    ny + 8.0,
+                    (x1 - x0 - 6.0).max(0.0),
+                    1.0,
+                    alpha(SUN, 0.8),
+                )
+                .clip(clip),
+            );
+            for t in crate::shell::engine::spacing::refit(ticks, b - a) {
+                let x = x0 + (x1 - x0) * t;
+                put(f, Quad::rect(x - 0.75, ny + 5.0, 1.5, 7.0, SUN).clip(clip));
             }
         }
         // the picked frames' end: a tab to drag, the frames re-timed to where it's let go
@@ -2689,6 +2722,7 @@ fn frame_menu(s: &State, layer: usize, drawing: usize) -> Vec<M> {
         item(ops::CYCLE_BACK, ""),
         item(ops::BOIL, ""),
         item(crate::shell::engine::frames::retime::OPEN, ""),
+        item(crate::shell::engine::spacing::OPEN, ""),
         M::Sep,
         item(crate::shell::engine::library::OPEN, ""),
         item(crate::shell::engine::clips::OPEN, ""),

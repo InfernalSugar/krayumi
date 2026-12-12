@@ -20,6 +20,7 @@ pub mod branches_ui;
 pub mod brushes_ui;
 pub mod bug_ui;
 pub mod canvas;
+pub mod chart_ui;
 pub mod check_ui;
 pub mod clips_ui;
 pub mod coach_ui;
@@ -349,6 +350,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     board_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
     batch_ui::build(f, r.canvas.union(&r.panel).union(&r.strip), s);
     retime_ui::build(f, r.canvas, s);
+    chart_ui::guide(f, r.canvas, s);
+    chart_ui::build(f, r.canvas, s);
     sound_mixer_ui::build(f, r.canvas, s);
     video_ref_ui::build(f, r.canvas, s);
     clips_ui::build(f, r.canvas, s);

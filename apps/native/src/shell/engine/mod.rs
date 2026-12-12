@@ -109,6 +109,7 @@ pub mod sketch;
 mod sketch_tests;
 pub mod solid;
 pub mod sound;
+pub mod spacing;
 #[cfg(test)]
 mod stroke_probe;
 pub mod strokelog;
@@ -1451,6 +1452,11 @@ impl Engine {
                 || n.starts_with(frames::retime::PREFIX))
         {
             return frames::retime::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
+            && (n == spacing::OPEN || n == spacing::CLOSE || n.starts_with(spacing::PREFIX))
+        {
+            return spacing::apply(self, s, n);
         }
         if let Action::Other(n) = a
             && (n == frames::rate::CLOSE || n.starts_with(frames::rate::PREFIX))

@@ -1414,6 +1414,23 @@ pub fn project(
     if !status.is_empty() || extra.contains_key("colourStatus") {
         extra.insert("colourStatus".into(), serde_json::Value::Object(status));
     }
+    // the key drawings' timing charts (S8-T01), by drawing name
+    let charts: serde_json::Map<String, serde_json::Value> = s
+        .sheet
+        .charts
+        .iter()
+        .filter(|(d, _)| ours.contains(&name_of(**d)))
+        .map(|(d, c)| {
+            let v: Vec<f64> = c
+                .iter()
+                .map(|t| (*t as f64 * 10_000.0).round() / 10_000.0)
+                .collect();
+            (name_of(*d), json!(v))
+        })
+        .collect();
+    if !charts.is_empty() || extra.contains_key("timingCharts") {
+        extra.insert("timingCharts".into(), serde_json::Value::Object(charts));
+    }
     match s.sheet.loop_range {
         Some((a, b)) => extra.insert("loop".into(), json!([a, b])),
         None => extra.remove("loop"),

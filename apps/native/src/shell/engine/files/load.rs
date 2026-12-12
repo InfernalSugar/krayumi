@@ -335,6 +335,30 @@ pub fn open_bytes(
             }
         }
     }
+    // the key drawings' timing charts (S8-T01), by drawing name
+    let mut charts = BTreeMap::new();
+    if let Some(cs) = extra.get("timingCharts").and_then(|v| v.as_object()) {
+        for (n, v) in cs {
+            let Some(ticks) = v.as_array().and_then(|a| {
+                let t: Option<Vec<f32>> = a
+                    .iter()
+                    .map(|x| {
+                        x.as_f64()
+                            .map(|f| f as f32)
+                            .filter(|f| f.is_finite() && (-1.0..=2.0).contains(f))
+                    })
+                    .collect();
+                t.filter(|t| t.len() <= ppstudio::CHART_TICKS_MAX)
+            }) else {
+                continue;
+            };
+            for ((_, nm), id) in &ids {
+                if nm == n {
+                    charts.insert(*id, ticks.clone());
+                }
+            }
+        }
+    }
     let loop_range = extra
         .get("loop")
         .and_then(|v| v.as_array())
@@ -351,6 +375,7 @@ pub fn open_bytes(
     s.sheet = Sheet {
         tracks,
         status,
+        charts,
         thumbs: BTreeMap::new(),
         loop_range,
         demo: false,

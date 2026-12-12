@@ -1111,6 +1111,13 @@ fn practice_timing() -> Vec<Step> {
             "Click a cel, Shift+click a later one, then drag the coral tab at the end of the picked frames (or right-click › Re-time…).",
         ),
         task(
+            "Timing chart",
+            "Mark two drawings as keys, right-click the first › Timing chart…, pick Ease in (or drag a tick), and click Set chart.",
+            Wait::Did(&["act:Timing chart: *"]),
+            "anim.timing-chart",
+            "Right-click a drawing on the timeline › Mark the drawing › Key, for two drawings a few frames apart.",
+        ),
+        task(
             "Paper animation",
             "Open the Paper animation window.",
             Wait::Did(&["act:Import paper animation…"]),

@@ -134,9 +134,18 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             }
             // the ease to the next key, in two rows of tabs
             let names: Vec<&str> = EASES.iter().map(|(_, n)| *n).collect();
-            let e = EASES.iter().position(|(id, _)| *id == ease).unwrap_or(0);
+            // (a timing chart, set from the timeline: none of the tabs is picked)
+            let charted = crate::shell::engine::spacing::decode(&ease).is_some();
+            let e = EASES
+                .iter()
+                .position(|(id, _)| *id == ease)
+                .unwrap_or(if charted { usize::MAX } else { 0 });
             let mut first = if e < 3 { e } else { usize::MAX };
-            let mut second = if e >= 3 { e - 3 } else { usize::MAX };
+            let mut second = if (3..usize::MAX).contains(&e) {
+                e - 3
+            } else {
+                usize::MAX
+            };
             let was = ease.clone();
             if f.tabs("motion/ease", &names[..3], &mut first).changed {
                 ease = EASES[first.min(2)].0.to_string();

@@ -46,6 +46,10 @@ pub const MORE_CURVES: [(&str, [f32; 4]); 4] = [
 
 /// A key's timing curve to the next key (None: it holds).
 pub fn curve_of(k: &MotionKey) -> Option<[f32; 4]> {
+    // (a timing chart: the curve nearest it, for exports that take only a curve)
+    if let Some(c) = super::spacing::decode(&k.ease) {
+        return Some(super::spacing::nearest_curve(&c));
+    }
     match k.ease.as_str() {
         "hold" => None,
         "curve" => Some(k.curve.unwrap_or(PRESET_CURVES[0].1)),
@@ -119,7 +123,8 @@ fn shape(k: &MotionKey, t: f32) -> f32 {
         "inout" => t * t * (3.0 - 2.0 * t),
         "hold" => 0.0,
         "curve" => curve_y(k.curve.unwrap_or(PRESET_CURVES[0].1), t),
-        _ => t,
+        // a timing chart (S8-T01): through its ticks
+        e => super::spacing::eased(e, t).unwrap_or(t),
     }
 }
 
