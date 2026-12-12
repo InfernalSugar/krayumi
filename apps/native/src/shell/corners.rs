@@ -172,7 +172,7 @@ fn toggle_card(s: &mut State, tab: &str, x: f32, y: f32) {
 pub fn show_card(s: &mut State, tab: &str, win: Rect) {
     if !card_open(s, tab) {
         let x = (win.right() - M - panel::CARD_W).max(win.x + M);
-        panel::float_tab(s, tab, x, M + B + PAD * 2.0 + 8.0);
+        panel::float_tab(s, tab, x, M + B + PAD * 2.0 + 16.0);
     }
 }
 
@@ -361,7 +361,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             B + PAD * 2.0,
         );
         let card_x = (win.right() - M - panel::CARD_W).max(win.x + M);
-        let card_y = tr.bottom() + 8.0;
+        let card_y = tr.bottom() + 16.0;
         let mut open_tools = None;
         f.overlay(|f| {
             cluster(f, tr, 16.0);
@@ -456,7 +456,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         if TOOLS_OPEN.with(|o| o.get()) {
             let at = Rect::new(
                 tr.right() - TOOLS_CARD_W,
-                tr.bottom() + 8.0,
+                tr.bottom() + 16.0,
                 TOOLS_CARD_W,
                 0.0,
             );
