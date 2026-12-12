@@ -454,6 +454,16 @@ pub fn section(f: &mut Frame, st: &mut Settings, c: &mut CheckUi, acts: &mut Vec
             }
         }
     }
+    if !crate::shell::features::on(st, crate::shell::features::AI) {
+        kit::text(
+            f,
+            "Check with AI is an optional extra, turned off: File › Settings… › Features turns it on.",
+            13.0,
+            kit::subtle(),
+            500,
+        );
+        return;
+    }
     kit::setting(
         f,
         "Check with AI",

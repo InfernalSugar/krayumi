@@ -649,22 +649,26 @@ fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
         s.dialogs.new_project.show(&s.settings);
         s.dialogs.new_project.custom = true;
     }
-    if tile(
-        f,
-        "home/new/together",
-        at(n + 1),
-        "Draw together",
-        "Host a session, or join one",
-        |f, well| {
-            f.icon(
+    // (drawing together turned off: no tile, the sketchbook takes its place)
+    let together = crate::shell::features::on(&s.settings, crate::shell::features::TOGETHER);
+    if together
+        && tile(
+            f,
+            "home/new/together",
+            at(n + 1),
+            "Draw together",
+            "Host a session, or join one",
+            |f, well| {
+                f.icon(
                 "M9 11a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z M3.5 19a5.5 5.5 0 0 1 11 0 M17 8v6M14 11h6",
                 well.x + well.w / 2.0 - 16.0,
                 well.y + well.h / 2.0 - 16.0,
                 32.0,
                 t.ink,
             )
-        },
-    ) {
+            },
+        )
+    {
         // (a new HD canvas, then the session's dialog: Host, or Join with a code)
         s.actions.push(TEMPLATES[0].action());
         s.actions.push(Action::Other(
@@ -674,7 +678,7 @@ fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
     if tile(
         f,
         "home/new/sketchbook",
-        at(n + 2),
+        at(n + if together { 2 } else { 1 }),
         "Sketchbook",
         "An endless page for ideas",
         |f, well| {

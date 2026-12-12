@@ -404,8 +404,15 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     l.bug = Rect::new(r.right() - 44.0, cy - 22.0, 44.0, 44.0);
     let ew = export_text.width + 36.0;
     l.export = Rect::new(l.bug.x - 8.0 - ew, cy - 22.0, ew, 44.0);
+    // (drawing together turned off, and not in a session: no button)
+    let show_together = s.together.info.is_some()
+        || crate::shell::features::on(&s.settings, crate::shell::features::TOGETHER);
     let tw = together_text.width + 32.0;
-    l.together = Rect::new(l.export.x - 8.0 - tw, cy - 22.0, tw, 44.0);
+    l.together = if show_together {
+        Rect::new(l.export.x - 8.0 - tw, cy - 22.0, tw, 44.0)
+    } else {
+        Rect::new(l.export.x, cy - 22.0, 0.0, 44.0)
+    };
     l.redo = Rect::new(l.together.x - 8.0 - 44.0, cy - 22.0, 44.0, 44.0);
     l.undo = Rect::new(l.redo.x - 8.0 - 44.0, cy - 22.0, 44.0, 44.0);
     if icon_button(f, "header/undo", l.undo, UNDO, "Undo (Ctrl+Z)", s.can_undo) {
@@ -415,7 +422,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     if icon_button(f, "header/redo", l.redo, REDO, redo, s.can_redo) {
         s.actions.push(Action::Redo);
     }
-    if text_button(f, "header/together", l.together, &together_text, lilac()) {
+    if show_together && text_button(f, "header/together", l.together, &together_text, lilac()) {
         s.actions.push(Action::Other("Draw together".into()));
     }
     if text_button(f, "header/export", l.export, &export_text, t.coral) {

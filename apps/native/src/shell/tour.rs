@@ -1410,7 +1410,14 @@ fn practice_files() -> Vec<Step> {
             "Open Settings › Account.",
             Wait::SettingsAt(8),
             "settings.account",
-            "File › Settings… › Account, the last section.",
+            "File › Settings… › Account.",
+        ),
+        task(
+            "Features",
+            "Open Settings › Features.",
+            Wait::SettingsAt(9),
+            "settings.features",
+            "File › Settings… › Features, the last section.",
         ),
         task(
             "Pen test",
@@ -3261,6 +3268,10 @@ fn target_rect(f: &Frame, st: &Step, s: &State) -> Option<Rect> {
 /// done.
 pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     note_picks(f, s);
+    // (a fresh install: the extras chosen first; the tour is offered after)
+    if crate::shell::features::build(f, win, s) {
+        return;
+    }
     // the first time the app opens: the tour offered once (never in tests)
     if !cfg!(test) && !s.settings.tour_offered && s.tour.is_none() {
         offer(f, win, s);

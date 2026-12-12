@@ -364,6 +364,8 @@ pub struct State {
     pub command_palette: crate::shell::palette::PaletteUi,
     /// a tour under way, and the tours' list open (`shell::tour`)
     pub tour: Option<crate::shell::tour::Run>,
+    /// the optional extras' first-run setup and offers (`shell::features`)
+    pub features: crate::shell::features::FeaturesUi,
     pub tours_ui: bool,
     pub tours_was: bool,
     /// the practice sets' list open
@@ -960,6 +962,7 @@ impl State {
             spotlight: None,
             guide: Default::default(),
             tour: None,
+            features: Default::default(),
             tours_ui: false,
             tours_was: false,
             practice_ui: false,

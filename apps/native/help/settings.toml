@@ -469,3 +469,50 @@ keywords = [
   "four finger",
   "scrub",
 ]
+
+[[feature]]
+id = "settings.features"
+title = "Features: optional extras"
+area = "settings"
+summary = "Settings › Features turns Krayumi's specialist extras on and off: line layers, screentone, pixel art, the AI critique and drawing together. A new install asks which you want the first time it opens."
+where = [
+  "settings:Features",
+]
+about = [
+  "Some parts of Krayumi are for particular kinds of work: line layers (Select line and lines kept editable), screentone, pixel art, Check my drawing with AI, and drawing together. When one is off, its tools, menu items, buttons and help entries don't show, so the app stays simple.",
+  "The first time Krayumi opens on a new computer, a short setup lists the extras with a line about each. Tick the ones you want, or press Turn on everything or Just the basics, then Done. The tour is offered after it. Updating Krayumi never changes your extras.",
+  "Turning an extra off never deletes anything. A project that uses one that's off still opens with all its layers, and Krayumi offers to turn the extra on so you can edit them.",
+  "Changes take effect at once: no restart.",
+]
+how = [
+  "Open File › Settings… › Features.",
+  "Switch an extra on or off.",
+  "Or press Turn on everything, or Just the basics.",
+  "Run setup again shows the first-run setup once more.",
+]
+uses = [
+  "Keeping the tool rail and menus short while you learn.",
+  "Turning on line layers when you want to edit lines after drawing them.",
+  "Bringing back drawing together for a session with friends.",
+]
+notes = [
+  "Existing installs keep every extra on after an update.",
+]
+tips = []
+practice = "Open Settings › Features."
+related = [
+  "layers.line",
+  "layers.screentone",
+  "drawing.pixel-art",
+  "settings.drawing-checks",
+  "together",
+]
+keywords = [
+  "extras",
+  "first run",
+  "setup",
+  "plugins",
+  "turn off",
+  "vector",
+  "vectorize",
+]
