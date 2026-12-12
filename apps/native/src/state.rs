@@ -565,6 +565,8 @@ pub struct State {
     pub sound_mixer: Option<crate::shell::engine::sound::mixer::MixerUi>,
     /// the Re-time card (S23-T14)
     pub retime: Option<crate::shell::engine::frames::retime::RetimeUi>,
+    /// the Timing chart card (S8-T01), while it's open
+    pub chart: Option<crate::shell::engine::spacing::ChartUi>,
     /// the Timesheets window (S23-T09)
     pub timesheet: crate::shell::engine::timesheet::TimesheetUi,
     /// the Convert to line layer window, and how often it converted (for practice)
@@ -1003,6 +1005,7 @@ impl State {
             storyboard: Default::default(),
             batch: Default::default(),
             retime: None,
+            chart: None,
             sound_mixer: None,
             video_ref: None,
             video_pic: None,

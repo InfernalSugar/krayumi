@@ -2327,3 +2327,60 @@ keywords = [
   "shoot",
   "frame grab",
 ]
+
+[[feature]]
+id = "anim.timing-chart"
+title = "Timing charts: the spacing of the in-betweens"
+area = "animation"
+summary = "Between a key and the next, a timing chart says where each in-between goes: even, easing in or out, by thirds, or your own. It times moving layers and bone poses, and guides your hand-drawn in-betweens on the canvas."
+where = [
+  "window:Timing chart",
+]
+about = [
+  "An animator's timing chart is a line from one key to the next with a tick for each in-between. Ticks close together make the move slow there; ticks far apart make it fast. Krayumi's charts work the same way.",
+  "Right-click a key on the timeline and choose Timing chart…. The card shows the frames from this key to the next key and a tick for each in-between. Pick a ready-made chart: Even, Ease in (slow away from the key), Ease out (slow into the next), Ease in and out, Thirds into the key (each step two thirds of the one before) or Thirds out of the key. Or drag any tick along to make your own. Set chart keeps it.",
+  "A chart is set on whatever this key has. On a drawing marked Key or Breakdown it's a guide: on each frame between this key and the next, a small chart over the canvas lights the tick for the in-between you're drawing and says how far along it goes. On a motion key, the layer moves exactly as the chart says. On a bone pose, the bones do, and Make the frames draws them that way.",
+  "Charted keys show their ticks on the timeline, under the frames between the two keys.",
+  "Move a key and its chart stretches to the new number of frames.",
+]
+how = [
+  "Mark two drawings as keys (right-click a cel › Mark the drawing › Key), or set two motion keys or bone poses.",
+  "Right-click the first key › Timing chart….",
+  "Pick a ready-made chart, or drag the ticks.",
+  "Click Set chart.",
+  "Go to the frames between the keys: the chart on the canvas shows where each in-between goes.",
+]
+uses = [
+  "A ball that slows at the top of its arc: ticks bunched near the top key.",
+  "A head turn easing in and out of both poses.",
+  "Planning the in-betweens before drawing them, as on paper.",
+]
+notes = [
+  "Exports that take only a timing curve (Lottie) get the nearest curve; video, Rive and frames follow the chart exactly.",
+]
+tips = [
+  "Use Thirds into the key for a fall that settles: each step two thirds of the last.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a key",
+  "Timing chart…",
+]
+practice = "Mark two drawings as keys, then right-click the first › Timing chart…, pick Ease in, and Set chart."
+related = [
+  "anim.motion-curves",
+  "anim.retime",
+  "anim.breakdown",
+]
+keywords = [
+  "spacing",
+  "timing chart",
+  "spacing chart",
+  "ease in",
+  "ease out",
+  "slow in",
+  "slow out",
+  "thirds",
+  "favour",
+]

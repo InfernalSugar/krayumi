@@ -348,7 +348,8 @@ fn eased(ease: &str, t: f32) -> f32 {
         "out" => 1.0 - (1.0 - t) * (1.0 - t),
         "inout" => t * t * (3.0 - 2.0 * t),
         "hold" => 0.0,
-        _ => t,
+        // a timing chart (S8-T01): through its ticks
+        e => super::spacing::eased(e, t).unwrap_or(t),
     }
 }
 

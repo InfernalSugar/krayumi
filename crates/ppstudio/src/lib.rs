@@ -415,6 +415,37 @@ impl MotionKey {
 
 /// The eases a key can have.
 pub const EASES: [&str; 6] = ["linear", "in", "out", "inout", "hold", "curve"];
+
+/// A timing chart as an ease (S8-T01): `chart:` then the places of the in-betweens between
+/// this key and the next, each 0–1 of the way (`chart:0.1,0.35,0.7` for four frames). The
+/// key moves through them in a straight line from one frame to the next, as an animator's
+/// spacing chart says. Apps that don't know charts read it as an even ease.
+pub const CHART_EASE: &str = "chart:";
+/// The most ticks a chart can have.
+pub const CHART_TICKS_MAX: usize = 240;
+
+/// The ticks of a chart ease (None: not a chart, or one that can't be read).
+pub fn chart_ticks(ease: &str) -> Option<Vec<f32>> {
+    let rest = ease.strip_prefix(CHART_EASE)?;
+    if rest.trim().is_empty() {
+        return Some(Vec::new());
+    }
+    let v: Option<Vec<f32>> = rest
+        .split(',')
+        .map(|x| {
+            x.trim()
+                .parse::<f32>()
+                .ok()
+                .filter(|v| v.is_finite() && (-1.0..=2.0).contains(v))
+        })
+        .collect();
+    v.filter(|v| v.len() <= CHART_TICKS_MAX)
+}
+
+/// An ease a key can have: one of [`EASES`], or a timing chart.
+pub fn ease_ok(ease: &str) -> bool {
+    EASES.contains(&ease) || chart_ticks(ease).is_some()
+}
 /// How far a timing curve's handles may go past 0 and 1 (an overshoot, a wind-up).
 pub const CURVE_Y_MAX: f32 = 2.0;
 /// How far a path handle may reach from its key (px).
@@ -1603,7 +1634,7 @@ impl Project {
             let ok = keys.len() <= MOTION_KEYS_MAX
                 && keys.windows(2).all(|w| w[0].frame < w[1].frame)
                 && keys.iter().all(|k| {
-                    EASES.contains(&k.ease.as_str())
+                    ease_ok(&k.ease)
                         && k.shape_ok()
                         && (0.0..=1.0).contains(&k.opacity)
                         && (0.01..=100.0).contains(&k.scale)
@@ -1649,7 +1680,7 @@ impl Project {
                 || rig
                     .keys
                     .iter()
-                    .any(|k| k.turns.len() > n || !EASES.contains(&k.ease.as_str()))
+                    .any(|k| k.turns.len() > n || !ease_ok(&k.ease))
                 || rig
                     .pins
                     .iter()
@@ -2122,7 +2153,7 @@ impl Project {
             for k in keys.iter_mut() {
                 k.opacity = k.opacity.clamp(0.0, 1.0);
                 k.scale = k.scale.clamp(0.01, 100.0);
-                if !EASES.contains(&k.ease.as_str()) {
+                if !ease_ok(&k.ease) {
                     k.ease = "linear".into();
                 }
                 k.fix_shape();
@@ -2214,6 +2245,22 @@ impl Project {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn chart_eases_are_read_and_checked() {
+        assert_eq!(
+            chart_ticks("chart:0.1,0.35,0.7"),
+            Some(vec![0.1, 0.35, 0.7])
+        );
+        assert_eq!(chart_ticks("chart:"), Some(vec![]));
+        assert_eq!(chart_ticks("linear"), None);
+        assert_eq!(chart_ticks("chart:0.1,x"), None);
+        assert_eq!(chart_ticks("chart:9"), None, "out of range");
+        assert!(ease_ok("chart:0.5"));
+        assert!(ease_ok("inout"));
+        assert!(!ease_ok("chart:nan"));
+        assert!(!ease_ok("wobbly"));
+    }
 
     fn layer(id: u32) -> Layer {
         Layer {

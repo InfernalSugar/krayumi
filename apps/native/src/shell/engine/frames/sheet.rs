@@ -642,6 +642,9 @@ pub struct Sheet {
     pub tracks: Vec<Track>,
     /// each drawing's state in the Colour workspace
     pub status: BTreeMap<u32, ColourStatus>,
+    /// a key drawing's timing chart to the next key (S8-T01, `engine::spacing`): the
+    /// in-betweens' places, 0–1 of the way
+    pub charts: BTreeMap<u32, Vec<f32>>,
     /// each drawing's small picture (the engine keeps them up to date)
     pub thumbs: BTreeMap<u32, Thumb>,
     /// playback's loop range (first and last frame, 0-based), if one is set
@@ -686,6 +689,7 @@ impl Sheet {
                 track('S', &[(14, 48, N)]),
             ],
             status: (1..).zip(status).collect(),
+            charts: BTreeMap::new(),
             thumbs: BTreeMap::new(),
             loop_range: None,
             demo: true,
