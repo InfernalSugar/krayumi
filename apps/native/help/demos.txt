@@ -4324,3 +4324,17 @@ stroke 900 150,110 165,100 180,110 165,120 150,110
 engine none
 wait 800
 end
+
+demo scene3d
+say Add a room and a chair, then lay the scene down as a guide
+act 3D scene: add room
+act 3D scene: add chair
+act 3D scene: turn 30
+act 3D scene: style lines
+act 3D scene: lay down
+wait 1200
+say Shaded shows where the light falls
+act 3D scene: style shaded
+act 3D scene: lay down
+wait 1200
+end

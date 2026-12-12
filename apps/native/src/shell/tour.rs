@@ -1545,6 +1545,13 @@ fn practice_drawing() -> Vec<Step> {
             "Or try the Fluttering leaves hose that comes with the app, on a cel layer, and play.",
         ),
         task(
+            "A room to draw in",
+            "Open View › 3D scene…, add a room and a chair, and lay it down as a guide.",
+            Wait::Did(&["act:3D scene: lay down"]),
+            "guides.scene3d",
+            "3D scene… is in the View menu.",
+        ),
+        task(
             "Draw over a pose",
             "Open Pose mannequin, pick a pose, drag a joint, Place as guide, then draw a figure over it on a new layer.",
             Wait::Posed,

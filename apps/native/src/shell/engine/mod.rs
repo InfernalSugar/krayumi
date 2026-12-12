@@ -94,6 +94,7 @@ pub mod replay;
 pub mod rive;
 pub mod saved_sel;
 pub mod scan_lines;
+pub mod scene3d;
 pub mod sel_stroke;
 pub mod shake;
 pub mod shape_curves;
@@ -595,6 +596,8 @@ pub struct Engine {
     pub heal: Option<Box<heal::Job>>,
     /// heals done at once rather than on a thread (Help's live previews)
     pub heal_inline: bool,
+    /// the 3D scene's meshes read so far (boxed: the engine is moved whole)
+    pub scene_meshes: Box<scene3d::Meshes>,
     /// titles that animate: the drawings and keys laid for them (S23-T18)
     pub titles: titles::Titles,
     /// drawing together ([`together`]): nothing runs until Host or Join
@@ -866,6 +869,7 @@ impl Engine {
             video: video_ref::VideoFrames::default(),
             clips: clips::ClipCopies::default(),
             fill_check: fill_check::Job::default(),
+            scene_meshes: Default::default(),
             camera: pencil_test::Camera::default(),
             heal: None,
             heal_inline: false,
@@ -1537,6 +1541,7 @@ impl Engine {
                             || walk::apply(self, s, n)
                             || fill_check::apply(self, s, n)
                             || heal::apply(self, s, n)
+                            || scene3d::apply(self, s, n)
                             || colour_script::apply(self, s, n)
                             || light::apply(self, s, n)
                             || track::apply(self, s, n)
@@ -1776,6 +1781,7 @@ impl Engine {
             | clips::tick(self, s)
             | fill_check::tick(self, s)
             | heal::tick(self, s)
+            | scene3d::tick(self, s)
             | colour_script::tick(self, s)
             | track::tick(self, s)
             | pencil_test::tick(self, s)
@@ -1851,6 +1857,7 @@ impl Engine {
             tools::liquify_hold_at(self, s),
             colorize::next_tick_at(self, s),
             heal::next_tick_at(self),
+            scene3d::due(s),
             // (it ticks only between strokes)
             mannequin::due(s).filter(|_| !self.is_stroking()),
         ]

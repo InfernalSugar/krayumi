@@ -906,7 +906,18 @@ pub fn open_bytes(
         }
     }
     s.mannequin.figures = None;
-    if let Some(r) = m.models.iter().find(|r| !r.file.ends_with(".vrm"))
+    // the 3D scene and its file models (S19-T07)
+    let mut prop_files = std::collections::BTreeMap::new();
+    for r in m.models.iter().filter(|r| r.file.ends_with(".prop")) {
+        if let Ok(bytes) = o.entry(&format!("models/{}", r.file), ppstudio::MODEL_MAX) {
+            prop_files.insert(r.file.clone(), std::sync::Arc::new(bytes));
+        }
+    }
+    s.scene3d = crate::shell::engine::scene3d::from_json(m.extra.get("scene3d"), prop_files);
+    if let Some(r) = m
+        .models
+        .iter()
+        .find(|r| !r.file.ends_with(".vrm") && !r.file.ends_with(".prop"))
         && let Ok(bytes) = o.entry(&format!("models/{}", r.file), ppstudio::MODEL_MAX)
     {
         let (open, cam) = crate::shell::engine::paint3d::from_json(m.extra.get("paint3d"));

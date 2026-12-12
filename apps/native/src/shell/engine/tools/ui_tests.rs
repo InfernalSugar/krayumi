@@ -3582,3 +3582,42 @@ fn coach_mode_draws() {
     sh.save("coach-done");
     assert!(sh.ui.rect_of("guided/finish").is_some());
 }
+
+/// The 3D scene window: opened, a room and a chair added by their buttons, laid down as a
+/// guide layer by its button (S19-T07).
+#[test]
+fn the_3d_scene_window_adds_props_and_lays_down_a_guide() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.scene3d.open = true;
+    sh.pass();
+    sh.pass();
+    let at = |sh: &Shell, name: &str| {
+        let r = sh.ui.rect_of(name).unwrap_or_else(|| panic!("{name}"));
+        (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    };
+    let room = at(&sh, "scene3d/add-Room");
+    sh.click(room);
+    sh.pass();
+    let chair = at(&sh, "scene3d/add-Chair");
+    sh.click(chair);
+    sh.pass();
+    // (the engine's tick makes the window's picture, as the window's loop runs it)
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    assert_eq!(sh.s.scene3d.scene.props.len(), 2);
+    assert!(sh.s.scene3d.preview.is_some(), "the window shows the scene");
+    let turn = at(&sh, "scene3d/turn-more");
+    sh.click(turn);
+    sh.pass();
+    assert_eq!(sh.s.scene3d.scene.props[1].turn, 15.0);
+    sh.save("scene3d-window");
+    let layers = sh.e.painter.layers().len();
+    let lay = at(&sh, "scene3d/lay-down");
+    sh.click(lay);
+    sh.pass();
+    assert_eq!(sh.e.painter.layers().len(), layers + 1);
+    assert!(sh.s.scene3d.guide.is_some());
+    sh.save("scene3d-laid-down");
+}

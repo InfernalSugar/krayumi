@@ -447,6 +447,7 @@ pub const WINDOWS: &[&str] = &[
     "Notes",
     "3D model",
     "Pose mannequin",
+    "3D scene",
     "Colorize mask",
     "Motion keys",
     "Adjustments",

@@ -168,6 +168,7 @@ pub const VIEW_ITEMS: &[(&str, &str)] = &[
     (crate::shell::mixer_ui::ITEM, ""),
     (crate::shell::views_ui::ITEM, ""),
     (crate::shell::moodboard_ui::ITEM, ""),
+    (crate::shell::engine::scene3d::OPEN, ""),
     (crate::shell::notes_ui::ADD, ""),
     (crate::shell::notes_ui::ITEM, ""),
     (crate::shell::notes_ui::PINS, ""),
@@ -599,6 +600,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         Some(crate::shell::mixer_ui::ITEM) => crate::shell::mixer_ui::toggle(s),
         Some(crate::shell::views_ui::ITEM) => crate::shell::views_ui::toggle(s),
         Some(crate::shell::moodboard_ui::ITEM) => crate::shell::moodboard_ui::toggle(s),
+        Some(crate::shell::engine::scene3d::OPEN) => s.scene3d.open = true,
         Some(crate::shell::notes_ui::ITEM) => s.notes_ui.open = !s.notes_ui.open,
         Some(crate::shell::notes_ui::ADD) => {
             crate::shell::notes_ui::canvas_item(s, crate::shell::notes_ui::ADD);
