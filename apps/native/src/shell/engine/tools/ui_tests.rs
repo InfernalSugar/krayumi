@@ -3621,3 +3621,60 @@ fn the_3d_scene_window_adds_props_and_lays_down_a_guide() {
     assert!(sh.s.scene3d.guide.is_some());
     sh.save("scene3d-laid-down");
 }
+
+/// Live watercolour (S19-T08): a flowing stroke's wet paint shows the wet bar; its tilt
+/// and Dry now work from it.
+#[test]
+fn wet_paint_shows_its_bar_and_dries_from_it() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.live.trying = true;
+    sh.s.tool = Tool::Brush;
+    sh.s.set_brush_px(30.0);
+    // (the frame's drawing shown before painting)
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.scribble(400.0, 300.0, 200.0);
+    let n = |sh: &Shell| {
+        sh.e.painter
+            .layer_rgba(sh.e.painter.active_layer())
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[3] > 8)
+            .count()
+    };
+    let painted = n(&sh);
+    for _ in 0..8 {
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        sh.e.tick(&mut sh.s, std::time::Instant::now());
+    }
+    sh.pass();
+    assert!(sh.s.live.wet, "the scribble is wet");
+    // (flowing, not gone)
+    assert!(
+        n(&sh) as f32 > painted as f32 * 0.9,
+        "{painted} → {}",
+        n(&sh)
+    );
+    let at = |sh: &Shell, name: &str| {
+        let r = sh.ui.rect_of(name).unwrap_or_else(|| panic!("{name}"));
+        (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    };
+    let down = at(&sh, "canvas/wet-tilt-▼");
+    sh.click(down);
+    sh.pass();
+    assert_eq!(sh.s.live.tilt, [0.0, 1.0]);
+    sh.save("live-wet-bar");
+    let dry = at(&sh, "canvas/wet-Dry now");
+    sh.click(dry);
+    sh.pass();
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    assert!(!sh.s.live.wet);
+    assert!(
+        sh.ui.rect_of("canvas/wet-bar").is_none(),
+        "the bar goes when it's dry"
+    );
+}

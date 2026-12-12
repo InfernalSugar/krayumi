@@ -33,6 +33,7 @@ pub mod inpaint;
 pub mod layers;
 mod lines;
 mod link;
+pub mod live;
 mod live_copy;
 pub mod normal;
 /// Pixel art: whole pixels, pixel-perfect lines, dithering (S14-T10).
@@ -6321,6 +6322,97 @@ impl Painter {
         let keys: Vec<TileKey> = snap.keys().copied().collect();
         let l = &mut self.layers[idx];
         l.surface.tiles = tiles;
+        l.surface.dirty.extend(keys);
+        self.unstyle(idx);
+        self.mark_layer(idx);
+        if undo {
+            self.push_undo(Edit::Tiles {
+                drawing: 0,
+                layer: id,
+                mask: false,
+                snap,
+            });
+        }
+        true
+    }
+
+    /// Put a picture (straight-alpha sRGB RGBA8, `w` × `h`) in place of a layer's pixels in
+    /// the box from (`x0`, `y0`), clipped to the canvas: one undo step if `undo`. False if
+    /// the layer isn't there or is locked, the picture is the wrong size, or nothing
+    /// changed. (Live watercolour writes the wet area many times a second this way.)
+    #[allow(clippy::needless_range_loop, clippy::too_many_arguments)]
+    pub fn replace_layer_box(
+        &mut self,
+        id: u32,
+        x0: i32,
+        y0: i32,
+        w: usize,
+        h: usize,
+        rgba: &[u8],
+        undo: bool,
+    ) -> bool {
+        if !self.idle() || rgba.len() != w * h * 4 {
+            return false;
+        }
+        let Some(idx) = self.index_of(id) else {
+            return false;
+        };
+        if self.layers[idx].props.locked {
+            return false;
+        }
+        let ts = TILE_SIZE as i32;
+        let (cw, ch) = (self.width as i32, self.height as i32);
+        let (bx0, by0) = (x0.max(0), y0.max(0));
+        let (bx1, by1) = ((x0 + w as i32).min(cw), (y0 + h as i32).min(ch));
+        if bx1 <= bx0 || by1 <= by0 {
+            return false;
+        }
+        let mut snap = Snapshot::new();
+        let mut keys = Vec::new();
+        let l = &mut self.layers[idx];
+        for ty in by0.div_euclid(ts)..=(by1 - 1).div_euclid(ts) {
+            for tx in bx0.div_euclid(ts)..=(bx1 - 1).div_euclid(ts) {
+                let key = (tx, ty);
+                let old = l.surface.tiles.get(&key).cloned();
+                let mut t = old.clone().unwrap_or_else(empty_tile);
+                for py in 0..TILE_SIZE {
+                    let y = ty * ts + py as i32;
+                    if y < by0 || y >= by1 {
+                        continue;
+                    }
+                    for px in 0..TILE_SIZE {
+                        let x = tx * ts + px as i32;
+                        if x < bx0 || x >= bx1 {
+                            continue;
+                        }
+                        let i = (((y - y0) as usize) * w + (x - x0) as usize) * 4;
+                        t[py][px] = if rgba[i + 3] == 0 {
+                            [0; 4]
+                        } else {
+                            let c = [rgba[i], rgba[i + 1], rgba[i + 2]].map(|v| v as f32 / 255.0);
+                            premul_fix15(c, rgba[i + 3] as f32 / 255.0)
+                        };
+                    }
+                }
+                let empty = t.iter().all(|r| r.iter().all(|p| p[3] == 0));
+                let new = (!empty).then_some(t);
+                if new != old {
+                    snap.insert(key, old);
+                    match new {
+                        Some(t) => {
+                            l.surface.tiles.insert(key, t);
+                        }
+                        None => {
+                            l.surface.tiles.remove(&key);
+                        }
+                    }
+                    keys.push(key);
+                }
+            }
+        }
+        if keys.is_empty() {
+            return false;
+        }
         l.surface.dirty.extend(keys);
         self.unstyle(idx);
         self.mark_layer(idx);

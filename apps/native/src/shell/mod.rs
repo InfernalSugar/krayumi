@@ -66,6 +66,7 @@ pub mod library_ui;
 pub mod light_ui;
 pub mod line_weight_ui;
 pub mod lipsync_ui;
+pub mod live_ui;
 pub mod mannequin_ui;
 pub mod mixer_ui;
 pub mod moodboard_ui;
@@ -354,6 +355,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     track_ui::build(f, r.canvas, s);
     shake_ui::build(f, r.canvas, s);
     scene3d_ui::build(f, r.canvas, s);
+    live_ui::build(f, r.canvas, s);
     labels_ui::build(f, r.canvas, s);
     titles_ui::build(f, r.canvas, s);
     rate_ui::build(f, r.canvas, s);

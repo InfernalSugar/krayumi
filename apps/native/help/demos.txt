@@ -4338,3 +4338,18 @@ act 3D scene: style shaded
 act 3D scene: lay down
 wait 1200
 end
+
+demo live-paint
+act Live paint: try
+tool Brush
+colour #3D6BFF
+size 40
+say Wet paint keeps flowing after the stroke
+stroke 900 60,70 180,80 300,65
+wait 900
+say Tilt the canvas and it runs
+act Live paint: tilt 0 1
+wait 1500
+act Live paint: dry now
+wait 500
+end
