@@ -164,6 +164,7 @@ pub const VIEW_ITEMS: &[(&str, &str)] = &[
     ("Onion skin", "O"),
     ("Rulers", ""),
     (REFERENCE_SHOWN, "Alt+R"),
+    (crate::shell::engine::ref_find::OPEN, ""),
     (crate::shell::navigator_ui::ITEM, ""),
     (crate::shell::mixer_ui::ITEM, ""),
     (crate::shell::views_ui::ITEM, ""),
@@ -644,6 +645,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         }
         Some(crate::shell::notes_ui::PINS) => s.settings.note_pins = !s.settings.note_pins,
         Some(REFERENCE_SHOWN) => crate::shell::refs::toggle(s),
+        Some(crate::shell::engine::ref_find::OPEN) => s.ref_find.open = true,
         Some(PANEL_SHOWN) => s.settings.layout.dock = !s.settings.layout.dock,
         Some(TIMELINE_SHOWN) => s.settings.layout.bottom = !s.settings.layout.bottom,
         Some(TOOLS_SHOWN) => s.settings.layout.rail = !s.settings.layout.rail,

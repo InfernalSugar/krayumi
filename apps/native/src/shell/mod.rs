@@ -45,6 +45,7 @@ pub mod features;
 pub mod fill_check_ui;
 pub mod fill_ui;
 pub mod film_ui;
+pub mod find_ui;
 pub mod gallery;
 pub mod gallery_files;
 pub mod game_ui;
@@ -365,6 +366,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     record_ui::build(f, r.canvas, s);
     particles_ui::build(f, r.canvas, s);
     webtoon_ui::build(f, r.canvas, s);
+    find_ui::build(f, r.canvas, s);
     scene3d_ui::build(f, r.canvas, s);
     live_ui::build(f, r.canvas, s);
     labels_ui::build(f, r.canvas, s);

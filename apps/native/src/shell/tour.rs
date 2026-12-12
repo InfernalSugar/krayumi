@@ -2765,6 +2765,13 @@ fn practice_around() -> Vec<Step> {
             "View › Reference pictures (Alt+R).",
         ),
         task(
+            "Find references",
+            "Open Find references, search for a horse, and add one to your reference pictures.",
+            Wait::Did(&["act:Find references: add"]),
+            "view.find-references",
+            "View › Find references… (or Find… in the reference pictures), then click a picture.",
+        ),
+        task(
             "Hide the bars",
             "Hide the timeline (or the tools or the panel), then show it again.",
             Wait::Did(&["view:Panel", "view:Timeline", "view:Tools"]),

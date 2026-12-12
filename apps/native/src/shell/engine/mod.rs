@@ -94,6 +94,7 @@ pub mod practice_art;
 pub mod quickshape;
 pub mod recording;
 pub mod redraw;
+pub mod ref_find;
 pub mod replay;
 pub mod rive;
 pub mod saved_sel;
@@ -1590,6 +1591,7 @@ impl Engine {
                             || recording::apply(self, s, n)
                             || particles::apply(self, s, n)
                             || webtoon::apply(self, s, n)
+                            || ref_find::apply(self, s, n)
                             || labels::apply(s, n)
                             || titles::apply(self, s, n)
                             || shots::apply(self, s, n)
