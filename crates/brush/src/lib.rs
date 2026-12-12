@@ -9014,8 +9014,8 @@ impl Painter {
         let clipping = self.layers.iter().any(|l| l.props.clip);
         let ts = TILE_SIZE as i32;
         let (w, h) = (self.width as i32, self.height as i32);
-        let keys: Vec<TileKey> = (0..h.div_ceil(ts))
-            .flat_map(|ty| (0..w.div_ceil(ts)).map(move |tx| (tx, ty)))
+        let keys: Vec<TileKey> = (0..(h + ts - 1) / ts)
+            .flat_map(|ty| (0..(w + ts - 1) / ts).map(move |tx| (tx, ty)))
             .collect();
         let one = |&(tx, ty): &TileKey| -> (TileKey, Vec<[f32; 3]>) {
             let (px0, py0) = (tx * ts, ty * ts);
