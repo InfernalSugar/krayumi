@@ -1649,6 +1649,14 @@ fn texture_and_shape_fits_the_window() {
         sh.pass();
         sh.pass();
         sh.save(&format!("creator-second-{w}x{h}"));
+        // the Engine page, Bristle picked (its four sliders)
+        if let Some(c) = sh.s.panel.picker.creator.as_mut() {
+            c.group = crate::shell::creator::texture_group() + 3;
+            c.tex.engine = brush::engines::Engine::default_of("bristle").map(|e| e.spec());
+        }
+        sh.pass();
+        sh.pass();
+        sh.save(&format!("creator-engine-{w}x{h}"));
         // the Advanced page, one setting's curves open (pressure → size)
         if let Some(c) = sh.s.panel.picker.creator.as_mut() {
             c.group = crate::shell::creator::advanced_group();

@@ -68,17 +68,37 @@ pub enum Engine {
     },
     /// what it does and how strongly (0–1)
     Deform { mode: Deform, strength: f32 },
+    /// separate hairs (`hairs`, 3–48) across a band `spread` times the brush's radius,
+    /// each with its own paint `load` (0: runs dry at once, 1: never) and how much it
+    /// `smear`s the paint it passes through (0–1)
+    Bristle {
+        hairs: f32,
+        spread: f32,
+        load: f32,
+        smear: f32,
+    },
+    /// particles thrown from the stroke (`count` a puff, 1–40), pulled by `gravity`
+    /// (−1 up – 1 down), flung apart by `scatter` (0–1), each living `life` steps
+    /// (5–200) and painting its path
+    Particle {
+        count: f32,
+        gravity: f32,
+        scatter: f32,
+        life: f32,
+    },
 }
 
 impl Engine {
     /// The engines' ids, as the brush creator lists them.
-    pub const IDS: [&'static str; 3] = ["sketch", "hatch", "deform"];
+    pub const IDS: [&'static str; 5] = ["sketch", "hatch", "deform", "bristle", "particle"];
 
     pub fn id(&self) -> &'static str {
         match self {
             Engine::Sketch { .. } => "sketch",
             Engine::Hatch { .. } => "hatch",
             Engine::Deform { .. } => "deform",
+            Engine::Bristle { .. } => "bristle",
+            Engine::Particle { .. } => "particle",
         }
     }
 
@@ -98,6 +118,18 @@ impl Engine {
             "deform" => Engine::Deform {
                 mode: Deform::Push,
                 strength: 0.5,
+            },
+            "bristle" => Engine::Bristle {
+                hairs: 16.0,
+                spread: 1.6,
+                load: 0.6,
+                smear: 0.0,
+            },
+            "particle" => Engine::Particle {
+                count: 4.0,
+                gravity: 0.3,
+                scatter: 0.5,
+                life: 24.0,
             },
             _ => return None,
         })
@@ -120,6 +152,18 @@ impl Engine {
             Engine::Deform { mode, strength } => {
                 format!("deform mode={} strength={strength}", mode.id())
             }
+            Engine::Bristle {
+                hairs,
+                spread,
+                load,
+                smear,
+            } => format!("bristle hairs={hairs} spread={spread} load={load} smear={smear}"),
+            Engine::Particle {
+                count,
+                gravity,
+                scatter,
+                life,
+            } => format!("particle count={count} gravity={gravity} scatter={scatter} life={life}"),
         }
     }
 
@@ -160,6 +204,28 @@ impl Engine {
                 }
                 *strength = num("strength", *strength, 0.0, 1.0);
             }
+            Engine::Bristle {
+                hairs,
+                spread,
+                load,
+                smear,
+            } => {
+                *hairs = num("hairs", *hairs, 3.0, 48.0).round();
+                *spread = num("spread", *spread, 0.5, 6.0);
+                *load = num("load", *load, 0.0, 1.0);
+                *smear = num("smear", *smear, 0.0, 1.0);
+            }
+            Engine::Particle {
+                count,
+                gravity,
+                scatter,
+                life,
+            } => {
+                *count = num("count", *count, 1.0, 40.0).round();
+                *gravity = num("gravity", *gravity, -1.0, 1.0);
+                *scatter = num("scatter", *scatter, 0.0, 1.0);
+                *life = num("life", *life, 5.0, 200.0).round();
+            }
         }
         Some(e)
     }
@@ -170,13 +236,20 @@ impl Engine {
             Engine::Sketch { reach, .. } => reach + 1.0,
             Engine::Hatch { width, .. } => width / 2.0 + 1.0,
             Engine::Deform { .. } => 3.0,
+            Engine::Bristle { spread, .. } => spread + 1.5,
+            // (a particle goes at most a few radii a step for its life)
+            Engine::Particle { life, .. } => (life * 0.6 + 4.0).min(120.0),
         }
     }
 
     /// Whether it reads the paint already there (so it can't be redrawn from its points
     /// alone, nor painted by the GPU).
     pub fn reads_paint(&self) -> bool {
-        matches!(self, Engine::Deform { .. })
+        match self {
+            Engine::Deform { .. } => true,
+            Engine::Bristle { smear, .. } => *smear > 0.0,
+            _ => false,
+        }
     }
 }
 
@@ -218,6 +291,36 @@ pub(crate) struct EnginePen {
     lines: u32,
     /// Sketch: the brush lightened for its joining lines (made once a stroke)
     thin: Option<Brush>,
+    /// Bristle: each hair's place across, size, paint left and last point; the way the
+    /// stroke goes (smoothed)
+    hairs: Vec<Hair>,
+    dir: Option<[f32; 2]>,
+    /// Particle: those flying, how many thrown, and the path since the last puff
+    particles: Vec<Particle>,
+    thrown: u32,
+    since_puff: f32,
+}
+
+/// A bristle's hair.
+struct Hair {
+    /// across the band, −1 – 1
+    place: f32,
+    /// its thickness, a share of the brush's radius
+    size: f32,
+    /// paint left, 0–1
+    load: f32,
+    last: Option<[f32; 2]>,
+}
+
+/// A particle: where, how fast, how old.
+struct Particle {
+    at: [f32; 2],
+    /// where it last left a dot
+    dot: Option<[f32; 2]>,
+    v: [f32; 2],
+    age: u32,
+    life: u32,
+    size: f32,
 }
 
 impl EnginePen {
@@ -234,6 +337,33 @@ impl EnginePen {
             deformed_at: None,
             lines: 0,
             thin: None,
+            hairs: match cfg {
+                Engine::Bristle { hairs, load, .. } => {
+                    let n = hairs.max(1.0) as u32;
+                    (0..n)
+                        .map(|j| {
+                            let r = |k: u32| hash01(seed, j, k);
+                            let even = if n == 1 {
+                                0.0
+                            } else {
+                                2.0 * j as f32 / (n - 1) as f32 - 1.0
+                            };
+                            Hair {
+                                place: (even + (r(1) - 0.5) * 0.6 / n as f32).clamp(-1.0, 1.0),
+                                size: 0.12 + 0.14 * r(2),
+                                // (hairs carry a little more or less than each other)
+                                load: (0.75 + 0.25 * r(3)) * (0.3 + 0.7 * load.max(0.05)),
+                                last: None,
+                            }
+                        })
+                        .collect()
+                }
+                _ => Vec::new(),
+            },
+            dir: None,
+            particles: Vec::new(),
+            thrown: 0,
+            since_puff: f32::MAX,
         }
     }
 
@@ -425,15 +555,226 @@ impl EnginePen {
                     self.deformed_at = Some(here);
                 }
             }
+            Engine::Bristle {
+                spread,
+                smear,
+                load,
+                ..
+            } => {
+                // the way the stroke goes, smoothed over a couple of brush widths
+                if let Some(l) = self.last {
+                    let (dx, dy) = (here[0] - l[0], here[1] - l[1]);
+                    let len = dx.hypot(dy);
+                    if len > 1e-3 {
+                        let u = [dx / len, dy / len];
+                        let k = (len / (4.0 * r).max(2.0)).min(1.0);
+                        let d = self
+                            .dir
+                            .map_or(u, |o| [o[0] + (u[0] - o[0]) * k, o[1] + (u[1] - o[1]) * k]);
+                        let dl = d[0].hypot(d[1]).max(1e-6);
+                        self.dir = Some([d[0] / dl, d[1] / dl]);
+                    }
+                }
+                let Some(d) = self.dir else {
+                    self.last = Some(here);
+                    return;
+                };
+                let n = [-d[1], d[0]];
+                let width = spread * r * (0.55 + 0.45 * p[2].clamp(0.0, 1.0));
+                let colour = brush_colour(brush);
+                let opaque = brush.get(BrushSetting::Opaque).base_value.clamp(0.0, 1.0);
+                let hardness = brush.get(BrushSetting::Hardness).base_value.clamp(0.0, 1.0);
+                // (a hair runs dry over about this much path: soon at load 0, never at 1)
+                let dry_over = if load >= 0.99 {
+                    f32::MAX
+                } else {
+                    r * (4.0 + 60.0 * load * load) / (1.0 - load).max(0.05)
+                };
+                // (each hair thinner than the gap to the next, so they stay apart)
+                let gap = 2.0 * width / (self.hairs.len().max(2) - 1) as f32;
+                for hair in &mut self.hairs {
+                    let at = [
+                        here[0] + n[0] * hair.place * width,
+                        here[1] + n[1] * hair.place * width,
+                    ];
+                    let from = hair.last.unwrap_or(at);
+                    hair.last = Some(at);
+                    let len = (at[0] - from[0]).hypot(at[1] - from[1]);
+                    let hr = (r * hair.size * (0.7 + 0.6 * p[2].clamp(0.0, 1.0)))
+                        .min(gap * 0.3)
+                        .max(0.5);
+                    let steps = (len / (hr * 0.6)).ceil().max(1.0) as usize;
+                    for k in 1..=steps {
+                        if hair.load <= 0.02 {
+                            break;
+                        }
+                        let t = k as f32 / steps as f32;
+                        let (x, y) = (
+                            from[0] + (at[0] - from[0]) * t,
+                            from[1] + (at[1] - from[1]) * t,
+                        );
+                        // (smear: the hair's colour leans to the paint it's passing over)
+                        let c = if smear > 0.0 {
+                            let under = pixel(s, x as i64, y as i64);
+                            if under[3] > 0.0 {
+                                let k = smear * (under[3] / 32768.0);
+                                [0, 1, 2].map(|i| colour[i] * (1.0 - k) + under[i] / under[3] * k)
+                            } else {
+                                colour
+                            }
+                        } else {
+                            colour
+                        };
+                        dab(s, x, y, hr, c, opaque * hair.load.min(1.0), hardness);
+                    }
+                    hair.load = (hair.load - len / dry_over).max(0.0);
+                }
+            }
+            Engine::Particle {
+                count,
+                gravity,
+                scatter,
+                life,
+            } => {
+                let colour = brush_colour(brush);
+                let opaque = brush.get(BrushSetting::Opaque).base_value.clamp(0.0, 1.0);
+                let moved = self
+                    .last
+                    .map(|l| [here[0] - l[0], here[1] - l[1]])
+                    .unwrap_or([0.0, 0.0]);
+                self.since_puff += moved[0].hypot(moved[1]);
+                // a puff every brush-radius of path (and where the stroke starts)
+                if self.since_puff >= r.max(2.0) {
+                    self.since_puff = 0.0;
+                    for _ in 0..count as u32 {
+                        let k = self.thrown;
+                        self.thrown = self.thrown.wrapping_add(1);
+                        let h = |i: u32| hash01(self.seed, k, i);
+                        let a = h(1) * std::f32::consts::TAU;
+                        let speed = r * 0.25 * (0.3 + scatter * 1.7) * (0.4 + 0.6 * h(2));
+                        self.particles.push(Particle {
+                            at: [here[0] + (h(3) - 0.5) * r, here[1] + (h(4) - 0.5) * r],
+                            dot: None,
+                            v: [
+                                a.cos() * speed + moved[0] * 0.35,
+                                a.sin() * speed + moved[1] * 0.35,
+                            ],
+                            age: 0,
+                            life: ((life * (0.6 + 0.8 * h(5))) as u32).max(2),
+                            size: (r * (0.12 + 0.2 * h(6))).max(0.5),
+                        });
+                    }
+                    if self.particles.len() > 4000 {
+                        let extra = self.particles.len() - 4000;
+                        self.particles.drain(..extra);
+                    }
+                }
+                self.fly(s, colour, opaque, gravity, r);
+            }
         }
         self.last = Some(here);
     }
 
     pub fn finish(&mut self, brush: &Brush, s: &mut UndoSurface) {
-        if let Engine::Sketch { .. } = self.cfg {
-            brush.finish_stroke(&mut self.main, s);
+        match self.cfg {
+            Engine::Sketch { .. } => {
+                brush.finish_stroke(&mut self.main, s);
+            }
+            // (the particles in the air fly on until they land)
+            Engine::Particle { gravity, .. } => {
+                let r = Self::radius(brush);
+                let colour = brush_colour(brush);
+                let opaque = brush.get(BrushSetting::Opaque).base_value.clamp(0.0, 1.0);
+                for _ in 0..400 {
+                    if self.particles.is_empty() {
+                        break;
+                    }
+                    self.fly(s, colour, opaque, gravity, r);
+                }
+            }
+            _ => {}
         }
     }
+
+    /// One step of every particle: pulled, slowed, moved, its path painted, fading as it
+    /// ages; the spent ones gone.
+    fn fly(&mut self, s: &mut UndoSurface, colour: [f32; 3], opaque: f32, gravity: f32, r: f32) {
+        for q in &mut self.particles {
+            q.v[1] += gravity * r * 0.04;
+            q.v = [q.v[0] * 0.95, q.v[1] * 0.95];
+            let from = q.at;
+            q.at = [q.at[0] + q.v[0], q.at[1] + q.v[1]];
+            q.age += 1;
+            let fade = 1.0 - q.age as f32 / q.life as f32;
+            let _ = from;
+            // (a dot once it's gone a few of its own sizes: sparks and spray, not lines)
+            let size = (q.size * (0.4 + 0.6 * fade)).max(0.4);
+            if q.dot
+                .is_none_or(|d| (q.at[0] - d[0]).hypot(q.at[1] - d[1]) >= size * 3.0)
+            {
+                q.dot = Some(q.at);
+                dab(
+                    s,
+                    q.at[0],
+                    q.at[1],
+                    size,
+                    colour,
+                    opaque * fade.max(0.0) * 0.9,
+                    0.7,
+                );
+            }
+        }
+        self.particles.retain(|q| q.age < q.life);
+    }
+}
+
+/// The brush's colour, linear RGB.
+fn brush_colour(brush: &Brush) -> [f32; 3] {
+    let g = |k: BrushSetting| brush.get(k).base_value;
+    let c = hokusai::color::hsv_to_rgb(hokusai::color::Hsv {
+        h: g(BrushSetting::ColorH),
+        s: g(BrushSetting::ColorS),
+        v: g(BrushSetting::ColorV),
+    });
+    [c.r, c.g, c.b]
+}
+
+/// One round dab of `colour` (linear) on the surface.
+fn dab(
+    s: &mut UndoSurface,
+    x: f32,
+    y: f32,
+    radius: f32,
+    colour: [f32; 3],
+    opaque: f32,
+    hardness: f32,
+) {
+    if opaque <= 0.0 {
+        return;
+    }
+    let d = hokusai::Dab {
+        x,
+        y,
+        radius,
+        color: hokusai::color::RgbaF32 {
+            r: colour[0],
+            g: colour[1],
+            b: colour[2],
+            a: 1.0,
+        },
+        opaque: opaque.min(1.0),
+        hardness: hardness.max(0.05),
+        alpha_eraser: 1.0,
+        aspect_ratio: 1.0,
+        angle: 0.0,
+        lock_alpha: 0.0,
+        colorize: 0.0,
+        posterize: 0.0,
+        posterize_num: 0.0,
+        paint: 0.0,
+        anti_aliasing: 1.0,
+    };
+    hokusai::TiledSurface::draw_dab(s, &d);
 }
 
 /// The parts of `t0..t1` not yet in `drawn` (which then takes them in).
@@ -732,6 +1073,73 @@ mod tests {
         );
         assert_eq!(Engine::parse("nope"), None);
         assert_eq!(Engine::parse(""), None);
+    }
+
+    #[test]
+    fn bristles_paint_separate_hairs_that_run_dry() {
+        let mut b = pen();
+        b.get_mut(BrushSetting::Radius).base_value = 10.0f32.ln();
+        let mut p = Painter::new(400, 120);
+        p.set_engine(Engine::parse(
+            "bristle hairs=12 spread=1.6 load=0.2 smear=0",
+        ));
+        let pts: Vec<(f32, f32)> = (0..=60).map(|i| (20.0 + i as f32 * 6.0, 60.0)).collect();
+        stroke(&mut p, &b, &pts);
+        let a = alpha(&p);
+        // across the stroke near its start: several separate hairs (gaps between)
+        let col: Vec<bool> = (30..90).map(|y| a[y * 400 + 40] > 40).collect();
+        let hairs = col.windows(2).filter(|w| !w[0] && w[1]).count();
+        assert!(hairs >= 4, "{hairs} hairs");
+        // they run dry: much less paint at the end than at the start
+        let ink = |x0: usize| {
+            (30..90)
+                .flat_map(|y| (x0..x0 + 30).map(move |x| (x, y)))
+                .map(|(x, y)| a[y * 400 + x] as u32)
+                .sum::<u32>()
+        };
+        assert!(ink(330) * 3 < ink(30), "{} → {}", ink(30), ink(330));
+    }
+
+    #[test]
+    fn particles_fly_from_the_stroke_and_fall() {
+        let mut b = pen();
+        b.get_mut(BrushSetting::Radius).base_value = 6.0f32.ln();
+        let mut p = Painter::new(300, 300);
+        p.set_engine(Engine::parse(
+            "particle count=8 gravity=1 scatter=0.6 life=60",
+        ));
+        stroke(&mut p, &b, &[(50.0, 60.0), (150.0, 60.0), (250.0, 60.0)]);
+        let a = alpha(&p);
+        let below = (100..300)
+            .flat_map(|y| (0..300).map(move |x| (x, y)))
+            .filter(|&(x, y)| a[y * 300 + x] > 0)
+            .count();
+        let above = (0..40)
+            .flat_map(|y| (0..300).map(move |x| (x, y)))
+            .filter(|&(x, y)| a[y * 300 + x] > 0)
+            .count();
+        // gravity pulls them down: far more paint below the stroke than above it
+        assert!(
+            below > 200 && below > above * 4,
+            "below {below} above {above}"
+        );
+    }
+
+    #[test]
+    fn bristle_and_particle_strokes_are_the_same_every_time() {
+        for spec in [
+            "bristle hairs=20 spread=2 load=0.5 smear=0",
+            "particle count=5 gravity=0.4 scatter=0.8 life=30",
+        ] {
+            let run = || {
+                let b = pen();
+                let mut p = Painter::new(200, 120);
+                p.set_engine(Engine::parse(spec));
+                stroke(&mut p, &b, &[(20.0, 60.0), (90.0, 40.0), (180.0, 70.0)]);
+                p.layer_rgba(p.active_layer())
+            };
+            assert_eq!(run(), run(), "{spec}");
+        }
     }
 
     #[test]

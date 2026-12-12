@@ -4321,6 +4321,14 @@ say Deform: no paint, it pushes what's there
 engine deform mode=swirl strength=1
 size 30
 stroke 900 150,110 165,100 180,110 165,120 150,110
+say Bristle: separate hairs that run dry
+engine bristle hairs=14 spread=1.6 load=0.55 smear=0
+size 24
+stroke 900 30,40 160,30 320,45
+say Particle: dots thrown off the stroke, falling
+engine particle count=5 gravity=0.6 scatter=0.6 life=24
+size 8
+stroke 900 40,70 180,60 320,75
 engine none
 wait 800
 end

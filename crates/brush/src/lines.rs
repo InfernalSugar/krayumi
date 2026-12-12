@@ -2404,7 +2404,7 @@ mod tests {
     fn sketch_and_hatching_strokes_replay_pixel_for_pixel() {
         use crate::engines::Engine;
         let b = pen();
-        for id in ["sketch", "hatch"] {
+        for id in ["sketch", "hatch", "bristle", "particle"] {
             let mut p = Painter::new(300, 200);
             p.set_strands(0, 0.0, 0.0, 0.0);
             p.set_engine(Engine::default_of(id));
