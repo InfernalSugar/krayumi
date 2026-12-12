@@ -178,3 +178,62 @@ keywords = [
   "db",
   "audio",
 ]
+
+[[feature]]
+id = "sound.record"
+title = "Record sound into the timeline"
+area = "sound"
+summary = "Record scratch dialogue or a voice-over straight from your microphone onto the timeline, from the frame you're on, so you can time the animation before the real sound exists. It's kept with the project and works with Lip-sync like any other sound."
+where = [
+  "window:Record sound",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click the ruler",
+  "Record sound here…",
+]
+demo = "record-sound"
+about = [
+  "Animators time to the voice, but the final recording often comes late. Record a scratch track yourself: right-click the timeline's ruler on the frame it should start › Record sound here…, or click the microphone on a sound's row to record from the frame you're on.",
+  "Pick the microphone: the system's own, or any input found on this computer (on Linux through PipeWire, PulseAudio or ALSA; on Windows WASAPI). The Level meter shows it's hearing you: green is good, amber is loud, coral is too loud and will crackle.",
+  "Count in shows 3, 2, 1 before recording starts, so you can get ready. Play the scene while recording plays the picture and its sound from the frame as you record, so you can talk over the animation.",
+  "Record (or R) starts; Stop (R again, or Space) ends it. The recording becomes a new sound clip, Recording 1, 2…, starting on the frame you began on. It's saved inside the project, mixed with the other sounds, in every export, and ready for Lip-sync and Find beats. Undo takes it away in one step.",
+  "It stays in step: the microphone's own delay is taken out, and so is the delay before you hear playback when you record over it, so what you say on a frame lands on that frame.",
+]
+how = [
+  "Right-click the timeline's ruler on the frame to start › Record sound here….",
+  "Pick your microphone and check the Level meter moves when you speak.",
+  "Turn on Play the scene while recording to talk over the picture.",
+  "Press Record (or R), say your line, then Stop (R or Space).",
+]
+uses = [
+  "Scratch dialogue to time a scene and lip-sync before the actors record.",
+  "A quick voice-over or narration for an animatic.",
+  "Acting out a line yourself to find the timing of a gesture.",
+]
+notes = [
+  "A recording shorter than a tenth of a second isn't kept.",
+  "Recordings are mono, at 48 kHz, kept inside the project file.",
+  "Headphones keep playback out of the recording when you record over the scene.",
+]
+tips = [
+  "Record a few takes: each becomes its own clip, and you can mute the ones you don't want.",
+  "Keep the Level meter in the green with the odd amber peak; too loud crackles and can't be fixed afterwards.",
+]
+practice = "Record a line of scratch dialogue onto the timeline and play it back."
+related = [
+  "sound.lipsync",
+  "sound.mixer",
+  "sound.beats",
+]
+keywords = [
+  "record",
+  "microphone",
+  "mic",
+  "voice",
+  "voice-over",
+  "dialogue",
+  "scratch track",
+  "audio",
+]

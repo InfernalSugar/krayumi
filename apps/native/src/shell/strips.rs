@@ -2143,6 +2143,8 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
 
 /// A speaker, and one struck through (a clip muted).
 const SPEAKER: &str = "M4 9h4l5-4v14l-5-4H4Z M16 9a4 4 0 0 1 0 6 M18.5 6.5a8 8 0 0 1 0 11";
+/// A microphone (Record sound).
+const MIC: &str = "M9 3h6v10a3 3 0 0 1-6 0Z M5 11a7 7 0 0 0 14 0 M12 18v3";
 /// The sound mixer's button: three faders.
 const FADERS: &str = "M6 4v16 M12 4v16 M18 4v16 M3.5 15h5 M9.5 8h5 M15.5 13h5";
 
@@ -2335,7 +2337,26 @@ fn sound_rows(
                 crate::shell::engine::sound::mixer::OPEN.into(),
             ));
         }
-        let br = xr2;
+        // record another from the frame shown (S19-T10)
+        let mr2 = Rect::new(xr2.x - 4.0 - 20.0, sy - 10.0, 20.0, 20.0);
+        let rname = format!("strips/sound-record/{i}");
+        hit(s, &rname, mr2);
+        let res = act(f, id(&rname), mr2);
+        if res.hovered {
+            put(
+                f,
+                Quad::rect(mr2.x, mr2.y, mr2.w, mr2.h, RAISED).radius(6.0),
+            );
+            tooltip(f, id(&rname), "Record sound from the frame shown", mr2);
+        }
+        if reveal {
+            f.icon(MIC, mr2.x + 3.0, mr2.y + 3.0, 14.0, RULER);
+        }
+        if res.clicked {
+            s.actions
+                .push(Action::Other(crate::shell::engine::recording::OPEN.into()));
+        }
+        let br = mr2;
         // the name
         let nx = sr.right() + 6.0;
         let room = if reveal {
@@ -2593,6 +2614,7 @@ fn ruler_menu(s: &State, frame: u32) -> Vec<M> {
     // sound from a file, starting here
     v.push(M::Sep);
     v.push(item(crate::shell::engine::files::ADD_SOUND, ""));
+    v.push(item(crate::shell::engine::recording::OPEN, ""));
     v.push(item(
         if s.video_ref.is_some() {
             crate::shell::engine::video_ref::OPEN

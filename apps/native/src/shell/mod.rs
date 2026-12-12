@@ -88,6 +88,7 @@ pub mod pentest_ui;
 pub mod player_ui;
 pub mod pose_window;
 pub mod rate_ui;
+pub mod record_ui;
 pub mod redraw_ui;
 pub mod refine_ui;
 pub mod refs;
@@ -354,6 +355,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     light_ui::build(f, r.canvas, s);
     track_ui::build(f, r.canvas, s);
     shake_ui::build(f, r.canvas, s);
+    record_ui::build(f, r.canvas, s);
     scene3d_ui::build(f, r.canvas, s);
     live_ui::build(f, r.canvas, s);
     labels_ui::build(f, r.canvas, s);
@@ -445,11 +447,11 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
         | "sound-mixer" | "video-ref" | "video-ref-turned" | "clips" | "walk-cycle"
         | "fill-check" | "colour-script" | "light" | "track-point" | "pencil-test"
-        | "transitions" | "cut-settings" | "timesheets" | "storyboard" | "batch-export"
-        | "greyscale" | "project-greyscale" | "normal-map" | "pose-sliders" | "reuse"
-        | "breakdown" | "bend" | "parents" | "camera-shake" | "shot-board" | "pose-test"
-        | "fast-playback" | "colour-labels" | "animate-title" | "frame-rate" | "burn-in"
-        | "hand-off" => {
+        | "record-sound" | "transitions" | "cut-settings" | "timesheets" | "storyboard"
+        | "batch-export" | "greyscale" | "project-greyscale" | "normal-map" | "pose-sliders"
+        | "reuse" | "breakdown" | "bend" | "parents" | "camera-shake" | "shot-board"
+        | "pose-test" | "fast-playback" | "colour-labels" | "animate-title" | "frame-rate"
+        | "burn-in" | "hand-off" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -825,6 +827,13 @@ pub fn screen_state(name: &str) -> Option<State> {
                     ..Default::default()
                 });
             }
+        }
+        // the Record sound card, listening (S19-T10)
+        "record-sound" => {
+            s.workspace = crate::state::Workspace::Animate;
+            s.actions.push(crate::state::Action::Other(
+                crate::shell::engine::recording::OPEN.into(),
+            ));
         }
         // the Track a point card on the sample video (S23-T33)
         "track-point" => {
@@ -1670,10 +1679,15 @@ pub fn render_png(
     let normals: Vec<crate::state::Action> = s
         .actions
         .iter()
-        .filter(|a| matches!(a, crate::state::Action::Other(n) if n.starts_with("Normal map")))
+        .filter(|a| {
+            matches!(a, crate::state::Action::Other(n)
+                if n.starts_with("Normal map") || n.starts_with("Record"))
+        })
         .cloned()
         .collect();
     if !normals.is_empty() {
+        // (a shot never opens the microphone: a made-up voice)
+        e.recorder = Some(krayumi_sound::record::Recorder::sample_voice());
         s.actions.retain(|a| !normals.contains(a));
         for a in &normals {
             e.apply(s, a);

@@ -452,6 +452,13 @@ impl Sounds {
     }
 
     /// The loudest sample played since the last call (the mixer's meter).
+    /// How long after playback starts it's heard (0 with no output).
+    pub fn output_delay(&self) -> std::time::Duration {
+        self.player
+            .as_ref()
+            .map_or(std::time::Duration::ZERO, |p| p.start_latency())
+    }
+
     pub fn take_peak(&mut self) -> f32 {
         self.player.as_ref().map_or(0.0, |p| p.take_peak())
     }

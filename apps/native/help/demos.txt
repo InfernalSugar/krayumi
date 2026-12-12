@@ -4389,3 +4389,17 @@ wait 2600
 say Turn it off in Settings › General; a daily goal is up to you
 wait 1600
 end
+
+demo record-sound
+say Right-click the ruler › Record sound here…
+act Record sound here…
+act Record: count off
+say Record, and say your line
+act Record: start
+wait 2000
+act Record: stop
+wait 400
+say It's a sound clip on the timeline, from that frame
+mix
+wait 2400
+end
