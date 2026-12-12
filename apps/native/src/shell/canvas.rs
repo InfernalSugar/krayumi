@@ -872,6 +872,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     // the open cut's camera, then the tools' overlays, the selection's menu (instead of this
     // one inside it), their keys
     crate::shell::artboards_ui::outlines(f, card, card.inset(12.0), s);
+    crate::shell::sprite_ui::overlay(f, card, card.inset(12.0), s);
     crate::shell::scenes_ui::overlay(f, card, card.inset(12.0), s);
     crate::shell::engine::tools::overlay::draw(f, card, s);
     drop_card(f, card, s);

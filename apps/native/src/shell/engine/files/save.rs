@@ -1519,6 +1519,11 @@ pub fn project(
         Some(v) => extra.insert("normalMaps".into(), v),
         None => extra.remove("normalMaps"),
     };
+    // game sprite data (layers by the file's ids)
+    match crate::shell::engine::sprite::to_json(&s.sprite, |id| Some(fid(id)).filter(|f| *f != 0)) {
+        Some(v) => extra.insert("sprite".into(), v),
+        None => extra.remove("sprite"),
+    };
     // greyscale project
     match crate::shell::engine::greyscale::to_json(&s.grey) {
         Some(v) => extra.insert("greyscale".into(), v),

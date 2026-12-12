@@ -368,6 +368,13 @@ fn cell(p: Sample) -> (i32, i32) {
 /// The pen on the canvas with the pixel pencil: the stroke drawn again each move (the
 /// last showing taken back), so pixel-perfect can change its mind about the last corner.
 pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
+    // (a tilemap layer, placing tiles: the tile goes in the cell, S19-T15)
+    if s.sprite.placing
+        && super::sprite::map_of(s, e.painter.active_layer()).is_some()
+        && super::sprite::place(e, s, phase, p.x, p.y)
+    {
+        return;
+    }
     let at = cell(p);
     match phase {
         Phase::Down => {
@@ -401,9 +408,34 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
         st.shown = Some(e.painter.edits());
     }
     if phase == Phase::Up {
+        // (a tilemap layer: the tiles painted on learn it, and every use of them changes,
+        // all one step)
+        let layer = e.painter.active_layer();
+        let tiled = super::sprite::map_of(s, layer).is_some();
+        if tiled && let Some(edits) = st.shown {
+            let r = (size(s) as i32 + 1) / 2;
+            let xs = pts.iter().map(|p| p.0);
+            let ys = pts.iter().map(|p| p.1);
+            let bounds = [
+                xs.clone().min().unwrap_or(0) - r,
+                ys.clone().min().unwrap_or(0) - r,
+                xs.max().unwrap_or(0) + r,
+                ys.max().unwrap_or(0) + r,
+            ];
+            if let Some(px) = super::sprite::after_stroke(e, s, bounds) {
+                e.painter.take_back(edits);
+                if !e.painter.replace_layer_rgba(layer, &px, true) {
+                    st.shown = None;
+                }
+            }
+        }
         if st.shown.is_some() {
             s.tooling.history_done += 1;
             s.project.unsaved = true;
+            if tiled {
+                super::frames::adopt(e, s, layer);
+                super::sprite::stroke_done(s);
+            }
         }
     } else {
         e.pixel_stroke = Some(st);
@@ -708,7 +740,8 @@ pub fn sprite_sheet(
             "format": "RGBA8888",
             "size": { "w": sw, "h": sh },
             "scale": "1",
-            "frameTags": [{ "name": stem, "from": 0, "to": n - 1, "direction": "forward" }],
+            "frameTags": super::sprite::frame_tags(&s.sprite, &stem, n),
+            "slices": super::sprite::slices_json(&s.sprite, k),
         },
     });
     std::fs::write(
@@ -716,6 +749,19 @@ pub fn sprite_sheet(
         serde_json::to_string_pretty(&json).unwrap_or_default(),
     )
     .map_err(|e| e.to_string())?;
+    // tilemap layers: each tileset's picture and a Tiled map beside the sheet (S19-T15)
+    let names: Vec<(u32, String)> = e
+        .painter
+        .layers()
+        .iter()
+        .map(|l| (l.id, l.props.name.clone()))
+        .collect();
+    super::sprite::write_tilemaps(&s.sprite, png, |id| {
+        names
+            .iter()
+            .find(|(l, _)| *l == id)
+            .map_or_else(|| "Tilemap".to_string(), |(_, n)| n.clone())
+    })?;
     Ok(n as usize)
 }
 

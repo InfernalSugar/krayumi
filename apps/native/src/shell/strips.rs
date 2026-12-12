@@ -1468,6 +1468,22 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             .clip(clip),
         );
     }
+    // the game sprite's tags (S19-T15): a band under their frames, named where it fits
+    for (k, tag) in s.sprite.tags.iter().enumerate() {
+        let c = [hex(0x7A5CFF), hex(0x1FA37A), hex(0xE08A00), hex(0x3D6BFF)][k % 4];
+        let x = left + tag.from as f32 * cw;
+        let w = (tag.to.saturating_sub(tag.from) + 1) as f32 * cw;
+        put(
+            f,
+            Quad::rect(x + 1.0, g.y + RULER_H - 12.0, (w - 2.0).max(2.0), 3.0, c)
+                .radius(1.5)
+                .clip(clip),
+        );
+        let l = text(f, &ellipsize(&tag.name, 16), 9.0, 700, c);
+        if l.width + 6.0 <= w && x + 3.0 >= fx {
+            text_at(f, &l, x + 3.0, g.y + RULER_H - 17.0);
+        }
+    }
     // the sync markers on this cut's frames (and their labels)
     // (a found beat: as tall as it's strong, from the ruler's foot)
     let strengths = frames::cut_marker_strengths(s);

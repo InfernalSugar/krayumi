@@ -669,6 +669,13 @@ pub fn open_bytes(
         painter_of.get(&f).copied()
     });
     s.normal_ui = None;
+    // game sprite data: tags, slices, tilemaps (by the painter's ids; an Aseprite file's
+    // slices as it came in)
+    s.sprite = crate::shell::engine::sprite::from_json(
+        m.extra.get("sprite"),
+        m.extra.get("asepriteSlices"),
+        |f| painter_of.get(&f).copied(),
+    );
     // greyscale project
     s.grey = crate::shell::engine::greyscale::from_json(m.extra.get("greyscale"));
     e.greyscale = s.grey.on;

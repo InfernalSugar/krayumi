@@ -556,6 +556,8 @@ pub struct State {
     /// the Particles window (S19-T09)
     pub particles: Option<crate::shell::engine::particles::ParticlesUi>,
     /// the Webtoon strips card (S19-T17)
+    /// game sprite data: tags, slices, tilemaps, and their card (S19-T15)
+    pub sprite: crate::shell::engine::sprite::Sprite,
     pub webtoon: Option<crate::shell::engine::webtoon::WebtoonUi>,
     /// the 3D scene of props to draw over, and its window (S19-T07)
     pub scene3d: crate::shell::engine::scene3d::SceneState,
@@ -1028,6 +1030,7 @@ impl State {
             recording: None,
             particles: None,
             webtoon: None,
+            sprite: Default::default(),
             scene3d: Default::default(),
             live: Default::default(),
             shots: Default::default(),
