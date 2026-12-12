@@ -27,7 +27,53 @@
       "height": 1920,
       "query": "anime",
       "title": "",
-      "keypoints": [],
+      "keypoints": [
+        {
+          "x": 0.3775,
+          "y": 0.695,
+          "label": "chin"
+        },
+        {
+          "x": 0.415,
+          "y": 0.6825,
+          "label": "shoulder"
+        },
+        {
+          "x": 0.435,
+          "y": 0.615,
+          "label": "elbow of the raised arm"
+        },
+        {
+          "x": 0.4825,
+          "y": 0.525,
+          "label": "hand of the raised arm"
+        },
+        {
+          "x": 0.4775,
+          "y": 0.59,
+          "label": "knee"
+        },
+        {
+          "x": 0.6625,
+          "y": 0.47,
+          "label": "toe of the upper shoe"
+        },
+        {
+          "x": 0.735,
+          "y": 0.53,
+          "label": "toe of the lower shoe"
+        },
+        {
+          "x": 0.53,
+          "y": 0.775,
+          "label": "back of the skirt"
+        },
+        {
+          "x": 0.485,
+          "y": 0.65,
+          "label": "hand on the knee"
+        }
+      ],
       "topic": "scenery",
       "difficulty": 48.6,
       "tier": 3
@@ -59,7 +105,53 @@
       "height": 1921,
       "query": "anime",
       "title": "",
-      "keypoints": [],
+      "keypoints": [
+        {
+          "x": 0.401,
+          "y": 0.5135,
+          "label": "toe of the upper shoe"
+        },
+        {
+          "x": 0.4475,
+          "y": 0.59,
+          "label": "knee of the upper leg"
+        },
+        {
+          "x": 0.3794,
+          "y": 0.59,
+          "label": "toe of the lower shoe"
+        },
+        {
+          "x": 0.449,
+          "y": 0.6275,
+          "label": "knee of the lower leg"
+        },
+        {
+          "x": 0.521,
+          "y": 0.599,
+          "label": "fingertips of the raised hand"
+        },
+        {
+          "x": 0.554,
+          "y": 0.689,
+          "label": "elbow"
+        },
+        {
+          "x": 0.5636,
+          "y": 0.7064,
+          "label": "nose"
+        },
+        {
+          "x": 0.5825,
+          "y": 0.7205,
+          "label": "ear"
+        },
+        {
+          "x": 0.542,
+          "y": 0.737,
+          "label": "shoulder"
+        }
+      ],
       "topic": "scenery",
       "difficulty": 55.0,
       "tier": 3
@@ -92,7 +184,53 @@
       "height": 1920,
       "query": "anime",
       "title": "",
-      "keypoints": [],
+      "keypoints": [
+        {
+          "x": 0.585,
+          "y": 0.375,
+          "label": "fingertip of the raised hand"
+        },
+        {
+          "x": 0.7,
+          "y": 0.49,
+          "label": "wrist"
+        },
+        {
+          "x": 0.9,
+          "y": 0.77,
+          "label": "elbow"
+        },
+        {
+          "x": 0.62,
+          "y": 0.78,
+          "label": "collar"
+        },
+        {
+          "x": 0.48,
+          "y": 0.6,
+          "label": "eye"
+        },
+        {
+          "x": 0.55,
+          "y": 0.595,
+          "label": "nose tip"
+        },
+        {
+          "x": 0.555,
+          "y": 0.645,
+          "label": "mouth"
+        },
+        {
+          "x": 0.575,
+          "y": 0.69,
+          "label": "chin"
+        },
+        {
+          "x": 0.4,
+          "y": 0.72,
+          "label": "ear"
+        }
+      ],
       "topic": "characters",
       "difficulty": 65.6,
       "tier": 4
@@ -121,7 +259,58 @@
       "height": 1922,
       "query": "anime",
       "title": "",
-      "keypoints": [],
+      "keypoints": [
+        {
+          "x": 0.494,
+          "y": 0.174,
+          "label": "top of the head"
+        },
+        {
+          "x": 0.4985,
+          "y": 0.2385,
+          "label": "chin"
+        },
+        {
+          "x": 0.4685,
+          "y": 0.261,
+          "label": "shoulder"
+        },
+        {
+          "x": 0.4565,
+          "y": 0.342,
+          "label": "elbow"
+        },
+        {
+          "x": 0.443,
+          "y": 0.405,
+          "label": "hand"
+        },
+        {
+          "x": 0.4535,
+          "y": 0.4455,
+          "label": "hem of the skirt"
+        },
+        {
+          "x": 0.4655,
+          "y": 0.492,
+          "label": "left knee"
+        },
+        {
+          "x": 0.503,
+          "y": 0.492,
+          "label": "right knee"
+        },
+        {
+          "x": 0.467,
+          "y": 0.588,
+          "label": "left shoe"
+        },
+        {
+          "x": 0.491,
+          "y": 0.591,
+          "label": "right shoe"
+        }
+      ],
       "topic": "scenery",
       "difficulty": 56.3,
       "tier": 3
@@ -150,7 +339,48 @@
       "height": 1921,
       "query": "anime",
       "title": "",
-      "keypoints": [],
+      "keypoints": [
+        {
+          "x": 0.506,
+          "y": 0.5285,
+          "label": "hand holding the brush"
+        },
+        {
+          "x": 0.5255,
+          "y": 0.599,
+          "label": "elbow of the raised arm"
+        },
+        {
+          "x": 0.464,
+          "y": 0.5525,
+          "label": "top of the head"
+        },
+        {
+          "x": 0.509,
+          "y": 0.644,
+          "label": "shoulder of the raised arm"
+        },
+        {
+          "x": 0.422,
+          "y": 0.653,
+          "label": "other shoulder"
+        },
+        {
+          "x": 0.41,
+          "y": 0.728,
+          "label": "other elbow"
+        },
+        {
+          "x": 0.3995,
+          "y": 0.86,
+          "label": "other hand"
+        },
+        {
+          "x": 0.473,
+          "y": 0.818,
+          "label": "bottom of the jacket"
+        }
+      ],
       "topic": "scenery",
       "difficulty": 57.6,
       "tier": 3
@@ -183,7 +413,53 @@
       "height": 1921,
       "query": "anime",
       "title": "",
-      "keypoints": [],
+      "keypoints": [
+        {
+          "x": 0.5,
+          "y": 0.578,
+          "label": "top of the head"
+        },
+        {
+          "x": 0.44,
+          "y": 0.678,
+          "label": "left shoulder"
+        },
+        {
+          "x": 0.558,
+          "y": 0.68,
+          "label": "right shoulder"
+        },
+        {
+          "x": 0.436,
+          "y": 0.76,
+          "label": "left elbow"
+        },
+        {
+          "x": 0.564,
+          "y": 0.758,
+          "label": "right elbow"
+        },
+        {
+          "x": 0.423,
+          "y": 0.78,
+          "label": "left knee"
+        },
+        {
+          "x": 0.577,
+          "y": 0.772,
+          "label": "right knee"
+        },
+        {
+          "x": 0.5,
+          "y": 0.798,
+          "label": "waist"
+        },
+        {
+          "x": 0.5,
+          "y": 0.854,
+          "label": "seat"
+        }
+      ],
       "topic": "scenery",
       "difficulty": 41.0,
       "tier": 2
@@ -208,7 +484,58 @@
       "height": 1920,
       "query": "anime",
       "title": "",
-      "keypoints": [],
+      "keypoints": [
+        {
+          "x": 0.41,
+          "y": 0.305,
+          "label": "ear"
+        },
+        {
+          "x": 0.56,
+          "y": 0.4,
+          "label": "closed eye"
+        },
+        {
+          "x": 0.605,
+          "y": 0.455,
+          "label": "nose tip"
+        },
+        {
+          "x": 0.575,
+          "y": 0.478,
+          "label": "mouth"
+        },
+        {
+          "x": 0.56,
+          "y": 0.505,
+          "label": "chin"
+        },
+        {
+          "x": 0.42,
+          "y": 0.54,
+          "label": "front of the neck"
+        },
+        {
+          "x": 0.44,
+          "y": 0.64,
+          "label": "collar point"
+        },
+        {
+          "x": 0.2,
+          "y": 0.64,
+          "label": "shoulder"
+        },
+        {
+          "x": 0.65,
+          "y": 0.9,
+          "label": "back of the near hand"
+        },
+        {
+          "x": 0.88,
+          "y": 0.84,
+          "label": "fingertips"
+        }
+      ],
       "topic": "characters",
       "difficulty": 61.6,
       "tier": 3
@@ -237,7 +564,48 @@
       "height": 1920,
       "query": "anime",
       "title": "",
-      "keypoints": [],
+      "keypoints": [
+        {
+          "x": 0.27,
+          "y": 0.48,
+          "label": "ear"
+        },
+        {
+          "x": 0.44,
+          "y": 0.56,
+          "label": "eye"
+        },
+        {
+          "x": 0.535,
+          "y": 0.665,
+          "label": "nose tip"
+        },
+        {
+          "x": 0.48,
+          "y": 0.7,
+          "label": "mouth"
+        },
+        {
+          "x": 0.42,
+          "y": 0.775,
+          "label": "chin"
+        },
+        {
+          "x": 0.33,
+          "y": 0.72,
+          "label": "corner of the jaw"
+        },
+        {
+          "x": 0.65,
+          "y": 0.93,
+          "label": "wrist"
+        },
+        {
+          "x": 0.98,
+          "y": 0.9,
+          "label": "fingertips"
+        }
+      ],
       "topic": "characters",
       "difficulty": 61.6,
       "tier": 3
