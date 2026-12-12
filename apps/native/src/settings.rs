@@ -1096,6 +1096,8 @@ impl Settings {
         // (settings from before workspaces: the layout in use becomes each one's, so
         // nothing moves, as the current app's `cleanWorkspaces`)
         let had_workspaces = map.contains_key("workspaces");
+        // (settings from before the canvas-first interface: they get it, S18-T51)
+        let had_interface = map.contains_key("interface");
         let mut v = serde_json::to_value(Settings::default()).unwrap_or_default();
         if let serde_json::Value::Object(base) = &mut v {
             for (k, mut x) in map {
@@ -1123,6 +1125,9 @@ impl Settings {
             for w in &mut s.workspaces {
                 w.layout = s.layout;
             }
+        }
+        if !had_interface {
+            s.interface = CORNERS.into();
         }
         s
     }
