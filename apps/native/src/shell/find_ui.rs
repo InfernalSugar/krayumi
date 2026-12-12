@@ -112,9 +112,10 @@ fn poll(f: &mut Frame, s: &mut State) {
             Msg::Found(found, offline, why) => {
                 s.ref_find.offline = offline;
                 s.ref_find.note = match (found.is_empty(), offline, why) {
-                    (true, true, Some(w)) => {
-                        format!("Offline ({w}), and nothing like it has been seen before.")
-                    }
+                    (true, true, w) => format!(
+                        "Offline ({}), and nothing like it has been seen before.",
+                        w.unwrap_or_else(|| "no connection".into())
+                    ),
                     (false, true, _) => "Offline: pictures seen before.".into(),
                     (true, false, _) => "Nothing found. Try another word or topic.".into(),
                     (false, false, _) => String::new(),
