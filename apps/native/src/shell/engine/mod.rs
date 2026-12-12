@@ -122,6 +122,7 @@ pub mod track;
 pub mod video_ref;
 pub mod walk;
 pub mod warmup;
+pub mod print;
 pub mod webtoon;
 
 use brush::Painter;
@@ -1590,6 +1591,7 @@ impl Engine {
                             || recording::apply(self, s, n)
                             || particles::apply(self, s, n)
                             || webtoon::apply(self, s, n)
+                            || print::apply(self, s, n)
                             || labels::apply(s, n)
                             || titles::apply(self, s, n)
                             || shots::apply(self, s, n)

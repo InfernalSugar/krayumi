@@ -974,3 +974,56 @@ keywords = [
   "episode",
   "manhwa",
 ]
+
+[[feature]]
+id = "file.print"
+title = "Print"
+area = "files"
+summary = "Print the drawing on paper through your computer's print dialog: fitted to the page or at its real size (100 % at the project's DPI), the frame, the selection or every frame as a contact sheet, with soft-proofed colours and crop marks if you want them."
+where = [
+  "file:Print…",
+  "window:Print",
+]
+show = "header/file"
+about = [
+  "File › Print… (Ctrl+P) opens the Print card. Pick the paper (A4, Letter, A3, A5 or Legal) and which way up, then the size: Fit the page makes the drawing as big as the paper allows; 100 % prints it at its real size, from the project's print resolution (File › Project settings… sets the DPI). A drawing bigger than the page at 100 % is cut to it, and the card says so.",
+  "Print picks what goes on the paper: This frame, The selection (the box round it), or Every frame of the cut as a contact sheet, numbered, twelve to a page.",
+  "Colours can print as they are, or soft-proofed through a press's CMYK (FOGRA39, GRACoL or SWOP): the page shows them as the press will print them.",
+  "Crop marks are short lines at each corner of the picture, outside it, to cut along.",
+  "The first page is shown as it'll print. Print… opens your computer's print dialog, where you pick the printer and copies. Save as PDF… writes the same pages as a PDF instead.",
+]
+how = [
+  "Open File › Print… (Ctrl+P).",
+  "Pick the paper, which way up, and Fit the page or 100 %.",
+  "Pick what to print, the colours, and crop marks if you want them.",
+  "Press Print… and choose your printer in the dialog, or Save as PDF….",
+]
+uses = [
+  "Printing a reference or a grid to practise on paper.",
+  "Printing a page of comic art at its real size.",
+  "A contact sheet of every frame of an animation to check the timing on paper.",
+]
+notes = [
+  "The pages are made at 300 pixels an inch.",
+  "On Linux the print dialog comes from the desktop (its print portal). Where there isn't one, the PDF opens in your PDF viewer to print from there.",
+]
+tips = [
+  "For a drawing to print at its real size, set the project's DPI before you start drawing.",
+]
+demo = "print"
+practice = "Open File › Print…, pick your paper, and print or save it as a PDF."
+related = [
+  "file.export",
+  "export.webtoon",
+]
+keywords = [
+  "print",
+  "printer",
+  "paper",
+  "crop marks",
+  "contact sheet",
+  "soft proof",
+  "cmyk",
+  "a4",
+  "letter",
+]

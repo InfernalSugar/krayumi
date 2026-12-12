@@ -219,6 +219,7 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("strips/sound-record", "sound.record"),
         ("particles/", "anim.particles"),
         ("webtoon/", "export.webtoon"),
+        ("print/", "file.print"),
         ("labels/", "layers.colour-labels"),
         ("title/", "anim.titles"),
         ("handoff/", "scenes.hand-off"),

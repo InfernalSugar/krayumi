@@ -2891,6 +2891,13 @@ fn practice_around() -> Vec<Step> {
             "Export in the header, then Webtoon strips…; Export… asks where the strips go.",
         ),
         task(
+            "Print",
+            "Open File › Print…, pick your paper, and print or save it as a PDF.",
+            Wait::Did(&["act:Print: go", "act:Print: pdf*"]),
+            "file.print",
+            "File › Print… (Ctrl+P); Save as PDF… asks where it goes.",
+        ),
+        task(
             "See where it's heading",
             "Turn Steady lines up high in the Brushes tab, then draw a slow curve and watch the thin stroke preview lead the way to your pen.",
             Wait::Drew,
