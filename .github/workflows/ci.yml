@@ -87,6 +87,8 @@ jobs:
       - run: cargo build -p krayumi-brush-convert
       - run: pnpm wasm
       - run: pnpm install --frozen-lockfile
+      - name: Website packages' licences
+        run: pnpm licenses list --prod --json | node tools/licences/web-check.mjs
       # the brush library's free Studio sets (the brush packs are private, in their own
       # repo): files built from their recipes, and every brush paints and is unlike the
       # rest (the timing budgets are checked on the reference machine)
