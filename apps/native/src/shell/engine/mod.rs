@@ -121,6 +121,7 @@ pub mod track;
 pub mod video_ref;
 pub mod walk;
 pub mod warmup;
+pub mod webtoon;
 
 use brush::Painter;
 use brushes::LineTexture as _;
@@ -1582,6 +1583,7 @@ impl Engine {
                             || shake::apply(self, s, n)
                             || recording::apply(self, s, n)
                             || particles::apply(self, s, n)
+                            || webtoon::apply(self, s, n)
                             || labels::apply(s, n)
                             || titles::apply(self, s, n)
                             || shots::apply(self, s, n)

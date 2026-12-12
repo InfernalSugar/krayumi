@@ -922,3 +922,55 @@ keywords = [
   "overlay",
   "shot name",
 ]
+
+[[feature]]
+id = "export.webtoon"
+title = "Webtoon strips"
+area = "files"
+summary = "Export a tall canvas as numbered pictures a chosen height each, as webtoon sites take them, cut in the gutters between panels so no panel is cut through. A preview shows every strip before you export."
+where = [
+  "window:Webtoon strips",
+]
+show = "header/export"
+way = [
+  "Export",
+  "Webtoon strips…",
+]
+about = [
+  "Webtoons are one long scrolling page, but sites want it uploaded as pictures of a set height (often 1280 pixels). Draw your episode on one tall canvas, then Export › Webtoon strips….",
+  "Pick the height each strip may be: 800, 1280, 1600 or 2000 pixels. With Cut in the gutters between panels on, each strip ends in the last gap of plain paper between panels that fits, so no panel is ever cut through. A panel taller than a strip has to be cut: the card says so, and marks that cut in coral.",
+  "The strips are shown side by side, numbered, as they'll be cut. Export… asks for a folder and writes them there as <project>-001.png, -002.png and so on (or JPEG, which makes smaller files). They're the frame you're on, flattened over white.",
+]
+how = [
+  "Make a tall canvas (File › New › Custom, for example 800 × 20000) and draw your panels with gutters of plain paper between them.",
+  "Open Export, then Webtoon strips….",
+  "Pick the strip height your site asks for, and check the strips in the preview.",
+  "Press Export… and choose a folder.",
+]
+uses = [
+  "Uploading a webtoon episode to a webtoon site.",
+  "Splitting a long scroll comic into pages for social media.",
+]
+notes = [
+  "A gutter is a row of one colour all across the page: keep the paper between panels plain.",
+  "Turn Cut in the gutters off to cut every strip at exactly the height chosen.",
+]
+tips = [
+  "Leave gutters of at least 30 to 50 pixels between panels: they read better and leave room to cut.",
+]
+demo = "webtoon"
+practice = "Open Export › Webtoon strips…, pick 1280 px and export the strips to a folder."
+related = [
+  "file.export",
+  "text.vertical",
+]
+keywords = [
+  "webtoon",
+  "strips",
+  "scroll",
+  "long comic",
+  "split",
+  "slice",
+  "episode",
+  "manhwa",
+]

@@ -79,6 +79,10 @@ pub struct TextSpec {
     pub outline: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outline_color: Option<String>,
+    /// set top to bottom, columns right to left, as manga (S19-T17); its wrap width is the
+    /// box's height then
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vertical: bool,
 }
 
 fn is_zero(v: &f32) -> bool {
@@ -220,6 +224,7 @@ impl Default for TextSpec {
             underline: false,
             outline: 0.0,
             outline_color: None,
+            vertical: false,
         }
     }
 }
@@ -290,6 +295,7 @@ pub fn parse_text(json: &str) -> Option<TextSpec> {
                 c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|h| h.is_ascii_hexdigit())
             })
             .map(str::to_string),
+        vertical: o.get("vertical") == Some(&serde_json::Value::Bool(true)),
     })
 }
 
@@ -1021,6 +1027,239 @@ impl Typesetter {
         }
     }
 
+    /// A piece of a vertical text as its own horizontal text: its letters' look, at the
+    /// top left of its own small canvas (a margin round it).
+    fn piece(s: &TextSpec, unit: &super::vertical::Unit, letter: usize, pad: f32) -> TextSpec {
+        use super::vertical::Unit;
+        let l = s.look_at(letter);
+        let mut size = l.size;
+        let text = match unit {
+            Unit::Sideways(t) => t.clone(),
+            u => u.text().to_string(),
+        };
+        if matches!(unit, Unit::Across(_)) {
+            // (narrow digits: the run fits across one em)
+            size *= match text.chars().count() {
+                1 => 1.0,
+                2 => 0.9,
+                _ => 0.7,
+            };
+        }
+        TextSpec {
+            text,
+            font: l.font,
+            size,
+            color: l.color,
+            bold: l.bold,
+            italic: l.italic,
+            align: "left".into(),
+            line_height: 1.0,
+            letter_spacing: if matches!(unit, Unit::Sideways(_)) {
+                s.letter_spacing
+            } else {
+                0.0
+            },
+            x: pad,
+            y: pad,
+            width: 0.0,
+            rotate: 0.0,
+            runs: Vec::new(),
+            underline: false,
+            outline: s.outline,
+            outline_color: s.outline_color.clone(),
+            vertical: false,
+        }
+    }
+
+    /// A vertical text's layout: its columns (right to left, as lines), the box, and each
+    /// piece placed.
+    pub fn vertical(&mut self, s: &TextSpec) -> (TextLayout, Vec<super::vertical::Placed>) {
+        use super::vertical::{Unit, place};
+        let size = s.size.max(1.0);
+        let mut extent = |u: &Unit, letter: usize| -> f32 {
+            match u {
+                Unit::Sideways(t) if t.trim().is_empty() => size * 0.5,
+                Unit::Sideways(_) => {
+                    let p = Self::piece(s, u, letter, 0.0);
+                    let txt = p.text.clone();
+                    self.measure(&p, &txt) + s.letter_spacing * txt.chars().count() as f32
+                }
+                _ => s.look_at(letter).size.max(1.0),
+            }
+        };
+        let (placed, width, height) = place(
+            &s.text,
+            size,
+            s.line_height,
+            s.letter_spacing.max(-size * 0.5),
+            s.width,
+            &mut extent,
+        );
+        let pitch = size * s.line_height.max(0.5);
+        let cols = (width / pitch).round() as usize;
+        let lines = (0..cols)
+            .map(|c| TextLine {
+                text: placed
+                    .iter()
+                    .filter(|p| p.col == c)
+                    .map(|p| p.unit.text())
+                    .collect(),
+                x: width - (c as f32 + 1.0) * pitch,
+                y: 0.0,
+                width: pitch,
+            })
+            .collect();
+        (
+            TextLayout {
+                lines,
+                width,
+                height,
+            },
+            placed,
+        )
+    }
+
+    /// [`Typesetter::render`] for a vertical text: each piece drawn as a little horizontal
+    /// text (upright, turned or across), put in its column, then the box placed and turned.
+    fn render_vertical(&mut self, s: &TextSpec, cw: u32, ch: u32) -> TextPixels {
+        use super::vertical::Unit;
+        let (layout, placed) = self.vertical(s);
+        let none = TextPixels {
+            layout: layout.clone(),
+            ..Default::default()
+        };
+        if s.text.trim().is_empty() {
+            return none;
+        }
+        let m = (s.size * 0.6 + s.outline).ceil();
+        let (uw, uh) = (
+            (layout.width + 2.0 * m).ceil() as usize,
+            (layout.height + 2.0 * m).ceil() as usize,
+        );
+        if uw * uh > 16 << 20 {
+            return none;
+        }
+        // upright, premultiplied
+        let mut px = vec![[0f32; 4]; uw * uh];
+        for p in &placed {
+            if p.unit.text().trim().is_empty() {
+                continue;
+            }
+            let pad = (s.size * 0.6 + s.outline).ceil();
+            let spec = Self::piece(s, &p.unit, p.letter, pad);
+            let lay = self.layout(&spec);
+            let (bw, bh) = (lay.width, lay.height);
+            let small_w = (bw + 2.0 * pad).ceil() as u32 + 1;
+            let small_h = (bh + 2.0 * pad).ceil() as u32 + 1;
+            let pic = self.render(&spec, small_w, small_h);
+            if pic.w == 0 || pic.h == 0 {
+                continue;
+            }
+            // (the piece's box's top left, in its picture)
+            let (ox, oy) = (pad - pic.x as f32, pad - pic.y as f32);
+            let turn = matches!(p.unit, Unit::Sideways(_) | Unit::Turned(_));
+            // where the piece's box goes, upright in the column
+            let (bx, by) = if turn {
+                (m + p.cx - bh / 2.0, m + p.y + (p.len - bw).max(0.0) / 2.0)
+            } else if matches!(p.unit, Unit::Corner(_)) {
+                // (、。 sit low left across, so high right down)
+                (
+                    m + p.cx - bw / 2.0 + p.len * 0.55,
+                    m + p.y + (p.len - bh) / 2.0 - p.len * 0.55,
+                )
+            } else {
+                (m + p.cx - bw / 2.0, m + p.y + (p.len - bh) / 2.0)
+            };
+            for yy in 0..pic.h as i32 {
+                for xx in 0..pic.w as i32 {
+                    let i = ((yy as u32 * pic.w + xx as u32) * 4) as usize;
+                    let a = pic.rgba[i + 3] as f32 / 255.0;
+                    if a <= 0.0 {
+                        continue;
+                    }
+                    // the pixel in the piece's box, then turned a quarter clockwise
+                    let (u, v) = (xx as f32 - ox, yy as f32 - oy);
+                    let (dx, dy) = if turn { (bh - 1.0 - v, u) } else { (u, v) };
+                    let (tx, ty) = ((bx + dx).round() as i32, (by + dy).round() as i32);
+                    if tx < 0 || ty < 0 || tx >= uw as i32 || ty >= uh as i32 {
+                        continue;
+                    }
+                    let d = &mut px[ty as usize * uw + tx as usize];
+                    for k in 0..3 {
+                        d[k] = pic.rgba[i + k] as f32 / 255.0 * a + d[k] * (1.0 - a);
+                    }
+                    d[3] = a + d[3] * (1.0 - a);
+                }
+            }
+        }
+        // placed on the canvas, turned about the box's centre (sampled back)
+        let corners = box_corners(s, layout.width, layout.height, m);
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for (x, y) in corners {
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+        let x = x0.floor().max(0.0) as i32;
+        let y = y0.floor().max(0.0) as i32;
+        let w = (x1.ceil().min(cw as f32) as i32 - x).max(0);
+        let h = (y1.ceil().min(ch as f32) as i32 - y).max(0);
+        if w <= 0 || h <= 0 {
+            return none;
+        }
+        let (cx, cy) = (s.x + layout.width / 2.0, s.y + layout.height / 2.0);
+        let a = s.rotate.to_radians();
+        let (ca, sa) = (a.cos(), a.sin());
+        let get = |x: i32, y: i32| -> [f32; 4] {
+            if x < 0 || y < 0 || x >= uw as i32 || y >= uh as i32 {
+                [0.0; 4]
+            } else {
+                px[y as usize * uw + x as usize]
+            }
+        };
+        let (w, h) = (w as u32, h as u32);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        for py in 0..h {
+            for pxx in 0..w {
+                let dx = x as f32 + pxx as f32 + 0.5 - cx;
+                let dy = y as f32 + py as f32 + 0.5 - cy;
+                let ux = dx * ca + dy * sa + layout.width / 2.0 + m;
+                let uy = -dx * sa + dy * ca + layout.height / 2.0 + m;
+                let v = if a == 0.0 {
+                    get(ux.floor() as i32, uy.floor() as i32)
+                } else {
+                    let (fx, fy) = (ux - 0.5, uy - 0.5);
+                    let (ix, iy) = (fx.floor() as i32, fy.floor() as i32);
+                    let (tx, ty) = (fx - fx.floor(), fy - fy.floor());
+                    let mix = |p: [f32; 4], q: [f32; 4], t: f32| {
+                        [0, 1, 2, 3].map(|k| p[k] * (1.0 - t) + q[k] * t)
+                    };
+                    mix(
+                        mix(get(ix, iy), get(ix + 1, iy), tx),
+                        mix(get(ix, iy + 1), get(ix + 1, iy + 1), tx),
+                        ty,
+                    )
+                };
+                if v[3] > 0.0 {
+                    let i = ((py * w + pxx) * 4) as usize;
+                    let al = v[3].clamp(0.0, 1.0);
+                    rgba[i..i + 4].copy_from_slice(&[
+                        (v[0] / al * 255.0).round().clamp(0.0, 255.0) as u8,
+                        (v[1] / al * 255.0).round().clamp(0.0, 255.0) as u8,
+                        (v[2] / al * 255.0).round().clamp(0.0, 255.0) as u8,
+                        (al * 255.0).round() as u8,
+                    ]);
+                }
+            }
+        }
+        TextPixels {
+            x,
+            y,
+            w,
+            h,
+            rgba,
+            layout,
+        }
+    }
+
     /// A string's width (no letter spacing).
     pub fn measure(&mut self, s: &TextSpec, text: &str) -> f32 {
         if text.is_empty() {
@@ -1031,6 +1270,9 @@ impl Typesetter {
 
     /// The text's lines and box.
     pub fn layout(&mut self, s: &TextSpec) -> TextLayout {
+        if s.vertical {
+            return self.vertical(s).0;
+        }
         if s.rich() {
             return self.shape_rich(s).0;
         }
@@ -1041,6 +1283,9 @@ impl Typesetter {
     /// Draw a text for a `cw`×`ch` canvas (the current app's `renderText`): nothing (w 0)
     /// when none of it lands there.
     pub fn render(&mut self, s: &TextSpec, cw: u32, ch: u32) -> TextPixels {
+        if s.vertical {
+            return self.render_vertical(s, cw, ch);
+        }
         if s.rich() || self.letter_alpha.is_some() {
             return self.render_rich(s, cw, ch);
         }

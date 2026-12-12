@@ -406,6 +406,7 @@ pub const WINDOWS: &[&str] = &[
     "Camera shake",
     "Record sound",
     "Particles",
+    "Webtoon strips",
     "Shot board",
     "Walk cycle",
     "Check fills",

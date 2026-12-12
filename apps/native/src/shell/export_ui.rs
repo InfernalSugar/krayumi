@@ -392,6 +392,19 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             crate::shell::engine::pixel_art::SHEET.into(),
         ));
     }
+    // a tall canvas as numbered webtoon strips (S19-T17)
+    if f.button(
+        "export/webtoon",
+        "Webtoon strips…",
+        krayumi_ui::ui::Kind::Secondary,
+    )
+    .clicked
+    {
+        s.export.open = false;
+        s.actions.push(crate::state::Action::Other(
+            crate::shell::engine::webtoon::OPEN.into(),
+        ));
+    }
     // for game engines and web pages: atlases, Godot, Unity, Lottie
     if f.button(
         "export/games",
