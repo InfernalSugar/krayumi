@@ -441,7 +441,8 @@ fn compose(
     let layers = e.painter.composite_layers();
     let active = e.painter.active_layer();
     let active_drawing = e.painter.layer_drawing(active);
-    let any = !ch.colour.is_empty() || !ch.mask.is_empty() || !ch.other.is_empty();
+    let any =
+        !ch.colour.is_empty() || !ch.mask.is_empty() || !ch.other.is_empty() || !ch.kept.is_empty();
     if any && !showed && !s.playing && active_drawing != 0 {
         // paint (a stroke, a fill): the active layer's drawing changed (its thumbnail is made
         // again once the stroke ends)

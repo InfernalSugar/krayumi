@@ -4134,6 +4134,16 @@ fn run_window_once(
             presented += 1;
             first_shown.get_or_insert(started.elapsed().as_secs_f64() * 1e3);
         }
+        // the brush passes made once a frame is up, between strokes (their shaders take a few
+        // hundred milliseconds to build the first time a driver sees them: not on the first
+        // press); a new compositor (another document's size) gets them again
+        if presented > 0
+            && !eng.as_ref().is_some_and(|e| e.is_stroking())
+            && let Some(k) = comp_cell.borrow_mut().as_mut()
+            && !k.painting_ready()
+        {
+            let _ = k.prepare_painting(&gpu);
+        }
         // Ctrl+Z held: past the first moment, an undo every so often
         if let Some((since, last)) = undo_hold {
             let now = std::time::Instant::now();

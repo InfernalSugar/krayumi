@@ -3589,8 +3589,19 @@ impl Engine {
             && let Ok(keys) = gpu_paint(&link, src, &b)
         {
             // (a styled layer's look is the painter's: what the GPU painted comes back to it
-            // as it's drawn)
+            // as it's drawn; otherwise the tiles the brush has left come back a few at a time,
+            // so the pen's lift has only the rest to read)
             if !self.painter.gpu_stroke_live() {
+                let keys = self.painter.gpu_settled(TRICKLE_TILES);
+                if !keys.is_empty()
+                    && let Some(back) = link
+                        .comp
+                        .try_borrow_mut()
+                        .ok()
+                        .and_then(|mut c| c.as_mut()?.read_tiles(&link.gpu, src, &keys).ok())
+                {
+                    self.painter.gpu_land_live(back, false);
+                }
                 return;
             }
             let back = link
@@ -3599,7 +3610,7 @@ impl Engine {
                 .ok()
                 .and_then(|mut c| c.as_mut()?.read_tiles(&link.gpu, src, &keys).ok());
             if let Some(back) = back {
-                self.painter.gpu_land_live(back);
+                self.painter.gpu_land_live(back, true);
                 return;
             }
         }
@@ -4078,6 +4089,9 @@ impl Engine {
 const REDRAW_SOURCE: u64 = 9 << 32;
 /// The GPU's copy of what a clone stroke copies from (the picture as the stroke began).
 const CLONE_SOURCE: u64 = 10 << 32;
+/// The most tiles of a GPU stroke read back with each batch of its dabs, from those the
+/// brush has left (2 MB; read as it goes, the pen's lift doesn't wait for a whole big stroke).
+const TRICKLE_TILES: usize = 64;
 
 /// A line redraw's tiles as it starts from them, by position.
 type StartTiles = std::collections::HashMap<(i32, i32), Box<hokusai::TilePixels>>;

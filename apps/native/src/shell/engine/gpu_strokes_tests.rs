@@ -3077,3 +3077,159 @@ fn smear_and_deform_strokes_paint_on_the_gpu() {
         );
     }
 }
+
+/// A big brush's first touch and its pen lift on a 4K canvas, on the GPU: how long the press
+/// and the first move take (with their frames), and how long the lift takes, for a first
+/// stroke and for later ones. `KRAYUMI_BRUSHES`, `SIZE` as `gpu_strokes_speed`.
+#[test]
+#[ignore = "timing: run in release"]
+fn big_brush_touch_and_lift() {
+    let Some(g) = gpu() else { return };
+    let ids: Vec<String> = std::env::var("KRAYUMI_BRUSHES")
+        .map(|v| v.split(',').map(String::from).collect())
+        .unwrap_or_else(|_| vec!["dirty-chalk-chunks".into(), "deevad-2b-pencil".into()]);
+    let size: f32 = std::env::var("SIZE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(8.0);
+    let (w, h) = (3840u32, 2160u32);
+    for id in &ids {
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        s.settings.editable_strokes = 0;
+        s.view.doc_w = w;
+        s.view.doc_h = h;
+        s.tool = Tool::Brush;
+        let mut e = Engine::new(w, h);
+        frames::tick(&mut e, &mut s, Instant::now());
+        let comp = Compositor::new(&g, w, h, brush::srgb_table(), 920 << 20).unwrap();
+        let link = GpuLink {
+            gpu: g.clone(),
+            comp: Rc::new(RefCell::new(Some(comp))),
+        };
+        e.gpu_link = Some(link.clone());
+        brushes::pick(&mut s, id);
+        s.brush_scale = size;
+        let frame = |e: &mut Engine, s: &State| {
+            let mut c = link.comp.borrow_mut();
+            let comp = c.as_mut().unwrap();
+            let _ = frames::gpu::picture(e, s, &g, comp);
+            comp.composite_pending(&g).unwrap();
+        };
+        frame(&mut e, &s);
+        // (as the window does once its first frame is up: the brush passes made ahead)
+        let t = Instant::now();
+        link.comp
+            .borrow_mut()
+            .as_mut()
+            .unwrap()
+            .prepare_painting(&g)
+            .unwrap();
+        eprintln!(
+            "{id}: brush passes made ahead in {:.1} ms",
+            t.elapsed().as_secs_f64() * 1e3
+        );
+        let mut ms = 0u32;
+        for k in 0..3 {
+            let y = 500.0 + k as f32 * 500.0;
+            let t = Instant::now();
+            e.down(&s, 400.0, y, 0.8, (0.0, 0.0), ms);
+            let down = t.elapsed().as_secs_f64() * 1e3;
+            let t = Instant::now();
+            ms += 6;
+            e.moved(406.0, y, 0.8, (0.0, 0.0), ms);
+            let moved = t.elapsed().as_secs_f64() * 1e3;
+            let t = Instant::now();
+            frame(&mut e, &s);
+            let first_frame = t.elapsed().as_secs_f64() * 1e3;
+            for i in 2..200u32 {
+                ms += 6;
+                e.moved(400.0 + i as f32 * 15.0, y, 0.8, (0.0, 0.0), ms);
+                frame(&mut e, &s);
+            }
+            let on = e.painter.stroke_on_gpu();
+            let t = Instant::now();
+            e.up();
+            let up = t.elapsed().as_secs_f64() * 1e3;
+            let t = Instant::now();
+            frame(&mut e, &s);
+            let lift_frame = t.elapsed().as_secs_f64() * 1e3;
+            eprintln!(
+                "{id} size {size} stroke {k} (GPU {on}): down {down:.1}, first move {moved:.1}, \
+                 first frame {first_frame:.1}, up {up:.1}, frame after {lift_frame:.1} ms"
+            );
+        }
+    }
+}
+
+/// The brush passes can be made ahead of the first stroke (the window does, once its first
+/// frame is up), and a stroke then paints with them.
+#[test]
+fn brush_passes_are_made_ahead() {
+    let Some(g) = gpu() else { return };
+    let (mut e, s) = engine(Some(&g));
+    {
+        let link = e.gpu_link.clone().unwrap();
+        let mut c = link.comp.borrow_mut();
+        let c = c.as_mut().unwrap();
+        assert!(!c.painting_ready(), "not until asked for");
+        c.prepare_painting(&g).unwrap();
+        assert!(c.painting_ready());
+    }
+    stroke(&mut e, &s, H as f32 * 0.5, true);
+    assert!(ON_GPU.with(|c| c.get()), "the GPU paints the stroke");
+    assert!(!tiles(&e).is_empty(), "it painted");
+}
+
+/// A long GPU stroke is read back as it goes: the tiles the brush has left are the painter's
+/// before the pen lifts (so the lift has only the rest to read), and the stroke still ends
+/// as the painter paints it, pixel for pixel, one undo step.
+#[test]
+fn a_long_stroke_is_read_back_as_it_goes() {
+    let Some(g) = gpu() else { return };
+    let run = |gpu: Option<&Rc<Gpu>>| {
+        let (mut e, mut s) = engine(gpu);
+        brushes::pick(&mut s, "deevad-2b-pencil");
+        s.brush_scale *= 3.0;
+        let n = 160u32;
+        let at = |i: u32| {
+            let u = i as f32 / (n - 1) as f32;
+            (
+                -20.0 + u * (W as f32 + 40.0),
+                H as f32 * 0.5 + (u * 7.0).sin() * 150.0,
+            )
+        };
+        let (x, y) = at(0);
+        e.down(&s, x, y, 0.8, (0.0, 0.3), 0);
+        let mut mid = 0;
+        for i in 1..n {
+            let (x, y) = at(i);
+            e.moved(x, y, 0.8, (0.0, 0.3), i * 4);
+            if i % 4 == 0 {
+                frame(&mut e, &s);
+            }
+            if i == n - 10 {
+                mid = canvas_only(tiles(&e)).len();
+            }
+        }
+        let steps = e.painter.history_steps().0.len();
+        e.up();
+        frame(&mut e, &s);
+        let one = e.painter.history_steps().0.len() == steps + 1;
+        (canvas_only(tiles(&e)), mid, one)
+    };
+    let (c, _, _) = run(None);
+    let (gp, mid, one) = run(Some(&g));
+    assert!(one, "one undo step");
+    assert!(
+        mid > gp.len() / 2,
+        "most of it read back before the lift ({mid} of {} tiles)",
+        gp.len()
+    );
+    let (most, over, painted) = apart(&c, &gp);
+    assert!(painted > 3000, "it painted");
+    assert!(
+        over <= painted / 1000,
+        "{over} of {painted} pixels differ (at most {most})"
+    );
+}
