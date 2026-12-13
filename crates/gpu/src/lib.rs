@@ -106,8 +106,8 @@ impl Atlas for NoAtlas {
     fn atlas_put(&mut self, _: u32, _: u32, _: u32, _: u32, _: &[u8]) {}
 }
 pub use layers::{
-    Compositor, GpuAdjust, GpuLayer, MAX_LAYERS as MAX_GPU_LAYERS, OnionLayer, TILE_BYTES, TilePx,
-    TilesBack, max_layers_for as max_gpu_layers_for, tile_hash,
+    Compositor, GpuAdjust, GpuLayer, MAX_GROUP_DEPTH, MAX_LAYERS as MAX_GPU_LAYERS, OnionLayer,
+    TILE_BYTES, TilePx, TilesBack, max_layers_for as max_gpu_layers_for, tile_hash,
 };
 
 /// The device extensions the platform's presentation needs (Linux: handing images to the

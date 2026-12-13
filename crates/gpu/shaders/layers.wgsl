@@ -76,6 +76,44 @@ fn unpremul(p: vec4<u32>) -> vec4<f32> {
     return vec4<f32>(ch(p.x, p.w), ch(p.y, p.w), ch(p.z, p.w), f32(p.w) / f32(ONE));
 }
 
+// ---- groups with a blend of their own: put together onto transparency, as the brush
+// engine's `composite_pixel_alpha` (premultiplied fix15, `merge_pixel` for each layer) ----
+
+fn srgb_to_linear(c: f32) -> f32 {
+    if c <= 0.04045 {
+        return c / 12.92;
+    }
+    return pow((c + 0.055) / 1.055, 2.4);
+}
+
+// straight sRGB colour and alpha to premultiplied fix15, as `premul_fix15`
+fn premul_fix15(c: vec3<f32>, alpha: f32) -> vec4<u32> {
+    let a = clamp(alpha, 0.0, 1.0);
+    if a <= 0.0 {
+        return vec4<u32>(0u);
+    }
+    let f = vec3<f32>(
+        srgb_to_linear(clamp(c.x, 0.0, 1.0)),
+        srgb_to_linear(clamp(c.y, 0.0, 1.0)),
+        srgb_to_linear(clamp(c.z, 0.0, 1.0)),
+    ) * a * f32(ONE);
+    return vec4<u32>(vec3<u32>(floor(f + 0.5)), u32(floor(a * f32(ONE) + 0.5)));
+}
+
+// `src` over `dst` (possibly transparent) at `opacity` in blend mode `mode`, as `merge_pixel`
+fn merge_mode(dst: vec4<u32>, src: vec4<u32>, opacity: f32, mode: u32) -> vec4<u32> {
+    let s = unpremul(src);
+    let a_s = s.w * opacity;
+    if a_s <= 0.0 {
+        return dst;
+    }
+    let b = unpremul(dst);
+    let a_o = a_s + b.w * (1.0 - a_s);
+    let mixed = mix3(mode, b.xyz, s.xyz);
+    let p = a_s * (1.0 - b.w) * s.xyz + a_s * b.w * mixed + (1.0 - a_s) * b.w * b.xyz;
+    return premul_fix15(p / a_o, a_o);
+}
+
 fn mask_value(p: vec4<u32>) -> f32 {
     let u = unpremul(p);
     let lum = 0.2126 * u.x + 0.7152 * u.y + 0.0722 * u.z;
@@ -449,6 +487,13 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
         base = bitcast<f32>(prefix[q + 3u]);
         first = pk;
     }
+    // groups with a blend of their own: how deep in them, the one being put together, and
+    // what's set aside while it is (the picture so far, or the group it's in)
+    var depth = 0u;
+    var acc = vec4<u32>(0u);
+    var s_dst = vec3<f32>(0.0);
+    var s_acc: array<vec4<u32>, 4>;
+    var s_base: array<f32, 4>;
     for (var l = first; l < nl; l++) {
         if rebuild && l == pk {
             prefix[q] = bitcast<u32>(dst.x);
@@ -461,6 +506,78 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
         let flags = w(LAYERS + l * 4u + 2u);
         let visible = (flags & 1u) != 0u;
         let clip = (flags & 2u) != 0u;
+        if (flags & 8u) != 0u {
+            // a group starts: put together onto transparency from here
+            s_base[depth] = base;
+            if depth == 0u {
+                s_dst = dst;
+            } else {
+                s_acc[depth] = acc;
+            }
+            depth += 1u;
+            acc = vec4<u32>(0u);
+            base = 0.0;
+            continue;
+        }
+        if (flags & 16u) != 0u {
+            // it ends: laid as one layer (not clipped, no mask) over what was set aside
+            let grp = acc;
+            depth -= 1u;
+            base = s_base[depth];
+            if depth == 0u {
+                dst = s_dst;
+                let u = unpremul(grp);
+                let a = u.w * opacity;
+                base = select(0.0, a, visible);
+                if visible && a > 0.0 {
+                    let b = mix3(blend, dst, u.xyz);
+                    dst += (b - dst) * a;
+                }
+            } else {
+                acc = s_acc[depth];
+                base = select(0.0, unpremul(grp).w * opacity, visible);
+                if visible && opacity > 0.0 && grp.w != 0u {
+                    acc = merge_mode(acc, grp, opacity, blend);
+                }
+            }
+            continue;
+        }
+        if depth > 0u {
+            // inside one, as `composite_pixel_alpha`
+            let ms = w(mask_table + l * nt + t);
+            var m = 1.0;
+            if ms != EMPTY {
+                m = mask_value(px(ms, i));
+            }
+            if (flags & 4u) != 0u {
+                var a = opacity * m;
+                if clip {
+                    a *= base;
+                }
+                if visible && a > 0.0 && acc.w > 0u {
+                    let u = unpremul(acc);
+                    let c = colour_op(adjust_table + w(LAYERS + l * 4u + 3u) * 584u, u.xyz);
+                    acc = premul_fix15(u.xyz + (c - u.xyz) * a, u.w);
+                }
+                continue;
+            }
+            let slot = w(colour_table + l * nt + t);
+            var p = vec4<u32>(0u);
+            if slot != EMPTY {
+                p = px(slot, i);
+            }
+            var a = opacity * m;
+            if clip {
+                a *= base;
+            } else {
+                base = select(0.0, unpremul(p).w * a, visible);
+            }
+            if !visible || a <= 0.0 || p.w == 0u {
+                continue;
+            }
+            acc = merge_mode(acc, p, a, blend);
+            continue;
+        }
         if (flags & 4u) != 0u {
             // an adjustment layer: everything below changed, through its mask and opacity
             let ms = w(mask_table + l * nt + t);

@@ -47,6 +47,7 @@ fn composite_4k_20_layers() {
             visible: true,
             clip: false,
             adjust: None,
+            group: 0,
         });
     }
     c.set_frame(&gpu, &layers, &[]);

@@ -3362,3 +3362,109 @@ fn blend_strokes_paint_on_the_gpu() {
     }
     crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
 }
+
+/// Groups with a blend mode of their own are put together on the GPU: nested, with their
+/// opacities, a layer clipped inside one and an adjustment layer inside one, the GPU's
+/// picture the painter's to within a level or two; and they're the GPU's to make (not the
+/// painter's), as they change.
+#[test]
+fn groups_with_their_own_blend_composite_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    let (mut e, mut s) = engine(Some(&g));
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.brush_scale *= 6.0;
+    let base = e.painter.active_layer();
+    let paint = |e: &mut Engine, s: &mut State, id: u32, colour: [f32; 3], y: f32| {
+        assert!(e.painter.set_active_layer(id));
+        s.colour = [colour[0], colour[1], colour[2], 1.0];
+        stroke(e, s, y, true);
+        frame(e, s);
+    };
+    paint(&mut e, &mut s, base, [0.2, 0.4, 0.9], H as f32 * 0.5);
+    let a = e.painter.add_layer("A");
+    paint(&mut e, &mut s, a, [0.9, 0.3, 0.2], H as f32 * 0.45);
+    let b = e.painter.add_layer("B");
+    paint(&mut e, &mut s, b, [0.2, 0.8, 0.3], H as f32 * 0.55);
+    let c = e.painter.add_layer("C");
+    paint(&mut e, &mut s, c, [0.95, 0.85, 0.1], H as f32 * 0.5);
+    // B clipped to A
+    let mut p = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == b)
+        .unwrap()
+        .props
+        .clone();
+    p.clip = true;
+    assert!(e.painter.set_layer_props(b, p, false));
+    // an adjustment layer over them
+    assert!(e.painter.set_active_layer(b));
+    let adj = e.painter.add_adjustment_layer(
+        "Hue",
+        brush::adjust::ColourAdjust {
+            hue: 60.0,
+            ..Default::default()
+        },
+        "",
+    );
+    assert_ne!(adj, 0);
+    e.painter.set_mask_editing(adj, false);
+    // inner: A, B and the adjustment, Multiply at 80 %; outer: those and C, Screen
+    let inner = e.painter.group_layers(&[a, b, adj]);
+    assert_ne!(inner, 0);
+    assert!(
+        e.painter
+            .set_group_blend(inner, Some(brush::Blend::Multiply))
+    );
+    assert!(e.painter.set_group(inner, "Inner", true, 0.8, false));
+    let outer = e.painter.group_layers(&[c]);
+    assert_ne!(outer, 0);
+    assert!(e.painter.set_group_parent(inner, outer));
+    assert!(e.painter.set_group_blend(outer, Some(brush::Blend::Screen)));
+    assert!(e.painter.has_isolated_groups());
+    let plan = e
+        .painter
+        .composite_plan(krayumi_gpu::MAX_GROUP_DEPTH)
+        .expect("a plan");
+    let starts = plan
+        .iter()
+        .filter(|c| matches!(c, brush::Composite::GroupStart(_)))
+        .count();
+    assert_eq!(starts, 2, "two groups put together on their own: {plan:?}");
+    let check = |e: &mut Engine, s: &State, what: &str| {
+        frame(e, s);
+        let link = e.gpu_link.clone().unwrap();
+        let gp = link
+            .comp
+            .borrow_mut()
+            .as_mut()
+            .unwrap()
+            .read_back(&g)
+            .unwrap();
+        super::frames::catch_up(e, s);
+        e.frames.full = true;
+        frames::picture(e, s);
+        let cp = e.painter.rgba().to_vec();
+        let most = gp
+            .iter()
+            .zip(&cp)
+            .enumerate()
+            .filter(|(i, _)| i % 4 != 3)
+            .map(|(_, (x, y))| x.abs_diff(*y))
+            .max()
+            .unwrap();
+        assert!(most <= 2, "{what}: the GPU's picture differs by {most}");
+    };
+    check(&mut e, &s, "nested groups");
+    // a stroke inside the inner group, then the outer group's mode changed
+    paint(&mut e, &mut s, a, [0.6, 0.1, 0.8], H as f32 * 0.4);
+    check(&mut e, &s, "after a stroke in a group");
+    assert!(
+        e.painter
+            .set_group_blend(outer, Some(brush::Blend::Difference))
+    );
+    check(&mut e, &s, "the outer group's mode changed");
+    assert!(e.painter.set_group(inner, "Inner", false, 0.8, false));
+    check(&mut e, &s, "the inner group hidden");
+}

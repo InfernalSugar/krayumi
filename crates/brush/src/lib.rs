@@ -977,6 +977,26 @@ pub struct Changes {
     pub kept: Vec<(u32, Vec<(i32, i32)>)>,
 }
 
+/// What a compositor of the app's own combines, in order ([`Painter::composite_plan`]):
+/// layers, and where a group with a blend mode of its own starts and ends (its layers put
+/// together onto transparency on their own, then laid as one layer).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Composite {
+    /// a layer, its opacity and eye as they count in the group it's put together in (or on
+    /// the canvas)
+    Layer(LayerComposite),
+    /// a group (its id) starts
+    GroupStart(u32),
+    /// it ends: laid with its blend, opacity and eye (those of the groups between it and
+    /// the one it's put together in, too)
+    GroupEnd {
+        id: u32,
+        blend: Blend,
+        opacity: f32,
+        visible: bool,
+    },
+}
+
 /// A layer as the compositor combines it ([`Painter::composite_layers`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LayerComposite {
@@ -8830,6 +8850,81 @@ impl Painter {
                 }
             })
             .collect()
+    }
+
+    /// The layers in order with where each group with a blend of its own starts and ends,
+    /// as the painter's own compositing puts them together (see [`Composite`]); None where
+    /// that can't be said in order (a group's layers apart from each other) or they nest
+    /// deeper than `most_depth`.
+    pub fn composite_plan(&self, most_depth: usize) -> Option<Vec<Composite>> {
+        let by_id: HashMap<u32, LayerComposite> = self
+            .composite_layers()
+            .into_iter()
+            .map(|c| (c.id, c))
+            .collect();
+        let mut out = Vec::new();
+        // the groups with a blend of their own open now, outermost first; those closed
+        let mut open: Vec<u32> = Vec::new();
+        let mut closed: HashSet<u32> = HashSet::new();
+        let end = |out: &mut Vec<Composite>, open: &[u32], gid: u32| {
+            // its opacity and eye: its own and those of the groups up to the one it's in
+            let parent = open.iter().rev().nth(1).copied().unwrap_or(0);
+            let chain = self.chain(gid);
+            let upto: Vec<&Group> = match chain.iter().position(|g| g.id == parent) {
+                Some(p) => chain[..p].to_vec(),
+                None => chain,
+            };
+            let g = upto[0];
+            let opacity: f32 = upto.iter().map(|g| g.opacity).product();
+            let visible = upto.iter().all(|g| g.visible) && opacity > 0.0;
+            out.push(Composite::GroupEnd {
+                id: gid,
+                blend: g.blend.unwrap_or_default(),
+                opacity,
+                visible,
+            });
+        };
+        for l in &self.layers {
+            let chain = self.chain(l.group);
+            let iso: Vec<u32> = chain
+                .iter()
+                .rev()
+                .filter(|g| g.blend.is_some())
+                .map(|g| g.id)
+                .collect();
+            let common = open.iter().zip(&iso).take_while(|(a, b)| a == b).count();
+            while open.len() > common {
+                let gid = *open.last().unwrap();
+                end(&mut out, &open, gid);
+                open.pop();
+                closed.insert(gid);
+            }
+            for &gid in &iso[common..] {
+                if closed.contains(&gid) || iso.len() > most_depth {
+                    return None;
+                }
+                out.push(Composite::GroupStart(gid));
+                open.push(gid);
+            }
+            // its opacity and eye in the group it's put together in
+            let scope = open.last().copied().unwrap_or(0);
+            let path: Vec<&Group> = match chain.iter().position(|g| g.id == scope) {
+                Some(p) => chain[..p].to_vec(),
+                None => chain,
+            };
+            let mut c = *by_id.get(&l.id)?;
+            c.opacity = l.props.opacity * path.iter().map(|g| g.opacity).product::<f32>();
+            c.visible = l.props.visible
+                && path.iter().all(|g| g.visible)
+                && c.opacity > 0.0
+                && !self.view_hidden.contains(&l.id);
+            out.push(Composite::Layer(c));
+        }
+        while let Some(&gid) = open.last() {
+            end(&mut out, &open, gid);
+            open.pop();
+        }
+        Some(out)
     }
 
     /// One of a layer's colour tiles as it composites (premultiplied linear fix15).

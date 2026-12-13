@@ -86,7 +86,15 @@ pub struct GpuLayer {
     /// of everything below it through its mask and opacity, as [`GpuAdjust`] number this
     /// (an index into [`Compositor::set_adjusts`]' list)
     pub adjust: Option<u32>,
+    /// a group with a blend mode of its own: 1, it starts here (the layers after it are put
+    /// together onto transparency on their own); 2, it ends here, laid over what's below as
+    /// one layer with this entry's opacity, blend and eye (not clipped, no mask). 0: a layer.
+    /// (Its source is ignored. Groups nest up to [`MAX_GROUP_DEPTH`] deep.)
+    pub group: u8,
 }
+
+/// How deep groups with a blend of their own may nest in a frame.
+pub const MAX_GROUP_DEPTH: usize = 4;
 
 /// An adjustment layer's change, as the brush engine's `adjust::colour_op` does it: hue
 /// (degrees), saturation, brightness, contrast, a colour everything takes, curves / levels
@@ -1114,9 +1122,10 @@ impl Compositor {
             }
         }
         let now = self.frames;
-        // the prefix: the bottom layers unchanged lately
+        // the prefix: the bottom layers unchanged lately (never into a group put together on
+        // its own: the prefix is the picture so far, not a group's)
         let mut k = (0..self.layers.len())
-            .take_while(|&l| self.changed_at[l] + STABLE_FRAMES <= now)
+            .take_while(|&l| self.changed_at[l] + STABLE_FRAMES <= now && self.layers[l].group == 0)
             .count();
         if k < PREFIX_MIN {
             k = 0;
@@ -1180,8 +1189,11 @@ impl Compositor {
             let at = LAYERS_AT + l * 4;
             words[at] = x.opacity.to_bits();
             words[at + 1] = x.blend;
-            words[at + 2] =
-                x.visible as u32 | (x.clip as u32) << 1 | (x.adjust.is_some() as u32) << 2;
+            words[at + 2] = x.visible as u32
+                | (x.clip as u32) << 1
+                | (x.adjust.is_some() as u32) << 2
+                | ((x.group == 1) as u32) << 3
+                | ((x.group == 2) as u32) << 4;
             words[at + 3] = x.adjust.unwrap_or(0);
         }
         for (e, o) in self.onion.iter().enumerate() {

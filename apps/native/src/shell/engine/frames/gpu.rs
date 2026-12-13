@@ -345,10 +345,17 @@ fn can(e: &Engine) -> bool {
                 && (p.props.adjust.is_some() || p.props.style.any() || editing == Some(l.id))
         })
     };
-    layers.len() <= krayumi_gpu::max_gpu_layers_for(e.painter.width(), e.painter.height())
+    // (groups with a blend of their own are put together on the GPU too, where the painter
+    // can say in order where each starts and ends: `Painter::composite_plan`)
+    let entries = if e.painter.has_isolated_groups() {
+        e.painter
+            .composite_plan(krayumi_gpu::MAX_GROUP_DEPTH)
+            .map_or(usize::MAX, |p| p.len())
+    } else {
+        layers.len()
+    };
+    entries <= krayumi_gpu::max_gpu_layers_for(e.painter.width(), e.painter.height())
         && layers.iter().all(|l| l.plain || shown(l))
-        // (a group with a blend of its own is put together first: the painter does that)
-        && !e.painter.has_isolated_groups()
         && std::env::var_os("KRAYUMI_CPU_LAYERS").is_none()
 }
 
@@ -709,20 +716,67 @@ fn compose(
         })
         .collect();
     comp.set_adjusts(&adjusts);
-    let frame: Vec<GpuLayer> = layers
-        .iter()
-        .zip(&now)
-        .enumerate()
-        .map(|(i, (l, (src, mask)))| GpuLayer {
+    let layer = |i: usize, l: &brush::LayerComposite| {
+        let (src, mask) = now[i];
+        GpuLayer {
             adjust: adjust_of.get(i).copied().flatten(),
-            source: *src,
-            mask: *mask,
+            source: src,
+            mask,
             opacity: l.opacity,
             blend: l.blend.index(),
             visible: l.visible,
             clip: l.clip,
-        })
-        .collect();
+            group: 0,
+        }
+    };
+    // (groups with a blend of their own: where each starts and ends, its layers' opacities
+    // and eyes as they count inside it)
+    let plan = e
+        .painter
+        .has_isolated_groups()
+        .then(|| e.painter.composite_plan(krayumi_gpu::MAX_GROUP_DEPTH))
+        .flatten();
+    let frame: Vec<GpuLayer> = match plan {
+        None => layers
+            .iter()
+            .enumerate()
+            .map(|(i, l)| layer(i, l))
+            .collect(),
+        Some(plan) => plan
+            .iter()
+            .filter_map(|c| match c {
+                brush::Composite::Layer(l) => {
+                    let i = layers.iter().position(|x| x.id == l.id)?;
+                    Some(layer(i, l))
+                }
+                brush::Composite::GroupStart(_) => Some(GpuLayer {
+                    adjust: None,
+                    source: NOTHING,
+                    mask: None,
+                    opacity: 1.0,
+                    blend: 0,
+                    visible: true,
+                    clip: false,
+                    group: 1,
+                }),
+                brush::Composite::GroupEnd {
+                    blend,
+                    opacity,
+                    visible,
+                    ..
+                } => Some(GpuLayer {
+                    adjust: None,
+                    source: NOTHING,
+                    mask: None,
+                    opacity: *opacity,
+                    blend: blend.index(),
+                    visible: *visible,
+                    clip: false,
+                    group: 2,
+                }),
+            })
+            .collect(),
+    };
     comp.set_frame(gpu, &frame, &onion);
     e.frames.gpu.last = now;
     Ok(comp.pending())

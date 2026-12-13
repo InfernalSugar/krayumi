@@ -38,6 +38,7 @@ fn shown(gpu: &Gpu, rgb: [u8; 3], p3: bool) -> [u8; 3] {
             visible: true,
             clip: false,
             adjust: None,
+            group: 0,
         }],
         &[],
     );
