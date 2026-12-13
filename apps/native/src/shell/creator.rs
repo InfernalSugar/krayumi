@@ -866,9 +866,7 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
         let t = f.theme();
         let bar_h = (area.h * area.h / content).max(24.0);
         let by = area.y + (area.h - bar_h) * off.min(max) / max;
-        f.put(
-            Quad::rect(area.right() + 10.0, by, 4.0, bar_h, alpha(t.ink, 0.25)).radius(2.0),
-        );
+        f.put(Quad::rect(area.right() + 10.0, by, 4.0, bar_h, alpha(t.ink, 0.25)).radius(2.0));
     }
 }
 
@@ -906,14 +904,7 @@ fn group_rows(f: &mut Frame, y: &mut f32, area: Rect, rows: &[Row], c: &mut Crea
                     "Strokes settle like watercolour when you lift the pen. Settling happens once, so these strokes stay plain pixels (they can't be moved as lines).",
                 );
                 let mut on = c.tex.wash.is_some();
-                if check(
-                    f,
-                    y,
-                    area,
-                    "creator/wash",
-                    "Settle as watercolour",
-                    &mut on,
-                ) {
+                if check(f, y, area, "creator/wash", "Settle as watercolour", &mut on) {
                     c.set_wash(on);
                 }
                 let rows: [(&str, &str, &str, &str); 3] = [
@@ -1320,14 +1311,7 @@ fn group_rows(f: &mut Frame, y: &mut f32, area: Rect, rows: &[Row], c: &mut Crea
                     "One stroke draws a bundle of thin lines that follow it: quick hair, fur and grass.",
                 );
                 let mut on = c.tex.strands_on();
-                if check(
-                    f,
-                    y,
-                    area,
-                    "creator/strands",
-                    "Draw in strands",
-                    &mut on,
-                ) {
+                if check(f, y, area, "creator/strands", "Draw in strands", &mut on) {
                     c.set_strands(on);
                 }
                 let st = c.strands_shown;
@@ -1428,8 +1412,7 @@ fn group_rows(f: &mut Frame, y: &mut f32, area: Rect, rows: &[Row], c: &mut Crea
                 );
                 if let Ok(b) = hokusai::myb::from_str(&c.myb()) {
                     let mut t = c.t.clone();
-                    if crate::shell::creator_advanced::page(f, area, y, &mut c.adv, &b, &mut t)
-                    {
+                    if crate::shell::creator_advanced::page(f, area, y, &mut c.adv, &b, &mut t) {
                         c.t = t;
                     }
                 }
