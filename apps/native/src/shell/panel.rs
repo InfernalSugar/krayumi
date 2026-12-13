@@ -157,7 +157,7 @@ pub struct PanelState {
     /// one) and when, for double-clicks
     last_click: Option<(i64, std::time::Instant)>,
     /// a layer being dragged in the list, where it would land, and a drag that just ended
-    drag: Option<LayerDrag>,
+    pub(crate) drag: Option<LayerDrag>,
     drop_slot: Option<usize>,
     drag_ended: bool,
     /// the window (logical), to keep menus inside it

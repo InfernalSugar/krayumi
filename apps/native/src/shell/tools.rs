@@ -261,7 +261,7 @@ pub struct ToolsState {
     pub pressure_size: Vec<Tool>,
     pub pressure_opacity: Vec<Tool>,
     /// the tool whose right-click menu is open
-    menu_tool: Option<Tool>,
+    pub(crate) menu_tool: Option<Tool>,
     /// whether the pop-up was open when the swatch was pressed (a click then closes it)
     open_at_press: bool,
     /// whether the pop-up was open in the last pass, and the colour it opened with
