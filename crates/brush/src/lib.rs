@@ -3907,6 +3907,20 @@ impl Painter {
         self.gpu_smudge = on;
     }
 
+    /// The tiles the GPU stroke in progress has painted so far (none: no stroke, or not the
+    /// GPU's).
+    pub fn gpu_stroke_keys(&self) -> Vec<(i32, i32)> {
+        let Some(id) = self.stroking else {
+            return Vec::new();
+        };
+        self.layers
+            .iter()
+            .find(|l| l.id == id)
+            .and_then(|l| l.surface.gpu.as_deref())
+            .map(gpu_keys)
+            .unwrap_or_default()
+    }
+
     /// Whether the stroke in progress is the GPU's.
     pub fn stroke_on_gpu(&self) -> bool {
         self.stroking.is_some_and(|id| {
@@ -9342,6 +9356,20 @@ impl Painter {
     /// straight-alpha sRGB RGBA8 as [`Painter::layer_rgba`]); outside the canvas reads 0.
     /// Only the tiles under the box are read: a part of a big canvas, never all of it.
     pub fn layer_rgba_box(&self, id: u32, x0: i32, y0: i32, x1: i32, y1: i32) -> Vec<u8> {
+        self.layer_rgba_box_over(id, x0, y0, x1, y1, &HashMap::new())
+    }
+
+    /// [`Painter::layer_rgba_box`] with some of its tiles as `over` has them (the GPU's,
+    /// read back while it paints a stroke the painter hasn't).
+    pub fn layer_rgba_box_over(
+        &self,
+        id: u32,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+        over: &HashMap<(i32, i32), &TilePixels>,
+    ) -> Vec<u8> {
         let (bw, bh) = ((x1 - x0).max(0) as usize, (y1 - y0).max(0) as usize);
         let mut out = vec![0u8; bw * bh * 4];
         let Some(l) = self.layers.iter().find(|l| l.id == id) else {
@@ -9356,7 +9384,11 @@ impl Painter {
         }
         for ty in cy0.div_euclid(ts)..=(cy1 - 1).div_euclid(ts) {
             for tx in cx0.div_euclid(ts)..=(cx1 - 1).div_euclid(ts) {
-                let Some(tile) = tiles.get(&(tx, ty)) else {
+                let Some(tile) = over
+                    .get(&(tx, ty))
+                    .copied()
+                    .or_else(|| tiles.get(&(tx, ty)).map(|t| &**t))
+                else {
                     continue;
                 };
                 let (ya, yb) = ((ty * ts).max(cy0), ((ty + 1) * ts).min(cy1));
