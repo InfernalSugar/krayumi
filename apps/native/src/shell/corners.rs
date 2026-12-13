@@ -21,6 +21,7 @@ use krayumi_ui::text::Style;
 use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Rect, id};
 
+use crate::shell::corner_cards::{self as cards, Card};
 use crate::shell::engine::brushes as br;
 use crate::shell::engine::files;
 use crate::shell::header;
@@ -269,7 +270,7 @@ thread_local! {
 }
 
 /// `r` is the corners': the pointer there is theirs (blocked, and kept as their own).
-fn own(f: &mut Frame, r: Rect) {
+pub(crate) fn own(f: &mut Frame, r: Rect) {
     f.block(r);
     OWN.with(|o| o.borrow_mut().0.push(r));
 }
@@ -439,16 +440,21 @@ fn free_spot(s: &State, x: f32, y: f32) -> (f32, f32) {
     (x, y)
 }
 
-/// A card of the side panel's shown, floating under the top right corner (Help's Show me).
+/// A card shown under the top right corner (Help's Show me): Brushes, Colour and Layer
+/// are the corner's own cards; another tab floats as the side panel's card.
 pub fn show_card(s: &mut State, tab: &str, win: Rect) {
-    if !card_open(s, tab) {
+    if let Some(c) = cards::of_tab(tab) {
+        cards::show(c);
+        return;
+    }
+    if !panel::floated(s).iter().any(|t| t == tab) {
         let x = (win.right() - M - panel::CARD_W).max(win.x + M);
         panel::float_tab(s, tab, x, M + B + PAD * 2.0 + 16.0);
     }
 }
 
-fn card_open(s: &State, tab: &str) -> bool {
-    panel::floated(s).iter().any(|t| t == tab)
+fn card_open(_s: &State, tab: &str) -> bool {
+    cards::of_tab(tab).is_some_and(|c| cards::open() == Some(c))
 }
 
 /// The corners, over the canvas (after it and its cards, before the windows).
@@ -653,14 +659,12 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             PAD * 2.0 + n * B,
             B + PAD * 2.0,
         );
-        let card_x = (win.right() - M - panel::CARD_W).max(win.x + M);
-        let card_y = tr.bottom() + 16.0;
         let mut open_tools = None;
         layer(f, on_top, |f| {
             cluster(f, tr, 16.0);
             let mut x = tr.x + PAD;
             let y = tr.y + PAD;
-            let open = TOOLS_OPEN.with(|o| o.get());
+            let open = cards::open() == Some(Card::Tools);
             let (_, _, path) = tool_info(s.tool);
             if icon(
                 f,
@@ -686,7 +690,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 true,
             ) {
                 if s.tool == Tool::Brush {
-                    toggle_card(s, "Brushes", card_x, card_y);
+                    cards::toggle(Card::Brushes);
                 } else {
                     s.tool = Tool::Brush;
                 }
@@ -715,20 +719,14 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 on,
                 true,
             ) {
-                toggle_card(s, "Layer", card_x, card_y);
+                cards::toggle(Card::Layers);
             }
             x += B;
             // the colour: its swatch
             let cr = Rect::new(x, y, B, B);
             let res = f.interact(id("corners/colour"), cr);
             f.describe("corners/colour", krayumi_ui::a11y::Role::Button, "Colour");
-            // (Simple mode has no Colour card: the colour is over the layers, in Layer)
-            let colour_tab = if crate::shell::mode::tab_shown(&s.settings, "Colour") {
-                "Colour"
-            } else {
-                "Layer"
-            };
-            let on = card_open(s, colour_tab);
+            let on = card_open(s, "Colour");
             if on || res.hovered {
                 f.put(
                     Quad::rect(
@@ -757,13 +755,20 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 f.tooltip(id("corners/colour"), "Colour", cr);
             }
             if res.clicked {
-                toggle_card(s, colour_tab, card_x, card_y);
+                cards::toggle(Card::Colour);
             }
         });
         if let Some(o) = open_tools {
-            TOOLS_OPEN.with(|c| c.set(o));
+            if o {
+                cards::show(Card::Tools);
+            } else {
+                cards::close();
+            }
         }
-        if TOOLS_OPEN.with(|o| o.get()) {
+        // the Brushes, Colour and Layers cards
+        let room_bottom = room(win, s).bottom();
+        cards::build(f, win, tr.right(), tr.bottom() + 16.0, room_bottom, s);
+        if cards::open() == Some(Card::Tools) {
             let at = Rect::new(
                 tr.right() - TOOLS_CARD_W,
                 tr.bottom() + 16.0,
@@ -907,11 +912,6 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     menus(f, s);
 }
 
-thread_local! {
-    /// The Tools card is open.
-    static TOOLS_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
 const TOOLS_CARD_W: f32 = 374.0;
 const CELL_H: f32 = 70.0;
 
@@ -993,7 +993,7 @@ fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
         }
     });
     if close || f.escape_pressed() {
-        TOOLS_OPEN.with(|o| o.set(false));
+        cards::close();
     }
 }
 

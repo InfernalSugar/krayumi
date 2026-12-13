@@ -43,10 +43,10 @@ const CHECK: &str = "M5 12.5l4.5 4.5L19 7.5";
 const LOCK: &str = "M6 11h12v9H6Z M8.5 11V8a3.5 3.5 0 0 1 7 0v3";
 
 /// The right-click menus' names.
-const COLOUR_MENU: &str = "panel/colour-menu";
+pub(crate) const COLOUR_MENU: &str = "panel/colour-menu";
 const NOTE_MENU: &str = "panel/note-menu";
-const LAYER_MENU: &str = "panel/layer-menu";
-const GROUP_MENU: &str = "panel/group-menu";
+pub(crate) const LAYER_MENU: &str = "panel/layer-menu";
+pub(crate) const GROUP_MENU: &str = "panel/group-menu";
 const BLEND_MENU: &str = "panel/blend-menu";
 /// A group's own blend mode (its menu's item, the menu, pass-through's name).
 const GROUP_BLEND_MENU: &str = "panel/group-blend-menu";
@@ -55,7 +55,7 @@ const PASS_THROUGH: &str = "Pass through";
 /// A layer's menu: make it the reference (its lines keep colouring inside them), or not.
 const REFERENCE_ITEM: &str = "Reference: colour inside its lines";
 /// the blend modes the brush paints in (the Brushes panel's Mode)
-const PAINT_BLEND_MENU: &str = "panel/paint-blend-menu";
+pub(crate) const PAINT_BLEND_MENU: &str = "panel/paint-blend-menu";
 /// Pixel art: a palette colour swapped for the one painted with, everywhere.
 const SWAP_ITEM: &str = "Swap it everywhere for the colour you’re painting with";
 /// Linked colours (S23-T02): the colour, and everything painted with it, changed.
@@ -69,7 +69,7 @@ fn switch_item(name: &str) -> String {
 /// The colour mixer's button (a palette).
 const MIXER_ICON: &str = "M12 3a9 9 0 1 0 0 18c1 0 1.5-.7 1.5-1.5 0-.9-.8-1.4-.8-2.2 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.3-4-7.8-9-7.8Z M7.5 11a1 1 0 1 0 .01 0Z M10.5 7.5a1 1 0 1 0 .01 0Z M15 7.5a1 1 0 1 0 .01 0Z";
 const STAGE_MENU: &str = "panel/stage-menu";
-const PALETTE_MENU: &str = "panel/palette-menu";
+pub(crate) const PALETTE_MENU: &str = "panel/palette-menu";
 
 /// Where something was drawn this pass, for tests to aim at (nothing outside tests).
 macro_rules! hit {
@@ -567,6 +567,12 @@ pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, panel_shown: bool,
         .map(|v| {
             v.iter()
                 .filter(|c| crate::shell::mode::tab_shown(&s.settings, &c.tab))
+                // (the canvas-first interface: Brushes, Colour and Layer are the corner's
+                // own cards, never floated ones)
+                .filter(|c| {
+                    !(s.settings.corners()
+                        && matches!(c.tab.as_str(), "Brushes" | "Colour" | "Layer"))
+                })
                 .cloned()
                 .collect::<Vec<_>>()
         })
@@ -1267,7 +1273,7 @@ fn app_palette_head(f: &mut Frame, r: Rect, ai: usize, name: &str, n: usize, s: 
 
 /// The palettes the Colour panel shows under the one picked: those picked before it, the
 /// latest first, up to Settings' count in all (another picked: the oldest goes).
-fn recent_palettes(s: &mut State) -> Vec<usize> {
+pub(crate) fn recent_palettes(s: &mut State) -> Vec<usize> {
     let n = s.palettes.len();
     let at = s.palette_at;
     let keep = s.settings.palettes_shown.clamp(1, 10) as usize;
@@ -1292,7 +1298,7 @@ fn recent_palettes(s: &mut State) -> Vec<usize> {
 }
 
 /// An earlier palette's name: a click shows it as the one picked (its colours to change).
-fn other_palette(f: &mut Frame, r: Rect, pi: usize, s: &mut State) {
+pub(crate) fn other_palette(f: &mut Frame, r: Rect, pi: usize, s: &mut State) {
     let t = f.theme();
     let wid = id(&format!("panel/other/{pi}"));
     let res = f.interact(wid, r);
@@ -1531,7 +1537,7 @@ fn hex_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
 
 /// The colours that go with the one painted with (the current app's harmonies): the kind
 /// (a click: the next one), then the colours, a click paints with one.
-fn harmony_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+pub(crate) fn harmony_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     use crate::shell::palettes::{HARMONIES, harmony};
     let t = f.theme();
     let h = 28.0;
@@ -1583,7 +1589,7 @@ fn harmony_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
 
 /// The colour's shading tints (S20-T02): how strong (a click, the next), two shadows and
 /// two highlights to click and use, and a button putting them all in the palette.
-fn shading_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+pub(crate) fn shading_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     use crate::shell::palettes::{SHADINGS, shades};
     let t = f.theme();
     let h = 28.0;
@@ -1664,7 +1670,7 @@ fn shading_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
 
 /// The saturation/value field at `hue`: white to the hue left to right, then clear to black
 /// top to bottom (two gradients, as the design's CSS), with rounded corners.
-fn draw_field(f: &mut Frame, r: Rect, hue: f32) {
+pub(crate) fn draw_field(f: &mut Frame, r: Rect, hue: f32) {
     let radius = 18.0;
     let pure = hsv_to_rgb(hue, 1.0, 1.0);
     f.put(Quad::gradient(r.x, r.y, r.w, r.h, hex(0xFFFFFF), pure, (1.0, 0.0)).radius(radius));
@@ -1762,7 +1768,7 @@ fn swatch_dragged(f: &mut Frame, s: &mut State, i: usize, held: bool) {
     }
 }
 
-fn pick_colour(s: &mut State, i: usize) {
+pub(crate) fn pick_colour(s: &mut State, i: usize) {
     let (name, c) = s.palette[i].clone();
     s.colour = c;
     s.colour_name = name;
@@ -2141,7 +2147,7 @@ pub fn dragging_layer(s: &State) -> bool {
 }
 
 /// A blend mode's name as menus show it (Photoshop's names).
-fn blend_name(b: brush::Blend) -> &'static str {
+pub(crate) fn blend_name(b: brush::Blend) -> &'static str {
     b.label()
 }
 
@@ -2206,7 +2212,7 @@ fn t_ring() -> [f32; 4] {
 }
 
 /// Starts renaming (the field takes the keyboard when it's drawn).
-fn start_rename(s: &mut State, what: Renaming) {
+pub(crate) fn start_rename(s: &mut State, what: Renaming) {
     s.panel.rename_draft = match what {
         Renaming::Layer(id) => s
             .sheet
@@ -2229,7 +2235,7 @@ fn start_rename(s: &mut State, what: Renaming) {
 
 /// The rename field in `r`, while `what` is renamed: Return or a click elsewhere keeps the
 /// name, Escape lets it go (an empty name changes nothing).
-fn rename_field(f: &mut Frame, s: &mut State, what: Renaming, r: Rect) {
+pub(crate) fn rename_field(f: &mut Frame, s: &mut State, what: Renaming, r: Rect) {
     let name = "panel/rename";
     if std::mem::take(&mut s.panel.rename_focus) {
         let n = s.panel.rename_draft.len();
@@ -2377,7 +2383,7 @@ pub fn picked_layers(s: &State) -> Vec<u32> {
 
 /// With layers picked together: merge, group or duplicate them, align, show or hide, lock
 /// or unlock, delete them all, or Done. Two rows (`PICKED_BAR_H` tall).
-fn picked_bar(f: &mut Frame, s: &mut State, r: Rect) {
+pub(crate) fn picked_bar(f: &mut Frame, s: &mut State, r: Rect) {
     use crate::shell::engine::frames::ops;
     let picks = picked_layers(s);
     let rows: Vec<usize> = s
@@ -2451,7 +2457,6 @@ pub const PICKED_BAR_H: f32 = 86.0;
 
 fn layers(f: &mut Frame, body: Rect, s: &mut State) {
     use crate::shell::engine::frames::ops;
-    let t = f.theme();
     let n = s.layers.len();
     // a group picked that's gone: the layer's settings again
     if let Some(g) = s.panel.group
@@ -2582,7 +2587,24 @@ fn layers(f: &mut Frame, body: Rect, s: &mut State) {
     }
 
     let area = Rect::new(body.x, y, body.w, (sr.y - GAP - y).max(0.0));
-    let (row_h, group_h, gap) = (48.0, 36.0, 4.0);
+    layer_list(f, s, area, 48.0, 36.0, 4.0);
+}
+
+/// The layers and groups as rows in `area` (scrolling when they don't fit): a press and
+/// move drags a layer (let go between rows: it goes there, joining that group; on a
+/// project's tab: a copy goes to that project), a click picks, a right-click opens the
+/// menu. The side panel's Layer tab and the canvas-first Layers card.
+pub(crate) fn layer_list(
+    f: &mut Frame,
+    s: &mut State,
+    area: Rect,
+    row_h: f32,
+    group_h: f32,
+    gap: f32,
+) {
+    use crate::shell::engine::frames::ops;
+    let t = f.theme();
+    let n = s.layers.len();
     let rows = layer_rows(s);
     let content: f32 = rows
         .iter()
@@ -2693,7 +2715,17 @@ fn group_row(f: &mut Frame, s: &mut State, g: u32, gr: Rect) {
     let res = f.interact(id(&format!("panel/group/{g}")), gr);
     context_menu(f, s, GROUP_MENU, gr, g as usize, res.context);
     let picked = s.panel.group == Some(g);
-    if picked {
+    if card_style() {
+        let t = f.theme();
+        let fill = if picked {
+            alpha(t.coral, 0.13)
+        } else if res.hovered {
+            alpha(t.ink, 0.08)
+        } else {
+            alpha(t.ink, 0.04)
+        };
+        f.put(Quad::rect(gr.x, gr.y, gr.w, gr.h, fill).radius(10.0));
+    } else if picked {
         f.put(Quad::rect(gr.x, gr.y, gr.w, gr.h, paper()).radius(10.0));
     } else if res.hovered {
         f.put(Quad::rect(gr.x, gr.y, gr.w, gr.h, alpha(paper(), 0.6)).radius(10.0));
@@ -2743,14 +2775,19 @@ fn group_row(f: &mut Frame, s: &mut State, g: u32, gr: Rect) {
     } else {
         (EYE_OFF, "Show group")
     };
-    if layer_icon(
-        f,
-        &format!("panel/group-eye/{g}"),
-        eye,
-        path,
-        grp.visible,
-        tip,
-    ) {
+    let flip = if card_style() {
+        shown_tick(f, &format!("panel/group-eye/{g}"), eye, grp.visible, tip)
+    } else {
+        layer_icon(
+            f,
+            &format!("panel/group-eye/{g}"),
+            eye,
+            path,
+            grp.visible,
+            tip,
+        )
+    };
+    if flip {
         s.groups[gi].visible = !grp.visible;
     }
     let tx = fr.right() + 6.0;
@@ -2770,6 +2807,72 @@ fn group_row(f: &mut Frame, s: &mut State, g: u32, gr: Rect) {
         );
         f.put_text(&o, eye.x - 6.0 - o.width, gr.y + (gr.h - o.height) / 2.0);
     }
+}
+
+thread_local! {
+    /// The rows are drawn as the canvas-first Layers card's (the design's): every row on a
+    /// quiet fill, a bigger picture, the blend mode's letter and a tick for shown.
+    static CARD_STYLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Draws `build` with the rows in the Layers card's style.
+pub(crate) fn in_card_style<R>(build: impl FnOnce() -> R) -> R {
+    CARD_STYLE.with(|c| c.set(true));
+    let r = build();
+    CARD_STYLE.with(|c| c.set(false));
+    r
+}
+
+fn card_style() -> bool {
+    CARD_STYLE.with(|c| c.get())
+}
+
+/// The card style's tick for shown (a layer's, a group's): whether it was clicked.
+fn shown_tick(f: &mut Frame, name: &str, r: Rect, on: bool, tip: &str) -> bool {
+    let t = f.theme();
+    let res = f.interact(id(name), r);
+    f.describe(name, krayumi_ui::a11y::Role::Switch, tip);
+    if let Some(n) = f.node(id(name)) {
+        n.toggled = Some(on);
+    }
+    let b = Rect::new(
+        r.x + (r.w - 18.0) / 2.0,
+        r.y + (r.h - 18.0) / 2.0,
+        18.0,
+        18.0,
+    );
+    if on {
+        f.put(Quad::rect(b.x, b.y, b.w, b.h, t.ink).radius(5.0));
+        f.icon(CHECK, b.x + 2.0, b.y + 2.0, 14.0, t.on_ink);
+    } else {
+        f.put(Quad::rect(b.x, b.y, b.w, b.h, [0.0; 4]).radius(5.0).border(
+            1.5,
+            if res.hovered {
+                t.ink
+            } else {
+                alpha(t.ink, 0.35)
+            },
+        ));
+    }
+    if res.hovered {
+        f.tooltip(id(name), tip, r);
+    }
+    res.clicked
+}
+
+/// The card style's blend mode badge: the mode's first letter ("N" for Normal).
+fn mode_badge(f: &mut Frame, right: f32, cy: f32, mode: &str) -> f32 {
+    let t = f.theme();
+    let letter: String = mode
+        .chars()
+        .next()
+        .map(|c| c.to_string())
+        .unwrap_or_default();
+    let l = f.lay_out(&letter, &Style::body(11.0, t.label).weight(700), None);
+    let r = Rect::new(right - l.width - 12.0, cy - 10.0, l.width + 12.0, 20.0);
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, t.tablist).radius(6.0));
+    f.put_text(&l, r.x + 6.0, r.y + (r.h - l.height) / 2.0);
+    r.x
 }
 
 /// A layer's row: its picture (and its mask's), name and what's set on it, eye and lock. A
@@ -2806,7 +2909,7 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     // Ctrl+click on the picture: what's on the layer selected (as Photoshop's), the active
     // layer kept; on the rest of the row: the layer picked with the others (or not)
     let clip_w = if layer.clip { 16.0 } else { 0.0 };
-    let on_picture = f.pointer().x < lr.x + 8.0 + clip_w + 46.0;
+    let on_picture = f.pointer().x < lr.x + 8.0 + clip_w + if card_style() { 54.0 } else { 46.0 };
     if res.clicked && !moved && f.mods().ctrl && on_picture {
         s.actions
             .push(Action::Other(format!("Select layer contents: {i}")));
@@ -2850,7 +2953,16 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     }
     let on = s.active_layer == i && s.panel.group.is_none();
     let picked = picked_layers(s).contains(&lid);
-    let fill = if on {
+    let card = card_style();
+    let fill = if card {
+        if on {
+            alpha(t.coral, 0.13)
+        } else if picked || res.hovered {
+            alpha(t.ink, 0.08)
+        } else {
+            alpha(t.ink, 0.04)
+        }
+    } else if on {
         paper()
     } else if picked || res.hovered {
         alpha(paper(), 0.6)
@@ -2858,7 +2970,7 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
         [0.0; 4]
     };
     if fill[3] > 0.0 {
-        f.put(Quad::rect(lr.x, lr.y, lr.w, lr.h, fill).radius(12.0));
+        f.put(Quad::rect(lr.x, lr.y, lr.w, lr.h, fill).radius(if card { 10.0 } else { 12.0 }));
     }
     // picked with others (Ctrl+click): a blue outline
     if picked {
@@ -2888,7 +3000,7 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
         x += 16.0;
     }
     // the picture: the drawing on this frame (an adjustment layer has none: its sign)
-    let (pw, ph) = (46.0, 30.0);
+    let (pw, ph) = if card { (54.0, 34.0) } else { (46.0, 30.0) };
     let pr = Rect::new(x, lr.y + (lr.h - ph) / 2.0, pw, ph);
     hit!(s, pr, "thumb/{i}");
     if layer.adjust {
@@ -2974,9 +3086,24 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     }
     let tx = x + 6.0;
     // the eye and the lock (after the row, so a press on them is theirs)
-    let eye = Rect::new(lr.right() - 8.0 - 30.0, lr.y + 9.0, 30.0, 30.0);
-    let lock = Rect::new(eye.x - 4.0 - 30.0, eye.y, 30.0, 30.0);
-    let text_w = (lock.x - 4.0 - tx).max(0.0);
+    let eye = Rect::new(
+        lr.right() - 8.0 - 30.0,
+        lr.y + (lr.h - 30.0) / 2.0,
+        30.0,
+        30.0,
+    );
+    let shared = s.together.access.get(i).cloned().flatten();
+    // (the card: the blend mode's letter left of the tick; the lock only when it's locked
+    // or shared, left of that)
+    let badge_x = if card {
+        mode_badge(f, eye.x - 2.0, lr.y + lr.h / 2.0, blend_name(layer.blend))
+    } else {
+        eye.x
+    };
+    let lock_shown = !card || layer.locked || shared.is_some();
+    let lock = Rect::new(badge_x - 4.0 - 30.0, eye.y, 30.0, 30.0);
+    let text_end = if lock_shown { lock.x } else { badge_x };
+    let text_w = (text_end - 4.0 - tx).max(0.0);
     if s.panel.renaming == Some(Renaming::Layer(lid)) {
         rename_field(
             f,
@@ -3002,14 +3129,18 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     } else {
         (EYE_OFF, "Show layer")
     };
-    if layer_icon(f, &format!("panel/eye/{i}"), eye, path, layer.visible, tip) {
+    let flip = if card {
+        shown_tick(f, &format!("panel/eye/{i}"), eye, layer.visible, tip)
+    } else {
+        layer_icon(f, &format!("panel/eye/{i}"), eye, path, layer.visible, tip)
+    };
+    if flip {
         if f.mods().alt {
             solo(s, i);
         } else {
             s.layers[i].visible = !layer.visible;
         }
     }
-    let shared = s.together.access.get(i).cloned().flatten();
     match shared {
         // someone else's shared layer: the lock asks to draw on it
         Some(a) if !a.can_draw => {
@@ -3028,6 +3159,7 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
         }
         // a shared layer this app may draw on: open (the lock shows access)
         Some(_) => {}
+        None if !lock_shown => {}
         None => {
             let (path, tip) = if layer.locked {
                 (LOCK, "Unlock layer")
@@ -3864,7 +3996,7 @@ pub(crate) const TONE_ITEM: &str = "Screentone…";
 pub(crate) const TONE_NEW: &str = "New screentone layer";
 
 /// The Layers menu's fill layer items.
-const FILL_NEW: &str = "New fill layer…";
+pub(crate) const FILL_NEW: &str = "New fill layer…";
 const FILL_CHANGE: &str = "Change the fill…";
 /// The Layers menu's speed and focus lines item (the fill window, on Focus lines).
 pub(crate) const LINES_NEW: &str = "New speed lines…";
@@ -3888,7 +4020,7 @@ const GROUP_LABEL_ITEM: &str = "Colour label…";
 const ALIGN_ITEM: &str = "Align and distribute…";
 
 /// What a layer's or group's menu item does.
-fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &str) {
+pub(crate) fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &str) {
     use crate::shell::engine::frames::ops;
     let op = |s: &mut State, o: &str| s.actions.push(Action::Other(o.to_string()));
     if name == GROUP_MENU {
@@ -4097,7 +4229,14 @@ fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usize, item: &
 
 /// A right-click on `r` (item `i`) opens the menu `name` at the pointer, moved to stay in
 /// the window (the panel is at its right edge).
-fn context_menu(f: &mut Frame, s: &mut State, name: &str, r: Rect, i: usize, context: bool) {
+pub(crate) fn context_menu(
+    f: &mut Frame,
+    s: &mut State,
+    name: &str,
+    r: Rect,
+    i: usize,
+    context: bool,
+) {
     f.context_area(name, r);
     if !context {
         return;
@@ -4145,7 +4284,7 @@ fn context_menu(f: &mut Frame, s: &mut State, name: &str, r: Rect, i: usize, con
     }
 }
 
-fn menus(f: &mut Frame, s: &mut State) {
+pub(crate) fn menus(f: &mut Frame, s: &mut State) {
     let i = s.panel.menu_for;
     crate::shell::brushes_ui::brush_menu(f, s);
     for name in [
