@@ -206,7 +206,7 @@ fn styled_source(d: u32) -> u64 {
 fn styled_layer_source(layer: u32) -> u64 {
     4 << 32 | layer as u64
 }
-fn styled_of(drawing: u32, layer: u32) -> u64 {
+pub(crate) fn styled_of(drawing: u32, layer: u32) -> u64 {
     if drawing != 0 {
         styled_source(drawing)
     } else {
@@ -277,6 +277,37 @@ pub(crate) fn hold_stroke_source(
         }
     }
     true
+}
+
+/// What the GPU styles a stroke on styled layer `layer` from, put there if it isn't: the
+/// layer's own pixels and its mask (the frame shows only its styled pixels). Whether they're
+/// there.
+pub(crate) fn hold_style_sources(
+    p: &brush::Painter,
+    gpu: &Gpu,
+    comp: &mut Compositor,
+    layer: u32,
+) -> bool {
+    let up = |comp: &mut Compositor, src: u64, tiles: Vec<((i32, i32), &krayumi_gpu::TilePx)>| {
+        if comp.holds(src) {
+            return true;
+        }
+        if !comp.room(tiles.len()) {
+            return false;
+        }
+        comp.start(src);
+        let ok = tiles
+            .into_iter()
+            .all(|(k, px)| comp.put_tile(gpu, src, k, Some(px)).is_ok());
+        if !ok {
+            comp.forget(src);
+        }
+        ok
+    };
+    let raw = source_of(p.layer_drawing(layer), layer);
+    let has_mask = p.layers().iter().any(|l| l.id == layer && l.has_mask());
+    up(comp, raw, p.layer_tiles(layer))
+        && (!has_mask || up(comp, mask_source(layer), p.mask_tiles(layer)))
 }
 
 /// Before the painter shows other drawings: the changes not taken yet belong to the

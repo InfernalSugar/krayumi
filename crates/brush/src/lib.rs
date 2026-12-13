@@ -1701,6 +1701,10 @@ pub struct Painter {
     /// ([`Painter::tile_picture`]), and every tile changed is noted for the app
     /// ([`Painter::take_changed_keys`]); the painter's own picture only covers its canvas
     unbounded: bool,
+    /// the GPU makes the styled look of the layer the GPU stroke in progress is on (its
+    /// stroke, shadow and glow): its tiles aren't read back batch by batch for the painter
+    /// to restyle ([`Painter::set_gpu_styling`])
+    gpu_styling: bool,
     changed_keys: HashSet<TileKey>,
 }
 
@@ -1788,6 +1792,7 @@ impl Painter {
             stroke_inside: None,
             gpu_smudge: true,
             unbounded: false,
+            gpu_styling: false,
             changed_keys: HashSet::new(),
         }
     }
@@ -3879,10 +3884,11 @@ impl Painter {
         // (a styled layer's look and a sketchbook's picture are made from its tiles: they're
         // marked changed as ever; otherwise what's read back is the GPU's copy already)
         let live = self.unbounded
-            || self
-                .layers
-                .iter()
-                .any(|l| l.id == id && l.props.style.any() && l.props.adjust.is_none());
+            || (!self.gpu_styling
+                && self
+                    .layers
+                    .iter()
+                    .any(|l| l.id == id && l.props.style.any() && l.props.adjust.is_none()));
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
             l.surface.blend_paint_begin();
@@ -4164,9 +4170,52 @@ impl Painter {
             self.layers.iter().any(|l| {
                 l.id == id
                     && l.surface.gpu.is_some()
-                    && (self.unbounded || (l.props.style.any() && l.props.adjust.is_none()))
+                    && (self.unbounded
+                        || (l.props.style.any() && l.props.adjust.is_none() && !self.gpu_styling))
             })
         })
+    }
+
+    /// Layer `id`'s tiles at `keys` marked changed (its styled look made again around them).
+    pub fn mark_changed(&mut self, id: u32, keys: &[(i32, i32)]) {
+        if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
+            l.surface.dirty.extend(keys.iter().copied());
+        }
+    }
+
+    /// Whether the GPU makes the styled look of the next GPU strokes' layer (it's styled with
+    /// what the GPU makes: see `style::LayerStyle::gpu`): their tiles aren't read back as
+    /// they're drawn, and the GPU's styled tiles are taken when they end
+    /// ([`Painter::adopt_styled`]).
+    pub fn set_gpu_styling(&mut self, on: bool) {
+        self.gpu_styling = on;
+    }
+
+    /// Layer `id`'s styled tiles at their keys as made elsewhere (the GPU, for a stroke it
+    /// painted and styled): kept as the painter's own (None: nothing there). False where the
+    /// painter has no styled pixels kept for it as it's styled now (it makes them itself).
+    pub fn adopt_styled(&mut self, id: u32, tiles: GpuTiles) -> bool {
+        let Some(l) = self.layers.iter_mut().find(|l| l.id == id) else {
+            return false;
+        };
+        let (style, drawing) = (l.props.style, l.drawing);
+        let Some(st) = l.styled.as_mut() else {
+            return false;
+        };
+        if st.style != style || st.drawing != drawing || st.pending {
+            return false;
+        }
+        for (k, px) in tiles {
+            match px {
+                Some(px) => {
+                    st.tiles.insert(k, px);
+                }
+                None => {
+                    st.tiles.remove(&k);
+                }
+            }
+        }
+        true
     }
 
     /// Tiles of the GPU stroke in progress, read back as it's drawn, put in its layer (each

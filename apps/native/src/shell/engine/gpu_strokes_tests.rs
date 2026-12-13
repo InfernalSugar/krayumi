@@ -2853,7 +2853,7 @@ fn strokes_on_masks_adjustments_and_styled_layers_paint_on_the_gpu() {
                     Target::Styled => {}
                 }
                 frame(&mut e, &s);
-                let styled_before = e.painter.layer_styled_tiles(layer).len();
+                let styled_before = styled_now(&e, layer);
                 let steps = e.painter.history_steps().0.len();
                 let n = STEPS.with(|c| c.get());
                 let at = |i: u32| {
@@ -2871,7 +2871,7 @@ fn strokes_on_masks_adjustments_and_styled_layers_paint_on_the_gpu() {
                         frame(&mut e, &s);
                     }
                     if i == n / 2 {
-                        live = e.painter.layer_styled_tiles(layer).len() > styled_before;
+                        live = styled_now(&e, layer) > styled_before;
                     }
                 }
                 let on = e.painter.stroke_on_gpu();
@@ -3467,4 +3467,122 @@ fn groups_with_their_own_blend_composite_on_the_gpu() {
     check(&mut e, &s, "the outer group's mode changed");
     assert!(e.painter.set_group(inner, "Inner", false, 0.8, false));
     check(&mut e, &s, "the inner group hidden");
+}
+
+/// How many of layer `layer`'s styled tiles have paint, as the picture shows them now: the
+/// GPU's (it may style a stroke as it's drawn), or the painter's.
+fn styled_now(e: &Engine, layer: u32) -> usize {
+    if let Some(link) = &e.gpu_link
+        && e.painter.stroke_on_gpu()
+    {
+        let d = e.painter.layer_drawing(layer);
+        let src = frames::gpu::styled_of(d, layer);
+        let keys: Vec<(i32, i32)> = (0..W.div_ceil(64) as i32)
+            .flat_map(|x| (0..H.div_ceil(64) as i32).map(move |y| (x, y)))
+            .collect();
+        let mut c = link.comp.borrow_mut();
+        if let Ok(back) = c.as_mut().unwrap().read_tiles(&link.gpu, src, &keys) {
+            return back.iter().filter(|(_, t)| t.is_some()).count();
+        }
+    }
+    e.painter
+        .layer_styled_tiles(layer)
+        .iter()
+        .filter(|(_, t)| t.iter().flatten().any(|p| p[3] != 0))
+        .count()
+}
+
+/// A styled layer's look made on the GPU as a stroke is drawn on it (stroke, drop shadow,
+/// outer glow; a mask): the GPU styles it (nothing read back for the painter to restyle as
+/// it's drawn), and its styled pixels, and its own, end as the painter makes them.
+#[test]
+fn styled_layers_are_styled_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    use brush::style::StrokePosition;
+    for (pos, shadow, glow, masked) in [
+        (StrokePosition::Outside, true, false, false),
+        (StrokePosition::Inside, false, true, false),
+        (StrokePosition::Centre, true, true, true),
+    ] {
+        let run = |gpu: Option<&Rc<Gpu>>| {
+            let (mut e, mut s) = engine(gpu);
+            brushes::pick(&mut s, "deevad-2b-pencil");
+            s.brush_scale *= 3.0;
+            let layer = e.painter.active_layer();
+            stroke(&mut e, &s, H as f32 * 0.35, gpu.is_some());
+            let mut props = e
+                .painter
+                .layers()
+                .iter()
+                .find(|l| l.id == layer)
+                .unwrap()
+                .props
+                .clone();
+            let st = &mut props.style;
+            st.stroke.on = true;
+            st.stroke.size = 8.0;
+            st.stroke.position = pos;
+            st.stroke.colour = [0.9, 0.2, 0.1];
+            st.shadow.on = shadow;
+            st.shadow.distance = 12.0;
+            st.shadow.blur = 9.0;
+            st.shadow.opacity = 0.7;
+            st.glow.on = glow;
+            st.glow.size = 14.0;
+            st.glow.opacity = 0.8;
+            assert!(e.painter.set_layer_props(layer, props, true));
+            if masked {
+                assert!(e.painter.add_mask(layer));
+            }
+            frame(&mut e, &s);
+            let before = styled_now(&e, layer);
+            let n = STEPS.with(|c| c.get());
+            let at = |i: u32| {
+                let u = i as f32 / (n - 1) as f32;
+                (
+                    START.with(|c| c.get()) + u * LEN.with(|c| c.get()),
+                    H as f32 * 0.6 + (u * 9.0).sin() * 60.0,
+                )
+            };
+            let (x, y) = at(0);
+            e.down(&s, x, y, 0.8, (0.0, 0.3), 0);
+            let (mut live, mut styled_by_gpu) = (false, false);
+            for i in 1..n {
+                let (x, y) = at(i);
+                e.moved(x, y, 0.8, (0.0, 0.3), i * 4);
+                if i % 4 == 0 {
+                    frame(&mut e, &s);
+                }
+                if i == n / 2 {
+                    live = styled_now(&e, layer) > before;
+                    styled_by_gpu = e.painter.stroke_on_gpu() && !e.painter.gpu_stroke_live();
+                }
+            }
+            e.up();
+            frame(&mut e, &s);
+            (
+                canvas_only(as_tiles(e.painter.painted_tiles(layer))),
+                canvas_only(as_tiles(e.painter.layer_styled_tiles(layer))),
+                live,
+                styled_by_gpu,
+            )
+        };
+        let (c, cs, _, _) = run(None);
+        let (gp, gs, live, by_gpu) = run(Some(&g));
+        let what = format!("{pos:?} shadow {shadow} glow {glow} masked {masked}");
+        assert!(by_gpu, "{what}: the GPU styles it as it's drawn");
+        assert!(live, "{what}: its look follows the stroke");
+        let (most, over, painted) = apart(&c, &gp);
+        assert!(
+            over <= painted / 1000,
+            "{what}: its pixels, {over} of {painted} off (at most {most})"
+        );
+        let (most, over, painted) = apart(&cs, &gs);
+        eprintln!("{what} (styled): {over} of {painted} px off (at most {most})");
+        assert!(painted > 3000, "{what}: styled");
+        assert!(
+            over <= painted / 1000,
+            "{what}: its look, {over} of {painted} pixels off (at most {most})"
+        );
+    }
 }

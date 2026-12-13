@@ -195,6 +195,8 @@ pub struct Compositor {
     painting_only: bool,
     /// the source clone dabs copy from ([`Compositor::set_clone_source`])
     clone_src: Option<u64>,
+    /// the style passes (made the first time a style is)
+    styler: Option<super::style::Styler>,
     set_layout: vk::DescriptorSetLayout,
     layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
@@ -575,6 +577,7 @@ impl Compositor {
                 origin: (0, 0),
                 painting_only,
                 clone_src: None,
+                styler: None,
                 set_layout,
                 layout,
                 pipeline,
@@ -1609,6 +1612,140 @@ impl Compositor {
         let n = self.ntiles;
         self.dabs.as_mut().unwrap().reserve(gpu, n)?;
         Ok(())
+    }
+
+    /// Layer source `layer`'s style (its stroke, drop shadow and outer glow) made into source
+    /// `out` at `keys`, as the brush engine's `style::render` makes it: the layer (through
+    /// its mask, source `mask`, if given) read in a window `style.pad` around the tiles. What's
+    /// waiting (tiles going up, dabs) goes first. Waits for the GPU. Err: the window is too
+    /// big for it, or the GPU couldn't.
+    pub fn style(
+        &mut self,
+        gpu: &Gpu,
+        layer: u64,
+        mask: Option<u64>,
+        out: u64,
+        keys: &[(i32, i32)],
+        style: &super::style::GpuStyle,
+    ) -> Result<()> {
+        if keys.is_empty() {
+            return Ok(());
+        }
+        if !self.sources.contains_key(&out) {
+            return Err(Error::Missing("the styled drawing on the GPU"));
+        }
+        let (tx0, ty0) = (
+            keys.iter().map(|k| k.0).min().unwrap(),
+            keys.iter().map(|k| k.1).min().unwrap(),
+        );
+        let (tx1, ty1) = (
+            keys.iter().map(|k| k.0).max().unwrap(),
+            keys.iter().map(|k| k.1).max().unwrap(),
+        );
+        let pad = style.pad.max(0);
+        let (x0, y0) = (tx0 * TILE as i32 - pad, ty0 * TILE as i32 - pad);
+        let (ww, wh) = (
+            ((tx1 - tx0 + 1) * TILE as i32 + 2 * pad) as u32,
+            ((ty1 - ty0 + 1) * TILE as i32 + 2 * pad) as u32,
+        );
+        if ww > 4096 || wh > 4096 {
+            return Err(Error::Missing("room for the style's window"));
+        }
+        let fd = |a: i32| a.div_euclid(TILE as i32);
+        let (wtx0, wty0) = (fd(x0), fd(y0));
+        let (wtx1, wty1) = (fd(x0 + ww as i32 - 1), fd(y0 + wh as i32 - 1));
+        let (wtw, wth) = ((wtx1 - wtx0 + 1) as u32, (wty1 - wty0 + 1) as u32);
+        let slot_of = |me: &Self, id: u64, k: (i32, i32)| {
+            me.index(k)
+                .and_then(|t| me.sources.get(&id).map(|s| s.slots[t]))
+                .unwrap_or(EMPTY)
+        };
+        let mut lay = Vec::with_capacity((wtw * wth) as usize);
+        let mut msk = Vec::with_capacity((wtw * wth) as usize);
+        for ty in wty0..=wty1 {
+            for tx in wtx0..=wtx1 {
+                lay.push(slot_of(self, layer, (tx, ty)));
+                msk.push(mask.map_or(EMPTY, |m| slot_of(self, m, (tx, ty))));
+            }
+        }
+        let (otw, oth) = ((tx1 - tx0 + 1) as u32, (ty1 - ty0 + 1) as u32);
+        let mut outs = Vec::with_capacity((otw * oth) as usize);
+        for ty in ty0..=ty1 {
+            for tx in tx0..=tx1 {
+                let Some(t) = self.index((tx, ty)) else {
+                    outs.push(EMPTY);
+                    continue;
+                };
+                let had = self.sources[&out].slots[t];
+                let slot = if had != EMPTY {
+                    had
+                } else {
+                    let slot = self.slot(gpu)?;
+                    let s = self.sources.get_mut(&out).unwrap();
+                    s.slots[t] = slot;
+                    s.count += 1;
+                    slot
+                };
+                self.sources.get_mut(&out).unwrap().hashes[t] = 0;
+                if self.in_frame.contains(&out) {
+                    self.mark(t);
+                    self.touched.insert(out);
+                }
+                outs.push(slot);
+            }
+        }
+        if self.styler.is_none() {
+            self.styler = Some(super::style::Styler::new(gpu, &self.atlas)?);
+        }
+        {
+            let st = self.styler.as_mut().unwrap();
+            st.bind_atlas(&self.atlas);
+            st.prepare(
+                gpu,
+                (x0, y0, ww, wh),
+                (wtx0, wty0, wtw, wth),
+                (tx0, ty0, otw, oth),
+                style,
+                &lay,
+                mask.map(|_| msk.as_slice()),
+                &outs,
+            )?;
+        }
+        self.refresh_clone();
+        let res = gpu.run(|d, cmd| unsafe {
+            self.record_uploads(d, cmd);
+            if let Some(x) = self.dabs.as_mut() {
+                let seq = x.pending.seq.and_then(|id| self.sources.get(&id));
+                let slots = seq.map(|s| {
+                    (
+                        s.slots.as_slice(),
+                        self.tiles_x,
+                        self.ntiles as u32 / self.tiles_x,
+                    )
+                });
+                x.record(d, cmd, &self.atlas, slots);
+            }
+            // (what went up and was painted, read by the style's passes)
+            d.cmd_pipeline_barrier(
+                cmd,
+                vk::PipelineStageFlags::TRANSFER | vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::DependencyFlags::empty(),
+                &[vk::MemoryBarrier::default()
+                    .src_access_mask(
+                        vk::AccessFlags::TRANSFER_WRITE | vk::AccessFlags::SHADER_WRITE,
+                    )
+                    .dst_access_mask(vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE)],
+                &[],
+                &[],
+            );
+            if let Some(st) = self.styler.as_ref() {
+                st.record(d, cmd, (ww, wh), otw * oth, style);
+            }
+        });
+        self.staged.clear();
+        self.staged_at.clear();
+        res
     }
 
     /// Dabs waiting to be painted are dropped (a stroke abandoned: its tiles go up again as
