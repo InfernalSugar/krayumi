@@ -998,9 +998,14 @@ fn menus(f: &mut Frame, s: &mut State) {
     let has_file = s.project.path.is_some();
     let together = crate::shell::features::on(&s.settings, crate::shell::features::TOGETHER)
         || s.together.info.is_some();
+    // (the classic interface's Panel and Tools have nothing to show here, nor Timeline
+    // where the mode has none: they did nothing)
+    let strip = s.workspace != Workspace::Draw;
     let view: Vec<(&str, &str)> = header::VIEW_ITEMS
         .iter()
         .filter(|(t, _)| !t.is_empty())
+        .filter(|(t, _)| *t != header::PANEL_SHOWN && *t != header::TOOLS_SHOWN)
+        .filter(|(t, _)| strip || *t != header::TIMELINE_SHOWN)
         .copied()
         .collect();
     let help: Vec<(&str, &str)> = header::HELP_ITEMS

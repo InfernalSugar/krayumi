@@ -687,6 +687,8 @@ fn pill(s: &State) -> (String, String, &'static str) {
 /// The corner chip's text.
 fn corner(s: &State) -> String {
     match s.workspace {
+        // (none yet: said so, never "Drawing 1 of 0")
+        Workspace::Colour if s.drawings == 0 => "No drawings yet".into(),
         Workspace::Colour => format!("Drawing {} of {}", s.drawing + 1, s.drawings),
         Workspace::Review => {
             let n = s.notes.iter().filter(|n| n.frame == s.frame).count();

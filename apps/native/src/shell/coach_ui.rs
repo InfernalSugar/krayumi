@@ -141,7 +141,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
         );
         f.put_text(&l, inner.x, inner.y + 4.0);
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "coach/close", cr, "×", Kind::Ghost, true) {
+        if kit::pill(f, "coach/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {
             acts.push(Action::Other(CLOSE.into()));
         }
         f.describe("coach/close", Role::Button, "Close the animation coach");

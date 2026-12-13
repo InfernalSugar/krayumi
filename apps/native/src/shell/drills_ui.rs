@@ -194,7 +194,7 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
         let l = f.lay_out("Drills and lessons", &Style::display(22.0, t.ink).weight(800), None);
         f.put_text(&l, inner.x, inner.y);
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "drills/close", cr, "×", Kind::Ghost, true) {
+        if kit::pill(f, "drills/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {
             acts.push(Action::Other(CLOSE.into()));
         }
         f.describe("drills/close", krayumi_ui::a11y::Role::Button, "Close the drills");

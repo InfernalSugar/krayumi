@@ -125,7 +125,7 @@ fn setup(f: &mut Frame, win: Rect, s: &mut State) {
         let mut y = inner.y;
         y += para(f, x, y, rw - 40.0, "Coach me through a drawing", 22.0, t.ink, 800) + 6.0;
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "guided/close", cr, "×", Kind::Ghost, true) {
+        if kit::pill(f, "guided/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {
             acts.push(Action::Other(CLOSE.into()));
         }
         f.describe("guided/close", Role::Button, "Close");
