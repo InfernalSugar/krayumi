@@ -89,7 +89,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 if f.button("comps/add", "New comp", Kind::Secondary).clicked {
                     acts.push(ADD.into());
                 }
-                if f.button("comps/close", "Done", Kind::Primary).clicked || crate::shell::kit::esc(f) {
+                if f.button("comps/close", "Done", Kind::Primary).clicked
+                    || crate::shell::kit::esc(f)
+                {
                     close = true;
                 }
             });

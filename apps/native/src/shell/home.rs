@@ -357,9 +357,8 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     // (the copies of projects open now, here or in another tab: not left unsaved, they're
     // open, so not offered as if the app had closed before saving them)
     data.recovery.retain(|c| {
-        let open = |p: &std::path::Path| {
-            p == c.path || p.with_extension("") == c.path.with_extension("")
-        };
+        let open =
+            |p: &std::path::Path| p == c.path || p.with_extension("") == c.path.with_extension("");
         !s.project.recovery.as_deref().is_some_and(open)
             && !s.tabs.kept_copies.iter().any(|p| open(p))
     });

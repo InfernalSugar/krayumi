@@ -313,12 +313,9 @@ fn toggle_card(s: &mut State, tab: &str, x: f32, y: f32) {
 fn free_spot(s: &State, x: f32, y: f32) -> (f32, f32) {
     let mut at = x;
     for _ in 0..8 {
-        let Some(c) = s
-            .panel
-            .cards_shown
-            .iter()
-            .find(|c| c.x < at + panel::CARD_W && c.right() > at && c.y < y + 120.0 && c.bottom() > y)
-        else {
+        let Some(c) = s.panel.cards_shown.iter().find(|c| {
+            c.x < at + panel::CARD_W && c.right() > at && c.y < y + 120.0 && c.bottom() > y
+        }) else {
             return (at, y);
         };
         at = c.x - 12.0 - panel::CARD_W;

@@ -58,7 +58,15 @@ fn plugin(id: &str, name: &str) -> bool {
         "Plugin using",
     ];
     const IDS: [&str; 9] = [
-        "null", "lavrate", "samplerate", "speexrate", "jack", "oss", "upmix", "vdownmix", "a52",
+        "null",
+        "lavrate",
+        "samplerate",
+        "speexrate",
+        "jack",
+        "oss",
+        "upmix",
+        "vdownmix",
+        "a52",
     ];
     let bare = id.rsplit(':').next().unwrap_or(id);
     NAMES.iter().any(|n| name.contains(n)) || IDS.iter().any(|i| bare == *i || id == *i)
@@ -319,12 +327,24 @@ mod tests {
         if !cfg!(target_os = "linux") {
             return;
         }
-        assert!(plugin("null", "Discard all samples (playback) or generate zero samples (capture)"));
-        assert!(plugin("lavrate", "Rate Converter Plugin Using Libav/FFmpeg Library"));
+        assert!(plugin(
+            "null",
+            "Discard all samples (playback) or generate zero samples (capture)"
+        ));
+        assert!(plugin(
+            "lavrate",
+            "Rate Converter Plugin Using Libav/FFmpeg Library"
+        ));
         assert!(plugin("jack", "JACK Audio Connection Kit"));
         assert!(!plugin("pipewire", "PipeWire Sound Server"));
-        assert!(!plugin("default", "Default ALSA Output (currently PipeWire Media Server)"));
-        assert!(!plugin("hw:CARD=Generic,DEV=0", "HD-Audio Generic, ALC897 Analog"));
+        assert!(!plugin(
+            "default",
+            "Default ALSA Output (currently PipeWire Media Server)"
+        ));
+        assert!(!plugin(
+            "hw:CARD=Generic,DEV=0",
+            "HD-Audio Generic, ALC897 Analog"
+        ));
     }
 
     #[test]

@@ -274,12 +274,7 @@ fn coach_card(f: &mut Frame, canvas: Rect, s: &mut State) {
     );
     // the canvas fitted in the room left of the card, so no ghost is under it
     if r.fit {
-        let room = Rect::new(
-            free.x,
-            free.y,
-            (rect.x - 16.0 - free.x).max(200.0),
-            free.h,
-        );
+        let room = Rect::new(free.x, free.y, (rect.x - 16.0 - free.x).max(200.0), free.h);
         let v = &mut s.view;
         let (dw, dh) = (v.doc_w as f32, v.doc_h as f32);
         let zoom = ((room.w - 48.0) / dw).min((room.h - 48.0) / dh).max(0.05);
