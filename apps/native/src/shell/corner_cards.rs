@@ -288,7 +288,11 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
     let mut close = false;
     s.panel.cards_shown.push(r);
     f.overlay(|f| {
-        crate::shell::corners::own(f, win);
+        // (while it's open a tap anywhere is its: it closes it, never draws a dot; not while
+        // one of its menus is open, which a tap off closes)
+        if !f.any_open() {
+            crate::shell::corners::own(f, win);
+        }
         crate::shell::corners::own(f, r);
         f.name_rect("window/Brushes card", r);
         card_back(f, r);
@@ -721,7 +725,11 @@ fn colour(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
     let mut used = h;
     s.panel.cards_shown.push(r);
     f.overlay(|f| {
-        crate::shell::corners::own(f, win);
+        // (while it's open a tap anywhere is its: it closes it, never draws a dot; not while
+        // one of its menus is open, which a tap off closes)
+        if !f.any_open() {
+            crate::shell::corners::own(f, win);
+        }
         crate::shell::corners::own(f, r);
         f.name_rect("window/Colour card", r);
         card_back(f, r);
@@ -1408,7 +1416,11 @@ fn layers(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
     let mut close = false;
     s.panel.cards_shown.push(r);
     f.overlay(|f| {
-        crate::shell::corners::own(f, win);
+        // (while it's open a tap anywhere is its: it closes it, never draws a dot; not while
+        // one of its menus is open, which a tap off closes)
+        if !f.any_open() {
+            crate::shell::corners::own(f, win);
+        }
         crate::shell::corners::own(f, r);
         f.name_rect("window/Layer card", r);
         card_back(f, r);
