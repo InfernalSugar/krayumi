@@ -29,6 +29,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let h = PAD * 2.0 + 36.0 + 8.0 + view_h + 8.0 + 36.0 + 8.0 + 36.0;
     let ui = crate::shell::corners::clear_of(card);
     let rect = Rect::new(ui.right() - w - 16.0, ui.y + 70.0, w, h);
+    let rect = crate::shell::corners::clear_of_cards(rect, s);
     let has = s.paint3d.source.is_some();
     let name = s
         .paint3d

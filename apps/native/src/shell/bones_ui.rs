@@ -103,6 +103,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         W,
         (room.h - 32.0).min(560.0),
     );
+    let card = crate::shell::corners::clear_of_cards(card, s);
     f.overlay(|f| {
         f.block(canvas);
         let t = f.theme();

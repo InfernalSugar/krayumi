@@ -324,6 +324,14 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         ..r
     };
     if let Some(sr) = side {
+        // (the canvas-first interface: below the top right corner's controls, never under
+        // them)
+        let sr = if corners_ui {
+            let k = corners::top_clear();
+            Rect::new(sr.x, sr.y + k, sr.w, (sr.h - k).max(0.0))
+        } else {
+            sr
+        };
         refs::side(f, sr, whole_canvas, s);
     }
     // the projects open in tabs: their strip over the canvas, once two are open
@@ -341,6 +349,13 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         ..r
     };
     if let Some(r2) = second {
+        // (the canvas-first interface: below the top right corner's controls)
+        let r2 = if corners_ui {
+            let k = corners::top_clear();
+            Rect::new(r2.x, r2.y + k, r2.w, (r2.h - k).max(0.0))
+        } else {
+            r2
+        };
         views_ui::other(f, r2, s);
     }
     // the canvas's card; the drawing goes in front of it, the rest in front of the drawing
@@ -368,7 +383,9 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     mixer_ui::build(f, room, s);
     devices_ui::card(f, r.canvas, s);
     views_ui::window(f, whole_card, s);
-    moodboard_ui::build(f, r.canvas, s);
+    // (the canvas-first interface: the board in the room the corners leave, its bar never
+    // over their controls)
+    moodboard_ui::build(f, if corners_ui { room } else { r.canvas }, s);
     notes_ui::window(f, r.canvas, s);
     paint3d_ui::build(f, room, s);
     mannequin_ui::build(f, r.canvas, s);

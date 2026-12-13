@@ -272,6 +272,7 @@ fn coach_card(f: &mut Frame, canvas: Rect, s: &mut State) {
         w,
         (free.h - 32.0).min(520.0),
     );
+    let rect = crate::shell::corners::clear_of_cards(rect, s);
     // the canvas fitted in the room left of the card, so no ghost is under it
     if r.fit {
         let room = Rect::new(free.x, free.y, (rect.x - 16.0 - free.x).max(200.0), free.h);

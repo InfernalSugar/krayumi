@@ -109,6 +109,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
     let w = (ui.w * 0.34).clamp(340.0, 440.0);
     let h = (ui.h - 32.0).clamp(320.0, 820.0);
     let rect = Rect::new(ui.right() - w - 16.0, ui.y + 16.0, w, h);
+    let rect = crate::shell::corners::clear_of_cards(rect, s);
     let c = s.coach.clone();
     let mut acts: Vec<Action> = Vec::new();
     let mut learn = false;

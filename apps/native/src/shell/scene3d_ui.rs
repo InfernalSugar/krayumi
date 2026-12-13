@@ -31,6 +31,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         W,
         H.min(canvas.h - 16.0).max(300.0),
     );
+    let r = crate::shell::corners::clear_of_cards(r, s);
     let sc = s.scene3d.clone();
     let mut acts: Vec<String> = Vec::new();
     f.overlay(|f| {

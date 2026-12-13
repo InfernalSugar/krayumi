@@ -258,6 +258,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
         (ui.h - 32.0).clamp(320.0, 820.0)
     };
     let rect = Rect::new(ui.right() - w - 16.0, ui.y + 16.0, w, h);
+    let rect = crate::shell::corners::clear_of_cards(rect, s);
     let c = s.check.clone();
     let mut acts: Vec<Action> = Vec::new();
     let mut open_settings = false;

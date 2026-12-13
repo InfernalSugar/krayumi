@@ -91,12 +91,16 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let ch = th.control_height;
     let win = f.window();
     let h = (560.0f32).min(win.h - 16.0);
+    // (the canvas-first interface: in the room its corners leave)
+    let card = crate::shell::corners::clear_of(card);
+    let h = h.min(card.h - 16.0).max(300.0);
     let rect = Rect::new(
         card.right() - W - 16.0,
         (card.y + 16.0).max(win.y + 8.0),
         W,
         h,
     );
+    let rect = crate::shell::corners::clear_of_cards(rect, s);
     let mut acts: Vec<String> = Vec::new();
     let mut renamed = false;
     let active = active_id(s);

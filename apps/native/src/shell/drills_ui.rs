@@ -576,6 +576,7 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
         w,
         (free.h - 32.0).min(820.0),
     );
+    let r = crate::shell::corners::clear_of_cards(r, s);
     // the canvas fitted in the room left of the card, so nothing of it is under the card
     if ss.fit {
         let room = Rect::new(free.x, free.y, (r.x - 16.0 - free.x).max(200.0), free.h);

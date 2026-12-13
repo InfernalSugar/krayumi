@@ -80,6 +80,31 @@ const EDGE_FIXED: f32 = 12.0 * 2.0 + 3.0 * 22.0 + 36.0 + 4.0 * 10.0 + 1.0 + 2.0 
 /// The zoom and Help row's height.
 const ZOOM_H: f32 = 36.0;
 
+/// `r` (a window or card opening at the right) moved left of the floating cards open where
+/// it would go, so neither hides the other; as it was where there's no room left of them.
+pub fn clear_of_cards(r: Rect, s: &State) -> Rect {
+    let mut out = r;
+    for _ in 0..4 {
+        let Some(c) = s.panel.cards_shown.iter().find(|c| {
+            c.x < out.right() && c.right() > out.x && c.y < out.bottom() && c.bottom() > out.y
+        }) else {
+            return out;
+        };
+        let x = c.x - 12.0 - out.w;
+        if x < M {
+            return r;
+        }
+        out.x = x;
+    }
+    out
+}
+
+/// How far down from the window's top the corners' top clusters reach: what sits beside the
+/// canvas at the top (the reference side panel, a second view) starts below it.
+pub fn top_clear() -> f32 {
+    M + TOP_H + 8.0
+}
+
 /// The left edge's rect in `win` and its sliders' height (none: no room for it).
 fn edge(win: Rect, strip: Rect) -> Option<(Rect, f32)> {
     // (above a strip that runs under it; the timeline clears it)
