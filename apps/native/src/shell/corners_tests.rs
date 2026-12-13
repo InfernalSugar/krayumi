@@ -397,15 +397,21 @@ fn export_opens_under_the_top_right_corner() {
 }
 
 #[test]
-fn in_simple_mode_the_colour_shows_the_colour_card() {
+fn in_simple_mode_the_colour_is_over_the_layers_in_one_card() {
     use crate::shell::corner_cards::{self as cards, Card};
     let mut s = demo(Workspace::Draw);
     s.settings.simple_mode = true;
     let mut sh = Shot::new(s, 1440.0, 900.0);
     sh.click("corners/colour");
-    assert_eq!(cards::open(), Some(Card::Colour));
-    let card = sh.rect("window/Colour card").expect("the Colour card");
-    assert!((card.w - cards::COLOUR_W).abs() < 0.5, "{card:?}");
+    assert_eq!(cards::open(), Some(Card::Layers));
+    let card = sh
+        .rect("window/Layer card")
+        .expect("the Layers and colour card");
+    assert!((card.w - cards::SIMPLE_W).abs() < 0.5, "{card:?}");
+    let field = sh.rect("panel/field").expect("the colour square");
+    let row = sh.rect("panel/layer/0").expect("a layer");
+    assert!(card.contains(field.x + 1.0, field.y + 1.0));
+    assert!(field.bottom() < row.y, "the colour is over the layers");
 }
 
 #[test]

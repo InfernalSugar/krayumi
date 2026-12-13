@@ -726,7 +726,14 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             let cr = Rect::new(x, y, B, B);
             let res = f.interact(id("corners/colour"), cr);
             f.describe("corners/colour", krayumi_ui::a11y::Role::Button, "Colour");
-            let on = card_open(s, "Colour");
+            let on = card_open(
+                s,
+                if crate::shell::mode::simple(&s.settings) {
+                    "Layer"
+                } else {
+                    "Colour"
+                },
+            );
             if on || res.hovered {
                 f.put(
                     Quad::rect(
@@ -755,7 +762,12 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 f.tooltip(id("corners/colour"), "Colour", cr);
             }
             if res.clicked {
-                cards::toggle(Card::Colour);
+                // (Simple mode: the colour is over the layers, in the Layers card)
+                if crate::shell::mode::simple(&s.settings) {
+                    cards::toggle(Card::Layers);
+                } else {
+                    cards::toggle(Card::Colour);
+                }
             }
         });
         if let Some(o) = open_tools {

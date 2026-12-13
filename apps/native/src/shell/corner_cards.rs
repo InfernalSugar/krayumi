@@ -821,8 +821,12 @@ fn picker(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     if s.settings.colour_wheel {
         return crate::shell::gamut_ui::wheel(f, x, y, w, 196.0 + 40.0, s);
     }
+    square(f, x, y, w, 196.0, s)
+}
+
+/// The square (saturation and brightness) and the hue strip down its right, `h` tall.
+fn square(f: &mut Frame, x: f32, y: f32, w: f32, h: f32, s: &mut State) -> f32 {
     let t = f.theme();
-    let h = 196.0;
     let field = Rect::new(x, y, w - 30.0, h);
     let res = f.interact(id("panel/field"), field);
     let [h0, sat0, val0] = rgb_to_hsv(s.colour);
@@ -1299,17 +1303,105 @@ fn all_palettes(f: &mut Frame, area: Rect, s: &mut State) {
 
 // ---- Layers ----
 
+/// Simple mode's card is the design's "Layers and colour": the colour over the layers.
+pub const SIMPLE_W: f32 = 374.0;
+const SIMPLE_FIELD_H: f32 = 70.0;
+
+/// Simple mode's colour over the layers: a small square and hue, the palette as chips and
+/// +. Returns its height.
+fn simple_colour(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+    let t = f.theme();
+    let h = square(f, x, y, w, SIMPLE_FIELD_H, s) + 8.0;
+    let d = 28.0;
+    let gap = 6.0;
+    let per = (((w + gap) / (d + gap)).floor() as usize).max(1);
+    let n = s.palette.len();
+    let picked = hex_name(s.colour);
+    for i in 0..=n {
+        let r = Rect::new(
+            x + (i % per) as f32 * (d + gap),
+            y + h + (i / per) as f32 * (d + gap),
+            d,
+            d,
+        );
+        if i == n {
+            let res = f.interact(id("corners/palette-add"), r);
+            f.put(
+                Quad::rect(
+                    r.x,
+                    r.y,
+                    r.w,
+                    r.h,
+                    if res.hovered {
+                        alpha(t.ink, 0.06)
+                    } else {
+                        t.tablist
+                    },
+                )
+                .radius(9.0),
+            );
+            let l = f.lay_out("+", &Style::body(15.0, t.ink).weight(600), None);
+            f.put_text(
+                &l,
+                r.x + (r.w - l.width) / 2.0,
+                r.y + (r.h - l.height) / 2.0,
+            );
+            if res.hovered {
+                f.tooltip(
+                    id("corners/palette-add"),
+                    "Add the colour you're painting with",
+                    r,
+                );
+            }
+            if res.clicked {
+                s.actions.push(Action::Other("Palette: add".into()));
+            }
+            continue;
+        }
+        let (cname, col) = s.palette[i].clone();
+        let wname = format!("panel/swatch/{i}");
+        let res = f.interact(id(&wname), r);
+        panel::context_menu(f, s, panel::COLOUR_MENU, r, i, res.context);
+        f.put(Quad::rect(r.x, r.y, r.w, r.h, [col[0], col[1], col[2], 1.0]).radius(9.0));
+        let on = hex_name(col) == picked;
+        if on || res.hovered {
+            f.put(
+                Quad::rect(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0, [0.0; 4])
+                    .radius(11.0)
+                    .border(2.0, if on { t.ink } else { alpha(t.ink, 0.4) }),
+            );
+        }
+        if res.hovered {
+            f.tooltip(id(&wname), &cname, r);
+        }
+        if res.clicked {
+            panel::pick_colour(s, i);
+        }
+    }
+    h + (n + 1).div_ceil(per) as f32 * (d + gap) - gap
+}
+
 fn layers(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut State) {
-    let w = LAYERS_W.min(win.w - 32.0);
+    let simple = crate::shell::mode::simple(&s.settings);
+    let w = if simple { SIMPLE_W } else { LAYERS_W }.min(win.w - 32.0);
+    // (Simple: the colour's height, measured as it's drawn, kept for the next pass)
+    thread_local! {
+        static COLOUR_H: Cell<f32> = const { Cell::new(150.0) };
+    }
+    let colour_h = if simple {
+        COLOUR_H.with(|c| c.get()) + GAP
+    } else {
+        0.0
+    };
     let picks = panel::picked_layers(s).len();
     let foot_h = if picks > 1 { panel::PICKED_BAR_H } else { 24.0 };
     let rows_h: f32 = s.layers.len() as f32 * 50.0 + s.groups.len() as f32 * 44.0;
     let room = (bottom - top).max(260.0);
     let list_h = rows_h.clamp(
         50.0,
-        (room - 2.0 * PAD - 40.0 - foot_h - 2.0 * GAP).max(50.0),
+        (room - 2.0 * PAD - 40.0 - colour_h - foot_h - 2.0 * GAP).max(50.0),
     );
-    let h = PAD + 32.0 + 8.0 + list_h + GAP + foot_h + PAD;
+    let h = PAD + 32.0 + 8.0 + colour_h + list_h + GAP + foot_h + PAD;
     let r = Rect::new((right - w).max(win.x + 16.0), top, w, h);
     let mut close = false;
     s.panel.cards_shown.push(r);
@@ -1329,7 +1421,12 @@ fn layers(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
         }
         let x = r.x + PAD;
         let cw = r.w - 2.0 * PAD;
-        let hl = f.lay_out("Layers", &Style::body(15.0, t.ink).weight(700), None);
+        let title = if simple {
+            "Layers and colour"
+        } else {
+            "Layers"
+        };
+        let hl = f.lay_out(title, &Style::body(15.0, t.ink).weight(700), None);
         f.put_text(&hl, x, r.y + PAD + (32.0 - hl.height) / 2.0);
         if picks > 1 {
             let pl = f.lay_out(
@@ -1351,7 +1448,13 @@ fn layers(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
                 pr.bottom() + 6.0,
             );
         }
-        let la = Rect::new(x, r.y + PAD + 32.0 + 8.0, cw, list_h);
+        let mut ly = r.y + PAD + 32.0 + 8.0;
+        if simple {
+            let ch = simple_colour(f, x, ly, cw, s);
+            COLOUR_H.with(|c| c.set(ch));
+            ly += ch + GAP;
+        }
+        let la = Rect::new(x, ly, cw, list_h);
         panel::in_card_style(|| panel::layer_list(f, s, la, 46.0, 40.0, 4.0));
         let fy = la.bottom() + GAP;
         if picks > 1 {
