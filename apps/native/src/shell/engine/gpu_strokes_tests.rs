@@ -2350,3 +2350,125 @@ fn a_stroke_slow_to_paint_doesnt_snap_when_the_pen_rests() {
         e.pointer(&mut s, Phase::Up, smp(ex, ey, 1000));
     }
 }
+
+/// Every bundled brush: a ring drawn, held still to snap, then let go. Whatever the brush,
+/// the shape shows on the GPU while it's held (the dropped stroke's tiles going up again
+/// mustn't wipe it), the lift keeps it (not blank), and it snaps as the painter's own stroke
+/// would. Prints which brushes the GPU paints and which the painter still does.
+#[test]
+fn every_brush_snaps_on_the_gpu_and_keeps_its_shape() {
+    let Some(g) = gpu() else {
+        return;
+    };
+    let smp = |x: f32, y: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.6,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    let ring = |i: u32| {
+        let t = i as f32 / 40.0 * std::f32::consts::TAU;
+        (500.0 + 120.0 * t.cos(), 300.0 + 110.0 * t.sin())
+    };
+    // (a layer's painted pixels: alpha above nothing)
+    let painted = |e: &Engine| -> usize {
+        let l = e.painter.active_layer();
+        e.painter
+            .layer_rgba_box(l, 0, 0, W as i32, H as i32)
+            .chunks(4)
+            .filter(|p| p[3] > 8)
+            .count()
+    };
+    let mut on_gpu = Vec::new();
+    let mut on_cpu = Vec::new();
+    let mut bad = Vec::new();
+    for b in brushes::BRUSHES.iter() {
+        // (erasers on an empty layer paint nothing to see)
+        if b.category == "erasers" {
+            continue;
+        }
+        let run = |gpu: Option<&Rc<Gpu>>| -> (bool, bool, bool, usize) {
+            let (mut e, mut s) = engine(gpu);
+            s.settings.quick_shape = true;
+            brushes::pick(&mut s, b.id);
+            let (x, y) = ring(0);
+            e.pointer(&mut s, Phase::Down, smp(x, y, 0));
+            for i in 1..=40 {
+                let (x, y) = ring(i);
+                e.pointer(&mut s, Phase::Move, smp(x, y, i * 8));
+                if i % 8 == 0 {
+                    frame(&mut e, &s);
+                }
+            }
+            let gpu_stroke = e.painter.stroke_on_gpu();
+            e.tick(
+                &mut s,
+                Instant::now() + std::time::Duration::from_millis(1500),
+            );
+            frame(&mut e, &s);
+            let snapped = e.shape.snapped;
+            // the shape on the GPU while held: something in its tiles
+            let shows = match (&e.gpu_link, e.painter.stroke_on_gpu()) {
+                (Some(link), true) => {
+                    let keys = e.painter.gpu_stroke_keys();
+                    let l = e.painter.active_layer();
+                    let src = frames::gpu::source_of(e.painter.layer_drawing(l), l);
+                    let mut c = link.comp.borrow_mut();
+                    c.as_mut()
+                        .unwrap()
+                        .read_tiles(&link.gpu, src, &keys)
+                        .unwrap()
+                        .iter()
+                        .any(|(_, t)| {
+                            t.as_ref()
+                                .is_some_and(|t| t.iter().flatten().any(|p| p[3] > 0))
+                        })
+                }
+                _ => true,
+            };
+            let (ex, ey) = ring(40);
+            e.pointer(&mut s, Phase::Up, smp(ex, ey, 400));
+            e.tick(&mut s, Instant::now());
+            frame(&mut e, &s);
+            (gpu_stroke, snapped, shows, painted(&e))
+        };
+        let (cpu_snaps, cpu_px) = {
+            let r = run(None);
+            (r.1, r.3)
+        };
+        let (gpu_stroke, snapped, shows, px) = run(Some(&g));
+        if gpu_stroke {
+            on_gpu.push(b.id);
+        } else {
+            on_cpu.push(b.id);
+        }
+        if snapped != cpu_snaps {
+            bad.push(format!(
+                "{}: snapped {snapped}, the painter's {cpu_snaps}",
+                b.id
+            ));
+        }
+        if !shows {
+            bad.push(format!("{}: nothing on the GPU while held", b.id));
+        }
+        if cpu_px > 0 && px == 0 {
+            bad.push(format!(
+                "{}: blank after the lift (the painter's: {cpu_px} px)",
+                b.id
+            ));
+        }
+    }
+    eprintln!(
+        "GPU paints {} brushes; the painter still paints {}: {:?}",
+        on_gpu.len(),
+        on_cpu.len(),
+        on_cpu
+    );
+    assert!(
+        bad.is_empty(),
+        "{} brushes wrong:\n{}",
+        bad.len(),
+        bad.join("\n")
+    );
+}

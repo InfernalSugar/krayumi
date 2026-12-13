@@ -3921,6 +3921,18 @@ impl Painter {
             .unwrap_or_default()
     }
 
+    /// Layer `id`'s tiles at `keys` no longer marked changed: a dropped GPU stroke's, which
+    /// the painter never painted (its tiles are as they were) and which were put back on the
+    /// GPU already; marked, the next frame would send them up again over what the GPU paints
+    /// there next (a shape a held stroke snapped to).
+    pub fn unmark_changed(&mut self, id: u32, keys: &[(i32, i32)]) {
+        if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
+            for k in keys {
+                l.surface.dirty.remove(k);
+            }
+        }
+    }
+
     /// Whether the stroke in progress is the GPU's.
     pub fn stroke_on_gpu(&self) -> bool {
         self.stroking.is_some_and(|id| {

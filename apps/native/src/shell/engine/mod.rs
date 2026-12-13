@@ -3434,10 +3434,15 @@ impl Engine {
         let Some(c) = c.as_mut() else {
             return false;
         };
-        keys.iter().all(|&k| {
+        let all = keys.iter().all(|&k| {
             c.put_tile(&link.gpu, src, k, self.painter.layer_tile(layer, k))
                 .is_ok()
-        })
+        });
+        // (sent up now: not again with the next frame, over what the GPU paints there next)
+        if all {
+            self.painter.unmark_changed(layer, keys);
+        }
+        all
     }
 
     /// The GPU stroke's new dabs, to the GPU (painted with the next frame).
