@@ -63,11 +63,17 @@ const D_GRAIN_MODE: usize = 39;
 const D_CLONE_DX: usize = 40;
 const D_CLONE_DY: usize = 41;
 const D_SHIFT: usize = 42;
+// a smear dab's (bristle): the pixel it reads, smear, the hair's colour (linear)
+const D_PICK_X: usize = 40;
+const D_PICK_Y: usize = 41;
+const D_PICK_SMEAR: usize = 42;
+const D_PICK_COLOUR: usize = 43;
 
 /// A smudging dab's smudging's words (the shader's `SMUDGE_WORDS`, `S_*` there).
 pub const SMUDGE_WORDS: usize = 24;
 
 // its flags
+const S_WARP: u32 = 512;
 const S_RESET: u32 = 1;
 const S_UPDATE: u32 = 2;
 const S_SAMPLE: u32 = 4;
@@ -91,6 +97,8 @@ const F_SMUDGE: u32 = 512;
 const F_CLONE: u32 = 1024;
 const F_SHIFT: u32 = 2048;
 const F_CLONE_LOCK: u32 = 4096;
+const F_PICK: u32 = 8192;
+const F_WARP: u32 = 16384;
 
 /// A picture dabs are textured with: an id for its pixels (the same pixels, the same id) and
 /// the picture.
@@ -152,6 +160,21 @@ pub(crate) fn batch(layer: u32, recs: &[Recorded]) -> GpuDabs {
     };
     let mut known: HashMap<*const Gray, u32> = HashMap::new();
     for r in recs {
+        // (a Deform step: no dab, its numbers in a smudging entry; its box what it moves)
+        if let Some(wp) = &r.warp {
+            let mut w = [0u32; DAB_WORDS];
+            w[D_TIP] = NO_PICTURE;
+            w[D_DUAL] = NO_PICTURE;
+            w[D_GRAIN] = NO_PICTURE;
+            w[D_X] = r.dab.x.to_bits();
+            w[D_Y] = r.dab.y.to_bits();
+            w[D_R] = r.dab.radius.to_bits();
+            w[D_FLAGS] = F_SMUDGE | F_WARP;
+            w[D_SMUDGE] = out.smudge.len() as u32;
+            out.smudge.push(warp_words(wp));
+            out.words.push(w);
+            continue;
+        }
         let mut pic = |g: &Arc<Gray>| -> u32 {
             *known.entry(Arc::as_ptr(g)).or_insert_with(|| {
                 out.pictures.push(GpuPicture {
@@ -172,6 +195,8 @@ pub(crate) fn batch(layer: u32, recs: &[Recorded]) -> GpuDabs {
                     pressure: r.pressure,
                     smudge: None,
                     clone: None,
+                    pick: None,
+                    warp: None,
                 };
                 (&solid, r.clone.as_deref())
             }
@@ -180,6 +205,15 @@ pub(crate) fn batch(layer: u32, recs: &[Recorded]) -> GpuDabs {
         let (r, cloned) = r;
         if let Some(mut w) = words(r, &mut pic, &mut out.stamps) {
             w[D_SMUDGE] = NO_PICTURE;
+            if let Some(p) = &r.pick {
+                w[D_FLAGS] |= F_PICK;
+                w[D_PICK_X] = p.at.0 as i32 as u32;
+                w[D_PICK_Y] = p.at.1 as i32 as u32;
+                w[D_PICK_SMEAR] = p.smear.to_bits();
+                for (i, v) in p.colour.iter().enumerate() {
+                    w[D_PICK_COLOUR + i] = v.to_bits();
+                }
+            }
             if let Some(c) = cloned {
                 w[D_FLAGS] |= F_CLONE;
                 w[D_CLONE_DX] = c.dx as u32;
@@ -223,6 +257,30 @@ pub(crate) fn batch(layer: u32, recs: &[Recorded]) -> GpuDabs {
         }
     }
     out
+}
+
+/// A Deform step as smudging-entry words (the shader's `warp`): its middle, reach, mode,
+/// strength, direction, step and the margin it reads past its reach.
+fn warp_words(w: &crate::engines::Warp) -> [u32; SMUDGE_WORDS] {
+    use crate::engines::Deform;
+    let f = |v: f32| v.to_bits();
+    let mut o = [0u32; SMUDGE_WORDS];
+    o[0] = S_WARP;
+    o[2] = f(w.c[0]);
+    o[3] = f(w.c[1]);
+    o[4] = f(w.reach.max(1.0));
+    o[5] = match w.mode {
+        Deform::Push => 0,
+        Deform::Grow => 1,
+        Deform::Shrink => 2,
+        Deform::Swirl => 3,
+    };
+    o[6] = f(w.strength);
+    o[7] = f(w.dir[0]);
+    o[8] = f(w.dir[1]);
+    o[9] = f(w.step);
+    o[10] = w.margin() as u32;
+    o
 }
 
 /// A smudging dab's smudging as words; its pigment read's pixels go into `samples`.

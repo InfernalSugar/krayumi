@@ -3030,3 +3030,50 @@ fn clone_and_heal_strokes_paint_on_the_gpu() {
         }
     }
 }
+
+/// Brush engines that read the paint as they go, painted on the GPU in its one-dab-at-a-time
+/// pass: bristle smear (each hair dab's colour leans to the paint under it) and Deform (the
+/// paint pushed, grown, shrunk or swirled). As the painter paints them, pixel for pixel.
+#[test]
+fn smear_and_deform_strokes_paint_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    for spec in [
+        "bristle hairs=10 spread=1 load=0.8 smear=0.7",
+        "deform mode=push strength=0.8",
+        "deform mode=grow strength=0.6",
+        "deform mode=shrink strength=0.6",
+        "deform mode=swirl strength=0.7",
+    ] {
+        let run = |gpu: Option<&Rc<Gpu>>| {
+            hokusai::brushmodes::reset_get_color_rng();
+            let (mut e, mut s) = engine(gpu);
+            // (paint to move: a thick band of colour, with a brush that doesn't smudge)
+            brushes::pick(&mut s, "deevad-2b-pencil");
+            s.colour = [0.2, 0.5, 0.9, 1.0];
+            s.brush_scale *= 4.0;
+            stroke(&mut e, &s, H as f32 * 0.5, gpu.is_some());
+            brushes::pick(&mut s, "deevad-2b-pencil");
+            s.colour = [0.9, 0.3, 0.1, 1.0];
+            s.brush_scale *= 3.0;
+            s.tooling.engine_try = Some(spec.into());
+            let save = (START.with(|c| c.get()), LEN.with(|c| c.get()));
+            START.with(|c| c.set(150.0));
+            LEN.with(|c| c.set(600.0));
+            stroke(&mut e, &s, H as f32 * 0.5, gpu.is_some());
+            START.with(|c| c.set(save.0));
+            LEN.with(|c| c.set(save.1));
+            frame(&mut e, &s);
+            (canvas_only(tiles(&e)), ON_GPU.with(|c| c.get()))
+        };
+        let (c, _) = run(None);
+        let (gp, on) = run(Some(&g));
+        assert!(on, "{spec}: the GPU paints the stroke");
+        let (most, over, painted) = apart(&c, &gp);
+        eprintln!("{spec}: {over} of {painted} px off (at most {most})");
+        assert!(painted > 3000, "{spec}: something painted");
+        assert!(
+            over <= painted / 1000,
+            "{spec}: {over} of {painted} pixels differ by more than a level (at most {most})"
+        );
+    }
+}
