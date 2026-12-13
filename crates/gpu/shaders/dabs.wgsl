@@ -29,6 +29,8 @@
 // what a clone stroke copies from: tiles across, tiles down, whether there's one, a word
 // unused, then each tile's slot (or NONE)
 @group(0) @binding(12) var<storage, read> csrc: array<u32>;
+// what a Deform step reads before it writes: its area and margin, a pixel each
+@group(0) @binding(13) var<storage, read_write> scratch: array<vec4<u32>>;
 
 const ONE: u32 = 32768u;
 const ONE_F: f32 = 32768.0;
@@ -78,6 +80,11 @@ const D_GRAIN_MODE: u32 = 39u;
 const D_CLONE_DX: u32 = 40u;
 const D_CLONE_DY: u32 = 41u;
 const D_SHIFT: u32 = 42u;
+// a smear dab's (bristle): the pixel it reads, smear, the hair's colour (linear)
+const D_PICK_X: u32 = 40u;
+const D_PICK_Y: u32 = 41u;
+const D_PICK_SMEAR: u32 = 42u;
+const D_PICK_COLOUR: u32 = 43u;
 
 // the passes (`D_FLAGS`), as `draw_dab_default` decides them
 const F_NORMAL: u32 = 1u;
@@ -92,6 +99,8 @@ const F_STYLED: u32 = 256u;
 const F_CLONE: u32 = 1024u;
 const F_SHIFT: u32 = 2048u;
 const F_CLONE_LOCK: u32 = 4096u;
+const F_PICK: u32 = 8192u;
+const F_WARP: u32 = 16384u;
 
 fn wd(d: u32, k: u32) -> u32 {
     return dabs[d * DAB_WORDS + k];
@@ -1042,6 +1051,7 @@ var<workgroup> w_flags: u32;
 var<workgroup> w_op_np: u32;
 var<workgroup> w_paint: bool;
 var<workgroup> w_read: vec4<f32>;
+var<workgroup> w_warp: bool;
 
 // the legacy read (`get_color_default`), every invocation sweeping part of each tile; the
 // tile sums (integers) added in floats in tile order, as the CPU does. Only invocation 0's
@@ -1388,6 +1398,115 @@ fn smudge_paint_px(d: u32, k: u32, src: vec3<u32>, color_a: u32, flags: u32, op_
     }
 }
 
+// the paint at canvas pixel (gx, gy) as the GPU has it now (premultiplied; none: clear)
+fn paint_at(gx: i32, gy: i32) -> vec4<u32> {
+    let tx = floor_div(gx, 64);
+    let ty = floor_div(gy, 64);
+    return canvas_px(tx, ty, u32(gx - tx * 64), u32(gy - ty * 64));
+}
+
+// a smear dab's colour: the hair's, leaning to the paint under it, as the bristle engine's
+// `Pick::colour_over`
+fn pick_colour(d: u32) -> vec3<u32> {
+    let u = vec4<f32>(paint_at(bitcast<i32>(wd(d, D_PICK_X)), bitcast<i32>(wd(d, D_PICK_Y))));
+    var c = vec3<f32>(fd(d, D_PICK_COLOUR), fd(d, D_PICK_COLOUR + 1u), fd(d, D_PICK_COLOUR + 2u));
+    if u.w > 0.0 {
+        let k = fd(d, D_PICK_SMEAR) * (u.w / 32768.0);
+        c = c * (1.0 - k) + u.xyz / u.w * k;
+    }
+    let cc = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec3<u32>(u32(cc.x * ONE_F), u32(cc.y * ONE_F), u32(cc.z * ONE_F));
+}
+
+// ==== Deform steps (`warp`): the paint around a point moved, as the engine's `deform` ====
+// Every invocation copies part of the step's area and margin first, then writes part of the
+// moved paint from that copy (bilinear, in floats, rounded).
+fn warp(i: u32, lid: u32) {
+    let c = vec2<f32>(sf(i, 2u), sf(i, 3u));
+    let r = sf(i, 4u);
+    let mode = so(i, 5u);
+    let strength = sf(i, 6u);
+    let dir = vec2<f32>(sf(i, 7u), sf(i, 8u));
+    let step = sf(i, 9u);
+    let m = i32(so(i, 10u));
+    let x0 = i32(floor(c.x - r));
+    let y0 = i32(floor(c.y - r));
+    let x1 = i32(ceil(c.x + r));
+    let y1 = i32(ceil(c.y + r));
+    let sx0 = x0 - m;
+    let sy0 = y0 - m;
+    let sw = x1 - x0 + 1 + 2 * m;
+    let sh = y1 - y0 + 1 + 2 * m;
+    let ns = u32(sw * sh);
+    for (var k = lid; k < ns; k += 1024u) {
+        scratch[k] = paint_at(sx0 + i32(k % u32(sw)), sy0 + i32(k / u32(sw)));
+    }
+    storageBarrier();
+    workgroupBarrier();
+    let w = x1 - x0 + 1;
+    let np = u32(w * (y1 - y0 + 1));
+    for (var k = lid; k < np; k += 1024u) {
+        let x = x0 + i32(k % u32(w));
+        let y = y0 + i32(k / u32(w));
+        let q = vec2<f32>(f32(x) + 0.5, f32(y) + 0.5);
+        let v = q - c;
+        let dist = length(v);
+        if dist >= r {
+            continue;
+        }
+        let u = 1.0 - (dist / r) * (dist / r);
+        let kk = strength * u * u;
+        var fp: vec2<f32>;
+        if mode == 0u {
+            fp = q - dir * step * 1.2 * kk;
+        } else if mode == 1u {
+            fp = c + v * (1.0 - 0.12 * kk);
+        } else if mode == 2u {
+            fp = c + v * (1.0 + 0.12 * kk);
+        } else {
+            let a = -0.25 * kk;
+            let sa = sin(a);
+            let ca = cos(a);
+            fp = c + vec2<f32>(v.x * ca - v.y * sa, v.x * sa + v.y * ca);
+        }
+        // bilinear over the copy
+        let g = fp - vec2<f32>(f32(sx0), f32(sy0)) - 0.5;
+        let ix = floor(g.x);
+        let iy = floor(g.y);
+        let ax = g.x - ix;
+        let ay = g.y - iy;
+        let p00 = warp_src(ix, iy, sw, sh);
+        let p10 = warp_src(ix + 1.0, iy, sw, sh);
+        let p01 = warp_src(ix, iy + 1.0, sw, sh);
+        let p11 = warp_src(ix + 1.0, iy + 1.0, sw, sh);
+        let top = p00 + (p10 - p00) * ax;
+        let bot = p01 + (p11 - p01) * ax;
+        let o = top + (bot - top) * ay;
+        let here = vec4<f32>(scratch[u32((y - sy0) * sw + (x - sx0))]);
+        if all(o == here) {
+            continue;
+        }
+        let tx = floor_div(x, 64);
+        let ty = floor_div(y, 64);
+        let slot = slot_of(tx, ty);
+        if slot == NONE {
+            continue;
+        }
+        let px = vec4<u32>(clamp(floor(o + 0.5), vec4<f32>(0.0), vec4<f32>(32768.0)));
+        store(slot, u32(y - ty * 64) * 64u + u32(x - tx * 64), px);
+    }
+}
+
+// the copied paint at (x, y) of the copy (clear outside it)
+fn warp_src(x: f32, y: f32, sw: i32, sh: i32) -> vec4<f32> {
+    let xi = i32(x);
+    let yi = i32(y);
+    if x < 0.0 || y < 0.0 || xi >= sw || yi >= sh {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(scratch[u32(yi * sw + xi)]);
+}
+
 @compute @workgroup_size(1024, 1, 1)
 fn smudge(@builtin(local_invocation_index) lid: u32) {
     let n = seq[0];
@@ -1396,7 +1515,19 @@ fn smudge(@builtin(local_invocation_index) lid: u32) {
         let d = first + e;
         let fl = wd(d, D_FLAGS);
         let i = wd(d, D_SMUDGE);
-        let smudges = (fl & F_SMUDGE) != 0u && i != NONE;
+        let warps = (fl & F_WARP) != 0u && i != NONE;
+        let smudges = (fl & F_SMUDGE) != 0u && i != NONE && !warps;
+        // (a Deform step: every invocation moves part of the paint)
+        if lid == 0u {
+            w_warp = warps;
+        }
+        workgroupBarrier();
+        if workgroupUniformLoad(&w_warp) {
+            warp(i, lid);
+            storageBarrier();
+            workgroupBarrier();
+            continue;
+        }
         // the read: the legacy one swept by all, the pigment one by invocation 0
         var read = vec4<f32>(0.0);
         if smudges && (so(i, 0u) & (S_UPDATE | S_SAMPLE)) == (S_UPDATE | S_SAMPLE) {
@@ -1414,6 +1545,10 @@ fn smudge(@builtin(local_invocation_index) lid: u32) {
             } else {
                 w_paint = true;
                 w_src = vec3<u32>(wd(d, D_SRC), wd(d, D_SRC + 1u), wd(d, D_SRC + 2u));
+                // (a smear dab: its colour from the paint under it, now)
+                if (fl & F_PICK) != 0u {
+                    w_src = pick_colour(d);
+                }
                 w_color_a = wd(d, D_COLOR_A);
                 w_flags = fl;
                 w_op_np = wd(d, D_OP_NORMAL_PAINT);

@@ -1427,8 +1427,9 @@ impl Compositor {
         if !self.sources.contains_key(&id) {
             return Err(Error::Missing("the drawing on the GPU"));
         }
-        // (the smudging pass finds tiles by their place in a picture at the origin)
-        if !smudge.is_empty() && (self.painting_only || self.origin != (0, 0)) {
+        // (the one-at-a-time pass finds tiles by their place in a picture at the origin)
+        let seq = super::dabs::needs_seq(dabs, smudge);
+        if seq && (self.painting_only || self.origin != (0, 0)) {
             return Err(Error::Missing("smudging here"));
         }
         self.dab_painter(gpu)?;
@@ -1437,10 +1438,10 @@ impl Compositor {
         {
             let p = &self.dabs.as_ref().unwrap().pending;
             let other = p.source.is_some_and(|s| s != id);
-            if other && (p.seq.is_some() || !smudge.is_empty()) {
+            if other && (p.seq.is_some() || seq) {
                 return Err(Error::Missing("the GPU (smudging another drawing)"));
             }
-            if !smudge.is_empty() && !self.dabs.as_ref().unwrap().smudges() {
+            if seq && !self.dabs.as_ref().unwrap().smudges() {
                 return Err(Error::Missing("smudging on this GPU"));
             }
         }
@@ -1507,7 +1508,7 @@ impl Compositor {
         }));
         p.samples.extend_from_slice(samples);
         p.source = Some(id);
-        if !smudge.is_empty() {
+        if seq {
             p.seq = Some(id);
         }
         let n = self.ntiles;

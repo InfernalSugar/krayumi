@@ -343,6 +343,8 @@ pub struct UndoSurface {
     /// so its look follows the stroke): painted again here, they're put back as they were
     /// first ([`Painter::gpu_land_live`])
     gpu_landed: HashSet<TileKey>,
+    /// the next dab recorded for the GPU reads the paint under it (bristle smear)
+    pub(crate) pick_next: Option<engines::Pick>,
     /// which of the stroke's pens draws now (its smudge bucket, on the GPU)
     pub(crate) pen: u32,
     /// a stroke painted in a blend mode (see [`Painter::set_paint_blend`])
@@ -420,6 +422,10 @@ pub(crate) struct Recorded {
     pub(crate) smudge: Option<Box<Smudged>>,
     /// a clone stroke's dab: what the GPU copies with it
     pub(crate) clone: Option<Box<clone::Cloned>>,
+    /// a bristle dab whose colour the paint under it changes (smear), read as it's painted
+    pub(crate) pick: Option<Box<engines::Pick>>,
+    /// not a dab: a step of Deform (the paint around it moved), in the stroke's order
+    pub(crate) warp: Option<Box<engines::Warp>>,
 }
 
 /// A smudging dab's smudging, the pen that drew it (each keeps its own bucket: symmetry's
@@ -718,6 +724,8 @@ impl UndoSurface {
                 pressure: self.pressure,
                 smudge: None,
                 clone: None,
+                pick: None,
+                warp: None,
             });
             return true;
         }
@@ -726,6 +734,7 @@ impl UndoSurface {
                 .clone
                 .clone()
                 .map(|src| Box::new(src.gpu_dab(self, dab)));
+            let pick = self.pick_next.take().map(Box::new);
             if let Some(rec) = self.gpu.as_mut() {
                 rec.push(Recorded {
                     dab: *dab,
@@ -734,6 +743,8 @@ impl UndoSurface {
                     pressure: self.pressure,
                     smudge,
                     clone,
+                    pick,
+                    warp: None,
                 });
             }
             return true;
@@ -743,6 +754,42 @@ impl UndoSurface {
 }
 
 impl UndoSurface {
+    /// A step of Deform kept for the GPU, in the stroke's order (its dab covers what it
+    /// moves, for the tiles it reaches; it paints nothing itself).
+    pub(crate) fn record_warp(&mut self, w: engines::Warp) {
+        let style = self.style.clone();
+        let (heading, pressure) = (self.heading, self.pressure);
+        if let Some(rec) = self.gpu.as_mut() {
+            let dab = hokusai::Dab {
+                x: w.c[0],
+                y: w.c[1],
+                radius: w.reach.max(1.0) + w.margin() as f32,
+                color: hokusai::color::RgbaF32::new(0.0, 0.0, 0.0, 0.0),
+                opaque: 0.0,
+                hardness: 1.0,
+                alpha_eraser: 1.0,
+                aspect_ratio: 1.0,
+                angle: 0.0,
+                lock_alpha: 0.0,
+                colorize: 0.0,
+                posterize: 0.0,
+                posterize_num: 0.0,
+                paint: 0.0,
+                anti_aliasing: 1.0,
+            };
+            rec.push(Recorded {
+                dab,
+                style,
+                heading,
+                pressure,
+                smudge: None,
+                clone: None,
+                pick: None,
+                warp: Some(Box::new(w)),
+            });
+        }
+    }
+
     /// A dab drawn (past the checks of `draw_dab`): a clone stroke's copy, or libmypaint's
     /// dab with the texture's say.
     fn paint(&mut self, dab: &hokusai::Dab) -> bool {
@@ -1155,6 +1202,7 @@ impl Clone for UndoSurface {
             gpu: None,
             gpu_sent: 0,
             gpu_landed: HashSet::new(),
+            pick_next: None,
             pen: 0,
             blend: None,
         }
@@ -3997,11 +4045,13 @@ impl Painter {
         // (a clone stroke copies from the picture as it began: the GPU has a copy of it,
         // `gpu_clone_source`; it doesn't smudge)
         (!smudges || l.surface.clone.is_some() || (self.gpu_smudge && read <= GPU_SMUDGE_READ))
-            // (an engine that moves the paint there reads it as it goes)
-            && !self
-                .strands
-                .and_then(|s| s.engine)
-                .is_some_and(|e| e.reads_paint())
+            // (an engine that moves the paint there reads it as it goes: the GPU does that
+            // in its one-dab-at-a-time pass, where it has one)
+            && (self.gpu_smudge
+                || !self
+                    .strands
+                    .and_then(|s| s.engine)
+                    .is_some_and(|e| e.reads_paint()))
             // (an adjustment layer is only ever painted through its mask)
             && (l.props.adjust.is_none() || l.editing_mask)
     }
@@ -10237,7 +10287,11 @@ fn gpu_land(
     // (a smudging stroke's dabs take their colour from the canvas the GPU has, which is the
     // canvas only: off it, nothing is painted)
     // (nor a clone stroke's: it copies from the canvas)
-    if all.iter().any(|r| r.smudge.is_some() || r.clone.is_some()) {
+    // (nor a stroke whose dabs read the paint as they go: smear, Deform)
+    if all
+        .iter()
+        .any(|r| r.smudge.is_some() || r.clone.is_some() || r.pick.is_some() || r.warp.is_some())
+    {
         return;
     } else {
         for r in all {
@@ -10286,6 +10340,29 @@ fn unland(s: &mut UndoSurface) {
 fn lay_all(s: &mut UndoSurface, all: &[Recorded]) {
     let mut buckets: HashMap<u32, gpu_dabs::Bucket> = HashMap::new();
     for r in all {
+        // (a Deform step: the paint moved here; a smear dab: its colour read here, now)
+        if let Some(w) = &r.warp {
+            w.apply(s);
+            continue;
+        }
+        if let Some(p) = &r.pick {
+            let c = p.colour_on(s);
+            let mut dab = r.dab;
+            dab.color.r = c[0];
+            dab.color.g = c[1];
+            dab.color.b = c[2];
+            s.lay(&Recorded {
+                dab,
+                style: r.style.clone(),
+                heading: r.heading,
+                pressure: r.pressure,
+                smudge: None,
+                clone: None,
+                pick: None,
+                warp: None,
+            });
+            continue;
+        }
         let Some(sm) = &r.smudge else {
             s.lay(r);
             continue;

@@ -31,6 +31,11 @@ pub(crate) const D_SMUDGE: usize = 34;
 /// A dab's flags word, and its smudging flag (the shader's `D_FLAGS`, `F_SMUDGE`).
 const D_FLAGS: usize = 14;
 const F_SMUDGE: u32 = 512;
+/// dabs only the one-at-a-time pass paints: a smear dab reading the paint under it, a
+/// Deform step (see the shader's `warp`)
+const F_PICK: u32 = 8192;
+const F_WARP: u32 = 16384;
+const S_WARP: u32 = 512;
 /// A smudging's flags (its first word): it reads (both set), with the pigment sampler.
 const S_UPDATE: u32 = 2;
 const S_SAMPLE: u32 = 4;
@@ -102,6 +107,9 @@ pub(crate) struct Dabs {
     /// what clone dabs copy from (binding 12, the shader's `csrc`): tiles across and down,
     /// whether there's one, then each tile's slot
     csrc: Buf,
+    /// what Deform steps read before they write (binding 13, the shader's `scratch`): a
+    /// step's area and margin, 16 bytes a pixel
+    scratch: Buf,
     /// the atlas the set points at
     atlas: vk::Buffer,
     /// the pictures: id → (number, w, h, bytes); the buffer's copy is made again when one
@@ -144,7 +152,7 @@ impl Dabs {
             let module = d
                 .create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&words), None)
                 .ctx("vkCreateShaderModule")?;
-            let bindings: Vec<_> = (0..13)
+            let bindings: Vec<_> = (0..14)
                 .map(|b| {
                     vk::DescriptorSetLayoutBinding::default()
                         .binding(b)
@@ -198,7 +206,7 @@ impl Dabs {
             d.destroy_shader_module(module, None);
             let sizes = [vk::DescriptorPoolSize {
                 ty: vk::DescriptorType::STORAGE_BUFFER,
-                descriptor_count: 13,
+                descriptor_count: 14,
             }];
             let pool = d
                 .create_descriptor_pool(
@@ -219,11 +227,13 @@ impl Dabs {
             std::ptr::write_bytes(clip.ptr as *mut u8, 0, 16);
             let csrc = Buf::new(gpu, 4096, storage, true)?;
             std::ptr::write_bytes(csrc.ptr as *mut u8, 0, 16);
+            let scratch = Buf::new(gpu, 4096, storage, false)?;
             let mut me = Dabs {
                 device: d.clone(),
                 clip,
                 clip_mark: None,
                 csrc,
+                scratch,
                 set_layout,
                 layout,
                 pipeline,
@@ -243,6 +253,7 @@ impl Dabs {
             }
             me.write(11, me.clip.buffer, me.clip.size);
             me.write(12, me.csrc.buffer, me.csrc.size);
+            me.write(13, me.scratch.buffer, me.scratch.size);
             Ok(me)
         }
     }
@@ -425,6 +436,29 @@ impl Dabs {
                 ((WIDE_SUMS + reads * 5) * 4) as u64
             },
         ];
+        // (the biggest Deform step's area and margin)
+        let warp = p
+            .smudge
+            .iter()
+            .filter(|w| w[0] & S_WARP != 0)
+            .map(|w| {
+                let r = f32::from_bits(w[4]);
+                let side = 2 * (r.ceil() as u64 + 1 + w[10] as u64) + 2;
+                side * side * 16
+            })
+            .max()
+            .unwrap_or(0);
+        if self.scratch.size < warp {
+            let b = Buf::new(
+                gpu,
+                warp.next_power_of_two(),
+                vk::BufferUsageFlags::STORAGE_BUFFER,
+                false,
+            )?;
+            let old = std::mem::replace(&mut self.scratch, b);
+            old.destroy(&self.device);
+            self.write(13, self.scratch.buffer, self.scratch.size);
+        }
         for (k, bytes) in sizes.into_iter().enumerate() {
             if self.bufs[k].size < bytes {
                 let usage = if k == 9 {
@@ -588,8 +622,10 @@ impl Dabs {
             );
         }
         // (`KRAYUMI_GPU_NO_WIDE`: the `smudge` pass whatever the size, to compare against)
+        // (a batch with smear dabs or Deform steps: the one-at-a-time pass only)
         let wide = seq
             && std::env::var_os("KRAYUMI_GPU_NO_WIDE").is_none()
+            && !p.dabs.iter().any(|w| w[D_FLAGS] & (F_PICK | F_WARP) != 0)
             && p.dabs.iter().any(|w| wide_dab(w, &p.smudge));
         if wide {
             unsafe { self.record_wide(d, cmd, &p) };
@@ -764,6 +800,9 @@ fn reads(w: &[u32; DAB_WORDS], smudge: &[[u32; SMUDGE_WORDS]]) -> Option<(u32, i
 
 /// Whether dab `w` is wide enough for the wide passes (its box, or its read).
 fn wide_dab(w: &[u32; DAB_WORDS], smudge: &[[u32; SMUDGE_WORDS]]) -> bool {
+    if w[D_FLAGS] & (F_PICK | F_WARP) != 0 {
+        return false;
+    }
     let r = f32::from_bits(w[2]);
     let read = (w[D_FLAGS] & F_SMUDGE != 0)
         .then(|| smudge.get(w[D_SMUDGE] as usize))
@@ -783,6 +822,7 @@ impl Drop for Dabs {
             }
             self.clip.destroy(d);
             self.csrc.destroy(d);
+            self.scratch.destroy(d);
             d.destroy_descriptor_pool(self.pool, None);
             d.destroy_pipeline(self.pipeline, None);
             if let Some(p) = self.smudge {
@@ -830,4 +870,10 @@ pub fn dab_tiles(w: &[u32; DAB_WORDS]) -> (i32, i32, i32, i32) {
         ((x + r_ext).floor() as i32).div_euclid(ts),
         ((y + r_ext).floor() as i32).div_euclid(ts),
     )
+}
+
+/// Whether dabs need the one-at-a-time pass (they smudge, read the paint under them, or
+/// move it).
+pub(crate) fn needs_seq(dabs: &[[u32; DAB_WORDS]], smudge: &[[u32; SMUDGE_WORDS]]) -> bool {
+    !smudge.is_empty() || dabs.iter().any(|w| w[D_FLAGS] & (F_PICK | F_WARP) != 0)
 }

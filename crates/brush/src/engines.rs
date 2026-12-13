@@ -551,7 +551,19 @@ impl EnginePen {
                             }
                         })
                         .unwrap_or([0.0, 0.0]);
-                    deform(s, here, reach, mode, strength, dir, step);
+                    if s.gpu.is_some() {
+                        // (the GPU warps the paint as it has it, in the stroke's order)
+                        s.record_warp(Warp {
+                            c: here,
+                            reach,
+                            mode,
+                            strength,
+                            dir,
+                            step,
+                        });
+                    } else {
+                        deform(s, here, reach, mode, strength, dir, step);
+                    }
                     self.deformed_at = Some(here);
                 }
             }
@@ -613,7 +625,17 @@ impl EnginePen {
                             from[0] + (at[0] - from[0]) * t,
                             from[1] + (at[1] - from[1]) * t,
                         );
-                        // (smear: the hair's colour leans to the paint it's passing over)
+                        // (smear: the hair's colour leans to the paint it's passing over; a
+                        // stroke the GPU paints reads that there, as it paints)
+                        if smear > 0.0 && s.gpu.is_some() {
+                            s.pick_next = Some(Pick {
+                                at: (x as i64, y as i64),
+                                smear,
+                                colour,
+                            });
+                            dab(s, x, y, hr, colour, opaque * hair.load.min(1.0), hardness);
+                            continue;
+                        }
                         let c = if smear > 0.0 {
                             let under = pixel(s, x as i64, y as i64);
                             if under[3] > 0.0 {
@@ -815,8 +837,67 @@ fn uncovered(drawn: &mut Vec<(f32, f32)>, t0: f32, t1: f32) -> Vec<(f32, f32)> {
     out
 }
 
+/// A bristle dab whose colour leans to the paint under it (smear): read where it's painted,
+/// as it's painted (see [`crate::gpu_dabs`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Pick {
+    pub(crate) at: (i64, i64),
+    pub(crate) smear: f32,
+    /// the hair's own colour (linear)
+    pub(crate) colour: [f32; 3],
+}
+
+impl Pick {
+    /// The dab's colour over paint `under` (premultiplied, 0–32768), as the bristle engine
+    /// works it out.
+    pub(crate) fn colour_over(&self, under: [f32; 4]) -> [f32; 3] {
+        if under[3] > 0.0 {
+            let k = self.smear * (under[3] / 32768.0);
+            [0, 1, 2].map(|i| self.colour[i] * (1.0 - k) + under[i] / under[3] * k)
+        } else {
+            self.colour
+        }
+    }
+
+    /// Its colour as the surface has the paint now.
+    pub(crate) fn colour_on(&self, s: &UndoSurface) -> [f32; 3] {
+        self.colour_over(pixel(s, self.at.0, self.at.1))
+    }
+}
+
+/// One step of Deform, kept to be done in the stroke's order (by the GPU).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Warp {
+    pub(crate) c: [f32; 2],
+    pub(crate) reach: f32,
+    pub(crate) mode: Deform,
+    pub(crate) strength: f32,
+    pub(crate) dir: [f32; 2],
+    pub(crate) step: f32,
+}
+
+impl Warp {
+    /// Done here, on the surface.
+    pub(crate) fn apply(&self, s: &mut UndoSurface) {
+        deform(
+            s,
+            self.c,
+            self.reach,
+            self.mode,
+            self.strength,
+            self.dir,
+            self.step,
+        );
+    }
+
+    /// The margin it reads past its reach (px), as `deform` takes it.
+    pub(crate) fn margin(&self) -> i64 {
+        (self.step * 1.5).ceil() as i64 + 2
+    }
+}
+
 /// The paint (premultiplied, 0–32768) at a canvas pixel, as the surface has it now.
-fn pixel(s: &UndoSurface, x: i64, y: i64) -> [f32; 4] {
+pub(crate) fn pixel(s: &UndoSurface, x: i64, y: i64) -> [f32; 4] {
     let ts = TILE_SIZE as i64;
     let key = (x.div_euclid(ts) as i32, y.div_euclid(ts) as i32);
     let (px, py) = (x.rem_euclid(ts) as usize, y.rem_euclid(ts) as usize);
