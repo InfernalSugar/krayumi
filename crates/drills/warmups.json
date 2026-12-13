@@ -1,0 +1,132 @@
+[
+  {
+    "id": "warm-squares-angles",
+    "name": "Squares from every angle",
+    "skill": "proportions",
+    "kind": "boxes",
+    "blurb": "Join the red dots into a square: turned, lying flat, or a box seen from above or below.",
+    "howTo": [
+      "Each round shows a square from a new angle. The dots are its corners.",
+      "Ghost each edge once, then draw it in one quick, straight stroke.",
+      "Parallel edges stay parallel, or meet at the same far point in perspective."
+    ],
+    "rounds": 4,
+    "secondsPerRound": 45,
+    "brush": "pen",
+    "weights": {
+      "placement": 0.2,
+      "outline": 0.45,
+      "silhouette": 0.05,
+      "grid": 0.1,
+      "tone": 0,
+      "ssim": 0,
+      "lineConfidence": 0.2,
+      "keypoints": 0
+    },
+    "category": "warm-up"
+  },
+  {
+    "id": "warm-circles",
+    "name": "Circles in one go",
+    "skill": "line_confidence",
+    "kind": "ellipses",
+    "blurb": "Draw each circle in one stroke through its four dots.",
+    "howTo": [
+      "Circle in the air above the dots two or three times.",
+      "Then draw it in one go, from the shoulder, without stopping.",
+      "Round beats exact: don't go back over it."
+    ],
+    "rounds": 4,
+    "secondsPerRound": 35,
+    "brush": "pen",
+    "weights": {
+      "placement": 0.2,
+      "outline": 0.45,
+      "silhouette": 0.05,
+      "grid": 0.1,
+      "tone": 0,
+      "ssim": 0,
+      "lineConfidence": 0.2,
+      "keypoints": 0
+    },
+    "category": "warm-up"
+  },
+  {
+    "id": "warm-flow-curves",
+    "name": "C and S curves",
+    "skill": "line_confidence",
+    "kind": "lines",
+    "blurb": "One smooth stroke for each curve, through its three dots.",
+    "howTo": [
+      "Find the bend: one way for a C, both ways for an S.",
+      "Draw fast and smooth; a slow curve wobbles.",
+      "Keep the pressure even from end to end."
+    ],
+    "rounds": 4,
+    "secondsPerRound": 35,
+    "brush": "pen",
+    "weights": {
+      "placement": 0.2,
+      "outline": 0.45,
+      "silhouette": 0.05,
+      "grid": 0.1,
+      "tone": 0,
+      "ssim": 0,
+      "lineConfidence": 0.2,
+      "keypoints": 0
+    },
+    "category": "warm-up"
+  },
+  {
+    "id": "warm-hatching",
+    "name": "Quick hatching",
+    "skill": "tone",
+    "kind": "values",
+    "blurb": "Fill each box with fast parallel strokes at the angle shown.",
+    "howTo": [
+      "Flick each stroke from edge to edge, the same angle each time.",
+      "Keep the gaps even; don't slow down to be neat.",
+      "Cross-hatch the box that shows two directions."
+    ],
+    "rounds": 3,
+    "secondsPerRound": 50,
+    "brush": "pen",
+    "weights": {
+      "placement": 0.05,
+      "outline": 0,
+      "silhouette": 0.1,
+      "grid": 0.15,
+      "tone": 0.5,
+      "ssim": 0.1,
+      "lineConfidence": 0.1,
+      "keypoints": 0
+    },
+    "category": "warm-up"
+  },
+  {
+    "id": "warm-scribble-values",
+    "name": "Scribble values",
+    "skill": "tone",
+    "kind": "values",
+    "blurb": "Fill the cells with small loose scribbles, light to dark.",
+    "howTo": [
+      "Small circles and squiggles, never lifting for long.",
+      "Pack them tighter and press harder for the darker cells.",
+      "Four clear steps beat four perfect ones."
+    ],
+    "rounds": 3,
+    "secondsPerRound": 50,
+    "brush": "pencil",
+    "weights": {
+      "placement": 0.05,
+      "outline": 0,
+      "silhouette": 0.1,
+      "grid": 0.15,
+      "tone": 0.5,
+      "ssim": 0.1,
+      "lineConfidence": 0.1,
+      "keypoints": 0
+    },
+    "category": "warm-up"
+  }
+]

@@ -560,7 +560,7 @@ keywords = [
 id = "start.warmup"
 title = "Warm-up"
 area = "start"
-summary = "A short scored routine before you draw: a few timed rounds of lines, ellipses, angles, line weight, corner marks or a quick gesture, one after another. At the end it says how you did against last week."
+summary = "A short scored routine before you draw, from its own card on the start page: a few timed rounds of lines, C and S curves, circles and ellipses, squares from every angle, hatching, scribbled values or a quick gesture, one after another. At the end it says how you did against last week."
 where = [
   "help:Drills and lessons…",
   "window:Drills",
@@ -568,13 +568,16 @@ where = [
   "settings:General",
 ]
 about = [
-  "A warm-up picks up to four of the warm-up drills and plays their rounds in turn: 4 rounds for 3 minutes, 6 for 5 minutes, 12 for 10 minutes. Each round is timed (40 seconds, or the drill's own time), scored when the time is up or when you press Done, and the next round comes by itself a few seconds later.",
+  "The Warm up card on the start page, right under New, has everything: the length, Weak spots first, which drills it may use, your last warm-up's score and days in a row, and Start the warm-up.",
+  "The warm-up drills: Ghosted lines, C and S curves (one smooth stroke through three dots), Circles in one go (through four dots), Ellipse pages, Squares from every angle (a square turned on the page, lying flat in perspective, or a box seen from above or below: join its corner dots), Two-point boxes, Angle matching, Line weight, Quick hatching (fast parallel strokes at a set angle, one box cross-hatched), Scribble values (loose scribbles, light to dark) and 30-second gesture. Each round's card says in one line what to do, then the steps.",
+  "A warm-up picks up to six of the warm-up drills and plays their rounds in turn: 4 rounds for 3 minutes, 6 for 5 minutes, 12 for 10 minutes. Each round is timed (40 seconds, or the drill's own time), scored when the time is up or when you press Done, and the next round comes by itself a few seconds later.",
+  "Every round starts on a clear canvas: the last round's lines are gone, undo stays inside the round, and a shape you snapped in the last round can't be edited any more.",
   "It plays in a tab of its own, so your project isn't touched. At the end, Close throws the tab away and nothing is kept; Keep it saves the drawing as a project.",
   "The summary compares this warm-up with last week's average, shows the last four weeks and how many days in a row you've practised. Each drill's rounds also count as that drill's latest result, so its score and the skill radar move too.",
-  "Weak spots first starts with the drills you scored lowest on lately. You choose the length and which drills it may use in the Drills tab.",
+  "Weak spots first starts with the drills you scored lowest on lately. You choose the length and which drills it may use on the start page's card (or in the Drills window). Opening or making another project ends the warm-up: its card doesn't follow you.",
 ]
 how = [
-  "Click Warm up on the start page, or Help › Drills and lessons… › Start the warm-up.",
+  "On the start page's Warm up card, pick the length and the drills, then Start the warm-up (or Help › Drills and lessons… › Start the warm-up).",
   "Copy each round's target before the time is up (or press Done: score it).",
   "At the end, read the summary, then Close (nothing kept) or Keep it.",
 ]

@@ -1,6 +1,6 @@
 //! The warm-up (M6-T07, #627): a short scored routine before you draw. A few timed rounds
-//! picked from the warm-up drills (lines, ellipses, angles, line weight, corner marks, a
-//! gesture), played one after another in a drill tab of their own: each round is scored
+//! picked from the warm-up drills (lines, curves, circles, ellipses, squares from every
+//! angle, line weight, hatching, scribbled values, a gesture), played one after another in a drill tab of their own: each round is scored
 //! when its time is up, and the next one comes by itself. At the end, a one-line summary
 //! against last week, the weekly trend and the days in a row; the tab is thrown away
 //! unless you keep it.
@@ -10,13 +10,21 @@
 
 use super::drills::{self as dr, DrillResult, DrillsUi};
 
-/// The drills a warm-up picks from, in the order the choices show them.
-pub const POOL: [&str; 6] = [
+/// The drills a warm-up picks from, in the order the choices show them: loose marks to
+/// get the hand going (lines, curves, circles and ellipses, squares from every angle,
+/// hatching, scribbled values, quick gestures). Placement tests (corner marks and the
+/// like) aren't warm-ups: they're in the drills list.
+pub const POOL: &[&str] = &[
     "ghosted-lines",
+    "warm-flow-curves",
+    "warm-circles",
     "ellipse-pages",
+    "warm-squares-angles",
+    "two-point-boxes",
     "angle-matching",
     "line-weight-pressure",
-    "four-corner-marks",
+    "warm-hatching",
+    "warm-scribble-values",
     "gesture-30-second",
 ];
 /// A warm-up's lengths, in minutes.
@@ -30,7 +38,7 @@ pub const ROUND_SECS: u32 = 40;
 /// How long a scored round shows before the next one comes.
 pub const SHOW_MS: u128 = 4000;
 /// The most drills one warm-up uses.
-const MOST_DRILLS: usize = 4;
+const MOST_DRILLS: usize = 6;
 
 const DAY_MS: u64 = 86_400_000;
 const WEEK_MS: u64 = 7 * DAY_MS;
@@ -217,13 +225,16 @@ mod tests {
     }
 
     #[test]
-    fn a_plan_has_the_lengths_rounds_and_at_most_four_drills() {
+    fn a_plan_has_the_lengths_rounds_and_at_most_six_drills() {
         let mut d = DrillsUi::default();
         for (m, n) in [(3, 4), (5, 6), (10, 12)] {
             let p = plan(&mut d, &[], m, false, 9);
             assert_eq!(p.len(), n);
             let distinct: std::collections::BTreeSet<_> = p.iter().collect();
-            assert!(distinct.len() <= 4 && distinct.len() >= 3, "{p:?}");
+            assert!(
+                distinct.len() <= MOST_DRILLS && distinct.len() >= 3,
+                "{p:?}"
+            );
             assert!(p.iter().all(|id| POOL.contains(&id.as_str())));
         }
         assert_eq!(
@@ -245,10 +256,21 @@ mod tests {
             r.push(res(id, 0, 8.0));
         }
         r.push(res("ellipse-pages", 1, 3.0));
-        r.push(res("four-corner-marks", 1, 4.0));
+        r.push(res("warm-hatching", 1, 4.0));
         let p = plan(&mut d, &[], 3, true, 77);
         assert_eq!(p[0], "ellipse-pages");
-        assert_eq!(p[1], "four-corner-marks");
+        assert_eq!(p[1], "warm-hatching");
+    }
+
+    /// Every warm-up drill is a drill with a target; corner marks isn't one any more.
+    #[test]
+    fn the_pool_is_warm_up_drills_only() {
+        for id in POOL {
+            assert!(drills::drill(id).is_some(), "{id}");
+            assert!(drills::target(id, 3, 800.0, 600.0).is_some(), "{id}");
+        }
+        assert!(!POOL.contains(&"four-corner-marks"));
+        assert!(POOL.contains(&"warm-squares-angles") && POOL.contains(&"warm-hatching"));
     }
 
     #[test]

@@ -278,6 +278,9 @@ pub struct Settings {
     pub warmup_minutes: u32,
     pub warmup_weak: bool,
     pub warmup_drills: Vec<String>,
+    /// which warm-up list `warmup_drills` was chosen from (2: with the warm-up's own drills;
+    /// older settings get those added once)
+    pub warmup_pool: u32,
     /// Coach mode's pace: the ghost of one stroke (0), the pass (1) or the whole guide (2);
     /// the start dot and arrow; sketch first (0, from the gesture) or ink first (1)
     pub coach_show: u8,
@@ -552,6 +555,7 @@ impl Default for Settings {
                 .iter()
                 .map(|x| x.to_string())
                 .collect(),
+            warmup_pool: WARMUP_POOL,
             coach_show: 0,
             coach_hints: true,
             coach_order: 0,
@@ -896,6 +900,9 @@ pub fn parse_hex(v: &str) -> Option<[f32; 3]> {
     ])
 }
 
+/// The warm-up list the settings' choice comes from now (see `Settings::warmup_pool`).
+pub const WARMUP_POOL: u32 = 2;
+
 /// The canvas-first interface's name in Settings.
 pub const CORNERS: &str = "corners";
 pub const CLASSIC: &str = "classic";
@@ -1098,6 +1105,9 @@ impl Settings {
         let had_workspaces = map.contains_key("workspaces");
         // (settings from before the canvas-first interface: they get it, S18-T51)
         let had_interface = map.contains_key("interface");
+        // (settings from before the warm-up's own drills: they're added to the choice once,
+        // and corner marks, a placement test, leave it)
+        let had_pool = map.contains_key("warmupPool");
         let mut v = serde_json::to_value(Settings::default()).unwrap_or_default();
         if let serde_json::Value::Object(base) = &mut v {
             for (k, mut x) in map {
@@ -1128,6 +1138,16 @@ impl Settings {
         }
         if !had_interface {
             s.interface = CORNERS.into();
+        }
+        if !had_pool {
+            let pool = crate::shell::engine::warmup::POOL;
+            s.warmup_drills.retain(|x| pool.contains(&x.as_str()));
+            for id in pool.iter().filter(|id| id.starts_with("warm-")) {
+                if !s.warmup_drills.iter().any(|x| x == id) {
+                    s.warmup_drills.push(id.to_string());
+                }
+            }
+            s.warmup_pool = WARMUP_POOL;
         }
         s
     }
@@ -1268,6 +1288,22 @@ impl WindowPlace {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// Settings from before the warm-up's own drills get them in the choice once (and lose
+    /// corner marks); settings after keep what was chosen, even with them all unticked.
+    #[test]
+    fn old_warm_up_choices_get_the_new_drills_once() {
+        let old = Settings::parse(r#"{"warmupDrills":["ghosted-lines","four-corner-marks"]}"#);
+        assert!(old.warmup_drills.iter().any(|x| x == "ghosted-lines"));
+        assert!(!old.warmup_drills.iter().any(|x| x == "four-corner-marks"));
+        assert!(old.warmup_drills.iter().any(|x| x == "warm-squares-angles"));
+        assert_eq!(old.warmup_pool, WARMUP_POOL);
+        let mut now = old.clone();
+        now.warmup_drills = vec!["ghosted-lines".into()];
+        let again = Settings::parse(&now.to_json());
+        assert_eq!(again.warmup_drills, vec!["ghosted-lines".to_string()]);
+    }
     #[test]
     fn the_new_settings_are_cleaned() {
         let mut s = super::Settings {

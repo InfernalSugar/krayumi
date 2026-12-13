@@ -446,9 +446,23 @@ fn setup_round(e: &mut Engine, s: &mut State) {
     ss.started = Instant::now();
     ss.log_from = e.strokelog.strokes().count();
     let blind = d.blind;
+    // the last round's pen and snapped shape let go: a shape left editable is drawn again
+    // by undoing its stroke, which would bring the last round's pixels back over this one
+    if e.is_stroking() {
+        e.abandon_stroke();
+    }
+    e.shape_edit = None;
+    e.shape_due = None;
+    s.tooling.shape_handles.clear();
+    s.tooling.shape_now = None;
+    s.tooling.shape_kept = None;
+    s.tooling.shape_alts.clear();
+    s.tooling.shape_moving = false;
     e.painter.flush();
     put(e, gl, &guide);
     put(e, dl, &vec![0; n]);
+    // (each round's undo is its own: undo never reaches back into the last round)
+    e.painter.clear_history();
     // a blind drill: the ink stays hidden until the round ends
     set_hidden(e, dl, blind);
     colour::activate(e, s, dl);
@@ -1052,6 +1066,46 @@ mod tests {
         let bad = *ss.scores.last().unwrap();
         assert!(bad < good - 2.0, "{bad} vs {good}");
         assert_eq!(s.drills.rounds_done, 2);
+    }
+
+    /// A warm-up's next round starts on a clear canvas: nothing of the last round shows,
+    /// undo can't bring it back, and the last round's snapped shape isn't editable any more
+    /// (editing it would draw it again by undoing, over the new round).
+    #[test]
+    fn a_new_round_starts_clear_and_undo_stays_in_it() {
+        let id = warmup::encode(&["ghosted-lines".into(), "ellipse-pages".into()]);
+        let (mut e, mut s) = drill(&id, 5);
+        let dl = s.drills.session.as_ref().unwrap().draw_layer;
+        let ink = |e: &Engine| {
+            e.painter
+                .layer_rgba(dl)
+                .chunks(4)
+                .filter(|p| p[3] > 0)
+                .count()
+        };
+        draw(&mut e, &mut s, &line((100.0, 100.0), (400.0, 250.0)));
+        assert!(ink(&e) > 0, "drawn in the first round");
+        done(&mut e, &mut s);
+        next(&mut e, &mut s);
+        e.tick(&mut s, Instant::now());
+        assert!(
+            e.shape_edit.is_none() && s.tooling.shape_now.is_none(),
+            "no shape to edit"
+        );
+        assert_eq!(s.drills.session.as_ref().unwrap().round, 1);
+        assert_eq!(ink(&e), 0, "the new round starts clear");
+        e.apply(&mut s, &Action::Undo);
+        e.tick(&mut s, Instant::now());
+        assert_eq!(ink(&e), 0, "undo doesn't bring the last round back");
+    }
+
+    /// Opening or making another document ends the drill: its card doesn't follow.
+    #[test]
+    fn another_document_ends_the_drill() {
+        let (mut e, mut s) = drill("ghosted-lines", 3);
+        assert!(s.drills.session.is_some());
+        crate::shell::engine::files::new_sized(&mut e, &mut s, 640, 480);
+        assert!(s.drills.session.is_none());
     }
 
     #[test]
