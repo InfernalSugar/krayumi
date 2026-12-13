@@ -827,6 +827,17 @@ impl Frame<'_> {
         }
     }
 
+    /// Draw with `build`, its controls reached by the pointer only inside `r` (a scrolled
+    /// part drawn by hand: rows scrolled out of view, clipped away, take no clicks).
+    pub fn reach_only_in(&mut self, r: Rect, build: impl FnOnce(&mut Self)) {
+        let saved = self.ui.pointer;
+        if !r.contains(saved.x, saved.y) {
+            self.ui.pointer.inside = false;
+        }
+        build(self);
+        self.ui.pointer.inside = saved.inside;
+    }
+
     /// Clips what was drawn since [`Frame::here`] gave `start` to `r` (logical).
     pub fn clip_from(&mut self, start: usize, r: Rect) {
         let sc = self.s();

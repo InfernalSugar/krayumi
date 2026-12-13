@@ -848,14 +848,37 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
         c.note = note;
         return;
     }
-    // (a group's height, to scroll it when the window is short)
-    let mut y = area.y;
+    // (a group taller than the window scrolls: its height as the last pass laid it out)
+    let key = format!("creator/settings/{}", c.group);
+    let content = f.value(&format!("{key}/h"), 0.0);
+    let max = (content - area.h).max(0.0);
+    let off = f.glide_scroll(&key, area, max, true);
     let start = f.here();
+    let mut y = area.y - off;
+    f.reach_only_in(area, |f| group_rows(f, &mut y, area, rows, c));
+    f.set_value(&format!("{key}/h"), y + off - area.y);
+    // (slider knobs and focus rings reach a little past the column's sides)
+    f.clip_from(
+        start,
+        Rect::new(area.x - 16.0, area.y, area.w + 32.0, area.h),
+    );
+    if max > 0.0 {
+        let t = f.theme();
+        let bar_h = (area.h * area.h / content).max(24.0);
+        let by = area.y + (area.h - bar_h) * off.min(max) / max;
+        f.put(
+            Quad::rect(area.right() + 10.0, by, 4.0, bar_h, alpha(t.ink, 0.25)).radius(2.0),
+        );
+    }
+}
+
+/// A group's rows, from `y` down.
+fn group_rows(f: &mut Frame, y: &mut f32, area: Rect, rows: &[Row], c: &mut Creator) {
     for row in rows {
         match row {
             Row::S(sd) => {
                 let v = num(&c.t, sd.key);
-                if let Some(v) = slider(f, &mut y, area, sd, v, true) {
+                if let Some(v) = slider(f, y, area, sd, v, true) {
                     c.set(sd.key, v);
                 }
             }
@@ -866,7 +889,7 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                         .unwrap_or(false);
                 if check(
                     f,
-                    &mut y,
+                    y,
                     area,
                     "creator/follow",
                     "Tip turns with the stroke (like a calligraphy pen)",
@@ -878,14 +901,14 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
             Row::Wash => {
                 intro(
                     f,
-                    &mut y,
+                    y,
                     area,
                     "Strokes settle like watercolour when you lift the pen. Settling happens once, so these strokes stay plain pixels (they can't be moved as lines).",
                 );
                 let mut on = c.tex.wash.is_some();
                 if check(
                     f,
-                    &mut y,
+                    y,
                     area,
                     "creator/wash",
                     "Settle as watercolour",
@@ -926,18 +949,18 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                         pct,
                         hint,
                     );
-                    if let Some(v) = slider(f, &mut y, area, &sd, v, on) {
+                    if let Some(v) = slider(f, y, area, &sd, v, on) {
                         let w = &mut c.wash_shown;
                         *[&mut w.edge, &mut w.bleed, &mut w.granulation][i] = v;
                         c.set_wash(true);
                     }
                 }
                 // live: the paint keeps flowing and drying after the stroke (S19-T08)
-                y += 6.0;
+                *y += 6.0;
                 let mut live = c.tex.live.is_some();
                 if check(
                     f,
-                    &mut y,
+                    y,
                     area,
                     "creator/live",
                     "Keeps flowing (live watercolour)",
@@ -956,7 +979,7 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                         pct,
                         "How readily the wet paint spreads, bleeds and runs.",
                     );
-                    if let Some(v) = slider(f, &mut y, area, &flow, l.flow, true) {
+                    if let Some(v) = slider(f, y, area, &flow, l.flow, true) {
                         c.tex.live = Some(krayumi_brush_look::Live { flow: v, ..l });
                     }
                     let secs = |v: f32| format!("{} s", v.round());
@@ -970,7 +993,7 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                         secs,
                         "How long it stays wet. Wet bar › Dry now dries it at once.",
                     );
-                    if let Some(v) = slider(f, &mut y, area, &dry, l.seconds, true) {
+                    if let Some(v) = slider(f, y, area, &dry, l.seconds, true) {
                         c.tex.live = Some(krayumi_brush_look::Live {
                             seconds: v.round(),
                             ..c.tex.live.unwrap_or(l)
@@ -982,7 +1005,7 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                 use brush::engines::{Deform, Engine};
                 intro(
                     f,
-                    &mut y,
+                    y,
                     area,
                     "Another way of painting the stroke. Sketch adds fine construction lines between nearby points of the stroke. Hatching fills the stroke's path with parallel lines. Deform paints nothing: it pushes, grows, shrinks or swirls the paint under it. Bristle paints separate hairs that run dry. Particle throws dots that fly and fall.",
                 );
@@ -998,7 +1021,7 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                 if crate::shell::kit::choices(
                     f,
                     "creator/engine",
-                    Rect::new(area.x, y, area.w, 28.0),
+                    Rect::new(area.x, *y, area.w, 28.0),
                     &["Dabs", "Sketch", "Hatch", "Deform", "Bristle", "Particle"],
                     &mut at,
                 ) {
@@ -1007,7 +1030,7 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                         .flatten()
                         .map(|e| e.spec());
                 }
-                y += 34.0;
+                *y += 34.0;
                 let Some(mut e) = c.tex.engine() else {
                     continue;
                 };
@@ -1100,7 +1123,7 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                         if crate::shell::kit::choices(
                             f,
                             "creator/engine-deform",
-                            Rect::new(area.x, y, area.w, 28.0),
+                            Rect::new(area.x, *y, area.w, 28.0),
                             &["Push", "Grow", "Shrink", "Swirl"],
                             &mut m,
                         ) {
@@ -1110,7 +1133,7 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                             };
                             c.tex.engine = Some(e.spec());
                         }
-                        y += 34.0;
+                        *y += 34.0;
                         vec![(
                             sl(
                                 "engine-strength",
@@ -1245,7 +1268,7 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                     ],
                 };
                 for (i, (sd, v)) in list.iter().enumerate() {
-                    if let Some(v) = slider(f, &mut y, area, sd, *v, true) {
+                    if let Some(v) = slider(f, y, area, sd, *v, true) {
                         match &mut e {
                             Engine::Sketch {
                                 reach,
@@ -1292,14 +1315,14 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
             Row::Strands => {
                 intro(
                     f,
-                    &mut y,
+                    y,
                     area,
                     "One stroke draws a bundle of thin lines that follow it: quick hair, fur and grass.",
                 );
                 let mut on = c.tex.strands_on();
                 if check(
                     f,
-                    &mut y,
+                    y,
                     area,
                     "creator/strands",
                     "Draw in strands",
@@ -1363,7 +1386,7 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                     ),
                 ];
                 for (i, (sd, v)) in list.iter().enumerate() {
-                    if let Some(v) = slider(f, &mut y, area, sd, *v, on) {
+                    if let Some(v) = slider(f, y, area, sd, *v, on) {
                         let s = &mut c.strands_shown;
                         match i {
                             0 => s.count = v.round() as u32,
@@ -1378,18 +1401,18 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
             Row::Stamp => {
                 intro(
                     f,
-                    &mut y,
+                    y,
                     area,
                     "Each tap puts down the tip picture once, whole: leaves, stars, flowers. Drag while you press to make it bigger and turn it.",
                 );
                 let mut on = c.tex.stamp;
-                if check(f, &mut y, area, "creator/stamp", "Use as a stamp", &mut on) {
+                if check(f, y, area, "creator/stamp", "Use as a stamp", &mut on) {
                     c.tex.stamp = on;
                 }
                 if c.tex.stamp && c.tex.tip.is_none() {
                     intro(
                         f,
-                        &mut y,
+                        y,
                         area,
                         "Pick a tip picture under \"Grain and tip picture\": without one, a stamp is a dot.",
                     );
@@ -1399,13 +1422,13 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
             Row::Advanced => {
                 intro(
                     f,
-                    &mut y,
+                    y,
                     area,
                     "Every setting the brush engine has. Click one to shape how pressure, speed, tilt and more change it. A setting changed here (•) wins over the simple sliders; Reset gives it back to them.",
                 );
                 if let Ok(b) = hokusai::myb::from_str(&c.myb()) {
                     let mut t = c.t.clone();
-                    if crate::shell::creator_advanced::page(f, area, &mut y, &mut c.adv, &b, &mut t)
+                    if crate::shell::creator_advanced::page(f, area, y, &mut c.adv, &b, &mut t)
                     {
                         c.t = t;
                     }
@@ -1415,20 +1438,20 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
                 if c.tex.grain.is_none() {
                     intro(
                         f,
-                        &mut y,
+                        y,
                         area,
                         "Pick a grain under \"Grain and tip picture\" first: these change how it moves and varies.",
                     );
                 } else {
                     intro(
                         f,
-                        &mut y,
+                        y,
                         area,
                         "The grain can go with each dab instead of staying on the paper, turned, varied at random, and filled in as you press harder.",
                     );
-                    y += 8.0;
+                    *y += 8.0;
                     let mut tex = c.tex.clone();
-                    if grain_motion(f, &mut y, area, &mut tex) {
+                    if grain_motion(f, y, area, &mut tex) {
                         c.tex = tex;
                     }
                 }
@@ -1436,19 +1459,18 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
             Row::Second => {
                 intro(
                     f,
-                    &mut y,
+                    y,
                     area,
                     "A whole second brush runs along the same stroke, with its own size and spacing; the paint lands where the two combine (a dual brush). Its strokes stay plain pixels.",
                 );
-                y += 8.0;
+                *y += 8.0;
                 let mut tex = c.tex.clone();
-                if second_brush(f, &mut y, area, &mut tex) {
+                if second_brush(f, y, area, &mut tex) {
                     c.tex = tex;
                 }
             }
         }
     }
-    let _ = (start, y);
 }
 
 /// A line of quiet text at `y`.
