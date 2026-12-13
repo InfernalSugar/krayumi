@@ -1129,6 +1129,18 @@ impl Frame<'_> {
         let p = self.ui.pointer;
         (self.in_overlay || !self.ui.blocking.iter().any(|b| b.contains(p.x, p.y)))
             && !self.under_top(p.x, p.y)
+            && !self.covered_later(p.x, p.y)
+    }
+
+    /// Whether (`x`, `y`) is under a window or card of the overlay drawn after what's being
+    /// drawn now (at the last pass): a card's controls under a window opened over it take
+    /// no clicks through it. (Menus and pop-ups: [`Frame::under_top`].)
+    fn covered_later(&self, x: f32, y: f32) -> bool {
+        if !self.in_overlay || self.depth > 0 {
+            return false;
+        }
+        let n = self.blocking.len();
+        self.ui.blocking.iter().skip(n).any(|b| b.contains(x, y))
     }
 
     /// Whether (`x`, `y`) is under a menu or pop-up drawn over what's being drawn now (at the
@@ -1166,7 +1178,8 @@ impl Frame<'_> {
         // under a window or menu drawn over it: out of the keyboard's reach
         let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
         let blocked = (!self.in_overlay && self.ui.blocking.iter().any(|b| b.contains(cx, cy)))
-            || self.under_top(cx, cy);
+            || self.under_top(cx, cy)
+            || self.covered_later(cx, cy);
         let mut node = Node::new(id, Role::Generic, rect);
         node.blocked = blocked;
         node.focusable = !blocked;

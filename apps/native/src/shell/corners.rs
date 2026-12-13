@@ -280,6 +280,78 @@ fn under_something(f: &Frame, win: Rect) -> bool {
     })
 }
 
+thread_local! {
+    /// The project's note last shown, when it showed, and whether it was put away.
+    static NOTE: std::cell::RefCell<(String, Option<std::time::Instant>, bool)> =
+        const { std::cell::RefCell::new((String::new(), None, false)) };
+}
+
+/// How long the project's note shows.
+const NOTE_SECS: u64 = 8;
+
+/// The project's note (what an action said: a file that didn't save, a layer to pick
+/// first): a pill under the top middle for a while, as the classic header's line shows it.
+/// The canvas-first interface showed it only as the project button's tooltip, so many
+/// actions looked as if they did nothing.
+fn note_pill(f: &mut Frame, win: Rect, s: &State) {
+    let note = s.project.note.trim().to_string();
+    let now = std::time::Instant::now();
+    let shown = NOTE.with(|n| {
+        let mut n = n.borrow_mut();
+        if n.0 != note {
+            *n = (note.clone(), (!note.is_empty()).then_some(now), false);
+        }
+        match n.1 {
+            Some(at) if !n.2 && now.duration_since(at).as_secs() < NOTE_SECS => Some(at),
+            _ => None,
+        }
+    });
+    let Some(at) = shown else {
+        return;
+    };
+    f.again_at(at + std::time::Duration::from_secs(NOTE_SECS));
+    let t = f.theme();
+    let l = f.lay_out(
+        &note,
+        &Style::body(13.0, t.ink).weight(600),
+        Some((win.w * 0.5).clamp(240.0, 760.0)),
+    );
+    let (w, h) = (l.width + 28.0 + 28.0, l.height + 16.0);
+    let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + top_clear() + 4.0, w, h);
+    let mut close = false;
+    f.overlay(|f| {
+        own(f, r);
+        f.put(
+            Quad::rect(r.x, r.y + 2.0, r.w, r.h, alpha(t.ink, 0.12))
+                .radius(14.0)
+                .shadow(8.0),
+        );
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                .radius(14.0)
+                .border(1.0, t.line),
+        );
+        f.put_text(&l, r.x + 14.0, r.y + 8.0);
+        let x = Rect::new(r.right() - 26.0, r.y + (h - 20.0) / 2.0, 20.0, 20.0);
+        let res = f.interact(id("corners/note/close"), x);
+        let xl = f.lay_out("×", &Style::body(15.0, t.muted).weight(700), None);
+        f.put_text(
+            &xl,
+            x.x + (x.w - xl.width) / 2.0,
+            x.y + (x.h - xl.height) / 2.0,
+        );
+        if res.clicked {
+            close = true;
+        }
+        if res.hovered {
+            f.tooltip(id("corners/note/close"), "Put away", x);
+        }
+    });
+    if close {
+        NOTE.with(|n| n.borrow_mut().2 = true);
+    }
+}
+
 /// A cluster's frosted card.
 fn cluster(f: &mut Frame, r: Rect, radius: f32) {
     let t = f.theme();
@@ -802,6 +874,8 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         f.open(header::HELP_MENU, x, y);
     }
 
+    // what an action said, for a while (windows drawn later go over it)
+    note_pill(f, win, s);
     menus(f, s);
 }
 

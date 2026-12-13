@@ -375,6 +375,9 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // where the cards over the canvas go: the canvas card, or in the canvas-first interface
     // the room its corners leave (never under the corners' controls or over the timeline)
     let room = canvas::labels_room(r.canvas);
+    // the side panel's tabs torn off: cards over the canvas (before the tool windows, so a
+    // window opened over a card is drawn over it, not under it)
+    panel::floating_cards(f, win, room, r.panel.w > 0.0, s);
     shift_ui::build(f, r.canvas, s);
     adjust_ui::build(f, r.canvas, s);
     actions_ui::build(f, room, s);
@@ -486,8 +489,6 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     if r.panel.w > 0.0 {
         panel::build(f, r.panel, s);
     }
-    // the side panel's tabs torn off: cards over the canvas
-    panel::floating_cards(f, win, room, r.panel.w > 0.0, s);
     if r.strip.h > 0.0 {
         strips::build(f, r.strip, s);
         // (the canvas-first interface: the strip is over the canvas, and a press, a drag or
