@@ -457,6 +457,21 @@ fn card_open(_s: &State, tab: &str) -> bool {
     cards::of_tab(tab).is_some_and(|c| cards::open() == Some(c))
 }
 
+/// The logo's side in pixels (sharp at twice the button's size).
+const LOGO_SIDE: u32 = 128;
+
+/// The app's logo (straight RGBA8, [`LOGO_SIDE`] square), read once.
+fn logo() -> Option<&'static [u8]> {
+    static LOGO: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
+    LOGO.get_or_init(|| {
+        let img = image::load_from_memory(include_bytes!("../../packaging/icons/icon-128.png"))
+            .ok()?
+            .to_rgba8();
+        (img.dimensions() == (LOGO_SIDE, LOGO_SIDE)).then(|| img.into_raw())
+    })
+    .as_deref()
+}
+
 /// The corners, over the canvas (after it and its cards, before the windows).
 pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     s.header.title = s.project.name.clone();
@@ -498,14 +513,29 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             krayumi_ui::a11y::Role::Button,
             "Start page",
         );
-        f.put(Quad::rect(mark.x, mark.y, B, B, t.coral).radius(12.0));
-        f.icon(
-            header::PENCIL,
-            mark.x + 10.0,
-            mark.y + 10.0,
-            20.0,
-            t.on_coral,
-        );
+        // the app's logo (the design's: it is the start page's button)
+        if res.hovered || res.held {
+            f.put(Quad::rect(mark.x, mark.y, B, B, alpha(t.ink, 0.08)).radius(12.0));
+        }
+        match logo() {
+            Some(px) => f.picture_kept(
+                "corners/logo",
+                LOGO_SIDE,
+                LOGO_SIDE,
+                px,
+                Rect::new(mark.x + 1.0, mark.y + 1.0, B - 2.0, B - 2.0),
+            ),
+            None => {
+                f.put(Quad::rect(mark.x, mark.y, B, B, t.coral).radius(12.0));
+                f.icon(
+                    header::PENCIL,
+                    mark.x + 10.0,
+                    mark.y + 10.0,
+                    20.0,
+                    t.on_coral,
+                );
+            }
+        }
         if res.hovered {
             f.tooltip(id("corners/start"), "Start page", mark);
         }
@@ -934,6 +964,7 @@ fn tools_shown(s: &State) -> Vec<Tool> {
         .copied()
         .filter(|t| crate::shell::features::tool_on(&s.settings, *t))
         .filter(|t| crate::shell::mode::on_rail(&s.settings, *t))
+        .filter(|t| !s.tools.hidden.contains(t))
         .collect()
 }
 
@@ -943,7 +974,14 @@ fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
     let t = f.theme();
     let shown = tools_shown(s);
     let rows = shown.len().div_ceil(4) as f32;
-    let r = Rect::new(at.x, at.y, at.w, 16.0 + 30.0 + rows * (CELL_H + 6.0) + 10.0);
+    let hidden = s.tools.hidden.len();
+    let foot = if hidden > 0 { 10.0 + 32.0 } else { 0.0 };
+    let r = Rect::new(
+        at.x,
+        at.y,
+        at.w,
+        16.0 + 30.0 + rows * (CELL_H + 6.0) + 10.0 + foot,
+    );
     let mut close = false;
     let win = f.window();
     f.overlay(|f| {
@@ -963,6 +1001,16 @@ fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
         );
         let hl = f.lay_out("Tools", &Style::body(15.0, t.ink).weight(700), None);
         f.put_text(&hl, r.x + 14.0, r.y + 14.0);
+        let sub = f.lay_out(
+            "Hold a tool for its menu",
+            &Style::body(12.0, t.subtle),
+            None,
+        );
+        f.put_text(
+            &sub,
+            r.right() - 14.0 - sub.width,
+            r.y + 14.0 + hl.height - sub.height,
+        );
         let cw = (r.w - 28.0 - 3.0 * 6.0) / 4.0;
         for (i, tool) in shown.iter().enumerate() {
             let (name, key, path) = tool_info(*tool);
@@ -997,14 +1045,54 @@ fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
                 s.tool = *tool;
                 close = true;
             }
+            if res.context {
+                s.tools.menu_tool = Some(*tool);
+                let p = f.pointer();
+                f.open(crate::shell::tools::TOOL_MENU, p.x, p.y);
+            }
         }
-        // (a tap outside it, its button too: put away)
+        // the tools hidden: back
+        if hidden > 0 {
+            let y = r.bottom() - 10.0 - 32.0;
+            f.put(Quad::rect(r.x + 14.0, y - 6.0, r.w - 28.0, 1.0, t.line));
+            let row = Rect::new(r.x + 8.0, y, r.w - 16.0, 32.0);
+            let res = f.interact(id("corners/tools-show-all"), row);
+            f.describe(
+                "corners/tools-show-all",
+                krayumi_ui::a11y::Role::Button,
+                "Show every tool",
+            );
+            if res.hovered {
+                f.put(Quad::rect(row.x, row.y, row.w, row.h, alpha(t.ink, 0.06)).radius(8.0));
+            }
+            let l = f.lay_out(
+                "Show every tool",
+                &Style::body(13.0, t.ink).weight(500),
+                None,
+            );
+            f.put_text(&l, row.x + 10.0, row.y + (row.h - l.height) / 2.0);
+            let n = f.lay_out(
+                &format!("{hidden} hidden"),
+                &Style::body(12.0, t.subtle),
+                None,
+            );
+            f.put_text(
+                &n,
+                row.right() - 10.0 - n.width,
+                row.y + (row.h - n.height) / 2.0,
+            );
+            if res.clicked {
+                s.tools.hidden.clear();
+            }
+        }
+        // (a tap outside it, its button too: put away; not one on its tool's menu)
         let p = f.pointer();
-        if p.pressed && !r.contains(p.x, p.y) {
+        if p.pressed && !r.contains(p.x, p.y) && !f.any_open() {
             close = true;
         }
     });
-    if close || f.escape_pressed() {
+    crate::shell::tools::tool_menu(f, s);
+    if close || (f.escape_pressed() && !f.any_open()) {
         cards::close();
     }
 }

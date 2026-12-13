@@ -56,7 +56,7 @@ const HAND: &str = "M8 13V5.5a1.5 1.5 0 0 1 3 0V12 M11 11V4.5a1.5 1.5 0 0 1 3 0V
 const SHAPE: &str = "M4 4h9v9H4Z M17 11a4 4 0 1 0 0.01 0Z";
 
 const POPUP: &str = "tools/colours";
-const TOOL_MENU: &str = "tools/menu";
+pub(crate) const TOOL_MENU: &str = "tools/menu";
 const RAIL_MENU: &str = "tools/rail";
 
 // the design's colours that the theme doesn't name
@@ -527,7 +527,7 @@ fn remember(s: &mut State) {
     s.tools.recent.truncate(8);
 }
 
-fn tool_menu(f: &mut Frame, s: &mut State) {
+pub(crate) fn tool_menu(f: &mut Frame, s: &mut State) {
     let Some(tool) = s.tools.menu_tool else {
         return;
     };
@@ -535,6 +535,12 @@ fn tool_menu(f: &mut Frame, s: &mut State) {
     let pressure = matches!(tool, Tool::Brush | Tool::Eraser);
     let size = s.tools.pressure_size.contains(&tool);
     let opacity = s.tools.pressure_opacity.contains(&tool);
+    // (the canvas-first interface has no rail: its Tools card)
+    let hide = if s.settings.corners() {
+        "Hide from the tools"
+    } else {
+        "Hide from the rail"
+    };
     let picked = f.menu(TOOL_MENU, |m| {
         m.head(name);
         m.item("Tool settings…", "");
@@ -546,7 +552,7 @@ fn tool_menu(f: &mut Frame, s: &mut State) {
             m.separator();
         }
         m.item("Set shortcut…", key);
-        m.item("Hide from the rail", "");
+        m.item(hide, "");
     });
     let flip = |v: &mut Vec<Tool>| {
         if let Some(i) = v.iter().position(|t| *t == tool) {
@@ -558,7 +564,12 @@ fn tool_menu(f: &mut Frame, s: &mut State) {
     match picked.as_deref() {
         Some("Pressure changes size") => flip(&mut s.tools.pressure_size),
         Some("Pressure changes opacity") => flip(&mut s.tools.pressure_opacity),
-        Some("Hide from the rail") => s.tools.hidden.push(tool),
+        Some("Hide from the rail" | "Hide from the tools") => {
+            s.tools.hidden.push(tool);
+            if s.tool == tool {
+                s.tool = Tool::Brush;
+            }
+        }
         Some(item) => s.actions.push(Action::Other(format!("{name}: {item}"))),
         None => {}
     }
