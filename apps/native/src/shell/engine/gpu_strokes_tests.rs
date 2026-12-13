@@ -101,7 +101,37 @@ fn stroke(e: &mut Engine, s: &State, y: f32, frames_too: bool) {
             frame(e, s);
         }
     }
+    ON_GPU.with(|c| c.set(e.painter.stroke_on_gpu()));
     e.up();
+}
+
+thread_local! {
+    /// Whether the GPU painted the last stroke [`stroke`] drew.
+    static ON_GPU: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Smudging brush `id` at `size` times its size, painted by the painter and by the GPU (with
+/// frames as it's drawn, as the window makes them): pixels off by more than a level, of how
+/// many painted, and whether the GPU's stroke was the GPU's.
+fn big_smudge(g: &Rc<Gpu>, id: &str, size: f32) -> (usize, usize, bool, bool) {
+    let run = |gpu: Option<&Rc<Gpu>>| {
+        hokusai::brushmodes::reset_get_color_rng();
+        let (mut e, mut s) = engine(gpu);
+        brushes::pick(&mut s, id);
+        s.brush_scale *= size;
+        // (a stroke under it to smudge)
+        let under = s.paint_brush().to_string();
+        brushes::pick(&mut s, "deevad-2b-pencil");
+        stroke(&mut e, &s, H as f32 * 0.45, gpu.is_some());
+        brushes::pick(&mut s, &under);
+        stroke(&mut e, &s, H as f32 * 0.5, gpu.is_some());
+        frame(&mut e, &s);
+        (tiles(&e), ON_GPU.with(|c| c.get()))
+    };
+    let (c, _) = run(None);
+    let (gp, on) = run(Some(g));
+    let (_, over, painted) = apart(&c, &gp);
+    (over, painted, on, at_edge(&c))
 }
 
 /// The active layer's tiles (the canvas's, and those off it a stroke reached).
@@ -2478,4 +2508,70 @@ fn every_brush_snaps_on_the_gpu_and_keeps_its_shape() {
         bad.len(),
         bad.join("\n")
     );
+}
+
+/// A big smudging brush (Chalk chunks, its dabs hundreds of pixels across) stays on the GPU,
+/// painted by its wide passes, and paints what the painter paints.
+#[test]
+fn a_big_smudging_brush_paints_the_same_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    START.with(|c| c.set(300.0));
+    LEN.with(|c| c.set(400.0));
+    let (over, painted, on, _) = big_smudge(&g, "dirty-chalk-chunks", 6.0);
+    eprintln!("chalk chunks ×6: {over} of {painted} px off by more than a level, GPU: {on}");
+    assert!(on, "a big smudging stroke is the GPU's");
+    assert!(painted > 0);
+    assert!(over * 1000 <= painted, "{over} of {painted} px differ");
+}
+
+/// Every smudging brush at four times its size: the GPU (its wide passes, where a dab is
+/// wide) paints what the painter paints.
+#[test]
+#[ignore = "every smudging brush, big: a few minutes"]
+fn every_smudging_brush_big_paints_the_same_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    START.with(|c| c.set(300.0));
+    LEN.with(|c| c.set(400.0));
+    let mut bad = Vec::new();
+    let mut cpu = Vec::new();
+    let mut edges = Vec::new();
+    let mut n = 0;
+    for b in brushes::BRUSHES {
+        let Some(src) = brushes::parsed(b.id) else {
+            continue;
+        };
+        let sm = src.get(hokusai::BrushSetting::Smudge);
+        if sm.base_value == 0.0 && sm.inputs.is_empty() {
+            continue;
+        }
+        if !repeatable(b.id) {
+            continue;
+        }
+        n += 1;
+        let (mut over, mut painted, mut on, edge) = big_smudge(&g, b.id, 4.0);
+        // (paint up to the canvas's edge: smudging there reads paint off the canvas, which
+        // the painter keeps and the GPU doesn't have; again at half the size, then left out)
+        if over * 1000 > painted.max(1) && edge {
+            let edge2;
+            (over, painted, on, edge2) = big_smudge(&g, b.id, 2.0);
+            if over * 1000 > painted.max(1) && edge2 {
+                eprintln!("  {}: reaches the canvas's edge (left out)", b.id);
+                edges.push(b.id);
+                continue;
+            }
+        }
+        if !on {
+            cpu.push(b.id);
+        }
+        if over * 1000 > painted.max(1) {
+            eprintln!("✗ {}: {over} of {painted} px off", b.id);
+            bad.push(b.id);
+        }
+    }
+    eprintln!(
+        "{n} smudging brushes big; the painter painted {}: {cpu:?}; at the edge {}: {edges:?}",
+        cpu.len(),
+        edges.len()
+    );
+    assert!(bad.is_empty(), "{} differ: {bad:?}", bad.len());
 }

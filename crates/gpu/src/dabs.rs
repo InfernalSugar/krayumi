@@ -28,6 +28,18 @@ pub const SMUDGE_WORDS: usize = 24;
 
 /// Where a dab names its smudging, and a smudging names its first pigment pixel (words).
 pub(crate) const D_SMUDGE: usize = 34;
+/// A dab's flags word, and its smudging flag (the shader's `D_FLAGS`, `F_SMUDGE`).
+const D_FLAGS: usize = 14;
+const F_SMUDGE: u32 = 512;
+/// A smudging's flags (its first word): it reads (both set), with the pigment sampler.
+const S_UPDATE: u32 = 2;
+const S_SAMPLE: u32 = 4;
+const S_PIGMENT: u32 = 8;
+/// A smudging stroke with a dab (or a read) wider than this across is painted a dab at a
+/// time over the whole GPU (`wide_*`), not by the `smudge` pass's one workgroup.
+const WIDE_PX: f32 = 96.0;
+/// The `wide_*` passes' words before the read's sums (the dab's paint, then which dab).
+const WIDE_SUMS: usize = 12;
 pub(crate) const S_FIRST: usize = 5;
 
 /// Pens whose smudge buckets are kept (a stroke's symmetry copies times its strands).
@@ -76,11 +88,13 @@ pub(crate) struct Dabs {
     pipeline: vk::Pipeline,
     /// the `smudge` pass (none on a GPU whose workgroups can't be 1024 invocations)
     smudge: Option<vk::Pipeline>,
+    /// the wide smudging passes: `wide_read`, `wide_dab`, `wide_paint`
+    wide: [vk::Pipeline; 3],
     pool: vk::DescriptorPool,
     set: vk::DescriptorSet,
     /// jobs, list, dabs, pictures, stamps, smudging, pigment pixels, buckets, the smudge
-    /// pass's dabs and tiles (host-visible, grown as needed)
-    bufs: [Buf; 9],
+    /// pass's dabs and tiles, the wide passes' dab and sums (host-visible, grown as needed)
+    bufs: [Buf; 10],
     /// the atlas the set points at
     atlas: vk::Buffer,
     /// the pictures: id → (number, w, h, bytes); the buffer's copy is made again when one
@@ -104,10 +118,18 @@ impl Dabs {
             Buf::new(gpu, 4096, storage, true)?,
             Buf::new(gpu, (PENS * 8 * 4) as u64, storage, true)?,
             Buf::new(gpu, 4096, storage, true)?,
+            // (its dab is written by the command buffer, before each dab's passes)
+            Buf::new(
+                gpu,
+                4096,
+                storage | vk::BufferUsageFlags::TRANSFER_DST,
+                true,
+            )?,
         ];
-        // (every bucket empty to begin with)
+        // (every bucket empty to begin with; the wide passes' sums too)
         unsafe {
             std::ptr::write_bytes(bufs[7].ptr as *mut u8, 0, PENS * 8 * 4);
+            std::ptr::write_bytes(bufs[9].ptr as *mut u8, 0, 4096);
         }
         unsafe {
             let words = ash::util::read_spv(&mut std::io::Cursor::new(SPIRV))
@@ -115,7 +137,7 @@ impl Dabs {
             let module = d
                 .create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&words), None)
                 .ctx("vkCreateShaderModule")?;
-            let bindings: Vec<_> = (0..10)
+            let bindings: Vec<_> = (0..11)
                 .map(|b| {
                     vk::DescriptorSetLayoutBinding::default()
                         .binding(b)
@@ -161,10 +183,15 @@ impl Dabs {
                 && limits.max_compute_work_group_size[0] >= 1024)
                 .then(|| make(c"smudge"))
                 .transpose()?;
+            let wide = [
+                make(c"wide_read")?,
+                make(c"wide_dab")?,
+                make(c"wide_paint")?,
+            ];
             d.destroy_shader_module(module, None);
             let sizes = [vk::DescriptorPoolSize {
                 ty: vk::DescriptorType::STORAGE_BUFFER,
-                descriptor_count: 10,
+                descriptor_count: 11,
             }];
             let pool = d
                 .create_descriptor_pool(
@@ -187,6 +214,7 @@ impl Dabs {
                 layout,
                 pipeline,
                 smudge,
+                wide,
                 pool,
                 set,
                 bufs,
@@ -196,7 +224,7 @@ impl Dabs {
                 pending: Pending::default(),
             };
             me.bind_atlas(atlas);
-            for k in 0..9 {
+            for k in 0..10 {
                 me.bind(k);
             }
             Ok(me)
@@ -277,18 +305,32 @@ impl Dabs {
             (p.samples.len().max(1) * 16) as u64,
             (PENS * 8 * 4) as u64,
             (4 + ntiles) as u64 * 4,
+            {
+                let reads = p.smudge.iter().map(read_tiles).max().unwrap_or(0);
+                ((WIDE_SUMS + reads * 5) * 4) as u64
+            },
         ];
         for (k, bytes) in sizes.into_iter().enumerate() {
             if self.bufs[k].size < bytes {
-                let b = Buf::new(
-                    gpu,
-                    bytes.next_power_of_two(),
-                    vk::BufferUsageFlags::STORAGE_BUFFER,
-                    true,
-                )?;
+                let usage = if k == 9 {
+                    vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST
+                } else {
+                    vk::BufferUsageFlags::STORAGE_BUFFER
+                };
+                let b = Buf::new(gpu, bytes.next_power_of_two(), usage, true)?;
                 let old = std::mem::replace(&mut self.bufs[k], b);
                 old.destroy(&self.device);
                 self.bind(k);
+                if k == 9 {
+                    // (the wide passes' sums start at nothing)
+                    unsafe {
+                        std::ptr::write_bytes(
+                            self.bufs[9].ptr as *mut u8,
+                            0,
+                            self.bufs[9].size as usize,
+                        )
+                    };
+                }
                 if k == 3 {
                     self.pictures_dirty = true;
                 }
@@ -430,7 +472,13 @@ impl Dabs {
                 vk::PipelineStageFlags::COMPUTE_SHADER,
             );
         }
-        if let (true, Some(smudge)) = (seq, self.smudge) {
+        // (`KRAYUMI_GPU_NO_WIDE`: the `smudge` pass whatever the size, to compare against)
+        let wide = seq
+            && std::env::var_os("KRAYUMI_GPU_NO_WIDE").is_none()
+            && p.dabs.iter().any(|w| wide_dab(w, &p.smudge));
+        if wide {
+            unsafe { self.record_wide(d, cmd, &p) };
+        } else if let (true, Some(smudge)) = (seq, self.smudge) {
             unsafe {
                 d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, smudge);
                 d.cmd_bind_descriptor_sets(
@@ -470,6 +518,145 @@ impl Dabs {
     }
 }
 
+impl Dabs {
+    /// The smudging stroke's dabs painted one at a time over the whole GPU: each dab's read
+    /// (a workgroup per tile under it), its colour (`wide_dab`), then its pixels.
+    ///
+    /// SAFETY: as [`Dabs::record`]; the buffers hold what's pending.
+    unsafe fn record_wide(&self, d: &ash::Device, cmd: vk::CommandBuffer, p: &Pending) {
+        let step = || unsafe {
+            d.cmd_pipeline_barrier(
+                cmd,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::DependencyFlags::empty(),
+                &[vk::MemoryBarrier::default()
+                    .src_access_mask(vk::AccessFlags::SHADER_WRITE)
+                    .dst_access_mask(vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE)],
+                &[],
+                &[],
+            )
+        };
+        unsafe {
+            d.cmd_bind_descriptor_sets(
+                cmd,
+                vk::PipelineBindPoint::COMPUTE,
+                self.layout,
+                0,
+                &[self.set],
+                &[],
+            );
+        }
+        for (k, w) in p.dabs.iter().enumerate() {
+            let read = reads(w, &p.smudge);
+            let (ntx, tx0, ty0, n) = read.unwrap_or((1, 0, 0, 0));
+            let words: [u32; 4] = [k as u32, ntx, tx0 as u32, ty0 as u32];
+            let bytes: Vec<u8> = words.iter().flat_map(|v| v.to_ne_bytes()).collect();
+            unsafe {
+                // (the last dab's passes are done reading which dab it was)
+                d.cmd_pipeline_barrier(
+                    cmd,
+                    vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::DependencyFlags::empty(),
+                    &[vk::MemoryBarrier::default()
+                        .src_access_mask(
+                            vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE,
+                        )
+                        .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)],
+                    &[],
+                    &[],
+                );
+                d.cmd_update_buffer(cmd, self.bufs[9].buffer, 8 * 4, &bytes);
+                d.cmd_pipeline_barrier(
+                    cmd,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::DependencyFlags::empty(),
+                    &[vk::MemoryBarrier::default()
+                        .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                        .dst_access_mask(
+                            vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE,
+                        )],
+                    &[],
+                    &[],
+                );
+                if n > 0 {
+                    d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.wide[0]);
+                    d.cmd_dispatch(cmd, n, 1, 1);
+                    step();
+                }
+                d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.wide[1]);
+                d.cmd_dispatch(cmd, 1, 1, 1);
+                step();
+                d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.wide[2]);
+                d.cmd_dispatch(cmd, dab_pixels(w).div_ceil(256).max(1), 1, 1);
+                step();
+            }
+        }
+    }
+}
+
+/// A dab's box's pixels (the shader's `dab_pixels`).
+fn dab_pixels(w: &[u32; DAB_WORDS]) -> u32 {
+    let (x, y, r) = (
+        f32::from_bits(w[0]),
+        f32::from_bits(w[1]),
+        f32::from_bits(w[2]),
+    );
+    let rf = r + 1.0;
+    let wd = ((x + rf).floor() as i32 - (x - rf).floor() as i32 + 1).max(0) as u32;
+    let ht = ((y + rf).floor() as i32 - (y - rf).floor() as i32 + 1).max(0) as u32;
+    wd * ht
+}
+
+/// The tiles a smudging's read sweeps: across, the first's x and y, and how many (as the
+/// shader's `legacy_read` loops them).
+fn read_box(s: &[u32; SMUDGE_WORDS]) -> (u32, i32, i32, u32) {
+    let (x, y, r) = (
+        f32::from_bits(s[2]),
+        f32::from_bits(s[3]),
+        f32::from_bits(s[4]),
+    );
+    let rf = r + 1.0;
+    let tx0 = ((x - rf).floor() as i32).div_euclid(64);
+    let tx1 = ((x + rf).floor() as i32).div_euclid(64);
+    let ty0 = ((y - rf).floor() as i32).div_euclid(64);
+    let ty1 = ((y + rf).floor() as i32).div_euclid(64);
+    let ntx = (tx1 - tx0 + 1).max(0) as u32;
+    let nty = (ty1 - ty0 + 1).max(0) as u32;
+    (ntx, tx0, ty0, ntx * nty)
+}
+
+/// A smudging's read tiles (none if it doesn't sweep the canvas: no read, or the pigment
+/// sampler's listed pixels).
+fn read_tiles(s: &[u32; SMUDGE_WORDS]) -> usize {
+    let f = s[0];
+    if f & (S_UPDATE | S_SAMPLE) != (S_UPDATE | S_SAMPLE) || f & S_PIGMENT != 0 {
+        return 0;
+    }
+    read_box(s).3 as usize
+}
+
+/// Dab `w`'s read over the canvas, if it sweeps one (see [`read_tiles`]).
+fn reads(w: &[u32; DAB_WORDS], smudge: &[[u32; SMUDGE_WORDS]]) -> Option<(u32, i32, i32, u32)> {
+    if w[D_FLAGS] & F_SMUDGE == 0 {
+        return None;
+    }
+    let s = smudge.get(w[D_SMUDGE] as usize)?;
+    (read_tiles(s) > 0).then(|| read_box(s))
+}
+
+/// Whether dab `w` is wide enough for the wide passes (its box, or its read).
+fn wide_dab(w: &[u32; DAB_WORDS], smudge: &[[u32; SMUDGE_WORDS]]) -> bool {
+    let r = f32::from_bits(w[2]);
+    let read = (w[D_FLAGS] & F_SMUDGE != 0)
+        .then(|| smudge.get(w[D_SMUDGE] as usize))
+        .flatten()
+        .map_or(0.0, |s| f32::from_bits(s[4]));
+    2.0 * r.max(read) > WIDE_PX
+}
+
 impl Drop for Dabs {
     fn drop(&mut self) {
         // SAFETY: made by this device, destroyed once, after the GPU is idle
@@ -482,6 +669,9 @@ impl Drop for Dabs {
             d.destroy_descriptor_pool(self.pool, None);
             d.destroy_pipeline(self.pipeline, None);
             if let Some(p) = self.smudge {
+                d.destroy_pipeline(p, None);
+            }
+            for p in self.wide {
                 d.destroy_pipeline(p, None);
             }
             d.destroy_pipeline_layout(self.layout, None);
