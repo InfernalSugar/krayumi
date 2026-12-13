@@ -2769,3 +2769,264 @@ fn a_stroke_in_a_selection_is_held_in_on_the_gpu() {
         );
     }
 }
+
+/// The tiles on the canvas only (off it, a smudging GPU stroke paints nothing, by design).
+fn canvas_only(t: Tiles) -> Tiles {
+    let (tw, th) = (W.div_ceil(64) as i32, H.div_ceil(64) as i32);
+    t.into_iter()
+        .filter(|((x, y), _)| *x >= 0 && *y >= 0 && *x < tw && *y < th)
+        .collect()
+}
+
+/// Pixels as [`Tiles`] (painted ones only, in order).
+fn as_tiles(v: Vec<((i32, i32), &hokusai::TilePixels)>) -> Tiles {
+    let mut t: Tiles = v
+        .into_iter()
+        .map(|(k, px)| (k, px.iter().flatten().copied().collect::<Vec<_>>()))
+        .filter(|(_, px)| px.iter().any(|p| p[3] != 0))
+        .collect();
+    t.sort_by_key(|x| x.0);
+    t
+}
+
+/// Where a stroke is painted that isn't a plain layer's colour: a mask being painted, an
+/// adjustment layer's mask, a styled layer, and a styled layer's mask.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Target {
+    Mask,
+    Adjustment,
+    Styled,
+    StyledMask,
+}
+
+/// Strokes on masks, adjustment layers and styled layers, painted on the GPU: as the
+/// painter paints them, pixel for pixel (the mask's, or the layer's own pixels and its styled
+/// look); a styled layer's look follows the stroke as it's drawn; one undo step takes it.
+#[test]
+fn strokes_on_masks_adjustments_and_styled_layers_paint_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    for target in [
+        Target::Mask,
+        Target::Adjustment,
+        Target::Styled,
+        Target::StyledMask,
+    ] {
+        for id in ["deevad-2b-pencil", "dirty-chalk-chunks"] {
+            let run = |gpu: Option<&Rc<Gpu>>| {
+                hokusai::brushmodes::reset_get_color_rng();
+                let (mut e, mut s) = engine(gpu);
+                brushes::pick(&mut s, id);
+                let mut layer = e.painter.active_layer();
+                // (paint under the mask, for it to hide: with a brush that doesn't smudge, so
+                // only the stroke on the target is measured)
+                brushes::pick(&mut s, "deevad-2b-pencil");
+                stroke(&mut e, &s, H as f32 * 0.4, gpu.is_some());
+                brushes::pick(&mut s, id);
+                if matches!(target, Target::Styled | Target::StyledMask) {
+                    let mut props = e
+                        .painter
+                        .layers()
+                        .iter()
+                        .find(|l| l.id == layer)
+                        .unwrap()
+                        .props
+                        .clone();
+                    props.style.stroke.on = true;
+                    props.style.stroke.size = 6.0;
+                    props.style.stroke.opacity = 1.0;
+                    assert!(e.painter.set_layer_props(layer, props, true));
+                }
+                match target {
+                    Target::Mask | Target::StyledMask => {
+                        assert!(e.painter.add_mask(layer));
+                        assert!(e.painter.set_mask_editing(layer, true));
+                    }
+                    Target::Adjustment => {
+                        let adj = brush::adjust::ColourAdjust {
+                            hue: 40.0,
+                            ..Default::default()
+                        };
+                        layer = e.painter.add_adjustment_layer("Hue", adj, "");
+                        assert_ne!(layer, 0);
+                        assert!(e.painter.is_editing_mask());
+                    }
+                    Target::Styled => {}
+                }
+                frame(&mut e, &s);
+                let styled_before = e.painter.layer_styled_tiles(layer).len();
+                let steps = e.painter.history_steps().0.len();
+                let n = STEPS.with(|c| c.get());
+                let at = |i: u32| {
+                    let u = i as f32 / (n - 1) as f32;
+                    let x = START.with(|c| c.get()) + u * LEN.with(|c| c.get());
+                    (x, H as f32 * 0.5 + (u * 9.0).sin() * 60.0)
+                };
+                let (x, y) = at(0);
+                e.down(&s, x, y, 0.8, (0.0, 0.3), 0);
+                let mut live = false;
+                for i in 1..n {
+                    let (x, y) = at(i);
+                    e.moved(x, y, 0.8, (0.0, 0.3), i * 4);
+                    if i % 4 == 0 {
+                        frame(&mut e, &s);
+                    }
+                    if i == n / 2 {
+                        live = e.painter.layer_styled_tiles(layer).len() > styled_before;
+                    }
+                }
+                let on = e.painter.stroke_on_gpu();
+                e.up();
+                frame(&mut e, &s);
+                let painted = canvas_only(as_tiles(e.painter.painted_tiles(layer)));
+                let styled = canvas_only(as_tiles(e.painter.layer_styled_tiles(layer)));
+                let one_step = e.painter.history_steps().0.len() == steps + 1;
+                e.apply(&mut s, &crate::state::Action::Undo);
+                frame(&mut e, &s);
+                let undone = canvas_only(as_tiles(e.painter.painted_tiles(layer)));
+                (painted, styled, on, live, one_step, undone)
+            };
+            let (c, cs, _, _, _, cu) = run(None);
+            let (gp, gs, on, live, one_step, gu) = run(Some(&g));
+            let what = format!("{id} on {target:?}");
+            assert!(on, "{what}: the GPU paints the stroke");
+            assert!(one_step, "{what}: one step");
+            let (umost, uover, upainted) = apart(&cu, &gu);
+            eprintln!("{what} (undone): {uover} of {upainted} px off (at most {umost})");
+            assert!(uover <= upainted / 1000, "{what}: undo takes it");
+            let (most, over, painted) = apart(&c, &gp);
+            eprintln!("{what}: {over} of {painted} px off (at most {most})");
+            assert!(painted > 1000, "{what}: the stroke painted");
+            assert!(
+                over <= painted / 1000,
+                "{what}: {over} of {painted} pixels differ by more than a level (at most {most})"
+            );
+            if matches!(target, Target::Styled | Target::StyledMask) {
+                if target == Target::Styled {
+                    assert!(
+                        live,
+                        "{what}: the layer's look follows the stroke as it's drawn"
+                    );
+                }
+                let (most, over, painted) = apart(&cs, &gs);
+                eprintln!("{what} (styled): {over} of {painted} px off (at most {most})");
+                assert!(
+                    over <= painted / 1000,
+                    "{what}: its look, {over} of {painted} pixels off (at most {most})"
+                );
+            }
+        }
+    }
+}
+
+/// A sketchbook's strokes, painted on the GPU in its own window of the endless page: far
+/// from the start, over each other, and one far enough away to move the window. As the
+/// painter paints them, pixel for pixel; they show as they're drawn (read back batch by
+/// batch); undo takes the last one.
+#[test]
+fn sketchbook_strokes_paint_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    // (smudging brushes stay the painter's in a sketchbook: the GPU's window of the page
+    // isn't all of it)
+    for id in ["deevad-2b-pencil", "deevad-liner", "aotz-006-ink-maru"] {
+        let run = |gpu: Option<&Rc<Gpu>>| {
+            hokusai::brushmodes::reset_get_color_rng();
+            let (mut e, mut s) = engine(gpu);
+            sketch::start_new(&mut e, &mut s);
+            brushes::pick(&mut s, id);
+            let mut on_all = true;
+            let mut live = true;
+            for (k, (ox, oy)) in [(-4000.0, 7000.0), (-3500.0, 7100.0), (30000.0, -12000.0)]
+                .into_iter()
+                .enumerate()
+            {
+                let n = 120u32;
+                let at = |i: u32| {
+                    let u = i as f32 / (n - 1) as f32;
+                    (ox + u * 2500.0, oy + (u * 9.0).sin() * 200.0)
+                };
+                let before = tiles(&e).len();
+                let (x, y) = at(0);
+                e.down(&s, x, y, 0.8, (0.0, 0.3), 0);
+                for i in 1..n {
+                    let (x, y) = at(i);
+                    e.moved(x, y, 0.8, (0.0, 0.3), i * 4);
+                    if i % 4 == 0 {
+                        sketch::picture(&mut e, &mut s, 800, 600);
+                    }
+                    if i == n / 2 && k != 1 {
+                        live &= tiles(&e).len() > before;
+                    }
+                }
+                on_all &= e.painter.stroke_on_gpu();
+                e.up();
+                sketch::picture(&mut e, &mut s, 800, 600);
+            }
+            let all = tiles(&e);
+            e.apply(&mut s, &crate::state::Action::Undo);
+            sketch::picture(&mut e, &mut s, 800, 600);
+            (all, tiles(&e), on_all, live)
+        };
+        let (c, cu, _, _) = run(None);
+        let (gp, gu, on, live) = run(Some(&g));
+        assert!(on, "{id}: the GPU paints every sketchbook stroke");
+        assert!(live, "{id}: the strokes show as they're drawn");
+        let (most, over, painted) = apart(&c, &gp);
+        eprintln!("{id} (sketchbook): {over} of {painted} px off (at most {most})");
+        assert!(painted > 3000, "{id}: the strokes painted");
+        assert!(
+            over <= painted / 1000,
+            "{id}: {over} of {painted} pixels differ by more than a level (at most {most})"
+        );
+        let (_, over, painted) = apart(&cu, &gu);
+        assert!(
+            over <= painted / 1000,
+            "{id}: undo, {over} of {painted} off"
+        );
+    }
+}
+
+/// Clone strokes painted on the GPU: copying from the layer or from what you see, plain
+/// or healed, as the painter paints them, pixel for pixel (on the canvas: off it, a GPU
+/// clone stroke copies nothing, as a smudging one).
+#[test]
+fn clone_and_heal_strokes_paint_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    for (heal, all_layers) in [(false, false), (true, false), (false, true), (true, true)] {
+        for id in ["deevad-2b-pencil", "dirty-chalk-chunks"] {
+            let run = |gpu: Option<&Rc<Gpu>>| {
+                hokusai::brushmodes::reset_get_color_rng();
+                let (mut e, mut s) = engine(gpu);
+                // (paint to copy: a thick coloured band, with a brush that doesn't smudge)
+                brushes::pick(&mut s, "deevad-2b-pencil");
+                s.colour = [0.9, 0.4, 0.1, 1.0];
+                s.brush_scale *= 3.0;
+                stroke(&mut e, &s, H as f32 * 0.3, gpu.is_some());
+                brushes::pick(&mut s, id);
+                s.tool = Tool::Clone;
+                s.tooling.clone_heal = heal;
+                s.tooling.clone_all_layers = all_layers;
+                s.tooling.clone_aligned = true;
+                s.tooling.clone_from = Some((300.0, H as f32 * 0.3));
+                let save = (START.with(|c| c.get()), LEN.with(|c| c.get()));
+                START.with(|c| c.set(200.0));
+                LEN.with(|c| c.set(500.0));
+                stroke(&mut e, &s, H as f32 * 0.7, gpu.is_some());
+                START.with(|c| c.set(save.0));
+                LEN.with(|c| c.set(save.1));
+                frame(&mut e, &s);
+                (canvas_only(tiles(&e)), ON_GPU.with(|c| c.get()))
+            };
+            let (c, _) = run(None);
+            let (gp, on) = run(Some(&g));
+            let what = format!("{id} heal {heal} all layers {all_layers}");
+            assert!(on, "{what}: the GPU paints the clone stroke");
+            let (most, over, painted) = apart(&c, &gp);
+            eprintln!("{what}: {over} of {painted} px off (at most {most})");
+            assert!(painted > 2000, "{what}: something painted");
+            assert!(
+                over <= painted / 1000,
+                "{what}: {over} of {painted} pixels differ by more than a level (at most {most})"
+            );
+        }
+    }
+}

@@ -21,7 +21,7 @@ use super::{Ctx, Error, Gpu, Result};
 const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/dabs.spv"));
 
 /// A dab's words (see `shaders/dabs.wgsl`).
-pub const DAB_WORDS: usize = 40;
+pub const DAB_WORDS: usize = 46;
 
 /// A smudging dab's smudging's words (the shader's `SMUDGE_WORDS`).
 pub const SMUDGE_WORDS: usize = 24;
@@ -99,6 +99,9 @@ pub(crate) struct Dabs {
     /// height and whether it's on, then a byte a pixel; and a mark of the bytes it has
     clip: Buf,
     clip_mark: Option<u64>,
+    /// what clone dabs copy from (binding 12, the shader's `csrc`): tiles across and down,
+    /// whether there's one, then each tile's slot
+    csrc: Buf,
     /// the atlas the set points at
     atlas: vk::Buffer,
     /// the pictures: id → (number, w, h, bytes); the buffer's copy is made again when one
@@ -141,7 +144,7 @@ impl Dabs {
             let module = d
                 .create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&words), None)
                 .ctx("vkCreateShaderModule")?;
-            let bindings: Vec<_> = (0..12)
+            let bindings: Vec<_> = (0..13)
                 .map(|b| {
                     vk::DescriptorSetLayoutBinding::default()
                         .binding(b)
@@ -195,7 +198,7 @@ impl Dabs {
             d.destroy_shader_module(module, None);
             let sizes = [vk::DescriptorPoolSize {
                 ty: vk::DescriptorType::STORAGE_BUFFER,
-                descriptor_count: 12,
+                descriptor_count: 13,
             }];
             let pool = d
                 .create_descriptor_pool(
@@ -214,10 +217,13 @@ impl Dabs {
                 .ctx("vkAllocateDescriptorSets")?[0];
             let clip = Buf::new(gpu, 4096, storage, true)?;
             std::ptr::write_bytes(clip.ptr as *mut u8, 0, 16);
+            let csrc = Buf::new(gpu, 4096, storage, true)?;
+            std::ptr::write_bytes(csrc.ptr as *mut u8, 0, 16);
             let mut me = Dabs {
                 device: d.clone(),
                 clip,
                 clip_mark: None,
+                csrc,
                 set_layout,
                 layout,
                 pipeline,
@@ -236,6 +242,7 @@ impl Dabs {
                 me.bind(k);
             }
             me.write(11, me.clip.buffer, me.clip.size);
+            me.write(12, me.csrc.buffer, me.csrc.size);
             Ok(me)
         }
     }
@@ -334,6 +341,49 @@ impl Dabs {
         }
         self.clip_mark = mark;
         Ok(mark)
+    }
+
+    /// What clone dabs copy from: a source's tiles (`tiles_x` across, `tiles_y` down, each
+    /// one's slot or NONE), or nothing. Not while dabs wait to be painted (they're painted
+    /// with the table as it is when they are: [`Dabs::refresh_clone`]).
+    pub(crate) fn set_clone(&mut self, gpu: &Gpu, table: Option<(u32, u32, &[u32])>) -> Result<()> {
+        let words = table.map_or(4, |t| 4 + t.2.len());
+        let bytes = (words * 4) as u64;
+        if self.csrc.size < bytes {
+            let b = Buf::new(
+                gpu,
+                bytes.next_power_of_two(),
+                vk::BufferUsageFlags::STORAGE_BUFFER,
+                true,
+            )?;
+            let old = std::mem::replace(&mut self.csrc, b);
+            old.destroy(&self.device);
+            self.write(12, self.csrc.buffer, self.csrc.size);
+        }
+        self.refresh_clone(table);
+        Ok(())
+    }
+
+    /// The clone table written again (the source's slots as they are now; it was made big
+    /// enough by [`Dabs::set_clone`]).
+    pub(crate) fn refresh_clone(&mut self, table: Option<(u32, u32, &[u32])>) {
+        // SAFETY: the buffer holds the header and, with a table, every slot (set_clone); the
+        // set isn't in use (every submission is waited for)
+        unsafe {
+            let w = self.csrc.ptr as *mut u32;
+            match table {
+                Some((tx, ty, slots)) if (4 + slots.len()) as u64 * 4 <= self.csrc.size => {
+                    *w = tx;
+                    *w.add(1) = ty;
+                    *w.add(2) = 1;
+                    *w.add(3) = 0;
+                    std::ptr::copy_nonoverlapping(slots.as_ptr(), w.add(4), slots.len());
+                }
+                _ => {
+                    std::ptr::write_bytes(w as *mut u8, 0, 16);
+                }
+            }
+        }
     }
 
     /// The mark of what dabs are held inside now (None: nothing).
@@ -732,6 +782,7 @@ impl Drop for Dabs {
                 b.destroy(d);
             }
             self.clip.destroy(d);
+            self.csrc.destroy(d);
             d.destroy_descriptor_pool(self.pool, None);
             d.destroy_pipeline(self.pipeline, None);
             if let Some(p) = self.smudge {
@@ -765,7 +816,7 @@ fn clip_mark(w: u32, h: u32, px: &[u8]) -> u64 {
 
 /// The tiles a dab can paint (as hokusai's `draw_dab_default` finds them): its centre and
 /// radius from its words.
-pub(crate) fn dab_tiles(w: &[u32; DAB_WORDS]) -> (i32, i32, i32, i32) {
+pub fn dab_tiles(w: &[u32; DAB_WORDS]) -> (i32, i32, i32, i32) {
     let (x, y, r) = (
         f32::from_bits(w[0]),
         f32::from_bits(w[1]),

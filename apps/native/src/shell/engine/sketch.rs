@@ -96,6 +96,11 @@ pub struct Sketch {
     looks: String,
     /// a frame being dragged out: where it started
     framing_from: Option<(f64, f64)>,
+    /// strokes painted on the GPU: a window of the page there (a painting-only compositor,
+    /// made at the first stroke, [`gpu_link`]), and the tiles of the stroke under way put up
+    /// so far, as (source, tile)
+    pub gpu: Option<super::GpuLink>,
+    stroke_put: std::collections::HashSet<(u64, (i32, i32))>,
 }
 
 impl std::fmt::Debug for Sketch {
@@ -123,14 +128,126 @@ impl Sketch {
             buf: Vec::new(),
             looks: String::new(),
             framing_from: None,
+            gpu: None,
+            stroke_put: Default::default(),
         }
     }
+}
+
+/// The GPU's window on the page, each side (px): strokes are painted there while they stay
+/// in it (the painter takes over one that leaves it).
+const GPU_WINDOW: u32 = 16384;
+/// What the window may take of the GPU's memory, its tiles and buffers together.
+const GPU_BUDGET: u64 = 512 << 20;
+
+/// What a sketchbook's strokes are painted through on the GPU: its own painting-only
+/// compositor (made now if it isn't yet). None without a GPU.
+pub fn gpu_link(e: &mut Engine) -> Option<super::GpuLink> {
+    let gpu = e.gpu_link.as_ref()?.gpu.clone();
+    let sk = e.sketch.as_mut()?;
+    if sk.gpu.is_none() {
+        let c = krayumi_gpu::Compositor::painting_only(
+            &gpu,
+            GPU_WINDOW,
+            GPU_WINDOW,
+            brush::srgb_table(),
+            GPU_BUDGET,
+        )
+        .ok()?;
+        sk.gpu = Some(super::GpuLink {
+            gpu,
+            comp: std::rc::Rc::new(std::cell::RefCell::new(Some(c))),
+        });
+    }
+    sk.gpu.clone()
+}
+
+/// The tiles a batch of dabs reaches, one more all round (a box: x0, y0, x1, y1).
+fn reach(b: &brush::gpu_dabs::GpuDabs) -> Option<(i32, i32, i32, i32)> {
+    b.words
+        .iter()
+        .map(krayumi_gpu::dab_tiles)
+        .reduce(|a, t| (a.0.min(t.0), a.1.min(t.1), a.2.max(t.2), a.3.max(t.3)))
+        .map(|(x0, y0, x1, y1)| (x0 - 1, y0 - 1, x1 + 1, y1 + 1))
+}
+
+/// A GPU stroke's batch of dabs made ready on the sketchbook's window: the window placed
+/// over the stroke where it begins (`first`), and every tile the batch reaches put up as the
+/// painter has it (once a stroke). False: the batch reaches past the window, or the GPU
+/// hasn't room (the painter paints the stroke from here).
+pub fn gpu_prepare(e: &mut Engine, b: &brush::gpu_dabs::GpuDabs, src: u64, first: bool) -> bool {
+    let Some(link) = e.sketch.as_ref().and_then(|sk| sk.gpu.clone()) else {
+        return false;
+    };
+    let Some((x0, y0, x1, y1)) = reach(b) else {
+        return true;
+    };
+    let Ok(mut c) = link.comp.try_borrow_mut() else {
+        return false;
+    };
+    let Some(c) = c.as_mut() else {
+        return false;
+    };
+    let Some(sk) = e.sketch.as_mut() else {
+        return false;
+    };
+    if first {
+        sk.stroke_put.clear();
+    }
+    let inside = |c: &krayumi_gpu::Compositor| c.places((x0, y0)) && c.places((x1, y1));
+    if !inside(c) {
+        if !first {
+            return false;
+        }
+        // (a stroke begun outside the window: the window moves to it, centred)
+        let half = (GPU_WINDOW / 64 / 2) as i32;
+        if c.set_origin(((x0 + x1) / 2 - half, (y0 + y1) / 2 - half))
+            .is_err()
+            || !inside(c)
+        {
+            return false;
+        }
+    }
+    if !c.holds(src) {
+        c.start(src);
+        sk.stroke_put.retain(|(s, _)| *s != src);
+    }
+    for ty in y0..=y1 {
+        for tx in x0..=x1 {
+            if !sk.stroke_put.insert((src, (tx, ty))) {
+                continue;
+            }
+            // (as the painter has it: unchanged since it was last put, it isn't sent again)
+            let px = e.painter.painted_tile(b.layer, (tx, ty));
+            if c.put_tile(&link.gpu, src, (tx, ty), px).is_err() {
+                sk.stroke_put.remove(&(src, (tx, ty)));
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// The tiles of the stroke under way that are on the GPU (None: not a sketchbook).
+pub fn gpu_put(e: &Engine) -> Option<std::collections::HashSet<(i32, i32)>> {
+    let sk = e.sketch.as_ref()?;
+    Some(sk.stroke_put.iter().map(|(_, k)| *k).collect())
+}
+
+/// Whether every tile a batch of dabs reaches is among `put` (the last dabs of a stroke are
+/// painted on the GPU only then).
+pub fn all_put(b: &brush::gpu_dabs::GpuDabs, put: &std::collections::HashSet<(i32, i32)>) -> bool {
+    b.words.iter().all(|w| {
+        let (x0, y0, x1, y1) = krayumi_gpu::dab_tiles(w);
+        (y0..=y1).all(|y| (x0..=x1).all(|x| put.contains(&(x, y))))
+    })
 }
 
 /// Makes the document open a sketchbook (an empty one: the project was just made new).
 pub fn enable(e: &mut Engine, s: &mut State) {
     e.painter.set_unbounded(true);
-    e.painter.set_gpu_strokes(false);
+    // (its strokes are painted on the GPU in a window of the page of their own, read back
+    // as they're drawn: `gpu_link`)
     e.frames.gpu = Default::default();
     e.sketch = Some(Box::new(Sketch::new()));
     s.sketch = SketchUi {

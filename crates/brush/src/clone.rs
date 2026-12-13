@@ -110,10 +110,9 @@ impl TiledSurface for Coverage {
     }
 }
 
-/// One dab of a clone stroke: the source laid over the layer, as much as the
-/// dab covers each pixel (its shape, softness and opacity).
-pub(crate) fn clone_dab(s: &mut UndoSurface, dab: &Dab, src: &CloneSource) -> bool {
-    let mut cover = Coverage::default();
+/// The dab a clone dab's coverage is read from: the same shape, softness and opacity, in
+/// solid white, normal paint only (its alpha on a blank tile is how much it covers).
+pub(crate) fn solid(dab: &Dab) -> Dab {
     let mut solid = *dab;
     solid.color = RgbaF32::new(1.0, 1.0, 1.0, 1.0);
     solid.alpha_eraser = 1.0;
@@ -121,18 +120,107 @@ pub(crate) fn clone_dab(s: &mut UndoSurface, dab: &Dab, src: &CloneSource) -> bo
     solid.colorize = 0.0;
     solid.posterize = 0.0;
     solid.paint = 0.0;
+    solid
+}
+
+/// A clone dab as the GPU paints it (see [`crate::gpu_dabs`]): where it copies from, heal's
+/// shift for it (worked out here, from the picture as the stroke began) and whether it keeps
+/// the layer's transparency. The source picture itself goes up once a stroke
+/// ([`crate::Painter::gpu_clone_source`]).
+pub(crate) struct Cloned {
+    pub(crate) dx: i32,
+    pub(crate) dy: i32,
+    pub(crate) shift: Option<[f32; 3]>,
+    pub(crate) lock: bool,
+}
+
+impl CloneSource {
+    /// Heal's colour shift for a dab: how far the colours around the source are from those
+    /// around here (None: no heal, or nothing around one of them).
+    fn shift(&self, s: &UndoSurface, dab: &Dab) -> Option<[f32; 3]> {
+        if !self.heal {
+            return None;
+        }
+        let here = self.ring_mean(s, dab.x, dab.y, dab.radius, 0, 0);
+        let there = self.ring_mean(s, dab.x, dab.y, dab.radius, self.dx, self.dy);
+        here.zip(there)
+            .map(|(a, b)| [a[0] - b[0], a[1] - b[1], a[2] - b[2]])
+    }
+
+    /// A dab of this stroke as the GPU paints it.
+    pub(crate) fn gpu_dab(&self, s: &UndoSurface, dab: &Dab) -> Cloned {
+        Cloned {
+            dx: self.dx as i32,
+            dy: self.dy as i32,
+            shift: self.shift(s, dab),
+            lock: dab.lock_alpha > 0.5,
+        }
+    }
+
+    /// The source picture as tiles (premultiplied, as layers hold them): the layer as it was
+    /// when the stroke began, or what you see. Blank tiles left out.
+    pub(crate) fn tiles(&self, s: &UndoSurface) -> Vec<(TileKey, Box<TilePixels>)> {
+        let ts = TILE_SIZE as i64;
+        let Some(seen) = &self.seen else {
+            // (the stroke keeps each tile as it was before it painted there)
+            let mut keys: Vec<TileKey> = s.tiles.keys().copied().collect();
+            if let Some(r) = s.recording.as_ref() {
+                keys.extend(r.keys().copied());
+            }
+            keys.sort_unstable();
+            keys.dedup();
+            return keys
+                .into_iter()
+                .filter_map(|k| {
+                    let before = s.recording.as_ref().and_then(|r| r.get(&k));
+                    let t = match before {
+                        Some(t) => t.clone(),
+                        None => s.tiles.get(&k).cloned(),
+                    };
+                    t.map(|t| (k, t))
+                })
+                .collect();
+        };
+        let (tw, th) = ((self.width + ts - 1) / ts, (self.height + ts - 1) / ts);
+        let mut out = Vec::new();
+        for ty in 0..th {
+            for tx in 0..tw {
+                let mut t = empty_tile();
+                let mut any = false;
+                for py in 0..ts {
+                    for px in 0..ts {
+                        let (x, y) = (tx * ts + px, ty * ts + py);
+                        if x >= self.width || y >= self.height {
+                            continue;
+                        }
+                        let p = seen[(y * self.width + x) as usize];
+                        if p[3] == 0 {
+                            continue;
+                        }
+                        let c = [p[0], p[1], p[2]].map(|v| v as f32 / 255.0);
+                        t[py as usize][px as usize] = premul_fix15(c, p[3] as f32 / 255.0);
+                        any = true;
+                    }
+                }
+                if any {
+                    out.push(((tx as i32, ty as i32), t));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// One dab of a clone stroke: the source laid over the layer, as much as the
+/// dab covers each pixel (its shape, softness and opacity).
+pub(crate) fn clone_dab(s: &mut UndoSurface, dab: &Dab, src: &CloneSource) -> bool {
+    let mut cover = Coverage::default();
+    let solid = solid(dab);
     if !draw_dab_default(&mut cover, &solid) {
         return false;
     }
     // heal: how far the colours around the source are from those around here
-    let shift = if src.heal {
-        let here = src.ring_mean(s, dab.x, dab.y, dab.radius, 0, 0);
-        let there = src.ring_mean(s, dab.x, dab.y, dab.radius, src.dx, src.dy);
-        here.zip(there)
-            .map(|(a, b)| [a[0] - b[0], a[1] - b[1], a[2] - b[2]])
-    } else {
-        None
-    };
+    let shift = src.shift(s, dab);
     let lock_alpha = dab.lock_alpha > 0.5;
     // the brush's grain / tip / dual brush thin the copy as they thin paint
     let style = s.style.clone();

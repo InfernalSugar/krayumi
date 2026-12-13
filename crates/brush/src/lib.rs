@@ -339,6 +339,10 @@ pub struct UndoSurface {
     /// have been handed out
     pub(crate) gpu: Option<Vec<Recorded>>,
     gpu_sent: usize,
+    /// tiles of the GPU stroke read back and put here while it's drawn (a styled layer's,
+    /// so its look follows the stroke): painted again here, they're put back as they were
+    /// first ([`Painter::gpu_land_live`])
+    gpu_landed: HashSet<TileKey>,
     /// which of the stroke's pens draws now (its smudge bucket, on the GPU)
     pub(crate) pen: u32,
     /// a stroke painted in a blend mode (see [`Painter::set_paint_blend`])
@@ -414,6 +418,8 @@ pub(crate) struct Recorded {
     pub(crate) pressure: f32,
     /// a smudging dab whose smudging the GPU does (see [`gpu_dabs`])
     pub(crate) smudge: Option<Box<Smudged>>,
+    /// a clone stroke's dab: what the GPU copies with it
+    pub(crate) clone: Option<Box<clone::Cloned>>,
 }
 
 /// A smudging dab's smudging, the pen that drew it (each keeps its own bucket: symmetry's
@@ -695,8 +701,9 @@ impl UndoSurface {
         {
             paints = false;
         }
+        // (a clone dab copies: it doesn't smudge)
         let smudge = smudge
-            .filter(|_| self.gpu.is_some())
+            .filter(|_| self.gpu.is_some() && self.clone.is_none())
             .map(|op| Box::new(Smudged { op, pen, paints }));
         if !paints && smudge.is_none() {
             return false;
@@ -710,17 +717,25 @@ impl UndoSurface {
                 heading: self.heading,
                 pressure: self.pressure,
                 smudge: None,
+                clone: None,
             });
             return true;
         }
-        if let Some(rec) = self.gpu.as_mut() {
-            rec.push(Recorded {
-                dab: *dab,
-                style: self.style.clone(),
-                heading: self.heading,
-                pressure: self.pressure,
-                smudge,
-            });
+        if self.gpu.is_some() {
+            let clone = self
+                .clone
+                .clone()
+                .map(|src| Box::new(src.gpu_dab(self, dab)));
+            if let Some(rec) = self.gpu.as_mut() {
+                rec.push(Recorded {
+                    dab: *dab,
+                    style: self.style.clone(),
+                    heading: self.heading,
+                    pressure: self.pressure,
+                    smudge,
+                    clone,
+                });
+            }
             return true;
         }
         paints && self.paint(dab)
@@ -1139,6 +1154,7 @@ impl Clone for UndoSurface {
             record: None,
             gpu: None,
             gpu_sent: 0,
+            gpu_landed: HashSet::new(),
             pen: 0,
             blend: None,
         }
@@ -3567,6 +3583,7 @@ impl Painter {
             {
                 l.surface.gpu = Some(Vec::new());
                 l.surface.gpu_sent = 0;
+                l.surface.gpu_landed.clear();
             }
         }
         let b = self.stroke_brush.as_ref().unwrap_or(brush);
@@ -3760,6 +3777,7 @@ impl Painter {
         let keep_alpha = self.alpha_lock_stroke || b.get(BrushSetting::LockAlpha).base_value > 0.5;
         // (the GPU painted the stroke and held it in as it went: not held in again here)
         let mut gpu_held = false;
+        let on = self.on_canvas();
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
             l.surface.blend_paint_begin();
@@ -3795,13 +3813,7 @@ impl Painter {
                 let keys = gpu_keys(&all);
                 let tiles = read(gpu_dabs::batch(id, &all[sent..]), keys.clone());
                 gpu_held = tiles.is_some();
-                gpu_land(
-                    &mut l.surface,
-                    &all,
-                    &keys,
-                    tiles,
-                    (self.width, self.height),
-                );
+                gpu_land(&mut l.surface, &all, &keys, tiles, &on);
             }
             if let Some(w) = wash {
                 let radius = b
@@ -3820,14 +3832,8 @@ impl Painter {
         }
         if gpu_held {
             // (on the canvas; off it, the paint goes as the painter's does)
-            let (tw, th) = (
-                self.width.div_ceil(TILE_SIZE as u32) as i32,
-                self.height.div_ceil(TILE_SIZE as u32) as i32,
-            );
             if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
-                l.surface
-                    .touched
-                    .retain(|&(x, y)| !(x >= 0 && y >= 0 && x < tw && y < th));
+                l.surface.touched.retain(|k| !on(k));
             }
         }
         if !line {
@@ -3887,6 +3893,8 @@ impl Painter {
                 l.surface.dirty.extend(gpu_keys(&all));
             }
             l.surface.gpu_sent = 0;
+            // (tiles read back as it was drawn are put back with the rest)
+            l.surface.dirty.extend(l.surface.gpu_landed.drain());
             if let Some(snap) = l.surface.recording.take() {
                 l.surface.swap_in(snap);
             }
@@ -3958,10 +3966,11 @@ impl Painter {
     }
 
     /// Whether a stroke on layer `id` with `brush` can be the GPU's: its dabs need nothing
-    /// of the pixels under them (no smudging, no cloning) and land as they're painted (no
-    /// selection to clip them to, not a mask, not a styled layer, whose look the GPU makes
-    /// from its own copy). (A line stroke can: it's painted as any stroke is; its redraws
-    /// are the painter's.)
+    /// of the pixels under them (no cloning) and land as they're painted (no feathered
+    /// selection to clip them to). A mask being painted (an adjustment layer's too) is
+    /// painted on the GPU's copy of the mask; a styled layer's stroke is read back as it's
+    /// drawn, for its look to be made here ([`Painter::gpu_stroke_live`]). (A line stroke
+    /// can: it's painted as any stroke is; its redraws are the painter's.)
     fn gpu_can(&self, id: u32, brush: &Brush) -> bool {
         // (wrapping drops what goes off the canvas as it's painted, here)
         // (a stroke held in a selection or the reference's lines is held in by the GPU as
@@ -3985,16 +3994,98 @@ impl Painter {
         let read = (brush.get(BrushSetting::Radius).base_value
             + brush.get(BrushSetting::SmudgeRadiusLog).base_value)
             .exp();
-        (!smudges || (self.gpu_smudge && read <= GPU_SMUDGE_READ))
-            && l.surface.clone.is_none()
+        // (a clone stroke copies from the picture as it began: the GPU has a copy of it,
+        // `gpu_clone_source`; it doesn't smudge)
+        (!smudges || l.surface.clone.is_some() || (self.gpu_smudge && read <= GPU_SMUDGE_READ))
             // (an engine that moves the paint there reads it as it goes)
             && !self
                 .strands
                 .and_then(|s| s.engine)
                 .is_some_and(|e| e.reads_paint())
-            && !l.editing_mask
-            && !l.props.style.any()
-            && l.props.adjust.is_none()
+            // (an adjustment layer is only ever painted through its mask)
+            && (l.props.adjust.is_none() || l.editing_mask)
+    }
+
+    /// The picture the clone stroke in progress copies from, as tiles (premultiplied: the
+    /// layer as it was when the stroke began, or what you see), for the GPU to copy from
+    /// (None: not a clone stroke).
+    pub fn gpu_clone_source(&self) -> Option<CloneTiles> {
+        let id = self.stroking?;
+        let l = self.layers.iter().find(|l| l.id == id)?;
+        let src = l.surface.clone.as_ref()?;
+        Some(src.tiles(&l.surface))
+    }
+
+    /// Whether the GPU stroke in progress is read back as it's drawn: its layer is styled
+    /// (its look is made here, from its pixels and its mask), or it's a sketchbook's, so the tiles the GPU paints
+    /// come back to the painter batch by batch ([`Painter::gpu_land_live`]).
+    pub fn gpu_stroke_live(&self) -> bool {
+        // (an unbounded painter's picture, a sketchbook's, is made from its tiles too)
+        self.stroking.is_some_and(|id| {
+            self.layers.iter().any(|l| {
+                l.id == id
+                    && l.surface.gpu.is_some()
+                    && (self.unbounded || (l.props.style.any() && l.props.adjust.is_none()))
+            })
+        })
+    }
+
+    /// Tiles of the GPU stroke in progress, read back as it's drawn, put in its layer (each
+    /// remembered for undo first, and marked changed, so a styled layer's look is made again
+    /// around them). Off the canvas: left to the stroke's end. The stroke still ends as a GPU
+    /// stroke does ([`Painter::end_stroke_gpu`] reads every tile again).
+    pub fn gpu_land_live(&mut self, tiles: GpuTiles) {
+        let Some(id) = self.stroking else {
+            return;
+        };
+        let on = self.on_canvas();
+        let Some(l) = self
+            .layers
+            .iter_mut()
+            .find(|l| l.id == id && l.surface.gpu.is_some())
+        else {
+            return;
+        };
+        let s = &mut l.surface;
+        for (k, px) in tiles.into_iter().filter(|t| on(&t.0)) {
+            s.remember(k);
+            s.dirty.insert(k);
+            s.gpu_landed.insert(k);
+            match px {
+                Some(px) => {
+                    s.tiles.insert(k, px);
+                }
+                None => {
+                    s.tiles.remove(&k);
+                }
+            }
+        }
+    }
+
+    /// Whether a tile is on the canvas (an unbounded painter's: every one).
+    fn on_canvas(&self) -> impl Fn(&TileKey) -> bool + use<> {
+        let (tw, th) = (
+            self.width.div_ceil(TILE_SIZE as u32) as i32,
+            self.height.div_ceil(TILE_SIZE as u32) as i32,
+        );
+        let all = self.unbounded;
+        move |&(x, y): &TileKey| all || (x >= 0 && y >= 0 && x < tw && y < th)
+    }
+
+    /// Layer `id`'s tile at `key` as strokes paint it: its colour, or its mask while that's
+    /// painted.
+    pub fn painted_tile(&self, id: u32, key: (i32, i32)) -> Option<&TilePixels> {
+        let l = self.layers.iter().find(|l| l.id == id)?;
+        l.surface.tiles.get(&key).map(|t| &**t)
+    }
+
+    /// Every tile of layer `id` as strokes paint it (see [`Painter::painted_tile`]).
+    pub fn painted_tiles(&self, id: u32) -> Vec<((i32, i32), &TilePixels)> {
+        self.layers
+            .iter()
+            .find(|l| l.id == id)
+            .map(|l| l.surface.tiles.iter().map(|(k, t)| (*k, &**t)).collect())
+            .unwrap_or_default()
     }
 
     /// The stroke in progress painted here from now on, not by the GPU (which couldn't take
@@ -4011,6 +4102,7 @@ impl Painter {
             return false;
         };
         l.surface.gpu_sent = 0;
+        unland(&mut l.surface);
         lay_all(&mut l.surface, &all);
         // (every tile the GPU painted goes up again: what's here now)
         l.surface.dirty.extend(gpu_keys(&all));
@@ -10050,6 +10142,9 @@ pub(crate) const STRAND_PENS: u32 = 64;
 /// Tiles a GPU stroke painted, read back: each position and its pixels (None: nothing).
 pub type GpuTiles = Vec<((i32, i32), Option<Box<TilePixels>>)>;
 
+/// A clone stroke's source picture as tiles (see [`Painter::gpu_clone_source`]).
+pub type CloneTiles = Vec<((i32, i32), Box<TilePixels>)>;
+
 /// The tiles dabs reach (as `draw_dab_default` finds them).
 fn dab_keys(d: &hokusai::Dab) -> (i32, i32, i32, i32) {
     let r = d.radius + 1.0;
@@ -10107,17 +10202,14 @@ fn gpu_land(
     all: &[Recorded],
     keys: &[TileKey],
     tiles: Option<GpuTiles>,
-    (w, h): (u32, u32),
+    on: &dyn Fn(&TileKey) -> bool,
 ) {
     let Some(tiles) = tiles else {
+        unland(s);
         lay_all(s, all);
         return;
     };
-    let (tw, th) = (
-        w.div_ceil(TILE_SIZE as u32) as i32,
-        h.div_ceil(TILE_SIZE as u32) as i32,
-    );
-    let on = |&(x, y): &TileKey| x >= 0 && y >= 0 && x < tw && y < th;
+    s.gpu_landed.clear();
     for (k, px) in tiles.into_iter().filter(|t| on(&t.0)) {
         s.remember(k);
         s.dirty.insert(k);
@@ -10144,7 +10236,8 @@ fn gpu_land(
     };
     // (a smudging stroke's dabs take their colour from the canvas the GPU has, which is the
     // canvas only: off it, nothing is painted)
-    if all.iter().any(|r| r.smudge.is_some()) {
+    // (nor a clone stroke's: it copies from the canvas)
+    if all.iter().any(|r| r.smudge.is_some() || r.clone.is_some()) {
         return;
     } else {
         for r in all {
@@ -10160,6 +10253,30 @@ fn gpu_land(
         s.touched.insert(k);
         if let Some(t) = scratch.tiles.remove(&k) {
             s.tiles.insert(k, t);
+        }
+    }
+}
+
+/// Tiles of a GPU stroke read back as it was drawn ([`Painter::gpu_land_live`]) put back as
+/// they were before it (its dabs are about to be painted here instead).
+fn unland(s: &mut UndoSurface) {
+    let landed: Vec<TileKey> = s.gpu_landed.drain().collect();
+    let Some(rec) = s.recording.as_ref() else {
+        return;
+    };
+    let before: Vec<(TileKey, Option<Box<TilePixels>>)> = landed
+        .into_iter()
+        .filter_map(|k| rec.get(&k).map(|t| (k, t.clone())))
+        .collect();
+    for (k, t) in before {
+        s.dirty.insert(k);
+        match t {
+            Some(t) => {
+                s.tiles.insert(k, t);
+            }
+            None => {
+                s.tiles.remove(&k);
+            }
         }
     }
 }
