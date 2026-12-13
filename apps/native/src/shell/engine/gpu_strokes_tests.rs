@@ -2428,7 +2428,8 @@ fn every_brush_snaps_on_the_gpu_and_keeps_its_shape() {
                                 .is_some_and(|t| t.iter().flatten().any(|p| p[3] > 0))
                         })
                 }
-                _ => true,
+                // (the painter's: its stroke is in the layer as it's painted)
+                _ => painted(&e) > 0,
             };
             let (ex, ey) = ring(40);
             e.pointer(&mut s, Phase::Up, smp(ex, ey, 400));
@@ -2437,9 +2438,9 @@ fn every_brush_snaps_on_the_gpu_and_keeps_its_shape() {
             (gpu_stroke, snapped, shows, painted(&e))
         };
         eprintln!("brush {}", b.id);
-        let (cpu_snaps, cpu_px) = {
+        let (cpu_snaps, cpu_shows, cpu_px) = {
             let r = run(None);
-            (r.1, r.3)
+            (r.1, r.2, r.3)
         };
         let (gpu_stroke, snapped, shows, px) = run(Some(&g));
         if gpu_stroke {
@@ -2453,7 +2454,9 @@ fn every_brush_snaps_on_the_gpu_and_keeps_its_shape() {
                 b.id
             ));
         }
-        if !shows {
+        // (a stamp shows when the pen lifts, a blender on an empty layer never: only what
+        // the painter shows while held must show on the GPU too)
+        if cpu_shows && !shows {
             bad.push(format!("{}: nothing on the GPU while held", b.id));
         }
         if cpu_px > 0 && px == 0 {
