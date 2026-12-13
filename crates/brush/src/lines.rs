@@ -488,15 +488,13 @@ impl Redraw {
             .partition(|&(x, y)| x >= 0 && y >= 0 && x < tw && y < th);
         // (smudging by the canvas's edge reads paint off it, which the GPU hasn't: the
         // painter does it all)
-        // (smudging strokes: the painter's for now, the GPU's redraw of them doesn't come out
-        // as the painter's yet, #941; `KRAYUMI_GPU_SMUDGE_REDRAW` tries it. Smudging by the
-        // canvas's edge reads paint off it, which the GPU hasn't: the painter's either way)
-        let try_smudge = std::env::var_os("KRAYUMI_GPU_SMUDGE_REDRAW").is_some();
+        // (smudging by the canvas's edge reads paint off it, which the GPU hasn't: the
+        // painter does it all)
         let gpu_can = clipless
             && pens_fit
             && !all.is_empty()
             && !on.is_empty()
-            && (!smudging || (try_smudge && off.is_empty()));
+            && (!smudging || off.is_empty());
         let kept_only = self.scratch.only.clone();
         if gpu_can {
             use rayon::prelude::*;
