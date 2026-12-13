@@ -119,6 +119,16 @@ const DEVICE_EXTENSIONS: &[&CStr] = &[ash::khr::swapchain::NAME];
 #[cfg(not(any(target_os = "linux", windows)))]
 const DEVICE_EXTENSIONS: &[&CStr] = &[];
 
+/// The device extensions wanted: presentation's, or none with `KRAYUMI_GPU_HEADLESS` set
+/// (tests on a GPU that can't show frames, as a software one on CI: nothing is shown).
+fn device_extensions() -> &'static [&'static CStr] {
+    if std::env::var_os("KRAYUMI_GPU_HEADLESS").is_some() {
+        &[]
+    } else {
+        DEVICE_EXTENSIONS
+    }
+}
+
 /// The instance extensions presentation needs (Windows: a surface on a window).
 #[cfg(windows)]
 const INSTANCE_EXTENSIONS: &[&CStr] = &[ash::khr::surface::NAME, ash::khr::win32_surface::NAME];
@@ -238,7 +248,7 @@ impl Gpu {
             .map_or("?".into(), |n| n.to_string_lossy().into_owned());
         let exts = unsafe { instance.enumerate_device_extension_properties(physical) }
             .ctx("vkEnumerateDeviceExtensionProperties")?;
-        for want in DEVICE_EXTENSIONS {
+        for want in device_extensions() {
             if !exts
                 .iter()
                 .any(|e| e.extension_name_as_c_str() == Ok(*want))
@@ -258,7 +268,7 @@ impl Gpu {
         let queues = [vk::DeviceQueueCreateInfo::default()
             .queue_family_index(family)
             .queue_priorities(&prio)];
-        let ext_ptrs: Vec<_> = DEVICE_EXTENSIONS.iter().map(|e| e.as_ptr()).collect();
+        let ext_ptrs: Vec<_> = device_extensions().iter().map(|e| e.as_ptr()).collect();
         // dynamic rendering (Vulkan 1.3): the interface draws without render-pass objects
         let mut v13 = vk::PhysicalDeviceVulkan13Features::default().dynamic_rendering(true);
         let dci = vk::DeviceCreateInfo::default()

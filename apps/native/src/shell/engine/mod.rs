@@ -248,6 +248,12 @@ struct ShapeHold {
     slide: Option<Slide>,
     /// the Eraser's: never slid (its pixels are what it took away)
     erasing: bool,
+    /// how long the brush has taken to paint the stroke so far, as it was drawn (a snap
+    /// paints it all again: past [`SNAP_BUDGET`] it doesn't snap)
+    paint_cost: std::time::Duration,
+    /// how long painting the snapped shape took: slow, it slides as pixels from the first
+    /// move of the pen (not painted again first)
+    snap_cost: Option<std::time::Duration>,
 }
 
 /// A held shape sliding as pixels ([`ShapeHold::slide`]): the pivot it turns and grows
@@ -263,6 +269,11 @@ struct Slide {
 /// A held shape that took longer than this to paint slides as pixels from then on: a heavy
 /// brush painted again at every move would hold the window up (seconds with a big chalk).
 const SLIDE_AFTER: std::time::Duration = std::time::Duration::from_millis(12);
+/// A stroke the painter paints (not the GPU: a big smudging brush, #942) whose brush took
+/// longer than this to paint as it was drawn doesn't snap to a shape: snapping paints it
+/// all again at once (a big chalk stroke: seconds, the app frozen while the pen rests), so
+/// it stays as drawn. A GPU stroke always snaps: the GPU paints the shape.
+const SNAP_BUDGET: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// The map taking what was painted at scale `k0`, turn `r0` (about `pv`) to scale `k`,
 /// turn `r`: `[a, b, c, d, e, f]` as [`Float::m`].
@@ -572,6 +583,8 @@ pub struct Engine {
     /// a drag's drawing slower than this: what it moves slides as pixels instead of being
     /// drawn again at every move (a held shape, Edit Shape, a picked-up stroke)
     pub(crate) slide_after: std::time::Duration,
+    /// [`SNAP_BUDGET`] (tests: never, as the debug build paints slowly; one test sets it)
+    pub(crate) snap_budget: std::time::Duration,
     stroking: Option<hokusai::Brush>,
     last_ms: Option<u32>,
     /// how the stroke started (a tap paints a dot)
@@ -837,6 +850,11 @@ impl Engine {
             shape_edit: None,
             painter: Painter::new(width, height),
             slide_after: SLIDE_AFTER,
+            snap_budget: if cfg!(test) {
+                std::time::Duration::MAX
+            } else {
+                SNAP_BUDGET
+            },
             stroking: None,
             last_ms: None,
             tap: None,
@@ -1696,7 +1714,9 @@ impl Engine {
                 Some((t, _))
                     if now.duration_since(t) >= self.shape.wait
                         && self.stroking.is_some()
-                        && !self.shape.snapped =>
+                        && !self.shape.snapped
+                        && (self.painter.stroke_on_gpu()
+                            || self.shape.paint_cost <= self.snap_budget) =>
                 {
                     self.snap_shape(s.tooling.shift, s.settings.shape_curve)
                 }
@@ -2236,6 +2256,8 @@ impl Engine {
             gone: 0.0,
             loose: None,
             shift_was: s.tooling.shift,
+            paint_cost: std::time::Duration::ZERO,
+            snap_cost: None,
         };
         // pressed on a stroke that can be picked up: held there, it is ([`Engine::tick`])
         self.hold = None;
@@ -2461,9 +2483,11 @@ impl Engine {
         }
         let at = self.shape.pts.last().map_or((0.0, 0.0), |p| (p.0, p.1));
         let base = edit.clone();
+        let t0 = std::time::Instant::now();
         let done = self.paint_shape(edit);
         if done {
             self.shape.held = Some((base, at));
+            self.shape.snap_cost = Some(t0.elapsed());
         }
         done
     }
@@ -2653,6 +2677,21 @@ impl Engine {
         self.shape.held_due = false;
         let pv = quickshape::pivot(&base);
         let (k, r) = quickshape::follow(pv, from, (x, y), self.shape.steps);
+        // (the snap itself was slow to paint: the shape as it snapped slides as pixels from
+        // this first move, rather than being painted again first)
+        if let Some(cost) = self.shape.snap_cost.take()
+            && cost > self.slide_after
+            && !self.shape.erasing
+            && self.shape.held_painted.is_none()
+        {
+            self.slide_begin(pv, 1.0, 0.0);
+            if let Some(sl) = self.shape.slide.as_mut() {
+                sl.to = Some(quickshape::transform(&base, sl.pv, k, r));
+                let m = slide_map(sl.pv, sl.k0, sl.r0, k, r);
+                self.float_move(m);
+                return;
+            }
+        }
         let next = quickshape::transform(&base, pv, k, r);
         if self.shape.edit.as_ref() == Some(&next) {
             return;
@@ -2673,6 +2712,11 @@ impl Engine {
     fn slide_begin(&mut self, pv: (f32, f32), k: f32, r: f32) {
         let _probe = krayumi_probe::span("shape.slide_begin");
         if self.float.is_some() || self.painter.transforming() {
+            return;
+        }
+        // (painted by the GPU: its pixels are read back from there, the painter hasn't them)
+        if self.painter.stroke_on_gpu() {
+            self.slide_begin_gpu(pv, k, r);
             return;
         }
         // (where it was painted: its points and the brush's reach; a plain stroke's isn't
@@ -2702,6 +2746,86 @@ impl Engine {
         self.painter.cancel_stroke();
         let without = self.painter.layer_rgba_box(layer, x0, y0, x1, y1);
         // (its pixels: what painting it changed, the rest clear)
+        let mut crop = vec![0u8; with.len()];
+        for ((o, a), b) in crop
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(with.as_chunks::<4>().0)
+            .zip(without.as_chunks::<4>().0)
+        {
+            if a != b {
+                *o = *a;
+            }
+        }
+        self.float_pixels(
+            crop,
+            (x1 - x0) as u32,
+            (y1 - y0) as u32,
+            (x0 as f32, y0 as f32),
+        );
+        self.shape.slide = Some(Slide {
+            pv,
+            k0: k,
+            r0: r,
+            to: None,
+        });
+    }
+
+    /// [`Engine::slide_begin`] for a shape the GPU painted: its tiles read back from the GPU
+    /// (the shape) against the painter's (without it), then put back on the GPU as they were.
+    fn slide_begin_gpu(&mut self, pv: (f32, f32), k: f32, r: f32) {
+        let _probe = krayumi_probe::span("shape.slide_begin_gpu");
+        let keys = self.painter.gpu_stroke_keys();
+        let Some(link) = self.gpu_link.clone() else {
+            return;
+        };
+        if keys.is_empty() {
+            return;
+        }
+        let layer = self.painter.active_layer();
+        let src = frames::gpu::source_of(self.painter.layer_drawing(layer), layer);
+        // (what's waiting is painted first, then read)
+        self.gpu_send();
+        let back = {
+            let Ok(mut c) = link.comp.try_borrow_mut() else {
+                return;
+            };
+            let Some(c) = c.as_mut() else {
+                return;
+            };
+            match c.read_tiles(&link.gpu, src, &keys) {
+                Ok(b) => b,
+                Err(_) => return,
+            }
+        };
+        let ts = hokusai::TILE_SIZE as i32;
+        let (w, h) = (self.painter.width() as i32, self.painter.height() as i32);
+        let x0 = keys.iter().map(|k| k.0).min().unwrap_or(0) * ts;
+        let y0 = keys.iter().map(|k| k.1).min().unwrap_or(0) * ts;
+        let x1 = (keys.iter().map(|k| k.0).max().unwrap_or(0) + 1) * ts;
+        let y1 = (keys.iter().map(|k| k.1).max().unwrap_or(0) + 1) * ts;
+        let [x0, y0, x1, y1] = [x0.max(0), y0.max(0), x1.min(w), y1.min(h)];
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        // (a tile the GPU has nothing in: clear there)
+        let blank: krayumi_gpu::TilePx = [[[0; 4]; 64]; 64];
+        let over: std::collections::HashMap<(i32, i32), &krayumi_gpu::TilePx> = back
+            .iter()
+            .map(|(k, t)| (*k, t.as_deref().unwrap_or(&blank)))
+            .collect();
+        let with = self
+            .painter
+            .layer_rgba_box_over(layer, x0, y0, x1, y1, &over);
+        let without = self.painter.layer_rgba_box(layer, x0, y0, x1, y1);
+        self.painter.cancel_stroke();
+        if let Ok(mut c) = link.comp.try_borrow_mut()
+            && let Some(c) = c.as_mut()
+        {
+            c.drop_dabs();
+        }
+        self.gpu_put_back(layer, &keys);
         let mut crop = vec![0u8; with.len()];
         for ((o, a), b) in crop
             .as_chunks_mut::<4>()
@@ -2838,6 +2962,13 @@ impl Engine {
         let Some(b) = self.stroking.take() else {
             return false;
         };
+        // (the GPU paints the shape where it can, as it paints any stroke: the dropped
+        // stroke's tiles are put back on it first, as the painter has them, before the
+        // shape's dabs, so neither the frame nor the read when the pen lifts shows the
+        // dropped stroke or loses the shape)
+        let gpu = self.gpu_paints() && !self.ink.replaying;
+        let dropped = self.painter.gpu_stroke_keys();
+        let layer = self.painter.active_layer();
         self.painter.cancel_stroke();
         if let Some(link) = &self.gpu_link
             && let Ok(mut c) = link.comp.try_borrow_mut()
@@ -2845,10 +2976,8 @@ impl Engine {
         {
             c.drop_dabs();
         }
-        // (the painter paints the shape: the dropped stroke's paint stays on the GPU until the
-        // next frame puts its tiles back as they were, and that would take the shape's with
-        // it, so that the stroke read back when the pen lifts would be blank)
-        self.painter.set_gpu_strokes(false);
+        let gpu = gpu && self.gpu_put_back(layer, &dropped);
+        self.painter.set_gpu_strokes(gpu);
         let again = match &mut self.lines.recording {
             Some(r) => {
                 // (the stroke as drawn, the first time it snaps: given back by undo)
@@ -3254,6 +3383,7 @@ impl Engine {
         let mut feel = self.feel;
         feel.barrel = self.twist_now;
         self.painter.set_feel(feel);
+        let t0 = std::time::Instant::now();
         match &mut self.lines.recording {
             Some(r) => {
                 let dt = dt as f32;
@@ -3265,6 +3395,9 @@ impl Engine {
                     .stroke_to(b, x, y, p, tilt.0, tilt.1, dt as f64);
             }
             None => self.painter.stroke_to(b, x, y, p, tilt.0, tilt.1, dt),
+        }
+        if !self.shape.snapped {
+            self.shape.paint_cost += t0.elapsed();
         }
         self.gpu_send();
     }
@@ -3286,6 +3419,30 @@ impl Engine {
         c.as_ref().is_some_and(|c| {
             (c.width, c.height) == (self.painter.width(), self.painter.height()) && c.holds(src)
         })
+    }
+
+    /// Layer `layer`'s tiles at `keys` put back on the GPU as the painter has them now (a
+    /// dropped GPU stroke's, before another's dabs land there). Whether they all went.
+    fn gpu_put_back(&mut self, layer: u32, keys: &[(i32, i32)]) -> bool {
+        let Some(link) = self.gpu_link.clone() else {
+            return false;
+        };
+        let src = frames::gpu::source_of(self.painter.layer_drawing(layer), layer);
+        let Ok(mut c) = link.comp.try_borrow_mut() else {
+            return false;
+        };
+        let Some(c) = c.as_mut() else {
+            return false;
+        };
+        let all = keys.iter().all(|&k| {
+            c.put_tile(&link.gpu, src, k, self.painter.layer_tile(layer, k))
+                .is_ok()
+        });
+        // (sent up now: not again with the next frame, over what the GPU paints there next)
+        if all {
+            self.painter.unmark_changed(layer, keys);
+        }
+        all
     }
 
     /// The GPU stroke's new dabs, to the GPU (painted with the next frame).

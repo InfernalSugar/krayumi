@@ -29,6 +29,27 @@ jobs:
       - run: cargo test -p krayumi-probe --features on
       - run: cargo test -p krayumi-native --features devtools --lib devtools
 
+  # The GPU stroke tests with a software Vulkan driver (lavapipe): on the other jobs there's
+  # no GPU, so they skip. Not blocking yet, while it's learnt what differs on lavapipe.
+  gpu:
+    name: GPU strokes (software Vulkan)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      KRAYUMI_GPU_HEADLESS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: gpu
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev mesa-vulkan-drivers vulkan-tools
+      - run: vulkaninfo --summary || true
+      - run: cargo test -p krayumi-native --lib gpu_strokes -- --test-threads 2 --nocapture
+      # (a skip here is a GPU the tests couldn't open: the job fails rather than pass empty)
+      - run: "! cargo test -p krayumi-native --lib gpu_strokes -- --test-threads 2 --nocapture 2>&1 | grep 'skipped: no GPU'"
+      - run: cargo test -p krayumi-brush --test gpu_smudge -- --test-threads 2
+
   # Drawing together (crates/share) on the systems friends use: apps connecting, host
   # hand-over, our own relay, and once over the internet through iroh's public relays.
   share:

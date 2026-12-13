@@ -23,6 +23,11 @@ on:
       - Cargo.lock
       - .github/workflows/native.yml
   workflow_dispatch:
+    inputs:
+      devtools:
+        description: Build Linux with the debugging recorder (devtools) for local testing; never a release
+        type: boolean
+        default: false
 
 concurrency:
   group: native-${{ github.ref }}
@@ -40,7 +45,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: native-release
-      - run: cargo build --release --locked -p krayumi-native
+      - run: cargo build --release --locked -p krayumi-native ${{ inputs.devtools && '--features devtools' || '' }}
       # the performance budgets (S11-T02): 1080p with 32 layers at 24 frames a second, and
       # the memory a tablet can give
       - name: Performance budgets
@@ -86,7 +91,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
         with:
-          name: Krayumi-native-Linux
+          name: ${{ inputs.devtools && 'Krayumi-native-Linux-devtools' || 'Krayumi-native-Linux' }}
           path: |
             out/*.AppImage
             out/*.AppImage.sig
@@ -106,6 +111,7 @@ jobs:
   # (More info › Run anyway).
   windows:
     name: Native app (Windows)
+    if: ${{ !inputs.devtools }}
     runs-on: windows-latest
     defaults:
       run:
