@@ -1186,8 +1186,8 @@ fn palette(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     hh + 8.0 + rows * (ch + gap) - gap
 }
 
-/// + New palette, the harmony (shows the colours that go with this one), the colour-blind
-/// view. Returns its height.
+/// The buttons: "+ New palette", the harmony (shows the colours that go with this one),
+/// the colour-blind view. Returns its height.
 fn buttons(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     use crate::shell::palettes::HARMONIES;
     let (r, new) = chip(f, "corners/new-palette", x, y, "+ New palette", true);
@@ -1233,7 +1233,7 @@ fn buttons(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
 fn all_palettes(f: &mut Frame, area: Rect, s: &mut State) {
     let t = f.theme();
     let others = panel::recent_palettes(s);
-    let mut groups: Vec<(String, Vec<(String, [f32; 4])>)> =
+    let mut groups: Vec<crate::shell::palettes::NamedPalette> =
         vec![(s.palette_name.clone(), s.palette.clone())];
     for &i in &others {
         if let Some(p) = s.palettes.get(i) {
