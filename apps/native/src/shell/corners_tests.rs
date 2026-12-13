@@ -436,3 +436,35 @@ fn the_layers_card_lists_the_layers_with_new_and_opacity() {
         "{card:?} past {room:?}"
     );
 }
+
+#[test]
+fn pop_in_brings_the_pose_room_back() {
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    sh.s.mannequin.open = true;
+    sh.s.mannequin.popped = true;
+    sh.pass();
+    sh.pass();
+    // (its Pop in sits where the top right corner's buttons are)
+    sh.click("mannequin/pop");
+    assert!(!sh.s.mannequin.popped, "Pop in did nothing");
+    assert!(sh.s.mannequin.open);
+}
+
+#[test]
+fn a_tap_off_a_cards_menu_closes_the_menu() {
+    use crate::shell::corner_cards::{self as cards, Card};
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    sh.click("corners/layers");
+    assert_eq!(cards::open(), Some(Card::Layers));
+    // the layer's menu, by a right-click on its row
+    let row = sh.rect("panel/layer/0").expect("a layer");
+    sh.ui.pointer_moved(row.x + 60.0, row.y + row.h / 2.0);
+    sh.pass();
+    sh.ui.pointer_context();
+    sh.pass();
+    sh.pass();
+    assert!(sh.ui.overlay_open(), "the layer's menu didn't open");
+    // a tap off it, on the canvas: the menu goes
+    press_at(&mut sh, 300.0, 600.0);
+    assert!(!sh.ui.overlay_open(), "the menu stayed open");
+}

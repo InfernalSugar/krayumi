@@ -985,8 +985,11 @@ fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
     let mut close = false;
     let win = f.window();
     f.overlay(|f| {
-        // (while it's open a tap anywhere is its: it closes it, never draws a dot)
-        own(f, win);
+        // (while it's open a tap anywhere is its: it closes it, never draws a dot; not while
+        // a tool's menu is open, which a tap off closes)
+        if !f.any_open() {
+            own(f, win);
+        }
         own(f, r);
         f.name_rect("window/Tools", r);
         f.put(
