@@ -2392,6 +2392,9 @@ fn every_brush_snaps_on_the_gpu_and_keeps_its_shape() {
             let (mut e, mut s) = engine(gpu);
             s.settings.quick_shape = true;
             brushes::pick(&mut s, b.id);
+            // (each at half its size: a software GPU on CI paints a big smudging brush
+            // slower than its 5 s wait)
+            s.brush_scale = 0.5;
             let (x, y) = ring(0);
             e.pointer(&mut s, Phase::Down, smp(x, y, 0));
             for i in 1..=40 {
@@ -2433,6 +2436,7 @@ fn every_brush_snaps_on_the_gpu_and_keeps_its_shape() {
             frame(&mut e, &s);
             (gpu_stroke, snapped, shows, painted(&e))
         };
+        eprintln!("brush {}", b.id);
         let (cpu_snaps, cpu_px) = {
             let r = run(None);
             (r.1, r.3)
