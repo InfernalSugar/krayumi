@@ -1818,6 +1818,12 @@ impl Frame<'_> {
         self.ui.esc_now
     }
 
+    /// This pass, as if Escape were pressed for what's open: the windows put away (one
+    /// opened from a menu puts the others away first).
+    pub fn force_escape(&mut self) {
+        self.ui.esc_now = true;
+    }
+
     /// A one-line text field, `w` wide. Clicking it focuses it; typing edits `value`
     /// (Backspace, Delete, Left, Right, Home, End; Escape or a click elsewhere leaves it).
     /// The caret doesn't blink, so a focused field draws nothing while idle.

@@ -1054,6 +1054,21 @@ fn menus(f: &mut Frame, s: &mut State) {
             p.to_string_lossy()
         )));
     } else if let Some(item) = picked {
+        // (one that opens a window: the windows open now are put away first, so they never
+        // pile up on one another)
+        if item.ends_with('…') {
+            LATER.with(|l| *l.borrow_mut() = Later::Armed(item));
+            f.again_at(std::time::Instant::now());
+        } else {
+            project_pick(s, &item);
+        }
+    }
+    mode_menu(f, s);
+}
+
+/// What the project menu picked, done.
+fn project_pick(s: &mut State, item: &str) {
+    {
         if let Some(v) = item.strip_prefix(&format!("{VIEW_SUB} › ")) {
             header::view_item(s, v);
         } else if let Some(h) = item.strip_prefix(&format!("{HELP_SUB} › ")) {
@@ -1068,10 +1083,41 @@ fn menus(f: &mut Frame, s: &mut State) {
         } else if item == BUG {
             s.bug.show();
         } else {
-            header::file_item(s, item);
+            header::file_item(s, item.to_string());
         }
     }
+}
 
+/// A window to open from the project menu, the windows open before put away first.
+enum Later {
+    None,
+    /// picked: the next pass puts the windows away
+    Armed(String),
+    /// the windows put away: the pass after opens it
+    Open(String),
+}
+
+thread_local! {
+    static LATER: std::cell::RefCell<Later> = const { std::cell::RefCell::new(Later::None) };
+}
+
+/// At the start of each pass (before anything is drawn): a window picked from the project
+/// menu puts the open windows away (as Escape does), then opens.
+pub fn later(f: &mut Frame, s: &mut State) {
+    let now = LATER.with(|l| std::mem::replace(&mut *l.borrow_mut(), Later::None));
+    match now {
+        Later::None => {}
+        Later::Armed(item) => {
+            f.force_escape();
+            LATER.with(|l| *l.borrow_mut() = Later::Open(item));
+            f.again_at(std::time::Instant::now());
+        }
+        Later::Open(item) => project_pick(s, &item),
+    }
+}
+
+/// The mode chip's menu: the workspaces, the panel's other cards, customising.
+fn mode_menu(f: &mut Frame, s: &mut State) {
     // the mode chip: the workspaces, the panel's other cards, customising
     let defs: Vec<(String, String)> = s
         .settings

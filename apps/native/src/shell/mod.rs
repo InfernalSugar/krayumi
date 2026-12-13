@@ -251,6 +251,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // (community brushes: the account's network work finished here, S21-T12)
     account_ui::tick(f, s);
     s.canvas_ui.clear();
+    // (a window picked from the project menu: the open ones put away first)
+    corners::later(f, s);
     if s.home.shown {
         // the start page instead of the studio (the project stays open behind it); the
         // tabs over it once two are open
