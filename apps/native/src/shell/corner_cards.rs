@@ -282,7 +282,7 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
     // the foot: the image hoses and Mode, Steady lines, Taper
     let foot_h = 10.0 + crate::shell::hose_ui::ROW_H + 6.0 + 24.0 + 4.0 + 24.0 + 10.0;
     let room = (bottom - top).max(260.0);
-    let body_h = (room - HEAD_H - foot_h - 2.0).clamp(120.0, 430.0);
+    let body_h = (room - HEAD_H - foot_h - 2.0).clamp(120.0, 560.0);
     let h = HEAD_H + 1.0 + body_h + 1.0 + foot_h;
     let r = Rect::new((right - w).max(win.x + 16.0), top, w, h);
     let mut close = false;
@@ -482,9 +482,11 @@ fn kind_list(f: &mut Frame, area: Rect, s: &mut State) {
                 let nl = f.lay_out(
                     name,
                     &Style::body(13.0, t.ink).weight(if on { 700 } else { 500 }),
-                    Some(rr.w - 40.0),
+                    None,
                 );
+                let first = f.here();
                 f.put_text(&nl, rr.x + 10.0, rr.y + (KIND_H - nl.height) / 2.0);
+                f.clip_from(first, Rect::new(rr.x, rr.y, rr.w - 34.0, rr.h));
                 if !count.is_empty() {
                     let cl = f.lay_out(count, &Style::body(12.0, t.subtle), None);
                     f.put_text(
