@@ -13,6 +13,9 @@ const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/style.spv"));
 /// The job's header words before the slot lists (the shader's `J_SLOTS`).
 const HEAD: usize = 40;
 
+/// A drop shadow's numbers: colour, opacity, its blur's box radius (0: none), offset (px).
+pub type ShadowNumbers = ([f32; 3], f32, u32, (i32, i32));
+
 /// A style the GPU makes: the numbers of a stroke, drop shadow and outer glow (as the brush
 /// engine's `LayerStyle::gpu` gives them).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -25,7 +28,7 @@ pub struct GpuStyle {
     pub stroke_opacity: f32,
     pub stroke_colour: [f32; 3],
     /// the drop shadow: colour, opacity, its blur's box radius (0: none), offset (px)
-    pub shadow: Option<([f32; 3], f32, u32, (i32, i32))>,
+    pub shadow: Option<ShadowNumbers>,
     /// the outer glow: colour, its blur's box radius, opacity
     pub glow: Option<([f32; 3], u32, f32)>,
 }

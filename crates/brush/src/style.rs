@@ -816,6 +816,10 @@ impl LayerStyle {
     }
 }
 
+/// A drop shadow's numbers for the GPU: colour, opacity, its blur's box radius (0: no
+/// blur), offset (px).
+pub type ShadowNumbers = ([f32; 3], f32, u32, (i32, i32));
+
 /// A style the GPU can make (a stroke, drop shadow and outer glow only): its numbers as
 /// `render_band` uses them (see [`LayerStyle::gpu`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -828,7 +832,7 @@ pub struct GpuNumbers {
     pub stroke_opacity: f32,
     pub stroke_colour: [f32; 3],
     /// the drop shadow: colour, opacity, its blur's box radius (0: no blur), offset (px)
-    pub shadow: Option<([f32; 3], f32, u32, (i32, i32))>,
+    pub shadow: Option<ShadowNumbers>,
     /// the outer glow: colour, its blur's box radius (0: no blur), opacity
     pub glow: Option<([f32; 3], u32, f32)>,
 }
