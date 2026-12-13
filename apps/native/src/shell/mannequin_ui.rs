@@ -140,7 +140,6 @@ fn layout(f: &Frame, card: Rect, popped: bool) -> (Rect, Rect, Rect) {
     let h = (card.h - 32.0).clamp(520.0, 860.0);
     let ui = crate::shell::corners::clear_of(card);
     let rect = Rect::new(ui.right() - w - 16.0, ui.y + 16.0, w, h);
-    let rect = crate::shell::corners::clear_of_cards(rect, s);
     let below = TAB_H + BELOW_ROWS;
     let inner = rect.inset(PAD);
     let view_h = (h - PAD * 2.0 - 44.0 - below - 16.0).clamp(160.0, 520.0);

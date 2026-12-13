@@ -360,7 +360,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         let open =
             |p: &std::path::Path| p == c.path || p.with_extension("") == c.path.with_extension("");
         !s.project.recovery.as_deref().is_some_and(open)
-            && !s.tabs.kept_copies.iter().any(|p| open(p))
+            && !s.tabs.kept_copies.iter().any(|p| open(p.as_path()))
     });
     let per_row = |tile: f32| (((w - 2.0 * PAD + 12.0) / (tile + 12.0)).floor() as usize).max(1);
     // (Recent's tiles share the row's width out)
