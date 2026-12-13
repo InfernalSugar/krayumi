@@ -36,6 +36,8 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         .collect();
     let has_video = s.video_ref.is_some();
     let frame = s.frame;
+    // (the canvas-first interface: in the room its corners leave, never over the timeline)
+    let canvas = crate::shell::corners::clear_of(canvas);
     let h = H.min(canvas.h - 16.0).max(400.0);
     let r = Rect::new(canvas.x + 16.0, canvas.bottom() - h - 8.0, W, h);
     let mut acts: Vec<String> = Vec::new();

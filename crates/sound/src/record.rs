@@ -36,9 +36,32 @@ pub fn inputs() -> Vec<Input> {
             .description()
             .map(|n| n.name().to_string())
             .unwrap_or_else(|_| id.clone());
-        Some(Input { id, name })
+        // (ALSA's software plugins aren't microphones: they were listed as if they were)
+        (!plugin(&id, &name)).then_some(Input { id, name })
     })
     .collect()
+}
+
+/// Whether an input is one of ALSA's software plugins (a null sink, rate converters, channel
+/// mixers, OSS or JACK bridges), listed by the system as an input but no microphone.
+fn plugin(id: &str, name: &str) -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    const NAMES: [&str; 7] = [
+        "Discard all samples",
+        "Rate Converter Plugin",
+        "Plugin for channel",
+        "Open Sound System",
+        "A52",
+        "JACK Audio Connection Kit",
+        "Plugin using",
+    ];
+    const IDS: [&str; 9] = [
+        "null", "lavrate", "samplerate", "speexrate", "jack", "oss", "upmix", "vdownmix", "a52",
+    ];
+    let bare = id.rsplit(':').next().unwrap_or(id);
+    NAMES.iter().any(|n| name.contains(n)) || IDS.iter().any(|i| bare == *i || id == *i)
 }
 
 /// What the device's callback shares with the window.
@@ -290,6 +313,19 @@ pub fn wav(samples: &[f32]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alsa_plugins_are_no_microphones() {
+        if !cfg!(target_os = "linux") {
+            return;
+        }
+        assert!(plugin("null", "Discard all samples (playback) or generate zero samples (capture)"));
+        assert!(plugin("lavrate", "Rate Converter Plugin Using Libav/FFmpeg Library"));
+        assert!(plugin("jack", "JACK Audio Connection Kit"));
+        assert!(!plugin("pipewire", "PipeWire Sound Server"));
+        assert!(!plugin("default", "Default ALSA Output (currently PipeWire Media Server)"));
+        assert!(!plugin("hw:CARD=Generic,DEV=0", "HD-Audio Generic, ALC897 Analog"));
+    }
 
     #[test]
     fn what_was_heard_before_the_start_is_dropped_and_a_late_block_keeps_its_place() {
