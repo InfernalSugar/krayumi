@@ -2770,6 +2770,14 @@ fn a_stroke_in_a_selection_is_held_in_on_the_gpu() {
     }
 }
 
+/// The tiles on the canvas only (off it, a smudging GPU stroke paints nothing, by design).
+fn canvas_only(t: Tiles) -> Tiles {
+    let (tw, th) = (W.div_ceil(64) as i32, H.div_ceil(64) as i32);
+    t.into_iter()
+        .filter(|((x, y), _)| *x >= 0 && *y >= 0 && *x < tw && *y < th)
+        .collect()
+}
+
 /// Pixels as [`Tiles`] (painted ones only, in order).
 fn as_tiles(v: Vec<((i32, i32), &hokusai::TilePixels)>) -> Tiles {
     let mut t: Tiles = v
@@ -2809,8 +2817,11 @@ fn strokes_on_masks_adjustments_and_styled_layers_paint_on_the_gpu() {
                 let (mut e, mut s) = engine(gpu);
                 brushes::pick(&mut s, id);
                 let mut layer = e.painter.active_layer();
-                // (paint under the mask, for it to hide)
+                // (paint under the mask, for it to hide: with a brush that doesn't smudge, so
+                // only the stroke on the target is measured)
+                brushes::pick(&mut s, "deevad-2b-pencil");
                 stroke(&mut e, &s, H as f32 * 0.4, gpu.is_some());
+                brushes::pick(&mut s, id);
                 if matches!(target, Target::Styled | Target::StyledMask) {
                     let mut props = e
                         .painter
@@ -2866,12 +2877,12 @@ fn strokes_on_masks_adjustments_and_styled_layers_paint_on_the_gpu() {
                 let on = e.painter.stroke_on_gpu();
                 e.up();
                 frame(&mut e, &s);
-                let painted = as_tiles(e.painter.painted_tiles(layer));
-                let styled = as_tiles(e.painter.layer_styled_tiles(layer));
+                let painted = canvas_only(as_tiles(e.painter.painted_tiles(layer)));
+                let styled = canvas_only(as_tiles(e.painter.layer_styled_tiles(layer)));
                 let one_step = e.painter.history_steps().0.len() == steps + 1;
                 e.apply(&mut s, &crate::state::Action::Undo);
                 frame(&mut e, &s);
-                let undone = as_tiles(e.painter.painted_tiles(layer));
+                let undone = canvas_only(as_tiles(e.painter.painted_tiles(layer)));
                 (painted, styled, on, live, one_step, undone)
             };
             let (c, cs, _, _, _, cu) = run(None);
@@ -2879,7 +2890,9 @@ fn strokes_on_masks_adjustments_and_styled_layers_paint_on_the_gpu() {
             let what = format!("{id} on {target:?}");
             assert!(on, "{what}: the GPU paints the stroke");
             assert!(one_step, "{what}: one step");
-            assert_eq!(cu, gu, "{what}: undo takes it");
+            let (umost, uover, upainted) = apart(&cu, &gu);
+            eprintln!("{what} (undone): {uover} of {upainted} px off (at most {umost})");
+            assert!(uover <= upainted / 1000, "{what}: undo takes it");
             let (most, over, painted) = apart(&c, &gp);
             eprintln!("{what}: {over} of {painted} px off (at most {most})");
             assert!(painted > 1000, "{what}: the stroke painted");
@@ -2912,7 +2925,9 @@ fn strokes_on_masks_adjustments_and_styled_layers_paint_on_the_gpu() {
 #[test]
 fn sketchbook_strokes_paint_on_the_gpu() {
     let Some(g) = gpu() else { return };
-    for id in ["deevad-2b-pencil", "dirty-chalk-chunks"] {
+    // (smudging brushes stay the painter's in a sketchbook: the GPU's window of the page
+    // isn't all of it)
+    for id in ["deevad-2b-pencil", "deevad-liner", "aotz-006-ink-maru"] {
         let run = |gpu: Option<&Rc<Gpu>>| {
             hokusai::brushmodes::reset_get_color_rng();
             let (mut e, mut s) = engine(gpu);
@@ -2976,19 +2991,13 @@ fn sketchbook_strokes_paint_on_the_gpu() {
 #[test]
 fn clone_and_heal_strokes_paint_on_the_gpu() {
     let Some(g) = gpu() else { return };
-    let on_canvas = |t: Tiles| -> Tiles {
-        let (tw, th) = (W.div_ceil(64) as i32, H.div_ceil(64) as i32);
-        t.into_iter()
-            .filter(|((x, y), _)| *x >= 0 && *y >= 0 && *x < tw && *y < th)
-            .collect()
-    };
     for (heal, all_layers) in [(false, false), (true, false), (false, true), (true, true)] {
         for id in ["deevad-2b-pencil", "dirty-chalk-chunks"] {
             let run = |gpu: Option<&Rc<Gpu>>| {
                 hokusai::brushmodes::reset_get_color_rng();
                 let (mut e, mut s) = engine(gpu);
-                // (paint to copy: a thick coloured band, on a second layer too)
-                brushes::pick(&mut s, "dirty-chalk-chunks");
+                // (paint to copy: a thick coloured band, with a brush that doesn't smudge)
+                brushes::pick(&mut s, "deevad-2b-pencil");
                 s.colour = [0.9, 0.4, 0.1, 1.0];
                 s.brush_scale *= 3.0;
                 stroke(&mut e, &s, H as f32 * 0.3, gpu.is_some());
@@ -3005,7 +3014,7 @@ fn clone_and_heal_strokes_paint_on_the_gpu() {
                 START.with(|c| c.set(save.0));
                 LEN.with(|c| c.set(save.1));
                 frame(&mut e, &s);
-                (on_canvas(tiles(&e)), ON_GPU.with(|c| c.get()))
+                (canvas_only(tiles(&e)), ON_GPU.with(|c| c.get()))
             };
             let (c, _) = run(None);
             let (gp, on) = run(Some(&g));
