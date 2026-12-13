@@ -509,17 +509,23 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     f.name_rect("region/canvas", r.canvas);
     f.name_rect("region/panel", r.panel);
     f.name_rect("region/strip", r.strip);
+    // (the pose room popped out fills the window: the corners would sit under it and take
+    // its top right buttons' presses, Pop in among them)
+    let pose_room = s.mannequin.open && s.mannequin.popped && !s.mannequin.in_window;
     if corners_ui {
-        // the projects' tabs (two or more open): between the top clusters, over the canvas
-        let tr = corners::tabs_room();
-        if tr.w > 120.0 && s.tabs.names.len() > 1 {
-            tabs_ui::strip(f, tr, s);
-            // (a press there is the tabs', never a dot on the drawing)
-            s.canvas_ui
-                .push(Rect::new(tr.x, tr.y, tr.w, tabs_ui::STRIP_H - 8.0));
+        if !pose_room {
+            // the projects' tabs (two or more open): between the top clusters, over the
+            // canvas
+            let tr = corners::tabs_room();
+            if tr.w > 120.0 && s.tabs.names.len() > 1 {
+                tabs_ui::strip(f, tr, s);
+                // (a press there is the tabs', never a dot on the drawing)
+                s.canvas_ui
+                    .push(Rect::new(tr.x, tr.y, tr.w, tabs_ui::STRIP_H - 8.0));
+            }
+            corners::build(f, win, s);
+            tools::without_rail(f, s);
         }
-        corners::build(f, win, s);
-        tools::without_rail(f, s);
         // "Save first?" (New or Open with unsaved changes), over the window
         files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
     } else {
