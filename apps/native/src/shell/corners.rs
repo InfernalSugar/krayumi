@@ -157,6 +157,11 @@ thread_local! {
     static ROOM: std::cell::Cell<Option<Rect>> = const { std::cell::Cell::new(None) };
 }
 
+/// Whether the canvas-first interface is the one drawn this pass (its room is set).
+pub fn active() -> bool {
+    ROOM.with(|c| c.get().is_some())
+}
+
 /// Sets this pass's room (from the shell, each pass): none in the classic interface.
 pub fn set_room(r: Option<Rect>) {
     ROOM.with(|c| c.set(r));

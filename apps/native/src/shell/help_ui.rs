@@ -288,6 +288,9 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             let Some(x) = h.entry.as_deref().and_then(|id| catalogue().get(id)) else {
                 return;
             };
+            // (in the words of the interface in use)
+            let worded = crate::shell::help::for_interface(x);
+            let x: &Feature = &worded;
             let cw = right.w - 16.0;
             // the card's buttons, right to left at its top
             let mut acts: Vec<(&'static str, &'static str, Kind)> = Vec::new();

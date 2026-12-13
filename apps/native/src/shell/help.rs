@@ -554,10 +554,17 @@ pub fn offered() -> BTreeSet<Offer> {
     set
 }
 
-/// Where an offer is, as the Help card's chips say it (the key as the user set it).
+/// Where an offer is, as the Help card's chips say it (the key as the user set it), in
+/// the interface in use: the canvas-first one's corners, or the classic header, rail and
+/// panel.
 pub fn where_chip(key: &str, keys: &crate::shell::shortcuts::Keymap) -> Option<String> {
     let (kind, label) = key.split_once(':')?;
     let label = label.trim();
+    if crate::shell::corners::active()
+        && let Some(c) = corners_chip(kind, label)
+    {
+        return Some(c);
+    }
     Some(match kind {
         "tool" => format!("Tool rail › {label}"),
         "key" => {
@@ -592,6 +599,154 @@ pub fn where_chip(key: &str, keys: &crate::shell::shortcuts::Keymap) -> Option<S
     })
 }
 
+/// Where an offer is in the canvas-first interface (None: as the classic one says it).
+fn corners_chip(kind: &str, label: &str) -> Option<String> {
+    let card = |tab: &str| match tab {
+        "Brushes" => "the brush button, top right".to_string(),
+        "Layer" => "the layers button, top right".to_string(),
+        "Colour" => "the colour dot, top right".to_string(),
+        t => format!("Mode menu (top middle) › Cards › {t}"),
+    };
+    Some(match kind {
+        "tool" => format!("Tools button (top right) › {label}"),
+        "file" => format!("Project menu (top left) › {label}"),
+        "view" => format!("Project menu › View › {label}"),
+        "help" => format!("Project menu › Help › {label}"),
+        "settings" => format!("Project menu › Settings… › {label}"),
+        "layer" => format!("Layer card › right-click a layer › {label}"),
+        "group" => format!("Layer card › right-click a group › {label}"),
+        "stage" => format!("Layer card › a layer's stage › {label}"),
+        "colour" => format!("Colour card › right-click a colour › {label}"),
+        "palette" => format!("Colour card › palette menu › {label}"),
+        "fill" => format!("Fill tool › ⚙ on its label, top left › {label}"),
+        "wand" => format!("Magic wand › ⚙ on its label, top left › {label}"),
+        "brush" => format!("Brush tool › ⚙ on its label, top left › {label}"),
+        "panel" => format!("{label} card: {}", card(label)),
+        "workspace" => format!("Mode menu (top middle) › {label}"),
+        _ => return None,
+    })
+}
+
+/// The classic interface's words for where things are, and the canvas-first one's: the help
+/// texts are written for the classic header, tool rail and side panel.
+const CORNERS_WORDS: &[(&str, &str)] = &[
+    (
+        "Open the Brushes tab in the panel",
+        "Open the Brushes card (the brush button, top right)",
+    ),
+    (
+        "Open the Layer tab in the panel on the right",
+        "Open the Layer card (the layers button, top right)",
+    ),
+    (
+        "Open the History tab in the panel",
+        "Open the History card (Mode menu › Cards › History)",
+    ),
+    (
+        "open the panel's Sheet tab",
+        "open the Sheet card (Mode menu › Cards › Sheet)",
+    ),
+    (
+        "The sheet runs down the panel",
+        "The sheet runs down the card",
+    ),
+    (
+        "Open the Layer tab of the panel",
+        "Open the Layer card (the layers button, top right)",
+    ),
+    ("read-only in the panel", "read-only in the Colour card"),
+    (
+        "on the tool rail (in the Everything workspace)",
+        "in the Tools card (the Tools button, top right) on the Everything workspace",
+    ),
+    (
+        "on the Everything workspace's tool rail",
+        "in the Tools card on the Everything workspace",
+    ),
+    (
+        "on the Everything workspace's rail",
+        "in the Tools card on the Everything workspace",
+    ),
+    (
+        "on the tool rail",
+        "in the Tools card (the Tools button, top right)",
+    ),
+    (
+        "Simple | Studio in the header",
+        "Simple | Studio at the top middle",
+    ),
+    (
+        "Simple or Studio in the header, left of Undo",
+        "Simple or Studio at the top middle",
+    ),
+    (
+        "with the header's switch",
+        "with the switch at the top middle",
+    ),
+    (
+        "On a narrow window the header has no room for the switch",
+        "If the switch has no room",
+    ),
+    (
+        "keeps seven tools on the rail",
+        "keeps seven tools in the Tools card",
+    ),
+    (
+        "The panel has two tabs: Brushes, and Layer",
+        "There are two cards: Brushes, and Layer",
+    ),
+    (
+        "Keeping the tool rail and menus short",
+        "Keeping the tools and menus short",
+    ),
+    // (last: what's left of the Layer tab, its list and its bar)
+    ("Layer tab", "Layer card"),
+];
+
+/// A help entry in the words of the interface in use (the canvas-first one: its corners'
+/// buttons and cards, not the classic rail and panel).
+pub fn for_interface(x: &Feature) -> std::borrow::Cow<'_, Feature> {
+    if !crate::shell::corners::active() {
+        return std::borrow::Cow::Borrowed(x);
+    }
+    let say = |t: &str| {
+        let mut t = t.to_string();
+        for (from, to) in CORNERS_WORDS {
+            if t.contains(from) {
+                t = t.replace(from, to);
+            }
+        }
+        t
+    };
+    let all = |v: &[String]| v.iter().map(|t| say(t)).collect::<Vec<_>>();
+    let mut y = x.clone();
+    // (what only the classic interface has: said so first)
+    let first = match x.id.as_str() {
+        "view.bars" => Some(
+            "This is the classic interface's: the canvas-first one has no rail, side panel or \
+             header to hide. Its cards open from the buttons at the top right and the Mode \
+             menu, and the timeline shows in the modes that animate.",
+        ),
+        "view.floating-panels" => Some(
+            "In the canvas-first interface every panel is already a card: the brush, layers \
+             and colour buttons at the top right open theirs, the Mode menu's Cards the others. \
+             Move, fold and put away a card as below; the rest is the classic interface's.",
+        ),
+        _ => None,
+    };
+    if let Some(t) = first {
+        y.about.insert(0, t.to_string());
+    }
+    y.summary = say(&x.summary);
+    y.about = all(&x.about);
+    y.how = all(&x.how);
+    y.uses = all(&x.uses);
+    y.notes = all(&x.notes);
+    y.tips = all(&x.tips);
+    y.practice = x.practice.as_deref().map(say);
+    std::borrow::Cow::Owned(y)
+}
+
 /// The chips for an entry's `where`, in its order, each once.
 pub fn where_chips(at: &[String], keys: &crate::shell::shortcuts::Keymap) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -608,6 +763,56 @@ pub fn where_chips(at: &[String], keys: &crate::shell::shortcuts::Keymap) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// In the canvas-first interface the help says where things are in it: no tool rail,
+    /// side panel tab or header (but in the two entries about the classic one's bars).
+    #[test]
+    fn the_help_speaks_the_canvas_first_interfaces_words() {
+        crate::shell::corners::set_room(Some(krayumi_ui::ui::Rect::new(0.0, 0.0, 800.0, 600.0)));
+        let keys = crate::shell::shortcuts::defaults();
+        assert_eq!(
+            where_chips(&["tool:Brush".to_string()], &keys),
+            ["Tools button (top right) › Brush"]
+        );
+        assert_eq!(
+            where_chips(&["file:Export…".to_string()], &keys),
+            ["Project menu (top left) › Export…"]
+        );
+        let classic = [
+            "tool rail",
+            "tab in the panel",
+            "tab of the panel",
+            "in the header",
+            "the header's",
+            "Layer tab",
+        ];
+        for f in &catalogue().features {
+            // (about the classic interface, or switching back to it)
+            if ["view.bars", "view.floating-panels", "settings.interface"].contains(&f.id.as_str())
+            {
+                continue;
+            }
+            let x = for_interface(f);
+            let texts = std::iter::once(&x.summary)
+                .chain(&x.about)
+                .chain(&x.how)
+                .chain(&x.uses)
+                .chain(&x.notes)
+                .chain(&x.tips)
+                .chain(x.practice.iter());
+            for t in texts {
+                for w in classic {
+                    assert!(!t.contains(w), "{}: \"{w}\" in {t}", f.id);
+                }
+            }
+        }
+        crate::shell::corners::set_room(None);
+        // the classic interface: its own words
+        assert_eq!(
+            where_chips(&["tool:Brush".to_string()], &keys),
+            ["Tool rail › Brush"]
+        );
+    }
 
     #[test]
     fn the_built_in_help_reads() {

@@ -493,8 +493,16 @@ pub fn done(e: &mut Engine, s: &mut State) {
     let r = drills::score::grade_round(
         d, W as usize, H as usize, &drawing, &answer, &strokes, &ss.target,
     );
-    let (tips, praise) = match &r.grade {
-        Some(g) => {
+    // (a line drill: tips about the line itself, never the picture-matching ones about
+    // proportions or missing parts, which mean nothing for one stroke)
+    let line_tips = r
+        .line
+        .as_ref()
+        .filter(|_| r.grade.is_some())
+        .map(|l| line_feedback(l, ss.target.taper.is_some()));
+    let (tips, praise) = match (&r.grade, line_tips) {
+        (_, Some(t)) => t,
+        (Some(g), None) => {
             let pairs: Vec<(String, f32)> = g
                 .measurements
                 .iter()
@@ -519,7 +527,7 @@ pub fn done(e: &mut Engine, s: &mut State) {
                 f.praise.map(|p| p.text),
             )
         }
-        None => (
+        (None, None) => (
             vec![Tip {
                 title: "Nothing drawn yet".into(),
                 text: "Draw on the canvas, then press Done.".into(),
@@ -540,6 +548,132 @@ pub fn done(e: &mut Engine, s: &mut State) {
     if blind {
         set_hidden(e, dl, false);
     }
+}
+
+/// A line drill's tips, from its line's measures: how straight, whether it landed on the
+/// dots, its angle, its taper (`tapered`: a line-weight round). The two that matter most,
+/// and praise when it's clean.
+pub(crate) fn line_feedback(
+    l: &drills::score::LineMetrics,
+    tapered: bool,
+) -> (Vec<Tip>, Option<String>) {
+    let mut tips: Vec<(f64, Tip)> = Vec::new();
+    let tip = |title: &str, text: String, lesson: &str| Tip {
+        title: title.into(),
+        text,
+        lesson: Some(lesson.into()),
+    };
+    // (how far off each is, 0 good to 1 bad: the worst first)
+    let bad = |v: f64, good: f64, worst: f64| ((v - good) / (worst - good)).clamp(0.0, 1.0);
+    let wobble = bad(l.straightness, 0.015, 0.08);
+    if wobble > 0.0 {
+        tips.push((
+            wobble,
+            tip(
+                "Not quite straight",
+                format!(
+                    "The line bends away from straight by about {}% of its length. Ghost the \
+                     motion a few times over the paper, then draw in one quick stroke from \
+                     the shoulder: slow lines wobble.",
+                    (l.straightness * 100.0).round().max(1.0)
+                ),
+                "one-confident-stroke",
+            ),
+        ));
+    }
+    if let Some(e) = l.endpoint_error {
+        let off = bad(e, 0.03, 0.22);
+        if off > 0.0 {
+            tips.push((
+                off,
+                tip(
+                    "Missed the dots",
+                    format!(
+                        "Your ends landed about {}% of the line's length from the dots. Start \
+                         with the pen right on the first dot and keep your eye on the second \
+                         while you draw, not on the pen.",
+                        (e * 100.0).round().max(1.0)
+                    ),
+                    "one-confident-stroke",
+                ),
+            ));
+        }
+    }
+    if let Some(a) = l.angle_error {
+        let off = bad(a, 2.0, 20.0);
+        if off > 0.0 {
+            tips.push((
+                off,
+                tip(
+                    "The angle is off",
+                    format!(
+                        "About {}° away from the reference's angle. Compare the line with a \
+                         true vertical or horizontal first, say how far it leans, then copy \
+                         that lean.",
+                        a.round().max(1.0)
+                    ),
+                    "measuring-with-units",
+                ),
+            ));
+        }
+    }
+    if tapered {
+        match l.taper {
+            None => tips.push((
+                0.5,
+                tip(
+                    "No pen pressure read",
+                    "Line weight comes from pressing harder and lighter, which only a pen \
+                     with pressure can do. With a mouse only how straight the line is and \
+                     where it lands count."
+                        .into(),
+                    "line-weight",
+                ),
+            )),
+            Some(t) => {
+                let flat = bad(-t.drop, -0.6, -0.05);
+                if flat > 0.0 {
+                    tips.push((
+                        flat,
+                        tip(
+                            "Not much taper",
+                            "The line is nearly as thick at the end as at the start. Press \
+                             firmly on the big dot, then lift off steadily as you travel so \
+                             it ends thin at the small ring."
+                                .into(),
+                            "line-weight",
+                        ),
+                    ));
+                }
+                let shaky = (1.0 - t.steadiness).clamp(0.0, 1.0);
+                if shaky > 0.35 {
+                    tips.push((
+                        shaky * 0.8,
+                        tip(
+                            "The thickness jumps",
+                            "The weight goes thick and thin again along the way. Ease off \
+                             in one smooth movement instead of in steps."
+                                .into(),
+                            "line-weight",
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    tips.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let praise = if tips.is_empty() {
+        Some(if tapered {
+            "Clean line: straight, on the dots, and tapering nicely.".to_string()
+        } else {
+            "Clean line: straight and on target.".to_string()
+        })
+    } else if wobble == 0.0 {
+        Some("Lovely straight line.".to_string())
+    } else {
+        None
+    };
+    (tips.into_iter().take(2).map(|t| t.1).collect(), praise)
 }
 
 /// The next round, or the summary after the last.
@@ -716,6 +850,62 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A line drill's tips are about the line (straight, on the dots, the taper), never the
+    /// picture-matching ones about proportions; a mouse's flat pressure is said so.
+    #[test]
+    fn a_line_rounds_tips_are_about_the_line() {
+        use drills::score::{LineMetrics, Taper};
+        let wobbly = LineMetrics {
+            straightness: 0.07,
+            endpoint_error: Some(0.15),
+            angle_error: None,
+            taper: None,
+            score: 0.3,
+        };
+        let (tips, praise) = line_feedback(&wobbly, true);
+        let titles: Vec<&str> = tips.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(tips.len(), 2, "{titles:?}");
+        assert!(titles.contains(&"Not quite straight"), "{titles:?}");
+        assert!(praise.is_none());
+        // a mouse on a line-weight round: told why the taper can't count
+        let mouse = LineMetrics {
+            straightness: 0.005,
+            endpoint_error: Some(0.01),
+            angle_error: None,
+            taper: None,
+            score: 0.9,
+        };
+        let (tips, _) = line_feedback(&mouse, true);
+        assert_eq!(tips[0].title, "No pen pressure read");
+        // a clean tapered line: praise, no tips
+        let clean = LineMetrics {
+            taper: Some(Taper {
+                drop: 0.7,
+                steadiness: 0.95,
+                score: 0.95,
+            }),
+            ..mouse
+        };
+        let (tips, praise) = line_feedback(&clean, true);
+        assert!(
+            tips.is_empty(),
+            "{:?}",
+            tips.iter().map(|t| &t.title).collect::<Vec<_>>()
+        );
+        assert!(praise.is_some_and(|p| p.contains("tapering")));
+        // an angle round off by 12°
+        let angled = LineMetrics {
+            straightness: 0.005,
+            endpoint_error: None,
+            angle_error: Some(12.0),
+            taper: None,
+            score: 0.5,
+        };
+        let (tips, _) = line_feedback(&angled, false);
+        assert_eq!(tips[0].title, "The angle is off");
+        assert!(tips[0].text.contains("12°"));
+    }
     use crate::shell::engine::{Phase as Pen, Sample};
 
     /// An 800 × 600 tab with a drill begun.
