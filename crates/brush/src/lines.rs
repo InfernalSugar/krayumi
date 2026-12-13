@@ -450,7 +450,7 @@ impl Redraw {
         #[cfg(not(target_arch = "wasm32"))]
         if self.gpu {
             // (kept for the GPU, which isn't here after all)
-            self.finish_gpu(&mut |_, _, _| None);
+            self.finish_gpu(&mut |_, _, _| None, (u32::MAX, u32::MAX));
             return;
         }
         self.flush();
@@ -461,30 +461,55 @@ impl Redraw {
     /// waiting, if none smudges or carries erasers (worked out on every core, then laid in
     /// the order one surface would lay them).
     #[cfg(not(target_arch = "wasm32"))]
-    fn finish_gpu(&mut self, gpu: GpuRedraw) {
+    fn finish_gpu(&mut self, gpu: GpuRedraw, canvas: (u32, u32)) {
         let mut all = std::mem::take(&mut self.batches);
         let queue = std::mem::take(&mut self.queue);
         if !queue.is_empty() {
             all.push(queue);
         }
-        let plain = all
+        let clipless = all.iter().flatten().all(|q| q.clips.is_empty());
+        let smudging = all.iter().flatten().any(|q| smudge_reach(&q.brush) > 0.0);
+        // (a smudging stroke keeps its buckets on its own pens, its strands' after them)
+        let pens_fit = all
             .iter()
-            .flatten()
-            .all(|q| q.clips.is_empty() && smudge_reach(&q.brush) == 0.0);
+            .all(|b| b.len() as u32 * crate::STRAND_PENS <= GPU_PENS);
         let keys: Vec<TileKey> = self
             .scratch
             .only
             .as_ref()
             .map(|a| a.tiles.iter().copied().collect())
             .unwrap_or_default();
-        if plain && !all.is_empty() && !keys.is_empty() {
+        // the tiles on the canvas are the GPU's; those off it the painter's (as a live
+        // stroke's are)
+        let (tw, th) = (canvas.0.div_ceil(64) as i32, canvas.1.div_ceil(64) as i32);
+        let (on, off): (Vec<TileKey>, Vec<TileKey>) = keys
+            .iter()
+            .copied()
+            .partition(|&(x, y)| x >= 0 && y >= 0 && x < tw && y < th);
+        // (smudging by the canvas's edge reads paint off it, which the GPU hasn't: the
+        // painter does it all)
+        // (smudging strokes: the painter's for now, the GPU's redraw of them doesn't come out
+        // as the painter's yet, #941; `KRAYUMI_GPU_SMUDGE_REDRAW` tries it. Smudging by the
+        // canvas's edge reads paint off it, which the GPU hasn't: the painter's either way)
+        let try_smudge = std::env::var_os("KRAYUMI_GPU_SMUDGE_REDRAW").is_some();
+        let gpu_can = clipless
+            && pens_fit
+            && !all.is_empty()
+            && !on.is_empty()
+            && (!smudging || (try_smudge && off.is_empty()));
+        let kept_only = self.scratch.only.clone();
+        if gpu_can {
             use rayon::prelude::*;
-            let only = self.scratch.only.clone();
+            let only = Some(Box::new(Area::new(on.iter().copied().collect())));
             let recorded: Vec<Vec<Dabs>> = all
                 .par_iter()
                 .map(|b| {
                     b.par_iter()
-                        .map(|q| record_stroke(q, only.clone()))
+                        .enumerate()
+                        .map(|(k, q)| {
+                            let pen = smudging.then_some(k as u32 * crate::STRAND_PENS);
+                            record_stroke(q, only.clone(), pen)
+                        })
                         .collect()
                 })
                 .collect();
@@ -501,7 +526,8 @@ impl Redraw {
                 }
             }
             let dabs = crate::gpu_dabs::batch(self.layer, &laid);
-            if let Some(tiles) = gpu(&self.scratch.tiles, dabs, &keys) {
+            if let Some(tiles) = gpu(&self.scratch.tiles, dabs, &on) {
+                GPU_REDRAWS.with(|c| c.set(c.get() + 1));
                 for (k, t) in tiles {
                     match t {
                         Some(t) => {
@@ -512,7 +538,11 @@ impl Redraw {
                         }
                     }
                 }
-                return;
+                if off.is_empty() {
+                    return;
+                }
+                // the tiles off the canvas, the painter's: its own way, only there
+                self.scratch.only = Some(Box::new(Area::new(off.into_iter().collect())));
             }
         }
         // (the CPU's way: as `finish`, each group as it was given)
@@ -531,6 +561,7 @@ impl Redraw {
             }
         }
         self.run_batches();
+        self.scratch.only = kept_only;
     }
 
     /// Whether `queue` can wait to be replayed in bands of the tiles.
@@ -594,7 +625,7 @@ impl Redraw {
                 .par_iter()
                 .map(|b| {
                     b.par_iter()
-                        .map(|q| record_stroke(q, only.clone()))
+                        .map(|q| record_stroke(q, only.clone(), None))
                         .collect()
                 })
                 .collect();
@@ -638,6 +669,19 @@ impl Redraw {
 pub type GpuRedraw<'a> =
     &'a mut dyn FnMut(&TileMap, crate::gpu_dabs::GpuDabs, &[TileKey]) -> Option<crate::GpuTiles>;
 
+thread_local! {
+    static GPU_REDRAWS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Redraws the GPU painted on this thread (tests check which way a redraw went).
+pub fn gpu_redraws() -> u64 {
+    GPU_REDRAWS.with(|c| c.get())
+}
+
+/// The pens the GPU keeps smudge buckets for (the GPU crate's `PENS`).
+#[cfg(not(target_arch = "wasm32"))]
+const GPU_PENS: u32 = 4096;
+
 /// A stroke's dabs as one surface would draw them: those of each point, then its finish.
 #[cfg(not(target_arch = "wasm32"))]
 struct Dabs {
@@ -647,14 +691,24 @@ struct Dabs {
 
 /// `q`'s dabs worked out (see [`Dabs`]), nothing drawn: those reaching `only`.
 #[cfg(not(target_arch = "wasm32"))]
-fn record_stroke(q: &Queued, only: Option<Box<Area>>) -> Dabs {
+/// `pen`: its smudging left to the GPU, on that pen's buckets (its strands' after it); all its
+/// dabs then come in one list, in order.
+fn record_stroke(q: &Queued, only: Option<Box<Area>>, pen: Option<u32>) -> Dabs {
     let mut s = UndoSurface {
         only,
         fixed_sampling: true,
         style: q.style.clone(),
         span: q.span,
-        record: Some(Vec::new()),
+        record: pen.is_none().then(Vec::new),
+        gpu: pen.map(|_| Vec::new()),
+        pen: pen.unwrap_or(0),
         ..Default::default()
+    };
+    let take = |s: &mut UndoSurface| -> Vec<crate::Recorded> {
+        match pen {
+            Some(_) => s.gpu.replace(Vec::new()).unwrap_or_default(),
+            None => s.record.replace(Vec::new()).unwrap_or_default(),
+        }
     };
     let mut st = Pen::new(q.seed, q.strands);
     let points = q
@@ -666,13 +720,13 @@ fn record_stroke(q: &Queued, only: Option<Box<Area>>) -> Dabs {
         .map(|(i, p)| {
             st.feel(&q.feel_at(i));
             st.stroke_to(&q.brush, &mut s, p);
-            s.record.replace(Vec::new()).unwrap_or_default()
+            take(&mut s)
         })
         .collect();
     st.finish(&q.brush, &mut s);
     Dabs {
         points,
-        finish: s.record.take().unwrap_or_default(),
+        finish: take(&mut s),
     }
 }
 
@@ -1412,7 +1466,7 @@ impl Painter {
         let mut r = r;
         match gpu {
             #[cfg(not(target_arch = "wasm32"))]
-            Some(g) => r.finish_gpu(g),
+            Some(g) => r.finish_gpu(g, (self.width, self.height)),
             _ => r.finish(),
         }
         let Redraw {

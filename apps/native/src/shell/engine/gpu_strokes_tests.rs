@@ -2575,3 +2575,40 @@ fn every_smudging_brush_big_paints_the_same_on_the_gpu() {
     );
     assert!(bad.is_empty(), "{} differ: {bad:?}", bad.len());
 }
+
+/// Editable strokes of a smudging brush (Chalk chunks over a pencil line) drawn again (a
+/// line layer's redraw, as after a snapped stroke lifts or Edit Shape): the GPU redraws
+/// them, as the painter would.
+#[test]
+#[ignore = "#941: the GPU's redraw of smudging strokes isn't the painter's yet \
+            (KRAYUMI_GPU_SMUDGE_REDRAW=1 to try it)"]
+fn a_smudging_brushs_editable_strokes_are_redrawn_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    let run = |gpu: Option<&Rc<Gpu>>| {
+        hokusai::brushmodes::reset_get_color_rng();
+        let (mut e, mut s) = engine(gpu);
+        s.settings.editable_strokes = 200;
+        brushes::pick(&mut s, "deevad-2b-pencil");
+        s.brush_scale = 3.0;
+        line(&mut e, &s, 300.0, 700.0, 300.0);
+        brushes::pick(&mut s, "dirty-chalk-chunks");
+        s.brush_scale = 2.0;
+        line(&mut e, &s, 320.0, 680.0, 290.0);
+        frame(&mut e, &s);
+        let layer = e.painter.active_layer();
+        let before = brush::gpu_redraws();
+        assert!(tools::lines_tool::redraw_whole(&mut e, layer), "redrawn");
+        let gpu_redrawn = brush::gpu_redraws() > before;
+        frame(&mut e, &s);
+        (tiles(&e), gpu_redrawn)
+    };
+    let (c, _) = run(None);
+    let (gp, on_gpu) = run(Some(&g));
+    let (most, over, painted) = apart(&c, &gp);
+    eprintln!(
+        "chalk redraw: {over} of {painted} px off by more than a level (at most {most}), GPU: {on_gpu}"
+    );
+    assert!(on_gpu, "the GPU redrew the smudging strokes");
+    assert!(painted > 0);
+    assert!(over * 1000 <= painted, "{over} of {painted} px differ");
+}
