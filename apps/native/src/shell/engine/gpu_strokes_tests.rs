@@ -2969,3 +2969,55 @@ fn sketchbook_strokes_paint_on_the_gpu() {
         );
     }
 }
+
+/// Clone strokes painted on the GPU: copying from the layer or from what you see, plain
+/// or healed, as the painter paints them, pixel for pixel (on the canvas: off it, a GPU
+/// clone stroke copies nothing, as a smudging one).
+#[test]
+fn clone_and_heal_strokes_paint_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    let on_canvas = |t: Tiles| -> Tiles {
+        let (tw, th) = (W.div_ceil(64) as i32, H.div_ceil(64) as i32);
+        t.into_iter()
+            .filter(|((x, y), _)| *x >= 0 && *y >= 0 && *x < tw && *y < th)
+            .collect()
+    };
+    for (heal, all_layers) in [(false, false), (true, false), (false, true), (true, true)] {
+        for id in ["deevad-2b-pencil", "dirty-chalk-chunks"] {
+            let run = |gpu: Option<&Rc<Gpu>>| {
+                hokusai::brushmodes::reset_get_color_rng();
+                let (mut e, mut s) = engine(gpu);
+                // (paint to copy: a thick coloured band, on a second layer too)
+                brushes::pick(&mut s, "dirty-chalk-chunks");
+                s.colour = [0.9, 0.4, 0.1, 1.0];
+                s.brush_scale *= 3.0;
+                stroke(&mut e, &s, H as f32 * 0.3, gpu.is_some());
+                brushes::pick(&mut s, id);
+                s.tool = Tool::Clone;
+                s.tooling.clone_heal = heal;
+                s.tooling.clone_all_layers = all_layers;
+                s.tooling.clone_aligned = true;
+                s.tooling.clone_from = Some((300.0, H as f32 * 0.3));
+                let save = (START.with(|c| c.get()), LEN.with(|c| c.get()));
+                START.with(|c| c.set(200.0));
+                LEN.with(|c| c.set(500.0));
+                stroke(&mut e, &s, H as f32 * 0.7, gpu.is_some());
+                START.with(|c| c.set(save.0));
+                LEN.with(|c| c.set(save.1));
+                frame(&mut e, &s);
+                (on_canvas(tiles(&e)), ON_GPU.with(|c| c.get()))
+            };
+            let (c, _) = run(None);
+            let (gp, on) = run(Some(&g));
+            let what = format!("{id} heal {heal} all layers {all_layers}");
+            assert!(on, "{what}: the GPU paints the clone stroke");
+            let (most, over, painted) = apart(&c, &gp);
+            eprintln!("{what}: {over} of {painted} px off (at most {most})");
+            assert!(painted > 2000, "{what}: something painted");
+            assert!(
+                over <= painted / 1000,
+                "{what}: {over} of {painted} pixels differ by more than a level (at most {most})"
+            );
+        }
+    }
+}

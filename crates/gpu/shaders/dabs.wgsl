@@ -26,11 +26,14 @@
 // what the stroke is held inside (a selection, the shape it began in): the canvas's width,
 // height, whether it's on, a word unused, then a byte a pixel (255 in, 0 out)
 @group(0) @binding(11) var<storage, read> clip: array<u32>;
+// what a clone stroke copies from: tiles across, tiles down, whether there's one, a word
+// unused, then each tile's slot (or NONE)
+@group(0) @binding(12) var<storage, read> csrc: array<u32>;
 
 const ONE: u32 = 32768u;
 const ONE_F: f32 = 32768.0;
 const NONE: u32 = 0xffffffffu;
-const DAB_WORDS: u32 = 40u;
+const DAB_WORDS: u32 = 46u;
 
 // the words of a dab (floats unless noted)
 const D_X: u32 = 0u;
@@ -71,6 +74,10 @@ const D_GRAIN_OY: u32 = 36u;
 const D_GRAIN_CS: u32 = 37u;
 const D_GRAIN_SN: u32 = 38u;
 const D_GRAIN_MODE: u32 = 39u;
+// a clone dab's: where it copies from (whole px, i32) and heal's shift (straight sRGB)
+const D_CLONE_DX: u32 = 40u;
+const D_CLONE_DY: u32 = 41u;
+const D_SHIFT: u32 = 42u;
 
 // the passes (`D_FLAGS`), as `draw_dab_default` decides them
 const F_NORMAL: u32 = 1u;
@@ -82,6 +89,9 @@ const F_LOCK_PAINT: u32 = 32u;
 const F_COLORIZE: u32 = 64u;
 const F_POSTERIZE: u32 = 128u;
 const F_STYLED: u32 = 256u;
+const F_CLONE: u32 = 1024u;
+const F_SHIFT: u32 = 2048u;
+const F_CLONE_LOCK: u32 = 4096u;
 
 fn wd(d: u32, k: u32) -> u32 {
     return dabs[d * DAB_WORDS + k];
@@ -608,6 +618,111 @@ fn held_in(before: vec4<u32>, q: vec4<u32>, gx: i32, gy: i32) -> vec4<u32> {
     return lerp_px(before, q, clip_at(gx, gy));
 }
 
+// ==== clone dabs: the source picture laid over the layer, as `clone_dab` lays it ====
+
+// the clone source's pixel at canvas pixel (gx, gy) (premultiplied; clear off it)
+fn clone_at(gx: i32, gy: i32) -> vec4<u32> {
+    if csrc[2] == 0u || gx < 0 || gy < 0 {
+        return vec4<u32>(0u);
+    }
+    let tx = gx / 64;
+    let ty = gy / 64;
+    if tx >= i32(csrc[0]) || ty >= i32(csrc[1]) {
+        return vec4<u32>(0u);
+    }
+    let s = csrc[4u + u32(ty) * csrc[0] + u32(tx)];
+    if s == NONE {
+        return vec4<u32>(0u);
+    }
+    return load(s, u32(gy - ty * 64) * 64u + u32(gx - tx * 64));
+}
+
+fn srgb_to_linear(c: f32) -> f32 {
+    if c <= 0.04045 {
+        return c / 12.92;
+    }
+    return pow((c + 0.055) / 1.055, 2.4);
+}
+
+fn linear_to_srgb(c: f32) -> f32 {
+    if c <= 0.0031308 {
+        return c * 12.92;
+    }
+    return 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+}
+
+// a premultiplied fix15 pixel as straight sRGB and alpha, as the brush engine's
+// `unpremul_srgb` (its table: linear_to_srgb of c × ONE / a, floored)
+fn unpremul_srgb(p: vec4<u32>) -> vec4<f32> {
+    if p.w == 0u {
+        return vec4<f32>(0.0);
+    }
+    let inv = ONE_F / f32(p.w);
+    let ch = vec3<f32>(
+        clamp(linear_to_srgb(min(floor(f32(p.x) * inv + 1e-6), ONE_F) / ONE_F), 0.0, 1.0),
+        clamp(linear_to_srgb(min(floor(f32(p.y) * inv + 1e-6), ONE_F) / ONE_F), 0.0, 1.0),
+        clamp(linear_to_srgb(min(floor(f32(p.z) * inv + 1e-6), ONE_F) / ONE_F), 0.0, 1.0),
+    );
+    return vec4<f32>(ch, f32(p.w) / ONE_F);
+}
+
+// the inverse, as `premul_fix15`
+fn premul_fix15(c: vec3<f32>, alpha: f32) -> vec4<u32> {
+    let a = clamp(alpha, 0.0, 1.0);
+    if a <= 0.0 {
+        return vec4<u32>(0u);
+    }
+    let f = vec3<f32>(
+        srgb_to_linear(clamp(c.x, 0.0, 1.0)),
+        srgb_to_linear(clamp(c.y, 0.0, 1.0)),
+        srgb_to_linear(clamp(c.z, 0.0, 1.0)),
+    ) * a * ONE_F;
+    return vec4<u32>(vec3<u32>(floor(f + 0.5)), u32(floor(a * ONE_F + 0.5)));
+}
+
+// `src` over `dst` at `opacity`, as `merge_pixel` with the normal blend (straight sRGB)
+fn merge_normal(dst: vec4<u32>, src: vec4<u32>, opacity: f32) -> vec4<u32> {
+    let s = unpremul_srgb(src);
+    let a_s = s.w * opacity;
+    if a_s <= 0.0 {
+        return dst;
+    }
+    let b = unpremul_srgb(dst);
+    let a_o = a_s + b.w * (1.0 - a_s);
+    let p = a_s * (1.0 - b.w) * s.xyz + a_s * b.w * s.xyz + (1.0 - a_s) * b.w * b.xyz;
+    return premul_fix15(p / a_o, a_o);
+}
+
+// clone dab `d` at canvas pixel (gx, gy) over `before`, covering it by `cover` (its solid
+// dab's alpha there, fix15)
+fn clone_px(d: u32, before: vec4<u32>, cover: u32, gx: i32, gy: i32, styled: bool) -> vec4<u32> {
+    var a = f32(cover) / ONE_F;
+    if styled {
+        a *= factor(d, f32(gx) + 0.5, f32(gy) + 0.5);
+        if a <= 0.0 {
+            return before;
+        }
+    }
+    let flags = wd(d, D_FLAGS);
+    var c = clone_at(
+        gx + bitcast<i32>(wd(d, D_CLONE_DX)),
+        gy + bitcast<i32>(wd(d, D_CLONE_DY)),
+    );
+    if c.w == 0u {
+        return before;
+    }
+    if (flags & F_SHIFT) != 0u {
+        let u = unpremul_srgb(c);
+        let k = vec3<f32>(fd(d, D_SHIFT), fd(d, D_SHIFT + 1u), fd(d, D_SHIFT + 2u));
+        c = premul_fix15(u.xyz + k, u.w);
+    }
+    var q = merge_normal(before, c, a);
+    if (flags & F_CLONE_LOCK) != 0u {
+        q = premul_fix15(unpremul_srgb(q).xyz, unpremul_srgb(before).w);
+    }
+    return q;
+}
+
 fn load(slot: u32, i: u32) -> vec4<u32> {
     let b = slot * 8192u + i * 2u;
     let lo = atlas[b];
@@ -687,6 +802,20 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) lid:
                 continue;
             }
             let before = px[k];
+            if (wd(d, D_FLAGS) & F_CLONE) != 0u {
+                // (a clone dab: its solid dab's alpha on a clear pixel is how much it covers)
+                let cover = dab_on(d, vec4<u32>(0u), mask).w;
+                if cover == 0u {
+                    continue;
+                }
+                var q = clone_px(d, before, cover, tx * 64 + xp, ty * 64 + yp, styled);
+                q = held_in(before, q, tx * 64 + xp, ty * 64 + yp);
+                if any(q != before) {
+                    px[k] = q;
+                    changed[k] = true;
+                }
+                continue;
+            }
             var q = dab_on(d, before, mask);
             if styled && any(q != before) {
                 let f = factor(d, f32(tx * 64 + xp) + 0.5, f32(ty * 64 + yp) + 0.5);

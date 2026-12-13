@@ -418,6 +418,8 @@ pub(crate) struct Recorded {
     pub(crate) pressure: f32,
     /// a smudging dab whose smudging the GPU does (see [`gpu_dabs`])
     pub(crate) smudge: Option<Box<Smudged>>,
+    /// a clone stroke's dab: what the GPU copies with it
+    pub(crate) clone: Option<Box<clone::Cloned>>,
 }
 
 /// A smudging dab's smudging, the pen that drew it (each keeps its own bucket: symmetry's
@@ -699,8 +701,9 @@ impl UndoSurface {
         {
             paints = false;
         }
+        // (a clone dab copies: it doesn't smudge)
         let smudge = smudge
-            .filter(|_| self.gpu.is_some())
+            .filter(|_| self.gpu.is_some() && self.clone.is_none())
             .map(|op| Box::new(Smudged { op, pen, paints }));
         if !paints && smudge.is_none() {
             return false;
@@ -714,17 +717,25 @@ impl UndoSurface {
                 heading: self.heading,
                 pressure: self.pressure,
                 smudge: None,
+                clone: None,
             });
             return true;
         }
-        if let Some(rec) = self.gpu.as_mut() {
-            rec.push(Recorded {
-                dab: *dab,
-                style: self.style.clone(),
-                heading: self.heading,
-                pressure: self.pressure,
-                smudge,
-            });
+        if self.gpu.is_some() {
+            let clone = self
+                .clone
+                .clone()
+                .map(|src| Box::new(src.gpu_dab(self, dab)));
+            if let Some(rec) = self.gpu.as_mut() {
+                rec.push(Recorded {
+                    dab: *dab,
+                    style: self.style.clone(),
+                    heading: self.heading,
+                    pressure: self.pressure,
+                    smudge,
+                    clone,
+                });
+            }
             return true;
         }
         paints && self.paint(dab)
@@ -3983,8 +3994,9 @@ impl Painter {
         let read = (brush.get(BrushSetting::Radius).base_value
             + brush.get(BrushSetting::SmudgeRadiusLog).base_value)
             .exp();
-        (!smudges || (self.gpu_smudge && read <= GPU_SMUDGE_READ))
-            && l.surface.clone.is_none()
+        // (a clone stroke copies from the picture as it began: the GPU has a copy of it,
+        // `gpu_clone_source`; it doesn't smudge)
+        (!smudges || l.surface.clone.is_some() || (self.gpu_smudge && read <= GPU_SMUDGE_READ))
             // (an engine that moves the paint there reads it as it goes)
             && !self
                 .strands
@@ -3992,6 +4004,16 @@ impl Painter {
                 .is_some_and(|e| e.reads_paint())
             // (an adjustment layer is only ever painted through its mask)
             && (l.props.adjust.is_none() || l.editing_mask)
+    }
+
+    /// The picture the clone stroke in progress copies from, as tiles (premultiplied: the
+    /// layer as it was when the stroke began, or what you see), for the GPU to copy from
+    /// (None: not a clone stroke).
+    pub fn gpu_clone_source(&self) -> Option<Vec<((i32, i32), Box<TilePixels>)>> {
+        let id = self.stroking?;
+        let l = self.layers.iter().find(|l| l.id == id)?;
+        let src = l.surface.clone.as_ref()?;
+        Some(src.tiles(&l.surface))
     }
 
     /// Whether the GPU stroke in progress is read back as it's drawn: its layer is styled
@@ -10211,7 +10233,8 @@ fn gpu_land(
     };
     // (a smudging stroke's dabs take their colour from the canvas the GPU has, which is the
     // canvas only: off it, nothing is painted)
-    if all.iter().any(|r| r.smudge.is_some()) {
+    // (nor a clone stroke's: it copies from the canvas)
+    if all.iter().any(|r| r.smudge.is_some() || r.clone.is_some()) {
         return;
     } else {
         for r in all {

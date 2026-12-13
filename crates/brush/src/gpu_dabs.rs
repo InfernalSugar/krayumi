@@ -15,7 +15,7 @@ use crate::Recorded;
 use crate::texture::Gray;
 
 /// A dab's words (the shader's `DAB_WORDS`).
-pub const DAB_WORDS: usize = 40;
+pub const DAB_WORDS: usize = 46;
 
 /// No picture.
 pub const NO_PICTURE: u32 = u32::MAX;
@@ -59,6 +59,10 @@ const D_GRAIN_OY: usize = 36;
 const D_GRAIN_CS: usize = 37;
 const D_GRAIN_SN: usize = 38;
 const D_GRAIN_MODE: usize = 39;
+// a clone dab's: where it copies from (whole px, as i32) and heal's shift (straight sRGB)
+const D_CLONE_DX: usize = 40;
+const D_CLONE_DY: usize = 41;
+const D_SHIFT: usize = 42;
 
 /// A smudging dab's smudging's words (the shader's `SMUDGE_WORDS`, `S_*` there).
 pub const SMUDGE_WORDS: usize = 24;
@@ -84,6 +88,9 @@ const F_COLORIZE: u32 = 64;
 const F_POSTERIZE: u32 = 128;
 const F_STYLED: u32 = 256;
 const F_SMUDGE: u32 = 512;
+const F_CLONE: u32 = 1024;
+const F_SHIFT: u32 = 2048;
+const F_CLONE_LOCK: u32 = 4096;
 
 /// A picture dabs are textured with: an id for its pixels (the same pixels, the same id) and
 /// the picture.
@@ -154,8 +161,39 @@ pub(crate) fn batch(layer: u32, recs: &[Recorded]) -> GpuDabs {
                 (out.pictures.len() - 1) as u32
             })
         };
+        // (a clone dab: its coverage is a solid white dab's, the copy the GPU's)
+        let solid;
+        let r = match &r.clone {
+            Some(_) => {
+                solid = Recorded {
+                    dab: crate::clone::solid(&r.dab),
+                    style: r.style.clone(),
+                    heading: r.heading,
+                    pressure: r.pressure,
+                    smudge: None,
+                    clone: None,
+                };
+                (&solid, r.clone.as_deref())
+            }
+            None => (r, None),
+        };
+        let (r, cloned) = r;
         if let Some(mut w) = words(r, &mut pic, &mut out.stamps) {
             w[D_SMUDGE] = NO_PICTURE;
+            if let Some(c) = cloned {
+                w[D_FLAGS] |= F_CLONE;
+                w[D_CLONE_DX] = c.dx as u32;
+                w[D_CLONE_DY] = c.dy as u32;
+                if c.lock {
+                    w[D_FLAGS] |= F_CLONE_LOCK;
+                }
+                if let Some(k) = c.shift {
+                    w[D_FLAGS] |= F_SHIFT;
+                    for (i, v) in k.iter().enumerate() {
+                        w[D_SHIFT + i] = v.to_bits();
+                    }
+                }
+            }
             if let Some(sm) = &r.smudge {
                 w[D_SMUDGE] = out.smudge.len() as u32;
                 // (the passes whose colour alpha decides them are the GPU's to pick)

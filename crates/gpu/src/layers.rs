@@ -185,6 +185,8 @@ pub struct Compositor {
     origin: (i32, i32),
     /// only paints (strokes' dabs into tiles read back): it never composites a picture
     painting_only: bool,
+    /// the source clone dabs copy from ([`Compositor::set_clone_source`])
+    clone_src: Option<u64>,
     set_layout: vk::DescriptorSetLayout,
     layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
@@ -564,6 +566,7 @@ impl Compositor {
                 ntiles,
                 origin: (0, 0),
                 painting_only,
+                clone_src: None,
                 set_layout,
                 layout,
                 pipeline,
@@ -1218,7 +1221,8 @@ impl Compositor {
         unsafe { self.record_uploads(d, cmd) };
         self.staged.clear();
         self.staged_at.clear();
-        // brush dabs, into the tiles as they now are
+        // brush dabs, into the tiles as they now are (a clone stroke's source where it is now)
+        self.refresh_clone();
         let painted = match self.dabs.as_mut() {
             Some(x) => {
                 let seq = x.pending.seq.and_then(|id| self.sources.get(&id));
@@ -1359,6 +1363,34 @@ impl Compositor {
         let (w, h) = (self.width, self.height);
         self.dab_painter(gpu)?
             .set_clip(gpu, clip.map(|px| (w, h, px)))
+    }
+
+    /// What clone dabs copy from from now on: source `id` (a copy of the picture as the
+    /// stroke began, put up for it), or nothing. Its tiles are looked up as they are when the
+    /// dabs are painted.
+    pub fn set_clone_source(&mut self, gpu: &Gpu, id: Option<u64>) -> Result<()> {
+        self.clone_src = id;
+        let th = self.ntiles as u32 / self.tiles_x;
+        let tx = self.tiles_x;
+        let slots = id
+            .and_then(|id| self.sources.get(&id))
+            .map(|s| s.slots.clone());
+        self.dab_painter(gpu)?
+            .set_clone(gpu, slots.as_deref().map(|s| (tx, th, s)))
+    }
+
+    /// The clone table brought up to date before dabs are painted (the source's tiles may
+    /// have moved; gone, there's nothing to copy).
+    fn refresh_clone(&mut self) {
+        let th = self.ntiles as u32 / self.tiles_x;
+        let tx = self.tiles_x;
+        let Some(id) = self.clone_src else {
+            return;
+        };
+        let slots = self.sources.get(&id).map(|s| s.slots.clone());
+        if let Some(d) = self.dabs.as_mut() {
+            d.refresh_clone(slots.as_deref().map(|s| (tx, th, s)));
+        }
     }
 
     /// The mark of what dabs are held inside now (see [`Compositor::set_clip`]; None:
@@ -1528,6 +1560,7 @@ impl Compositor {
                     .size(TILE_BYTES)
             })
             .collect();
+        self.refresh_clone();
         let res = gpu.run(|d, cmd| unsafe {
             let uploads = !self.staged.is_empty();
             self.record_uploads(d, cmd);
