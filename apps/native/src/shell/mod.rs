@@ -338,7 +338,20 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     }
     // the projects open in tabs: their strip over the canvas, once two are open
     tabs_ui::keys(f, s);
-    let tabbed = tabs_ui::strip(f, r.canvas, s);
+    // (the canvas-first interface: the tabs between its top clusters, the canvas whole;
+    // drawn across the top they were under the top left corner's controls)
+    let tabbed = if corners_ui {
+        let tr = corners::tabs_room();
+        if tr.w > 120.0 && s.tabs.names.len() > 1 {
+            tabs_ui::strip(f, tr, s);
+            // (a press there is the tabs', never a dot on the drawing)
+            s.canvas_ui
+                .push(Rect::new(tr.x, tr.y, tr.w, tabs_ui::STRIP_H - 8.0));
+        }
+        r.canvas
+    } else {
+        tabs_ui::strip(f, r.canvas, s)
+    };
     let r = layout::Regions {
         canvas: tabbed,
         ..r

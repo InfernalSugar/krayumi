@@ -699,9 +699,27 @@ const CORNERS_WORDS: &[(&str, &str)] = &[
         "Keeping the tool rail and menus short",
         "Keeping the tools and menus short",
     ),
-    // (last: what's left of the Layer tab, its list and its bar)
+    // (last: what's left of the panel's tabs, their lists and bars: the cards)
     ("Layer tab", "Layer card"),
+    ("Brushes tab", "Brushes card"),
+    ("Colour tab", "Colour card"),
+    ("History tab", "History card"),
+    ("Sheet tab", "Sheet card"),
 ];
+
+/// A help text in the words of the interface in use (see [`for_interface`]).
+pub fn words(t: &str) -> String {
+    if !crate::shell::corners::active() {
+        return t.to_string();
+    }
+    let mut t = t.to_string();
+    for (from, to) in CORNERS_WORDS {
+        if t.contains(from) {
+            t = t.replace(from, to);
+        }
+    }
+    t
+}
 
 /// A help entry in the words of the interface in use (the canvas-first one: its corners'
 /// buttons and cards, not the classic rail and panel).
@@ -709,15 +727,7 @@ pub fn for_interface(x: &Feature) -> std::borrow::Cow<'_, Feature> {
     if !crate::shell::corners::active() {
         return std::borrow::Cow::Borrowed(x);
     }
-    let say = |t: &str| {
-        let mut t = t.to_string();
-        for (from, to) in CORNERS_WORDS {
-            if t.contains(from) {
-                t = t.replace(from, to);
-            }
-        }
-        t
-    };
+    let say = words;
     let all = |v: &[String]| v.iter().map(|t| say(t)).collect::<Vec<_>>();
     let mut y = x.clone();
     // (what only the classic interface has: said so first)
@@ -785,6 +795,10 @@ mod tests {
             "in the header",
             "the header's",
             "Layer tab",
+            "Brushes tab",
+            "Colour tab",
+            "History tab",
+            "Sheet tab",
         ];
         for f in &catalogue().features {
             // (about the classic interface, or switching back to it)

@@ -157,6 +157,17 @@ thread_local! {
     static ROOM: std::cell::Cell<Option<Rect>> = const { std::cell::Cell::new(None) };
 }
 
+thread_local! {
+    /// Where the projects' tabs go (the last pass's gap between the top clusters).
+    static TABS_ROOM: std::cell::Cell<Rect> = const { std::cell::Cell::new(Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }) };
+}
+
+/// Where the projects' tabs go in the canvas-first interface: between the top left corner
+/// and the mode (none until the corners were drawn once).
+pub fn tabs_room() -> Rect {
+    TABS_ROOM.with(|c| c.get())
+}
+
 /// Whether the canvas-first interface is the one drawn this pass (its room is set).
 pub fn active() -> bool {
     ROOM.with(|c| c.get().is_some())
@@ -589,6 +600,18 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     let all = mw + 8.0 + sw;
     let cx = win.x + win.w / 2.0;
     let chip = Rect::new(cx - all / 2.0, M, mw, B);
+    // (the projects' tabs, once two are open: in the gap between the top left corner and
+    // the mode, never under either)
+    let gap_x = tl.right() + 12.0;
+    let tab_h = crate::shell::tabs_ui::STRIP_H - 8.0;
+    TABS_ROOM.with(|c| {
+        c.set(Rect::new(
+            gap_x,
+            tl.y + (tl.h - tab_h) / 2.0,
+            (chip.x - 12.0 - gap_x).max(0.0),
+            win.h,
+        ))
+    });
     let mut open_mode = None;
     layer(f, on_top, |f| {
         cluster(f, chip, B / 2.0);
