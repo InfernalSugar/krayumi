@@ -2312,3 +2312,41 @@ fn slow_held_and_edited_shapes_slide_as_pixels_on_the_gpu() {
     let Some(g) = gpu() else { return };
     slow_shapes_slide(Some(&g));
 }
+
+/// A stroke whose brush was slow to paint as it was drawn doesn't snap to a shape when the
+/// pen rests: snapping paints it all again at once, and a big chalk stroke froze the app.
+#[test]
+fn a_stroke_slow_to_paint_doesnt_snap_when_the_pen_rests() {
+    for (budget, snaps) in [
+        (std::time::Duration::MAX, true),
+        (std::time::Duration::ZERO, false),
+    ] {
+        let (mut e, mut s) = engine(None);
+        s.settings.quick_shape = true;
+        e.snap_budget = budget;
+        let smp = |x: f32, y: f32, ms: u32| Sample {
+            x,
+            y,
+            pressure: 0.6,
+            tilt: (0.0, 0.0),
+            ms,
+        };
+        let ring = |i: u32| {
+            let t = i as f32 / 90.0 * std::f32::consts::TAU;
+            (500.0 + 180.0 * t.cos(), 300.0 + 170.0 * t.sin())
+        };
+        let (x, y) = ring(0);
+        e.pointer(&mut s, Phase::Down, smp(x, y, 0));
+        for i in 1..=90 {
+            let (x, y) = ring(i);
+            e.pointer(&mut s, Phase::Move, smp(x, y, i * 8));
+        }
+        e.tick(
+            &mut s,
+            Instant::now() + std::time::Duration::from_millis(1500),
+        );
+        assert_eq!(e.shape.snapped, snaps, "budget {budget:?}");
+        let (ex, ey) = ring(90);
+        e.pointer(&mut s, Phase::Up, smp(ex, ey, 1000));
+    }
+}

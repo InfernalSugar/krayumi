@@ -248,6 +248,12 @@ struct ShapeHold {
     slide: Option<Slide>,
     /// the Eraser's: never slid (its pixels are what it took away)
     erasing: bool,
+    /// how long the brush has taken to paint the stroke so far, as it was drawn (a snap
+    /// paints it all again: past [`SNAP_BUDGET`] it doesn't snap)
+    paint_cost: std::time::Duration,
+    /// how long painting the snapped shape took: slow, it slides as pixels from the first
+    /// move of the pen (not painted again first)
+    snap_cost: Option<std::time::Duration>,
 }
 
 /// A held shape sliding as pixels ([`ShapeHold::slide`]): the pivot it turns and grows
@@ -263,6 +269,10 @@ struct Slide {
 /// A held shape that took longer than this to paint slides as pixels from then on: a heavy
 /// brush painted again at every move would hold the window up (seconds with a big chalk).
 const SLIDE_AFTER: std::time::Duration = std::time::Duration::from_millis(12);
+/// A stroke whose brush took longer than this to paint as it was drawn doesn't snap to a
+/// shape: snapping paints it all again at once (a big chalk stroke: seconds, the app frozen
+/// while the pen rests), so it stays as drawn.
+const SNAP_BUDGET: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// The map taking what was painted at scale `k0`, turn `r0` (about `pv`) to scale `k`,
 /// turn `r`: `[a, b, c, d, e, f]` as [`Float::m`].
@@ -572,6 +582,8 @@ pub struct Engine {
     /// a drag's drawing slower than this: what it moves slides as pixels instead of being
     /// drawn again at every move (a held shape, Edit Shape, a picked-up stroke)
     pub(crate) slide_after: std::time::Duration,
+    /// [`SNAP_BUDGET`] (tests: never, as the debug build paints slowly; one test sets it)
+    pub(crate) snap_budget: std::time::Duration,
     stroking: Option<hokusai::Brush>,
     last_ms: Option<u32>,
     /// how the stroke started (a tap paints a dot)
@@ -837,6 +849,11 @@ impl Engine {
             shape_edit: None,
             painter: Painter::new(width, height),
             slide_after: SLIDE_AFTER,
+            snap_budget: if cfg!(test) {
+                std::time::Duration::MAX
+            } else {
+                SNAP_BUDGET
+            },
             stroking: None,
             last_ms: None,
             tap: None,
@@ -1696,7 +1713,8 @@ impl Engine {
                 Some((t, _))
                     if now.duration_since(t) >= self.shape.wait
                         && self.stroking.is_some()
-                        && !self.shape.snapped =>
+                        && !self.shape.snapped
+                        && self.shape.paint_cost <= self.snap_budget =>
                 {
                     self.snap_shape(s.tooling.shift, s.settings.shape_curve)
                 }
@@ -2236,6 +2254,8 @@ impl Engine {
             gone: 0.0,
             loose: None,
             shift_was: s.tooling.shift,
+            paint_cost: std::time::Duration::ZERO,
+            snap_cost: None,
         };
         // pressed on a stroke that can be picked up: held there, it is ([`Engine::tick`])
         self.hold = None;
@@ -2461,9 +2481,11 @@ impl Engine {
         }
         let at = self.shape.pts.last().map_or((0.0, 0.0), |p| (p.0, p.1));
         let base = edit.clone();
+        let t0 = std::time::Instant::now();
         let done = self.paint_shape(edit);
         if done {
             self.shape.held = Some((base, at));
+            self.shape.snap_cost = Some(t0.elapsed());
         }
         done
     }
@@ -2653,6 +2675,21 @@ impl Engine {
         self.shape.held_due = false;
         let pv = quickshape::pivot(&base);
         let (k, r) = quickshape::follow(pv, from, (x, y), self.shape.steps);
+        // (the snap itself was slow to paint: the shape as it snapped slides as pixels from
+        // this first move, rather than being painted again first)
+        if let Some(cost) = self.shape.snap_cost.take()
+            && cost > self.slide_after
+            && !self.shape.erasing
+            && self.shape.held_painted.is_none()
+        {
+            self.slide_begin(pv, 1.0, 0.0);
+            if let Some(sl) = self.shape.slide.as_mut() {
+                sl.to = Some(quickshape::transform(&base, sl.pv, k, r));
+                let m = slide_map(sl.pv, sl.k0, sl.r0, k, r);
+                self.float_move(m);
+                return;
+            }
+        }
         let next = quickshape::transform(&base, pv, k, r);
         if self.shape.edit.as_ref() == Some(&next) {
             return;
@@ -3254,6 +3291,7 @@ impl Engine {
         let mut feel = self.feel;
         feel.barrel = self.twist_now;
         self.painter.set_feel(feel);
+        let t0 = std::time::Instant::now();
         match &mut self.lines.recording {
             Some(r) => {
                 let dt = dt as f32;
@@ -3265,6 +3303,9 @@ impl Engine {
                     .stroke_to(b, x, y, p, tilt.0, tilt.1, dt as f64);
             }
             None => self.painter.stroke_to(b, x, y, p, tilt.0, tilt.1, dt),
+        }
+        if !self.shape.snapped {
+            self.shape.paint_cost += t0.elapsed();
         }
         self.gpu_send();
     }
