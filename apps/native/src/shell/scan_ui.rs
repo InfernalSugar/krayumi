@@ -42,7 +42,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             f.heading("Convert to line layer");
             if !ui.error.is_empty() {
                 kit::text(f, &ui.error, 13.0, t.coral, 600);
-                if f.button("scan/close", "Close", Kind::Secondary).clicked {
+                if f.button("scan/close", "Close", Kind::Secondary).clicked
+                    || crate::shell::kit::esc(f)
+                {
                     act = Some(CANCEL);
                 }
                 return;
@@ -102,7 +104,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 if f.button("scan/apply", "Convert", Kind::Primary).clicked {
                     act = Some(APPLY);
                 }
-                if f.button("scan/cancel", "Cancel", Kind::Secondary).clicked {
+                if f.button("scan/cancel", "Cancel", Kind::Secondary).clicked
+                    || crate::shell::kit::esc(f)
+                {
                     act = Some(CANCEL);
                 }
             });

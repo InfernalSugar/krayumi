@@ -229,7 +229,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             acts.push(format!("{PREFIX}stop"));
         }
     }
-    if f.escaped() {
+    if f.escape_pressed() {
         acts.push(CLOSE.into());
     }
     // (the meter and the count-in move: frames keep coming)

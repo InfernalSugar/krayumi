@@ -91,7 +91,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 {
                     act = Some(format!("{REDRAW}{}", ui.factor));
                 }
-                if f.button("redraw/cancel", "Cancel", Kind::Secondary).clicked {
+                if f.button("redraw/cancel", "Cancel", Kind::Secondary).clicked || crate::shell::kit::esc(f) {
                     close = true;
                 }
             });

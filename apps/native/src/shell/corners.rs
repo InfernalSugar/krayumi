@@ -80,6 +80,31 @@ const EDGE_FIXED: f32 = 12.0 * 2.0 + 3.0 * 22.0 + 36.0 + 4.0 * 10.0 + 1.0 + 2.0 
 /// The zoom and Help row's height.
 const ZOOM_H: f32 = 36.0;
 
+/// `r` (a window or card opening at the right) moved left of the floating cards open where
+/// it would go, so neither hides the other; as it was where there's no room left of them.
+pub fn clear_of_cards(r: Rect, s: &State) -> Rect {
+    let mut out = r;
+    for _ in 0..4 {
+        let Some(c) = s.panel.cards_shown.iter().find(|c| {
+            c.x < out.right() && c.right() > out.x && c.y < out.bottom() && c.bottom() > out.y
+        }) else {
+            return out;
+        };
+        let x = c.x - 12.0 - out.w;
+        if x < M {
+            return r;
+        }
+        out.x = x;
+    }
+    out
+}
+
+/// How far down from the window's top the corners' top clusters reach: what sits beside the
+/// canvas at the top (the reference side panel, a second view) starts below it.
+pub fn top_clear() -> f32 {
+    M + TOP_H + 8.0
+}
+
 /// The left edge's rect in `win` and its sliders' height (none: no room for it).
 fn edge(win: Rect, strip: Rect) -> Option<(Rect, f32)> {
     // (above a strip that runs under it; the timeline clears it)
@@ -303,8 +328,27 @@ fn toggle_card(s: &mut State, tab: &str, x: f32, y: f32) {
     if panel::floated(s).iter().any(|t| t == tab) {
         panel::dock_tab(s, tab);
     } else {
+        let (x, y) = free_spot(s, x, y);
         panel::float_tab(s, tab, x, y);
     }
+}
+
+/// Where a card opened at (`x`, `y`) goes: there, or left of the cards already open there
+/// (never one on top of another), or there after all where no room is left.
+fn free_spot(s: &State, x: f32, y: f32) -> (f32, f32) {
+    let mut at = x;
+    for _ in 0..8 {
+        let Some(c) = s.panel.cards_shown.iter().find(|c| {
+            c.x < at + panel::CARD_W && c.right() > at && c.y < y + 120.0 && c.bottom() > y
+        }) else {
+            return (at, y);
+        };
+        at = c.x - 12.0 - panel::CARD_W;
+        if at < M {
+            break;
+        }
+    }
+    (x, y)
 }
 
 /// A card of the side panel's shown, floating under the top right corner (Help's Show me).
@@ -846,7 +890,7 @@ fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
             close = true;
         }
     });
-    if close || f.escaped() {
+    if close || f.escape_pressed() {
         TOOLS_OPEN.with(|o| o.set(false));
     }
 }
@@ -954,9 +998,14 @@ fn menus(f: &mut Frame, s: &mut State) {
     let has_file = s.project.path.is_some();
     let together = crate::shell::features::on(&s.settings, crate::shell::features::TOGETHER)
         || s.together.info.is_some();
+    // (the classic interface's Panel and Tools have nothing to show here, nor Timeline
+    // where the mode has none: they did nothing)
+    let strip = s.workspace != Workspace::Draw;
     let view: Vec<(&str, &str)> = header::VIEW_ITEMS
         .iter()
         .filter(|(t, _)| !t.is_empty())
+        .filter(|(t, _)| *t != header::PANEL_SHOWN && *t != header::TOOLS_SHOWN)
+        .filter(|(t, _)| strip || *t != header::TIMELINE_SHOWN)
         .copied()
         .collect();
     let help: Vec<(&str, &str)> = header::HELP_ITEMS
@@ -1005,6 +1054,21 @@ fn menus(f: &mut Frame, s: &mut State) {
             p.to_string_lossy()
         )));
     } else if let Some(item) = picked {
+        // (one that opens a window: the windows open now are put away first, so they never
+        // pile up on one another)
+        if item.ends_with('…') {
+            LATER.with(|l| *l.borrow_mut() = Later::Armed(item));
+            f.again_at(std::time::Instant::now());
+        } else {
+            project_pick(s, &item);
+        }
+    }
+    mode_menu(f, s);
+}
+
+/// What the project menu picked, done.
+fn project_pick(s: &mut State, item: &str) {
+    {
         if let Some(v) = item.strip_prefix(&format!("{VIEW_SUB} › ")) {
             header::view_item(s, v);
         } else if let Some(h) = item.strip_prefix(&format!("{HELP_SUB} › ")) {
@@ -1019,10 +1083,41 @@ fn menus(f: &mut Frame, s: &mut State) {
         } else if item == BUG {
             s.bug.show();
         } else {
-            header::file_item(s, item);
+            header::file_item(s, item.to_string());
         }
     }
+}
 
+/// A window to open from the project menu, the windows open before put away first.
+enum Later {
+    None,
+    /// picked: the next pass puts the windows away
+    Armed(String),
+    /// the windows put away: the pass after opens it
+    Open(String),
+}
+
+thread_local! {
+    static LATER: std::cell::RefCell<Later> = const { std::cell::RefCell::new(Later::None) };
+}
+
+/// At the start of each pass (before anything is drawn): a window picked from the project
+/// menu puts the open windows away (as Escape does), then opens.
+pub fn later(f: &mut Frame, s: &mut State) {
+    let now = LATER.with(|l| std::mem::replace(&mut *l.borrow_mut(), Later::None));
+    match now {
+        Later::None => {}
+        Later::Armed(item) => {
+            f.force_escape();
+            LATER.with(|l| *l.borrow_mut() = Later::Open(item));
+            f.again_at(std::time::Instant::now());
+        }
+        Later::Open(item) => project_pick(s, &item),
+    }
+}
+
+/// The mode chip's menu: the workspaces, the panel's other cards, customising.
+fn mode_menu(f: &mut Frame, s: &mut State) {
     // the mode chip: the workspaces, the panel's other cards, customising
     let defs: Vec<(String, String)> = s
         .settings

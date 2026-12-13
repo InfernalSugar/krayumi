@@ -79,7 +79,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             });
         });
     });
-    if f.escaped() {
+    if f.escape_pressed() {
         close = true;
     }
     if close {

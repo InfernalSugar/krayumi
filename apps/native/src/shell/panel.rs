@@ -97,6 +97,8 @@ pub struct PanelState {
     /// grabbed (from its top left)
     pub bar: Rect,
     card_grab: Option<(String, f32, f32)>,
+    /// where the floating cards were drawn (the last pass): the canvas's labels keep clear
+    pub cards_shown: Vec<Rect>,
     /// the kind of brushes the quick ring's "Brush type" pop-up shows (its own: the
     /// Brushes tab's category and search stay as they are)
     pub ring_kind: String,
@@ -176,6 +178,7 @@ impl Default for PanelState {
             tab_drag: None,
             bar: Rect::default(),
             card_grab: None,
+            cards_shown: Vec::new(),
             ring_kind: String::new(),
             ring_kinds_open: false,
             picker: Default::default(),
@@ -431,8 +434,10 @@ fn card_h_for(c: Content, st: &crate::settings::Settings) -> f32 {
 
 fn card_h(c: Content) -> f32 {
     match c {
-        Content::Colour => 470.0,
-        Content::Brushes => 520.0,
+        // (the picker, harmonies, shades and room for two rows of the palette)
+        Content::Colour => 600.0,
+        // (its hoses, library, blend mode, sliders: room for three rows of brushes)
+        Content::Brushes => 720.0,
         Content::Layers => 480.0,
         Content::Sheet => 440.0,
         Content::History | Content::Notes => 400.0,
@@ -547,6 +552,7 @@ fn snapped(mut r: Rect, win: Rect, canvas: Rect) -> Rect {
 pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, panel_shown: bool, s: &mut State) {
     let key = ws_key(s);
     let tabs = tabs_for(s.workspace);
+    s.panel.cards_shown.clear();
     // (cards of tabs this workspace hasn't, and a tab twice, let go: from an older or
     // hand-made settings file)
     if let Some(v) = s.settings.floating_panels.get_mut(&key) {
@@ -602,6 +608,7 @@ pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, panel_shown: bool,
             CARD_W,
             h,
         );
+        s.panel.cards_shown.push(r);
         let mut grab = None;
         let mut fold = false;
         let mut dock = false;
@@ -1851,7 +1858,14 @@ fn brushes(f: &mut Frame, body: Rect, s: &mut State) {
     // (a short panel, as Everything's above the timeline: the library would have no room
     // left above the sliders, which were drawn over it; the tab scrolls instead, the
     // library keeping room for its search, a row of brushes and its buttons)
-    let need = BRUSHES_LIBRARY_MIN + 3.0 * slider_height(f) + 4.0 * GAP + 40.0;
+    // (with the image hoses' row and the blend mode's over the sliders: left out, the
+    // library was squeezed to nothing in a card)
+    let need = BRUSHES_LIBRARY_MIN
+        + crate::shell::hose_ui::ROW_H
+        + BLEND_ROW_H
+        + 3.0 * slider_height(f)
+        + 6.0 * GAP
+        + 40.0;
     if body.h >= need {
         brushes_in(f, body, s);
         return;
@@ -1869,6 +1883,9 @@ fn brushes(f: &mut Frame, body: Rect, s: &mut State) {
 /// two rows where a narrow panel has no room for four side by side).
 const BRUSHES_LIBRARY_MIN: f32 = 238.0;
 
+/// The brush's blend mode row, over the sliders.
+const BLEND_ROW_H: f32 = 32.0;
+
 fn brushes_in(f: &mut Frame, body: Rect, s: &mut State) {
     use crate::shell::engine::brushes as br;
     // from the foot: the hint, then the four sliders, then the library above them
@@ -1885,7 +1902,7 @@ fn brushes_in(f: &mut Frame, body: Rect, s: &mut State) {
     let steady_r = Rect::new(body.x, at(2.0).y, half, sh);
     let taper_r = Rect::new(body.x + half + GAP, at(2.0).y, half, sh);
     // the brush's blend mode, above the sliders
-    let mode_h = 32.0;
+    let mode_h = BLEND_ROW_H;
     let mode_y = sliders_y - GAP - mode_h;
     // the image hoses over the library
     let hh = crate::shell::hose_ui::row(f, body.x, body.y, body.w, s);

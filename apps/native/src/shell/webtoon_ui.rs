@@ -234,7 +234,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         let a = dialog::ask_folder("Where the webtoon strips go");
         ASKED.with(|x| *x.borrow_mut() = Some(a));
     }
-    if f.escaped() {
+    if f.escape_pressed() {
         acts.push(CLOSE.into());
     }
     for a in acts {

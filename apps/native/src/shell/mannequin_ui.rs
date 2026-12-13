@@ -61,6 +61,7 @@ fn in_window_note(f: &mut Frame, card: Rect, s: &mut State) {
     let (w, h) = (340.0, 112.0);
     let ui = crate::shell::corners::clear_of(card);
     let rect = Rect::new(ui.right() - w - 16.0, ui.y + 16.0, w, h);
+    let rect = crate::shell::corners::clear_of_cards(rect, s);
     let mut back = false;
     let mut done = false;
     f.overlay(|f| {
@@ -585,7 +586,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let held = f.mods();
     // (Escape pops back in; the card has no text fields, so an Escape that only took the
     // keyboard from one of its buttons counts too)
-    if popped && (f.take_plain_key("Escape") || f.escaped()) {
+    if popped && (f.take_plain_key("Escape") || f.escape_pressed()) {
         toggle_pop = true;
     }
     let m = &mut s.mannequin;

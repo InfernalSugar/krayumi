@@ -355,6 +355,7 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
     let ui = crate::shell::corners::clear_of(card);
     let h = (ui.h - 32.0).min(640.0);
     let rect = Rect::new(ui.right() - W - 16.0, ui.y + 16.0, W, h);
+    let rect = crate::shell::corners::clear_of_cards(rect, s);
     let mut close = false;
     let mut acts: Vec<(usize, &'static str)> = Vec::new();
     let mut post: Option<(usize, String)> = None;

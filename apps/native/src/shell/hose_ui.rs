@@ -108,10 +108,13 @@ pub fn save(s: &mut State) -> Result<(), String> {
     Ok(())
 }
 
+/// How tall [`row`] is.
+pub const ROW_H: f32 = 40.0;
+
 /// The Brushes tab's Image hose row at `y`. Returns its height.
 pub fn row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     let t = f.theme();
-    let h = 40.0;
+    let h = ROW_H;
     let l = f.lay_out(
         "Image hose",
         &Style::body(12.0, kit::subtle()).weight(700),

@@ -21,7 +21,9 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         return;
     }
     let t = f.theme();
-    let card = Rect::new(canvas.x + 16.0, canvas.bottom() - H - 16.0, W, H);
+    // (the canvas-first interface: in the room its corners leave, never over the timeline)
+    let room = crate::shell::corners::clear_of(canvas);
+    let card = Rect::new(room.x + 16.0, room.bottom() - H - 16.0, W, H);
     f.overlay(|f| {
         f.block(card);
         f.put(

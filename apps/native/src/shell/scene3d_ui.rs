@@ -31,6 +31,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         W,
         H.min(canvas.h - 16.0).max(300.0),
     );
+    let r = crate::shell::corners::clear_of_cards(r, s);
     let sc = s.scene3d.clone();
     let mut acts: Vec<String> = Vec::new();
     f.overlay(|f| {
@@ -52,7 +53,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             l.height
         };
         put(f, "3D scene", 18.0, t.ink, 800, x, y);
-        if kit::pill(f, "scene3d/close", Rect::new(r.right() - 92.0, y - 2.0, 74.0, 30.0), "Close", Kind::Ghost, true) {
+        if kit::pill(f, "scene3d/close", Rect::new(r.right() - 92.0, y - 2.0, 74.0, 30.0), "Close", Kind::Ghost, true) || crate::shell::kit::esc(f) {
             acts.push(CLOSE.into());
         }
         y += 34.0;

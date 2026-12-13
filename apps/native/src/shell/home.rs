@@ -353,7 +353,15 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     }
 
     // ---- the cards, scrolling when they're taller than the window ----
-    let data = s.home.data.clone().unwrap_or_default();
+    let mut data = s.home.data.clone().unwrap_or_default();
+    // (the copies of projects open now, here or in another tab: not left unsaved, they're
+    // open, so not offered as if the app had closed before saving them)
+    data.recovery.retain(|c| {
+        let open =
+            |p: &std::path::Path| p == c.path || p.with_extension("") == c.path.with_extension("");
+        !s.project.recovery.as_deref().is_some_and(open)
+            && !s.tabs.kept_copies.iter().any(|p| open(p.as_path()))
+    });
     let per_row = |tile: f32| (((w - 2.0 * PAD + 12.0) / (tile + 12.0)).floor() as usize).max(1);
     // (Recent's tiles share the row's width out)
     let recent_w = |cols: usize| (w - 2.0 * PAD - (cols - 1) as f32 * 12.0) / cols as f32;

@@ -43,7 +43,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             f.heading("Line weight");
             if !ui.error.is_empty() {
                 kit::text(f, &ui.error, 13.0, t.coral, 600);
-                if f.button("weight/close", "Close", Kind::Secondary).clicked {
+                if f.button("weight/close", "Close", Kind::Secondary).clicked
+                    || crate::shell::kit::esc(f)
+                {
                     act = Some(CANCEL);
                 }
                 return;
@@ -104,7 +106,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 if f.button("weight/apply", "Apply", Kind::Primary).clicked {
                     act = Some(APPLY);
                 }
-                if f.button("weight/cancel", "Cancel", Kind::Secondary).clicked {
+                if f.button("weight/cancel", "Cancel", Kind::Secondary).clicked
+                    || crate::shell::kit::esc(f)
+                {
                     act = Some(CANCEL);
                 }
             });

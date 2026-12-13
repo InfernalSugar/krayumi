@@ -166,7 +166,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             });
         });
     });
-    if f.escaped() {
+    if f.escape_pressed() {
         acts.push(CLOSE.into());
     }
     for x in acts {

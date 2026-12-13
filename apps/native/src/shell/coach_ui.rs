@@ -109,6 +109,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
     let w = (ui.w * 0.34).clamp(340.0, 440.0);
     let h = (ui.h - 32.0).clamp(320.0, 820.0);
     let rect = Rect::new(ui.right() - w - 16.0, ui.y + 16.0, w, h);
+    let rect = crate::shell::corners::clear_of_cards(rect, s);
     let c = s.coach.clone();
     let mut acts: Vec<Action> = Vec::new();
     let mut learn = false;
@@ -140,7 +141,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
         );
         f.put_text(&l, inner.x, inner.y + 4.0);
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "coach/close", cr, "×", Kind::Ghost, true) {
+        if kit::pill(f, "coach/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {
             acts.push(Action::Other(CLOSE.into()));
         }
         f.describe("coach/close", Role::Button, "Close the animation coach");

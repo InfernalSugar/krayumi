@@ -200,7 +200,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
     if waiting {
         f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(100));
     }
-    if f.escaped() {
+    if f.escape_pressed() {
         acts.push(CLOSE.into());
     }
     s.paper.opts = ui.opts;

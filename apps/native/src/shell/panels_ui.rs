@@ -101,7 +101,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     }
                 }
             }
-            if f.button("panels/close", "Done", Kind::Secondary).clicked {
+            if f.button("panels/close", "Done", Kind::Secondary).clicked || crate::shell::kit::esc(f) {
                 acts.push(CLOSE.into());
             }
         });

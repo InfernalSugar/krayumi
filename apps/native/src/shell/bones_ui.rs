@@ -95,12 +95,15 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         Vec::new()
     };
     // ---- the canvas: the bones', not the brush's ----
+    // (the canvas-first interface: in the room its corners leave)
+    let room = crate::shell::corners::clear_of(canvas);
     let card = Rect::new(
-        canvas.right() - W - 16.0,
-        canvas.y + 16.0,
+        room.right() - W - 16.0,
+        room.y + 16.0,
         W,
-        (canvas.h - 32.0).min(560.0),
+        (room.h - 32.0).min(560.0),
     );
+    let card = crate::shell::corners::clear_of_cards(card, s);
     f.overlay(|f| {
         f.block(canvas);
         let t = f.theme();

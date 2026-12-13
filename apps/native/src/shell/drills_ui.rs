@@ -194,7 +194,7 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
         let l = f.lay_out("Drills and lessons", &Style::display(22.0, t.ink).weight(800), None);
         f.put_text(&l, inner.x, inner.y);
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "drills/close", cr, "×", Kind::Ghost, true) {
+        if kit::pill(f, "drills/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {
             acts.push(Action::Other(CLOSE.into()));
         }
         f.describe("drills/close", krayumi_ui::a11y::Role::Button, "Close the drills");
@@ -567,15 +567,19 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
         return;
     };
     let w = 360.0;
+    // (the canvas-first interface: in the room its corners leave, never under their
+    // controls or over the timeline)
+    let free = crate::shell::corners::clear_of(area);
     let r = Rect::new(
-        area.right() - w - 16.0,
-        area.y + 16.0,
+        free.right() - w - 16.0,
+        free.y + 16.0,
         w,
-        (area.h - 32.0).min(820.0),
+        (free.h - 32.0).min(820.0),
     );
+    let r = crate::shell::corners::clear_of_cards(r, s);
     // the canvas fitted in the room left of the card, so nothing of it is under the card
     if ss.fit {
-        let room = Rect::new(area.x, area.y, (r.x - 16.0 - area.x).max(200.0), area.h);
+        let room = Rect::new(free.x, free.y, (r.x - 16.0 - free.x).max(200.0), free.h);
         let v = &mut s.view;
         let (dw, dh) = (v.doc_w as f32, v.doc_h as f32);
         let zoom = ((room.w - 48.0) / dw).min((room.h - 48.0) / dh).max(0.05);

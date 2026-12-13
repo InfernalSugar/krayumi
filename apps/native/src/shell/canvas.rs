@@ -687,6 +687,8 @@ fn pill(s: &State) -> (String, String, &'static str) {
 /// The corner chip's text.
 fn corner(s: &State) -> String {
     match s.workspace {
+        // (none yet: said so, never "Drawing 1 of 0")
+        Workspace::Colour if s.drawings == 0 => "No drawings yet".into(),
         Workspace::Colour => format!("Drawing {} of {}", s.drawing + 1, s.drawings),
         Workspace::Review => {
             let n = s.notes.iter().filter(|n| n.frame == s.frame).count();
@@ -767,7 +769,21 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     // the corner chip
     let cl = f.lay_out(&corner(s), &Style::body(13.0, label()).weight(600), None);
     let (cw, ch) = (cl.width + 28.0, cl.height + 16.0);
-    let cx = ui.right() - 16.0 - cw;
+    let mut cx = ui.right() - 16.0 - cw;
+    // (a floating card over its place: it goes left of the card, where there's room)
+    let cy = ui.y + 14.0;
+    for _ in 0..4 {
+        let Some(c) = s.panel.cards_shown.iter().find(|c| {
+            c.x < cx + cw + 8.0 && c.right() + 8.0 > cx && c.y < cy + ch && c.bottom() > cy
+        }) else {
+            break;
+        };
+        let left = c.x - 8.0 - cw;
+        if left < ui.x + ui.w / 2.0 {
+            break;
+        }
+        cx = left;
+    }
     f.put(Quad::rect(cx, ui.y + 14.0, cw, ch, paper()).radius(ch / 2.0));
     f.put_text(&cl, cx + 14.0, ui.y + 22.0);
     // review: the Comment button (as a review tool's: on, a click on the drawing leaves
@@ -1828,7 +1844,7 @@ fn comment_here(f: &mut Frame, card: Rect, s: &mut State, area: Option<krayumi_u
     let post = small_button(f, "canvas/comment-post", post_r, "Post", true)
         || (f.has_focus("canvas/comment-text") && f.take_key("Return", false));
     let cancel = small_button(f, "canvas/comment-cancel", cancel_r, "Cancel", false)
-        || f.escaped()
+        || f.escape_pressed()
         || (!f.typing() && f.take_key("Escape", false));
     // this frame's, or the whole project's
     let whole_r = Rect::new(r.x + 10.0, by, 128.0, 30.0);

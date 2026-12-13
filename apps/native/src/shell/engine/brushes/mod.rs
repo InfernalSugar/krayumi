@@ -103,8 +103,9 @@ pub const DEFAULT_ERASER: &str = "deevad-large-hard-eraser";
 /// "25 %" to "6400 %").
 pub const SIZE_MIN: f32 = 0.25;
 pub const SIZE_TOP: f32 = 64.0;
-/// The largest-size choices Settings offers (the current app's).
-pub const SIZE_TOPS: [f32; 7] = [1.0, 2.0, 4.0, 6.06, 16.0, 32.0, SIZE_TOP];
+/// The largest-size choices Settings offers (8×, never the old 6.06× top, which the settings
+/// file moves to the new top on loading: picked, it never stuck).
+pub const SIZE_TOPS: [f32; 7] = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, SIZE_TOP];
 /// The opacity slider's lowest value (the current app's 5 %).
 pub const OPACITY_MIN: f32 = 0.05;
 /// A brush that paints strands until changed (the current app's `BRUSH_DEFAULTS`).

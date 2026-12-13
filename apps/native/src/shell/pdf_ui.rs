@@ -85,7 +85,9 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 if kit::button(f, "pdf/project", "As a new project", Kind::Secondary, !busy) {
                     act = Some(AS_PROJECT.into());
                 }
-                if f.button("pdf/cancel", "Cancel", Kind::Secondary).clicked {
+                if f.button("pdf/cancel", "Cancel", Kind::Secondary).clicked
+                    || crate::shell::kit::esc(f)
+                {
                     act = Some(CANCEL.into());
                 }
             });

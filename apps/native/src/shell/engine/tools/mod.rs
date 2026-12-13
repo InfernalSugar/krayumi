@@ -2745,6 +2745,9 @@ fn paste(e: &mut Engine, s: &mut State) -> bool {
     if !put_layer(e, &layer) {
         return false;
     }
+    // (on its track: pasted on a blank frame, the next frame shown put it away as a blank)
+    let active = e.painter.active_layer();
+    super::frames::adopt(e, s, active);
     e.painter.set_selection(&mask, 0);
     refresh_selection(e, s);
     true
@@ -3294,8 +3297,13 @@ fn xf_commit(e: &mut Engine, s: &mut State) {
         return;
     }
     if std::mem::take(&mut e.tools.pasting) {
-        if let Some(f) = e.float.take() {
-            put_float(e, &f);
+        if let Some(f) = e.float.take()
+            && put_float(e, &f)
+        {
+            // (on its track: a picture imported onto its new layer, or pasted on a blank
+            // frame, was put away as a blank by the next frame shown)
+            let layer = e.painter.active_layer();
+            super::frames::adopt(e, s, layer);
         }
         e.tools.drag = Drag::None;
         refresh_selection(e, s);
@@ -3316,7 +3324,10 @@ fn xf_commit_shaped(e: &mut Engine, s: &mut State, b: XfBox) {
     };
     if pasted {
         // (a paste: drawn onto its layer in its pieces, one step)
-        put_float_shaped(e, &f, b.shape);
+        if put_float_shaped(e, &f, b.shape) {
+            let layer = e.painter.active_layer();
+            super::frames::adopt(e, s, layer);
+        }
         e.tools.drag = Drag::None;
         refresh_selection(e, s);
         return;

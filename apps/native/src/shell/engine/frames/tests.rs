@@ -1689,3 +1689,24 @@ fn four_k_with_twenty_layers_plays_at_24_fps_at_half_quality() {
     assert!(shown >= 23, "{shown} frames in a second");
     assert!(worst < Duration::from_millis(20), "{worst:?}");
 }
+
+/// A picture imported onto its new layer in an animation (the new layer blank on this
+/// frame) stays once placed, and is there again after another frame was shown (it was put
+/// away as a blank, the audit of 2026-12-13 found).
+#[test]
+fn an_imported_picture_stays_on_its_new_layer_once_placed() {
+    let (mut e, mut s) = plain();
+    let frame = s.frame;
+    let rgba = vec![200u8; 40 * 30 * 4];
+    crate::shell::engine::tools::import_picture(&mut e, &mut s, "Picture", 40, 30, rgba);
+    let layer = e.painter.active_layer();
+    e.apply(&mut s, &Action::Other("Transform: commit".into()));
+    settle(&mut e, &mut s);
+    let has_paint = |e: &Engine| e.painter.layer_rgba(layer).chunks(4).any(|p| p[3] > 150);
+    assert!(has_paint(&e), "placed");
+    go(&mut e, &mut s, frame + 1);
+    settle(&mut e, &mut s);
+    go(&mut e, &mut s, frame);
+    settle(&mut e, &mut s);
+    assert!(has_paint(&e), "still there after another frame was shown");
+}

@@ -60,6 +60,9 @@ pub struct TabsUi {
     pub drill_after: Option<String>,
     /// a project made from a sketchbook's frame asked to be put back into it
     pub put_back: bool,
+    /// the recovery copies of the projects open in the other tabs (the start page doesn't
+    /// offer them as left unsaved: they're open)
+    pub kept_copies: Vec<std::path::PathBuf>,
 }
 
 /// The tab under (x, y), other than this one (where a dragged layer would go).

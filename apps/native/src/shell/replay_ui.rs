@@ -45,7 +45,7 @@ pub fn build(f: &mut Frame, win: Rect, canvas: Rect, s: &mut State) {
         let by = f.lay_out(&format!("By {}", r.creator), &Style::body(13.0, kit::subtle()).weight(600), None);
         f.put_text(&by, inner.x, inner.y + title.height + 4.0);
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "replay/close", cr, "×", Kind::Ghost, true) {
+        if kit::pill(f, "replay/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {
             acts.push(CLOSE.into());
         }
         f.describe("replay/close", Role::Button, "Close the replay");
@@ -157,7 +157,7 @@ fn start(f: &mut Frame, win: Rect, s: &mut State) {
             if !s.project.note.is_empty() && s.project.note.contains("replay") {
                 kit::text(f, &s.project.note, 12.0, t.coral, 600);
             }
-            if f.button("replay/cancel", "Close", Kind::Ghost).clicked {
+            if f.button("replay/cancel", "Close", Kind::Ghost).clicked || crate::shell::kit::esc(f) {
                 act = Some(CLOSE);
             }
         });
@@ -181,7 +181,8 @@ fn along(f: &mut Frame, canvas: Rect, s: &mut State, r: &crate::shell::engine::r
         f.put(Quad::rect(x - 7.0, y - 7.0, 14.0, 14.0, alpha(GHOST, 0.8)).radius(7.0));
     }
     let w = 320.0;
-    let rect = Rect::new(canvas.right() - w - 16.0, canvas.bottom() - 190.0, w, 174.0);
+    let ui = crate::shell::corners::clear_of(canvas);
+    let rect = Rect::new(ui.right() - w - 16.0, ui.bottom() - 190.0, w, 174.0);
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);

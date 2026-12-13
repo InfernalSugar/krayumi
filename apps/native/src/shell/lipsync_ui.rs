@@ -162,7 +162,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                     {
                         act = Some("Lip-sync: start");
                     }
-                    if f.button("lipsync/close", "Close", Kind::Secondary).clicked {
+                    if f.button("lipsync/close", "Close", Kind::Secondary).clicked || crate::shell::kit::esc(f) {
                         act = Some("Lip-sync: close");
                     }
                 }

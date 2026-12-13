@@ -356,3 +356,9 @@ pub fn modal_content(win: Rect, size: (f32, f32)) -> Rect {
     let top = 36.0 + 12.0;
     Rect::new(inner.x, inner.y + top, inner.w, inner.h - top)
 }
+
+/// Escape pressed for the window being drawn (a menu open or a text field being typed in
+/// had it first), or the windows being put away for one picked from a menu.
+pub fn esc(f: &mut Frame) -> bool {
+    f.take_key("Escape", false) || f.escape_pressed()
+}

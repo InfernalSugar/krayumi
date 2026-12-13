@@ -528,6 +528,14 @@ pub fn composite(px: &mut [u8], (w, h): (u32, u32), jpeg: &[u8], v: &VideoRef) {
 /// Opens, closes or changes the reference video. Returns whether it was its action.
 pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
     if name == OPEN {
+        // (none yet: the video asked for first, from Film › Sound and video as from the
+        // ruler; the card used to open and shut at once, doing nothing)
+        if s.video_ref.is_none() {
+            s.actions.push(crate::state::Action::Other(
+                super::files::PICK_VIDEO_REF.into(),
+            ));
+            return true;
+        }
         s.video_card = Some(VideoCard {
             offset: s
                 .video_ref

@@ -2173,8 +2173,10 @@ fn about(f: &mut Frame, win: Rect, s: &mut State) {
             }
         },
     );
+    // (closed: it opens on About again, never on the page it was left on)
     if !open {
         s.dialogs.about.licences = false;
+        s.dialogs.about.privacy = false;
     }
     s.dialogs.about.open = open;
     s.dialogs.about.was = was;

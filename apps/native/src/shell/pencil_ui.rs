@@ -214,7 +214,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
     {
         acts.push(CAPTURE.into());
     }
-    if f.escaped() && !typing {
+    if f.escape_pressed() && !typing {
         acts.push(CLOSE.into());
     }
     if let Some(p) = s.pencil.as_mut() {
