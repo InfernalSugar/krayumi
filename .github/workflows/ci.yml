@@ -43,7 +43,7 @@ jobs:
           key: gpu
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev mesa-vulkan-drivers vulkan-tools
       - run: vulkaninfo --summary || true
-      - run: cargo test -p krayumi-native --lib gpu_strokes -- --test-threads 2
+      - run: cargo test -p krayumi-native --lib gpu_strokes -- --test-threads 2 --nocapture
       - run: cargo test -p krayumi-brush --test gpu_smudge -- --test-threads 2
 
   # Drawing together (crates/share) on the systems friends use: apps connecting, host
