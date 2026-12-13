@@ -2630,3 +2630,142 @@ fn a_smudging_brushs_editable_strokes_are_redrawn_on_the_gpu() {
         );
     }
 }
+
+/// A selection: a hard-edged box (x 200–700, y 180–420), or that box feathered (its edge
+/// softened over 24 px).
+fn selection_box(feathered: bool) -> Vec<u8> {
+    let mut m = vec![0u8; (W * H) as usize];
+    for y in 180..420 {
+        for x in 200..700 {
+            m[(y * W + x) as usize] = 255;
+        }
+    }
+    if feathered {
+        let soft = |v: f32| (v / 24.0).clamp(0.0, 1.0);
+        for y in 0..H {
+            for x in 0..W {
+                let dx = (x as f32 - 200.0).min(700.0 - x as f32);
+                let dy = (y as f32 - 180.0).min(420.0 - y as f32);
+                m[(y * W + x) as usize] = (soft(dx.min(dy)) * 255.0).round() as u8;
+            }
+        }
+    }
+    m
+}
+
+/// Paint at pixels the selection leaves out (none of it there), in `t`.
+fn outside(t: &Tiles, sel: &[u8]) -> usize {
+    t.iter()
+        .map(|((tx, ty), px)| {
+            px.iter()
+                .enumerate()
+                .filter(|(i, p)| {
+                    let (x, y) = (tx * 64 + (i % 64) as i32, ty * 64 + (*i / 64) as i32);
+                    let held = x >= 0
+                        && y >= 0
+                        && x < W as i32
+                        && y < H as i32
+                        && sel[(y as u32 * W + x as u32) as usize] > 0;
+                    p[3] > 0 && !held
+                })
+                .count()
+        })
+        .sum()
+}
+
+/// A stroke in a selection, painted on the GPU: held in as it's drawn (nothing outside it
+/// shows), and as the painter holds it when it ends, pixel for pixel. A feathered selection's
+/// strokes are the painter's (it holds a stretch of the stroke in at a time, the GPU a dab).
+#[test]
+fn a_stroke_in_a_selection_is_held_in_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    for (id, feathered) in [
+        ("deevad-2b-pencil", false),
+        ("dirty-chalk-chunks", false),
+        ("deevad-2b-pencil", true),
+        ("dirty-chalk-chunks", true),
+    ] {
+        let sel = selection_box(feathered);
+        let run = |gpu: Option<&Rc<Gpu>>| {
+            hokusai::brushmodes::reset_get_color_rng();
+            let (mut e, mut s) = engine(gpu);
+            brushes::pick(&mut s, id);
+            assert!(e.painter.restore_selection(&sel));
+            // (the live check: what the GPU has of the stroke halfway, read back)
+            let n = STEPS.with(|c| c.get());
+            let at = |i: u32| {
+                let u = i as f32 / (n - 1) as f32;
+                let x = START.with(|c| c.get()) + u * LEN.with(|c| c.get());
+                (x, H as f32 * 0.5 + (u * 9.0).sin() * 160.0)
+            };
+            let (x, y) = at(0);
+            e.down(&s, x, y, 0.8, (0.0, 0.3), 0);
+            let mut live = None;
+            for i in 1..n {
+                let (x, y) = at(i);
+                e.moved(x, y, 0.8, (0.0, 0.3), i * 4);
+                if i % 4 == 0 {
+                    frame(&mut e, &s);
+                }
+                if i == n / 2
+                    && let (Some(link), true) = (&e.gpu_link, e.painter.stroke_on_gpu())
+                {
+                    let keys = e.painter.gpu_stroke_keys();
+                    let l = e.painter.active_layer();
+                    let src = frames::gpu::source_of(e.painter.layer_drawing(l), l);
+                    let mut c = link.comp.borrow_mut();
+                    let t: Tiles = c
+                        .as_mut()
+                        .unwrap()
+                        .read_tiles(&link.gpu, src, &keys)
+                        .unwrap()
+                        .into_iter()
+                        .filter_map(|(k, t)| {
+                            t.map(|t| (k, t.iter().flatten().copied().collect::<Vec<_>>()))
+                        })
+                        .collect();
+                    live = Some(t);
+                }
+            }
+            let on = e.painter.stroke_on_gpu();
+            e.up();
+            frame(&mut e, &s);
+            s.tool = Tool::Brush;
+            (tiles(&e), on, live)
+        };
+        let (c, _, _) = run(None);
+        let (gp, on, live) = run(Some(&g));
+        if feathered {
+            assert!(!on, "{id}: a feathered selection's stroke is the painter's");
+            assert_eq!(c, gp, "{id}: the painter's, both times");
+            continue;
+        }
+        assert!(on, "{id}: the GPU paints a stroke in a selection");
+        let live = live.expect("the GPU's stroke read back halfway");
+        assert!(!live.is_empty(), "{id}: the stroke shows as it's drawn");
+        assert_eq!(
+            outside(&live, &sel),
+            0,
+            "{id}: nothing shows outside the selection"
+        );
+        assert_eq!(
+            outside(&gp, &sel),
+            0,
+            "{id}: nothing lands outside the selection"
+        );
+        assert_eq!(outside(&c, &sel), 0, "{id}: (the painter's own) held in");
+        let (most, over, painted) = apart(&c, &gp);
+        eprintln!("{id} feathered {feathered}: {over} of {painted} px off (at most {most})");
+        assert!(painted > 1000, "{id}: the stroke painted");
+        let allowed = if feathered {
+            painted / 20
+        } else {
+            painted / 1000
+        };
+        assert!(
+            over <= allowed,
+            "{id} feathered {feathered}: {over} of {painted} pixels differ by more than a level \
+             (at most {most})"
+        );
+    }
+}

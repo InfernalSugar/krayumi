@@ -1262,6 +1262,23 @@ impl Compositor {
         Ok(self.dab_painter(gpu)?.picture(id, w, h, px))
     }
 
+    /// What the dabs painted from now on are held inside (a selection; the shape a stroke
+    /// began in): a byte a pixel of the picture (255 in, 0 out, between on a feathered edge),
+    /// or nothing. Each dab's paint is held in as it lands, as the brush engine's
+    /// `clip_to_selection` holds a stroke's. Err while dabs held otherwise wait to be painted.
+    /// Returns its mark ([`Compositor::clip_mark`] says while it's still the one).
+    pub fn set_clip(&mut self, gpu: &Gpu, clip: Option<&[u8]>) -> Result<Option<u64>> {
+        let (w, h) = (self.width, self.height);
+        self.dab_painter(gpu)?
+            .set_clip(gpu, clip.map(|px| (w, h, px)))
+    }
+
+    /// The mark of what dabs are held inside now (see [`Compositor::set_clip`]; None:
+    /// nothing).
+    pub fn clip_mark(&self) -> Option<u64> {
+        self.dabs.as_ref().and_then(|d| d.clip_mark())
+    }
+
     /// Whether this GPU paints smudging dabs (its workgroups can be big enough).
     pub fn smudges(&mut self, gpu: &Gpu) -> bool {
         self.dab_painter(gpu).is_ok_and(|d| d.smudges())

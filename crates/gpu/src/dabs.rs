@@ -95,6 +95,10 @@ pub(crate) struct Dabs {
     /// jobs, list, dabs, pictures, stamps, smudging, pigment pixels, buckets, the smudge
     /// pass's dabs and tiles, the wide passes' dab and sums (host-visible, grown as needed)
     bufs: [Buf; 10],
+    /// what strokes are held inside (binding 11, the shader's `clip`): the canvas's width,
+    /// height and whether it's on, then a byte a pixel; and a mark of the bytes it has
+    clip: Buf,
+    clip_mark: Option<u64>,
     /// the atlas the set points at
     atlas: vk::Buffer,
     /// the pictures: id → (number, w, h, bytes); the buffer's copy is made again when one
@@ -137,7 +141,7 @@ impl Dabs {
             let module = d
                 .create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&words), None)
                 .ctx("vkCreateShaderModule")?;
-            let bindings: Vec<_> = (0..11)
+            let bindings: Vec<_> = (0..12)
                 .map(|b| {
                     vk::DescriptorSetLayoutBinding::default()
                         .binding(b)
@@ -191,7 +195,7 @@ impl Dabs {
             d.destroy_shader_module(module, None);
             let sizes = [vk::DescriptorPoolSize {
                 ty: vk::DescriptorType::STORAGE_BUFFER,
-                descriptor_count: 11,
+                descriptor_count: 12,
             }];
             let pool = d
                 .create_descriptor_pool(
@@ -208,8 +212,12 @@ impl Dabs {
                         .set_layouts(&set_layouts),
                 )
                 .ctx("vkAllocateDescriptorSets")?[0];
+            let clip = Buf::new(gpu, 4096, storage, true)?;
+            std::ptr::write_bytes(clip.ptr as *mut u8, 0, 16);
             let mut me = Dabs {
                 device: d.clone(),
+                clip,
+                clip_mark: None,
                 set_layout,
                 layout,
                 pipeline,
@@ -227,6 +235,7 @@ impl Dabs {
             for k in 0..10 {
                 me.bind(k);
             }
+            me.write(11, me.clip.buffer, me.clip.size);
             Ok(me)
         }
     }
@@ -274,6 +283,62 @@ impl Dabs {
         self.pictures.push((id, w, h, px.to_vec()));
         self.pictures_dirty = true;
         (self.pictures.len() - 1) as u32
+    }
+
+    /// What the dabs painted from now on are held inside: `w`×`h` bytes (the canvas's size; 255
+    /// in, 0 out, between on a feathered edge), or nothing. Not while dabs wait to be painted
+    /// held otherwise (Err: those are painted first).
+    pub(crate) fn set_clip(
+        &mut self,
+        gpu: &Gpu,
+        clip: Option<(u32, u32, &[u8])>,
+    ) -> Result<Option<u64>> {
+        let mark = clip.map(|(w, h, px)| clip_mark(w, h, px));
+        if mark == self.clip_mark {
+            return Ok(mark);
+        }
+        if !self.pending.is_empty() {
+            return Err(Error::Missing("the GPU (dabs held in otherwise waiting)"));
+        }
+        let Some((w, h, px)) = clip else {
+            // SAFETY: the buffer holds its header; the set isn't in use (every submission is
+            // waited for)
+            unsafe { std::ptr::write_bytes(self.clip.ptr as *mut u8, 0, 16) };
+            self.clip_mark = None;
+            return Ok(None);
+        };
+        if px.len() != (w as usize) * (h as usize) {
+            return Err(Error::Missing("what the stroke is held inside"));
+        }
+        let bytes = (16 + px.len()).div_ceil(4) as u64 * 4;
+        if self.clip.size < bytes {
+            let b = Buf::new(
+                gpu,
+                bytes.next_power_of_two(),
+                vk::BufferUsageFlags::STORAGE_BUFFER,
+                true,
+            )?;
+            let old = std::mem::replace(&mut self.clip, b);
+            old.destroy(&self.device);
+            self.write(11, self.clip.buffer, self.clip.size);
+        }
+        // SAFETY: made big enough above; not in use (as above)
+        unsafe {
+            let head = [w, h, 1, 0];
+            std::ptr::copy_nonoverlapping(head.as_ptr() as *const u8, self.clip.ptr as *mut u8, 16);
+            std::ptr::copy_nonoverlapping(
+                px.as_ptr(),
+                (self.clip.ptr as *mut u8).add(16),
+                px.len(),
+            );
+        }
+        self.clip_mark = mark;
+        Ok(mark)
+    }
+
+    /// The mark of what dabs are held inside now (None: nothing).
+    pub(crate) fn clip_mark(&self) -> Option<u64> {
+        self.clip_mark
     }
 
     /// Whether smudging dabs can be painted here.
@@ -666,6 +731,7 @@ impl Drop for Dabs {
             for b in &self.bufs {
                 b.destroy(d);
             }
+            self.clip.destroy(d);
             d.destroy_descriptor_pool(self.pool, None);
             d.destroy_pipeline(self.pipeline, None);
             if let Some(p) = self.smudge {
@@ -678,6 +744,23 @@ impl Drop for Dabs {
             d.destroy_descriptor_set_layout(self.set_layout, None);
         }
     }
+}
+
+/// A mark of what a stroke is held inside (its size and bytes, hashed): the same mark, the
+/// same bytes, so they needn't go up again.
+fn clip_mark(w: u32, h: u32, px: &[u8]) -> u64 {
+    // (FNV-1a over 8 bytes at a time: a 4K canvas's in a few milliseconds)
+    let mut x: u64 = 0xcbf2_9ce4_8422_2325 ^ ((w as u64) << 32 | h as u64);
+    let (chunks, rest) = px.as_chunks::<8>();
+    for c in chunks {
+        x ^= u64::from_le_bytes(*c);
+        x = x.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    for &b in rest {
+        x ^= b as u64;
+        x = x.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    x
 }
 
 /// The tiles a dab can paint (as hokusai's `draw_dab_default` finds them): its centre and
