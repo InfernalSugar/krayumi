@@ -963,10 +963,15 @@ fn legacy_read(i: u32, lid: u32) -> vec4<f32> {
             workgroupBarrier();
         }
     }
+    return legacy_finish(sw, sr, sg, sb, sa);
+}
+
+// the legacy read's colour from its sums (as `get_color` ends)
+fn legacy_finish(sw: f32, sr: f32, sg: f32, sb: f32, sa_in: f32) -> vec4<f32> {
     if sw <= 0.0 {
         return vec4<f32>(0.0);
     }
-    sa /= sw;
+    let sa = sa_in / sw;
     let a_out = clamp(sa, 0.0, 1.0);
     if sa > 0.0 {
         return vec4<f32>(clamp(sr / sw / sa, 0.0, 1.0), clamp(sg / sw / sa, 0.0, 1.0),
@@ -1146,6 +1151,85 @@ fn smudge_dab(d: u32, i: u32, read: vec4<f32>) {
     w_flags = f;
 }
 
+
+// the pixels a dab's box holds (as the paint passes sweep it)
+fn dab_pixels(d: u32) -> u32 {
+    let x = fd(d, D_X);
+    let y = fd(d, D_Y);
+    let rf = fd(d, D_R) + 1.0;
+    let w = u32(i32(floor(x + rf)) - i32(floor(x - rf)) + 1);
+    return w * u32(i32(floor(y + rf)) - i32(floor(y - rf)) + 1);
+}
+
+// pixel `k` of smudging-pass dab `d`'s box painted with its colour, alpha and passes
+fn smudge_paint_px(d: u32, k: u32, src: vec3<u32>, color_a: u32, flags: u32, op_np: u32) {
+    let x = fd(d, D_X);
+    let y = fd(d, D_Y);
+    let radius = fd(d, D_R);
+    let rf = radius + 1.0;
+    let gx0 = i32(floor(x - rf));
+    let gy0 = i32(floor(y - rf));
+    let gx1 = i32(floor(x + rf));
+    let gy1 = i32(floor(y + rf));
+    let w = u32(gx1 - gx0 + 1);
+    let np = w * u32(gy1 - gy0 + 1);
+    let hard = fd(d, D_HARD);
+    let aspect = fd(d, D_ASPECT);
+    let cs = fd(d, D_CS);
+    let sn = fd(d, D_SN);
+    let inv_r2 = fd(d, D_INV_R2);
+    let aa = fd(d, D_AA);
+    let k1 = fd(d, D_K1);
+    let k2 = fd(d, D_K2);
+    let styled = (flags & F_STYLED) != 0u;
+    if k >= np {
+        return;
+    }
+    let gx = gx0 + i32(k % w);
+    let gy = gy0 + i32(k / w);
+    let tx = floor_div(gx, 64);
+    let ty = floor_div(gy, 64);
+    let slot = slot_of(tx, ty);
+    if slot == NONE {
+        return;
+    }
+    // in the tile, as `collect_dab_mask` boxes the dab there
+    let xl = x - f32(tx * 64);
+    let yl = y - f32(ty * 64);
+    let xp = gx - tx * 64;
+    let yp = gy - ty * 64;
+    if xp < max(i32(floor(xl - rf)), 0) || xp > min(i32(floor(xl + rf)), 63)
+        || yp < max(i32(floor(yl - rf)), 0) || yp > min(i32(floor(yl + rf)), 63) {
+        return;
+    }
+    var rr: f32;
+    if aa >= 0.0 {
+        rr = rr_at_aa(f32(xp), f32(yp), xl, yl, aspect, cs, sn, inv_r2, aa);
+    } else {
+        rr = rr_at(f32(xp), f32(yp), xl, yl, aspect, cs, sn, inv_r2);
+    }
+    var opa = 0.0;
+    if rr <= 1.0 {
+        opa = opa_at(rr, hard, k1, k2);
+    }
+    let mask = u32(opa * ONE_F);
+    if mask == 0u {
+        return;
+    }
+    let at = u32(yp) * 64u + u32(xp);
+    let before = load(slot, at);
+    var q = dab_on_with(d, before, mask, src, color_a, flags, op_np);
+    if styled && any(q != before) {
+        let f = factor(d, f32(gx) + 0.5, f32(gy) + 0.5);
+        if f < 0.999 {
+            q = lerp_px(before, q, f);
+        }
+    }
+    if any(q != before) {
+        store(slot, at, q);
+    }
+}
+
 @compute @workgroup_size(1024, 1, 1)
 fn smudge(@builtin(local_invocation_index) lid: u32) {
     let n = seq[0];
@@ -1184,72 +1268,147 @@ fn smudge(@builtin(local_invocation_index) lid: u32) {
             let color_a = w_color_a;
             let flags = w_flags;
             let op_np = w_op_np;
-            let x = fd(d, D_X);
-            let y = fd(d, D_Y);
-            let radius = fd(d, D_R);
-            let rf = radius + 1.0;
-            let gx0 = i32(floor(x - rf));
-            let gy0 = i32(floor(y - rf));
-            let gx1 = i32(floor(x + rf));
-            let gy1 = i32(floor(y + rf));
-            let w = u32(gx1 - gx0 + 1);
-            let np = w * u32(gy1 - gy0 + 1);
-            let hard = fd(d, D_HARD);
-            let aspect = fd(d, D_ASPECT);
-            let cs = fd(d, D_CS);
-            let sn = fd(d, D_SN);
-            let inv_r2 = fd(d, D_INV_R2);
-            let aa = fd(d, D_AA);
-            let k1 = fd(d, D_K1);
-            let k2 = fd(d, D_K2);
-            let styled = (flags & F_STYLED) != 0u;
+            let np = dab_pixels(d);
             for (var k = lid; k < np; k += 1024u) {
-                let gx = gx0 + i32(k % w);
-                let gy = gy0 + i32(k / w);
-                let tx = floor_div(gx, 64);
-                let ty = floor_div(gy, 64);
-                let slot = slot_of(tx, ty);
-                if slot == NONE {
-                    continue;
-                }
-                // in the tile, as `collect_dab_mask` boxes the dab there
-                let xl = x - f32(tx * 64);
-                let yl = y - f32(ty * 64);
-                let xp = gx - tx * 64;
-                let yp = gy - ty * 64;
-                if xp < max(i32(floor(xl - rf)), 0) || xp > min(i32(floor(xl + rf)), 63)
-                    || yp < max(i32(floor(yl - rf)), 0) || yp > min(i32(floor(yl + rf)), 63) {
-                    continue;
-                }
-                var rr: f32;
-                if aa >= 0.0 {
-                    rr = rr_at_aa(f32(xp), f32(yp), xl, yl, aspect, cs, sn, inv_r2, aa);
-                } else {
-                    rr = rr_at(f32(xp), f32(yp), xl, yl, aspect, cs, sn, inv_r2);
-                }
-                var opa = 0.0;
-                if rr <= 1.0 {
-                    opa = opa_at(rr, hard, k1, k2);
-                }
-                let mask = u32(opa * ONE_F);
-                if mask == 0u {
-                    continue;
-                }
-                let at = u32(yp) * 64u + u32(xp);
-                let before = load(slot, at);
-                var q = dab_on_with(d, before, mask, src, color_a, flags, op_np);
-                if styled && any(q != before) {
-                    let f = factor(d, f32(gx) + 0.5, f32(gy) + 0.5);
-                    if f < 0.999 {
-                        q = lerp_px(before, q, f);
-                    }
-                }
-                if any(q != before) {
-                    store(slot, at, q);
-                }
+                smudge_paint_px(d, k, src, color_a, flags, op_np);
             }
         }
         storageBarrier();
         workgroupBarrier();
     }
+}
+
+// ==== wide smudging dabs: one dab at a time over the whole GPU ====
+//
+// The `smudge` pass paints a stroke on one workgroup: a big dab (hundreds of pixels across)
+// is a long loop on one core. For those, each dab is three dispatches, in order: its read,
+// one workgroup per tile under it (each tile's sums whole numbers, so the order they're
+// added in doesn't matter, as the `smudge` pass's); `wide_dab`, which adds the tiles' sums
+// in the `smudge` pass's order and works the dab's colour out; then its pixels, over as
+// many workgroups as it needs.
+
+// [0..8): the dab's paint (paints, src x3, alpha, flags, op_np); [8..12): the dab (its
+// index), the read's tiles across, its first tile's x and y (written before each dab's
+// passes); then 5 sums per read tile
+@group(0) @binding(10) var<storage, read_write> wide_buf: array<atomic<u32>>;
+
+const WIDE_SUMS: u32 = 12u;
+
+fn wide_d() -> u32 {
+    return atomicLoad(&wide_buf[8]);
+}
+
+@compute @workgroup_size(256, 1, 1)
+fn wide_read(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) lid: u32) {
+    let i = wd(wide_d(), D_SMUDGE);
+    let x = sf(i, 2u);
+    let y = sf(i, 3u);
+    let radius = sf(i, 4u);
+    let inv_r2 = sf(i, 22u);
+    let aa = sf(i, 23u);
+    let rf = radius + 1.0;
+    let t = wg.x;
+    let ntx = atomicLoad(&wide_buf[9]);
+    let tx = bitcast<i32>(atomicLoad(&wide_buf[10])) + i32(t % ntx);
+    let ty = bitcast<i32>(atomicLoad(&wide_buf[11])) + i32(t / ntx);
+    let xl = x - f32(tx * 64);
+    let yl = y - f32(ty * 64);
+    let x0 = max(i32(floor(xl - rf)), 0);
+    let y0 = max(i32(floor(yl - rf)), 0);
+    let x1 = min(i32(floor(xl + rf)), 63);
+    let y1 = min(i32(floor(yl + rf)), 63);
+    if x0 > x1 || y0 > y1 {
+        return;
+    }
+    let slot = slot_of(tx, ty);
+    var acc = array<u32, 5>(0u, 0u, 0u, 0u, 0u);
+    let w = u32(x1 - x0 + 1);
+    let n = w * u32(y1 - y0 + 1);
+    for (var k = lid; k < n; k += 256u) {
+        let xp = x0 + i32(k % w);
+        let yp = y0 + i32(k / w);
+        var rr: f32;
+        if aa >= 0.0 {
+            rr = rr_at_aa(f32(xp), f32(yp), xl, yl, 1.0, 1.0, 0.0, inv_r2, aa);
+        } else {
+            rr = rr_at(f32(xp), f32(yp), xl, yl, 1.0, 1.0, 0.0, inv_r2);
+        }
+        var opa = 0.0;
+        if rr <= 1.0 {
+            opa = opa_at(rr, 0.5, -1.0, 1.0);
+        }
+        let mask = u32(opa * ONE_F);
+        if mask == 0u {
+            continue;
+        }
+        acc[0] += mask;
+        if slot != NONE {
+            let p = load(slot, u32(yp) * 64u + u32(xp));
+            acc[1] += (mask * p.x) >> 15u;
+            acc[2] += (mask * p.y) >> 15u;
+            acc[3] += (mask * p.z) >> 15u;
+            acc[4] += (mask * p.w) >> 15u;
+        }
+    }
+    for (var c = 0u; c < 5u; c++) {
+        if acc[c] != 0u {
+            atomicAdd(&wide_buf[WIDE_SUMS + t * 5u + c], acc[c]);
+        }
+    }
+}
+
+@compute @workgroup_size(1, 1, 1)
+fn wide_dab() {
+    let d = wide_d();
+    let fl = wd(d, D_FLAGS);
+    let i = wd(d, D_SMUDGE);
+    let smudges = (fl & F_SMUDGE) != 0u && i != NONE;
+    var read = vec4<f32>(0.0);
+    if smudges && (so(i, 0u) & (S_UPDATE | S_SAMPLE)) == (S_UPDATE | S_SAMPLE) {
+        if (so(i, 0u) & S_PIGMENT) != 0u {
+            read = pigment_read(i);
+        } else {
+            // the tiles' sums added as the `smudge` pass adds them: row by row, as floats
+            let x = sf(i, 2u);
+            let y = sf(i, 3u);
+            let rf = sf(i, 4u) + 1.0;
+            let ntx = u32(floor_div(i32(floor(x + rf)), 64) - floor_div(i32(floor(x - rf)), 64) + 1);
+            let nty = u32(floor_div(i32(floor(y + rf)), 64) - floor_div(i32(floor(y - rf)), 64) + 1);
+            var sums = array<f32, 5>(0.0, 0.0, 0.0, 0.0, 0.0);
+            for (var t = 0u; t < ntx * nty; t++) {
+                for (var c = 0u; c < 5u; c++) {
+                    let at = WIDE_SUMS + t * 5u + c;
+                    sums[c] += f32(atomicLoad(&wide_buf[at]));
+                    atomicStore(&wide_buf[at], 0u);
+                }
+            }
+            read = legacy_finish(sums[0], sums[1], sums[2], sums[3], sums[4]);
+        }
+    }
+    if smudges {
+        smudge_dab(d, i, read);
+    } else {
+        w_paint = true;
+        w_src = vec3<u32>(wd(d, D_SRC), wd(d, D_SRC + 1u), wd(d, D_SRC + 2u));
+        w_color_a = wd(d, D_COLOR_A);
+        w_flags = fl;
+        w_op_np = wd(d, D_OP_NORMAL_PAINT);
+    }
+    atomicStore(&wide_buf[0], u32(w_paint));
+    atomicStore(&wide_buf[1], w_src.x);
+    atomicStore(&wide_buf[2], w_src.y);
+    atomicStore(&wide_buf[3], w_src.z);
+    atomicStore(&wide_buf[4], w_color_a);
+    atomicStore(&wide_buf[5], w_flags);
+    atomicStore(&wide_buf[6], w_op_np);
+}
+
+@compute @workgroup_size(256, 1, 1)
+fn wide_paint(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if atomicLoad(&wide_buf[0]) == 0u {
+        return;
+    }
+    let src = vec3<u32>(atomicLoad(&wide_buf[1]), atomicLoad(&wide_buf[2]), atomicLoad(&wide_buf[3]));
+    smudge_paint_px(wide_d(), gid.x, src, atomicLoad(&wide_buf[4]), atomicLoad(&wide_buf[5]),
+                    atomicLoad(&wide_buf[6]));
 }

@@ -10019,8 +10019,9 @@ fn box_blur_line(src: &[f32], dst: &mut [f32], w: usize, h: usize, r: usize, hor
 }
 
 /// Premultiplied blend from `a` (t = 0) to `b` (t = 1): soft selections.
-/// The widest smudging read (radius, px) a GPU stroke takes.
-const GPU_SMUDGE_READ: f32 = 320.0;
+/// The widest smudging read (radius, px) a GPU stroke takes: past the `smudge` pass's
+/// one workgroup, wide dabs are painted a dab at a time over the whole GPU (`wide_*`).
+const GPU_SMUDGE_READ: f32 = 4096.0;
 
 /// Pens a strand stroke may have (each strand its own, numbered from its symmetry copy's
 /// `k * STRAND_PENS`).
