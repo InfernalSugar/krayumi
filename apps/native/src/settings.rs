@@ -1288,20 +1288,19 @@ impl WindowPlace {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     /// Settings from before the warm-up's own drills get them in the choice once (and lose
     /// corner marks); settings after keep what was chosen, even with them all unticked.
     #[test]
     fn old_warm_up_choices_get_the_new_drills_once() {
-        let old = Settings::parse(r#"{"warmupDrills":["ghosted-lines","four-corner-marks"]}"#);
+        let old =
+            super::Settings::parse(r#"{"warmupDrills":["ghosted-lines","four-corner-marks"]}"#);
         assert!(old.warmup_drills.iter().any(|x| x == "ghosted-lines"));
         assert!(!old.warmup_drills.iter().any(|x| x == "four-corner-marks"));
         assert!(old.warmup_drills.iter().any(|x| x == "warm-squares-angles"));
-        assert_eq!(old.warmup_pool, WARMUP_POOL);
+        assert_eq!(old.warmup_pool, super::WARMUP_POOL);
         let mut now = old.clone();
         now.warmup_drills = vec!["ghosted-lines".into()];
-        let again = Settings::parse(&now.to_json());
+        let again = super::Settings::parse(&now.to_json());
         assert_eq!(again.warmup_drills, vec!["ghosted-lines".to_string()]);
     }
     #[test]
