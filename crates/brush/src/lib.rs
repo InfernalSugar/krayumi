@@ -4009,7 +4009,7 @@ impl Painter {
     /// The picture the clone stroke in progress copies from, as tiles (premultiplied: the
     /// layer as it was when the stroke began, or what you see), for the GPU to copy from
     /// (None: not a clone stroke).
-    pub fn gpu_clone_source(&self) -> Option<Vec<((i32, i32), Box<TilePixels>)>> {
+    pub fn gpu_clone_source(&self) -> Option<CloneTiles> {
         let id = self.stroking?;
         let l = self.layers.iter().find(|l| l.id == id)?;
         let src = l.surface.clone.as_ref()?;
@@ -10141,6 +10141,9 @@ pub(crate) const STRAND_PENS: u32 = 64;
 
 /// Tiles a GPU stroke painted, read back: each position and its pixels (None: nothing).
 pub type GpuTiles = Vec<((i32, i32), Option<Box<TilePixels>>)>;
+
+/// A clone stroke's source picture as tiles (see [`Painter::gpu_clone_source`]).
+pub type CloneTiles = Vec<((i32, i32), Box<TilePixels>)>;
 
 /// The tiles dabs reach (as `draw_dab_default` finds them).
 fn dab_keys(d: &hokusai::Dab) -> (i32, i32, i32, i32) {
