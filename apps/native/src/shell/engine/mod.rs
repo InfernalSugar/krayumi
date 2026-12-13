@@ -554,6 +554,9 @@ pub struct Engine {
     pub gpu_link: Option<GpuLink>,
     /// the GPU couldn't take this stroke's dabs: the painter paints them when it ends
     gpu_stroke_failed: bool,
+    /// what this stroke is held inside (a selection, the shape it began in), as the GPU has
+    /// it (its mark): None, not sent yet
+    gpu_clip_sent: Option<Option<u64>>,
     /// where the stroke held inside the reference's lines began (a stroke begun again, a
     /// snapped shape, is held there too)
     inside_at: Option<(f32, f32, u32, u32)>,
@@ -837,6 +840,7 @@ impl Engine {
             style_before: None,
             gpu_link: None,
             gpu_stroke_failed: false,
+            gpu_clip_sent: None,
             inside_at: None,
             hold: None,
             grabbed: false,
@@ -2183,6 +2187,7 @@ impl Engine {
             self.painter.set_gpu_smudge(c.smudges(&link.gpu));
         }
         self.gpu_stroke_failed = false;
+        self.gpu_clip_sent = None;
         // on a line layer, the Brush paints a line stroke (kept as the current app keeps it),
         // and the Eraser an erase mark (or takes whole lines)
         let b = match self
@@ -3001,6 +3006,7 @@ impl Engine {
         // Draw together: the hand-drawn stroke dropped there too, the shape drawn instead
         self.together.live_out.restart();
         self.gpu_stroke_failed = false;
+        self.gpu_clip_sent = None;
         if let Some(c) = &mut self.strokelog.current {
             c.points.clear();
         }
@@ -3445,6 +3451,27 @@ impl Engine {
         all
     }
 
+    /// What the stroke is held inside (a selection, the shape it began in; or nothing) to the
+    /// GPU, once a stroke, before its first dabs. False: the GPU couldn't take it.
+    fn gpu_clip(&mut self) -> bool {
+        let Some(link) = &self.gpu_link else {
+            return false;
+        };
+        let Ok(mut c) = link.comp.try_borrow_mut() else {
+            return false;
+        };
+        let Some(c) = c.as_mut() else {
+            return false;
+        };
+        // (sent, and not put aside since: a line redraw holds nothing in)
+        if self.gpu_clip_sent.is_some_and(|m| c.clip_mark() == m) {
+            return true;
+        }
+        let clip = self.painter.stroke_clip();
+        self.gpu_clip_sent = c.set_clip(&link.gpu, clip.as_deref()).ok();
+        self.gpu_clip_sent.is_some()
+    }
+
     /// The GPU stroke's new dabs, to the GPU (painted with the next frame).
     fn gpu_send(&mut self) {
         let Some(b) = self.painter.take_gpu_dabs() else {
@@ -3454,7 +3481,8 @@ impl Engine {
             return;
         }
         let src = frames::gpu::source_of(self.painter.layer_drawing(b.layer), b.layer);
-        if let Some(link) = &self.gpu_link
+        if self.gpu_clip()
+            && let Some(link) = &self.gpu_link
             && gpu_paint(link, src, &b).is_ok()
         {
             return;
@@ -3647,7 +3675,12 @@ impl Engine {
             self.gpu_send();
             let layer = self.painter.active_layer();
             let src = frames::gpu::source_of(self.painter.layer_drawing(layer), layer);
-            let link = self.gpu_link.clone().filter(|_| !self.gpu_stroke_failed);
+            // (a stroke whose dabs all came now: what it's held inside goes up first)
+            let held = self.gpu_stroke_failed || self.gpu_clip();
+            let link = self
+                .gpu_link
+                .clone()
+                .filter(|_| held && !self.gpu_stroke_failed);
             self.painter.end_stroke_gpu(&b, |rest, keys| {
                 let link = link?;
                 gpu_paint(&link, src, &rest).ok()?;
@@ -3655,6 +3688,7 @@ impl Engine {
                 c.as_mut()?.read_tiles(&link.gpu, src, &keys).ok()
             });
             self.gpu_stroke_failed = false;
+            self.gpu_clip_sent = None;
             // the stroke log: the drawing it went on (a blank frame's started now), its note
             if let Some(c) = &mut self.strokelog.current {
                 c.drawing = Some(self.painter.layer_drawing(c.layer));
@@ -3944,6 +3978,8 @@ impl Engine {
                 {
                     let mut c = link.comp.try_borrow_mut().ok()?;
                     let comp = c.as_mut().filter(|c| (c.width, c.height) == (w, h))?;
+                    // (line redraws aren't held in: the selection doesn't clip line strokes)
+                    comp.set_clip(&link.gpu, None).ok()?;
                     comp.forget(REDRAW_SOURCE);
                     comp.start(REDRAW_SOURCE);
                     for k in keys {

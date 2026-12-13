@@ -23,6 +23,9 @@
 @group(0) @binding(4) var<storage, read> tex: array<u32>;
 // dual-tip stamps: x, y, radius (floats)
 @group(0) @binding(5) var<storage, read> stamps: array<f32>;
+// what the stroke is held inside (a selection, the shape it began in): the canvas's width,
+// height, whether it's on, a word unused, then a byte a pixel (255 in, 0 out)
+@group(0) @binding(11) var<storage, read> clip: array<u32>;
 
 const ONE: u32 = 32768u;
 const ONE_F: f32 = 32768.0;
@@ -581,6 +584,30 @@ fn dab_on_with(d: u32, p: vec4<u32>, mask: u32, src: vec3<u32>, color_a: u32, fl
     return q;
 }
 
+// how much of a dab's paint lands at canvas pixel (gx, gy): all of it, unless the stroke is
+// held inside something (`clip`); off the canvas, none of a held stroke's
+fn clip_at(gx: i32, gy: i32) -> f32 {
+    if clip[2] == 0u {
+        return 1.0;
+    }
+    let w = i32(clip[0]);
+    let h = i32(clip[1]);
+    if gx < 0 || gy < 0 || gx >= w || gy >= h {
+        return 0.0;
+    }
+    let i = u32(gy * w + gx);
+    let b = (clip[4u + (i >> 2u)] >> ((i & 3u) * 8u)) & 0xffu;
+    return f32(b) / 255.0;
+}
+
+// `q` (dab paint over `before`) held in at canvas pixel (gx, gy), as `clip_to_selection`
+fn held_in(before: vec4<u32>, q: vec4<u32>, gx: i32, gy: i32) -> vec4<u32> {
+    if clip[2] == 0u {
+        return q;
+    }
+    return lerp_px(before, q, clip_at(gx, gy));
+}
+
 fn load(slot: u32, i: u32) -> vec4<u32> {
     let b = slot * 8192u + i * 2u;
     let lo = atlas[b];
@@ -667,6 +694,7 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) lid:
                     q = lerp_px(before, q, f);
                 }
             }
+            q = held_in(before, q, tx * 64 + xp, ty * 64 + yp);
             px[k] = q;
             changed[k] = true;
         }
@@ -1225,6 +1253,7 @@ fn smudge_paint_px(d: u32, k: u32, src: vec3<u32>, color_a: u32, flags: u32, op_
             q = lerp_px(before, q, f);
         }
     }
+    q = held_in(before, q, gx, gy);
     if any(q != before) {
         store(slot, at, q);
     }

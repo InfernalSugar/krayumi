@@ -3671,21 +3671,21 @@ impl Painter {
         }
     }
 
+    /// What the stroke being painted is held inside (see `clip_of`), for the GPU to hold
+    /// its dabs in as it paints them; None for a line stroke (the selection doesn't clip
+    /// those) or with nothing holding it.
+    pub fn stroke_clip(&self) -> Option<std::borrow::Cow<'_, [u8]>> {
+        if self.line_stroke {
+            return None;
+        }
+        clip_of(self.selection.as_deref(), self.stroke_inside.as_deref())
+    }
+
     /// Undo paint that landed outside the selection on the tiles just touched
     /// (restored from the stroke's own snapshot of how they were before).
     fn clip_to_selection(&mut self, layer: u32) {
-        let both;
-        let sel = match (self.selection.as_ref(), self.stroke_inside.as_ref()) {
-            (None, None) => return,
-            (Some(s), None) | (None, Some(s)) => s,
-            (Some(a), Some(b)) => {
-                both = a
-                    .iter()
-                    .zip(b)
-                    .map(|(&a, &b)| ((a as u16 * b as u16 + 127) / 255) as u8)
-                    .collect::<Vec<u8>>();
-                &both
-            }
+        let Some(sel) = clip_of(self.selection.as_deref(), self.stroke_inside.as_deref()) else {
+            return;
         };
         let (w, h) = (self.width as usize, self.height as usize);
         let ts = TILE_SIZE;
@@ -3758,6 +3758,8 @@ impl Painter {
             !self.line_stroke && !stamped && b.get(BrushSetting::Eraser).base_value < 0.5
         });
         let keep_alpha = self.alpha_lock_stroke || b.get(BrushSetting::LockAlpha).base_value > 0.5;
+        // (the GPU painted the stroke and held it in as it went: not held in again here)
+        let mut gpu_held = false;
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
             l.surface.blend_paint_begin();
@@ -3792,6 +3794,7 @@ impl Painter {
                 l.surface.gpu_sent = 0;
                 let keys = gpu_keys(&all);
                 let tiles = read(gpu_dabs::batch(id, &all[sent..]), keys.clone());
+                gpu_held = tiles.is_some();
                 gpu_land(
                     &mut l.surface,
                     &all,
@@ -3814,6 +3817,18 @@ impl Painter {
         let line = std::mem::take(&mut self.line_stroke);
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.fixed_sampling = false;
+        }
+        if gpu_held {
+            // (on the canvas; off it, the paint goes as the painter's does)
+            let (tw, th) = (
+                self.width.div_ceil(TILE_SIZE as u32) as i32,
+                self.height.div_ceil(TILE_SIZE as u32) as i32,
+            );
+            if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
+                l.surface
+                    .touched
+                    .retain(|&(x, y)| !(x >= 0 && y >= 0 && x < tw && y < th));
+            }
         }
         if !line {
             self.clip_to_selection(id);
@@ -3949,9 +3964,14 @@ impl Painter {
     /// are the painter's.)
     fn gpu_can(&self, id: u32, brush: &Brush) -> bool {
         // (wrapping drops what goes off the canvas as it's painted, here)
+        // (a stroke held in a selection or the reference's lines is held in by the GPU as
+        // it paints, `stroke_clip`: where it's all in or all out; a feathered edge is held
+        // in a stretch of the stroke at a time, as the GPU can't, so the painter paints it)
         if !self.gpu_strokes
             || self.wrap
-            || ((self.selection.is_some() || self.stroke_inside.is_some()) && !self.line_stroke)
+            || self
+                .stroke_clip()
+                .is_some_and(|m| m.iter().any(|&v| v != 0 && v != 255))
         {
             return false;
         }
@@ -10062,6 +10082,26 @@ fn gpu_keys(all: &[Recorded]) -> Vec<TileKey> {
 /// A GPU stroke's pixels into the surface (each tile remembered for undo first): the tiles
 /// read back, and those off the canvas (the GPU has none) painted here from the dabs that
 /// reach them. With nothing read back, every dab is painted here.
+/// What a stroke is held inside, a byte a canvas pixel (255 in, 0 out, between on a
+/// feathered edge): the selection, and the reference's lines it began inside
+/// (`begin_stroke_inside`), both at once where there are both. None: nothing holds it.
+fn clip_of<'a>(
+    selection: Option<&'a [u8]>,
+    inside: Option<&'a [u8]>,
+) -> Option<std::borrow::Cow<'a, [u8]>> {
+    use std::borrow::Cow;
+    match (selection, inside) {
+        (None, None) => None,
+        (Some(s), None) | (None, Some(s)) => Some(Cow::Borrowed(s)),
+        (Some(a), Some(b)) => Some(Cow::Owned(
+            a.iter()
+                .zip(b)
+                .map(|(&a, &b)| ((a as u16 * b as u16 + 127) / 255) as u8)
+                .collect(),
+        )),
+    }
+}
+
 fn gpu_land(
     s: &mut UndoSurface,
     all: &[Recorded],
