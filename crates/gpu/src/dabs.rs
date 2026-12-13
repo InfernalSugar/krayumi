@@ -751,12 +751,12 @@ impl Drop for Dabs {
 fn clip_mark(w: u32, h: u32, px: &[u8]) -> u64 {
     // (FNV-1a over 8 bytes at a time: a 4K canvas's in a few milliseconds)
     let mut x: u64 = 0xcbf2_9ce4_8422_2325 ^ ((w as u64) << 32 | h as u64);
-    let mut chunks = px.chunks_exact(8);
-    for c in &mut chunks {
-        x ^= u64::from_le_bytes(c.try_into().unwrap());
+    let (chunks, rest) = px.as_chunks::<8>();
+    for c in chunks {
+        x ^= u64::from_le_bytes(*c);
         x = x.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    for &b in chunks.remainder() {
+    for &b in rest {
         x ^= b as u64;
         x = x.wrapping_mul(0x0000_0100_0000_01b3);
     }
