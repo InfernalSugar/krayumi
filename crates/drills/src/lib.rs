@@ -20,6 +20,7 @@ mod targets {
     pub mod m8a;
     pub mod m8b;
     pub mod m8c;
+    pub mod warm;
 }
 
 use serde::{Deserialize, Serialize};
@@ -96,10 +97,18 @@ pub struct Drill {
     pub category: Option<String>,
 }
 
-/// Every drill, in the website's order.
+/// Every drill: the website's (`drills.json`, in its order), then the warm-up's own
+/// (`warmups.json`: the native app's, not on the website).
 pub fn drills() -> &'static [Drill] {
     static LIST: std::sync::OnceLock<Vec<Drill>> = std::sync::OnceLock::new();
-    LIST.get_or_init(|| serde_json::from_str(include_str!("../drills.json")).expect("drills.json"))
+    LIST.get_or_init(|| {
+        let mut all: Vec<Drill> =
+            serde_json::from_str(include_str!("../drills.json")).expect("drills.json");
+        let warm: Vec<Drill> =
+            serde_json::from_str(include_str!("../warmups.json")).expect("warmups.json");
+        all.extend(warm);
+        all
+    })
 }
 
 pub fn drill(id: &str) -> Option<&'static Drill> {
@@ -156,6 +165,11 @@ fn generator(id: &str) -> Option<Gen> {
         "anime-heads-tall" => targets::anime::anime_heads_tall,
         "anime-expressions" => targets::anime::anime_expressions,
         "anime-hands" => targets::anime::anime_hands,
+        "warm-squares-angles" => targets::warm::squares_angles,
+        "warm-circles" => targets::warm::circles,
+        "warm-flow-curves" => targets::warm::flow_curves,
+        "warm-hatching" => targets::warm::quick_hatching,
+        "warm-scribble-values" => targets::warm::scribble_values,
         _ => return None,
     })
 }

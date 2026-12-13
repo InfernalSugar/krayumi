@@ -300,19 +300,6 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     ) {
         s.pen_test = Some(crate::shell::pentest_ui::PenTest::new());
     }
-    let warm_w = kit::pill_width(f, "Warm up");
-    x -= warm_w + 8.0;
-    if kit::pill(
-        f,
-        "home/warm-up",
-        Rect::new(x, cy - 22.0, warm_w, 44.0),
-        "Warm up",
-        Kind::Ghost,
-        true,
-    ) {
-        s.actions
-            .push(Action::Other(crate::shell::engine::drills::WARM.into()));
-    }
     let about_w = kit::pill_width(f, "About");
     x -= about_w + 8.0;
     if kit::pill(
@@ -401,8 +388,10 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     // the gallery: every project in the projects folder
     let gallery_h = crate::shell::gallery::height(f, s, w, PAD);
     let drawtime_h = drawtime_h(s);
+    // the warm-up: its own card, right under New
+    let warm_h = warm_h(f, s, w - 2.0 * PAD);
     let gaps = [
-        recovery_h, new_h, starters_h, recent_h, drawtime_h, gallery_h,
+        recovery_h, new_h, warm_h, starters_h, recent_h, drawtime_h, gallery_h,
     ]
     .iter()
     .filter(|h| **h > 0.0)
@@ -410,7 +399,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     .saturating_sub(1) as f32
         * 16.0;
     let content_h =
-        recovery_h + new_h + starters_h + recent_h + drawtime_h + gallery_h + gaps + 16.0;
+        recovery_h + new_h + warm_h + starters_h + recent_h + drawtime_h + gallery_h + gaps + 16.0;
     let view = Rect::new(x0, y, w, (win.bottom() - y).max(0.0));
     let key = "home/scroll";
     let max = (content_h - view.h).max(0.0);
@@ -427,6 +416,9 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     card(f, Rect::new(x0, cy, w, new_h));
     new_card(f, Rect::new(x0, cy, w, new_h).inset(PAD), s);
     cy += new_h + 16.0;
+    card(f, Rect::new(x0, cy, w, warm_h));
+    warm_card(f, Rect::new(x0, cy, w, warm_h).inset(PAD), s);
+    cy += warm_h + 16.0;
     if starters_h > 0.0 {
         card(f, Rect::new(x0, cy, w, starters_h));
         starters_card(f, Rect::new(x0, cy, w, starters_h).inset(PAD), s, &starters);
@@ -457,6 +449,166 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         let by = view.y + (view.h - bar_h) * off / max;
         f.put(Quad::rect(win.right() - 10.0, by, 4.0, bar_h, alpha(t.ink, 0.25)).radius(2.0));
     }
+}
+
+// ---- the warm-up (M6-T07): its own card, as it's what to do before drawing ----
+
+const WARM_TEXT: &str = "A few minutes of quick, scored rounds to get your hand going before you draw: lines, curves, circles, squares from every angle, hatching. In a tab of its own; nothing is kept unless you choose.";
+
+/// The warm-up's drill choices laid out in rows `w` wide: each one's label and place
+/// (x from the left, row number).
+fn warm_chips(f: &mut Frame, s: &State, w: f32) -> Vec<(&'static str, String, f32, usize)> {
+    use crate::shell::engine::warmup;
+    let mut out = Vec::new();
+    let (mut x, mut row) = (0.0, 0);
+    for &id in warmup::POOL {
+        let Some(d) = drills::drill(id) else {
+            continue;
+        };
+        let on = s.settings.warmup_drills.iter().any(|c| c == id);
+        let label = if on {
+            format!("✓ {}", d.name)
+        } else {
+            d.name.clone()
+        };
+        let bw = kit::pill_width(f, &label);
+        if x > 0.0 && x + bw > w {
+            x = 0.0;
+            row += 1;
+        }
+        out.push((id, label, x, row));
+        x += bw + 8.0;
+    }
+    out
+}
+
+/// The warm-up card's height for content `w` wide.
+fn warm_h(f: &mut Frame, s: &State, w: f32) -> f32 {
+    let t = f.theme();
+    let text = f.lay_out(WARM_TEXT, &Style::body(14.0, t.ink), Some(w * 0.62));
+    let rows = warm_chips(f, s, w).last().map_or(1, |c| c.3 + 1) as f32;
+    PAD * 2.0 + 36.0 + 8.0 + text.height + 16.0 + 40.0 + 16.0 + rows * 42.0 - 8.0 + 20.0 + 48.0
+}
+
+/// The warm-up card: what it is, its length, weak spots first, which drills, and Start.
+fn warm_card(f: &mut Frame, r: Rect, s: &mut State) {
+    use crate::shell::engine::drills as dr;
+    use crate::shell::engine::warmup;
+    let t = f.theme();
+    heading(f, r, "Warm up");
+    // (how it's going: the last warm-up's score and the days in a row)
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    let last = dr::last(&mut s.drills, warmup::ID);
+    let streak = warmup::summarise(dr::results(&mut s.drills), 0.0, now).streak;
+    let how = match (last, streak) {
+        (Some(v), n) if n > 1 => format!("Last warm-up {v:.1} / 10  ·  {n} days in a row"),
+        (Some(v), _) => format!("Last warm-up {v:.1} / 10"),
+        (None, _) => "Not warmed up yet".to_string(),
+    };
+    let l = f.lay_out(&how, &Style::body(13.0, kit::subtle()).weight(600), None);
+    f.put_text(&l, r.right() - l.width, r.y + (36.0 - l.height) / 2.0);
+    let mut y = r.y + 36.0 + 8.0;
+    let text = f.lay_out(WARM_TEXT, &Style::body(14.0, t.ink), Some(r.w * 0.62));
+    f.put_text(&text, r.x, y);
+    y += text.height + 16.0;
+    // the length, and weak spots first
+    let mut acts: Vec<Action> = Vec::new();
+    let mut x = r.x;
+    for m in warmup::LENGTHS {
+        let label = format!("{m} min");
+        let bw = kit::pill_width(f, &label).max(72.0);
+        let id = format!("home/warm/length/{m}");
+        let on = s.settings.warmup_minutes == m;
+        if kit::pill(
+            f,
+            &id,
+            Rect::new(x, y, bw, 40.0),
+            &label,
+            if on { Kind::Secondary } else { Kind::Ghost },
+            true,
+        ) {
+            acts.push(Action::Other(format!("{}{m}", dr::WARM_LENGTH)));
+        }
+        f.describe(
+            &id,
+            krayumi_ui::a11y::Role::Button,
+            &format!("Warm up for {m} minutes"),
+        );
+        x += bw + 8.0;
+    }
+    let weak = s.settings.warmup_weak;
+    let wl = if weak {
+        "✓ Weak spots first"
+    } else {
+        "Weak spots first"
+    };
+    let ww = kit::pill_width(f, wl);
+    if kit::pill(
+        f,
+        "home/warm/weak",
+        Rect::new(x + 12.0, y, ww, 40.0),
+        wl,
+        if weak { Kind::Secondary } else { Kind::Ghost },
+        true,
+    ) {
+        acts.push(Action::Other(dr::WARM_WEAK.into()));
+    }
+    f.describe(
+        "home/warm/weak",
+        krayumi_ui::a11y::Role::Button,
+        "Favour the drills with your lowest recent scores",
+    );
+    y += 40.0 + 16.0;
+    // which drills it takes turns with
+    let chips = warm_chips(f, s, r.w);
+    for (id, label, cx, row) in &chips {
+        let on = label.starts_with('✓');
+        let bw = kit::pill_width(f, label);
+        let pid = format!("home/warm/drill/{id}");
+        if kit::pill(
+            f,
+            &pid,
+            Rect::new(r.x + cx, y + *row as f32 * 42.0, bw, 34.0),
+            label,
+            if on { Kind::Secondary } else { Kind::Ghost },
+            true,
+        ) {
+            acts.push(Action::Other(format!("{}{id}", dr::WARM_TOGGLE)));
+        }
+        let name = drills::drill(id).map_or(String::new(), |d| d.name.clone());
+        f.describe(
+            &pid,
+            krayumi_ui::a11y::Role::Button,
+            &format!("{name} in the warm-up"),
+        );
+    }
+    let rows = chips.last().map_or(1, |c| c.3 + 1) as f32;
+    y += rows * 42.0 - 8.0 + 20.0;
+    // and start it
+    let rounds = warmup::rounds_for(s.settings.warmup_minutes);
+    let go = format!(
+        "Start the warm-up  ·  {} min, {rounds} rounds",
+        s.settings.warmup_minutes
+    );
+    let gw = (kit::pill_width(f, &go) + 40.0).max(280.0);
+    if kit::pill(
+        f,
+        "home/warm/start",
+        Rect::new(r.x, y, gw, 48.0),
+        &go,
+        Kind::Primary,
+        true,
+    ) {
+        acts.push(Action::Other(dr::WARM.into()));
+    }
+    f.describe(
+        "home/warm/start",
+        krayumi_ui::a11y::Role::Button,
+        "Start the warm-up",
+    );
+    s.actions.extend(acts);
 }
 
 fn card(f: &mut Frame, r: Rect) {

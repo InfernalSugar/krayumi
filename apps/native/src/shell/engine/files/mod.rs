@@ -1805,6 +1805,9 @@ pub(super) fn replace(e: &mut Engine, s: &mut State, painter: Painter) {
     // (a sketchbook is made one again by its own code: a new document is an ordinary one)
     e.sketch = None;
     s.sketch = Default::default();
+    // (a drill or warm-up belongs to its own canvas: another document ends it, so its card
+    // doesn't follow you into the project you open next; one asked for starts after this)
+    s.drills.session = None;
     s.view.doc_w = painter.width();
     s.view.doc_h = painter.height();
     e.painter = painter;

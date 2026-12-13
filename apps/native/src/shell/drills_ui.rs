@@ -61,6 +61,8 @@ fn groups() -> Vec<(&'static str, Vec<&'static drills::Drill>)> {
     for d in drills::drills() {
         let name = if d.category.as_deref() == Some("anime") {
             "Anime"
+        } else if d.category.as_deref() == Some("warm-up") {
+            "Warm-up"
         } else {
             drills::SKILL_NAMES
                 .iter()
@@ -655,6 +657,8 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
         }
         match ss.phase {
             Phase::Drawing => {
+                // (what this round asks, first: a warm-up changes drill from round to round)
+                y += para(f, x, y, iw, &d.blurb, 14.0, t.ink, 700) + 8.0;
                 for (i, step) in d.how_to.iter().enumerate() {
                     y += para(f, x, y, iw, &format!("{}. {step}", i + 1), 13.0, t.ink, 500) + 6.0;
                 }
