@@ -3259,8 +3259,14 @@ fn blend_strokes_paint_on_the_gpu() {
         Case::AlphaLock,
         Case::Dual,
     ];
-    let id = "deevad-2b-pencil";
     for case in cases {
+        // (a dual brush is kept app-wide, in My brushes: on a brush no other check paints
+        // with, as they run side by side)
+        let id = if case == Case::Dual {
+            "classic-pencil"
+        } else {
+            "deevad-2b-pencil"
+        };
         let run = |gpu: Option<&Rc<Gpu>>| {
             let (mut e, mut s) = engine(gpu);
             // (paint under it, in another colour)
