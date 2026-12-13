@@ -200,7 +200,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 h,
                 rgba: g.0.picture.clone(),
                 pointer: g.0.pointer,
-                caption: g.0.caption.clone(),
+                caption: crate::shell::help::words(&g.0.caption),
                 ended: g.0.ended,
             })
         });

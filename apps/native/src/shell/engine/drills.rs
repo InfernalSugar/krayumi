@@ -829,8 +829,11 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
         // (stopped part way: as thrown away, never left in its own project with the drill's
         // guide layer and no card to carry on with)
         STOP | DISCARD => {
-            // thrown away: nothing of it is saved or recovered
+            // thrown away: nothing of it is saved or recovered (taken as saved as it is:
+            // the unsaved mark comes back from the drawing's history each pass, and New then
+            // asked to save the practice just thrown away)
             s.drills.session = None;
+            super::files::mark_saved(e, s);
             s.project.unsaved = false;
             if let Some(t) = s.tabs.names.get_mut(s.tabs.at) {
                 t.unsaved = false;
@@ -945,6 +948,24 @@ mod tests {
                 (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
             })
             .collect()
+    }
+
+    /// Stopped (×) with something drawn: thrown away, and New doesn't ask to save it.
+    #[test]
+    fn a_stopped_drill_is_thrown_away_without_asking_to_save() {
+        let (mut e, mut s) = drill("ghosted-lines", 3);
+        draw(&mut e, &mut s, &line((100.0, 100.0), (300.0, 200.0)));
+        e.tick(&mut s, Instant::now());
+        assert!(s.project.unsaved, "drawn on");
+        assert!(act(&mut e, &mut s, STOP));
+        for _ in 0..3 {
+            e.tick(&mut s, Instant::now());
+        }
+        assert!(s.drills.session.is_none());
+        assert!(
+            !s.project.unsaved,
+            "the practice thrown away isn't unsaved work"
+        );
     }
 
     #[test]
