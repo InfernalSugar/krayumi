@@ -88,3 +88,64 @@ fn a_menu_opened_in_a_card_shows_over_it_and_takes_the_click() {
         "the card's control under the menu wasn't clicked"
     );
 }
+
+#[derive(Default)]
+struct Two {
+    card: u32,
+    window: u32,
+}
+
+/// A card, then a window drawn over part of it (both in the overlay, the window later).
+fn card_and_window(f: &mut Frame, app: &mut Two) {
+    let card = Rect::new(40.0, 40.0, 300.0, 300.0);
+    f.overlay(|f| {
+        f.block(card);
+        if f.interact(id("card/control"), Rect::new(60.0, 60.0, 200.0, 60.0))
+            .clicked
+        {
+            app.card += 1;
+        }
+    });
+    let window = Rect::new(100.0, 50.0, 300.0, 200.0);
+    f.overlay(|f| {
+        f.block(window);
+        if f.interact(id("window/control"), Rect::new(120.0, 60.0, 200.0, 60.0))
+            .clicked
+        {
+            app.window += 1;
+        }
+    });
+}
+
+#[test]
+fn a_window_over_a_card_takes_the_click_not_the_card_under_it() {
+    let mut atlas = NoAtlas;
+    let mut ui = Ui::new(1.0);
+    let mut app = Two::default();
+    let (w, h) = (600.0, 500.0);
+    let mut pass = |ui: &mut Ui, app: &mut Two| {
+        ui.pass(&mut atlas, w, h, |f| card_and_window(f, app));
+    };
+    pass(&mut ui, &mut app);
+    pass(&mut ui, &mut app);
+    // where both controls are: the window's
+    ui.pointer_moved(200.0, 90.0);
+    pass(&mut ui, &mut app);
+    ui.pointer_button(true);
+    pass(&mut ui, &mut app);
+    ui.pointer_button(false);
+    pass(&mut ui, &mut app);
+    assert_eq!(
+        (app.window, app.card),
+        (1, 0),
+        "only the window on top took it"
+    );
+    // where only the card is: the card's
+    ui.pointer_moved(70.0, 90.0);
+    pass(&mut ui, &mut app);
+    ui.pointer_button(true);
+    pass(&mut ui, &mut app);
+    ui.pointer_button(false);
+    pass(&mut ui, &mut app);
+    assert_eq!((app.window, app.card), (1, 1));
+}
