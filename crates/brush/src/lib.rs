@@ -342,7 +342,14 @@ pub struct UndoSurface {
     /// tiles of the GPU stroke read back and put here while it's drawn (a styled layer's,
     /// so its look follows the stroke): painted again here, they're put back as they were
     /// first ([`Painter::gpu_land_live`])
-    gpu_landed: HashSet<TileKey>,
+    gpu_landed: HashMap<TileKey, u32>,
+    /// tiles a GPU stroke changed whose GPU copy is as they are already (read back from
+    /// there): changed for the painter's own picture and the next save, not sent up again
+    gpu_kept: HashSet<TileKey>,
+    /// the GPU stroke's batches handed out so far, and the batch that last reached each tile
+    /// (tiles not reached for a while are read back as it goes: [`Painter::gpu_settled`])
+    gpu_sends: u32,
+    gpu_touch: HashMap<TileKey, u32>,
     /// the next dab recorded for the GPU reads the paint under it (bristle smear)
     pub(crate) pick_next: Option<engines::Pick>,
     /// which of the stroke's pens draws now (its smudge bucket, on the GPU)
@@ -963,6 +970,9 @@ pub struct Changes {
     pub other: Vec<(i32, i32)>,
     /// per styled layer: tiles of its styled pixels made again (or gone)
     pub styled: Vec<(u32, Vec<(i32, i32)>)>,
+    /// per layer: tiles a GPU stroke changed that the GPU has as they are already (its
+    /// colour, or its mask while that's painted)
+    pub kept: Vec<(u32, Vec<(i32, i32)>)>,
 }
 
 /// A layer as the compositor combines it ([`Painter::composite_layers`]).
@@ -1201,7 +1211,10 @@ impl Clone for UndoSurface {
             record: None,
             gpu: None,
             gpu_sent: 0,
-            gpu_landed: HashSet::new(),
+            gpu_landed: HashMap::new(),
+            gpu_kept: HashSet::new(),
+            gpu_sends: 0,
+            gpu_touch: HashMap::new(),
             pick_next: None,
             pen: 0,
             blend: None,
@@ -3632,6 +3645,8 @@ impl Painter {
                 l.surface.gpu = Some(Vec::new());
                 l.surface.gpu_sent = 0;
                 l.surface.gpu_landed.clear();
+                l.surface.gpu_sends = 0;
+                l.surface.gpu_touch.clear();
             }
         }
         let b = self.stroke_brush.as_ref().unwrap_or(brush);
@@ -3826,6 +3841,13 @@ impl Painter {
         // (the GPU painted the stroke and held it in as it went: not held in again here)
         let mut gpu_held = false;
         let on = self.on_canvas();
+        // (a styled layer's look and a sketchbook's picture are made from its tiles: they're
+        // marked changed as ever; otherwise what's read back is the GPU's copy already)
+        let live = self.unbounded
+            || self
+                .layers
+                .iter()
+                .any(|l| l.id == id && l.props.style.any() && l.props.adjust.is_none());
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
             l.surface.blend_paint_begin();
@@ -3858,10 +3880,22 @@ impl Painter {
             if let Some(all) = l.surface.gpu.take() {
                 let sent = l.surface.gpu_sent.min(all.len());
                 l.surface.gpu_sent = 0;
-                let keys = gpu_keys(&all);
+                // (tiles read back as it was drawn, and not reached since, are in already)
+                let last = l.surface.gpu_sends + 1;
+                for k in gpu_keys(&all[sent..]) {
+                    l.surface.gpu_touch.insert(k, last);
+                }
+                let s = &l.surface;
+                let keys: Vec<TileKey> = gpu_keys(&all)
+                    .into_iter()
+                    .filter(|k| {
+                        let reached = s.gpu_touch.get(k).copied().unwrap_or(last);
+                        s.gpu_landed.get(k).is_none_or(|at| *at < reached)
+                    })
+                    .collect();
                 let tiles = read(gpu_dabs::batch(id, &all[sent..]), keys.clone());
                 gpu_held = tiles.is_some();
-                gpu_land(&mut l.surface, &all, &keys, tiles, &on);
+                gpu_land(&mut l.surface, &all, &keys, tiles, &on, !live);
             }
             if let Some(w) = wash {
                 let radius = b
@@ -3942,7 +3976,10 @@ impl Painter {
             }
             l.surface.gpu_sent = 0;
             // (tiles read back as it was drawn are put back with the rest)
-            l.surface.dirty.extend(l.surface.gpu_landed.drain());
+            l.surface
+                .dirty
+                .extend(l.surface.gpu_landed.drain().map(|(k, _)| k));
+            l.surface.gpu_touch.clear();
             if let Some(snap) = l.surface.recording.take() {
                 l.surface.swap_in(snap);
             }
@@ -4084,7 +4121,12 @@ impl Painter {
     /// remembered for undo first, and marked changed, so a styled layer's look is made again
     /// around them). Off the canvas: left to the stroke's end. The stroke still ends as a GPU
     /// stroke does ([`Painter::end_stroke_gpu`] reads every tile again).
-    pub fn gpu_land_live(&mut self, tiles: GpuTiles) {
+    ///
+    /// `show`: marked changed now (the painter's look or picture is made from them: a
+    /// styled layer, a sketchbook). Otherwise they're marked when the stroke ends: the GPU
+    /// has them already, and a blank one marked now would be let go there while dabs still
+    /// waiting to be painted on it.
+    pub fn gpu_land_live(&mut self, tiles: GpuTiles, show: bool) {
         let Some(id) = self.stroking else {
             return;
         };
@@ -4099,8 +4141,10 @@ impl Painter {
         let s = &mut l.surface;
         for (k, px) in tiles.into_iter().filter(|t| on(&t.0)) {
             s.remember(k);
-            s.dirty.insert(k);
-            s.gpu_landed.insert(k);
+            if show {
+                s.dirty.insert(k);
+            }
+            s.gpu_landed.insert(k, s.gpu_sends);
             match px {
                 Some(px) => {
                     s.tiles.insert(k, px);
@@ -4169,8 +4213,46 @@ impl Painter {
             return None;
         }
         let b = gpu_dabs::batch(id, &all[sent..]);
+        let reached: Vec<TileKey> = gpu_keys(&all[sent..]);
         l.surface.gpu_sent = all.len();
+        l.surface.gpu_sends += 1;
+        let n = l.surface.gpu_sends;
+        l.surface
+            .gpu_touch
+            .extend(reached.into_iter().map(|k| (k, n)));
         Some(b)
+    }
+
+    /// Tiles of the GPU stroke in progress the brush has left (no batch has reached them for
+    /// a few batches) and that haven't been read back since it last did, at most `most`, the
+    /// longest left first: read back as it goes ([`Painter::gpu_land_live`]), the pen's lift
+    /// has only the rest to read.
+    pub fn gpu_settled(&self, most: usize) -> Vec<(i32, i32)> {
+        const LEFT_FOR: u32 = 3;
+        let Some(id) = self.stroking else {
+            return Vec::new();
+        };
+        let on = self.on_canvas();
+        let Some(l) = self
+            .layers
+            .iter()
+            .find(|l| l.id == id && l.surface.gpu.is_some())
+        else {
+            return Vec::new();
+        };
+        let s = &l.surface;
+        let mut keys: Vec<(u32, TileKey)> = s
+            .gpu_touch
+            .iter()
+            .filter(|(k, last)| {
+                **last + LEFT_FOR <= s.gpu_sends
+                    && on(k)
+                    && s.gpu_landed.get(*k).is_none_or(|at| at < *last)
+            })
+            .map(|(k, last)| (*last, *k))
+            .collect();
+        keys.sort_unstable();
+        keys.into_iter().take(most).map(|(_, k)| k).collect()
     }
 
     fn push_undo(&mut self, mut e: Edit) {
@@ -8454,6 +8536,7 @@ impl Painter {
         self.dirty.extend(self.stale.drain());
         self.note_since_save();
         for l in &mut self.layers {
+            self.dirty.extend(l.surface.gpu_kept.drain());
             self.dirty.extend(l.surface.dirty.drain());
             if let Some(m) = l.mask.as_mut() {
                 self.dirty.extend(m.dirty.drain());
@@ -8553,6 +8636,11 @@ impl Painter {
         self.note_since_save();
         let mut ch = Changes::default();
         for l in self.layers.iter_mut() {
+            let kept: Vec<TileKey> = l.surface.gpu_kept.drain().collect();
+            self.stale.extend(kept.iter().copied());
+            if !kept.is_empty() {
+                ch.kept.push((l.id, kept));
+            }
             let surface: Vec<TileKey> = l.surface.dirty.drain().collect();
             let mask: Vec<TileKey> = l
                 .mask
@@ -8585,6 +8673,8 @@ impl Painter {
         for l in &self.layers {
             self.since_save
                 .extend(l.surface.dirty.iter().map(|k| (l.drawing, *k)));
+            self.since_save
+                .extend(l.surface.gpu_kept.iter().map(|k| (l.drawing, *k)));
             self.since_save
                 .extend(self.dirty.iter().map(|k| (l.drawing, *k)));
         }
@@ -10247,22 +10337,37 @@ fn clip_of<'a>(
     }
 }
 
+/// `kept`: the GPU's copy is what's read back (not sent up again: see `gpu_kept`); a styled
+/// layer's or a sketchbook's are marked changed as ever (their look is made from them).
 fn gpu_land(
     s: &mut UndoSurface,
     all: &[Recorded],
     keys: &[TileKey],
     tiles: Option<GpuTiles>,
     on: &dyn Fn(&TileKey) -> bool,
+    kept: bool,
 ) {
     let Some(tiles) = tiles else {
         unland(s);
         lay_all(s, all);
         return;
     };
-    s.gpu_landed.clear();
+    // (tiles read back as it was drawn are the stroke's too, changed now)
+    let landed: Vec<TileKey> = s.gpu_landed.drain().map(|(k, _)| k).collect();
+    if kept {
+        s.gpu_kept.extend(landed.iter().copied());
+    } else {
+        s.dirty.extend(landed.iter().copied());
+    }
+    s.touched.extend(landed);
+    s.gpu_touch.clear();
     for (k, px) in tiles.into_iter().filter(|t| on(&t.0)) {
         s.remember(k);
-        s.dirty.insert(k);
+        if kept {
+            s.gpu_kept.insert(k);
+        } else {
+            s.dirty.insert(k);
+        }
         s.touched.insert(k);
         match px {
             Some(px) => {
@@ -10314,7 +10419,8 @@ fn gpu_land(
 /// Tiles of a GPU stroke read back as it was drawn ([`Painter::gpu_land_live`]) put back as
 /// they were before it (its dabs are about to be painted here instead).
 fn unland(s: &mut UndoSurface) {
-    let landed: Vec<TileKey> = s.gpu_landed.drain().collect();
+    let landed: Vec<TileKey> = s.gpu_landed.drain().map(|(k, _)| k).collect();
+    s.gpu_touch.clear();
     let Some(rec) = s.recording.as_ref() else {
         return;
     };

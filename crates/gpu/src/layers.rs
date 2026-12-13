@@ -1338,6 +1338,19 @@ impl Compositor {
     }
 
     /// The dab painter, made when first wanted.
+    /// Whether the brush passes are made (their shaders built; see
+    /// [`Compositor::prepare_painting`]).
+    pub fn painting_ready(&self) -> bool {
+        self.dabs.is_some()
+    }
+
+    /// The brush passes made now: building their shaders takes a few hundred milliseconds
+    /// the first time a driver sees them (a new version of the app, a new driver), so they're
+    /// made ahead, not on the first press.
+    pub fn prepare_painting(&mut self, gpu: &Gpu) -> Result<()> {
+        self.dab_painter(gpu).map(|_| ())
+    }
+
     fn dab_painter(&mut self, gpu: &Gpu) -> Result<&mut super::dabs::Dabs> {
         if self.dabs.is_none() {
             self.dabs = Some(super::dabs::Dabs::new(gpu, &self.atlas)?);
