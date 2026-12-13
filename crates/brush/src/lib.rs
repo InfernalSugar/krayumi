@@ -61,7 +61,7 @@ use layers::{
     TileSource, composite_pixel_on, json_str, mask_value, merge_pixel, premul_fix15, unpremul_srgb,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use lines::GpuRedraw;
+pub use lines::{GpuRedraw, gpu_redraws};
 pub use lines::{paint_reach, set_opacity, smudge_reach};
 pub use strands::Feel;
 
@@ -337,7 +337,7 @@ pub struct UndoSurface {
     pub(crate) record: Option<Vec<Recorded>>,
     /// a stroke the GPU paints: its dabs, kept and not drawn (see [`gpu_dabs`]), and how many
     /// have been handed out
-    gpu: Option<Vec<Recorded>>,
+    pub(crate) gpu: Option<Vec<Recorded>>,
     gpu_sent: usize,
     /// which of the stroke's pens draws now (its smudge bucket, on the GPU)
     pub(crate) pen: u32,
