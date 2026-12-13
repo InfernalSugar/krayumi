@@ -12,6 +12,10 @@ use super::Texture;
 
 /// The picture's side in pixels (the picker shows it 56 across, sharp up to twice that).
 pub const SIDE: u32 = 112;
+/// The wide picture (the canvas-first Brushes card's rows: a stroke 150 × 34, sharp up to
+/// twice that).
+pub const WIDE_W: u32 = 300;
+pub const WIDE_H: u32 = 68;
 /// Changes when the picture is drawn differently (pictures kept on disk are drawn again).
 const VERSION: &str = "1";
 
@@ -19,11 +23,13 @@ struct Job {
     key: String,
     myb: String,
     texture: Texture,
+    w: u32,
+    h: u32,
 }
 
 #[derive(Default)]
 struct Previews {
-    /// drawn, by key: straight RGBA8, `SIDE` × `SIDE`
+    /// drawn, by key: straight RGBA8, `SIDE` × `SIDE` (a wide one's key starts `wide:`)
     done: HashMap<String, Arc<Vec<u8>>>,
     asked: HashSet<String>,
     jobs: Option<Sender<Job>>,
@@ -47,7 +53,16 @@ fn key_of(id: &str) -> String {
 /// Brush `id`'s picture (straight RGBA8, [`SIDE`] × [`SIDE`]), if it's drawn; otherwise it's
 /// asked for (drawn off this thread: [`take_new`] says when pictures came).
 pub fn get(id: &str) -> Option<Arc<Vec<u8>>> {
-    let key = key_of(id);
+    get_sized(id, SIDE, SIDE, "")
+}
+
+/// Brush `id`'s wide picture (straight RGBA8, [`WIDE_W`] × [`WIDE_H`]), as [`get`].
+pub fn get_wide(id: &str) -> Option<Arc<Vec<u8>>> {
+    get_sized(id, WIDE_W, WIDE_H, "wide:")
+}
+
+fn get_sized(id: &str, w: u32, h: u32, prefix: &str) -> Option<Arc<Vec<u8>>> {
+    let key = format!("{prefix}{}", key_of(id));
     let mut p = previews().lock().ok()?;
     if let Some(px) = p.done.get(&key) {
         return Some(px.clone());
@@ -68,7 +83,13 @@ pub fn get(id: &str) -> Option<Arc<Vec<u8>>> {
         p.back = Some(brx);
     }
     p.asked.insert(key.clone());
-    let _ = p.jobs.as_ref()?.send(Job { key, myb, texture });
+    let _ = p.jobs.as_ref()?.send(Job {
+        key,
+        myb,
+        texture,
+        w,
+        h,
+    });
     None
 }
 
@@ -102,18 +123,24 @@ fn worker(jobs: Receiver<Job>, back: Sender<(String, Vec<u8>)>) {
     while let Ok(j) = jobs.recv() {
         let hash = blake3::hash(
             format!(
-                "{VERSION}\n{}\n{}",
+                "{VERSION}\n{}\n{}{}",
                 serde_json::to_string(&j.texture).unwrap_or_default(),
-                j.myb
+                j.myb,
+                // (the square picture's hash as before: those kept on disk stay good)
+                if (j.w, j.h) == (SIDE, SIDE) {
+                    String::new()
+                } else {
+                    format!("\n{}x{}", j.w, j.h)
+                }
             )
             .as_bytes(),
         );
         let file = dir.join(format!("{}.png", &hash.to_hex()[..32]));
-        let px = match read_png(&file) {
+        let px = match read_png(&file, j.w, j.h) {
             Some(px) => px,
             None => {
-                let px = draw(&j.myb, &j.texture, SIDE, SIDE);
-                let _ = crate::paths::write_atomic(&file, &png_of(&px, SIDE, SIDE));
+                let px = draw(&j.myb, &j.texture, j.w, j.h);
+                let _ = crate::paths::write_atomic(&file, &png_of(&px, j.w, j.h));
                 px
             }
         };
@@ -123,14 +150,14 @@ fn worker(jobs: Receiver<Job>, back: Sender<(String, Vec<u8>)>) {
     }
 }
 
-fn read_png(path: &std::path::Path) -> Option<Vec<u8>> {
+fn read_png(path: &std::path::Path, w: u32, h: u32) -> Option<Vec<u8>> {
     let d = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).ok()?));
     let mut r = d.read_info().ok()?;
     let mut buf = vec![0; r.output_buffer_size()?];
     let info = r.next_frame(&mut buf).ok()?;
     (info.color_type == png::ColorType::Rgba
-        && info.width == SIDE
-        && info.height == SIDE
+        && info.width == w
+        && info.height == h
         && info.bit_depth == png::BitDepth::Eight)
         .then(|| buf[..info.buffer_size()].to_vec())
 }

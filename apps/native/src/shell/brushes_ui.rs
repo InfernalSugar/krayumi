@@ -137,7 +137,7 @@ fn set_of<'a>(s: &'a State, kind: &str) -> Option<&'a br::sets::BrushSet> {
 }
 
 /// A set's place, if the category open is one.
-fn open_set(s: &State) -> Option<usize> {
+pub(crate) fn open_set(s: &State) -> Option<usize> {
     let k = &s.panel.picker.category;
     k.strip_prefix("set:")?
         .parse::<usize>()
@@ -146,12 +146,12 @@ fn open_set(s: &State) -> Option<usize> {
 }
 
 /// A set as its menus name it.
-fn set_label(name: &str) -> String {
+pub(crate) fn set_label(name: &str) -> String {
     format!("◆ {name}")
 }
 
 /// The category to open on: Favourites if there are any, else the picked brush's.
-fn first_category(s: &State) -> String {
+pub(crate) fn first_category(s: &State) -> String {
     let id = s.paint_brush();
     if br::is_custom(id) {
         return "mine".into();
@@ -164,7 +164,7 @@ fn first_category(s: &State) -> String {
         .to_string()
 }
 
-fn category_name(s: &State, c: &str) -> String {
+pub(crate) fn category_name(s: &State, c: &str) -> String {
     match c {
         "favourites" => "Favourites".into(),
         "recent" => "Recent".into(),
@@ -620,14 +620,14 @@ const RESET: &str = "Reset to how it came";
 const MOVE_EARLIER: &str = "Move earlier in the set";
 const MOVE_LATER: &str = "Move later in the set";
 const REMOVE_FROM_SET: &str = "Remove from this set";
-const NEW_SET: &str = "New set";
-const RENAME_SET: &str = "Rename this set…";
-const EXPORT_SET: &str = "Export this set…";
-const DELETE_SET: &str = "Delete this set";
+pub(crate) const NEW_SET: &str = "New set";
+pub(crate) const RENAME_SET: &str = "Rename this set…";
+pub(crate) const EXPORT_SET: &str = "Export this set…";
+pub(crate) const DELETE_SET: &str = "Delete this set";
 
 /// The category menu's set actions (a new set, the open one renamed, exported, deleted).
 /// Whether `item` was one.
-fn set_action(s: &mut State, item: &str) -> bool {
+pub(crate) fn set_action(s: &mut State, item: &str) -> bool {
     match item {
         NEW_SET => {
             let set = br::sets::new_set(&s.settings.brush_sets, "My set");
@@ -674,7 +674,7 @@ fn set_action(s: &mut State, item: &str) -> bool {
 }
 
 /// A set exported: written where the file dialog said.
-fn poll_export(s: &mut State) {
+pub(crate) fn poll_export(s: &mut State) {
     let answer = s
         .panel
         .picker
@@ -702,7 +702,7 @@ fn poll_export(s: &mut State) {
 
 /// Two brushes combined: a copy of `first` (in My brushes) with `second` as its dual
 /// brush, picked.
-fn combine(s: &mut State, first: &str, second: &str) {
+pub(crate) fn combine(s: &mut State, first: &str, second: &str) {
     let Some(c) = mine::duplicate(first) else {
         return;
     };
@@ -905,7 +905,7 @@ pub fn confirm_delete(f: &mut Frame, win: Rect, s: &mut State) {
 }
 
 /// The name field of a brush being renamed; returns its bottom.
-fn rename(f: &mut Frame, s: &mut State, bid: &str, r: Rect) -> f32 {
+pub(crate) fn rename(f: &mut Frame, s: &mut State, bid: &str, r: Rect) -> f32 {
     let name = "panel/brush-rename";
     if std::mem::take(&mut s.panel.picker.focus) {
         let n = s.panel.picker.draft.len();
@@ -941,7 +941,7 @@ fn rename(f: &mut Frame, s: &mut State, bid: &str, r: Rect) -> f32 {
     r.bottom()
 }
 
-fn start_import(s: &mut State) {
+pub(crate) fn start_import(s: &mut State) {
     let exts: Vec<String> = br::import::EXTENSIONS
         .iter()
         .map(|e| format!("*.{e}"))
@@ -972,7 +972,7 @@ pub fn import_paths(s: &mut State, paths: Vec<std::path::PathBuf>) {
     s.panel.picker.importing = Some(slot);
 }
 
-fn poll_import(s: &mut State) {
+pub(crate) fn poll_import(s: &mut State) {
     let answer = s
         .panel
         .picker

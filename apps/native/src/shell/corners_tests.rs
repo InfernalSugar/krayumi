@@ -181,23 +181,30 @@ fn a_window_over_the_app_takes_the_corners_presses() {
 
 #[test]
 fn the_brush_button_picks_the_brush_then_shows_the_brushes() {
+    use crate::shell::corner_cards::{self as cards, Card};
     let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
     sh.s.tool = Tool::Eraser;
     sh.pass();
     sh.click("corners/brushes");
     assert_eq!(sh.s.tool, Tool::Brush);
-    assert!(
-        !crate::shell::panel::floated(&sh.s)
-            .iter()
-            .any(|t| t == "Brushes")
-    );
+    assert_eq!(cards::open(), None);
     sh.click("corners/brushes");
-    assert!(
-        crate::shell::panel::floated(&sh.s)
-            .iter()
-            .any(|t| t == "Brushes")
-    );
+    assert_eq!(cards::open(), Some(Card::Brushes));
     let card = sh.rect("window/Brushes card").expect("the Brushes card");
+    // the design's: 578 wide, under the top right corner, its right edge with the corner's
+    assert!((card.w - cards::BRUSHES_W).abs() < 0.5, "{card:?}");
+    let corner = sh.rect("corners/colour").expect("the colour button");
+    assert!(
+        card.right() > corner.right() - 1.0 && card.y > corner.bottom(),
+        "{card:?}"
+    );
+    // size and opacity live on the left edge, not on the card
+    assert!(sh.rect("panel/size").is_none() && sh.rect("panel/opacity").is_none());
+    // the kinds are a list on its left
+    let kind = sh
+        .rect("corners/brush-kind/favourites")
+        .expect("Favourites in the kinds");
+    assert!(card.contains(kind.x + 1.0, kind.y + 1.0));
     let room = corners::room(sh.win(), &sh.s);
     for name in CONTROLS {
         if let Some(r) = sh.rect(name) {
@@ -211,6 +218,82 @@ fn the_brush_button_picks_the_brush_then_shows_the_brushes() {
         card.bottom() <= room.bottom() + 0.5,
         "the card runs past the room {room:?}"
     );
+    // a click on a kind opens it, the card stays
+    let pencils = crate::shell::engine::brushes::CATEGORIES[0].0;
+    sh.click(&format!("corners/brush-kind/{pencils}"));
+    assert_eq!(sh.s.panel.picker.category, pencils);
+    assert_eq!(cards::open(), Some(Card::Brushes));
+}
+
+/// Presses at (x, y): down, then up.
+fn press_at(sh: &mut Shot, x: f32, y: f32) {
+    sh.ui.pointer_moved(x, y);
+    sh.pass();
+    sh.ui.pointer_button(true);
+    sh.pass();
+    sh.ui.pointer_button(false);
+    sh.pass();
+    sh.pass();
+}
+
+#[test]
+fn a_tap_outside_a_card_puts_it_away_and_draws_nothing() {
+    use crate::shell::corner_cards::{self as cards, Card};
+    for (button, card, name) in [
+        ("corners/layers", Card::Layers, "window/Layer card"),
+        ("corners/colour", Card::Colour, "window/Colour card"),
+    ] {
+        let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+        sh.click(button);
+        assert_eq!(cards::open(), Some(card), "{button}");
+        assert!(sh.rect(name).is_some(), "{name} isn't drawn");
+        let before = sh.s.actions.len();
+        // on the canvas, away from every card and corner
+        press_at(&mut sh, 500.0, 500.0);
+        assert_eq!(cards::open(), None, "{name} stayed open");
+        assert_eq!(sh.s.actions.len(), before, "the tap did something");
+    }
+    // the brushes' too (the brush button: a first tap picks the brush)
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    sh.s.tool = Tool::Brush;
+    sh.click("corners/brushes");
+    assert_eq!(cards::open(), Some(Card::Brushes));
+    press_at(&mut sh, 300.0, 600.0);
+    assert_eq!(cards::open(), None, "the Brushes card stayed open");
+}
+
+#[test]
+fn one_card_at_a_time_and_its_button_puts_it_away() {
+    use crate::shell::corner_cards::{self as cards, Card};
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    sh.click("corners/layers");
+    assert_eq!(cards::open(), Some(Card::Layers));
+    // (the Layers card open: a tap on Colour puts it away first)
+    sh.click("corners/colour");
+    sh.click("corners/colour");
+    assert_eq!(cards::open(), Some(Card::Colour));
+    assert!(sh.rect("window/Layer card").is_none(), "two cards open");
+    // its button again: away
+    sh.click("corners/colour");
+    assert_eq!(cards::open(), None);
+}
+
+#[test]
+fn escape_puts_a_card_away() {
+    use crate::shell::corner_cards::{self as cards, Card};
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    sh.click("corners/layers");
+    assert_eq!(cards::open(), Some(Card::Layers));
+    sh.ui.key(krayumi_ui::ui::Key {
+        name: "Escape".into(),
+        text: None,
+        ctrl: false,
+        shift: false,
+        alt: false,
+    });
+    sh.pass();
+    sh.pass();
+    assert_eq!(cards::open(), None);
 }
 
 #[test]
@@ -314,28 +397,42 @@ fn export_opens_under_the_top_right_corner() {
 }
 
 #[test]
-fn in_simple_mode_the_colour_shows_the_layer_card() {
+fn in_simple_mode_the_colour_is_over_the_layers_in_one_card() {
+    use crate::shell::corner_cards::{self as cards, Card};
     let mut s = demo(Workspace::Draw);
     s.settings.simple_mode = true;
     let mut sh = Shot::new(s, 1440.0, 900.0);
     sh.click("corners/colour");
-    let floated = crate::shell::panel::floated(&sh.s);
-    assert!(
-        floated.iter().any(|t| t == "Layer"),
-        "nothing shown for the colour in Simple mode: {floated:?}"
-    );
+    assert_eq!(cards::open(), Some(Card::Layers));
+    let card = sh
+        .rect("window/Layer card")
+        .expect("the Layers and colour card");
+    assert!((card.w - cards::SIMPLE_W).abs() < 0.5, "{card:?}");
+    let field = sh.rect("panel/field").expect("the colour square");
+    let row = sh.rect("panel/layer/0").expect("a layer");
+    assert!(card.contains(field.x + 1.0, field.y + 1.0));
+    assert!(field.bottom() < row.y, "the colour is over the layers");
 }
 
 #[test]
-fn simple_modes_layer_card_has_room_for_the_colour_over_the_layers() {
-    let mut s = demo(Workspace::Draw);
-    s.settings.simple_mode = true;
-    let mut sh = Shot::new(s, 1440.0, 900.0);
+fn the_layers_card_lists_the_layers_with_new_and_opacity() {
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
     sh.click("corners/layers");
     let card = sh.rect("window/Layer card").expect("the Layer card");
-    // (the colour field alone is 420 px: the layers need room under it)
     assert!(
-        card.h > 650.0,
-        "the Layer card {card:?} is too short for the colour and layers"
+        (card.w - crate::shell::corner_cards::LAYERS_W).abs() < 0.5,
+        "{card:?}"
+    );
+    for name in ["panel/new-layer", "panel/layer/0", "panel/eye/0"] {
+        let r = sh.rect(name).unwrap_or_else(|| panic!("no {name}"));
+        assert!(
+            card.contains(r.x + 1.0, r.y + 1.0),
+            "{name} {r:?} isn't on the card"
+        );
+    }
+    let room = corners::room(sh.win(), &sh.s);
+    assert!(
+        card.bottom() <= room.bottom() + 0.5,
+        "{card:?} past {room:?}"
     );
 }

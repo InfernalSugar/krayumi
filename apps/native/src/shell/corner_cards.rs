@@ -1,0 +1,1536 @@
+//! The canvas-first interface's cards (the design's "Brushes card", "Colour card", "Layers
+//! card" and "Tools card" boards): each opens under the top right corner from its button,
+//! one at a time, and goes away with a tap anywhere outside it, its button again, or
+//! Escape.
+//!
+//! - **Brushes:** the kinds as a list on the left (Favourites, Recent, My brushes, your
+//!   sets, then the library's), the brushes on the right, each a stroke drawn with it; a
+//!   search and + (a new brush, importing, a texture, an image hose) at the top; the image
+//!   hoses, the brush's Mode, Steady lines and Taper at the foot. Size and opacity live on
+//!   the left edge, not here.
+//! - **Colour:** Square, Wheel, Sliders, Mixer and Palettes; the colour, the one before it,
+//!   its hex code and the gamut mask; the recent colours; the palette (8 a row, + adds the
+//!   colour); + New palette, the harmonies and the colour-blind view.
+//! - **Layers:** + (every kind of new layer), the layers and groups (a picture, the name
+//!   and what it is, the blend mode, a tick for shown), the opacity.
+
+use std::cell::Cell;
+
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::theme::alpha;
+use krayumi_ui::ui::{Frame, Rect, id};
+
+use crate::shell::brushes_ui as bu;
+use crate::shell::engine::brushes::{self as br, mine, preview};
+use crate::shell::panel::{self, Renaming, hex_name, hsv_to_rgb, rgb_to_hsv};
+use crate::state::{Action, State, Tool};
+
+/// The cards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Card {
+    Tools,
+    Brushes,
+    Colour,
+    Layers,
+}
+
+thread_local! {
+    /// The card open, if one is.
+    static OPEN: Cell<Option<Card>> = const { Cell::new(None) };
+    /// The Colour card shows every palette (its Palettes tab).
+    static PALETTES: Cell<bool> = const { Cell::new(false) };
+    /// The Colour card shows the harmonies and shades under its buttons.
+    static HARMONY: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The card open.
+pub fn open() -> Option<Card> {
+    OPEN.with(|o| o.get())
+}
+
+/// Opens `card`, putting away the one open.
+pub fn show(card: Card) {
+    OPEN.with(|o| o.set(Some(card)));
+}
+
+/// Opens `card`, or puts it away if it's the one open.
+pub fn toggle(card: Card) {
+    OPEN.with(|o| {
+        o.set(if o.get() == Some(card) {
+            None
+        } else {
+            Some(card)
+        })
+    });
+}
+
+/// Puts the card away.
+pub fn close() {
+    OPEN.with(|o| o.set(None));
+}
+
+/// Its name, as the side panel's tabs and Help's Show me call it.
+pub fn of_tab(tab: &str) -> Option<Card> {
+    match tab {
+        "Brushes" => Some(Card::Brushes),
+        "Colour" => Some(Card::Colour),
+        "Layer" | "Layers" => Some(Card::Layers),
+        "Tools" => Some(Card::Tools),
+        _ => None,
+    }
+}
+
+/// The cards' widths (the design's).
+pub const BRUSHES_W: f32 = 578.0;
+pub const COLOUR_W: f32 = 334.0;
+pub const LAYERS_W: f32 = 320.0;
+
+/// The menus the cards open.
+pub const NEW_BRUSH_MENU: &str = "corners/brush-new";
+pub const SET_MENU: &str = "corners/brush-sets";
+pub const NEW_LAYER_MENU: &str = "corners/layer-new";
+
+const NEW_BRUSH: &str = "New brush…";
+const IMPORT_BRUSHES: &str = "Import brushes…";
+const TEXTURE: &str = "Texture…";
+const HOSE_PICTURE: &str = "Image hose: add a picture…";
+const HOSE_SHEET: &str = "Image hose: add a sheet…";
+const HOSE_GIH: &str = "Image hose: import a .gih…";
+
+/// The card's look: the design's menu card (white, round, a soft shadow).
+fn card_back(f: &mut Frame, r: Rect) {
+    let t = f.theme();
+    f.put(
+        Quad::rect(
+            r.x,
+            r.y + 8.0,
+            r.w,
+            r.h,
+            alpha([0.086, 0.086, 0.1, 1.0], 0.22),
+        )
+        .radius(14.0)
+        .shadow(22.0),
+    );
+    f.put(
+        Quad::rect(r.x, r.y, r.w, r.h, t.card)
+            .radius(14.0)
+            .border(1.0, alpha(t.ink, 0.08)),
+    );
+}
+
+/// Whether the card at `r` goes away this pass: a press outside it (none of its menus
+/// open), or Escape.
+fn put_away(f: &mut Frame, r: Rect) -> bool {
+    let p = f.pointer();
+    let outside = p.pressed && !r.contains(p.x, p.y) && !f.any_open();
+    outside || (!f.any_open() && f.escape_pressed())
+}
+
+/// A dark square button with + (the design's "New brush" and "New layer").
+fn plus(f: &mut Frame, name: &str, r: Rect, tip: &str) -> bool {
+    let t = f.theme();
+    let res = f.interact(id(name), r);
+    f.describe(name, krayumi_ui::a11y::Role::Button, tip);
+    let fill = if res.held {
+        alpha(t.ink, 0.75)
+    } else if res.hovered {
+        alpha(t.ink, 0.88)
+    } else {
+        t.ink
+    };
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, fill).radius(9.0));
+    let l = f.lay_out("+", &Style::body(18.0, t.on_ink).weight(600), None);
+    f.put_text(
+        &l,
+        r.x + (r.w - l.width) / 2.0,
+        r.y + (r.h - l.height) / 2.0,
+    );
+    if res.hovered {
+        f.tooltip(id(name), tip, r);
+    }
+    res.clicked
+}
+
+/// A one-row slider as the design's: a label, the track, the value. `u` is 0–1; returns
+/// the new value while it's dragged.
+fn hslider(
+    f: &mut Frame,
+    name: &str,
+    r: Rect,
+    label: &str,
+    shown: &str,
+    u: f32,
+    label_w: f32,
+) -> Option<f32> {
+    let t = f.theme();
+    let l = f.lay_out(
+        label,
+        &Style::body(12.5, t.label).weight(600),
+        Some(label_w),
+    );
+    f.put_text(&l, r.x, r.y + (r.h - l.height) / 2.0);
+    let v = f.lay_out(shown, &Style::body(12.5, t.label), None);
+    f.put_text(&v, r.right() - v.width, r.y + (r.h - v.height) / 2.0);
+    let track = Rect::new(r.x + label_w, r.y, (r.w - label_w - 48.0).max(20.0), r.h);
+    let res = f.interact(id(name), track);
+    f.describe(name, krayumi_ui::a11y::Role::Slider, label);
+    let cy = track.y + track.h / 2.0;
+    let u = u.clamp(0.0, 1.0);
+    f.put(Quad::rect(track.x, cy - 3.0, track.w, 6.0, alpha(t.ink, 0.1)).radius(3.0));
+    f.put(Quad::rect(track.x, cy - 3.0, (track.w * u).max(6.0), 6.0, t.ink).radius(3.0));
+    if res.hovered || res.held {
+        let k = 14.0;
+        let kx = track.x + track.w * u;
+        f.put(
+            Quad::rect(kx - k / 2.0, cy - k / 2.0, k, k, t.card)
+                .radius(k / 2.0)
+                .border(1.5, t.ink),
+        );
+    }
+    res.held
+        .then(|| ((f.pointer().x - track.x) / track.w).clamp(0.0, 1.0))
+}
+
+/// A small chip button (the design's "Complementary ›"); `dark`: the dark one.
+fn chip(f: &mut Frame, name: &str, x: f32, y: f32, text: &str, dark: bool) -> (Rect, bool) {
+    let t = f.theme();
+    let (bg, fg) = if dark {
+        (t.ink, t.on_ink)
+    } else {
+        (t.tablist, t.ink)
+    };
+    let l = f.lay_out(text, &Style::body(12.0, fg).weight(600), None);
+    let r = Rect::new(x, y, l.width + 20.0, 28.0);
+    let res = f.interact(id(name), r);
+    f.describe(name, krayumi_ui::a11y::Role::Button, text);
+    let bg = if res.hovered && !dark {
+        alpha(t.ink, 0.1)
+    } else {
+        bg
+    };
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, bg).radius(8.0));
+    f.put_text(&l, r.x + 10.0, r.y + (r.h - l.height) / 2.0);
+    (r, res.clicked)
+}
+
+/// The cards, under the top right corner whose right edge is `right`, from `top` down to
+/// at most `bottom` (the room the corners leave). The Tools card is the corners' own.
+pub fn build(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut State) {
+    // (their pop-ups are placed in the window)
+    s.panel.screen = win;
+    match open() {
+        Some(Card::Brushes) => brushes(f, win, right, top, bottom, s),
+        Some(Card::Colour) => colour(f, win, right, top, bottom, s),
+        Some(Card::Layers) => layers(f, win, right, top, bottom, s),
+        Some(Card::Tools) | None => {}
+    }
+    // (their menus: the side panel's, the brush's, the cards' own)
+    if matches!(open(), Some(Card::Brushes | Card::Colour | Card::Layers)) {
+        panel::menus(f, s);
+        new_brush_menu(f, s);
+        set_menu(f, s);
+        new_layer_menu(f, s);
+    }
+}
+
+// ---- Brushes ----
+
+const HEAD_H: f32 = 52.0;
+const KIND_W: f32 = 170.0;
+const KIND_H: f32 = 26.0;
+const ROW_H: f32 = 46.0;
+const STROKE_W: f32 = 150.0;
+const STROKE_H: f32 = 34.0;
+
+/// The kinds on the left: what's kept ("favourites"…), its name and count.
+fn kinds(s: &State) -> Vec<(String, String, String)> {
+    let n = |k: usize| if k > 0 { k.to_string() } else { String::new() };
+    let mut out = vec![
+        (
+            "favourites".to_string(),
+            "Favourites".to_string(),
+            n(bu::in_kind(s, "favourites").len()),
+        ),
+        ("recent".into(), "Recent".into(), String::new()),
+        ("mine".into(), "My brushes".into(), n(mine::list().len())),
+    ];
+    for (i, set) in s.settings.brush_sets.iter().enumerate() {
+        out.push((
+            format!("set:{i}"),
+            bu::set_label(&set.name),
+            set.brushes.len().to_string(),
+        ));
+    }
+    for (c, name) in br::CATEGORIES {
+        out.push((
+            c.to_string(),
+            name.to_string(),
+            br::in_category(c).count().to_string(),
+        ));
+    }
+    out
+}
+
+fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut State) {
+    if s.panel.picker.category.is_empty() {
+        s.panel.picker.category = bu::first_category(s);
+    }
+    bu::poll_import(s);
+    bu::poll_export(s);
+    let w = BRUSHES_W.min(win.w - 32.0);
+    // the foot: the image hoses and Mode, Steady lines, Taper
+    let foot_h = 10.0 + crate::shell::hose_ui::ROW_H + 6.0 + 24.0 + 4.0 + 24.0 + 10.0;
+    let room = (bottom - top).max(260.0);
+    let body_h = (room - HEAD_H - foot_h - 2.0).clamp(120.0, 560.0);
+    let h = HEAD_H + 1.0 + body_h + 1.0 + foot_h;
+    let r = Rect::new((right - w).max(win.x + 16.0), top, w, h);
+    let mut close = false;
+    s.panel.cards_shown.push(r);
+    f.overlay(|f| {
+        crate::shell::corners::own(f, win);
+        crate::shell::corners::own(f, r);
+        f.name_rect("window/Brushes card", r);
+        card_back(f, r);
+        let t = f.theme();
+        // the head: the name, the search, +
+        let hl = f.lay_out("Brushes", &Style::body(15.0, t.ink).weight(700), None);
+        f.put_text(&hl, r.x + 12.0, r.y + 12.0 + (32.0 - hl.height) / 2.0);
+        let pr = Rect::new(r.right() - 12.0 - 32.0, r.y + 12.0, 32.0, 32.0);
+        if plus(
+            f,
+            "corners/brush-new",
+            pr,
+            "New brush, import, texture, image hose",
+        ) {
+            f.open(
+                NEW_BRUSH_MENU,
+                (pr.right() - 250.0).max(win.x),
+                pr.bottom() + 6.0,
+            );
+        }
+        let sw = 200.0f32.min(r.w - hl.width - 80.0);
+        let sr = Rect::new(pr.x - 8.0 - sw, r.y + 10.0, sw, 36.0);
+        let n = br::BRUSHES.len() + mine::list().len();
+        let mut q = std::mem::take(&mut s.panel.picker.query);
+        f.row_in(sr, 0.0, |f| {
+            f.text_field(
+                "panel/brush-search",
+                &mut q,
+                &format!("Search {n} brushes"),
+                sr.w,
+            );
+        });
+        s.panel.picker.query = q;
+        let line = |f: &mut Frame, y: f32| {
+            f.put(Quad::rect(r.x, y, r.w, 1.0, t.line));
+        };
+        let body_y = r.y + HEAD_H;
+        line(f, body_y);
+        // the kinds
+        let ka = Rect::new(r.x + 6.0, body_y + 6.0, KIND_W - 12.0, body_h - 12.0);
+        kind_list(f, ka, s);
+        f.put(Quad::rect(r.x + KIND_W, body_y + 1.0, 1.0, body_h, t.line));
+        // the brushes
+        let mut la = Rect::new(
+            r.x + KIND_W + 8.0,
+            body_y + 8.0,
+            r.w - KIND_W - 16.0,
+            body_h - 16.0,
+        );
+        if let Some(rid) = s.panel.picker.renaming.clone() {
+            let y = bu::rename(f, s, &rid, Rect::new(la.x, la.y, la.w, 36.0)) + 8.0;
+            la = Rect::new(la.x, y, la.w, (la.bottom() - y).max(0.0));
+        }
+        if !s.panel.picker.note.is_empty() {
+            let l = f.lay_out(
+                &s.panel.picker.note,
+                &Style::body(12.0, t.subtle),
+                Some(la.w),
+            );
+            f.put_text(&l, la.x, la.y);
+            let y = la.y + l.height + 6.0;
+            la = Rect::new(la.x, y, la.w, (la.bottom() - y).max(0.0));
+        }
+        brush_rows(f, la, s);
+        // the foot
+        let fy = body_y + 1.0 + body_h;
+        line(f, fy);
+        let mut y = fy + 10.0;
+        let x = r.x + 12.0;
+        let fw = r.w - 24.0;
+        // Mode, on the right of the hoses
+        let eraser = s.tool == Tool::Eraser;
+        let shown = if eraser {
+            "Erases".to_string()
+        } else {
+            let glaze = if br::glazes(s) { " · Glaze" } else { "" };
+            format!("{}{glaze} ▾", s.panel.paint_blend.label())
+        };
+        let ml = f.lay_out(&shown, &Style::body(12.5, t.on_ink).weight(600), None);
+        let row_h = crate::shell::hose_ui::ROW_H;
+        let mb = Rect::new(
+            x + fw - ml.width - 20.0,
+            y + (row_h - 30.0) / 2.0,
+            ml.width + 20.0,
+            30.0,
+        );
+        let mlab = f.lay_out("Mode", &Style::body(12.5, t.label).weight(600), None);
+        let mlx = mb.x - 12.0 - mlab.width;
+        f.put_text(&mlab, mlx, y + (row_h - mlab.height) / 2.0);
+        let mres = f.interact(id("panel/paint-blend"), mb);
+        f.describe(
+            "panel/paint-blend",
+            krayumi_ui::a11y::Role::Button,
+            &format!("Mode: {shown}"),
+        );
+        let bg = if eraser {
+            alpha(t.ink, 0.35)
+        } else if mres.hovered {
+            alpha(t.ink, 0.85)
+        } else {
+            t.ink
+        };
+        f.put(Quad::rect(mb.x, mb.y, mb.w, mb.h, bg).radius(8.0));
+        f.put_text(&ml, mb.x + 10.0, mb.y + (mb.h - ml.height) / 2.0);
+        if mres.clicked && !eraser {
+            let full = 12.0 + 26.0 + 32.0 * (brush::Blend::ALL.len() + 2) as f32 + 9.0 * 6.0;
+            let (mw, mh) = (244.0, full.min(300.0).min(win.h - 16.0));
+            let mx = (mb.right() - mw).max(win.x + 8.0);
+            let my = if mb.bottom() + 6.0 + mh <= win.bottom() - 8.0 {
+                mb.bottom() + 6.0
+            } else {
+                (mb.y - 6.0 - mh).max(win.y + 8.0)
+            };
+            f.open(panel::PAINT_BLEND_MENU, mx, my);
+        }
+        // the image hoses
+        crate::shell::hose_ui::row(f, x, y, (mlx - 16.0 - x).max(120.0), s);
+        y += row_h + 6.0;
+        // Steady lines
+        let st = br::smoothing_of(s);
+        let label = if eraser {
+            "Steady (eraser)"
+        } else {
+            "Steady lines"
+        };
+        if let Some(u) = hslider(
+            f,
+            "panel/steady",
+            Rect::new(x, y, fw, 24.0),
+            label,
+            &format!("{}%", (st * 100.0).round()),
+            st,
+            110.0,
+        ) {
+            br::set_smoothing(s, (u * 20.0).round() / 20.0);
+        }
+        y += 28.0;
+        // Taper
+        let tp = br::own_taper(s);
+        let shown = if tp <= 0.0 {
+            "Off".to_string()
+        } else {
+            format!("{} px", tp.round())
+        };
+        if let Some(u) = hslider(
+            f,
+            "panel/taper",
+            Rect::new(x, y, fw, 24.0),
+            "Taper",
+            &shown,
+            tp / 200.0,
+            110.0,
+        ) {
+            br::set_taper(s, (u * 40.0).round() * 5.0);
+        }
+        close = put_away(f, r);
+    });
+    if close {
+        OPEN.with(|o| o.set(None));
+    }
+}
+
+/// The kinds, a list that scrolls: a click opens one; a right-click, your sets' menu.
+fn kind_list(f: &mut Frame, area: Rect, s: &mut State) {
+    let t = f.theme();
+    let ks = kinds(s);
+    let searching = !s.panel.picker.query.trim().is_empty();
+    let content = ks.len() as f32 * (KIND_H + 1.0);
+    let mut pick: Option<String> = None;
+    let mut menu: Option<(String, f32, f32)> = None;
+    panel::list(
+        f,
+        "corners/brush-kinds",
+        area,
+        |_, _| content,
+        |f, lr| {
+            for (k, (key, name, count)) in ks.iter().enumerate() {
+                let rr = Rect::new(lr.x, lr.y + k as f32 * (KIND_H + 1.0), lr.w, KIND_H);
+                if rr.bottom() < area.y || rr.y > area.bottom() {
+                    continue;
+                }
+                let wname = format!("corners/brush-kind/{key}");
+                let res = f.interact(id(&wname), rr);
+                f.describe(&wname, krayumi_ui::a11y::Role::Button, name);
+                let on = !searching && s.panel.picker.category == *key;
+                if on {
+                    f.put(Quad::rect(rr.x, rr.y, rr.w, rr.h, t.tablist).radius(8.0));
+                } else if res.hovered {
+                    f.put(Quad::rect(rr.x, rr.y, rr.w, rr.h, alpha(t.ink, 0.05)).radius(8.0));
+                }
+                let nl = f.lay_out(
+                    name,
+                    &Style::body(13.0, t.ink).weight(if on { 700 } else { 500 }),
+                    None,
+                );
+                let first = f.here();
+                f.put_text(&nl, rr.x + 10.0, rr.y + (KIND_H - nl.height) / 2.0);
+                f.clip_from(first, Rect::new(rr.x, rr.y, rr.w - 34.0, rr.h));
+                if !count.is_empty() {
+                    let cl = f.lay_out(count, &Style::body(12.0, t.subtle), None);
+                    f.put_text(
+                        &cl,
+                        rr.right() - 10.0 - cl.width,
+                        rr.y + (KIND_H - cl.height) / 2.0,
+                    );
+                }
+                if res.clicked {
+                    pick = Some(key.clone());
+                }
+                if res.context {
+                    let p = f.pointer();
+                    menu = Some((key.clone(), p.x, p.y));
+                }
+            }
+        },
+    );
+    if let Some(k) = pick {
+        s.panel.picker.category = k;
+        s.panel.picker.query.clear();
+    }
+    if let Some((k, x, y)) = menu {
+        // (a set right-clicked: it's the one the set menu acts on)
+        if k.starts_with("set:") {
+            s.panel.picker.category = k;
+        }
+        f.open(SET_MENU, x, y);
+    }
+}
+
+/// The brushes of the kind open (or the search), as rows that scroll: a stroke drawn with
+/// it, its name and kind. A click picks it; a right-click (or a hold) opens its menu.
+fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
+    let t = f.theme();
+    let ids = bu::shown(s);
+    if ids.is_empty() {
+        let text = match (
+            s.panel.picker.query.trim().is_empty(),
+            s.panel.picker.category.as_str(),
+        ) {
+            (false, _) => "No brushes match.",
+            (_, "favourites") => "Right-click a brush and pick Add to favourites to keep it here.",
+            (_, "recent") => "Brushes you pick show here.",
+            (_, "mine") => {
+                "Duplicate any brush to make it yours, or import brushes from another app with +."
+            }
+            _ => "No brushes here.",
+        };
+        let l = f.lay_out(text, &Style::body(13.0, t.subtle), Some(area.w));
+        f.put_text(&l, area.x + 4.0, area.y + 8.0);
+        return;
+    }
+    let picked = s.paint_brush().to_string();
+    let content = ids.len() as f32 * (ROW_H + 2.0) - 2.0;
+    let mut pending = false;
+    let mut pick: Option<String> = None;
+    let mut menu: Option<(String, f32, f32)> = None;
+    panel::list(
+        f,
+        "corners/brush-rows",
+        area,
+        |_, _| content,
+        |f, lr| {
+            for (k, bid) in ids.iter().enumerate() {
+                let rr = Rect::new(lr.x, lr.y + k as f32 * (ROW_H + 2.0), lr.w, ROW_H);
+                // (only what's on screen: its picture is asked for then)
+                if rr.bottom() < area.y || rr.y > area.bottom() {
+                    continue;
+                }
+                let wname = format!("panel/brush/{bid}");
+                let res = f.interact(id(&wname), rr);
+                let name = br::name(bid);
+                f.describe(&wname, krayumi_ui::a11y::Role::Button, &name);
+                let on = *bid == picked;
+                if on {
+                    f.put(
+                        Quad::rect(rr.x, rr.y, rr.w, rr.h, alpha(t.coral, 0.12))
+                            .radius(10.0)
+                            .border(1.5, t.coral),
+                    );
+                } else if res.hovered {
+                    f.put(Quad::rect(rr.x, rr.y, rr.w, rr.h, alpha(t.ink, 0.05)).radius(10.0));
+                }
+                // the stroke, on white (the paper it's drawn on)
+                let pr = Rect::new(
+                    rr.x + 8.0,
+                    rr.y + (ROW_H - STROKE_H) / 2.0,
+                    STROKE_W,
+                    STROKE_H,
+                );
+                f.put(Quad::rect(pr.x, pr.y, pr.w, pr.h, [1.0, 1.0, 1.0, 1.0]).radius(6.0));
+                match preview::get_wide(bid) {
+                    Some(px) => {
+                        let key = format!(
+                            "brush-wide/{bid}@{}",
+                            if br::is_custom(bid) {
+                                mine::generation()
+                            } else {
+                                0
+                            }
+                        );
+                        f.picture_kept(&key, preview::WIDE_W, preview::WIDE_H, &px, pr);
+                    }
+                    None => pending = true,
+                }
+                // the name and its kind
+                let tx = pr.right() + 10.0;
+                let tw = (rr.right() - 8.0 - tx).max(0.0);
+                let kind = br::bundled(bid).map_or_else(
+                    || "My brushes".to_string(),
+                    |b| {
+                        let c = br::CATEGORIES
+                            .iter()
+                            .find(|c| c.0 == b.category)
+                            .map_or("", |c| c.1);
+                        format!("{c} · {}", b.author)
+                    },
+                );
+                let nl = f.lay_out(&name, &Style::body(13.0, t.ink).weight(600), Some(tw));
+                let kl = f.lay_out(&kind, &Style::body(11.5, t.subtle).weight(500), Some(tw));
+                let ty = rr.y + (ROW_H - nl.height - kl.height - 2.0) / 2.0;
+                let first = f.here();
+                f.put_text(&nl, tx, ty);
+                f.put_text(&kl, tx, ty + nl.height + 2.0);
+                f.clip_from(first, Rect::new(tx, rr.y, tw, rr.h));
+                if br::is_favourite(s, bid) {
+                    f.icon(STAR, rr.right() - 22.0, rr.y + 6.0, 12.0, t.coral);
+                }
+                if res.clicked {
+                    pick = Some(bid.clone());
+                }
+                if res.context {
+                    let p = f.pointer();
+                    menu = Some((bid.clone(), p.x, p.y));
+                }
+            }
+        },
+    );
+    let (_, drawing) = preview::take_new();
+    if pending || drawing {
+        // (pictures come off their thread: look again soon)
+        f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(40));
+    }
+    if let Some(b) = pick {
+        match s.panel.picker.combining.take() {
+            // (combining: the brush picked runs along the first; the first again stops)
+            Some(first) if first != b => bu::combine(s, &first, &b),
+            Some(_) => s.panel.picker.note.clear(),
+            None => br::pick(s, &b),
+        }
+    }
+    if let Some((b, x, y)) = menu {
+        s.panel.picker.menu_for = b;
+        let sc = f.window();
+        f.open(
+            bu::BRUSH_MENU,
+            x.min(sc.right() - 250.0),
+            y.min(sc.bottom() - 300.0),
+        );
+    }
+}
+
+const STAR: &str = "M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8Z";
+
+fn new_brush_menu(f: &mut Frame, s: &mut State) {
+    if !f.is_open(NEW_BRUSH_MENU) {
+        return;
+    }
+    let Some(item) = f.menu(NEW_BRUSH_MENU, |m| {
+        m.head("+ New");
+        for i in [
+            NEW_BRUSH,
+            IMPORT_BRUSHES,
+            TEXTURE,
+            HOSE_PICTURE,
+            HOSE_SHEET,
+            HOSE_GIH,
+        ] {
+            m.item(i, "");
+        }
+    }) else {
+        return;
+    };
+    match item.as_str() {
+        NEW_BRUSH => s.panel.picker.creator = Some(crate::shell::creator::Creator::new(None)),
+        IMPORT_BRUSHES => bu::start_import(s),
+        TEXTURE => s.panel.picker.texture.open = true,
+        HOSE_PICTURE | HOSE_SHEET | HOSE_GIH => {
+            let from = s.hose.as_deref().and_then(crate::shell::engine::hose::find);
+            s.dialogs.hose.show(from.as_ref());
+        }
+        _ => {}
+    }
+}
+
+fn set_menu(f: &mut Frame, s: &mut State) {
+    if !f.is_open(SET_MENU) {
+        return;
+    }
+    let open_set = bu::open_set(s);
+    let Some(item) = f.menu(SET_MENU, |m| {
+        m.head("Your sets");
+        m.item(bu::NEW_SET, "");
+        if open_set.is_some() {
+            m.item(bu::RENAME_SET, "");
+            m.item(bu::EXPORT_SET, "");
+            m.danger(bu::DELETE_SET, "");
+        }
+    }) else {
+        return;
+    };
+    bu::set_action(s, &item);
+}
+
+// ---- Colour ----
+
+const PAD: f32 = 12.0;
+const GAP: f32 = 10.0;
+const TABS: [&str; 5] = ["Square", "Wheel", "Sliders", "Mixer", "Palettes"];
+
+fn colour(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut State) {
+    let w = COLOUR_W.min(win.w - 32.0);
+    let room = (bottom - top).max(300.0);
+    // (its height: measured as it's drawn, kept for the next pass)
+    thread_local! {
+        static H: Cell<f32> = const { Cell::new(560.0) };
+    }
+    let h = H.with(|c| c.get()).min(room);
+    let r = Rect::new((right - w).max(win.x + 16.0), top, w, h);
+    let mut close = false;
+    let mut used = h;
+    s.panel.cards_shown.push(r);
+    f.overlay(|f| {
+        crate::shell::corners::own(f, win);
+        crate::shell::corners::own(f, r);
+        f.name_rect("window/Colour card", r);
+        card_back(f, r);
+        let x = r.x + PAD;
+        let cw = r.w - 2.0 * PAD;
+        let mut y = r.y + PAD;
+        if s.grey.on {
+            // a greyscale project: the value strip and scale
+            y += crate::shell::colour_values::grey_view(f, x, y, cw, s) + GAP;
+        } else {
+            y += tabs(f, x, y, cw, s) + GAP;
+            if PALETTES.with(|p| p.get()) {
+                all_palettes(f, Rect::new(x, y, cw, (r.bottom() - PAD - y).max(0.0)), s);
+                used = h.max(420.0);
+                close = put_away(f, r);
+                return;
+            }
+            y += picker(f, x, y, cw, s) + GAP;
+        }
+        y += colour_row(f, x, y, cw, s) + GAP;
+        y += recent(f, x, y, cw, s);
+        y += palette(f, x, y, cw, s) + GAP;
+        y += buttons(f, x, y, cw, s);
+        if HARMONY.with(|c| c.get()) && !s.grey.on {
+            y += GAP;
+            y += panel::harmony_row(f, x, y, cw, s) + 8.0;
+            y += panel::shading_row(f, x, y, cw, s);
+        }
+        used = y + PAD - r.y;
+        close = put_away(f, r);
+    });
+    H.with(|c| c.set(used));
+    if close {
+        OPEN.with(|o| o.set(None));
+    }
+}
+
+/// Square | Wheel | Sliders | Mixer | Palettes. Returns its height.
+fn tabs(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+    let t = f.theme();
+    let h = 34.0;
+    f.put(Quad::rect(x, y, w, h, t.tablist).radius(10.0));
+    let palettes = PALETTES.with(|p| p.get());
+    let picked = if palettes {
+        4
+    } else if s.settings.colour_values {
+        2
+    } else {
+        usize::from(s.settings.colour_wheel)
+    };
+    let tw = (w - 6.0) / TABS.len() as f32;
+    for (k, name) in TABS.iter().enumerate() {
+        let r = Rect::new(x + 3.0 + k as f32 * tw, y + 3.0, tw, h - 6.0);
+        let wname = format!("corners/colour-tab/{name}");
+        let res = f.interact(id(&wname), r);
+        f.describe(&wname, krayumi_ui::a11y::Role::Tab, name);
+        let on = k == picked || (k == 3 && s.mixer.open);
+        if on {
+            f.put(
+                Quad::rect(r.x, r.y + 1.0, r.w, r.h, alpha(t.ink, 0.12))
+                    .radius(8.0)
+                    .shadow(2.0),
+            );
+            f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(8.0));
+        } else if res.hovered {
+            f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.ink, 0.05)).radius(8.0));
+        }
+        let l = f.lay_out(name, &Style::body(12.5, t.ink).weight(600), Some(tw));
+        f.put_text(
+            &l,
+            r.x + (r.w - l.width) / 2.0,
+            r.y + (r.h - l.height) / 2.0,
+        );
+        if res.clicked {
+            match k {
+                3 => crate::shell::mixer_ui::toggle(s),
+                4 => PALETTES.with(|p| p.set(true)),
+                _ => {
+                    PALETTES.with(|p| p.set(false));
+                    s.settings.colour_values = k == 2;
+                    if k < 2 {
+                        s.settings.colour_wheel = k == 1;
+                    }
+                    if k == 2 {
+                        crate::shell::tour::did(s, "act:Colour values");
+                    }
+                }
+            }
+        }
+    }
+    h
+}
+
+/// The picker: the square and its hue, the wheel, or the sliders. Returns its height.
+fn picker(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+    if s.settings.colour_values {
+        return crate::shell::colour_values::view(f, x, y, w, s);
+    }
+    if s.settings.colour_wheel {
+        return crate::shell::gamut_ui::wheel(f, x, y, w, 196.0 + 40.0, s);
+    }
+    square(f, x, y, w, 196.0, s)
+}
+
+/// The square (saturation and brightness) and the hue strip down its right, `h` tall.
+fn square(f: &mut Frame, x: f32, y: f32, w: f32, h: f32, s: &mut State) -> f32 {
+    let t = f.theme();
+    let field = Rect::new(x, y, w - 30.0, h);
+    let res = f.interact(id("panel/field"), field);
+    let [h0, sat0, val0] = rgb_to_hsv(s.colour);
+    if sat0 > 0.25 && val0 > 0.2 {
+        s.panel.hue = h0;
+    }
+    if res.held {
+        let p = f.pointer();
+        let sat = ((p.x - field.x) / field.w).clamp(0.0, 1.0);
+        let val = 1.0 - ((p.y - field.y) / field.h).clamp(0.0, 1.0);
+        let c = hsv_to_rgb(s.panel.hue, sat, val);
+        if c != s.colour {
+            s.colour = c;
+            s.colour_name = hex_name(c);
+        }
+    }
+    panel::draw_field(f, field, s.panel.hue);
+    let [_, sat, val] = rgb_to_hsv(s.colour);
+    let (kx, ky) = (
+        (field.x + sat * field.w).clamp(field.x + 9.0, field.right() - 9.0),
+        (field.y + (1.0 - val) * field.h).clamp(field.y + 9.0, field.bottom() - 9.0),
+    );
+    let k = 16.0;
+    f.put(
+        Quad::rect(kx - k / 2.0, ky - k / 2.0, k, k, s.colour)
+            .radius(k / 2.0)
+            .border(2.5, [1.0; 4]),
+    );
+    f.put(
+        Quad::rect(
+            kx - k / 2.0 - 1.0,
+            ky - k / 2.0 - 1.0,
+            k + 2.0,
+            k + 2.0,
+            [0.0; 4],
+        )
+        .radius(k / 2.0 + 1.0)
+        .border(1.0, alpha(t.ink, 0.3)),
+    );
+    // the hue: a strip down the right
+    let strip = Rect::new(field.right() + 10.0, y, 20.0, h);
+    let hres = f.interact(id("corners/hue"), strip);
+    f.describe("corners/hue", krayumi_ui::a11y::Role::Slider, "Hue");
+    let steps = 48;
+    for i in 0..steps {
+        let a = i as f32 / steps as f32;
+        let sy = strip.y + a * strip.h;
+        f.put(Quad::rect(
+            strip.x,
+            sy,
+            strip.w,
+            strip.h / steps as f32 + 0.5,
+            hsv_to_rgb(a * 360.0, 1.0, 1.0),
+        ));
+    }
+    f.put(
+        Quad::rect(strip.x, strip.y, strip.w, strip.h, [0.0; 4])
+            .radius(6.0)
+            .border(1.0, alpha(t.ink, 0.15)),
+    );
+    if hres.held {
+        let a = ((f.pointer().y - strip.y) / strip.h).clamp(0.0, 0.999);
+        s.panel.hue = a * 360.0;
+        let c = hsv_to_rgb(s.panel.hue, sat.max(0.02), val.max(0.02));
+        if c != s.colour {
+            s.colour = c;
+            s.colour_name = hex_name(c);
+        }
+    }
+    let hy = strip.y + (s.panel.hue / 360.0).clamp(0.0, 1.0) * strip.h;
+    f.put(
+        Quad::rect(strip.x - 2.0, hy - 3.0, strip.w + 4.0, 6.0, [0.0; 4])
+            .radius(3.0)
+            .border(2.0, [1.0; 4]),
+    );
+    h
+}
+
+/// The colour, the one before it (a click swaps back), its hex code, the gamut mask.
+fn colour_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+    let t = f.theme();
+    let h = 34.0;
+    let c = s.colour;
+    f.put(
+        Quad::rect(x, y + 1.0, 32.0, 32.0, [c[0], c[1], c[2], 1.0])
+            .radius(16.0)
+            .border(1.0, alpha(t.ink, 0.2)),
+    );
+    let pr = Rect::new(x + 40.0, y + 6.0, 22.0, 22.0);
+    let res = f.interact(id("corners/previous-colour"), pr);
+    f.describe(
+        "corners/previous-colour",
+        krayumi_ui::a11y::Role::Button,
+        crate::shell::colour_values::PREVIOUS,
+    );
+    let b = s.colour_before;
+    f.put(
+        Quad::rect(pr.x, pr.y, pr.w, pr.h, [b[0], b[1], b[2], 1.0])
+            .radius(11.0)
+            .border(if res.hovered { 2.0 } else { 1.0 }, alpha(t.ink, 0.25)),
+    );
+    if res.hovered {
+        f.tooltip(
+            id("corners/previous-colour"),
+            "The colour before: click to swap back (X)",
+            pr,
+        );
+    }
+    if res.clicked {
+        crate::shell::colour_values::swap_previous(s);
+    }
+    // the gamut mask, on the right
+    let label = match &s.gamut {
+        Some(m) => format!("{} ▾", m.name),
+        None => "Gamut ▾".to_string(),
+    };
+    let gl = f.lay_out(&label, &Style::body(12.0, t.ink).weight(600), None);
+    let gr = Rect::new(x + w - gl.width - 20.0, y + 2.0, gl.width + 20.0, 30.0);
+    let gres = f.interact(id("panel/gamut"), gr);
+    f.describe("panel/gamut", krayumi_ui::a11y::Role::Button, "Gamut mask");
+    f.put(
+        Quad::rect(
+            gr.x,
+            gr.y,
+            gr.w,
+            gr.h,
+            if gres.hovered {
+                alpha(t.ink, 0.1)
+            } else {
+                t.tablist
+            },
+        )
+        .radius(9.0),
+    );
+    f.put_text(&gl, gr.x + 10.0, gr.y + (gr.h - gl.height) / 2.0);
+    if gres.clicked && !s.grey.on {
+        let n = crate::shell::gamut_ui::menu_items(s).len() as f32;
+        let sc = f.window();
+        let (mw, mh) = (240.0, (12.0 + 26.0 + 32.0 * n).min(sc.h - 16.0));
+        f.open(
+            crate::shell::gamut_ui::MENU,
+            (gr.right() - mw).max(sc.x + 8.0),
+            gr.bottom().min(sc.bottom() - 8.0 - mh) + 4.0,
+        );
+    }
+    if f.is_open(crate::shell::gamut_ui::MENU) {
+        let items = crate::shell::gamut_ui::menu_items(s);
+        if let Some(item) = f.menu(crate::shell::gamut_ui::MENU, |m| {
+            m.head("Gamut mask");
+            for (text, hint) in &items {
+                if text == "-" {
+                    m.separator();
+                } else {
+                    m.item(text, hint);
+                }
+            }
+        }) {
+            crate::shell::gamut_ui::picked(s, &item);
+        }
+    }
+    // the hex code, between
+    let fx = pr.right() + 8.0;
+    let fw = (gr.x - 8.0 - fx).max(60.0);
+    let name = "panel/hex";
+    if !f.has_focus(name) {
+        s.panel.hex = hex_name(s.colour);
+    }
+    let mut v = std::mem::take(&mut s.panel.hex);
+    let mut changed = false;
+    f.row_in(Rect::new(fx, y, fw, h), 0.0, |f| {
+        changed = f.text_field(name, &mut v, "#rrggbb", fw).changed;
+    });
+    if v.chars().count() > 7 {
+        v = v.chars().take(7).collect();
+    }
+    if changed && let Some(c) = crate::settings::parse_hex(&v) {
+        let c = [c[0], c[1], c[2], 1.0];
+        if c != s.colour {
+            s.colour = c;
+            s.colour_name = hex_name(c);
+        }
+    }
+    if f.has_focus(name) && (f.take_key("Return", false) || f.take_key("KP_Enter", false)) {
+        f.unfocus();
+    }
+    s.panel.hex = v;
+    h
+}
+
+/// "Recent" and the colours painted with lately. Returns its height (none without any).
+fn recent(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+    let t = f.theme();
+    let recent: Vec<[f32; 4]> = s
+        .settings
+        .recent_colours
+        .iter()
+        .filter_map(|c| crate::settings::parse_hex(c).map(|c| [c[0], c[1], c[2], 1.0]))
+        .collect();
+    if recent.is_empty() {
+        return 0.0;
+    }
+    let l = f.lay_out("Recent", &Style::body(12.0, t.label).weight(600), None);
+    f.put_text(&l, x, y);
+    let dy = y + l.height + 6.0;
+    let d = 26.0;
+    for (k, col) in recent.iter().enumerate() {
+        let r = Rect::new(x + k as f32 * (d + 6.0), dy, d, d);
+        if r.right() > x + w {
+            break;
+        }
+        let wname = format!("panel/recent/{k}");
+        let res = f.interact(id(&wname), r);
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, *col)
+                .radius(d / 2.0)
+                .border(if res.hovered { 2.0 } else { 0.0 }, alpha(t.ink, 0.3)),
+        );
+        if res.hovered {
+            f.tooltip(id(&wname), &hex_name(*col), r);
+        }
+        if res.clicked {
+            s.colour = *col;
+            s.colour_name = hex_name(*col);
+        }
+    }
+    dy + d + GAP - y
+}
+
+/// The palette: its name, how many colours and ⋯ (its menu), the colours 8 a row (a click
+/// paints with one, a right-click opens its menu) and + (adds the colour painted with).
+fn palette(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+    let t = f.theme();
+    let hh = 22.0;
+    let n = s.palette.len();
+    // ⋯ on the right
+    let mr = Rect::new(x + w - 26.0, y, 26.0, hh);
+    let mres = f.interact(id("panel/palette-menu-button"), mr);
+    f.describe(
+        "panel/palette-menu-button",
+        krayumi_ui::a11y::Role::Button,
+        "Palette menu",
+    );
+    if mres.hovered {
+        f.put(Quad::rect(mr.x, mr.y, mr.w, mr.h, alpha(t.ink, 0.08)).radius(6.0));
+    }
+    let dots = f.lay_out("⋯", &Style::body(14.0, t.subtle).weight(700), None);
+    f.put_text(
+        &dots,
+        mr.x + (mr.w - dots.width) / 2.0,
+        mr.y + (hh - dots.height) / 2.0,
+    );
+    panel::context_menu(
+        f,
+        s,
+        panel::PALETTE_MENU,
+        mr,
+        0,
+        mres.clicked || mres.context,
+    );
+    let note = format!("{n} colour{}", if n == 1 { "" } else { "s" });
+    let nl = f.lay_out(&note, &Style::body(12.0, t.subtle), None);
+    f.put_text(&nl, mr.x - 4.0 - nl.width, y + (hh - nl.height) / 2.0);
+    let name_r = Rect::new(x, y, (mr.x - 12.0 - nl.width - x).max(40.0), hh);
+    if let Some(what @ (Renaming::Palette | Renaming::Colour(_))) = s.panel.renaming {
+        panel::rename_field(f, s, what, Rect::new(name_r.x, y - 4.0, name_r.w, 30.0));
+    } else {
+        let res = f.interact(id("panel/palette-name"), name_r);
+        panel::context_menu(f, s, panel::PALETTE_MENU, name_r, 0, res.context);
+        let l = f.lay_out(
+            &s.palette_name,
+            &Style::body(13.0, t.ink).weight(700),
+            Some(name_r.w),
+        );
+        f.put_text(&l, x, y + (hh - l.height) / 2.0);
+    }
+    // the colours, 8 a row, and +
+    let gy = y + hh + 8.0;
+    let gap = 6.0;
+    let cols = 8usize;
+    let cw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
+    let ch = 30.0;
+    let picked = hex_name(s.colour);
+    for i in 0..=n {
+        let (c, row) = (i % cols, i / cols);
+        let r = Rect::new(
+            x + c as f32 * (cw + gap),
+            gy + row as f32 * (ch + gap),
+            cw,
+            ch,
+        );
+        if i == n {
+            let res = f.interact(id("corners/palette-add"), r);
+            f.describe(
+                "corners/palette-add",
+                krayumi_ui::a11y::Role::Button,
+                "Add the colour you're painting with",
+            );
+            f.put(
+                Quad::rect(
+                    r.x,
+                    r.y,
+                    r.w,
+                    r.h,
+                    if res.hovered {
+                        alpha(t.ink, 0.06)
+                    } else {
+                        [0.0; 4]
+                    },
+                )
+                .radius(8.0)
+                .border(1.5, alpha(t.ink, 0.3)),
+            );
+            let l = f.lay_out("+", &Style::body(16.0, t.subtle).weight(600), None);
+            f.put_text(
+                &l,
+                r.x + (r.w - l.width) / 2.0,
+                r.y + (r.h - l.height) / 2.0,
+            );
+            if res.hovered {
+                f.tooltip(
+                    id("corners/palette-add"),
+                    "Add the colour you're painting with",
+                    r,
+                );
+            }
+            if res.clicked {
+                s.actions.push(Action::Other("Palette: add".into()));
+            }
+            continue;
+        }
+        let (cname, col) = s.palette[i].clone();
+        let wname = format!("panel/swatch/{i}");
+        let res = f.interact(id(&wname), r);
+        f.describe(&wname, krayumi_ui::a11y::Role::Button, &cname);
+        panel::context_menu(f, s, panel::COLOUR_MENU, r, i, res.context);
+        let on = hex_name(col) == picked;
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, [col[0], col[1], col[2], 1.0])
+                .radius(8.0)
+                .border(1.0, alpha(t.ink, 0.12)),
+        );
+        if on || res.hovered {
+            f.put(
+                Quad::rect(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0, [0.0; 4])
+                    .radius(10.0)
+                    .border(2.0, if on { t.ink } else { alpha(t.ink, 0.4) }),
+            );
+        }
+        if res.hovered {
+            f.tooltip(id(&wname), &format!("{cname} · {}", hex_name(col)), r);
+        }
+        if res.clicked {
+            panel::pick_colour(s, i);
+        }
+    }
+    let rows = (n + 1).div_ceil(cols) as f32;
+    hh + 8.0 + rows * (ch + gap) - gap
+}
+
+/// The buttons: "+ New palette", the harmony (shows the colours that go with this one),
+/// the colour-blind view. Returns its height.
+fn buttons(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+    use crate::shell::palettes::HARMONIES;
+    let (r, new) = chip(f, "corners/new-palette", x, y, "+ New palette", true);
+    if new {
+        s.actions.push(Action::Other("Palette: new".into()));
+    }
+    let mut cx = r.right() + 6.0;
+    let mut cy = y;
+    let (_, hname, _) = HARMONIES[s.panel.harmony % HARMONIES.len()];
+    let open = HARMONY.with(|c| c.get());
+    let label = format!("{hname} {}", if open { "⌄" } else { "›" });
+    if !s.grey.on {
+        let (hr, clicked) = chip(f, "corners/harmony", cx, cy, &label, false);
+        if clicked {
+            HARMONY.with(|c| c.set(!open));
+        }
+        cx = hr.right() + 6.0;
+    }
+    use colour::vision::Vision;
+    let blind = s.look.vision != Vision::Normal;
+    let text = "Colour-blind view";
+    let tw = f
+        .lay_out(text, &Style::body(12.0, [0.0; 4]).weight(600), None)
+        .width
+        + 20.0;
+    if cx + tw > x + w {
+        cx = x;
+        cy += 34.0;
+    }
+    let (_, clicked) = chip(f, "corners/colour-blind", cx, cy, text, blind);
+    if clicked {
+        s.look.vision = if blind {
+            Vision::Normal
+        } else {
+            Vision::Deuteranopia
+        };
+    }
+    cy + 28.0 - y
+}
+
+/// The Palettes tab: every palette (the project's, the ones picked before, the app's), a
+/// click on a colour paints with it.
+fn all_palettes(f: &mut Frame, area: Rect, s: &mut State) {
+    let t = f.theme();
+    let others = panel::recent_palettes(s);
+    let mut groups: Vec<crate::shell::palettes::NamedPalette> =
+        vec![(s.palette_name.clone(), s.palette.clone())];
+    for &i in &others {
+        if let Some(p) = s.palettes.get(i) {
+            groups.push(p.clone());
+        }
+    }
+    for (n, cols) in &s.settings.app_palettes {
+        groups.push((
+            n.clone(),
+            cols.iter()
+                .filter_map(|(cn, h)| {
+                    crate::settings::parse_hex(h).map(|c| (cn.clone(), [c[0], c[1], c[2], 1.0]))
+                })
+                .collect(),
+        ));
+    }
+    let d = 24.0;
+    let gap = 6.0;
+    let per = (((area.w - 10.0 + gap) / (d + gap)).floor() as usize).max(1);
+    let heights: Vec<f32> = groups
+        .iter()
+        .map(|(_, c)| 22.0 + 4.0 + c.len().div_ceil(per).max(1) as f32 * (d + gap) + 8.0)
+        .collect();
+    let total: f32 = heights.iter().sum();
+    let mut pick: Option<(String, [f32; 4])> = None;
+    panel::list(
+        f,
+        "corners/palettes",
+        area,
+        |_, _| total,
+        |f, lr| {
+            let mut y = lr.y;
+            for (gi, (name, cols)) in groups.iter().enumerate() {
+                let l = f.lay_out(name, &Style::body(13.0, t.ink).weight(700), Some(lr.w));
+                f.put_text(&l, lr.x, y + (22.0 - l.height) / 2.0);
+                let gy = y + 26.0;
+                for (ci, (cname, col)) in cols.iter().enumerate() {
+                    let r = Rect::new(
+                        lr.x + (ci % per) as f32 * (d + gap),
+                        gy + (ci / per) as f32 * (d + gap),
+                        d,
+                        d,
+                    );
+                    let wname = format!("corners/palettes/{gi}/{ci}");
+                    let res = f.interact(id(&wname), r);
+                    f.put(
+                        Quad::rect(r.x, r.y, r.w, r.h, *col)
+                            .radius(6.0)
+                            .border(if res.hovered { 2.0 } else { 1.0 }, alpha(t.ink, 0.2)),
+                    );
+                    if res.hovered {
+                        f.tooltip(id(&wname), cname, r);
+                    }
+                    if res.clicked {
+                        pick = Some((cname.clone(), *col));
+                    }
+                }
+                y += heights[gi];
+            }
+        },
+    );
+    if let Some((n, c)) = pick {
+        s.colour = c;
+        s.colour_name = n;
+    }
+}
+
+// ---- Layers ----
+
+/// Simple mode's card is the design's "Layers and colour": the colour over the layers.
+pub const SIMPLE_W: f32 = 374.0;
+const SIMPLE_FIELD_H: f32 = 70.0;
+
+/// Simple mode's colour over the layers: a small square and hue, the palette as chips and
+/// +. Returns its height.
+fn simple_colour(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
+    let t = f.theme();
+    let h = square(f, x, y, w, SIMPLE_FIELD_H, s) + 8.0;
+    let d = 28.0;
+    let gap = 6.0;
+    let per = (((w + gap) / (d + gap)).floor() as usize).max(1);
+    let n = s.palette.len();
+    let picked = hex_name(s.colour);
+    for i in 0..=n {
+        let r = Rect::new(
+            x + (i % per) as f32 * (d + gap),
+            y + h + (i / per) as f32 * (d + gap),
+            d,
+            d,
+        );
+        if i == n {
+            let res = f.interact(id("corners/palette-add"), r);
+            f.put(
+                Quad::rect(
+                    r.x,
+                    r.y,
+                    r.w,
+                    r.h,
+                    if res.hovered {
+                        alpha(t.ink, 0.06)
+                    } else {
+                        t.tablist
+                    },
+                )
+                .radius(9.0),
+            );
+            let l = f.lay_out("+", &Style::body(15.0, t.ink).weight(600), None);
+            f.put_text(
+                &l,
+                r.x + (r.w - l.width) / 2.0,
+                r.y + (r.h - l.height) / 2.0,
+            );
+            if res.hovered {
+                f.tooltip(
+                    id("corners/palette-add"),
+                    "Add the colour you're painting with",
+                    r,
+                );
+            }
+            if res.clicked {
+                s.actions.push(Action::Other("Palette: add".into()));
+            }
+            continue;
+        }
+        let (cname, col) = s.palette[i].clone();
+        let wname = format!("panel/swatch/{i}");
+        let res = f.interact(id(&wname), r);
+        panel::context_menu(f, s, panel::COLOUR_MENU, r, i, res.context);
+        f.put(Quad::rect(r.x, r.y, r.w, r.h, [col[0], col[1], col[2], 1.0]).radius(9.0));
+        let on = hex_name(col) == picked;
+        if on || res.hovered {
+            f.put(
+                Quad::rect(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0, [0.0; 4])
+                    .radius(11.0)
+                    .border(2.0, if on { t.ink } else { alpha(t.ink, 0.4) }),
+            );
+        }
+        if res.hovered {
+            f.tooltip(id(&wname), &cname, r);
+        }
+        if res.clicked {
+            panel::pick_colour(s, i);
+        }
+    }
+    h + (n + 1).div_ceil(per) as f32 * (d + gap) - gap
+}
+
+fn layers(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut State) {
+    let simple = crate::shell::mode::simple(&s.settings);
+    let w = if simple { SIMPLE_W } else { LAYERS_W }.min(win.w - 32.0);
+    // (Simple: the colour's height, measured as it's drawn, kept for the next pass)
+    thread_local! {
+        static COLOUR_H: Cell<f32> = const { Cell::new(150.0) };
+    }
+    let colour_h = if simple {
+        COLOUR_H.with(|c| c.get()) + GAP
+    } else {
+        0.0
+    };
+    let picks = panel::picked_layers(s).len();
+    let foot_h = if picks > 1 { panel::PICKED_BAR_H } else { 24.0 };
+    let rows_h: f32 = s.layers.len() as f32 * 50.0 + s.groups.len() as f32 * 44.0;
+    let room = (bottom - top).max(260.0);
+    let list_h = rows_h.clamp(
+        50.0,
+        (room - 2.0 * PAD - 40.0 - colour_h - foot_h - 2.0 * GAP).max(50.0),
+    );
+    let h = PAD + 32.0 + 8.0 + colour_h + list_h + GAP + foot_h + PAD;
+    let r = Rect::new((right - w).max(win.x + 16.0), top, w, h);
+    let mut close = false;
+    s.panel.cards_shown.push(r);
+    f.overlay(|f| {
+        crate::shell::corners::own(f, win);
+        crate::shell::corners::own(f, r);
+        f.name_rect("window/Layer card", r);
+        card_back(f, r);
+        let t = f.theme();
+        if s.panel.renaming.is_none()
+            && !f.typing()
+            && f.take_key("F2", false)
+            && let Some(tr) = s.sheet.tracks.get(s.active_layer)
+        {
+            let lid = tr.layer;
+            panel::start_rename(s, Renaming::Layer(lid));
+        }
+        let x = r.x + PAD;
+        let cw = r.w - 2.0 * PAD;
+        let title = if simple {
+            "Layers and colour"
+        } else {
+            "Layers"
+        };
+        let hl = f.lay_out(title, &Style::body(15.0, t.ink).weight(700), None);
+        f.put_text(&hl, x, r.y + PAD + (32.0 - hl.height) / 2.0);
+        if picks > 1 {
+            let pl = f.lay_out(
+                &format!("{picks} picked"),
+                &Style::body(12.0, t.subtle),
+                None,
+            );
+            f.put_text(
+                &pl,
+                x + hl.width + 10.0,
+                r.y + PAD + (32.0 - pl.height) / 2.0,
+            );
+        }
+        let pr = Rect::new(r.right() - PAD - 32.0, r.y + PAD, 32.0, 32.0);
+        if plus(f, "panel/new-layer", pr, "New layer…") {
+            f.open(
+                NEW_LAYER_MENU,
+                (pr.right() - 244.0).max(win.x + 8.0),
+                pr.bottom() + 6.0,
+            );
+        }
+        let mut ly = r.y + PAD + 32.0 + 8.0;
+        if simple {
+            let ch = simple_colour(f, x, ly, cw, s);
+            COLOUR_H.with(|c| c.set(ch));
+            ly += ch + GAP;
+        }
+        let la = Rect::new(x, ly, cw, list_h);
+        panel::in_card_style(|| panel::layer_list(f, s, la, 46.0, 40.0, 4.0));
+        let fy = la.bottom() + GAP;
+        if picks > 1 {
+            panel::picked_bar(f, s, Rect::new(x, fy, cw, foot_h));
+        } else {
+            // the opacity: the picked group's, else the active layer's
+            let picked_group = s
+                .panel
+                .group
+                .and_then(|g| s.groups.iter().position(|x| x.id == g));
+            let sr = Rect::new(x, fy, cw, 24.0);
+            if let Some(gi) = picked_group {
+                let o = s.groups[gi].opacity;
+                if let Some(u) = hslider(
+                    f,
+                    "panel/group-opacity",
+                    sr,
+                    "Opacity",
+                    &format!("{}%", (o * 100.0).round()),
+                    o,
+                    68.0,
+                ) {
+                    s.groups[gi].opacity = (u * 100.0).round() / 100.0;
+                }
+            } else if let Some(o) = s.sheet.tracks.get(s.active_layer).map(|t| t.opacity)
+                && let Some(u) = hslider(
+                    f,
+                    "panel/layer-opacity",
+                    sr,
+                    "Opacity",
+                    &format!("{}%", (o * 100.0).round()),
+                    o,
+                    68.0,
+                )
+                && let Some(tr) = s.sheet.tracks.get_mut(s.active_layer)
+            {
+                tr.opacity = (u * 100.0).round() / 100.0;
+            }
+        }
+        // (a layer being dragged: the card stays, the press began inside it)
+        close = put_away(f, r) && s.panel.drag.is_none();
+    });
+    if close {
+        OPEN.with(|o| o.set(None));
+    }
+}
+
+const NEW_LAYER: &str = "New layer";
+const NEW_LINE: &str = "New line layer";
+const NEW_ADJUST: &str = "New adjustment layer";
+const NEW_GROUP: &str = "New group";
+
+fn new_layer_menu(f: &mut Frame, s: &mut State) {
+    if !f.is_open(NEW_LAYER_MENU) {
+        return;
+    }
+    let Some(item) = f.menu(NEW_LAYER_MENU, |m| {
+        m.head("+ New layer");
+        m.item(NEW_LAYER, "Ctrl+Shift+N");
+        m.item(NEW_LINE, "");
+        m.item(panel::FILL_NEW, "");
+        m.item(panel::TONE_NEW, "");
+        m.item(NEW_ADJUST, "");
+        m.item(NEW_GROUP, "");
+    }) else {
+        return;
+    };
+    let i = s.active_layer;
+    match item.as_str() {
+        NEW_LAYER => s.actions.push(Action::NewLayer),
+        NEW_ADJUST => s.actions.push(Action::Other(
+            crate::shell::engine::adjust::NEW_LAYER.into(),
+        )),
+        // (the rest as the layer menu does them)
+        other => panel::layer_menu_picked(f, s, panel::LAYER_MENU, i, other),
+    }
+}

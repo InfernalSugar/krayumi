@@ -29,6 +29,7 @@ pub mod colour_script_ui;
 pub mod colour_values;
 pub mod compose_ui;
 pub mod comps_ui;
+pub mod corner_cards;
 pub mod corners;
 #[cfg(test)]
 mod corners_tests;

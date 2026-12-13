@@ -91,6 +91,14 @@ jobs:
             out/*.AppImage
             out/*.AppImage.sig
             out/*.deb
+      # a pull request's AppImage, kept a few days: to click-test the change before it
+      # merges (not a release: native-release takes dev's Krayumi-native-Linux)
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: Krayumi-native-Linux-pr
+          path: out/*.AppImage
+          retention-days: 3
 
   # Windows: the .exe (with its packs and Rhubarb beside it), an installer for the person
   # installing it (NSIS, no administrator) and a portable .zip, kept as the run's files
