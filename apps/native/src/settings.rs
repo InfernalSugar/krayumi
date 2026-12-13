@@ -1142,7 +1142,16 @@ impl Settings {
         if !had_pool {
             let pool = crate::shell::engine::warmup::POOL;
             s.warmup_drills.retain(|x| pool.contains(&x.as_str()));
-            for id in pool.iter().filter(|id| id.starts_with("warm-")) {
+            // (the drills the warm-up took before: the rest are new to it)
+            const OLD: [&str; 6] = [
+                "ghosted-lines",
+                "ellipse-pages",
+                "angle-matching",
+                "line-weight-pressure",
+                "four-corner-marks",
+                "gesture-30-second",
+            ];
+            for id in pool.iter().filter(|id| !OLD.contains(id)) {
                 if !s.warmup_drills.iter().any(|x| x == id) {
                     s.warmup_drills.push(id.to_string());
                 }
@@ -1297,6 +1306,7 @@ mod tests {
         assert!(old.warmup_drills.iter().any(|x| x == "ghosted-lines"));
         assert!(!old.warmup_drills.iter().any(|x| x == "four-corner-marks"));
         assert!(old.warmup_drills.iter().any(|x| x == "warm-squares-angles"));
+        assert!(old.warmup_drills.iter().any(|x| x == "two-point-boxes"));
         assert_eq!(old.warmup_pool, super::WARMUP_POOL);
         let mut now = old.clone();
         now.warmup_drills = vec!["ghosted-lines".into()];
