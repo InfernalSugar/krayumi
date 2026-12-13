@@ -3233,3 +3233,132 @@ fn a_long_stroke_is_read_back_as_it_goes() {
         "{over} of {painted} pixels differ (at most {most})"
     );
 }
+
+/// Blend strokes painted on the GPU: the stroke's dabs into a buffer of its own, laid over
+/// the layer as it was before it, as the painter lays them: brush blend modes, a glaze, alpha
+/// lock, a dual brush. Pixel for pixel; it shows as it's drawn; undo takes it.
+#[test]
+fn blend_strokes_paint_on_the_gpu() {
+    use crate::shell::engine::brushes as br;
+    let Some(g) = gpu() else { return };
+    let home = crate::paths::test_root().join(format!("blend-{:?}", std::thread::current().id()));
+    crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(home));
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Case {
+        Mode(brush::Blend),
+        Glaze,
+        AlphaLock,
+        Dual,
+    }
+    let cases = [
+        Case::Mode(brush::Blend::Multiply),
+        Case::Mode(brush::Blend::Color),
+        Case::Mode(brush::Blend::Overlay),
+        Case::Mode(brush::Blend::Screen),
+        Case::Glaze,
+        Case::AlphaLock,
+        Case::Dual,
+    ];
+    let id = "deevad-2b-pencil";
+    for case in cases {
+        let run = |gpu: Option<&Rc<Gpu>>| {
+            let (mut e, mut s) = engine(gpu);
+            // (paint under it, in another colour)
+            br::pick(&mut s, id);
+            s.colour = [0.2, 0.5, 0.9, 1.0];
+            s.brush_scale *= 3.0;
+            stroke(&mut e, &s, H as f32 * 0.5, gpu.is_some());
+            s.colour = [0.9, 0.4, 0.1, 1.0];
+            match case {
+                Case::Mode(m) => s.panel.paint_blend = m,
+                Case::Glaze => br::set_glaze(&mut s, true),
+                Case::AlphaLock => {
+                    s.panel.paint_blend = brush::Blend::Multiply;
+                    let l = e.painter.active_layer();
+                    let mut p = e
+                        .painter
+                        .layers()
+                        .iter()
+                        .find(|x| x.id == l)
+                        .unwrap()
+                        .props
+                        .clone();
+                    p.alpha_lock = true;
+                    assert!(e.painter.set_layer_props(l, p, false));
+                }
+                Case::Dual => {
+                    let mut t = br::texture(id);
+                    t.dual_brush = Some(br::DualBrush {
+                        id: "studio-stipple".into(),
+                        ..br::DualBrush::default()
+                    });
+                    br::mine::set_texture_of(id, Some(t));
+                }
+            }
+            let n = STEPS.with(|c| c.get());
+            let at = |i: u32| {
+                let u = i as f32 / (n - 1) as f32;
+                (
+                    START.with(|c| c.get()) + u * LEN.with(|c| c.get()),
+                    H as f32 * 0.5 + (u * 9.0).sin() * 60.0,
+                )
+            };
+            let (x, y) = at(0);
+            e.down(&s, x, y, 0.8, (0.0, 0.3), 0);
+            let mut live = None;
+            for i in 1..n {
+                let (x, y) = at(i);
+                e.moved(x, y, 0.8, (0.0, 0.3), i * 4);
+                if i % 4 == 0 {
+                    frame(&mut e, &s);
+                }
+                if i == n / 2
+                    && let (Some(link), true) = (&e.gpu_link, e.painter.stroke_on_gpu())
+                {
+                    let l = e.painter.active_layer();
+                    let src = frames::gpu::source_of(e.painter.layer_drawing(l), l);
+                    let keys = e.painter.gpu_stroke_keys();
+                    let mut c = link.comp.borrow_mut();
+                    let back = c
+                        .as_mut()
+                        .unwrap()
+                        .read_tiles(&link.gpu, src, &keys)
+                        .unwrap();
+                    live = Some(back.iter().filter(|(_, t)| t.is_some()).count());
+                }
+            }
+            let on = e.painter.stroke_on_gpu();
+            e.up();
+            frame(&mut e, &s);
+            let painted = canvas_only(tiles(&e));
+            e.apply(&mut s, &crate::state::Action::Undo);
+            frame(&mut e, &s);
+            let undone = canvas_only(tiles(&e));
+            if case == Case::Dual {
+                br::mine::set_texture_of(id, None);
+            }
+            if case == Case::Glaze {
+                br::set_glaze(&mut s, false);
+            }
+            (painted, undone, on, live)
+        };
+        let (c, cu, _, _) = run(None);
+        let (gp, gu, on, live) = run(Some(&g));
+        let what = format!("{case:?}");
+        assert!(on, "{what}: the GPU paints the stroke");
+        assert!(
+            live.is_some_and(|n| n > 0),
+            "{what}: it shows as it's drawn"
+        );
+        let (most, over, painted) = apart(&c, &gp);
+        eprintln!("{what}: {over} of {painted} px off (at most {most})");
+        assert!(painted > 3000, "{what}: it painted");
+        assert!(
+            over <= painted / 1000,
+            "{what}: {over} of {painted} pixels differ by more than a level (at most {most})"
+        );
+        let (_, uover, upainted) = apart(&cu, &gu);
+        assert!(uover <= upainted / 1000, "{what}: undo takes it");
+    }
+    crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
+}

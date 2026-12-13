@@ -1529,6 +1529,76 @@ impl Compositor {
         Ok(keys)
     }
 
+    /// A blend stroke's buffer laid over the layer as it was before it, at `keys`, after the
+    /// dabs waiting (the `lay` pass): source `out`'s tiles made from source `buffer`'s (thinned
+    /// by `dual`'s, a dual brush's mask, as `dual_mode` says: 1 multiply, 2 subtract, 3 hard)
+    /// over `before`'s, in blend mode `mode` (the brush engine's `Blend::index`) at
+    /// `opacity`, keeping `before`'s alpha with `keep_alpha`. As the brush engine's
+    /// `blend_paint_end`. Err while tiles laid otherwise wait.
+    #[allow(clippy::too_many_arguments)]
+    pub fn lay(
+        &mut self,
+        gpu: &Gpu,
+        out: u64,
+        buffer: u64,
+        before: u64,
+        dual: Option<(u64, u32)>,
+        keys: &[(i32, i32)],
+        mode: u32,
+        opacity: f32,
+        keep_alpha: bool,
+    ) -> Result<()> {
+        if !self.sources.contains_key(&out) {
+            return Err(Error::Missing("the drawing on the GPU"));
+        }
+        self.dab_painter(gpu)?;
+        let head = [
+            mode,
+            opacity.to_bits(),
+            keep_alpha as u32 | dual.map_or(0, |d| d.1) << 1,
+        ];
+        {
+            let p = &self.dabs.as_ref().unwrap().pending;
+            if !p.lays.is_empty() && p.lay_head != head {
+                return Err(Error::Missing("the GPU (laid otherwise waiting)"));
+            }
+        }
+        let slot_in =
+            |me: &Self, id: u64, t: usize| me.sources.get(&id).map_or(EMPTY, |s| s.slots[t]);
+        for &k in keys {
+            let Some(t) = self.index(k) else {
+                continue;
+            };
+            let had = self.sources[&out].slots[t];
+            let o = if had != EMPTY {
+                had
+            } else {
+                let slot = self.slot(gpu)?;
+                let s = self.sources.get_mut(&out).unwrap();
+                s.slots[t] = slot;
+                s.count += 1;
+                slot
+            };
+            self.sources.get_mut(&out).unwrap().hashes[t] = 0;
+            let job = [
+                o,
+                slot_in(self, buffer, t),
+                slot_in(self, before, t),
+                dual.map_or(EMPTY, |d| slot_in(self, d.0, t)),
+            ];
+            if self.in_frame.contains(&out) {
+                self.mark(t);
+                self.touched.insert(out);
+            }
+            let p = &mut self.dabs.as_mut().unwrap().pending;
+            p.lay_head = head;
+            p.lays.push(job);
+        }
+        let n = self.ntiles;
+        self.dabs.as_mut().unwrap().reserve(gpu, n)?;
+        Ok(())
+    }
+
     /// Dabs waiting to be painted are dropped (a stroke abandoned: its tiles go up again as
     /// they were). New tiles made for them still start clear.
     pub fn drop_dabs(&mut self) {

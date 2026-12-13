@@ -1705,3 +1705,281 @@ fn wide_paint(@builtin(global_invocation_id) gid: vec3<u32>) {
     smudge_paint_px(wide_d(), gid.x, src, atomicLoad(&wide_buf[4]), atomicLoad(&wide_buf[5]),
                     atomicLoad(&wide_buf[6]));
 }
+
+
+// ==== blend strokes (`lay`): the stroke's buffer laid over the layer as it was before it ====
+// As the brush engine's `blend_paint_end`: a dual brush's mask thins the buffer first; where
+// it has paint, `merge_pixel` in the stroke's mode at the glaze's opacity (straight sRGB), the
+// layer's own alpha kept under alpha lock; elsewhere the layer as it was.
+
+// the jobs: how many, the mode, the opacity (f32), flags (1: alpha lock; the dual mode
+// << 1: 0 none, 1 multiply, 2 subtract, 3 hard), then each tile's slots: out, buffer,
+// before, dual mask (NONE: nothing there)
+@group(0) @binding(14) var<storage, read> lays: array<u32>;
+
+// The blend modes, in the brush engine's `Blend::ALL` order (its `mix` / `mix3`, W3C
+// Compositing and Blending): 0 normal, 1 multiply, 2 screen, 3 overlay, 4 darken,
+// 5 lighten, 6 add, 7 colour burn, 8 linear burn, 9 darker colour, 10 colour dodge,
+// 11 lighter colour, 12 soft light, 13 hard light, 14 vivid light, 15 linear light,
+// 16 pin light, 17 hard mix, 18 difference, 19 exclusion, 20 subtract, 21 divide, 22 hue,
+// 23 saturation, 24 colour, 25 luminosity.
+
+fn hard_light(cb: f32, cs: f32) -> f32 {
+    if cs <= 0.5 {
+        return 2.0 * cb * cs;
+    }
+    return 1.0 - 2.0 * (1.0 - cb) * (1.0 - cs);
+}
+
+fn color_burn(cb: f32, cs: f32) -> f32 {
+    if cb >= 1.0 {
+        return 1.0;
+    }
+    if cs <= 0.0 {
+        return 0.0;
+    }
+    return 1.0 - min((1.0 - cb) / cs, 1.0);
+}
+
+fn color_dodge(cb: f32, cs: f32) -> f32 {
+    if cb <= 0.0 {
+        return 0.0;
+    }
+    if cs >= 1.0 {
+        return 1.0;
+    }
+    return min(cb / (1.0 - cs), 1.0);
+}
+
+fn mix_one(m: u32, cb: f32, cs: f32) -> f32 {
+    switch m {
+        case 1u: {
+            return cb * cs;
+        }
+        case 2u: {
+            return cb + cs - cb * cs;
+        }
+        case 3u: {
+            return hard_light(cs, cb);
+        }
+        case 4u: {
+            return min(cb, cs);
+        }
+        case 5u: {
+            return max(cb, cs);
+        }
+        case 6u: {
+            return min(cb + cs, 1.0);
+        }
+        case 7u: {
+            return color_burn(cb, cs);
+        }
+        case 8u: {
+            return max(cb + cs - 1.0, 0.0);
+        }
+        case 10u: {
+            return color_dodge(cb, cs);
+        }
+        case 12u: {
+            if cs <= 0.5 {
+                return cb - (1.0 - 2.0 * cs) * cb * (1.0 - cb);
+            }
+            var d = sqrt(cb);
+            if cb <= 0.25 {
+                d = ((16.0 * cb - 12.0) * cb + 4.0) * cb;
+            }
+            return cb + (2.0 * cs - 1.0) * (d - cb);
+        }
+        case 13u: {
+            return hard_light(cb, cs);
+        }
+        case 14u: {
+            if cs <= 0.5 {
+                return color_burn(cb, 2.0 * cs);
+            }
+            return color_dodge(cb, 2.0 * cs - 1.0);
+        }
+        case 15u: {
+            return clamp(cb + 2.0 * cs - 1.0, 0.0, 1.0);
+        }
+        case 16u: {
+            if cs <= 0.5 {
+                return min(cb, 2.0 * cs);
+            }
+            return max(cb, 2.0 * cs - 1.0);
+        }
+        case 17u: {
+            return select(0.0, 1.0, cb + cs >= 1.0);
+        }
+        case 18u: {
+            return abs(cb - cs);
+        }
+        case 19u: {
+            return cb + cs - 2.0 * cb * cs;
+        }
+        case 20u: {
+            return max(cb - cs, 0.0);
+        }
+        case 21u: {
+            if cb <= 0.0 {
+                return 0.0;
+            }
+            if cs <= 0.0 {
+                return 1.0;
+            }
+            return min(cb / cs, 1.0);
+        }
+        default: {
+            return cs;
+        }
+    }
+}
+
+fn lum3(c: vec3<f32>) -> f32 {
+    return 0.3 * c.x + 0.59 * c.y + 0.11 * c.z;
+}
+
+fn clip_color(c0: vec3<f32>) -> vec3<f32> {
+    var c = c0;
+    let l = lum3(c);
+    let n = min(c.x, min(c.y, c.z));
+    let x = max(c.x, max(c.y, c.z));
+    if n < 0.0 {
+        let d = l - n;
+        if d > 0.0 {
+            c = l + (c - l) * l / d;
+        } else {
+            c = vec3<f32>(l);
+        }
+    }
+    if x > 1.0 {
+        let d = x - l;
+        if d > 0.0 {
+            c = l + (c - l) * (1.0 - l) / d;
+        } else {
+            c = vec3<f32>(l);
+        }
+    }
+    return c;
+}
+
+fn set_lum(c: vec3<f32>, l: f32) -> vec3<f32> {
+    return clip_color(c + (l - lum3(c)));
+}
+
+fn sat3(c: vec3<f32>) -> f32 {
+    return max(c.x, max(c.y, c.z)) - min(c.x, min(c.y, c.z));
+}
+
+fn set_sat(c: vec3<f32>, s: f32) -> vec3<f32> {
+    let x = max(c.x, max(c.y, c.z));
+    let n = min(c.x, min(c.y, c.z));
+    if x > n {
+        return (c - n) * s / (x - n);
+    }
+    return vec3<f32>(0.0);
+}
+
+fn mix3(m: u32, cb: vec3<f32>, cs: vec3<f32>) -> vec3<f32> {
+    switch m {
+        case 9u: {
+            return select(cb, cs, lum3(cs) < lum3(cb));
+        }
+        case 11u: {
+            return select(cb, cs, lum3(cs) > lum3(cb));
+        }
+        case 22u: {
+            return set_lum(set_sat(cs, sat3(cb)), lum3(cb));
+        }
+        case 23u: {
+            return set_lum(set_sat(cb, sat3(cs)), lum3(cb));
+        }
+        case 24u: {
+            return set_lum(cs, lum3(cb));
+        }
+        case 25u: {
+            return set_lum(cb, lum3(cs));
+        }
+        default: {
+            return vec3<f32>(mix_one(m, cb.x, cs.x), mix_one(m, cb.y, cs.y), mix_one(m, cb.z, cs.z));
+        }
+    }
+}
+
+
+// how much of the buffer a dual brush's coverage `m` lets through, as `DualMode::through`
+fn dual_through(mode: u32, m: f32) -> f32 {
+    if mode == 1u {
+        return m;
+    }
+    if mode == 2u {
+        return 1.0 - m;
+    }
+    return clamp((m - 0.2) / 0.2, 0.0, 1.0);
+}
+
+// `src` over `dst` at `opacity` in blend mode `mode`, as `merge_pixel`
+fn merge_mode(dst: vec4<u32>, src: vec4<u32>, opacity: f32, mode: u32) -> vec4<u32> {
+    let s = unpremul_srgb(src);
+    let a_s = s.w * opacity;
+    if a_s <= 0.0 {
+        return dst;
+    }
+    let b = unpremul_srgb(dst);
+    let a_o = a_s + b.w * (1.0 - a_s);
+    let mixed = mix3(mode, b.xyz, s.xyz);
+    let p = a_s * (1.0 - b.w) * s.xyz + a_s * b.w * mixed + (1.0 - a_s) * b.w * b.xyz;
+    return premul_fix15(p / a_o, a_o);
+}
+
+// `p` with alpha `a` (its colour scaled to it), as the brush engine's `with_alpha`
+fn with_alpha(p: vec4<u32>, a: u32) -> vec4<u32> {
+    if a == 0u || p.w == 0u {
+        return vec4<u32>(0u);
+    }
+    let k = f32(a) / f32(p.w);
+    let c = min(vec3<u32>(floor(vec3<f32>(p.xyz) * k + 0.5)), vec3<u32>(a));
+    return vec4<u32>(c, a);
+}
+
+@compute @workgroup_size(256, 1, 1)
+fn lay(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) lid: u32) {
+    let job = wg.x / 16u;
+    if job >= lays[0] {
+        return;
+    }
+    let i = (wg.x % 16u) * 256u + lid;
+    let mode = lays[1];
+    let cap = bitcast<f32>(lays[2]);
+    let flags = lays[3];
+    let at = 4u + job * 4u;
+    let out = lays[at];
+    let buf = lays[at + 1u];
+    let bef = lays[at + 2u];
+    let dual = lays[at + 3u];
+    var s = vec4<u32>(0u);
+    if buf != NONE {
+        s = load(buf, i);
+    }
+    let dm = flags >> 1u;
+    if dm != 0u {
+        var m = 0.0;
+        if dual != NONE {
+            m = f32(load(dual, i).w) / 32768.0;
+        }
+        let k = dual_through(dm, min(m, 1.0));
+        s = vec4<u32>(floor(vec4<f32>(s) * k + 0.5));
+    }
+    var o = vec4<u32>(0u);
+    if bef != NONE {
+        o = load(bef, i);
+    }
+    var r = o;
+    if s.w != 0u {
+        r = merge_mode(o, s, cap, mode);
+        if (flags & 1u) != 0u {
+            r = with_alpha(r, o.w);
+        }
+    }
+    store(out, i, r);
+}

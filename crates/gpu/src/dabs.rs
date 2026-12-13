@@ -77,11 +77,16 @@ pub(crate) struct Pending {
     pub(crate) seq: Option<u64>,
     /// the source the dabs waiting are for
     pub(crate) source: Option<u64>,
+    /// a blend stroke's buffer laid over the layer as it was, after the dabs (the `lay`
+    /// pass): each tile's slots (out, buffer, before, dual mask), and the mode, opacity and
+    /// flags they're laid with
+    pub(crate) lays: Vec<[u32; 4]>,
+    pub(crate) lay_head: [u32; 3],
 }
 
 impl Pending {
     pub(crate) fn is_empty(&self) -> bool {
-        self.tiles.is_empty() && self.clear.is_empty() && self.seq.is_none()
+        self.tiles.is_empty() && self.clear.is_empty() && self.seq.is_none() && self.lays.is_empty()
     }
 }
 
@@ -93,6 +98,10 @@ pub(crate) struct Dabs {
     pipeline: vk::Pipeline,
     /// the `smudge` pass (none on a GPU whose workgroups can't be 1024 invocations)
     smudge: Option<vk::Pipeline>,
+    /// the `lay` pass (blend strokes)
+    lay: vk::Pipeline,
+    /// its jobs (binding 14, the shader's `lays`)
+    lays: Buf,
     /// the wide smudging passes: `wide_read`, `wide_dab`, `wide_paint`
     wide: [vk::Pipeline; 3],
     pool: vk::DescriptorPool,
@@ -152,7 +161,7 @@ impl Dabs {
             let module = d
                 .create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&words), None)
                 .ctx("vkCreateShaderModule")?;
-            let bindings: Vec<_> = (0..14)
+            let bindings: Vec<_> = (0..15)
                 .map(|b| {
                     vk::DescriptorSetLayoutBinding::default()
                         .binding(b)
@@ -198,6 +207,7 @@ impl Dabs {
                 && limits.max_compute_work_group_size[0] >= 1024)
                 .then(|| make(c"smudge"))
                 .transpose()?;
+            let lay = make(c"lay")?;
             let wide = [
                 make(c"wide_read")?,
                 make(c"wide_dab")?,
@@ -206,7 +216,7 @@ impl Dabs {
             d.destroy_shader_module(module, None);
             let sizes = [vk::DescriptorPoolSize {
                 ty: vk::DescriptorType::STORAGE_BUFFER,
-                descriptor_count: 14,
+                descriptor_count: 15,
             }];
             let pool = d
                 .create_descriptor_pool(
@@ -228,12 +238,16 @@ impl Dabs {
             let csrc = Buf::new(gpu, 4096, storage, true)?;
             std::ptr::write_bytes(csrc.ptr as *mut u8, 0, 16);
             let scratch = Buf::new(gpu, 4096, storage, false)?;
+            let lays = Buf::new(gpu, 4096, storage, true)?;
+            std::ptr::write_bytes(lays.ptr as *mut u8, 0, 16);
             let mut me = Dabs {
                 device: d.clone(),
                 clip,
                 clip_mark: None,
                 csrc,
                 scratch,
+                lay,
+                lays,
                 set_layout,
                 layout,
                 pipeline,
@@ -254,6 +268,7 @@ impl Dabs {
             me.write(11, me.clip.buffer, me.clip.size);
             me.write(12, me.csrc.buffer, me.csrc.size);
             me.write(13, me.scratch.buffer, me.scratch.size);
+            me.write(14, me.lays.buffer, me.lays.size);
             Ok(me)
         }
     }
@@ -436,6 +451,19 @@ impl Dabs {
                 ((WIDE_SUMS + reads * 5) * 4) as u64
             },
         ];
+        // (a blend stroke's jobs)
+        let lay_bytes = ((4 + p.lays.len() * 4) * 4) as u64;
+        if self.lays.size < lay_bytes {
+            let b = Buf::new(
+                gpu,
+                lay_bytes.next_power_of_two(),
+                vk::BufferUsageFlags::STORAGE_BUFFER,
+                true,
+            )?;
+            let old = std::mem::replace(&mut self.lays, b);
+            old.destroy(&self.device);
+            self.write(14, self.lays.buffer, self.lays.size);
+        }
         // (the biggest Deform step's area and margin)
         let warp = p
             .smudge
@@ -665,6 +693,40 @@ impl Dabs {
             vk::PipelineStageFlags::COMPUTE_SHADER,
             vk::PipelineStageFlags::COMPUTE_SHADER | vk::PipelineStageFlags::TRANSFER,
         );
+        // a blend stroke: its buffer laid over the layer as it was, where it reached
+        if !p.lays.is_empty() {
+            // SAFETY: made big enough by `reserve` (the head and every job)
+            unsafe {
+                let w = self.lays.ptr as *mut u32;
+                *w = p.lays.len() as u32;
+                *w.add(1) = p.lay_head[0];
+                *w.add(2) = p.lay_head[1];
+                *w.add(3) = p.lay_head[2];
+                std::ptr::copy_nonoverlapping(
+                    p.lays.as_ptr() as *const u32,
+                    w.add(4),
+                    p.lays.len() * 4,
+                );
+                d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.lay);
+                d.cmd_bind_descriptor_sets(
+                    cmd,
+                    vk::PipelineBindPoint::COMPUTE,
+                    self.layout,
+                    0,
+                    &[self.set],
+                    &[],
+                );
+                d.cmd_dispatch(cmd, p.lays.len() as u32 * 16, 1, 1);
+            }
+            barrier(
+                vk::AccessFlags::SHADER_WRITE,
+                vk::AccessFlags::SHADER_READ
+                    | vk::AccessFlags::SHADER_WRITE
+                    | vk::AccessFlags::TRANSFER_READ,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::PipelineStageFlags::COMPUTE_SHADER | vk::PipelineStageFlags::TRANSFER,
+            );
+        }
         true
     }
 }
@@ -825,6 +887,8 @@ impl Drop for Dabs {
             self.scratch.destroy(d);
             d.destroy_descriptor_pool(self.pool, None);
             d.destroy_pipeline(self.pipeline, None);
+            d.destroy_pipeline(self.lay, None);
+            self.lays.destroy(d);
             if let Some(p) = self.smudge {
                 d.destroy_pipeline(p, None);
             }

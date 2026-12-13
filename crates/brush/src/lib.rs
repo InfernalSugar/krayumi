@@ -350,6 +350,8 @@ pub struct UndoSurface {
     /// (tiles not reached for a while are read back as it goes: [`Painter::gpu_settled`])
     gpu_sends: u32,
     gpu_touch: HashMap<TileKey, u32>,
+    /// a blend stroke on the GPU: the tiles whose before-the-stroke pixels have gone up
+    gpu_before_sent: HashSet<TileKey>,
     /// the next dab recorded for the GPU reads the paint under it (bristle smear)
     pub(crate) pick_next: Option<engines::Pick>,
     /// which of the stroke's pens draws now (its smudge bucket, on the GPU)
@@ -1215,6 +1217,7 @@ impl Clone for UndoSurface {
             gpu_kept: HashSet::new(),
             gpu_sends: 0,
             gpu_touch: HashMap::new(),
+            gpu_before_sent: HashSet::new(),
             pick_next: None,
             pen: 0,
             blend: None,
@@ -3638,7 +3641,13 @@ impl Painter {
         if !self.gpu_decided {
             self.gpu_decided = true;
             let b = self.stroke_brush.as_ref().unwrap_or(brush);
-            if !self.blend_stroke
+            // (a blend stroke's dabs go into a buffer the GPU lays over the layer: not a
+            // smudging one's, whose one-at-a-time pass paints one source)
+            let smudges = {
+                let sm = b.get(BrushSetting::Smudge);
+                sm.base_value != 0.0 || !sm.inputs.is_empty()
+            };
+            if !(self.blend_stroke && smudges)
                 && self.gpu_can(id, b)
                 && let Some(l) = self.layers.iter_mut().find(|l| l.id == id)
             {
@@ -3647,6 +3656,12 @@ impl Painter {
                 l.surface.gpu_landed.clear();
                 l.surface.gpu_sends = 0;
                 l.surface.gpu_touch.clear();
+                l.surface.gpu_before_sent.clear();
+                // (a dual brush's second brush: its dabs recorded too, for its mask)
+                if let Some(d) = l.surface.blend.as_mut().and_then(|b| b.dual.as_mut()) {
+                    d.mask.gpu = Some(Vec::new());
+                    d.mask.gpu_sent = 0;
+                }
             }
         }
         let b = self.stroke_brush.as_ref().unwrap_or(brush);
@@ -3876,13 +3891,19 @@ impl Painter {
                 l.surface.touched.extend(reached);
             }
             l.surface.blend_paint_end();
-            l.surface.blend = None;
             if let Some(all) = l.surface.gpu.take() {
                 let sent = l.surface.gpu_sent.min(all.len());
                 l.surface.gpu_sent = 0;
+                // (a blend stroke's last dabs with what laying them takes)
+                let mut rest = gpu_dabs::batch(id, &all[sent..]);
+                let mut rest_keys = gpu_keys(&all[sent..]);
+                rest.blend = gpu_blend_batch(&mut l.surface, id, &rest_keys);
+                if let Some(bl) = &rest.blend {
+                    rest_keys = bl.keys.clone();
+                }
                 // (tiles read back as it was drawn, and not reached since, are in already)
                 let last = l.surface.gpu_sends + 1;
-                for k in gpu_keys(&all[sent..]) {
+                for k in rest_keys {
                     l.surface.gpu_touch.insert(k, last);
                 }
                 let s = &l.surface;
@@ -3893,10 +3914,11 @@ impl Painter {
                         s.gpu_landed.get(k).is_none_or(|at| *at < reached)
                     })
                     .collect();
-                let tiles = read(gpu_dabs::batch(id, &all[sent..]), keys.clone());
+                let tiles = read(rest, keys.clone());
                 gpu_held = tiles.is_some();
                 gpu_land(&mut l.surface, &all, &keys, tiles, &on, !live);
             }
+            l.surface.blend = None;
             if let Some(w) = wash {
                 let radius = b
                     .get(BrushSetting::Radius)
@@ -4103,6 +4125,16 @@ impl Painter {
         Some(src.tiles(&l.surface))
     }
 
+    /// Whether the GPU stroke in progress is a blend stroke (its dabs go into a buffer laid
+    /// over the layer: see [`gpu_dabs::GpuBlend`]).
+    pub fn gpu_blends(&self) -> bool {
+        self.stroking.is_some_and(|id| {
+            self.layers
+                .iter()
+                .any(|l| l.id == id && l.surface.gpu.is_some() && l.surface.blend.is_some())
+        })
+    }
+
     /// Whether the GPU stroke in progress is read back as it's drawn: its layer is styled
     /// (its look is made here, from its pixels and its mask), or it's a sketchbook's, so the tiles the GPU paints
     /// come back to the painter batch by batch ([`Painter::gpu_land_live`]).
@@ -4197,7 +4229,7 @@ impl Painter {
         };
         l.surface.gpu_sent = 0;
         unland(&mut l.surface);
-        lay_all(&mut l.surface, &all);
+        lay_all_blended(&mut l.surface, &all);
         // (every tile the GPU painted goes up again: what's here now)
         l.surface.dirty.extend(gpu_keys(&all));
         true
@@ -4212,9 +4244,13 @@ impl Painter {
         if sent >= all.len() {
             return None;
         }
-        let b = gpu_dabs::batch(id, &all[sent..]);
-        let reached: Vec<TileKey> = gpu_keys(&all[sent..]);
+        let mut b = gpu_dabs::batch(id, &all[sent..]);
+        let mut reached: Vec<TileKey> = gpu_keys(&all[sent..]);
         l.surface.gpu_sent = all.len();
+        b.blend = gpu_blend_batch(&mut l.surface, id, &reached);
+        if let Some(bl) = &b.blend {
+            reached = bl.keys.clone();
+        }
         l.surface.gpu_sends += 1;
         let n = l.surface.gpu_sends;
         l.surface
@@ -10349,7 +10385,7 @@ fn gpu_land(
 ) {
     let Some(tiles) = tiles else {
         unland(s);
-        lay_all(s, all);
+        lay_all_blended(s, all);
         return;
     };
     // (tiles read back as it was drawn are the stroke's too, changed now)
@@ -10414,6 +10450,80 @@ fn gpu_land(
             s.tiles.insert(k, t);
         }
     }
+}
+
+/// A blend stroke's batch's blend part (None: not a blend stroke): how the buffer is laid,
+/// the dual brush's dabs since the last batch, the layer as it was where `reached` (the
+/// batch's tiles) is first reached, and whether it's the stroke's first batch.
+fn gpu_blend_batch(
+    s: &mut UndoSurface,
+    layer: u32,
+    reached: &[TileKey],
+) -> Option<Box<gpu_dabs::GpuBlend>> {
+    let b = s.blend.as_mut()?;
+    // (tiles the second brush reaches are laid again too: its mask thins the buffer there)
+    let mut reached: Vec<TileKey> = reached.to_vec();
+    let dual = b.dual.as_mut().and_then(|d| {
+        let all = d.mask.gpu.as_ref()?;
+        let from = d.mask.gpu_sent.min(all.len());
+        let dabs = gpu_dabs::batch(layer, &all[from..]);
+        for k in gpu_keys(&all[from..]) {
+            if !reached.contains(&k) {
+                reached.push(k);
+            }
+        }
+        d.mask.gpu_sent = all.len();
+        let mode = match d.mode {
+            DualMode::Multiply => 1,
+            DualMode::Subtract => 2,
+            DualMode::Hard => 3,
+        };
+        Some((mode, dabs))
+    });
+    let (mode, cap, keep_alpha) = (b.mode.index(), b.cap, b.keep_alpha);
+    // (the layer as the stroke found it: what it's recorded with, or the layer itself)
+    let mut before = Vec::new();
+    for &k in &reached {
+        if !s.gpu_before_sent.insert(k) {
+            continue;
+        }
+        let was = match s.recording.as_ref().and_then(|r| r.get(&k)) {
+            Some(t) => t.clone(),
+            None => s.tiles.get(&k).cloned(),
+        };
+        before.push((k, was));
+    }
+    Some(Box::new(gpu_dabs::GpuBlend {
+        mode,
+        cap,
+        keep_alpha,
+        dual,
+        before,
+        first: s.gpu_sends == 0,
+        keys: reached,
+    }))
+}
+
+/// A GPU stroke's dabs painted here instead ([`lay_all`]); a blend stroke's into its buffer,
+/// its dual brush's onto its mask, then laid over the layer as the painter lays them.
+fn lay_all_blended(s: &mut UndoSurface, all: &[Recorded]) {
+    if s.blend.is_none() {
+        lay_all(s, all);
+        return;
+    }
+    // (the second brush's dabs onto its mask, from here on painted here)
+    if let Some(d) = s.blend.as_mut().and_then(|b| b.dual.as_mut())
+        && let Some(dual) = d.mask.gpu.take()
+    {
+        d.mask.gpu_sent = 0;
+        for r in &dual {
+            d.mask.lay(r);
+        }
+    }
+    s.blend_paint_begin();
+    lay_all(s, all);
+    s.touched.extend(gpu_keys(all));
+    s.blend_paint_end();
 }
 
 /// Tiles of a GPU stroke read back as it was drawn ([`Painter::gpu_land_live`]) put back as
