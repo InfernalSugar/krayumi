@@ -206,7 +206,7 @@ fn styled_source(d: u32) -> u64 {
 fn styled_layer_source(layer: u32) -> u64 {
     4 << 32 | layer as u64
 }
-fn styled_of(drawing: u32, layer: u32) -> u64 {
+pub(crate) fn styled_of(drawing: u32, layer: u32) -> u64 {
     if drawing != 0 {
         styled_source(drawing)
     } else {
@@ -279,6 +279,37 @@ pub(crate) fn hold_stroke_source(
     true
 }
 
+/// What the GPU styles a stroke on styled layer `layer` from, put there if it isn't: the
+/// layer's own pixels and its mask (the frame shows only its styled pixels). Whether they're
+/// there.
+pub(crate) fn hold_style_sources(
+    p: &brush::Painter,
+    gpu: &Gpu,
+    comp: &mut Compositor,
+    layer: u32,
+) -> bool {
+    let up = |comp: &mut Compositor, src: u64, tiles: Vec<((i32, i32), &krayumi_gpu::TilePx)>| {
+        if comp.holds(src) {
+            return true;
+        }
+        if !comp.room(tiles.len()) {
+            return false;
+        }
+        comp.start(src);
+        let ok = tiles
+            .into_iter()
+            .all(|(k, px)| comp.put_tile(gpu, src, k, Some(px)).is_ok());
+        if !ok {
+            comp.forget(src);
+        }
+        ok
+    };
+    let raw = source_of(p.layer_drawing(layer), layer);
+    let has_mask = p.layers().iter().any(|l| l.id == layer && l.has_mask());
+    up(comp, raw, p.layer_tiles(layer))
+        && (!has_mask || up(comp, mask_source(layer), p.mask_tiles(layer)))
+}
+
 /// Before the painter shows other drawings: the changes not taken yet belong to the
 /// drawings showing now, which stop showing, so their GPU copies are forgotten.
 pub(super) fn before_show(e: &mut Engine) {
@@ -345,10 +376,17 @@ fn can(e: &Engine) -> bool {
                 && (p.props.adjust.is_some() || p.props.style.any() || editing == Some(l.id))
         })
     };
-    layers.len() <= krayumi_gpu::max_gpu_layers_for(e.painter.width(), e.painter.height())
+    // (groups with a blend of their own are put together on the GPU too, where the painter
+    // can say in order where each starts and ends: `Painter::composite_plan`)
+    let entries = if e.painter.has_isolated_groups() {
+        e.painter
+            .composite_plan(krayumi_gpu::MAX_GROUP_DEPTH)
+            .map_or(usize::MAX, |p| p.len())
+    } else {
+        layers.len()
+    };
+    entries <= krayumi_gpu::max_gpu_layers_for(e.painter.width(), e.painter.height())
         && layers.iter().all(|l| l.plain || shown(l))
-        // (a group with a blend of its own is put together first: the painter does that)
-        && !e.painter.has_isolated_groups()
         && std::env::var_os("KRAYUMI_CPU_LAYERS").is_none()
 }
 
@@ -709,20 +747,67 @@ fn compose(
         })
         .collect();
     comp.set_adjusts(&adjusts);
-    let frame: Vec<GpuLayer> = layers
-        .iter()
-        .zip(&now)
-        .enumerate()
-        .map(|(i, (l, (src, mask)))| GpuLayer {
+    let layer = |i: usize, l: &brush::LayerComposite| {
+        let (src, mask) = now[i];
+        GpuLayer {
             adjust: adjust_of.get(i).copied().flatten(),
-            source: *src,
-            mask: *mask,
+            source: src,
+            mask,
             opacity: l.opacity,
             blend: l.blend.index(),
             visible: l.visible,
             clip: l.clip,
-        })
-        .collect();
+            group: 0,
+        }
+    };
+    // (groups with a blend of their own: where each starts and ends, its layers' opacities
+    // and eyes as they count inside it)
+    let plan = e
+        .painter
+        .has_isolated_groups()
+        .then(|| e.painter.composite_plan(krayumi_gpu::MAX_GROUP_DEPTH))
+        .flatten();
+    let frame: Vec<GpuLayer> = match plan {
+        None => layers
+            .iter()
+            .enumerate()
+            .map(|(i, l)| layer(i, l))
+            .collect(),
+        Some(plan) => plan
+            .iter()
+            .filter_map(|c| match c {
+                brush::Composite::Layer(l) => {
+                    let i = layers.iter().position(|x| x.id == l.id)?;
+                    Some(layer(i, l))
+                }
+                brush::Composite::GroupStart(_) => Some(GpuLayer {
+                    adjust: None,
+                    source: NOTHING,
+                    mask: None,
+                    opacity: 1.0,
+                    blend: 0,
+                    visible: true,
+                    clip: false,
+                    group: 1,
+                }),
+                brush::Composite::GroupEnd {
+                    blend,
+                    opacity,
+                    visible,
+                    ..
+                } => Some(GpuLayer {
+                    adjust: None,
+                    source: NOTHING,
+                    mask: None,
+                    opacity: *opacity,
+                    blend: blend.index(),
+                    visible: *visible,
+                    clip: false,
+                    group: 2,
+                }),
+            })
+            .collect(),
+    };
     comp.set_frame(gpu, &frame, &onion);
     e.frames.gpu.last = now;
     Ok(comp.pending())

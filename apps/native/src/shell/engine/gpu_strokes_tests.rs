@@ -2853,7 +2853,7 @@ fn strokes_on_masks_adjustments_and_styled_layers_paint_on_the_gpu() {
                     Target::Styled => {}
                 }
                 frame(&mut e, &s);
-                let styled_before = e.painter.layer_styled_tiles(layer).len();
+                let styled_before = styled_now(&e, layer);
                 let steps = e.painter.history_steps().0.len();
                 let n = STEPS.with(|c| c.get());
                 let at = |i: u32| {
@@ -2871,7 +2871,7 @@ fn strokes_on_masks_adjustments_and_styled_layers_paint_on_the_gpu() {
                         frame(&mut e, &s);
                     }
                     if i == n / 2 {
-                        live = e.painter.layer_styled_tiles(layer).len() > styled_before;
+                        live = styled_now(&e, layer) > styled_before;
                     }
                 }
                 let on = e.painter.stroke_on_gpu();
@@ -3232,4 +3232,363 @@ fn a_long_stroke_is_read_back_as_it_goes() {
         over <= painted / 1000,
         "{over} of {painted} pixels differ (at most {most})"
     );
+}
+
+/// Blend strokes painted on the GPU: the stroke's dabs into a buffer of its own, laid over
+/// the layer as it was before it, as the painter lays them: brush blend modes, a glaze, alpha
+/// lock, a dual brush. Pixel for pixel; it shows as it's drawn; undo takes it.
+#[test]
+fn blend_strokes_paint_on_the_gpu() {
+    use crate::shell::engine::brushes as br;
+    let Some(g) = gpu() else { return };
+    let home = crate::paths::test_root().join(format!("blend-{:?}", std::thread::current().id()));
+    crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(home));
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Case {
+        Mode(brush::Blend),
+        Glaze,
+        AlphaLock,
+        Dual,
+    }
+    let cases = [
+        Case::Mode(brush::Blend::Multiply),
+        Case::Mode(brush::Blend::Color),
+        Case::Mode(brush::Blend::Overlay),
+        Case::Mode(brush::Blend::Screen),
+        Case::Glaze,
+        Case::AlphaLock,
+        Case::Dual,
+    ];
+    for case in cases {
+        // (a dual brush is kept app-wide, in My brushes: on a brush no other check paints
+        // with, as they run side by side)
+        let id = if case == Case::Dual {
+            "classic-pencil"
+        } else {
+            "deevad-2b-pencil"
+        };
+        let run = |gpu: Option<&Rc<Gpu>>| {
+            let (mut e, mut s) = engine(gpu);
+            // (paint under it, in another colour)
+            br::pick(&mut s, id);
+            s.colour = [0.2, 0.5, 0.9, 1.0];
+            s.brush_scale *= 3.0;
+            stroke(&mut e, &s, H as f32 * 0.5, gpu.is_some());
+            s.colour = [0.9, 0.4, 0.1, 1.0];
+            match case {
+                Case::Mode(m) => s.panel.paint_blend = m,
+                Case::Glaze => br::set_glaze(&mut s, true),
+                Case::AlphaLock => {
+                    s.panel.paint_blend = brush::Blend::Multiply;
+                    let l = e.painter.active_layer();
+                    let mut p = e
+                        .painter
+                        .layers()
+                        .iter()
+                        .find(|x| x.id == l)
+                        .unwrap()
+                        .props
+                        .clone();
+                    p.alpha_lock = true;
+                    assert!(e.painter.set_layer_props(l, p, false));
+                }
+                Case::Dual => {
+                    let mut t = br::texture(id);
+                    t.dual_brush = Some(br::DualBrush {
+                        id: "studio-stipple".into(),
+                        ..br::DualBrush::default()
+                    });
+                    br::mine::set_texture_of(id, Some(t));
+                }
+            }
+            let n = STEPS.with(|c| c.get());
+            let at = |i: u32| {
+                let u = i as f32 / (n - 1) as f32;
+                (
+                    START.with(|c| c.get()) + u * LEN.with(|c| c.get()),
+                    H as f32 * 0.5 + (u * 9.0).sin() * 60.0,
+                )
+            };
+            let (x, y) = at(0);
+            e.down(&s, x, y, 0.8, (0.0, 0.3), 0);
+            let mut live = None;
+            for i in 1..n {
+                let (x, y) = at(i);
+                e.moved(x, y, 0.8, (0.0, 0.3), i * 4);
+                if i % 4 == 0 {
+                    frame(&mut e, &s);
+                }
+                if i == n / 2
+                    && let (Some(link), true) = (&e.gpu_link, e.painter.stroke_on_gpu())
+                {
+                    let l = e.painter.active_layer();
+                    let src = frames::gpu::source_of(e.painter.layer_drawing(l), l);
+                    let keys = e.painter.gpu_stroke_keys();
+                    let mut c = link.comp.borrow_mut();
+                    let back = c
+                        .as_mut()
+                        .unwrap()
+                        .read_tiles(&link.gpu, src, &keys)
+                        .unwrap();
+                    live = Some(back.iter().filter(|(_, t)| t.is_some()).count());
+                }
+            }
+            let on = e.painter.stroke_on_gpu();
+            e.up();
+            frame(&mut e, &s);
+            let painted = canvas_only(tiles(&e));
+            e.apply(&mut s, &crate::state::Action::Undo);
+            frame(&mut e, &s);
+            let undone = canvas_only(tiles(&e));
+            if case == Case::Dual {
+                br::mine::set_texture_of(id, None);
+            }
+            if case == Case::Glaze {
+                br::set_glaze(&mut s, false);
+            }
+            (painted, undone, on, live)
+        };
+        let (c, cu, _, _) = run(None);
+        let (gp, gu, on, live) = run(Some(&g));
+        let what = format!("{case:?}");
+        assert!(on, "{what}: the GPU paints the stroke");
+        assert!(
+            live.is_some_and(|n| n > 0),
+            "{what}: it shows as it's drawn"
+        );
+        let (most, over, painted) = apart(&c, &gp);
+        eprintln!("{what}: {over} of {painted} px off (at most {most})");
+        assert!(painted > 3000, "{what}: it painted");
+        assert!(
+            over <= painted / 1000,
+            "{what}: {over} of {painted} pixels differ by more than a level (at most {most})"
+        );
+        let (_, uover, upainted) = apart(&cu, &gu);
+        assert!(uover <= upainted / 1000, "{what}: undo takes it");
+    }
+    crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
+}
+
+/// Groups with a blend mode of their own are put together on the GPU: nested, with their
+/// opacities, a layer clipped inside one and an adjustment layer inside one, the GPU's
+/// picture the painter's to within a level or two; and they're the GPU's to make (not the
+/// painter's), as they change.
+#[test]
+fn groups_with_their_own_blend_composite_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    let (mut e, mut s) = engine(Some(&g));
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.brush_scale *= 6.0;
+    let base = e.painter.active_layer();
+    let paint = |e: &mut Engine, s: &mut State, id: u32, colour: [f32; 3], y: f32| {
+        assert!(e.painter.set_active_layer(id));
+        s.colour = [colour[0], colour[1], colour[2], 1.0];
+        stroke(e, s, y, true);
+        frame(e, s);
+    };
+    paint(&mut e, &mut s, base, [0.2, 0.4, 0.9], H as f32 * 0.5);
+    let a = e.painter.add_layer("A");
+    paint(&mut e, &mut s, a, [0.9, 0.3, 0.2], H as f32 * 0.45);
+    let b = e.painter.add_layer("B");
+    paint(&mut e, &mut s, b, [0.2, 0.8, 0.3], H as f32 * 0.55);
+    let c = e.painter.add_layer("C");
+    paint(&mut e, &mut s, c, [0.95, 0.85, 0.1], H as f32 * 0.5);
+    // B clipped to A
+    let mut p = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == b)
+        .unwrap()
+        .props
+        .clone();
+    p.clip = true;
+    assert!(e.painter.set_layer_props(b, p, false));
+    // an adjustment layer over them
+    assert!(e.painter.set_active_layer(b));
+    let adj = e.painter.add_adjustment_layer(
+        "Hue",
+        brush::adjust::ColourAdjust {
+            hue: 60.0,
+            ..Default::default()
+        },
+        "",
+    );
+    assert_ne!(adj, 0);
+    e.painter.set_mask_editing(adj, false);
+    // inner: A, B and the adjustment, Multiply at 80 %; outer: those and C, Screen
+    let inner = e.painter.group_layers(&[a, b, adj]);
+    assert_ne!(inner, 0);
+    assert!(
+        e.painter
+            .set_group_blend(inner, Some(brush::Blend::Multiply))
+    );
+    assert!(e.painter.set_group(inner, "Inner", true, 0.8, false));
+    let outer = e.painter.group_layers(&[c]);
+    assert_ne!(outer, 0);
+    assert!(e.painter.set_group_parent(inner, outer));
+    assert!(e.painter.set_group_blend(outer, Some(brush::Blend::Screen)));
+    assert!(e.painter.has_isolated_groups());
+    let plan = e
+        .painter
+        .composite_plan(krayumi_gpu::MAX_GROUP_DEPTH)
+        .expect("a plan");
+    let starts = plan
+        .iter()
+        .filter(|c| matches!(c, brush::Composite::GroupStart(_)))
+        .count();
+    assert_eq!(starts, 2, "two groups put together on their own: {plan:?}");
+    let check = |e: &mut Engine, s: &State, what: &str| {
+        frame(e, s);
+        let link = e.gpu_link.clone().unwrap();
+        let gp = link
+            .comp
+            .borrow_mut()
+            .as_mut()
+            .unwrap()
+            .read_back(&g)
+            .unwrap();
+        super::frames::catch_up(e, s);
+        e.frames.full = true;
+        frames::picture(e, s);
+        let cp = e.painter.rgba().to_vec();
+        let most = gp
+            .iter()
+            .zip(&cp)
+            .enumerate()
+            .filter(|(i, _)| i % 4 != 3)
+            .map(|(_, (x, y))| x.abs_diff(*y))
+            .max()
+            .unwrap();
+        assert!(most <= 2, "{what}: the GPU's picture differs by {most}");
+    };
+    check(&mut e, &s, "nested groups");
+    // a stroke inside the inner group, then the outer group's mode changed
+    paint(&mut e, &mut s, a, [0.6, 0.1, 0.8], H as f32 * 0.4);
+    check(&mut e, &s, "after a stroke in a group");
+    assert!(
+        e.painter
+            .set_group_blend(outer, Some(brush::Blend::Difference))
+    );
+    check(&mut e, &s, "the outer group's mode changed");
+    assert!(e.painter.set_group(inner, "Inner", false, 0.8, false));
+    check(&mut e, &s, "the inner group hidden");
+}
+
+/// How many of layer `layer`'s styled tiles have paint, as the picture shows them now: the
+/// GPU's (it may style a stroke as it's drawn), or the painter's.
+fn styled_now(e: &Engine, layer: u32) -> usize {
+    if let Some(link) = &e.gpu_link
+        && e.painter.stroke_on_gpu()
+    {
+        let d = e.painter.layer_drawing(layer);
+        let src = frames::gpu::styled_of(d, layer);
+        let keys: Vec<(i32, i32)> = (0..W.div_ceil(64) as i32)
+            .flat_map(|x| (0..H.div_ceil(64) as i32).map(move |y| (x, y)))
+            .collect();
+        let mut c = link.comp.borrow_mut();
+        if let Ok(back) = c.as_mut().unwrap().read_tiles(&link.gpu, src, &keys) {
+            return back.iter().filter(|(_, t)| t.is_some()).count();
+        }
+    }
+    e.painter
+        .layer_styled_tiles(layer)
+        .iter()
+        .filter(|(_, t)| t.iter().flatten().any(|p| p[3] != 0))
+        .count()
+}
+
+/// A styled layer's look made on the GPU as a stroke is drawn on it (stroke, drop shadow,
+/// outer glow; a mask): the GPU styles it (nothing read back for the painter to restyle as
+/// it's drawn), and its styled pixels, and its own, end as the painter makes them.
+#[test]
+fn styled_layers_are_styled_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    use brush::style::StrokePosition;
+    for (pos, shadow, glow, masked) in [
+        (StrokePosition::Outside, true, false, false),
+        (StrokePosition::Inside, false, true, false),
+        (StrokePosition::Centre, true, true, true),
+    ] {
+        let run = |gpu: Option<&Rc<Gpu>>| {
+            let (mut e, mut s) = engine(gpu);
+            brushes::pick(&mut s, "deevad-2b-pencil");
+            s.brush_scale *= 3.0;
+            let layer = e.painter.active_layer();
+            stroke(&mut e, &s, H as f32 * 0.35, gpu.is_some());
+            let mut props = e
+                .painter
+                .layers()
+                .iter()
+                .find(|l| l.id == layer)
+                .unwrap()
+                .props
+                .clone();
+            let st = &mut props.style;
+            st.stroke.on = true;
+            st.stroke.size = 8.0;
+            st.stroke.position = pos;
+            st.stroke.colour = [0.9, 0.2, 0.1];
+            st.shadow.on = shadow;
+            st.shadow.distance = 12.0;
+            st.shadow.blur = 9.0;
+            st.shadow.opacity = 0.7;
+            st.glow.on = glow;
+            st.glow.size = 14.0;
+            st.glow.opacity = 0.8;
+            assert!(e.painter.set_layer_props(layer, props, true));
+            if masked {
+                assert!(e.painter.add_mask(layer));
+            }
+            frame(&mut e, &s);
+            let before = styled_now(&e, layer);
+            let n = STEPS.with(|c| c.get());
+            let at = |i: u32| {
+                let u = i as f32 / (n - 1) as f32;
+                (
+                    START.with(|c| c.get()) + u * LEN.with(|c| c.get()),
+                    H as f32 * 0.6 + (u * 9.0).sin() * 60.0,
+                )
+            };
+            let (x, y) = at(0);
+            e.down(&s, x, y, 0.8, (0.0, 0.3), 0);
+            let (mut live, mut styled_by_gpu) = (false, false);
+            for i in 1..n {
+                let (x, y) = at(i);
+                e.moved(x, y, 0.8, (0.0, 0.3), i * 4);
+                if i % 4 == 0 {
+                    frame(&mut e, &s);
+                }
+                if i == n / 2 {
+                    live = styled_now(&e, layer) > before;
+                    styled_by_gpu = e.painter.stroke_on_gpu() && !e.painter.gpu_stroke_live();
+                }
+            }
+            e.up();
+            frame(&mut e, &s);
+            (
+                canvas_only(as_tiles(e.painter.painted_tiles(layer))),
+                canvas_only(as_tiles(e.painter.layer_styled_tiles(layer))),
+                live,
+                styled_by_gpu,
+            )
+        };
+        let (c, cs, _, _) = run(None);
+        let (gp, gs, live, by_gpu) = run(Some(&g));
+        let what = format!("{pos:?} shadow {shadow} glow {glow} masked {masked}");
+        assert!(by_gpu, "{what}: the GPU styles it as it's drawn");
+        assert!(live, "{what}: its look follows the stroke");
+        let (most, over, painted) = apart(&c, &gp);
+        assert!(
+            over <= painted / 1000,
+            "{what}: its pixels, {over} of {painted} off (at most {most})"
+        );
+        let (most, over, painted) = apart(&cs, &gs);
+        eprintln!("{what} (styled): {over} of {painted} px off (at most {most})");
+        assert!(painted > 3000, "{what}: styled");
+        assert!(
+            over <= painted / 1000,
+            "{what}: its look, {over} of {painted} pixels off (at most {most})"
+        );
+    }
 }

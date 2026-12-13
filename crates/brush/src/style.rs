@@ -816,6 +816,69 @@ impl LayerStyle {
     }
 }
 
+/// A drop shadow's numbers for the GPU: colour, opacity, its blur's box radius (0: no
+/// blur), offset (px).
+pub type ShadowNumbers = ([f32; 3], f32, u32, (i32, i32));
+
+/// A style the GPU can make (a stroke, drop shadow and outer glow only): its numbers as
+/// `render_band` uses them (see [`LayerStyle::gpu`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GpuNumbers {
+    /// how far (px) it reaches from the paint
+    pub pad: i32,
+    /// the stroke's widths outside and inside the edge (0: none), opacity, colour
+    pub out_w: f32,
+    pub in_w: f32,
+    pub stroke_opacity: f32,
+    pub stroke_colour: [f32; 3],
+    /// the drop shadow: colour, opacity, its blur's box radius (0: no blur), offset (px)
+    pub shadow: Option<ShadowNumbers>,
+    /// the outer glow: colour, its blur's box radius (0: no blur), opacity
+    pub glow: Option<([f32; 3], u32, f32)>,
+}
+
+impl LayerStyle {
+    /// Its numbers for the GPU, which makes a stroke, a drop shadow and an outer glow; None
+    /// with anything else on (the effects inside the paint, smart filters, a screentone, a
+    /// move): the painter makes those.
+    pub fn gpu(&self) -> Option<GpuNumbers> {
+        if self.inner.any()
+            || self.filtered()
+            || self.tone.is_some()
+            || self.motion.is_some_and(|m| !m.is_none())
+            || !self.any()
+        {
+            return None;
+        }
+        let (out_w, in_w) = self.stroke_widths();
+        let r = |size: f32| {
+            if size < 1.0 {
+                0
+            } else {
+                box_radius(size) as u32
+            }
+        };
+        let (ox, oy) = self.offset();
+        Some(GpuNumbers {
+            pad: self.reach() as i32,
+            out_w,
+            in_w,
+            stroke_opacity: self.stroke.opacity,
+            stroke_colour: self.stroke.colour,
+            shadow: self.shadow.on.then_some((
+                self.shadow.colour,
+                self.shadow.opacity,
+                r(self.shadow.blur),
+                (ox as i32, oy as i32),
+            )),
+            glow: self
+                .glow
+                .on
+                .then_some((self.glow.colour, r(self.glow.size), self.glow.opacity)),
+        })
+    }
+}
+
 /// Box blur radius for a softness of `size` px (three passes ≈ Gaussian, as the
 /// adjust blur).
 fn box_radius(size: f32) -> usize {

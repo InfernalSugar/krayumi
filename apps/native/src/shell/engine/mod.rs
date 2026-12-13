@@ -561,6 +561,10 @@ pub struct Engine {
     gpu_sent_any: bool,
     /// a clone stroke's source is on the GPU (`gpu_clone`)
     gpu_clone_sent: bool,
+    /// the GPU styles the stroke's layer as it paints it (its stroke, shadow and glow), and
+    /// the tiles it has styled so far
+    gpu_style: Option<krayumi_gpu::GpuStyle>,
+    gpu_styled: std::collections::HashSet<(i32, i32)>,
     /// where the stroke held inside the reference's lines began (a stroke begun again, a
     /// snapped shape, is held there too)
     inside_at: Option<(f32, f32, u32, u32)>,
@@ -847,6 +851,8 @@ impl Engine {
             gpu_clip_sent: None,
             gpu_sent_any: false,
             gpu_clone_sent: false,
+            gpu_style: None,
+            gpu_styled: Default::default(),
             inside_at: None,
             hold: None,
             grabbed: false,
@@ -2150,6 +2156,7 @@ impl Engine {
             let gpu = self.gpu_paints() && !self.ink.replaying;
             self.painter.set_gpu_strokes(gpu);
             self.painter.set_gpu_smudge(false);
+            self.gpu_style_decide(gpu);
             self.gpu_stroke_failed = false;
             self.gpu_clip_sent = None;
             self.gpu_sent_any = false;
@@ -2194,6 +2201,7 @@ impl Engine {
         // back, and this one is read back before then, so the painter paints it)
         let gpu = self.gpu_paints() && !self.ink.replaying;
         self.painter.set_gpu_strokes(gpu);
+        self.gpu_style_decide(gpu);
         if gpu
             && let Some(link) = self.stroke_link()
             && let Ok(mut c) = link.comp.try_borrow_mut()
@@ -2744,6 +2752,7 @@ impl Engine {
         if self.painter.stroke_on_gpu() {
             if !self.painter.is_editing_mask()
                 && !self.painter.gpu_stroke_live()
+                && !self.painter.gpu_blends()
                 && self.sketch.is_none()
             {
                 self.slide_begin_gpu(pv, k, r);
@@ -3068,6 +3077,9 @@ impl Engine {
             c.drop_dabs();
         }
         self.gpu_clone_done();
+        self.gpu_style = None;
+        self.gpu_styled.clear();
+        self.painter.set_gpu_styling(false);
         self.stroking = None;
         self.tap = None;
         self.lines.recording = None;
@@ -3093,6 +3105,9 @@ impl Engine {
             c.drop_dabs();
         }
         self.gpu_clone_done();
+        self.gpu_style = None;
+        self.gpu_styled.clear();
+        self.painter.set_gpu_styling(false);
         self.stroking = None;
         self.tap = None;
         self.hold = None;
@@ -3592,6 +3607,11 @@ impl Engine {
             // as it's drawn; otherwise the tiles the brush has left come back a few at a time,
             // so the pen's lift has only the rest to read)
             if !self.painter.gpu_stroke_live() {
+                // (a styled layer the GPU styles: its look made again around the new dabs)
+                if self.gpu_style.is_some() && !self.gpu_restyle(&link, b.layer, &keys) {
+                    self.gpu_give_up();
+                    return;
+                }
                 let keys = self.painter.gpu_settled(TRICKLE_TILES);
                 if !keys.is_empty()
                     && let Some(back) = link
@@ -3631,6 +3651,103 @@ impl Engine {
         }
         self.painter.gpu_stroke_to_cpu();
         self.gpu_stroke_failed = true;
+        // (the painter styles what it paints)
+        self.gpu_style = None;
+        self.gpu_styled.clear();
+        self.painter.set_gpu_styling(false);
+    }
+
+    /// Whether the GPU styles the stroke about to begin as it paints it (`gpu`: the GPU
+    /// paints it): its layer is styled with what the GPU makes (a stroke, shadow and glow),
+    /// and what the style's made from is on the GPU. The painter's told.
+    fn gpu_style_decide(&mut self, gpu: bool) {
+        self.gpu_style = None;
+        self.gpu_styled.clear();
+        let layer = self.painter.active_layer();
+        let nums = self
+            .painter
+            .layers()
+            .iter()
+            .find(|l| l.id == layer && l.props.adjust.is_none())
+            .and_then(|l| l.props.style.gpu());
+        if let Some(n) = nums
+            && gpu
+            && self.sketch.is_none()
+            && self.frames.gpu.on
+            && let Some(link) = &self.gpu_link
+            && let Ok(mut c) = link.comp.try_borrow_mut()
+            && let Some(c) = c.as_mut()
+            && frames::gpu::hold_style_sources(&self.painter, &link.gpu, c, layer)
+        {
+            self.gpu_style = Some(krayumi_gpu::GpuStyle {
+                pad: n.pad,
+                out_w: n.out_w,
+                in_w: n.in_w,
+                stroke_opacity: n.stroke_opacity,
+                stroke_colour: n.stroke_colour,
+                shadow: n.shadow,
+                glow: n.glow,
+            });
+        }
+        self.painter.set_gpu_styling(self.gpu_style.is_some());
+    }
+
+    /// Layer `layer`'s look made again on the GPU around tiles `keys` (as far as its style
+    /// reaches). False: the GPU couldn't.
+    fn gpu_restyle(&mut self, link: &GpuLink, layer: u32, keys: &[(i32, i32)]) -> bool {
+        let Some(st) = self.gpu_style else {
+            return true;
+        };
+        let around = style_box(keys, st.pad);
+        let (raw, mask, out) = self.style_sources(layer);
+        let ok = link
+            .comp
+            .try_borrow_mut()
+            .ok()
+            .and_then(|mut c| {
+                c.as_mut()?
+                    .style(&link.gpu, raw, mask, out, &around, &st)
+                    .ok()
+            })
+            .is_some();
+        self.gpu_styled.extend(around);
+        ok
+    }
+
+    /// What layer `layer`'s look is made from on the GPU, and made into: its own pixels, its
+    /// mask (if any), its styled pixels (what the frame shows).
+    fn style_sources(&self, layer: u32) -> (u64, Option<u64>, u64) {
+        let d = self.painter.layer_drawing(layer);
+        let has_mask = self
+            .painter
+            .layers()
+            .iter()
+            .any(|l| l.id == layer && l.has_mask());
+        (
+            frames::gpu::source_of(d, layer),
+            has_mask.then(|| frames::gpu::mask_source(layer)),
+            frames::gpu::styled_of(d, layer),
+        )
+    }
+
+    /// After a GPU stroke the GPU styled: its styled tiles taken by the painter as its own
+    /// (or, where it can't, made again by it).
+    fn gpu_style_done(&mut self, layer: u32) {
+        let Some(_) = self.gpu_style.take() else {
+            return;
+        };
+        self.painter.set_gpu_styling(false);
+        let keys: Vec<(i32, i32)> = self.gpu_styled.drain().collect();
+        let (_, _, out) = self.style_sources(layer);
+        let back = self.gpu_link.as_ref().and_then(|link| {
+            link.comp
+                .try_borrow_mut()
+                .ok()
+                .and_then(|mut c| c.as_mut()?.read_tiles(&link.gpu, out, &keys).ok())
+        });
+        if !back.is_some_and(|b| self.painter.adopt_styled(layer, b)) {
+            self.painter.mark_changed(layer, &keys);
+        }
     }
 
     /// On a line layer with the Brush (no symmetry, not its mask): the brush set up as the
@@ -3816,6 +3933,10 @@ impl Engine {
                 .filter(|_| held && !self.gpu_stroke_failed);
             // (a sketchbook: the last dabs only where its tiles are up already)
             let put = sketch::gpu_put(self);
+            // (a styled layer the GPU styles: its look made around the last dabs too)
+            let style = self.gpu_style;
+            let (raw, mask, out) = self.style_sources(layer);
+            let styled = &mut self.gpu_styled;
             self.painter.end_stroke_gpu(&b, |rest, keys| {
                 let link = link?;
                 if let Some(put) = &put
@@ -3824,6 +3945,14 @@ impl Engine {
                     return None;
                 }
                 gpu_paint(&link, src, &rest).ok()?;
+                if let Some(st) = style {
+                    let around = style_box(&batch_tiles(&rest), st.pad);
+                    let mut c = link.comp.try_borrow_mut().ok()?;
+                    c.as_mut()?
+                        .style(&link.gpu, raw, mask, out, &around, &st)
+                        .ok()?;
+                    styled.extend(around);
+                }
                 let mut c = link.comp.try_borrow_mut().ok()?;
                 c.as_mut()?.read_tiles(&link.gpu, src, &keys).ok()
             });
@@ -3831,6 +3960,7 @@ impl Engine {
             self.gpu_clip_sent = None;
             self.gpu_sent_any = false;
             self.gpu_clone_done();
+            self.gpu_style_done(layer);
             // the stroke log: the drawing it went on (a blank frame's started now), its note
             if let Some(c) = &mut self.strokelog.current {
                 c.drawing = Some(self.painter.layer_drawing(c.layer));
@@ -4089,6 +4219,11 @@ impl Engine {
 const REDRAW_SOURCE: u64 = 9 << 32;
 /// The GPU's copy of what a clone stroke copies from (the picture as the stroke began).
 const CLONE_SOURCE: u64 = 10 << 32;
+/// A blend stroke's (a brush blend mode, a glaze, a dual brush) on the GPU: its buffer, the
+/// layer as it was before it, and a dual brush's mask.
+const BLEND_BUFFER: u64 = 11 << 32;
+const BLEND_BEFORE: u64 = 12 << 32;
+const BLEND_DUAL: u64 = 13 << 32;
 /// The most tiles of a GPU stroke read back with each batch of its dabs, from those the
 /// brush has left (2 MB; read as it goes, the pen's lift doesn't wait for a whole big stroke).
 const TRICKLE_TILES: usize = 64;
@@ -4164,15 +4299,101 @@ fn gpu_paint(
     let comp = c
         .as_mut()
         .ok_or(krayumi_gpu::Error::Missing("the compositor"))?;
+    let Some(bl) = &b.blend else {
+        return gpu_paint_dabs(comp, &link.gpu, src, b);
+    };
+    // a blend stroke: its dabs into its buffer (a dual brush's second brush onto its mask),
+    // then laid over the layer as it was before the stroke
+    if bl.first {
+        for id in [BLEND_BUFFER, BLEND_BEFORE, BLEND_DUAL] {
+            comp.forget(id);
+            comp.start(id);
+        }
+    }
+    // (wanted now, so room isn't made by letting them go; gone, the painter takes over)
+    for id in [BLEND_BUFFER, BLEND_BEFORE, BLEND_DUAL] {
+        if !comp.has(id) {
+            return Err(krayumi_gpu::Error::Missing(
+                "a blend stroke's buffers on the GPU",
+            ));
+        }
+    }
+    for (k, px) in &bl.before {
+        comp.put_tile(&link.gpu, BLEND_BEFORE, *k, px.as_deref())?;
+    }
+    gpu_paint_dabs(comp, &link.gpu, BLEND_BUFFER, b)?;
+    if let Some((_, dual)) = &bl.dual {
+        gpu_paint_dabs(comp, &link.gpu, BLEND_DUAL, dual)?;
+    }
+    comp.lay(
+        &link.gpu,
+        src,
+        BLEND_BUFFER,
+        BLEND_BEFORE,
+        bl.dual.as_ref().map(|(m, _)| (BLEND_DUAL, *m)),
+        &bl.keys,
+        bl.mode,
+        bl.cap,
+        bl.keep_alpha,
+    )?;
+    Ok(bl.keys.clone())
+}
+
+/// The tiles a batch of dabs reaches (a blend stroke's: the tiles it lays).
+fn batch_tiles(b: &brush::gpu_dabs::GpuDabs) -> Vec<(i32, i32)> {
+    if let Some(bl) = &b.blend {
+        return bl.keys.clone();
+    }
+    let mut out: Vec<(i32, i32)> = Vec::new();
+    for w in &b.words {
+        let (x0, y0, x1, y1) = krayumi_gpu::dab_tiles(w);
+        for ty in y0..=y1 {
+            for tx in x0..=x1 {
+                if !out.contains(&(tx, ty)) {
+                    out.push((tx, ty));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Every tile in the box around `keys`, `pad` px (in whole tiles) further out: where a style
+/// reaching `pad` px changes when those tiles do.
+fn style_box(keys: &[(i32, i32)], pad: i32) -> Vec<(i32, i32)> {
+    if keys.is_empty() {
+        return Vec::new();
+    }
+    let r = (pad.max(0) + 63) / 64;
+    let (x0, y0) = (
+        keys.iter().map(|k| k.0).min().unwrap() - r,
+        keys.iter().map(|k| k.1).min().unwrap() - r,
+    );
+    let (x1, y1) = (
+        keys.iter().map(|k| k.0).max().unwrap() + r,
+        keys.iter().map(|k| k.1).max().unwrap() + r,
+    );
+    (y0..=y1)
+        .flat_map(|y| (x0..=x1).map(move |x| (x, y)))
+        .collect()
+}
+
+/// A batch of dabs painted into source `src` (their pictures put up first).
+fn gpu_paint_dabs(
+    comp: &mut krayumi_gpu::Compositor,
+    gpu: &krayumi_gpu::Gpu,
+    src: u64,
+    b: &brush::gpu_dabs::GpuDabs,
+) -> Result<Vec<(i32, i32)>, krayumi_gpu::Error> {
     let numbers = b
         .pictures
         .iter()
-        .map(|p| comp.picture(&link.gpu, p.id, p.tex.w, p.tex.h, &p.tex.px))
+        .map(|p| comp.picture(gpu, p.id, p.tex.w, p.tex.h, &p.tex.px))
         .collect::<Result<Vec<u32>, _>>()?;
     let words: Vec<[u32; krayumi_gpu::DAB_WORDS]> = (0..b.words.len())
         .map(|i| b.with_pictures(i, &numbers))
         .collect();
-    comp.paint(&link.gpu, src, &words, &b.stamps, &b.smudge, &b.samples)
+    comp.paint(gpu, src, &words, &b.stamps, &b.smudge, &b.samples)
 }
 
 #[cfg(test)]

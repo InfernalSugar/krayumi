@@ -121,6 +121,32 @@ pub struct GpuDabs {
     /// (tile x, tile y, x | y << 8, mask)
     pub smudge: Vec<[u32; SMUDGE_WORDS]>,
     pub samples: Vec<[u32; 4]>,
+    /// a blend stroke's (a brush blend mode, a glaze, a dual brush): the dabs are painted
+    /// into a buffer of the stroke's own, laid over the layer as it was before it
+    pub blend: Option<Box<GpuBlend>>,
+}
+
+/// Tiles as they were (None: nothing there), by their keys.
+pub type TilesAsWere = Vec<((i32, i32), Option<Box<hokusai::TilePixels>>)>;
+
+/// What a blend stroke's batch of dabs needs besides its dabs (see
+/// [`crate::Painter::take_gpu_dabs`]): how the buffer is laid, the dual brush's own dabs
+/// (onto its mask), the layer as it was where the batch first reaches, and the tiles to lay.
+#[derive(Debug, Clone, Default)]
+pub struct GpuBlend {
+    /// the blend mode (`Blend::index`), the opacity it's laid at, alpha lock
+    pub mode: u32,
+    pub cap: f32,
+    pub keep_alpha: bool,
+    /// a dual brush: how its mask thins the buffer (1 multiply, 2 subtract, 3 hard) and
+    /// its dabs
+    pub dual: Option<(u32, GpuDabs)>,
+    /// the layer's tiles as they were before the stroke, where this batch first reaches
+    pub before: TilesAsWere,
+    /// the stroke's first batch: the buffer, mask and copy start empty
+    pub first: bool,
+    /// the tiles laid again
+    pub keys: Vec<(i32, i32)>,
 }
 
 impl GpuDabs {

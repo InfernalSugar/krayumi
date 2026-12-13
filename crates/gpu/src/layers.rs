@@ -86,7 +86,15 @@ pub struct GpuLayer {
     /// of everything below it through its mask and opacity, as [`GpuAdjust`] number this
     /// (an index into [`Compositor::set_adjusts`]' list)
     pub adjust: Option<u32>,
+    /// a group with a blend mode of its own: 1, it starts here (the layers after it are put
+    /// together onto transparency on their own); 2, it ends here, laid over what's below as
+    /// one layer with this entry's opacity, blend and eye (not clipped, no mask). 0: a layer.
+    /// (Its source is ignored. Groups nest up to [`MAX_GROUP_DEPTH`] deep.)
+    pub group: u8,
 }
+
+/// How deep groups with a blend of their own may nest in a frame.
+pub const MAX_GROUP_DEPTH: usize = 4;
 
 /// An adjustment layer's change, as the brush engine's `adjust::colour_op` does it: hue
 /// (degrees), saturation, brightness, contrast, a colour everything takes, curves / levels
@@ -187,6 +195,8 @@ pub struct Compositor {
     painting_only: bool,
     /// the source clone dabs copy from ([`Compositor::set_clone_source`])
     clone_src: Option<u64>,
+    /// the style passes (made the first time a style is)
+    styler: Option<super::style::Styler>,
     set_layout: vk::DescriptorSetLayout,
     layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
@@ -567,6 +577,7 @@ impl Compositor {
                 origin: (0, 0),
                 painting_only,
                 clone_src: None,
+                styler: None,
                 set_layout,
                 layout,
                 pipeline,
@@ -1114,9 +1125,10 @@ impl Compositor {
             }
         }
         let now = self.frames;
-        // the prefix: the bottom layers unchanged lately
+        // the prefix: the bottom layers unchanged lately (never into a group put together on
+        // its own: the prefix is the picture so far, not a group's)
         let mut k = (0..self.layers.len())
-            .take_while(|&l| self.changed_at[l] + STABLE_FRAMES <= now)
+            .take_while(|&l| self.changed_at[l] + STABLE_FRAMES <= now && self.layers[l].group == 0)
             .count();
         if k < PREFIX_MIN {
             k = 0;
@@ -1180,8 +1192,11 @@ impl Compositor {
             let at = LAYERS_AT + l * 4;
             words[at] = x.opacity.to_bits();
             words[at + 1] = x.blend;
-            words[at + 2] =
-                x.visible as u32 | (x.clip as u32) << 1 | (x.adjust.is_some() as u32) << 2;
+            words[at + 2] = x.visible as u32
+                | (x.clip as u32) << 1
+                | (x.adjust.is_some() as u32) << 2
+                | ((x.group == 1) as u32) << 3
+                | ((x.group == 2) as u32) << 4;
             words[at + 3] = x.adjust.unwrap_or(0);
         }
         for (e, o) in self.onion.iter().enumerate() {
@@ -1527,6 +1542,210 @@ impl Compositor {
         let n = self.ntiles;
         self.dabs.as_mut().unwrap().reserve(gpu, n)?;
         Ok(keys)
+    }
+
+    /// A blend stroke's buffer laid over the layer as it was before it, at `keys`, after the
+    /// dabs waiting (the `lay` pass): source `out`'s tiles made from source `buffer`'s (thinned
+    /// by `dual`'s, a dual brush's mask, as `dual_mode` says: 1 multiply, 2 subtract, 3 hard)
+    /// over `before`'s, in blend mode `mode` (the brush engine's `Blend::index`) at
+    /// `opacity`, keeping `before`'s alpha with `keep_alpha`. As the brush engine's
+    /// `blend_paint_end`. Err while tiles laid otherwise wait.
+    #[allow(clippy::too_many_arguments)]
+    pub fn lay(
+        &mut self,
+        gpu: &Gpu,
+        out: u64,
+        buffer: u64,
+        before: u64,
+        dual: Option<(u64, u32)>,
+        keys: &[(i32, i32)],
+        mode: u32,
+        opacity: f32,
+        keep_alpha: bool,
+    ) -> Result<()> {
+        if !self.sources.contains_key(&out) {
+            return Err(Error::Missing("the drawing on the GPU"));
+        }
+        self.dab_painter(gpu)?;
+        let head = [
+            mode,
+            opacity.to_bits(),
+            keep_alpha as u32 | dual.map_or(0, |d| d.1) << 1,
+        ];
+        {
+            let p = &self.dabs.as_ref().unwrap().pending;
+            if !p.lays.is_empty() && p.lay_head != head {
+                return Err(Error::Missing("the GPU (laid otherwise waiting)"));
+            }
+        }
+        let slot_in =
+            |me: &Self, id: u64, t: usize| me.sources.get(&id).map_or(EMPTY, |s| s.slots[t]);
+        for &k in keys {
+            let Some(t) = self.index(k) else {
+                continue;
+            };
+            let had = self.sources[&out].slots[t];
+            let o = if had != EMPTY {
+                had
+            } else {
+                let slot = self.slot(gpu)?;
+                let s = self.sources.get_mut(&out).unwrap();
+                s.slots[t] = slot;
+                s.count += 1;
+                slot
+            };
+            self.sources.get_mut(&out).unwrap().hashes[t] = 0;
+            let job = [
+                o,
+                slot_in(self, buffer, t),
+                slot_in(self, before, t),
+                dual.map_or(EMPTY, |d| slot_in(self, d.0, t)),
+            ];
+            if self.in_frame.contains(&out) {
+                self.mark(t);
+                self.touched.insert(out);
+            }
+            let p = &mut self.dabs.as_mut().unwrap().pending;
+            p.lay_head = head;
+            p.lays.push(job);
+        }
+        let n = self.ntiles;
+        self.dabs.as_mut().unwrap().reserve(gpu, n)?;
+        Ok(())
+    }
+
+    /// Layer source `layer`'s style (its stroke, drop shadow and outer glow) made into source
+    /// `out` at `keys`, as the brush engine's `style::render` makes it: the layer (through
+    /// its mask, source `mask`, if given) read in a window `style.pad` around the tiles. What's
+    /// waiting (tiles going up, dabs) goes first. Waits for the GPU. Err: the window is too
+    /// big for it, or the GPU couldn't.
+    pub fn style(
+        &mut self,
+        gpu: &Gpu,
+        layer: u64,
+        mask: Option<u64>,
+        out: u64,
+        keys: &[(i32, i32)],
+        style: &super::style::GpuStyle,
+    ) -> Result<()> {
+        if keys.is_empty() {
+            return Ok(());
+        }
+        if !self.sources.contains_key(&out) {
+            return Err(Error::Missing("the styled drawing on the GPU"));
+        }
+        let (tx0, ty0) = (
+            keys.iter().map(|k| k.0).min().unwrap(),
+            keys.iter().map(|k| k.1).min().unwrap(),
+        );
+        let (tx1, ty1) = (
+            keys.iter().map(|k| k.0).max().unwrap(),
+            keys.iter().map(|k| k.1).max().unwrap(),
+        );
+        let pad = style.pad.max(0);
+        let (x0, y0) = (tx0 * TILE as i32 - pad, ty0 * TILE as i32 - pad);
+        let (ww, wh) = (
+            ((tx1 - tx0 + 1) * TILE as i32 + 2 * pad) as u32,
+            ((ty1 - ty0 + 1) * TILE as i32 + 2 * pad) as u32,
+        );
+        if ww > 4096 || wh > 4096 {
+            return Err(Error::Missing("room for the style's window"));
+        }
+        let fd = |a: i32| a.div_euclid(TILE as i32);
+        let (wtx0, wty0) = (fd(x0), fd(y0));
+        let (wtx1, wty1) = (fd(x0 + ww as i32 - 1), fd(y0 + wh as i32 - 1));
+        let (wtw, wth) = ((wtx1 - wtx0 + 1) as u32, (wty1 - wty0 + 1) as u32);
+        let slot_of = |me: &Self, id: u64, k: (i32, i32)| {
+            me.index(k)
+                .and_then(|t| me.sources.get(&id).map(|s| s.slots[t]))
+                .unwrap_or(EMPTY)
+        };
+        let mut lay = Vec::with_capacity((wtw * wth) as usize);
+        let mut msk = Vec::with_capacity((wtw * wth) as usize);
+        for ty in wty0..=wty1 {
+            for tx in wtx0..=wtx1 {
+                lay.push(slot_of(self, layer, (tx, ty)));
+                msk.push(mask.map_or(EMPTY, |m| slot_of(self, m, (tx, ty))));
+            }
+        }
+        let (otw, oth) = ((tx1 - tx0 + 1) as u32, (ty1 - ty0 + 1) as u32);
+        let mut outs = Vec::with_capacity((otw * oth) as usize);
+        for ty in ty0..=ty1 {
+            for tx in tx0..=tx1 {
+                let Some(t) = self.index((tx, ty)) else {
+                    outs.push(EMPTY);
+                    continue;
+                };
+                let had = self.sources[&out].slots[t];
+                let slot = if had != EMPTY {
+                    had
+                } else {
+                    let slot = self.slot(gpu)?;
+                    let s = self.sources.get_mut(&out).unwrap();
+                    s.slots[t] = slot;
+                    s.count += 1;
+                    slot
+                };
+                self.sources.get_mut(&out).unwrap().hashes[t] = 0;
+                if self.in_frame.contains(&out) {
+                    self.mark(t);
+                    self.touched.insert(out);
+                }
+                outs.push(slot);
+            }
+        }
+        if self.styler.is_none() {
+            self.styler = Some(super::style::Styler::new(gpu, &self.atlas)?);
+        }
+        {
+            let st = self.styler.as_mut().unwrap();
+            st.bind_atlas(&self.atlas);
+            st.prepare(
+                gpu,
+                (x0, y0, ww, wh),
+                (wtx0, wty0, wtw, wth),
+                (tx0, ty0, otw, oth),
+                style,
+                &lay,
+                mask.map(|_| msk.as_slice()),
+                &outs,
+            )?;
+        }
+        self.refresh_clone();
+        let res = gpu.run(|d, cmd| unsafe {
+            self.record_uploads(d, cmd);
+            if let Some(x) = self.dabs.as_mut() {
+                let seq = x.pending.seq.and_then(|id| self.sources.get(&id));
+                let slots = seq.map(|s| {
+                    (
+                        s.slots.as_slice(),
+                        self.tiles_x,
+                        self.ntiles as u32 / self.tiles_x,
+                    )
+                });
+                x.record(d, cmd, &self.atlas, slots);
+            }
+            // (what went up and was painted, read by the style's passes)
+            d.cmd_pipeline_barrier(
+                cmd,
+                vk::PipelineStageFlags::TRANSFER | vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::DependencyFlags::empty(),
+                &[vk::MemoryBarrier::default()
+                    .src_access_mask(
+                        vk::AccessFlags::TRANSFER_WRITE | vk::AccessFlags::SHADER_WRITE,
+                    )
+                    .dst_access_mask(vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE)],
+                &[],
+                &[],
+            );
+            if let Some(st) = self.styler.as_ref() {
+                st.record(d, cmd, (ww, wh), otw * oth, style);
+            }
+        });
+        self.staged.clear();
+        self.staged_at.clear();
+        res
     }
 
     /// Dabs waiting to be painted are dropped (a stroke abandoned: its tiles go up again as

@@ -77,6 +77,7 @@ mod dabs;
 pub mod dmabuf;
 mod draw2d;
 mod layers;
+mod style;
 #[cfg(windows)]
 pub mod swapchain;
 pub use adjust::{AdjustJob, Adjuster};
@@ -106,9 +107,10 @@ impl Atlas for NoAtlas {
     fn atlas_put(&mut self, _: u32, _: u32, _: u32, _: u32, _: &[u8]) {}
 }
 pub use layers::{
-    Compositor, GpuAdjust, GpuLayer, MAX_LAYERS as MAX_GPU_LAYERS, OnionLayer, TILE_BYTES, TilePx,
-    TilesBack, max_layers_for as max_gpu_layers_for, tile_hash,
+    Compositor, GpuAdjust, GpuLayer, MAX_GROUP_DEPTH, MAX_LAYERS as MAX_GPU_LAYERS, OnionLayer,
+    TILE_BYTES, TilePx, TilesBack, max_layers_for as max_gpu_layers_for, tile_hash,
 };
+pub use style::{GpuStyle, ShadowNumbers};
 
 /// The device extensions the platform's presentation needs (Linux: handing images to the
 /// compositor as dmabufs; elsewhere none yet: frames are plain images).
