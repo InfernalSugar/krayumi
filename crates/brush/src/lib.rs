@@ -3995,15 +3995,15 @@ impl Painter {
     }
 
     /// Whether the GPU stroke in progress is read back as it's drawn: its layer is styled
-    /// (its look is made here, from its pixels and its mask), so the tiles the GPU paints
+    /// (its look is made here, from its pixels and its mask), or it's a sketchbook's, so the tiles the GPU paints
     /// come back to the painter batch by batch ([`Painter::gpu_land_live`]).
     pub fn gpu_stroke_live(&self) -> bool {
+        // (an unbounded painter's picture, a sketchbook's, is made from its tiles too)
         self.stroking.is_some_and(|id| {
             self.layers.iter().any(|l| {
                 l.id == id
                     && l.surface.gpu.is_some()
-                    && l.props.style.any()
-                    && l.props.adjust.is_none()
+                    && (self.unbounded || (l.props.style.any() && l.props.adjust.is_none()))
             })
         })
     }

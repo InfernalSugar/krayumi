@@ -557,6 +557,8 @@ pub struct Engine {
     /// what this stroke is held inside (a selection, the shape it began in), as the GPU has
     /// it (its mark): None, not sent yet
     gpu_clip_sent: Option<Option<u64>>,
+    /// some of this stroke's dabs went to the GPU already
+    gpu_sent_any: bool,
     /// where the stroke held inside the reference's lines began (a stroke begun again, a
     /// snapped shape, is held there too)
     inside_at: Option<(f32, f32, u32, u32)>,
@@ -841,6 +843,7 @@ impl Engine {
             gpu_link: None,
             gpu_stroke_failed: false,
             gpu_clip_sent: None,
+            gpu_sent_any: false,
             inside_at: None,
             hold: None,
             grabbed: false,
@@ -2180,13 +2183,17 @@ impl Engine {
         let gpu = self.gpu_paints() && !self.ink.replaying;
         self.painter.set_gpu_strokes(gpu);
         if gpu
-            && let Some(link) = &self.gpu_link
+            && let Some(link) = self.stroke_link()
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
         {
-            self.painter.set_gpu_smudge(c.smudges(&link.gpu));
+            // (a sketchbook's strokes are painted in a window of the page: smudging needs
+            // the whole picture)
+            self.painter
+                .set_gpu_smudge(self.sketch.is_none() && c.smudges(&link.gpu));
         }
         self.gpu_stroke_failed = false;
+        self.gpu_sent_any = false;
         self.gpu_clip_sent = None;
         // on a line layer, the Brush paints a line stroke (kept as the current app keeps it),
         // and the Eraser an erase mark (or takes whole lines)
@@ -2723,7 +2730,10 @@ impl Engine {
         // on a mask or a styled layer the painter takes the stroke over first, and lifts it
         // as it lifts its own)
         if self.painter.stroke_on_gpu() {
-            if !self.painter.is_editing_mask() && !self.painter.gpu_stroke_live() {
+            if !self.painter.is_editing_mask()
+                && !self.painter.gpu_stroke_live()
+                && self.sketch.is_none()
+            {
                 self.slide_begin_gpu(pv, k, r);
                 return;
             }
@@ -2980,7 +2990,7 @@ impl Engine {
         let dropped = self.painter.gpu_stroke_keys();
         let layer = self.painter.active_layer();
         self.painter.cancel_stroke();
-        if let Some(link) = &self.gpu_link
+        if let Some(link) = self.stroke_link()
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
         {
@@ -3012,6 +3022,7 @@ impl Engine {
         self.together.live_out.restart();
         self.gpu_stroke_failed = false;
         self.gpu_clip_sent = None;
+        self.gpu_sent_any = false;
         if let Some(c) = &mut self.strokelog.current {
             c.points.clear();
         }
@@ -3038,7 +3049,7 @@ impl Engine {
         }
         self.slide_drop();
         self.painter.cancel_stroke();
-        if let Some(link) = &self.gpu_link
+        if let Some(link) = self.stroke_link()
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
         {
@@ -3062,7 +3073,7 @@ impl Engine {
         }
         self.slide_drop();
         self.painter.cancel_stroke();
-        if let Some(link) = &self.gpu_link
+        if let Some(link) = self.stroke_link()
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
         {
@@ -3415,11 +3426,18 @@ impl Engine {
 
     /// Whether the GPU paints the strokes now: it makes the picture, and has the layer being
     /// painted (`KRAYUMI_CPU_BRUSHES` set: the painter always paints them).
-    fn gpu_paints(&self) -> bool {
+    fn gpu_paints(&mut self) -> bool {
+        if std::env::var_os("KRAYUMI_CPU_BRUSHES").is_some() {
+            return false;
+        }
+        // (a sketchbook: its own window of the page on the GPU, placed as the stroke comes)
+        if self.sketch.is_some() {
+            return sketch::gpu_link(self).is_some();
+        }
         let Some(link) = &self.gpu_link else {
             return false;
         };
-        if !self.frames.gpu.on || std::env::var_os("KRAYUMI_CPU_BRUSHES").is_some() {
+        if !self.frames.gpu.on {
             return false;
         }
         let Ok(mut c) = link.comp.try_borrow_mut() else {
@@ -3434,10 +3452,19 @@ impl Engine {
         })
     }
 
+    /// What strokes are painted through on the GPU: the compositor, or in a sketchbook its
+    /// own window of the page ([`sketch::gpu_link`]).
+    fn stroke_link(&self) -> Option<GpuLink> {
+        match &self.sketch {
+            Some(sk) => sk.gpu.clone(),
+            None => self.gpu_link.clone(),
+        }
+    }
+
     /// Layer `layer`'s tiles at `keys` put back on the GPU as the painter has them now (a
     /// dropped GPU stroke's, before another's dabs land there). Whether they all went.
     fn gpu_put_back(&mut self, layer: u32, keys: &[(i32, i32)]) -> bool {
-        let Some(link) = self.gpu_link.clone() else {
+        let Some(link) = self.stroke_link() else {
             return false;
         };
         let src = frames::gpu::stroke_source(&self.painter, layer);
@@ -3461,7 +3488,7 @@ impl Engine {
     /// What the stroke is held inside (a selection, the shape it began in; or nothing) to the
     /// GPU, once a stroke, before its first dabs. False: the GPU couldn't take it.
     fn gpu_clip(&mut self) -> bool {
-        let Some(link) = &self.gpu_link else {
+        let Some(link) = self.stroke_link() else {
             return false;
         };
         let Ok(mut c) = link.comp.try_borrow_mut() else {
@@ -3488,8 +3515,13 @@ impl Engine {
             return;
         }
         let src = frames::gpu::stroke_source(&self.painter, b.layer);
-        if self.gpu_clip()
-            && let Some(link) = self.gpu_link.clone()
+        // (a sketchbook: the window placed over the stroke, the tiles it reaches put up)
+        let first = !self.gpu_sent_any;
+        self.gpu_sent_any = true;
+        let ready = self.sketch.is_none() || sketch::gpu_prepare(self, &b, src, first);
+        if ready
+            && self.gpu_clip()
+            && let Some(link) = self.stroke_link()
             && let Ok(keys) = gpu_paint(&link, src, &b)
         {
             // (a styled layer's look is the painter's: what the GPU painted comes back to it
@@ -3516,7 +3548,7 @@ impl Engine {
     /// it's drawn; what the GPU was still to paint of it is dropped (the painter's tiles go
     /// up in its place).
     fn gpu_give_up(&mut self) {
-        if let Some(link) = &self.gpu_link
+        if let Some(link) = self.stroke_link()
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
         {
@@ -3704,17 +3736,24 @@ impl Engine {
             // (a stroke whose dabs all came now: what it's held inside goes up first)
             let held = self.gpu_stroke_failed || self.gpu_clip();
             let link = self
-                .gpu_link
-                .clone()
+                .stroke_link()
                 .filter(|_| held && !self.gpu_stroke_failed);
+            // (a sketchbook: the last dabs only where its tiles are up already)
+            let put = sketch::gpu_put(self);
             self.painter.end_stroke_gpu(&b, |rest, keys| {
                 let link = link?;
+                if let Some(put) = &put
+                    && !sketch::all_put(&rest, put)
+                {
+                    return None;
+                }
                 gpu_paint(&link, src, &rest).ok()?;
                 let mut c = link.comp.try_borrow_mut().ok()?;
                 c.as_mut()?.read_tiles(&link.gpu, src, &keys).ok()
             });
             self.gpu_stroke_failed = false;
             self.gpu_clip_sent = None;
+            self.gpu_sent_any = false;
             // the stroke log: the drawing it went on (a blank frame's started now), its note
             if let Some(c) = &mut self.strokelog.current {
                 c.drawing = Some(self.painter.layer_drawing(c.layer));
@@ -3902,7 +3941,7 @@ impl Engine {
         };
         let drawn = std::mem::take(&mut self.shape.drawn);
         self.painter.cancel_stroke();
-        if let Some(link) = &self.gpu_link
+        if let Some(link) = self.stroke_link()
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
         {

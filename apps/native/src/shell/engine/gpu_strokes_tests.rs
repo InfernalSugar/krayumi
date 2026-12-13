@@ -2889,7 +2889,10 @@ fn strokes_on_masks_adjustments_and_styled_layers_paint_on_the_gpu() {
             );
             if matches!(target, Target::Styled | Target::StyledMask) {
                 if target == Target::Styled {
-                    assert!(live, "{what}: the layer's look follows the stroke as it's drawn");
+                    assert!(
+                        live,
+                        "{what}: the layer's look follows the stroke as it's drawn"
+                    );
                 }
                 let (most, over, painted) = apart(&cs, &gs);
                 eprintln!("{what} (styled): {over} of {painted} px off (at most {most})");
@@ -2899,5 +2902,70 @@ fn strokes_on_masks_adjustments_and_styled_layers_paint_on_the_gpu() {
                 );
             }
         }
+    }
+}
+
+/// A sketchbook's strokes, painted on the GPU in its own window of the endless page: far
+/// from the start, over each other, and one far enough away to move the window. As the
+/// painter paints them, pixel for pixel; they show as they're drawn (read back batch by
+/// batch); undo takes the last one.
+#[test]
+fn sketchbook_strokes_paint_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    for id in ["deevad-2b-pencil", "dirty-chalk-chunks"] {
+        let run = |gpu: Option<&Rc<Gpu>>| {
+            hokusai::brushmodes::reset_get_color_rng();
+            let (mut e, mut s) = engine(gpu);
+            sketch::start_new(&mut e, &mut s);
+            brushes::pick(&mut s, id);
+            let mut on_all = true;
+            let mut live = true;
+            for (k, (ox, oy)) in [(-4000.0, 7000.0), (-3500.0, 7100.0), (30000.0, -12000.0)]
+                .into_iter()
+                .enumerate()
+            {
+                let n = 120u32;
+                let at = |i: u32| {
+                    let u = i as f32 / (n - 1) as f32;
+                    (ox + u * 2500.0, oy + (u * 9.0).sin() * 200.0)
+                };
+                let before = tiles(&e).len();
+                let (x, y) = at(0);
+                e.down(&s, x, y, 0.8, (0.0, 0.3), 0);
+                for i in 1..n {
+                    let (x, y) = at(i);
+                    e.moved(x, y, 0.8, (0.0, 0.3), i * 4);
+                    if i % 4 == 0 {
+                        sketch::picture(&mut e, &mut s, 800, 600);
+                    }
+                    if i == n / 2 && k != 1 {
+                        live &= tiles(&e).len() > before;
+                    }
+                }
+                on_all &= e.painter.stroke_on_gpu();
+                e.up();
+                sketch::picture(&mut e, &mut s, 800, 600);
+            }
+            let all = tiles(&e);
+            e.apply(&mut s, &crate::state::Action::Undo);
+            sketch::picture(&mut e, &mut s, 800, 600);
+            (all, tiles(&e), on_all, live)
+        };
+        let (c, cu, _, _) = run(None);
+        let (gp, gu, on, live) = run(Some(&g));
+        assert!(on, "{id}: the GPU paints every sketchbook stroke");
+        assert!(live, "{id}: the strokes show as they're drawn");
+        let (most, over, painted) = apart(&c, &gp);
+        eprintln!("{id} (sketchbook): {over} of {painted} px off (at most {most})");
+        assert!(painted > 3000, "{id}: the strokes painted");
+        assert!(
+            over <= painted / 1000,
+            "{id}: {over} of {painted} pixels differ by more than a level (at most {most})"
+        );
+        let (_, over, painted) = apart(&cu, &gu);
+        assert!(
+            over <= painted / 1000,
+            "{id}: undo, {over} of {painted} off"
+        );
     }
 }

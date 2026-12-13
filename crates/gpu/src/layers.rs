@@ -180,6 +180,11 @@ pub struct Compositor {
     pub height: u32,
     tiles_x: u32,
     ntiles: usize,
+    /// the tile its first tile is (tiles are placed from there: a painting-only
+    /// compositor's window on an endless page, [`Compositor::set_origin`])
+    origin: (i32, i32),
+    /// only paints (strokes' dabs into tiles read back): it never composites a picture
+    painting_only: bool,
     set_layout: vk::DescriptorSetLayout,
     layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
@@ -395,6 +400,32 @@ impl Compositor {
     /// linear fix15 (0..=32768) to sRGB 0–1. `budget` caps all the GPU memory it takes (bytes):
     /// the tiles get what the picture, the kept bottom layers and the uploads leave.
     pub fn new(gpu: &Gpu, width: u32, height: u32, lut: &[f32], budget: u64) -> Result<Compositor> {
+        Self::make(gpu, width, height, lut, budget, false)
+    }
+
+    /// A compositor that only paints: strokes' dabs go into a `width` × `height` window of
+    /// tiles, placed anywhere with [`Compositor::set_origin`] (an endless page's), and are
+    /// read back ([`Compositor::read_tiles`]); it makes no picture (no room for one taken),
+    /// and its tiles start few and grow as they're wanted. Smudging dabs aren't painted
+    /// here.
+    pub fn painting_only(
+        gpu: &Gpu,
+        width: u32,
+        height: u32,
+        lut: &[f32],
+        budget: u64,
+    ) -> Result<Compositor> {
+        Self::make(gpu, width, height, lut, budget, true)
+    }
+
+    fn make(
+        gpu: &Gpu,
+        width: u32,
+        height: u32,
+        lut: &[f32],
+        budget: u64,
+        painting_only: bool,
+    ) -> Result<Compositor> {
         if lut.len() != 32769 {
             return Err(Error::Missing("the colour table"));
         }
@@ -411,8 +442,16 @@ impl Compositor {
             .map(|h| h.size)
             .max()
             .unwrap_or(budget * 4);
-        let picture = width as u64 * height as u64 * 4;
-        let ml = max_layers_for(width, height);
+        let picture = if painting_only {
+            0
+        } else {
+            width as u64 * height as u64 * 4
+        };
+        let ml = if painting_only {
+            1
+        } else {
+            max_layers_for(width, height)
+        };
         // the picture, the kept bottom layers (16 bytes a pixel), the staging buffer, the
         // frame's description and the colour table
         let fixed = picture * 5
@@ -421,8 +460,16 @@ impl Compositor {
             + 32769 * 4;
         let max_slots = (budget.min(heap / 4).saturating_sub(fixed).min(max_range) / TILE_BYTES)
             .max(ntiles as u64) as u32;
-        let capacity = (2 * ntiles as u32).clamp(256, max_slots);
-        let frame_words = DIRTY_AT + ntiles * (1 + 2 * ml + MAX_ONION) + ml * ADJUST_WORDS;
+        let capacity = if painting_only {
+            256.min(max_slots)
+        } else {
+            (2 * ntiles as u32).clamp(256, max_slots)
+        };
+        let frame_words = if painting_only {
+            DIRTY_AT + ml * ADJUST_WORDS
+        } else {
+            DIRTY_AT + ntiles * (1 + 2 * ml + MAX_ONION) + ml * ADJUST_WORDS
+        };
         let storage = vk::BufferUsageFlags::STORAGE_BUFFER;
         let atlas = Buf::new(
             gpu,
@@ -444,7 +491,7 @@ impl Compositor {
         }
         let out = Buf::new(
             gpu,
-            width as u64 * height as u64 * 4,
+            picture.max(16),
             storage | vk::BufferUsageFlags::TRANSFER_SRC,
             false,
         )?;
@@ -515,6 +562,8 @@ impl Compositor {
                 height,
                 tiles_x,
                 ntiles,
+                origin: (0, 0),
+                painting_only,
                 set_layout,
                 layout,
                 pipeline,
@@ -538,7 +587,11 @@ impl Compositor {
                 onion: Vec::new(),
                 adjusts: Vec::new(),
                 in_frame: Default::default(),
-                shown: vec![EMPTY - 1; ntiles * (2 * ml + MAX_ONION)],
+                shown: if painting_only {
+                    Vec::new()
+                } else {
+                    vec![EMPTY - 1; ntiles * (2 * ml + MAX_ONION)]
+                },
                 dirty: vec![true; ntiles],
                 any_dirty: true,
                 done: Vec::new(),
@@ -675,7 +728,33 @@ impl Compositor {
         (s.slots[t] != EMPTY).then_some(s.hashes[t])
     }
 
+    /// Where this compositor's tiles are: the tile its first one is (a painting-only one's
+    /// window on an endless page). Moved, every source is let go (they were placed the old
+    /// way). Not while dabs wait to be painted (Err).
+    pub fn set_origin(&mut self, origin: (i32, i32)) -> Result<()> {
+        if origin == self.origin {
+            return Ok(());
+        }
+        if self.dabs.as_ref().is_some_and(|d| !d.pending.is_empty()) {
+            return Err(Error::Missing("the GPU (dabs waiting)"));
+        }
+        self.forget_all();
+        self.origin = origin;
+        Ok(())
+    }
+
+    /// The tile this compositor's first tile is (see [`Compositor::set_origin`]).
+    pub fn origin(&self) -> (i32, i32) {
+        self.origin
+    }
+
+    /// Whether tile `key` is one this compositor has room for (in its window).
+    pub fn places(&self, key: (i32, i32)) -> bool {
+        self.index(key).is_some()
+    }
+
     fn index(&self, (tx, ty): (i32, i32)) -> Option<usize> {
+        let (tx, ty) = (tx - self.origin.0, ty - self.origin.1);
         let th = self.ntiles as u32 / self.tiles_x;
         (tx >= 0 && ty >= 0 && (tx as u32) < self.tiles_x && (ty as u32) < th)
             .then(|| ty as usize * self.tiles_x as usize + tx as usize)
@@ -935,6 +1014,9 @@ impl Compositor {
     }
 
     pub fn set_frame(&mut self, gpu: &Gpu, layers: &[GpuLayer], onion: &[OnionLayer]) {
+        if self.painting_only {
+            return;
+        }
         let ml = self.max_layers;
         let layers = &layers[..layers.len().min(ml)];
         let onion = &onion[..onion.len().min(MAX_ONION)];
@@ -1232,6 +1314,9 @@ impl Compositor {
 
     /// Composite what's pending now and wait (for measuring).
     pub fn composite_pending(&mut self, gpu: &Gpu) -> Result<()> {
+        if self.painting_only {
+            return Err(Error::Missing("a picture (this compositor only paints)"));
+        }
         let r = gpu.run(|d, cmd| unsafe { self.record(d, cmd) });
         self.done.clear();
         r
@@ -1239,6 +1324,9 @@ impl Compositor {
 
     /// Composite every tile now and wait (for measuring: how long the GPU takes).
     pub fn composite_all(&mut self, gpu: &Gpu) -> Result<()> {
+        if self.painting_only {
+            return Err(Error::Missing("a picture (this compositor only paints)"));
+        }
         self.invalidate_all();
         let r = gpu.run(|d, cmd| unsafe { self.record(d, cmd) });
         self.done.clear();
@@ -1306,6 +1394,10 @@ impl Compositor {
     ) -> Result<Vec<(i32, i32)>> {
         if !self.sources.contains_key(&id) {
             return Err(Error::Missing("the drawing on the GPU"));
+        }
+        // (the smudging pass finds tiles by their place in a picture at the origin)
+        if !smudge.is_empty() && (self.painting_only || self.origin != (0, 0)) {
+            return Err(Error::Missing("smudging here"));
         }
         self.dab_painter(gpu)?;
         // (smudging dabs are painted one after another on one source: dabs for another

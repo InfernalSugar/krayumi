@@ -765,7 +765,7 @@ fn clip_mark(w: u32, h: u32, px: &[u8]) -> u64 {
 
 /// The tiles a dab can paint (as hokusai's `draw_dab_default` finds them): its centre and
 /// radius from its words.
-pub(crate) fn dab_tiles(w: &[u32; DAB_WORDS]) -> (i32, i32, i32, i32) {
+pub fn dab_tiles(w: &[u32; DAB_WORDS]) -> (i32, i32, i32, i32) {
     let (x, y, r) = (
         f32::from_bits(w[0]),
         f32::from_bits(w[1]),
