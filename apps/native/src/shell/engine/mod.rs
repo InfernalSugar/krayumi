@@ -2719,10 +2719,15 @@ impl Engine {
         if self.float.is_some() || self.painter.transforming() {
             return;
         }
-        // (painted by the GPU: its pixels are read back from there, the painter hasn't them)
+        // (painted by the GPU: its pixels are read back from there, the painter hasn't them;
+        // on a mask or a styled layer the painter takes the stroke over first, and lifts it
+        // as it lifts its own)
         if self.painter.stroke_on_gpu() {
-            self.slide_begin_gpu(pv, k, r);
-            return;
+            if !self.painter.is_editing_mask() && !self.painter.gpu_stroke_live() {
+                self.slide_begin_gpu(pv, k, r);
+                return;
+            }
+            self.gpu_give_up();
         }
         // (where it was painted: its points and the brush's reach; a plain stroke's isn't
         // kept, so a small canvas is read whole and a big one goes on painting)
@@ -3417,13 +3422,15 @@ impl Engine {
         if !self.frames.gpu.on || std::env::var_os("KRAYUMI_CPU_BRUSHES").is_some() {
             return false;
         }
-        let Ok(c) = link.comp.try_borrow() else {
+        let Ok(mut c) = link.comp.try_borrow_mut() else {
             return false;
         };
         let layer = self.painter.active_layer();
-        let src = frames::gpu::source_of(self.painter.layer_drawing(layer), layer);
-        c.as_ref().is_some_and(|c| {
-            (c.width, c.height) == (self.painter.width(), self.painter.height()) && c.holds(src)
+        // (what the stroke paints there: put up now if the frame doesn't show it, as a
+        // styled layer's own pixels or its mask)
+        c.as_mut().is_some_and(|c| {
+            (c.width, c.height) == (self.painter.width(), self.painter.height())
+                && frames::gpu::hold_stroke_source(&self.painter, &link.gpu, c, layer)
         })
     }
 
@@ -3433,7 +3440,7 @@ impl Engine {
         let Some(link) = self.gpu_link.clone() else {
             return false;
         };
-        let src = frames::gpu::source_of(self.painter.layer_drawing(layer), layer);
+        let src = frames::gpu::stroke_source(&self.painter, layer);
         let Ok(mut c) = link.comp.try_borrow_mut() else {
             return false;
         };
@@ -3441,7 +3448,7 @@ impl Engine {
             return false;
         };
         let all = keys.iter().all(|&k| {
-            c.put_tile(&link.gpu, src, k, self.painter.layer_tile(layer, k))
+            c.put_tile(&link.gpu, src, k, self.painter.painted_tile(layer, k))
                 .is_ok()
         });
         // (sent up now: not again with the next frame, over what the GPU paints there next)
@@ -3480,16 +3487,35 @@ impl Engine {
         if self.gpu_stroke_failed {
             return;
         }
-        let src = frames::gpu::source_of(self.painter.layer_drawing(b.layer), b.layer);
+        let src = frames::gpu::stroke_source(&self.painter, b.layer);
         if self.gpu_clip()
-            && let Some(link) = &self.gpu_link
-            && gpu_paint(link, src, &b).is_ok()
+            && let Some(link) = self.gpu_link.clone()
+            && let Ok(keys) = gpu_paint(&link, src, &b)
         {
-            return;
+            // (a styled layer's look is the painter's: what the GPU painted comes back to it
+            // as it's drawn)
+            if !self.painter.gpu_stroke_live() {
+                return;
+            }
+            let back = link
+                .comp
+                .try_borrow_mut()
+                .ok()
+                .and_then(|mut c| c.as_mut()?.read_tiles(&link.gpu, src, &keys).ok());
+            if let Some(back) = back {
+                self.painter.gpu_land_live(back);
+                return;
+            }
         }
         // the GPU can't take it (busy, its tiles full, the drawing not on it): the painter
-        // paints the stroke from here, so it still shows as it's drawn; what the GPU was
-        // still to paint of it is dropped (the painter's tiles go up in its place)
+        // paints the stroke from here
+        self.gpu_give_up();
+    }
+
+    /// The GPU stroke in progress painted by the painter from here, so it still shows as
+    /// it's drawn; what the GPU was still to paint of it is dropped (the painter's tiles go
+    /// up in its place).
+    fn gpu_give_up(&mut self) {
         if let Some(link) = &self.gpu_link
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
@@ -3674,7 +3700,7 @@ impl Engine {
             }
             self.gpu_send();
             let layer = self.painter.active_layer();
-            let src = frames::gpu::source_of(self.painter.layer_drawing(layer), layer);
+            let src = frames::gpu::stroke_source(&self.painter, layer);
             // (a stroke whose dabs all came now: what it's held inside goes up first)
             let held = self.gpu_stroke_failed || self.gpu_clip();
             let link = self
@@ -4003,11 +4029,13 @@ impl Engine {
 }
 
 /// Dabs painted into source `src` on the GPU (with the next frame, or a read of its tiles).
+/// A GPU stroke's dabs to the GPU, painted into source `src` with the next frame (or a read):
+/// the tiles they may paint.
 fn gpu_paint(
     link: &GpuLink,
     src: u64,
     b: &brush::gpu_dabs::GpuDabs,
-) -> Result<(), krayumi_gpu::Error> {
+) -> Result<Vec<(i32, i32)>, krayumi_gpu::Error> {
     let mut c = link
         .comp
         .try_borrow_mut()
@@ -4023,8 +4051,7 @@ fn gpu_paint(
     let words: Vec<[u32; krayumi_gpu::DAB_WORDS]> = (0..b.words.len())
         .map(|i| b.with_pictures(i, &numbers))
         .collect();
-    comp.paint(&link.gpu, src, &words, &b.stamps, &b.smudge, &b.samples)?;
-    Ok(())
+    comp.paint(&link.gpu, src, &words, &b.stamps, &b.smudge, &b.samples)
 }
 
 #[cfg(test)]

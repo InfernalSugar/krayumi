@@ -12,7 +12,12 @@
 //!   showing with changes not yet taken.
 //! - **Adjustment layers** are the shader's too (their change, its tables, through their
 //!   mask and opacity, as the brush engine's `colour_op`).
-//! - **What stays on the CPU:** layer styles, a mask being painted, more layers than the GPU
+//! - **A mask being painted** shows as any mask does (strokes on it are painted on the
+//!   GPU's copy of it, [`stroke_source`]).
+//! - **A styled layer** shows its styled pixels, made by the painter; a stroke on it is
+//!   painted on the GPU's copy of its own pixels, put there when the stroke begins
+//!   ([`hold_stroke_source`]) and kept up to date from then on.
+//! - **What stays on the CPU:** more layers than the GPU
 //!   takes (128; 32 on a canvas past about 5800 × 5800, `krayumi_gpu::max_gpu_layers_for`):
 //!   the painter composites, as before ([`super::picture`]). Exports and PNGs are always
 //!   the CPU's.
@@ -190,7 +195,7 @@ fn drawing_source(d: u32) -> u64 {
 fn layer_source(layer: u32) -> u64 {
     1 << 32 | layer as u64
 }
-fn mask_source(layer: u32) -> u64 {
+pub(crate) fn mask_source(layer: u32) -> u64 {
     2 << 32 | layer as u64
 }
 /// A drawing as a styled layer shows it (its style and mask drawn in), and a styled layer
@@ -235,6 +240,43 @@ pub(crate) fn source_of(drawing: u32, layer: u32) -> u64 {
     } else {
         layer_source(layer)
     }
+}
+
+/// What a stroke on layer `layer` paints on the GPU: the drawing it shows, or its mask while
+/// that's painted.
+pub(crate) fn stroke_source(p: &brush::Painter, layer: u32) -> u64 {
+    if p.is_editing_mask() && p.active_layer() == layer {
+        mask_source(layer)
+    } else {
+        source_of(p.layer_drawing(layer), layer)
+    }
+}
+
+/// What a stroke on layer `layer` paints ([`stroke_source`]) put on the GPU if it isn't
+/// there (a styled layer's own pixels, or its mask, aren't what the frame shows): all its
+/// tiles, as the painter has them. Whether it's there.
+pub(crate) fn hold_stroke_source(
+    p: &brush::Painter,
+    gpu: &Gpu,
+    comp: &mut Compositor,
+    layer: u32,
+) -> bool {
+    let src = stroke_source(p, layer);
+    if comp.holds(src) {
+        return true;
+    }
+    let tiles = p.painted_tiles(layer);
+    if !comp.room(tiles.len()) {
+        return false;
+    }
+    comp.start(src);
+    for (k, px) in tiles {
+        if comp.put_tile(gpu, src, k, Some(px)).is_err() {
+            comp.forget(src);
+            return false;
+        }
+    }
+    true
 }
 
 /// Before the painter shows other drawings: the changes not taken yet belong to the
@@ -291,19 +333,20 @@ pub(super) fn after_show(e: &mut Engine) {
 /// Whether the GPU can composite the painter's layers as they are.
 fn can(e: &Engine) -> bool {
     let layers = e.painter.composite_layers();
-    // (adjustment layers are the shader's too)
-    // (adjustment layers are the shader's too; a styled layer shows its styled pixels)
-    let adjust_only = |i: usize| {
-        e.painter.layers().get(i).is_some_and(|p| {
-            (p.props.adjust.is_some() || p.props.style.any()) && !e.painter.is_editing_mask()
+    // (adjustment layers are the shader's too; a styled layer shows its styled pixels; a
+    // mask being painted shows as a mask does)
+    let editing = e
+        .painter
+        .is_editing_mask()
+        .then(|| e.painter.active_layer());
+    let shown = |l: &brush::LayerComposite| {
+        e.painter.layers().iter().any(|p| {
+            p.id == l.id
+                && (p.props.adjust.is_some() || p.props.style.any() || editing == Some(l.id))
         })
     };
     layers.len() <= krayumi_gpu::max_gpu_layers_for(e.painter.width(), e.painter.height())
-        && layers
-            .iter()
-            .enumerate()
-            .all(|(i, l)| l.plain || adjust_only(i))
-        && !e.painter.is_editing_mask()
+        && layers.iter().all(|l| l.plain || shown(l))
         // (a group with a blend of its own is put together first: the painter does that)
         && !e.painter.has_isolated_groups()
         && std::env::var_os("KRAYUMI_CPU_LAYERS").is_none()
@@ -494,10 +537,17 @@ fn compose(
         let Some(l) = layers.iter().find(|l| l.id == *id) else {
             continue;
         };
+        // (a styled layer shows its styled pixels; its own are here only for strokes the GPU
+        // paints on it, kept up to date while they're held)
+        let src = source_of(l.drawing, l.id);
         if is_styled_in(p, l.id) {
+            if comp.holds(src) {
+                for &k in keys {
+                    comp.put_tile(gpu, src, k, p.layer_tile(l.id, k))?;
+                }
+            }
             continue;
         }
-        let src = source_of(l.drawing, l.id);
         if comp.has(src) {
             for &k in keys {
                 comp.put_tile(gpu, src, k, p.layer_tile(l.id, k))?;
@@ -506,7 +556,7 @@ fn compose(
     }
     for (id, keys) in &ch.mask {
         let src = mask_source(*id);
-        if comp.has(src) {
+        if comp.holds(src) {
             for &k in keys {
                 comp.put_tile(gpu, src, k, p.mask_tile(*id, k))?;
             }

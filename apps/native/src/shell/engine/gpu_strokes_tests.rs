@@ -2769,3 +2769,135 @@ fn a_stroke_in_a_selection_is_held_in_on_the_gpu() {
         );
     }
 }
+
+/// Pixels as [`Tiles`] (painted ones only, in order).
+fn as_tiles(v: Vec<((i32, i32), &hokusai::TilePixels)>) -> Tiles {
+    let mut t: Tiles = v
+        .into_iter()
+        .map(|(k, px)| (k, px.iter().flatten().copied().collect::<Vec<_>>()))
+        .filter(|(_, px)| px.iter().any(|p| p[3] != 0))
+        .collect();
+    t.sort_by_key(|x| x.0);
+    t
+}
+
+/// Where a stroke is painted that isn't a plain layer's colour: a mask being painted, an
+/// adjustment layer's mask, a styled layer, and a styled layer's mask.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Target {
+    Mask,
+    Adjustment,
+    Styled,
+    StyledMask,
+}
+
+/// Strokes on masks, adjustment layers and styled layers, painted on the GPU: as the
+/// painter paints them, pixel for pixel (the mask's, or the layer's own pixels and its styled
+/// look); a styled layer's look follows the stroke as it's drawn; one undo step takes it.
+#[test]
+fn strokes_on_masks_adjustments_and_styled_layers_paint_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    for target in [
+        Target::Mask,
+        Target::Adjustment,
+        Target::Styled,
+        Target::StyledMask,
+    ] {
+        for id in ["deevad-2b-pencil", "dirty-chalk-chunks"] {
+            let run = |gpu: Option<&Rc<Gpu>>| {
+                hokusai::brushmodes::reset_get_color_rng();
+                let (mut e, mut s) = engine(gpu);
+                brushes::pick(&mut s, id);
+                let mut layer = e.painter.active_layer();
+                // (paint under the mask, for it to hide)
+                stroke(&mut e, &s, H as f32 * 0.4, gpu.is_some());
+                if matches!(target, Target::Styled | Target::StyledMask) {
+                    let mut props = e
+                        .painter
+                        .layers()
+                        .iter()
+                        .find(|l| l.id == layer)
+                        .unwrap()
+                        .props
+                        .clone();
+                    props.style.stroke.on = true;
+                    props.style.stroke.size = 6.0;
+                    props.style.stroke.opacity = 1.0;
+                    assert!(e.painter.set_layer_props(layer, props, true));
+                }
+                match target {
+                    Target::Mask | Target::StyledMask => {
+                        assert!(e.painter.add_mask(layer));
+                        assert!(e.painter.set_mask_editing(layer, true));
+                    }
+                    Target::Adjustment => {
+                        let adj = brush::adjust::ColourAdjust {
+                            hue: 40.0,
+                            ..Default::default()
+                        };
+                        layer = e.painter.add_adjustment_layer("Hue", adj, "");
+                        assert_ne!(layer, 0);
+                        assert!(e.painter.is_editing_mask());
+                    }
+                    Target::Styled => {}
+                }
+                frame(&mut e, &s);
+                let styled_before = e.painter.layer_styled_tiles(layer).len();
+                let steps = e.painter.history_steps().0.len();
+                let n = STEPS.with(|c| c.get());
+                let at = |i: u32| {
+                    let u = i as f32 / (n - 1) as f32;
+                    let x = START.with(|c| c.get()) + u * LEN.with(|c| c.get());
+                    (x, H as f32 * 0.5 + (u * 9.0).sin() * 60.0)
+                };
+                let (x, y) = at(0);
+                e.down(&s, x, y, 0.8, (0.0, 0.3), 0);
+                let mut live = false;
+                for i in 1..n {
+                    let (x, y) = at(i);
+                    e.moved(x, y, 0.8, (0.0, 0.3), i * 4);
+                    if i % 4 == 0 {
+                        frame(&mut e, &s);
+                    }
+                    if i == n / 2 {
+                        live = e.painter.layer_styled_tiles(layer).len() > styled_before;
+                    }
+                }
+                let on = e.painter.stroke_on_gpu();
+                e.up();
+                frame(&mut e, &s);
+                let painted = as_tiles(e.painter.painted_tiles(layer));
+                let styled = as_tiles(e.painter.layer_styled_tiles(layer));
+                let one_step = e.painter.history_steps().0.len() == steps + 1;
+                e.apply(&mut s, &crate::state::Action::Undo);
+                frame(&mut e, &s);
+                let undone = as_tiles(e.painter.painted_tiles(layer));
+                (painted, styled, on, live, one_step, undone)
+            };
+            let (c, cs, _, _, _, cu) = run(None);
+            let (gp, gs, on, live, one_step, gu) = run(Some(&g));
+            let what = format!("{id} on {target:?}");
+            assert!(on, "{what}: the GPU paints the stroke");
+            assert!(one_step, "{what}: one step");
+            assert_eq!(cu, gu, "{what}: undo takes it");
+            let (most, over, painted) = apart(&c, &gp);
+            eprintln!("{what}: {over} of {painted} px off (at most {most})");
+            assert!(painted > 1000, "{what}: the stroke painted");
+            assert!(
+                over <= painted / 1000,
+                "{what}: {over} of {painted} pixels differ by more than a level (at most {most})"
+            );
+            if matches!(target, Target::Styled | Target::StyledMask) {
+                if target == Target::Styled {
+                    assert!(live, "{what}: the layer's look follows the stroke as it's drawn");
+                }
+                let (most, over, painted) = apart(&cs, &gs);
+                eprintln!("{what} (styled): {over} of {painted} px off (at most {most})");
+                assert!(
+                    over <= painted / 1000,
+                    "{what}: its look, {over} of {painted} pixels off (at most {most})"
+                );
+            }
+        }
+    }
+}
