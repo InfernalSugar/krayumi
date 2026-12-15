@@ -401,7 +401,8 @@ fn every_library_brush_paints_the_same_on_the_gpu() {
 /// A 4K canvas, a big brush, a long stroke with a frame made every few samples (as the window
 /// does at 165 Hz): each frame's time (the engine's work for the samples, and the frame:
 /// painting what's waiting and compositing), and the time the pen's lifting took; painted
-/// by the painter and by the GPU. `KRAYUMI_BRUSHES=a,b` picks the brushes, `SIZE` the size.
+/// by the painter and by the GPU. `KRAYUMI_BRUSHES=a,b` picks the brushes, `SIZE` the size,
+/// `ENGINE` an engine to paint them with.
 #[test]
 #[ignore = "timing: run in release"]
 fn gpu_strokes_speed() {
@@ -452,6 +453,11 @@ fn gpu_strokes_speed() {
             }
             brushes::pick(&mut s, id);
             s.brush_scale = size;
+            // (`ENGINE=<spec>`: the brush painted by that engine, e.g. "bristle hairs=10
+            // spread=1 load=0.8 smear=0.7")
+            if let Ok(spec) = std::env::var("ENGINE") {
+                s.tooling.engine_try = Some(spec);
+            }
             let frame = |e: &mut Engine, s: &State| {
                 let mut c = link.comp.borrow_mut();
                 let comp = c.as_mut().unwrap();
@@ -3041,13 +3047,19 @@ fn clone_and_heal_strokes_paint_on_the_gpu() {
 #[test]
 fn smear_and_deform_strokes_paint_on_the_gpu() {
     let Some(g) = gpu() else { return };
-    for spec in [
+    // (#961: a Deform step this size is over 96 px across, so it's moved over the whole GPU
+    // in the wide passes; the bristle brush big too, its hairs still thin dabs)
+    for (spec, big) in [
         "bristle hairs=10 spread=1 load=0.8 smear=0.7",
         "deform mode=push strength=0.8",
         "deform mode=grow strength=0.6",
         "deform mode=shrink strength=0.6",
         "deform mode=swirl strength=0.7",
-    ] {
+    ]
+    .into_iter()
+    .map(|s| (s, false))
+    .chain([("bristle hairs=10 spread=1 load=0.8 smear=0.7", true)])
+    {
         let run = |gpu: Option<&Rc<Gpu>>| {
             hokusai::brushmodes::reset_get_color_rng();
             let (mut e, mut s) = engine(gpu);
@@ -3058,22 +3070,31 @@ fn smear_and_deform_strokes_paint_on_the_gpu() {
             stroke(&mut e, &s, H as f32 * 0.5, gpu.is_some());
             brushes::pick(&mut s, "deevad-2b-pencil");
             s.colour = [0.9, 0.3, 0.1, 1.0];
-            s.brush_scale *= 3.0;
+            s.brush_scale *= if big { 8.0 } else { 3.0 };
             s.tooling.engine_try = Some(spec.into());
             let save = (START.with(|c| c.get()), LEN.with(|c| c.get()));
-            START.with(|c| c.set(150.0));
-            LEN.with(|c| c.set(600.0));
+            // (big: well inside the canvas, the step's reach too: what Deform reads off the
+            // canvas is the painter's only)
+            START.with(|c| c.set(if big { 400.0 } else { 150.0 }));
+            LEN.with(|c| c.set(if big { 300.0 } else { 600.0 }));
             stroke(&mut e, &s, H as f32 * 0.5, gpu.is_some());
             START.with(|c| c.set(save.0));
             LEN.with(|c| c.set(save.1));
             frame(&mut e, &s);
             (canvas_only(tiles(&e)), ON_GPU.with(|c| c.get()))
         };
+        let spec = &format!("{spec}{}", if big { " (big)" } else { "" });
         let (c, _) = run(None);
+        let wide = krayumi_gpu::wide_dabs();
         let (gp, on) = run(Some(&g));
+        let wide = krayumi_gpu::wide_dabs() - wide;
         assert!(on, "{spec}: the GPU paints the stroke");
         let (most, over, painted) = apart(&c, &gp);
-        eprintln!("{spec}: {over} of {painted} px off (at most {most})");
+        eprintln!("{spec}: {over} of {painted} px off (at most {most}); {wide} wide dabs");
+        assert!(
+            !spec.starts_with("deform") || wide > 0,
+            "{spec}: its steps went over the whole GPU (the wide passes)"
+        );
         assert!(painted > 3000, "{spec}: something painted");
         assert!(
             over <= painted / 1000,

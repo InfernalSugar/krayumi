@@ -107,7 +107,7 @@ pub(crate) struct Dabs {
     /// its jobs (binding 14, the shader's `lays`)
     lays: Buf,
     /// the wide smudging passes: `wide_read`, `wide_dab`, `wide_paint`
-    wide: [vk::Pipeline; 3],
+    wide: [vk::Pipeline; 5],
     pool: vk::DescriptorPool,
     set: vk::DescriptorSet,
     /// jobs, list, dabs, pictures, stamps, smudging, pigment pixels, buckets, the smudge
@@ -218,6 +218,8 @@ impl Dabs {
                 make(c"wide_read")?,
                 make(c"wide_dab")?,
                 make(c"wide_paint")?,
+                make(c"wide_warp_copy")?,
+                make(c"wide_warp_write")?,
             ];
             d.destroy_shader_module(module, None);
             let sizes = [vk::DescriptorPoolSize {
@@ -686,10 +688,10 @@ impl Dabs {
             );
         }
         // (`KRAYUMI_GPU_NO_WIDE`: the `smudge` pass whatever the size, to compare against)
-        // (a batch with smear dabs or Deform steps: the one-at-a-time pass only)
+        // (smear dabs and Deform steps too, #961: a smear's colour picked as the pass does,
+        // a Deform step's copy and its moved paint each over the whole GPU)
         let wide = seq
             && std::env::var_os("KRAYUMI_GPU_NO_WIDE").is_none()
-            && !p.dabs.iter().any(|w| w[D_FLAGS] & (F_PICK | F_WARP) != 0)
             && p.dabs.iter().any(|w| wide_dab(w, &p.smudge));
         if wide {
             unsafe { self.record_wide(d, cmd, &p) };
@@ -796,7 +798,49 @@ impl Dabs {
                 &[],
             );
         }
+        WIDE_DABS.with(|c| c.set(c.get() + p.dabs.len() as u64));
         for (k, w) in p.dabs.iter().enumerate() {
+            // (a Deform step: its copy, then its moved paint, as the `smudge` pass's `warp`)
+            if let Some((ns, np)) = warp_pixels(w, &p.smudge) {
+                let words: [u32; 4] = [k as u32, 0, 0, 0];
+                let bytes: Vec<u8> = words.iter().flat_map(|v| v.to_ne_bytes()).collect();
+                unsafe {
+                    d.cmd_pipeline_barrier(
+                        cmd,
+                        vk::PipelineStageFlags::COMPUTE_SHADER,
+                        vk::PipelineStageFlags::TRANSFER,
+                        vk::DependencyFlags::empty(),
+                        &[vk::MemoryBarrier::default()
+                            .src_access_mask(
+                                vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE,
+                            )
+                            .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)],
+                        &[],
+                        &[],
+                    );
+                    d.cmd_update_buffer(cmd, self.bufs[9].buffer, 8 * 4, &bytes);
+                    d.cmd_pipeline_barrier(
+                        cmd,
+                        vk::PipelineStageFlags::TRANSFER,
+                        vk::PipelineStageFlags::COMPUTE_SHADER,
+                        vk::DependencyFlags::empty(),
+                        &[vk::MemoryBarrier::default()
+                            .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                            .dst_access_mask(
+                                vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE,
+                            )],
+                        &[],
+                        &[],
+                    );
+                    d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.wide[3]);
+                    d.cmd_dispatch(cmd, ns.div_ceil(256).max(1), 1, 1);
+                    step();
+                    d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.wide[4]);
+                    d.cmd_dispatch(cmd, np.div_ceil(256).max(1), 1, 1);
+                    step();
+                }
+                continue;
+            }
             let read = reads(w, &p.smudge);
             let (ntx, tx0, ty0, n) = read.unwrap_or((1, 0, 0, 0));
             let words: [u32; 4] = [k as u32, ntx, tx0 as u32, ty0 as u32];
@@ -896,10 +940,44 @@ fn reads(w: &[u32; DAB_WORDS], smudge: &[[u32; SMUDGE_WORDS]]) -> Option<(u32, i
     (read_tiles(s) > 0).then(|| read_box(s))
 }
 
-/// Whether dab `w` is wide enough for the wide passes (its box, or its read).
+thread_local! {
+    /// Dabs recorded through the wide passes on this thread (for tests: that a big dab
+    /// went over the whole GPU).
+    static WIDE_DABS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many dabs this thread has recorded through the wide passes (#961; for tests).
+pub fn wide_dabs() -> u64 {
+    WIDE_DABS.with(|c| c.get())
+}
+
+/// A Deform step's pixels: its copy's (the area and margin) and its area's, as the shader's
+/// `warp_box` works them out (None: not a Deform step).
+fn warp_pixels(w: &[u32; DAB_WORDS], smudge: &[[u32; SMUDGE_WORDS]]) -> Option<(u32, u32)> {
+    if w[D_FLAGS] & F_WARP == 0 {
+        return None;
+    }
+    let s = smudge.get(w[D_SMUDGE] as usize)?;
+    let (cx, cy, r) = (
+        f32::from_bits(s[2]),
+        f32::from_bits(s[3]),
+        f32::from_bits(s[4]),
+    );
+    let m = s[10] as i64;
+    let (x0, y0) = ((cx - r).floor() as i64, (cy - r).floor() as i64);
+    let (x1, y1) = ((cx + r).ceil() as i64, (cy + r).ceil() as i64);
+    let (sw, sh) = (x1 - x0 + 1 + 2 * m, y1 - y0 + 1 + 2 * m);
+    let area = (x1 - x0 + 1) * (y1 - y0 + 1);
+    Some(((sw * sh).max(0) as u32, area.max(0) as u32))
+}
+
+/// Whether dab `w` is wide enough for the wide passes (its box, or its read; a Deform
+/// step's area).
 fn wide_dab(w: &[u32; DAB_WORDS], smudge: &[[u32; SMUDGE_WORDS]]) -> bool {
-    if w[D_FLAGS] & (F_PICK | F_WARP) != 0 {
-        return false;
+    if w[D_FLAGS] & F_WARP != 0 {
+        return smudge
+            .get(w[D_SMUDGE] as usize)
+            .is_some_and(|s| 2.0 * f32::from_bits(s[4]) > WIDE_PX);
     }
     let r = f32::from_bits(w[2]);
     let read = (w[D_FLAGS] & F_SMUDGE != 0)
