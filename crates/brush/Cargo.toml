@@ -20,3 +20,12 @@ krayumi-probe = { path = "../probe" }
 # (the engine's colour sampling on every core, natively; the same pixels)
 hokusai-core = { version = "0.3", features = ["parallel"] }
 rayon = "1"
+
+# Crash-safety (#966): bad input or a broken file is handled, never a panic that takes the
+# drawing with it. Tests may (clippy.toml).
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"

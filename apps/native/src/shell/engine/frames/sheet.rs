@@ -286,7 +286,9 @@ impl Track {
             self.cels.push(Cel::new(make(from), 1, Mark::Key));
             return self.end() - 1;
         }
-        let (i, start) = self.at(frame).expect("inside");
+        let Some((i, start)) = self.at(frame) else {
+            return frame;
+        };
         let c = self.cels[i];
         if start == frame {
             // on a key: the next frame

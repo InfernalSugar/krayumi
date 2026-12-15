@@ -27,7 +27,7 @@
 //!   native app showed; alpha lock held.
 //!
 //! `PP_QA_OUT` = a folder for the measurements (`b1-*.json`) and pictures of what differed.
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use std::collections::BTreeMap;

@@ -239,7 +239,10 @@ impl Adjuster {
             }
             self.sized = Some(sized);
         }
-        let s = self.sized.as_ref().unwrap();
+        let s = self
+            .sized
+            .as_ref()
+            .ok_or(Error::Missing("the adjustment's buffers"))?;
         // SAFETY: mapped host memory of at least n pixels
         unsafe {
             std::ptr::copy_nonoverlapping(px.as_ptr() as *const u8, s.stage.ptr as *mut u8, n * 8);
@@ -269,7 +272,10 @@ impl Adjuster {
         let Some((_, w, h)) = self.source else {
             return Err(Error::Missing("a layer to adjust"));
         };
-        let s = self.sized.as_ref().unwrap();
+        let s = self
+            .sized
+            .as_ref()
+            .ok_or(Error::Missing("the adjustment's buffers"))?;
         let n = w as usize * h as usize;
         let mut flags = 0u32;
         if job.blur_radius > 0 {

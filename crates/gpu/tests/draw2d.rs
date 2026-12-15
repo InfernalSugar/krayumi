@@ -1,5 +1,6 @@
 //! The interface renderer on the GPU: shapes, borders, shadows and atlas pictures land where
 //! and how they should. Skips without Vulkan. `PP_SAVE` = a folder to save the picture in.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use krayumi_gpu::Atlas as _;
 use krayumi_gpu::{Error, FrameImage, Gpu, Quad, Renderer2d};

@@ -8,7 +8,7 @@
 //! PP_QA_OUT=target/b6qa/out env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
 //!   cargo test --release -p krayumi-native --test b6_ui_qa
 //! ```
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use krayumi_gpu::{Error, Gpu, Renderer2d};

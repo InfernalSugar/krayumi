@@ -15,7 +15,7 @@
 //!
 //! `PP_QA_OUT` keeps the measurements (`b5-*.json`) and the saved projects (`b5-saved*.ppstudio`,
 //! for `tools/native-qa/b5_studio.py`).
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use std::collections::{BTreeMap, HashSet};

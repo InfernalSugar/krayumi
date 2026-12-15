@@ -126,3 +126,12 @@ krayumi-brush-import = { path = "../../crates/brush-import", features = ["test-s
 krayumi-ppstudio = { path = "../../crates/ppstudio" }
 gif = "0.14"
 zip = { version = "9", default-features = false, features = ["deflate"] }
+
+# Crash-safety (#966): bad input, a broken file or a driver failure is handled, never a
+# panic that takes the drawing with it. Tests may (clippy.toml).
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"

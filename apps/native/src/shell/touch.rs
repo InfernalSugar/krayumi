@@ -233,8 +233,11 @@ impl Touches {
                         None => {}
                     }
                     let mut it = self.down.values();
-                    let (a, b) = (it.next().expect("two").0, it.next().expect("two").0);
-                    let p = pinch_of(a, b);
+                    // (two fingers down: the pinch is theirs)
+                    let (Some(a), Some(b)) = (it.next(), it.next()) else {
+                        return out;
+                    };
+                    let p = pinch_of(a.0, b.0);
                     self.pinch = Some(p);
                     self.pinch_from = Some((t.time_ms, p.d));
                     self.latch = true;
@@ -293,8 +296,10 @@ impl Touches {
                     && self.down.len() >= 2
                 {
                     let mut it = self.down.values();
-                    let (a, b) = (it.next().expect("two").0, it.next().expect("two").0);
-                    let q = pinch_of(a, b);
+                    let (Some(a), Some(b)) = (it.next(), it.next()) else {
+                        return out;
+                    };
+                    let q = pinch_of(a.0, b.0);
                     let mut turn = q.a - p.a;
                     if turn > std::f64::consts::PI {
                         turn -= std::f64::consts::TAU;

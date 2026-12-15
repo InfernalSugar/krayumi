@@ -1,4 +1,5 @@
 //! Watercolour washes and stamps, through the Painter as the app uses them.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use brush::{Painter, set_brush_rgb};
 use hokusai::{Brush, BrushSetting};

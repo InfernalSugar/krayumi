@@ -1,6 +1,7 @@
 //! The File menu's actions through the file dialog, answered by `KRAYUMI_DIALOG_ANSWER`
 //! (its own process: the environment is set once, before anything reads it), with the
 //! config and state folders in a temporary one.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

@@ -1,3 +1,6 @@
+// (a build script stops the build when a shader doesn't compile: that's how it says so)
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 //! Compiles the shaders (WGSL) to SPIR-V with naga, so building needs no outside tools.
 
 fn main() {

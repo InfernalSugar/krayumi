@@ -207,6 +207,8 @@ enum Out {
 
 /// Starts the export's threads. Frames go in through the sender; the outcome comes back
 /// once.
+// (a thread the system can't start: out of resources, nothing to carry on with)
+#[allow(clippy::expect_used)]
 pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcome>) {
     let (tx, rx) = mpsc::channel::<Msg>();
     let (out_tx, out_rx) = mpsc::sync_channel::<Out>(1);

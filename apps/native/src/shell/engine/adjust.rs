@@ -671,7 +671,9 @@ fn gpu_run(
     if slot.is_none() {
         *slot = Some(krayumi_gpu::Adjuster::new(gpu, brush::srgb_table())?);
     }
-    let adj = slot.as_mut().unwrap();
+    let adj = slot
+        .as_mut()
+        .ok_or(krayumi_gpu::Error::Missing("the adjuster"))?;
     if !adj.has_source(src.key()) {
         adj.set_source(gpu, src.key(), w, h, &src.canvas_pixels())?;
     }
@@ -741,8 +743,9 @@ pub fn paint(e: &mut Engine, s: &mut State, phase: super::Phase, p: super::Sampl
     };
     m.stroke_to(b, p.x, p.y, p.pressure, p.tilt.0, p.tilt.1, dt);
     if phase == super::Phase::Up {
-        let (b, _, _, _) = e.adjusting.painting.take().expect("painting");
-        m.end_stroke(&b);
+        if let Some((b, _, _, _)) = e.adjusting.painting.take() {
+            m.end_stroke(&b);
+        }
         crate::shell::tour::did(s, "adjust:painted");
     }
     // (the change shown where it was painted: the tiles the mask's paint reached since the
@@ -910,8 +913,12 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             s.adjust = Some(AdjustUi::of_layer(id, &spec));
         }
         APPLY if s.adjust.as_ref().is_some_and(|u| u.layer.is_some()) => {
-            let ui = s.adjust.take().expect("open");
-            let id = ui.layer.expect("a layer");
+            let Some(ui) = s.adjust.take() else {
+                return false;
+            };
+            let Some(id) = ui.layer else {
+                return false;
+            };
             let spec = ui.spec().to_string();
             e.painter
                 .adjustment_preview(id, super::files::spec::colour_adjust(&spec), &spec);

@@ -242,7 +242,9 @@ pub fn replay_once(rec: &krayumi_probe::Recorded, o: &ReplayOptions) -> ReplayRe
             }
         }));
     }
-    let end = *pts.last().unwrap();
+    let Some(&end) = pts.last() else {
+        return out;
+    };
     if o.hold_ms > 0 {
         // (held still: the engine's clock is the real one, so the hold is waited for)
         let until = Instant::now() + Duration::from_millis(o.hold_ms);

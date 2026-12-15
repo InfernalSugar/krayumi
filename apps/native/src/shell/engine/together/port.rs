@@ -23,6 +23,8 @@ pub type Exact = Arc<FileTile>;
 /// The session's own threads for tiles (decoding, encoding, hashing): few, and behind the
 /// window's in the queue for the processor (the pen's work, the painter's on rayon's
 /// shared threads, never waits for a remote picture's tiles).
+// (a thread the system can't start: out of resources, nothing to carry on with)
+#[allow(clippy::expect_used)]
 pub fn pool() -> &'static rayon::ThreadPool {
     static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
     POOL.get_or_init(|| {
@@ -148,7 +150,8 @@ pub struct RemotePort {
 
 fn hash(px: &[u8]) -> u64 {
     let h = blake3::hash(px);
-    u64::from_le_bytes(h.as_bytes()[..8].try_into().unwrap())
+    let b = h.as_bytes();
+    u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
 }
 
 impl RemotePort {

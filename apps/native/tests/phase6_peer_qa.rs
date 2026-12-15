@@ -16,6 +16,7 @@
 //! `{"cmd":"say","text":…}`, `{"cmd":"state"}`, `{"cmd":"save","path":…}`,
 //! `{"cmd":"wait","ms":…}`, `{"cmd":"quit"}`.
 //! The log: one JSON line per command's answer and per `state`, with `t` (CLOCK_MONOTONIC ns).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::io::{BufRead, Write};
 use std::path::Path;

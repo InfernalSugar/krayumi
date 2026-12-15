@@ -8,7 +8,7 @@
 //! `cargo test --release -p krayumi-native --test canvas_qa -- --include-ignored --test-threads 1`.
 //!
 //! `PP_QA_OUT` = a folder for the measurements (JSON) and pictures (PNG) the tests save.
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use std::f32::consts::TAU;

@@ -20,7 +20,7 @@
 //! `memory_long4k` measures the process: run it alone (`--exact memory_long4k`).
 //! `PP_QA_OUT` keeps the measurements (`b3-*.json`), the saved projects (for `b3_studio.py
 //! studio-reads`) and pictures of what differed.
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use std::collections::BTreeMap;

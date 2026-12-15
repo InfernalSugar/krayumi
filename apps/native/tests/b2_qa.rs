@@ -15,7 +15,7 @@
 //! ```
 //!
 //! `PP_QA_OUT` = a folder to keep the measurements (`b2-*.json`) in.
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use std::path::{Path, PathBuf};

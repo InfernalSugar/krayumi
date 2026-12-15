@@ -7,6 +7,7 @@
 //! PP_B8_ORACLE=target/b8qa/oracle.json PP_QA_OUT=target/b8qa/out \
 //!   cargo test --release -p krayumi-native --test b8_oracle_qa
 //! ```
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::PathBuf;
 use std::sync::OnceLock;

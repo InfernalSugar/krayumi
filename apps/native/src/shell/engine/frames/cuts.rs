@@ -1145,7 +1145,9 @@ pub fn set_length(cut: &mut CutData, n: u32, statics: &[u32], blank_on: Option<u
     if n > len {
         let mut grew = false;
         for l in &cel_layers {
-            let t = cut.tracks.get_mut(l).expect("there");
+            let Some(t) = cut.tracks.get_mut(l) else {
+                continue;
+            };
             let end: u32 = t.iter().map(|c| c.hold).sum();
             if end == len
                 && let Some(c) = t.last_mut()
@@ -1164,7 +1166,9 @@ pub fn set_length(cut: &mut CutData, n: u32, statics: &[u32], blank_on: Option<u
         }
     } else {
         for l in &cel_layers {
-            let t = cut.tracks.get_mut(l).expect("there");
+            let Some(t) = cut.tracks.get_mut(l) else {
+                continue;
+            };
             let mut at = 0;
             let mut keep = Vec::new();
             for c in t.iter() {

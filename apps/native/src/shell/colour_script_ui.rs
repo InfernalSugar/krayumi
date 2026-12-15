@@ -87,7 +87,9 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             rows.push(Vec::new());
             last = sm.scene;
         }
-        rows.last_mut().unwrap().push(*sm);
+        if let Some(r) = rows.last_mut() {
+            r.push(*sm);
+        }
     }
     let w = (area.w - 32.0).min(1120.0);
     let h = (area.h - 32.0).min(760.0);

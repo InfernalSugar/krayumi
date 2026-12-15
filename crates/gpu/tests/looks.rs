@@ -1,6 +1,7 @@
 //! How the canvas looks on screen for checking light and dark (grey, notan in 2 or 3 tones,
 //! squint), the pixels being moved too, and quads scaled to device pixels. Skips without
 //! Vulkan.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use krayumi_gpu::{Canvas, Error, FrameImage, Gpu, Quad, Renderer2d};
 

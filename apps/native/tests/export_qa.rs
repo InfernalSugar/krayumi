@@ -20,7 +20,7 @@
 //! `cargo test --release -p krayumi-native --test export_qa -- --include-ignored --test-threads 1`.
 //! `PP_QA_FIXTURES` = the test projects (`tools/baseline/fixtures.py`); without them, or
 //! without FFmpeg, the tests that need them skip. `PP_QA_OUT` = a folder for the results.
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use std::path::{Path, PathBuf};

@@ -189,7 +189,9 @@ pub fn record(e: &mut Engine, s: &State, join: bool) {
         h.base = Some(now);
         return;
     }
-    let base = h.base.as_mut().expect("known");
+    let Some(base) = h.base.as_mut() else {
+        return;
+    };
     let shown = std::mem::take(&mut h.palette_step) && base.palette_at != now.palette_at;
     if base.same(&now) && !shown {
         // (another palette shown since: the step to come starts from it)
@@ -207,7 +209,9 @@ pub fn record(e: &mut Engine, s: &State, join: bool) {
         e.painter.join_last_edits();
     }
     let h = &mut e.frames.undo;
-    let before = h.base.replace(now.clone()).expect("known");
+    let Some(before) = h.base.replace(now.clone()) else {
+        return;
+    };
     h.notes.insert(id, (before, now));
     while h.notes.len() > MOST {
         h.notes.pop_first();

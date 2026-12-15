@@ -360,6 +360,8 @@ impl Updater {
 
     /// The thread, with the key the packages are checked against and where this app runs
     /// from (the checks' own).
+    // (a thread the system can't start: out of resources, nothing to carry on with)
+    #[allow(clippy::expect_used)]
     pub fn start_with(url: String, key: String, target: fn() -> Option<PathBuf>) -> Updater {
         let (tx, ask_rx) = mpsc::channel::<Ask>();
         let (heard_tx, rx) = mpsc::channel::<Heard>();

@@ -21,7 +21,7 @@
 //! `PP_QA_FIXTURES` = the folder with `empty.ppstudio`, `layers20-4k.ppstudio` and
 //! `drawings500.ppstudio` (`tools/baseline/fixtures.py`); without it the tests skip.
 //! `PP_QA_OUT` = a folder for the measurements (JSON) and saved files.
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use std::collections::HashMap;

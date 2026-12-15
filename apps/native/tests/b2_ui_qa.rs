@@ -13,7 +13,7 @@
 //!
 //! The app's folders point into a temp folder (`KRAYUMI_HOME`, and `HOME` / `XDG_*`).
 //! `PP_QA_OUT` keeps what each sweep found (`b2-ui-*.json`).
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use std::collections::{BTreeMap, BTreeSet};

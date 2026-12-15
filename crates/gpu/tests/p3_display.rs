@@ -1,5 +1,6 @@
 //! A Display P3 document is shown converted to sRGB, the screen's space, by the compositor
 //! as crates/colour converts it (the layers are untouched). Skipped without a GPU.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use krayumi_gpu::{Compositor, Gpu, GpuLayer, TilePx};
 

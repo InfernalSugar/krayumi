@@ -4,6 +4,7 @@
 //! `third_party/hokusai-core/KRAYUMI.md`); each brush is painted twice in a row, in name
 //! order, on one thread, as it was then (brushes that sample colour at random paint the two
 //! differently, the same way each time).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use brush::Painter;
 use std::fs;

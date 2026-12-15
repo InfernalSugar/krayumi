@@ -1,3 +1,6 @@
+// (a build script stops the build when what it builds from is broken: that's how it says so)
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 //! The brush library: the current app's bundled brushes (`apps/web/static/brushes`), listed
 //! from its `manifest.json` and compiled in (each brush file as text, parsed when first used).
 

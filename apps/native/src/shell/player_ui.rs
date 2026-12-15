@@ -142,7 +142,9 @@ pub fn tick(e: &mut crate::shell::engine::Engine, s: &mut State) -> bool {
     let want = p.at;
     if p.count > 0 && p.frame.as_ref().map(|f| f.0) != Some(want) && p.failed != Some(want) {
         let got = picture(e, s, want);
-        let p = s.player.as_mut().expect("the player");
+        let Some(p) = s.player.as_mut() else {
+            return true;
+        };
         match got {
             Some((w, h, px)) => {
                 p.frame = Some((want, w, h, Arc::new(px)));
@@ -155,7 +157,9 @@ pub fn tick(e: &mut crate::shell::engine::Engine, s: &mut State) -> bool {
             }
         }
     }
-    let p = s.player.as_ref().expect("the player");
+    let Some(p) = s.player.as_ref() else {
+        return true;
+    };
     before != (p.at, p.count, p.frame.as_ref().map(|f| f.0))
 }
 

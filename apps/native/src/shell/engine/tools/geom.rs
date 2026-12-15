@@ -632,11 +632,15 @@ pub fn resample(line: &[(f32, f32)], step: f32) -> Vec<(f32, f32)> {
         }
         carry = d - (t - step);
     }
-    let last = *line.last().unwrap();
-    if dist(*out.last().unwrap(), last) > step * 0.25 {
+    let (Some(&last), Some(&end)) = (line.last(), out.last()) else {
+        return out;
+    };
+    if dist(end, last) > step * 0.25 {
         out.push(last);
     } else {
-        *out.last_mut().unwrap() = last;
+        if let Some(end) = out.last_mut() {
+            *end = last;
+        }
     }
     out
 }

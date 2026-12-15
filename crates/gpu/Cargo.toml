@@ -23,3 +23,12 @@ wayland-protocols = { version = "0.32", features = ["client", "staging", "unstab
 
 [build-dependencies]
 naga = { version = "30", features = ["wgsl-in", "spv-out"] }
+
+# Crash-safety (#966): a driver failure or bad input is an error the app handles, never a
+# panic that takes the drawing with it. Tests may (clippy.toml).
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
