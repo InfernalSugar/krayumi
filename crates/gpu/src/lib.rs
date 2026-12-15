@@ -138,7 +138,7 @@ mod style;
 #[cfg(windows)]
 pub mod swapchain;
 pub use adjust::{AdjustJob, Adjuster};
-pub use dabs::{DAB_WORDS, NO_PICTURE, SMUDGE_WORDS, dab_reach, dab_tiles};
+pub use dabs::{DAB_WORDS, NO_PICTURE, SMUDGE_WORDS, dab_reach, dab_tiles, wide_dabs};
 #[cfg(target_os = "linux")]
 pub use dmabuf::{DRM_FORMAT_ARGB8888, DRM_FORMAT_XRGB8888, DmabufImage};
 pub use draw2d::{ATLAS_SIZE, Quad, Renderer2d, set_cycle};

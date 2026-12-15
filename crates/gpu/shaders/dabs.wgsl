@@ -1426,79 +1426,128 @@ fn pick_colour(d: u32) -> vec3<u32> {
 // ==== Deform steps (`warp`): the paint around a point moved, as the engine's `deform` ====
 // Every invocation copies part of the step's area and margin first, then writes part of the
 // moved paint from that copy (bilinear, in floats, rounded).
-fn warp(i: u32, lid: u32) {
-    let c = vec2<f32>(sf(i, 2u), sf(i, 3u));
-    let r = sf(i, 4u);
-    let mode = so(i, 5u);
-    let strength = sf(i, 6u);
-    let dir = vec2<f32>(sf(i, 7u), sf(i, 8u));
-    let step = sf(i, 9u);
+// A Deform step's geometry: its centre, radius, mode, strength, direction and step; the
+// area it writes (x0..=x1, y0..=y1) and the copy it reads (sx0, sy0, sw × sh: the area and
+// its margin).
+struct WarpBox {
+    c: vec2<f32>,
+    r: f32,
+    mode: u32,
+    strength: f32,
+    dir: vec2<f32>,
+    step: f32,
+    x0: i32,
+    y0: i32,
+    x1: i32,
+    y1: i32,
+    sx0: i32,
+    sy0: i32,
+    sw: i32,
+    sh: i32,
+}
+
+fn warp_box(i: u32) -> WarpBox {
+    var b: WarpBox;
+    b.c = vec2<f32>(sf(i, 2u), sf(i, 3u));
+    b.r = sf(i, 4u);
+    b.mode = so(i, 5u);
+    b.strength = sf(i, 6u);
+    b.dir = vec2<f32>(sf(i, 7u), sf(i, 8u));
+    b.step = sf(i, 9u);
     let m = i32(so(i, 10u));
-    let x0 = i32(floor(c.x - r));
-    let y0 = i32(floor(c.y - r));
-    let x1 = i32(ceil(c.x + r));
-    let y1 = i32(ceil(c.y + r));
-    let sx0 = x0 - m;
-    let sy0 = y0 - m;
-    let sw = x1 - x0 + 1 + 2 * m;
-    let sh = y1 - y0 + 1 + 2 * m;
-    let ns = u32(sw * sh);
+    b.x0 = i32(floor(b.c.x - b.r));
+    b.y0 = i32(floor(b.c.y - b.r));
+    b.x1 = i32(ceil(b.c.x + b.r));
+    b.y1 = i32(ceil(b.c.y + b.r));
+    b.sx0 = b.x0 - m;
+    b.sy0 = b.y0 - m;
+    b.sw = b.x1 - b.x0 + 1 + 2 * m;
+    b.sh = b.y1 - b.y0 + 1 + 2 * m;
+    return b;
+}
+
+// how many pixels the copy has, and the area written
+fn warp_copy_n(b: WarpBox) -> u32 {
+    return u32(b.sw * b.sh);
+}
+
+fn warp_write_n(b: WarpBox) -> u32 {
+    return u32((b.x1 - b.x0 + 1) * (b.y1 - b.y0 + 1));
+}
+
+// the copy's pixel k
+fn warp_copy_px(b: WarpBox, k: u32) {
+    scratch[k] = paint_at(b.sx0 + i32(k % u32(b.sw)), b.sy0 + i32(k / u32(b.sw)));
+}
+
+// the area's pixel k, moved, from the copy
+fn warp_write_px(b: WarpBox, k: u32) {
+    let w = b.x1 - b.x0 + 1;
+    let x = b.x0 + i32(k % u32(w));
+    let y = b.y0 + i32(k / u32(w));
+    let c = b.c;
+    let r = b.r;
+    let q = vec2<f32>(f32(x) + 0.5, f32(y) + 0.5);
+    let v = q - c;
+    let dist = length(v);
+    if dist >= r {
+        return;
+    }
+    let u = 1.0 - (dist / r) * (dist / r);
+    let kk = b.strength * u * u;
+    var fp: vec2<f32>;
+    if b.mode == 0u {
+        fp = q - b.dir * b.step * 1.2 * kk;
+    } else if b.mode == 1u {
+        fp = c + v * (1.0 - 0.12 * kk);
+    } else if b.mode == 2u {
+        fp = c + v * (1.0 + 0.12 * kk);
+    } else {
+        let a = -0.25 * kk;
+        let sa = sin(a);
+        let ca = cos(a);
+        fp = c + vec2<f32>(v.x * ca - v.y * sa, v.x * sa + v.y * ca);
+    }
+    // bilinear over the copy
+    let sw = b.sw;
+    let sh = b.sh;
+    let g = fp - vec2<f32>(f32(b.sx0), f32(b.sy0)) - 0.5;
+    let ix = floor(g.x);
+    let iy = floor(g.y);
+    let ax = g.x - ix;
+    let ay = g.y - iy;
+    let p00 = warp_src(ix, iy, sw, sh);
+    let p10 = warp_src(ix + 1.0, iy, sw, sh);
+    let p01 = warp_src(ix, iy + 1.0, sw, sh);
+    let p11 = warp_src(ix + 1.0, iy + 1.0, sw, sh);
+    let top = p00 + (p10 - p00) * ax;
+    let bot = p01 + (p11 - p01) * ax;
+    let o = top + (bot - top) * ay;
+    let here = vec4<f32>(scratch[u32((y - b.sy0) * sw + (x - b.sx0))]);
+    if all(o == here) {
+        return;
+    }
+    let tx = floor_div(x, 64);
+    let ty = floor_div(y, 64);
+    let slot = slot_of(tx, ty);
+    if slot == NONE {
+        return;
+    }
+    let px = vec4<u32>(clamp(floor(o + 0.5), vec4<f32>(0.0), vec4<f32>(32768.0)));
+    store(slot, u32(y - ty * 64) * 64u + u32(x - tx * 64), px);
+}
+
+fn warp(i: u32, lid: u32) {
+    let b = warp_box(i);
+    let ns = warp_copy_n(b);
     for (var k = lid; k < ns; k += 1024u) {
-        scratch[k] = paint_at(sx0 + i32(k % u32(sw)), sy0 + i32(k / u32(sw)));
+        warp_copy_px(b, k);
     }
     storageBarrier();
     workgroupBarrier();
-    let w = x1 - x0 + 1;
-    let np = u32(w * (y1 - y0 + 1));
+    let np = warp_write_n(b);
     for (var k = lid; k < np; k += 1024u) {
-        let x = x0 + i32(k % u32(w));
-        let y = y0 + i32(k / u32(w));
-        let q = vec2<f32>(f32(x) + 0.5, f32(y) + 0.5);
-        let v = q - c;
-        let dist = length(v);
-        if dist >= r {
-            continue;
-        }
-        let u = 1.0 - (dist / r) * (dist / r);
-        let kk = strength * u * u;
-        var fp: vec2<f32>;
-        if mode == 0u {
-            fp = q - dir * step * 1.2 * kk;
-        } else if mode == 1u {
-            fp = c + v * (1.0 - 0.12 * kk);
-        } else if mode == 2u {
-            fp = c + v * (1.0 + 0.12 * kk);
-        } else {
-            let a = -0.25 * kk;
-            let sa = sin(a);
-            let ca = cos(a);
-            fp = c + vec2<f32>(v.x * ca - v.y * sa, v.x * sa + v.y * ca);
-        }
-        // bilinear over the copy
-        let g = fp - vec2<f32>(f32(sx0), f32(sy0)) - 0.5;
-        let ix = floor(g.x);
-        let iy = floor(g.y);
-        let ax = g.x - ix;
-        let ay = g.y - iy;
-        let p00 = warp_src(ix, iy, sw, sh);
-        let p10 = warp_src(ix + 1.0, iy, sw, sh);
-        let p01 = warp_src(ix, iy + 1.0, sw, sh);
-        let p11 = warp_src(ix + 1.0, iy + 1.0, sw, sh);
-        let top = p00 + (p10 - p00) * ax;
-        let bot = p01 + (p11 - p01) * ax;
-        let o = top + (bot - top) * ay;
-        let here = vec4<f32>(scratch[u32((y - sy0) * sw + (x - sx0))]);
-        if all(o == here) {
-            continue;
-        }
-        let tx = floor_div(x, 64);
-        let ty = floor_div(y, 64);
-        let slot = slot_of(tx, ty);
-        if slot == NONE {
-            continue;
-        }
-        let px = vec4<u32>(clamp(floor(o + 0.5), vec4<f32>(0.0), vec4<f32>(32768.0)));
-        store(slot, u32(y - ty * 64) * 64u + u32(x - tx * 64), px);
+        warp_write_px(b, k);
     }
 }
 
@@ -1688,6 +1737,10 @@ fn wide_dab() {
     } else {
         w_paint = true;
         w_src = vec3<u32>(wd(d, D_SRC), wd(d, D_SRC + 1u), wd(d, D_SRC + 2u));
+        // (a smear dab: its colour from the paint under it, now, #961)
+        if (fl & F_PICK) != 0u {
+            w_src = pick_colour(d);
+        }
         w_color_a = wd(d, D_COLOR_A);
         w_flags = fl;
         w_op_np = wd(d, D_OP_NORMAL_PAINT);
@@ -1709,6 +1762,24 @@ fn wide_paint(@builtin(global_invocation_id) gid: vec3<u32>) {
     let src = vec3<u32>(atomicLoad(&wide_buf[1]), atomicLoad(&wide_buf[2]), atomicLoad(&wide_buf[3]));
     smudge_paint_px(wide_d(), gid.x, src, atomicLoad(&wide_buf[4]), atomicLoad(&wide_buf[5]),
                     atomicLoad(&wide_buf[6]));
+}
+
+// A wide Deform step (#961): its copy over the whole GPU, then (the next dispatch) its moved
+// paint, as the `smudge` pass's `warp` does them on one workgroup.
+@compute @workgroup_size(256, 1, 1)
+fn wide_warp_copy(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let b = warp_box(wd(wide_d(), D_SMUDGE));
+    if gid.x < warp_copy_n(b) {
+        warp_copy_px(b, gid.x);
+    }
+}
+
+@compute @workgroup_size(256, 1, 1)
+fn wide_warp_write(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let b = warp_box(wd(wide_d(), D_SMUDGE));
+    if gid.x < warp_write_n(b) {
+        warp_write_px(b, gid.x);
+    }
 }
 
 
