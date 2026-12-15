@@ -612,3 +612,76 @@ fn a_hidden_layer_stays_off_the_gpu_and_comes_back_when_shown() {
     check("shown again", &mut e, &s, &g, &mut comp);
     assert!(comp.holds(src), "shown, it's up again");
 }
+
+/// The bottom layers the prefix holds moved off the GPU (#964): the frames above still
+/// match the CPU without them; a change to one of them (a setting), or a stroke on it,
+/// brings them back in the same frame and still matches.
+#[test]
+fn the_bottom_layers_moved_off_the_gpu_match_the_cpu() {
+    let Some(g) = gpu() else { return };
+    let mut comp = new_comp(&g);
+    let (mut e, mut s) = engine();
+    let mut still = Vec::new();
+    for k in 0..4 {
+        let id = e.painter.add_layer_silent(&format!("still {k}"));
+        e.painter.move_layer_silent(id, 0);
+        let d = e.painter.new_drawing();
+        assert!(e.painter.put_drawing(d, &paint(900 + k)));
+        set(&mut e, 0, |p| p.blend = brush::Blend::ALL[k as usize % 7]);
+        still.push((id, d));
+    }
+    tick(&mut e, &mut s, Instant::now());
+    for (id, d) in &still {
+        let t = s.sheet.tracks.iter_mut().find(|t| t.layer == *id).unwrap();
+        t.cels = vec![super::super::Cel::new(*d, 48, super::super::Mark::None)];
+    }
+    tick(&mut e, &mut s, Instant::now());
+    // (the demo's lower layers change until frame 24: the prefix holds them from there)
+    for f in 0..30 {
+        assert!(apply(&mut e, &mut s, &Action::GoToFrame(f)));
+        check(&format!("frame {f}"), &mut e, &s, &g, &mut comp);
+    }
+    assert!(
+        comp.prefix_layers() >= 3,
+        "the still layers kept composited"
+    );
+    // (the GPU getting full: moved off, on quiet frames)
+    let park = |e: &mut Engine, s: &State, comp: &mut Compositor| {
+        let mut freed = 0;
+        for k in 0..3 {
+            freed += comp.park_bottom(&|_| true);
+            check(&format!("quiet {k}"), e, s, &g, comp);
+        }
+        freed
+    };
+    let freed = park(&mut e, &s, &mut comp);
+    assert!(freed > 0, "tiles moved off ({freed})");
+    let (id0, d0) = still[0];
+    let moved = super::source_of(d0, id0);
+    assert!(comp.is_parked(moved), "a still layer moved off");
+    for f in [30, 10, 3, 40] {
+        assert!(apply(&mut e, &mut s, &Action::GoToFrame(f)));
+        check(&format!("frame {f}, moved off"), &mut e, &s, &g, &mut comp);
+        assert!(
+            comp.is_parked(moved),
+            "still off while the frames above change"
+        );
+    }
+    // a setting of one of them changed: back for that frame
+    let bottom = e.painter.layers().iter().position(|l| l.id == id0).unwrap();
+    set(&mut e, bottom, |p| p.opacity = 0.5);
+    check("a moved-off layer's opacity", &mut e, &s, &g, &mut comp);
+    assert!(!comp.is_parked(moved), "back");
+    // moved off again, then painted on
+    for f in 0..8 {
+        assert!(apply(&mut e, &mut s, &Action::GoToFrame(f)));
+        check(&format!("frame {f} again"), &mut e, &s, &g, &mut comp);
+    }
+    park(&mut e, &s, &mut comp);
+    e.painter.set_active_layer(id0);
+    s.tool = Tool::Brush;
+    e.down(&s, 30.0, 100.0, 0.9, (0.0, 0.0), 0);
+    e.moved(200.0, 120.0, 0.9, (0.0, 0.0), 8);
+    e.up();
+    check("painted on a moved-off layer", &mut e, &s, &g, &mut comp);
+}

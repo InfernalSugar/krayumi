@@ -232,6 +232,10 @@ pub struct Compositor {
     max_slots: u32,
     /// growing ran out of the GPU's memory ([`Compositor::memory_short`])
     memory_short: bool,
+    /// bottom layers' sources moved off the GPU while the prefix holds them
+    /// ([`Compositor::park_bottom`]), and those wanted back ([`Compositor::take_unpark`])
+    parked: std::collections::HashSet<u64>,
+    unpark: std::collections::HashSet<u64>,
     free: Vec<u32>,
     top: u32,
     sources: HashMap<u64, Source>,
@@ -631,6 +635,8 @@ impl Compositor {
                 capacity,
                 max_slots,
                 memory_short: false,
+                parked: Default::default(),
+                unpark: Default::default(),
                 free: Vec::new(),
                 top: 0,
                 sources: HashMap::new(),
@@ -847,6 +853,12 @@ impl Compositor {
         key: (i32, i32),
         px: Option<&TilePx>,
     ) -> Result<bool> {
+        // (moved off the GPU: changed, so wanted back whole, from the painter; this tile with
+        // the rest then)
+        if self.parked.contains(&id) {
+            self.unpark.insert(id);
+            return Ok(false);
+        }
         // (the last frame may still be copying from the staging buffer)
         gpu.settle()?;
         self.start(id);
@@ -925,6 +937,124 @@ impl Compositor {
         self.dirty[t] = true;
         self.prefix_ok[t] = false;
         self.any_dirty = true;
+    }
+
+    /// Whether the GPU's tiles are getting full (three quarters of what they may take):
+    /// time to move the bottom layers off ([`Compositor::park_bottom`]).
+    pub fn tight(&self) -> bool {
+        self.tiles_held() as u64 * 4 >= self.max_slots as u64 * 3
+    }
+
+    /// The bottom layers the prefix holds composited moved off the GPU (#964): their tiles
+    /// let go, the frame going on from the prefix without them, so a big project fits a
+    /// small GPU. Only when the prefix is whole and nothing is waiting; not a source also
+    /// shown above it (the same drawing on another layer, the onion skin). Anything that
+    /// would want their pixels again (a change to them or under the prefix, the layers
+    /// otherwise, a stroke) asks for them back ([`Compositor::take_unpark`]), and that tile
+    /// waits a frame meanwhile. How many tiles were let go.
+    pub fn park_bottom(&mut self, allowed: &dyn Fn(u64) -> bool) -> usize {
+        let k = self.prefix_k;
+        let busy = self.dabs.as_ref().is_some_and(|d| !d.pending.is_empty())
+            || !self.staged.is_empty()
+            || !self.asks.is_empty()
+            || !self.going.is_empty();
+        if k == 0 || busy || self.any_dirty {
+            return 0;
+        }
+        // (the prefix made only where tiles were composited since: the rest made now, with
+        // the next frame, and the layers moved off on a quiet one after)
+        if !self.prefix_ok.iter().all(|&ok| ok) {
+            for t in 0..self.ntiles {
+                if !self.prefix_ok[t] {
+                    self.dirty[t] = true;
+                    self.any_dirty = true;
+                }
+            }
+            return 0;
+        }
+        let n = self.ntiles;
+        let ml = self.max_layers;
+        let mut freed = 0;
+        for l in 0..k.min(self.layers.len()) {
+            let lay = self.layers[l];
+            for (id, row) in [(Some(lay.source), l), (lay.mask, ml + l)] {
+                let Some(id) = id else {
+                    continue;
+                };
+                if self.parked.contains(&id)
+                    || !allowed(id)
+                    || self.layers[k..]
+                        .iter()
+                        .any(|x| x.source == id || x.mask == Some(id))
+                    || self.onion.iter().any(|o| o.source == id)
+                {
+                    continue;
+                }
+                let Some(s) = self.sources.get_mut(&id) else {
+                    continue;
+                };
+                for t in 0..n {
+                    let slot = std::mem::replace(&mut s.slots[t], EMPTY);
+                    if slot != EMPTY {
+                        self.free.push(slot);
+                        freed += 1;
+                    }
+                    s.hashes[t] = 0;
+                }
+                s.count = 0;
+                // (the frame's table: it shows nothing there now, so moving off isn't a
+                // change to composite again; the prefix goes on as it was)
+                self.shown[row * n..(row + 1) * n].fill(EMPTY);
+                self.parked.insert(id);
+            }
+        }
+        freed
+    }
+
+    /// Whether source `id` is moved off the GPU ([`Compositor::park_bottom`]).
+    pub fn is_parked(&self, id: u64) -> bool {
+        self.parked.contains(&id)
+    }
+
+    /// The sources wanted back on the GPU, let go now: they're sent up again as any source
+    /// not here is ([`Compositor::has`] says no).
+    pub fn take_unpark(&mut self) -> Vec<u64> {
+        let ids: Vec<u64> = self.unpark.drain().collect();
+        for &id in &ids {
+            self.forget(id);
+        }
+        ids
+    }
+
+    /// Whether sources moved off are wanted back for this frame (a change to them, the
+    /// layers otherwise, or tiles to make from every layer): if so they're let go now
+    /// ([`Compositor::take_unpark`]), for the caller to send up again before the frame's
+    /// drawn, and to say the frame once more ([`Compositor::set_frame`]).
+    pub fn wants_parked_back(&mut self) -> bool {
+        if !self.parked.is_empty() && self.any_dirty {
+            let rebuild =
+                self.prefix_k == 0 || (0..self.ntiles).any(|t| self.dirty[t] && !self.prefix_ok[t]);
+            if rebuild {
+                self.unpark_all();
+            }
+        }
+        !self.take_unpark().is_empty()
+    }
+
+    /// Every source moved off wanted back.
+    fn unpark_all(&mut self) {
+        self.unpark.extend(self.parked.iter().copied());
+    }
+
+    /// Source `id` moved off: wanted back, and Err for what wanted its pixels now.
+    fn parked_err(&mut self, id: u64) -> Result<()> {
+        if self.parked.contains(&id) {
+            self.unpark.insert(id);
+            return Err(Error::Missing(
+                "the layer, moved off the GPU (it comes back)",
+            ));
+        }
+        Ok(())
     }
 
     /// A free slot: a new one, a freed one, or (the atlas full) the atlas grown, or the
@@ -1067,6 +1197,8 @@ impl Compositor {
 
     /// A source put away: its tiles' slots are free. (Tiles showing it are composited again.)
     pub fn forget(&mut self, id: u64) {
+        self.parked.remove(&id);
+        self.unpark.remove(&id);
         // (a kept read of it still to do: it's retired, not let go, till that's done)
         if self.kept_read_of(id) {
             if id & RETIRED == 0 {
@@ -1234,6 +1366,21 @@ impl Compositor {
         }
         self.touched.clear();
         if layers != self.layers.as_slice() || onion != self.onion.as_slice() {
+            // (the layers otherwise under the prefix, or a source moved off shown elsewhere
+            // now: what's moved off is wanted back, its rows' tables mean other layers now;
+            // the frames above changing leave the rows it blanked as they are)
+            let k = self.prefix_k;
+            let parked = &self.parked;
+            let shown_above =
+                layers.get(k..).unwrap_or_default().iter().any(|x| {
+                    parked.contains(&x.source) || x.mask.is_some_and(|m| parked.contains(&m))
+                }) || onion.iter().any(|o| parked.contains(&o.source));
+            if layers.len() != self.layers.len()
+                || layers.get(..k) != self.layers.get(..k)
+                || shown_above
+            {
+                self.unpark_all();
+            }
             let settings = |a: &GpuLayer| (a.opacity, a.blend, a.visible, a.clip, a.adjust);
             if layers.len() != self.layers.len() {
                 changed = [true; MAX_LAYERS];
@@ -1346,6 +1493,7 @@ impl Compositor {
         if k != self.prefix_k {
             self.prefix_k = k;
             self.prefix_ok.fill(false);
+            self.unpark_all();
         }
     }
 
@@ -1361,17 +1509,26 @@ impl Compositor {
         let words =
             unsafe { std::slice::from_raw_parts_mut(self.frame.ptr as *mut u32, self.frame_words) };
         let mut nd = 0usize;
+        let mut wait = false;
         if self.any_dirty {
             for t in 0..n {
                 if self.dirty[t] {
                     let rebuild = self.prefix_k > 0 && !self.prefix_ok[t];
+                    // (made from every layer, some moved off: it waits for them, a frame)
+                    if !self.parked.is_empty() && (rebuild || self.prefix_k == 0) {
+                        wait = true;
+                        continue;
+                    }
                     words[DIRTY_AT + nd] = t as u32 | if rebuild { REBUILD } else { 0 };
                     nd += 1;
                     self.dirty[t] = false;
                     self.prefix_ok[t] = true;
                 }
             }
-            self.any_dirty = false;
+            self.any_dirty = wait;
+            if wait {
+                self.unpark_all();
+            }
         }
         words[0] = self.width;
         words[1] = self.height;
@@ -1612,6 +1769,8 @@ impl Compositor {
     /// with the next uploads: before any dabs waiting are painted. A tile `to` has already
     /// is left as it is (the first copy is the one kept); one `from` hasn't stays empty.
     pub fn snapshot(&mut self, gpu: &Gpu, from: u64, to: u64, keys: &[(i32, i32)]) -> Result<()> {
+        self.parked_err(from)?;
+        self.parked_err(to)?;
         if !self.sources.contains_key(&from) {
             return Err(Error::Missing("the drawing on the GPU"));
         }
@@ -1669,6 +1828,9 @@ impl Compositor {
         keys: &[(i32, i32)],
     ) -> Result<()> {
         const LAY_HOLD: u32 = 0x8000_0000;
+        self.parked_err(out)?;
+        self.parked_err(whole)?;
+        self.parked_err(before)?;
         if !self.sources.contains_key(&out) {
             return Err(Error::Missing("the drawing on the GPU"));
         }
@@ -1774,6 +1936,7 @@ impl Compositor {
         smudge: &[[u32; super::SMUDGE_WORDS]],
         samples: &[[u32; 4]],
     ) -> Result<Vec<(i32, i32)>> {
+        self.parked_err(id)?;
         if !self.sources.contains_key(&id) {
             return Err(Error::Missing("the drawing on the GPU"));
         }
@@ -1942,6 +2105,9 @@ impl Compositor {
         opacity: f32,
         keep_alpha: bool,
     ) -> Result<()> {
+        self.parked_err(out)?;
+        self.parked_err(buffer)?;
+        self.parked_err(before)?;
         if !self.sources.contains_key(&out) {
             return Err(Error::Missing("the drawing on the GPU"));
         }
@@ -2024,6 +2190,11 @@ impl Compositor {
         keys: &[(i32, i32)],
         style: &super::style::GpuStyle,
     ) -> Result<()> {
+        self.parked_err(layer)?;
+        self.parked_err(out)?;
+        if let Some(m) = mask {
+            self.parked_err(m)?;
+        }
         if keys.is_empty() {
             return Ok(());
         }
@@ -2199,6 +2370,7 @@ impl Compositor {
         tag: u64,
         keep: bool,
     ) -> Result<()> {
+        self.parked_err(id)?;
         if !self.sources.contains_key(&id) {
             return Err(Error::Missing("the drawing on the GPU"));
         }
@@ -2434,6 +2606,7 @@ impl Compositor {
     /// first): None where there's nothing; tiles off the picture left out. Each is known again as it is (a tile put as it is
     /// isn't uploaded). Waits for the GPU.
     pub fn read_tiles(&mut self, gpu: &Gpu, id: u64, keys: &[(i32, i32)]) -> Result<TilesBack> {
+        self.parked_err(id)?;
         let Some(src) = self.sources.get(&id) else {
             return Err(Error::Missing("the drawing on the GPU"));
         };
