@@ -2810,9 +2810,10 @@ impl Engine {
         // on a mask or a styled layer the painter takes the stroke over first, and lifts it
         // as it lifts its own)
         if self.painter.stroke_on_gpu() {
+            // (a blend stroke too, #960: its buffer is laid over the layer's own source as it
+            // goes, which is what's read back)
             if !self.painter.is_editing_mask()
                 && !self.painter.gpu_stroke_live()
-                && !self.painter.gpu_blends()
                 && self.sketch.is_none()
             {
                 self.slide_begin_gpu(pv, k, r);

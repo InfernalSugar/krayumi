@@ -2197,10 +2197,16 @@ fn drag_a_shape(
     u32,
 ) {
     let (mut e, mut s) = engine(gpu);
-    s.settings.editable_strokes = 200;
+    s.settings.editable_strokes = if SHAPE_BLEND.with(|c| c.get()) == brush::Blend::Normal {
+        200
+    } else {
+        // (a line stroke has no blend mode: a blend stroke's shape is a plain stroke's)
+        0
+    };
     s.settings.quick_shape = true;
     brushes::pick(&mut s, brush);
     s.brush_scale = 2.0;
+    s.panel.paint_blend = SHAPE_BLEND.with(|c| c.get());
     e.slide_after = if slide {
         std::time::Duration::ZERO
     } else {
@@ -2254,6 +2260,14 @@ fn drag_a_shape(
             e.tick(&mut s, Instant::now());
             frame(&mut e, &s);
             slid |= e.float.is_some();
+            // (a slide on the GPU doesn't hand the stroke to the painter, #960)
+            if gpu.is_some() && e.float.is_some() {
+                let by = e.painted_by();
+                assert!(
+                    !by.contains("held shape"),
+                    "{brush}: slid on the GPU ({by})"
+                );
+            }
         }
         e.pointer(&mut s, Phase::Up, smp(620.0, 340.0, 2400));
     } else {
@@ -2269,6 +2283,14 @@ fn drag_a_shape(
             );
             frame(&mut e, &s);
             slid |= e.float.is_some();
+            // (a slide on the GPU doesn't hand the stroke to the painter, #960)
+            if gpu.is_some() && e.float.is_some() {
+                let by = e.painted_by();
+                assert!(
+                    !by.contains("held shape"),
+                    "{brush}: slid on the GPU ({by})"
+                );
+            }
         }
         e.pointer(&mut s, Phase::Up, smp(ex + 60.0, ey + 100.0, 1400));
     }
@@ -2360,6 +2382,38 @@ fn slow_held_and_edited_shapes_slide_as_pixels() {
 fn slow_held_and_edited_shapes_slide_as_pixels_on_the_gpu() {
     let Some(g) = gpu() else { return };
     slow_shapes_slide(Some(&g));
+}
+
+thread_local! {
+    /// The blend mode [`drag_a_shape`] paints in.
+    static SHAPE_BLEND: std::cell::Cell<brush::Blend> = const { std::cell::Cell::new(brush::Blend::Normal) };
+}
+
+/// A held shape in a blend mode (#960): a plain stroke (a line stroke has no blend mode),
+/// slid as pixels on the GPU, not handed to the painter; as the painter slides it.
+#[test]
+fn shapes_in_a_blend_mode_slide_as_pixels_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    SHAPE_BLEND.with(|c| c.set(brush::Blend::Multiply));
+    for brush in ["aotz-006-ink-maru", "deevad-2b-pencil"] {
+        hokusai::brushmodes::reset_get_color_rng();
+        let (c, _, c_slid, _) = drag_a_shape(None, brush, false, false, true);
+        hokusai::brushmodes::reset_get_color_rng();
+        let (gp, _, g_slid, _) = drag_a_shape(Some(&g), brush, false, false, true);
+        assert!(c_slid && g_slid, "{brush}: slid as pixels");
+        let off = c
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(gp.as_chunks::<4>().0)
+            .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 1))
+            .count();
+        let painted = c.as_chunks::<4>().0.iter().filter(|p| p[3] > 0).count();
+        eprintln!("{brush} in Multiply: {off} of {painted} px off");
+        assert!(painted > 1000, "{brush}: painted");
+        assert!(off <= painted / 100, "{brush}: {off} of {painted} px off");
+    }
+    SHAPE_BLEND.with(|c| c.set(brush::Blend::Normal));
 }
 
 /// A stroke whose brush was slow to paint as it was drawn doesn't snap to a shape when the
