@@ -71,6 +71,9 @@ fn frame(e: &mut Engine, s: &State) {
     );
     assert!(on, "the GPU makes the picture");
     comp.composite_pending(&link.gpu).unwrap();
+    drop(c);
+    // (a stroke that ended without waiting: its last tiles, read with that frame, in)
+    e.gpu_late_now();
 }
 
 thread_local! {

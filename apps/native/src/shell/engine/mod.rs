@@ -1716,6 +1716,13 @@ impl Engine {
     /// Returns whether the picture changed.
     pub fn tick(&mut self, s: &mut State, now: std::time::Instant) -> bool {
         let _probe = krayumi_probe::span("engine.tick");
+        // (a stroke that ended without waiting: its last tiles in if a frame has read them;
+        // a shape about to be made from it needs them now)
+        if self.shape_due.is_some() {
+            self.gpu_late_now();
+        } else {
+            self.gpu_late_ready();
+        }
         // a greyscale project: a colour picked since (the panel, the eyedropper, a palette,
         // the mixer) is its grey
         let greyed = greyscale::enforce(s);
@@ -3937,25 +3944,43 @@ impl Engine {
         comp: &mut krayumi_gpu::Compositor,
         flush: bool,
     ) {
-        let Some((_, layer)) = self.gpu_late else {
+        if self.gpu_late.is_none() {
             return;
-        };
+        }
         if flush && comp.flush_reads(gpu).is_err() {
             comp.drop_reads();
         }
         match comp.take_reads(GPU_LATE_TAG) {
-            Some(tiles) => self.painter.gpu_land_late(layer, tiles),
+            Some(tiles) => self.painter.gpu_land_late(tiles),
             // (still to go with a frame)
             None if comp.reads_waiting() && !flush => return,
             // (lost: the GPU failed, or its tiles were let go: the painter's own, as they
             // were, stand; the GPU's put back from them)
             None => {
+                self.painter.gpu_late_lost();
                 if let Some((src, _)) = self.gpu_late {
                     comp.forget(src);
                 }
             }
         }
         self.gpu_late = None;
+    }
+
+    /// A stroke that ended without waiting: its last tiles put in if a frame has read them
+    /// already (never waits).
+    fn gpu_late_ready(&mut self) {
+        if self.gpu_late.is_none() {
+            return;
+        }
+        let Some(link) = self.gpu_link.clone() else {
+            return;
+        };
+        let Ok(mut c) = link.comp.try_borrow_mut() else {
+            return;
+        };
+        if let Some(c) = c.as_mut() {
+            self.gpu_late_take(&link.gpu, c, false);
+        }
     }
 
     /// The painter's pixels made whole before anything reads them: a stroke that ended
@@ -3966,6 +3991,7 @@ impl Engine {
         }
         let Some(link) = self.gpu_link.clone() else {
             self.gpu_late = None;
+            self.painter.gpu_late_lost();
             return;
         };
         let Ok(mut c) = link.comp.try_borrow_mut() else {
@@ -4391,7 +4417,7 @@ impl Engine {
                 let mut c = link.comp.try_borrow_mut().ok()?;
                 if later {
                     c.as_mut()?
-                        .read_later(&link.gpu, src, &keys, GPU_LATE_TAG)
+                        .read_later_kept(&link.gpu, src, &keys, GPU_LATE_TAG)
                         .ok()?;
                     *asked = true;
                     return Some(Vec::new());
@@ -4440,6 +4466,10 @@ impl Engine {
                 if note != 0 && self.painter.push_note(note) {
                     self.painter.join_last_edits();
                 }
+            }
+            // (what reads the stroke's pixels now: the last tiles in first, #959)
+            if reshape.is_some() || self.live_stroke.is_some() || self.together.live() {
+                self.gpu_late_now();
             }
             self.together.live_out.end(false);
             self.together.live_out.on = false;

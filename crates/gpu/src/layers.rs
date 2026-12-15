@@ -54,6 +54,8 @@ pub fn max_layers_for(width: u32, height: u32) -> usize {
         MAX_LAYERS
     }
 }
+/// The top bit of a source retired with a kept read to do ([`Compositor::retire`]).
+const RETIRED: u64 = 1 << 63;
 /// A tile to composite whose prefix (see [`Compositor::set_frame`]) is made again.
 const REBUILD: u32 = 1 << 31;
 /// Layers unchanged for this many frames in a row, from the bottom, are kept composited
@@ -75,6 +77,8 @@ struct ReadAsk {
     id: u64,
     tag: u64,
     keys: Vec<(i32, i32)>,
+    /// kept: its source isn't let go before it's done ([`Compositor::read_later_kept`])
+    keep: bool,
 }
 
 /// A read recorded into the frame being run: each tile held (its position, index and slot,
@@ -82,6 +86,7 @@ struct ReadAsk {
 struct ReadGoing {
     id: u64,
     tag: u64,
+    keep: bool,
     held: Vec<((i32, i32), usize, u32, u64)>,
     empty: Vec<(i32, i32)>,
 }
@@ -284,6 +289,8 @@ pub struct Compositor {
     going: Vec<ReadGoing>,
     /// reads done, waiting to be taken: their tag, their source, their tiles
     ready: Vec<(u64, u64, TilesBack)>,
+    /// the next id a source put away with a kept read to do takes ([`Compositor::forget`])
+    retire_seq: u64,
     /// where reads done with a frame come (cached memory, kept for the next)
     later: Option<Buf>,
     /// the frame the GPU may still be drawing (reads it took are done when it is)
@@ -663,6 +670,7 @@ impl Compositor {
                 asks: Vec::new(),
                 going: Vec::new(),
                 ready: Vec::new(),
+                retire_seq: 0,
                 later: None,
                 sync: gpu.sync.clone(),
             };
@@ -1059,9 +1067,19 @@ impl Compositor {
 
     /// A source put away: its tiles' slots are free. (Tiles showing it are composited again.)
     pub fn forget(&mut self, id: u64) {
-        // (reads of it asked for, or done and not taken, are dropped with it)
+        // (a kept read of it still to do: it's retired, not let go, till that's done)
+        if self.kept_read_of(id) {
+            if id & RETIRED == 0 {
+                self.retire(id);
+            }
+            return;
+        }
+        // (reads of it asked for, or done and not taken, are dropped with it; a retired one's
+        // done reads are what it was kept for: they stay to be taken)
         self.asks.retain(|a| a.id != id);
-        self.ready.retain(|r| r.1 != id);
+        if id & RETIRED == 0 {
+            self.ready.retain(|r| r.1 != id);
+        }
         if let Some(s) = self.sources.remove(&id) {
             for (t, &slot) in s.slots.iter().enumerate() {
                 if slot != EMPTY {
@@ -1093,6 +1111,58 @@ impl Compositor {
             }
             // staged uploads into its slots are dropped: those slots may be reused, and
             // a later upload into the same slot comes after them in order (fine)
+        }
+    }
+
+    /// Whether a kept read of source `id` is asked for or in the frame being run.
+    fn kept_read_of(&self, id: u64) -> bool {
+        self.asks.iter().any(|a| a.id == id && a.keep)
+            || self.going.iter().any(|g| g.id == id && g.keep)
+    }
+
+    /// Source `id`, which a kept read still has to read, put away under an id of its own:
+    /// gone as far as anyone asks (the tiles showing it composited again), its tiles, its
+    /// waiting dabs and its reads kept till the read is done ([`Compositor::free_retired`]).
+    fn retire(&mut self, id: u64) {
+        let Some(src) = self.sources.remove(&id) else {
+            return;
+        };
+        let new = RETIRED | self.retire_seq;
+        self.retire_seq += 1;
+        for (t, &slot) in src.slots.iter().enumerate() {
+            if slot != EMPTY {
+                self.mark(t);
+            }
+        }
+        self.sources.insert(new, src);
+        for a in self.asks.iter_mut().filter(|a| a.id == id) {
+            a.id = new;
+        }
+        for g in self.going.iter_mut().filter(|g| g.id == id) {
+            g.id = new;
+        }
+        self.ready.retain(|r| r.1 != id);
+        if let Some(p) = self.dabs.as_mut().map(|d| &mut d.pending) {
+            if p.source == Some(id) {
+                p.source = Some(new);
+            }
+            if p.seq == Some(id) {
+                p.seq = Some(new);
+            }
+        }
+    }
+
+    /// Retired sources ([`Compositor::retire`]) whose kept reads are done: let go now.
+    fn free_retired(&mut self) {
+        let done: Vec<u64> = self
+            .sources
+            .keys()
+            .copied()
+            .filter(|&id| id & RETIRED != 0)
+            .filter(|&id| !self.kept_read_of(id))
+            .collect();
+        for id in done {
+            self.forget(id);
         }
     }
 
@@ -2101,6 +2171,31 @@ impl Compositor {
     /// picture are left out, tiles with nothing there come back as None. A compositor that
     /// makes no frame (one that only paints) does them in [`Compositor::flush_reads`].
     pub fn read_later(&mut self, gpu: &Gpu, id: u64, keys: &[(i32, i32)], tag: u64) -> Result<()> {
+        self.read_later_as(gpu, id, keys, tag, false)
+    }
+
+    /// [`Compositor::read_later`], and its source isn't let go before it's done: a source
+    /// put away ([`Compositor::forget`]) with it to do is gone as far as anyone asks, but
+    /// its tiles, the dabs waiting to be painted into them and the read stay until the read
+    /// is done. (A stroke's last tiles read after it ended: nothing may lose them.)
+    pub fn read_later_kept(
+        &mut self,
+        gpu: &Gpu,
+        id: u64,
+        keys: &[(i32, i32)],
+        tag: u64,
+    ) -> Result<()> {
+        self.read_later_as(gpu, id, keys, tag, true)
+    }
+
+    fn read_later_as(
+        &mut self,
+        gpu: &Gpu,
+        id: u64,
+        keys: &[(i32, i32)],
+        tag: u64,
+        keep: bool,
+    ) -> Result<()> {
         if !self.sources.contains_key(&id) {
             return Err(Error::Missing("the drawing on the GPU"));
         }
@@ -2122,6 +2217,7 @@ impl Compositor {
             id,
             tag,
             keys: keys.to_vec(),
+            keep,
         });
         Ok(())
     }
@@ -2169,6 +2265,7 @@ impl Compositor {
             self.going.push(ReadGoing {
                 id: a.id,
                 tag: a.tag,
+                keep: a.keep,
                 held,
                 empty,
             });
@@ -2202,6 +2299,7 @@ impl Compositor {
         }
         let going = std::mem::take(&mut self.going);
         if !ok {
+            self.free_retired();
             return;
         }
         let Some(host) = self.later.as_ref() else {
@@ -2231,18 +2329,24 @@ impl Compositor {
             out.extend(g.empty.into_iter().map(|k| (k, None)));
             self.ready.push((g.tag, g.id, out));
         }
+        self.free_retired();
     }
 
     /// The reads asked for with `tag` that are done ([`Compositor::read_later`]), in the
-    /// order asked (None: none yet). Reads done with other tags are dropped.
+    /// order asked (None: none yet). Reads done with other tags stay for theirs (a frame
+    /// may finish another's between two takes; [`Compositor::drop_reads`] clears them).
     pub fn take_reads(&mut self, tag: u64) -> Option<TilesBack> {
         self.reads_check();
         let mut got: Option<TilesBack> = None;
-        for (t, _, tiles) in std::mem::take(&mut self.ready) {
+        let mut rest = Vec::new();
+        for (t, id, tiles) in std::mem::take(&mut self.ready) {
             if t == tag {
                 got.get_or_insert_with(Vec::new).extend(tiles);
+            } else {
+                rest.push((t, id, tiles));
             }
         }
+        self.ready = rest;
         got
     }
 
@@ -2261,13 +2365,17 @@ impl Compositor {
         match self.sync.done() {
             Ok(true) => self.reads_done(true),
             Ok(false) => {}
-            Err(_) => self.going.clear(),
+            Err(_) => {
+                self.going.clear();
+                self.free_retired();
+            }
         }
     }
 
     /// The frame that took reads wasn't submitted: they're lost.
     pub(crate) fn reads_lost(&mut self) {
         self.going.clear();
+        self.free_retired();
     }
 
     /// The reads asked for done now, with what's waiting to be painted, and waited for: for a
@@ -2315,6 +2423,7 @@ impl Compositor {
     pub fn drop_reads(&mut self) {
         self.asks.clear();
         self.ready.clear();
+        self.free_retired();
     }
 
     /// Source `id`'s tiles at `keys` as they are on the GPU now (what's waiting painted
