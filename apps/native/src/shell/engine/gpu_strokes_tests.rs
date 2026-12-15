@@ -3364,6 +3364,133 @@ fn blend_strokes_paint_on_the_gpu() {
     crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
 }
 
+/// Smudging blend strokes painted on the GPU (#960): a smudging brush in a blend mode or a
+/// glaze smudges the stroke's own buffer, as the painter's does, laid over the layer as it
+/// was. Pixel for pixel; it shows as it's drawn; undo takes it.
+#[test]
+fn smudging_blend_strokes_paint_on_the_gpu() {
+    use crate::shell::engine::brushes as br;
+    let Some(g) = gpu() else { return };
+    // (inside the canvas, the brush's reach too: smudging reads what's there, and paint off
+    // the canvas is the painter's only)
+    START.with(|c| c.set(250.0));
+    LEN.with(|c| c.set(500.0));
+    let home =
+        crate::paths::test_root().join(format!("smudge-blend-{:?}", std::thread::current().id()));
+    crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(home));
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Case {
+        Mode(brush::Blend),
+        Glaze,
+        Dual,
+    }
+    let cases = [
+        Case::Mode(brush::Blend::Multiply),
+        Case::Mode(brush::Blend::Screen),
+        Case::Glaze,
+    ];
+    // (a dual brush is kept app-wide, in My brushes: on a smudging brush no other check
+    // paints with, as they run side by side)
+    for (case, id) in cases
+        .into_iter()
+        .flat_map(|c| ["classic-blend-paint", "classic-blending-knife"].map(|id| (c, id)))
+        .chain([(Case::Dual, "classic-modelling2")])
+    {
+        let run = |gpu: Option<&Rc<Gpu>>| {
+            let (mut e, mut s) = engine(gpu);
+            hokusai::brushmodes::reset_get_color_rng();
+            // (paint under it, in another colour, for it to smudge: with a brush that doesn't)
+            br::pick(&mut s, "deevad-2b-pencil");
+            s.colour = [0.2, 0.5, 0.9, 1.0];
+            s.brush_scale *= 3.0;
+            stroke(&mut e, &s, H as f32 * 0.5, gpu.is_some());
+            s.colour = [0.9, 0.4, 0.1, 1.0];
+            br::pick(&mut s, id);
+            match case {
+                Case::Mode(m) => s.panel.paint_blend = m,
+                Case::Glaze => br::set_glaze(&mut s, true),
+                Case::Dual => {
+                    let mut t = br::texture(id);
+                    t.dual_brush = Some(br::DualBrush {
+                        id: "studio-stipple".into(),
+                        ..br::DualBrush::default()
+                    });
+                    br::mine::set_texture_of(id, Some(t));
+                }
+            }
+            let n = STEPS.with(|c| c.get());
+            let at = |i: u32| {
+                let u = i as f32 / (n - 1) as f32;
+                (
+                    START.with(|c| c.get()) + u * LEN.with(|c| c.get()),
+                    H as f32 * 0.5 + (u * 9.0).sin() * 60.0,
+                )
+            };
+            let (x, y) = at(0);
+            e.down(&s, x, y, 0.8, (0.0, 0.3), 0);
+            let mut live = None;
+            for i in 1..n {
+                let (x, y) = at(i);
+                e.moved(x, y, 0.8, (0.0, 0.3), i * 4);
+                if i % 4 == 0 {
+                    frame(&mut e, &s);
+                }
+                if i == n / 2
+                    && let (Some(link), true) = (&e.gpu_link, e.painter.stroke_on_gpu())
+                {
+                    let l = e.painter.active_layer();
+                    let src = frames::gpu::source_of(e.painter.layer_drawing(l), l);
+                    let keys = e.painter.gpu_stroke_keys();
+                    let mut c = link.comp.borrow_mut();
+                    let back = c
+                        .as_mut()
+                        .unwrap()
+                        .read_tiles(&link.gpu, src, &keys)
+                        .unwrap();
+                    live = Some(back.iter().filter(|(_, t)| t.is_some()).count());
+                }
+            }
+            let on = e.painter.stroke_on_gpu();
+            e.up();
+            frame(&mut e, &s);
+            let painted = canvas_only(tiles(&e));
+            e.apply(&mut s, &crate::state::Action::Undo);
+            frame(&mut e, &s);
+            let undone = canvas_only(tiles(&e));
+            if case == Case::Dual {
+                br::mine::set_texture_of(id, None);
+            }
+            if case == Case::Glaze {
+                br::set_glaze(&mut s, false);
+            }
+            (painted, undone, on, live)
+        };
+        let (c, cu, _, _) = run(None);
+        let (gp, gu, on, live) = run(Some(&g));
+        let what = format!("{id} {case:?}");
+        // (a dual brush's mask can't wait beside the buffer's smudging: the painter's)
+        if case == Case::Dual {
+            assert!(!on, "{what}: the painter paints it");
+            continue;
+        }
+        assert!(on, "{what}: the GPU paints the stroke");
+        assert!(
+            live.is_some_and(|n| n > 0),
+            "{what}: it shows as it's drawn"
+        );
+        let (most, over, painted) = apart(&c, &gp);
+        eprintln!("{what}: {over} of {painted} px off (at most {most})");
+        assert!(painted > 3000, "{what}: it painted");
+        assert!(
+            over <= painted / 1000,
+            "{what}: {over} of {painted} pixels differ by more than a level (at most {most})"
+        );
+        let (_, uover, upainted) = apart(&cu, &gu);
+        assert!(uover <= upainted / 1000, "{what}: undo takes it");
+    }
+    crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
+}
+
 /// Groups with a blend mode of their own are put together on the GPU: nested, with their
 /// opacities, a layer clipped inside one and an adjustment layer inside one, the GPU's
 /// picture the painter's to within a level or two; and they're the GPU's to make (not the
@@ -3759,5 +3886,57 @@ fn a_wrapping_stroke_is_painted_on_the_gpu() {
     assert!(
         over <= painted / 1000,
         "{over} of {painted} pixels differ by more than a level (at most {most})"
+    );
+}
+
+/// Which library brushes the painter paints instead of the GPU, and why (#960, step 1):
+/// every brush at its size and at 3× on a plain layer, then at its size in Multiply and in
+/// a sketchbook, a stroke each. The tally goes to the test's output; a brush on the painter
+/// on a plain layer at its own size fails it.
+#[test]
+#[ignore = "every brush in the library, four ways: a few minutes"]
+fn which_brushes_the_painter_paints_and_why() {
+    let Some(g) = gpu() else { return };
+    let mut why: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    let mut n = 0;
+    let mut plain = Vec::new();
+    for (place, size) in [
+        ("plain", 1.0f32),
+        ("plain", 3.0),
+        ("Multiply", 1.0),
+        ("sketchbook", 1.0),
+    ] {
+        for b in brushes::BRUSHES {
+            let (mut e, mut s) = engine(Some(&g));
+            if place == "sketchbook" {
+                sketch::start_new(&mut e, &mut s);
+            }
+            brushes::pick(&mut s, b.id);
+            s.brush_scale *= size;
+            if place == "Multiply" {
+                s.panel.paint_blend = brush::Blend::Multiply;
+            }
+            stroke(&mut e, &s, H as f32 * 0.5, place != "sketchbook");
+            n += 1;
+            let by = e.painted_by();
+            if by != "the GPU" {
+                let what = format!("{} ×{size} {place}", b.id);
+                if place == "plain" && size == 1.0 {
+                    plain.push(what.clone());
+                }
+                why.entry(by).or_default().push(what);
+            }
+        }
+    }
+    for (by, ids) in &why {
+        eprintln!("{by}: {} of {n}: {}", ids.len(), ids.join(", "));
+    }
+    eprintln!(
+        "on the GPU: {} of {n}",
+        n - why.values().map(Vec::len).sum::<usize>()
+    );
+    assert!(
+        plain.is_empty(),
+        "painted by the painter on a plain layer: {plain:?}"
     );
 }
