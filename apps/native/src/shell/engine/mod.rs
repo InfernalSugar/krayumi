@@ -2812,14 +2812,13 @@ impl Engine {
         if self.painter.stroke_on_gpu() {
             // (a blend stroke too, #960: its buffer is laid over the layer's own source as it
             // goes, which is what's read back)
-            if !self.painter.is_editing_mask()
-                && !self.painter.gpu_stroke_live()
-                && self.sketch.is_none()
-            {
+            // (a styled layer too: what the GPU has of its own pixels is read back, the
+            // painter's look of it made again once the stroke's dropped)
+            if !self.painter.is_editing_mask() && self.sketch.is_none() {
                 self.slide_begin_gpu(pv, k, r);
                 return;
             }
-            self.gpu_give_up("a held shape slid on a mask, styled layer or sketchbook");
+            self.gpu_give_up("a held shape slid on a mask or in a sketchbook");
         }
         // (where it was painted: its points and the brush's reach; a plain stroke's isn't
         // kept, so a small canvas is read whole and a big one goes on painting)
@@ -2920,14 +2919,22 @@ impl Engine {
         let with = self
             .painter
             .layer_rgba_box_over(layer, x0, y0, x1, y1, &over);
-        let without = self.painter.layer_rgba_box(layer, x0, y0, x1, y1);
         self.painter.cancel_stroke();
+        // (without it: after the stroke's dropped, a styled layer's painter having had its
+        // tiles read back as it was drawn)
+        let without = self.painter.layer_rgba_box(layer, x0, y0, x1, y1);
         if let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
         {
             c.drop_dabs();
         }
         self.gpu_put_back(layer, &keys);
+        // (the look the GPU made of it let go: the painter makes it again from its pixels)
+        if self.gpu_style.take().is_some() {
+            self.painter.set_gpu_styling(false);
+            let styled: Vec<(i32, i32)> = self.gpu_styled.drain().collect();
+            self.painter.mark_changed(layer, &styled);
+        }
         let mut crop = vec![0u8; with.len()];
         for ((o, a), b) in crop
             .as_chunks_mut::<4>()

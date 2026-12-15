@@ -2207,6 +2207,28 @@ fn drag_a_shape(
     brushes::pick(&mut s, brush);
     s.brush_scale = 2.0;
     s.panel.paint_blend = SHAPE_BLEND.with(|c| c.get());
+    // (a styled layer: an outer stroke (the GPU makes its look) or an inner shadow (the
+    // painter does), #960)
+    let style = SHAPE_STYLE.with(|c| c.get());
+    if style != 0 {
+        let layer = e.painter.active_layer();
+        let mut props = e
+            .painter
+            .layers()
+            .iter()
+            .find(|l| l.id == layer)
+            .map(|l| l.props.clone())
+            .expect("the active layer");
+        if style == 1 {
+            props.style.stroke.on = true;
+            props.style.stroke.size = 6.0;
+            props.style.stroke.opacity = 1.0;
+        } else {
+            props.style.inner.shadow.on = true;
+        }
+        assert!(e.painter.set_layer_props(layer, props, true));
+        frame(&mut e, &s);
+    }
     e.slide_after = if slide {
         std::time::Duration::ZERO
     } else {
@@ -2304,6 +2326,10 @@ fn drag_a_shape(
         .rev()
         .find_map(|x| x.shape);
     let px = e.painter.layer_rgba(layer);
+    if style != 0 {
+        let st = canvas_only(as_tiles(e.painter.layer_styled_tiles(layer)));
+        LAST_STYLED.with(|c| *c.borrow_mut() = st);
+    }
     let diff = tools::lines_tool::redraw_diff(&mut e, layer);
     (px, kept, slid, diff)
 }
@@ -2385,8 +2411,56 @@ fn slow_held_and_edited_shapes_slide_as_pixels_on_the_gpu() {
 }
 
 thread_local! {
+    /// The style [`drag_a_shape`]'s layer has: 0 none, 1 an outer stroke, 2 an inner shadow;
+    /// and its styled look as the drag left it.
+    static SHAPE_STYLE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+    static LAST_STYLED: std::cell::RefCell<Tiles> = const { std::cell::RefCell::new(Vec::new()) };
     /// The blend mode [`drag_a_shape`] paints in.
     static SHAPE_BLEND: std::cell::Cell<brush::Blend> = const { std::cell::Cell::new(brush::Blend::Normal) };
+}
+
+/// A held shape on a styled layer (#960): slid as pixels on the GPU, not handed to the
+/// painter, whether the GPU makes the layer's look (an outer stroke) or the painter does (an
+/// inner shadow); its pixels and its look as the painter's.
+#[test]
+fn shapes_on_a_styled_layer_slide_as_pixels_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    for style in [1u8, 2] {
+        SHAPE_STYLE.with(|c| c.set(style));
+        // (brushes with no grain: an editable stroke is seeded afresh in each engine)
+        for (brush, edit) in [
+            ("aotz-006-ink-maru", false),
+            ("aotz-006-ink-maru", true),
+            ("deevad-liner", false),
+        ] {
+            let what = format!("{brush} style {style} edit {edit}");
+            let (c, _, c_slid, _) = drag_a_shape(None, brush, false, edit, true);
+            let cs = LAST_STYLED.with(|c| c.borrow().clone());
+            let (gp, _, g_slid, _) = drag_a_shape(Some(&g), brush, false, edit, true);
+            let gs = LAST_STYLED.with(|c| c.borrow().clone());
+            assert!(c_slid && g_slid, "{what}: slid as pixels");
+            let px = |v: &[u8]| v.as_chunks::<4>().0.iter().filter(|p| p[3] > 0).count();
+            let off = c
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(gp.as_chunks::<4>().0)
+                .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 1))
+                .count();
+            let (_, sover, spainted) = apart(&cs, &gs);
+            eprintln!(
+                "{what}: {off} of {} px off; look {sover} of {spainted} off",
+                px(&c)
+            );
+            assert!(px(&c) > 1000, "{what}: painted");
+            assert!(off <= px(&c) / 100, "{what}: its pixels, {off} off");
+            assert!(
+                sover <= spainted / 100,
+                "{what}: its look, {sover} of {spainted} off"
+            );
+        }
+    }
+    SHAPE_STYLE.with(|c| c.set(0));
 }
 
 /// A held shape in a blend mode (#960): a plain stroke (a line stroke has no blend mode),
