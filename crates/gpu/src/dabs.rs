@@ -981,7 +981,11 @@ pub fn dab_reach(w: &[u32; DAB_WORDS], smudge: &[[u32; SMUDGE_WORDS]]) -> (i32, 
         return own;
     };
     let (x, y) = (f32::from_bits(sm[2]), f32::from_bits(sm[3]));
-    let warp = if sm[0] & S_WARP != 0 { sm[10] as f32 } else { 0.0 };
+    let warp = if sm[0] & S_WARP != 0 {
+        sm[10] as f32
+    } else {
+        0.0
+    };
     let r = f32::from_bits(sm[4]).max(0.0) + 1.0 + warp;
     if !(x.is_finite() && y.is_finite() && r.is_finite()) {
         return own;
