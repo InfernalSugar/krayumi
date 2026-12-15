@@ -2869,6 +2869,10 @@ fn run_window_once(
     ));
     // (slow frames, and messages saying something failed, go in the log)
     let mut slow = crate::applog::SlowFrames::default();
+    // (a stroke's lag, said as it ends; the engine's brush and hand-off times when the
+    // last frame was made)
+    let mut stroke_lag = crate::applog::StrokeLag::default();
+    let (mut stroking_was, mut brush_was, mut flush_was) = (false, 0u64, 0u64);
     let mut said_note = String::new();
     // (canvases as big as this card's pictures go: 16K where it takes them)
     engine::canvas_size::set_device_most(gpu.max_image_side());
@@ -4723,10 +4727,32 @@ fn run_window_once(
         let work_ns = krayumi_window::clock::now_ns()
             .saturating_sub(work_from)
             .saturating_sub(held_ns);
+        // where the frame's time went
+        let (brush_now, flush_now) = eng.as_ref().map_or((0, 0), |e| (e.brush_ns, e.flush_ns));
+        let now_ns = krayumi_window::clock::now_ns();
+        let parts = crate::applog::FrameParts {
+            work_ms: work_ns as f64 / 1e6,
+            wake_ms: woke.saturating_sub(work_from) as f64 / 1e6,
+            pass_ms: pass_ns as f64 / 1e6,
+            gpu_ms: now_ns.saturating_sub(gpu_from).saturating_sub(held_ns) as f64 / 1e6,
+            brush_ms: brush_now.saturating_sub(brush_was) as f64 / 1e6,
+            flush_ms: flush_now.saturating_sub(flush_was) as f64 / 1e6,
+            latency_ms: oldest_input.map(|(_, at)| now_ns.saturating_sub(at) as f64 / 1e6),
+            events,
+        };
+        (brush_was, flush_was) = (brush_now, flush_now);
         // (only frames input asked for: the startup's say nothing about drawing)
         if events > 0 {
-            slow.frame(work_ns as f64 / 1e6, pacer.refresh_ns() as f64 / 1e6);
+            slow.frame(&parts, pacer.refresh_ns() as f64 / 1e6);
         }
+        // (a stroke: counted frame by frame while it's drawn, said in a line as it ends)
+        let stroking = drag == Drag::Engine;
+        if stroking {
+            stroke_lag.frame(&parts);
+        } else if stroking_was {
+            stroke_lag.end(s.paint_brush(), s.brush_px());
+        }
+        stroking_was = stroking;
         if s.project.note != said_note {
             said_note.clone_from(&s.project.note);
             if said_note.starts_with("Couldn") {
