@@ -195,7 +195,19 @@ pub fn for_report() -> String {
             parts.push((label.to_string(), text));
         }
     }
-    newest(&parts, REPORT_CHARS)
+    let worst = worst_strokes();
+    if worst.is_empty() {
+        return newest(&parts, REPORT_CHARS);
+    }
+    // (the run's worst strokes first: kept whatever else is cut)
+    let head = format!("== The slowest strokes this run ==\n{}", worst.join("\n"));
+    let room = REPORT_CHARS.saturating_sub(head.chars().count() + 1);
+    let rest = newest(&parts, room);
+    if rest.is_empty() {
+        head
+    } else {
+        format!("{head}\n{rest}")
+    }
 }
 
 /// The parts (a heading and its text), the newest `most` characters of them: the oldest
@@ -271,12 +283,59 @@ fn civil(days: i64) -> (i64, u32, u32) {
     (y, m, d)
 }
 
+/// Where a frame's time went, ms (the shell measures it as it makes the frame).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct FrameParts {
+    /// from when it was meant to start to handing it over
+    pub work_ms: f64,
+    /// of that: waking late, the interface's pass (layout and text), the GPU (a buffer to
+    /// draw in, drawing), the brush working out dabs, handing the dabs to the GPU
+    pub wake_ms: f64,
+    pub pass_ms: f64,
+    pub gpu_ms: f64,
+    pub brush_ms: f64,
+    pub flush_ms: f64,
+    /// from the oldest pen sample it shows arriving to its being handed over (None: it
+    /// shows none)
+    pub latency_ms: Option<f64>,
+    /// input events since the frame before
+    pub events: u32,
+}
+
+impl FrameParts {
+    /// The parts in words, the biggest first ("brush 12 ms, GPU 8 ms, …").
+    fn said(&self) -> String {
+        let rest = (self.work_ms
+            - self.wake_ms
+            - self.pass_ms
+            - self.gpu_ms
+            - self.brush_ms
+            - self.flush_ms)
+            .max(0.0);
+        let mut parts = [
+            ("brush", self.brush_ms),
+            ("dabs to the GPU", self.flush_ms),
+            ("interface", self.pass_ms),
+            ("GPU", self.gpu_ms),
+            ("waking", self.wake_ms),
+            ("the rest", rest),
+        ];
+        parts.sort_by(|a, b| b.1.total_cmp(&a.1));
+        parts
+            .iter()
+            .filter(|p| p.1 >= 0.5)
+            .map(|(n, ms)| format!("{n} {ms:.0} ms"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
 /// Slow frames, said once in a while (not one line a frame): how many there were and the
-/// slowest, since the last line.
+/// slowest, with where its time went, since the last line.
 #[derive(Debug, Default)]
 pub struct SlowFrames {
     count: u32,
-    worst_ms: f64,
+    worst: Option<FrameParts>,
     said_at: Option<std::time::Instant>,
 }
 
@@ -284,27 +343,110 @@ impl SlowFrames {
     /// How often a line is written, at most.
     const EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
-    /// A frame that took `ms` (its work), where a refresh is `refresh_ms`: slow past twice
-    /// that.
-    pub fn frame(&mut self, ms: f64, refresh_ms: f64) {
-        if refresh_ms <= 0.0 || ms <= 2.0 * refresh_ms {
+    /// A frame (where a refresh is `refresh_ms`): slow past twice that.
+    pub fn frame(&mut self, p: &FrameParts, refresh_ms: f64) {
+        if refresh_ms <= 0.0 || p.work_ms <= 2.0 * refresh_ms {
             return;
         }
         self.count += 1;
-        self.worst_ms = self.worst_ms.max(ms);
+        if self.worst.is_none_or(|w| p.work_ms > w.work_ms) {
+            self.worst = Some(*p);
+        }
         let now = std::time::Instant::now();
-        if self.said_at.is_none_or(|t| now - t >= Self::EVERY) {
+        if self.said_at.is_none_or(|t| now - t >= Self::EVERY)
+            && let Some(w) = self.worst.take()
+        {
             warn(format!(
-                "slow frames: {} over {:.0} ms, the slowest {:.0} ms",
+                "slow frames: {} over {:.0} ms, the slowest {:.0} ms ({})",
                 self.count,
                 2.0 * refresh_ms,
-                self.worst_ms
+                w.work_ms,
+                w.said()
             ));
             self.count = 0;
-            self.worst_ms = 0.0;
             self.said_at = Some(now);
         }
     }
+}
+
+/// A stroke's lag, counted frame by frame while it's drawn and said in one line as it ends
+/// (#965): how long the pen's samples took to show (median, 95th percentile, worst), the
+/// frames and the slowest, the most samples waiting for one frame, and the time the brush
+/// took against the GPU's. Nothing's counted between strokes.
+#[derive(Debug, Default)]
+pub struct StrokeLag {
+    latencies: Vec<f32>,
+    frames: u32,
+    slowest: Option<FrameParts>,
+    most_waiting: u32,
+    brush_ms: f64,
+    flush_ms: f64,
+    gpu_ms: f64,
+}
+
+/// The worst strokes this run (by their 95th percentile), for a bug report.
+static WORST: Mutex<Vec<(f32, String)>> = Mutex::new(Vec::new());
+/// How many of them are kept.
+const WORST_KEPT: usize = 3;
+
+impl StrokeLag {
+    /// A frame made while a stroke's drawn.
+    pub fn frame(&mut self, p: &FrameParts) {
+        self.frames += 1;
+        if let Some(l) = p.latency_ms {
+            self.latencies.push(l as f32);
+        }
+        if self.slowest.is_none_or(|w| p.work_ms > w.work_ms) {
+            self.slowest = Some(*p);
+        }
+        self.most_waiting = self.most_waiting.max(p.events);
+        self.brush_ms += p.brush_ms;
+        self.flush_ms += p.flush_ms;
+        self.gpu_ms += p.gpu_ms;
+    }
+
+    /// The stroke over (with brush `brush` at `size` px): its line, written to the log and
+    /// kept among the run's worst if it's one; counting starts again. None: no frames.
+    pub fn end(&mut self, brush: &str, size: f32) -> Option<String> {
+        let me = std::mem::take(self);
+        let slowest = me.slowest?;
+        let mut l = me.latencies;
+        l.sort_by(f32::total_cmp);
+        let at = |q: f32| -> f32 {
+            if l.is_empty() {
+                return 0.0;
+            }
+            l[((l.len() - 1) as f32 * q).round() as usize]
+        };
+        let (median, p95, worst) = (at(0.5), at(0.95), at(1.0));
+        let line = format!(
+            "stroke: {brush} at {size:.0} px; pen to frame {median:.0}/{p95:.0}/{worst:.0} ms \
+             (median/95%/worst); {} frames, the slowest {:.0} ms ({}); at most {} samples a \
+             frame; brush {:.0} ms, dabs to the GPU {:.0} ms, GPU {:.0} ms",
+            me.frames,
+            slowest.work_ms,
+            slowest.said(),
+            me.most_waiting,
+            me.brush_ms,
+            me.flush_ms,
+            me.gpu_ms,
+        );
+        info(&line);
+        if let Ok(mut w) = WORST.try_lock() {
+            w.push((p95, line.clone()));
+            w.sort_by(|a, b| b.0.total_cmp(&a.0));
+            w.truncate(WORST_KEPT);
+        }
+        Some(line)
+    }
+}
+
+/// The run's worst strokes so far (the slowest to show first), as lines.
+pub fn worst_strokes() -> Vec<String> {
+    WORST
+        .try_lock()
+        .map(|w| w.iter().map(|(_, l)| l.clone()).collect())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -369,15 +511,85 @@ mod tests {
 
     #[test]
     fn slow_frames_are_said_now_and_then() {
+        let f = |ms: f64| FrameParts {
+            work_ms: ms,
+            brush_ms: ms / 2.0,
+            ..Default::default()
+        };
         let mut s = SlowFrames::default();
-        s.frame(10.0, 16.7);
+        s.frame(&f(10.0), 16.7);
         assert_eq!(s.count, 0, "not slow");
-        s.frame(50.0, 16.7);
+        s.frame(&f(50.0), 16.7);
         // (said at once: the count starts again)
         assert_eq!(s.count, 0);
-        s.frame(60.0, 16.7);
-        s.frame(70.0, 16.7);
+        s.frame(&f(60.0), 16.7);
+        s.frame(&f(70.0), 16.7);
         assert_eq!(s.count, 2, "held till the next line");
-        assert_eq!(s.worst_ms, 70.0);
+        assert_eq!(s.worst.map(|w| w.work_ms), Some(70.0));
+    }
+
+    #[test]
+    fn a_frames_time_is_said_biggest_first() {
+        let p = FrameParts {
+            work_ms: 40.0,
+            brush_ms: 20.0,
+            gpu_ms: 8.0,
+            pass_ms: 2.0,
+            ..Default::default()
+        };
+        assert_eq!(
+            p.said(),
+            "brush 20 ms, the rest 10 ms, GPU 8 ms, interface 2 ms"
+        );
+    }
+
+    #[test]
+    fn a_strokes_lag_is_one_line() {
+        let mut s = StrokeLag::default();
+        assert_eq!(s.end("pencil", 10.0), None, "no frames, no line");
+        for i in 0..100 {
+            s.frame(&FrameParts {
+                work_ms: 5.0 + (i % 10) as f64,
+                brush_ms: 1.0,
+                gpu_ms: 2.0,
+                latency_ms: Some(10.0 + i as f64),
+                events: 4 + (i % 3),
+                ..Default::default()
+            });
+        }
+        let line = s.end("deevad-2b-pencil", 24.4).unwrap();
+        assert!(
+            line.starts_with("stroke: deevad-2b-pencil at 24 px;"),
+            "{line}"
+        );
+        assert!(line.contains("pen to frame 60/104/109 ms"), "{line}");
+        assert!(line.contains("100 frames, the slowest 14 ms"), "{line}");
+        assert!(line.contains("at most 6 samples a frame"), "{line}");
+        assert!(
+            line.contains("brush 100 ms, dabs to the GPU 0 ms, GPU 200 ms"),
+            "{line}"
+        );
+        assert_eq!(s.frames, 0, "counting starts again");
+    }
+
+    /// Counting a stroke costs next to nothing (it runs every frame while drawing).
+    #[test]
+    fn counting_a_stroke_is_cheap() {
+        let mut s = StrokeLag::default();
+        let p = FrameParts {
+            work_ms: 8.0,
+            latency_ms: Some(12.0),
+            events: 4,
+            ..Default::default()
+        };
+        let t = std::time::Instant::now();
+        for _ in 0..10_000 {
+            s.frame(&p);
+        }
+        let took = t.elapsed();
+        assert!(
+            took < std::time::Duration::from_millis(20),
+            "10,000 frames counted in {took:?}"
+        );
     }
 }

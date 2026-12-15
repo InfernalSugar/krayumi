@@ -568,6 +568,10 @@ pub struct Engine {
     /// the GPU stroke's tiles being read back with the frames (`gpu_read_ask`), not while
     /// the pen waits
     gpu_reads: GpuReads,
+    /// the time the brush has taken working out dabs, and handing them to the GPU, so far
+    /// (ns): the shell counts each frame's part for the stroke's lag line (#965)
+    pub brush_ns: u64,
+    pub flush_ns: u64,
     /// a clone stroke's source is on the GPU (`gpu_clone`)
     gpu_clone_sent: bool,
     /// the GPU styles the stroke's layer as it paints it (its stroke, shadow and glow), and
@@ -862,6 +866,8 @@ impl Engine {
             gpu_due: false,
             gpu_handoffs: 0,
             gpu_reads: GpuReads::default(),
+            brush_ns: 0,
+            flush_ns: 0,
             gpu_clone_sent: false,
             gpu_style: None,
             gpu_styled: Default::default(),
@@ -3459,8 +3465,10 @@ impl Engine {
             }
             None => self.painter.stroke_to(b, x, y, p, tilt.0, tilt.1, dt),
         }
+        let took = t0.elapsed();
+        self.brush_ns += took.as_nanos() as u64;
         if !self.shape.snapped {
-            self.shape.paint_cost += t0.elapsed();
+            self.shape.paint_cost += took;
         }
         // (to the GPU with the next frame, with every other sample that comes before it)
         self.gpu_due = true;
@@ -3470,7 +3478,9 @@ impl Engine {
     /// called before each frame's picture is made (and done as a stroke ends).
     pub fn pen_flush(&mut self) {
         if std::mem::take(&mut self.gpu_due) {
+            let t0 = std::time::Instant::now();
             self.gpu_send();
+            self.flush_ns += t0.elapsed().as_nanos() as u64;
         }
     }
 
