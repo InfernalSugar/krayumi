@@ -278,6 +278,7 @@ impl Tracker {
             }
             if let Err(e) = crate::paths::write_atomic(&path, json.as_bytes()) {
                 eprintln!("krayumi: drawing time wasn't kept ({e})");
+                crate::applog::warn(format!("drawing time wasn't kept ({e})"));
             }
         };
         if force {

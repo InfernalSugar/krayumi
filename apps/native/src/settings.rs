@@ -1196,6 +1196,9 @@ pub fn load() -> Settings {
         aside.push(format!(".damaged-{t}"));
         if let Err(e) = std::fs::copy(&f, std::path::PathBuf::from(&aside)) {
             eprintln!("krayumi: a damaged settings file couldn't be kept aside ({e})");
+            crate::applog::warn(format!(
+                "a damaged settings file couldn't be kept aside ({e})"
+            ));
         }
         return Settings::default();
     }
@@ -1227,6 +1230,7 @@ fn save_to(path: std::path::PathBuf, json: String) {
                 Some((path, json)) => {
                     if let Err(e) = crate::paths::write_atomic(&path, json.as_bytes()) {
                         eprintln!("krayumi: settings not kept ({e})");
+                        crate::applog::warn(format!("settings not kept ({e})"));
                     }
                 }
                 None => {

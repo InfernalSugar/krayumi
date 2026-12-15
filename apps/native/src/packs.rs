@@ -46,6 +46,7 @@ fn read() -> Library {
     let lib = packs::load(&dirs);
     for (p, why) in &lib.problems {
         eprintln!("krayumi: pack {} left out: {why}", p.display());
+        crate::applog::warn(format!("pack {} left out: {why}", p.display()));
     }
     lib
 }

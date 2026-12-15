@@ -2342,6 +2342,7 @@ fn compositor(gpu: &Gpu, w: u32, h: u32) -> Option<Compositor> {
         Ok(c) => Some(c),
         Err(err) => {
             eprintln!("krayumi: layers composited on the CPU ({err})");
+            crate::applog::warn(format!("layers composited on the CPU ({err})"));
             None
         }
     }
@@ -2777,6 +2778,9 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                     && crate::crash::may_restart(&mut lost_at, std::time::Instant::now()) =>
             {
                 eprintln!("krayumi: {e}: the graphics device was lost; opening the window again");
+                crate::applog::error(format!(
+                    "the graphics device was lost ({e}): the window opens again"
+                ));
                 crate::crash::note("the graphics device was lost: the window opens again");
                 opts = reopened(opts, reopen);
             }
@@ -2851,6 +2855,21 @@ fn run_window_once(
     };
     // (saved once the common ones are made, a while after start; again as the app closes)
     let mut cache_saved = false;
+    crate::applog::info(format!(
+        "GPU: {} ({}, Vulkan {}.{}.{})",
+        gpu.info.name,
+        if gpu.info.discrete {
+            "discrete"
+        } else {
+            "integrated or other"
+        },
+        gpu.info.api_version.0,
+        gpu.info.api_version.1,
+        gpu.info.api_version.2
+    ));
+    // (slow frames, and messages saying something failed, go in the log)
+    let mut slow = crate::applog::SlowFrames::default();
+    let mut said_note = String::new();
     // (canvases as big as this card's pictures go: 16K where it takes them)
     engine::canvas_size::set_device_most(gpu.max_image_side());
     // the window's size as it last closed (checks: the default, as before)
@@ -4704,6 +4723,16 @@ fn run_window_once(
         let work_ns = krayumi_window::clock::now_ns()
             .saturating_sub(work_from)
             .saturating_sub(held_ns);
+        // (only frames input asked for: the startup's say nothing about drawing)
+        if events > 0 {
+            slow.frame(work_ns as f64 / 1e6, pacer.refresh_ns() as f64 / 1e6);
+        }
+        if s.project.note != said_note {
+            said_note.clone_from(&s.project.note);
+            if said_note.starts_with("Couldn") {
+                crate::applog::warn(&said_note);
+            }
+        }
         pacer.drawn(
             frame,
             plan.take(),

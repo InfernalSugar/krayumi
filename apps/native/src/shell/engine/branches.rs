@@ -381,6 +381,7 @@ pub fn opened(e: &mut Engine, s: &mut State) {
             Ok(()) => parked.push((info, path)),
             Err(err) => {
                 eprintln!("krayumi: branch {} not opened ({err})", info.id);
+                crate::applog::warn(format!("branch {} not opened ({err})", info.id));
                 lost += 1;
             }
         }

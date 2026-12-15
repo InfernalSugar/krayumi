@@ -362,7 +362,10 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
                 let t = Instant::now();
                 match snd.write_wav() {
                     Ok(wav) => spec.audio = wav,
-                    Err(e) => eprintln!("export: the sound couldn't be mixed: {e}"),
+                    Err(e) => {
+                        eprintln!("export: the sound couldn't be mixed: {e}");
+                        crate::applog::warn(format!("export: the sound couldn't be mixed: {e}"));
+                    }
                 }
                 sh.sound_ms
                     .store(t.elapsed().as_millis() as u32, Ordering::Relaxed);

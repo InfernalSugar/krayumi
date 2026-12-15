@@ -112,6 +112,7 @@ pub fn install() {
                 .name()
                 .unwrap_or("unnamed")
                 .to_string();
+            crate::applog::error(format!("crashed: {what} ({at}, thread {thread})"));
             let bt = std::backtrace::Backtrace::force_capture().to_string();
             let text = report_text(&what, &at, &thread, &lines(), &bt, now_secs());
             match write(&text) {
