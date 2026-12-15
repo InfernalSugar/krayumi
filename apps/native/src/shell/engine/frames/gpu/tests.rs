@@ -590,3 +590,25 @@ fn the_light_table_in_a_tint_or_its_own_colours_matches_the_cpu() {
         &mut comp,
     );
 }
+
+/// A hidden layer isn't sent up (#964): with its tiles let go (as when the GPU wants room),
+/// the frame doesn't bring them back while it's hidden, and shows the same as the CPU; shown
+/// again, it goes up from the painter and still matches.
+#[test]
+fn a_hidden_layer_stays_off_the_gpu_and_comes_back_when_shown() {
+    let Some(g) = gpu() else { return };
+    let mut comp = new_comp(&g);
+    let (mut e, s) = engine();
+    check("all shown", &mut e, &s, &g, &mut comp);
+    let id = e.painter.layers()[2].id;
+    let src = super::source_of(e.painter.layer_drawing(id), id);
+    assert!(comp.holds(src), "a shown layer is on the GPU");
+    set(&mut e, 2, |p| p.visible = false);
+    // (the GPU wanted room: what it held of the hidden layer let go)
+    comp.forget(src);
+    check("hidden, let go", &mut e, &s, &g, &mut comp);
+    assert!(!comp.holds(src), "a hidden layer isn't sent up again");
+    set(&mut e, 2, |p| p.visible = true);
+    check("shown again", &mut e, &s, &g, &mut comp);
+    assert!(comp.holds(src), "shown, it's up again");
+}
