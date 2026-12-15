@@ -1371,9 +1371,10 @@ impl Compositor {
             // the frames above changing leave the rows it blanked as they are)
             let k = self.prefix_k;
             let parked = &self.parked;
-            let shown_above = layers.get(k..).unwrap_or_default().iter().any(|x| {
-                parked.contains(&x.source) || x.mask.is_some_and(|m| parked.contains(&m))
-            }) || onion.iter().any(|o| parked.contains(&o.source));
+            let shown_above =
+                layers.get(k..).unwrap_or_default().iter().any(|x| {
+                    parked.contains(&x.source) || x.mask.is_some_and(|m| parked.contains(&m))
+                }) || onion.iter().any(|o| parked.contains(&o.source));
             if layers.len() != self.layers.len()
                 || layers.get(..k) != self.layers.get(..k)
                 || shown_above
