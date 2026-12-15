@@ -3695,3 +3695,93 @@ fn nothing_waits_for_a_read_while_the_pen_is_down() {
         "{over} of {painted} pixels differ by more than a level (at most {most})"
     );
 }
+
+/// (debug, #980) Where a feathered selection's pencil stroke differs between the painter and
+/// the GPU, and which of them holds it in as the whole stroke times the selection.
+#[test]
+fn debug_feathered_pencil() {
+    let Some(g) = gpu() else { return };
+    let id = "deevad-2b-pencil";
+    let soft = selection_box(true);
+    let all = vec![255u8; (W * H) as usize];
+    let run = |gpu: Option<&Rc<Gpu>>, sel: &[u8]| {
+        hokusai::brushmodes::reset_get_color_rng();
+        let (mut e, mut s) = engine(gpu);
+        brushes::pick(&mut s, id);
+        assert!(e.painter.restore_selection(sel));
+        let n = STEPS.with(|c| c.get());
+        let at = |i: u32| {
+            let u = i as f32 / (n - 1) as f32;
+            let x = START.with(|c| c.get()) + u * LEN.with(|c| c.get());
+            (x, H as f32 * 0.5 + (u * 9.0).sin() * 160.0)
+        };
+        let (x, y) = at(0);
+        e.down(&s, x, y, 0.8, (0.0, 0.3), 0);
+        for i in 1..n {
+            let (x, y) = at(i);
+            e.moved(x, y, 0.8, (0.0, 0.3), i * 4);
+            if i % 4 == 0 {
+                frame(&mut e, &s);
+            }
+        }
+        let on = e.painter.stroke_on_gpu();
+        e.up();
+        frame(&mut e, &s);
+        (tiles(&e), on)
+    };
+    let (c, _) = run(None, &soft);
+    let (gp, on) = run(Some(&g), &soft);
+    let (full, _) = run(None, &all);
+    let (gfull, _) = run(Some(&g), &all);
+    eprintln!(
+        "debug: gpu on {on}; unselected cpu vs gpu: {:?}",
+        apart(&full, &gfull)
+    );
+    let get = |v: &Tiles, k: (i32, i32), i: usize| {
+        v.iter().find(|t| t.0 == k).map_or([0u16; 4], |t| t.1[i])
+    };
+    let mut keys: Vec<(i32, i32)> = c.iter().chain(&gp).map(|t| t.0).collect();
+    keys.sort();
+    keys.dedup();
+    let (mut n, mut cpu_off, mut gpu_off, mut shown) = (0, 0, 0, 0);
+    let mut by_k = std::collections::BTreeMap::<u8, (u32, u32, u32)>::new();
+    for k in keys {
+        for i in 0..4096 {
+            let (x, y) = (k.0 * 64 + (i % 64) as i32, k.1 * 64 + (i / 64) as i32);
+            let w = if x >= 0 && y >= 0 && x < W as i32 && y < H as i32 {
+                soft[(y as u32 * W + x as u32) as usize]
+            } else {
+                0
+            };
+            let (a, b, f) = (get(&c, k, i), get(&gp, k, i), get(&full, k, i));
+            let d = (0..4).map(|ch| a[ch].abs_diff(b[ch])).max().unwrap_or(0);
+            if d <= 1 {
+                continue;
+            }
+            n += 1;
+            let want = (f[3] as f32 * w as f32 / 255.0).round() as i32;
+            let (ce, ge) = ((a[3] as i32 - want).abs(), (b[3] as i32 - want).abs());
+            cpu_off += (ce > 128) as u32;
+            gpu_off += (ge > 128) as u32;
+            let e = by_k.entry(w / 32).or_default();
+            e.0 += 1;
+            e.1 += (ce > 128) as u32;
+            e.2 += (ge > 128) as u32;
+            if shown < 12 {
+                shown += 1;
+                eprintln!(
+                    "debug: ({x},{y}) k {w}: cpu a {} gpu a {} whole a {} -> want {want}",
+                    a[3], b[3], f[3]
+                );
+            }
+        }
+    }
+    eprintln!("debug: {n} differ; off the rule: cpu {cpu_off}, gpu {gpu_off}");
+    for (w, (t, ce, ge)) in by_k {
+        eprintln!(
+            "debug: k {}..{}: {t} differ, cpu off {ce}, gpu off {ge}",
+            w * 32,
+            w * 32 + 31
+        );
+    }
+}
