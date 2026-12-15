@@ -89,6 +89,7 @@ pub mod past;
 mod past_tests;
 pub mod pdf_in;
 pub mod pencil_test;
+pub mod pictures;
 pub mod pixel_art;
 pub mod practice_art;
 pub mod print;

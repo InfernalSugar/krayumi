@@ -11,6 +11,7 @@ use crate::shell::engine::drills::{
     self as dr, AGAIN, CLOSE, DISCARD, DONE, KEEP_IT, NEXT, PROMPT_H, PROMPT_W, Phase, START, STOP,
     WARM, WARM_LENGTH, WARM_TOGGLE, WARM_WEAK,
 };
+use crate::shell::engine::pictures;
 use crate::shell::engine::warmup;
 use crate::shell::kit;
 use crate::state::{Action, State};
@@ -141,16 +142,43 @@ enum Body {
         Vec<(&'static str, &'static str, Option<f64>)>,
         Vec<dr::DrillResult>,
     ),
+    Pictures(PicsTab),
 }
 
-const TABS: [&str; 3] = ["Drills", "Lessons", "Progress"];
+/// The Pictures tab's: today's score (if done) and the daily streak, the choices.
+struct PicsTab {
+    today: Option<f64>,
+    streak: u32,
+    category: &'static str,
+    timed: u32,
+    count: u32,
+    secs: u32,
+}
+
+/// The tabs as shown: their index (`drills::TAB`'s) and name.
+const TABS: [(usize, &str); 4] = [
+    (0, "Drills"),
+    (3, "Pictures"),
+    (1, "Lessons"),
+    (2, "Progress"),
+];
+
+/// A result's name in lists.
+fn result_name(id: &str) -> String {
+    if id == warmup::ID {
+        return "Warm-up".into();
+    }
+    pictures::result_name(id)
+        .or_else(|| drills::drill(id).map(|d| d.name.clone()))
+        .unwrap_or_else(|| id.to_string())
+}
 
 fn list(f: &mut Frame, win: Rect, s: &mut State) {
     let w = (win.w - 64.0).clamp(420.0, 780.0);
     let h = (win.h - 96.0).clamp(360.0, 860.0);
     let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + (win.h - h) / 2.0, w, h);
     let mut acts: Vec<Action> = Vec::new();
-    let tab = s.drills.tab.min(2);
+    let tab = s.drills.tab.min(dr::TABS - 1);
     let reading = (tab == 1)
         .then(|| s.drills.lesson.clone())
         .flatten()
@@ -177,6 +205,20 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
             Body::Reader(l, pics)
         }
         (1, None) => Body::Lessons,
+        (3, _) => {
+            let day = pictures::today();
+            let res = dr::results(&mut s.drills).clone();
+            let ids: Vec<&str> = res.iter().map(|r| r.id.as_str()).collect();
+            let today_id = format!("{}{day}", pictures::DAILY_PREFIX);
+            Body::Pictures(PicsTab {
+                today: res.iter().rev().find(|r| r.id == today_id).map(|r| r.avg),
+                streak: pictures::daily_streak(&ids, &day),
+                category: s.drills.category(),
+                timed: s.drills.timed(),
+                count: s.drills.count(),
+                secs: s.drills.secs(),
+            })
+        }
         _ => Body::Progress(
             dr::skill_scores(&mut s.drills),
             dr::results(&mut s.drills).clone(),
@@ -203,7 +245,7 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
         // the tabs
         let mut tx = inner.x;
         let ty = inner.y + 40.0;
-        for (i, name) in TABS.iter().enumerate() {
+        for &(i, name) in TABS.iter() {
             let bw = kit::pill_width(f, name);
             if kit::pill(
                 f,
@@ -337,13 +379,12 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
                             y += para(f, x, y, rw, "No drills played yet: start one in the Drills tab.", 13.0, kit::subtle(), 500) + 6.0;
                         }
                         for r in res.iter().rev().take(10) {
-                            let name = if r.id == warmup::ID {
-                                "Warm-up"
-                            } else {
-                                drills::drill(&r.id).map_or(r.id.as_str(), |d| d.name.as_str())
-                            };
+                            let name = result_name(&r.id);
                             y += para(f, x, y, rw, &format!("{name}: {:.1}", r.avg), 13.0, t.ink, 600) + 4.0;
                         }
+                    }
+                    Body::Pictures(p) => {
+                        y += pictures_tab(f, x, y, rw, p, &mut acts);
                     }
                 }
                 let _ = f.alloc(0.0, (y - top).max(0.0));
@@ -353,6 +394,234 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
         f.set_value(&key, measured);
     });
     s.actions.extend(acts);
+}
+
+/// A row of choice pills: (value, label); the chosen one filled. Its height.
+#[allow(clippy::too_many_arguments)]
+fn choices(
+    f: &mut Frame,
+    x: f32,
+    y: f32,
+    rw: f32,
+    key: &str,
+    what: &str,
+    items: &[(String, String)],
+    chosen: &str,
+    action: &str,
+    acts: &mut Vec<Action>,
+) -> f32 {
+    let mut bx = x;
+    let mut y1 = y;
+    for (value, label) in items {
+        let bw = kit::pill_width(f, label);
+        if bx + bw > x + rw {
+            bx = x;
+            y1 += 38.0;
+        }
+        let id = format!("drills/pictures/{key}/{value}");
+        if kit::pill(
+            f,
+            &id,
+            Rect::new(bx, y1, bw, 32.0),
+            label,
+            if value == chosen {
+                Kind::Primary
+            } else {
+                Kind::Ghost
+            },
+            true,
+        ) {
+            acts.push(Action::Other(format!("{action}{value}")));
+        }
+        f.describe(
+            &id,
+            krayumi_ui::a11y::Role::Button,
+            &format!("{what}: {label}"),
+        );
+        bx += bw + 6.0;
+    }
+    y1 + 40.0 - y
+}
+
+/// The Pictures tab: the daily challenge, timed drawing, gesture sessions. Its height.
+fn pictures_tab(
+    f: &mut Frame,
+    x: f32,
+    y0: f32,
+    rw: f32,
+    p: &PicsTab,
+    acts: &mut Vec<Action>,
+) -> f32 {
+    let t = f.theme();
+    let mut y = y0;
+    y += para(
+        f,
+        x,
+        y,
+        rw,
+        "Draw from real photos and master paintings, scored by the same grader as the website. The pictures come from museums, libraries, NASA, national parks and Wikimedia Commons, free to use, with their credit under them. Each one opens in a tab of its own.",
+        13.0,
+        kit::subtle(),
+        500,
+    ) + 14.0;
+    // the daily challenge
+    y += para(f, x, y, rw, "Daily challenge", 16.0, t.ink, 800) + 4.0;
+    let status = match (p.today, p.streak) {
+        (Some(v), n) => format!(
+            "Done today: {v:.1} / 10. {} A new picture comes at midnight (UTC).",
+            if n > 1 { format!("{n} days in a row.") } else { String::new() }
+        ),
+        (None, 0) => "One picture a day, the same for everyone. Draw it once, as well as you can: no time limit.".into(),
+        (None, n) => format!("One picture a day, the same for everyone. {n} days in a row so far: keep it going."),
+    };
+    y += para(f, x, y, rw, &status, 12.0, kit::subtle(), 500) + 8.0;
+    let label = if p.today.is_some() {
+        "Draw it again"
+    } else {
+        "Draw today's picture"
+    };
+    let bw = kit::pill_width(f, label);
+    if kit::pill(
+        f,
+        "drills/pictures/daily",
+        Rect::new(x, y, bw, 36.0),
+        label,
+        Kind::Primary,
+        true,
+    ) {
+        acts.push(Action::Other(dr::DAILY.into()));
+    }
+    f.describe(
+        "drills/pictures/daily",
+        krayumi_ui::a11y::Role::Button,
+        "Draw today's picture",
+    );
+    y += 36.0 + 22.0;
+    // the category, for both
+    y += para(f, x, y, rw, "Pictures of", 14.0, t.ink, 700) + 6.0;
+    let cats: Vec<(String, String)> = pictures::CATEGORIES
+        .iter()
+        .map(|c| (c.0.to_string(), c.1.to_string()))
+        .collect();
+    y += choices(
+        f,
+        x,
+        y,
+        rw,
+        "category",
+        "Pictures of",
+        &cats,
+        p.category,
+        dr::PIC_CATEGORY,
+        acts,
+    ) + 10.0;
+    // timed drawing
+    y += para(f, x, y, rw, "Timed drawing", 16.0, t.ink, 800) + 4.0;
+    y += para(
+        f,
+        x,
+        y,
+        rw,
+        "One picture with a time limit: a careful study, or a quick one.",
+        12.0,
+        kit::subtle(),
+        500,
+    ) + 8.0;
+    let times: Vec<(String, String)> = pictures::TIME_LIMITS
+        .iter()
+        .map(|s| (s.to_string(), pictures::time_label(*s)))
+        .collect();
+    y += choices(
+        f,
+        x,
+        y,
+        rw,
+        "time",
+        "Time limit",
+        &times,
+        &p.timed.to_string(),
+        dr::PIC_TIME,
+        acts,
+    );
+    let bw = kit::pill_width(f, "Start drawing");
+    if kit::pill(
+        f,
+        "drills/pictures/timed",
+        Rect::new(x, y, bw, 36.0),
+        "Start drawing",
+        Kind::Primary,
+        true,
+    ) {
+        acts.push(Action::Other(dr::TIMED.into()));
+    }
+    f.describe(
+        "drills/pictures/timed",
+        krayumi_ui::a11y::Role::Button,
+        "Start a timed drawing",
+    );
+    y += 36.0 + 22.0;
+    // gesture sessions
+    y += para(f, x, y, rw, "Gesture session", 16.0, t.ink, 800) + 4.0;
+    y += para(
+        f,
+        x,
+        y,
+        rw,
+        "A run of pictures, a short time each, like a life-drawing class: catch the pose and the big shapes, then the next one comes by itself. Scored as quick sketches, with a summary at the end.",
+        12.0,
+        kit::subtle(),
+        500,
+    ) + 8.0;
+    let counts: Vec<(String, String)> = pictures::GESTURE_COUNTS
+        .iter()
+        .map(|n| (n.to_string(), format!("{n} pictures")))
+        .collect();
+    y += choices(
+        f,
+        x,
+        y,
+        rw,
+        "count",
+        "How many",
+        &counts,
+        &p.count.to_string(),
+        dr::PIC_COUNT,
+        acts,
+    );
+    let secs: Vec<(String, String)> = pictures::GESTURE_TIMES
+        .iter()
+        .map(|s| (s.to_string(), format!("{} each", pictures::time_label(*s))))
+        .collect();
+    y += choices(
+        f,
+        x,
+        y,
+        rw,
+        "secs",
+        "Time each",
+        &secs,
+        &p.secs.to_string(),
+        dr::PIC_SECS,
+        acts,
+    );
+    let bw = kit::pill_width(f, "Start the session");
+    if kit::pill(
+        f,
+        "drills/pictures/gesture",
+        Rect::new(x, y, bw, 36.0),
+        "Start the session",
+        Kind::Primary,
+        true,
+    ) {
+        acts.push(Action::Other(dr::GESTURE.into()));
+    }
+    f.describe(
+        "drills/pictures/gesture",
+        krayumi_ui::a11y::Role::Button,
+        "Start a gesture session",
+    );
+    y += 36.0 + 16.0;
+    y - y0
 }
 
 /// The Drills tab's warm-up: its length, weak spots first, its drills, Start. Its height.
@@ -565,8 +834,29 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
     let Some(ss) = s.drills.session.clone() else {
         return;
     };
-    let Some(d) = drills::drill(&ss.id) else {
-        return;
+    // what it is: the drill's, or the picture plan's
+    let plan = ss.plan().cloned();
+    let (name, blurb, how_to) = match (&plan, drills::drill(&ss.id)) {
+        (Some(p), _) => (p.name(), p.blurb(), p.how_to()),
+        (None, Some(d)) => (d.name.clone(), d.blurb.clone(), d.how_to.clone()),
+        _ => return,
+    };
+    let loading = ss.pics.as_ref().map(|run| {
+        let (got, want) = run.count();
+        let (_, done, error) = run.state();
+        (got, want, done, error)
+    });
+    let credit = ss.pic.as_ref().map(|p| p.found.credit.line());
+    let today = pictures::today();
+    let streak = if plan == Some(pictures::Plan::Daily) && ss.phase == Phase::Done {
+        let ids: Vec<String> = dr::results(&mut s.drills)
+            .iter()
+            .map(|r| r.id.clone())
+            .collect();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        pictures::daily_streak(&ids, &today)
+    } else {
+        0
     };
     let w = 360.0;
     // (the canvas-first interface: in the room its corners leave, never under their
@@ -606,9 +896,9 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
         let iw = inner.w;
         let mut y = inner.y;
         let title = if ss.warmup.is_some() {
-            format!("Warm-up: {}", d.name)
+            format!("Warm-up: {name}")
         } else {
-            d.name.clone()
+            name.clone()
         };
         y += para(f, x, y, iw - 40.0, &title, 18.0, t.ink, 800) + 2.0;
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
@@ -622,7 +912,9 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
         );
         let total = ss.total();
         let status = match ss.phase {
+            Phase::Done if total == 1 => "Done".to_string(),
             Phase::Done => format!("All {total} rounds done"),
+            _ if total == 1 => left.map_or(String::new(), |l| format!("{l} s left")),
             _ => format!(
                 "Round {} of {}{}",
                 ss.round + 1,
@@ -630,7 +922,32 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
                 left.map_or(String::new(), |l| format!("  ·  {l} s left"))
             ),
         };
-        y += para(f, x, y, iw, &status, 13.0, kit::subtle(), 600) + 10.0;
+        if !status.is_empty() {
+            y += para(f, x, y, iw, &status, 13.0, kit::subtle(), 600);
+        }
+        y += 10.0;
+        if ss.phase == Phase::Loading {
+            let (got, want, done, error) = loading.clone().unwrap_or((0, 1, false, None));
+            let text = match (&error, done) {
+                (Some(why), true) => format!(
+                    "Couldn't get a picture ({why}). Check the internet connection, then Again; offline, only pictures seen before can be used."
+                ),
+                _ if want > 1 => format!("Getting the pictures… {got} of {want} so far: it starts with the first."),
+                _ => "Getting the picture…".to_string(),
+            };
+            y += para(f, x, y, iw, &text, 14.0, t.ink, 600) + 12.0;
+            if error.is_some() && done {
+                let half = (iw - 8.0) / 2.0;
+                if kit::pill(f, "drill/again", Rect::new(x, y, half, 40.0), "Again", Kind::Primary, true) {
+                    acts.push(Action::Other(AGAIN.into()));
+                }
+                if kit::pill(f, "drill/close-pictures", Rect::new(x + half + 8.0, y, half, 40.0), "Close", Kind::Secondary, true) {
+                    acts.push(Action::Other(DISCARD.into()));
+                }
+                f.describe("drill/close-pictures", krayumi_ui::a11y::Role::Button, "Close, nothing kept");
+            }
+            return;
+        }
         if ss.phase != Phase::Done {
             // the target
             let ph = iw * PROMPT_H as f32 / PROMPT_W as f32;
@@ -651,15 +968,21 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
             f.describe(
                 "drill/target",
                 krayumi_ui::a11y::Role::Image,
-                "The target to copy",
+                if credit.is_some() { "The picture to draw" } else { "The target to copy" },
             );
-            y += ph + 12.0;
+            y += ph + 6.0;
+            // (the picture's credit, as its licence asks)
+            if let Some(c) = &credit {
+                y += para(f, x, y, iw, c, 11.0, kit::subtle(), 500);
+            }
+            y += 6.0;
         }
         match ss.phase {
+            Phase::Loading => {}
             Phase::Drawing => {
                 // (what this round asks, first: a warm-up changes drill from round to round)
-                y += para(f, x, y, iw, &d.blurb, 14.0, t.ink, 700) + 8.0;
-                for (i, step) in d.how_to.iter().enumerate() {
+                y += para(f, x, y, iw, &blurb, 14.0, t.ink, 700) + 8.0;
+                for (i, step) in how_to.iter().enumerate() {
                     y += para(f, x, y, iw, &format!("{}. {step}", i + 1), 13.0, t.ink, 500) + 6.0;
                 }
                 y += 6.0;
@@ -691,7 +1014,8 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
                     y += para(f, x, y, iw, &format!("✓ {p}"), 13.0, t.ink, 600) + 8.0;
                 }
                 let last = ss.scores.len() as u32 >= total;
-                let label = match (last, ss.warmup.is_some()) {
+                let auto = ss.warmup.is_some() || plan.as_ref().is_some_and(pictures::Plan::sketch);
+                let label = match (last, auto) {
                     (true, _) => "See the result",
                     (false, true) => "Next round now",
                     (false, false) => "Next round",
@@ -777,6 +1101,38 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
                     Kind::Ghost,
                     true,
                 ) {
+                    acts.push(Action::Other(AGAIN.into()));
+                }
+            }
+            Phase::Done if plan.is_some() => {
+                let avg = ss.scores.iter().sum::<f64>() / ss.scores.len().max(1) as f64;
+                let head = if ss.scores.len() > 1 {
+                    format!("{avg:.1} / 10 on average")
+                } else {
+                    format!("{avg:.1} / 10")
+                };
+                y += para(f, x, y, iw, &head, 26.0, t.ink, 800) + 6.0;
+                if ss.scores.len() > 1 {
+                    let list: Vec<String> = ss.scores.iter().map(|v| format!("{v:.1}")).collect();
+                    y += para(f, x, y, iw, &format!("Pictures: {}", list.join(", ")), 13.0, kit::subtle(), 600) + 6.0;
+                }
+                if streak > 0 {
+                    let days = if streak == 1 { "Today's done".to_string() } else { format!("{streak} days in a row") };
+                    y += para(f, x, y, iw, &days, 13.0, t.coral, 700) + 6.0;
+                }
+                y += 6.0;
+                let half = (iw - 8.0) / 2.0;
+                if kit::pill(f, "drill/close-pictures", Rect::new(x, y, half, 40.0), "Close", Kind::Primary, true) {
+                    acts.push(Action::Other(DISCARD.into()));
+                }
+                f.describe("drill/close-pictures", krayumi_ui::a11y::Role::Button, "Close, nothing kept");
+                if kit::pill(f, "drill/keep", Rect::new(x + half + 8.0, y, half, 40.0), "Keep it", Kind::Secondary, true) {
+                    acts.push(Action::Other(KEEP_IT.into()));
+                }
+                f.describe("drill/keep", krayumi_ui::a11y::Role::Button, "Keep the drawing as a project");
+                y += 48.0;
+                let again = if plan == Some(pictures::Plan::Daily) { "Draw it again" } else { "Again, new pictures" };
+                if kit::pill(f, "drill/again", Rect::new(x, y, iw, 36.0), again, Kind::Ghost, true) {
                     acts.push(Action::Other(AGAIN.into()));
                 }
             }
