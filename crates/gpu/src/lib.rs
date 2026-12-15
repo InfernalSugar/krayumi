@@ -227,6 +227,8 @@ pub struct Gpu {
     #[cfg(target_os = "linux")]
     frame_done: Option<(vk::Semaphore, ash::khr::external_semaphore_fd::Device)>,
     memory: vk::PhysicalDeviceMemoryProperties,
+    /// the driver says how much of the GPU's memory the app may use ([`Gpu::memory_budget`])
+    has_memory_budget: bool,
     /// what the driver made of the shaders, kept between runs ([`Gpu::load_pipeline_cache`]):
     /// null until loaded
     pub(crate) pipeline_cache: vk::PipelineCache,
@@ -244,6 +246,35 @@ impl Gpu {
         unsafe { self.instance.get_physical_device_properties(self.physical) }
             .limits
             .max_image_dimension2_d
+    }
+
+    /// The GPU's own memory (its biggest device-local heap): how much of it the app may use
+    /// now and how much it uses, bytes: the driver's figures where it gives them
+    /// (`VK_EXT_memory_budget`: what's left to this app after everything else on the
+    /// machine), else the heap's whole size and nothing used.
+    pub fn memory_budget(&self) -> (u64, u64) {
+        let heaps = &self.memory.memory_heaps[..self.memory.memory_heap_count as usize];
+        let Some((i, h)) = heaps
+            .iter()
+            .enumerate()
+            .filter(|(_, h)| h.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
+            .max_by_key(|(_, h)| h.size)
+        else {
+            return (0, 0);
+        };
+        if self.has_memory_budget {
+            let mut b = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
+            let mut p = vk::PhysicalDeviceMemoryProperties2::default().push_next(&mut b);
+            // SAFETY: a query on this instance's device, the extension there
+            unsafe {
+                self.instance
+                    .get_physical_device_memory_properties2(self.physical, &mut p)
+            };
+            if b.heap_budget[i] > 0 {
+                return (b.heap_budget[i], b.heap_usage[i]);
+            }
+        }
+        (h.size, 0)
     }
 
     /// The biggest storage buffer a shader may see at once, bytes.
@@ -418,6 +449,11 @@ impl Gpu {
         #[cfg(target_os = "linux")]
         let frame_done = frame_semaphore(&instance, physical, &device);
         let memory = unsafe { instance.get_physical_device_memory_properties(physical) };
+        let has_memory_budget = unsafe { instance.enumerate_device_extension_properties(physical) }
+            .is_ok_and(|exts| {
+                exts.iter()
+                    .any(|e| e.extension_name_as_c_str() == Ok(ash::ext::memory_budget::NAME))
+            });
         #[cfg(target_os = "linux")]
         let memory_fd = ash::khr::external_memory_fd::Device::new(&instance, &device);
         #[cfg(target_os = "linux")]
@@ -441,6 +477,7 @@ impl Gpu {
             #[cfg(target_os = "linux")]
             frame_done,
             memory,
+            has_memory_budget,
             pipeline_cache: vk::PipelineCache::null(),
             cache_file: None,
             info,

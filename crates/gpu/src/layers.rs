@@ -225,6 +225,8 @@ pub struct Compositor {
     /// slots the atlas holds, and the most it may grow to
     capacity: u32,
     max_slots: u32,
+    /// growing ran out of the GPU's memory ([`Compositor::memory_short`])
+    memory_short: bool,
     free: Vec<u32>,
     top: u32,
     sources: HashMap<u64, Source>,
@@ -478,13 +480,16 @@ impl Compositor {
         let max_range = unsafe { gpu.instance.get_physical_device_properties(gpu.physical) }
             .limits
             .max_storage_buffer_range as u64;
-        // (at most a quarter of the GPU's own memory)
-        let heap = (0..gpu.memory.memory_heap_count as usize)
-            .map(|i| gpu.memory.memory_heaps[i])
-            .filter(|h| h.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
-            .map(|h| h.size)
-            .max()
-            .unwrap_or(budget * 4);
+        // (at most three quarters of what the GPU has left for the app now: the driver's
+        // figure where it gives one, after everything else on the machine; else half its
+        // memory)
+        let (allowed, used) = gpu.memory_budget();
+        let room = if used > 0 {
+            allowed.saturating_sub(used) / 4 * 3
+        } else {
+            allowed / 2
+        };
+        let room = if room == 0 { budget } else { room };
         let picture = if painting_only {
             0
         } else {
@@ -501,7 +506,7 @@ impl Compositor {
             + STAGING_TILES as u64 * TILE_BYTES
             + (DIRTY_AT + ntiles * (1 + 2 * ml + MAX_ONION) + ml * ADJUST_WORDS) as u64 * 4
             + 32769 * 4;
-        let max_slots = (budget.min(heap / 4).saturating_sub(fixed).min(max_range) / TILE_BYTES)
+        let max_slots = (budget.min(room).saturating_sub(fixed).min(max_range) / TILE_BYTES)
             .max(ntiles as u64) as u32;
         let capacity = if painting_only {
             256.min(max_slots)
@@ -618,6 +623,7 @@ impl Compositor {
                 atlas,
                 capacity,
                 max_slots,
+                memory_short: false,
                 free: Vec::new(),
                 top: 0,
                 sources: HashMap::new(),
@@ -705,6 +711,17 @@ impl Compositor {
     /// Tiles held now.
     pub fn tiles_held(&self) -> u32 {
         self.top - self.free.len() as u32
+    }
+
+    /// Whether the GPU ran out of memory growing the layers' tiles (they're kept to what they
+    /// have since): a budget to start lower next time ([`Compositor::tiles_bytes`]).
+    pub fn memory_short(&self) -> bool {
+        self.memory_short
+    }
+
+    /// The memory the layers' tiles take now, bytes.
+    pub fn tiles_bytes(&self) -> u64 {
+        self.capacity as u64 * TILE_BYTES
     }
 
     /// Bottom layers kept composited now (the prefix: see [`Compositor::set_frame`]).
@@ -915,8 +932,15 @@ impl Compositor {
         if self.capacity < self.max_slots {
             // (a quarter more at a time: doubling would leave up to half of it unused)
             let to = (self.capacity + (self.capacity / 4).max(1024)).min(self.max_slots);
-            self.grow(gpu, to)?;
-            return self.slot(gpu);
+            match self.grow(gpu, to) {
+                Ok(()) => return self.slot(gpu),
+                Err(e) if e.device_lost() => return Err(e),
+                // (the GPU hasn't the memory after all: kept to what there is, and said)
+                Err(_) => {
+                    self.max_slots = self.capacity;
+                    self.memory_short = true;
+                }
+            }
         }
         let stamp = self.stamp;
         let mut old: Vec<(u64, u64)> = self
