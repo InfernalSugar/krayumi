@@ -90,6 +90,10 @@ impl Pending {
     }
 }
 
+/// The source the one-at-a-time pass paints: its tiles' slots, the picture's tiles across
+/// and down, and the tile its first one is (a window on an endless page's origin).
+pub(crate) type SeqSlots<'a> = (&'a [u32], u32, u32, (i32, i32));
+
 /// The dab shader, its buffers, and the pictures it has.
 pub(crate) struct Dabs {
     device: ash::Device,
@@ -555,7 +559,7 @@ impl Dabs {
         d: &ash::Device,
         cmd: vk::CommandBuffer,
         atlas: &Buf,
-        seq_slots: Option<(&[u32], u32, u32, (i32, i32))>,
+        seq_slots: Option<SeqSlots<'_>>,
     ) -> bool {
         if self.pending.is_empty() {
             return false;
