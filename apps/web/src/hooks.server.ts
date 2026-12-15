@@ -10,9 +10,15 @@ import {
 	validateSession
 } from '#lib/server/auth.js';
 import { isClosed } from '#lib/server/csam.js';
+import { loadWasm } from '#lib/server/wasm.js';
 
-/** Community-brush storage: quarantine expiry, unused files, the storage alarm (hourly). */
+/**
+ * Start-up: the grader's and drills' WebAssembly; community-brush storage: quarantine expiry,
+ * unused files, the storage alarm (hourly).
+ */
 export const init: ServerInit = () => {
+	// the drills' targets are drawn while pages render (/drills, /warmup)
+	loadWasm();
 	if (!building) startBrushSweeps();
 };
 

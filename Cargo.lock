@@ -2991,6 +2991,7 @@ dependencies = [
 name = "krayumi-grader-wasm"
 version = "0.1.0"
 dependencies = [
+ "krayumi-drills",
  "krayumi-feedback",
  "krayumi-grader",
  "serde",

@@ -10,8 +10,8 @@
 	import {
 		DRILL_BRUSHES,
 		SKILL_NAMES,
+		drillsReady,
 		saveDrillResult,
-		seeded,
 		type Drill,
 		type DrillBrush,
 		type DrillTarget
@@ -112,8 +112,8 @@
 		eraser = false;
 		gradeError = '';
 		if (warmup) brush = cur.brush;
-		const rng = seeded(seed + round * 7919);
-		const t = cur.target(rng, W, H);
+		await drillsReady();
+		const t = cur.target(seed + round * 7919, W, H);
 		reference = cur.kind === 'reference' ? await loadSubject() : null;
 		target = t;
 		loading = false;
@@ -127,7 +127,7 @@
 			const d = canvas?.exportDrawing();
 			r = d
 				? await gradeRound(
-						drill,
+						cur,
 						d,
 						$state.snapshot(target) as DrillTarget,
 						reference ? ($state.snapshot(reference) as Reference) : null

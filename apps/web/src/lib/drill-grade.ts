@@ -1,8 +1,12 @@
-/** Browser-side scoring for one drill round (see drill-metrics.ts for the line maths). */
-import { gradeImages, measurement, toGray } from './grader';
+/**
+ * Scoring one drill round: the browser draws the answer (the target's SVG, or a real
+ * picture) on white, then the shared crate scores it (`crates/drills`' `grade_round`, through
+ * WebAssembly): the same score as the native app for the same drawing.
+ */
+import { drillRound } from 'krayumi-grader-wasm';
+import { toGray } from './grader';
 import { referencePixels, type Reference } from './references';
-import { lineMetrics, roundScore, type LineMetrics } from './drill-metrics';
-import type { Drill, DrillTarget } from './drills';
+import { drillsReady, type Drill, type DrillTarget } from './drills';
 import type { DrawingExport } from '@krayumi/paint/PaintCanvas.svelte';
 
 /** Render an SVG string onto a white w×h canvas and return grayscale bytes for the grader. */
@@ -25,6 +29,26 @@ export async function svgGray(svg: string, w: number, h: number): Promise<Uint8A
 	}
 }
 
+export interface TaperMetrics {
+	/** (mean start pressure − mean end pressure) ÷ mean start pressure; ≤ 0: no taper */
+	drop: number;
+	/** 0–1: share of the pressure changes that go down */
+	steadiness: number;
+	/** 0–1: 75% drop + 25% steadiness */
+	score: number;
+}
+
+/** A line drill's measures of its main stroke. */
+export interface LineMetrics {
+	straightness: number;
+	endpointError?: number;
+	angleError?: number;
+	/** line-weight drills: null when the device reports no pressure */
+	taper?: TaperMetrics | null;
+	/** 0–1 blend of the above */
+	score: number;
+}
+
 export interface RoundResult {
 	/** 1–10 */
 	score: number;
@@ -38,9 +62,9 @@ export interface RoundResult {
 const blank: RoundResult = { score: 1, graderScore: 1, lineConfidence: null, line: null };
 
 /**
- * Score one round:
+ * Score one round (`crates/drills/src/score.rs`):
  * - blind drills: `1 + 9 × line confidence` only (it's a looking exercise);
- * - line drills: grader score blended with straightness / endpoints / angle / taper (`roundScore`);
+ * - line drills: grader score blended with straightness / endpoints / angle / taper;
  * - everything else: the grader's fundamentals score (with the drill's weight overrides).
  */
 export async function gradeRound(
@@ -54,20 +78,6 @@ export async function gradeRound(
 	const ref = reference
 		? toGray((await referencePixels(reference, w, h)).data)
 		: await svgGray(target.answer, w, h);
-	const g = await gradeImages(w, h, drawing.gray, ref, {
-		category: 'fundamentals',
-		strokes: drawing.strokes,
-		weights: drill.weights,
-		curve: drill.curve,
-		// value drills are shading and hatching, which the line-direction check can't judge
-		relevanceGate: drill.kind !== 'values'
-	});
-	if (g.flags.includes('blank')) return blank;
-	const lineConfidence = measurement(g, 'line_confidence') ?? null;
-	if (drill.blind) {
-		const score = Math.round((1 + 9 * (lineConfidence ?? 0)) * 10) / 10;
-		return { score, graderScore: g.score, lineConfidence, line: null };
-	}
-	const line = drill.kind === 'lines' ? lineMetrics(drawing.strokes, target) : null;
-	return { score: roundScore(g.score, line), graderScore: g.score, lineConfidence, line };
+	await drillsReady();
+	return drillRound(drill.id, w, h, drawing.gray, ref, drawing.strokes, target) as RoundResult;
 }
