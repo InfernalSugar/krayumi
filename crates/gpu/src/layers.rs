@@ -1428,10 +1428,7 @@ impl Compositor {
         if self.dabs.is_none() {
             self.dabs = Some(super::dabs::Dabs::new(gpu, &self.atlas)?);
         }
-        Ok(self
-            .dabs
-            .as_mut()
-            .ok_or(Error::Missing("the dab painter"))?)
+        self.dabs.as_mut().ok_or(Error::Missing("the dab painter"))
     }
 
     /// A picture brush dabs are textured with (a tip, a dual tip, a grain: 8-bit grey, `w`×`h`),
