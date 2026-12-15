@@ -48,6 +48,8 @@ jobs:
       - run: cargo test -p krayumi-native --lib gpu_strokes -- --test-threads 2 --nocapture
       # (the GPU's memory: a hidden layer kept off it, #964)
       - run: cargo test -p krayumi-native --lib a_hidden_layer_stays_off_the_gpu -- --nocapture
+      # (the GPU's memory: the bottom layers moved off it, #964)
+      - run: cargo test -p krayumi-native --lib the_bottom_layers_moved_off_the_gpu -- --nocapture
       # (a skip here is a GPU the tests couldn't open: the job fails rather than pass empty)
       - run: "! cargo test -p krayumi-native --lib gpu_strokes -- --test-threads 2 --nocapture 2>&1 | grep 'skipped: no GPU'"
       - run: cargo test -p krayumi-brush --test gpu_smudge -- --test-threads 2

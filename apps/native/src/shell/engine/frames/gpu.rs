@@ -262,6 +262,11 @@ pub(crate) fn hold_stroke_source(
     layer: u32,
 ) -> bool {
     let src = stroke_source(p, layer);
+    // (moved off the GPU with the bottom layers: up again now, from the painter, for the
+    // stroke to be the GPU's)
+    if comp.is_parked(src) {
+        comp.forget(src);
+    }
     if comp.holds(src) {
         return true;
     }
@@ -289,6 +294,10 @@ pub(crate) fn hold_style_sources(
     layer: u32,
 ) -> bool {
     let up = |comp: &mut Compositor, src: u64, tiles: Vec<((i32, i32), &krayumi_gpu::TilePx)>| {
+        // (moved off with the bottom layers: up again now)
+        if comp.is_parked(src) {
+            comp.forget(src);
+        }
         if comp.holds(src) {
             return true;
         }
@@ -473,6 +482,9 @@ fn compose(
         };
     }
     comp.begin_frame();
+    // (bottom layers moved off the GPU and wanted back go up again below, as any source not
+    // there; the GPU getting full: the bottom layers the prefix holds moved off, #964)
+    comp.take_unpark();
     // (a styled layer showing another drawing isn't styled whole on this thread: the GPU
     // has it styled ahead, on other threads; the painter's own picture is behind for it
     // until something needs that, which flushes it)
@@ -572,6 +584,19 @@ fn compose(
             (src, l.has_mask.then(|| mask_source(l.id)))
         })
         .collect();
+    // the GPU getting full: the bottom layers the prefix holds moved off it (their own
+    // pixels and masks; not a styled layer's, made otherwise), #964
+    if comp.tight() {
+        let plain: std::collections::HashSet<u64> = now
+            .iter()
+            .zip(&styled)
+            .filter(|(_, st)| !**st)
+            .flat_map(|((src, mask), _)| [Some(*src), *mask])
+            .flatten()
+            .filter(|&id| id != NOTHING)
+            .collect();
+        comp.park_bottom(&|id| plain.contains(&id));
+    }
     // an edit and another drawing in one go: what stopped showing may hold it
     let edits = e.painter.edits();
     if edits != g.edits {
@@ -830,6 +855,32 @@ fn compose(
             .collect(),
     };
     comp.set_frame(gpu, &frame, &onion);
+    // (bottom layers moved off the GPU wanted back for this frame: up again now, from the
+    // painter, and the frame said again with them, so nothing waits)
+    if comp.wants_parked_back() {
+        let p = &e.painter;
+        for (l, (src, mask)) in layers.iter().zip(&now) {
+            if *src != NOTHING && !comp.has(*src) {
+                comp.start(*src);
+                let tiles = match viewed(l) {
+                    Some(d) => p.drawing_tiles_px(d),
+                    None => p.layer_tiles(l.id),
+                };
+                for (k, px) in tiles {
+                    comp.put_tile(gpu, *src, k, Some(px))?;
+                }
+            }
+            if let Some(m) = *mask
+                && !comp.has(m)
+            {
+                comp.start(m);
+                for (k, px) in p.mask_tiles(l.id) {
+                    comp.put_tile(gpu, m, k, Some(px))?;
+                }
+            }
+        }
+        comp.set_frame(gpu, &frame, &onion);
+    }
     e.frames.gpu.last = now;
     Ok(comp.pending())
 }
