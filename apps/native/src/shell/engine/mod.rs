@@ -2819,9 +2819,7 @@ impl Engine {
                 self.slide_begin_gpu(pv, k, r);
                 return;
             }
-            self.gpu_give_up(
-                "a held shape slid on a mask, styled layer, blend stroke or sketchbook",
-            );
+            self.gpu_give_up("a held shape slid on a mask, styled layer or sketchbook");
         }
         // (where it was painted: its points and the brush's reach; a plain stroke's isn't
         // kept, so a small canvas is read whole and a big one goes on painting)
