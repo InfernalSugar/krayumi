@@ -4612,7 +4612,17 @@ fn run_window_once(
             (Some(e), Drag::Engine) => e.steady_trail(),
             _ => None,
         };
-        let trail_quads = canvas::steady_preview_quads(&s, canvas_rect, trail, ui.scale);
+        let mut trail_quads = canvas::steady_preview_quads(&s, canvas_rect, trail, ui.scale);
+        // (the line drawn ahead of the pen, a refresh's worth: under the rest)
+        let ahead_ms = (pacer.refresh_ns() as f32 / 1e6).min(16.7);
+        let tail = match (&eng, drag) {
+            (Some(e), Drag::Engine) => e.predicted_tail(ahead_ms),
+            _ => None,
+        };
+        trail_quads.splice(
+            0..0,
+            canvas::predicted_tail_quads(&s, canvas_rect, tail, ui.scale),
+        );
         let select_badge = canvas::select_badge_quads(
             &s,
             canvas_rect,

@@ -1109,6 +1109,15 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
         (0.0, 1.0),
         |v| format!("{}%", (v * 100.0).round()),
     );
+    kit::setting(
+        f,
+        "Draw ahead of the pen",
+        "A short guess of where the line goes next, so it keeps up; off if it overshoots on sharp turns",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/pen-prediction", r, &mut st.pen_prediction);
+        },
+    );
     ring_setting(f, st, sw);
 }
 

@@ -385,11 +385,13 @@ about = [
   "The pressure curve (Settings › Pen and canvas) maps how hard you press, across, to how hard the brush paints, up. Drag a point to bend it; click on the graph to add one; drag one off the graph to take it away. A flat start makes light touches draw nothing, a steep start makes a light hand draw strong lines. The red dot shows your pen's pressure right now, so you can see where you are on the curve. Light touch, Normal and Heavy hand start you off with a curve to bend.",
   "Motion filtering takes the tremor out of your lines without them trailing behind the pen or cutting corners: each point is evened out with the points either side of it. Pressure smoothing evens out a pen whose pressure jitters, letting real changes through.",
   "Steady lines, beside them, is different: it pulls the line along behind the pen on a string, for long smooth curves.",
+  "Draw ahead of the pen (on unless you turn it off) shows a short guess of where your line goes next, worked out from how the pen is moving, so the line keeps up with the pen instead of trailing a frame behind. The guess is only shown: the real stroke replaces it at once, and it never ends up in your drawing. It's for the Brush, and is off while steady lines are on.",
 ]
 how = [
   "Open Settings › Pen and canvas.",
   "Pick Light touch, Normal or Heavy hand, then drag the curve's points to make it yours.",
   "Turn up Motion filtering or Pressure smoothing if your lines or their thickness wobble.",
+  "Turn Draw ahead of the pen off if the line seems to overshoot on sharp turns.",
 ]
 uses = [
   "Making a heavy-handed or light-handed pen feel right.",
@@ -400,6 +402,7 @@ notes = [
 ]
 tips = [
   "Watch the red dot as you press: it shows exactly how the curve treats your pen.",
+  "Draw a fast scribble with Draw ahead of the pen on, then off: with it on, the line's end stays under the pen.",
 ]
 practice = "In Settings › Pen and canvas, bend the pressure curve, then draw and watch the red dot."
 related = [
@@ -415,6 +418,9 @@ keywords = [
   "stabilizer",
   "jitter",
   "tremor",
+  "prediction",
+  "latency",
+  "lag",
 ]
 
 [[feature]]
