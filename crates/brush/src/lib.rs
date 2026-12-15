@@ -4301,15 +4301,8 @@ impl Painter {
         let Some(l) = self.layers.iter().find(|l| l.id == id) else {
             return Some("no layer");
         };
-        // (a clone stroke's source takes the place of that copy: such a stroke in a feathered
-        // selection is the painter's)
-        if l.surface.clone.is_some()
-            && self
-                .stroke_clip()
-                .is_some_and(|m| m.iter().any(|&v| v != 0 && v != 255))
-        {
-            return Some("a clone stroke in a soft selection");
-        }
+        // (a clone stroke in a feathered selection too, #960: the clone source has its own
+        // table on the GPU, the layer as the stroke began its own copy)
         let smudge = brush.get(BrushSetting::Smudge);
         let smudges = smudge.base_value != 0.0 || !smudge.inputs.is_empty();
         // (a smudging read wider than this: the GPU reads it a dab at a time on one of its

@@ -3169,6 +3169,58 @@ fn clone_and_heal_strokes_paint_on_the_gpu() {
     }
 }
 
+/// A clone stroke in a soft (feathered) selection (#960): the GPU copies from the picture
+/// as the stroke began and holds the stroke in against the layer as it began, as the
+/// painter does, pixel for pixel; it's the GPU's.
+#[test]
+fn a_clone_stroke_in_a_soft_selection_paints_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    let sel = selection_box(true);
+    for heal in [false, true] {
+        for id in ["deevad-2b-pencil", "dirty-chalk-chunks"] {
+            let run = |gpu: Option<&Rc<Gpu>>| {
+                hokusai::brushmodes::reset_get_color_rng();
+                let (mut e, mut s) = engine(gpu);
+                // (paint to copy, and paint under the stroke for its edge to hold against)
+                brushes::pick(&mut s, "deevad-2b-pencil");
+                s.colour = [0.9, 0.4, 0.1, 1.0];
+                s.brush_scale *= 3.0;
+                stroke(&mut e, &s, H as f32 * 0.2, gpu.is_some());
+                s.colour = [0.2, 0.5, 0.9, 1.0];
+                stroke(&mut e, &s, H as f32 * 0.55, gpu.is_some());
+                assert!(e.painter.restore_selection(&sel));
+                brushes::pick(&mut s, id);
+                s.brush_scale *= 2.0;
+                s.tool = Tool::Clone;
+                s.tooling.clone_heal = heal;
+                s.tooling.clone_aligned = true;
+                s.tooling.clone_from = Some((300.0, H as f32 * 0.2));
+                // (across the selection's soft edge, left and right)
+                let save = (START.with(|c| c.get()), LEN.with(|c| c.get()));
+                START.with(|c| c.set(120.0));
+                LEN.with(|c| c.set(700.0));
+                stroke(&mut e, &s, H as f32 * 0.5, gpu.is_some());
+                START.with(|c| c.set(save.0));
+                LEN.with(|c| c.set(save.1));
+                let by = e.painted_by();
+                frame(&mut e, &s);
+                (canvas_only(tiles(&e)), by)
+            };
+            let (c, _) = run(None);
+            let (gp, by) = run(Some(&g));
+            let what = format!("{id} heal {heal}");
+            assert_eq!(by, "the GPU", "{what}: the GPU paints it");
+            let (most, over, painted) = apart(&c, &gp);
+            eprintln!("{what}: {over} of {painted} px off (at most {most})");
+            assert!(painted > 2000, "{what}: something painted");
+            assert!(
+                over <= painted / 1000,
+                "{what}: {over} of {painted} pixels differ by more than a level (at most {most})"
+            );
+        }
+    }
+}
+
 /// Brush engines that read the paint as they go, painted on the GPU in its one-dab-at-a-time
 /// pass: bristle smear (each hair dab's colour leans to the paint under it) and Deform (the
 /// paint pushed, grown, shrunk or swirled). As the painter paints them, pixel for pixel.
