@@ -2799,6 +2799,7 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         Wait::Checked => s.check.runs += 1,
         Wait::DrillRound => s.drills.rounds_done += 1,
         Wait::WarmedUp => s.drills.warmups_done += 1,
+        Wait::PictureRound => s.drills.picture_rounds += 1,
         Wait::Coached => s.guided.passed += 1,
         Wait::LessonRead => s.drills.lessons_read += 1,
         Wait::PastChanged => s.tooling.past_changes += 1,
