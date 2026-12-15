@@ -2637,6 +2637,8 @@ fn stem(path: &Path) -> String {
 /// another thread ([`tick`] takes the answer). A save asked for while one is written
 /// waits for it (the last one asked for).
 pub fn start_save(e: &mut Engine, s: &mut State, path: &Path, then: Option<Then>) {
+    // (the last stroke's tiles in, if it ended without waiting for them)
+    e.gpu_late_now();
     // a sketchbook: its own file, written now (only the drawn tiles: quick)
     if e.sketch.is_some() {
         match super::sketch::save_to(e, s, path) {
@@ -3012,6 +3014,7 @@ fn offers_recovery() -> bool {
 
 /// The recovery copy, written on another thread (never over the project's own file).
 fn autosave(e: &mut Engine, s: &mut State) {
+    e.gpu_late_now();
     let path = recovery_path(s);
     // a sketchbook: its recovery copy is a sketchbook file, prepared here and written on a
     // thread of its own (the window never waits for it)

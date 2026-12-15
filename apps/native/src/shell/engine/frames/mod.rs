@@ -2973,6 +2973,8 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
 /// The picture the canvas shows and what changed in it: the painter's, with the onion
 /// skin laid under it (multiplied, so lines stay on top).
 pub fn picture<'a>(e: &'a mut Engine, s: &State) -> Option<(&'a [u8], [u32; 4])> {
+    // (the painter's own picture: the last stroke's tiles in first, #959)
+    e.gpu_late_now();
     if !e.frames.ready {
         setup(e, s);
     }

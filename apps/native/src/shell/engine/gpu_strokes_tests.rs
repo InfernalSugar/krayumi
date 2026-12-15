@@ -3940,3 +3940,70 @@ fn which_brushes_the_painter_paints_and_why() {
         "painted by the painter on a plain layer: {plain:?}"
     );
 }
+
+/// The pen's lift doesn't wait for the GPU (#959): the stroke's last tiles are read with
+/// the next frame, not as the pen lifts; it's recorded for undo at once; and once they're in
+/// it's the painter's, pixel for pixel, and undoes and redoes as before.
+#[test]
+fn the_pen_lift_doesnt_wait_for_the_gpu() {
+    let Some(g) = gpu() else { return };
+    let run = |gpu: Option<&Rc<Gpu>>| {
+        let (mut e, mut s) = engine(gpu);
+        brushes::pick(&mut s, "deevad-2b-pencil");
+        s.brush_scale *= 3.0;
+        let waited = |e: &Engine| {
+            e.gpu_link
+                .as_ref()
+                .and_then(|l| l.comp.borrow().as_ref().map(|c| c.reads_waited))
+                .unwrap_or(0)
+        };
+        e.down(&s, 30.0, 200.0, 0.8, (0.0, 0.3), 0);
+        for i in 1..120 {
+            e.moved(
+                30.0 + i as f32 * 7.0,
+                200.0 + (i as f32 * 0.2).sin() * 60.0,
+                0.8,
+                (0.0, 0.3),
+                i * 4,
+            );
+            if i % 4 == 0 {
+                frame(&mut e, &s);
+            }
+        }
+        let before = waited(&e);
+        let steps = e.painter.history_steps().0.len();
+        e.up();
+        let lift = waited(&e) - before;
+        assert_eq!(
+            e.painter.history_steps().0.len(),
+            steps + 1,
+            "recorded at once"
+        );
+        frame(&mut e, &s);
+        let done = tiles(&e);
+        e.apply(&mut s, &crate::state::Action::Undo);
+        frame(&mut e, &s);
+        let undone = tiles(&e);
+        e.apply(&mut s, &crate::state::Action::Redo);
+        frame(&mut e, &s);
+        (done, undone, tiles(&e), lift)
+    };
+    let (c, cu, cr, _) = run(None);
+    let (gp, gu, gr, lift) = run(Some(&g));
+    assert_eq!(lift, 0, "the pen's lift waited for a read");
+    for (what, a, b) in [
+        ("painted", &c, &gp),
+        ("undone", &cu, &gu),
+        ("redone", &cr, &gr),
+    ] {
+        let (most, over, painted) = apart(a, b);
+        assert!(
+            over <= painted.max(1) / 1000,
+            "{what}: {over} of {painted} pixels differ by more than a level (at most {most})"
+        );
+    }
+    assert!(
+        gu.iter().all(|(_, px)| px.iter().all(|p| p[3] == 0)),
+        "undone: nothing left"
+    );
+}
