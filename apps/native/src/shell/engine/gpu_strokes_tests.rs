@@ -3646,3 +3646,60 @@ fn a_fast_pen_is_handed_to_the_gpu_once_a_frame() {
         "{over} of {painted} pixels differ by more than a level (at most {most})"
     );
 }
+
+/// While the pen is down nothing waits for the GPU to read tiles back (#967): the tiles the
+/// brush has left come back with the frames as they're made, and the stroke ends as the
+/// painter's would.
+#[test]
+fn nothing_waits_for_a_read_while_the_pen_is_down() {
+    let Some(g) = gpu() else { return };
+    let run = |gpu: Option<&Rc<Gpu>>| {
+        let (mut e, mut s) = engine(gpu);
+        brushes::pick(&mut s, "deevad-2b-pencil");
+        s.brush_scale *= 3.0;
+        let n = 200u32;
+        let at = |i: u32| {
+            let u = i as f32 / (n - 1) as f32;
+            (
+                20.0 + u * (W as f32 - 40.0),
+                H as f32 * 0.5 + (u * 9.0).sin() * 80.0,
+            )
+        };
+        let waited = |e: &Engine| {
+            e.gpu_link
+                .as_ref()
+                .and_then(|l| l.comp.borrow().as_ref().map(|c| c.reads_waited))
+                .unwrap_or(0)
+        };
+        let (x, y) = at(0);
+        e.down(&s, x, y, 0.8, (0.0, 0.3), 0);
+        let before = waited(&e);
+        for i in 1..n {
+            let (x, y) = at(i);
+            e.moved(x, y, 0.8, (0.0, 0.3), i * 4);
+            if i % 4 == 0 {
+                frame(&mut e, &s);
+            }
+        }
+        let during = waited(&e) - before;
+        let on = e.painter.stroke_on_gpu();
+        let landed = tiles(&e).len();
+        e.up();
+        frame(&mut e, &s);
+        (tiles(&e), on, during, landed)
+    };
+    let (c, _, _, _) = run(None);
+    let (gp, on, during, landed) = run(Some(&g));
+    assert!(on, "the GPU paints the stroke");
+    assert_eq!(during, 0, "reads waited for while the pen was down");
+    assert!(
+        landed > 0,
+        "the tiles the brush left come back as it's drawn"
+    );
+    let (most, over, painted) = apart(&c, &gp);
+    assert!(painted > 3000, "it painted");
+    assert!(
+        over <= painted / 1000,
+        "{over} of {painted} pixels differ by more than a level (at most {most})"
+    );
+}

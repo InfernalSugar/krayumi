@@ -69,6 +69,23 @@ pub type TilePx = [[[u16; 4]; 64]; 64];
 /// Tiles read back from the GPU: each position, and its pixels (None: nothing there).
 pub type TilesBack = Vec<((i32, i32), Option<Box<TilePx>>)>;
 
+/// A read of a source's tiles asked for, done with the next frame
+/// ([`Compositor::read_later`]).
+struct ReadAsk {
+    id: u64,
+    tag: u64,
+    keys: Vec<(i32, i32)>,
+}
+
+/// A read recorded into the frame being run: each tile held (its position, index and slot,
+/// and where it goes in the read buffer), and the positions on the picture with nothing.
+struct ReadGoing {
+    id: u64,
+    tag: u64,
+    held: Vec<((i32, i32), usize, u32, u64)>,
+    empty: Vec<(i32, i32)>,
+}
+
 /// One layer of a frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GpuLayer {
@@ -233,6 +250,8 @@ pub struct Compositor {
     pub(crate) done: Vec<u32>,
     /// for stats: tiles uploaded so far
     pub uploads: u64,
+    /// for checks: reads waited for ([`Compositor::read_tiles`]) so far
+    pub reads_waited: u64,
     /// the bottom layers that haven't changed lately, kept composited (each pixel's colour
     /// and the alpha clipped layers show through, as the shader has them after those
     /// layers): how many, where it's up to date, and since when each layer is unchanged
@@ -255,6 +274,14 @@ pub struct Compositor {
     dabs: Option<super::dabs::Dabs>,
     /// tiles read back come here (cached memory, kept for the next)
     back: Option<Buf>,
+    /// tile reads asked for, done with the next frame ([`Compositor::read_later`])
+    asks: Vec<ReadAsk>,
+    /// the reads in the frame being run
+    going: Vec<ReadGoing>,
+    /// reads done, waiting to be taken: their tag, their source, their tiles
+    ready: Vec<(u64, u64, TilesBack)>,
+    /// where reads done with a frame come (cached memory, kept for the next)
+    later: Option<Buf>,
 }
 
 /// A buffer and its memory (mapped when host-visible).
@@ -610,6 +637,7 @@ impl Compositor {
                 any_dirty: true,
                 done: Vec::new(),
                 uploads: 0,
+                reads_waited: 0,
                 prefix: Buf::new(gpu, 16, storage, false)?,
                 prefix_k: 0,
                 prefix_ok: vec![false; ntiles],
@@ -621,6 +649,10 @@ impl Compositor {
                 touched: Default::default(),
                 dabs: None,
                 back: None,
+                asks: Vec::new(),
+                going: Vec::new(),
+                ready: Vec::new(),
+                later: None,
             };
             for b in 0..5 {
                 c.bind(b);
@@ -947,6 +979,9 @@ impl Compositor {
 
     /// A source put away: its tiles' slots are free. (Tiles showing it are composited again.)
     pub fn forget(&mut self, id: u64) {
+        // (reads of it asked for, or done and not taken, are dropped with it)
+        self.asks.retain(|a| a.id != id);
+        self.ready.retain(|r| r.1 != id);
         if let Some(s) = self.sources.remove(&id) {
             for (t, &slot) in s.slots.iter().enumerate() {
                 if slot != EMPTY {
@@ -1252,6 +1287,8 @@ impl Compositor {
             }
             None => false,
         };
+        // tiles asked to be read, copied out once they're painted (taken after the frame)
+        unsafe { self.record_reads(d, cmd) };
         let uploads = uploads && !painted;
         let nd = self.write_frame();
         if nd == 0 {
@@ -1338,6 +1375,7 @@ impl Compositor {
         }
         let r = gpu.run(|d, cmd| unsafe { self.record(d, cmd) });
         self.done.clear();
+        self.reads_done(r.is_ok());
         r
     }
 
@@ -1349,6 +1387,7 @@ impl Compositor {
         self.invalidate_all();
         let r = gpu.run(|d, cmd| unsafe { self.record(d, cmd) });
         self.done.clear();
+        self.reads_done(r.is_ok());
         r
     }
 
@@ -1759,6 +1798,192 @@ impl Compositor {
         }
     }
 
+    /// Source `id`'s tiles at `keys` read with the next frame, not now: copied out in the
+    /// frame's own run, once what's waiting is painted, so nothing waits for the GPU for it.
+    /// [`Compositor::take_reads`] has them (with `tag`) once that frame has run; tiles off the
+    /// picture are left out, tiles with nothing there come back as None. A compositor that
+    /// makes no frame (one that only paints) does them in [`Compositor::flush_reads`].
+    pub fn read_later(&mut self, gpu: &Gpu, id: u64, keys: &[(i32, i32)], tag: u64) -> Result<()> {
+        if !self.sources.contains_key(&id) {
+            return Err(Error::Missing("the drawing on the GPU"));
+        }
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let n = self.asks.iter().map(|a| a.keys.len()).sum::<usize>() + keys.len();
+        let size = n as u64 * TILE_BYTES;
+        if self.later.as_ref().is_none_or(|b| b.size < size) {
+            // (only ever between runs: nothing's being copied into it)
+            debug_assert!(self.going.is_empty());
+            if let Some(old) = self.later.take() {
+                old.destroy(&self.device);
+            }
+            self.later = Some(Buf::for_reading(gpu, size.max(64 * TILE_BYTES) * 5 / 4)?);
+        }
+        self.asks.push(ReadAsk {
+            id,
+            tag,
+            keys: keys.to_vec(),
+        });
+        Ok(())
+    }
+
+    /// The reads asked for ([`Compositor::read_later`]) recorded into `cmd`, after what
+    /// paints the tiles.
+    ///
+    /// SAFETY: `cmd` is recording on this device, after the uploads and dabs it's to see.
+    unsafe fn record_reads(&mut self, d: &ash::Device, cmd: vk::CommandBuffer) {
+        if self.asks.is_empty() {
+            return;
+        }
+        let Some(host) = self.later.as_ref().map(|b| b.buffer) else {
+            self.asks.clear();
+            return;
+        };
+        let mut regions = Vec::new();
+        for a in std::mem::take(&mut self.asks) {
+            let Some(src) = self.sources.get(&a.id) else {
+                continue;
+            };
+            let mut held = Vec::new();
+            let mut empty = Vec::new();
+            for &k in &a.keys {
+                let Some(t) = self.index(k) else {
+                    continue;
+                };
+                let slot = src.slots[t];
+                if slot == EMPTY {
+                    empty.push(k);
+                    continue;
+                }
+                let at = regions.len() as u64;
+                regions.push(
+                    vk::BufferCopy::default()
+                        .src_offset(slot as u64 * TILE_BYTES)
+                        .dst_offset(at * TILE_BYTES)
+                        .size(TILE_BYTES),
+                );
+                held.push((k, t, slot, at));
+            }
+            self.going.push(ReadGoing {
+                id: a.id,
+                tag: a.tag,
+                held,
+                empty,
+            });
+        }
+        if regions.is_empty() {
+            return;
+        }
+        unsafe {
+            d.cmd_pipeline_barrier(
+                cmd,
+                vk::PipelineStageFlags::TRANSFER | vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::DependencyFlags::empty(),
+                &[vk::MemoryBarrier::default()
+                    .src_access_mask(
+                        vk::AccessFlags::TRANSFER_WRITE | vk::AccessFlags::SHADER_WRITE,
+                    )
+                    .dst_access_mask(vk::AccessFlags::TRANSFER_READ)],
+                &[],
+                &[],
+            );
+            d.cmd_copy_buffer(cmd, self.atlas.buffer, host, &regions);
+        }
+    }
+
+    /// The run that recorded reads is over (`ok`: it ran, and was waited for): what they
+    /// copied is taken out, ready for [`Compositor::take_reads`].
+    pub(crate) fn reads_done(&mut self, ok: bool) {
+        if self.going.is_empty() {
+            return;
+        }
+        let going = std::mem::take(&mut self.going);
+        if !ok {
+            return;
+        }
+        let Some(host) = self.later.as_ref() else {
+            return;
+        };
+        host.invalidate(&self.device);
+        for g in going {
+            let mut out: TilesBack = Vec::with_capacity(g.held.len() + g.empty.len());
+            for (k, t, slot, at) in g.held {
+                let mut px: Box<TilePx> = Box::new([[[0u16; 4]; 64]; 64]);
+                // SAFETY: the mapped buffer holds a tile at each `at`, written and waited for
+                unsafe {
+                    std::ptr::copy_nonoverlapping(
+                        (host.ptr as *const u8).add((at * TILE_BYTES) as usize),
+                        px.as_mut_ptr() as *mut u8,
+                        TILE_BYTES as usize,
+                    );
+                }
+                // (known again as it is, unless the tile's been let go since)
+                if let Some(s) = self.sources.get_mut(&g.id)
+                    && s.slots.get(t) == Some(&slot)
+                {
+                    s.hashes[t] = tile_hash(&px);
+                }
+                out.push((k, (!blank(&px)).then_some(px)));
+            }
+            out.extend(g.empty.into_iter().map(|k| (k, None)));
+            self.ready.push((g.tag, g.id, out));
+        }
+    }
+
+    /// The reads asked for with `tag` that are done ([`Compositor::read_later`]), in the
+    /// order asked (None: none yet). Reads done with other tags are dropped.
+    pub fn take_reads(&mut self, tag: u64) -> Option<TilesBack> {
+        let mut got: Option<TilesBack> = None;
+        for (t, _, tiles) in std::mem::take(&mut self.ready) {
+            if t == tag {
+                got.get_or_insert_with(Vec::new).extend(tiles);
+            }
+        }
+        got
+    }
+
+    /// Whether reads are asked for and not yet done (they go with the next frame, or
+    /// [`Compositor::flush_reads`]).
+    pub fn reads_waiting(&self) -> bool {
+        !self.asks.is_empty()
+    }
+
+    /// The reads asked for done now, with what's waiting to be painted, and waited for: for a
+    /// compositor that makes no frame (one that only paints), or when no frame took them.
+    pub fn flush_reads(&mut self, gpu: &Gpu) -> Result<()> {
+        if self.asks.is_empty() {
+            return Ok(());
+        }
+        self.refresh_clone();
+        let res = gpu.run(|d, cmd| unsafe {
+            self.record_uploads(d, cmd);
+            if let Some(x) = self.dabs.as_mut() {
+                let seq = x.pending.seq.and_then(|id| self.sources.get(&id));
+                let slots = seq.map(|s| {
+                    (
+                        s.slots.as_slice(),
+                        self.tiles_x,
+                        self.ntiles as u32 / self.tiles_x,
+                    )
+                });
+                x.record(d, cmd, &self.atlas, slots);
+            }
+            self.record_reads(d, cmd);
+        });
+        self.staged.clear();
+        self.staged_at.clear();
+        self.reads_done(res.is_ok());
+        res
+    }
+
+    /// Reads asked for and not taken are dropped (a stroke over).
+    pub fn drop_reads(&mut self) {
+        self.asks.clear();
+        self.ready.clear();
+    }
+
     /// Source `id`'s tiles at `keys` as they are on the GPU now (what's waiting painted
     /// first): None where there's nothing; tiles off the picture left out. Each is known again as it is (a tile put as it is
     /// isn't uploaded). Waits for the GPU.
@@ -1766,6 +1991,7 @@ impl Compositor {
         let Some(src) = self.sources.get(&id) else {
             return Err(Error::Missing("the drawing on the GPU"));
         };
+        self.reads_waited += 1;
         let held: Vec<((i32, i32), usize, u32)> = keys
             .iter()
             .filter_map(|&k| {
@@ -1907,7 +2133,7 @@ impl Drop for Compositor {
             ] {
                 b.destroy(d);
             }
-            if let Some(b) = &self.back {
+            for b in [&self.back, &self.later].into_iter().flatten() {
                 b.destroy(d);
             }
             d.destroy_descriptor_pool(self.pool, None);
