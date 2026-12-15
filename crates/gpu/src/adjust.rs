@@ -116,7 +116,7 @@ impl Adjuster {
                     .module(module)
                     .name(entry);
                 d.create_compute_pipelines(
-                    vk::PipelineCache::null(),
+                    gpu.pipeline_cache,
                     &[vk::ComputePipelineCreateInfo::default()
                         .stage(stage)
                         .layout(layout)],

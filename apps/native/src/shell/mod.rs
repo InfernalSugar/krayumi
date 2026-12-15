@@ -2840,7 +2840,17 @@ fn run_window_once(
     let mut s = first_state(&opts, check);
     // (the start page's lists are read meanwhile, off this thread)
     // (shared with the engine, which paints strokes on it)
-    let gpu = std::rc::Rc::new(Gpu::new()?);
+    let gpu = {
+        let mut g = Gpu::new()?;
+        // (the shaders as the driver made them last run: a quicker start, and no hitch the
+        // first time a blend mode or filter is used; not for checks)
+        if !check {
+            g.load_pipeline_cache(&crate::paths::cache_dir());
+        }
+        std::rc::Rc::new(g)
+    };
+    // (saved once the common ones are made, a while after start; again as the app closes)
+    let mut cache_saved = false;
     // (canvases as big as this card's pictures go: 16K where it takes them)
     engine::canvas_size::set_device_most(gpu.max_image_side());
     // the window's size as it last closed (checks: the default, as before)
@@ -4135,6 +4145,10 @@ fn run_window_once(
             }
             presented += 1;
             first_shown.get_or_insert(started.elapsed().as_secs_f64() * 1e3);
+        }
+        if !cache_saved && started.elapsed() > std::time::Duration::from_secs(30) {
+            cache_saved = true;
+            gpu.save_pipeline_cache();
         }
         // the brush passes made once a frame is up, between strokes (their shaders take a few
         // hundred milliseconds to build the first time a driver sees them: not on the first
