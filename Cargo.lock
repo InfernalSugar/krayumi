@@ -3003,7 +3003,7 @@ dependencies = [
 
 [[package]]
 name = "krayumi-native"
-version = "0.1.1-beta.1"
+version = "0.1.1-beta.2"
 dependencies = [
  "accesskit",
  "accesskit_unix",
