@@ -502,7 +502,7 @@ impl Renderer2d {
                 .layout(layout)
                 .push_next(&mut rendering);
             let pipeline = d
-                .create_graphics_pipelines(vk::PipelineCache::null(), &[info], None)
+                .create_graphics_pipelines(gpu.pipeline_cache, &[info], None)
                 .map_err(|(_, e)| Error::Vk("vkCreateGraphicsPipelines", e))?[0];
             d.destroy_shader_module(module, None);
 

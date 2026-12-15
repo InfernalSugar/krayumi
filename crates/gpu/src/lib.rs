@@ -163,6 +163,11 @@ pub struct Gpu {
     cmd: vk::CommandBuffer,
     fence: vk::Fence,
     memory: vk::PhysicalDeviceMemoryProperties,
+    /// what the driver made of the shaders, kept between runs ([`Gpu::load_pipeline_cache`]):
+    /// null until loaded
+    pub(crate) pipeline_cache: vk::PipelineCache,
+    /// where it's kept
+    cache_file: Option<std::path::PathBuf>,
     pub info: GpuInfo,
 }
 
@@ -347,6 +352,8 @@ impl Gpu {
             cmd,
             fence,
             memory,
+            pipeline_cache: vk::PipelineCache::null(),
+            cache_file: None,
             info,
         })
     }
@@ -358,6 +365,67 @@ impl Gpu {
                     .property_flags
                     .contains(want)
         })
+    }
+
+    /// The shaders as the driver made them last time, from a file in `dir` named for this
+    /// GPU and driver (made if there's none, or it isn't this GPU's): every pipeline made
+    /// from now on starts from it, so the driver doesn't build them all again at start, or
+    /// the first time a blend mode or filter is used. Saved again by
+    /// [`Gpu::save_pipeline_cache`], and as the Gpu's let go. Call before anything is drawn.
+    pub fn load_pipeline_cache(&mut self, dir: &std::path::Path) {
+        if self.pipeline_cache != vk::PipelineCache::null()
+            || std::env::var_os("KRAYUMI_NO_PIPELINE_CACHE").is_some()
+        {
+            return;
+        }
+        let props = unsafe { self.instance.get_physical_device_properties(self.physical) };
+        let file = dir.join(format!(
+            "pipelines-{:04x}-{:04x}-{:x}.bin",
+            props.vendor_id, props.device_id, props.driver_version
+        ));
+        let data = std::fs::read(&file)
+            .ok()
+            .filter(|d| cache_is_for(d, &props));
+        let info = vk::PipelineCacheCreateInfo::default();
+        let info = match &data {
+            Some(d) => info.initial_data(d),
+            None => info,
+        };
+        // SAFETY: the data is a cache this device made (its header checked)
+        let made = unsafe { self.device.create_pipeline_cache(&info, None) }.or_else(|_| {
+            // (one it won't take after all: a fresh one)
+            unsafe {
+                self.device
+                    .create_pipeline_cache(&vk::PipelineCacheCreateInfo::default(), None)
+            }
+        });
+        if let Ok(c) = made {
+            self.pipeline_cache = c;
+            self.cache_file = Some(file);
+        }
+    }
+
+    /// The shaders as the driver has made them so far saved (see
+    /// [`Gpu::load_pipeline_cache`]). Quiet if it can't.
+    pub fn save_pipeline_cache(&self) {
+        let Some(file) = &self.cache_file else {
+            return;
+        };
+        // SAFETY: the cache is this device's
+        let Ok(data) = (unsafe { self.device.get_pipeline_cache_data(self.pipeline_cache) }) else {
+            return;
+        };
+        if data.is_empty() {
+            return;
+        }
+        if let Some(dir) = file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        // (whole or not at all: written aside, then put in place)
+        let part = file.with_extension("bin.part");
+        if std::fs::write(&part, &data).is_ok() {
+            let _ = std::fs::rename(&part, file);
+        }
     }
 
     /// Record commands, run them, and wait until they're done.
@@ -579,6 +647,20 @@ impl Gpu {
     }
 }
 
+/// Whether `data` is a pipeline cache this device made: its header (Vulkan's own: size,
+/// version, vendor, device, cache UUID) matches. A driver given another's may misbehave.
+fn cache_is_for(data: &[u8], props: &vk::PhysicalDeviceProperties) -> bool {
+    let word = |i: usize| {
+        data.get(i * 4..i * 4 + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    word(0).is_some_and(|n| n >= 32 && n as usize <= data.len())
+        && word(1) == Some(1)
+        && word(2) == Some(props.vendor_id)
+        && word(3) == Some(props.device_id)
+        && data.get(16..32) == Some(&props.pipeline_cache_uuid[..])
+}
+
 const COLOR_RANGE: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
     aspect_mask: vk::ImageAspectFlags::COLOR,
     base_mip_level: 0,
@@ -590,8 +672,13 @@ const COLOR_RANGE: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
 impl Drop for Gpu {
     fn drop(&mut self) {
         // SAFETY: everything made by this Gpu, destroyed once, after the GPU is idle
+        self.save_pipeline_cache();
         unsafe {
             let _ = self.device.device_wait_idle();
+            if self.pipeline_cache != vk::PipelineCache::null() {
+                self.device
+                    .destroy_pipeline_cache(self.pipeline_cache, None);
+            }
             self.device.destroy_fence(self.fence, None);
             self.device.destroy_command_pool(self.pool, None);
             self.device.destroy_device(None);

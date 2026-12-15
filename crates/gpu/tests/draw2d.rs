@@ -390,3 +390,67 @@ fn a_new_canvas_replaces_a_dropped_one() {
         drop(c);
     }
 }
+
+/// The shaders as the driver made them are kept between runs (#963): saved, taken again by
+/// the next run on the same GPU, and a file that isn't one (or another GPU's) is left alone.
+#[test]
+fn the_pipeline_cache_is_kept_between_runs() {
+    if std::env::var_os("KRAYUMI_NO_PIPELINE_CACHE").is_some() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("krayumi-pipelines-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cached = |dir: &std::path::Path| {
+        std::fs::read_dir(dir)
+            .map(|r| {
+                r.flatten()
+                    .filter(|e| e.file_name().to_string_lossy().ends_with(".bin"))
+                    .map(|e| e.path())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    {
+        let Some(mut gpu) = gpu() else { return };
+        gpu.load_pipeline_cache(&dir);
+        let _r = Renderer2d::new(&gpu).unwrap();
+        gpu.save_pipeline_cache();
+    }
+    let files = cached(&dir);
+    assert_eq!(files.len(), 1, "one cache, named for the GPU: {files:?}");
+    let size = std::fs::metadata(&files[0]).unwrap().len();
+    assert!(size >= 32, "it holds the driver's data ({size} bytes)");
+    // (taken again: the next run draws as ever)
+    {
+        let mut gpu = gpu().unwrap();
+        gpu.load_pipeline_cache(&dir);
+        let frame = FrameImage::offscreen(&gpu, 16, 16).unwrap();
+        let mut r = Renderer2d::new(&gpu).unwrap();
+        r.draw(
+            &gpu,
+            &frame,
+            PAPER,
+            &[Quad::rect(0.0, 0.0, 16.0, 16.0, CORAL)],
+        )
+        .unwrap();
+        let px = gpu.read_back(&frame).unwrap();
+        assert!(
+            px[2].abs_diff(232) <= 2,
+            "drawn with the cache: {:?}",
+            &px[..4]
+        );
+    }
+    // (a broken file: not given to the driver; a fresh cache saved over it)
+    std::fs::write(&files[0], b"not a pipeline cache at all, just bytes").unwrap();
+    {
+        let mut gpu = gpu().unwrap();
+        gpu.load_pipeline_cache(&dir);
+        let _r = Renderer2d::new(&gpu).unwrap();
+    }
+    let again = std::fs::read(&files[0]).unwrap();
+    assert!(
+        again.len() >= 32 && again[4..8] == 1u32.to_le_bytes(),
+        "a real cache saved over the broken one"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
