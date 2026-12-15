@@ -3386,7 +3386,7 @@ impl Engine {
     /// thins on its own). Document px: (from, to, radius). Shown only, never painted: the
     /// next frame's real stroke takes its place. None: no guess now (the pen's still, the
     /// stroke isn't one that has it, a smudging brush, an eraser).
-    pub fn predicted_tail(&self, ahead_ms: f32) -> Option<((f32, f32), (f32, f32), f32)> {
+    pub fn predicted_tail(&self, ahead_ms: f32) -> Option<Tail> {
         if !self.predict || self.shape.snapped || ahead_ms <= 0.0 {
             return None;
         }
@@ -4431,6 +4431,10 @@ struct GpuReads {
     /// tiles painted since the last read, to read next (a styled layer, a sketchbook)
     live: std::collections::HashSet<(i32, i32)>,
 }
+
+/// The line drawn ahead of the pen ([`Engine::predicted_tail`]): from, to (document px) and
+/// its radius.
+pub type Tail = ((f32, f32), (f32, f32), f32);
 
 /// How far the pen will likely move in the next `ahead_ms`, from its last samples (x, y,
 /// ms, oldest first): its speed over the last ~8 ms or more, bent by how that speed was

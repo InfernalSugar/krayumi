@@ -1669,7 +1669,7 @@ pub fn steady_preview_quads(
 pub fn predicted_tail_quads(
     s: &State,
     card: Rect,
-    tail: Option<((f32, f32), (f32, f32), f32)>,
+    tail: Option<crate::shell::engine::Tail>,
     scale: f32,
 ) -> Vec<Quad> {
     let Some((from, to, radius)) = tail else {
