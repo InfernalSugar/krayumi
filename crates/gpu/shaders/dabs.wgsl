@@ -888,14 +888,17 @@ fn floor_div(a: i32, b: i32) -> i32 {
     return i32(floor(f32(a) / f32(b)));
 }
 
-// the slot of tile (tx, ty) of the source painted (NONE: off the canvas or nothing there)
-fn slot_of(tx: i32, ty: i32) -> u32 {
+// the slot of tile (tx, ty) of the source painted (NONE: off the canvas or nothing there);
+// a window on an endless page has its first tile at (seq[4], seq[5]) (a sketchbook's, #960)
+fn slot_of(tx_page: i32, ty_page: i32) -> u32 {
     let w = i32(seq[2]);
     let h = i32(seq[3]);
+    let tx = tx_page - bitcast<i32>(seq[4]);
+    let ty = ty_page - bitcast<i32>(seq[5]);
     if tx < 0 || ty < 0 || tx >= w || ty >= h {
         return NONE;
     }
-    return seq[4u + u32(ty * w + tx)];
+    return seq[6u + u32(ty * w + tx)];
 }
 
 // Rust's `rem_euclid` for floats (`%` is C's fmod)

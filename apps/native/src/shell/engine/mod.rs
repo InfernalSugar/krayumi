@@ -2259,10 +2259,9 @@ impl Engine {
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
         {
-            // (a sketchbook's strokes are painted in a window of the page: smudging needs
-            // the whole picture)
-            self.painter
-                .set_gpu_smudge(self.sketch.is_none() && c.smudges(&link.gpu));
+            // (a sketchbook's strokes are painted in a window of the page, the tiles they
+            // reach and read put up as they come: smudging too, #960)
+            self.painter.set_gpu_smudge(c.smudges(&link.gpu));
         }
         self.gpu_stroke_failed = false;
         self.gpu_sent_any = false;
@@ -4946,6 +4945,11 @@ fn gpu_paint_dabs(
     src: u64,
     b: &brush::gpu_dabs::GpuDabs,
 ) -> Result<Vec<(i32, i32)>, krayumi_gpu::Error> {
+    // (a batch with no dabs paints nothing: not even its drawing need be up yet. A
+    // sketchbook puts the drawing up as the first dabs reach it, #960)
+    if b.words.is_empty() && b.smudge.is_empty() {
+        return Ok(Vec::new());
+    }
     let numbers = b
         .pictures
         .iter()

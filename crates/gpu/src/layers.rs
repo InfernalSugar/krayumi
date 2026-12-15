@@ -1442,6 +1442,7 @@ impl Compositor {
                         s.slots.as_slice(),
                         self.tiles_x,
                         self.ntiles as u32 / self.tiles_x,
+                        self.origin,
                     )
                 });
                 unsafe { x.record(d, cmd, &self.atlas, slots) }
@@ -1776,11 +1777,10 @@ impl Compositor {
         if !self.sources.contains_key(&id) {
             return Err(Error::Missing("the drawing on the GPU"));
         }
-        // (the one-at-a-time pass finds tiles by their place in a picture at the origin)
+        // (the one-at-a-time pass finds tiles by their place in the picture: a window on an
+        // endless page, a sketchbook's, from its origin, #960)
         let seq = super::dabs::needs_seq(dabs, smudge);
-        if seq && (self.painting_only || self.origin != (0, 0)) {
-            return Err(Error::Missing("smudging here"));
-        }
+
         self.dab_painter(gpu)?;
         // (smudging dabs are painted one after another on one source: dabs for another
         // can't wait with them)
@@ -1790,7 +1790,9 @@ impl Compositor {
                 .as_ref()
                 .ok_or(Error::Missing("the dab painter"))?
                 .pending;
-            let other = p.source.is_some_and(|s| s != id);
+            // (what's left of a source when nothing of it waits isn't another's: a stroke
+            // that began on an empty cel and now paints the drawing it made)
+            let other = !p.is_empty() && p.source.is_some_and(|s| s != id);
             if other && (p.seq.is_some() || seq) {
                 return Err(Error::Missing("the GPU (smudging another drawing)"));
             }
@@ -2126,6 +2128,7 @@ impl Compositor {
                         s.slots.as_slice(),
                         self.tiles_x,
                         self.ntiles as u32 / self.tiles_x,
+                        self.origin,
                     )
                 });
                 x.record(d, cmd, &self.atlas, slots);
@@ -2406,6 +2409,7 @@ impl Compositor {
                         s.slots.as_slice(),
                         self.tiles_x,
                         self.ntiles as u32 / self.tiles_x,
+                        self.origin,
                     )
                 });
                 x.record(d, cmd, &self.atlas, slots);
@@ -2478,6 +2482,7 @@ impl Compositor {
                             s.slots.as_slice(),
                             self.tiles_x,
                             self.ntiles as u32 / self.tiles_x,
+                            self.origin,
                         )
                     });
                     x.record(d, cmd, &self.atlas, slots)
