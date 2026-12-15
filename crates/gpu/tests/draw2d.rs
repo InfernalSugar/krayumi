@@ -486,3 +486,27 @@ fn frames_are_drawn_without_waiting_and_come_out_whole() {
     gpu.settle().unwrap();
     assert!(gpu.frame_done().unwrap(), "done once settled");
 }
+
+/// The layers' memory is sized from what the GPU has left (#964): the driver's budget (or
+/// its memory), a compositor with no cap of its own made to fit inside it.
+#[test]
+fn the_layers_fit_what_the_gpu_has_left() {
+    let Some(gpu) = gpu() else { return };
+    let (allowed, used) = gpu.memory_budget();
+    eprintln!(
+        "GPU memory: {} MiB allowed, {} MiB used",
+        allowed >> 20,
+        used >> 20
+    );
+    assert!(allowed > 0, "the GPU says how much memory it has");
+    assert!(used <= allowed, "using no more than allowed");
+    let table: Vec<f32> = (0..=32768).map(|i| i as f32 / 32768.0).collect();
+    let c = krayumi_gpu::Compositor::new(&gpu, 1920, 1080, &table, u64::MAX).unwrap();
+    assert!(
+        c.tiles_bytes() <= allowed,
+        "the tiles start inside it: {} of {} MiB",
+        c.tiles_bytes() >> 20,
+        allowed >> 20
+    );
+    assert!(!c.memory_short());
+}

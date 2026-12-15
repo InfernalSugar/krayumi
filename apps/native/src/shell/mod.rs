@@ -2335,15 +2335,66 @@ fn tab_title(s: &State) -> String {
     }
 }
 
+/// Where a run that ran short of GPU memory leaves the layers' cap for later runs (MiB).
+fn layers_cap_file() -> std::path::PathBuf {
+    crate::paths::state_dir().join("gpu-layers-cap-mb")
+}
+
+/// The layers' GPU memory cap an earlier run left (MiB), if any (see [`lower_layers_cap`]).
+fn layers_cap() -> Option<u64> {
+    std::fs::read_to_string(layers_cap_file())
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// The layers kept to at most `bytes` of GPU memory from the next compositor (and run) on:
+/// the GPU ran out of memory, or was lost (#964). Never under 256 MiB.
+fn lower_layers_cap(bytes: u64) {
+    let mb = (bytes >> 20).max(256);
+    if layers_cap().is_some_and(|c| c <= mb) {
+        return;
+    }
+    let f = layers_cap_file();
+    if let Some(d) = f.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let _ = std::fs::write(f, mb.to_string());
+    crate::applog::warn(format!(
+        "GPU memory: the layers kept to {mb} MiB from now on"
+    ));
+}
+
+/// A run that ended cleanly: the cap a short run left raised a quarter (gone once it's past
+/// what any GPU would want), so a one-off shortage doesn't hold the layers back for good.
+fn raise_layers_cap() {
+    let Some(c) = layers_cap() else {
+        return;
+    };
+    let up = c + c / 4;
+    if up >= 64 << 10 {
+        let _ = std::fs::remove_file(layers_cap_file());
+    } else {
+        let _ = std::fs::write(layers_cap_file(), up.to_string());
+    }
+}
+
+/// The memory the layers' tiles took at the last frame (for a lost device's cap).
+static LAYERS_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// The layers' compositor on the GPU for a `w` × `h` document (none if the GPU can't make
 /// one: the CPU composites then). It may take up to `KRAYUMI_GPU_LAYERS_MB` of GPU memory,
-/// its tiles and buffers together (920 MiB if not set: the whole app stays under 1 GiB).
+/// its tiles and buffers together; if not set, the cap an earlier run that ran short left
+/// ([`layers_cap`]); else as much as the GPU has room for (the compositor sizes it from what
+/// the driver says is left: [`krayumi_gpu::Gpu::memory_budget`]).
 fn compositor(gpu: &Gpu, w: u32, h: u32) -> Option<Compositor> {
-    let mb: u64 = std::env::var("KRAYUMI_GPU_LAYERS_MB")
+    let budget = std::env::var("KRAYUMI_GPU_LAYERS_MB")
         .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(920);
-    match Compositor::new(gpu, w, h, brush::srgb_table(), mb << 20) {
+        .and_then(|v| v.parse::<u64>().ok())
+        .or_else(layers_cap)
+        .map_or(u64::MAX, |mb| mb << 20);
+    match Compositor::new(gpu, w, h, brush::srgb_table(), budget) {
         Ok(c) => Some(c),
         Err(err) => {
             eprintln!("krayumi: layers composited on the CPU ({err})");
@@ -2786,10 +2837,20 @@ pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
                 crate::applog::error(format!(
                     "the graphics device was lost ({e}): the window opens again"
                 ));
+                // (in case it was the memory: the layers kept to less from now on)
+                let had = LAYERS_BYTES.load(std::sync::atomic::Ordering::Relaxed);
+                if had > 0 {
+                    lower_layers_cap(had / 4 * 3);
+                }
                 crate::crash::note("the graphics device was lost: the window opens again");
                 opts = reopened(opts, reopen);
             }
-            r => return r,
+            r => {
+                if r.is_ok() {
+                    raise_layers_cap();
+                }
+                return r;
+            }
         }
     }
 }
@@ -2874,6 +2935,7 @@ fn run_window_once(
     ));
     // (slow frames, and messages saying something failed, go in the log)
     let mut slow = crate::applog::SlowFrames::default();
+    let mut memory_short_noted = false;
     // (a stroke's lag, said as it ends; the engine's brush and hand-off times when the
     // last frame was made)
     let mut stroke_lag = crate::applog::StrokeLag::default();
@@ -4761,6 +4823,14 @@ fn run_window_once(
         // (only frames input asked for: the startup's say nothing about drawing)
         if events > 0 {
             slow.frame(&parts, pacer.refresh_ns() as f64 / 1e6);
+        }
+        // (the layers' GPU memory: noted for a lost device, and a shortage kept for later runs)
+        if let Some(c) = comp_cell.borrow().as_ref() {
+            LAYERS_BYTES.store(c.tiles_bytes(), std::sync::atomic::Ordering::Relaxed);
+            if c.memory_short() && !memory_short_noted {
+                memory_short_noted = true;
+                lower_layers_cap(c.tiles_bytes());
+            }
         }
         // (a stroke: counted frame by frame while it's drawn, said in a line as it ends)
         let stroking = drag == Drag::Engine;
