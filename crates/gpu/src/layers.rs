@@ -212,9 +212,6 @@ pub struct Compositor {
     painting_only: bool,
     /// the source clone dabs copy from ([`Compositor::set_clone_source`])
     clone_src: Option<u64>,
-    /// the layer's tiles as the stroke began, which a feathered edge holds its paint against
-    /// ([`Compositor::set_stroke_origin`])
-    origin_src: Option<u64>,
     /// tiles copied slot to slot with the next uploads (from, to): [`Compositor::snapshot`]
     copies: Vec<(u32, u32)>,
     /// the style passes (made the first time a style is)
@@ -611,7 +608,6 @@ impl Compositor {
                 origin: (0, 0),
                 painting_only,
                 clone_src: None,
-                origin_src: None,
                 copies: Vec::new(),
                 styler: None,
                 set_layout,
@@ -1045,9 +1041,6 @@ impl Compositor {
                 s.slots.iter().copied().filter(|&x| x != EMPTY).collect();
             self.copies
                 .retain(|(a, b)| !gone_slots.contains(a) && !gone_slots.contains(b));
-            if self.origin_src == Some(id) {
-                self.origin_src = None;
-            }
             // dabs waiting to be painted into its tiles are dropped (the slots may be reused)
             if let Some(p) = self.dabs.as_mut().map(|d| &mut d.pending)
                 && !p.is_empty()
@@ -1507,33 +1500,8 @@ impl Compositor {
         let slots = id
             .and_then(|id| self.sources.get(&id))
             .map(|s| s.slots.clone());
-        self.dab_painter(gpu)?.set_clone(
-            gpu,
-            slots.as_deref().map(|s| (tx, th, s)),
-            super::dabs::TABLE_CLONE,
-        )
-    }
-
-    /// Source `id` (None: none) as the stroke's layer was when it began: a stroke held in a
-    /// feathered edge lays its paint against it, as the brush engine's `clip_to_selection`
-    /// does, not against the pixel as each dab finds it (which would harden the edge as dabs
-    /// pile up). Its tiles are made with [`Compositor::snapshot`]. Not with a clone stroke
-    /// (they share the table).
-    pub fn set_stroke_origin(&mut self, gpu: &Gpu, id: Option<u64>) -> Result<()> {
-        if id.is_some() && self.clone_src.is_some() {
-            return Err(Error::Missing("the GPU (a clone stroke's source is set)"));
-        }
-        self.origin_src = id;
-        let th = self.ntiles as u32 / self.tiles_x;
-        let tx = self.tiles_x;
-        let slots = id
-            .and_then(|id| self.sources.get(&id))
-            .map(|s| s.slots.clone());
-        self.dab_painter(gpu)?.set_clone(
-            gpu,
-            slots.as_deref().map(|s| (tx, th, s)),
-            super::dabs::TABLE_ORIGIN,
-        )
+        self.dab_painter(gpu)?
+            .set_clone(gpu, slots.as_deref().map(|s| (tx, th, s)))
     }
 
     /// Source `from`'s tiles at `keys` copied into source `to` (made if new), on the GPU,
@@ -1577,19 +1545,97 @@ impl Compositor {
         Ok(())
     }
 
+    /// Whether dabs held inside something ([`Compositor::set_clip`]) are painted whole and
+    /// held in later by [`Compositor::hold`] (a feathered selection's stroke: held in as
+    /// the brush engine holds it, the stroke whole over the layer as it began), or held in
+    /// as each lands. Not while dabs wait to be painted.
+    pub fn set_hold_later(&mut self, gpu: &Gpu, on: bool) -> Result<()> {
+        self.dab_painter(gpu)?.set_hold_later(gpu, on)
+    }
+
+    /// Source `whole` (a stroke painted whole) held in over source `before` (the layer as
+    /// it began) into source `out` at `keys`, after the dabs waiting are painted: each
+    /// pixel the stroke's paint by how much the clip ([`Compositor::set_clip`]) takes there.
+    pub fn hold(
+        &mut self,
+        gpu: &Gpu,
+        out: u64,
+        whole: u64,
+        before: u64,
+        keys: &[(i32, i32)],
+    ) -> Result<()> {
+        const LAY_HOLD: u32 = 0x8000_0000;
+        if !self.sources.contains_key(&out) {
+            return Err(Error::Missing("the drawing on the GPU"));
+        }
+        self.dab_painter(gpu)?;
+        let head = [0, 1.0f32.to_bits(), LAY_HOLD];
+        {
+            let p = &self
+                .dabs
+                .as_ref()
+                .ok_or(Error::Missing("the dab painter"))?
+                .pending;
+            if !p.lays.is_empty() && p.lay_head != head {
+                return Err(Error::Missing("the GPU (laid otherwise waiting)"));
+            }
+        }
+        let slot_in =
+            |me: &Self, id: u64, t: usize| me.sources.get(&id).map_or(EMPTY, |s| s.slots[t]);
+        for &k in keys {
+            let Some(t) = self.index(k) else {
+                continue;
+            };
+            let had = slot_in(self, out, t);
+            let o = if had != EMPTY {
+                had
+            } else {
+                let slot = self.slot(gpu)?;
+                let s = self
+                    .sources
+                    .get_mut(&out)
+                    .ok_or(Error::Missing("the drawing on the GPU"))?;
+                s.slots[t] = slot;
+                s.count += 1;
+                slot
+            };
+            if let Some(s) = self.sources.get_mut(&out) {
+                s.hashes[t] = 0;
+            }
+            // (the tile's place, 16 bits a side, for the clip)
+            let place = ((k.0 as i16 as u16) as u32) | (((k.1 as i16 as u16) as u32) << 16);
+            let job = [o, slot_in(self, whole, t), slot_in(self, before, t), place];
+            if self.in_frame.contains(&out) {
+                self.mark(t);
+                self.touched.insert(out);
+            }
+            let p = &mut self
+                .dabs
+                .as_mut()
+                .ok_or(Error::Missing("the dab painter"))?
+                .pending;
+            p.lay_head = head;
+            p.lays.push(job);
+        }
+        let n = self.ntiles;
+        self.dabs
+            .as_mut()
+            .ok_or(Error::Missing("the dab painter"))?
+            .reserve(gpu, n)?;
+        Ok(())
+    }
+
     /// The clone table brought up to date before dabs are painted (the source's tiles may
     /// have moved; gone, there's nothing to copy).
     fn refresh_clone(&mut self) {
         let th = self.ntiles as u32 / self.tiles_x;
         let tx = self.tiles_x;
-        let (id, kind) = match (self.clone_src, self.origin_src) {
-            (Some(id), _) => (id, super::dabs::TABLE_CLONE),
-            (None, Some(id)) => (id, super::dabs::TABLE_ORIGIN),
-            (None, None) => return,
+        let Some(id) = self.clone_src else {
+            return;
         };
         let slots = self.sources.get(&id).map(|s| s.slots.clone());
         if let Some(d) = self.dabs.as_mut() {
-            d.refresh_clone(slots.as_deref().map(|s| (tx, th, s)), kind);
+            d.refresh_clone(slots.as_deref().map(|s| (tx, th, s)));
         }
     }
 

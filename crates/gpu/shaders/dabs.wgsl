@@ -24,13 +24,12 @@
 // dual-tip stamps: x, y, radius (floats)
 @group(0) @binding(5) var<storage, read> stamps: array<f32>;
 // what the stroke is held inside (a selection, the shape it began in): the canvas's width,
-// height, whether it's on, a word unused, then a byte a pixel (255 in, 0 out)
+// height, whether it's on, whether it's held in later (1: a feathered selection's stroke,
+// painted whole and held in by `lay`'s HOLD jobs), then a byte a pixel (255 in, 0 out)
 @group(0) @binding(11) var<storage, read> clip: array<u32>;
-// what a clone stroke copies from: tiles across, tiles down, whether there's one, what it
-// is (TABLE_CLONE: a clone stroke's source; TABLE_ORIGIN: the layer as the stroke began, for
-// `held_in`), then each tile's slot (or NONE)
+// what a clone stroke copies from: tiles across, tiles down, whether there's one, a word
+// unused, then each tile's slot (or NONE)
 @group(0) @binding(12) var<storage, read> csrc: array<u32>;
-const TABLE_ORIGIN: u32 = 1u;
 // what a Deform step reads before it writes: its area and margin, a pixel each
 @group(0) @binding(13) var<storage, read_write> scratch: array<vec4<u32>>;
 
@@ -621,19 +620,13 @@ fn clip_at(gx: i32, gy: i32) -> f32 {
     return f32(b) / 255.0;
 }
 
-// `q` (dab paint over `before`) held in at canvas pixel (gx, gy), as `clip_to_selection`:
-// inside, all of it; outside, none; on a feathered edge, part of it, against the pixel as the
-// stroke began where that's known (TABLE_ORIGIN), as the brush engine holds it, so the edge
-// stays soft however many dabs land there (against `before`, dab after dab, it would harden)
+// `q` (dab paint over `before`) held in at canvas pixel (gx, gy), as `clip_to_selection`
+// (not now when the stroke's held in later, whole: see `clip`)
 fn held_in(before: vec4<u32>, q: vec4<u32>, gx: i32, gy: i32) -> vec4<u32> {
-    if clip[2] == 0u {
+    if clip[2] == 0u || clip[3] == 1u {
         return q;
     }
-    let k = clip_at(gx, gy);
-    if k > 0.0 && k < 1.0 && csrc[2] != 0u && csrc[3] == TABLE_ORIGIN {
-        return lerp_px(clone_at(gx, gy), q, k);
-    }
-    return lerp_px(before, q, k);
+    return lerp_px(before, q, clip_at(gx, gy));
 }
 
 // ==== clone dabs: the source picture laid over the layer, as `clone_dab` lays it ====
@@ -1951,6 +1944,9 @@ fn with_alpha(p: vec4<u32>, a: u32) -> vec4<u32> {
     return vec4<u32>(c, a);
 }
 
+// `lay`'s flag for HOLD jobs (see there)
+const LAY_HOLD: u32 = 0x80000000u;
+
 @compute @workgroup_size(256, 1, 1)
 fn lay(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) lid: u32) {
     let job = wg.x / 16u;
@@ -1969,6 +1965,21 @@ fn lay(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li
     var s = vec4<u32>(0u);
     if buf != NONE {
         s = load(buf, i);
+    }
+    // a HOLD job: a feathered selection's stroke, painted whole (`buf`), held in over the
+    // layer as it began (`bef`), as the brush engine's `clip_to_selection` holds it: the
+    // tile's place is in the last word (x, y: 16 bits each, signed)
+    if (flags & LAY_HOLD) != 0u {
+        var o = vec4<u32>(0u);
+        if bef != NONE {
+            o = load(bef, i);
+        }
+        let tx = i32(dual << 16u) >> 16u;
+        let ty = i32(dual) >> 16u;
+        let gx = tx * 64 + i32(i % 64u);
+        let gy = ty * 64 + i32(i / 64u);
+        store(out, i, lerp_px(o, s, clip_at(gx, gy)));
+        return;
     }
     let dm = flags >> 1u;
     if dm != 0u {

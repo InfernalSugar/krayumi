@@ -30,11 +30,6 @@ pub const SMUDGE_WORDS: usize = 24;
 pub(crate) const D_SMUDGE: usize = 34;
 /// A dab's flags word, and its smudging flag (the shader's `D_FLAGS`, `F_SMUDGE`).
 const D_FLAGS: usize = 14;
-/// What the clone table holds ([`Dabs::refresh_clone`]): a clone stroke's source…
-pub(crate) const TABLE_CLONE: u32 = 0;
-/// …or the layer's tiles as the stroke began, which a feathered edge holds the paint
-/// against (the shader's `held_in`).
-pub(crate) const TABLE_ORIGIN: u32 = 1;
 const F_SMUDGE: u32 = 512;
 /// dabs only the one-at-a-time pass paints: a smear dab reading the paint under it, a
 /// Deform step (see the shader's `warp`)
@@ -118,6 +113,8 @@ pub(crate) struct Dabs {
     /// height and whether it's on, then a byte a pixel; and a mark of the bytes it has
     clip: Buf,
     clip_mark: Option<u64>,
+    /// dabs held in later, whole ([`Dabs::set_hold_later`])
+    hold_later: bool,
     /// what clone dabs copy from (binding 12, the shader's `csrc`): tiles across and down,
     /// whether there's one, then each tile's slot
     csrc: Buf,
@@ -249,6 +246,7 @@ impl Dabs {
                 device: d.clone(),
                 clip,
                 clip_mark: None,
+                hold_later: false,
                 csrc,
                 scratch,
                 lay,
@@ -341,6 +339,7 @@ impl Dabs {
             return Err(Error::Missing("the GPU (dabs held in otherwise waiting)"));
         }
         let Some((w, h, px)) = clip else {
+            self.hold_later = false;
             // SAFETY: the buffer holds its header; the set isn't in use (the last frame is
             // settled first)
             unsafe { std::ptr::write_bytes(self.clip.ptr as *mut u8, 0, 16) };
@@ -364,7 +363,7 @@ impl Dabs {
         }
         // SAFETY: made big enough above; not in use (as above)
         unsafe {
-            let head = [w, h, 1, 0];
+            let head = [w, h, 1, self.hold_later as u32];
             std::ptr::copy_nonoverlapping(head.as_ptr() as *const u8, self.clip.ptr as *mut u8, 16);
             std::ptr::copy_nonoverlapping(
                 px.as_ptr(),
@@ -379,12 +378,7 @@ impl Dabs {
     /// What clone dabs copy from: a source's tiles (`tiles_x` across, `tiles_y` down, each
     /// one's slot or NONE), or nothing. Not while dabs wait to be painted (they're painted
     /// with the table as it is when they are: [`Dabs::refresh_clone`]).
-    pub(crate) fn set_clone(
-        &mut self,
-        gpu: &Gpu,
-        table: Option<(u32, u32, &[u32])>,
-        kind: u32,
-    ) -> Result<()> {
+    pub(crate) fn set_clone(&mut self, gpu: &Gpu, table: Option<(u32, u32, &[u32])>) -> Result<()> {
         // (the last frame may still read the table: it's written once it's done)
         gpu.settle()?;
         let words = table.map_or(4, |t| 4 + t.2.len());
@@ -400,15 +394,13 @@ impl Dabs {
             old.destroy(&self.device);
             self.write(12, self.csrc.buffer, self.csrc.size);
         }
-        self.refresh_clone(table, kind);
+        self.refresh_clone(table);
         Ok(())
     }
 
     /// The clone table written again (the source's slots as they are now; it was made big
-    /// enough by [`Dabs::set_clone`]). `kind`: what it's of ([`TABLE_CLONE`]: a clone
-    /// stroke's source; [`TABLE_ORIGIN`]: the layer as the stroke began, what a feathered
-    /// edge holds the paint against).
-    pub(crate) fn refresh_clone(&mut self, table: Option<(u32, u32, &[u32])>, kind: u32) {
+    /// enough by [`Dabs::set_clone`]).
+    pub(crate) fn refresh_clone(&mut self, table: Option<(u32, u32, &[u32])>) {
         // SAFETY: the buffer holds the header and, with a table, every slot (set_clone); the
         // set isn't in use (every submission is waited for)
         unsafe {
@@ -418,7 +410,7 @@ impl Dabs {
                     *w = tx;
                     *w.add(1) = ty;
                     *w.add(2) = 1;
-                    *w.add(3) = kind;
+                    *w.add(3) = 0;
                     std::ptr::copy_nonoverlapping(slots.as_ptr(), w.add(4), slots.len());
                 }
                 _ => {
@@ -426,6 +418,25 @@ impl Dabs {
                 }
             }
         }
+    }
+
+    /// Whether dabs held inside something are painted whole, and held in later by `lay`'s
+    /// HOLD jobs (a feathered selection's stroke, held in as the brush engine holds it), or
+    /// held in as each lands. Not while dabs wait to be painted.
+    pub(crate) fn set_hold_later(&mut self, gpu: &Gpu, on: bool) -> Result<()> {
+        if on == self.hold_later {
+            return Ok(());
+        }
+        if !self.pending.is_empty() {
+            return Err(Error::Missing("the GPU (dabs held in otherwise waiting)"));
+        }
+        gpu.settle()?;
+        self.hold_later = on;
+        if self.clip_mark.is_some() {
+            // SAFETY: the clip's header is there (a clip is set); not in use (settled)
+            unsafe { *(self.clip.ptr as *mut u32).add(3) = on as u32 };
+        }
+        Ok(())
     }
 
     /// The mark of what dabs are held inside now (None: nothing).

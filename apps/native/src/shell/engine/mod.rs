@@ -570,8 +570,9 @@ pub struct Engine {
     gpu_reads: GpuReads,
     /// a clone stroke's source is on the GPU (`gpu_clone`)
     gpu_clone_sent: bool,
-    /// the stroke is held in a feathered edge: the layer as it began is kept on the GPU
-    /// (`ORIGIN_SOURCE`), copied where the stroke reaches, for the edge to hold it against
+    /// the stroke is held in a feathered selection: painted whole on the GPU
+    /// (`WHOLE_SOURCE`) and held in over the layer as it began (`ORIGIN_SOURCE`), both copied
+    /// from the layer where the stroke reaches, as the painter holds it
     gpu_origin: bool,
     /// the GPU styles the stroke's layer as it paints it (its stroke, shadow and glow), and
     /// the tiles it has styled so far
@@ -3562,9 +3563,9 @@ impl Engine {
         if self.gpu_clip_sent.is_none() {
             return false;
         }
-        // (a feathered edge: the layer as the stroke began kept, for the edge to hold the
-        // paint against; a blend stroke's dabs go into a buffer of their own first, and are
-        // the painter's here)
+        // (a feathered selection: the stroke painted whole and held in over the layer as
+        // it began, as the painter holds it; a blend stroke's dabs go into a buffer of their
+        // own first, and are the painter's here)
         let feathered = clip
             .as_deref()
             .is_some_and(|m| m.iter().any(|&v| v != 0 && v != 255));
@@ -3572,15 +3573,24 @@ impl Engine {
             if self.painter.gpu_blends() {
                 return false;
             }
-            c.forget(ORIGIN_SOURCE);
-            c.start(ORIGIN_SOURCE);
-            if c.set_stroke_origin(&link.gpu, Some(ORIGIN_SOURCE)).is_err() {
+            for id in [ORIGIN_SOURCE, WHOLE_SOURCE] {
+                c.forget(id);
+                c.start(id);
+            }
+            if c.set_hold_later(&link.gpu, true).is_err() {
                 c.forget(ORIGIN_SOURCE);
+                c.forget(WHOLE_SOURCE);
                 return false;
             }
             self.gpu_origin = true;
         }
         true
+    }
+
+    /// Where the stroke's dabs are painted: the drawing's source `src`, or (held in a
+    /// feathered selection) the stroke painted whole.
+    fn gpu_into(&self, src: u64) -> u64 {
+        if self.gpu_origin { WHOLE_SOURCE } else { src }
     }
 
     /// The layer as the stroke began kept on the GPU where batch `b` reaches (copied there
@@ -3599,8 +3609,24 @@ impl Engine {
         let Some(c) = c.as_mut() else {
             return false;
         };
-        c.snapshot(&link.gpu, src, ORIGIN_SOURCE, &batch_tiles(b))
-            .is_ok()
+        let keys = batch_tiles(b);
+        c.snapshot(&link.gpu, src, ORIGIN_SOURCE, &keys).is_ok()
+            && c.snapshot(&link.gpu, src, WHOLE_SOURCE, &keys).is_ok()
+    }
+
+    /// A feathered selection's stroke held in over the layer as it began, into the drawing's
+    /// source `src` at `keys` (after its dabs). True with none; false: the GPU couldn't.
+    fn gpu_hold(&self, link: &GpuLink, src: u64, keys: &[(i32, i32)]) -> bool {
+        if !self.gpu_origin {
+            return true;
+        }
+        let Ok(mut c) = link.comp.try_borrow_mut() else {
+            return false;
+        };
+        c.as_mut().is_some_and(|c| {
+            c.hold(&link.gpu, src, WHOLE_SOURCE, ORIGIN_SOURCE, keys)
+                .is_ok()
+        })
     }
 
     /// The kept layer let go (the stroke ended, or the painter took it over).
@@ -3612,8 +3638,9 @@ impl Engine {
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
         {
-            let _ = c.set_stroke_origin(&link.gpu, None);
+            let _ = c.set_hold_later(&link.gpu, false);
             c.forget(ORIGIN_SOURCE);
+            c.forget(WHOLE_SOURCE);
         }
     }
 
@@ -3690,7 +3717,8 @@ impl Engine {
             && self.gpu_clone()
             && self.gpu_origin_keep(src, &b)
             && let Some(link) = self.stroke_link()
-            && let Ok(keys) = gpu_paint(&link, src, &b)
+            && let Ok(keys) = gpu_paint(&link, self.gpu_into(src), &b)
+            && self.gpu_hold(&link, src, &keys)
         {
             // (a styled layer's look is the painter's: what the GPU painted comes back to it
             // as it's drawn; otherwise the tiles the brush has left come back a few at a time,
@@ -4148,6 +4176,8 @@ impl Engine {
             let style = self.gpu_style;
             let (raw, mask, out) = self.style_sources(layer);
             let styled = &mut self.gpu_styled;
+            // (held in a feathered selection: the last dabs painted whole, then held in)
+            let whole = self.gpu_origin;
             self.painter.end_stroke_gpu(&b, |rest, keys| {
                 let link = link?;
                 if let Some(put) = &put
@@ -4155,7 +4185,21 @@ impl Engine {
                 {
                     return None;
                 }
-                gpu_paint(&link, src, &rest).ok()?;
+                if whole {
+                    let reach = batch_tiles(&rest);
+                    let mut c = link.comp.try_borrow_mut().ok()?;
+                    let c = c.as_mut()?;
+                    c.snapshot(&link.gpu, src, ORIGIN_SOURCE, &reach).ok()?;
+                    c.snapshot(&link.gpu, src, WHOLE_SOURCE, &reach).ok()?;
+                }
+                let painted =
+                    gpu_paint(&link, if whole { WHOLE_SOURCE } else { src }, &rest).ok()?;
+                if whole {
+                    let mut c = link.comp.try_borrow_mut().ok()?;
+                    c.as_mut()?
+                        .hold(&link.gpu, src, WHOLE_SOURCE, ORIGIN_SOURCE, &painted)
+                        .ok()?;
+                }
                 if let Some(st) = style {
                     let around = style_box(&batch_tiles(&rest), st.pad);
                     let mut c = link.comp.try_borrow_mut().ok()?;
@@ -4431,8 +4475,10 @@ impl Engine {
 const REDRAW_SOURCE: u64 = 9 << 32;
 /// The GPU's copy of what a clone stroke copies from (the picture as the stroke began).
 const CLONE_SOURCE: u64 = 10 << 32;
-/// The stroke's layer as it began, where it reaches (a feathered edge holds against it).
+/// A feathered selection's stroke: the layer as it began, and the stroke painted whole over
+/// it, where it reaches (held in into the layer: [`Engine::gpu_hold`]).
 const ORIGIN_SOURCE: u64 = 14 << 32;
+const WHOLE_SOURCE: u64 = 15 << 32;
 /// A blend stroke's (a brush blend mode, a glaze, a dual brush) on the GPU: its buffer, the
 /// layer as it was before it, and a dual brush's mask.
 const BLEND_BUFFER: u64 = 11 << 32;

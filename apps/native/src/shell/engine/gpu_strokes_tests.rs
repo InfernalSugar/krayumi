@@ -2678,9 +2678,8 @@ fn outside(t: &Tiles, sel: &[u8]) -> usize {
 
 /// A stroke in a selection, painted on the GPU: held in as it's drawn (nothing outside it
 /// shows), and as the painter holds it when it ends, pixel for pixel. A feathered selection's
-/// strokes are the GPU's too (#960): its edge holds the paint against the layer as the stroke
-/// began, as the painter's does (the painter a stretch of the stroke at a time, the GPU a dab
-/// at a time: the soft edge comes out within a level nearly everywhere).
+/// strokes are the GPU's too (#960): the stroke's painted whole and held in over the layer as
+/// it began, as the painter holds it, so the soft edge comes out the same.
 #[test]
 fn a_stroke_in_a_selection_is_held_in_on_the_gpu() {
     let Some(g) = gpu() else { return };
@@ -2757,11 +2756,7 @@ fn a_stroke_in_a_selection_is_held_in_on_the_gpu() {
         let (most, over, painted) = apart(&c, &gp);
         eprintln!("{id} feathered {feathered}: {over} of {painted} px off (at most {most})");
         assert!(painted > 1000, "{id}: the stroke painted");
-        let allowed = if feathered {
-            painted / 20
-        } else {
-            painted / 1000
-        };
+        let allowed = painted / 1000;
         assert!(
             over <= allowed,
             "{id} feathered {feathered}: {over} of {painted} pixels differ by more than a level \
