@@ -3678,11 +3678,6 @@ fn smudging_blend_strokes_paint_on_the_gpu() {
         let (c, cu, _, _) = run(None);
         let (gp, gu, on, live) = run(Some(&g));
         let what = format!("{id} {case:?}");
-        // (a dual brush's mask can't wait beside the buffer's smudging: the painter's)
-        if case == Case::Dual {
-            assert!(!on, "{what}: the painter paints it");
-            continue;
-        }
         assert!(on, "{what}: the GPU paints the stroke");
         assert!(
             live.is_some_and(|n| n > 0),

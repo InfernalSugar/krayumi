@@ -1945,8 +1945,9 @@ impl Compositor {
         let seq = super::dabs::needs_seq(dabs, smudge);
 
         self.dab_painter(gpu)?;
-        // (smudging dabs are painted one after another on one source: dabs for another
-        // can't wait with them)
+        // (smudging dabs are painted one after another on one source, every dab waiting
+        // with them: dabs for another source are painted first, those waiting now, a dual
+        // brush's mask beside its smudging buffer, #960)
         {
             let p = &self
                 .dabs
@@ -1957,7 +1958,7 @@ impl Compositor {
             // that began on an empty cel and now paints the drawing it made)
             let other = !p.is_empty() && p.source.is_some_and(|s| s != id);
             if other && (p.seq.is_some() || seq) {
-                return Err(Error::Missing("the GPU (smudging another drawing)"));
+                self.paint_waiting(gpu)?;
             }
             if seq
                 && !self

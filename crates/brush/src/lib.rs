@@ -3697,23 +3697,9 @@ impl Painter {
             self.gpu_decided = true;
             let b = self.stroke_brush.as_ref().unwrap_or(brush);
             // (a blend stroke's dabs go into a buffer the GPU lays over the layer; a smudging
-            // one smudges that buffer, as the painter's does, #960. Not with a dual brush: its
-            // second brush's dabs, into a mask beside, can't wait with the buffer's smudging)
-            let smudges = {
-                let sm = b.get(BrushSetting::Smudge);
-                sm.base_value != 0.0 || !sm.inputs.is_empty()
-            };
-            let dual = self
-                .layers
-                .iter()
-                .find(|l| l.id == id)
-                .and_then(|l| l.surface.blend.as_ref())
-                .is_some_and(|bl| bl.dual.is_some());
-            let why = if smudges && dual {
-                Some("a smudging brush with a dual brush")
-            } else {
-                self.gpu_why_not(id, b)
-            };
+            // one smudges that buffer, as the painter's does; with a dual brush too, its mask's
+            // dabs painted apart from the buffer's smudging, #960)
+            let why = self.gpu_why_not(id, b);
             self.cpu_why = why;
             if why.is_none()
                 && let Some(l) = self.layers.iter_mut().find(|l| l.id == id)
