@@ -393,6 +393,8 @@ fn can(e: &Engine) -> bool {
 /// The canvas's picture, composited on the GPU into `comp` where it can be (see the
 /// module's notes), the painter's otherwise.
 pub fn picture<'a>(e: &'a mut Engine, s: &State, gpu: &Gpu, comp: &mut Compositor) -> Pic<'a> {
+    // (the GPU stroke's tiles the last frame read back, landed; the next read with this one)
+    e.gpu_reads_land_with(gpu, comp);
     if !e.frames.ready {
         setup(e, s);
     }

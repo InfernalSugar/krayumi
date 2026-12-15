@@ -1012,7 +1012,7 @@ impl Renderer2d {
                 d.cmd_end_rendering(cmd);
             };
             // the layers composited on the GPU go into the canvas, after its own changes
-            if let Some(comp) = layers {
+            if let Some(comp) = layers.as_deref_mut() {
                 comp.record(d, cmd);
                 let regions = comp.regions();
                 if !regions.is_empty() {
@@ -1116,6 +1116,10 @@ impl Renderer2d {
             );
         });
         unsafe { self.device.destroy_image_view(view, None) };
+        // (tiles the frame read, taken out now it's run)
+        if let Some(comp) = layers {
+            comp.reads_done(res.is_ok());
+        }
         res
     }
 }

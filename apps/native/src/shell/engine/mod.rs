@@ -565,6 +565,9 @@ pub struct Engine {
     gpu_due: bool,
     /// for checks: batches of dabs handed to the GPU so far
     pub gpu_handoffs: u64,
+    /// the GPU stroke's tiles being read back with the frames (`gpu_read_ask`), not while
+    /// the pen waits
+    gpu_reads: GpuReads,
     /// a clone stroke's source is on the GPU (`gpu_clone`)
     gpu_clone_sent: bool,
     /// the GPU styles the stroke's layer as it paints it (its stroke, shadow and glow), and
@@ -858,6 +861,7 @@ impl Engine {
             gpu_sent_any: false,
             gpu_due: false,
             gpu_handoffs: 0,
+            gpu_reads: GpuReads::default(),
             gpu_clone_sent: false,
             gpu_style: None,
             gpu_styled: Default::default(),
@@ -3615,6 +3619,10 @@ impl Engine {
         // (a sketchbook: the window placed over the stroke, the tiles it reaches put up)
         let first = !self.gpu_sent_any;
         self.gpu_sent_any = true;
+        if first {
+            // (reads still asked for a stroke before: not this one's)
+            self.gpu_reads_drop();
+        }
         let ready = self.sketch.is_none() || sketch::gpu_prepare(self, &b, src, first);
         if ready
             && self.gpu_clip()
@@ -3624,44 +3632,150 @@ impl Engine {
         {
             // (a styled layer's look is the painter's: what the GPU painted comes back to it
             // as it's drawn; otherwise the tiles the brush has left come back a few at a time,
-            // so the pen's lift has only the rest to read)
-            if !self.painter.gpu_stroke_live() {
-                // (a styled layer the GPU styles: its look made again around the new dabs)
-                if self.gpu_style.is_some() && !self.gpu_restyle(&link, b.layer, &keys) {
-                    self.gpu_give_up();
-                    return;
-                }
-                let keys = self.painter.gpu_settled(TRICKLE_TILES);
-                if !keys.is_empty()
-                    && let Some(back) = link
-                        .comp
-                        .try_borrow_mut()
-                        .ok()
-                        .and_then(|mut c| c.as_mut()?.read_tiles(&link.gpu, src, &keys).ok())
-                {
-                    self.painter.gpu_land_live(back, false);
-                }
+            // so the pen's lift has only the rest to read. Either way they're read with the
+            // next frame, never here: the pen doesn't wait for the GPU)
+            let live = self.painter.gpu_stroke_live();
+            // (a styled layer the GPU styles: its look made again around the new dabs)
+            if !live && self.gpu_style.is_some() && !self.gpu_restyle(&link, b.layer, &keys) {
+                self.gpu_give_up();
                 return;
             }
-            let back = link
-                .comp
-                .try_borrow_mut()
-                .ok()
-                .and_then(|mut c| c.as_mut()?.read_tiles(&link.gpu, src, &keys).ok());
-            if let Some(back) = back {
-                self.painter.gpu_land_live(back, true);
-                return;
+            self.gpu_reads.src = src;
+            if live {
+                self.gpu_reads.live.extend(keys);
             }
+            self.gpu_read_ask(&link, live);
+            return;
         }
         // the GPU can't take it (busy, its tiles full, the drawing not on it): the painter
         // paints the stroke from here
         self.gpu_give_up();
     }
 
+    /// The GPU stroke's next tiles asked to be read back with the next frame, if none are
+    /// being read now (see [`Engine::gpu_read_next`]).
+    fn gpu_read_ask(&mut self, link: &GpuLink, live: bool) {
+        if self.gpu_reads.waiting {
+            return;
+        }
+        if let Ok(mut c) = link.comp.try_borrow_mut()
+            && let Some(c) = c.as_mut()
+        {
+            self.gpu_read_next(&link.gpu, c, live);
+        }
+    }
+
+    /// The GPU stroke's next tiles asked of `comp` to be read back with its next frame: those
+    /// painted since the last read (`live`: a styled layer's or a sketchbook's, whose look or
+    /// picture is made from them), or else the tiles the brush has left, a few at a time
+    /// ([`brush::Painter::gpu_settled`]).
+    fn gpu_read_next(
+        &mut self,
+        gpu: &krayumi_gpu::Gpu,
+        comp: &mut krayumi_gpu::Compositor,
+        live: bool,
+    ) {
+        let keys: Vec<(i32, i32)> = if live {
+            self.gpu_reads.live.drain().collect()
+        } else {
+            self.painter.gpu_settled(TRICKLE_TILES)
+        };
+        if keys.is_empty() {
+            return;
+        }
+        let r = &mut self.gpu_reads;
+        if comp.read_later(gpu, r.src, &keys, r.tag).is_ok() {
+            r.waiting = true;
+            r.show = live;
+            r.at = self.painter.gpu_batches();
+        } else if live {
+            // (asked again next time; the stroke's end reads whatever wasn't)
+            r.live.extend(keys);
+        }
+    }
+
+    /// The GPU stroke's tiles `comp` read with its last frame put in its layer, and the next
+    /// asked for. `flush`: reads no frame took are done now, and waited for (a sketchbook's
+    /// compositor makes no frame); otherwise they wait for the next frame.
+    fn gpu_reads_take(
+        &mut self,
+        gpu: &krayumi_gpu::Gpu,
+        comp: &mut krayumi_gpu::Compositor,
+        flush: bool,
+    ) {
+        if !self.gpu_reads.waiting {
+            return;
+        }
+        if flush && comp.flush_reads(gpu).is_err() {
+            comp.drop_reads();
+        }
+        match comp.take_reads(self.gpu_reads.tag) {
+            Some(back) => {
+                let (show, at) = (self.gpu_reads.show, self.gpu_reads.at);
+                self.painter.gpu_land_live(back, show, at);
+            }
+            // (still to go with a frame)
+            None if comp.reads_waiting() => return,
+            // (lost: the compositor let the stroke's tiles go, or the GPU failed)
+            None => {}
+        }
+        self.gpu_reads.waiting = false;
+        // (the next, so a pen held still still gets its look; a stroke over asks nothing)
+        if self.painter.stroke_on_gpu() && !self.gpu_stroke_failed {
+            let live = self.painter.gpu_stroke_live();
+            self.gpu_read_next(gpu, comp, live);
+        }
+    }
+
+    /// [`Engine::gpu_reads_take`] on the stroke's own compositor (a sketchbook's: done now).
+    /// Called as a sketchbook's picture is made, and as a stroke ends.
+    pub fn gpu_reads_land(&mut self, flush: bool) {
+        if !self.gpu_reads.waiting {
+            return;
+        }
+        let Some(link) = self.stroke_link() else {
+            return;
+        };
+        if let Ok(mut c) = link.comp.try_borrow_mut()
+            && let Some(c) = c.as_mut()
+        {
+            self.gpu_reads_take(&link.gpu, c, flush);
+        }
+    }
+
+    /// [`Engine::gpu_reads_take`] as the frame's picture is made with compositor `comp`
+    /// (borrowed already): what the last frame read lands, the next goes with this one.
+    pub fn gpu_reads_land_with(
+        &mut self,
+        gpu: &krayumi_gpu::Gpu,
+        comp: &mut krayumi_gpu::Compositor,
+    ) {
+        // (a sketchbook's stroke is on its own compositor)
+        if self.sketch.is_none() {
+            self.gpu_reads_take(gpu, comp, false);
+        }
+    }
+
+    /// Reads of the GPU stroke's tiles asked for and not landed dropped (a stroke over, or
+    /// the painter taking it over): any still coming are for no stroke.
+    fn gpu_reads_drop(&mut self) {
+        let r = &mut self.gpu_reads;
+        r.tag = r.tag.wrapping_add(1);
+        r.waiting = false;
+        r.live.clear();
+        if let Some(link) = self.stroke_link()
+            && let Ok(mut c) = link.comp.try_borrow_mut()
+            && let Some(c) = c.as_mut()
+        {
+            c.drop_reads();
+        }
+    }
+
     /// The GPU stroke in progress painted by the painter from here, so it still shows as
     /// it's drawn; what the GPU was still to paint of it is dropped (the painter's tiles go
     /// up in its place).
     fn gpu_give_up(&mut self) {
+        self.gpu_reads_drop();
         if let Some(link) = self.stroke_link()
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
@@ -3942,6 +4056,20 @@ impl Engine {
                 }
             }
             self.gpu_send();
+            // (tiles read with the frames so far, in; reads still to come dropped: the end
+            // reads what's left)
+            self.gpu_reads_land(false);
+            self.gpu_reads_drop();
+            // (a sketchbook's compositor makes no frame: dabs it was given since its last
+            // picture are painted now, as each batch was when it came, so none are left
+            // waiting if the stroke's end is the painter's)
+            if self.sketch.is_some()
+                && let Some(link) = self.stroke_link()
+                && let Ok(mut c) = link.comp.try_borrow_mut()
+                && let Some(c) = c.as_mut()
+            {
+                let _ = c.paint_waiting(&link.gpu);
+            }
             let layer = self.painter.active_layer();
             let src = frames::gpu::stroke_source(&self.painter, layer);
             // (a stroke whose dabs all came now: what it's held inside, and a clone stroke's
@@ -4243,6 +4371,23 @@ const CLONE_SOURCE: u64 = 10 << 32;
 const BLEND_BUFFER: u64 = 11 << 32;
 const BLEND_BEFORE: u64 = 12 << 32;
 const BLEND_DUAL: u64 = 13 << 32;
+/// A GPU stroke's tiles read back with the frames as it's drawn ([`Engine::gpu_read_ask`]).
+#[derive(Default)]
+struct GpuReads {
+    /// the stroke's reads (a new stroke's, or one the painter takes over: another)
+    tag: u64,
+    /// a read is asked for and hasn't landed
+    waiting: bool,
+    /// it's of tiles painted (shown as they land), not tiles the brush left
+    show: bool,
+    /// the batch of dabs it was asked after
+    at: u32,
+    /// the source it reads
+    src: u64,
+    /// tiles painted since the last read, to read next (a styled layer, a sketchbook)
+    live: std::collections::HashSet<(i32, i32)>,
+}
+
 /// The most tiles of a GPU stroke read back with each batch of its dabs, from those the
 /// brush has left (2 MB; read as it goes, the pen's lift doesn't wait for a whole big stroke).
 const TRICKLE_TILES: usize = 64;

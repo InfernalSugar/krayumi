@@ -4227,7 +4227,10 @@ impl Painter {
     /// styled layer, a sketchbook). Otherwise they're marked when the stroke ends: the GPU
     /// has them already, and a blank one marked now would be let go there while dabs still
     /// waiting to be painted on it.
-    pub fn gpu_land_live(&mut self, tiles: GpuTiles, show: bool) {
+    ///
+    /// `at`: the batch of dabs ([`Painter::gpu_batches`]) the tiles are known to have at least
+    /// (read after it was sent; a tile a later batch reached is read again at the end).
+    pub fn gpu_land_live(&mut self, tiles: GpuTiles, show: bool, at: u32) {
         let Some(id) = self.stroking else {
             return;
         };
@@ -4245,7 +4248,7 @@ impl Painter {
             if show {
                 s.dirty.insert(k);
             }
-            s.gpu_landed.insert(k, s.gpu_sends);
+            s.gpu_landed.insert(k, at.min(s.gpu_sends));
             match px {
                 Some(px) => {
                     s.tiles.insert(k, px);
@@ -4326,6 +4329,16 @@ impl Painter {
             .gpu_touch
             .extend(reached.into_iter().map(|k| (k, n)));
         Some(b)
+    }
+
+    /// How many batches of the GPU stroke in progress have been handed out
+    /// ([`Painter::take_gpu_dabs`]): tiles read after now have at least those
+    /// ([`Painter::gpu_land_live`]). 0: no GPU stroke.
+    pub fn gpu_batches(&self) -> u32 {
+        self.stroking
+            .and_then(|id| self.layers.iter().find(|l| l.id == id))
+            .filter(|l| l.surface.gpu.is_some())
+            .map_or(0, |l| l.surface.gpu_sends)
     }
 
     /// Tiles of the GPU stroke in progress the brush has left (no batch has reached them for

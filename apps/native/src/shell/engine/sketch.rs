@@ -357,6 +357,9 @@ fn take_changes(e: &mut Engine) {
 pub fn picture<'a>(e: &'a mut Engine, s: &mut State, w: u32, h: u32) -> Option<&'a [u8]> {
     // (the pen's samples since the last picture, to the GPU together)
     e.pen_flush();
+    // (the GPU stroke's tiles read back once a frame, not with each batch of dabs: its own
+    // compositor makes no frame, so they're read now)
+    e.gpu_reads_land(true);
     take_changes(e);
     let sk = e.sketch.as_mut()?;
     absorb(sk, s, w, h);
