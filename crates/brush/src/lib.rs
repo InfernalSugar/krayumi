@@ -4000,6 +4000,7 @@ impl Painter {
         let keep_alpha = self.alpha_lock_stroke || b.get(BrushSetting::LockAlpha).base_value > 0.5;
         // (the GPU painted the stroke and held it in as it went: not held in again here)
         let mut gpu_held = false;
+        let wrapping = self.wrap;
         let on = self.on_canvas();
         // (a styled layer's look and a sketchbook's picture are made from its tiles: they're
         // marked changed as ever; otherwise what's read back is the GPU's copy already)
@@ -4063,7 +4064,7 @@ impl Painter {
                     .collect();
                 let tiles = read(rest, keys.clone());
                 gpu_held = tiles.is_some();
-                gpu_land(&mut l.surface, &all, &keys, tiles, &on, !live);
+                gpu_land(&mut l.surface, &all, &keys, tiles, &on, !live, wrapping);
             }
             l.surface.blend = None;
             if let Some(w) = wash {
@@ -4087,6 +4088,9 @@ impl Painter {
                 l.surface.touched.retain(|k| !on(k));
             }
         }
+        // (wrapping: whatever the GPU's stroke, or the painter's in its place, laid off the
+        // canvas is let go, as each point's is when the painter paints the stroke)
+        self.drop_off_canvas(id);
         if !line {
             self.clip_to_selection(id);
         }
@@ -4239,11 +4243,12 @@ impl Painter {
     /// drawn, for its look to be made here ([`Painter::gpu_stroke_live`]). (A line stroke
     /// can: it's painted as any stroke is; its redraws are the painter's.)
     fn gpu_can(&self, id: u32, brush: &Brush) -> bool {
-        // (wrapping drops what goes off the canvas as it's painted, here)
+        // (wrapping: a stroke's copies are dabs as symmetry's are; what lands off the canvas
+        // isn't the GPU's, and is let go as the stroke ends)
         // (a stroke held in a selection or the reference's lines is held in by the GPU as
         // it paints, `stroke_clip`; a feathered edge against the layer as the stroke began,
         // which the GPU keeps a copy of where the stroke reaches)
-        if !self.gpu_strokes || self.wrap {
+        if !self.gpu_strokes {
             return false;
         }
         let Some(l) = self.layers.iter().find(|l| l.id == id) else {
@@ -10686,6 +10691,7 @@ fn gpu_land(
     tiles: Option<GpuTiles>,
     on: &dyn Fn(&TileKey) -> bool,
     kept: bool,
+    wrapping: bool,
 ) {
     let Some(tiles) = tiles else {
         unland(s);
@@ -10718,8 +10724,9 @@ fn gpu_land(
             }
         }
     }
+    // (wrapping: what lands off the canvas is let go, its copies landed inside)
     let off: HashSet<TileKey> = keys.iter().copied().filter(|k| !on(k)).collect();
-    if off.is_empty() {
+    if off.is_empty() || wrapping {
         return;
     }
     let mut scratch = UndoSurface {

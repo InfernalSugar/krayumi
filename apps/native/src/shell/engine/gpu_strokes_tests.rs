@@ -3695,3 +3695,69 @@ fn nothing_waits_for_a_read_while_the_pen_is_down() {
         "{over} of {painted} pixels differ by more than a level (at most {most})"
     );
 }
+
+/// Wrap-around (#960): a stroke over the canvas's edges is the GPU's, its copies land on the
+/// far side, nothing is kept off the canvas, and it comes out as the painter paints it.
+#[test]
+fn a_wrapping_stroke_is_painted_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    let run = |gpu: Option<&Rc<Gpu>>| {
+        hokusai::brushmodes::reset_get_color_rng();
+        let (mut e, mut s) = engine(gpu);
+        brushes::pick(&mut s, "deevad-2b-pencil");
+        s.brush_scale *= 2.0;
+        e.painter.set_wrap(true);
+        // (across the right edge and back over the bottom one)
+        let n = 160u32;
+        let at = |i: u32| {
+            let u = i as f32 / (n - 1) as f32;
+            (
+                W as f32 - 150.0 + u * 300.0,
+                H as f32 - 120.0 + (u * 7.0).sin() * 60.0 + u * 160.0,
+            )
+        };
+        let (x, y) = at(0);
+        e.down(&s, x, y, 0.8, (0.0, 0.3), 0);
+        for i in 1..n {
+            let (x, y) = at(i);
+            e.moved(x, y, 0.8, (0.0, 0.3), i * 4);
+            if i % 4 == 0 {
+                frame(&mut e, &s);
+            }
+        }
+        let on = e.painter.stroke_on_gpu();
+        e.up();
+        frame(&mut e, &s);
+        (tiles(&e), on)
+    };
+    let (c, _) = run(None);
+    let (gp, on) = run(Some(&g));
+    assert!(on, "the GPU paints a wrapping stroke");
+    let (tw, th) = (W.div_ceil(64) as i32, H.div_ceil(64) as i32);
+    let off = |t: &Tiles| {
+        t.iter()
+            .filter(|((x, y), _)| *x < 0 || *y < 0 || *x >= tw || *y >= th)
+            .count()
+    };
+    assert_eq!(off(&gp), 0, "nothing kept off the canvas");
+    assert_eq!(off(&c), 0, "(the painter's own) nothing off the canvas");
+    // (its copies: paint near the left edge and the top, where the pen never went)
+    let near = |t: &Tiles, f: &dyn Fn(i32, i32) -> bool| {
+        t.iter()
+            .filter(|(k, _)| f(k.0, k.1))
+            .map(|(_, px)| px.iter().filter(|p| p[3] > 0).count())
+            .sum::<usize>()
+    };
+    assert!(
+        near(&gp, &|x, _| x == 0) > 50,
+        "the copy over the left edge"
+    );
+    assert!(near(&gp, &|_, y| y == 0) > 50, "the copy over the top edge");
+    let (most, over, painted) = apart(&c, &gp);
+    eprintln!("wrapping: {over} of {painted} px off (at most {most})");
+    assert!(painted > 3000, "it painted");
+    assert!(
+        over <= painted / 1000,
+        "{over} of {painted} pixels differ by more than a level (at most {most})"
+    );
+}
