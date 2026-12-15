@@ -3701,6 +3701,11 @@ impl Painter {
                 }
             }
         }
+        // (a feathered selection's stroke: painted on whole, held in after: not a stamp,
+        // which is put down when the pen lifts)
+        if !(self.stamp && !self.line_stroke) {
+            self.whole_in(id);
+        }
         let b = self.stroke_brush.as_ref().unwrap_or(brush);
         if self.stamp && !self.line_stroke {
             // (only where it goes: it's put down once, when the pen lifts; meanwhile
@@ -3730,7 +3735,6 @@ impl Painter {
         for pen in &mut self.strand_pens {
             pen.feel(&feel);
         }
-        self.whole_in(id);
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
             l.surface.pressure = pressure;
