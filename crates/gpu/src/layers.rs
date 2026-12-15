@@ -1366,9 +1366,20 @@ impl Compositor {
         }
         self.touched.clear();
         if layers != self.layers.as_slice() || onion != self.onion.as_slice() {
-            // (the layers otherwise: what's moved off is wanted back, its rows' tables mean
-            // other layers now)
-            self.unpark_all();
+            // (the layers otherwise under the prefix, or a source moved off shown elsewhere
+            // now: what's moved off is wanted back, its rows' tables mean other layers now;
+            // the frames above changing leave the rows it blanked as they are)
+            let k = self.prefix_k;
+            let parked = &self.parked;
+            let shown_above = layers.get(k..).unwrap_or_default().iter().any(|x| {
+                parked.contains(&x.source) || x.mask.is_some_and(|m| parked.contains(&m))
+            }) || onion.iter().any(|o| parked.contains(&o.source));
+            if layers.len() != self.layers.len()
+                || layers.get(..k) != self.layers.get(..k)
+                || shown_above
+            {
+                self.unpark_all();
+            }
             let settings = |a: &GpuLayer| (a.opacity, a.blend, a.visible, a.clip, a.adjust);
             if layers.len() != self.layers.len() {
                 changed = [true; MAX_LAYERS];

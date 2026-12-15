@@ -636,7 +636,8 @@ fn the_bottom_layers_moved_off_the_gpu_match_the_cpu() {
         t.cels = vec![super::super::Cel::new(*d, 48, super::super::Mark::None)];
     }
     tick(&mut e, &mut s, Instant::now());
-    for f in 0..24 {
+    // (the demo's lower layers change until frame 24: the prefix holds them from there)
+    for f in 0..30 {
         assert!(apply(&mut e, &mut s, &Action::GoToFrame(f)));
         check(&format!("frame {f}"), &mut e, &s, &g, &mut comp);
     }
