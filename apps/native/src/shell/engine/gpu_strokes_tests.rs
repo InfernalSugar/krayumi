@@ -3761,3 +3761,44 @@ fn a_wrapping_stroke_is_painted_on_the_gpu() {
         "{over} of {painted} pixels differ by more than a level (at most {most})"
     );
 }
+
+/// Which library brushes the painter paints instead of the GPU, and why (#960, step 1):
+/// every brush at its size and at 3× on a plain layer, then at its size in Multiply and in
+/// a sketchbook, a stroke each. The tally goes to the test's output; a brush on the painter
+/// on a plain layer at its own size fails it.
+#[test]
+#[ignore = "every brush in the library, four ways: a few minutes"]
+fn which_brushes_the_painter_paints_and_why() {
+    let Some(g) = gpu() else { return };
+    let mut why: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    let mut n = 0;
+    let mut plain = Vec::new();
+    for (place, size) in [("plain", 1.0f32), ("plain", 3.0), ("Multiply", 1.0), ("sketchbook", 1.0)] {
+        for b in brushes::BRUSHES {
+            let (mut e, mut s) = engine(Some(&g));
+            if place == "sketchbook" {
+                sketch::start_new(&mut e, &mut s);
+            }
+            brushes::pick(&mut s, b.id);
+            s.brush_scale *= size;
+            if place == "Multiply" {
+                s.panel.paint_blend = brush::Blend::Multiply;
+            }
+            stroke(&mut e, &s, H as f32 * 0.5, place != "sketchbook");
+            n += 1;
+            let by = e.painted_by();
+            if by != "the GPU" {
+                let what = format!("{} ×{size} {place}", b.id);
+                if place == "plain" && size == 1.0 {
+                    plain.push(what.clone());
+                }
+                why.entry(by).or_default().push(what);
+            }
+        }
+    }
+    for (by, ids) in &why {
+        eprintln!("{by}: {} of {n}: {}", ids.len(), ids.join(", "));
+    }
+    eprintln!("on the GPU: {} of {n}", n - why.values().map(Vec::len).sum::<usize>());
+    assert!(plain.is_empty(), "painted by the painter on a plain layer: {plain:?}");
+}

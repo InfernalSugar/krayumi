@@ -560,6 +560,9 @@ pub struct Engine {
     gpu_clip_sent: Option<Option<u64>>,
     /// some of this stroke's dabs went to the GPU already
     gpu_sent_any: bool,
+    /// why the stroke in progress (or the last) is the painter's, as far as the engine
+    /// decided it (the painter has its own reasons: [`brush::Painter::cpu_why`]), #960
+    cpu_why: Option<&'static str>,
     /// the GPU stroke has dabs made since they last went to the GPU: they go together with
     /// the next frame ([`Engine::pen_flush`]), not one hand-off per pen sample
     gpu_due: bool,
@@ -874,6 +877,7 @@ impl Engine {
             gpu_stroke_failed: false,
             gpu_clip_sent: None,
             gpu_sent_any: false,
+            cpu_why: None,
             gpu_due: false,
             gpu_handoffs: 0,
             gpu_reads: GpuReads::default(),
@@ -2186,7 +2190,7 @@ impl Engine {
             };
             // (the GPU paints a clone stroke too: it copies from its own copy of the picture
             // as the stroke began, `gpu_clone`)
-            let gpu = self.gpu_paints() && !self.ink.replaying;
+            let gpu = self.gpu_paints() && !self.ink_replay_why();
             self.painter.set_gpu_strokes(gpu);
             self.painter.set_gpu_smudge(false);
             self.gpu_style_decide(gpu);
@@ -2232,7 +2236,7 @@ impl Engine {
         // (the GPU paints the stroke where it can; not a stroke drawn again to end on ink:
         // the dropped one's paint is still on the GPU until the next frame puts its tiles
         // back, and this one is read back before then, so the painter paints it)
-        let gpu = self.gpu_paints() && !self.ink.replaying;
+        let gpu = self.gpu_paints() && !self.ink_replay_why();
         self.painter.set_gpu_strokes(gpu);
         self.gpu_style_decide(gpu);
         if gpu
@@ -2796,7 +2800,7 @@ impl Engine {
                 self.slide_begin_gpu(pv, k, r);
                 return;
             }
-            self.gpu_give_up();
+            self.gpu_give_up("a held shape slid on a mask, styled layer, blend stroke or sketchbook");
         }
         // (where it was painted: its points and the brush's reach; a plain stroke's isn't
         // kept, so a small canvas is read whole and a big one goes on painting)
@@ -3045,7 +3049,7 @@ impl Engine {
         // stroke's tiles are put back on it first, as the painter has them, before the
         // shape's dabs, so neither the frame nor the read when the pen lifts shows the
         // dropped stroke or loses the shape)
-        let gpu = self.gpu_paints() && !self.ink.replaying;
+        let gpu = self.gpu_paints() && !self.ink_replay_why();
         let dropped = self.painter.gpu_stroke_keys();
         let layer = self.painter.active_layer();
         self.painter.cancel_stroke();
@@ -3547,29 +3551,61 @@ impl Engine {
     /// Whether the GPU paints the strokes now: it makes the picture, and has the layer being
     /// painted (`KRAYUMI_CPU_BRUSHES` set: the painter always paints them).
     fn gpu_paints(&mut self) -> bool {
+        let why = self.gpu_paints_why().err();
+        self.cpu_why = why;
+        why.is_none()
+    }
+
+    /// A stroke drawn again to end on ink is the painter's (noted as why, #960).
+    fn ink_replay_why(&mut self) -> bool {
+        if self.ink.replaying {
+            self.cpu_why = Some("drawn again to end on ink");
+        }
+        self.ink.replaying
+    }
+
+    /// [`Engine::gpu_paints`], with why not (#960: said in the stroke's log line).
+    fn gpu_paints_why(&mut self) -> Result<(), &'static str> {
         if std::env::var_os("KRAYUMI_CPU_BRUSHES").is_some() {
-            return false;
+            return Err("KRAYUMI_CPU_BRUSHES");
         }
         // (a sketchbook: its own window of the page on the GPU, placed as the stroke comes)
         if self.sketch.is_some() {
-            return sketch::gpu_link(self).is_some();
+            return sketch::gpu_link(self)
+                .map(|_| ())
+                .ok_or("no GPU window for the sketchbook");
         }
         let Some(link) = &self.gpu_link else {
-            return false;
+            return Err("no GPU");
         };
         if !self.frames.gpu.on {
-            return false;
+            return Err("the picture composited on the CPU");
         }
         let Ok(mut c) = link.comp.try_borrow_mut() else {
-            return false;
+            return Err("the compositor busy");
         };
         let layer = self.painter.active_layer();
         // (what the stroke paints there: put up now if the frame doesn't show it, as a
         // styled layer's own pixels or its mask)
-        c.as_mut().is_some_and(|c| {
-            (c.width, c.height) == (self.painter.width(), self.painter.height())
-                && frames::gpu::hold_stroke_source(&self.painter, &link.gpu, c, layer)
-        })
+        let Some(c) = c.as_mut() else {
+            return Err("no compositor");
+        };
+        if (c.width, c.height) != (self.painter.width(), self.painter.height()) {
+            return Err("the compositor another size");
+        }
+        if !frames::gpu::hold_stroke_source(&self.painter, &link.gpu, c, layer) {
+            return Err("the layer couldn't go up to the GPU");
+        }
+        Ok(())
+    }
+
+    /// Who paints the stroke in progress, or the last one: "the GPU", or "the CPU (why)"
+    /// (#960). For the stroke's log line.
+    pub fn painted_by(&self) -> String {
+        match self.cpu_why.or(self.painter.cpu_why()) {
+            Some(why) => format!("the CPU ({why})"),
+            None => "the GPU".into(),
+        }
     }
 
     /// What strokes are painted through on the GPU: the compositor, or in a sketchbook its
@@ -3792,7 +3828,7 @@ impl Engine {
             let live = self.painter.gpu_stroke_live();
             // (a styled layer the GPU styles: its look made again around the new dabs)
             if !live && self.gpu_style.is_some() && !self.gpu_restyle(&link, b.layer, &keys) {
-                self.gpu_give_up();
+                self.gpu_give_up("the GPU couldn't style it");
                 return;
             }
             self.gpu_reads.src = src;
@@ -3804,7 +3840,7 @@ impl Engine {
         }
         // the GPU can't take it (busy, its tiles full, the drawing not on it): the painter
         // paints the stroke from here
-        self.gpu_give_up();
+        self.gpu_give_up("the GPU couldn't take its dabs (busy or full)");
     }
 
     /// The GPU stroke's next tiles asked to be read back with the next frame, if none are
@@ -3929,7 +3965,10 @@ impl Engine {
     /// The GPU stroke in progress painted by the painter from here, so it still shows as
     /// it's drawn; what the GPU was still to paint of it is dropped (the painter's tiles go
     /// up in its place).
-    fn gpu_give_up(&mut self) {
+    fn gpu_give_up(&mut self, why: &'static str) {
+        if self.cpu_why.is_none() {
+            self.cpu_why = Some(why);
+        }
         self.gpu_reads_drop();
         if let Some(link) = self.stroke_link()
             && let Ok(mut c) = link.comp.try_borrow_mut()

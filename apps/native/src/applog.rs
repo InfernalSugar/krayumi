@@ -405,9 +405,10 @@ impl StrokeLag {
         self.gpu_ms += p.gpu_ms;
     }
 
-    /// The stroke over (with brush `brush` at `size` px): its line, written to the log and
-    /// kept among the run's worst if it's one; counting starts again. None: no frames.
-    pub fn end(&mut self, brush: &str, size: f32) -> Option<String> {
+    /// The stroke over (with brush `brush` at `size` px, painted by `by`: "the GPU", "the
+    /// CPU (why)", #960): its line, written to the log and kept among the run's worst if
+    /// it's one; counting starts again. None: no frames.
+    pub fn end(&mut self, brush: &str, size: f32, by: &str) -> Option<String> {
         let me = std::mem::take(self);
         let slowest = me.slowest?;
         let mut l = me.latencies;
@@ -422,7 +423,7 @@ impl StrokeLag {
         let line = format!(
             "stroke: {brush} at {size:.0} px; pen to frame {median:.0}/{p95:.0}/{worst:.0} ms \
              (median/95%/worst); {} frames, the slowest {:.0} ms ({}); at most {} samples a \
-             frame; brush {:.0} ms, dabs to the GPU {:.0} ms, GPU {:.0} ms",
+             frame; brush {:.0} ms, dabs to the GPU {:.0} ms, GPU {:.0} ms{}",
             me.frames,
             slowest.work_ms,
             slowest.said(),
@@ -430,6 +431,11 @@ impl StrokeLag {
             me.brush_ms,
             me.flush_ms,
             me.gpu_ms,
+            if by.is_empty() {
+                String::new()
+            } else {
+                format!("; painted by {by}")
+            },
         );
         info(&line);
         if let Ok(mut w) = WORST.try_lock() {
@@ -546,7 +552,7 @@ mod tests {
     #[test]
     fn a_strokes_lag_is_one_line() {
         let mut s = StrokeLag::default();
-        assert_eq!(s.end("pencil", 10.0), None, "no frames, no line");
+        assert_eq!(s.end("pencil", 10.0, "the GPU"), None, "no frames, no line");
         for i in 0..100 {
             s.frame(&FrameParts {
                 work_ms: 5.0 + (i % 10) as f64,
@@ -557,7 +563,13 @@ mod tests {
                 ..Default::default()
             });
         }
-        let line = s.end("deevad-2b-pencil", 24.4).unwrap();
+        let line = s
+            .end("deevad-2b-pencil", 24.4, "the CPU (a clone stroke in a soft selection)")
+            .unwrap();
+        assert!(
+            line.ends_with("; painted by the CPU (a clone stroke in a soft selection)"),
+            "{line}"
+        );
         assert!(
             line.starts_with("stroke: deevad-2b-pencil at 24 px;"),
             "{line}"

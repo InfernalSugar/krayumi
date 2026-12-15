@@ -1691,6 +1691,9 @@ pub struct Painter {
     /// been looked at for that yet
     gpu_strokes: bool,
     gpu_decided: bool,
+    /// why the stroke in progress (or the last) is painted here, not on the GPU (#960):
+    /// None, the GPU's (or not looked at yet)
+    cpu_why: Option<&'static str>,
     /// "Colour inside the lines": the shape the stroke started in, from the reference
     /// layers' lines (255 inside, plus a ring grown under the lines); paint outside it is
     /// taken back as a selection's is. Only for the stroke it was set for.
@@ -1795,6 +1798,7 @@ impl Painter {
             base_changed: HashMap::new(),
             gpu_strokes: false,
             gpu_decided: false,
+            cpu_why: None,
             stroke_inside: None,
             feathered: None,
             whole: HashMap::new(),
@@ -3546,6 +3550,7 @@ impl Painter {
         self.stamp_from = None;
         self.stamp_to = None;
         self.gpu_decided = false;
+        self.cpu_why = None;
         true
     }
 
@@ -3688,8 +3693,13 @@ impl Painter {
                 let sm = b.get(BrushSetting::Smudge);
                 sm.base_value != 0.0 || !sm.inputs.is_empty()
             };
-            if !(self.blend_stroke && smudges)
-                && self.gpu_can(id, b)
+            let why = if self.blend_stroke && smudges {
+                Some("a smudging stroke in a blend mode, glaze or dual brush")
+            } else {
+                self.gpu_why_not(id, b)
+            };
+            self.cpu_why = why;
+            if why.is_none()
                 && let Some(l) = self.layers.iter_mut().find(|l| l.id == id)
             {
                 l.surface.gpu = Some(Vec::new());
@@ -4242,17 +4252,17 @@ impl Painter {
     /// painted on the GPU's copy of the mask; a styled layer's stroke is read back as it's
     /// drawn, for its look to be made here ([`Painter::gpu_stroke_live`]). (A line stroke
     /// can: it's painted as any stroke is; its redraws are the painter's.)
-    fn gpu_can(&self, id: u32, brush: &Brush) -> bool {
+    fn gpu_why_not(&self, id: u32, brush: &Brush) -> Option<&'static str> {
         // (wrapping: a stroke's copies are dabs as symmetry's are; what lands off the canvas
         // isn't the GPU's, and is let go as the stroke ends)
         // (a stroke held in a selection or the reference's lines is held in by the GPU as
         // it paints, `stroke_clip`; a feathered edge against the layer as the stroke began,
         // which the GPU keeps a copy of where the stroke reaches)
         if !self.gpu_strokes {
-            return false;
+            return Some("GPU strokes off for it");
         }
         let Some(l) = self.layers.iter().find(|l| l.id == id) else {
-            return false;
+            return Some("no layer");
         };
         // (a clone stroke's source takes the place of that copy: such a stroke in a feathered
         // selection is the painter's)
@@ -4261,7 +4271,7 @@ impl Painter {
                 .stroke_clip()
                 .is_some_and(|m| m.iter().any(|&v| v != 0 && v != 255))
         {
-            return false;
+            return Some("a clone stroke in a soft selection");
         }
         let smudge = brush.get(BrushSetting::Smudge);
         let smudges = smudge.base_value != 0.0 || !smudge.inputs.is_empty();
@@ -4272,16 +4282,35 @@ impl Painter {
             .exp();
         // (a clone stroke copies from the picture as it began: the GPU has a copy of it,
         // `gpu_clone_source`; it doesn't smudge)
-        (!smudges || l.surface.clone.is_some() || (self.gpu_smudge && read <= GPU_SMUDGE_READ))
-            // (an engine that moves the paint there reads it as it goes: the GPU does that
-            // in its one-dab-at-a-time pass, where it has one)
-            && (self.gpu_smudge
-                || !self
-                    .strands
-                    .and_then(|s| s.engine)
-                    .is_some_and(|e| e.reads_paint()))
-            // (an adjustment layer is only ever painted through its mask)
-            && (l.props.adjust.is_none() || l.editing_mask)
+        if smudges && l.surface.clone.is_none() {
+            if !self.gpu_smudge {
+                return Some("a smudging brush where the GPU doesn't smudge (a sketchbook)");
+            }
+            if read > GPU_SMUDGE_READ {
+                return Some("a smudge reading wider than 4096 px");
+            }
+        }
+        // (an engine that moves the paint there reads it as it goes: the GPU does that
+        // in its one-dab-at-a-time pass, where it has one)
+        if !self.gpu_smudge
+            && self
+                .strands
+                .and_then(|s| s.engine)
+                .is_some_and(|e| e.reads_paint())
+        {
+            return Some("an engine that moves the paint where the GPU doesn't smudge");
+        }
+        // (an adjustment layer is only ever painted through its mask)
+        if l.props.adjust.is_some() && !l.editing_mask {
+            return Some("an adjustment layer's own pixels");
+        }
+        None
+    }
+
+    /// Why the stroke in progress (or the last one) is painted here, not on the GPU (#960);
+    /// None: the GPU's, or not decided yet. [`Painter::gpu_stroke_to_cpu`] says so too.
+    pub fn cpu_why(&self) -> Option<&'static str> {
+        self.cpu_why
     }
 
     /// The picture the clone stroke in progress copies from, as tiles (premultiplied: the
