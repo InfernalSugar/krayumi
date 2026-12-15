@@ -4093,7 +4093,15 @@ impl Painter {
                 if self.gpu_end_later && tiles.is_some() {
                     // (the GPU's tiles come after: [`Painter::gpu_land_late`])
                     self.gpu_late = Some((id, l.editing_mask));
-                    gpu_land(&mut l.surface, &all, &keys, Some(Vec::new()), &on, true, wrapping);
+                    gpu_land(
+                        &mut l.surface,
+                        &all,
+                        &keys,
+                        Some(Vec::new()),
+                        &on,
+                        true,
+                        wrapping,
+                    );
                     let s = &mut l.surface;
                     for &k in keys.iter().filter(|k| on(k)) {
                         s.remember(k);
