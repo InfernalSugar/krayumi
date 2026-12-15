@@ -4945,6 +4945,11 @@ fn gpu_paint_dabs(
     src: u64,
     b: &brush::gpu_dabs::GpuDabs,
 ) -> Result<Vec<(i32, i32)>, krayumi_gpu::Error> {
+    // (a batch with no dabs paints nothing: not even its drawing need be up yet. A
+    // sketchbook puts the drawing up as the first dabs reach it, #960)
+    if b.words.is_empty() && b.smudge.is_empty() {
+        return Ok(Vec::new());
+    }
     let numbers = b
         .pictures
         .iter()
