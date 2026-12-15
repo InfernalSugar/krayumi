@@ -1,4 +1,5 @@
 //! Every vendored MyPaint brush must load and paint without panicking.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::fs;
 use std::path::Path;

@@ -1,5 +1,6 @@
 //! An adjustment worked out on another thread ([`brush::Painter::adjust_source`]) shows the
 //! same pixels as the painter's own preview, and one for an ended session is left.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use brush::Painter;
 use brush::adjust::ColourAdjust;

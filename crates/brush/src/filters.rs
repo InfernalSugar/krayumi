@@ -1314,7 +1314,8 @@ pub fn filter_tiles(orig: &TileMap, f: &Filter, area: &Area<'_>) -> TileMap {
         | Filter::Invert { .. }
         | Filter::Vignette { .. }
         | Filter::ColourToAlpha { .. }
-        | Filter::Clouds { .. } => unreachable!(),
+        // (each pixel where it is: done above)
+        | Filter::Clouds { .. } => return orig.clone(),
     };
     let next = out.tiles();
     let mut keys: Vec<TileKey> = next.keys().chain(orig.keys()).copied().collect();

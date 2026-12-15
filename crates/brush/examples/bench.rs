@@ -9,6 +9,7 @@
 //!    on a 1920×1080 canvas, flushing every 4 samples (a 240 Hz pen, 60 Hz screen).
 //! 2. **Compositing:** 10 painted layers; the bottom one's visibility is toggled and
 //!    the whole canvas recomposited, 20 times.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::time::Instant;
 

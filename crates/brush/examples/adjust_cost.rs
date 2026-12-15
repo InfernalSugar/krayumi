@@ -1,6 +1,7 @@
 //! How long an Adjust or filter preview takes on a full 4K layer (the whole layer painted),
 //! each recomputed from the original as a slider moves.
 //!   cargo run --release -p krayumi-brush --example adjust_cost
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use std::time::Instant;
 
 use brush::Painter;

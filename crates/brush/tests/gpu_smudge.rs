@@ -2,6 +2,7 @@
 //! each dab carries what its smudging does, and whoever paints it reads the canvas and keeps
 //! the bucket. Painted here from those (as when the GPU can't), every smudging brush paints
 //! exactly what it paints the usual way.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::fs;
 use std::path::Path;

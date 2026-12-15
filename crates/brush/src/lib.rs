@@ -609,8 +609,8 @@ impl TiledSurface for UndoSurface {
         }
         let ptrs: Vec<*mut TilePixels> = keys
             .iter()
-            .map(|k| &mut **self.tiles.get_mut(k).expect("just made") as *mut TilePixels)
-            .collect();
+            .map(|k| self.tiles.get_mut(k).map(|t| &mut **t as *mut TilePixels))
+            .collect::<Option<_>>()?;
         // SAFETY: distinct keys → distinct boxes; `self` is mutably borrowed for the
         // returned references' lifetime, so the map can't change under them.
         Some(ptrs.into_iter().map(|p| unsafe { &mut *p }).collect())
@@ -2710,7 +2710,9 @@ impl Painter {
         if !self.idle() || m.is_empty() {
             return false;
         }
-        let (a, b) = (m[0], *m.last().unwrap());
+        let (Some(&a), Some(&b)) = (m.first(), m.last()) else {
+            return false;
+        };
         let n = self.layers.len();
         let mut edits = Vec::new();
         if up {
@@ -2826,7 +2828,9 @@ impl Painter {
             return 0;
         }
         let m = self.begin_batch();
-        let top = at.last().expect("one").1;
+        let Some(&(_, top)) = at.last() else {
+            return 0;
+        };
         let gid = self.add_group(top);
         let mut lowest = top;
         for &(_, id) in at.iter().rev().skip(1) {
@@ -4410,7 +4414,9 @@ impl Painter {
             // clear only what's selected
             let (w, h) = (self.width as usize, self.height as usize);
             let ts = TILE_SIZE;
-            let l = self.layers.iter().find(|l| l.id == active).unwrap();
+            let Some(l) = self.layers.iter().find(|l| l.id == active) else {
+                return false;
+            };
             let mut snap = Snapshot::new();
             for (&key, tile) in &l.surface.tiles {
                 let mut t = tile.clone();
@@ -4450,7 +4456,9 @@ impl Painter {
             });
             return true;
         }
-        let l = self.layers.iter_mut().find(|l| l.id == active).unwrap();
+        let Some(l) = self.layers.iter_mut().find(|l| l.id == active) else {
+            return false;
+        };
         let snap: Snapshot = l.surface.tiles.drain().map(|(k, t)| (k, Some(t))).collect();
         l.surface.dirty.extend(snap.keys().copied());
         self.push_undo(Edit::Tiles {
@@ -5019,8 +5027,9 @@ impl Painter {
         if self.undo.len() < 2 || self.stroking.is_some() {
             return false;
         }
-        let newer = self.undo.pop().unwrap();
-        let older = self.undo.pop().unwrap();
+        let (Some(newer), Some(older)) = (self.undo.pop(), self.undo.pop()) else {
+            return false;
+        };
         // undoing: the newer one first
         self.undo.push(Edit::Batch(vec![newer, older]));
         // the step the newer one pushed out has room again
@@ -7547,7 +7556,9 @@ impl Painter {
         }
         self.ensure_drawings();
         for &(id, drawing) in &pairs {
-            let idx = self.index_of(id).unwrap();
+            let Some(idx) = self.index_of(id) else {
+                continue;
+            };
             let l = &mut self.layers[idx];
             if l.drawing == drawing {
                 continue;
@@ -8956,7 +8967,9 @@ impl Painter {
                 .collect();
             let common = open.iter().zip(&iso).take_while(|(a, b)| a == b).count();
             while open.len() > common {
-                let gid = *open.last().unwrap();
+                let Some(&gid) = open.last() else {
+                    break;
+                };
                 end(&mut out, &open, gid);
                 open.pop();
                 closed.insert(gid);
@@ -11388,7 +11401,7 @@ pub(crate) fn unpack_tiles(packed: &[u8]) -> Option<TileMap> {
     if packed.len() < 4 {
         return None;
     }
-    let count = u32::from_le_bytes(packed[..4].try_into().unwrap());
+    let count = u32::from_le_bytes(packed[..4].try_into().ok()?);
     // (16-bit tiles: their count says so, [`DEEP_TILES`])
     let deep = count & DEEP_TILES != 0;
     let n = (count & !DEEP_TILES) as usize;
@@ -11399,8 +11412,8 @@ pub(crate) fn unpack_tiles(packed: &[u8]) -> Option<TileMap> {
     let mut tiles = TileMap::new();
     for i in 0..n {
         let at = 4 + i * (8 + tile_bytes);
-        let tx = i32::from_le_bytes(packed[at..at + 4].try_into().unwrap());
-        let ty = i32::from_le_bytes(packed[at + 4..at + 8].try_into().unwrap());
+        let tx = i32::from_le_bytes(packed[at..at + 4].try_into().ok()?);
+        let ty = i32::from_le_bytes(packed[at + 4..at + 8].try_into().ok()?);
         let src = &packed[at + 8..at + 8 + tile_bytes];
         if deep {
             if let Some(t) = decode_tile16(src) {

@@ -1,5 +1,6 @@
 //! The opacity slider (`brush::set_opacity`, both apps): at 100 % every brush paints exactly
 //! as before; below it, a brush paints about that fraction as dark, pressure and all.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::fs;
 use std::path::Path;

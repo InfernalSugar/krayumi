@@ -344,7 +344,9 @@ pub fn carry_hints(
         let Some((_, a)) = best else {
             continue;
         };
-        let c = colour_a[a].unwrap();
+        let Some(c) = colour_a[a] else {
+            continue;
+        };
         let (x0, y0) = ((rb.inside % w) as i64, (rb.inside / w) as i64);
         for dy in -dot..=dot {
             for dx in -dot..=dot {

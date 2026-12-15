@@ -524,7 +524,9 @@ pub fn fill(rgba: &[u8], w: usize, h: usize, hole: &[u8]) -> Option<Vec<u8>> {
     // the scales, finest first: halved while the hole is wider than a few patches
     let mut levels = vec![fine];
     loop {
-        let l = levels.last().unwrap();
+        let Some(l) = levels.last() else {
+            break;
+        };
         let hb = bounds(
             &l.hole.iter().map(|&h| h as u8).collect::<Vec<_>>(),
             l.w as usize,
