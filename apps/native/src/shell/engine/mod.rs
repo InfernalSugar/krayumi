@@ -570,6 +570,9 @@ pub struct Engine {
     gpu_reads: GpuReads,
     /// a clone stroke's source is on the GPU (`gpu_clone`)
     gpu_clone_sent: bool,
+    /// the stroke is held in a feathered edge: the layer as it began is kept on the GPU
+    /// (`ORIGIN_SOURCE`), copied where the stroke reaches, for the edge to hold it against
+    gpu_origin: bool,
     /// the GPU styles the stroke's layer as it paints it (its stroke, shadow and glow), and
     /// the tiles it has styled so far
     gpu_style: Option<krayumi_gpu::GpuStyle>,
@@ -863,6 +866,7 @@ impl Engine {
             gpu_handoffs: 0,
             gpu_reads: GpuReads::default(),
             gpu_clone_sent: false,
+            gpu_origin: false,
             gpu_style: None,
             gpu_styled: Default::default(),
             inside_at: None,
@@ -3089,6 +3093,7 @@ impl Engine {
             c.drop_dabs();
         }
         self.gpu_clone_done();
+        self.gpu_origin_done();
         self.gpu_style = None;
         self.gpu_styled.clear();
         self.painter.set_gpu_styling(false);
@@ -3117,6 +3122,7 @@ impl Engine {
             c.drop_dabs();
         }
         self.gpu_clone_done();
+        self.gpu_origin_done();
         self.gpu_style = None;
         self.gpu_styled.clear();
         self.painter.set_gpu_styling(false);
@@ -3553,7 +3559,62 @@ impl Engine {
         }
         let clip = self.painter.stroke_clip();
         self.gpu_clip_sent = c.set_clip(&link.gpu, clip.as_deref()).ok();
-        self.gpu_clip_sent.is_some()
+        if self.gpu_clip_sent.is_none() {
+            return false;
+        }
+        // (a feathered edge: the layer as the stroke began kept, for the edge to hold the
+        // paint against; a blend stroke's dabs go into a buffer of their own first, and are
+        // the painter's here)
+        let feathered = clip
+            .as_deref()
+            .is_some_and(|m| m.iter().any(|&v| v != 0 && v != 255));
+        if feathered && !self.gpu_origin {
+            if self.painter.gpu_blends() {
+                return false;
+            }
+            c.forget(ORIGIN_SOURCE);
+            c.start(ORIGIN_SOURCE);
+            if c.set_stroke_origin(&link.gpu, Some(ORIGIN_SOURCE)).is_err() {
+                c.forget(ORIGIN_SOURCE);
+                return false;
+            }
+            self.gpu_origin = true;
+        }
+        true
+    }
+
+    /// The layer as the stroke began kept on the GPU where batch `b` reaches (copied there
+    /// before its dabs land), for a feathered edge to hold its paint against. True with no
+    /// feathered edge; false: the GPU couldn't.
+    fn gpu_origin_keep(&mut self, src: u64, b: &brush::gpu_dabs::GpuDabs) -> bool {
+        if !self.gpu_origin {
+            return true;
+        }
+        let Some(link) = self.stroke_link() else {
+            return false;
+        };
+        let Ok(mut c) = link.comp.try_borrow_mut() else {
+            return false;
+        };
+        let Some(c) = c.as_mut() else {
+            return false;
+        };
+        c.snapshot(&link.gpu, src, ORIGIN_SOURCE, &batch_tiles(b))
+            .is_ok()
+    }
+
+    /// The kept layer let go (the stroke ended, or the painter took it over).
+    fn gpu_origin_done(&mut self) {
+        if !std::mem::take(&mut self.gpu_origin) {
+            return;
+        }
+        if let Some(link) = self.stroke_link()
+            && let Ok(mut c) = link.comp.try_borrow_mut()
+            && let Some(c) = c.as_mut()
+        {
+            let _ = c.set_stroke_origin(&link.gpu, None);
+            c.forget(ORIGIN_SOURCE);
+        }
     }
 
     /// A clone stroke's source (the picture as the stroke began) put on the GPU for its
@@ -3627,6 +3688,7 @@ impl Engine {
         if ready
             && self.gpu_clip()
             && self.gpu_clone()
+            && self.gpu_origin_keep(src, &b)
             && let Some(link) = self.stroke_link()
             && let Ok(keys) = gpu_paint(&link, src, &b)
         {
@@ -3784,6 +3846,8 @@ impl Engine {
         }
         self.painter.gpu_stroke_to_cpu();
         self.gpu_stroke_failed = true;
+        // (the painter holds the feathered edge in from here)
+        self.gpu_origin_done();
         // (the painter styles what it paints)
         self.gpu_style = None;
         self.gpu_styled.clear();
@@ -4107,6 +4171,7 @@ impl Engine {
             self.gpu_clip_sent = None;
             self.gpu_sent_any = false;
             self.gpu_clone_done();
+            self.gpu_origin_done();
             self.gpu_style_done(layer);
             // the stroke log: the drawing it went on (a blank frame's started now), its note
             if let Some(c) = &mut self.strokelog.current {
@@ -4366,6 +4431,8 @@ impl Engine {
 const REDRAW_SOURCE: u64 = 9 << 32;
 /// The GPU's copy of what a clone stroke copies from (the picture as the stroke began).
 const CLONE_SOURCE: u64 = 10 << 32;
+/// The stroke's layer as it began, where it reaches (a feathered edge holds against it).
+const ORIGIN_SOURCE: u64 = 14 << 32;
 /// A blend stroke's (a brush blend mode, a glaze, a dual brush) on the GPU: its buffer, the
 /// layer as it was before it, and a dual brush's mask.
 const BLEND_BUFFER: u64 = 11 << 32;

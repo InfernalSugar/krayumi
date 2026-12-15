@@ -4099,27 +4099,32 @@ impl Painter {
     }
 
     /// Whether a stroke on layer `id` with `brush` can be the GPU's: its dabs need nothing
-    /// of the pixels under them (no cloning) and land as they're painted (no feathered
-    /// selection to clip them to). A mask being painted (an adjustment layer's too) is
+    /// of the pixels under them (no cloning) and land as they're painted (a feathered
+    /// selection's edge is held against the layer as the stroke began, which the GPU keeps a
+    /// copy of: not for a clone stroke, whose source takes that place). A mask being painted (an adjustment layer's too) is
     /// painted on the GPU's copy of the mask; a styled layer's stroke is read back as it's
     /// drawn, for its look to be made here ([`Painter::gpu_stroke_live`]). (A line stroke
     /// can: it's painted as any stroke is; its redraws are the painter's.)
     fn gpu_can(&self, id: u32, brush: &Brush) -> bool {
         // (wrapping drops what goes off the canvas as it's painted, here)
         // (a stroke held in a selection or the reference's lines is held in by the GPU as
-        // it paints, `stroke_clip`: where it's all in or all out; a feathered edge is held
-        // in a stretch of the stroke at a time, as the GPU can't, so the painter paints it)
-        if !self.gpu_strokes
-            || self.wrap
-            || self
-                .stroke_clip()
-                .is_some_and(|m| m.iter().any(|&v| v != 0 && v != 255))
-        {
+        // it paints, `stroke_clip`; a feathered edge against the layer as the stroke began,
+        // which the GPU keeps a copy of where the stroke reaches)
+        if !self.gpu_strokes || self.wrap {
             return false;
         }
         let Some(l) = self.layers.iter().find(|l| l.id == id) else {
             return false;
         };
+        // (a clone stroke's source takes the place of that copy: such a stroke in a feathered
+        // selection is the painter's)
+        if l.surface.clone.is_some()
+            && self
+                .stroke_clip()
+                .is_some_and(|m| m.iter().any(|&v| v != 0 && v != 255))
+        {
+            return false;
+        }
         let smudge = brush.get(BrushSetting::Smudge);
         let smudges = smudge.base_value != 0.0 || !smudge.inputs.is_empty();
         // (a smudging read wider than this: the GPU reads it a dab at a time on one of its

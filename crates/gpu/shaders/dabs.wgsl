@@ -26,9 +26,11 @@
 // what the stroke is held inside (a selection, the shape it began in): the canvas's width,
 // height, whether it's on, a word unused, then a byte a pixel (255 in, 0 out)
 @group(0) @binding(11) var<storage, read> clip: array<u32>;
-// what a clone stroke copies from: tiles across, tiles down, whether there's one, a word
-// unused, then each tile's slot (or NONE)
+// what a clone stroke copies from: tiles across, tiles down, whether there's one, what it
+// is (TABLE_CLONE: a clone stroke's source; TABLE_ORIGIN: the layer as the stroke began, for
+// `held_in`), then each tile's slot (or NONE)
 @group(0) @binding(12) var<storage, read> csrc: array<u32>;
+const TABLE_ORIGIN: u32 = 1u;
 // what a Deform step reads before it writes: its area and margin, a pixel each
 @group(0) @binding(13) var<storage, read_write> scratch: array<vec4<u32>>;
 
@@ -619,12 +621,19 @@ fn clip_at(gx: i32, gy: i32) -> f32 {
     return f32(b) / 255.0;
 }
 
-// `q` (dab paint over `before`) held in at canvas pixel (gx, gy), as `clip_to_selection`
+// `q` (dab paint over `before`) held in at canvas pixel (gx, gy), as `clip_to_selection`:
+// inside, all of it; outside, none; on a feathered edge, part of it, against the pixel as the
+// stroke began where that's known (TABLE_ORIGIN), as the brush engine holds it, so the edge
+// stays soft however many dabs land there (against `before`, dab after dab, it would harden)
 fn held_in(before: vec4<u32>, q: vec4<u32>, gx: i32, gy: i32) -> vec4<u32> {
     if clip[2] == 0u {
         return q;
     }
-    return lerp_px(before, q, clip_at(gx, gy));
+    let k = clip_at(gx, gy);
+    if k > 0.0 && k < 1.0 && csrc[2] != 0u && csrc[3] == TABLE_ORIGIN {
+        return lerp_px(clone_at(gx, gy), q, k);
+    }
+    return lerp_px(before, q, k);
 }
 
 // ==== clone dabs: the source picture laid over the layer, as `clone_dab` lays it ====
