@@ -578,6 +578,9 @@ pub struct Engine {
     /// (`WHOLE_SOURCE`) and held in over the layer as it began (`ORIGIN_SOURCE`), both copied
     /// from the layer where the stroke reaches, as the painter holds it
     gpu_origin: bool,
+    /// the tiles the stroke has reached so far, copied (or found empty) then: a tile's taken
+    /// once a stroke, as it was before the stroke, never again once its paint is held there
+    gpu_origin_seen: std::collections::HashSet<(i32, i32)>,
     /// the GPU styles the stroke's layer as it paints it (its stroke, shadow and glow), and
     /// the tiles it has styled so far
     gpu_style: Option<krayumi_gpu::GpuStyle>,
@@ -878,6 +881,7 @@ impl Engine {
             flush_ns: 0,
             gpu_clone_sent: false,
             gpu_origin: false,
+            gpu_origin_seen: Default::default(),
             gpu_style: None,
             gpu_styled: Default::default(),
             inside_at: None,
@@ -3642,6 +3646,7 @@ impl Engine {
                 return false;
             }
             self.gpu_origin = true;
+            self.gpu_origin_seen.clear();
         }
         true
     }
@@ -3668,7 +3673,7 @@ impl Engine {
         let Some(c) = c.as_mut() else {
             return false;
         };
-        let keys = batch_tiles(b);
+        let keys = first_reached(&mut self.gpu_origin_seen, batch_tiles(b));
         c.snapshot(&link.gpu, src, ORIGIN_SOURCE, &keys).is_ok()
             && c.snapshot(&link.gpu, src, WHOLE_SOURCE, &keys).is_ok()
     }
@@ -3690,6 +3695,7 @@ impl Engine {
 
     /// The kept layer let go (the stroke ended, or the painter took it over).
     fn gpu_origin_done(&mut self) {
+        self.gpu_origin_seen.clear();
         if !std::mem::take(&mut self.gpu_origin) {
             return;
         }
@@ -4237,6 +4243,7 @@ impl Engine {
             let styled = &mut self.gpu_styled;
             // (held in a feathered selection: the last dabs painted whole, then held in)
             let whole = self.gpu_origin;
+            let seen = &mut self.gpu_origin_seen;
             self.painter.end_stroke_gpu(&b, |rest, keys| {
                 let link = link?;
                 if let Some(put) = &put
@@ -4245,7 +4252,7 @@ impl Engine {
                     return None;
                 }
                 if whole {
-                    let reach = batch_tiles(&rest);
+                    let reach = first_reached(seen, batch_tiles(&rest));
                     let mut c = link.comp.try_borrow_mut().ok()?;
                     let c = c.as_mut()?;
                     c.snapshot(&link.gpu, src, ORIGIN_SOURCE, &reach).ok()?;
@@ -4534,6 +4541,17 @@ impl Engine {
 const REDRAW_SOURCE: u64 = 9 << 32;
 /// The GPU's copy of what a clone stroke copies from (the picture as the stroke began).
 const CLONE_SOURCE: u64 = 10 << 32;
+/// Of `keys`, the tiles a feathered selection's stroke reaches for the first time (they're
+/// noted in `seen`): only those are copied as the layer was before it. A tile that was
+/// empty then has no copy; reached again, its own tile holds the stroke's held paint by
+/// then, which mustn't be taken for the layer as it was.
+fn first_reached(
+    seen: &mut std::collections::HashSet<(i32, i32)>,
+    keys: Vec<(i32, i32)>,
+) -> Vec<(i32, i32)> {
+    keys.into_iter().filter(|&k| seen.insert(k)).collect()
+}
+
 /// A feathered selection's stroke: the layer as it began, and the stroke painted whole over
 /// it, where it reaches (held in into the layer: [`Engine::gpu_hold`]).
 const ORIGIN_SOURCE: u64 = 14 << 32;
