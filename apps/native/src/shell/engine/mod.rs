@@ -560,6 +560,11 @@ pub struct Engine {
     gpu_clip_sent: Option<Option<u64>>,
     /// some of this stroke's dabs went to the GPU already
     gpu_sent_any: bool,
+    /// the GPU stroke has dabs made since they last went to the GPU: they go together with
+    /// the next frame ([`Engine::pen_flush`]), not one hand-off per pen sample
+    gpu_due: bool,
+    /// for checks: batches of dabs handed to the GPU so far
+    pub gpu_handoffs: u64,
     /// a clone stroke's source is on the GPU (`gpu_clone`)
     gpu_clone_sent: bool,
     /// the GPU styles the stroke's layer as it paints it (its stroke, shadow and glow), and
@@ -851,6 +856,8 @@ impl Engine {
             gpu_stroke_failed: false,
             gpu_clip_sent: None,
             gpu_sent_any: false,
+            gpu_due: false,
+            gpu_handoffs: 0,
             gpu_clone_sent: false,
             gpu_style: None,
             gpu_styled: Default::default(),
@@ -3451,7 +3458,16 @@ impl Engine {
         if !self.shape.snapped {
             self.shape.paint_cost += t0.elapsed();
         }
-        self.gpu_send();
+        // (to the GPU with the next frame, with every other sample that comes before it)
+        self.gpu_due = true;
+    }
+
+    /// The GPU stroke's dabs made since the last frame handed to the GPU together, once:
+    /// called before each frame's picture is made (and done as a stroke ends).
+    pub fn pen_flush(&mut self) {
+        if std::mem::take(&mut self.gpu_due) {
+            self.gpu_send();
+        }
     }
 
     /// Whether the GPU paints the strokes now: it makes the picture, and has the layer being
@@ -3587,9 +3603,11 @@ impl Engine {
 
     /// The GPU stroke's new dabs, to the GPU (painted with the next frame).
     fn gpu_send(&mut self) {
+        self.gpu_due = false;
         let Some(b) = self.painter.take_gpu_dabs() else {
             return;
         };
+        self.gpu_handoffs += 1;
         if self.gpu_stroke_failed {
             return;
         }

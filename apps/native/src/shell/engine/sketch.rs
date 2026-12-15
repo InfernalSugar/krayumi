@@ -355,6 +355,8 @@ fn take_changes(e: &mut Engine) {
 /// The picture to show in a card of `w` × `h` (None: nothing changed since it was last
 /// asked for). Also publishes what the interface shows.
 pub fn picture<'a>(e: &'a mut Engine, s: &mut State, w: u32, h: u32) -> Option<&'a [u8]> {
+    // (the pen's samples since the last picture, to the GPU together)
+    e.pen_flush();
     take_changes(e);
     let sk = e.sketch.as_mut()?;
     absorb(sk, s, w, h);

@@ -4103,6 +4103,8 @@ fn run_window_once(
         }
         // the picture's changes go up to the GPU
         if let Some(e) = &mut eng {
+            // (the pen's samples since the last frame, to the GPU together)
+            e.pen_flush();
             let (up, re) = upload_picture(
                 &gpu,
                 e,
@@ -4428,6 +4430,8 @@ fn run_window_once(
             break;
         }
         if let Some(e) = &mut eng {
+            // (the pen's samples since the last frame, to the GPU together)
+            e.pen_flush();
             let (up, re) = upload_picture(
                 &gpu,
                 e,
@@ -4516,6 +4520,8 @@ fn run_window_once(
         // a document of another size (a project opened, a new one) whose picture hasn't
         // changed since (no upload went through the check above)
         if let Some(e) = &mut eng {
+            // (the pen's samples since the last frame, to the GPU together)
+            e.pen_flush();
             let (up, re) = upload_picture(
                 &gpu,
                 e,
@@ -4559,6 +4565,8 @@ fn run_window_once(
                 read_input!();
             }
             if let Some(e) = &mut eng {
+                // (the pen's samples since the last frame, to the GPU together)
+                e.pen_flush();
                 let (_, re) = upload_picture(
                     &gpu,
                     e,
