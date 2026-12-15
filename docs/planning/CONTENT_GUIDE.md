@@ -85,13 +85,15 @@ Short paragraphs. 3–5 steps in all.
 - No `<script>`, event handlers or `javascript:` links (they are stripped, and a test fails on them).
 - `src/lib/lessons.test.ts` checks ids, drill/next links, step counts and diagrams.
 
-### Drills (`apps/web/src/lib/drills.ts`, pages `/drills` and `/drills/<id>`)
+### Drills (`crates/drills`, shown by `apps/web/src/lib/drills.ts`, pages `/drills` and `/drills/<id>`)
 30 drills (13 from M6, 17 from M8; ids fixed by `docs/planning/M8_CONTENT_PLAN.md` and linked from
 `rules.toml`). Each has a fixed id, a skill (the `/drills` index groups by it), a few how-to steps, a
 round count, an optional countdown, a default brush, optional grader weights / score curve, and a
-**seeded procedural target generator** (`target(rng, w, h)` → prompt SVG, answer SVG, optional canvas
-guide). No pictures to license, endless rounds, deterministic tests. The M8 generators live in
-`lib/drill/targets.ts`, the shared PRNG/SVG helpers in `lib/drill/svg.ts`. Only `contour-in-one-minute`,
+**seeded procedural target generator** (`target(seed, w, h)` → prompt SVG, answer SVG, optional canvas
+guide). No pictures to license, endless rounds, deterministic tests. Since #626 there is one source for
+both apps: the list is `crates/drills/drills.json`, the generators `crates/drills/src/targets/`, the
+PRNG/SVG helpers `crates/drills/src/{js,svg}.rs`; the website calls them through the grader's
+WebAssembly (`drillTarget`, `drillRound`), the native app links the crate. Only `contour-in-one-minute`,
 `blind-contour` and `gesture-30-second` use real references (Endless first, then curated, then a
 generated subject if no picture loads).
 
@@ -137,7 +139,7 @@ keypoints).
 | `soft-edge-blend` | tone | a smooth dark → white gradient; canvas shows the box | grader, tone-heaviest (.05/0/.15/.10/.55/.15/0) |
 | `atmospheric-layers` | tone | 4 hill layers, near dark → far light; canvas shows the frame | grader, tone-heavy (.05/.05/.10/.20/.50/.10/0) |
 
-Line maths (`drill-metrics.ts`, on the longest non-eraser stroke): straightness = max distance from
+Line maths (`crates/drills/src/score.rs`, on the longest non-eraser stroke): straightness = max distance from
 the end-to-end chord ÷ chord length (1% → full marks, 8% → none); endpoint error = mean distance of the
 stroke's ends to the dots ÷ dot distance (2% → full, 22% → none); angle error = least-squares stroke
 direction vs the target, 0–90° (1° → full, 20° → none). Taper (`taperMetrics`): the stroke is turned

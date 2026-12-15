@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import Tile from '@krayumi/ui/Tile.svelte';
-	import { drillsBySkill, loadDrillResults, seeded } from '#lib/drills.js';
+	import { drillsBySkill, loadDrillResults } from '#lib/drills.js';
 
 	const groups = drillsBySkill();
 	const total = groups.reduce((s, g) => s + g.drills.length, 0);
-	/** Small fixed seed so the server and browser draw the same preview. */
-	const preview = (generate: (r: () => number) => string, i: number) => generate(seeded(11 + i));
+	/** Small fixed seed so the server and browser draw the same preview (the page's `load`
+	 * has the drills' WebAssembly ready). */
+	const preview = (generate: (seed: number) => string, i: number) => generate(11 + i);
 
 	let last = $state<Record<string, number>>({});
 	onMount(() => {

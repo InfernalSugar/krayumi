@@ -3,7 +3,7 @@
 	import Tile from '@krayumi/ui/Tile.svelte';
 	import Button from '@krayumi/ui/Button.svelte';
 	import DrillSession from '#lib/drill/DrillSession.svelte';
-	import { drillById, loadDrillResults, seeded } from '#lib/drills.js';
+	import { drillById, loadDrillResults } from '#lib/drills.js';
 	import { LENGTHS, POOL, lastScores, plan, roundSecs, drillsOf } from '#lib/warmup.js';
 
 	const KEY = 'pp.warmup';
@@ -46,7 +46,7 @@
 		runs++;
 	}
 
-	const preview = (id: string, i: number) => drillById(id)!.generate(seeded(11 + i));
+	const preview = (id: string, i: number) => drillById(id)!.generate(11 + i);
 </script>
 
 <svelte:head><title>Warm-up · Krayumi</title></svelte:head>

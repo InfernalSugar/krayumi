@@ -1,4 +1,5 @@
-//! WebAssembly bindings for the Krayumi grader.
+//! WebAssembly bindings for the Krayumi grader, its feedback, and the drills (`crates/drills`:
+//! each drill's target and a round's score, shared with the native app).
 
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -74,4 +75,125 @@ pub fn feedback(
     let f = feedback::feedback_for(feedback::Library::builtin(), &pairs, category, mode, seed);
     f.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .map_err(|e| JsError::new(&e.to_string()))
+}
+
+fn pt(p: drills::svg::Pt) -> serde_json::Value {
+    serde_json::json!({ "x": p.x, "y": p.y })
+}
+
+fn pt_of(v: &serde_json::Value) -> Option<drills::svg::Pt> {
+    Some(drills::svg::Pt {
+        x: v["x"].as_f64()?,
+        y: v["y"].as_f64()?,
+    })
+}
+
+fn pair_of(v: &serde_json::Value) -> Option<(drills::svg::Pt, drills::svg::Pt)> {
+    Some((pt_of(&v["a"])?, pt_of(&v["b"])?))
+}
+
+/// A target as the website has it (`DrillTarget`): the fields it has, and no others.
+fn target_json(t: &drills::Target) -> serde_json::Value {
+    let mut o = serde_json::Map::new();
+    o.insert("prompt".into(), t.prompt.clone().into());
+    o.insert("answer".into(), t.answer.clone().into());
+    if let Some(g) = &t.guide {
+        o.insert("guide".into(), g.clone().into());
+    }
+    if let Some((a, b)) = t.segment {
+        o.insert(
+            "segment".into(),
+            serde_json::json!({ "a": pt(a), "b": pt(b) }),
+        );
+    }
+    if let Some(a) = t.angle {
+        o.insert("angle".into(), a.into());
+    }
+    if let Some((a, b)) = t.taper {
+        o.insert(
+            "taper".into(),
+            serde_json::json!({ "a": pt(a), "b": pt(b) }),
+        );
+    }
+    serde_json::Value::Object(o)
+}
+
+/// A drill's target for a seed on a `w` × `h` canvas (`DrillTarget`: `prompt`, `answer`,
+/// `guide?`, `segment?`, `angle?`, `taper?`), or `null` for an unknown drill.
+#[wasm_bindgen(js_name = drillTarget)]
+pub fn drill_target(id: &str, seed: u32, w: f64, h: f64) -> Result<JsValue, JsError> {
+    match drills::target(id, seed, w, h) {
+        Some(t) => to_js(&target_json(&t)),
+        None => Ok(JsValue::NULL),
+    }
+}
+
+/// Scores one drill round. `drawing` and `answer` are grey, `width * height` bytes (the
+/// answer: the target's `answer` SVG, or a real picture, drawn on white); `strokes` the
+/// round's strokes; `target` the round's `DrillTarget` (its `segment`, `angle` and `taper`
+/// are read). Returns `{ score, graderScore, lineConfidence, line }`.
+#[wasm_bindgen(js_name = drillRound)]
+pub fn drill_round(
+    id: &str,
+    width: u32,
+    height: u32,
+    drawing: Vec<u8>,
+    answer: Vec<u8>,
+    strokes: JsValue,
+    target: JsValue,
+) -> Result<JsValue, JsError> {
+    let drill = drills::drill(id).ok_or_else(|| JsError::new(&format!("no drill {id}")))?;
+    let strokes: Vec<grader::Stroke> = if strokes.is_undefined() || strokes.is_null() {
+        Vec::new()
+    } else {
+        serde_wasm_bindgen::from_value(strokes)
+            .map_err(|e| JsError::new(&format!("bad strokes: {e}")))?
+    };
+    let t: serde_json::Value = if target.is_undefined() || target.is_null() {
+        serde_json::Value::Null
+    } else {
+        serde_wasm_bindgen::from_value(target)
+            .map_err(|e| JsError::new(&format!("bad target: {e}")))?
+    };
+    let target = drills::Target {
+        segment: pair_of(&t["segment"]),
+        angle: t["angle"].as_f64(),
+        taper: pair_of(&t["taper"]),
+        ..Default::default()
+    };
+    let r = drills::score::grade_round(
+        drill,
+        width as usize,
+        height as usize,
+        &drawing,
+        &answer,
+        &strokes,
+        &target,
+    );
+    let line = r.line.map(|l| {
+        let mut o = serde_json::Map::new();
+        o.insert("straightness".into(), l.straightness.into());
+        if let Some(v) = l.endpoint_error {
+            o.insert("endpointError".into(), v.into());
+        }
+        if let Some(v) = l.angle_error {
+            o.insert("angleError".into(), v.into());
+        }
+        if target.taper.is_some() {
+            o.insert(
+                "taper".into(),
+                l.taper.map_or(serde_json::Value::Null, |t| {
+                    serde_json::json!({ "drop": t.drop, "steadiness": t.steadiness, "score": t.score })
+                }),
+            );
+        }
+        o.insert("score".into(), l.score.into());
+        serde_json::Value::Object(o)
+    });
+    to_js(&serde_json::json!({
+        "score": r.score,
+        "graderScore": r.grader_score,
+        "lineConfidence": r.line_confidence,
+        "line": line,
+    }))
 }
