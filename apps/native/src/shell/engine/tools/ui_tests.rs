@@ -2799,6 +2799,7 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         Wait::Checked => s.check.runs += 1,
         Wait::DrillRound => s.drills.rounds_done += 1,
         Wait::WarmedUp => s.drills.warmups_done += 1,
+        Wait::PictureRound => s.drills.picture_rounds += 1,
         Wait::Coached => s.guided.passed += 1,
         Wait::LessonRead => s.drills.lessons_read += 1,
         Wait::PastChanged => s.tooling.past_changes += 1,
@@ -3276,6 +3277,130 @@ fn the_drills_window_and_a_drills_card_draw() {
     let ss = sh.s.drills.session.as_ref().unwrap();
     assert_eq!(ss.phase, dr::Phase::Scored);
     assert!(ss.scores[0] > 3.0, "{:?}", ss.scores);
+}
+
+/// Drawing from pictures (#626): the Pictures tab draws; a daily challenge waits for its
+/// picture (in tests none comes: the card says so), then with one in, is drawn, scored
+/// against it and kept as today's.
+#[test]
+fn the_pictures_tab_and_a_daily_challenge() {
+    use crate::shell::engine::drills as dr;
+    use crate::shell::engine::pictures;
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.e = Engine::new(dr::W, dr::H);
+    sh.doc = None;
+    (sh.s.view.doc_w, sh.s.view.doc_h) = (dr::W, dr::H);
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.s.view.reset(sh.canvas);
+    sh.size = (1440.0, 900.0);
+    sh.s.drills.open = true;
+    sh.s.drills.tab = 3;
+    sh.pass();
+    sh.pass();
+    sh.save("drills-pictures");
+    // the tab's choices
+    for a in [
+        format!("{}animals", dr::PIC_CATEGORY),
+        format!("{}120", dr::PIC_TIME),
+        format!("{}5", dr::PIC_COUNT),
+        format!("{}30", dr::PIC_SECS),
+    ] {
+        sh.s.actions.push(crate::state::Action::Other(a));
+    }
+    sh.pass();
+    assert_eq!(
+        (
+            sh.s.drills.category(),
+            sh.s.drills.timed(),
+            sh.s.drills.count(),
+            sh.s.drills.secs()
+        ),
+        ("animals", 120, 5, 30)
+    );
+    sh.s.drills.open = false;
+    let daily = pictures::encode(&pictures::Plan::Daily);
+    dr::begin(&mut sh.e, &mut sh.s, &daily, 7);
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.pass();
+    sh.save("pictures-no-picture");
+    assert_eq!(
+        sh.s.drills.session.as_ref().unwrap().phase,
+        dr::Phase::Loading,
+        "no picture: waiting, with why"
+    );
+    // a picture comes in: a dark disc on white
+    let mut img = image::RgbaImage::from_pixel(600, 400, image::Rgba([250, 250, 250, 255]));
+    for (x, y, p) in img.enumerate_pixels_mut() {
+        let (dx, dy) = (x as f32 - 300.0, y as f32 - 200.0);
+        if (dx * dx + dy * dy).sqrt() < 120.0 {
+            *p = image::Rgba([40, 40, 40, 255]);
+        }
+    }
+    let mut bytes = Vec::new();
+    image::DynamicImage::ImageRgba8(img)
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+    let mut found = crate::shell::engine::ref_find::Found {
+        category: "real-life".into(),
+        ..Default::default()
+    };
+    found.credit.title = "A dark disc".into();
+    found.credit.license = "CC0 1.0".into();
+    let pic = pictures::pic_of(found, &bytes).unwrap();
+    sh.s.drills
+        .session
+        .as_mut()
+        .unwrap()
+        .pics
+        .as_mut()
+        .unwrap()
+        .fetch = std::sync::Arc::new(std::sync::Mutex::new(pictures::Fetch {
+        got: vec![pic],
+        want: 1,
+        done: true,
+        ..Default::default()
+    }));
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.pass();
+    sh.save("pictures-daily-card");
+    let ss = sh.s.drills.session.as_ref().unwrap();
+    assert_eq!(ss.phase, dr::Phase::Drawing);
+    assert!(ss.pic.is_some());
+    // drawn round the disc (the canvas is 800 × 600: the picture fitted, scaled 4/3)
+    let pts: Vec<(f32, f32)> = (0..=48)
+        .map(|i| {
+            let a = (i as f32 / 48.0) * std::f32::consts::TAU;
+            (400.0 + 160.0 * a.cos(), 300.0 + 160.0 * a.sin())
+        })
+        .collect();
+    sh.canvas_drag(&pts);
+    sh.s.actions
+        .push(crate::state::Action::Other(dr::DONE.into()));
+    sh.pass();
+    sh.pass();
+    sh.save("pictures-daily-scored");
+    let ss = sh.s.drills.session.as_ref().unwrap();
+    assert_eq!(ss.phase, dr::Phase::Scored);
+    assert_eq!(sh.s.drills.picture_rounds, 1);
+    sh.s.actions
+        .push(crate::state::Action::Other(dr::NEXT.into()));
+    sh.pass();
+    sh.pass();
+    sh.save("pictures-daily-done");
+    assert_eq!(sh.s.drills.session.as_ref().unwrap().phase, dr::Phase::Done);
+    let id = format!("{}{}", pictures::DAILY_PREFIX, pictures::today());
+    assert!(
+        dr::results(&mut sh.s.drills).iter().any(|r| r.id == id),
+        "kept as today's"
+    );
 }
 
 /// The command palette (S19-T11): Ctrl+Space opens it, typing finds, Enter runs what's

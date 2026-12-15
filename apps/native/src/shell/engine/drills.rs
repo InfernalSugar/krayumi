@@ -15,6 +15,7 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use super::Engine;
+use super::pictures;
 use super::tools::colour;
 use super::warmup;
 use crate::state::{Action, State, Tool};
@@ -42,6 +43,17 @@ pub const WARM_WEAK: &str = "Drills: warm weak";
 pub const WARM_TOGGLE: &str = "Drills: warm drill ";
 pub const KEEP_IT: &str = "Drills: keep";
 pub const DISCARD: &str = "Drills: discard";
+/// From pictures (`engine::pictures`): today's picture; a timed drawing or a gesture
+/// session as the Pictures tab has them set; the tab's choices (then the value).
+pub const DAILY: &str = "Drills: daily";
+pub const TIMED: &str = "Drills: timed";
+pub const GESTURE: &str = "Drills: gesture";
+pub const PIC_CATEGORY: &str = "Drills: picture category ";
+pub const PIC_TIME: &str = "Drills: timed time ";
+pub const PIC_COUNT: &str = "Drills: gesture count ";
+pub const PIC_SECS: &str = "Drills: gesture time ";
+/// The Drills window's tabs: 0 drills, 1 lessons, 2 progress, 3 pictures.
+pub const TABS: usize = 4;
 /// The drills' canvas (the website's).
 pub const W: u32 = 800;
 pub const H: u32 = 600;
@@ -84,6 +96,8 @@ pub struct Tip {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
+    /// waiting for this round's picture (`engine::pictures`)
+    Loading,
     Drawing,
     /// the round scored, its result showing
     Scored,
@@ -117,6 +131,39 @@ pub struct Session {
     pub scored_at: Option<Instant>,
     /// a warm-up: its rounds' drills, and its summary once done
     pub warmup: Option<WarmRun>,
+    /// played on real pictures: a picture plan, or a drill meant for one
+    pub pics: Option<PicRun>,
+    /// this round's picture (None: the drill's drawn target)
+    pub pic: Option<pictures::Pic>,
+}
+
+/// Rounds on real pictures: the plan (None: a drill of kind `reference`, which falls back to
+/// its drawn subject without them), the pictures being fetched, the day it began.
+#[derive(Debug, Clone)]
+pub struct PicRun {
+    pub plan: Option<pictures::Plan>,
+    pub fetch: pictures::Fetching,
+    pub day: String,
+}
+
+impl PicRun {
+    /// The pictures in so far, whether the fetch is over, why it failed.
+    pub fn state(&self) -> (Vec<pictures::Pic>, bool, Option<String>) {
+        self.fetch
+            .lock()
+            .map(|f| (f.got.clone(), f.done, f.error.clone()))
+            .unwrap_or_default()
+    }
+
+    pub fn count(&self) -> (usize, u32) {
+        self.fetch.lock().map_or((0, 0), |f| (f.got.len(), f.want))
+    }
+
+    fn cancel(&self) {
+        if let Ok(f) = self.fetch.lock() {
+            f.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
 }
 
 /// A warm-up being played: each round's drill, the summary at the end.
@@ -129,14 +176,31 @@ pub struct WarmRun {
 impl Session {
     /// The rounds in all: the warm-up's, or the drill's.
     pub fn total(&self) -> u32 {
+        if let Some(p) = self.plan() {
+            // (a gesture session with fewer pictures than asked for: as many as there are)
+            let (got, done, _) = self.pics.as_ref().map(PicRun::state).unwrap_or_default();
+            return if done {
+                p.rounds().min(got.len().max(1) as u32)
+            } else {
+                p.rounds()
+            };
+        }
         match &self.warmup {
             Some(w) => w.plan.len() as u32,
             None => drills::drill(&self.id).map_or(1, |d| d.rounds),
         }
     }
 
+    /// A picture plan's (None: a drill).
+    pub fn plan(&self) -> Option<&pictures::Plan> {
+        self.pics.as_ref()?.plan.as_ref()
+    }
+
     /// This round's time limit in seconds (None: untimed).
     pub fn limit(&self) -> Option<u32> {
+        if let Some(p) = self.plan() {
+            return p.limit();
+        }
         let d = drills::drill(&self.id)?;
         match self.warmup {
             Some(_) => Some(warmup::round_secs(d)),
@@ -167,6 +231,40 @@ pub struct DrillsUi {
     pub warmups_done: u32,
     /// lesson diagrams drawn: key → (w, h, straight RGBA8)
     pub pictures: std::collections::HashMap<String, (u32, u32, Arc<Vec<u8>>)>,
+    /// rounds drawn from real pictures and scored (for practice)
+    pub picture_rounds: u32,
+    /// the Pictures tab's choices: the category (`pictures::CATEGORIES`' index), timed
+    /// drawing's limit, the gesture session's count and time (0: the default)
+    pub pic_category: usize,
+    pub timed_secs: Option<u32>,
+    pub gesture_count: u32,
+    pub gesture_secs: u32,
+}
+
+impl DrillsUi {
+    pub fn category(&self) -> &'static str {
+        pictures::CATEGORIES[self.pic_category.min(pictures::CATEGORIES.len() - 1)].0
+    }
+
+    pub fn timed(&self) -> u32 {
+        self.timed_secs.unwrap_or(300)
+    }
+
+    pub fn count(&self) -> u32 {
+        if self.gesture_count == 0 {
+            10
+        } else {
+            self.gesture_count
+        }
+    }
+
+    pub fn secs(&self) -> u32 {
+        if self.gesture_secs == 0 {
+            60
+        } else {
+            self.gesture_secs
+        }
+    }
 }
 
 fn results_path() -> std::path::PathBuf {
@@ -274,7 +372,8 @@ pub fn skill_scores(d: &mut DrillsUi) -> Vec<(&'static str, &'static str, Option
 /// Asks for a drill: in a new tab (or here, on the start page), its canvas made, then the
 /// first round.
 pub fn ask(s: &mut State, id: &str) {
-    if drills::drill(id).is_none() && warmup::decode(id).is_none() {
+    if drills::drill(id).is_none() && warmup::decode(id).is_none() && pictures::decode(id).is_none()
+    {
         return;
     }
     s.drills.open = false;
@@ -315,16 +414,47 @@ pub fn tick(e: &mut Engine, s: &mut State) {
     if timed == Some(true) {
         done(e, s);
     }
-    // a warm-up's scored round shows for a moment, then the next comes
+    // a warm-up's (or a gesture session's) scored round shows for a moment, then the next
+    // comes
     let move_on = s.drills.session.as_ref().is_some_and(|ss| {
-        ss.warmup.is_some()
-            && ss.phase == Phase::Scored
-            && ss
-                .scored_at
-                .is_some_and(|t| t.elapsed().as_millis() >= warmup::SHOW_MS)
+        let show = if ss.warmup.is_some() {
+            Some(warmup::SHOW_MS)
+        } else if ss.plan().is_some_and(pictures::Plan::sketch) {
+            Some(pictures::GESTURE_SHOW_MS)
+        } else {
+            None
+        };
+        show.is_some_and(|ms| {
+            ss.phase == Phase::Scored && ss.scored_at.is_some_and(|t| t.elapsed().as_millis() >= ms)
+        })
     });
     if move_on {
         next(e, s);
+    }
+    // waiting for a picture: this round's is in, or there won't be one
+    let waiting = s.drills.session.as_ref().and_then(|ss| {
+        let run = ss.pics.as_ref().filter(|_| ss.phase == Phase::Loading)?;
+        let (got, done, _) = run.state();
+        Some((
+            got.len() > ss.round as usize,
+            done,
+            ss.round,
+            run.plan.is_some(),
+        ))
+    });
+    match waiting {
+        Some((true, _, _, _)) => setup_round(e, s),
+        // a drill without its picture: its drawn subject
+        Some((false, true, _, false)) => setup_round(e, s),
+        // a picture session run out of pictures part way: its end
+        Some((false, true, round, true)) if round > 0 => {
+            if let Some(ss) = s.drills.session.as_mut() {
+                ss.round -= 1;
+                ss.phase = Phase::Scored;
+            }
+            next(e, s);
+        }
+        _ => {}
     }
 }
 
@@ -337,10 +467,30 @@ pub fn seconds_left(s: &State) -> Option<u64> {
 
 /// The drill begins on this tab's canvas: its two layers, its brush, round one.
 pub fn begin(e: &mut Engine, s: &mut State, id: &str, seed: u32) {
+    let pic_plan = pictures::decode(id);
     let plan = warmup::decode(id);
     let id = plan.as_ref().map_or(id, |p| p[0].as_str());
-    let Some(d) = drills::drill(id) else {
+    let d = drills::drill(id);
+    if d.is_none() && pic_plan.is_none() {
         return;
+    }
+    // real pictures: a picture plan's, or a drill's meant for one (not in a warm-up: its
+    // rounds are too quick to wait for downloads)
+    let pics = match (&pic_plan, d) {
+        (Some(p), _) => Some(PicRun {
+            plan: Some(p.clone()),
+            fetch: pictures::start(want_for(p, seed)),
+            day: pictures::today(),
+        }),
+        (None, Some(d)) if d.kind == "reference" && plan.is_none() => Some(PicRun {
+            plan: None,
+            fetch: pictures::start(pictures::Want::ForDrill {
+                n: d.rounds,
+                seed: seed as u64,
+            }),
+            day: pictures::today(),
+        }),
+        _ => None,
     };
     let draw = e.painter.active_layer();
     if let Some(l) = e.painter.layers().iter().find(|l| l.id == draw) {
@@ -357,7 +507,11 @@ pub fn begin(e: &mut Engine, s: &mut State, id: &str, seed: u32) {
     }
     super::frames::sync(e, s);
     colour::activate(e, s, draw);
-    use_brush(s, d);
+    match (d, &pic_plan) {
+        (_, Some(p)) => use_brush_of(s, p.brush()),
+        (Some(d), None) => use_brush(s, d),
+        _ => {}
+    }
     s.colour = [0.086, 0.086, 0.1, 1.0];
     s.drills.session = Some(Session {
         id: id.to_string(),
@@ -379,15 +533,35 @@ pub fn begin(e: &mut Engine, s: &mut State, id: &str, seed: u32) {
             plan,
             summary: None,
         }),
+        pics,
+        pic: None,
     });
     s.project.unsaved = false;
     setup_round(e, s);
 }
 
+/// What a picture plan fetches.
+fn want_for(p: &pictures::Plan, seed: u32) -> pictures::Want {
+    match p {
+        pictures::Plan::Daily => pictures::Want::Daily(pictures::today()),
+        pictures::Plan::Timed { category, .. } | pictures::Plan::Gesture { category, .. } => {
+            pictures::Want::Some {
+                category: category.clone(),
+                n: p.rounds(),
+                seed: seed as u64,
+            }
+        }
+    }
+}
+
 /// The drill's own brush (the website's drill toolbar).
 fn use_brush(s: &mut State, d: &drills::Drill) {
+    use_brush_of(s, &d.brush);
+}
+
+fn use_brush_of(s: &mut State, kind: &str) {
     s.tool = Tool::Brush;
-    let (brush, px) = brush_of(&d.brush);
+    let (brush, px) = brush_of(kind);
     if crate::shell::engine::brushes::parsed(brush).is_some() {
         s.brush_id = brush.into();
     }
@@ -424,28 +598,50 @@ fn setup_round(e: &mut Engine, s: &mut State) {
     let Some(ss) = s.drills.session.as_mut() else {
         return;
     };
-    let Some(d) = drills::drill(&ss.id) else {
+    // this round's picture: in, or waited for (a drill without one: its drawn subject)
+    let mut pic = None;
+    if let Some(run) = &ss.pics {
+        let (got, done, _) = run.state();
+        match got.get(ss.round as usize) {
+            Some(p) => pic = Some(p.clone()),
+            None if !done || run.plan.is_some() => {
+                ss.phase = Phase::Loading;
+                ss.pic = None;
+                return;
+            }
+            None => {}
+        }
+    }
+    let d = drills::drill(&ss.id);
+    if d.is_none() && ss.plan().is_none() {
         return;
-    };
+    }
     let seed = ss.seed.wrapping_add(ss.round.wrapping_mul(7919));
-    let t = drills::target(&ss.id, seed, W as f64, H as f64).unwrap_or_default();
+    let t = match (d, &pic) {
+        (Some(_), None) => drills::target(&ss.id, seed, W as f64, H as f64).unwrap_or_default(),
+        _ => drills::Target::default(),
+    };
     let n = (W * H * 4) as usize;
     let guide = t
         .guide
         .as_deref()
         .and_then(|g| drills::render::rasterize(g, W, H))
         .unwrap_or_else(|| vec![0; n]);
-    let prompt = drills::render::rasterize(&t.prompt, PROMPT_W, PROMPT_H).unwrap_or_default();
+    let prompt = match &pic {
+        Some(p) => (*p.prompt).clone(),
+        None => drills::render::rasterize(&t.prompt, PROMPT_W, PROMPT_H).unwrap_or_default(),
+    };
     let (gl, dl) = (ss.guide_layer, ss.draw_layer);
     ss.target = t;
     ss.prompt = Arc::new(prompt);
+    ss.pic = pic;
     ss.phase = Phase::Drawing;
     ss.tips.clear();
     ss.praise = None;
     ss.fit = true;
     ss.started = Instant::now();
     ss.log_from = e.strokelog.strokes().count();
-    let blind = d.blind;
+    let blind = d.is_some_and(|d| d.blind);
     // the last round's pen and snapped shape let go: a shape left editable is drawn again
     // by undoing its stroke, which would bring the last round's pixels back over this one
     if e.is_stroking() {
@@ -497,12 +693,45 @@ pub fn done(e: &mut Engine, s: &mut State) {
     if ss.phase != Phase::Drawing {
         return;
     }
+    if let (Some(p), Some(pic)) = (ss.plan(), &ss.pic) {
+        let rgba = e.painter.layer_rgba(ss.draw_layer);
+        let drawing = drills::score::to_gray(&rgba);
+        let strokes = round_strokes(e, ss);
+        let graded = pictures::grade(
+            &drawing,
+            pic,
+            strokes,
+            p.sketch(),
+            ss.seed.wrapping_add(ss.round),
+        );
+        let (score, tips, praise) = match graded {
+            Some((score, f)) => {
+                let (tips, praise) = tips_of(f);
+                (score, tips, praise)
+            }
+            None => (1.0, nothing_drawn(), None),
+        };
+        let ss = s.drills.session.as_mut().unwrap();
+        ss.scores.push(score);
+        ss.tips = tips;
+        ss.praise = praise;
+        ss.phase = Phase::Scored;
+        ss.scored_at = Some(Instant::now());
+        s.drills.rounds_done += 1;
+        s.drills.picture_rounds += 1;
+        return;
+    }
     let Some(d) = drills::drill(&ss.id) else {
         return;
     };
     let rgba = e.painter.layer_rgba(ss.draw_layer);
     let drawing = drills::score::to_gray(&rgba);
-    let answer = drills::render::gray(&ss.target.answer, W, H).unwrap_or_default();
+    // (a drill on a real picture: graded against the picture, as the website's)
+    let answer = match &ss.pic {
+        Some(p) => (*p.gray).clone(),
+        None => drills::render::gray(&ss.target.answer, W, H).unwrap_or_default(),
+    };
+    let on_picture = ss.pic.is_some();
     let strokes = round_strokes(e, ss);
     let r = drills::score::grade_round(
         d, W as usize, H as usize, &drawing, &answer, &strokes, &ss.target,
@@ -529,26 +758,9 @@ pub fn done(e: &mut Engine, s: &mut State) {
                 "finished",
                 ss.seed.wrapping_add(ss.round),
             );
-            (
-                f.fixes
-                    .into_iter()
-                    .map(|i| Tip {
-                        title: i.title,
-                        text: i.text,
-                        lesson: i.lesson,
-                    })
-                    .collect(),
-                f.praise.map(|p| p.text),
-            )
+            tips_of(f)
         }
-        (None, None) => (
-            vec![Tip {
-                title: "Nothing drawn yet".into(),
-                text: "Draw on the canvas, then press Done.".into(),
-                lesson: None,
-            }],
-            None,
-        ),
+        (None, None) => (nothing_drawn(), None),
     };
     let dl = ss.draw_layer;
     let blind = d.blind;
@@ -559,9 +771,35 @@ pub fn done(e: &mut Engine, s: &mut State) {
     ss.phase = Phase::Scored;
     ss.scored_at = Some(Instant::now());
     s.drills.rounds_done += 1;
+    if on_picture {
+        s.drills.picture_rounds += 1;
+    }
     if blind {
         set_hidden(e, dl, false);
     }
+}
+
+/// The feedback's fixes as tips, and its praise.
+fn tips_of(f: feedback::Feedback) -> (Vec<Tip>, Option<String>) {
+    (
+        f.fixes
+            .into_iter()
+            .map(|i| Tip {
+                title: i.title,
+                text: i.text,
+                lesson: i.lesson,
+            })
+            .collect(),
+        f.praise.map(|p| p.text),
+    )
+}
+
+fn nothing_drawn() -> Vec<Tip> {
+    vec![Tip {
+        title: "Nothing drawn yet".into(),
+        text: "Draw on the canvas, then press Done.".into(),
+        lesson: None,
+    }]
 }
 
 /// A line drill's tips, from its line's measures: how straight, whether it landed on the
@@ -716,8 +954,12 @@ pub fn next(e: &mut Engine, s: &mut State) {
     if ss.scores.len() as u32 >= ss.total() {
         ss.phase = Phase::Done;
         let avg = ss.scores.iter().sum::<f64>() / ss.scores.len().max(1) as f64;
+        let id = match (ss.plan(), &ss.pics) {
+            (Some(p), Some(run)) => p.result_id(&run.day),
+            _ => ss.id.clone(),
+        };
         let r = DrillResult {
-            id: ss.id.clone(),
+            id,
             at: now_ms(),
             avg: (avg * 10.0).round() / 10.0,
             rounds: ss.scores.clone(),
@@ -782,7 +1024,7 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
         LESSONS_BACK => s.drills.lesson = None,
         n if n.starts_with(TAB) => {
             if let Ok(t) = n[TAB.len()..].trim().parse::<usize>() {
-                s.drills.tab = t.min(2);
+                s.drills.tab = t.min(TABS - 1);
                 s.drills.open = true;
             }
         }
@@ -802,6 +1044,19 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 ss.seed = ss.seed.wrapping_add(104_729);
                 ss.round = 0;
                 ss.scores.clear();
+                // fresh pictures (today's stays today's)
+                if let Some(run) = ss.pics.as_mut()
+                    && run.plan != Some(pictures::Plan::Daily)
+                {
+                    run.cancel();
+                    run.fetch = match &run.plan {
+                        Some(p) => pictures::start(want_for(p, ss.seed)),
+                        None => pictures::start(pictures::Want::ForDrill {
+                            n: drills::drill(&ss.id).map_or(1, |d| d.rounds),
+                            seed: ss.seed as u64,
+                        }),
+                    };
+                }
                 if let Some(w) = ss.warmup.as_mut() {
                     w.summary = None;
                     ss.id = w.plan[0].clone();
@@ -846,6 +1101,9 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
             // thrown away: nothing of it is saved or recovered (taken as saved as it is:
             // the unsaved mark comes back from the drawing's history each pass, and New then
             // asked to save the practice just thrown away)
+            if let Some(run) = s.drills.session.as_ref().and_then(|ss| ss.pics.as_ref()) {
+                run.cancel();
+            }
             s.drills.session = None;
             super::files::mark_saved(e, s);
             s.project.unsaved = false;
@@ -859,6 +1117,51 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
             }
         }
         n if n.starts_with(START) => ask(s, n[START.len()..].trim()),
+        DAILY => ask(s, &pictures::encode(&pictures::Plan::Daily)),
+        TIMED => {
+            let p = pictures::Plan::Timed {
+                category: s.drills.category().into(),
+                secs: s.drills.timed(),
+            };
+            ask(s, &pictures::encode(&p));
+        }
+        GESTURE => {
+            let p = pictures::Plan::Gesture {
+                category: s.drills.category().into(),
+                count: s.drills.count(),
+                secs: s.drills.secs(),
+            };
+            ask(s, &pictures::encode(&p));
+        }
+        n if n.starts_with(PIC_CATEGORY) => {
+            if let Some(i) = pictures::CATEGORIES
+                .iter()
+                .position(|c| c.0 == n[PIC_CATEGORY.len()..].trim())
+            {
+                s.drills.pic_category = i;
+            }
+        }
+        n if n.starts_with(PIC_TIME) => {
+            if let Ok(v) = n[PIC_TIME.len()..].trim().parse::<u32>()
+                && pictures::TIME_LIMITS.contains(&v)
+            {
+                s.drills.timed_secs = Some(v);
+            }
+        }
+        n if n.starts_with(PIC_COUNT) => {
+            if let Ok(v) = n[PIC_COUNT.len()..].trim().parse::<u32>()
+                && pictures::GESTURE_COUNTS.contains(&v)
+            {
+                s.drills.gesture_count = v;
+            }
+        }
+        n if n.starts_with(PIC_SECS) => {
+            if let Ok(v) = n[PIC_SECS.len()..].trim().parse::<u32>()
+                && pictures::GESTURE_TIMES.contains(&v)
+            {
+                s.drills.gesture_secs = v;
+            }
+        }
         _ => return false,
     }
     true

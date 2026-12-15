@@ -157,6 +157,8 @@ pub enum Wait {
     DrillRound,
     /// a warm-up played to its end
     WarmedUp,
+    /// a round drawn from a real picture and scored
+    PictureRound,
     /// a stroke drawn and checked good in Coach mode
     Coached,
     /// a lesson opened in Drills and lessons
@@ -1495,6 +1497,13 @@ fn practice_files() -> Vec<Step> {
             Wait::WarmedUp,
             "start.warmup",
             "Warm up on the start page, or Help › Drills and lessons… › Start the warm-up.",
+        ),
+        task(
+            "Draw from a picture",
+            "Draw today's picture (or a timed drawing) and score it.",
+            Wait::PictureRound,
+            "start.pictures",
+            "Help › Drills and lessons… › Pictures › Draw today's picture, then Done: score it in the card.",
         ),
         task(
             "Coach mode",
@@ -2988,6 +2997,7 @@ struct Snap {
     check_runs: u32,
     drill_rounds: u32,
     warmups: u32,
+    picture_rounds: u32,
     coached: u32,
     lessons_read: u32,
     prop_runs: u32,
@@ -3036,6 +3046,7 @@ impl Snap {
             check_runs: s.check.runs,
             drill_rounds: s.drills.rounds_done,
             warmups: s.drills.warmups_done,
+            picture_rounds: s.drills.picture_rounds,
             coached: s.guided.passed,
             lessons_read: s.drills.lessons_read,
             prop_runs: s.check.prop_runs,
@@ -3177,6 +3188,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::Checked => s.check.runs > was.check_runs,
         Wait::DrillRound => s.drills.rounds_done > was.drill_rounds,
         Wait::WarmedUp => s.drills.warmups_done > was.warmups,
+        Wait::PictureRound => s.drills.picture_rounds > was.picture_rounds,
         Wait::Coached => s.guided.passed > was.coached,
         Wait::LessonRead => s.drills.lessons_read > was.lessons_read,
         Wait::Proportions => s.check.prop_runs > was.prop_runs,

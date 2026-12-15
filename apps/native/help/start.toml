@@ -493,7 +493,7 @@ uses = [
 ]
 notes = [
   "The guide layer is locked and never scored: only Your drawing counts.",
-  "Drills on real pictures (gesture, contour) use a drawn subject in the app.",
+  "Drills meant for real pictures (30-second gesture, Contour in one minute, Blind contour) use a real photo, with its credit under it; offline, with no pictures seen before, they use a drawn subject.",
 ]
 tips = [
   "Play the same drill several days running and watch your last score.",
@@ -609,6 +609,62 @@ keywords = [
   "streak",
 ]
 
+
+[[feature]]
+id = "start.pictures"
+title = "Drawing from pictures"
+area = "start"
+summary = "The Pictures tab of Drills and lessons: a daily challenge (one picture a day, the same for everyone), timed drawing (one picture with a time limit) and gesture sessions (a run of pictures, a short time each, like a life-drawing class). Real photos and master paintings, scored by the same grader as the website."
+where = [
+  "help:Drills and lessons…",
+  "window:Drills",
+  "window:Drill",
+]
+about = [
+  "The pictures come from the app's own reference finder: photos from museums, libraries, NASA, national parks and Wikimedia Commons, and museums' public-domain paintings for Master studies. They're free to use, and each one's credit (title, author, licence, where it's from) shows under it in the card.",
+  "Daily challenge: one picture a day, the same for everyone on the same day: real life, animals and environment in turn, the calmer pictures first. No time limit. Once done, the tab shows today's score and how many days in a row you've done it; a new picture comes at midnight (UTC).",
+  "Timed drawing: one picture of the category you choose, with a time limit from 30 seconds to 10 minutes, or none. When the time is up the round is scored as it is.",
+  "Gesture session: 5, 10 or 20 pictures, 30 seconds, 1 minute or 2 minutes each. Each is scored as a quick sketch (proportions, big shapes and angles, not neat lines or shading) when its time is up, and the next comes by itself a moment later. The summary lists every picture's score.",
+  "Each opens in a tab of its own, an 800 × 600 canvas: the picture is in the card beside it. Done scores the drawing against the picture with the grader's weights for its category, with up to three tips and the lessons they link to. At the end, Close throws the tab away; Keep it saves the drawing as a project.",
+  "The first picture can take a few seconds to arrive: the card says so. A gesture session starts with its first picture while the rest download. Offline, only pictures seen before (in the reference finder or earlier sessions) can be used.",
+]
+how = [
+  "Help › Drills and lessons… › Pictures.",
+  "Click Draw today's picture, or pick a category and a time and Start drawing (or Start the session).",
+  "Draw the picture on the canvas, then Done: score it (a timed round is scored when its time is up).",
+  "Read the score and tips; at the end, Close or Keep it.",
+]
+uses = [
+  "A drawing a day from life, without hunting for a picture.",
+  "Loosening up with a run of one-minute gestures.",
+  "A careful ten-minute study, scored.",
+]
+notes = [
+  "Results are kept with your drills' (Progress › Lately): the daily challenge by day, timed drawing and gesture sessions as their average.",
+  "Gesture sessions are scored as sketches on purpose: at 30 seconds, nobody's lines are clean.",
+]
+tips = [
+  "In a gesture session, draw the line of action first: one long curve through the whole subject.",
+  "Do the daily challenge before anything else: it's the same picture for everyone, so it's a fair measure from day to day.",
+]
+practice = "Draw today's picture (or a timed drawing) and score it."
+demo = "from-pictures"
+related = [
+  "start.drills",
+  "start.warmup",
+  "start.lessons",
+]
+keywords = [
+  "daily challenge",
+  "daily",
+  "timed drawing",
+  "gesture",
+  "gesture session",
+  "life drawing",
+  "photos",
+  "pictures",
+  "references",
+]
 
 [[feature]]
 id = "start.drawing-time"

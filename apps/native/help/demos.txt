@@ -2622,6 +2622,22 @@ line 500 200,190 320,150
 wait 700
 end
 
+demo from-pictures
+canvas 360 220
+tool Brush
+colour #16161A
+size 3
+say A picture beside the canvas: today's, the same for everyone
+stroke 900 120,170 150,90 200,60 250,90 270,170
+wait 200
+say A gesture: the line of action first, in one stroke
+stroke 700 180,40 170,120 190,200
+wait 300
+say Then the big shapes, before the time is up
+stroke 900 150,80 210,80 220,140 160,150 150,80
+wait 700
+end
+
 demo coach-mode
 canvas 360 220
 tool Brush
