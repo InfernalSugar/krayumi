@@ -951,6 +951,9 @@ impl Prepared {
                         Ok((m, z, names)) => branch_files.push((id.clone(), m, z, names)),
                         Err(err) => {
                             eprintln!("krayumi: branch {id} not kept in the sketchbook ({err})");
+                            crate::applog::warn(format!(
+                                "branch {id} not kept in the sketchbook ({err})"
+                            ));
                             dropped.push(id.clone());
                         }
                     }

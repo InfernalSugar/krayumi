@@ -6,6 +6,9 @@
 //!   what they typed, plus the app's details (version, system, desktop, screen size, the
 //!   workspace and tool) only if they leave "Include the app's details" on; never a project,
 //!   a file path, a name or an email. The issue is public, and the window says so.
+//! - **The log, only if attached:** "Attach the app's log" (off unless turned on) adds the
+//!   newest of this run's and the last run's log (`crate::applog`), shown in the window
+//!   before it goes, cut to what the website takes ([`fit`]).
 //! - **Offline:** a report that can't reach the website (no connection, the site down, too
 //!   many at once) is kept in the app's state folder (`bug-reports/`) and sent again, a
 //!   little after the next start ([`send_kept_later`]). A report the website refuses (too
@@ -26,6 +29,8 @@ pub const MAX_TITLE: usize = 120;
 pub const MAX_TEXT: usize = 6000;
 /// The shortest title and description it takes.
 pub const MIN_LEN: usize = 3;
+/// The biggest request the website takes, bytes (its `MAX_BODY`), less a margin.
+pub const MAX_SENT: usize = 23_000;
 /// How long after a start the kept reports are sent again.
 pub const RETRY_AFTER: Duration = Duration::from_secs(45);
 
@@ -44,6 +49,10 @@ pub struct Report {
     pub steps: String,
     /// the app's details (empty when the person left them out)
     pub app: BTreeMap<String, String>,
+    /// the app's log, this run's and the one before (`crate::applog::for_report`): only when
+    /// the person attached it
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub log: String,
 }
 
 impl Report {
@@ -62,6 +71,25 @@ impl Report {
             Ok(())
         }
     }
+}
+
+/// The report with as much of its log as the website takes (the oldest lines left out
+/// first), so a long log never stops it going.
+pub fn fit(mut r: Report) -> Report {
+    let size = |r: &Report| serde_json::to_vec(r).map_or(usize::MAX, |v| v.len());
+    while !r.log.is_empty() && size(&r) > MAX_SENT {
+        let over = size(&r) - MAX_SENT;
+        // (whole lines, at least as many bytes as it's over; escaping only adds to a line)
+        let mut cut = 0;
+        for l in r.log.split_inclusive('\n') {
+            cut += l.len();
+            if cut >= over {
+                break;
+            }
+        }
+        r.log.drain(..cut.min(r.log.len()));
+    }
+    r
 }
 
 /// How a report went.
@@ -297,7 +325,39 @@ mod tests {
             what: "I drew a line and pressed undo twice.".into(),
             steps: String::new(),
             app: details("Draw", "Brush", (1440.0, 900.0)),
+            log: String::new(),
         }
+    }
+
+    #[test]
+    fn the_log_goes_only_when_attached() {
+        let r = report();
+        let sent = serde_json::to_string(&r).unwrap();
+        assert!(!sent.contains("\"log\""), "{sent}");
+        let with = Report {
+            log: "    1.0 s  WARN   slow frames".into(),
+            ..report()
+        };
+        let sent = serde_json::to_string(&with).unwrap();
+        assert!(
+            sent.contains("\"log\":\"    1.0 s  WARN   slow frames\""),
+            "{sent}"
+        );
+        // (too long for the website: the oldest lines go, the newest stay)
+        let long = Report {
+            log: (0..3000)
+                .map(|i| format!("{i:>5} WARN \"something\" failed\n"))
+                .collect(),
+            ..report()
+        };
+        let fitted = fit(long);
+        assert!(serde_json::to_vec(&fitted).unwrap().len() <= MAX_SENT);
+        assert!(fitted.log.ends_with(" 2999 WARN \"something\" failed\n"));
+        assert!(fitted.log.starts_with(' ') || fitted.log.starts_with(char::is_numeric));
+        // (a report kept before there was a log reads as one without)
+        let old: Report =
+            serde_json::from_str(r#"{"title":"t","what":"w","steps":"","app":{}}"#).unwrap();
+        assert!(old.log.is_empty());
     }
 
     /// A one-request website on localhost answering `status` with `body`; returns its

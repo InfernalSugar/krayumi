@@ -159,6 +159,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("krayumi: {e}\n\n{}", usage());
         std::process::exit(2);
     }
+    // the app's log: this run's notable events, for a bug report to carry if asked
+    krayumi_native::applog::start();
     if let Some(stroke) = val("--devtools-replay") {
         #[cfg(feature = "devtools")]
         {

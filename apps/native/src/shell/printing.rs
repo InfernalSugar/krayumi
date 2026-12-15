@@ -31,6 +31,7 @@ pub fn send(
             let _ = (&pdf, points, landscape);
             if let Err(e) = win::print(&title, &pages, size) {
                 eprintln!("printing didn't work: {e}");
+                crate::applog::warn(format!("printing didn't work: {e}"));
             }
         }
         #[cfg(not(windows))]

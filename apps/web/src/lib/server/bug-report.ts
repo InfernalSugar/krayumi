@@ -19,6 +19,8 @@
 export const MAX_TITLE = 120;
 export const MAX_TEXT = 6000;
 export const MAX_DETAIL = 200;
+/** The most of the app's log a report carries (the app sends its newest lines). */
+export const MAX_LOG = 12_000;
 /** Largest request body, bytes. */
 export const MAX_BODY = 24_000;
 
@@ -31,6 +33,8 @@ export interface BugReport {
 	steps: string;
 	/** the app and the computer, as the person agreed to include (empty when they didn't) */
 	app: Record<string, string>;
+	/** the app's log, when the person attached it (empty when they didn't) */
+	log: string;
 }
 
 /** The app's details accepted, by name (anything else is dropped). */
@@ -65,7 +69,9 @@ export function cleanReport(body: unknown): BugReport | null {
 			}
 		}
 	}
-	return { title, what, steps, app };
+	// (the newest of it, when it's longer: the end is where things went wrong)
+	const log = typeof b.log === 'string' ? oneOrMoreLines(b.log).slice(-MAX_LOG).trim() : '';
+	return { title, what, steps, app, log };
 }
 
 /** Line endings made plain, control characters (but newlines and tabs) taken out. */
@@ -104,6 +110,20 @@ export function issueFor(r: BugReport): { title: string; body: string; labels: s
 	if (rows.length) {
 		parts.push('', '### The app', '', '| | |', '|---|---|');
 		for (const [k, v] of rows) parts.push(`| ${k} | ${defuse(v).replace(/\|/g, '\\|')} |`);
+	}
+	if (r.log) {
+		// (folded away, as code: nothing in it links, pings or shows as HTML)
+		const log = r.log.replace(/~{3,}/g, '~~').replace(/<\/details>/gi, '');
+		parts.push(
+			'',
+			'<details><summary>The app’s log</summary>',
+			'',
+			'~~~text',
+			log,
+			'~~~',
+			'',
+			'</details>'
+		);
 	}
 	return {
 		title: `Bug report: ${defuse(r.title)}`,

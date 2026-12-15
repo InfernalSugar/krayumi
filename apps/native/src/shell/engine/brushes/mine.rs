@@ -163,6 +163,7 @@ fn keep(files: Vec<(PathBuf, Vec<u8>)>) {
         for (p, b) in files {
             if let Err(e) = crate::paths::write_atomic(&p, &b) {
                 eprintln!("krayumi: My brushes not kept ({e})");
+                crate::applog::warn(format!("My brushes not kept ({e})"));
             }
         }
     });

@@ -18,7 +18,7 @@ use crate::state::State;
 pub const BUG: &str = "M8 11a4 4 0 0 1 8 0v3a4 4 0 0 1-8 0Z M12 11v7 M9.5 7.5a2.5 2.5 0 0 1 5 0 M10.5 5.3 9 3.5 M13.5 5.3 15 3.5 M8 12.5H4.5 M16 12.5h3.5 M8.6 9 5.5 7.5 M15.4 9l3.1-1.5 M8.6 16.5 5.5 18.5 M15.4 16.5l3.1 2";
 
 /// The window's size.
-const SIZE: (f32, f32) = (600.0, 700.0);
+const SIZE: (f32, f32) = (600.0, 760.0);
 /// …and once the report is in.
 const DONE_SIZE: (f32, f32) = (560.0, 300.0);
 const NAME: &str = "dialog/bug";
@@ -33,6 +33,10 @@ pub struct BugUi {
     pub steps: String,
     /// send the app's details with it (on unless turned off)
     pub leave_out_details: bool,
+    /// send the app's log with it (off unless turned on)
+    pub attach_log: bool,
+    /// what of the log goes, as the window shows it (read when it's turned on)
+    log_shown: Option<String>,
     /// on its way
     pub sending: Option<Sending>,
     /// how the last one went (the window then thanks, or says why)
@@ -75,7 +79,26 @@ pub fn report(s: &State) -> Report {
         } else {
             details(s)
         },
+        // (read from disk only as it's sent: see `window`)
+        log: String::new(),
     }
+}
+
+/// What the window says of the log it would send: how much, and its newest lines.
+fn log_note(log: &str) -> String {
+    if log.trim().is_empty() {
+        return "There's nothing in the log yet.".into();
+    }
+    let lines: Vec<&str> = log.lines().filter(|l| !l.starts_with("== ")).collect();
+    let newest = lines[lines.len().saturating_sub(3)..]
+        .iter()
+        .map(|l| l.trim())
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "What Krayumi noted this run and the last ({} lines: warnings, slow moments, what failed; never your drawings or files). The newest:\n{newest}",
+        lines.len()
+    )
 }
 
 fn details(s: &State) -> std::collections::BTreeMap<String, String> {
@@ -241,6 +264,15 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             if include {
                 kit::text(f, &details_line, 12.0, subtle(), 500);
             }
+            f.toggle("dialog/bug/log", "Attach the app's log", &mut b.attach_log);
+            if b.attach_log {
+                let shown = b
+                    .log_shown
+                    .get_or_insert_with(|| log_note(&crate::applog::for_report()));
+                kit::text(f, shown, 12.0, subtle(), 500);
+            } else {
+                b.log_shown = None;
+            }
             kit::text(
                 f,
                 "Reports are public on GitHub, so please leave out anything private.",
@@ -287,7 +319,11 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         },
     );
     if send {
-        let r = report(s);
+        let mut r = report(s);
+        if s.bug.attach_log {
+            r.log = crate::applog::for_report();
+            r = bug_report::fit(r);
+        }
         let how = s.bug.send_with.unwrap_or(bug_report::send);
         s.bug.outcome = None;
         s.bug.sending = Some(Sending::start(r, how));

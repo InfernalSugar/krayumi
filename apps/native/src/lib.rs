@@ -3,6 +3,7 @@
 
 pub mod a11y;
 pub mod ai;
+pub mod applog;
 pub mod bug_report;
 pub mod community;
 pub mod crash;

@@ -158,6 +158,7 @@ pub fn ask_folder(title: &str) -> Asked {
                 Ok(p) => p,
                 Err(e) => {
                     eprintln!("the folder dialog couldn't open: {e}");
+                    crate::applog::warn(format!("the folder dialog couldn't open: {e}"));
                     None
                 }
             },
@@ -174,6 +175,7 @@ fn portal(a: &Ask) -> Option<PathBuf> {
         Ok(p) => p,
         Err(e) => {
             eprintln!("the file dialog couldn't open: {e}");
+            crate::applog::warn(format!("the file dialog couldn't open: {e}"));
             None
         }
     }

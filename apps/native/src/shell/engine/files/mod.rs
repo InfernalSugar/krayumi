@@ -2806,6 +2806,7 @@ fn write_as(
                     .and_then(|mut o| p.add_branch(&id, &mut o, source.as_ref()));
                 if let Err(err) = added {
                     eprintln!("krayumi: branch {id} not saved ({err})");
+                    crate::applog::warn(format!("branch {id} not saved ({err})"));
                 }
             }
             p.branch_index = Some(index);
@@ -2815,6 +2816,7 @@ fn write_as(
             && let Err(err) = versions::keep_in(&vdir, &to, kept)
         {
             eprintln!("krayumi: no version kept of {} ({err})", to.display());
+            crate::applog::warn(format!("no version kept of {} ({err})", to.display()));
         }
         let result = p.save_from(&to, source.as_mut()).map_err(|e| e.to_string());
         if recovery {

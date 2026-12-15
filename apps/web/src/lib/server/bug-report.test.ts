@@ -69,6 +69,19 @@ describe('issueFor', () => {
 		const i = issueFor(cleanReport({ title: 'abc', what: 'def' })!);
 		expect(i.body).not.toContain('How to make it happen again');
 		expect(i.body).not.toContain('### The app');
+		expect(i.body).not.toContain('log');
+	});
+
+	it('folds the log away as code, its newest lines when too long', () => {
+		const log = '    1.0 s  WARN   slow frames: 3 over 33 ms ~~~ @someone\n'.repeat(400);
+		const r = cleanReport({ ...good, log })!;
+		expect(r.log.length).toBeLessThanOrEqual(12_000);
+		expect(log.trim().endsWith(r.log.slice(-40))).toBe(true);
+		const i = issueFor(r);
+		expect(i.body).toContain('<details><summary>The app’s log</summary>');
+		expect(i.body).toContain('~~~text\n');
+		// (the log can't close the block it's in)
+		expect(i.body.match(/~~~/g)!.length).toBe(2);
 	});
 });
 
