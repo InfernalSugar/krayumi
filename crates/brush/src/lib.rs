@@ -4090,6 +4090,12 @@ impl Painter {
     }
 
     /// Whether the stroke in progress is the GPU's.
+    /// The radius of the last dab the stroke in progress laid, px (0: none yet): what a
+    /// preview drawn ahead of the pen is as thick as.
+    pub fn stroke_radius(&self) -> f32 {
+        self.state.actual_radius
+    }
+
     pub fn stroke_on_gpu(&self) -> bool {
         self.stroking.is_some_and(|id| {
             self.layers

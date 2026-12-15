@@ -1662,6 +1662,44 @@ pub fn steady_preview_quads(
         .collect()
 }
 
+/// The line drawn ahead of the pen (#962): round dabs in the brush's colour from where the
+/// stroke has painted to where the pen will likely be (document px, with the last dab's
+/// radius), on screen at `scale`. Drawn with the newest input, under the brush's outline;
+/// gone the next frame, when the real stroke has got there.
+pub fn predicted_tail_quads(
+    s: &State,
+    card: Rect,
+    tail: Option<crate::shell::engine::Tail>,
+    scale: f32,
+) -> Vec<Quad> {
+    let Some((from, to, radius)) = tail else {
+        return Vec::new();
+    };
+    let a = s.view.to_screen(card, from.0, from.1);
+    let b = s.view.to_screen(card, to.0, to.1);
+    let r = (radius * s.view.zoom).max(0.5);
+    let l = (b.0 - a.0).hypot(b.1 - a.1);
+    // (too short to see; too long a guess is left out, not drawn wrong)
+    if l < 1.0 || l > 160.0 {
+        return Vec::new();
+    }
+    let clip = [card.x, card.y, card.right(), card.bottom()];
+    let [cr, cg, cb, _] = s.colour;
+    // (a dab every third of the radius, from just past the stroke's end)
+    let step = (r / 3.0).max(0.5);
+    let n = (l / step).ceil().max(1.0) as usize;
+    (1..=n)
+        .map(|k| {
+            let u = k as f32 / n as f32;
+            let (x, y) = (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u);
+            Quad::rect(x - r, y - r, 2.0 * r, 2.0 * r, [cr, cg, cb, 1.0])
+                .radius(r)
+                .clip(clip)
+                .scaled(scale)
+        })
+        .collect()
+}
+
 /// The loupe while a colour is picked (S18-T28), centred on the pointer `at` (logical):
 /// the pixels round it magnified in the middle, the picked one outlined, and round them a
 /// band, its top half the colour picked and its bottom half the colour painted with until

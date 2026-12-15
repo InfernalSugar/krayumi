@@ -743,6 +743,10 @@ pub struct Engine {
     /// the stroke's points as painted (x, y, pressure, tilt, seconds since the last): Snap
     /// to ink draws it again to end on the ink, Close and fill fills inside it
     painted: Vec<ink::Painted>,
+    /// the stroke's last pen samples where they're kept (x, y, ms), for the line drawn
+    /// ahead of the pen ([`Engine::predicted_tail`]); and whether this stroke has one
+    pen_hist: std::collections::VecDeque<(f32, f32, u32)>,
+    predict: bool,
     /// Snap to ink, Shift+click lines and Close and fill for the stroke in progress
     ink: ink::InkStroke,
     /// where the last stroke ended: Shift+click draws a straight line from there
@@ -955,6 +959,8 @@ impl Engine {
             painted_ms: None,
             tex_ids: Default::default(),
             painted: Vec::new(),
+            pen_hist: Default::default(),
+            predict: false,
             ink: Default::default(),
             last_end: None,
             ink_ends: Default::default(),
@@ -3302,6 +3308,13 @@ impl Engine {
         };
         self.stab.length = brushes::stabilizer::string_length(amount) / s.view.zoom.max(0.01);
         self.stab.reset(None);
+        // (the line drawn ahead of the pen: the Brush's, painting straight from the pen: not
+        // on a string behind it, not mirrored)
+        self.predict = s.settings.pen_prediction
+            && s.tool == Tool::Brush
+            && amount <= 0.0
+            && s.tooling.symmetry() == tools::Sym::Off;
+        self.pen_hist.clear();
         let sm = &s.settings.smoothing;
         self.stab_preview = match s.tool {
             Tool::Eraser => sm.eraser_preview,
@@ -3373,6 +3386,31 @@ impl Engine {
         Some(((tip.x, tip.y), (pen.x, pen.y)))
     }
 
+    /// The line drawn ahead of the pen (#962): from where the stroke has painted to where
+    /// the pen will likely be `ahead_ms` on, guessed from its last samples' speed and turn,
+    /// and as thick as the last dab (the last real pressure: the guess never fattens or
+    /// thins on its own). Document px: (from, to, radius). Shown only, never painted: the
+    /// next frame's real stroke takes its place. None: no guess now (the pen's still, the
+    /// stroke isn't one that has it, a smudging brush, an eraser).
+    pub fn predicted_tail(&self, ahead_ms: f32) -> Option<Tail> {
+        if !self.predict || self.shape.snapped || ahead_ms <= 0.0 {
+            return None;
+        }
+        let b = self.stroking.as_ref()?;
+        if b.get(BrushSetting::Smudge).base_value > 0.0
+            || b.get(BrushSetting::Eraser).base_value > 0.5
+        {
+            return None;
+        }
+        let tip = self.painted.last()?;
+        let radius = self.painter.stroke_radius();
+        let ahead = predict(&self.pen_hist, ahead_ms)?;
+        if radius <= 0.0 {
+            return None;
+        }
+        Some(((tip.x, tip.y), (tip.x + ahead.0, tip.y + ahead.1), radius))
+    }
+
     pub fn moved(&mut self, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) {
         let _probe = krayumi_probe::span("engine.moved");
         if self.stroking.is_none() {
@@ -3405,6 +3443,12 @@ impl Engine {
             return;
         };
         self.last_ms = Some(ms);
+        if self.predict {
+            self.pen_hist.push_back((x, y, ms));
+            while self.pen_hist.len() > 8 {
+                self.pen_hist.pop_front();
+            }
+        }
         // Snap shapes: the point kept; the pen resting starts the wait again from here
         if self.shape.on {
             if let Some(&(px, py, _)) = self.shape.pts.last() {
@@ -4398,6 +4442,57 @@ struct GpuReads {
     live: std::collections::HashSet<(i32, i32)>,
 }
 
+/// The line drawn ahead of the pen ([`Engine::predicted_tail`]): from, to (document px) and
+/// its radius.
+pub type Tail = ((f32, f32), (f32, f32), f32);
+
+/// How far the pen will likely move in the next `ahead_ms`, from its last samples (x, y,
+/// ms, oldest first): its speed over the last ~8 ms or more, bent by how that speed was
+/// changing (the bend at most half the straight part, so a sharp turn doesn't fling it).
+/// None: too few samples, the pen still or paused, or too little to show.
+fn predict(
+    hist: &std::collections::VecDeque<(f32, f32, u32)>,
+    ahead_ms: f32,
+) -> Option<(f32, f32)> {
+    const SPAN_MS: u32 = 8;
+    const STALE_MS: u32 = 40;
+    let &(x2, y2, t2) = hist.back()?;
+    // (the newest sample at least SPAN_MS before the last; and one as far before that)
+    let i1 = hist
+        .iter()
+        .rposition(|&(_, _, t)| t2.wrapping_sub(t) >= SPAN_MS && t2.wrapping_sub(t) <= STALE_MS)?;
+    let (x1, y1, t1) = hist[i1];
+    let dt2 = t2.wrapping_sub(t1) as f32;
+    let (vx, vy) = ((x2 - x1) / dt2, (y2 - y1) / dt2);
+    // (barely moving: nothing to guess)
+    if vx.hypot(vy) < 0.02 {
+        return None;
+    }
+    let (mut dx, mut dy) = (vx * ahead_ms, vy * ahead_ms);
+    if let Some(i0) = hist
+        .iter()
+        .take(i1)
+        .rposition(|&(_, _, t)| t1.wrapping_sub(t) >= SPAN_MS && t1.wrapping_sub(t) <= STALE_MS)
+    {
+        let (x0, y0, t0) = hist[i0];
+        let dt1 = t1.wrapping_sub(t0) as f32;
+        let (ux, uy) = ((x1 - x0) / dt1, (y1 - y0) / dt1);
+        let k = 2.0 / (dt1 + dt2);
+        let (ax, ay) = ((vx - ux) * k, (vy - uy) * k);
+        let (mut bx, mut by) = (
+            0.5 * ax * ahead_ms * ahead_ms,
+            0.5 * ay * ahead_ms * ahead_ms,
+        );
+        let (bend, straight) = (bx.hypot(by), dx.hypot(dy));
+        if bend > 0.5 * straight {
+            let s = 0.5 * straight / bend;
+            (bx, by) = (bx * s, by * s);
+        }
+        (dx, dy) = (dx + bx, dy + by);
+    }
+    Some((dx, dy))
+}
+
 /// The most tiles of a GPU stroke read back with each batch of its dabs, from those the
 /// brush has left (2 MB; read as it goes, the pen's lift doesn't wait for a whole big stroke).
 const TRICKLE_TILES: usize = 64;
@@ -4903,4 +4998,106 @@ fn edit_handles(ed: &ShapeEdit) -> Vec<(f32, f32)> {
 /// [`tools::lines_tool::reshape_live`]); none when it's flat.
 fn back_of(_ed: &ShapeEdit) -> tools::lines_tool::Back {
     tools::lines_tool::Back::Remove
+}
+
+#[cfg(test)]
+mod predict_tests {
+    use super::*;
+    use crate::state::{State, Tool};
+    use std::collections::VecDeque;
+
+    fn hist(pts: &[(f32, f32, u32)]) -> VecDeque<(f32, f32, u32)> {
+        pts.iter().copied().collect()
+    }
+
+    #[test]
+    fn a_steady_pen_is_guessed_straight_on() {
+        // 0.5 px/ms to the right
+        let h = hist(&[
+            (0.0, 0.0, 0),
+            (4.0, 0.0, 8),
+            (8.0, 0.0, 16),
+            (12.0, 0.0, 24),
+        ]);
+        let (dx, dy) = predict(&h, 10.0).unwrap();
+        assert!((dx - 5.0).abs() < 0.01 && dy.abs() < 0.01, "{dx} {dy}");
+    }
+
+    #[test]
+    fn a_still_or_paused_pen_isnt_guessed() {
+        assert_eq!(
+            predict(
+                &hist(&[(5.0, 5.0, 0), (5.0, 5.0, 10), (5.0, 5.0, 20)]),
+                10.0
+            ),
+            None
+        );
+        // (its samples too far apart: a pause, not a speed)
+        assert_eq!(
+            predict(&hist(&[(0.0, 0.0, 0), (30.0, 0.0, 200)]), 10.0),
+            None
+        );
+        assert_eq!(predict(&hist(&[(0.0, 0.0, 0)]), 10.0), None);
+    }
+
+    #[test]
+    fn a_turn_bends_the_guess_but_never_flings_it() {
+        // moving right, then turning sharply down
+        let h = hist(&[(0.0, 0.0, 0), (8.0, 0.0, 8), (8.0, 8.0, 16)]);
+        let (dx, dy) = predict(&h, 16.0).unwrap();
+        // (the straight part: 1 px/ms down for 16 ms; the bend at most half of that)
+        let straight = 16.0f32;
+        let off = (dx - 0.0).hypot(dy - straight);
+        assert!(off <= 0.5 * straight + 0.01, "bend {off} from ({dx}, {dy})");
+        assert!(dy > 0.0, "still heading down: ({dx}, {dy})");
+    }
+
+    fn drawing() -> (Engine, State) {
+        let mut s = State::demo();
+        s.tool = Tool::Brush;
+        s.settings.smoothing.brush = 0.0;
+        s.settings.pen_prediction = true;
+        (Engine::new(400, 120), s)
+    }
+
+    #[test]
+    fn the_brush_has_a_tail_from_where_it_painted() {
+        let (mut e, s) = drawing();
+        e.down(&s, 20.0, 60.0, 0.9, (0.0, 0.0), 0);
+        for i in 1..30 {
+            e.moved(20.0 + i as f32 * 4.0, 60.0, 0.9, (0.0, 0.0), i * 4);
+        }
+        let (from, to, r) = e.predicted_tail(16.0).expect("a tail while drawing");
+        let tip = e.painted.last().unwrap();
+        assert_eq!(
+            from,
+            (tip.x, tip.y),
+            "it starts where the stroke has painted"
+        );
+        // (the pen moves 1 px/ms right: about 16 px ahead)
+        assert!(
+            (to.0 - from.0 - 16.0).abs() < 1.0 && (to.1 - from.1).abs() < 0.5,
+            "{to:?}"
+        );
+        assert!(r > 0.0);
+        e.up();
+        assert_eq!(e.predicted_tail(16.0), None, "none once the pen lifts");
+    }
+
+    #[test]
+    fn no_tail_when_its_off_or_for_the_eraser_or_a_steady_line() {
+        let run = |f: &dyn Fn(&mut State)| {
+            let (mut e, mut s) = drawing();
+            f(&mut s);
+            e.down(&s, 20.0, 60.0, 0.9, (0.0, 0.0), 0);
+            for i in 1..30 {
+                e.moved(20.0 + i as f32 * 4.0, 60.0, 0.9, (0.0, 0.0), i * 4);
+            }
+            e.predicted_tail(16.0)
+        };
+        assert!(run(&|_| {}).is_some());
+        assert_eq!(run(&|s| s.settings.pen_prediction = false), None);
+        assert_eq!(run(&|s| s.tool = Tool::Eraser), None);
+        assert_eq!(run(&|s| s.settings.smoothing.brush = 0.6), None);
+    }
 }

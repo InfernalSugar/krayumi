@@ -333,6 +333,9 @@ pub struct Settings {
     pub motion_filter: f32,
     /// pressure smoothing: the pen's pressure jitter evened out, 0–1
     pub pressure_smoothing: f32,
+    /// a short line drawn ahead of the pen as it moves, guessed from its last samples and
+    /// replaced by the real stroke on the next frame (#962): the line keeps up with the pen
+    pub pen_prediction: bool,
     /// the onion skin
     pub onion: Onion,
     /// the pointer over the canvas; kept while a stroke is drawn; a brush too small to
@@ -581,6 +584,7 @@ impl Default for Settings {
             pressure_points: Vec::new(),
             smoothing: Smoothing::default(),
             motion_filter: 0.0,
+            pen_prediction: true,
             pressure_smoothing: 0.0,
             onion: Onion::default(),
             cursor: Cursor::Outline,
