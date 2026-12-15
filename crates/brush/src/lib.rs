@@ -3697,23 +3697,9 @@ impl Painter {
             self.gpu_decided = true;
             let b = self.stroke_brush.as_ref().unwrap_or(brush);
             // (a blend stroke's dabs go into a buffer the GPU lays over the layer; a smudging
-            // one smudges that buffer, as the painter's does, #960. Not with a dual brush: its
-            // second brush's dabs, into a mask beside, can't wait with the buffer's smudging)
-            let smudges = {
-                let sm = b.get(BrushSetting::Smudge);
-                sm.base_value != 0.0 || !sm.inputs.is_empty()
-            };
-            let dual = self
-                .layers
-                .iter()
-                .find(|l| l.id == id)
-                .and_then(|l| l.surface.blend.as_ref())
-                .is_some_and(|bl| bl.dual.is_some());
-            let why = if smudges && dual {
-                Some("a smudging brush with a dual brush")
-            } else {
-                self.gpu_why_not(id, b)
-            };
+            // one smudges that buffer, as the painter's does; with a dual brush too, its mask's
+            // dabs painted apart from the buffer's smudging, #960)
+            let why = self.gpu_why_not(id, b);
             self.cpu_why = why;
             if why.is_none()
                 && let Some(l) = self.layers.iter_mut().find(|l| l.id == id)
@@ -4301,15 +4287,8 @@ impl Painter {
         let Some(l) = self.layers.iter().find(|l| l.id == id) else {
             return Some("no layer");
         };
-        // (a clone stroke's source takes the place of that copy: such a stroke in a feathered
-        // selection is the painter's)
-        if l.surface.clone.is_some()
-            && self
-                .stroke_clip()
-                .is_some_and(|m| m.iter().any(|&v| v != 0 && v != 255))
-        {
-            return Some("a clone stroke in a soft selection");
-        }
+        // (a clone stroke in a feathered selection too, #960: the clone source has its own
+        // table on the GPU, the layer as the stroke began its own copy)
         let smudge = brush.get(BrushSetting::Smudge);
         let smudges = smudge.base_value != 0.0 || !smudge.inputs.is_empty();
         // (a smudging read wider than this: the GPU reads it a dab at a time on one of its

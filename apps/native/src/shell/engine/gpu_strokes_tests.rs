@@ -2197,10 +2197,38 @@ fn drag_a_shape(
     u32,
 ) {
     let (mut e, mut s) = engine(gpu);
-    s.settings.editable_strokes = 200;
+    s.settings.editable_strokes = if SHAPE_BLEND.with(|c| c.get()) == brush::Blend::Normal {
+        200
+    } else {
+        // (a line stroke has no blend mode: a blend stroke's shape is a plain stroke's)
+        0
+    };
     s.settings.quick_shape = true;
     brushes::pick(&mut s, brush);
     s.brush_scale = 2.0;
+    s.panel.paint_blend = SHAPE_BLEND.with(|c| c.get());
+    // (a styled layer: an outer stroke (the GPU makes its look) or an inner shadow (the
+    // painter does), #960)
+    let style = SHAPE_STYLE.with(|c| c.get());
+    if style != 0 {
+        let layer = e.painter.active_layer();
+        let mut props = e
+            .painter
+            .layers()
+            .iter()
+            .find(|l| l.id == layer)
+            .map(|l| l.props.clone())
+            .expect("the active layer");
+        if style == 1 {
+            props.style.stroke.on = true;
+            props.style.stroke.size = 6.0;
+            props.style.stroke.opacity = 1.0;
+        } else {
+            props.style.inner.shadow.on = true;
+        }
+        assert!(e.painter.set_layer_props(layer, props, true));
+        frame(&mut e, &s);
+    }
     e.slide_after = if slide {
         std::time::Duration::ZERO
     } else {
@@ -2254,6 +2282,14 @@ fn drag_a_shape(
             e.tick(&mut s, Instant::now());
             frame(&mut e, &s);
             slid |= e.float.is_some();
+            // (a slide on the GPU doesn't hand the stroke to the painter, #960)
+            if gpu.is_some() && e.float.is_some() {
+                let by = e.painted_by();
+                assert!(
+                    !by.contains("held shape"),
+                    "{brush}: slid on the GPU ({by})"
+                );
+            }
         }
         e.pointer(&mut s, Phase::Up, smp(620.0, 340.0, 2400));
     } else {
@@ -2269,6 +2305,14 @@ fn drag_a_shape(
             );
             frame(&mut e, &s);
             slid |= e.float.is_some();
+            // (a slide on the GPU doesn't hand the stroke to the painter, #960)
+            if gpu.is_some() && e.float.is_some() {
+                let by = e.painted_by();
+                assert!(
+                    !by.contains("held shape"),
+                    "{brush}: slid on the GPU ({by})"
+                );
+            }
         }
         e.pointer(&mut s, Phase::Up, smp(ex + 60.0, ey + 100.0, 1400));
     }
@@ -2282,6 +2326,10 @@ fn drag_a_shape(
         .rev()
         .find_map(|x| x.shape);
     let px = e.painter.layer_rgba(layer);
+    if style != 0 {
+        let st = canvas_only(as_tiles(e.painter.layer_styled_tiles(layer)));
+        LAST_STYLED.with(|c| *c.borrow_mut() = st);
+    }
     let diff = tools::lines_tool::redraw_diff(&mut e, layer);
     (px, kept, slid, diff)
 }
@@ -2360,6 +2408,86 @@ fn slow_held_and_edited_shapes_slide_as_pixels() {
 fn slow_held_and_edited_shapes_slide_as_pixels_on_the_gpu() {
     let Some(g) = gpu() else { return };
     slow_shapes_slide(Some(&g));
+}
+
+thread_local! {
+    /// The style [`drag_a_shape`]'s layer has: 0 none, 1 an outer stroke, 2 an inner shadow;
+    /// and its styled look as the drag left it.
+    static SHAPE_STYLE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+    static LAST_STYLED: std::cell::RefCell<Tiles> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The blend mode [`drag_a_shape`] paints in.
+    static SHAPE_BLEND: std::cell::Cell<brush::Blend> = const { std::cell::Cell::new(brush::Blend::Normal) };
+}
+
+/// A held shape on a styled layer (#960): slid as pixels on the GPU, not handed to the
+/// painter, whether the GPU makes the layer's look (an outer stroke) or the painter does (an
+/// inner shadow); its pixels and its look as the painter's.
+#[test]
+fn shapes_on_a_styled_layer_slide_as_pixels_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    for style in [1u8, 2] {
+        SHAPE_STYLE.with(|c| c.set(style));
+        // (brushes with no grain: an editable stroke is seeded afresh in each engine)
+        for (brush, edit) in [
+            ("aotz-006-ink-maru", false),
+            ("aotz-006-ink-maru", true),
+            ("deevad-liner", false),
+        ] {
+            let what = format!("{brush} style {style} edit {edit}");
+            let (c, _, c_slid, _) = drag_a_shape(None, brush, false, edit, true);
+            let cs = LAST_STYLED.with(|c| c.borrow().clone());
+            let (gp, _, g_slid, _) = drag_a_shape(Some(&g), brush, false, edit, true);
+            let gs = LAST_STYLED.with(|c| c.borrow().clone());
+            assert!(c_slid && g_slid, "{what}: slid as pixels");
+            let px = |v: &[u8]| v.as_chunks::<4>().0.iter().filter(|p| p[3] > 0).count();
+            let off = c
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(gp.as_chunks::<4>().0)
+                .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 1))
+                .count();
+            let (_, sover, spainted) = apart(&cs, &gs);
+            eprintln!(
+                "{what}: {off} of {} px off; look {sover} of {spainted} off",
+                px(&c)
+            );
+            assert!(px(&c) > 1000, "{what}: painted");
+            assert!(off <= px(&c) / 100, "{what}: its pixels, {off} off");
+            assert!(
+                sover <= spainted / 100,
+                "{what}: its look, {sover} of {spainted} off"
+            );
+        }
+    }
+    SHAPE_STYLE.with(|c| c.set(0));
+}
+
+/// A held shape in a blend mode (#960): a plain stroke (a line stroke has no blend mode),
+/// slid as pixels on the GPU, not handed to the painter; as the painter slides it.
+#[test]
+fn shapes_in_a_blend_mode_slide_as_pixels_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    SHAPE_BLEND.with(|c| c.set(brush::Blend::Multiply));
+    for brush in ["aotz-006-ink-maru", "deevad-2b-pencil"] {
+        hokusai::brushmodes::reset_get_color_rng();
+        let (c, _, c_slid, _) = drag_a_shape(None, brush, false, false, true);
+        hokusai::brushmodes::reset_get_color_rng();
+        let (gp, _, g_slid, _) = drag_a_shape(Some(&g), brush, false, false, true);
+        assert!(c_slid && g_slid, "{brush}: slid as pixels");
+        let off = c
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(gp.as_chunks::<4>().0)
+            .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 1))
+            .count();
+        let painted = c.as_chunks::<4>().0.iter().filter(|p| p[3] > 0).count();
+        eprintln!("{brush} in Multiply: {off} of {painted} px off");
+        assert!(painted > 1000, "{brush}: painted");
+        assert!(off <= painted / 100, "{brush}: {off} of {painted} px off");
+    }
+    SHAPE_BLEND.with(|c| c.set(brush::Blend::Normal));
 }
 
 /// A stroke whose brush was slow to paint as it was drawn doesn't snap to a shape when the
@@ -3041,6 +3169,58 @@ fn clone_and_heal_strokes_paint_on_the_gpu() {
     }
 }
 
+/// A clone stroke in a soft (feathered) selection (#960): the GPU copies from the picture
+/// as the stroke began and holds the stroke in against the layer as it began, as the
+/// painter does, pixel for pixel; it's the GPU's.
+#[test]
+fn a_clone_stroke_in_a_soft_selection_paints_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    let sel = selection_box(true);
+    for heal in [false, true] {
+        for id in ["deevad-2b-pencil", "dirty-chalk-chunks"] {
+            let run = |gpu: Option<&Rc<Gpu>>| {
+                hokusai::brushmodes::reset_get_color_rng();
+                let (mut e, mut s) = engine(gpu);
+                // (paint to copy, and paint under the stroke for its edge to hold against)
+                brushes::pick(&mut s, "deevad-2b-pencil");
+                s.colour = [0.9, 0.4, 0.1, 1.0];
+                s.brush_scale *= 3.0;
+                stroke(&mut e, &s, H as f32 * 0.2, gpu.is_some());
+                s.colour = [0.2, 0.5, 0.9, 1.0];
+                stroke(&mut e, &s, H as f32 * 0.55, gpu.is_some());
+                assert!(e.painter.restore_selection(&sel));
+                brushes::pick(&mut s, id);
+                s.brush_scale *= 2.0;
+                s.tool = Tool::Clone;
+                s.tooling.clone_heal = heal;
+                s.tooling.clone_aligned = true;
+                s.tooling.clone_from = Some((300.0, H as f32 * 0.2));
+                // (across the selection's soft edge, left and right)
+                let save = (START.with(|c| c.get()), LEN.with(|c| c.get()));
+                START.with(|c| c.set(120.0));
+                LEN.with(|c| c.set(700.0));
+                stroke(&mut e, &s, H as f32 * 0.5, gpu.is_some());
+                START.with(|c| c.set(save.0));
+                LEN.with(|c| c.set(save.1));
+                let by = e.painted_by();
+                frame(&mut e, &s);
+                (canvas_only(tiles(&e)), by)
+            };
+            let (c, _) = run(None);
+            let (gp, by) = run(Some(&g));
+            let what = format!("{id} heal {heal}");
+            assert_eq!(by, "the GPU", "{what}: the GPU paints it");
+            let (most, over, painted) = apart(&c, &gp);
+            eprintln!("{what}: {over} of {painted} px off (at most {most})");
+            assert!(painted > 2000, "{what}: something painted");
+            assert!(
+                over <= painted / 1000,
+                "{what}: {over} of {painted} pixels differ by more than a level (at most {most})"
+            );
+        }
+    }
+}
+
 /// Brush engines that read the paint as they go, painted on the GPU in its one-dab-at-a-time
 /// pass: bristle smear (each hair dab's colour leans to the paint under it) and Deform (the
 /// paint pushed, grown, shrunk or swirled). As the painter paints them, pixel for pixel.
@@ -3498,11 +3678,6 @@ fn smudging_blend_strokes_paint_on_the_gpu() {
         let (c, cu, _, _) = run(None);
         let (gp, gu, on, live) = run(Some(&g));
         let what = format!("{id} {case:?}");
-        // (a dual brush's mask can't wait beside the buffer's smudging: the painter's)
-        if case == Case::Dual {
-            assert!(!on, "{what}: the painter paints it");
-            continue;
-        }
         assert!(on, "{what}: the GPU paints the stroke");
         assert!(
             live.is_some_and(|n| n > 0),
@@ -4036,4 +4211,66 @@ fn the_pen_lift_doesnt_wait_for_the_gpu() {
         gu.iter().all(|(_, px)| px.iter().all(|p| p[3] == 0)),
         "undone: nothing left"
     );
+}
+
+/// A stroke drawn again (#960): Snap to ink ends it on the line close by, Shift draws it
+/// straight; the one it replaces is put back on the GPU at once, so the new one is the GPU's
+/// too, and comes out as the painter's.
+#[test]
+fn strokes_drawn_again_paint_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    let smp = |x: f32, y: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.7,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    for shift in [false, true] {
+        let run = |gpu: Option<&Rc<Gpu>>| {
+            hokusai::brushmodes::reset_get_color_rng();
+            let (mut e, mut s) = engine(gpu);
+            brushes::pick(&mut s, "deevad-2b-pencil");
+            s.brush_scale *= 2.0;
+            // (a line down at x = 600)
+            let draw = |e: &mut Engine, s: &mut State, a: (f32, f32), b: (f32, f32)| {
+                e.pointer(s, Phase::Down, smp(a.0, a.1, 0));
+                for i in 1..=60u32 {
+                    let t = i as f32 / 60.0;
+                    let (x, y) = (
+                        a.0 + (b.0 - a.0) * t,
+                        a.1 + (b.1 - a.1) * t + (t * 9.0).sin() * 6.0,
+                    );
+                    if shift && i == 40 {
+                        s.tooling.shift = true;
+                    }
+                    e.pointer(s, Phase::Move, smp(x, y, i * 8));
+                    if i % 4 == 0 {
+                        frame(e, s);
+                    }
+                }
+                e.pointer(s, Phase::Up, smp(b.0, b.1, 500));
+                s.tooling.shift = false;
+                frame(e, s);
+            };
+            draw(&mut e, &mut s, (600.0, 60.0), (600.0, 540.0));
+            // (one stopping 10 px short, with Snap to ink; or one drawn straight with Shift)
+            s.settings.ink_snap = !shift;
+            draw(&mut e, &mut s, (200.0, 300.0), (590.0, 320.0));
+            let by = e.painted_by();
+            frame(&mut e, &s);
+            (canvas_only(tiles(&e)), by)
+        };
+        let (c, _) = run(None);
+        let (gp, by) = run(Some(&g));
+        let what = if shift { "Shift" } else { "Snap to ink" };
+        assert_eq!(by, "the GPU", "{what}: the stroke drawn again is the GPU's");
+        let (most, over, painted) = apart(&c, &gp);
+        eprintln!("{what}: {over} of {painted} px off (at most {most})");
+        assert!(painted > 3000, "{what}: it painted");
+        assert!(
+            over <= painted / 1000,
+            "{what}: {over} of {painted} pixels differ by more than a level (at most {most})"
+        );
+    }
 }

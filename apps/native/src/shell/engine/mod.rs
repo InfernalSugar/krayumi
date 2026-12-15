@@ -560,6 +560,9 @@ pub struct Engine {
     gpu_clip_sent: Option<Option<u64>>,
     /// some of this stroke's dabs went to the GPU already
     gpu_sent_any: bool,
+    /// the stroke last abandoned was the GPU's and its tiles couldn't be put back at once
+    /// ([`Engine::abandon_stroke`])
+    put_back_failed: bool,
     /// why the stroke in progress (or the last) is the painter's, as far as the engine
     /// decided it (the painter has its own reasons: [`brush::Painter::cpu_why`]), #960
     cpu_why: Option<&'static str>,
@@ -880,6 +883,7 @@ impl Engine {
             gpu_stroke_failed: false,
             gpu_clip_sent: None,
             gpu_sent_any: false,
+            put_back_failed: false,
             cpu_why: None,
             gpu_late: None,
             gpu_due: false,
@@ -2248,9 +2252,9 @@ impl Engine {
                 Some((b2, d.engine_mode()))
             });
         self.painter.set_dual_brush(dual);
-        // (the GPU paints the stroke where it can; not a stroke drawn again to end on ink:
-        // the dropped one's paint is still on the GPU until the next frame puts its tiles
-        // back, and this one is read back before then, so the painter paints it)
+        // (the GPU paints the stroke where it can; a stroke drawn again (to end on ink,
+        // straight) too, the one it replaces put back at once, `abandon_stroke`; if that
+        // couldn't be, its paint is still on the GPU till the next frame: the painter's)
         let gpu = self.gpu_paints() && !self.ink_replay_why();
         self.painter.set_gpu_strokes(gpu);
         self.gpu_style_decide(gpu);
@@ -2806,17 +2810,15 @@ impl Engine {
         // on a mask or a styled layer the painter takes the stroke over first, and lifts it
         // as it lifts its own)
         if self.painter.stroke_on_gpu() {
-            if !self.painter.is_editing_mask()
-                && !self.painter.gpu_stroke_live()
-                && !self.painter.gpu_blends()
-                && self.sketch.is_none()
-            {
+            // (a blend stroke too, #960: its buffer is laid over the layer's own source as it
+            // goes, which is what's read back)
+            // (a styled layer too: what the GPU has of its own pixels is read back, the
+            // painter's look of it made again once the stroke's dropped)
+            if !self.painter.is_editing_mask() && self.sketch.is_none() {
                 self.slide_begin_gpu(pv, k, r);
                 return;
             }
-            self.gpu_give_up(
-                "a held shape slid on a mask, styled layer, blend stroke or sketchbook",
-            );
+            self.gpu_give_up("a held shape slid on a mask or in a sketchbook");
         }
         // (where it was painted: its points and the brush's reach; a plain stroke's isn't
         // kept, so a small canvas is read whole and a big one goes on painting)
@@ -2917,14 +2919,22 @@ impl Engine {
         let with = self
             .painter
             .layer_rgba_box_over(layer, x0, y0, x1, y1, &over);
-        let without = self.painter.layer_rgba_box(layer, x0, y0, x1, y1);
         self.painter.cancel_stroke();
+        // (without it: after the stroke's dropped, a styled layer's painter having had its
+        // tiles read back as it was drawn)
+        let without = self.painter.layer_rgba_box(layer, x0, y0, x1, y1);
         if let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
         {
             c.drop_dabs();
         }
         self.gpu_put_back(layer, &keys);
+        // (the look the GPU made of it let go: the painter makes it again from its pixels)
+        if self.gpu_style.take().is_some() {
+            self.painter.set_gpu_styling(false);
+            let styled: Vec<(i32, i32)> = self.gpu_styled.drain().collect();
+            self.painter.mark_changed(layer, &styled);
+        }
         let mut crop = vec![0u8; with.len()];
         for ((o, a), b) in crop
             .as_chunks_mut::<4>()
@@ -3156,6 +3166,10 @@ impl Engine {
             return false;
         }
         self.slide_drop();
+        // (a GPU stroke's tiles put back as the painter has them at once, not with the next
+        // frame: a stroke drawn again now (Snap to ink, Shift) is the GPU's too, #960)
+        let gpu = self.painter.stroke_on_gpu();
+        let (layer, dropped) = (self.painter.active_layer(), self.painter.gpu_stroke_keys());
         self.painter.cancel_stroke();
         if let Some(link) = self.stroke_link()
             && let Ok(mut c) = link.comp.try_borrow_mut()
@@ -3163,6 +3177,7 @@ impl Engine {
         {
             c.drop_dabs();
         }
+        self.put_back_failed = gpu && !self.gpu_put_back(layer, &dropped);
         self.gpu_clone_done();
         self.gpu_origin_done();
         self.gpu_style = None;
@@ -3572,12 +3587,15 @@ impl Engine {
         why.is_none()
     }
 
-    /// A stroke drawn again to end on ink is the painter's (noted as why, #960).
+    /// A stroke drawn again (to end on ink, or straight) is the painter's only if the one it
+    /// replaces couldn't be put back on the GPU at once ([`Engine::abandon_stroke`]): its
+    /// paint would still be there (noted as why, #960).
     fn ink_replay_why(&mut self) -> bool {
-        if self.ink.replaying {
-            self.cpu_why = Some("drawn again to end on ink");
+        let cpu = self.ink.replaying && self.put_back_failed;
+        if cpu {
+            self.cpu_why = Some("drawn again, the stroke it replaces still on the GPU");
         }
-        self.ink.replaying
+        cpu
     }
 
     /// [`Engine::gpu_paints`], with why not (#960: said in the stroke's log line).
