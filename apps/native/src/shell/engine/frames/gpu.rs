@@ -539,10 +539,22 @@ fn compose(
             .map(|p| p[1])
             .filter(|d| *d != l.drawing)
     };
+    // (a hidden layer isn't sent up: it shows nothing, and its tiles, if the GPU still has
+    // them, are the first to make room (#964); shown again, it goes up from the painter if
+    // they were let go. Not one a shown layer is clipped to: its pixels hold that one in)
+    let off: Vec<bool> = (0..layers.len())
+        .map(|i| {
+            !layers[i].visible && !layers[i].clip && !layers.get(i + 1).is_some_and(|n| n.clip)
+        })
+        .collect();
     let now: Vec<(u64, Option<u64>)> = layers
         .iter()
         .zip(&styled)
-        .map(|(l, st)| {
+        .zip(&off)
+        .map(|((l, st), &off)| {
+            if off {
+                return (NOTHING, None);
+            }
             if *st {
                 // (its mask is in its styled pixels)
                 let src = match viewed(l) {
@@ -589,7 +601,14 @@ fn compose(
             }
             continue;
         }
-        if comp.has(src) {
+        // (a hidden layer's kept in step while the GPU still has it, without counting as
+        // wanted in this frame)
+        let here = if l.visible {
+            comp.has(src)
+        } else {
+            comp.holds(src)
+        };
+        if here {
             for &k in keys {
                 comp.put_tile(gpu, src, k, p.layer_tile(l.id, k))?;
             }
@@ -685,7 +704,7 @@ fn compose(
                 comp.put_tile(gpu, src, k, Some(px))?;
             }
         }
-        if l.has_mask && !comp.has(mask_source(l.id)) {
+        if src != NOTHING && l.has_mask && !comp.has(mask_source(l.id)) {
             comp.start(mask_source(l.id));
             for (k, px) in p.mask_tiles(l.id) {
                 comp.put_tile(gpu, mask_source(l.id), k, Some(px))?;
