@@ -58,6 +58,7 @@ fn engine(gpu: Option<&Rc<Gpu>>) -> (Engine, State) {
 
 /// A frame made, as the shell makes one (the GPU paints what's waiting).
 fn frame(e: &mut Engine, s: &State) {
+    e.pen_flush();
     let Some(link) = e.gpu_link.clone() else {
         frames::picture(e, s);
         return;
@@ -1727,6 +1728,8 @@ fn a_stroke_the_gpu_cant_take_still_shows_as_it_is_drawn() {
                 let (x, y) = pt(i);
                 e.moved(x, y, 0.7, (0.0, 0.3), i * 4);
             }
+            // (they go to the GPU with the frame)
+            e.pen_flush();
             assert!(
                 !e.painter.stroke_on_gpu(),
                 "the painter took the stroke over"
@@ -3591,4 +3594,55 @@ fn styled_layers_are_styled_on_the_gpu() {
             "{what}: its look, {over} of {painted} pixels off (at most {most})"
         );
     }
+}
+
+/// A fast pen's samples between two frames go to the GPU together, once a frame (#958),
+/// and the stroke ends as the painter's would.
+#[test]
+fn a_fast_pen_is_handed_to_the_gpu_once_a_frame() {
+    let Some(g) = gpu() else { return };
+    let run = |gpu: Option<&Rc<Gpu>>| {
+        let (mut e, mut s) = engine(gpu);
+        brushes::pick(&mut s, "deevad-2b-pencil");
+        // (a 1000 Hz pen at 60 frames a second: about 16 samples a frame)
+        let (n, per_frame) = (320u32, 16u32);
+        let at = |i: u32| {
+            let u = i as f32 / (n - 1) as f32;
+            (
+                20.0 + u * (W as f32 - 40.0),
+                H as f32 * 0.5 + (u * 9.0).sin() * 80.0,
+            )
+        };
+        let (x, y) = at(0);
+        e.down(&s, x, y, 0.8, (0.0, 0.3), 0);
+        frame(&mut e, &s);
+        let before = e.gpu_handoffs;
+        let mut frames = 0;
+        for i in 1..n {
+            let (x, y) = at(i);
+            e.moved(x, y, 0.8, (0.0, 0.3), i);
+            if i % per_frame == 0 {
+                frame(&mut e, &s);
+                frames += 1;
+            }
+        }
+        let handoffs = e.gpu_handoffs - before;
+        let on = e.painter.stroke_on_gpu();
+        e.up();
+        frame(&mut e, &s);
+        (tiles(&e), on, handoffs, frames)
+    };
+    let (c, _, _, _) = run(None);
+    let (gp, on, handoffs, frames) = run(Some(&g));
+    assert!(on, "the GPU paints the stroke");
+    assert!(
+        handoffs <= frames,
+        "{handoffs} hand-offs to the GPU in {frames} frames"
+    );
+    let (most, over, painted) = apart(&c, &gp);
+    assert!(painted > 3000, "it painted");
+    assert!(
+        over <= painted / 1000,
+        "{over} of {painted} pixels differ by more than a level (at most {most})"
+    );
 }
