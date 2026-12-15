@@ -4037,3 +4037,65 @@ fn the_pen_lift_doesnt_wait_for_the_gpu() {
         "undone: nothing left"
     );
 }
+
+/// A stroke drawn again (#960): Snap to ink ends it on the line close by, Shift draws it
+/// straight; the one it replaces is put back on the GPU at once, so the new one is the GPU's
+/// too, and comes out as the painter's.
+#[test]
+fn strokes_drawn_again_paint_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    let smp = |x: f32, y: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.7,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    for shift in [false, true] {
+        let run = |gpu: Option<&Rc<Gpu>>| {
+            hokusai::brushmodes::reset_get_color_rng();
+            let (mut e, mut s) = engine(gpu);
+            brushes::pick(&mut s, "deevad-2b-pencil");
+            s.brush_scale *= 2.0;
+            // (a line down at x = 600)
+            let draw = |e: &mut Engine, s: &mut State, a: (f32, f32), b: (f32, f32)| {
+                e.pointer(s, Phase::Down, smp(a.0, a.1, 0));
+                for i in 1..=60u32 {
+                    let t = i as f32 / 60.0;
+                    let (x, y) = (
+                        a.0 + (b.0 - a.0) * t,
+                        a.1 + (b.1 - a.1) * t + (t * 9.0).sin() * 6.0,
+                    );
+                    if shift && i == 40 {
+                        s.tooling.shift = true;
+                    }
+                    e.pointer(s, Phase::Move, smp(x, y, i * 8));
+                    if i % 4 == 0 {
+                        frame(e, s);
+                    }
+                }
+                e.pointer(s, Phase::Up, smp(b.0, b.1, 500));
+                s.tooling.shift = false;
+                frame(e, s);
+            };
+            draw(&mut e, &mut s, (600.0, 60.0), (600.0, 540.0));
+            // (one stopping 10 px short, with Snap to ink; or one drawn straight with Shift)
+            s.settings.ink_snap = !shift;
+            draw(&mut e, &mut s, (200.0, 300.0), (590.0, 320.0));
+            let by = e.painted_by();
+            frame(&mut e, &s);
+            (canvas_only(tiles(&e)), by)
+        };
+        let (c, _) = run(None);
+        let (gp, by) = run(Some(&g));
+        let what = if shift { "Shift" } else { "Snap to ink" };
+        assert_eq!(by, "the GPU", "{what}: the stroke drawn again is the GPU's");
+        let (most, over, painted) = apart(&c, &gp);
+        eprintln!("{what}: {over} of {painted} px off (at most {most})");
+        assert!(painted > 3000, "{what}: it painted");
+        assert!(
+            over <= painted / 1000,
+            "{what}: {over} of {painted} pixels differ by more than a level (at most {most})"
+        );
+    }
+}
