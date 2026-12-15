@@ -282,6 +282,8 @@ pub struct Compositor {
     ready: Vec<(u64, u64, TilesBack)>,
     /// where reads done with a frame come (cached memory, kept for the next)
     later: Option<Buf>,
+    /// the frame the GPU may still be drawing (reads it took are done when it is)
+    sync: std::sync::Arc<super::FrameSync>,
 }
 
 /// A buffer and its memory (mapped when host-visible).
@@ -653,6 +655,7 @@ impl Compositor {
                 going: Vec::new(),
                 ready: Vec::new(),
                 later: None,
+                sync: gpu.sync.clone(),
             };
             for b in 0..5 {
                 c.bind(b);
@@ -816,6 +819,8 @@ impl Compositor {
         key: (i32, i32),
         px: Option<&TilePx>,
     ) -> Result<bool> {
+        // (the last frame may still be copying from the staging buffer)
+        gpu.settle()?;
         self.start(id);
         let Some(t) = self.index(key) else {
             return Ok(false);
@@ -1175,10 +1180,15 @@ impl Compositor {
                 vk::BufferUsageFlags::STORAGE_BUFFER,
                 false,
             ) {
-                Ok(b) => {
+                // (the last frame may still read the one it replaces)
+                Ok(b) if gpu.settle().is_ok() => {
                     let old = std::mem::replace(&mut self.prefix, b);
                     old.destroy(&self.device);
                     self.bind(4);
+                }
+                Ok(b) => {
+                    b.destroy(&self.device);
+                    k = 0;
                 }
                 Err(_) => k = 0,
             }
@@ -1750,6 +1760,8 @@ impl Compositor {
                 &outs,
             )?;
         }
+        // (the last frame may still read the clone table)
+        gpu.settle()?;
         self.refresh_clone();
         let res = gpu.run(|d, cmd| unsafe {
             self.record_uploads(d, cmd);
@@ -1813,8 +1825,9 @@ impl Compositor {
         let n = self.asks.iter().map(|a| a.keys.len()).sum::<usize>() + keys.len();
         let size = n as u64 * TILE_BYTES;
         if self.later.as_ref().is_none_or(|b| b.size < size) {
-            // (only ever between runs: nothing's being copied into it)
-            debug_assert!(self.going.is_empty());
+            // (the frame that copies into it done first, what it read taken out)
+            self.sync.settle()?;
+            self.reads_done(true);
             if let Some(old) = self.later.take() {
                 old.destroy(&self.device);
             }
@@ -1836,6 +1849,9 @@ impl Compositor {
         if self.asks.is_empty() {
             return;
         }
+        // (the reads of the frame before, done now (every run settles it first): taken out
+        // before the buffer's written again)
+        self.reads_done(true);
         let Some(host) = self.later.as_ref().map(|b| b.buffer) else {
             self.asks.clear();
             return;
@@ -1893,8 +1909,8 @@ impl Compositor {
         }
     }
 
-    /// The run that recorded reads is over (`ok`: it ran, and was waited for): what they
-    /// copied is taken out, ready for [`Compositor::take_reads`].
+    /// The run that recorded reads is over (`ok`: it ran, and it's done: waited for, or
+    /// settled): what they copied is taken out, ready for [`Compositor::take_reads`].
     pub(crate) fn reads_done(&mut self, ok: bool) {
         if self.going.is_empty() {
             return;
@@ -1935,6 +1951,7 @@ impl Compositor {
     /// The reads asked for with `tag` that are done ([`Compositor::read_later`]), in the
     /// order asked (None: none yet). Reads done with other tags are dropped.
     pub fn take_reads(&mut self, tag: u64) -> Option<TilesBack> {
+        self.reads_check();
         let mut got: Option<TilesBack> = None;
         for (t, _, tiles) in std::mem::take(&mut self.ready) {
             if t == tag {
@@ -1947,7 +1964,25 @@ impl Compositor {
     /// Whether reads are asked for and not yet done (they go with the next frame, or
     /// [`Compositor::flush_reads`]).
     pub fn reads_waiting(&self) -> bool {
-        !self.asks.is_empty()
+        !self.asks.is_empty() || !self.going.is_empty()
+    }
+
+    /// The reads the frame in flight took, taken out if it's done (without waiting); gone
+    /// if it failed.
+    fn reads_check(&mut self) {
+        if self.going.is_empty() {
+            return;
+        }
+        match self.sync.done() {
+            Ok(true) => self.reads_done(true),
+            Ok(false) => {}
+            Err(_) => self.going.clear(),
+        }
+    }
+
+    /// The frame that took reads wasn't submitted: they're lost.
+    pub(crate) fn reads_lost(&mut self) {
+        self.going.clear();
     }
 
     /// The reads asked for done now, with what's waiting to be painted, and waited for: for a
@@ -1966,6 +2001,8 @@ impl Compositor {
         if !dabs && self.asks.is_empty() && self.staged.is_empty() {
             return Ok(());
         }
+        // (the last frame may still read the clone table)
+        gpu.settle()?;
         self.refresh_clone();
         let res = gpu.run(|d, cmd| unsafe {
             self.record_uploads(d, cmd);
@@ -2029,6 +2066,8 @@ impl Compositor {
                     .size(TILE_BYTES)
             })
             .collect();
+        // (the last frame may still read the clone table)
+        gpu.settle()?;
         self.refresh_clone();
         let res = gpu.run(|d, cmd| unsafe {
             let uploads = !self.staged.is_empty();

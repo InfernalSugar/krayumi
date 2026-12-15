@@ -10,6 +10,9 @@ version.workspace = true
 ash = "0.38"
 krayumi-colour = { path = "../colour" }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 krayumi-colour = { path = "../colour" }
 

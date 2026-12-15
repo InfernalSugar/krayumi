@@ -330,12 +330,14 @@ impl Dabs {
         if mark == self.clip_mark {
             return Ok(mark);
         }
+        // (the last frame may still read the clip: it's written once it's done)
+        gpu.settle()?;
         if !self.pending.is_empty() {
             return Err(Error::Missing("the GPU (dabs held in otherwise waiting)"));
         }
         let Some((w, h, px)) = clip else {
-            // SAFETY: the buffer holds its header; the set isn't in use (every submission is
-            // waited for)
+            // SAFETY: the buffer holds its header; the set isn't in use (the last frame is
+            // settled first)
             unsafe { std::ptr::write_bytes(self.clip.ptr as *mut u8, 0, 16) };
             self.clip_mark = None;
             return Ok(None);
@@ -373,6 +375,8 @@ impl Dabs {
     /// one's slot or NONE), or nothing. Not while dabs wait to be painted (they're painted
     /// with the table as it is when they are: [`Dabs::refresh_clone`]).
     pub(crate) fn set_clone(&mut self, gpu: &Gpu, table: Option<(u32, u32, &[u32])>) -> Result<()> {
+        // (the last frame may still read the table: it's written once it's done)
+        gpu.settle()?;
         let words = table.map_or(4, |t| 4 + t.2.len());
         let bytes = (words * 4) as u64;
         if self.csrc.size < bytes {
@@ -460,6 +464,7 @@ impl Dabs {
                 vk::BufferUsageFlags::STORAGE_BUFFER,
                 true,
             )?;
+            gpu.settle()?;
             let old = std::mem::replace(&mut self.lays, b);
             old.destroy(&self.device);
             self.write(14, self.lays.buffer, self.lays.size);
@@ -483,6 +488,7 @@ impl Dabs {
                 vk::BufferUsageFlags::STORAGE_BUFFER,
                 false,
             )?;
+            gpu.settle()?;
             let old = std::mem::replace(&mut self.scratch, b);
             old.destroy(&self.device);
             self.write(13, self.scratch.buffer, self.scratch.size);
@@ -495,6 +501,7 @@ impl Dabs {
                     vk::BufferUsageFlags::STORAGE_BUFFER
                 };
                 let b = Buf::new(gpu, bytes.next_power_of_two(), usage, true)?;
+                gpu.settle()?;
                 let old = std::mem::replace(&mut self.bufs[k], b);
                 old.destroy(&self.device);
                 self.bind(k);

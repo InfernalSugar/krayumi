@@ -364,6 +364,11 @@ impl Quad {
 /// Draws quad lists into frames.
 pub struct Renderer2d {
     device: ash::Device,
+    /// frames' ends handed to the compositor (Linux; off once the kernel can't take one)
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    hand_on: bool,
+    /// the frame the GPU may still be drawing (the atlas's staging is written after it)
+    sync: std::sync::Arc<super::FrameSync>,
     set_layout: vk::DescriptorSetLayout,
     layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
@@ -624,6 +629,8 @@ impl Renderer2d {
                 vk::BufferUsageFlags::VERTEX_BUFFER,
             )?;
             Ok(Renderer2d {
+                hand_on: true,
+                sync: gpu.sync.clone(),
                 device: d.clone(),
                 set_layout,
                 layout,
@@ -652,6 +659,8 @@ impl Renderer2d {
     /// with the next draw.
     pub fn atlas_put_now(&mut self, x: u32, y: u32, w: u32, h: u32, rgba: &[u8]) {
         assert!(x + w <= ATLAS_SIZE && y + h <= ATLAS_SIZE && rgba.len() == (w * h * 4) as usize);
+        // (the last frame may still be copying from the staging buffer)
+        let _ = self.sync.settle();
         for row in 0..h {
             let dst = ((y + row) * ATLAS_SIZE + x) as usize * 4;
             let src = (row * w) as usize * 4;
@@ -718,6 +727,9 @@ impl Renderer2d {
         second: Option<&mut Canvas>,
         mut layers: Option<&mut Compositor>,
     ) -> Result<()> {
+        // (the last frame may still read what's written here: waited for only if it isn't
+        // done, usually it is)
+        gpu.settle()?;
         if quads.len() > self.capacity {
             let cap = quads.len().next_power_of_two();
             unsafe {
@@ -736,7 +748,7 @@ impl Renderer2d {
                 self.capacity,
             ) = (b, m, p as *mut Quad, cap);
         }
-        // SAFETY: the buffer holds `capacity` quads; the GPU isn't reading it (run waits)
+        // SAFETY: the buffer holds `capacity` quads; the GPU isn't reading it (settled)
         unsafe { std::ptr::copy_nonoverlapping(quads.as_ptr(), self.instances_ptr, quads.len()) };
         let d = &self.device;
         let view = unsafe {
@@ -850,7 +862,13 @@ impl Renderer2d {
             self.instances,
         );
         let (fw, fh) = (frame.width, frame.height);
-        let res = gpu.run(|d, cmd| unsafe {
+        // (Linux: the frame's end goes on its dmabuf for the compositor to wait for, so it's
+        // submitted and not waited for here)
+        #[cfg(target_os = "linux")]
+        let hand_on = self.hand_on && frame.dmabuf.is_some() && gpu.can_hand_on();
+        #[cfg(not(target_os = "linux"))]
+        let hand_on = false;
+        let res = gpu.submit_frame(hand_on, |d, cmd| unsafe {
             // the atlas: cleared the first time, then what's new
             if first || !regions.is_empty() {
                 let from = if first {
@@ -1115,10 +1133,35 @@ impl Renderer2d {
                 ),
             );
         });
-        unsafe { self.device.destroy_image_view(view, None) };
-        // (tiles the frame read, taken out now it's run)
-        if let Some(comp) = layers {
-            comp.reads_done(res.is_ok());
+        match &res {
+            // (used by the frame in flight: let go once it's done)
+            Ok(()) => gpu.retire(view),
+            Err(_) => unsafe { self.device.destroy_image_view(view, None) },
+        }
+        // a frame that's shown and can't carry its end (Windows' swapchain; Linux without
+        // sync files): waited for here, as it's shown next; an off-screen one is waited for
+        // by whatever reads it
+        #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+        let mut handed = false;
+        #[cfg(target_os = "linux")]
+        if hand_on && res.is_ok() {
+            handed = match (gpu.frame_sync_file(), frame.dmabuf.as_ref()) {
+                (Ok(None), _) => true,
+                (Ok(Some(sync)), Some(buf)) => super::dmabuf::put_fence(buf, &sync),
+                _ => false,
+            };
+            // (the kernel can't take it: frames are waited for from now on)
+            self.hand_on = handed;
+        }
+        let shown = frame.foreign || frame.rest == vk::ImageLayout::PRESENT_SRC_KHR;
+        if res.is_ok() && shown && !handed {
+            gpu.settle()?;
+        }
+        // (tiles the frame reads are taken out once it's done; not submitted, they're lost)
+        if res.is_err()
+            && let Some(comp) = layers
+        {
+            comp.reads_lost();
         }
         res
     }

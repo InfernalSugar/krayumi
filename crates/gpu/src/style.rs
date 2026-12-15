@@ -189,6 +189,8 @@ impl Styler {
         mask: Option<&[u32]>,
         out: &[u32],
     ) -> Result<()> {
+        // (the last frame may still use what's written or let go here)
+        gpu.settle()?;
         let (ww, wh) = (window.2 as u64, window.3 as u64);
         let words = HEAD + 2 * layer.len() + out.len();
         let need = [
