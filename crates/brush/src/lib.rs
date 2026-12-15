@@ -1644,6 +1644,13 @@ pub struct Painter {
     blend_stroke: bool,
     /// the next strokes are stamps (see `set_stamp`)
     stamp: bool,
+    /// the GPU stroke ending now has its last tiles from the GPU later
+    /// ([`Painter::set_gpu_end_later`])
+    gpu_end_later: bool,
+    /// the GPU stroke that ended with its last tiles to come: its layer, and whether it was
+    /// on the layer's mask ([`Painter::gpu_land_late`] puts them there whatever is edited
+    /// by then)
+    gpu_late: Option<(u32, bool)>,
     /// tips turn with the pen's heading, this many degrees off it (see `set_tip_heading`)
     tip_heading: Option<f32>,
     /// the current stroke's last point, per pen (the stroke, then its symmetry copies)
@@ -1777,6 +1784,8 @@ impl Painter {
             blend_stroke: false,
             stamp: false,
             stamp_from: None,
+            gpu_end_later: false,
+            gpu_late: None,
             stamp_to: None,
             tip_heading: None,
             pen_last: Vec::new(),
@@ -4081,7 +4090,27 @@ impl Painter {
                     .collect();
                 let tiles = read(rest, keys.clone());
                 gpu_held = tiles.is_some();
-                gpu_land(&mut l.surface, &all, &keys, tiles, &on, !live, wrapping);
+                if self.gpu_end_later && tiles.is_some() {
+                    // (the GPU's tiles come after: [`Painter::gpu_land_late`])
+                    self.gpu_late = Some((id, l.editing_mask));
+                    gpu_land(
+                        &mut l.surface,
+                        &all,
+                        &keys,
+                        Some(Vec::new()),
+                        &on,
+                        true,
+                        wrapping,
+                    );
+                    let s = &mut l.surface;
+                    for &k in keys.iter().filter(|k| on(k)) {
+                        s.remember(k);
+                        s.gpu_kept.insert(k);
+                        s.touched.insert(k);
+                    }
+                } else {
+                    gpu_land(&mut l.surface, &all, &keys, tiles, &on, !live, wrapping);
+                }
             }
             l.surface.blend = None;
             if let Some(w) = wash {
@@ -4121,6 +4150,7 @@ impl Painter {
             l.surface.recording.take()
         });
         self.state.reset();
+        self.gpu_end_later = false;
         self.alpha_lock_stroke = false;
         self.blend_stroke = false;
         self.glaze = None;
@@ -4409,6 +4439,61 @@ impl Painter {
     ///
     /// `at`: the batch of dabs ([`Painter::gpu_batches`]) the tiles are known to have at least
     /// (read after it was sent; a tile a later batch reached is read again at the end).
+    /// Whether the GPU stroke in progress may end with its last tiles from the GPU later
+    /// ([`Painter::set_gpu_end_later`]): nothing at its end is made here from them (no wash
+    /// settling, no stamp put down).
+    pub fn gpu_end_can_wait(&self) -> bool {
+        self.wash.is_none() && !self.stamp
+    }
+
+    /// The GPU stroke about to end ([`Painter::end_stroke_gpu`]) has its last tiles from the
+    /// GPU later, not now (#959: the pen's lift doesn't wait for the GPU): what `read` gives
+    /// back then (an empty list) stands for them; the stroke is recorded for undo now (its
+    /// snapshot is of the tiles as they were), and the tiles go in with
+    /// [`Painter::gpu_land_late`]. Until then the painter's own pixels there are behind the
+    /// GPU's: whatever reads them lands them first.
+    pub fn set_gpu_end_later(&mut self, later: bool) {
+        self.gpu_end_later = later;
+    }
+
+    /// A GPU stroke that ended with its tiles to come ([`Painter::set_gpu_end_later`]): they
+    /// go in now (None: nothing there), as the GPU has them, on the layer and surface (its
+    /// colour or its mask) the stroke was on.
+    pub fn gpu_land_late(&mut self, tiles: GpuTiles) {
+        let on = self.on_canvas();
+        let Some((layer, mask)) = self.gpu_late.take() else {
+            return;
+        };
+        let Some(l) = self.layers.iter_mut().find(|l| l.id == layer) else {
+            return;
+        };
+        // (the surface the stroke was on: the mask, or the colour, whichever is edited now)
+        let s = if mask == l.editing_mask {
+            &mut l.surface
+        } else if let Some(m) = l.mask.as_mut() {
+            m
+        } else {
+            return;
+        };
+        for (k, px) in tiles.into_iter().filter(|t| on(&t.0)) {
+            s.dirty.insert(k);
+            match px {
+                Some(px) => {
+                    s.tiles.insert(k, px);
+                }
+                None => {
+                    s.tiles.remove(&k);
+                }
+            }
+        }
+    }
+
+    /// The tiles a GPU stroke left to come ([`Painter::set_gpu_end_later`]) won't: the
+    /// painter's own stand.
+    pub fn gpu_late_lost(&mut self) {
+        self.gpu_late = None;
+    }
+
     pub fn gpu_land_live(&mut self, tiles: GpuTiles, show: bool, at: u32) {
         let Some(id) = self.stroking else {
             return;

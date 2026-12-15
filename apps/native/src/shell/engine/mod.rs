@@ -563,6 +563,9 @@ pub struct Engine {
     /// why the stroke in progress (or the last) is the painter's, as far as the engine
     /// decided it (the painter has its own reasons: [`brush::Painter::cpu_why`]), #960
     cpu_why: Option<&'static str>,
+    /// a GPU stroke that ended without waiting for its last tiles (#959): they're read with
+    /// the next frame, then put in its layer (its source, its layer)
+    gpu_late: Option<(u64, u32)>,
     /// the GPU stroke has dabs made since they last went to the GPU: they go together with
     /// the next frame ([`Engine::pen_flush`]), not one hand-off per pen sample
     gpu_due: bool,
@@ -878,6 +881,7 @@ impl Engine {
             gpu_clip_sent: None,
             gpu_sent_any: false,
             cpu_why: None,
+            gpu_late: None,
             gpu_due: false,
             gpu_handoffs: 0,
             gpu_reads: GpuReads::default(),
@@ -1398,6 +1402,8 @@ impl Engine {
     /// Carries out what the interface asked for. Returns whether the picture may have
     /// changed (the shell then shows it).
     pub fn apply(&mut self, s: &mut State, a: &Action) -> bool {
+        // (a stroke that ended without waiting: its last tiles in first, #959)
+        self.gpu_late_now();
         krayumi_probe::event("action", || format!("{a:?}"));
         let _probe = krayumi_probe::span("engine.action");
         self.apply_inner(s, a)
@@ -1710,6 +1716,13 @@ impl Engine {
     /// Returns whether the picture changed.
     pub fn tick(&mut self, s: &mut State, now: std::time::Instant) -> bool {
         let _probe = krayumi_probe::span("engine.tick");
+        // (a stroke that ended without waiting: its last tiles in if a frame has read them;
+        // a shape about to be made from it needs them now)
+        if self.shape_due.is_some() {
+            self.gpu_late_now();
+        } else {
+            self.gpu_late_ready();
+        }
         // a greyscale project: a colour picked since (the panel, the eyedropper, a palette,
         // the mixer) is its grey
         let greyed = greyscale::enforce(s);
@@ -2128,6 +2141,8 @@ impl Engine {
     }
 
     pub fn down(&mut self, s: &State, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) {
+        // (a stroke that ended without waiting: its last tiles in first, #959)
+        self.gpu_late_now();
         let _probe = krayumi_probe::span("engine.down");
         frames::catch_up(self, s);
         // the stroke's colour (strayed once, as the brush says) and feel: the view's zoom
@@ -3920,6 +3935,73 @@ impl Engine {
         }
     }
 
+    /// A GPU stroke that ended without waiting ([`Engine::gpu_late`]): its last tiles, read
+    /// with a frame, put in its layer. `flush`: read now if no frame has (and waited for):
+    /// something wants the painter's pixels as they are.
+    fn gpu_late_take(
+        &mut self,
+        gpu: &krayumi_gpu::Gpu,
+        comp: &mut krayumi_gpu::Compositor,
+        flush: bool,
+    ) {
+        if self.gpu_late.is_none() {
+            return;
+        }
+        if flush && comp.flush_reads(gpu).is_err() {
+            comp.drop_reads();
+        }
+        match comp.take_reads(GPU_LATE_TAG) {
+            Some(tiles) => self.painter.gpu_land_late(tiles),
+            // (still to go with a frame)
+            None if comp.reads_waiting() && !flush => return,
+            // (lost: the GPU failed, or its tiles were let go: the painter's own, as they
+            // were, stand; the GPU's put back from them)
+            None => {
+                self.painter.gpu_late_lost();
+                if let Some((src, _)) = self.gpu_late {
+                    comp.forget(src);
+                }
+            }
+        }
+        self.gpu_late = None;
+    }
+
+    /// A stroke that ended without waiting: its last tiles put in if a frame has read them
+    /// already (never waits).
+    fn gpu_late_ready(&mut self) {
+        if self.gpu_late.is_none() {
+            return;
+        }
+        let Some(link) = self.gpu_link.clone() else {
+            return;
+        };
+        let Ok(mut c) = link.comp.try_borrow_mut() else {
+            return;
+        };
+        if let Some(c) = c.as_mut() {
+            self.gpu_late_take(&link.gpu, c, false);
+        }
+    }
+
+    /// The painter's pixels made whole before anything reads them: a stroke that ended
+    /// without waiting has its last tiles put in now (read now if no frame has yet).
+    pub fn gpu_late_now(&mut self) {
+        if self.gpu_late.is_none() {
+            return;
+        }
+        let Some(link) = self.gpu_link.clone() else {
+            self.gpu_late = None;
+            self.painter.gpu_late_lost();
+            return;
+        };
+        let Ok(mut c) = link.comp.try_borrow_mut() else {
+            return;
+        };
+        if let Some(c) = c.as_mut() {
+            self.gpu_late_take(&link.gpu, c, true);
+        }
+    }
+
     /// [`Engine::gpu_reads_take`] on the stroke's own compositor (a sketchbook's: done now).
     /// Called as a sketchbook's picture is made, and as a stroke ends.
     pub fn gpu_reads_land(&mut self, flush: bool) {
@@ -3943,6 +4025,8 @@ impl Engine {
         gpu: &krayumi_gpu::Gpu,
         comp: &mut krayumi_gpu::Compositor,
     ) {
+        // (a stroke ended without waiting: its last tiles, read with the last frame, in)
+        self.gpu_late_take(gpu, comp, false);
         // (a sketchbook's stroke is on its own compositor)
         if self.sketch.is_none() {
             self.gpu_reads_take(gpu, comp, false);
@@ -4285,6 +4369,21 @@ impl Engine {
             // (held in a feathered selection: the last dabs painted whole, then held in)
             let whole = self.gpu_origin;
             let seen = &mut self.gpu_origin_seen;
+            // (the pen's lift doesn't wait for the GPU, #959: the last tiles are read with the
+            // next frame, the stroke recorded now; not a stroke whose end needs its pixels or
+            // lets go of what its dabs still read: a sketchbook's, a styled layer's, one held
+            // in a feathered selection, a clone stroke's, a wash, a stamp)
+            let later = link.is_some()
+                && put.is_none()
+                && style.is_none()
+                && !whole
+                && !self.gpu_clone_sent
+                && !self.painter.gpu_stroke_live()
+                && self.painter.gpu_end_can_wait()
+                && std::env::var_os("KRAYUMI_PEN_LIFT_WAITS").is_none();
+            self.painter.set_gpu_end_later(later);
+            let mut asked_later = false;
+            let asked = &mut asked_later;
             self.painter.end_stroke_gpu(&b, |rest, keys| {
                 let link = link?;
                 if let Some(put) = &put
@@ -4316,8 +4415,18 @@ impl Engine {
                     styled.extend(around);
                 }
                 let mut c = link.comp.try_borrow_mut().ok()?;
+                if later {
+                    c.as_mut()?
+                        .read_later_kept(&link.gpu, src, &keys, GPU_LATE_TAG)
+                        .ok()?;
+                    *asked = true;
+                    return Some(Vec::new());
+                }
                 c.as_mut()?.read_tiles(&link.gpu, src, &keys).ok()
             });
+            if asked_later {
+                self.gpu_late = Some((src, layer));
+            }
             self.gpu_stroke_failed = false;
             self.gpu_clip_sent = None;
             self.gpu_sent_any = false;
@@ -4357,6 +4466,10 @@ impl Engine {
                 if note != 0 && self.painter.push_note(note) {
                     self.painter.join_last_edits();
                 }
+            }
+            // (what reads the stroke's pixels now: the last tiles in first, #959)
+            if reshape.is_some() || self.live_stroke.is_some() || self.together.live() {
+                self.gpu_late_now();
             }
             self.together.live_out.end(false);
             self.together.live_out.on = false;
@@ -4592,6 +4705,8 @@ fn first_reached(
 ) -> Vec<(i32, i32)> {
     keys.into_iter().filter(|&k| seen.insert(k)).collect()
 }
+/// The tag of a stroke's last tiles read after it ended ([`Engine::gpu_late`]).
+const GPU_LATE_TAG: u64 = u64::MAX - 1;
 
 /// A feathered selection's stroke: the layer as it began, and the stroke painted whole over
 /// it, where it reaches (held in into the layer: [`Engine::gpu_hold`]).
