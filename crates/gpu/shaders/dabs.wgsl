@@ -24,7 +24,8 @@
 // dual-tip stamps: x, y, radius (floats)
 @group(0) @binding(5) var<storage, read> stamps: array<f32>;
 // what the stroke is held inside (a selection, the shape it began in): the canvas's width,
-// height, whether it's on, a word unused, then a byte a pixel (255 in, 0 out)
+// height, whether it's on, whether it's held in later (1: a feathered selection's stroke,
+// painted whole and held in by `lay`'s HOLD jobs), then a byte a pixel (255 in, 0 out)
 @group(0) @binding(11) var<storage, read> clip: array<u32>;
 // what a clone stroke copies from: tiles across, tiles down, whether there's one, a word
 // unused, then each tile's slot (or NONE)
@@ -620,8 +621,9 @@ fn clip_at(gx: i32, gy: i32) -> f32 {
 }
 
 // `q` (dab paint over `before`) held in at canvas pixel (gx, gy), as `clip_to_selection`
+// (not now when the stroke's held in later, whole: see `clip`)
 fn held_in(before: vec4<u32>, q: vec4<u32>, gx: i32, gy: i32) -> vec4<u32> {
-    if clip[2] == 0u {
+    if clip[2] == 0u || clip[3] == 1u {
         return q;
     }
     return lerp_px(before, q, clip_at(gx, gy));
@@ -1942,6 +1944,9 @@ fn with_alpha(p: vec4<u32>, a: u32) -> vec4<u32> {
     return vec4<u32>(c, a);
 }
 
+// `lay`'s flag for HOLD jobs (see there)
+const LAY_HOLD: u32 = 0x80000000u;
+
 @compute @workgroup_size(256, 1, 1)
 fn lay(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) lid: u32) {
     let job = wg.x / 16u;
@@ -1960,6 +1965,21 @@ fn lay(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li
     var s = vec4<u32>(0u);
     if buf != NONE {
         s = load(buf, i);
+    }
+    // a HOLD job: a feathered selection's stroke, painted whole (`buf`), held in over the
+    // layer as it began (`bef`), as the brush engine's `clip_to_selection` holds it: the
+    // tile's place is in the last word (x, y: 16 bits each, signed)
+    if (flags & LAY_HOLD) != 0u {
+        var o = vec4<u32>(0u);
+        if bef != NONE {
+            o = load(bef, i);
+        }
+        let tx = i32(dual << 16u) >> 16u;
+        let ty = i32(dual) >> 16u;
+        let gx = tx * 64 + i32(i % 64u);
+        let gy = ty * 64 + i32(i / 64u);
+        store(out, i, lerp_px(o, s, clip_at(gx, gy)));
+        return;
     }
     let dm = flags >> 1u;
     if dm != 0u {

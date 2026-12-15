@@ -1695,6 +1695,12 @@ pub struct Painter {
     /// layers' lines (255 inside, plus a ring grown under the lines); paint outside it is
     /// taken back as a selection's is. Only for the stroke it was set for.
     stroke_inside: Option<Vec<u8>>,
+    /// a stroke held in a feathered selection: whether it is (worked out once a stroke),
+    /// the stroke painted whole where it reached (None: nothing there), and, while a stretch
+    /// is painted over that, the held-in tiles set aside ([`Painter::clip_to_selection`])
+    feathered: Option<bool>,
+    whole: HashMap<TileKey, Option<Box<TilePixels>>>,
+    held_aside: Vec<(TileKey, Option<Box<TilePixels>>)>,
     /// the GPU smudges too
     gpu_smudge: bool,
     /// a sketchbook (no edges): tiles anywhere are composited on asking
@@ -1790,6 +1796,9 @@ impl Painter {
             gpu_strokes: false,
             gpu_decided: false,
             stroke_inside: None,
+            feathered: None,
+            whole: HashMap::new(),
+            held_aside: Vec::new(),
             gpu_smudge: true,
             unbounded: false,
             gpu_styling: false,
@@ -3507,6 +3516,9 @@ impl Painter {
             return false;
         }
         self.stroke_inside = None;
+        self.feathered = None;
+        self.whole.clear();
+        self.held_aside.clear();
         let l = &mut self.layers[idx];
         l.surface.recording = Some(Snapshot::new());
         l.surface.style = match self.tip_heading {
@@ -3689,6 +3701,11 @@ impl Painter {
                 }
             }
         }
+        // (a feathered selection's stroke: painted on whole, held in after: not a stamp,
+        // which is put down when the pen lifts)
+        if !(self.stamp && !self.line_stroke) {
+            self.whole_in(id);
+        }
         let b = self.stroke_brush.as_ref().unwrap_or(brush);
         if self.stamp && !self.line_stroke {
             // (only where it goes: it's put down once, when the pen lifts; meanwhile
@@ -3801,9 +3818,58 @@ impl Painter {
         clip_of(self.selection.as_deref(), self.stroke_inside.as_deref())
     }
 
-    /// Undo paint that landed outside the selection on the tiles just touched
-    /// (restored from the stroke's own snapshot of how they were before).
+    /// Whether the stroke in progress is held in a feathered selection (some of it partly
+    /// selected): such a stroke is held in whole, not a stretch at a time (see
+    /// [`Painter::clip_to_selection`]). Worked out once a stroke.
+    fn feathered_stroke(&mut self) -> bool {
+        if self.line_stroke {
+            return false;
+        }
+        if let Some(f) = self.feathered {
+            return f;
+        }
+        let f = self
+            .stroke_clip()
+            .is_some_and(|m| m.iter().any(|&v| v != 0 && v != 255));
+        self.feathered = Some(f);
+        f
+    }
+
+    /// A feathered selection's stroke, about to be painted on: the stroke as painted whole
+    /// so far put back where it reached, the held-in tiles set aside (they come back, held
+    /// in again, in [`Painter::clip_to_selection`]). Not a stroke the GPU paints (it holds
+    /// it in itself).
+    fn whole_in(&mut self, layer: u32) {
+        if !self.feathered_stroke() {
+            return;
+        }
+        let whole = std::mem::take(&mut self.whole);
+        let Some(l) = self.layers.iter_mut().find(|l| l.id == layer) else {
+            return;
+        };
+        if l.surface.gpu.is_some() {
+            self.whole = whole;
+            return;
+        }
+        for (k, w) in whole {
+            let held = match w {
+                Some(t) => l.surface.tiles.insert(k, t),
+                None => l.surface.tiles.remove(&k),
+            };
+            self.held_aside.push((k, held));
+        }
+    }
+
+    /// Hold the paint just laid in what the stroke is held inside (a selection, the shape it
+    /// began in): outside it, the tiles as they were before the stroke (its own snapshot);
+    /// inside, the paint. A feathered edge takes part of the paint, of the stroke **whole**
+    /// over the layer as it began: the stroke's painted on as it is unheld
+    /// ([`Painter::whole_in`]), then held in, so a partly selected pixel gets that part of
+    /// the stroke however long it goes on, as other paint apps hold it (a stretch at a time,
+    /// paint near the edge faded again with each stretch that reached its tile). A stroke
+    /// the GPU paints is held in by the GPU.
     fn clip_to_selection(&mut self, layer: u32) {
+        let feathered = self.feathered_stroke();
         let Some(sel) = clip_of(self.selection.as_deref(), self.stroke_inside.as_deref()) else {
             return;
         };
@@ -3812,8 +3878,66 @@ impl Painter {
         let Some(l) = self.layers.iter_mut().find(|l| l.id == layer) else {
             return;
         };
-        let keys: Vec<TileKey> = l.surface.touched.drain().collect();
-        for key in keys {
+        if l.surface.gpu.is_some() {
+            l.surface.touched.clear();
+            return;
+        }
+        let weight_at = |key: TileKey, px: usize, py: usize| -> u8 {
+            let (cx, cy) = (
+                key.0 as i64 * ts as i64 + px as i64,
+                key.1 as i64 * ts as i64 + py as i64,
+            );
+            if cx >= 0 && cy >= 0 && (cx as usize) < w && (cy as usize) < h {
+                sel[cy as usize * w + cx as usize]
+            } else {
+                0
+            }
+        };
+        let touched: Vec<TileKey> = l.surface.touched.drain().collect();
+        if feathered {
+            let mut aside: HashMap<TileKey, Option<Box<TilePixels>>> =
+                std::mem::take(&mut self.held_aside).into_iter().collect();
+            let mut keys: Vec<TileKey> = touched.clone();
+            keys.extend(aside.keys().copied().filter(|k| !touched.contains(k)));
+            for key in keys {
+                // (the stroke whole, as it is now)
+                let whole = l.surface.tiles.remove(&key);
+                if !touched.contains(&key) {
+                    // (not painted on this time: held in as it was)
+                    if let Some(Some(held)) = aside.remove(&key) {
+                        l.surface.tiles.insert(key, held);
+                    }
+                    self.whole.insert(key, whole);
+                    continue;
+                }
+                let orig = l
+                    .surface
+                    .recording
+                    .as_ref()
+                    .and_then(|r| r.get(&key))
+                    .cloned();
+                let mut held: Box<TilePixels> = match &whole {
+                    Some(t) => t.clone(),
+                    None => Box::new([[[0; 4]; TILE_SIZE]; TILE_SIZE]),
+                };
+                for (py, row) in held.iter_mut().enumerate() {
+                    for (px, p) in row.iter_mut().enumerate() {
+                        let weight = weight_at(key, px, py);
+                        if weight < 255 {
+                            let before = match &orig {
+                                Some(Some(o)) => o[py][px],
+                                _ => [0; 4],
+                            };
+                            *p = lerp_px(before, *p, weight as f32 / 255.0);
+                        }
+                    }
+                }
+                l.surface.tiles.insert(key, held);
+                self.whole.insert(key, whole);
+            }
+            return;
+        }
+        for key in touched {
             let orig = l
                 .surface
                 .recording
@@ -3825,17 +3949,9 @@ impl Painter {
             };
             for (py, row) in tile.iter_mut().enumerate() {
                 for (px, p) in row.iter_mut().enumerate() {
-                    let (cx, cy) = (
-                        key.0 as i64 * ts as i64 + px as i64,
-                        key.1 as i64 * ts as i64 + py as i64,
-                    );
-                    let weight = if cx >= 0 && cy >= 0 && (cx as usize) < w && (cy as usize) < h {
-                        sel[cy as usize * w + cx as usize]
-                    } else {
-                        0
-                    };
+                    let weight = weight_at(key, px, py);
                     if weight < 255 {
-                        // outside: as before; a feathered edge: part of the new paint
+                        // outside: as before
                         let before = match &orig {
                             Some(Some(o)) => o[py][px],
                             _ => [0; 4],
@@ -3889,6 +4005,7 @@ impl Painter {
                     .layers
                     .iter()
                     .any(|l| l.id == id && l.props.style.any() && l.props.adjust.is_none()));
+        self.whole_in(id);
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
             l.surface.blend_paint_begin();
@@ -3970,6 +4087,9 @@ impl Painter {
             self.clip_to_selection(id);
         }
         self.stroke_inside = None;
+        self.feathered = None;
+        self.whole.clear();
+        self.held_aside.clear();
         let snap = self.layers.iter_mut().find(|l| l.id == id).and_then(|l| {
             l.surface.style = None;
             l.surface.clone = None;
@@ -4011,6 +4131,9 @@ impl Painter {
     /// pinch): its pixels are restored and nothing goes into the history.
     pub fn cancel_stroke(&mut self) {
         self.stroke_inside = None;
+        self.feathered = None;
+        self.whole.clear();
+        self.held_aside.clear();
         let Some(id) = self.stroking.take() else {
             return;
         };
@@ -4105,27 +4228,32 @@ impl Painter {
     }
 
     /// Whether a stroke on layer `id` with `brush` can be the GPU's: its dabs need nothing
-    /// of the pixels under them (no cloning) and land as they're painted (no feathered
-    /// selection to clip them to). A mask being painted (an adjustment layer's too) is
+    /// of the pixels under them (no cloning) and land as they're painted (a feathered
+    /// selection's edge is held against the layer as the stroke began, which the GPU keeps a
+    /// copy of: not for a clone stroke, whose source takes that place). A mask being painted (an adjustment layer's too) is
     /// painted on the GPU's copy of the mask; a styled layer's stroke is read back as it's
     /// drawn, for its look to be made here ([`Painter::gpu_stroke_live`]). (A line stroke
     /// can: it's painted as any stroke is; its redraws are the painter's.)
     fn gpu_can(&self, id: u32, brush: &Brush) -> bool {
         // (wrapping drops what goes off the canvas as it's painted, here)
         // (a stroke held in a selection or the reference's lines is held in by the GPU as
-        // it paints, `stroke_clip`: where it's all in or all out; a feathered edge is held
-        // in a stretch of the stroke at a time, as the GPU can't, so the painter paints it)
-        if !self.gpu_strokes
-            || self.wrap
-            || self
-                .stroke_clip()
-                .is_some_and(|m| m.iter().any(|&v| v != 0 && v != 255))
-        {
+        // it paints, `stroke_clip`; a feathered edge against the layer as the stroke began,
+        // which the GPU keeps a copy of where the stroke reaches)
+        if !self.gpu_strokes || self.wrap {
             return false;
         }
         let Some(l) = self.layers.iter().find(|l| l.id == id) else {
             return false;
         };
+        // (a clone stroke's source takes the place of that copy: such a stroke in a feathered
+        // selection is the painter's)
+        if l.surface.clone.is_some()
+            && self
+                .stroke_clip()
+                .is_some_and(|m| m.iter().any(|&v| v != 0 && v != 255))
+        {
+            return false;
+        }
         let smudge = brush.get(BrushSetting::Smudge);
         let smudges = smudge.base_value != 0.0 || !smudge.inputs.is_empty();
         // (a smudging read wider than this: the GPU reads it a dab at a time on one of its
@@ -13891,6 +14019,41 @@ mod tests {
         p.flush();
         assert!(px(&p, 40, 64)[0] < 60);
         assert!(px(&p, 160, 64)[0] > 240);
+    }
+
+    /// A feathered selection holds a stroke in whole (#960): a half-selected pixel gets half
+    /// of the stroke, however many times the stroke goes over it, as other paint apps hold
+    /// it (a stretch at a time, a see-through brush's paint there faded with each stretch).
+    #[test]
+    fn a_feathered_selection_holds_the_stroke_in_whole() {
+        let run = |half: bool, passes: usize| {
+            let mut p = Painter::new(200, 128);
+            if half {
+                assert!(p.restore_selection(&vec![128u8; 200 * 128]));
+            }
+            let mut b = pen();
+            b.get_mut(BrushSetting::Opaque).base_value = 0.3;
+            b.get_mut(BrushSetting::Radius).base_value = 3.0;
+            p.begin_stroke();
+            for k in 0..passes {
+                for i in 0..=40 {
+                    let x = if k % 2 == 0 { i } else { 40 - i } as f32;
+                    p.stroke_to(&b, 20.0 + x * 4.0, 64.0, 1.0, 0.0, 0.0, 0.01);
+                }
+            }
+            p.end_stroke(&b);
+            p.flush();
+            px(&p, 100, 64)[0] as f32
+        };
+        for passes in [1, 6] {
+            let (full, held) = (run(false, passes), run(true, passes));
+            // (on white: the paint's half of the way from white)
+            let want = 255.0 + (full - 255.0) * (128.0 / 255.0);
+            assert!(
+                (held - want).abs() <= 3.0,
+                "{passes} passes: {held} at half, want {want} (whole {full})"
+            );
+        }
     }
 
     #[test]

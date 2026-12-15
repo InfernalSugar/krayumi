@@ -212,6 +212,8 @@ pub struct Compositor {
     painting_only: bool,
     /// the source clone dabs copy from ([`Compositor::set_clone_source`])
     clone_src: Option<u64>,
+    /// tiles copied slot to slot with the next uploads (from, to): [`Compositor::snapshot`]
+    copies: Vec<(u32, u32)>,
     /// the style passes (made the first time a style is)
     styler: Option<super::style::Styler>,
     set_layout: vk::DescriptorSetLayout,
@@ -606,6 +608,7 @@ impl Compositor {
                 origin: (0, 0),
                 painting_only,
                 clone_src: None,
+                copies: Vec::new(),
                 styler: None,
                 set_layout,
                 layout,
@@ -956,12 +959,51 @@ impl Compositor {
         }
         gpu.run(|d, cmd| unsafe { self.record_uploads(d, cmd) })?;
         self.staged.clear();
+        self.copies.clear();
         self.staged_at.clear();
         Ok(())
     }
 
     /// SAFETY: `cmd` is recording, on this device.
     unsafe fn record_uploads(&self, d: &ash::Device, cmd: vk::CommandBuffer) {
+        unsafe { self.record_staged(d, cmd) };
+        if self.copies.is_empty() {
+            return;
+        }
+        // (tiles copied slot to slot, after what went up: a snapshot of a tile put up now
+        // is of it as it was put)
+        let regions: Vec<vk::BufferCopy> = self
+            .copies
+            .iter()
+            .map(|&(from, to)| {
+                vk::BufferCopy::default()
+                    .src_offset(from as u64 * TILE_BYTES)
+                    .dst_offset(to as u64 * TILE_BYTES)
+                    .size(TILE_BYTES)
+            })
+            .collect();
+        unsafe {
+            if !self.staged.is_empty() {
+                d.cmd_pipeline_barrier(
+                    cmd,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::DependencyFlags::empty(),
+                    &[vk::MemoryBarrier::default()
+                        .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                        .dst_access_mask(
+                            vk::AccessFlags::TRANSFER_READ | vk::AccessFlags::TRANSFER_WRITE,
+                        )],
+                    &[],
+                    &[],
+                );
+            }
+            d.cmd_copy_buffer(cmd, self.atlas.buffer, self.atlas.buffer, &regions);
+        }
+    }
+
+    /// What's staged copied into the atlas.
+    unsafe fn record_staged(&self, d: &ash::Device, cmd: vk::CommandBuffer) {
         if self.staged.is_empty() {
             return;
         }
@@ -994,6 +1036,11 @@ impl Compositor {
                     self.mark(t);
                 }
             }
+            // (copies from or to its tiles go too: the slots may be reused)
+            let gone_slots: std::collections::HashSet<u32> =
+                s.slots.iter().copied().filter(|&x| x != EMPTY).collect();
+            self.copies
+                .retain(|(a, b)| !gone_slots.contains(a) && !gone_slots.contains(b));
             // dabs waiting to be painted into its tiles are dropped (the slots may be reused)
             if let Some(p) = self.dabs.as_mut().map(|d| &mut d.pending)
                 && !p.is_empty()
@@ -1277,9 +1324,10 @@ impl Compositor {
     ///
     /// SAFETY: `cmd` is recording on this device; nothing else uses these buffers meanwhile.
     pub(crate) unsafe fn record(&mut self, d: &ash::Device, cmd: vk::CommandBuffer) {
-        let uploads = !self.staged.is_empty();
+        let uploads = !self.staged.is_empty() || !self.copies.is_empty();
         unsafe { self.record_uploads(d, cmd) };
         self.staged.clear();
+        self.copies.clear();
         self.staged_at.clear();
         // brush dabs, into the tiles as they now are (a clone stroke's source where it is now)
         self.refresh_clone();
@@ -1454,6 +1502,127 @@ impl Compositor {
             .map(|s| s.slots.clone());
         self.dab_painter(gpu)?
             .set_clone(gpu, slots.as_deref().map(|s| (tx, th, s)))
+    }
+
+    /// Source `from`'s tiles at `keys` copied into source `to` (made if new), on the GPU,
+    /// with the next uploads: before any dabs waiting are painted. A tile `to` has already
+    /// is left as it is (the first copy is the one kept); one `from` hasn't stays empty.
+    pub fn snapshot(&mut self, gpu: &Gpu, from: u64, to: u64, keys: &[(i32, i32)]) -> Result<()> {
+        if !self.sources.contains_key(&from) {
+            return Err(Error::Missing("the drawing on the GPU"));
+        }
+        self.start(to);
+        for &k in keys {
+            let Some(t) = self.index(k) else {
+                continue;
+            };
+            if self.sources.get(&to).is_none_or(|s| s.slots[t] != EMPTY) {
+                continue;
+            }
+            if self.sources.get(&from).is_none_or(|s| s.slots[t] == EMPTY) {
+                continue;
+            }
+            let slot = self.slot(gpu)?;
+            // (making room may have let either go)
+            let (Some(src), true) = (
+                self.sources
+                    .get(&from)
+                    .map(|s| s.slots[t])
+                    .filter(|&s| s != EMPTY),
+                self.sources.contains_key(&to),
+            ) else {
+                self.free.push(slot);
+                return Err(Error::Missing("room for the stroke's snapshot"));
+            };
+            let hash = self.sources[&from].hashes[t];
+            if let Some(s) = self.sources.get_mut(&to) {
+                s.slots[t] = slot;
+                s.hashes[t] = hash;
+                s.count += 1;
+            }
+            self.copies.push((src, slot));
+        }
+        Ok(())
+    }
+
+    /// Whether dabs held inside something ([`Compositor::set_clip`]) are painted whole and
+    /// held in later by [`Compositor::hold`] (a feathered selection's stroke: held in as
+    /// the brush engine holds it, the stroke whole over the layer as it began), or held in
+    /// as each lands. Not while dabs wait to be painted.
+    pub fn set_hold_later(&mut self, gpu: &Gpu, on: bool) -> Result<()> {
+        self.dab_painter(gpu)?.set_hold_later(gpu, on)
+    }
+
+    /// Source `whole` (a stroke painted whole) held in over source `before` (the layer as
+    /// it began) into source `out` at `keys`, after the dabs waiting are painted: each
+    /// pixel the stroke's paint by how much the clip ([`Compositor::set_clip`]) takes there.
+    pub fn hold(
+        &mut self,
+        gpu: &Gpu,
+        out: u64,
+        whole: u64,
+        before: u64,
+        keys: &[(i32, i32)],
+    ) -> Result<()> {
+        const LAY_HOLD: u32 = 0x8000_0000;
+        if !self.sources.contains_key(&out) {
+            return Err(Error::Missing("the drawing on the GPU"));
+        }
+        self.dab_painter(gpu)?;
+        let head = [0, 1.0f32.to_bits(), LAY_HOLD];
+        {
+            let p = &self
+                .dabs
+                .as_ref()
+                .ok_or(Error::Missing("the dab painter"))?
+                .pending;
+            if !p.lays.is_empty() && p.lay_head != head {
+                return Err(Error::Missing("the GPU (laid otherwise waiting)"));
+            }
+        }
+        let slot_in =
+            |me: &Self, id: u64, t: usize| me.sources.get(&id).map_or(EMPTY, |s| s.slots[t]);
+        for &k in keys {
+            let Some(t) = self.index(k) else {
+                continue;
+            };
+            let had = slot_in(self, out, t);
+            let o = if had != EMPTY {
+                had
+            } else {
+                let slot = self.slot(gpu)?;
+                let s = self
+                    .sources
+                    .get_mut(&out)
+                    .ok_or(Error::Missing("the drawing on the GPU"))?;
+                s.slots[t] = slot;
+                s.count += 1;
+                slot
+            };
+            if let Some(s) = self.sources.get_mut(&out) {
+                s.hashes[t] = 0;
+            }
+            // (the tile's place, 16 bits a side, for the clip)
+            let place = ((k.0 as i16 as u16) as u32) | (((k.1 as i16 as u16) as u32) << 16);
+            let job = [o, slot_in(self, whole, t), slot_in(self, before, t), place];
+            if self.in_frame.contains(&out) {
+                self.mark(t);
+                self.touched.insert(out);
+            }
+            let p = &mut self
+                .dabs
+                .as_mut()
+                .ok_or(Error::Missing("the dab painter"))?
+                .pending;
+            p.lay_head = head;
+            p.lays.push(job);
+        }
+        let n = self.ntiles;
+        self.dabs
+            .as_mut()
+            .ok_or(Error::Missing("the dab painter"))?
+            .reserve(gpu, n)?;
+        Ok(())
     }
 
     /// The clone table brought up to date before dabs are painted (the source's tiles may
@@ -1795,6 +1964,7 @@ impl Compositor {
             }
         });
         self.staged.clear();
+        self.copies.clear();
         self.staged_at.clear();
         res
     }
@@ -2020,6 +2190,7 @@ impl Compositor {
             self.record_reads(d, cmd);
         });
         self.staged.clear();
+        self.copies.clear();
         self.staged_at.clear();
         self.reads_done(res.is_ok());
         res
@@ -2070,7 +2241,7 @@ impl Compositor {
         gpu.settle()?;
         self.refresh_clone();
         let res = gpu.run(|d, cmd| unsafe {
-            let uploads = !self.staged.is_empty();
+            let uploads = !self.staged.is_empty() || !self.copies.is_empty();
             self.record_uploads(d, cmd);
             let painted = match self.dabs.as_mut() {
                 Some(x) => {
@@ -2104,6 +2275,7 @@ impl Compositor {
             }
         });
         self.staged.clear();
+        self.copies.clear();
         self.staged_at.clear();
         host.invalidate(&self.device);
         let out = res.map(|_| {

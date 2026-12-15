@@ -2678,7 +2678,8 @@ fn outside(t: &Tiles, sel: &[u8]) -> usize {
 
 /// A stroke in a selection, painted on the GPU: held in as it's drawn (nothing outside it
 /// shows), and as the painter holds it when it ends, pixel for pixel. A feathered selection's
-/// strokes are the painter's (it holds a stretch of the stroke in at a time, the GPU a dab).
+/// strokes are the GPU's too (#960): the stroke's painted whole and held in over the layer as
+/// it began, as the painter holds it, so the soft edge comes out the same.
 #[test]
 fn a_stroke_in_a_selection_is_held_in_on_the_gpu() {
     let Some(g) = gpu() else { return };
@@ -2738,11 +2739,6 @@ fn a_stroke_in_a_selection_is_held_in_on_the_gpu() {
         };
         let (c, _, _) = run(None);
         let (gp, on, live) = run(Some(&g));
-        if feathered {
-            assert!(!on, "{id}: a feathered selection's stroke is the painter's");
-            assert_eq!(c, gp, "{id}: the painter's, both times");
-            continue;
-        }
         assert!(on, "{id}: the GPU paints a stroke in a selection");
         let live = live.expect("the GPU's stroke read back halfway");
         assert!(!live.is_empty(), "{id}: the stroke shows as it's drawn");
@@ -2760,11 +2756,7 @@ fn a_stroke_in_a_selection_is_held_in_on_the_gpu() {
         let (most, over, painted) = apart(&c, &gp);
         eprintln!("{id} feathered {feathered}: {over} of {painted} px off (at most {most})");
         assert!(painted > 1000, "{id}: the stroke painted");
-        let allowed = if feathered {
-            painted / 20
-        } else {
-            painted / 1000
-        };
+        let allowed = painted / 1000;
         assert!(
             over <= allowed,
             "{id} feathered {feathered}: {over} of {painted} pixels differ by more than a level \

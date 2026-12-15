@@ -113,6 +113,8 @@ pub(crate) struct Dabs {
     /// height and whether it's on, then a byte a pixel; and a mark of the bytes it has
     clip: Buf,
     clip_mark: Option<u64>,
+    /// dabs held in later, whole ([`Dabs::set_hold_later`])
+    hold_later: bool,
     /// what clone dabs copy from (binding 12, the shader's `csrc`): tiles across and down,
     /// whether there's one, then each tile's slot
     csrc: Buf,
@@ -244,6 +246,7 @@ impl Dabs {
                 device: d.clone(),
                 clip,
                 clip_mark: None,
+                hold_later: false,
                 csrc,
                 scratch,
                 lay,
@@ -336,6 +339,7 @@ impl Dabs {
             return Err(Error::Missing("the GPU (dabs held in otherwise waiting)"));
         }
         let Some((w, h, px)) = clip else {
+            self.hold_later = false;
             // SAFETY: the buffer holds its header; the set isn't in use (the last frame is
             // settled first)
             unsafe { std::ptr::write_bytes(self.clip.ptr as *mut u8, 0, 16) };
@@ -359,7 +363,7 @@ impl Dabs {
         }
         // SAFETY: made big enough above; not in use (as above)
         unsafe {
-            let head = [w, h, 1, 0];
+            let head = [w, h, 1, self.hold_later as u32];
             std::ptr::copy_nonoverlapping(head.as_ptr() as *const u8, self.clip.ptr as *mut u8, 16);
             std::ptr::copy_nonoverlapping(
                 px.as_ptr(),
@@ -414,6 +418,25 @@ impl Dabs {
                 }
             }
         }
+    }
+
+    /// Whether dabs held inside something are painted whole, and held in later by `lay`'s
+    /// HOLD jobs (a feathered selection's stroke, held in as the brush engine holds it), or
+    /// held in as each lands. Not while dabs wait to be painted.
+    pub(crate) fn set_hold_later(&mut self, gpu: &Gpu, on: bool) -> Result<()> {
+        if on == self.hold_later {
+            return Ok(());
+        }
+        if !self.pending.is_empty() {
+            return Err(Error::Missing("the GPU (dabs held in otherwise waiting)"));
+        }
+        gpu.settle()?;
+        self.hold_later = on;
+        if self.clip_mark.is_some() {
+            // SAFETY: the clip's header is there (a clip is set); not in use (settled)
+            unsafe { *(self.clip.ptr as *mut u32).add(3) = on as u32 };
+        }
+        Ok(())
     }
 
     /// The mark of what dabs are held inside now (None: nothing).
