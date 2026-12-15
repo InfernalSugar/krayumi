@@ -1956,6 +1956,16 @@ impl Compositor {
         if self.asks.is_empty() {
             return Ok(());
         }
+        self.paint_waiting(gpu)
+    }
+
+    /// What's waiting (tiles going up, dabs, reads asked for) done now, and waited for: a
+    /// compositor that makes no frame (one that only paints) has nothing else to do it.
+    pub fn paint_waiting(&mut self, gpu: &Gpu) -> Result<()> {
+        let dabs = self.dabs.as_ref().is_some_and(|d| !d.pending.is_empty());
+        if !dabs && self.asks.is_empty() && self.staged.is_empty() {
+            return Ok(());
+        }
         self.refresh_clone();
         let res = gpu.run(|d, cmd| unsafe {
             self.record_uploads(d, cmd);

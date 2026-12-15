@@ -4060,6 +4060,16 @@ impl Engine {
             // reads what's left)
             self.gpu_reads_land(false);
             self.gpu_reads_drop();
+            // (a sketchbook's compositor makes no frame: dabs it was given since its last
+            // picture are painted now, as each batch was when it came, so none are left
+            // waiting if the stroke's end is the painter's)
+            if self.sketch.is_some()
+                && let Some(link) = self.stroke_link()
+                && let Ok(mut c) = link.comp.try_borrow_mut()
+                && let Some(c) = c.as_mut()
+            {
+                let _ = c.paint_waiting(&link.gpu);
+            }
             let layer = self.painter.active_layer();
             let src = frames::gpu::stroke_source(&self.painter, layer);
             // (a stroke whose dabs all came now: what it's held inside, and a clone stroke's
