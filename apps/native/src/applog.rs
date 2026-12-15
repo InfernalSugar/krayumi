@@ -564,7 +564,11 @@ mod tests {
             });
         }
         let line = s
-            .end("deevad-2b-pencil", 24.4, "the CPU (a clone stroke in a soft selection)")
+            .end(
+                "deevad-2b-pencil",
+                24.4,
+                "the CPU (a clone stroke in a soft selection)",
+            )
             .unwrap();
         assert!(
             line.ends_with("; painted by the CPU (a clone stroke in a soft selection)"),

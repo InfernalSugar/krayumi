@@ -4837,7 +4837,9 @@ fn run_window_once(
         if stroking {
             stroke_lag.frame(&parts);
         } else if stroking_was {
-            let by = eng.as_ref().map_or_else(String::new, engine::Engine::painted_by);
+            let by = eng
+                .as_ref()
+                .map_or_else(String::new, engine::Engine::painted_by);
             stroke_lag.end(s.paint_brush(), s.brush_px(), &by);
         }
         stroking_was = stroking;

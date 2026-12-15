@@ -3375,7 +3375,8 @@ fn smudging_blend_strokes_paint_on_the_gpu() {
     // the canvas is the painter's only)
     START.with(|c| c.set(250.0));
     LEN.with(|c| c.set(500.0));
-    let home = crate::paths::test_root().join(format!("smudge-blend-{:?}", std::thread::current().id()));
+    let home =
+        crate::paths::test_root().join(format!("smudge-blend-{:?}", std::thread::current().id()));
     crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(home));
     #[derive(Debug, Clone, Copy, PartialEq)]
     enum Case {
@@ -3899,7 +3900,12 @@ fn which_brushes_the_painter_paints_and_why() {
     let mut why: std::collections::BTreeMap<String, Vec<String>> = Default::default();
     let mut n = 0;
     let mut plain = Vec::new();
-    for (place, size) in [("plain", 1.0f32), ("plain", 3.0), ("Multiply", 1.0), ("sketchbook", 1.0)] {
+    for (place, size) in [
+        ("plain", 1.0f32),
+        ("plain", 3.0),
+        ("Multiply", 1.0),
+        ("sketchbook", 1.0),
+    ] {
         for b in brushes::BRUSHES {
             let (mut e, mut s) = engine(Some(&g));
             if place == "sketchbook" {
@@ -3925,6 +3931,12 @@ fn which_brushes_the_painter_paints_and_why() {
     for (by, ids) in &why {
         eprintln!("{by}: {} of {n}: {}", ids.len(), ids.join(", "));
     }
-    eprintln!("on the GPU: {} of {n}", n - why.values().map(Vec::len).sum::<usize>());
-    assert!(plain.is_empty(), "painted by the painter on a plain layer: {plain:?}");
+    eprintln!(
+        "on the GPU: {} of {n}",
+        n - why.values().map(Vec::len).sum::<usize>()
+    );
+    assert!(
+        plain.is_empty(),
+        "painted by the painter on a plain layer: {plain:?}"
+    );
 }
