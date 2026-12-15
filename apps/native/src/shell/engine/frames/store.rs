@@ -170,6 +170,8 @@ const SPILL_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The threads drawings wanted now are decoded and packed on (a jump to a frame waits
 /// for them): their own, not the shared pool the window composites with.
+// (a thread the system can't start: out of resources, nothing to carry on with)
+#[allow(clippy::expect_used)]
 pub fn pool() -> &'static rayon::ThreadPool {
     static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
     POOL.get_or_init(|| {
@@ -184,6 +186,8 @@ pub fn pool() -> &'static rayon::ThreadPool {
 
 /// The threads drawings are decoded ahead on: two, at a lower priority (the window's
 /// drawing and the decoding wanted now go first).
+// (a thread the system can't start: out of resources, nothing to carry on with)
+#[allow(clippy::expect_used)]
 pub fn ahead_pool() -> &'static rayon::ThreadPool {
     static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
     POOL.get_or_init(|| {

@@ -829,7 +829,7 @@ pub fn texture_group() -> usize {
     groups()
         .iter()
         .position(|(_, rows)| matches!(rows.first(), Some(Row::Textures)))
-        .unwrap()
+        .unwrap_or(0)
 }
 
 /// The shown group's settings in `r`.
@@ -1670,7 +1670,9 @@ fn pad(f: &mut Frame, r: Rect, c: &mut Creator, myb: &str, clear: bool) {
             rev: 0,
         });
     }
-    let p = slot.as_mut().expect("made");
+    let Some(p) = slot.as_mut() else {
+        return;
+    };
     let res = f.interact(id("creator/pad"), r);
     let ptr = f.pointer();
     let (x, y) = (

@@ -12,7 +12,7 @@
 //!
 //! `where_to_click` writes `b4q-where.json`: where the windowed runs (`b4_gate.py window`)
 //! click to pick a brush (the search field, then the first brush it finds).
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use krayumi_gpu::{Error, Gpu, Renderer2d};

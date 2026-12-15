@@ -467,7 +467,9 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &str) -> bool {
             });
             activate(e, s, id);
             // (what's on it already: lit as flat paint)
-            let t = *s.thick.last().unwrap();
+            let Some(&t) = s.thick.last() else {
+                return true;
+            };
             relight(e, s, t);
             s.project.unsaved = true;
         }

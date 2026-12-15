@@ -419,10 +419,11 @@ fn place(
         .find(|c| covered(c) <= 0.0)
         .copied()
         .unwrap_or_else(|| {
-            *cards
+            cards
                 .iter()
                 .min_by(|a, b| covered(a).total_cmp(&covered(b)))
-                .expect("tries")
+                .copied()
+                .unwrap_or_default()
         })
 }
 

@@ -2188,7 +2188,9 @@ fn switch_tab(
             (fresh(), at + 1)
         }
         TabAsk::Show(i) if i != at && shown(i, others) => {
-            let (mut ts, te) = others[i].take().unwrap();
+            let Some((mut ts, te)) = others[i].take() else {
+                return e;
+            };
             tabs_ui::carry(s, &mut ts);
             let old = std::mem::replace(s, ts);
             others[at] = Some((old, e));
@@ -2204,7 +2206,10 @@ fn switch_tab(
             // this one closed: the one before it (or the first) shows
             others.remove(at);
             let next = at.saturating_sub(1).min(others.len() - 1);
-            let (mut ts, te) = others[next].take().unwrap();
+            // (a tab always holds its project while another shows)
+            let Some((mut ts, te)) = others[next].take() else {
+                return e;
+            };
             tabs_ui::carry(s, &mut ts);
             *s = ts;
             drop(e);
@@ -3017,6 +3022,8 @@ fn run_window_once(
         if lose_device_now(lose_after, started) {
             return Err(Box::new(krayumi_gpu::Error::simulated_device_lost()));
         }
+        // (a check of the crash handling asked for this crash)
+        #[allow(clippy::panic)]
         if panic_after.is_some_and(|a| started.elapsed().as_secs_f64() >= a) {
             panic!("a crash on purpose (KRAYUMI_PANIC_AFTER)");
         }

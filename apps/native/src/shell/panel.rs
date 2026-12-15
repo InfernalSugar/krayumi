@@ -693,8 +693,9 @@ pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, panel_shown: bool,
                 if s.panel.card_grab.as_ref().is_none_or(|g| g.0 != name) {
                     s.panel.card_grab = Some((name.to_string(), x - r.x, y - r.y));
                 }
-                let g = s.panel.card_grab.as_ref().expect("grabbed");
-                (card.x, card.y) = (x - g.1, y - g.2);
+                if let Some(g) = s.panel.card_grab.as_ref() {
+                    (card.x, card.y) = (x - g.1, y - g.2);
+                }
             }
             Some((x, y, false)) => {
                 s.panel.card_grab = None;

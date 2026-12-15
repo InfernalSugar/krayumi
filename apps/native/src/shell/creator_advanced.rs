@@ -517,7 +517,9 @@ pub fn page(
             (-tall, tall),
             &mut ui.drag,
         ) {
-            let ins = v["inputs"].as_object_mut().expect("an object");
+            let Some(ins) = v["inputs"].as_object_mut() else {
+                return false;
+            };
             if pts.len() >= 2 {
                 ins.insert(
                     inp.input.cname().into(),

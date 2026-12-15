@@ -104,7 +104,9 @@ pub fn picked(s: &mut State, item: &str) -> bool {
         }
         x => {
             if let Some((id, ..)) = gamut::PRESETS.iter().find(|p| p.1 == x) {
-                let mut m = gamut::preset(id).expect("a preset");
+                let Some(mut m) = gamut::preset(id) else {
+                    return false;
+                };
                 m.turn = keep_turn(s);
                 Some(m)
             } else if let Some(name) = x.strip_suffix(" (yours)") {

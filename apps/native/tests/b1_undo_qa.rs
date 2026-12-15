@@ -17,7 +17,7 @@
 //! ```
 //! (the test projects: tools/native-qa/b1-ref, `b1-ref make`; `b1-anim-1080` is used.)
 //! `PP_QA_OUT` = a folder for `b1-undo.json`.
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use std::hash::{Hash, Hasher};

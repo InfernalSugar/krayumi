@@ -2370,7 +2370,10 @@ impl Engine {
                 // (moved or turned whole: the map from where it began, so a slow brush's
                 // stroke can slide as pixels; an orbit draws it anew)
                 let mut m = None;
-                let next = match ed.grab.as_ref().unwrap() {
+                let Some(grab) = ed.grab.as_ref() else {
+                    return false;
+                };
+                let next = match grab {
                     ShapeGrab::Turn(base, from) => {
                         let pv = quickshape::pivot(base);
                         let (k, rot) = quickshape::follow(pv, *from, at, s.tooling.shift);
@@ -2630,7 +2633,9 @@ impl Engine {
             "straight" | "curved"
                 if ed.kept.is_some() && quickshape::handles(&ed.shape).len() == 2 =>
             {
-                let mut k = ed.kept.take().unwrap();
+                let Some(mut k) = ed.kept.take() else {
+                    return false;
+                };
                 if let quickshape::EditShape::Poly { smooth, .. } = &mut k {
                     *smooth = what == "curved";
                 }
@@ -4530,12 +4535,12 @@ fn style_box(keys: &[(i32, i32)], pad: i32) -> Vec<(i32, i32)> {
     }
     let r = (pad.max(0) + 63) / 64;
     let (x0, y0) = (
-        keys.iter().map(|k| k.0).min().unwrap() - r,
-        keys.iter().map(|k| k.1).min().unwrap() - r,
+        keys.iter().map(|k| k.0).min().unwrap_or(0) - r,
+        keys.iter().map(|k| k.1).min().unwrap_or(0) - r,
     );
     let (x1, y1) = (
-        keys.iter().map(|k| k.0).max().unwrap() + r,
-        keys.iter().map(|k| k.1).max().unwrap() + r,
+        keys.iter().map(|k| k.0).max().unwrap_or(0) + r,
+        keys.iter().map(|k| k.1).max().unwrap_or(0) + r,
     );
     (y0..=y1)
         .flat_map(|y| (x0..=x1).map(move |x| (x, y)))

@@ -19,7 +19,7 @@
 //!
 //! `KRAYUMI_HOME` must be an empty scratch folder (under /tmp or a `target/` folder): the import and favourites tests
 //! write My brushes and settings there (never the user's).
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use std::path::PathBuf;

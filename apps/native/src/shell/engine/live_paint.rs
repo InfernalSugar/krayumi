@@ -144,7 +144,9 @@ pub fn stroke_ended(e: &mut Engine) {
             last: Instant::now(),
         }));
     }
-    let l = e.live.as_mut().unwrap();
+    let Some(l) = e.live.as_mut() else {
+        return;
+    };
     l.cfg = p.cfg;
     l.seg_pre = after.clone();
     let cell = l.wet.cell;

@@ -7,7 +7,7 @@
 //! `tools/native-qa/run.sh` or
 //! `cargo test --release -p krayumi-native --test canvas_tools_qa -- --include-ignored --test-threads 1`.
 //! `PP_QA_OUT` = a folder for the measurements (JSON) and pictures (PNG).
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use std::time::Instant;

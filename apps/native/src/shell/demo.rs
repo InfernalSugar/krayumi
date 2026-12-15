@@ -191,7 +191,9 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
         };
         let step = match word {
             "end" => {
-                let (id, d) = cur.take().unwrap();
+                let Some((id, d)) = cur.take() else {
+                    return Err(at("end with no demo begun".into()));
+                };
                 if out.insert(id.clone(), d).is_some() {
                     return Err(at(format!("{id} twice")));
                 }
@@ -394,6 +396,8 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
 }
 
 /// The built-in demos.
+// (the demos are built in, and checked by the tests: they always read)
+#[allow(clippy::expect_used)]
 pub fn demos() -> &'static BTreeMap<String, Demo> {
     static D: OnceLock<BTreeMap<String, Demo>> = OnceLock::new();
     D.get_or_init(|| parse(include_str!("../../help/demos.txt")).expect("the demos read"))

@@ -205,7 +205,9 @@ pub fn sheet(s: &State) -> (Vec<u8>, u32, u32) {
             rows.push(Vec::new());
             last_scene = sm.scene;
         }
-        rows.last_mut().unwrap().push(sm);
+        if let Some(r) = rows.last_mut() {
+            r.push(sm);
+        }
     }
     let w = gap + cols * (tw + gap);
     let h = gap + band_h + gap + rows.len() as u32 * (th + chip + gap) + gap;

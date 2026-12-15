@@ -14,7 +14,7 @@
 //!
 //! Each test counts its cases and the ones that differ (the first few written out, and all
 //! of them in `PP_QA_OUT/b5-oracle-<kind>.json`).
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use std::path::{Path, PathBuf};

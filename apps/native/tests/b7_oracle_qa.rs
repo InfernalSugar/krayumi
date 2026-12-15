@@ -14,7 +14,7 @@
 //! Each test counts its cases and those that differ (the first few printed, all of them in
 //! `PP_QA_OUT/b7-oracle-<kind>.json`). Numbers are compared to a tolerance where the native
 //! functions work in f32 and the current app's in f64.
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use std::path::PathBuf;

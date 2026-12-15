@@ -241,7 +241,9 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         Err(TryRecvError::Empty) => return false,
         Err(TryRecvError::Disconnected) => None,
     };
-    let job = e.heal.take().unwrap();
+    let Some(job) = e.heal.take() else {
+        return false;
+    };
     let Some(done) = got else {
         s.project.note = match job.what {
             "Patching" => "Patch: the area dragged to runs off the picture.".into(),

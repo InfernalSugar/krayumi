@@ -7,6 +7,7 @@
 //!   `tools/native-qa/b3.py`, which has the real current app open and save them.
 //! - `measure_*` (`#[ignore]`, release): going to another cut at 4K × 20 layers; a scene's
 //!   export; memory with a long project of many cuts. `PP_B3_OUT` gets their JSON.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

@@ -9,7 +9,7 @@
 //! `PP_QA_FIXTURES=<phase4.py fixtures dir> PP_QA_OUT=<dir> cargo test --release -p krayumi-native --test phase4_export_qa -- --include-ignored --test-threads 1`,
 //! then `python3 -I tools/native-qa/phase4.py audio-check <video> <fixtures> sound --cut S,C`
 //! on the videos and `psd_check.py` on the PSD (as `PP_QA_OUT/README` lists).
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use std::path::{Path, PathBuf};

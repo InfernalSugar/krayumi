@@ -180,6 +180,8 @@ pub fn parse(files: &[(&str, &str)]) -> Result<Catalogue, String> {
 }
 
 /// The app's catalogue (read once).
+// (the help is built in, and checked by the tests: it always reads)
+#[allow(clippy::expect_used)]
 pub fn catalogue() -> &'static Catalogue {
     static C: OnceLock<Catalogue> = OnceLock::new();
     C.get_or_init(|| parse(FILES).expect("the built-in help reads"))

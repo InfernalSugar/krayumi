@@ -9,7 +9,7 @@
 //! a region (a sweep) and watching what each click changes in the [`State`], which actions it
 //! asks for, and whether a menu or pop-up opened. `PP_QA_LOG` = a file to write every
 //! sweep's findings to.
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -237,7 +237,7 @@ pub fn resample(pts: &[Pt], step: f32) -> Vec<Pt> {
         carry = len - (d - step);
     }
     let last = pts[pts.len() - 1];
-    if dist(*out.last().unwrap(), last) > 0.5 {
+    if out.last().is_some_and(|&end| dist(end, last) > 0.5) {
         out.push(last);
     }
     out
@@ -859,7 +859,7 @@ fn poly(pts: Vec<Pt>, closed: bool, smooth: bool, rect: bool) -> EditShape {
 
 fn line_of(pts: &[Pt]) -> Shape {
     let first = pts[0];
-    let last = *pts.last().unwrap();
+    let last = pts.last().copied().unwrap_or(first);
     Shape::of(Kind::Line, poly(vec![first, last], false, false, false))
 }
 
@@ -2388,8 +2388,8 @@ pub fn loosen(s: &EditShape, kept: Option<&EditShape>) -> Option<EditShape> {
             pts: kp,
             closed: kc,
             ..
-        }) if *kc == *closed && kp.len() == n && !is_perfect(kept.unwrap()) => {
-            let EditShape::Poly { pts: pp, .. } = perfect(kept.unwrap()) else {
+        }) if *kc == *closed && kp.len() == n && kept.is_some_and(|k| !is_perfect(k)) => {
+            let Some(EditShape::Poly { pts: pp, .. }) = kept.map(perfect) else {
                 return None;
             };
             let (zc, wc) = (centre(&pp), centre(pts));

@@ -3240,11 +3240,13 @@ fn ring_setting(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
         let mut used = 0.0;
         for x in &absent {
             let pw = kit::pill_width(f, x.name()) - 8.0;
-            if used + pw > w && !rows.last().unwrap().is_empty() {
+            if used + pw > w && rows.last().is_some_and(|r| !r.is_empty()) {
                 rows.push(Vec::new());
                 used = 0.0;
             }
-            rows.last_mut().unwrap().push((*x, pw));
+            if let Some(r) = rows.last_mut() {
+                r.push((*x, pw));
+            }
             used += pw + 6.0;
         }
         for row in rows {

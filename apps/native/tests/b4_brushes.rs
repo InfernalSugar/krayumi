@@ -9,6 +9,7 @@
 //!   layers project: what a display frame's worth of pen samples costs the frame they land
 //!   in (165 Hz: one or two samples; 60 Hz: four), and the stroke's end. `PP_B4_OUT` gets
 //!   the JSON.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::PathBuf;
 use std::time::Instant;

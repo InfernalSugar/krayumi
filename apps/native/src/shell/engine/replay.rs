@@ -307,7 +307,9 @@ impl Viewer {
             return;
         };
         self.checkpoints.truncate(k + 1);
-        let (at, copies) = self.checkpoints.pop().expect("a checkpoint");
+        let Some((at, copies)) = self.checkpoints.pop() else {
+            return;
+        };
         let mut again = Vec::new();
         for (id, copy) in self.ids.clone().into_iter().zip(copies) {
             let old = self.painter.layer_drawing(id);
@@ -533,7 +535,8 @@ pub fn score(want: &[(f32, f32)], got: &[(f32, f32)]) -> f32 {
     let even = |p: &[(f32, f32)]| -> Vec<(f32, f32)> {
         let mut along = vec![0f32];
         for w in p.windows(2) {
-            along.push(along.last().unwrap() + (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1));
+            let so_far = along.last().copied().unwrap_or(0.0);
+            along.push(so_far + (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1));
         }
         let len = along.last().copied().unwrap_or(0.0).max(1e-3);
         let mut j = 0;

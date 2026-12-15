@@ -711,7 +711,9 @@ pub fn done(e: &mut Engine, s: &mut State) {
             }
             None => (1.0, nothing_drawn(), None),
         };
-        let ss = s.drills.session.as_mut().unwrap();
+        let Some(ss) = s.drills.session.as_mut() else {
+            return;
+        };
         ss.scores.push(score);
         ss.tips = tips;
         ss.praise = praise;
@@ -764,7 +766,9 @@ pub fn done(e: &mut Engine, s: &mut State) {
     };
     let dl = ss.draw_layer;
     let blind = d.blind;
-    let ss = s.drills.session.as_mut().unwrap();
+    let Some(ss) = s.drills.session.as_mut() else {
+        return;
+    };
     ss.scores.push(r.score);
     ss.tips = tips;
     ss.praise = praise;

@@ -10,7 +10,7 @@
 //!   env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
 //!   cargo test --release -p krayumi-native --test b8_engine_qa -- --include-ignored --test-threads 1
 //! ```
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
 
 use std::path::{Path, PathBuf};

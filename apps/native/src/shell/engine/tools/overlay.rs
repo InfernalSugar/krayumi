@@ -2579,7 +2579,9 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                         used = -gap;
                     }
                     used += gap + bw;
-                    rows.last_mut().unwrap().push(k);
+                    if let Some(r) = rows.last_mut() {
+                        r.push(k);
+                    }
                 }
                 for row in rows {
                     f.row(34.0, |f| {

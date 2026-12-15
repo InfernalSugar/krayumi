@@ -281,7 +281,11 @@ impl Net {
             .spawn(move || {
                 // (ends when the window's side is dropped)
                 while let Ok(body) = prx.recv() {
-                    let p = pb.presencer.lock().unwrap().clone();
+                    let p = pb
+                        .presencer
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .clone();
                     if let Some(p) = p {
                         p.send(body);
                     }
@@ -298,7 +302,13 @@ impl Net {
 
     pub fn send(&self, c: Cmd) -> bool {
         if let Cmd::Presence(body) = c {
-            if self.bytes.presencer.lock().unwrap().is_some() {
+            if self
+                .bytes
+                .presencer
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .is_some()
+            {
                 return self.presence.send(body).is_ok();
             }
             return self.tx.send(Cmd::Presence(body)).is_ok();
@@ -562,7 +572,7 @@ async fn run(
         }
     };
     let info = info_of(&s);
-    *bytes.presencer.lock().unwrap() = Some(s.presencer());
+    *bytes.presencer.lock().unwrap_or_else(|p| p.into_inner()) = Some(s.presencer());
     if !out.send(In::Started(info.clone())) {
         s.close().await;
         return;
@@ -769,7 +779,7 @@ async fn run(
         }
     }
     let saved = saved_of(&t, &s, &everyone);
-    *bytes.presencer.lock().unwrap() = None;
+    *bytes.presencer.lock().unwrap_or_else(|p| p.into_inner()) = None;
     out.send(In::Closed {
         why,
         saved: Some(saved),
