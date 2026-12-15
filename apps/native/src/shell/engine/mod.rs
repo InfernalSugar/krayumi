@@ -2259,10 +2259,9 @@ impl Engine {
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
         {
-            // (a sketchbook's strokes are painted in a window of the page: smudging needs
-            // the whole picture)
-            self.painter
-                .set_gpu_smudge(self.sketch.is_none() && c.smudges(&link.gpu));
+            // (a sketchbook's strokes are painted in a window of the page, the tiles they
+            // reach and read put up as they come: smudging too, #960)
+            self.painter.set_gpu_smudge(c.smudges(&link.gpu));
         }
         self.gpu_stroke_failed = false;
         self.gpu_sent_any = false;

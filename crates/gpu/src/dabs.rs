@@ -472,7 +472,7 @@ impl Dabs {
             (p.smudge.len().max(1) * SMUDGE_WORDS * 4) as u64,
             (p.samples.len().max(1) * 16) as u64,
             (PENS * 8 * 4) as u64,
-            (4 + ntiles) as u64 * 4,
+            (6 + ntiles) as u64 * 4,
             {
                 let reads = p.smudge.iter().map(read_tiles).max().unwrap_or(0);
                 ((WIDE_SUMS + reads * 5) * 4) as u64
@@ -555,7 +555,7 @@ impl Dabs {
         d: &ash::Device,
         cmd: vk::CommandBuffer,
         atlas: &Buf,
-        seq_slots: Option<(&[u32], u32, u32)>,
+        seq_slots: Option<(&[u32], u32, u32, (i32, i32))>,
     ) -> bool {
         if self.pending.is_empty() {
             return false;
@@ -623,15 +623,17 @@ impl Dabs {
         }
         // the smudge pass: every dab in order, on the source's tiles
         let seq = match (p.seq, seq_slots) {
-            (Some(_), Some((slots, tx, ty))) => {
-                // SAFETY: made big enough by `reserve` (4 words and every tile)
+            (Some(_), Some((slots, tx, ty, origin))) => {
+                // SAFETY: made big enough by `reserve` (6 words and every tile)
                 unsafe {
                     let w = self.bufs[8].ptr as *mut u32;
                     *w = p.dabs.len() as u32;
                     *w.add(1) = 0;
                     *w.add(2) = tx;
                     *w.add(3) = ty;
-                    std::ptr::copy_nonoverlapping(slots.as_ptr(), w.add(4), slots.len());
+                    *w.add(4) = origin.0 as u32;
+                    *w.add(5) = origin.1 as u32;
+                    std::ptr::copy_nonoverlapping(slots.as_ptr(), w.add(6), slots.len());
                 }
                 true
             }
@@ -963,6 +965,33 @@ pub fn dab_tiles(w: &[u32; DAB_WORDS]) -> (i32, i32, i32, i32) {
         ((y - r_ext).floor() as i32).div_euclid(ts),
         ((x + r_ext).floor() as i32).div_euclid(ts),
         ((y + r_ext).floor() as i32).div_euclid(ts),
+    )
+}
+
+/// The tiles dab `w` reaches, and what its smudging reads around it too (a smudge's read, a
+/// smear's pick, a Deform step's area and margin): a box (x0, y0, x1, y1) of tiles. For a
+/// window on an endless page that puts tiles up as a stroke reaches them (a sketchbook's,
+/// #960): what it reads must be up as well as what it paints.
+pub fn dab_reach(w: &[u32; DAB_WORDS], smudge: &[[u32; SMUDGE_WORDS]]) -> (i32, i32, i32, i32) {
+    let own = dab_tiles(w);
+    if w[D_FLAGS] & (F_SMUDGE | F_PICK | F_WARP) == 0 {
+        return own;
+    }
+    let Some(sm) = smudge.get(w[D_SMUDGE] as usize) else {
+        return own;
+    };
+    let (x, y) = (f32::from_bits(sm[2]), f32::from_bits(sm[3]));
+    let warp = if sm[0] & S_WARP != 0 { sm[10] as f32 } else { 0.0 };
+    let r = f32::from_bits(sm[4]).max(0.0) + 1.0 + warp;
+    if !(x.is_finite() && y.is_finite() && r.is_finite()) {
+        return own;
+    }
+    let t = |v: f32| (v.floor() as i32).div_euclid(64);
+    (
+        own.0.min(t(x - r)),
+        own.1.min(t(y - r)),
+        own.2.max(t(x + r)),
+        own.3.max(t(y + r)),
     )
 }
 

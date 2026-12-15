@@ -2923,9 +2923,15 @@ fn strokes_on_masks_adjustments_and_styled_layers_paint_on_the_gpu() {
 #[test]
 fn sketchbook_strokes_paint_on_the_gpu() {
     let Some(g) = gpu() else { return };
-    // (smudging brushes stay the painter's in a sketchbook: the GPU's window of the page
-    // isn't all of it)
-    for id in ["deevad-2b-pencil", "deevad-liner", "aotz-006-ink-maru"] {
+    // (smudging brushes too, #960: the tiles they read are put up in the window with those
+    // they paint; the second stroke smudges the first)
+    for id in [
+        "deevad-2b-pencil",
+        "deevad-liner",
+        "aotz-006-ink-maru",
+        "classic-blend-paint",
+        "dirty-chalk-chunks",
+    ] {
         let run = |gpu: Option<&Rc<Gpu>>| {
             hokusai::brushmodes::reset_get_color_rng();
             let (mut e, mut s) = engine(gpu);

@@ -162,11 +162,16 @@ pub fn gpu_link(e: &mut Engine) -> Option<super::GpuLink> {
     sk.gpu.clone()
 }
 
-/// The tiles a batch of dabs reaches, one more all round (a box: x0, y0, x1, y1).
+/// The tiles a batch of dabs reaches, and what its smudging reads (#960), one more all
+/// round (a box: x0, y0, x1, y1).
 fn reach(b: &brush::gpu_dabs::GpuDabs) -> Option<(i32, i32, i32, i32)> {
     b.words
         .iter()
-        .map(krayumi_gpu::dab_tiles)
+        .map(|w| krayumi_gpu::dab_reach(w, &b.smudge))
+        .chain(b.samples.iter().map(|s| {
+            let (x, y) = (s[0] as i32, s[1] as i32);
+            (x, y, x, y)
+        }))
         .reduce(|a, t| (a.0.min(t.0), a.1.min(t.1), a.2.max(t.2), a.3.max(t.3)))
         .map(|(x0, y0, x1, y1)| (x0 - 1, y0 - 1, x1 + 1, y1 + 1))
 }
@@ -238,7 +243,7 @@ pub fn gpu_put(e: &Engine) -> Option<std::collections::HashSet<(i32, i32)>> {
 /// painted on the GPU only then).
 pub fn all_put(b: &brush::gpu_dabs::GpuDabs, put: &std::collections::HashSet<(i32, i32)>) -> bool {
     b.words.iter().all(|w| {
-        let (x0, y0, x1, y1) = krayumi_gpu::dab_tiles(w);
+        let (x0, y0, x1, y1) = krayumi_gpu::dab_reach(w, &b.smudge);
         (y0..=y1).all(|y| (x0..=x1).all(|x| put.contains(&(x, y))))
     })
 }
