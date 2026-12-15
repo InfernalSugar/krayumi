@@ -1,0 +1,5 @@
+# Crash-safety lints (#966: unwrap_used, expect_used, panic, …) are for the app's own code:
+# tests may unwrap and panic, that's how they fail.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true

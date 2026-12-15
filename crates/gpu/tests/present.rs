@@ -4,6 +4,7 @@
 //!
 //!   mutter --headless --no-x11 --wayland-display pp-bench-wl --virtual-monitor 2560x1440@165 &
 //!   PP_WL_LIVE=pp-bench-wl cargo test -p krayumi-gpu --test present -- --nocapture
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #![cfg(target_os = "linux")]
 

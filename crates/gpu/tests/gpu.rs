@@ -1,5 +1,6 @@
 //! On the machine's GPU: an image the compositor could show, cleared and read back.
 //! Skips (passes) where there's no Vulkan, as on CI's machines.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #![cfg(target_os = "linux")]
 

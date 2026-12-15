@@ -420,7 +420,7 @@ pub fn tile_hash(px: &TilePx) -> u64 {
     ];
     for c in words.as_chunks::<32>().0 {
         for (k, lane) in h.iter_mut().enumerate() {
-            let v = u64::from_le_bytes(c[k * 8..k * 8 + 8].try_into().unwrap());
+            let v = u64::from_le_bytes(c.as_chunks::<8>().0[k]);
             *lane = (*lane ^ v)
                 .wrapping_mul(0x0000_0100_0000_01B3)
                 .rotate_left(29);
@@ -831,7 +831,10 @@ impl Compositor {
             if had == EMPTY {
                 return Ok(false);
             }
-            let s = self.sources.get_mut(&id).unwrap();
+            let s = self
+                .sources
+                .get_mut(&id)
+                .ok_or(Error::Missing("the drawing on the GPU"))?;
             s.slots[t] = EMPTY;
             s.count -= 1;
             self.free.push(had);
@@ -849,12 +852,18 @@ impl Compositor {
             had
         } else {
             let slot = self.slot(gpu)?;
-            let s = self.sources.get_mut(&id).unwrap();
+            let s = self
+                .sources
+                .get_mut(&id)
+                .ok_or(Error::Missing("the drawing on the GPU"))?;
             s.slots[t] = slot;
             s.count += 1;
             slot
         };
-        self.sources.get_mut(&id).unwrap().hashes[t] = h;
+        self.sources
+            .get_mut(&id)
+            .ok_or(Error::Missing("the drawing on the GPU"))?
+            .hashes[t] = h;
         let i = match self.staged_at.get(&slot) {
             Some(&i) => i,
             None => {
@@ -1419,7 +1428,10 @@ impl Compositor {
         if self.dabs.is_none() {
             self.dabs = Some(super::dabs::Dabs::new(gpu, &self.atlas)?);
         }
-        Ok(self.dabs.as_mut().unwrap())
+        Ok(self
+            .dabs
+            .as_mut()
+            .ok_or(Error::Missing("the dab painter"))?)
     }
 
     /// A picture brush dabs are textured with (a tip, a dual tip, a grain: 8-bit grey, `w`×`h`),
@@ -1513,21 +1525,55 @@ impl Compositor {
         // (smudging dabs are painted one after another on one source: dabs for another
         // can't wait with them)
         {
-            let p = &self.dabs.as_ref().unwrap().pending;
+            let p = &self
+                .dabs
+                .as_ref()
+                .ok_or(Error::Missing("the dab painter"))?
+                .pending;
             let other = p.source.is_some_and(|s| s != id);
             if other && (p.seq.is_some() || seq) {
                 return Err(Error::Missing("the GPU (smudging another drawing)"));
             }
-            if seq && !self.dabs.as_ref().unwrap().smudges() {
+            if seq
+                && !self
+                    .dabs
+                    .as_ref()
+                    .ok_or(Error::Missing("the dab painter"))?
+                    .smudges()
+            {
                 return Err(Error::Missing("smudging on this GPU"));
             }
         }
-        let base_smudge = self.dabs.as_ref().unwrap().pending.smudge.len() as u32;
-        let base_sample = self.dabs.as_ref().unwrap().pending.samples.len() as u32;
+        let base_smudge = self
+            .dabs
+            .as_ref()
+            .ok_or(Error::Missing("the dab painter"))?
+            .pending
+            .smudge
+            .len() as u32;
+        let base_sample = self
+            .dabs
+            .as_ref()
+            .ok_or(Error::Missing("the dab painter"))?
+            .pending
+            .samples
+            .len() as u32;
         let mut keys = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        let base_dab = self.dabs.as_ref().unwrap().pending.dabs.len() as u32;
-        let base_stamp = self.dabs.as_ref().unwrap().pending.stamps.len() as u32;
+        let base_dab = self
+            .dabs
+            .as_ref()
+            .ok_or(Error::Missing("the dab painter"))?
+            .pending
+            .dabs
+            .len() as u32;
+        let base_stamp = self
+            .dabs
+            .as_ref()
+            .ok_or(Error::Missing("the dab painter"))?
+            .pending
+            .stamps
+            .len() as u32;
         for (i, w) in dabs.iter().enumerate() {
             let (tx0, ty0, tx1, ty1) = super::dabs::dab_tiles(w);
             for ty in ty0..=ty1 {
@@ -1540,15 +1586,30 @@ impl Compositor {
                         had
                     } else {
                         let slot = self.slot(gpu)?;
-                        let s = self.sources.get_mut(&id).unwrap();
+                        let s = self
+                            .sources
+                            .get_mut(&id)
+                            .ok_or(Error::Missing("the drawing on the GPU"))?;
                         s.slots[t] = slot;
                         s.count += 1;
-                        self.dabs.as_mut().unwrap().pending.clear.push(slot);
+                        self.dabs
+                            .as_mut()
+                            .ok_or(Error::Missing("the dab painter"))?
+                            .pending
+                            .clear
+                            .push(slot);
                         slot
                     };
                     // (what it holds isn't what any tile put had any more)
-                    self.sources.get_mut(&id).unwrap().hashes[t] = 0;
-                    let p = &mut self.dabs.as_mut().unwrap().pending;
+                    self.sources
+                        .get_mut(&id)
+                        .ok_or(Error::Missing("the drawing on the GPU"))?
+                        .hashes[t] = 0;
+                    let p = &mut self
+                        .dabs
+                        .as_mut()
+                        .ok_or(Error::Missing("the dab painter"))?
+                        .pending;
                     let at = match p.tile_at.get(&slot) {
                         Some(&k) => k,
                         None => {
@@ -1568,7 +1629,11 @@ impl Compositor {
                 }
             }
         }
-        let p = &mut self.dabs.as_mut().unwrap().pending;
+        let p = &mut self
+            .dabs
+            .as_mut()
+            .ok_or(Error::Missing("the dab painter"))?
+            .pending;
         p.dabs.extend(dabs.iter().map(|w| {
             let mut w = *w;
             w[super::dabs::STAMP_FIRST] += base_stamp;
@@ -1589,7 +1654,10 @@ impl Compositor {
             p.seq = Some(id);
         }
         let n = self.ntiles;
-        self.dabs.as_mut().unwrap().reserve(gpu, n)?;
+        self.dabs
+            .as_mut()
+            .ok_or(Error::Missing("the dab painter"))?
+            .reserve(gpu, n)?;
         Ok(keys)
     }
 
@@ -1622,7 +1690,11 @@ impl Compositor {
             keep_alpha as u32 | dual.map_or(0, |d| d.1) << 1,
         ];
         {
-            let p = &self.dabs.as_ref().unwrap().pending;
+            let p = &self
+                .dabs
+                .as_ref()
+                .ok_or(Error::Missing("the dab painter"))?
+                .pending;
             if !p.lays.is_empty() && p.lay_head != head {
                 return Err(Error::Missing("the GPU (laid otherwise waiting)"));
             }
@@ -1638,12 +1710,18 @@ impl Compositor {
                 had
             } else {
                 let slot = self.slot(gpu)?;
-                let s = self.sources.get_mut(&out).unwrap();
+                let s = self
+                    .sources
+                    .get_mut(&out)
+                    .ok_or(Error::Missing("the drawing on the GPU"))?;
                 s.slots[t] = slot;
                 s.count += 1;
                 slot
             };
-            self.sources.get_mut(&out).unwrap().hashes[t] = 0;
+            self.sources
+                .get_mut(&out)
+                .ok_or(Error::Missing("the drawing on the GPU"))?
+                .hashes[t] = 0;
             let job = [
                 o,
                 slot_in(self, buffer, t),
@@ -1654,12 +1732,19 @@ impl Compositor {
                 self.mark(t);
                 self.touched.insert(out);
             }
-            let p = &mut self.dabs.as_mut().unwrap().pending;
+            let p = &mut self
+                .dabs
+                .as_mut()
+                .ok_or(Error::Missing("the dab painter"))?
+                .pending;
             p.lay_head = head;
             p.lays.push(job);
         }
         let n = self.ntiles;
-        self.dabs.as_mut().unwrap().reserve(gpu, n)?;
+        self.dabs
+            .as_mut()
+            .ok_or(Error::Missing("the dab painter"))?
+            .reserve(gpu, n)?;
         Ok(())
     }
 
@@ -1684,12 +1769,12 @@ impl Compositor {
             return Err(Error::Missing("the styled drawing on the GPU"));
         }
         let (tx0, ty0) = (
-            keys.iter().map(|k| k.0).min().unwrap(),
-            keys.iter().map(|k| k.1).min().unwrap(),
+            keys.iter().map(|k| k.0).min().unwrap_or(0),
+            keys.iter().map(|k| k.1).min().unwrap_or(0),
         );
         let (tx1, ty1) = (
-            keys.iter().map(|k| k.0).max().unwrap(),
-            keys.iter().map(|k| k.1).max().unwrap(),
+            keys.iter().map(|k| k.0).max().unwrap_or(0),
+            keys.iter().map(|k| k.1).max().unwrap_or(0),
         );
         let pad = style.pad.max(0);
         let (x0, y0) = (tx0 * TILE as i32 - pad, ty0 * TILE as i32 - pad);
@@ -1730,12 +1815,18 @@ impl Compositor {
                     had
                 } else {
                     let slot = self.slot(gpu)?;
-                    let s = self.sources.get_mut(&out).unwrap();
+                    let s = self
+                        .sources
+                        .get_mut(&out)
+                        .ok_or(Error::Missing("the drawing on the GPU"))?;
                     s.slots[t] = slot;
                     s.count += 1;
                     slot
                 };
-                self.sources.get_mut(&out).unwrap().hashes[t] = 0;
+                self.sources
+                    .get_mut(&out)
+                    .ok_or(Error::Missing("the drawing on the GPU"))?
+                    .hashes[t] = 0;
                 if self.in_frame.contains(&out) {
                     self.mark(t);
                     self.touched.insert(out);
@@ -1747,7 +1838,10 @@ impl Compositor {
             self.styler = Some(super::style::Styler::new(gpu, &self.atlas)?);
         }
         {
-            let st = self.styler.as_mut().unwrap();
+            let st = self
+                .styler
+                .as_mut()
+                .ok_or(Error::Missing("the style passes"))?;
             st.bind_atlas(&self.atlas);
             st.prepare(
                 gpu,
@@ -2054,7 +2148,10 @@ impl Compositor {
             // (a little over, so a longer stroke next doesn't make another)
             self.back = Some(Buf::for_reading(gpu, size.max(64 * TILE_BYTES) * 5 / 4)?);
         }
-        let host = self.back.take().unwrap();
+        let host = self
+            .back
+            .take()
+            .ok_or(Error::Missing("the buffer tiles are read into"))?;
         let atlas = self.atlas.buffer;
         let regions: Vec<vk::BufferCopy> = held
             .iter()
@@ -2119,8 +2216,9 @@ impl Compositor {
                     );
                 }
                 let blank = blank(&px);
-                let s = self.sources.get_mut(&id).unwrap();
-                s.hashes[*t] = tile_hash(&px);
+                if let Some(s) = self.sources.get_mut(&id) {
+                    s.hashes[*t] = tile_hash(&px);
+                }
                 out.push((*k, (!blank).then_some(px)));
             }
             // (tiles off the picture aren't the GPU's: left out)

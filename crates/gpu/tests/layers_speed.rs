@@ -1,6 +1,7 @@
 //! How long the GPU takes to composite a 4K picture of 20 layers (for tuning the shader).
 //! Ignored by default (needs a GPU):
 //! `cargo test --release -p krayumi-gpu --test layers_speed -- --ignored --nocapture`
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use krayumi_gpu::{Compositor, Gpu, GpuLayer, TilePx};
 
