@@ -38,6 +38,63 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// The frame the GPU may still be drawing: submitted by [`Gpu::submit_frame`] and not
+/// waited for, so the window's thread goes on (reading input, the brush, the next frame's
+/// layout) while the GPU draws it. Whatever writes into memory the GPU reads, or lets
+/// something go that it uses, [settles](FrameSync::settle) it first: waits for it only if
+/// it isn't done yet.
+pub(crate) struct FrameSync {
+    device: ash::Device,
+    fence: vk::Fence,
+    /// a frame is submitted and not yet known to be done
+    busy: std::sync::atomic::AtomicBool,
+    /// image views the frame in flight draws through, let go once it's done
+    retire: std::sync::Mutex<Vec<vk::ImageView>>,
+}
+
+impl FrameSync {
+    /// Wait for the frame in flight, if there is one and it isn't done.
+    pub(crate) fn settle(&self) -> Result<()> {
+        use std::sync::atomic::Ordering;
+        if self.busy.load(Ordering::Acquire) {
+            // SAFETY: the fence is this device's, submitted with the frame
+            unsafe {
+                self.device
+                    .wait_for_fences(&[self.fence], true, 5_000_000_000)
+                    .ctx("vkWaitForFences")?;
+                self.device
+                    .reset_fences(&[self.fence])
+                    .ctx("vkResetFences")?;
+            }
+            self.busy.store(false, Ordering::Release);
+        }
+        self.let_go();
+        Ok(())
+    }
+
+    /// Whether the frame in flight is done (none is: true), without waiting.
+    pub(crate) fn done(&self) -> Result<bool> {
+        use std::sync::atomic::Ordering;
+        if !self.busy.load(Ordering::Acquire) {
+            return Ok(true);
+        }
+        // SAFETY: the fence is this device's
+        match unsafe { self.device.get_fence_status(self.fence) } {
+            Ok(true) => self.settle().map(|_| true),
+            Ok(false) => Ok(false),
+            Err(e) => Err(Error::Vk("vkGetFenceStatus", e)),
+        }
+    }
+
+    fn let_go(&self) {
+        let views = std::mem::take(&mut *self.retire.lock().unwrap_or_else(|e| e.into_inner()));
+        for v in views {
+            // SAFETY: made by this device; the frame that used it is done
+            unsafe { self.device.destroy_image_view(v, None) };
+        }
+    }
+}
+
 impl Error {
     /// Whether the graphics device was lost (the driver reset, or the card went away):
     /// everything made on it is gone, and a new device is needed.
@@ -162,6 +219,13 @@ pub struct Gpu {
     pool: vk::CommandPool,
     cmd: vk::CommandBuffer,
     fence: vk::Fence,
+    /// the frames' own command buffer, and what says when the last one's done
+    frame_cmd: vk::CommandBuffer,
+    pub(crate) sync: std::sync::Arc<FrameSync>,
+    /// Linux: signalled by a frame, handed to the compositor with the frame's dmabuf as a
+    /// sync file (None: the driver can't; frames are waited for before they're shown)
+    #[cfg(target_os = "linux")]
+    frame_done: Option<(vk::Semaphore, ash::khr::external_semaphore_fd::Device)>,
     memory: vk::PhysicalDeviceMemoryProperties,
     /// what the driver made of the shaders, kept between runs ([`Gpu::load_pipeline_cache`]):
     /// null until loaded
@@ -275,7 +339,17 @@ impl Gpu {
         let queues = [vk::DeviceQueueCreateInfo::default()
             .queue_family_index(family)
             .queue_priorities(&prio)];
-        let ext_ptrs: Vec<_> = device_extensions().iter().map(|e| e.as_ptr()).collect();
+        #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+        let mut ext_ptrs: Vec<_> = device_extensions().iter().map(|e| e.as_ptr()).collect();
+        // (Linux: a frame's end handed to the compositor as a sync file, where the driver can)
+        #[cfg(target_os = "linux")]
+        if !device_extensions().is_empty()
+            && exts
+                .iter()
+                .any(|e| e.extension_name_as_c_str() == Ok(ash::khr::external_semaphore_fd::NAME))
+        {
+            ext_ptrs.push(ash::khr::external_semaphore_fd::NAME.as_ptr());
+        }
         // dynamic rendering (Vulkan 1.3): the interface draws without render-pass objects
         let mut v13 = vk::PhysicalDeviceVulkan13Features::default().dynamic_rendering(true);
         let dci = vk::DeviceCreateInfo::default()
@@ -326,12 +400,23 @@ impl Gpu {
                 &vk::CommandBufferAllocateInfo::default()
                     .command_pool(pool)
                     .level(vk::CommandBufferLevel::PRIMARY)
-                    .command_buffer_count(1),
+                    .command_buffer_count(2),
             )
         }
-        .ctx("vkAllocateCommandBuffers")?[0];
+        .ctx("vkAllocateCommandBuffers")?;
+        let (cmd, frame_cmd) = (cmd[0], cmd[1]);
         let fence = unsafe { device.create_fence(&vk::FenceCreateInfo::default(), None) }
             .ctx("vkCreateFence")?;
+        let frame_fence = unsafe { device.create_fence(&vk::FenceCreateInfo::default(), None) }
+            .ctx("vkCreateFence")?;
+        let sync = std::sync::Arc::new(FrameSync {
+            device: device.clone(),
+            fence: frame_fence,
+            busy: Default::default(),
+            retire: Default::default(),
+        });
+        #[cfg(target_os = "linux")]
+        let frame_done = frame_semaphore(&instance, physical, &device);
         let memory = unsafe { instance.get_physical_device_memory_properties(physical) };
         #[cfg(target_os = "linux")]
         let memory_fd = ash::khr::external_memory_fd::Device::new(&instance, &device);
@@ -351,6 +436,10 @@ impl Gpu {
             pool,
             cmd,
             fence,
+            frame_cmd,
+            sync,
+            #[cfg(target_os = "linux")]
+            frame_done,
             memory,
             pipeline_cache: vk::PipelineCache::null(),
             cache_file: None,
@@ -428,8 +517,104 @@ impl Gpu {
         }
     }
 
-    /// Record commands, run them, and wait until they're done.
+    /// Wait for the frame the GPU may still be drawing ([`Gpu::submit_frame`]), if it isn't
+    /// done: before anything the GPU reads is written, or let go.
+    pub fn settle(&self) -> Result<()> {
+        self.sync.settle()
+    }
+
+    /// Whether the GPU is done with the last frame submitted (none: true), without waiting.
+    pub fn frame_done(&self) -> Result<bool> {
+        self.sync.done()
+    }
+
+    /// Record a frame's commands and submit them, without waiting for them (the last
+    /// frame's are waited for first, if they're not done). `signal`: the frame's end is to
+    /// be handed on ([`Gpu::frame_sync_file`]).
+    pub(crate) fn submit_frame(
+        &self,
+        signal: bool,
+        record: impl FnOnce(&ash::Device, vk::CommandBuffer),
+    ) -> Result<()> {
+        self.settle()?;
+        let d = &self.device;
+        let cmd = self.frame_cmd;
+        unsafe {
+            d.reset_command_buffer(cmd, vk::CommandBufferResetFlags::empty())
+                .ctx("vkResetCommandBuffer")?;
+            d.begin_command_buffer(
+                cmd,
+                &vk::CommandBufferBeginInfo::default()
+                    .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
+            )
+            .ctx("vkBeginCommandBuffer")?;
+            record(d, cmd);
+            d.end_command_buffer(cmd).ctx("vkEndCommandBuffer")?;
+            let cmds = [cmd];
+            #[cfg(target_os = "linux")]
+            let sems: Vec<vk::Semaphore> = self
+                .frame_done
+                .as_ref()
+                .filter(|_| signal)
+                .map(|f| f.0)
+                .into_iter()
+                .collect();
+            #[cfg(not(target_os = "linux"))]
+            let sems: Vec<vk::Semaphore> = {
+                let _ = signal;
+                Vec::new()
+            };
+            d.queue_submit(
+                self.queue,
+                &[vk::SubmitInfo::default()
+                    .command_buffers(&cmds)
+                    .signal_semaphores(&sems)],
+                self.sync.fence,
+            )
+            .ctx("vkQueueSubmit")?;
+        }
+        self.sync
+            .busy
+            .store(true, std::sync::atomic::Ordering::Release);
+        Ok(())
+    }
+
+    /// Whether frames' ends can be handed to the compositor ([`Gpu::frame_sync_file`]).
+    #[cfg(target_os = "linux")]
+    pub(crate) fn can_hand_on(&self) -> bool {
+        self.frame_done.is_some()
+    }
+
+    /// The end of the frame just submitted with `signal`, as a sync file (Linux): what the
+    /// compositor waits for before it shows the frame. None: it's done already.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn frame_sync_file(&self) -> Result<Option<std::os::fd::OwnedFd>> {
+        use std::os::fd::FromRawFd;
+        let Some((sem, fns)) = &self.frame_done else {
+            return Err(Error::Missing("a semaphore to hand on"));
+        };
+        let info = vk::SemaphoreGetFdInfoKHR::default()
+            .semaphore(*sem)
+            .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
+        // SAFETY: the semaphore has a signal pending (the frame just submitted); exporting a
+        // sync file takes it, leaving the semaphore free for the next frame
+        let fd = unsafe { fns.get_semaphore_fd(&info) }.ctx("vkGetSemaphoreFdKHR")?;
+        // (-1: signalled already, nothing to wait for)
+        Ok((fd >= 0).then(|| unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) }))
+    }
+
+    /// An image view the frame in flight draws through, let go once it's done.
+    pub(crate) fn retire(&self, view: vk::ImageView) {
+        self.sync
+            .retire
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(view);
+    }
+
+    /// Record commands, run them, and wait until they're done (the frame in flight first).
     fn run(&self, record: impl FnOnce(&ash::Device, vk::CommandBuffer)) -> Result<()> {
+        self.settle()?;
         let d = &self.device;
         unsafe {
             d.reset_command_buffer(self.cmd, vk::CommandBufferResetFlags::empty())
@@ -661,6 +846,54 @@ fn cache_is_for(data: &[u8], props: &vk::PhysicalDeviceProperties) -> bool {
         && data.get(16..32) == Some(&props.pipeline_cache_uuid[..])
 }
 
+/// A semaphore frames signal, exportable as a sync file (Linux), if the driver can.
+#[cfg(target_os = "linux")]
+fn frame_semaphore(
+    instance: &ash::Instance,
+    physical: vk::PhysicalDevice,
+    device: &ash::Device,
+) -> Option<(vk::Semaphore, ash::khr::external_semaphore_fd::Device)> {
+    if device_extensions().is_empty() || std::env::var_os("KRAYUMI_FRAMES_WAIT").is_some() {
+        return None;
+    }
+    let has = unsafe { instance.enumerate_device_extension_properties(physical) }
+        .ok()?
+        .iter()
+        .any(|e| e.extension_name_as_c_str() == Ok(ash::khr::external_semaphore_fd::NAME));
+    if !has {
+        return None;
+    }
+    let sync = vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD;
+    let mut props = vk::ExternalSemaphoreProperties::default();
+    // SAFETY: a query on this instance's device
+    unsafe {
+        instance.get_physical_device_external_semaphore_properties(
+            physical,
+            &vk::PhysicalDeviceExternalSemaphoreInfo::default().handle_type(sync),
+            &mut props,
+        )
+    };
+    if !props
+        .external_semaphore_features
+        .contains(vk::ExternalSemaphoreFeatureFlags::EXPORTABLE)
+    {
+        return None;
+    }
+    let mut export = vk::ExportSemaphoreCreateInfo::default().handle_types(sync);
+    // SAFETY: a new semaphore on this device
+    let sem = unsafe {
+        device.create_semaphore(
+            &vk::SemaphoreCreateInfo::default().push_next(&mut export),
+            None,
+        )
+    }
+    .ok()?;
+    Some((
+        sem,
+        ash::khr::external_semaphore_fd::Device::new(instance, device),
+    ))
+}
+
 const COLOR_RANGE: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
     aspect_mask: vk::ImageAspectFlags::COLOR,
     base_mip_level: 0,
@@ -679,7 +912,13 @@ impl Drop for Gpu {
                 self.device
                     .destroy_pipeline_cache(self.pipeline_cache, None);
             }
+            self.sync.let_go();
             self.device.destroy_fence(self.fence, None);
+            self.device.destroy_fence(self.sync.fence, None);
+            #[cfg(target_os = "linux")]
+            if let Some((sem, _)) = &self.frame_done {
+                self.device.destroy_semaphore(*sem, None);
+            }
             self.device.destroy_command_pool(self.pool, None);
             self.device.destroy_device(None);
             self.instance.destroy_instance(None);
@@ -704,6 +943,10 @@ pub struct FrameImage {
     pub(crate) rest: vk::ImageLayout,
     /// its image and memory are its own (a swapchain's images are the swapchain's)
     pub(crate) owned: bool,
+    /// Linux: its dmabuf, when the compositor shows it (a frame's end goes on it, so the
+    /// compositor waits for the GPU, not the window's thread)
+    #[cfg(target_os = "linux")]
+    pub(crate) dmabuf: Option<std::os::fd::OwnedFd>,
 }
 
 impl FrameImage {
@@ -760,6 +1003,8 @@ impl FrameImage {
             foreign: false,
             rest: vk::ImageLayout::GENERAL,
             owned: true,
+            #[cfg(target_os = "linux")]
+            dmabuf: None,
         };
         unsafe { d.bind_image_memory(image, memory, 0) }.ctx("vkBindImageMemory")?;
         Ok(img)
@@ -778,9 +1023,11 @@ impl FrameImage {
 
 impl Drop for FrameImage {
     fn drop(&mut self) {
-        // SAFETY: made by this device; the Gpu outlives its images
+        // SAFETY: made by this device; the Gpu outlives its images; a frame may still be
+        // drawing into it (frames aren't waited for), so the GPU's let finish first
         unsafe {
             if self.owned {
+                let _ = self.device.device_wait_idle();
                 self.device.destroy_image(self.image, None);
                 self.device.free_memory(self.memory, None);
             }
@@ -800,6 +1047,8 @@ pub struct Canvas {
     staging: vk::Buffer,
     staging_memory: vk::DeviceMemory,
     mapped: *mut u8,
+    /// the frame that may still be copying from the staging buffer
+    sync: std::sync::Arc<FrameSync>,
     pub width: u32,
     pub height: u32,
     /// rectangles written to the staging buffer, not yet copied to the image
@@ -901,6 +1150,7 @@ impl Canvas {
                 staging,
                 staging_memory,
                 mapped,
+                sync: gpu.sync.clone(),
                 width,
                 height,
                 pending: Vec::new(),
@@ -929,6 +1179,8 @@ impl Canvas {
             return;
         }
         assert_eq!(rgba.len(), (self.width * self.height * 4) as usize);
+        // (the last frame may still be copying from the staging buffer)
+        let _ = self.sync.settle();
         let stride = self.width as usize * 4;
         for row in y..y1 {
             let a = row as usize * stride + x as usize * 4;

@@ -454,3 +454,34 @@ fn the_pipeline_cache_is_kept_between_runs() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Frames aren't waited for as they're drawn (#957): the window's thread goes on while the
+/// GPU draws one, and each still comes out whole, the next drawn over the last.
+#[test]
+fn frames_are_drawn_without_waiting_and_come_out_whole() {
+    let Some(gpu) = gpu() else { return };
+    let (w, h) = (64u32, 48u32);
+    let frame = FrameImage::offscreen(&gpu, w, h).unwrap();
+    let mut r = Renderer2d::new(&gpu).unwrap();
+    for (i, colour) in [CORAL, INK, WHITE, CORAL].into_iter().enumerate() {
+        let quads = [Quad::rect(0.0, 0.0, w as f32, h as f32, colour)];
+        r.draw(&gpu, &frame, PAPER, &quads).unwrap();
+        // (the next frame's work starts at once; the last is settled when it must be)
+        if i == 3 {
+            let px = gpu.read_back(&frame).unwrap();
+            let want = [
+                (colour[2] * 255.0).round() as u8,
+                (colour[1] * 255.0).round() as u8,
+                (colour[0] * 255.0).round() as u8,
+            ];
+            let i = ((h / 2 * w + w / 2) * 4) as usize;
+            let p = [px[i], px[i + 1], px[i + 2]];
+            assert!(
+                p.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 2),
+                "{p:?} vs {want:?}"
+            );
+        }
+    }
+    gpu.settle().unwrap();
+    assert!(gpu.frame_done().unwrap(), "done once settled");
+}

@@ -152,6 +152,7 @@ impl DmabufImage {
                 foreign: true,
                 rest: vk::ImageLayout::GENERAL,
                 owned: true,
+                dmabuf: None,
             },
             modifier: 0,
             offset: 0,
@@ -177,6 +178,8 @@ impl DmabufImage {
         img.modifier = mp.drm_format_modifier;
         img.offset = layout.offset as u32;
         img.stride = layout.row_pitch as u32;
+        // (kept: each frame's end is put on it, for the compositor to wait for)
+        img.img.dmabuf = img.export(gpu).ok();
         Ok(img)
     }
 
@@ -201,3 +204,32 @@ impl std::ops::Deref for DmabufImage {
 /// DRM's fourcc for BGRA8 in memory (little-endian ARGB8888), without and with alpha.
 pub const DRM_FORMAT_XRGB8888: u32 = u32::from_le_bytes(*b"XR24");
 pub const DRM_FORMAT_ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
+
+/// `DMA_BUF_IOCTL_IMPORT_SYNC_FILE`: a fence put on a dmabuf (Linux 6.0 and later).
+const DMA_BUF_IOCTL_IMPORT_SYNC_FILE: libc::c_ulong = 0x4008_6203;
+/// `DMA_BUF_SYNC_WRITE`: the fence is a writer's (the compositor waits for it to read).
+const DMA_BUF_SYNC_WRITE: u32 = 2;
+
+#[repr(C)]
+struct ImportSyncFile {
+    flags: u32,
+    fd: i32,
+}
+
+/// The fence `sync` (a sync file) put on dmabuf `buf`, as a writer's: whoever reads the
+/// dmabuf next (the compositor) waits for it. False: the kernel can't.
+pub(crate) fn put_fence(buf: &std::os::fd::OwnedFd, sync: &std::os::fd::OwnedFd) -> bool {
+    use std::os::fd::AsRawFd;
+    let mut arg = ImportSyncFile {
+        flags: DMA_BUF_SYNC_WRITE,
+        fd: sync.as_raw_fd(),
+    };
+    // SAFETY: both descriptors are live; the argument is the kernel's struct
+    unsafe {
+        libc::ioctl(
+            buf.as_raw_fd(),
+            DMA_BUF_IOCTL_IMPORT_SYNC_FILE as _,
+            &mut arg as *mut ImportSyncFile,
+        ) == 0
+    }
+}

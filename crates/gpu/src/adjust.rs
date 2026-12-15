@@ -203,6 +203,8 @@ impl Adjuster {
         h: u32,
         px: &[[u16; 4]],
     ) -> Result<()> {
+        // (the last frame may still use what's written here)
+        gpu.settle()?;
         let n = w as usize * h as usize;
         if n == 0 || px.len() != n {
             return Err(Error::Missing("a layer to adjust"));
@@ -262,6 +264,8 @@ impl Adjuster {
         job: &AdjustJob,
         read: impl FnOnce(&[[u16; 4]]) -> R,
     ) -> Result<R> {
+        // (the last frame may still use what's written here)
+        gpu.settle()?;
         let Some((_, w, h)) = self.source else {
             return Err(Error::Missing("a layer to adjust"));
         };
