@@ -1031,6 +1031,20 @@ fn practice_timing() -> Vec<Step> {
             "Right-click a cut › Camera shake…, pick Impact, then Apply.",
         ),
         task(
+            "In-betweens",
+            "Make in-betweens between two keys and accept one.",
+            Wait::Did(&["act:In-betweens: accept *"]),
+            "anim.inbetweens",
+            "Draw two keys, right-click the first › In-betweens…, Make in-betweens, then Accept one on the strip.",
+        ),
+        task(
+            "Smear it",
+            "Make a smear behind a fast drawing.",
+            Wait::Did(&["act:Smear: make"]),
+            "anim.smear",
+            "Show the drawing after a fast move, right-click it on the timeline › Smear and motion blur…, then Make.",
+        ),
+        task(
             "Camera moves",
             "Lay a camera move on a cut and play it.",
             Wait::Did(&["act:Camera: preset *"]),

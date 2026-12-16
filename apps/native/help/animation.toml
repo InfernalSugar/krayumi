@@ -1751,6 +1751,126 @@ keywords = [
 
 
 [[feature]]
+id = "anim.inbetweens"
+title = "In-betweens: line-art in-betweens between two keys, reviewed one by one"
+area = "animation"
+summary = "Draw two keys and the app draws the in-betweens between them as faint blue guides on their own layer, spaced by the key's timing chart. Then review them on a strip: accept each onto your layer, nudge it nearer one key or the other, or put it back, and check the result with the animation coach."
+where = [
+  "window:In-betweens",
+]
+demo = "inbetweens"
+about = [
+  "Right-click a key drawing on the timeline and choose In-betweens…. It goes from that drawing to the layer's next drawing.",
+  "The lines of both keys are traced, and each line of the first key is matched to its partner in the second (whichever way round it was drawn). Each in-between blends every matched pair point by point. A line only one key has (an arm that comes into view) is carried along by a thin-plate spline, a smooth local warp fitted to the matched lines, and fades in or out.",
+  "Where each in-between lies comes from the key's timing chart (right-click it › Timing chart…), or pick Even, Ease in, Ease out or In and out here. On twos makes one every other frame.",
+  "Make in-betweens puts them on a new layer, In-betweens (your layer), faint and blue, a drawing on each in-between frame: guides to draw over. One undo step.",
+  "The review strip shows each one with how far along it is. Accept puts it onto your layer as an in-between drawing, in the keys' ink colour. ◀ and ▶ move it nearer the first or the next key (it's drawn again there); Redo puts it back where the chart says. Accept all takes them all at once. Check with the coach runs the animation coach on your layer for the clean-up: arcs, spacing and volume.",
+]
+how = [
+  "Draw two keys on one layer, with frames between them.",
+  "Right-click the first key on the timeline › In-betweens….",
+  "Pick the spacing (or set a timing chart on the key first), then Make in-betweens.",
+  "Review each on the strip: Accept, nudge it, or Redo. Then Check with the coach.",
+]
+uses = [
+  "A ball or a pendulum swinging: the in-betweens follow the keys exactly.",
+  "A head turn or an arm raise: rough in-betweens to clean up over.",
+  "Testing timing quickly before drawing the in-betweens by hand.",
+]
+notes = [
+  "It works on lines: clear line art with gaps between lines in-betweens best. Filled shapes are traced to their middle lines.",
+  "On a line layer the in-betweens stay guides (its drawings are kept as strokes): draw over them.",
+  "Big changes between the keys (a line that moves further than most of the frame) aren't matched: add a breakdown drawing between them first.",
+]
+tips = [
+  "Add a breakdown between two very different keys and in-between each half.",
+  "Ease in and out reads as natural weight; Even as something mechanical.",
+  "Accept the ones that look right and draw the others yourself over the guides.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a key",
+  "In-betweens…",
+]
+practice = "Make in-betweens between two keys and accept one."
+related = [
+  "anim.timing-chart",
+  "anim.smear",
+  "anim.camera-moves",
+]
+keywords = [
+  "in-between",
+  "inbetween",
+  "tween",
+  "tweening",
+  "keys",
+  "breakdown",
+  "auto in-between",
+  "thin-plate spline",
+  "guides",
+  "review",
+  "coach",
+]
+
+
+[[feature]]
+id = "anim.smear"
+title = "Smears and motion blur for fast actions"
+area = "animation"
+summary = "On a fast move, make a smear frame from the drawings themselves: each line stretched back the way it came, fading copies of the drawing (multiples), or a motion-blur streak. It's drawn behind the frame on a layer of its own, from how the drawing moved since the drawing before."
+where = [
+  "window:Smear and motion blur",
+]
+demo = "smear"
+about = [
+  "Animators sell a fast move with a smear: for one frame the drawing stretches along its path. Right-click a drawing on the timeline and choose Smear and motion blur….",
+  "Smear matches each line of this drawing to the drawing before and sweeps it back along the way it came, thinning towards where it was, in the drawing's ink colour. Multiples lays fading copies of the drawing back along the move, in its own colours. Motion blur streaks it back, softly.",
+  "Reaches back says how far: all the way to the drawing before, or part of it. Multiples has how many copies.",
+  "It goes behind the drawing, on a layer named Smears (your layer) right under it, held as long as the frame's drawing. Making it again on the same frame replaces it. One undo step.",
+]
+how = [
+  "Show the fast drawing (the one after a big move).",
+  "Right-click it on the timeline › Smear and motion blur….",
+  "Pick Smear, Multiples or Motion blur, set how far back it reaches, then Make.",
+]
+uses = [
+  "A punch or a kick that whips across the frame.",
+  "A character dashing off screen.",
+  "A swinging sword or a tail flick.",
+]
+notes = [
+  "The move is measured from the drawing before this one on the same layer.",
+  "Smear needs lines it can match between the two drawings; with none, try Motion blur.",
+]
+tips = [
+  "Use smears on one or two frames only: more and they read as blur, not speed.",
+  "Draw over the smear to stylise it: it's an ordinary drawing on its own layer.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a drawing",
+  "Smear and motion blur…",
+]
+practice = "Make a smear behind a fast drawing."
+related = [
+  "anim.inbetweens",
+  "anim.timing-chart",
+]
+keywords = [
+  "smear",
+  "motion blur",
+  "multiples",
+  "speed",
+  "fast action",
+  "streak",
+  "drybrush",
+  "trail",
+]
+
+
+[[feature]]
 id = "anim.camera-moves"
 title = "Camera moves and the multiplane: pans, zooms, trucks and parallax"
 area = "animation"

@@ -410,6 +410,8 @@ pub const WINDOWS: &[&str] = &[
     "Camera shake",
     "Camera moves",
     "Finishing",
+    "In-betweens",
+    "Smear and motion blur",
     "Record sound",
     "Particles",
     "Webtoon strips",
