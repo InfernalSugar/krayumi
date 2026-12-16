@@ -2479,6 +2479,12 @@ tips = [
   "Small steps go a long way: one or two presses is often enough.",
   "Grade the key cut of a scene first, then Copy and Paste it to the others and adjust.",
 ]
+show = "region/strip"
+way = [
+  "Cut tray",
+  "Right-click a cut",
+  "Finishing…",
+]
 practice = "Make a cut warmer with the grade."
 related = [
   "anim.finishing",
