@@ -2,7 +2,7 @@
 //! them (presses on the canvas go to the engine, the rest to the interface), and pictures
 //! of it (set `PP_SAVE` to a folder to keep them).
 
-use krayumi_gpu::{Canvas, DmabufImage, Error, Gpu, Renderer2d};
+use krayumi_gpu::{Canvas, Error, FrameImage, Gpu, Renderer2d};
 use krayumi_ui::ui::{Key, Rect, Ui};
 
 use super::overlay::{SELECTION_MENU, SETTINGS};
@@ -241,7 +241,7 @@ impl Shell {
             (None, _) => self.moving = None,
         }
         let frame =
-            DmabufImage::new(&self.gpu, self.size.0 as u32, self.size.1 as u32, &[]).unwrap();
+            FrameImage::offscreen(&self.gpu, self.size.0 as u32, self.size.1 as u32).unwrap();
         self.r
             .draw_canvases(
                 &self.gpu,

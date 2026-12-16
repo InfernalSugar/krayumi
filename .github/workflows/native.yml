@@ -88,7 +88,8 @@ jobs:
           dpkg-deb -c "$deb" | grep -E '^-rwx.* \./usr/bin/krayumi-beta$'
           sudo apt-get install -y "./$deb"
           # the AppImage carries its LGPL FFmpeg, and it writes a WebM
-          "$app" --appimage-extract usr/bin/krayumi-ffmpeg usr/bin/krayumi-ffmpeg-LICENSE.txt >/dev/null
+          "$app" --appimage-extract 'usr/bin/krayumi-ffmpeg*' >/dev/null
+          test -s squashfs-root/usr/bin/krayumi-ffmpeg-LICENSE.txt
           squashfs-root/usr/bin/krayumi-ffmpeg -hide_banner -L | grep -q "Lesser General Public"
           squashfs-root/usr/bin/krayumi-ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc=size=64x48:rate=12 \
             -frames:v 12 -c:v libvpx-vp9 -y test.webm

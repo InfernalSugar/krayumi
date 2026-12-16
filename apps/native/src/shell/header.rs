@@ -809,7 +809,7 @@ pub(crate) fn mix(a: [f32; 4], b: [f32; 4], k: f32) -> [f32; 4] {
 /// file's tests and the tool column's).
 #[cfg(test)]
 pub(crate) mod harness {
-    use krayumi_gpu::{DmabufImage, Error, Gpu, Quad, Renderer2d};
+    use krayumi_gpu::{Error, FrameImage, Gpu, Quad, Renderer2d};
     use krayumi_ui::ui::{Key, Rect, Ui};
 
     use crate::shell::layout;
@@ -923,7 +923,7 @@ pub(crate) mod harness {
             let Ok(dir) = std::env::var("PP_SAVE") else {
                 return;
             };
-            let frame = DmabufImage::new(&self.gpu, W as u32, H as u32, &[]).unwrap();
+            let frame = FrameImage::offscreen(&self.gpu, W as u32, H as u32).unwrap();
             self.r
                 .draw(&self.gpu, &frame, self.ui.theme.paper, self.ui.shown())
                 .unwrap();
