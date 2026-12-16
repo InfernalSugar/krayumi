@@ -445,13 +445,13 @@ keywords = [
 id = "file.export"
 title = "Export"
 area = "files"
-summary = "Export pictures and videos: PNG, JPEG, WebP, TIFF, PDF and PSD for pictures, a comic book (CBZ) for pages, GIF, APNG, MP4, WebM and ProRes for animation, for screen or for print."
+summary = "Export pictures and videos: PNG, JPEG, WebP, AVIF, TIFF, PDF and PSD for pictures, a comic book (CBZ) for pages, GIF, APNG, MP4, WebM and ProRes for animation, for screen or for print."
 where = [
   "file:Export…",
   "window:Export",
 ]
 about = [
-  "Export makes files to share or print, without changing the project. For pictures: PNG (lossless, with transparency), JPEG and WebP (smaller files), TIFF, PDF, and PSD (with layers, for Photoshop and other apps; text layers stay editable text). For comics and webcomics: a PDF with a page a drawing, or a comic book file (CBZ), which comic readers on phones, tablets and e-readers open page by page. For animation: GIF, APNG, MP4, WebM and ProRes; videos are made with the FFmpeg that comes with Krayumi.",
+  "Export makes files to share or print, without changing the project. For pictures: PNG (lossless, with transparency), JPEG and WebP (smaller files), AVIF (the smallest, with transparency, for the web), TIFF, PDF, and PSD (with layers, for Photoshop and other apps; text layers stay editable text). For comics and webcomics: a PDF with a page a drawing, or a comic book file (CBZ), which comic readers on phones, tablets and e-readers open page by page. For animation: GIF, APNG, MP4, WebM and ProRes; videos are made with the FFmpeg that comes with Krayumi.",
   "You choose what to export: this frame, the cut, the loop, the scene or everything; which layers or stages show; the size and the frame rate. For print makes a CMYK TIFF or PDF for printing. Every export is labelled with the project's colour space so it shows correctly elsewhere.",
 ]
 how = [
@@ -488,6 +488,47 @@ keywords = [
   "print",
   "cbz",
   "comic",
+]
+
+[[feature]]
+id = "file.svg"
+title = "Export as SVG"
+area = "files"
+summary = "Save the picture as one SVG file for design apps and the web: shapes stay vectors, line layers become vector lines, and painted layers go in as pictures, each layer kept."
+where = [
+  "file:Export as SVG…",
+]
+demo = "svg"
+about = [
+  "SVG is the format design apps (Illustrator, Inkscape, Figma, Affinity) and web pages draw at any size. File › Export as SVG… writes the frame on show as one SVG the canvas's size, every layer that shows in its own group, named after it, bottom first.",
+  "Each layer goes out as what it is: a shape layer as its vector shape, a line layer as its strokes (each a vector line, an even width), and any other layer as a picture of its paint, cropped to it. Opacity and blend modes come along (where SVG has the mode).",
+]
+how = [
+  "Open File › Export as SVG….",
+  "Choose where to save it.",
+]
+uses = [
+  "Handing a logo or an icon to a designer.",
+  "Lettering and shapes to keep editing in a vector app.",
+]
+notes = [
+  "Adjustment layers, masks and layer styles can't be written in SVG: they're left out, so export a PNG for the finished look.",
+  "Only shape layers: right-click a shape layer › Export shapes as SVG….",
+]
+tips = [
+  "Draw lines on a line layer to get them as editable vector lines.",
+]
+practice = "Export the picture as an SVG with File › Export as SVG…."
+related = [
+  "file.export",
+  "tool.shape",
+]
+keywords = [
+  "svg",
+  "vector",
+  "illustrator",
+  "inkscape",
+  "figma",
 ]
 
 [[feature]]

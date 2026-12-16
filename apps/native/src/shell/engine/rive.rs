@@ -425,6 +425,7 @@ mod tests {
                     curve: None,
                     path_in: None,
                     path_out: None,
+                    blur: 0.0,
                 },
                 ppstudio::MotionKey {
                     frame: 23,
@@ -437,6 +438,7 @@ mod tests {
                     curve: None,
                     path_in: None,
                     path_out: None,
+                    blur: 0.0,
                 },
             ],
         }]

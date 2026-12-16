@@ -571,13 +571,14 @@ keywords = [
 id = "anim.motion"
 title = "Motion keys"
 area = "animation"
-summary = "Motion keys animate a whole layer's position, size, turn and opacity between keyframes, with easing, without redrawing it."
+summary = "Motion keys animate a whole layer's position, size, turn, opacity and blur between keyframes, with easing, without redrawing it."
 where = [
   "window:Motion keys",
   "layer:Motion keys…",
 ]
 about = [
-  "Sometimes a layer just needs to move: a background panning, a sign sliding in, a character fading out. Motion keys do that without drawing each frame. On one frame you set the layer's position, size, turn and opacity (a key); on another frame you set them again; Krayumi works out every frame in between.",
+  "Sometimes a layer just needs to move: a background panning, a sign sliding in, a character fading out. Motion keys do that without drawing each frame. On one frame you set the layer's position, size, turn, opacity and blur (a key); on another frame you set them again; Krayumi works out every frame in between.",
+  "Blur softens the whole layer by that many pixels: key it from 0 to 10 to pull focus away from a background, or from 20 to 0 to bring something into focus. Playback, video and picture exports all show it; Lottie and Rive files don't carry it.",
   "How it moves between keys is the easing: Even (steady speed), Ease in (starts slow), Ease out (ends slow), Ease in and out (slow at both ends, the most natural), or Hold (stays until the next key, then jumps). Motion keys don't change the drawing itself: they move it as a whole.",
 ]
 how = [
@@ -589,6 +590,7 @@ how = [
 ]
 uses = [
   "Camera-like pans of a background layer.",
+  "Focus pulls: blur a background as the camera settles on a character.",
   "Fades, slides and simple movements of props and titles.",
 ]
 notes = [
@@ -682,13 +684,13 @@ demo = "motion-live"
 about = [
   "Setting keys one by one is precise, but some moves are easier to perform than to plan: a leaf drifting, a bee's wobbly flight, a camera that shakes as it follows. Record live lets you act it out. While the cut plays, hold the pen on the canvas and move it: the layer follows your hand, and every frame it plays through gets a key where you had it.",
   "The layer moves from wherever it is when you press, so a take adds to what's there rather than jumping. Hold the pen still and the layer holds still; let go and the take ends. Each take is one undo step.",
-  "Takes record the position. Opacity, size and turn keep what their keys say on each frame, so you can record the path live and then shape a fade or a turn with the sliders.",
+  "Hold Shift while you move the pen to size the layer instead (up makes it bigger, down smaller), and Alt to turn it (right turns it clockwise). You can switch mid-take: it carries on from where the layer is. Opacity and blur keep what their keys say on each frame, so you can perform the move and then shape a fade with the sliders.",
 ]
 how = [
   "Right-click a layer › Motion keys….",
   "Switch on Record live.",
   "Press Play (with a loop range, it goes round while you work).",
-  "Hold the pen on the canvas and move it: the layer follows.",
+  "Hold the pen on the canvas and move it: the layer follows. Hold Shift to size it, Alt to turn it.",
   "Let go to stop. Undo takes the whole take back.",
 ]
 uses = [

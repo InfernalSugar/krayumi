@@ -83,7 +83,25 @@ pub struct TextSpec {
     /// box's height then
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub vertical: bool,
+    /// warped into an arc (#403): degrees its line turns from end to end, about the box's
+    /// middle (positive arches up, negative sags; 0: straight). One line.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub arc: f32,
+    /// along a path (#403): its points (canvas px), the letters standing on it in order
+    /// from its start (empty: laid out in the box). One line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path: Vec<[f32; 2]>,
 }
+
+/// The action that stands the text being written on the nearest shape layer's outline.
+pub const ALONG: &str = "Text: along a shape";
+/// `Text: arc <degrees>`: the text bent into an arc.
+pub const ARC: &str = "Text: arc ";
+
+/// Most points a text's path keeps.
+pub const PATH_POINTS_MAX: usize = 4000;
+/// The arc's limit, degrees.
+pub const ARC_MAX: f32 = 359.0;
 
 fn is_zero(v: &f32) -> bool {
     *v == 0.0
@@ -225,6 +243,8 @@ impl Default for TextSpec {
             outline: 0.0,
             outline_color: None,
             vertical: false,
+            arc: 0.0,
+            path: Vec::new(),
         }
     }
 }
@@ -296,6 +316,23 @@ pub fn parse_text(json: &str) -> Option<TextSpec> {
             })
             .map(str::to_string),
         vertical: o.get("vertical") == Some(&serde_json::Value::Bool(true)),
+        arc: num("arc", -ARC_MAX, ARC_MAX, 0.0),
+        path: o
+            .get("path")
+            .and_then(|v| v.as_array())
+            .map(|pts| {
+                pts.iter()
+                    .take(PATH_POINTS_MAX)
+                    .filter_map(|p| {
+                        let a = p.as_array()?;
+                        let (x, y) = (a.first()?.as_f64()?, a.get(1)?.as_f64()?);
+                        (x.is_finite() && y.is_finite())
+                            .then(|| [(x as f32).clamp(-1e5, 1e5), (y as f32).clamp(-1e5, 1e5)])
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .filter(|v| v.len() >= 2)
+            .unwrap_or_default(),
     })
 }
 
@@ -459,6 +496,46 @@ pub fn family_from_file(name: &str) -> String {
     } else {
         out
     }
+}
+
+/// How far below a letter's middle its baseline is, times its size (a line's letters stand
+/// on the path with their middle this far above it).
+const BASE_BELOW_MID: f32 = 0.33;
+
+/// A line's points with how far along it each is: (x, y, distance from the start).
+pub fn baseline_points(pts: &[(f32, f32)]) -> Vec<(f32, f32, f32)> {
+    let mut out: Vec<(f32, f32, f32)> = Vec::with_capacity(pts.len());
+    for &(x, y) in pts {
+        match out.last() {
+            Some(&(px, py, d)) => {
+                let step = (x - px).hypot(y - py);
+                if step > 1e-4 {
+                    out.push((x, y, d + step));
+                }
+            }
+            None => out.push((x, y, 0.0)),
+        }
+    }
+    out
+}
+
+/// The point `d` along a line ([`baseline_points`]) and its direction there (radians;
+/// past either end, carried on straight).
+pub fn point_at(line: &[(f32, f32, f32)], d: f32) -> ((f32, f32), f32) {
+    if line.len() < 2 {
+        return (line.first().map_or((0.0, 0.0), |p| (p.0, p.1)), 0.0);
+    }
+    let i = line
+        .windows(2)
+        .position(|w| d <= w[1].2)
+        .unwrap_or(line.len() - 2);
+    let (a, b) = (line[i], line[i + 1]);
+    let seg = (b.2 - a.2).max(1e-6);
+    let t = (d - a.2) / seg;
+    (
+        (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t),
+        (b.1 - a.1).atan2(b.0 - a.0),
+    )
 }
 
 pub struct Typesetter {
@@ -1068,6 +1145,230 @@ impl Typesetter {
             outline: s.outline,
             outline_color: s.outline_color.clone(),
             vertical: false,
+            arc: 0.0,
+            path: Vec::new(),
+        }
+    }
+
+    /// The line a text on a path or an arc stands on (canvas px, from its start): its path,
+    /// or for an arc a circle's arc as long as the line is wide, its top (or bottom) at the
+    /// box's middle.
+    pub fn baseline_of(&mut self, s: &TextSpec) -> Vec<(f32, f32)> {
+        if s.path.len() >= 2 {
+            return s.path.iter().map(|p| (p[0], p[1])).collect();
+        }
+        let flat = TextSpec {
+            arc: 0.0,
+            path: Vec::new(),
+            ..s.clone()
+        };
+        let lay = self.layout(&flat);
+        let len = lay.width.max(1.0);
+        let (cx, cy) = (
+            s.x + lay.width / 2.0,
+            s.y + lay.height / 2.0 + s.size * BASE_BELOW_MID,
+        );
+        let theta = s.arc.clamp(-ARC_MAX, ARC_MAX).to_radians();
+        if theta.abs() < 1e-3 {
+            return vec![(cx - len / 2.0, cy), (cx + len / 2.0, cy)];
+        }
+        let r = len / theta.abs();
+        let n = 96;
+        (0..=n)
+            .map(|i| {
+                let u = -theta.abs() / 2.0 + theta.abs() * i as f32 / n as f32;
+                (cx + r * u.sin(), cy + theta.signum() * r * (1.0 - u.cos()))
+            })
+            .collect()
+    }
+
+    /// [`Typesetter::render`] for a text on a path or warped into an arc: each letter drawn
+    /// upright, then stood on the line where its middle falls, turned with it.
+    fn render_on_path(&mut self, s: &TextSpec, cw: u32, ch: u32) -> TextPixels {
+        let flat = TextSpec {
+            arc: 0.0,
+            path: Vec::new(),
+            ..s.clone()
+        };
+        let layout = self.layout(&flat);
+        let none = TextPixels {
+            layout: layout.clone(),
+            ..Default::default()
+        };
+        let line = baseline_points(&self.baseline_of(s));
+        let total_len = line.last().map_or(0.0, |p| p.2);
+        if s.text.trim().is_empty() || line.len() < 2 {
+            return none;
+        }
+        // each letter: its own little upright text, and how far along it goes
+        let pad = (s.size * 0.6 + s.outline).ceil();
+        let mut pieces: Vec<(TextPixels, f32, f32, usize)> = Vec::new();
+        let mut at = 0.0f32;
+        let chars: Vec<char> = s
+            .text
+            .chars()
+            .map(|c| if c == '\n' { ' ' } else { c })
+            .collect();
+        let mut placed: Vec<(usize, f32, f32)> = Vec::new();
+        for (i, c) in chars.iter().enumerate() {
+            let l = s.look_at(i);
+            let spec = TextSpec {
+                text: c.to_string(),
+                font: l.font,
+                size: l.size,
+                color: l.color,
+                bold: l.bold,
+                italic: l.italic,
+                underline: l.underline,
+                align: "left".into(),
+                line_height: 1.0,
+                letter_spacing: 0.0,
+                x: pad,
+                y: pad,
+                width: 0.0,
+                rotate: 0.0,
+                runs: Vec::new(),
+                outline: s.outline,
+                outline_color: s.outline_color.clone(),
+                vertical: false,
+                arc: 0.0,
+                path: Vec::new(),
+            };
+            let adv = self.measure(&spec, &spec.text) + s.letter_spacing;
+            placed.push((i, at + adv / 2.0, l.size));
+            at += adv;
+            if c.is_whitespace() {
+                continue;
+            }
+            let lay = self.layout(&spec);
+            let (sw, sh) = (
+                (lay.width + 2.0 * pad).ceil() as u32 + 1,
+                (lay.height + 2.0 * pad).ceil() as u32 + 1,
+            );
+            let pic = self.render(&spec, sw, sh);
+            if pic.w == 0 || pic.h == 0 {
+                continue;
+            }
+            // (the letter's box's middle, in its picture)
+            let (mx, my) = (
+                pad + lay.width / 2.0 - pic.x as f32,
+                pad + lay.height / 2.0 - pic.y as f32,
+            );
+            pieces.push((pic, mx, my, i));
+        }
+        // where the line starts the letters: by the text's alignment along it
+        let start = match s.align.as_str() {
+            "center" => (total_len - at) / 2.0,
+            "right" => total_len - at,
+            _ => 0.0,
+        };
+        // each letter's middle on the canvas and its turn
+        let mut stood: Vec<(usize, (f32, f32), f32)> = Vec::new();
+        for (pi, piece) in pieces.iter().enumerate() {
+            let Some(&(_, mid, size)) = placed.iter().find(|p| p.0 == piece.3) else {
+                continue;
+            };
+            let ((px, py), a) = point_at(&line, start + mid);
+            // (stood on the line: its middle above it, as a line's letters sit on their
+            // baseline)
+            let up = (a.sin(), -a.cos());
+            let lift = size * BASE_BELOW_MID;
+            stood.push((pi, (px + up.0 * lift, py + up.1 * lift), a));
+        }
+        // the box round them all
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for &(pi, (cx, cy), _) in &stood {
+            let (pic, _, _, _) = &pieces[pi];
+            let r = ((pic.w * pic.w + pic.h * pic.h) as f32).sqrt();
+            (x0, y0, x1, y1) = (
+                x0.min(cx - r),
+                y0.min(cy - r),
+                x1.max(cx + r),
+                y1.max(cy + r),
+            );
+        }
+        let x = x0.floor().max(0.0) as i32;
+        let y = y0.floor().max(0.0) as i32;
+        let w = (x1.ceil().min(cw as f32) as i32 - x).max(0);
+        let h = (y1.ceil().min(ch as f32) as i32 - y).max(0);
+        if w <= 0 || h <= 0 || (w as usize) * (h as usize) > 64 << 20 {
+            return none;
+        }
+        let (w, h) = (w as u32, h as u32);
+        // premultiplied, each letter over the ones before (sampled back through its turn)
+        let mut px = vec![[0f32; 4]; (w * h) as usize];
+        for &(pi, (cx, cy), a) in &stood {
+            let (pic, mx, my, _) = &pieces[pi];
+            let (ca, sa) = (a.cos(), a.sin());
+            let r = ((pic.w * pic.w + pic.h * pic.h) as f32).sqrt();
+            let get = |xx: i32, yy: i32| -> [f32; 4] {
+                if xx < 0 || yy < 0 || xx >= pic.w as i32 || yy >= pic.h as i32 {
+                    return [0.0; 4];
+                }
+                let i = ((yy as u32 * pic.w + xx as u32) * 4) as usize;
+                let al = pic.rgba[i + 3] as f32 / 255.0;
+                [
+                    pic.rgba[i] as f32 / 255.0 * al,
+                    pic.rgba[i + 1] as f32 / 255.0 * al,
+                    pic.rgba[i + 2] as f32 / 255.0 * al,
+                    al,
+                ]
+            };
+            let (bx0, by0) = (
+                ((cx - r).floor() as i32).max(x),
+                ((cy - r).floor() as i32).max(y),
+            );
+            let (bx1, by1) = (
+                ((cx + r).ceil() as i32).min(x + w as i32),
+                ((cy + r).ceil() as i32).min(y + h as i32),
+            );
+            for qy in by0..by1 {
+                for qx in bx0..bx1 {
+                    let (dx, dy) = (qx as f32 + 0.5 - cx, qy as f32 + 0.5 - cy);
+                    // (into the letter's own picture: turned back)
+                    let u = dx * ca + dy * sa + mx - 0.5;
+                    let v = -dx * sa + dy * ca + my - 0.5;
+                    let (ix, iy) = (u.floor() as i32, v.floor() as i32);
+                    let (tx, ty) = (u - u.floor(), v - v.floor());
+                    let mix = |p: [f32; 4], q: [f32; 4], t: f32| {
+                        [0, 1, 2, 3].map(|k| p[k] * (1.0 - t) + q[k] * t)
+                    };
+                    let c = mix(
+                        mix(get(ix, iy), get(ix + 1, iy), tx),
+                        mix(get(ix, iy + 1), get(ix + 1, iy + 1), tx),
+                        ty,
+                    );
+                    if c[3] <= 0.0 {
+                        continue;
+                    }
+                    let d = &mut px[((qy - y) as u32 * w + (qx - x) as u32) as usize];
+                    let keep = 1.0 - c[3];
+                    for (dk, ck) in d.iter_mut().zip(c) {
+                        *dk = ck + *dk * keep;
+                    }
+                }
+            }
+        }
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        for (i, v) in px.iter().enumerate() {
+            let al = v[3].clamp(0.0, 1.0);
+            if al <= 0.0 {
+                continue;
+            }
+            rgba[i * 4..i * 4 + 4].copy_from_slice(&[
+                (v[0] / al * 255.0).round().clamp(0.0, 255.0) as u8,
+                (v[1] / al * 255.0).round().clamp(0.0, 255.0) as u8,
+                (v[2] / al * 255.0).round().clamp(0.0, 255.0) as u8,
+                (al * 255.0).round() as u8,
+            ]);
+        }
+        TextPixels {
+            x,
+            y,
+            w,
+            h,
+            rgba,
+            layout,
         }
     }
 
@@ -1286,6 +1587,9 @@ impl Typesetter {
         if s.vertical {
             return self.render_vertical(s, cw, ch);
         }
+        if s.path.len() >= 2 || s.arc.abs() >= 0.5 {
+            return self.render_on_path(s, cw, ch);
+        }
         if s.rich() || self.letter_alpha.is_some() {
             return self.render_rich(s, cw, ch);
         }
@@ -1480,6 +1784,72 @@ mod tests {
         assert_eq!(parse_text("[1]"), None);
         assert_eq!(parse_text(&text_json(&s)).unwrap(), s);
         assert!(text_json(&s).contains("\"lineHeight\""));
+    }
+
+    #[test]
+    fn text_follows_a_path_and_bends_into_an_arc() {
+        let mut t = Typesetter::new();
+        let ink = |p: &TextPixels| p.rgba.chunks(4).filter(|c| c[3] > 128).count();
+        let flat = t.render(&spec("Along the way"), 600, 600);
+        // a path straight down: the letters go down it, turned (taller than wide)
+        let down = t.render(
+            &TextSpec {
+                path: vec![[300.0, 20.0], [300.0, 500.0]],
+                ..spec("Along the way")
+            },
+            600,
+            600,
+        );
+        // (the words cover the start of the path: taller than wide, where a straight line
+        // of them is wider than tall)
+        assert!(down.h > down.w, "{}×{}", down.w, down.h);
+        assert!(flat.w > flat.h, "{}×{}", flat.w, flat.h);
+        assert!(
+            ink(&down) as f32 > ink(&flat) as f32 * 0.7,
+            "{} {}",
+            ink(&down),
+            ink(&flat)
+        );
+        // it starts where the path does
+        assert!(
+            down.x < 300 && down.x + down.w as i32 > 300 && down.y <= 30,
+            "{} {} {}",
+            down.x,
+            down.w,
+            down.y
+        );
+        // an arc: the line bends, so the letters take up more height than a straight line
+        let arched = t.render(
+            &TextSpec {
+                arc: 180.0,
+                ..spec("Along the way")
+            },
+            600,
+            600,
+        );
+        assert!(
+            arched.h as f32 > flat.h as f32 * 1.8,
+            "{} vs {}",
+            arched.h,
+            flat.h
+        );
+        assert!(ink(&arched) > 0);
+        // the arc's line: as long as the text is wide, its ends lower than its middle
+        let line = baseline_points(&t.baseline_of(&TextSpec {
+            arc: 90.0,
+            ..spec("Along the way")
+        }));
+        let len = line.last().unwrap().2;
+        assert!((len - flat.layout.width).abs() < flat.layout.width * 0.02);
+        assert!(line[0].1 > line[line.len() / 2].1);
+        // kept in the layer's text, and read back
+        let st = TextSpec {
+            arc: -40.0,
+            path: vec![[1.0, 2.0], [3.0, 4.0]],
+            ..spec("x")
+        };
+        let back = parse_text(&text_json(&st)).unwrap();
+        assert_eq!((back.arc, back.path), (-40.0, vec![[1.0, 2.0], [3.0, 4.0]]));
     }
 
     #[test]

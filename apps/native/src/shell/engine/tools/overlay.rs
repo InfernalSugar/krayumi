@@ -882,6 +882,7 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
     shape_bar(f, card, s);
     crop_frame(f, card, s);
     panels_frame(f, card, s);
+    trim_marks(f, card, s);
     motion_path(f, card, s);
     selection_menu(f, card, s);
     keys(f, s);
@@ -1860,6 +1861,32 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                         _ => st.rotate = v,
                     }
                 }
+            }
+            // warped into an arc, or along a shape's outline (#403)
+            if !st.vertical {
+                label(f, "Arc", &format!("{}°", st.arc.round()));
+                let mut av = st.arc;
+                if f.slider("canvas/settings/text-arc", &mut av, -180.0, 180.0, iw).changed {
+                    st.arc = av.round();
+                }
+                f.row(8.0, |f| {
+                    if f.button(
+                        "canvas/settings/text-along",
+                        "Along a shape",
+                        Kind::Secondary,
+                    )
+                    .clicked
+                    {
+                        s.actions.push(Action::Other(text::ALONG.into()));
+                    }
+                    if (!st.path.is_empty() || st.arc != 0.0)
+                        && f.button("canvas/settings/text-straight", "Straight", Kind::Ghost)
+                            .clicked
+                    {
+                        st.path.clear();
+                        st.arc = 0.0;
+                    }
+                });
             }
             // underlined, outlined (in the colour picked)
             f.toggle("canvas/settings/text-underline", "Underline", &mut st.underline);
@@ -3239,6 +3266,42 @@ fn panels_frame(f: &mut Frame, card: Rect, s: &mut State) {
             f.put(Quad::segment(to(a), to(b), 2.0, blue));
         }
         None => {}
+    }
+}
+
+/// View › Trim and bleed (#403): the printed page's trim line (where it's cut) inside the
+/// bleed (the paint past it, to the canvas's edge), and the safe area inside that, which
+/// words and faces should stay in.
+fn trim_marks(f: &mut Frame, card: Rect, s: &mut State) {
+    if !s.settings.trim_guides {
+        return;
+    }
+    let inner = card.inset(12.0);
+    let v = s.view;
+    let to = |p: (f32, f32)| v.to_screen(inner, p.0, p.1);
+    let (w, h) = (v.doc_w as f32, v.doc_h as f32);
+    let px = |mm: f32| mm / 25.4 * s.dpi() as f32;
+    let (bleed, safe) = (
+        px(s.settings.bleed_mm.clamp(0.0, 50.0)),
+        px(s.settings.safe_mm.clamp(0.0, 50.0)),
+    );
+    let boxes = [
+        (bleed, [0.86, 0.16, 0.16, 0.9], 1.5),
+        (bleed + safe, [0.18, 0.45, 0.95, 0.75], 1.0),
+    ];
+    for (inset, colour, width) in boxes {
+        if 2.0 * inset >= w.min(h) {
+            continue;
+        }
+        let c = [
+            (inset, inset),
+            (w - inset, inset),
+            (w - inset, h - inset),
+            (inset, h - inset),
+        ];
+        for k in 0..4 {
+            f.put(Quad::segment(to(c[k]), to(c[(k + 1) % 4]), width, colour));
+        }
     }
 }
 

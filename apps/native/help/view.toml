@@ -597,3 +597,51 @@ keywords = [
   "right-click",
   "pen button",
 ]
+
+[[feature]]
+id = "view.pages"
+title = "Facing pages, trim and bleed"
+area = "view"
+summary = "See a comic's pages as a printed book shows them, two side by side, and where the printer will trim the page: the trim line, the bleed past it and the safe area inside it."
+where = [
+  "view:Facing pages",
+  "view:Trim and bleed",
+]
+demo = "pages"
+about = [
+  "A comic or picture book is drawn a page a frame: page 1 is the first frame, page 2 the second, and so on. View › Facing pages shows the page you're drawing beside the one it faces in the printed book: page 1 alone on the right, then 2 and 3 together, 4 and 5, and so on. Move the pointer onto the other page to draw on it. Going to another page brings its partner along.",
+  "View › Trim and bleed draws two lines over the page. The red one is the trim: where the printer cuts the paper. Paint between it and the canvas's edge is the bleed, so a picture that runs off the page has no white sliver if the cut is slightly off. The blue one is the safe area: keep words, faces and anything important inside it. The bleed is 3 mm and the safe margin 5 mm, at the project's print resolution.",
+  "Export › PDF puts every page in one PDF, and Comic book (CBZ) makes a file for comic readers.",
+]
+how = [
+  "Make a project the size of the page plus its bleed (3 mm each side), at 300 or 600 ppi.",
+  "Add a frame for each page (the timeline's frames are the pages).",
+  "Open View › Facing pages to see each spread, and View › Trim and bleed to see where the page is cut.",
+  "Export the pages as one PDF, or as a comic book (CBZ).",
+]
+uses = [
+  "Comics, manga chapters, zines and picture books.",
+  "Checking that a two-page spread reads well across the fold.",
+]
+notes = [
+  "Facing pages needs room for two pages side by side; on a narrow window it shows one.",
+]
+tips = [
+  "Draw panels with Manga panels…; the guides show over them.",
+]
+practice = "Turn on View › Facing pages or View › Trim and bleed."
+related = [
+  "file.export",
+  "view.two-views",
+]
+keywords = [
+  "pages",
+  "spread",
+  "facing pages",
+  "bleed",
+  "trim",
+  "safe area",
+  "comic",
+  "book",
+  "print",
+]

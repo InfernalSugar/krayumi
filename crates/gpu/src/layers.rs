@@ -1327,6 +1327,8 @@ impl Compositor {
     /// sRGB, the screen's space (the layers and what's saved are untouched). A change
     /// composites every tile again.
     pub fn set_p3_display(&mut self, p3: bool) {
+        // (on a Display P3 screen, #398, they go as they are)
+        let p3 = p3 && !crate::screen_p3();
         if self.p3_display != p3 {
             self.p3_display = p3;
             self.invalidate_all();

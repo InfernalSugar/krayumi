@@ -18,6 +18,7 @@ pub mod perfcheck;
 pub mod plugins;
 pub mod priority;
 pub mod screen_pick;
+pub mod scripts;
 pub mod settings;
 pub mod shell;
 pub mod state;

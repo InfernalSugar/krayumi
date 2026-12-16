@@ -257,8 +257,12 @@ fn par<A: Sync, B: Send>(src: &[A], dst: &mut [B], f: impl Fn(&A) -> B + Sync) {
 mod tests {
     use super::*;
 
+    /// (the installed list is kept for the whole program: one test at a time with it)
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
     #[test]
     fn a_plugin_comes_in_off_and_runs_only_once_allowed() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let home =
             std::env::temp_dir().join(format!("krayumi-plugins-test-{}", std::process::id()));
         crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.clone()));
@@ -294,6 +298,7 @@ mod tests {
 
     #[test]
     fn all_off_hides_every_plugin_and_a_crash_in_one_starts_in_safe_mode() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let home =
             std::env::temp_dir().join(format!("krayumi-plugins-safe-test-{}", std::process::id()));
         crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.clone()));

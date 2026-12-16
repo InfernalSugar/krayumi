@@ -3844,6 +3844,9 @@ fn menu_items_all(s: &State, name: &str, i: usize) -> Option<(String, Vec<(Strin
             if l.fill {
                 items.push((FILL_CHANGE.into(), String::new()));
             }
+            if l.text {
+                items.push((crate::shell::engine::balloons::ITEM.into(), String::new()));
+            }
             if l.shape {
                 items.push((SHAPE_CHANGE.into(), String::new()));
                 items.push((crate::shell::engine::files::SVG.into(), String::new()));
@@ -4193,6 +4196,14 @@ pub(crate) fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usi
             }
         }
         x if x == crate::shell::engine::files::SVG => op(s, x),
+        x if x == crate::shell::engine::balloons::ITEM => {
+            if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {
+                op(
+                    s,
+                    &format!("{}{id}", crate::shell::engine::balloons::AROUND),
+                );
+            }
+        }
         FILL_CHANGE => {
             if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {
                 let name = s.layers[i].name.clone();

@@ -192,3 +192,93 @@ keywords = [
   "speech bubble",
   "lettering",
 ]
+
+[[feature]]
+id = "text.path"
+title = "Text on a path and in an arc"
+area = "text-shapes"
+summary = "Bend a line of text into an arc, or stand it on a shape's outline so the letters follow a circle, a wave or any path you draw."
+where = [
+  "tool:Text",
+]
+about = [
+  "In the Text tool's settings (the gear on the pill), Arc bends the line: positive numbers arch it up like a badge's top, negative ones sag it like a smile. At 180° the line makes half a circle. Each letter turns to stand on the curve.",
+  "Along a shape stands the text on the outline of the topmost shape layer: an ellipse from its left round over its top, a rectangle along its edges, a line from end to end, or a path you drew with the Pen along its curve. Alignment moves the text along the line: Left starts it at the beginning, Centre puts it in the middle.",
+  "Straight puts the text back on a straight line. The text stays editable either way, and keeps its fonts, sizes, colours and outline.",
+]
+how = [
+  "Pick the Text tool, click on the canvas and type.",
+  "Open the Text settings (the gear on the pill) and drag Arc.",
+  "Or draw a shape layer first (Shape tool with Shape layer on, or a closed Pen path), then press Along a shape.",
+  "Press Straight to make it a straight line again.",
+]
+uses = [
+  "Badge and logo lettering round a circle.",
+  "Sound effects that swoop along a motion line.",
+  "Titles that follow a ribbon or a road.",
+]
+notes = [
+  "A text on a path or in an arc is one line: line breaks become spaces.",
+  "Vertical (manga) text stays straight: Arc and Along a shape are for horizontal text.",
+]
+tips = [
+  "For text round the outside of a circle, make the ellipse a little bigger than the circle you want the letters to sit on.",
+]
+demo = "text-path"
+practice = "Bend a line of text with Arc, or stand it on a shape with Along a shape."
+related = [
+  "tool.text",
+  "tool.shape",
+]
+keywords = [
+  "text on a path",
+  "text on path",
+  "arc text",
+  "curved text",
+  "warp text",
+  "circle text",
+  "badge",
+]
+
+[[feature]]
+id = "text.balloon"
+title = "Speech balloons"
+area = "text-shapes"
+summary = "Put a speech balloon round a text layer in one go: a white oval with an outline and a tail, under the words, ready to reshape."
+where = [
+  "layer:Speech balloon round it",
+]
+about = [
+  "Comics put their words in balloons. Right-click a text layer › Speech balloon round it, and Krayumi draws a balloon round the words: an oval sized to hold them, a black outline, and a tail pointing down towards the speaker. It goes just under the text, so the words stay on top.",
+  "The balloon is a shape layer, so it stays sharp at any size. Right-click it › Change the shape… to change its fill, outline and width, or edit its points with the Pen to move the tail. Undo takes it away in one step.",
+]
+how = [
+  "Write the words with the Text tool.",
+  "Right-click the text layer › Speech balloon round it.",
+  "Right-click the new balloon layer › Change the shape… to restyle it.",
+]
+uses = [
+  "Lettering comic and manga pages.",
+  "Captions and thought balloons in storyboards.",
+]
+notes = [
+  "The balloon is drawn round the words as they are now: change the text a lot, and make a new balloon.",
+]
+tips = [
+  "Vertical (manga) text works too: the oval is taller than it is wide.",
+]
+demo = "balloon"
+practice = "Right-click a text layer › Speech balloon round it."
+related = [
+  "tool.text",
+  "text.vertical",
+  "tool.shape",
+]
+keywords = [
+  "speech balloon",
+  "speech bubble",
+  "word balloon",
+  "comic",
+  "manga",
+  "lettering",
+]

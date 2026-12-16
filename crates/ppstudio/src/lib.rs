@@ -360,6 +360,9 @@ pub struct MotionKey {
     pub path_in: Option<[f32; 2]>,
     #[serde(default, rename = "pathOut", skip_serializing_if = "Option::is_none")]
     pub path_out: Option<[f32; 2]>,
+    /// a Gaussian blur over the layer, px (0: sharp; files before it have none)
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub blur: f32,
 }
 
 impl MotionKey {
@@ -383,6 +386,7 @@ impl MotionKey {
             curve: None,
             path_in: None,
             path_out: None,
+            blur: 0.0,
         }
     }
 

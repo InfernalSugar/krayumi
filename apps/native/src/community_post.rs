@@ -495,7 +495,7 @@ mod tests {
                 body.len()
             );
             s.write_all(reply.as_bytes()).unwrap();
-            head + &String::from_utf8_lossy(&b)
+            head + String::from_utf8_lossy(&b).as_ref()
         });
         (base, h)
     }

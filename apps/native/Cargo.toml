@@ -23,6 +23,8 @@ krayumi-brush = { path = "../../crates/brush" }
 krayumi-probe = { path = "../../crates/probe" }
 krayumi-gpu = { path = "../../crates/gpu" }
 krayumi-plugins = { path = "../../crates/plugins" }
+# scripts (#404): a sandboxed scripting language, no modules (no loading other files)
+rhai = { version = "1", features = ["no_module", "no_custom_syntax"] }
 krayumi-window = { path = "../../crates/window" }
 krayumi-brush-import = { path = "../../crates/brush-import" }
 krayumi-brush-look = { path = "../../crates/brush-look" }

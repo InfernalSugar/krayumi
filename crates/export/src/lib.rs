@@ -61,6 +61,9 @@ pub enum Format {
     /// a comic book archive (CBZ): a zip of numbered PNG pages, a page a drawing, on white,
     /// as comic readers open them
     Cbz,
+    /// AVIF pictures (numbered, as PNG): small files with transparency, at the quality's
+    /// level
+    Avif,
 }
 
 impl Format {
@@ -77,6 +80,7 @@ impl Format {
             Format::Tiff => "tif",
             Format::Pdf => "pdf",
             Format::Cbz => "cbz",
+            Format::Avif => "avif",
         }
     }
 
@@ -84,7 +88,7 @@ impl Format {
     pub fn is_sequence(self) -> bool {
         matches!(
             self,
-            Format::Png | Format::Jpeg | Format::Webp | Format::Tiff
+            Format::Png | Format::Jpeg | Format::Webp | Format::Tiff | Format::Avif
         )
     }
 }
@@ -96,6 +100,15 @@ impl Quality {
             Quality::Best => 95,
             Quality::Good => 88,
             Quality::Small => 75,
+        }
+    }
+
+    /// AVIF's quality (1–100) at this level.
+    fn avif(self) -> u8 {
+        match self {
+            Quality::Best => 90,
+            Quality::Good => 80,
+            Quality::Small => 62,
         }
     }
 }
@@ -156,6 +169,20 @@ pub fn encode_still(
             h,
             (!space.is_srgb()).then(|| space.icc()),
         )),
+        Format::Avif => {
+            use image::ImageEncoder;
+            // (the encoder writes sRGB's tags: other spaces' colours are turned into it)
+            let mut px = rgba.to_vec();
+            if !space.is_srgb() {
+                colour::convert_rgba8(&mut px, space, Space::Srgb);
+            }
+            let mut out = Vec::new();
+            // (speed 6 of 1–10: a still in a second or two, near the slow speeds' size)
+            image::codecs::avif::AvifEncoder::new_with_speed_quality(&mut out, 6, quality.avif())
+                .write_image(&px, w, h, image::ExtendedColorType::Rgba8)
+                .map_err(|e| e.to_string())?;
+            Ok(out)
+        }
         _ => Err(format!("{format:?} isn't written as a still")),
     }
 }
@@ -1133,7 +1160,7 @@ impl Job {
                     written: Vec::new(),
                 }
             }
-            Format::Jpeg | Format::Webp | Format::Tiff => {
+            Format::Jpeg | Format::Webp | Format::Tiff | Format::Avif => {
                 let stem = path.with_extension("");
                 let digits = spec.total.max(spec.frames).to_string().len().max(4);
                 Writer::Still {
@@ -2398,7 +2425,7 @@ mod job_still_tests {
         let dir = std::env::temp_dir().join(format!("krayumi-still-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let px = vec![128u8; 8 * 6 * 4];
-        for f in [Format::Jpeg, Format::Webp, Format::Tiff] {
+        for f in [Format::Jpeg, Format::Webp, Format::Tiff, Format::Avif] {
             let mut job = Job::begin(spec(f, &dir.join("shot.png"), 2)).unwrap();
             job.frame(&px, 1).unwrap();
             job.frame(&px, 2).unwrap();
@@ -2409,6 +2436,9 @@ mod job_still_tests {
             );
             assert!(dir.join(format!("shot_0003.{}", f.extension())).exists());
         }
+        // an AVIF is an ISO media file of the AVIF brand
+        let avif = std::fs::read(dir.join("shot_0001.avif")).unwrap();
+        assert_eq!(&avif[4..12], b"ftypavif");
         // a PDF: one file, a page a drawing (held frames once)
         let mut job = Job::begin(spec(Format::Pdf, &dir.join("comic.png"), 3)).unwrap();
         for _ in 0..3 {

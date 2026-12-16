@@ -26,6 +26,9 @@ pub struct Swapchain {
     /// presented with tearing allowed when the GPU can't wait for the refresh (it always can
     /// in FIFO; kept for a later low-latency mode)
     mode: vk::PresentModeKHR,
+    /// shown as Display P3 (#398): asked for, and what the swapchain is now
+    want_p3: bool,
+    pub p3: bool,
 }
 
 impl Swapchain {
@@ -78,6 +81,8 @@ impl Swapchain {
             width: 0,
             height: 0,
             mode: vk::PresentModeKHR::FIFO,
+            want_p3: false,
+            p3: false,
         };
         s.resize(gpu, width, height)?;
         Ok(s)
@@ -101,11 +106,26 @@ impl Swapchain {
                 .get_physical_device_surface_formats(gpu.physical, self.surface)
         }
         .ctx("vkGetPhysicalDeviceSurfaceFormatsKHR")?;
-        // (the renderer draws BGRA8, as the Linux frames are)
-        let format = formats
-            .iter()
-            .find(|f| f.format == vk::Format::B8G8R8A8_UNORM)
-            .copied()
+        // (the renderer draws BGRA8, as the Linux frames are; in sRGB, or Display P3 when
+        // asked for and the driver has it)
+        let bgra = |space: vk::ColorSpaceKHR| {
+            formats
+                .iter()
+                .find(|f| f.format == vk::Format::B8G8R8A8_UNORM && f.color_space == space)
+                .copied()
+        };
+        let p3 = self
+            .want_p3
+            .then(|| bgra(vk::ColorSpaceKHR::DISPLAY_P3_NONLINEAR_EXT))
+            .flatten();
+        let format = p3
+            .or_else(|| bgra(vk::ColorSpaceKHR::SRGB_NONLINEAR))
+            .or_else(|| {
+                formats
+                    .iter()
+                    .find(|f| f.format == vk::Format::B8G8R8A8_UNORM)
+                    .copied()
+            })
             .ok_or(Error::Missing("a BGRA8 swapchain format"))?;
         // (the surface may say its size outright; otherwise the window's)
         let extent = if caps.current_extent.width != u32::MAX {
@@ -169,7 +189,35 @@ impl Swapchain {
         self.width = extent.width;
         self.height = extent.height;
         self.current = None;
+        self.p3 = format.color_space == vk::ColorSpaceKHR::DISPLAY_P3_NONLINEAR_EXT;
         Ok(())
+    }
+
+    /// Whether the window's surface can be shown as Display P3 (#398).
+    pub fn can_show_p3(&self, gpu: &Gpu) -> bool {
+        unsafe {
+            self.surface_fns
+                .get_physical_device_surface_formats(gpu.physical, self.surface)
+        }
+        .is_ok_and(|v| {
+            v.iter().any(|f| {
+                f.format == vk::Format::B8G8R8A8_UNORM
+                    && f.color_space == vk::ColorSpaceKHR::DISPLAY_P3_NONLINEAR_EXT
+            })
+        })
+    }
+
+    /// Asks for the swapchain in Display P3 (`true`) or sRGB; made again when that changes.
+    /// Returns whether it's Display P3 now.
+    pub fn set_p3(&mut self, gpu: &Gpu, on: bool) -> Result<bool> {
+        if on != self.want_p3 {
+            self.want_p3 = on;
+            let (w, h) = (self.width, self.height);
+            if w > 0 && h > 0 {
+                self.resize(gpu, w, h)?;
+            }
+        }
+        Ok(self.p3)
     }
 
     /// The next image to draw a frame into, free once this returns. None: the swapchain is

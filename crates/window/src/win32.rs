@@ -828,6 +828,22 @@ impl Window {
         ))
     }
 
+    /// Whether the window can be shown as Display P3 (#398): the driver offers a Display P3
+    /// swapchain on its monitor.
+    pub fn can_show_p3(&self, gpu: &Gpu) -> bool {
+        self.swap.as_ref().is_some_and(|s| s.can_show_p3(gpu))
+    }
+
+    /// The window's pixels shown as Display P3 (`true`; the interface must be drawn in P3
+    /// numbers then) or sRGB, from the next frame (the swapchain is made again). Returns
+    /// whether they're Display P3 now.
+    pub fn set_p3(&mut self, gpu: &Gpu, on: bool) -> bool {
+        let on = on && self.can_show_p3(gpu);
+        self.swap
+            .as_mut()
+            .is_some_and(|s| s.set_p3(gpu, on).unwrap_or(false))
+    }
+
     /// The clock presentation times are on (Windows: the performance counter).
     pub fn clock_id(&self) -> u32 {
         0

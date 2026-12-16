@@ -207,7 +207,7 @@ where = [
 about = [
   "Screen readers and other assistive technology can see every button, switch, slider, tab and field in Krayumi, with its name, what it is and its state: Orca on Linux, NVDA and Narrator on Windows. They can press buttons, flip switches and set sliders too. Icon-only buttons have names as well (Undo, Play or pause, Show layer 2…).",
   "The keyboard reaches everything: Tab moves to the next control and Shift+Tab back, with a ring round the one you're on. Enter or Space presses it; the arrow keys step a slider or move along a row of tabs. Tab into a text field to type in it. A click with the mouse hides the ring until you press Tab again.",
-  "In Settings › General: Size makes the whole interface larger (up to 200%); High contrast makes quiet text and lines as strong as the rest and the cards pure white (or pure black in the dark theme); Reduce motion stops sliding and easing, and keeps Help's previews still until you play them.",
+  "In Settings › General: Size makes the whole interface larger (up to 200%); High contrast makes quiet text and lines as strong as the rest and the cards pure white (or pure black in the dark theme); Reduce motion stops sliding and easing, and keeps Help's previews still until you play them; Wide colour shows Display P3 projects in their full colours on screens that can.",
 ]
 how = [
   "Press Tab to start moving through the window with the keyboard. Enter or Space presses what the ring is on.",
@@ -523,6 +523,52 @@ keywords = [
   "sandbox",
   "safe mode",
   "restricted mode",
+]
+
+[[feature]]
+id = "settings.scripts"
+title = "Scripts"
+area = "settings"
+summary = "Scripts are short programs that do repetitive work for you: rename, show, hide or fade layers, step through frames and run the app's commands. They show in File › Scripts."
+where = [
+  "settings:Plugins",
+]
+demo = "scripts"
+about = [
+  "A script is a small text file (.rhai) in the scripts folder. Its first line can name it, as in // menu: Number the layers, and that's what File › Scripts shows. Pick it there to run it.",
+  "A script reads the project (its layers, the one you're on, the frame on show) and asks for changes: rename_layer, set_opacity, show_layer, go_to_frame, and act to run any of the app's own commands by name. Krayumi makes the changes only once the script has finished without a mistake, all as one step, so Undo takes the whole run back.",
+  "Scripts run in a sandbox: they can't open your files, go online or load other code, and one that runs too long is stopped. They don't run while drawing together, or while every plugin is turned off.",
+]
+how = [
+  "Open File › Settings… › Plugins.",
+  "Click Add the sample script (or put your own .rhai file in the folder: Open the scripts folder).",
+  "Open File › Scripts and pick Number the layers.",
+  "Read what it did at the bottom of the window; Undo takes it back.",
+]
+uses = [
+  "Renaming many layers to a pattern.",
+  "Hiding every sketch layer before export, and showing them again after.",
+  "Steps you repeat in many projects, kept as one menu item.",
+]
+notes = [
+  "The sample script lists every command a script has, with a line about each.",
+  "If a script stops with a mistake, the message says what and where, and nothing in the project is changed.",
+]
+tips = [
+  "Use print(...) in a script to show a short message when it has finished.",
+]
+practice = "Add the sample script in Settings › Plugins, then run it from File › Scripts."
+related = [
+  "settings.plugins",
+  "file.actions",
+]
+keywords = [
+  "scripting",
+  "scripts",
+  "automation",
+  "macro",
+  "rhai",
+  "api",
 ]
 
 [[feature]]

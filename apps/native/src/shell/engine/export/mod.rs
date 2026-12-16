@@ -53,7 +53,7 @@ pub mod ops {
 }
 
 /// The formats offered, in the dialog's order.
-pub const FORMATS: [Format; 12] = [
+pub const FORMATS: [Format; 13] = [
     Format::Mp4,
     Format::Prores,
     Format::Webm,
@@ -63,6 +63,7 @@ pub const FORMATS: [Format; 12] = [
     Format::Jpeg,
     Format::Webp,
     Format::Tiff,
+    Format::Avif,
     Format::Pdf,
     Format::Cbz,
     Format::Psd,
@@ -233,6 +234,7 @@ pub fn format_key(f: Format, files: Files) -> &'static str {
         (Format::Tiff, _) => "tiff",
         (Format::Pdf, _) => "pdf",
         (Format::Cbz, _) => "cbz",
+        (Format::Avif, _) => "avif",
     }
 }
 
@@ -251,6 +253,7 @@ pub fn format_of_key(k: &str) -> (Format, Files) {
         "tiff" => (Format::Tiff, Files::Usual),
         "pdf" => (Format::Pdf, Files::Usual),
         "cbz" => (Format::Cbz, Files::Usual),
+        "avif" => (Format::Avif, Files::Usual),
         _ => (Format::Mp4, Files::Usual),
     }
 }
@@ -381,6 +384,7 @@ pub fn format_name(f: Format) -> &'static str {
         Format::Tiff => "TIFF",
         Format::Pdf => "PDF",
         Format::Cbz => "CBZ",
+        Format::Avif => "AVIF",
     }
 }
 

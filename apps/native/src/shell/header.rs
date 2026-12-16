@@ -102,6 +102,7 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
     ("Video frames…", ""),
     ("Film of the drawing…", ""),
     ("Export…", "Ctrl+E"),
+    (crate::shell::engine::files::SVG_ALL, ""),
     (crate::shell::engine::post::ITEM, ""),
     (crate::shell::engine::print::OPEN, "Ctrl+P"),
     ("Actions…", ""),
@@ -170,6 +171,8 @@ pub const VIEW_ITEMS: &[(&str, &str)] = &[
     (crate::shell::navigator_ui::ITEM, ""),
     (crate::shell::mixer_ui::ITEM, ""),
     (crate::shell::views_ui::ITEM, ""),
+    (crate::shell::views_ui::FACING, ""),
+    (TRIM_SHOWN, ""),
     (crate::shell::moodboard_ui::ITEM, ""),
     (crate::shell::engine::scene3d::OPEN, ""),
     (crate::shell::engine::sprite::OPEN, ""),
@@ -185,6 +188,9 @@ pub const VIEW_ITEMS: &[(&str, &str)] = &[
 
 /// How many recent files the File menu lists.
 pub const RECENT_IN_MENU: usize = 3;
+
+/// View's switch for the printed page's trim line, bleed and safe area (#403).
+pub const TRIM_SHOWN: &str = "Trim and bleed";
 
 /// View's switch for the reference pictures (in whichever place they show).
 pub const REFERENCE_SHOWN: &str = "Reference pictures";
@@ -556,6 +562,13 @@ pub(crate) fn menus(f: &mut Frame, s: &mut State) {
     let mut recent_picked = Vec::new();
     // (Versions… only for a project with a file)
     let has_file = s.project.path.is_some();
+    // the scripts (#404), after Actions… (none while every plugin is off)
+    let scripts = if s.settings.plugins_all_off {
+        Vec::new()
+    } else {
+        crate::scripts::list()
+    };
+    let mut script_picked = Vec::new();
     let picked = f.menu(FILE_MENU, |m| {
         for (text, hint) in FILE_ITEMS {
             if text.is_empty() {
@@ -564,6 +577,12 @@ pub(crate) fn menus(f: &mut Frame, s: &mut State) {
                 continue;
             } else {
                 m.item(text, hint);
+            }
+            if *text == "Actions…" && !scripts.is_empty() {
+                m.head("Scripts");
+                for sc in &scripts {
+                    script_picked.push((m.item(&sc.menu, ""), sc.file.clone()));
+                }
             }
             // the recent files, after Open…
             if *text == "Open…" && !recent.is_empty() {
@@ -583,7 +602,10 @@ pub(crate) fn menus(f: &mut Frame, s: &mut State) {
             }
         }
     });
-    if let Some((_, p)) = recent_picked.iter().find(|(k, _)| k.get()) {
+    if let Some((_, file)) = script_picked.iter().find(|(k, _)| k.get()) {
+        s.actions
+            .push(Action::Other(format!("{}{file}", crate::scripts::RUN)));
+    } else if let Some((_, p)) = recent_picked.iter().find(|(k, _)| k.get()) {
         s.actions.push(Action::File(format!(
             "{}{}",
             files::OPEN_RECENT,
@@ -597,6 +619,8 @@ pub(crate) fn menus(f: &mut Frame, s: &mut State) {
     let navigator = s.settings.navigator;
     let mixer = s.mixer.open;
     let split = s.split.is_some();
+    let facing = s.facing;
+    let trim = s.settings.trim_guides;
     let board = s.board.open;
     let pins = s.settings.note_pins;
     let reference = s.settings.reference.shown;
@@ -615,6 +639,10 @@ pub(crate) fn menus(f: &mut Frame, s: &mut State) {
                 m.item(text, if mixer { "✓" } else { "" });
             } else if *text == crate::shell::views_ui::ITEM {
                 m.item(text, if split { "✓" } else { "" });
+            } else if *text == crate::shell::views_ui::FACING {
+                m.item(text, if facing { "✓" } else { "" });
+            } else if *text == TRIM_SHOWN {
+                m.item(text, if trim { "✓" } else { "" });
             } else if *text == crate::shell::moodboard_ui::ITEM {
                 m.item(text, if board { "✓" } else { "" });
             } else if *text == crate::shell::notes_ui::PINS {
@@ -683,7 +711,12 @@ pub(crate) fn view_item(s: &mut State, item: &str) {
         "Rulers" => s.settings.rulers = !s.settings.rulers,
         crate::shell::navigator_ui::ITEM => s.settings.navigator = !s.settings.navigator,
         crate::shell::mixer_ui::ITEM => crate::shell::mixer_ui::toggle(s),
-        crate::shell::views_ui::ITEM => crate::shell::views_ui::toggle(s),
+        crate::shell::views_ui::ITEM => {
+            s.facing = false;
+            crate::shell::views_ui::toggle(s)
+        }
+        crate::shell::views_ui::FACING => crate::shell::views_ui::toggle_facing(s),
+        TRIM_SHOWN => s.settings.trim_guides = !s.settings.trim_guides,
         crate::shell::moodboard_ui::ITEM => crate::shell::moodboard_ui::toggle(s),
         crate::shell::engine::scene3d::OPEN => s.scene3d.open = true,
         crate::shell::engine::sprite::OPEN => s.sprite.open = true,
