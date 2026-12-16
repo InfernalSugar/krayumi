@@ -348,6 +348,11 @@ const NAMES: &[(&str, Role, &str)] = &[
         "The film's progress by status",
     ),
     (
+        "shots/report",
+        Role::Image,
+        "This week: cuts done, behind schedule and due",
+    ),
+    (
         "hose/animated",
         Role::Switch,
         "Animated brush: each picture a frame",

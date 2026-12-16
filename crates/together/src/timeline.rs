@@ -50,6 +50,10 @@ pub struct Cut {
     pub status: Option<String>,
     pub shot_note: String,
     pub assignee: String,
+    /// production tracking (S15-T13): the due date ("YYYY-MM-DD") and the status changes,
+    /// each (when, seconds since 1970; the status; who) (sent only when set)
+    pub due: String,
+    pub shot_log: Vec<(i64, String, String)>,
 }
 
 /// A sound file placed in a scene.
@@ -410,6 +414,25 @@ pub fn to_shared(
                     }
                     if !c.assignee.is_empty() {
                         cut["assignee"] = c.assignee.clone().into();
+                    }
+                    if !c.due.is_empty() {
+                        cut["due"] = c.due.clone().into();
+                    }
+                    if !c.shot_log.is_empty() {
+                        cut["shotLog"] = Value::Array(
+                            c.shot_log
+                                .iter()
+                                .map(|(at, st, who)| {
+                                    let mut o = Map::new();
+                                    o.insert("at".into(), num(*at as f64));
+                                    o.insert("status".into(), st.clone().into());
+                                    if !who.is_empty() {
+                                        o.insert("who".into(), who.clone().into());
+                                    }
+                                    Value::Object(o)
+                                })
+                                .collect(),
+                        );
                     }
                     let mut tracks = Map::new();
                     for (l, t) in &c.tracks {
@@ -814,6 +837,12 @@ pub fn from_shared(
                     .get("assignee")
                     .and_then(Value::as_str)
                     .map_or(String::new(), |t| slice16(t, 100)),
+                due: c
+                    .get("due")
+                    .and_then(Value::as_str)
+                    .filter(|t| is_day(t))
+                    .map_or(String::new(), str::to_string),
+                shot_log: shot_log_of(c.get("shotLog")),
             });
         }
         scenes.push(Scene {
@@ -1057,6 +1086,47 @@ pub fn from_shared(
             .and_then(Value::as_bool)
             .or(local.greyscale),
     }
+}
+
+/// A date as "YYYY-MM-DD" (digits in place; the calendar isn't checked here).
+pub fn is_day(t: &str) -> bool {
+    let b = t.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+}
+
+/// The most status changes a cut keeps (as `ppstudio::SHOT_LOG_MAX`).
+pub const SHOT_LOG_MAX: usize = 40;
+
+/// A cut's status changes as shared: known statuses only, the newest [`SHOT_LOG_MAX`].
+fn shot_log_of(v: Option<&Value>) -> Vec<(i64, String, String)> {
+    let mut out: Vec<(i64, String, String)> = v
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|e| {
+                    let at = integer(e.get("at"))?;
+                    let st = e
+                        .get("status")
+                        .and_then(Value::as_str)
+                        .filter(|t| SHOT_STATUSES.contains(t))?;
+                    let who = e
+                        .get("who")
+                        .and_then(Value::as_str)
+                        .map_or(String::new(), |t| slice16(t, 100));
+                    Some((at as i64, st.to_string(), who))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if out.len() > SHOT_LOG_MAX {
+        out.drain(..out.len() - SHOT_LOG_MAX);
+    }
+    out
 }
 
 /// The shot board's statuses, in order (as `ppstudio::SHOT_STATUSES`).

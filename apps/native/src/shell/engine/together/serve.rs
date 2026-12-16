@@ -226,6 +226,12 @@ fn timeline_built(e: &Engine, s: &State) -> Timeline {
                 status: c.status.clone(),
                 shot_note: c.shot_note.clone(),
                 assignee: c.assignee.clone(),
+                due: c.due.clone(),
+                shot_log: c
+                    .shot_log
+                    .iter()
+                    .map(|l| (l.at, l.status.clone(), l.who.clone()))
+                    .collect(),
                 ..Default::default()
             };
             for (p, cels) in &c.tracks {
@@ -593,6 +599,16 @@ fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
                 status: c.status.clone(),
                 shot_note: c.shot_note.clone(),
                 assignee: c.assignee.clone(),
+                due: c.due.clone(),
+                shot_log: c
+                    .shot_log
+                    .iter()
+                    .map(|(at, status, who)| ppstudio::ShotLog {
+                        at: *at,
+                        status: status.clone(),
+                        who: who.clone(),
+                    })
+                    .collect(),
             });
         }
         if cuts.is_empty() {
