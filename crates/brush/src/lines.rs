@@ -899,6 +899,8 @@ impl Painter {
     /// layer or showing its mask, another layer has a line edit pending, or `tiles` has
     /// an odd length.
     pub fn lines_begin(&mut self, layer: u32, tiles: &[i32]) -> bool {
+        // (a GPU stroke's paint off the canvas in first: a redraw may reach there)
+        self.land_off_canvas(true);
         if !self.idle() || !tiles.len().is_multiple_of(2) {
             return false;
         }

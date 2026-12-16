@@ -315,6 +315,7 @@ pub fn draw_dab_default<S: TiledSurface + ?Sized>(surface: &mut S, dab: &Dab) ->
     // the result is the same as one after another.)
     let keys: Vec<(i32, i32)> = (ty0..=ty1)
         .flat_map(|ty| (tx0..=tx1).map(move |tx| (tx, ty)))
+        .filter(|&(tx, ty)| surface.wants_tile(tx, ty))
         .collect();
     let mask_of = |&(tx, ty): &(i32, i32)| {
         let mut e = Vec::new();

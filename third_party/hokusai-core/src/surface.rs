@@ -59,6 +59,13 @@ pub trait TiledSurface {
         None
     }
 
+    /// (Krayumi) Whether dabs are drawn on tile `(tx, ty)` at all: a surface that wants only
+    /// some of the tiles a dab covers (what a stroke laid off the canvas, painted apart)
+    /// says no to the rest, and they're neither masked nor blended. Default: every tile.
+    fn wants_tile(&self, _tx: i32, _ty: i32) -> bool {
+        true
+    }
+
     /// Average color within `radius` of `(x, y)`. Used by smudge / color
     /// picker.
     ///

@@ -13,6 +13,9 @@ crate):
   hand them out together (`TiledSurface::tiles_request_many`, new, default `None`).
 - `brushmodes.rs`: the legacy colour sampler sums its tiles side by side (feature
   `parallel`), then adds them in the same order as before.
+- `surface.rs`, `brushmodes.rs`: a surface can turn down some of a dab's tiles
+  (`TiledSurface::wants_tile`, new, default every tile): they're neither masked nor
+  blended, the others exactly as before.
 - `lib.rs`: `HOKUSAI_TRACE_DABS` / `HOKUSAI_TRACE_INPUTS` are read once, not for every dab.
 - `brushmodes.rs`: a round dab's mask visits only the pixels within a pixel of its circle on
   each row (outside it the mask is 0, as before).
