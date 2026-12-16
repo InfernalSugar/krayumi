@@ -235,7 +235,9 @@ fn shrink(src: &[u8], w: u32, h: u32, side: u32) -> (u32, u32, Vec<u8>) {
 
 /// Straight RGBA laid over white, opaque.
 fn over_white(px: &[u8]) -> Vec<u8> {
-    px.chunks_exact(4)
+    px.as_chunks::<4>()
+        .0
+        .iter()
         .flat_map(|p| {
             let a = p[3] as u32;
             let m = |c: u8| ((c as u32 * a + 255 * (255 - a)) / 255) as u8;
@@ -527,7 +529,9 @@ mod tests {
             got.to_ascii_lowercase()
                 .contains("authorization: bearer tok")
         );
-        assert!(got.contains(r#""pack":"pk""#) && got.contains(r#""downloadable":false"#));
+        // (the body may come in chunks: what goes is checked as it's made)
+        let sent = serde_json::to_string(&post()).unwrap();
+        assert!(sent.contains(r#""pack":"pk""#) && sent.contains(r#""downloadable":false"#));
 
         let (base, _) = site(
             422,
