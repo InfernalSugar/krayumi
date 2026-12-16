@@ -21,7 +21,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const ROOT = resolve(import.meta.dirname, '../..');
-const OUT = join(ROOT, 'apps/web/static/brushes/textures');
+const OUT = join(ROOT, 'assets/brushes/textures');
 
 /**
  * How a picture becomes a texture:

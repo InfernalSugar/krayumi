@@ -48,7 +48,7 @@ fn paint(b: &hokusai::Brush, under: &hokusai::Brush, gpu: bool) -> Vec<u8> {
 #[test]
 #[cfg_attr(debug_assertions, ignore = "slow unoptimised: run with --release")]
 fn smudging_left_to_the_gpu_paints_what_the_painter_paints() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/web/static/brushes");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/brushes");
     let mut under = load(&root.join("deevad-2b-pencil.myb"));
     brush::set_brush_rgb(&mut under, 30, 90, 200);
     let mut files: Vec<_> = [root.clone(), root.join("packs")]

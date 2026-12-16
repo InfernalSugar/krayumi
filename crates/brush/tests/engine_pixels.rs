@@ -51,7 +51,7 @@ fn fingerprint(dir: &Path, id: &str) -> u64 {
 #[test]
 #[cfg_attr(debug_assertions, ignore = "slow unoptimised: run with --release")]
 fn every_brush_paints_what_the_published_engine_paints() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/web/static/brushes");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/brushes");
     let want = fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/engine_fingerprints.txt"),
     )

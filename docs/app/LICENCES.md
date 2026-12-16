@@ -46,7 +46,7 @@ the list.
 
 74 production packages (the rest are build and test tools, not shipped): 57 MIT, 7 ISC,
 4 MIT OR Apache-2.0, 1 Apache-2.0, 1 BSD-3-Clause, 1 MIT-0, 1 0BSD, and the two fonts
-(OFL-1.1). **Kept this way by** `tools/licences/web-check.mjs`, run in CI on every pull
+(OFL-1.1). **Kept this way by** the website repo's licence check (Krayumi-Web `tools/licences/web-check.mjs`), run in CI on every pull
 request: a package under a licence not on the list fails the build.
 
 ## Pictures and other content

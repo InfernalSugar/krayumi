@@ -24,7 +24,8 @@ fn samples() -> Option<Vec<(String, DynamicImage)>> {
     let dir = std::env::var_os("REF_SAMPLES_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/web/static/references")
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../Krayumi-Web/apps/web/static/references")
         });
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .ok()?

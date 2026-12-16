@@ -26,7 +26,7 @@ const BRUSHES: [(&str, f32); 3] = [
 
 fn load(id: &str, scale: f32) -> hokusai::Brush {
     let path = format!(
-        "{}/../../apps/web/static/brushes/{id}.myb",
+        "{}/../../assets/brushes/{id}.myb",
         env!("CARGO_MANIFEST_DIR")
     );
     let mut b = hokusai::myb::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();

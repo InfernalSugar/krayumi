@@ -7,7 +7,6 @@ crates/grader-wasm/pkg/
 .DS_Store
 reference-cache/
 crates/brush-wasm/pkg/
-apps/web/static/references/
 data/
 crates/ref-filters/models/
 
@@ -17,4 +16,4 @@ __pycache__/
 
 # the private brush packs (their own repo) and what they build
 tools/brush-pack/library/private/
-apps/web/static/brushes/packs/
+assets/brushes/packs/

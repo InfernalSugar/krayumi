@@ -1,11 +1,11 @@
-//! The brush library's files (`apps/web/static/brushes`, and the private packs' when they're
+//! The brush library's files (`assets/brushes`, and the private packs' when they're
 //! there), compiled in: a community brush made from a library brush is drawn from it (#757).
 
 use std::fmt::Write as _;
 use std::path::Path;
 
 fn main() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/web/static/brushes");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/brushes");
     let mut out = String::from(
         "/// The library's brushes: (id, .myb).\npub static LIBRARY: &[(&str, &str)] = &[\n",
     );

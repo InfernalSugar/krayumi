@@ -116,8 +116,19 @@ fn root() -> PathBuf {
 fn refs_dir() -> PathBuf {
     root().join("content/references")
 }
+/// The website's reference pictures (git-ignored), in the private Krayumi-Web checkout: around
+/// this repo when it is that checkout's `app` folder, else next to it (`../Krayumi-Web`).
+/// `KRAYUMI_REFS_IMAGES` names another folder.
 fn images_dir() -> PathBuf {
-    root().join("apps/web/static/references")
+    if let Some(d) = std::env::var_os("KRAYUMI_REFS_IMAGES") {
+        return PathBuf::from(d);
+    }
+    let around = root().join("../apps/web");
+    if around.is_dir() {
+        around.join("static/references")
+    } else {
+        root().join("../Krayumi-Web/apps/web/static/references")
+    }
 }
 
 fn read_json<T: for<'de> Deserialize<'de> + Default>(p: &Path) -> T {

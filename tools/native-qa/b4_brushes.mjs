@@ -60,7 +60,7 @@ fs.rmSync(dir, { recursive: true, force: true });
 
 const W = 256;
 const H = 160;
-const brushes = path.join(root, 'apps/web/static/brushes');
+const brushes = path.join(root, 'assets/brushes');
 const manifest = JSON.parse(fs.readFileSync(path.join(brushes, 'manifest.json'), 'utf8'));
 const source = (id) => fs.readFileSync(path.join(brushes, `${id}.myb`), 'utf8');
 // (brush-textures.ts BRUSH_DEFAULTS)

@@ -34,7 +34,7 @@ Never commit API keys. Use `.env` locally (git-ignored) and GitHub Actions secre
 |---|---|---|
 | Brush engine | [hokusai](https://github.com/reearth/hokusai) 0.3, a pure-Rust port of [libmypaint](https://github.com/mypaint/libmypaint) | MIT OR Apache-2.0 |
 | Brush file readers (`apps/native/src/shell/engine/brushes/{plist,keyed,abr_desc}.rs`; the `.brush` keys in `procreate.rs`) | Ported from [ProCraft](https://github.com/bearcraft-studios/procraft) (© 2026 ArtCraft Team and the ProCraft contributors); each file keeps its notice | MIT OR Apache-2.0 |
-| Brush pack (196 `.myb` brushes + preview images in `apps/web/static/brushes/`) | [mypaint-brushes](https://github.com/mypaint/mypaint-brushes) v2.0.2 | CC0-1.0 (per the pack's `Licenses.dep5`). Artists: the MyPaint team, David Revoy, Brien Dieterle, Guillaume Loussarévian, Ramón Miranda, Marcelo “Tanda” Cerviño |
+| Brush pack (196 `.myb` brushes + preview images in `assets/brushes/`) | [mypaint-brushes](https://github.com/mypaint/mypaint-brushes) v2.0.2 | CC0-1.0 (per the pack's `Licenses.dep5`). Artists: the MyPaint team, David Revoy, Brien Dieterle, Guillaume Loussarévian, Ramón Miranda, Marcelo “Tanda” Cerviño |
 
 The pack's build scripts are GPL-2+ and are **not** vendored. Regenerate the brush folder with
 `node tools/brush-pack/build.mjs <extracted mypaint-brushes v2.0.2>`.
@@ -52,10 +52,10 @@ shipped).
 brush with new settings. Every picture it uses is either drawn from maths in its pack's file
 or one of the credited picture textures above. No letters, logos, characters or brand names.
 - The **Studio sets** (58 brushes in 7 sets, `packs/studio.ts`, pictures in
-  `apps/web/static/brushes/gen/`) are free and open source like the rest of the app.
+  `assets/brushes/gen/`) are free and open source like the rest of the app.
 - The **brush packs** (1,449 brushes in 39 packs) are Krayumi's own and **not open source**:
   their recipes live in a private repo (`krayumi-brush-packs`, all rights reserved), cloned
-  into `tools/brush-pack/library/private/`, and build into `apps/web/static/brushes/packs/`;
+  into `tools/brush-pack/library/private/`, and build into `assets/brushes/packs/`;
   both folders are git-ignored. Builds without them simply have no packs.
 
 Regenerate with `node tools/brush-pack/library/build.mjs` (last, after the other scripts); CI

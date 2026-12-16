@@ -1,6 +1,6 @@
 //! Phase 7 batch 4 ("Brushes") QA gate, written apart from the builder's own checks.
 //!
-//! The oracle is the current app: its brush list (`apps/web/static/brushes/manifest.json`,
+//! The oracle is the current app: its brush list (`assets/brushes/manifest.json`,
 //! what `brushes.ts` loads) and, for strokes and the pen's maths, what
 //! `tools/native-qa/b4_gate_oracle.mjs` writes: the current app's own engine build
 //! (WebAssembly) driven by its own `stabilizer.ts`, `pressure.ts`, `brush-import.ts` and
@@ -31,7 +31,7 @@ use krayumi_native::state::{State, Tool};
 use serde_json::Value;
 
 fn web_brushes() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../web/static/brushes")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/brushes")
 }
 
 /// The current app's brush list: its manifest, plus the private packs when this build has

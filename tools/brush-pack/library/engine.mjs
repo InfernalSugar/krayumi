@@ -7,7 +7,7 @@ import { deflateSync, inflateSync } from 'node:zlib';
 import { engine, png } from '../krayumi.mjs';
 
 export const ROOT = resolve(import.meta.dirname, '../../..');
-export const BRUSHES = join(ROOT, 'apps/web/static/brushes');
+export const BRUSHES = join(ROOT, 'assets/brushes');
 export { engine, png };
 
 const { SHARED_TEXTURES } = await import('./textures.ts');
@@ -19,7 +19,7 @@ const PACK_DIR = join(import.meta.dirname, 'packs');
 export const PRIVATE_DIR = join(import.meta.dirname, 'private', 'packs');
 export const HAS_PRIVATE = existsSync(PRIVATE_DIR);
 /** where the private packs' files go: a folder of their own, git-ignored */
-export const PACKS_OUT = join(ROOT, 'apps/web/static/brushes/packs');
+export const PACKS_OUT = join(ROOT, 'assets/brushes/packs');
 const { ORDER } = HAS_PRIVATE ? await import(join(PRIVATE_DIR, 'index.ts')) : { ORDER: [] };
 
 /**

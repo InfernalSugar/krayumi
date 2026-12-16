@@ -1,7 +1,7 @@
 // (a build script stops the build when what it builds from is broken: that's how it says so)
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-//! The brush library: the current app's bundled brushes (`apps/web/static/brushes`), listed
+//! The brush library: the current app's bundled brushes (`assets/brushes`), listed
 //! from its `manifest.json` and compiled in (each brush file as text, parsed when first used).
 
 use std::fmt::Write as _;
@@ -9,7 +9,7 @@ use std::path::Path;
 
 fn main() {
     windows_resources();
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/static/brushes");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/brushes");
     let manifest = dir.join("manifest.json");
     println!("cargo:rerun-if-changed={}", manifest.display());
     let text = std::fs::read_to_string(&manifest).expect("the brush manifest");

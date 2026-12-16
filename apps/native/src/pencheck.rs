@@ -31,7 +31,7 @@ use krayumi_window::{InputEvent, PenPhase, PointerEvent, Window, clock};
 
 /// The screen around the canvas (the site's ink).
 const AROUND: [f32; 4] = [22.0 / 255.0, 22.0 / 255.0, 26.0 / 255.0, 1.0];
-const PENCIL: &str = include_str!("../../web/static/brushes/deevad-2b-pencil.myb");
+const PENCIL: &str = include_str!("../../../assets/brushes/deevad-2b-pencil.myb");
 
 struct Args {
     at_once: bool,

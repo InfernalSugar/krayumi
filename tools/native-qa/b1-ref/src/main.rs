@@ -33,7 +33,7 @@ fn root() -> PathBuf {
 }
 
 fn brush_source(id: &str) -> String {
-    let p = root().join(format!("apps/web/static/brushes/{id}.myb"));
+    let p = root().join(format!("assets/brushes/{id}.myb"));
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 

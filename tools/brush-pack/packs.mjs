@@ -21,7 +21,7 @@ import { join, resolve } from 'node:path';
 import { engine, preview } from './krayumi.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
-const OUT = join(ROOT, 'apps/web/static/brushes');
+const OUT = join(ROOT, 'assets/brushes');
 
 /** [file stem, name, category] for each pack */
 export const PACKS = [

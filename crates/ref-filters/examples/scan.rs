@@ -16,7 +16,7 @@ fn main() {
     let dir = args
         .first()
         .map(String::as_str)
-        .unwrap_or("apps/web/static/references");
+        .unwrap_or("../Krayumi-Web/apps/web/static/references");
     let filters = match args.get(1) {
         Some(m) => Filters::new(Path::new(m)).expect("load model"),
         None => Filters::without_nsfw(),
