@@ -407,8 +407,15 @@ fn every_library_brush_paints_the_same_on_the_gpu() {
 #[ignore = "timing: run in release"]
 fn gpu_strokes_speed() {
     let Some(g) = gpu() else { return };
+    // (`KRAYUMI_BRUSHES=all`: every brush; `GPU_ONLY=1`: not painted by the painter too)
     let ids: Vec<String> = std::env::var("KRAYUMI_BRUSHES")
-        .map(|v| v.split(',').map(String::from).collect())
+        .map(|v| {
+            if v == "all" {
+                brushes::BRUSHES.iter().map(|b| b.id.to_string()).collect()
+            } else {
+                v.split(',').map(String::from).collect()
+            }
+        })
         .unwrap_or_else(|_| {
             [
                 "pencilpilot-hair-strands",
@@ -426,13 +433,18 @@ fn gpu_strokes_speed() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(6.0);
     let (w, h) = (3840u32, 2160u32);
+    let settle = std::env::var_os("SETTLE").is_some();
     for id in &ids {
         if !brushes::exists(id) {
             eprintln!("{id}: no such brush");
             continue;
         }
         let mut line = format!("{id} (size {size}):");
+        let gpu_only = std::env::var_os("GPU_ONLY").is_some();
         for on_gpu in [false, true] {
+            if gpu_only && !on_gpu {
+                continue;
+            }
             let mut s = State::demo();
             s.sheet.demo = false;
             s.settings.editable_strokes = 0;
@@ -459,14 +471,23 @@ fn gpu_strokes_speed() {
                 s.tooling.engine_try = Some(spec);
             }
             let frame = |e: &mut Engine, s: &State| {
+                // (the pen's samples since the last frame to the GPU, as the window does)
+                e.pen_flush();
                 let mut c = link.comp.borrow_mut();
                 let comp = c.as_mut().unwrap();
                 let _ = frames::gpu::picture(e, s, &g, comp);
                 comp.composite_pending(&g).unwrap();
+                // (`SETTLE=1`: each frame waits for the GPU's work, so its time is the GPU's too)
+                if settle {
+                    g.settle().unwrap();
+                }
             };
             frame(&mut e, &s);
             let mut frames_ms = Vec::new();
             let mut lifts = Vec::new();
+            let mut ups = Vec::new();
+            // (the engine's share of each frame: the samples worked out into dabs, handed over)
+            let mut engine_ms: Vec<f64> = Vec::new();
             let mut ms = 0u32;
             for k in 0..4 {
                 let y = 500.0 + k as f32 * 300.0;
@@ -485,7 +506,10 @@ fn gpu_strokes_speed() {
                     let t = Instant::now();
                     ms += 6;
                     let (x, yy, p) = at(i);
+                    let tm = Instant::now();
                     e.moved(x, yy, p, (0.0, 0.0), ms);
+                    e.pen_flush();
+                    engine_ms.push(tm.elapsed().as_secs_f64() * 1e3);
                     if i == 10 && on_gpu && k == 0 {
                         line += if e.painter.stroke_on_gpu() {
                             " [on the GPU]"
@@ -498,10 +522,30 @@ fn gpu_strokes_speed() {
                 }
                 let t = Instant::now();
                 e.up();
+                let up = t.elapsed().as_secs_f64() * 1e3;
+                let later = e.gpu_late.is_some();
                 frame(&mut e, &s);
                 lifts.push(t.elapsed().as_secs_f64() * 1e3);
+                ups.push((up, later));
+            }
+            if on_gpu {
+                // (the lift's own share, and whether its last tiles came with the next frame)
+                let worst = ups.iter().map(|u| u.0).fold(0.0, f64::max);
+                line += &format!(
+                    " [up {worst:.1} ms, {}]",
+                    if ups.iter().all(|u| u.1) {
+                        "tiles later"
+                    } else {
+                        "tiles waited for"
+                    }
+                );
             }
             frames_ms.sort_by(f64::total_cmp);
+            engine_ms.sort_by(f64::total_cmp);
+            if !engine_ms.is_empty() {
+                let p99 = engine_ms[((engine_ms.len() - 1) as f64 * 0.99) as usize];
+                line += &format!(" [engine p99 {p99:.2} ms]");
+            }
             let pct = |p: f64| frames_ms[((frames_ms.len() - 1) as f64 * p) as usize];
             let lift = lifts.iter().copied().fold(0.0, f64::max);
             line += &format!(
