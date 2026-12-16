@@ -74,6 +74,11 @@ notes = [
 tips = [
   "Prop the phone up beside your tablet and keep the Pad tab open.",
 ]
+show = "corners/project"
+way = [
+  "Project menu (top left)",
+  "Phone helper…",
+]
 practice = "Turn on the phone helper."
 related = [
   "together",
