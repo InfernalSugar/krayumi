@@ -788,39 +788,40 @@ fn blend_normal_and_eraser_paint(
         let opa_out = opa_a2 + opa_b * a0 / ONE;
 
         let v = memo.get_or([r0, g0, b0, a0], opa_a, || {
-        let mut rgb = [0u32; 3];
-        let spectral_factor = spectral_blend_factor(a0 as f32 / ONE as f32).clamp(0.0, 1.0);
-        let additive_factor = 1.0 - spectral_factor;
+            let mut rgb = [0u32; 3];
+            let spectral_factor = spectral_blend_factor(a0 as f32 / ONE as f32).clamp(0.0, 1.0);
+            let additive_factor = 1.0 - spectral_factor;
 
-        if additive_factor != 0.0 {
-            rgb[0] = (opa_a2 * src_r + opa_b * r0) / ONE;
-            rgb[1] = (opa_a2 * src_g + opa_b * g0) / ONE;
-            rgb[2] = (opa_a2 * src_b + opa_b * b0) / ONE;
-        }
-
-        if spectral_factor != 0.0 && a0 != 0 {
-            let spec_b = rgb_to_spectral(
-                r0 as f32 / a0 as f32,
-                g0 as f32 / a0 as f32,
-                b0 as f32 / a0 as f32,
-            );
-            let mut fac_a = opa_a as f32 / (opa_a + opa_b * a0 / ONE) as f32;
-            fac_a *= color_a as f32 / ONE as f32;
-            let fac_b = 1.0 - fac_a;
-            let mut mix = [0.0_f32; 10];
-            for i in 0..10 {
-                mix[i] = fastpow(spec_a[i], fac_a) * fastpow(spec_b[i], fac_b);
+            if additive_factor != 0.0 {
+                rgb[0] = (opa_a2 * src_r + opa_b * r0) / ONE;
+                rgb[1] = (opa_a2 * src_g + opa_b * g0) / ONE;
+                rgb[2] = (opa_a2 * src_b + opa_b * b0) / ONE;
             }
-            let (sr, sg, sb) = spectral_to_rgb(&mix);
-            let res = [sr, sg, sb];
-            for i in 0..3 {
-                // uint32 ← float expression: truncation, like C.
-                rgb[i] = (additive_factor * rgb[i] as f32
-                    + spectral_factor * res[i] * opa_out as f32) as u32;
-            }
-        }
 
-        [rgb[0] as u16, rgb[1] as u16, rgb[2] as u16, opa_out as u16]
+            if spectral_factor != 0.0 && a0 != 0 {
+                let spec_b = rgb_to_spectral(
+                    r0 as f32 / a0 as f32,
+                    g0 as f32 / a0 as f32,
+                    b0 as f32 / a0 as f32,
+                );
+                let mut fac_a = opa_a as f32 / (opa_a + opa_b * a0 / ONE) as f32;
+                fac_a *= color_a as f32 / ONE as f32;
+                let fac_b = 1.0 - fac_a;
+                let mut mix = [0.0_f32; 10];
+                for i in 0..10 {
+                    mix[i] = fastpow(spec_a[i], fac_a) * fastpow(spec_b[i], fac_b);
+                }
+                let (sr, sg, sb) = spectral_to_rgb(&mix);
+                let res = [sr, sg, sb];
+                for i in 0..3 {
+                    // uint32 ← float expression: truncation, like C.
+                    rgb[i] = (additive_factor * rgb[i] as f32
+                        + spectral_factor * res[i] * opa_out as f32)
+                        as u32;
+                }
+            }
+
+            [rgb[0] as u16, rgb[1] as u16, rgb[2] as u16, opa_out as u16]
         });
         p[0] = v[0];
         p[1] = v[1];
@@ -973,7 +974,144 @@ const PM_M: u64 = 0x7fff_ffff;
 fn pm_step(state: u64) -> u64 {
     let p = state * PM_A;
     let r = (p & PM_M) + (p >> 31);
-    if r >= PM_M { r - PM_M } else { r }
+    if r >= PM_M {
+        r - PM_M
+    } else {
+        r
+    }
+}
+
+/// (Krayumi) The calls (numbered from 0) among the `n` the generator makes from `state` whose
+/// numbers are under `threshold`, in order: the same as stepping it `n` times and comparing
+/// each, but sixteen chains of the sequence at once (each `PM_A^16` a step), so no step waits
+/// on the one before.
+fn pm_hits(state: u64, n: u64, threshold: i32) -> Vec<u64> {
+    if n == 0 || threshold <= 0 {
+        return Vec::new();
+    }
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("avx2") {
+        // SAFETY: the CPU has AVX2 (checked just above)
+        return unsafe { pm_hits_avx2(state, n, threshold) };
+    }
+    pm_hits_plain(state, n, threshold)
+}
+
+/// [`pm_hits`] on any CPU: sixteen chains side by side in plain integers.
+fn pm_hits_plain(state: u64, n: u64, threshold: i32) -> Vec<u64> {
+    const LANES: usize = 16;
+    let mut out = Vec::new();
+    if n == 0 || threshold <= 0 {
+        return out;
+    }
+    let step = pm_jump(1, LANES as u64) as u32;
+    // lane l holds the number call j = l (then l + 16, l + 32…) gives: state · A^(j+1)
+    let mut lane = [0u32; LANES];
+    let mut s = state;
+    for v in lane.iter_mut() {
+        s = pm_step(s);
+        *v = s as u32;
+    }
+    let th = threshold as u32;
+    let m = PM_M as u32;
+    let mut j = 0u64;
+    while j + LANES as u64 <= n {
+        let mut any = false;
+        for v in &lane {
+            any |= *v < th;
+        }
+        if any {
+            for (l, v) in lane.iter().enumerate() {
+                if *v < th {
+                    out.push(j + l as u64);
+                }
+            }
+        }
+        for v in lane.iter_mut() {
+            let p = (*v as u64) * (step as u64);
+            let r = (p as u32 & m) + (p >> 31) as u32;
+            *v = r.min(r.wrapping_sub(m));
+        }
+        j += LANES as u64;
+    }
+    for (l, v) in lane.iter().enumerate() {
+        if j + (l as u64) < n && *v < th {
+            out.push(j + l as u64);
+        }
+    }
+    out
+}
+
+/// [`pm_hits`] with AVX2: sixteen chains in two registers of eight, each step two
+/// 32 × 32 → 64-bit multiplies a register and the fold done eight lanes at a time.
+///
+/// SAFETY: the CPU must have AVX2.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn pm_hits_avx2(state: u64, n: u64, threshold: i32) -> Vec<u64> {
+    use std::arch::x86_64::*;
+    const LANES: usize = 16;
+    let mut out = Vec::new();
+    let step = pm_jump(1, LANES as u64);
+    let mut first = [0u32; LANES];
+    let mut s = state;
+    for v in first.iter_mut() {
+        s = pm_step(s);
+        *v = s as u32;
+    }
+    let m = PM_M as u32;
+    // (v < threshold, unsigned: v == min(v, threshold − 1))
+    let below = _mm256_set1_epi32((threshold as u32 - 1) as i32);
+    let mul = _mm256_set1_epi64x(step as i64);
+    let mask31 = _mm256_set1_epi64x(PM_M as i64);
+    let low32 = _mm256_set1_epi64x(0xffff_ffff);
+    let m32 = _mm256_set1_epi32(m as i32);
+    // SAFETY: `first` holds 16 u32s: two unaligned loads of eight
+    let mut a = unsafe { _mm256_loadu_si256(first.as_ptr() as *const __m256i) };
+    let mut b = unsafe { _mm256_loadu_si256(first.as_ptr().add(8) as *const __m256i) };
+    // one step of eight lanes: v · A^16 mod (2³¹ − 1)
+    let next = |v: __m256i| -> __m256i {
+        let even = _mm256_mul_epu32(v, mul);
+        let odd = _mm256_mul_epu32(_mm256_srli_epi64::<32>(v), mul);
+        let fold =
+            |p: __m256i| _mm256_add_epi64(_mm256_and_si256(p, mask31), _mm256_srli_epi64::<31>(p));
+        let r = _mm256_or_si256(
+            _mm256_and_si256(fold(even), low32),
+            _mm256_slli_epi64::<32>(fold(odd)),
+        );
+        _mm256_min_epu32(r, _mm256_sub_epi32(r, m32))
+    };
+    let hit_bits = |v: __m256i| -> u32 {
+        let lo = _mm256_cmpeq_epi32(_mm256_min_epu32(v, below), v);
+        _mm256_movemask_ps(_mm256_castsi256_ps(lo)) as u32
+    };
+    let mut j = 0u64;
+    while j + LANES as u64 <= n {
+        let bits = hit_bits(a) | (hit_bits(b) << 8);
+        if bits != 0 {
+            let mut k = bits;
+            while k != 0 {
+                let l = k.trailing_zeros() as u64;
+                out.push(j + l);
+                k &= k - 1;
+            }
+        }
+        a = next(a);
+        b = next(b);
+        j += LANES as u64;
+    }
+    let mut last = [0u32; LANES];
+    // SAFETY: `last` holds 16 u32s: two unaligned stores of eight
+    unsafe {
+        _mm256_storeu_si256(last.as_mut_ptr() as *mut __m256i, a);
+        _mm256_storeu_si256(last.as_mut_ptr().add(8) as *mut __m256i, b);
+    }
+    for (l, v) in last.iter().enumerate() {
+        if j + (l as u64) < n && *v < threshold as u32 {
+            out.push(j + l as u64);
+        }
+    }
+    out
 }
 
 /// `PM_A^k · state mod PM_M`: where the generator is `k` calls later (square and multiply).
@@ -1083,21 +1221,61 @@ fn pigment_samples(
         let (tx, ty) = keys[i];
         let xl = x - (tx * TILE_SIZE as i32) as f32;
         let yl = y - (ty * TILE_SIZE as i32) as f32;
-        let mut rng = starts[i];
-        let mut counter = 0u32;
-        let mut out = Vec::new();
-        for &(yp, a, b) in &runs[i] {
-            for xp in a..=b {
-                let sampled = counter == 0 || {
-                    rng = pm_step(rng);
-                    (rng as i64) < threshold as i64
-                };
-                if sampled {
-                    let mask = mask_at(xl, yl, xp, yp);
-                    out.push((tx, ty, xp as u8, yp as u8, mask));
+        // The tile's masked pixels in sweep order are numbered p = 0, 1, 2…: every
+        // `interval`-th one (p % interval == 0) is taken without a generator call, each other
+        // makes call j = p − p / interval − 1 and is taken when that call's number is under
+        // `threshold`. So the calls' numbers are worked out first (sixteen chains of the
+        // sequence side by side, each jumped to its place: no call waits on the last), the
+        // calls under the threshold turned back into pixel numbers, and only those pixels
+        // found and masked: the same pixels, in the same order, as stepping pixel by pixel.
+        let total: u64 = runs[i].iter().map(|&(_, a, b)| (b - a + 1) as u64).sum();
+        let ncalls = calls[i];
+        let iv = interval as u64;
+        let hits = pm_hits(starts[i], ncalls, threshold);
+        // the pixels taken, in order: the interval's, and the calls' hits
+        let mut picked: Vec<u64> = Vec::with_capacity((total / iv) as usize + hits.len() + 1);
+        let mut h = hits.into_iter().map(|j| j + 1 + j / (iv - 1)).peekable();
+        let mut next_tick = 0u64;
+        loop {
+            let hp = h.peek().copied();
+            match (next_tick < total, hp) {
+                (false, None) => break,
+                (true, Some(q)) if q < next_tick => {
+                    picked.push(q);
+                    h.next();
                 }
-                counter = (counter + 1) % interval;
+                (true, _) => {
+                    picked.push(next_tick);
+                    next_tick += iv;
+                }
+                (false, Some(q)) => {
+                    picked.push(q);
+                    h.next();
+                }
             }
+        }
+        // each pixel number to its row and column (the runs walked once, in step)
+        let mut out = Vec::with_capacity(picked.len());
+        let mut run = 0usize;
+        let mut first = 0u64;
+        for p in picked {
+            if p >= total {
+                break;
+            }
+            while let Some(&(_, a, b)) = runs[i].get(run) {
+                let len = (b - a + 1) as u64;
+                if p < first + len {
+                    break;
+                }
+                first += len;
+                run += 1;
+            }
+            let Some(&(yp, a, _)) = runs[i].get(run) else {
+                break;
+            };
+            let xp = a + (p - first) as i32;
+            let mask = mask_at(xl, yl, xp, yp);
+            out.push((tx, ty, xp as u8, yp as u8, mask));
         }
         out
     };
@@ -1198,7 +1376,10 @@ pub fn get_color_default<S: TiledSurface + ?Sized>(
     let tiles: Vec<(i32, i32)> = (ty0..=ty1)
         .flat_map(|ty| (tx0..=tx1).map(move |tx| (tx, ty)))
         .collect();
-    let looked: Vec<Option<&TilePixels>> = tiles.iter().map(|&(tx, ty)| surface.tile_lookup(tx, ty)).collect();
+    let looked: Vec<Option<&TilePixels>> = tiles
+        .iter()
+        .map(|&(tx, ty)| surface.tile_lookup(tx, ty))
+        .collect();
     let one_tile = |&(tx, ty): &(i32, i32), tile_opt: Option<&TilePixels>| {
         let (mut weight, mut r, mut g, mut b, mut a) = (0u32, 0u32, 0u32, 0u32, 0u32);
         for_each_mask_pixel(x, y, radius, tx, ty, |lx, ly, mask| {
@@ -1222,10 +1403,18 @@ pub fn get_color_default<S: TiledSurface + ?Sized>(
             .map(|(t, l)| one_tile(t, *l))
             .collect()
     } else {
-        tiles.iter().zip(&looked).map(|(t, l)| one_tile(t, *l)).collect()
+        tiles
+            .iter()
+            .zip(&looked)
+            .map(|(t, l)| one_tile(t, *l))
+            .collect()
     };
     #[cfg(not(feature = "parallel"))]
-    let sums: Vec<[u32; 5]> = tiles.iter().zip(&looked).map(|(t, l)| one_tile(t, *l)).collect();
+    let sums: Vec<[u32; 5]> = tiles
+        .iter()
+        .zip(&looked)
+        .map(|(t, l)| one_tile(t, *l))
+        .collect();
     for [weight, r, g, b, a] in sums {
         sum_weight += weight as f32;
         sum_r += r as f32;
@@ -1339,7 +1528,11 @@ pub fn pigment_positions(x: f32, y: f32, radius: f32) -> Vec<PigmentSample> {
                 if sampled {
                     out.push((tx, ty, lx as u8, ly as u8, mask));
                 }
-                interval_counter = (interval_counter + 1) % sample_interval;
+                // (as `(interval_counter + 1) % sample_interval`, without a division)
+                interval_counter += 1;
+                if interval_counter == sample_interval {
+                    interval_counter = 0;
+                }
             });
         }
     }
@@ -1415,6 +1608,86 @@ pub fn pigment_mix(px: &[([u16; 4], u32)], paint: f32) -> RgbaF32 {
 
 #[cfg(test)]
 mod tests {
+    /// (Krayumi) The sampler's skipping and side-by-side chains take exactly the pixels a
+    /// plain sweep does (every masked pixel visited, the generator stepped on each but the
+    /// interval's), in the same order, and leave the generator in the same place.
+    #[test]
+    fn pigment_sampler_takes_what_stepping_pixel_by_pixel_takes() {
+        // the plain sweep: as the reference, a pixel at a time
+        fn plain(x: f32, y: f32, radius: f32, seed: u64) -> (Vec<PigmentSample>, u64) {
+            const HARDNESS: f32 = 0.5;
+            let inv_r2 = 1.0 / (radius * radius);
+            let r_fringe = radius + 1.0;
+            let ts = TILE_SIZE as i32;
+            let tx0 = ((x - r_fringe).floor() as i32).div_euclid(ts);
+            let tx1 = ((x + r_fringe).floor() as i32).div_euclid(ts);
+            let ty0 = ((y - r_fringe).floor() as i32).div_euclid(ts);
+            let ty1 = ((y + r_fringe).floor() as i32).div_euclid(ts);
+            let interval = (radius * 7.0) as u32;
+            let threshold = ((1.0_f32 / (7.0 * radius)) * C_RAND_MAX as f32) as i32;
+            let mut rng = seed;
+            let mut out = Vec::new();
+            for ty in ty0..=ty1 {
+                for tx in tx0..=tx1 {
+                    let xl = x - (tx * ts) as f32;
+                    let yl = y - (ty * ts) as f32;
+                    let mut counter = 0u32;
+                    for yp in 0..ts {
+                        for xp in 0..ts {
+                            let rr = rr_at(xp as f32, yp as f32, xl, yl, 1.0, 1.0, 0.0, inv_r2);
+                            let opa = if rr > 1.0 { 0.0 } else { opa_at(rr, HARDNESS) };
+                            let mask = (opa * FIX15_ONE as f32) as u32;
+                            if mask == 0 {
+                                continue;
+                            }
+                            let sampled = counter == 0 || {
+                                rng = pm_step(rng);
+                                (rng as i64) < threshold as i64
+                            };
+                            if sampled {
+                                out.push((tx, ty, xp as u8, yp as u8, mask));
+                            }
+                            counter = (counter + 1) % interval;
+                        }
+                    }
+                }
+            }
+            (out, rng)
+        }
+        for (k, &(x, y, r)) in [
+            (100.0f32, 80.0f32, 24.0f32),
+            (300.3, 211.7, 40.5),
+            (64.0, 64.0, 63.9),
+            (517.2, 90.8, 130.0),
+            (1000.5, 1000.5, 300.0),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let seed = 1 + k as u64 * 987_654_321 % PM_M;
+            c_rand_put(seed);
+            let got = pigment_positions(x, y, r);
+            let after = c_rand_take();
+            let (want, rng) = plain(x, y, r, seed);
+            assert_eq!(got.len(), want.len(), "({x}, {y}) r {r}");
+            assert_eq!(got, want, "({x}, {y}) r {r}");
+            assert_eq!(after, rng, "the generator left where the sweep leaves it");
+        }
+        // and the chains alone: the calls under the threshold, as stepping finds them
+        for n in [0u64, 1, 7, 8, 9, 100, 12_345] {
+            let mut s = 42u64;
+            let mut want = Vec::new();
+            for j in 0..n {
+                s = pm_step(s);
+                if (s as i64) < 30_000_000 {
+                    want.push(j);
+                }
+            }
+            assert_eq!(pm_hits(42, n, 30_000_000), want, "{n} calls");
+            assert_eq!(pm_hits_plain(42, n, 30_000_000), want, "{n} calls, plain");
+        }
+    }
+
     use super::*;
 
     #[test]
