@@ -14,6 +14,25 @@
 use std::collections::HashMap;
 
 use hokusai::{TILE_SIZE, TilePixels, TiledSurface};
+#[cfg(not(target_arch = "wasm32"))]
+use rayon::prelude::*;
+
+/// (the browser build is single-threaded: the same steps, one after another)
+#[cfg(target_arch = "wasm32")]
+trait OneCore<T> {
+    fn par_iter(&self) -> std::slice::Iter<'_, T>;
+    fn par_iter_mut(&mut self) -> std::slice::IterMut<'_, T>;
+}
+
+#[cfg(target_arch = "wasm32")]
+impl<T> OneCore<T> for [T] {
+    fn par_iter(&self) -> std::slice::Iter<'_, T> {
+        self.iter()
+    }
+    fn par_iter_mut(&mut self) -> std::slice::IterMut<'_, T> {
+        self.iter_mut()
+    }
+}
 
 use crate::{TileKey, UndoSurface};
 
@@ -254,7 +273,8 @@ pub(crate) fn settle(s: &mut UndoSurface, w: Wash, radius: f32, keep_alpha: bool
     let n = g.w * g.h;
 
     let px_of = |t: &Option<&TilePixels>, px: usize, py: usize| t.map_or([0u16; 4], |t| t[py][px]);
-    let tile_now = |k: &TileKey| s.tiles.get(k).map(|b| &**b);
+    let tiles = &s.tiles;
+    let tile_now = |k: &TileKey| tiles.get(k).map(|b| &**b);
     let delta = |b: [u16; 4], a: [u16; 4]| -> [f32; 4] {
         [
             a[0] as f32 - b[0] as f32,
@@ -265,26 +285,56 @@ pub(crate) fn settle(s: &mut UndoSurface, w: Wash, radius: f32, keep_alpha: bool
     };
     let cover = |d: &[f32; 4]| d.iter().fold(0.0f32, |m, v| m.max(v.abs())) / FULL;
 
-    // the stroke's change and coverage, averaged into the grid
+    // the stroke's change and coverage, averaged into the grid: each tile's own cells
+    // summed on every core, then added up in a fixed order (the same sums every time)
     let mut cov = vec![0.0f32; n];
     let mut chg = vec![[0.0f32; 4]; n];
-    for (key, old) in &before {
-        let (old, now) = (old.as_deref(), tile_now(key));
-        for py in 0..TILE_SIZE {
-            for px in 0..TILE_SIZE {
-                let d = delta(px_of(&old, px, py), px_of(&now, px, py));
-                let c = cover(&d);
-                if c == 0.0 {
-                    continue;
-                }
-                let x = key.0 as i64 * ts + px as i64 - x0;
-                let y = key.1 as i64 * ts + py as i64 - y0;
-                let i = (y as usize / cell) * g.w + x as usize / cell;
-                cov[i] += c;
-                for (v, dv) in chg[i].iter_mut().zip(d) {
-                    *v += dv;
+    let mut painted: Vec<(&TileKey, &Option<Box<TilePixels>>)> = before.iter().collect();
+    painted.sort_unstable_by_key(|(k, _)| **k);
+    let parts: Vec<Vec<(usize, f32, [f32; 4])>> = painted
+        .par_iter()
+        .map(|(key, old)| {
+            let (old, now) = (old.as_deref(), tile_now(key));
+            // (the cells this tile covers: a little window of the grid)
+            let (ox, oy) = (key.0 as i64 * ts - x0, key.1 as i64 * ts - y0);
+            let (cx0, cy0) = (ox as usize / cell, oy as usize / cell);
+            let span = TILE_SIZE / cell + 2;
+            let mut local = vec![(0.0f32, [0.0f32; 4]); span * span];
+            let mut any = false;
+            for py in 0..TILE_SIZE {
+                for px in 0..TILE_SIZE {
+                    let d = delta(px_of(&old, px, py), px_of(&now, px, py));
+                    let c = cover(&d);
+                    if c == 0.0 {
+                        continue;
+                    }
+                    any = true;
+                    let (x, y) = (ox as usize + px, oy as usize + py);
+                    let li = (y / cell - cy0) * span + (x / cell - cx0);
+                    local[li].0 += c;
+                    for (v, dv) in local[li].1.iter_mut().zip(d) {
+                        *v += dv;
+                    }
                 }
             }
+            if !any {
+                return Vec::new();
+            }
+            local
+                .into_iter()
+                .enumerate()
+                .filter(|(_, (c, _))| *c != 0.0)
+                .map(|(li, (c, d))| {
+                    let (lx, ly) = (li % span, li / span);
+                    ((cy0 + ly) * g.w + cx0 + lx, c, d)
+                })
+                .collect()
+        })
+        .collect();
+    for (i, c, d) in parts.into_iter().flatten() {
+        cov[i] += c;
+        for (v, dv) in chg[i].iter_mut().zip(d) {
+            *v += dv;
         }
     }
     let per = 1.0 / (cell * cell) as f32;
@@ -302,7 +352,8 @@ pub(crate) fn settle(s: &mut UndoSurface, w: Wash, radius: f32, keep_alpha: bool
     let mut spread: [Vec<f32>; 4] = Default::default();
     let mut spread_cov = Vec::new();
     if bleeds {
-        for (k, out) in spread.iter_mut().enumerate() {
+        // (the four channels spread at once)
+        spread.par_iter_mut().enumerate().for_each(|(k, out)| {
             *out = (0..n)
                 .map(|i| {
                     let (cx, cy) = ((i % g.w) as i64, (i / g.w) as i64);
@@ -311,7 +362,7 @@ pub(crate) fn settle(s: &mut UndoSurface, w: Wash, radius: f32, keep_alpha: bool
                 })
                 .collect();
             blur(out, g.w, g.h, bleed_w / cell as f32);
-        }
+        });
         spread_cov = (0..n)
             .map(|i| (0..4).fold(0.0f32, |m, k| m.max(spread[k][i].abs())) / FULL)
             .collect();
@@ -346,10 +397,9 @@ pub(crate) fn settle(s: &mut UndoSurface, w: Wash, radius: f32, keep_alpha: bool
         };
         keys.extend(near.into_iter().filter(reached));
     }
-    let mut out: Vec<(TileKey, Box<TilePixels>)> = Vec::new();
     // the grids are read row by row: per tile its columns' cells and weights once, per
-    // pixel row each grid's row blended once, so a pixel costs a lerp a grid
-    let mut cols = [(0usize, 0usize, 0.0f32); TILE_SIZE];
+    // pixel row each grid's row blended once, so a pixel costs a lerp a grid (the tiles
+    // on every core, each with its own rows)
     let fields: Vec<&[f32]> = if bleeds {
         vec![
             &around,
@@ -362,7 +412,6 @@ pub(crate) fn settle(s: &mut UndoSurface, w: Wash, radius: f32, keep_alpha: bool
     } else {
         vec![&around]
     };
-    let mut rows: Vec<Vec<f32>> = vec![Vec::new(); fields.len()];
     let cell_of = |v: i64, origin: i64, n: usize| {
         let gv = ((v - origin) as f32 + 0.5) / cell as f32 - 0.5;
         let f = gv.floor();
@@ -370,102 +419,105 @@ pub(crate) fn settle(s: &mut UndoSurface, w: Wash, radius: f32, keep_alpha: bool
         let i1 = (f as i64 + 1).clamp(0, n as i64 - 1) as usize;
         (i0, i1, gv - f)
     };
-    for key in keys {
-        let old = before.get(&key);
-        let painted = old.is_some();
-        let now = tile_now(&key);
-        let old = match old {
-            Some(o) => o.as_deref(),
-            None => now,
-        };
-        let mut tile: Box<TilePixels> =
-            Box::new(now.copied().unwrap_or([[[0; 4]; TILE_SIZE]; TILE_SIZE]));
-        let mut changed = false;
-        let (tx0, ty0) = (key.0 as i64 * ts, key.1 as i64 * ts);
-        for (px, c) in cols.iter_mut().enumerate() {
-            *c = cell_of(tx0 + px as i64, x0, g.w);
-        }
-        let cmin = cols[0].0;
-        let span = cols[TILE_SIZE - 1].1 - cmin + 1;
-        for py in 0..TILE_SIZE {
-            let y = ty0 + py as i64;
-            if y < y0 || y >= y1 {
-                continue;
-            }
-            let (j0, j1, ty) = cell_of(y, y0, g.h);
-            for (f, row) in fields.iter().zip(rows.iter_mut()) {
-                row.clear();
-                row.extend(
-                    (cmin..cmin + span)
-                        .map(|i| f[j0 * g.w + i] * (1.0 - ty) + f[j1 * g.w + i] * ty),
-                );
-            }
-            let at = |r: usize, px: usize| {
-                let (i0, i1, t) = cols[px];
-                let row = &rows[r];
-                row[i0 - cmin] * (1.0 - t) + row[i1 - cmin] * t
+    let out: Vec<(TileKey, Box<TilePixels>)> = keys
+        .par_iter()
+        .filter_map(|&key| {
+            let mut cols = [(0usize, 0usize, 0.0f32); TILE_SIZE];
+            let mut rows: Vec<Vec<f32>> = vec![Vec::new(); fields.len()];
+            let old = before.get(&key);
+            let painted = old.is_some();
+            let now = tile_now(&key);
+            let old = match old {
+                Some(o) => o.as_deref(),
+                None => now,
             };
-            for px in 0..TILE_SIZE {
-                let x = tx0 + px as i64;
-                if x < x0 || x >= x1 {
+            let mut tile: Box<TilePixels> =
+                Box::new(now.copied().unwrap_or([[[0; 4]; TILE_SIZE]; TILE_SIZE]));
+            let mut changed = false;
+            let (tx0, ty0) = (key.0 as i64 * ts, key.1 as i64 * ts);
+            for (px, c) in cols.iter_mut().enumerate() {
+                *c = cell_of(tx0 + px as i64, x0, g.w);
+            }
+            let cmin = cols[0].0;
+            let span = cols[TILE_SIZE - 1].1 - cmin + 1;
+            for py in 0..TILE_SIZE {
+                let y = ty0 + py as i64;
+                if y < y0 || y >= y1 {
                     continue;
                 }
-                let b = px_of(&old, px, py);
-                let d = if painted {
-                    delta(b, px_of(&now, px, py))
-                } else {
-                    [0.0; 4]
-                };
-                let c = cover(&d);
-                let mut o = [0.0f32; 4];
-                if c > 0.0 {
-                    let f = keep(&w, c, at(0, px), x, y);
-                    o = d.map(|v| v * f);
+                let (j0, j1, ty) = cell_of(y, y0, g.h);
+                for (f, row) in fields.iter().zip(rows.iter_mut()) {
+                    row.clear();
+                    row.extend(
+                        (cmin..cmin + span)
+                            .map(|i| f[j0 * g.w + i] * (1.0 - ty) + f[j1 * g.w + i] * ty),
+                    );
                 }
-                if bleeds {
-                    let sc = at(1, px);
-                    // (the outline is never under 0.055 of the peak: nothing to do below)
-                    if sc > peak * 0.05 && peak > 0.0 {
-                        // how much of the stroke's paint has crept this far; the bloom
-                        // ends, unevenly, where that drops under its outline
-                        let q = sc / peak;
-                        let k = 32.0 / bloom_cell;
-                        let n = sample256(blooms(), x as f32 * k, y as f32 * k);
-                        let outline = 0.08 + 0.3 * n * (1.0 - 0.6 * w.bleed);
-                        let inside = smooth(outline - 0.025, outline + 0.025, q);
-                        if inside > 0.0 {
-                            // a flat, paler wash, darker along its own edge
-                            let rim = 1.0 + 0.8 * (1.0 - smooth(outline, outline + 0.12, q));
-                            let level = peak * (0.3 + 0.25 * w.bleed) * rim;
-                            // (where the stroke's own paint is stronger, it stays: the
-                            // two join without a seam)
-                            let k = inside * (1.0 - smooth(0.8, 1.0, cover(&o) / level));
-                            for (ch, v) in o.iter_mut().enumerate() {
-                                let t = at(2 + ch, px) * level / sc;
-                                *v += (t - *v) * k;
+                let at = |r: usize, px: usize| {
+                    let (i0, i1, t) = cols[px];
+                    let row = &rows[r];
+                    row[i0 - cmin] * (1.0 - t) + row[i1 - cmin] * t
+                };
+                for px in 0..TILE_SIZE {
+                    let x = tx0 + px as i64;
+                    if x < x0 || x >= x1 {
+                        continue;
+                    }
+                    let b = px_of(&old, px, py);
+                    let d = if painted {
+                        delta(b, px_of(&now, px, py))
+                    } else {
+                        [0.0; 4]
+                    };
+                    let c = cover(&d);
+                    let mut o = [0.0f32; 4];
+                    if c > 0.0 {
+                        let f = keep(&w, c, at(0, px), x, y);
+                        o = d.map(|v| v * f);
+                    }
+                    if bleeds {
+                        let sc = at(1, px);
+                        // (the outline is never under 0.055 of the peak: nothing to do below)
+                        if sc > peak * 0.05 && peak > 0.0 {
+                            // how much of the stroke's paint has crept this far; the bloom
+                            // ends, unevenly, where that drops under its outline
+                            let q = sc / peak;
+                            let k = 32.0 / bloom_cell;
+                            let n = sample256(blooms(), x as f32 * k, y as f32 * k);
+                            let outline = 0.08 + 0.3 * n * (1.0 - 0.6 * w.bleed);
+                            let inside = smooth(outline - 0.025, outline + 0.025, q);
+                            if inside > 0.0 {
+                                // a flat, paler wash, darker along its own edge
+                                let rim = 1.0 + 0.8 * (1.0 - smooth(outline, outline + 0.12, q));
+                                let level = peak * (0.3 + 0.25 * w.bleed) * rim;
+                                // (where the stroke's own paint is stronger, it stays: the
+                                // two join without a seam)
+                                let k = inside * (1.0 - smooth(0.8, 1.0, cover(&o) / level));
+                                for (ch, v) in o.iter_mut().enumerate() {
+                                    let t = at(2 + ch, px) * level / sc;
+                                    *v += (t - *v) * k;
+                                }
                             }
                         }
                     }
-                }
-                if c == 0.0 && o.iter().all(|v| v.abs() < 0.5) {
-                    continue;
-                }
-                let a = (b[3] as f32 + o[3]).round().clamp(0.0, FULL);
-                let mut p = [0u16; 4];
-                for ch in 0..3 {
-                    p[ch] = (b[ch] as f32 + o[ch]).round().clamp(0.0, a) as u16;
-                }
-                p[3] = a as u16;
-                if tile[py][px] != p {
-                    tile[py][px] = p;
-                    changed = true;
+                    if c == 0.0 && o.iter().all(|v| v.abs() < 0.5) {
+                        continue;
+                    }
+                    let a = (b[3] as f32 + o[3]).round().clamp(0.0, FULL);
+                    let mut p = [0u16; 4];
+                    for ch in 0..3 {
+                        p[ch] = (b[ch] as f32 + o[ch]).round().clamp(0.0, a) as u16;
+                    }
+                    p[3] = a as u16;
+                    if tile[py][px] != p {
+                        tile[py][px] = p;
+                        changed = true;
+                    }
                 }
             }
-        }
-        if changed {
-            out.push((key, tile));
-        }
-    }
+            changed.then_some((key, tile))
+        })
+        .collect();
     for (key, tile) in out {
         let t = s.tile_request_start(key.0, key.1);
         *t = *tile;

@@ -25,7 +25,14 @@ crate):
   sequence (jumped to by square-and-multiply) and the tiles are swept side by side, the
   generator stepped with the Mersenne modulus folded (the same numbers); only sampled
   pixels get a mask; the samples are then mixed in the reference's order, and the
-  generator is left where the reference leaves it.
+  generator is left where the reference leaves it. (Krayumi, #960) The sweep no longer
+  steps pixel by pixel: the generator's numbers for a tile's calls are worked out first in
+  sixteen chains side by side (each jumped to its place; with AVX2 eight lanes an
+  instruction, `pm_hits`), the calls under the threshold turned back into pixel numbers
+  (call j is pixel j + 1 + j / (interval − 1)) and merged with the interval's pixels, and
+  only those pixels found in the runs and masked. The same pixels in the same order,
+  checked against a plain sweep by `pigment_sampler_takes_what_stepping_pixel_by_pixel_takes`.
+  A fast oil stroke samples circles of up to 1000 px: its engine time 6.5 → 3.4 ms.
 
 - `surface.rs`, `stroke.rs`, `state.rs`: a surface may take smudging on itself
   (`TiledSurface::defers_smudge`): the stroke then reads no canvas and keeps no bucket; each
