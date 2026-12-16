@@ -4941,6 +4941,19 @@ frame 4
 wait 700
 end
 
+demo phone-helper
+say Your phone as a helper: scan the code, then pick a colour with its camera
+act Phone: colour e8492f
+tool Brush
+size 10
+stroke 600 40,150 100,80 160,140 220,70 300,120
+wait 400
+say Another colour from the phone: it's the brush's colour straight away
+act Phone: colour 3366cc
+stroke 600 40,190 120,160 200,190 300,160
+wait 900
+end
+
 demo production
 act Cut op: rename 0 0 Wake up
 act Cut op: new-cut 0 0

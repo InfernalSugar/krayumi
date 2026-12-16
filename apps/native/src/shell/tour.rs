@@ -2723,6 +2723,13 @@ fn practice_review() -> Vec<Step> {
             "together",
             "The Draw together button is at the top right of the window.",
         ),
+        task(
+            "Phone helper",
+            "Turn on the phone helper (then scan its code with your phone, if it's handy).",
+            Wait::Did(&["act:Phone helper…"]),
+            "together.phone-helper",
+            "Open the project menu (top left) › Phone helper….",
+        ),
     ]
 }
 

@@ -556,6 +556,8 @@ pub struct State {
     pub light: Option<crate::shell::engine::light::LightUi>,
     /// the colour script window (S23-T30)
     pub colour_script: crate::shell::engine::colour_script::ScriptUi,
+    /// the Phone helper window (S15-T16)
+    pub phone: crate::shell::phone_ui::PhoneUi,
     /// the missed-fill checker's card (S23-T28)
     pub fill_check: Option<crate::shell::engine::fill_check::FillCheckUi>,
     /// the Camera shake card (S23-T25)
@@ -1067,6 +1069,7 @@ impl State {
             walk: None,
             fill_check: None,
             colour_script: Default::default(),
+            phone: Default::default(),
             light: None,
             track: None,
             pencil: None,

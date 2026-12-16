@@ -37,6 +37,7 @@ pub const MODE_MENU: &str = "corners/mode";
 pub const VIEW_SUB: &str = "View";
 pub const HELP_SUB: &str = "Help";
 pub const TOGETHER: &str = "Draw together…";
+pub const PHONE: &str = crate::shell::phone_ui::OPEN;
 pub const BUG: &str = "Report a bug…";
 pub const CUSTOMISE: &str = "Customise modes…";
 pub const FILM_SUB: &str = "Film";
@@ -1252,6 +1253,7 @@ fn menus(f: &mut Frame, s: &mut State) {
         if together {
             m.item(TOGETHER, "");
         }
+        m.item(PHONE, "");
         m.item(BUG, "");
     });
     if let Some((_, p)) = recent_picked.iter().find(|(k, _)| k.get()) {
@@ -1287,6 +1289,8 @@ fn project_pick(s: &mut State, item: &str) {
             s.actions.push(Action::Other(a.into()));
         } else if item == TOGETHER {
             s.actions.push(Action::Other("Draw together".into()));
+        } else if item == PHONE {
+            s.actions.push(Action::Other(PHONE.into()));
         } else if item == BUG {
             s.bug.show();
         } else {

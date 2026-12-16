@@ -15,6 +15,7 @@ pub mod devtools;
 pub mod packs;
 pub mod paths;
 pub mod perfcheck;
+pub mod phone;
 pub mod plugins;
 pub mod priority;
 pub mod screen_pick;

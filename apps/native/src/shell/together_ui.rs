@@ -146,7 +146,7 @@ fn qr(f: &mut Frame, text: &str, r: Rect) {
 
 /// The dark modules of `text`'s QR code in `r` (whole pixels each, centred, a quiet zone of
 /// four modules round it); none when it's too long for one.
-fn qr_cells(text: &str, r: Rect) -> Vec<Rect> {
+pub(crate) fn qr_cells(text: &str, r: Rect) -> Vec<Rect> {
     let Ok(code) = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::M)
     else {
         return Vec::new();

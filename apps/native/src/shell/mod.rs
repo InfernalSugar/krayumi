@@ -97,6 +97,7 @@ pub mod path_preview;
 pub mod pdf_ui;
 pub mod pencil_ui;
 pub mod pentest_ui;
+pub mod phone_ui;
 pub mod player_ui;
 pub mod plugins_ui;
 pub mod pose_window;
@@ -479,6 +480,15 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         s,
     );
     colour_script_ui::build(
+        f,
+        if corners_ui {
+            room
+        } else {
+            r.canvas.union(&r.panel).union(&r.strip)
+        },
+        s,
+    );
+    phone_ui::build(
         f,
         if corners_ui {
             room
@@ -3088,6 +3098,15 @@ fn run_window_once(
         let w = win.waker();
         crate::devices::start(move || w.wake())
     };
+    // the phone helper's taps wake the window too (S15-T16)
+    {
+        let w = std::sync::Mutex::new(win.waker());
+        crate::shell::phone_ui::set_waker(std::sync::Arc::new(move || {
+            if let Ok(w) = w.lock() {
+                w.wake();
+            }
+        }));
+    }
     let mut mapper = crate::devices::map::Mapper::default();
     let mut has_focus = true;
     // the brush's outline was in the last frame (the pointer leaving the canvas clears it)
@@ -3324,6 +3343,11 @@ fn run_window_once(
                 // keyboard; Settings waiting for a control takes it instead
                 {
                     let now = std::time::Instant::now();
+                    // what the phone helper did (S15-T16)
+                    if crate::shell::phone_ui::drain(&mut s) {
+                        dirty = true;
+                        ui.active();
+                    }
                     let mut devs: Vec<crate::devices::DeviceEvent> =
                         devices.rx.try_iter().collect();
                     items.retain(|it| match it {
