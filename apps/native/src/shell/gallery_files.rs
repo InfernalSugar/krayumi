@@ -484,7 +484,12 @@ mod tests {
             .join("info")
             .join(format!("{}.trashinfo", file_name(&binned)));
         let text = std::fs::read_to_string(info).unwrap();
+        // (an absolute path: Unix's starts at /, Windows' at its drive; the Recycle Bin on
+        // Windows is #999's)
+        #[cfg(not(windows))]
         assert!(text.starts_with("[Trash Info]\nPath=/"), "{text}");
+        #[cfg(windows)]
+        assert!(text.starts_with("[Trash Info]\nPath="), "{text}");
         assert!(text.contains("Fox.ppstudio"));
         assert!(text.contains("DeletionDate=20"));
         let all = folders_under(&d);
