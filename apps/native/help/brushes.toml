@@ -53,7 +53,7 @@ where = [
 about = [
   "Every brush is a set of settings. The Brush creator shows them in groups: Shape (size, size wobble, the tip from round to flat, tip angle, soft or hard edge), Stroke (smoothing, scatter, spacing and more), Pressure and speed (what pressing harder and drawing faster change), Colour, and the brush's textures: a grain that shows through the stroke, and a picture tip.",
   "A sample stroke is drawn again every time you change a setting, and a small test canvas lets you try the brush by hand before saving. Nothing changes in your brushes until you click Save: then it's kept in My brushes.",
-  "You can also bring brushes in from other apps: Import… in the Brushes tab reads Procreate brushes (.brush, .brushset), Photoshop brushes (.abr), MyPaint brushes (.myb), GIMP brushes (.gbr, .vbr), Krita presets and bundles (.kpp, .bundle), and pictures to use as brush tips. Brushes keep their settings where Krayumi has a match: size, spacing, StreamLine, pressure and speed, taper, glaze, grain, wet mix, scattering and jitter.",
+  "You can also bring brushes in from other apps: Import… in the Brushes tab reads Procreate brushes (.brush, .brushset), Photoshop brushes (.abr), MyPaint brushes (.myb), GIMP brushes (.gbr, .vbr), Krita presets and bundles (.kpp, .bundle), Clip Studio brushes (.sut, .sutg), ibisPaint brush QR codes in a picture, and pictures to use as brush tips. Brushes keep their settings where Krayumi has a match: size, spacing, StreamLine, pressure and speed, taper, glaze, grain, wet mix, scattering and jitter.",
 ]
 how = [
   "In the Brushes tab, pick a brush and click Edit… to change it, or click New to start one.",
@@ -82,6 +82,91 @@ keywords = [
   "custom brush",
   "brush settings",
   "edit brush",
+]
+
+[[feature]]
+id = "brush.import-clip-studio"
+title = "Brushes from Clip Studio"
+area = "brushes"
+summary = "Import… in the Brushes tab reads Clip Studio Paint brushes: a single brush (.sut) or a group of them (.sutg). Each becomes a brush in My brushes, with its tip picture, size, opacity, spacing, softness and angle."
+where = [
+  "panel:Brushes",
+]
+about = [
+  "Clip Studio keeps a brush as a small database file. Krayumi reads the brush's name, its tip picture, and the settings it has a match for: size, opacity, the spacing between dabs, how soft its edge is and its angle. A group (.sutg) brings every brush in it, and also makes a brush set named after the group.",
+  "Some brushes keep their tip picture locked. Those come in with a round tip, with (approx.) after their name, and the import's note says so.",
+  "Pressure: a brush comes in with size changing under pressure, as a usual pen does. Clip Studio's own pressure, tilt and speed curves aren't read yet; set them in the Brush creator.",
+]
+how = [
+  "In Clip Studio Paint, export a sub tool (.sut) or a tool group (.sutg), or download one from Clip Studio Assets.",
+  "In Krayumi's Brushes tab, click Import… and pick the file. You can also drop the file on the window.",
+  "The brushes go into My brushes, and the first one is picked: paint with it.",
+]
+uses = [
+  "Moving over from Clip Studio with the pencils and inks you're used to.",
+  "Using brushes shared on Clip Studio Assets.",
+]
+notes = [
+  "Krayumi reads only the files you give it; it ships no Clip Studio brushes.",
+  "Clip Studio's dual brushes, colour jitter and watercolour edges have no match yet: the brush comes in without them.",
+]
+tips = [
+  "If a brush feels too heavy or too light, open it in the Brush creator and change Pressure and speed.",
+]
+demo = "import-clip-studio"
+practice = "Import a Clip Studio brush (.sut) from the Brushes tab, then paint with it."
+related = [
+  "brush.creator",
+  "brush.import-ibispaint",
+]
+keywords = [
+  "clip studio",
+  "csp",
+  "sut",
+  "sutg",
+  "import brushes",
+]
+
+[[feature]]
+id = "brush.import-ibispaint"
+title = "Brushes from ibisPaint QR codes"
+area = "brushes"
+summary = "ibisPaint shares brushes as QR codes. Import… in the Brushes tab reads a screenshot or photo holding one or more of them and adds each brush to My brushes."
+where = [
+  "panel:Brushes",
+]
+about = [
+  "Pick a picture (PNG, JPEG or WebP) with ibisPaint brush QR codes in it: a screenshot of one code, or of a whole list of them. Krayumi finds every code in the picture and reads it on your computer; nothing goes online.",
+  "Each code becomes a brush with its name, its thickness, its opacity, and how much lighter pressure thins it.",
+  "A QR code carries no pictures, so pattern and texture brushes come in with a round tip, and the import's note says so.",
+  "A picture with no ibisPaint codes in it is imported as before: as a picture tip for a new brush.",
+]
+how = [
+  "Save or screenshot the ibisPaint brush QR codes you want.",
+  "In the Brushes tab, click Import… and pick the picture.",
+  "Each code's brush goes into My brushes, and the first one is picked: paint with it.",
+]
+uses = [
+  "Bringing your ibisPaint brushes over when you move to a computer.",
+  "Trying brushes other artists share as QR codes.",
+]
+notes = [
+  "ibisPaint's code layout isn't published, so only the settings that are known for sure are read; others keep Krayumi's defaults.",
+]
+tips = [
+  "Crop the screenshot so the codes are big and sharp; a blurry photo may not read.",
+]
+demo = "import-ibispaint"
+practice = "Import a screenshot of ibisPaint brush QR codes from the Brushes tab."
+related = [
+  "brush.creator",
+  "brush.import-clip-studio",
+]
+keywords = [
+  "ibispaint",
+  "ibis paint",
+  "qr code",
+  "import brushes",
 ]
 
 [[feature]]

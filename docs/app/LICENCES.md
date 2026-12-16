@@ -38,8 +38,16 @@ the list.
 ## Programs carried with the app, and ones it uses
 
 - **Rhubarb Lip Sync** (MIT), shipped beside the app for lip-sync, with its licences.
-- **FFmpeg** for video export is the one installed on the computer; it isn't part of
-  Krayumi and keeps its own licence (LGPL or GPL as built). The app doesn't ship it.
+- **FFmpeg** (LGPL-3.0, BtbN's LGPL build 9.0.2, no GPL parts), shipped beside the app as
+  a separate program, `krayumi-ffmpeg` (Windows installer and portable zip, Linux
+  AppImage), never linked into it, with its licence text beside it
+  (`krayumi-ffmpeg-LICENSE.txt`) and its source offer in the notices; fetched and checked
+  by `apps/native/packaging/fetch-ffmpeg.sh`. MP4 goes through x264 when an FFmpeg
+  installed on the computer has it (it's used first), else through Windows' own H.264
+  encoder (Media Foundation); the shipped build has no x264, and no OpenH264 is used for
+  H.264 (its patent licence only covers Cisco's own binaries). So on Linux without an
+  installed FFmpeg, videos are WebM, ProRes or GIF. The `.deb` recommends the system's
+  `ffmpeg` instead of carrying one.
 - **Codex** (the optional AI critique) is OpenAI's own app, installed by the person.
 
 ## The website's packages
@@ -61,4 +69,4 @@ request: a package under a licence not on the list fails the build.
 
 GPL, AGPL, LGPL (built in), SSPL, any "non-commercial" or "no derivatives" licence, and
 code or assets with no licence. A dependency that needs one of these is replaced, or kept
-outside the app as a separate program the person installs (as with FFmpeg).
+outside the app as a separate program (as with FFmpeg, shipped beside it unlinked).

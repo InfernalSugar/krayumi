@@ -710,11 +710,17 @@ mod engine_tests {
                 );
             }
             e.up();
+            // (until its picture is taken after the rest: waited for, not timed, as a busy
+            // machine's ticks come late; #1000)
             let t = Instant::now();
-            while t.elapsed() < super::super::timelapse::REST + Duration::from_millis(300) {
+            while e.timelapse.len() < k + 1 && t.elapsed() < Duration::from_secs(20) {
                 e.tick(&mut s, Instant::now());
                 std::thread::sleep(Duration::from_millis(5));
             }
+            assert!(
+                t.elapsed() >= super::super::timelapse::REST,
+                "taken only after the rest"
+            );
         }
         assert_eq!(e.timelapse.len(), 3);
         let d = std::env::temp_dir().join(format!("krayumi-film-{}", std::process::id()));

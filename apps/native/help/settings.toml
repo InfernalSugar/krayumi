@@ -478,6 +478,50 @@ keywords = [
 ]
 
 [[feature]]
+id = "settings.plugins"
+title = "Plugins"
+area = "settings"
+summary = "Settings › Plugins adds filters other people make. A plugin is off until you switch it on, asks before it changes anything, and runs in a sandbox."
+where = [
+  "settings:Plugins",
+]
+about = [
+  "A plugin is one .krayumi-plugin file. Add a plugin… reads it and checks it; Add the sample brings Krayumi's own example, a sepia tone with a dark edge.",
+  "A new plugin does nothing until you switch it on. Switching it on shows what it asks to do (see the layer you use it on, change your artwork) and waits for Allow and switch on. If an update asks for more, it's off again until you allow that too.",
+  "Switched on, a filter plugin shows under Adjust › Filters › Your plugins, with its own sliders and a live preview. Apply keeps the change as one step, so Undo takes it back. Switch it off or Remove it and it's gone from the menu.",
+  "Plugins run in a sandbox on the graphics card: a filter can't open your files, go online, or loop forever. If one fails or takes too long, Krayumi switches it off, says so, and leaves your work as it was.",
+]
+how = [
+  "Open File › Settings… › Plugins.",
+  "Click Add a plugin… and pick a .krayumi-plugin file, or click Add the sample.",
+  "Switch it On, read what it asks for, and click Allow and switch on.",
+  "Open Adjust (Ctrl+U) › Filters, pick it under Your plugins, move its sliders, then Apply.",
+]
+uses = [
+  "Looks and effects other artists share: colour grades, textures, stylised filters.",
+  "Writing your own filter: the sample's filter.wgsl explains each line.",
+]
+notes = [
+  "Only filters run in this version. Buttons, panels, brush behaviours and new layer kinds come later.",
+  "A filter is a short WGSL function; Krayumi checks and compiles it, and refuses one that loops or reaches outside the layer.",
+]
+tips = [
+  "Remove a plugin you don't use: it keeps Adjust › Filters short.",
+]
+demo = "plugins"
+practice = "Add the sample plugin in Settings › Plugins and switch it on."
+related = [
+  "settings.features",
+]
+keywords = [
+  "plugins",
+  "extensions",
+  "add-ons",
+  "filters",
+  "sandbox",
+]
+
+[[feature]]
 id = "settings.features"
 title = "Features: optional extras"
 area = "settings"

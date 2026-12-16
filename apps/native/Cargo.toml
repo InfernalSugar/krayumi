@@ -22,6 +22,7 @@ krayumi-brush = { path = "../../crates/brush" }
 # the debugging recorder: empty unless the `devtools` feature (local builds only) is on
 krayumi-probe = { path = "../../crates/probe" }
 krayumi-gpu = { path = "../../crates/gpu" }
+krayumi-plugins = { path = "../../crates/plugins" }
 krayumi-window = { path = "../../crates/window" }
 krayumi-brush-import = { path = "../../crates/brush-import" }
 krayumi-brush-look = { path = "../../crates/brush-look" }
@@ -110,6 +111,8 @@ windows-sys = { version = "0.61", features = [
   "Win32_UI_Input_KeyboardAndMouse",
   # (game controllers: XInput)
   "Win32_UI_Input_XboxController",
+  # (Delete on the start page: the Recycle Bin)
+  "Win32_UI_Shell",
 ] }
 
 [build-dependencies]

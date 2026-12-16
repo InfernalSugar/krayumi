@@ -1,12 +1,15 @@
 //! Brushes from other apps' files, read the same way by the Krayumi app and by the website's
 //! community uploads (S21-T04, ADR-0018): `.myb`, `.abr`, Procreate `.brush` / `.brushset`,
-//! Krita `.kpp` / `.bundle`, GIMP `.gbr` / `.vbr`, and PNG / JPEG / WebP tips.
+//! Krita `.kpp` / `.bundle`, GIMP `.gbr` / `.vbr`, Clip Studio `.sut` / `.sutg`, ibisPaint
+//! brush QR codes in a picture, and PNG / JPEG / WebP tips.
 //!
 //! Everything here works on bytes in memory: no files, no network. Callers that read
 //! untrusted files (the server) run it in a locked-down process (`krayumi-brush-convert`).
 
 pub mod abr_desc;
+pub mod clip_studio;
 pub mod gimp_krita;
+pub mod ibispaint;
 pub mod import;
 pub mod keyed;
 pub mod plist;

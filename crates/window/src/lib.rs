@@ -43,4 +43,6 @@ pub use wayland::*;
 #[cfg(windows)]
 pub mod win32;
 #[cfg(windows)]
+mod win32_drag;
+#[cfg(windows)]
 pub use win32::*;

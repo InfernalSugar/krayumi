@@ -1513,7 +1513,7 @@ pub fn dropped(e: &mut Engine, s: &mut State, paths: Vec<PathBuf>) -> bool {
     }
     let brushes: Vec<PathBuf> = paths
         .iter()
-        .filter(|p| ["myb", "abr", "brush", "brushset"].contains(&ext(p).as_str()))
+        .filter(|p| ["myb", "abr", "brush", "brushset", "sut", "sutg"].contains(&ext(p).as_str()))
         .cloned()
         .collect();
     if !brushes.is_empty() {

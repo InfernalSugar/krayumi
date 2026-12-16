@@ -4271,7 +4271,7 @@ mod tests {
             let Ok(dir) = std::env::var("PP_SAVE") else {
                 return;
             };
-            let frame = krayumi_gpu::DmabufImage::new(&self._gpu, 1440, 900, &[]).unwrap();
+            let frame = krayumi_gpu::FrameImage::offscreen(&self._gpu, 1440, 900).unwrap();
             self.r
                 .draw(&self._gpu, &frame, self.ui.theme.paper, self.ui.shown())
                 .unwrap();

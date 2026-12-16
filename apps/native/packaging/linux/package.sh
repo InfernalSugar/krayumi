@@ -20,6 +20,17 @@ icon="$root/apps/native/packaging/icons/icon-256.png"
 # Rhubarb (lip-sync), fetched by apps/studio/scripts/fetch-rhubarb.mjs: it goes beside the
 # app in lib/krayumi/rhubarb (with its speech models and its licence)
 rhubarb="$root/apps/studio/src-tauri/rhubarb"
+# FFmpeg (LGPL), fetched by apps/native/packaging/fetch-ffmpeg.sh: beside the app in the
+# AppImage (usr/bin/krayumi-ffmpeg, where the app looks for it), with its licence
+ffmpeg="$root/target/krayumi-ffmpeg"
+put_ffmpeg() {
+  if [ -x "$ffmpeg/krayumi-ffmpeg" ]; then
+    install -m 755 "$ffmpeg/krayumi-ffmpeg" "$1/bin/krayumi-ffmpeg"
+    install -m 644 "$ffmpeg/krayumi-ffmpeg-LICENSE.txt" "$1/bin/krayumi-ffmpeg-LICENSE.txt"
+  else
+    echo "no FFmpeg at $ffmpeg: video export needs one installed on the computer"
+  fi
+}
 # the free content packs (content/packs): beside the app in lib/krayumi/packs
 put_packs() {
   mkdir -p "$1/lib/krayumi/packs"
@@ -49,6 +60,7 @@ install -m 644 "$icon" "$app/usr/share/icons/hicolor/256x256/apps/app.krayumi.na
 install -m 644 "$icon" "$app/app.krayumi.native.png"
 put_rhubarb "$app/usr"
 put_packs "$app/usr"
+put_ffmpeg "$app/usr"
 cat > "$app/AppRun" <<'RUN'
 #!/bin/sh
 here=$(dirname "$(readlink -f "$0")")

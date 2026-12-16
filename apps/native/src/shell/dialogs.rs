@@ -227,7 +227,7 @@ pub struct ProjectSettings {
     pub grey_map: usize,
 }
 
-pub const SECTIONS: [&str; 10] = [
+pub const SECTIONS: [&str; 11] = [
     "General",
     "Pen and canvas",
     "Brushes",
@@ -238,9 +238,10 @@ pub const SECTIONS: [&str; 10] = [
     crate::shell::check_ui::SECTION,
     crate::shell::account_ui::SECTION,
     FEATURES_SECTION,
+    crate::shell::plugins_ui::SECTION,
 ];
 
-/// Settings › Features (the optional extras: `shell::features`), the last section.
+/// Settings › Features (the optional extras: `shell::features`), before Plugins.
 pub const FEATURES_SECTION: &str = "Features";
 /// Settings › Drawing together, hidden while that extra is off.
 const TOGETHER_SECTION: usize = 5;
@@ -558,6 +559,7 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                             7 => crate::shell::check_ui::section(f, st, chk, &mut chk_acts),
                             8 => crate::shell::account_ui::section(f, acct),
                             9 => crate::shell::features::section(f, st),
+                            10 => crate::shell::plugins_ui::section(f, st),
                             _ => together(f, st),
                         }
                         measured = f.alloc(0.0, 0.0).y - top + 12.0;
@@ -568,6 +570,10 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
         },
     );
     s.actions.extend(chk_acts);
+    // (a plugin added or switched on: practice's)
+    for d in crate::shell::plugins_ui::take_did() {
+        crate::shell::tour::did(s, d);
+    }
     if about {
         open = false;
         was = false;

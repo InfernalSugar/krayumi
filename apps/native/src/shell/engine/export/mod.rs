@@ -739,6 +739,12 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                         "{f} needs FFmpeg, which isn't installed. Install it (or set \
                          KRAYUMI_FFMPEG to it), or export a GIF or PNGs."
                     ),
+                    // (the LGPL FFmpeg that comes with the app has no x264: MP4 there is
+                    // Windows' own encoder, which Linux doesn't have)
+                    Some(_) if s.export.format == Format::Mp4 => format!(
+                        "{f} on this computer needs an FFmpeg with H.264 (x264): install \
+                         FFmpeg from your system's packages, or export WebM instead."
+                    ),
                     Some(_) => format!("This FFmpeg can't write {f}."),
                 });
             } else if !s.export.busy() {

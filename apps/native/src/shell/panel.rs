@@ -4510,7 +4510,7 @@ mod tests {
         assert_eq!(recent_palettes(&mut s), Vec::<usize>::new());
     }
     use crate::shell::layout;
-    use krayumi_gpu::{DmabufImage, Error, Gpu, Renderer2d};
+    use krayumi_gpu::{Error, FrameImage, Gpu, Renderer2d};
     use krayumi_ui::ui::Ui;
 
     const W: f32 = 1440.0;
@@ -4692,7 +4692,7 @@ mod tests {
             let Ok(dir) = std::env::var("PP_SAVE") else {
                 return;
             };
-            let frame = DmabufImage::new(&self.gpu, W as u32, H as u32, &[]).unwrap();
+            let frame = FrameImage::offscreen(&self.gpu, W as u32, H as u32).unwrap();
             self.r
                 .draw(&self.gpu, &frame, self.ui.theme.paper, self.ui.shown())
                 .unwrap();

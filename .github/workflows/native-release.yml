@@ -108,7 +108,7 @@ jobs:
           - **Windows:** `…_x64-setup.exe` installs it for you (no administrator) and updates itself; `…_x64-portable.zip` runs from any folder (update it by hand). Windows may say "Windows protected your PC" (the app isn't code-signed yet): press More info, then Run anyway.
           - **Linux:** the `.AppImage` runs anywhere (make it executable, then open it) and updates itself; or the `.deb` (Ubuntu, Debian, Mint).
 
-          It needs Vulkan graphics (and on Linux a Wayland desktop). Video export uses the FFmpeg installed on your computer.
+          It needs Vulkan graphics (and on Linux a Wayland desktop). Video export works out of the box: an LGPL FFmpeg comes with the app (MP4 on Windows goes through Windows' own H.264 encoder; on Linux, MP4 needs an FFmpeg installed on the computer, otherwise WebM).
 
           This is a beta: save often, and tell us what breaks.
           NOTES

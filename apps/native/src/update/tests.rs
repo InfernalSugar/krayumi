@@ -31,6 +31,13 @@ fn versions_are_ordered_as_the_website_orders_them() {
     }
 }
 
+/// Another computer's platform than this one's (its package is never this one's).
+const OTHER: &str = if PLATFORM.as_bytes()[0] == b'w' {
+    "linux-x86_64"
+} else {
+    "windows-x86_64"
+};
+
 fn manifest(version: &str) -> Manifest {
     serde_json::from_value(serde_json::json!({
         "version": version,
@@ -38,7 +45,7 @@ fn manifest(version: &str) -> Manifest {
         "pub_date": "2026-11-30T00:00:00Z",
         "platforms": {
             (PLATFORM): { "signature": "sig", "url": "https://x/a.AppImage" },
-            "windows-x86_64": { "signature": "s2", "url": "https://x/a.exe" }
+            (OTHER): { "signature": "s2", "url": "https://x/a.exe" }
         }
     }))
     .unwrap()
@@ -199,6 +206,9 @@ fn test_target() -> Option<PathBuf> {
     TARGET.lock().unwrap().clone()
 }
 
+/// (Linux: the AppImage is replaced in place. Windows runs the downloaded setup once the
+/// app has closed instead, `start_new`, so there's no file to compare here.)
+#[cfg(not(windows))]
 #[test]
 fn the_updater_finds_downloads_checks_and_puts_the_update_in_place() {
     let d = std::env::temp_dir().join(format!("pp-updater-{}", std::process::id()));

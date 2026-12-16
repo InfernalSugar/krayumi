@@ -59,7 +59,8 @@ pub struct SavedAction {
 /// The step an Apply of the Adjust panel makes (none for an adjustment layer's: it keeps
 /// its settings itself).
 pub fn step_of(ui: &super::adjust::AdjustUi, colour: [f32; 4]) -> Option<Step> {
-    if ui.layer.is_some() {
+    // (an adjustment layer, or a plugin: not recorded; a plugin may be switched off later)
+    if ui.layer.is_some() || ui.plugin.is_some() {
         return None;
     }
     if ui.kind == super::adjust::FILTER_KIND {

@@ -134,6 +134,7 @@ mod dabs;
 pub mod dmabuf;
 mod draw2d;
 mod layers;
+mod plugin_filter;
 mod style;
 #[cfg(windows)]
 pub mod swapchain;
@@ -142,6 +143,7 @@ pub use dabs::{DAB_WORDS, NO_PICTURE, SMUDGE_WORDS, dab_reach, dab_tiles, wide_d
 #[cfg(target_os = "linux")]
 pub use dmabuf::{DRM_FORMAT_ARGB8888, DRM_FORMAT_XRGB8888, DmabufImage};
 pub use draw2d::{ATLAS_SIZE, Quad, Renderer2d, set_cycle};
+pub use plugin_filter::PluginFilter;
 
 /// Where the interface's pictures and glyphs go: the renderer's atlas, or nowhere (an
 /// interface built with no GPU, for checks of what it shows: its accessibility tree).

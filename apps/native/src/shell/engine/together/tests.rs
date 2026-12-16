@@ -421,7 +421,20 @@ fn what_this_app_doesnt_show_goes_round_unchanged() {
         "the third joining",
         |a| a[2].e.together.synced(),
     );
-    settle(&mut [&mut host, &mut guest, &mut third], 300);
+    // (the whole timeline reaching it: waited for, not timed; #1000)
+    until(
+        &mut [&mut host, &mut guest, &mut third],
+        30,
+        "the whole timeline reaching the third",
+        |a| {
+            a[2].e
+                .together
+                .win
+                .full_tl
+                .as_ref()
+                .is_some_and(|t| t.scenes.len() == 3 && t.scenes[0].cuts.len() == 2)
+        },
+    );
     let t = third.e.together.win.full_tl.as_ref().unwrap();
     assert_eq!(t.scenes.len(), 3, "every scene");
     assert_eq!(t.scenes[0].cuts.len(), 2, "every cut");

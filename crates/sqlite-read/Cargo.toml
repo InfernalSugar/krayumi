@@ -1,0 +1,9 @@
+[package]
+name = "krayumi-sqlite-read"
+description = "Reads the tables of an SQLite database held in memory (Clip Studio's .clip and .sut files)"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+version.workspace = true
+
+[dependencies]

@@ -4522,3 +4522,54 @@ print
 say File › Print…: fit the page or 100 % at the project's DPI
 wait 3000
 end
+
+demo import-clip-studio
+say Brushes tab › Import… › a Clip Studio .sut or .sutg
+tool Brush
+colour #16161A
+size 6
+wait 300
+say Its tip, size, opacity, spacing and angle come with it
+stroke 1100 30,150 110,60 190,150 270,70 330,130
+wait 300
+say A locked tip comes in round, marked (approx.)
+size 12
+stroke 800 40,195 180,180 320,196
+wait 600
+end
+
+demo import-ibispaint
+say Brushes tab › Import… › a screenshot of ibisPaint QR codes
+tool Brush
+colour #2F5BE8
+size 10
+wait 300
+say Every code becomes a brush: its size, opacity and pressure
+stroke 1100 30,140 120,60 200,150 290,70 330,120
+wait 300
+say Pattern brushes come in with a round tip
+size 5
+stroke 800 40,195 180,180 320,196
+wait 600
+end
+
+demo plugins
+tool Brush
+size 30
+colour #E8492F
+line 300 40,70 320,70
+colour #FFD84D
+line 300 40,120 320,120
+colour #3D6BFF
+line 300 40,170 320,170
+wait 300
+say Settings › Plugins: add one, then switch it on (it asks first)
+wait 900
+say Its filter shows under Adjust › Filters › Your plugins
+act Adjust the layer
+adjust filter vignette
+wait 900
+say Apply keeps it as one step: Undo takes it back
+act Adjust: apply
+wait 900
+end

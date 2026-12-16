@@ -95,6 +95,7 @@ pub mod pdf_ui;
 pub mod pencil_ui;
 pub mod pentest_ui;
 pub mod player_ui;
+pub mod plugins_ui;
 pub mod pose_window;
 pub mod print_ui;
 pub mod printing;

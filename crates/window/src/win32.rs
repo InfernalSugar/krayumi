@@ -439,10 +439,31 @@ impl Window {
         Waker(self.wake.clone())
     }
 
-    /// Dragging files out of the window: not on Windows yet (false: the caller offers
-    /// another way, such as showing the file in its folder).
-    pub fn start_file_drag(&mut self, _paths: &[std::path::PathBuf]) -> bool {
-        false
+    /// Drags `paths` out of the window to another app (Explorer, the desktop, a chat or
+    /// mail app), as files, through OLE's drag and drop: call while the pointer's button that
+    /// began it is held. It returns once the drag ends (OLE's own loop runs it), true when the
+    /// files were dropped somewhere. The button's release went to the drag, not the window,
+    /// so it's handed to the app here.
+    pub fn start_file_drag(&mut self, paths: &[std::path::PathBuf]) -> bool {
+        let dropped = crate::win32_drag::drag_files(paths);
+        let mut p = POINT { x: 0, y: 0 };
+        // SAFETY: plain calls on our own window
+        unsafe {
+            GetCursorPos(&mut p);
+            ScreenToClient(self.hwnd, &mut p);
+        }
+        let k = self.st.scale();
+        self.st.buttons = 0;
+        self.st
+            .input
+            .push(InputEvent::Pointer(PointerEvent::Button {
+                button: 0x110,
+                pressed: false,
+                x: p.x as f64 / k,
+                y: p.y as f64 / k,
+                time_ms: now_ms(),
+            }));
+        dropped
     }
 
     /// Puts a picture on the system's clipboard, transparency kept: as a `CF_DIBV5` bitmap

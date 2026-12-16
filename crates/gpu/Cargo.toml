@@ -15,6 +15,7 @@ libc = "0.2"
 
 [dev-dependencies]
 krayumi-colour = { path = "../colour" }
+krayumi-plugins = { path = "../plugins" }
 
 # (the presentation check talks to a Wayland compositor)
 [target.'cfg(target_os = "linux")'.dev-dependencies]

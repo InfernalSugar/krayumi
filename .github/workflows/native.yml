@@ -68,6 +68,8 @@ jobs:
           node-version: 22
       # Rhubarb for lip-sync (MIT; apps/studio/src-tauri/rhubarb/LICENSE.md), into the packages
       - run: node apps/studio/scripts/fetch-rhubarb.mjs
+      # FFmpeg (LGPL) beside the app, for video export and the pencil test (docs/app/LICENCES.md)
+      - run: apps/native/packaging/fetch-ffmpeg.sh
       - name: Package
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -85,6 +87,14 @@ jobs:
           dpkg-deb -I "$deb"
           dpkg-deb -c "$deb" | grep -E '^-rwx.* \./usr/bin/krayumi-beta$'
           sudo apt-get install -y "./$deb"
+          # the AppImage carries its LGPL FFmpeg, and it writes a WebM
+          "$app" --appimage-extract 'usr/bin/krayumi-ffmpeg*' >/dev/null
+          test -s squashfs-root/usr/bin/krayumi-ffmpeg-LICENSE.txt
+          squashfs-root/usr/bin/krayumi-ffmpeg -hide_banner -L | grep -q "Lesser General Public"
+          squashfs-root/usr/bin/krayumi-ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc=size=64x48:rate=12 \
+            -frames:v 12 -c:v libvpx-vp9 -y test.webm
+          test -s test.webm
+          rm -rf squashfs-root test.webm
           test "$(krayumi-beta --version | awk '{print $NF}')" = "$version"
           # (signed when the release key is there: not in a fork's pull request)
           ls -la out/*.sig 2>/dev/null || echo "not signed (no TAURI_SIGNING_PRIVATE_KEY)"
@@ -131,6 +141,8 @@ jobs:
       - run: node apps/studio/scripts/fetch-rhubarb.mjs
         shell: pwsh
       # NSIS for the installer (where the runner image doesn't have it)
+      # FFmpeg (LGPL) beside the app, for video export and the pencil test (docs/app/LICENCES.md)
+      - run: apps/native/packaging/fetch-ffmpeg.sh
       - run: command -v makensis || test -x "/c/Program Files (x86)/NSIS/makensis.exe" || choco install nsis -y --no-progress
       - name: Package
         run: apps/native/packaging/windows/package.sh out
@@ -141,6 +153,15 @@ jobs:
           version=$(target/release/krayumi.exe --version | awk '{print $NF}')
           test -n "$version"
           ls out/Krayumi-beta_${version}_x64-setup.exe out/Krayumi-beta_${version}_x64-portable.zip
+          # the zip carries its LGPL FFmpeg, and it writes an MP4 through Windows' own H.264
+          7z e -y -otest-ff out/Krayumi-beta_${version}_x64-portable.zip krayumi-ffmpeg.exe krayumi-ffmpeg-LICENSE.txt >/dev/null
+          test-ff/krayumi-ffmpeg.exe -hide_banner -L | grep -q "Lesser General Public"
+          test-ff/krayumi-ffmpeg.exe -hide_banner -encoders | grep -w h264_mf
+          test-ff/krayumi-ffmpeg.exe -hide_banner -loglevel error -f lavfi -i testsrc=size=64x48:rate=12 \
+            -frames:v 12 -c:v h264_mf -pix_fmt yuv420p -rate_control quality -quality 68 -y test.mp4 \
+            || echo "::warning::h264_mf couldn't encode on this runner (no Media Foundation encoder?)"
+          test-ff/krayumi-ffmpeg.exe -hide_banner -list_devices true -f dshow -i dummy 2>&1 | head -5 || true
+          rm -rf test-ff test.mp4
       - uses: actions/upload-artifact@v4
         with:
           name: Krayumi-native-Windows

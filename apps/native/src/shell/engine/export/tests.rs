@@ -1918,7 +1918,9 @@ fn a_review_png_sequence_has_the_cut_and_frame_on_every_frame_and_a_normal_one_d
         s.export.burn.on = burn;
         let out = d.join("cut.png");
         start(&mut e, &mut s, out.clone());
-        run_out(&mut e, &mut s, Duration::from_secs(120));
+        // (every frame's PNG, twice: a debug build on a busy two-core runner takes minutes;
+        // #1000)
+        run_out(&mut e, &mut s, Duration::from_secs(600));
         let files = names_in(&d);
         assert_eq!(files.len() as u32, s.frames);
         let read = |n: u32| {
