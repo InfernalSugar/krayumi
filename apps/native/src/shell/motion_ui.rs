@@ -66,6 +66,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let mut shaped: Vec<(usize, ppstudio::MotionKey)> = Vec::new();
     let mut held = false;
     let mut copy: Option<[f32; 4]> = None;
+    let mut live = s.motion_live;
+    let recording = s.motion_recording;
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);
@@ -187,6 +189,18 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     close = true;
                 }
             });
+            // a live take (#405): the layer moved with the pen while it plays
+            f.toggle("motion/live", "Record live", &mut live);
+            if live {
+                let say = if recording {
+                    "Recording: the layer follows your pen, a key on every frame."
+                } else {
+                    "Press Play, then hold the pen on the canvas and move: the layer follows, a key on every frame. Let go to stop."
+                };
+                let l = f.lay_out(say, &Style::body(12.0, kit::subtle()), Some(left.w));
+                let r = f.alloc(0.0, l.height);
+                f.put_text(&l, r.x, r.y);
+            }
             // the keys, to go to
             let l = f.lay_out("Keys", &Style::body(13.0, t.ink).weight(700), None);
             let r = f.alloc(0.0, l.height);
@@ -450,7 +464,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     s.motion_tab = tab;
     s.pivot_pick = pick_pivot && tab == 2;
     s.actions.extend(acts.into_iter().map(Action::Other));
-    s.motion_held = held;
+    s.motion_held = held || s.motion_recording;
+    s.motion_live = live;
     if copy.is_some() {
         s.motion_curve_copy = copy;
     }

@@ -1029,8 +1029,22 @@ fn run(src: &brush::AdjustSource, w: &Work) -> brush::AdjustTiles {
 }
 
 /// A filter plugin over the layer in `src`, on the GPU (sandboxed: `krayumi-plugins`).
-/// An error says why, and the caller switches the plugin off.
+/// An error says why, and the caller switches the plugin off. While it runs its id is on
+/// disk: if Krayumi closes in it, the next start is in safe mode, every plugin off.
 fn plugin_tiles(
+    e: &mut Engine,
+    settings: &crate::settings::Settings,
+    src: &brush::AdjustSource,
+    id: &str,
+    p: [f32; 4],
+) -> Result<brush::AdjustTiles, String> {
+    crate::plugins::running(id);
+    let r = plugin_tiles_now(e, settings, src, id, p);
+    crate::plugins::done_running();
+    r
+}
+
+fn plugin_tiles_now(
     e: &mut Engine,
     settings: &crate::settings::Settings,
     src: &brush::AdjustSource,

@@ -822,6 +822,7 @@ where = [
 about = [
   "Above the colour square, Square, Wheel and Values choose how you pick. Values shows three sliders, in HSB (hue 0–360°, saturation and brightness 0–100) or RGB (red, green and blue 0–255). Each slider shows the colours you'd get along it, and the field beside it takes a typed number.",
   "Krayumi remembers the colour you had before this one. Press X (or put Last colour on the quick ring) to swap back; press it again to swap forth. Dragging a slider or the square counts as one change, so X goes back to the colour from before the drag.",
+  "Under the sliders, Print (CMYK) shows the colour as a printing press's inks: cyan, magenta, yellow and black, 0–100 %. It uses the same profile as Export › For print, for the paper last picked there (coated paper in Europe at first).",
 ]
 how = [
   "Open the Colour tab and press Values above the colour square.",
@@ -833,6 +834,7 @@ uses = [
   "Matching an exact colour from a brief or another app.",
   "Nudging only the brightness or saturation of a colour.",
   "Going back and forth between two colours while shading.",
+  "Giving a printer the CMYK numbers of a brand colour.",
 ]
 notes = [
   "The second colour (the small swatch beside the colour) is a different thing: it's for brushes that blend between two colours.",

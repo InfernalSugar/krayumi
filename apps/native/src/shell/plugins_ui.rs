@@ -29,7 +29,7 @@ thread_local! {
     static HERE: RefCell<Here> = RefCell::new(Here::default());
 }
 
-/// Practice's events since last asked ("plugin:on", "plugin:added").
+/// Practice's events since last asked ("plugin:on", "plugin:added", "plugin:all-off").
 pub fn take_did() -> Vec<&'static str> {
     HERE.with(|h| std::mem::take(&mut h.borrow_mut().did))
 }
@@ -71,6 +71,44 @@ pub fn section(f: &mut Frame, st: &mut Settings) {
         kit::subtle(),
         400,
     );
+    let _ = f.alloc(0.0, 8.0);
+    // every plugin off at once (Restricted mode); safe mode switched it on after a crash
+    if let Some(name) = crate::plugins::safe_mode_reason()
+        && st.plugins_all_off
+    {
+        kit::text(
+            f,
+            &format!(
+                "Safe mode: Krayumi closed while {name} was running, so every plugin is off. Switch them back on below when you're ready, or remove that one."
+            ),
+            13.0,
+            t.ink,
+            600,
+        );
+    }
+    let mut all_off = st.plugins_all_off;
+    if f.toggle(
+        "dialog/settings/plugins-all-off",
+        "Turn every plugin off",
+        &mut all_off,
+    )
+    .changed
+    {
+        crate::plugins::set_all_off(all_off, st);
+        crate::settings::save(st);
+        if all_off {
+            HERE.with(|h| h.borrow_mut().did.push("plugin:all-off"));
+        }
+    }
+    if st.plugins_all_off {
+        kit::text(
+            f,
+            "Every plugin is off: nothing they add is offered. Each one's own switch is kept for when you turn them back on.",
+            12.0,
+            kit::subtle(),
+            400,
+        );
+    }
     let _ = f.alloc(0.0, 8.0);
     let row = f.alloc(0.0, 44.0);
     let mut x = row.x;

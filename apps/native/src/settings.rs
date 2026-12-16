@@ -399,6 +399,9 @@ pub struct Settings {
     /// the plugins switched on (Settings › Plugins): each one's id and the permissions
     /// allowed it (#970; none: every plugin off)
     pub plugins_on: std::collections::BTreeMap<String, Vec<String>>,
+    /// every plugin off at once, whatever each one's own switch says (Restricted mode;
+    /// also switched on at the start after Krayumi closed while a plugin ran: safe mode)
+    pub plugins_all_off: bool,
     /// your own brush sets, in order (S18-T20)
     pub brush_sets: Vec<crate::shell::engine::brushes::sets::BrushSet>,
     /// the Eraser's and Smudge's own brushes ("eraser", "smudge": brush ids), kept
@@ -618,6 +621,7 @@ impl Default for Settings {
             brush_steady: Default::default(),
             brush_glazes: Default::default(),
             plugins_on: Default::default(),
+            plugins_all_off: false,
             brush_sets: Vec::new(),
             tool_brushes: Default::default(),
             tool_sizes: Default::default(),

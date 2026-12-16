@@ -4718,3 +4718,109 @@ wait 600
 frame 3
 wait 900
 end
+
+demo motion-live
+tool Brush
+colour #FFD84D
+size 16
+stroke 400 50,118 62,130 50,142 38,130 50,118
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+act Extend frame
+say Record live: hold the pen and move it while it plays
+act Motion: key 1 0 0 linear
+frame 1
+wait 90
+act Motion: key 2 16 6 linear
+frame 2
+wait 90
+act Motion: key 3 32 -20 linear
+frame 3
+wait 90
+act Motion: key 4 48 -36 linear
+frame 4
+wait 90
+act Motion: key 5 64 -23 linear
+frame 5
+wait 90
+act Motion: key 6 80 -23 linear
+frame 6
+wait 90
+act Motion: key 7 96 -48 linear
+frame 7
+wait 90
+act Motion: key 8 112 -48 linear
+frame 8
+wait 90
+act Motion: key 9 128 -28 linear
+frame 9
+wait 90
+act Motion: key 10 144 -32 linear
+frame 10
+wait 90
+act Motion: key 11 160 -48 linear
+frame 11
+wait 90
+act Motion: key 12 176 -32 linear
+frame 12
+wait 90
+act Motion: key 13 192 -10 linear
+frame 13
+wait 90
+act Motion: key 14 208 -18 linear
+frame 14
+wait 90
+act Motion: key 15 224 -22 linear
+frame 15
+wait 90
+act Motion: key 16 240 5 linear
+frame 16
+wait 90
+wait 300
+say Every frame it played through has a key where the pen had it
+frame 1
+wait 90
+frame 2
+wait 90
+frame 3
+wait 90
+frame 4
+wait 90
+frame 5
+wait 90
+frame 6
+wait 90
+frame 7
+wait 90
+frame 8
+wait 90
+frame 9
+wait 90
+frame 10
+wait 90
+frame 11
+wait 90
+frame 12
+wait 90
+frame 13
+wait 90
+frame 14
+wait 90
+frame 15
+wait 90
+frame 16
+wait 90
+wait 900
+end

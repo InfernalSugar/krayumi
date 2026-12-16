@@ -7,6 +7,11 @@
 //!   added goes: its entry under Adjust › Filters.
 //! - A plugin that fails on the GPU, or takes too long, is switched off and the app says
 //!   so; the app carries on.
+//! - All of them off at once (Settings' `plugins_all_off`, Restricted mode): nothing a
+//!   plugin added is offered, each one's own switch kept for when they're back on.
+//! - Safe mode: a plugin's id is on disk while it runs ([`running`], [`done_running`]).
+//!   If Krayumi closes in it (a crash, a driver reset, the process killed), the next start
+//!   finds it there and starts with every plugin off ([`safe_mode_at_start`]).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -127,9 +132,66 @@ pub fn switch_off(id: &str, st: &mut Settings) {
     st.plugins_on.remove(id);
 }
 
-/// The filter plugins switched on, for Adjust › Filters.
+/// The file naming the plugin running now (gone when none is).
+fn running_file() -> PathBuf {
+    crate::paths::state_dir().join("plugin-running")
+}
+
+/// A plugin is about to run: its id kept on disk until [`done_running`], so a start after
+/// Krayumi closed in it knows which.
+pub fn running(id: &str) {
+    let f = running_file();
+    if let Some(d) = f.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let _ = std::fs::write(&f, id);
+}
+
+/// The plugin finished (well or not): nothing is running.
+pub fn done_running() {
+    let _ = std::fs::remove_file(running_file());
+}
+
+/// Why plugins are all off this run, when safe mode switched them off (the plugin's name).
+static SAFE_MODE: Mutex<Option<String>> = Mutex::new(None);
+
+/// At the start: when the last run closed while a plugin was running, every plugin is
+/// switched off (safe mode, kept in Settings until switched back on) and that plugin's
+/// name is given back to say so. None after an ordinary run.
+pub fn safe_mode_at_start(st: &mut Settings) -> Option<String> {
+    let f = running_file();
+    let id = std::fs::read_to_string(&f).ok()?;
+    let _ = std::fs::remove_file(&f);
+    let id = id.trim().to_string();
+    let name = installed()
+        .into_iter()
+        .find(|p| p.manifest.id == id)
+        .map_or_else(|| id.clone(), |p| p.manifest.name);
+    st.plugins_all_off = true;
+    crate::settings::save(st);
+    if let Ok(mut g) = SAFE_MODE.lock() {
+        *g = Some(name.clone());
+    }
+    Some(name)
+}
+
+/// The plugin safe mode switched everything off for this run, if it did.
+pub fn safe_mode_reason() -> Option<String> {
+    SAFE_MODE.lock().ok().and_then(|g| g.clone())
+}
+
+/// Every plugin switched off together, or back to each one's own switch. Back on, safe
+/// mode's word goes.
+pub fn set_all_off(off: bool, st: &mut Settings) {
+    st.plugins_all_off = off;
+    if !off && let Ok(mut g) = SAFE_MODE.lock() {
+        *g = None;
+    }
+}
+
+/// The filter plugins switched on, for Adjust › Filters (none while all are off).
 pub fn filters_on(st: &Settings) -> Vec<Plugin> {
-    if st.plugins_on.is_empty() {
+    if st.plugins_all_off || st.plugins_on.is_empty() {
         return Vec::new();
     }
     installed().into_iter().filter(|p| is_on(p, st)).collect()
@@ -225,6 +287,46 @@ mod tests {
         // a bad file isn't kept
         assert!(install(b"nope", &mut st).is_err());
         assert!(installed().is_empty());
+        crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
+        forget();
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn all_off_hides_every_plugin_and_a_crash_in_one_starts_in_safe_mode() {
+        let home =
+            std::env::temp_dir().join(format!("krayumi-plugins-safe-test-{}", std::process::id()));
+        crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.clone()));
+        forget();
+        let mut st = Settings::default();
+        let p = install_sample(&mut st).unwrap();
+        switch_on(&p, &mut st);
+        assert_eq!(filters_on(&st).len(), 1);
+        // all off: none offered, each one's switch kept for when they're back
+        set_all_off(true, &mut st);
+        assert!(filters_on(&st).is_empty());
+        assert!(on_by_id(&p.manifest.id, &st).is_none());
+        set_all_off(false, &mut st);
+        assert_eq!(filters_on(&st).len(), 1);
+        // an ordinary run: nothing left behind, no safe mode
+        running(&p.manifest.id);
+        done_running();
+        assert_eq!(safe_mode_at_start(&mut st), None);
+        assert!(!st.plugins_all_off);
+        // Krayumi closed while it ran: the next start has every plugin off, and says which
+        running(&p.manifest.id);
+        assert_eq!(
+            safe_mode_at_start(&mut st).as_deref(),
+            Some(p.manifest.name.as_str())
+        );
+        assert!(st.plugins_all_off);
+        assert!(filters_on(&st).is_empty());
+        assert!(safe_mode_reason().is_some());
+        // said once: the start after that is ordinary
+        assert_eq!(safe_mode_at_start(&mut st), None);
+        set_all_off(false, &mut st);
+        assert!(safe_mode_reason().is_none());
+        assert!(is_on(&p, &st), "its own switch was kept");
         crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
         forget();
         let _ = std::fs::remove_dir_all(home);

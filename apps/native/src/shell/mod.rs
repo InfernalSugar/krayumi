@@ -2782,6 +2782,13 @@ pub fn first_state(opts: &RunOptions, check: bool) -> State {
         // the last run crashed: said once, at this start
         s.crash.found = crate::crash::pending();
         s.crash.open = s.crash.found.is_some();
+        // it closed while a plugin ran: safe mode, every plugin off until switched back on
+        if let Some(name) = crate::plugins::safe_mode_at_start(&mut s.settings) {
+            s.project.note = format!(
+                "Krayumi closed while the plugin {name} was running, so every plugin is off \
+                 (safe mode). Switch them back on in Settings › Plugins."
+            );
+        }
     }
     if opts.lost_device {
         s.crash.lost_device = true;

@@ -1,7 +1,8 @@
 //! The Colour tab's Values view (S18-T32): the colour by number, as three sliders, each
 //! with a field to type in: Hue, Saturation, Brightness (HSB), or Red, Green, Blue (RGB).
 //! And the previous colour: the one before this one, swapped back to with X (or the
-//! quick ring's "Last colour").
+//! quick ring's "Last colour"). Under them, the colour as a press's inks (CMYK, #398):
+//! through the same profile For print uses, the press last picked for print.
 
 use krayumi_gpu::Quad;
 use krayumi_ui::text::Style;
@@ -219,10 +220,57 @@ pub fn view(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
             s.colour_name = hex_name(c);
         }
     }
+    // the colour in a press's inks, as For print would print it
+    let press = press_of(s.export.press);
+    let [c, m, y_, k] = cmyk(s.colour, press);
+    let inks = format!("Print (CMYK): C {c}  M {m}  Y {y_}  K {k}");
+    let l = f.lay_out(&inks, &Style::body(12.0, t.ink).weight(600), Some(w));
+    f.put_text(&l, x, yy + 2.0);
+    yy += 2.0 + l.height;
     let note = "X swaps back to the colour before this one";
     let l = f.lay_out(note, &Style::body(12.0, subtle()).weight(600), Some(w));
     f.put_text(&l, x, yy + 2.0);
     yy + 2.0 + l.height - y
+}
+
+/// The press of the Export dialog's choice for print (the printer's own profile: the
+/// first that comes with the app).
+pub fn press_of(choice: usize) -> colour::print::Press {
+    colour::print::Press::ALL
+        .get(choice)
+        .copied()
+        .unwrap_or(colour::print::Press::ALL[0])
+}
+
+/// A colour (sRGB, 0–1) as `press` prints it: its inks, each 0–100 %, through the profile
+/// For print uses (the press's transform made once and kept).
+pub fn cmyk(c: [f32; 4], press: colour::print::Press) -> [u8; 4] {
+    thread_local! {
+        static PRINTS: std::cell::RefCell<Vec<(colour::print::Press, colour::print::Print)>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+    let to8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    // (as solid ink: print has no see-through)
+    let px = [to8(c[0]), to8(c[1]), to8(c[2]), 255];
+    PRINTS.with(|p| {
+        let mut p = p.borrow_mut();
+        if !p.iter().any(|(q, _)| *q == press) {
+            p.push((
+                press,
+                colour::print::Print::press(
+                    press,
+                    colour::Space::Srgb,
+                    colour::print::Intent::Perceptual,
+                ),
+            ));
+        }
+        let Some((_, pr)) = p.iter().find(|(q, _)| *q == press) else {
+            return [0; 4];
+        };
+        let ink = pr.to_cmyk(&px);
+        let pct = |v: u8| ((v as f32 / 255.0) * 100.0).round() as u8;
+        [pct(ink[0]), pct(ink[1]), pct(ink[2]), pct(ink[3])]
+    })
 }
 
 /// A greyscale project's Colour tab (S14-T19): one value strip, 0–100 % lightness (CIE
@@ -396,6 +444,29 @@ pub fn swap_previous(s: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_colour_shows_as_the_press_prints_it() {
+        let press = press_of(0);
+        // white paper: no ink
+        assert!(
+            cmyk([1.0, 1.0, 1.0, 1.0], press).iter().all(|v| *v <= 2),
+            "{:?}",
+            cmyk([1.0, 1.0, 1.0, 1.0], press)
+        );
+        // black: mostly K, as a press prints a rich black
+        let [_, _, _, k] = cmyk([0.0, 0.0, 0.0, 1.0], press);
+        assert!(k > 60, "black's K: {k}");
+        // a pure cyan-ish blue: more cyan than yellow
+        let [c, _, y, _] = cmyk([0.0, 0.6, 0.9, 1.0], press);
+        assert!(c > y + 30, "c {c} y {y}");
+        // each press that comes with the app works; the printer's own profile's choice
+        // falls back to the first
+        for i in 0..4 {
+            let _ = cmyk([0.5, 0.2, 0.7, 1.0], press_of(i));
+        }
+        assert_eq!(press_of(3), colour::print::Press::ALL[0]);
+    }
 
     #[test]
     fn numbers_go_both_ways_and_typed_ones_are_read() {

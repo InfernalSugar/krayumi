@@ -609,6 +609,8 @@ pub struct Engine {
     letting_go: bool,
     /// a drag on the motion path going on (S23-T01)
     pub motion_drag: Option<motion::Drag>,
+    /// a live take going on: the layer moved with the pen while it plays (#405)
+    pub motion_live: Option<motion::Live>,
     /// a layer's pivot being dragged (S23-T08)
     pub pivot_drag: Option<u32>,
     /// Snap shapes for the stroke in progress
@@ -904,6 +906,7 @@ impl Engine {
             grabbed: false,
             letting_go: false,
             motion_drag: None,
+            motion_live: None,
             pivot_drag: None,
             shape: ShapeHold::default(),
             taper: Taper::default(),
@@ -1174,7 +1177,9 @@ impl Engine {
         // the motion path, while the motion card is open: presses on it drag its keys,
         // handles and bends (elsewhere the tool works as ever)
         if self.sketch.is_none()
-            && (self.motion_drag.is_some() || (phase == Phase::Down && !self.is_stroking()))
+            && (self.motion_drag.is_some()
+                || self.motion_live.is_some()
+                || (phase == Phase::Down && !self.is_stroking()))
             && motion::path_pointer(self, s, phase, (p.x, p.y))
         {
             return;

@@ -610,7 +610,7 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
 /// Whether this export can have review burn-in (S23-T29): a video, an animation or a
 /// picture sequence (not files written a frame or a layer at a time).
 fn burn_offered(x: &crate::shell::engine::export::ExportUi) -> bool {
-    x.files == Files::Usual && !matches!(x.format, Format::Psd | Format::Pdf)
+    x.files == Files::Usual && !matches!(x.format, Format::Psd | Format::Pdf | Format::Cbz)
 }
 
 /// Review burn-in: the switch; on, which names and numbers, where, how big, a watermark.
@@ -781,7 +781,7 @@ const GROUPS: [(&str, &[Format]); 7] = [
     ("APNG", &[Format::Apng]),
     ("PNG", &[Format::Png]),
     ("Pictures", &[Format::Jpeg, Format::Webp, Format::Tiff]),
-    ("PDF", &[Format::Pdf]),
+    ("PDF", &[Format::Pdf, Format::Cbz]),
     ("PSD", &[Format::Psd]),
 ];
 
@@ -805,6 +805,11 @@ fn kinds(x: &crate::shell::engine::export::ExportUi) -> Vec<(&'static str, Forma
             .into_iter()
             .map(|fm| (format_name(fm), fm, Files::Usual))
             .collect(),
+        // a document of pages, or a comic book (CBZ) for comic readers
+        Format::Pdf | Format::Cbz => vec![
+            ("PDF document", Format::Pdf, Files::Usual),
+            ("Comic book (CBZ)", Format::Cbz, Files::Usual),
+        ],
         f => vec![(format_name(f), f, Files::Usual)],
     }
 }
@@ -858,6 +863,7 @@ mod tests {
             ("psd one", Format::Psd, Files::Usual, None),
             ("jpeg", Format::Jpeg, Files::Usual, None),
             ("pdf", Format::Pdf, Files::Usual, None),
+            ("cbz", Format::Cbz, Files::Usual, None),
             ("no ffmpeg", Format::Gif, Files::Usual, Some(Vec::new())),
             (
                 "mp4 only",
