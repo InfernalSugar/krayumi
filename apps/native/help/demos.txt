@@ -4939,6 +4939,7 @@ frame 3
 wait 700
 frame 4
 wait 700
+end
 
 demo phone-helper
 say Your phone as a helper: scan the code, then pick a colour with its camera
