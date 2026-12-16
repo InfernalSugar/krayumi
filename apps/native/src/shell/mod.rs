@@ -97,6 +97,7 @@ pub mod pentest_ui;
 pub mod player_ui;
 pub mod plugins_ui;
 pub mod pose_window;
+pub mod post_ui;
 pub mod print_ui;
 pub mod printing;
 pub mod rate_ui;
@@ -272,6 +273,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         tour::build(f, win, s);
         crash_ui::window(f, win, s);
         bug_ui::window(f, win, s);
+        post_ui::window(f, win, s);
         files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
         update_ui::card(f, win, s);
         splash::build(f, win, s);
@@ -545,6 +547,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     dialogs::build(f, win, s);
     crash_ui::window(f, win, s);
     bug_ui::window(f, win, s);
+    post_ui::window(f, win, s);
     update_ui::card(f, win, s);
     palette::build(f, win, s);
     // guide mode, then Help's Show me: over everything

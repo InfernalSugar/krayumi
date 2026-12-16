@@ -3588,6 +3588,7 @@ mod tests {
             "Check my drawing with AI",
             "Drawing together",
             "Community brushes",
+            "Posting to the community",
             "Find references",
         ] {
             assert!(PRIVACY.contains(what), "the privacy policy covers {what}");

@@ -487,6 +487,53 @@ keywords = [
 ]
 
 [[feature]]
+id = "file.post"
+title = "Post to the community"
+area = "files"
+summary = "Post to the community puts the drawing in the krayumi.com gallery, under your account's name, with its palette and the brushes you drew it with."
+demo = "post"
+where = [
+  "file:Post to the community…",
+  "window:Post to the community",
+]
+about = [
+  "Post to the community sends the drawing as it looks now to the gallery on krayumi.com, where people can like it, see its colours and find the brushes you used. It needs your krayumi.com account: link the app in Settings › Account first. The post shows that account's display name.",
+  "What goes is one picture of the drawing (made smaller if it's very big), the title and words you type, its palette, the brushes you leave ticked, and whether people may download it. Never the project file, its layers or its strokes.",
+  "Krayumi's own brushes link to the Brushes page on krayumi.com; a brush from a community pack you added links to that pack; brushes you made yourself are listed without a link.",
+]
+how = [
+  "Open File › Post to the community….",
+  "Give it a title and, if you like, a few words about it.",
+  "Untick any brush you'd rather not list.",
+  "Tick Let people download this picture if you're happy for them to keep a copy.",
+  "Press Post. When it's up, See it on krayumi.com opens its page.",
+]
+uses = [
+  "Sharing a finished piece with other artists.",
+  "Showing which brushes and colours made a picture.",
+]
+notes = [
+  "Downloads are off unless you tick them; you can change it, or delete the post, in My shared drawings on krayumi.com.",
+  "Only drawings you made yourself: no traced, pasted or AI-made pictures. People can flag posts that break the rules.",
+  "The website checks every picture and the words before it goes up, and says why if it can't post one.",
+]
+tips = [
+  "Your most-liked posts of the week can be picked for Featured this week.",
+]
+practice = "Open Post to the community."
+related = [
+  "file.export",
+  "settings.account",
+]
+keywords = [
+  "share",
+  "gallery",
+  "upload",
+  "publish",
+  "community",
+]
+
+[[feature]]
 id = "file.film"
 title = "A film of the drawing"
 area = "files"

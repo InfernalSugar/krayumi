@@ -447,6 +447,7 @@ pub const WINDOWS: &[&str] = &[
     "Scenes and cuts",
     "Brush creator",
     "Export",
+    "Post to the community",
     "A film of the drawing",
     "Actions",
     "Layer comps",

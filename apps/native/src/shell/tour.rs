@@ -1328,6 +1328,13 @@ fn practice_files() -> Vec<Step> {
             "File › Export… (Ctrl+E).",
         ),
         task(
+            "Post to the community",
+            "Open Post to the community.",
+            Wait::Did(&["file:Post to the community…"]),
+            "file.post",
+            "File › Post to the community….",
+        ),
+        task(
             "A film of the drawing",
             "Open Film of the drawing.",
             Wait::Did(&["file:Film of the drawing…"]),

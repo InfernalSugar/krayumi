@@ -1,0 +1,96 @@
+//! File › Post to the community… (S24-T05): gathers what the post window shows and sends,
+//! from the drawing as it is now: its picture (over white, at most
+//! [`community_post::LONG_SIDE`] on its long side), its palette, and the brushes its strokes
+//! used (the saved file's stroke log and the strokes painted since), each with the community
+//! pack it came from. The window ([`crate::shell::post_ui`]) does the rest.
+
+use std::sync::Arc;
+
+use super::Engine;
+use crate::community;
+use crate::community_post as cp;
+use crate::state::{Action, State};
+
+/// The File menu's item.
+pub const ITEM: &str = "Post to the community…";
+
+/// The File menu's Post to the community…: the window, filled in from the drawing.
+pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
+    match a {
+        Action::File(n) if n == ITEM => {
+            open(e, s);
+            true
+        }
+        _ => false,
+    }
+}
+
+fn open(e: &mut Engine, s: &mut State) {
+    super::frames::catch_up(e, s);
+    e.painter.flush();
+    let (w, h) = (e.painter.width(), e.painter.height());
+    let (pw, ph, px) = shrink_to(e.painter.rgba(), w, h, cp::LONG_SIDE);
+    let palette = cp::palette_of(&px);
+    // the brushes: the saved file's log, then what was painted since
+    let mut ids = e
+        .files
+        .doc
+        .source
+        .as_mut()
+        .filter(|src| src.has("strokes.json"))
+        .and_then(|src| src.entry("strokes.json", 512 << 20).ok())
+        .map(|log| cp::brush_ids_in_log(&log))
+        .unwrap_or_default();
+    for st in e.strokelog.strokes() {
+        if !st.eraser && !st.brush.is_empty() && !ids.contains(&st.brush) {
+            ids.push(st.brush.clone());
+        }
+    }
+    let installed: Vec<(String, Vec<String>)> = community::load_installed()
+        .packs
+        .into_iter()
+        .map(|(id, p)| (id, p.brushes))
+        .collect();
+    let brushes = cp::with_packs(&ids, &installed);
+    let p = &mut s.post;
+    p.show(&s.project.name);
+    p.picture = Some(Arc::new((pw, ph, px)));
+    p.palette = palette;
+    p.brushes = brushes
+        .into_iter()
+        .map(|b| {
+            let name = crate::shell::engine::brushes::name(&b.id);
+            (b, name, true)
+        })
+        .collect();
+}
+
+/// Box-filtered to at most `side` on its long side.
+fn shrink_to(src: &[u8], w: u32, h: u32, side: u32) -> (u32, u32, Vec<u8>) {
+    let k = w.max(h).div_ceil(side).max(1);
+    if k == 1 {
+        return (w, h, src[..w as usize * h as usize * 4].to_vec());
+    }
+    let (ow, oh) = (w.div_ceil(k), h.div_ceil(k));
+    let mut out = vec![0u8; (ow * oh * 4) as usize];
+    for oy in 0..oh {
+        for ox in 0..ow {
+            let mut acc = [0u32; 4];
+            let mut n = 0;
+            for y in (oy * k)..((oy + 1) * k).min(h) {
+                for x in (ox * k)..((ox + 1) * k).min(w) {
+                    let i = ((y * w + x) * 4) as usize;
+                    for c in 0..4 {
+                        acc[c] += src[i + c] as u32;
+                    }
+                    n += 1;
+                }
+            }
+            let o = ((oy * ow + ox) * 4) as usize;
+            for c in 0..4 {
+                out[o + c] = (acc[c] / n.max(1)) as u8;
+            }
+        }
+    }
+    (ow, oh, out)
+}

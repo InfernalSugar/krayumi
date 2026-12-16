@@ -102,6 +102,7 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
     ("Video frames…", ""),
     ("Film of the drawing…", ""),
     ("Export…", "Ctrl+E"),
+    (crate::shell::engine::post::ITEM, ""),
     (crate::shell::engine::print::OPEN, "Ctrl+P"),
     ("Actions…", ""),
     ("", ""),
