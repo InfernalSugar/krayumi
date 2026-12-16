@@ -434,6 +434,7 @@ fn gpu_strokes_speed() {
         .unwrap_or(6.0);
     let (w, h) = (3840u32, 2160u32);
     let settle = std::env::var_os("SETTLE").is_some();
+    let slow = std::env::var_os("SLOW").is_some();
     for id in &ids {
         if !brushes::exists(id) {
             eprintln!("{id}: no such brush");
@@ -521,8 +522,16 @@ fn gpu_strokes_speed() {
                             " [the painter's]"
                         };
                     }
+                    let wd = krayumi_gpu::wide_dabs();
                     frame(&mut e, &s);
                     frames_ms.push(t.elapsed().as_secs_f64() * 1e3);
+                    // (`SLOW=1`: each frame over the budget, and how many dabs went through the
+                    // wide passes in it)
+                    let took = t.elapsed().as_secs_f64() * 1e3;
+                    if slow && took > 4.0 {
+                        let wide = krayumi_gpu::wide_dabs() - wd;
+                        eprintln!("  stroke {k} sample {i}: {took:.1} ms, {wide} wide dabs");
+                    }
                 }
                 let t = Instant::now();
                 e.up();

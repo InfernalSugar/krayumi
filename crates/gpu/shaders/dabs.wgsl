@@ -1704,33 +1704,62 @@ fn wide_read(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_ind
     }
 }
 
-@compute @workgroup_size(1, 1, 1)
-fn wide_dab() {
+// The tiles' sums fetched side by side (each a trip to memory) into the workgroup, this many
+// tiles at a time, before the one invocation adds them in order (#961: one invocation
+// fetching them one by one took most of a big smudging dab's time)
+const WIDE_CHUNK: u32 = 512u;
+var<workgroup> wide_sums: array<u32, 2560>;
+var<workgroup> wide_n: u32;
+
+@compute @workgroup_size(256, 1, 1)
+fn wide_dab(@builtin(local_invocation_index) lid: u32) {
     let d = wide_d();
     let fl = wd(d, D_FLAGS);
     let i = wd(d, D_SMUDGE);
     let smudges = (fl & F_SMUDGE) != 0u && i != NONE;
     var read = vec4<f32>(0.0);
-    if smudges && (so(i, 0u) & (S_UPDATE | S_SAMPLE)) == (S_UPDATE | S_SAMPLE) {
-        if (so(i, 0u) & S_PIGMENT) != 0u {
-            read = pigment_read(i);
-        } else {
-            // the tiles' sums added as the `smudge` pass adds them: row by row, as floats
+    // (how many tiles' sums to add: none unless the legacy read swept the canvas)
+    if lid == 0u {
+        var n = 0u;
+        if smudges && (so(i, 0u) & (S_UPDATE | S_SAMPLE)) == (S_UPDATE | S_SAMPLE)
+            && (so(i, 0u) & S_PIGMENT) == 0u {
             let x = sf(i, 2u);
             let y = sf(i, 3u);
             let rf = sf(i, 4u) + 1.0;
             let ntx = u32(floor_div(i32(floor(x + rf)), 64) - floor_div(i32(floor(x - rf)), 64) + 1);
             let nty = u32(floor_div(i32(floor(y + rf)), 64) - floor_div(i32(floor(y - rf)), 64) + 1);
-            var sums = array<f32, 5>(0.0, 0.0, 0.0, 0.0, 0.0);
-            for (var t = 0u; t < ntx * nty; t++) {
+            n = ntx * nty;
+        }
+        wide_n = n;
+    }
+    let n = workgroupUniformLoad(&wide_n);
+    // the tiles' sums added as the `smudge` pass adds them: row by row, as floats
+    var sums = array<f32, 5>(0.0, 0.0, 0.0, 0.0, 0.0);
+    for (var base = 0u; base < n; base += WIDE_CHUNK) {
+        let m = min(WIDE_CHUNK, n - base);
+        for (var k = lid; k < m * 5u; k += 256u) {
+            let at = WIDE_SUMS + base * 5u + k;
+            wide_sums[k] = atomicLoad(&wide_buf[at]);
+            atomicStore(&wide_buf[at], 0u);
+        }
+        workgroupBarrier();
+        if lid == 0u {
+            for (var t = 0u; t < m; t++) {
                 for (var c = 0u; c < 5u; c++) {
-                    let at = WIDE_SUMS + t * 5u + c;
-                    sums[c] += f32(atomicLoad(&wide_buf[at]));
-                    atomicStore(&wide_buf[at], 0u);
+                    sums[c] += f32(wide_sums[t * 5u + c]);
                 }
             }
-            read = legacy_finish(sums[0], sums[1], sums[2], sums[3], sums[4]);
         }
+        workgroupBarrier();
+    }
+    if lid != 0u {
+        return;
+    }
+    if n > 0u {
+        read = legacy_finish(sums[0], sums[1], sums[2], sums[3], sums[4]);
+    } else if smudges && (so(i, 0u) & (S_UPDATE | S_SAMPLE)) == (S_UPDATE | S_SAMPLE)
+        && (so(i, 0u) & S_PIGMENT) != 0u {
+        read = pigment_read(i);
     }
     if smudges {
         smudge_dab(d, i, read);
