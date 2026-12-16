@@ -37,3 +37,56 @@ keywords = [
   "together",
   "online",
 ]
+
+[[feature]]
+id = "together.phone-helper"
+title = "Your phone as a helper"
+area = "together"
+summary = "Scan a code with your phone and it becomes a shortcut pad, a colour picker from its camera, a screen for your references and a player for the cut: nothing to install, over your home Wi-Fi."
+where = [
+  "window:Phone helper",
+]
+demo = "phone-helper"
+about = [
+  "Most people have a phone beside them while they draw. The Phone helper turns it into a free accessory. Turn it on, scan its QR code with the phone's camera, and a page opens in the phone's browser: no app to install, no account.",
+  "Pad: big buttons for Undo, Redo, Brush, Eraser, Eyedropper, Fill, a smaller or bigger brush, the frame before or after, Play and Onion skin. Each presses the same shortcut as on the keyboard.",
+  "Colour: take a photo of something real, tap the colour you want, and Send to Krayumi: it's your brush's colour straight away.",
+  "References: the project's reference pictures, to look at on the phone and pinch to zoom, so the canvas keeps the whole screen.",
+  "Play: the open cut's frames, sent to the phone and played at the project's speed.",
+]
+how = [
+  "Open the project menu (top left) › Phone helper….",
+  "Scan the code with your phone's camera and open the page (the phone must be on the same Wi-Fi as the computer).",
+  "Use the Pad, Colour, References and Play tabs on the phone.",
+  "Turn off when you're done (closing the window keeps it on).",
+]
+uses = [
+  "Undo and switch tools with one hand while the other draws on a tablet.",
+  "Taking a real object's colour: a leaf, a wall, a shirt.",
+  "Keeping references on a second screen you already have.",
+]
+notes = [
+  "The page only answers the phone with the code: the address in the QR code carries a secret that changes each time the helper is turned on.",
+  "It runs on your home network only, straight between the phone and the computer: nothing goes through the internet.",
+  "If the phone can't connect, the computer's firewall may be blocking it: let Krayumi through (it listens on port 47615).",
+  "The colour picker takes a photo rather than showing the camera live: phone browsers only give a live camera to secure (https) sites.",
+]
+tips = [
+  "Prop the phone up beside your tablet and keep the Pad tab open.",
+]
+practice = "Turn on the phone helper."
+related = [
+  "together",
+]
+keywords = [
+  "phone",
+  "mobile",
+  "companion",
+  "remote",
+  "shortcut pad",
+  "colour picker",
+  "camera",
+  "qr code",
+  "second screen",
+  "tablet",
+]
