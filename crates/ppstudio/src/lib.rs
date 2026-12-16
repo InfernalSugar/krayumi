@@ -870,7 +870,26 @@ pub struct Cut {
     pub shot_note: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub assignee: String,
+    /// production tracking (S15-T13): when the cut is due ("YYYY-MM-DD"; empty: no date)
+    /// and its status changes, oldest first (at most [`SHOT_LOG_MAX`])
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub due: String,
+    #[serde(default, rename = "shotLog", skip_serializing_if = "Vec::is_empty")]
+    pub shot_log: Vec<ShotLog>,
 }
+
+/// A cut's status change (S15-T13): when (seconds since 1970), to which status (one of
+/// [`SHOT_STATUSES`]) and who made it (their drawing-together name; empty: not known).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ShotLog {
+    pub at: i64,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub who: String,
+}
+
+/// The most status changes a cut keeps (the oldest go first).
+pub const SHOT_LOG_MAX: usize = 40;
 
 /// A camera shake key (S23-T25): on cut frame `frame`, the camera moved by `x`, `y` canvas
 /// pixels and zoomed in by `zoom` (1: as it is), about its centre. Between keys it moves in

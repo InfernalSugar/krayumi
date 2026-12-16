@@ -430,6 +430,8 @@ pub fn project(
                 status: c.status.clone(),
                 shot_note: c.shot_note.clone(),
                 assignee: c.assignee.clone(),
+                due: c.due.clone(),
+                shot_log: c.shot_log.clone(),
                 ..Default::default()
             };
             cut.set_transition(c.transition.as_deref(), c.transition_len);

@@ -2508,6 +2508,73 @@ keywords = [
 ]
 
 [[feature]]
+id = "anim.production"
+title = "Production tracking: due dates, who did what, and reports"
+area = "animation"
+summary = "Run a film from the shot board: give each cut a due date, see every status change with when and who, show only your shots, switch to a list, read the week's report (done, behind schedule, due) and export the lot as a CSV."
+where = [
+  "window:Shot board",
+]
+demo = "production"
+about = [
+  "Small studios track shots in a separate tool or a spreadsheet. The shot board does it inside the project, shared with everyone drawing together.",
+  "Each cut has a due date as well as its status, note and who's on it. A cut past its date that isn't Done shows as late, in red, on its card and in the list.",
+  "Every status change is logged with when it was made and who made it (your drawing-together name). The picked cut shows its last three changes under the board.",
+  "The line above the filter is the week's report: how many cuts were moved to Done in the last seven days, how many are behind schedule, and how many are due in the next seven.",
+  "My shots shows only the cuts with your name on them (several names can share a cut: \"Mira, Sam\"). List shows every cut as a row: cut, status, who, due, length and note. Export CSV… saves the whole board, every cut, for a spreadsheet or a producer.",
+]
+how = [
+  "Right-click a cut › Shot board….",
+  "Click a cut, then type who's on it and its due date (YYYY-MM-DD) under the board.",
+  "Change its status as it moves on: the change is logged.",
+  "Turn on My shots to see only yours, or pick List for a row a cut.",
+  "Export CSV… to save the board as a spreadsheet file.",
+]
+uses = [
+  "A small team sharing out a short film's cuts and keeping to dates.",
+  "Seeing on Monday what slipped last week and what's due this week.",
+  "Sending a producer the state of the film as a spreadsheet.",
+]
+notes = [
+  "Due dates, the log and everything else on the board are saved in the project and shared with everyone drawing together.",
+  "My shots uses your name from Settings › Drawing together.",
+  "Each cut keeps its last 40 status changes.",
+  "A date that isn't a real one (31 February) isn't taken: the field goes back to the old date.",
+]
+tips = [
+  "Set due dates as you share the cuts out, so the report tells you what's late.",
+  "Filter to a status and turn on My shots together to see just what you have left to clean up.",
+]
+show = "region/strip"
+way = [
+  "Cut tray",
+  "Right-click a cut",
+  "Shot board…",
+]
+practice = "Give a cut a due date on the shot board."
+related = [
+  "anim.shot-board",
+  "anim.colour-script",
+  "anim.timeline",
+]
+keywords = [
+  "production tracking",
+  "due date",
+  "deadline",
+  "schedule",
+  "assignee",
+  "my shots",
+  "report",
+  "behind schedule",
+  "csv",
+  "spreadsheet",
+  "shotgrid",
+  "kitsu",
+  "log",
+  "history",
+]
+
+[[feature]]
 id = "anim.colour-script"
 title = "Colour script: the whole film's colours at a glance"
 area = "animation"

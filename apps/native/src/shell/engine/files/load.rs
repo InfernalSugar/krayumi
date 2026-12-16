@@ -883,6 +883,15 @@ pub fn open_bytes(
                         .filter(|t| ppstudio::SHOT_STATUSES.contains(&t.as_str())),
                     shot_note: c.shot_note.clone(),
                     assignee: c.assignee.clone(),
+                    // (a date that isn't one: none)
+                    due: crate::shell::engine::shots::day(&c.due)
+                        .map_or_else(String::new, |d| d.format("%Y-%m-%d").to_string()),
+                    shot_log: c
+                        .shot_log
+                        .iter()
+                        .filter(|l| ppstudio::SHOT_STATUSES.contains(&l.status.as_str()))
+                        .cloned()
+                        .collect(),
                 })
                 .collect(),
             audio: sc

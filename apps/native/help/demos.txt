@@ -4920,3 +4920,41 @@ wait 700
 frame 4
 wait 700
 end
+
+demo production
+act Cut op: rename 0 0 Wake up
+act Cut op: new-cut 0 0
+act Cut op: rename 0 1 Stretch
+act Cut op: new-cut 0 1
+act Cut op: rename 0 2 Window
+act Cut op: new-cut 0 2
+act Cut op: rename 0 3 Coffee
+act Cut op: new-cut 0 3
+act Cut op: rename 0 4 Door
+act Cut op: new-cut 0 4
+act Cut op: rename 0 5 Street
+act Shot board…
+act Shots: who 0 0 Mira
+act Shots: who 0 1 Sam
+act Shots: who 0 2 Jo
+act Shots: who 0 3 Mira
+act Shots: who 0 4 Sam
+act Shots: who 0 5 Jo
+say Each cut gets who's on it and a due date
+act Shots: due 0 0 2026-01-05
+act Shots: due 0 1 2099-03-10
+act Shots: due 0 2 2099-03-12
+act Shots: due 0 3 2099-03-20
+shots
+wait 1200
+say A status change is logged: when, to what, and who made it
+act Shots: status 0 1 clean-up
+act Shots: status 0 2 done
+shots
+wait 1200
+say A cut past its date and not done shows as late
+say List shows every cut in a row: export it all as a CSV
+act Shots: view list
+shots
+wait 1600
+end

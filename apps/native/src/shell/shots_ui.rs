@@ -2,24 +2,70 @@
 //! cuts are done, how far along it is), the status filter, every cut as a card (its first
 //! frame, scene and name, length, status, who's on it), and under them the picked cut's
 //! status, note and assignee to change, and Open this cut.
+//!
+//! Production tracking (S15-T13): Board or List, My shots, the week's report (done, behind
+//! schedule, due), Export CSV…, each cut's due date (late ones marked) and its last status
+//! changes under the picked cut.
+
+use std::cell::RefCell;
 
 use krayumi_gpu::Quad;
 use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
+use crate::shell::dialog::{self, Ask, Asked};
 use crate::shell::engine::board;
-use crate::shell::engine::shots::{self, CLOSE, COLOURS, LABELS, PREFIX, STATUS, THUMB};
+use crate::shell::engine::shots::{self, CLOSE, COLOURS, CSV, LABELS, PREFIX, STATUS, THUMB};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
 /// Cards a row.
 const COLS: usize = 6;
 
+/// A row of the list (px).
+const LIST_ROW: f32 = 34.0;
+
+thread_local! {
+    static ASKED: RefCell<Option<Asked>> = const { RefCell::new(None) };
+}
+
+/// Export CSV…'s answer, once given: the board saved there.
+fn poll(f: &mut Frame, s: &mut State) {
+    let got = ASKED.with(|x| {
+        let mut x = x.borrow_mut();
+        let ans = x.as_ref()?.answer();
+        if ans.is_some() {
+            *x = None;
+        }
+        Some(ans)
+    });
+    let Some(ans) = got else { return };
+    let Some(ans) = ans else {
+        f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(100));
+        return;
+    };
+    if let Some(mut path) = ans {
+        if path
+            .extension()
+            .is_none_or(|e| !e.eq_ignore_ascii_case("csv"))
+        {
+            path.set_extension("csv");
+        }
+        s.actions
+            .push(Action::Other(format!("{CSV}{}", path.to_string_lossy())));
+    }
+}
+
 pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
     if !s.shots.open {
         return;
     }
+    poll(f, s);
     let all = shots::shots(s);
+    let today = shots::today();
+    let (done_week, late, soon) = shots::report(&all, shots::now(), today);
+    let me = shots::me(s);
+    let mut export = false;
     let shown = shots::shown(s);
     let (done, counts, share) = shots::progress(&all);
     let fps = s.fps.max(1);
@@ -46,6 +92,8 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             ui.note_was = p.note.clone();
             ui.who = p.assignee.clone();
             ui.who_was = p.assignee.clone();
+            ui.due = p.due.clone();
+            ui.due_was = p.due.clone();
             ui.drafts_of = Some(k);
         } else {
             for (field, draft, was, now, word) in [
@@ -63,6 +111,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                     &p.assignee,
                     "who",
                 ),
+                ("shots/due", &mut ui.due, &mut ui.due_was, &p.due, "due"),
             ] {
                 if f.has_focus(field) {
                     continue;
@@ -119,6 +168,62 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             }
         }
         f.name_rect("shots/progress", bar);
+        // production: board or list, my shots, the week's report, the CSV
+        let ctl = Rect::new(inner.x, inner.y + 66.0, inner.w, 36.0);
+        let mut view = usize::from(ui.list);
+        if kit::choices(
+            f,
+            "shots/view",
+            Rect::new(ctl.x, ctl.y, 180.0, ctl.h),
+            &["Board", "List"],
+            &mut view,
+        ) {
+            acts.push(format!(
+                "{PREFIX}view {}",
+                if view == 1 { "list" } else { "board" }
+            ));
+        }
+        f.row_in(Rect::new(ctl.x + 192.0, ctl.y, 170.0, ctl.h), 8.0, |f| {
+            let mut mine = ui.mine;
+            if f.toggle("shots/mine", "My shots", &mut mine).changed {
+                acts.push(format!("{PREFIX}mine {}", if mine { "on" } else { "off" }));
+            }
+        });
+        let said = if ui.mine && me.is_empty() {
+            "My shots needs your name: set it in Settings › Drawing together.".to_string()
+        } else if !ui.said.is_empty() {
+            ui.said.clone()
+        } else {
+            format!("This week: {done_week} done · {late} behind schedule · {soon} due")
+        };
+        let rl = f.lay_out(
+            &said,
+            &krayumi_ui::text::Style::body(
+                12.0,
+                if late > 0 && ui.said.is_empty() {
+                    t.coral
+                } else {
+                    kit::subtle()
+                },
+            )
+            .weight(600),
+            Some(ctl.w - 372.0 - 160.0),
+        );
+        f.put_text(&rl, ctl.x + 372.0, ctl.y + (ctl.h - rl.height) / 2.0);
+        f.name_rect(
+            "shots/report",
+            Rect::new(ctl.x + 372.0, ctl.y, rl.width, ctl.h),
+        );
+        if kit::pill(
+            f,
+            "shots/csv",
+            Rect::new(ctl.right() - 150.0, ctl.y, 150.0, ctl.h),
+            "Export CSV…",
+            Kind::Secondary,
+            true,
+        ) {
+            export = true;
+        }
         // the filter
         let mut items: Vec<String> = vec![format!("All {}", all.len())];
         items.extend(LABELS.iter().zip(counts).map(|(l, c)| format!("{l} {c}")));
@@ -127,7 +232,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         if kit::choices(
             f,
             "shots/filter",
-            Rect::new(inner.x, inner.y + 66.0, inner.w, 36.0),
+            Rect::new(inner.x, inner.y + 108.0, inner.w, 36.0),
             &refs,
             &mut fi,
         ) {
@@ -141,19 +246,29 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             ));
         }
         // the cards
-        let detail_h = 150.0;
+        let detail_h = 196.0;
         let grid = Rect::new(
             inner.x,
-            inner.y + 110.0,
+            inner.y + 152.0,
             inner.w,
-            inner.h - 110.0 - detail_h - 8.0,
+            inner.h - 152.0 - detail_h - 8.0,
         );
         let gap = 10.0;
         let cw = (grid.w - gap * (COLS as f32 - 1.0)) / COLS as f32;
         let pic_h = cw * THUMB.1 as f32 / THUMB.0 as f32;
         let ch = pic_h + 62.0;
-        let rows_fit = ((grid.h + gap) / (ch + gap)).floor().max(1.0) as usize;
-        let rows = shown.len().div_ceil(COLS);
+        // (the list scrolls a cut at a time, under its heading row)
+        let (rows_fit, rows) = if ui.list {
+            (
+                ((grid.h - LIST_ROW) / LIST_ROW).floor().max(1.0) as usize,
+                shown.len(),
+            )
+        } else {
+            (
+                ((grid.h + gap) / (ch + gap)).floor().max(1.0) as usize,
+                shown.len().div_ceil(COLS),
+            )
+        };
         ui.row = ui.row.min(rows.saturating_sub(rows_fit));
         if shown.is_empty() {
             let l = f.lay_out(
@@ -166,7 +281,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         for (k, sh) in shown
             .iter()
             .skip(ui.row * COLS)
-            .take(rows_fit * COLS)
+            .take(if ui.list { 0 } else { rows_fit * COLS })
             .enumerate()
         {
             let (c, rr) = (k % COLS, k / COLS);
@@ -219,16 +334,27 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             line(
                 f,
                 &format!(
-                    "{}{}",
+                    "{}{}{}",
                     board::length_words(sh.frames, fps),
                     if sh.assignee.is_empty() {
                         String::new()
                     } else {
                         format!(" · {}", sh.assignee)
+                    },
+                    if sh.due.is_empty() {
+                        String::new()
+                    } else if shots::behind(sh, today) {
+                        format!(" · late, due {}", sh.due)
+                    } else {
+                        format!(" · due {}", sh.due)
                     }
                 ),
                 11.0,
-                kit::subtle(),
+                if shots::behind(sh, today) {
+                    t.coral
+                } else {
+                    kit::subtle()
+                },
                 500,
                 ty + 17.0,
             );
@@ -255,6 +381,68 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             f.name_rect(&name, cell);
             if res.clicked {
                 acts.push(format!("{PREFIX}pick {} {}", key.0, key.1));
+            }
+        }
+        // the list: a row a cut
+        if ui.list && !shown.is_empty() {
+            const AT: [f32; 7] = [0.0, 0.28, 0.40, 0.56, 0.72, 0.82, 1.0];
+            let span = grid.w - 20.0;
+            let at = |i: usize| grid.x + 10.0 + span * AT[i];
+            let wide = |i: usize| (span * (AT[i + 1] - AT[i]) - 10.0).max(10.0);
+            for (i, head) in ["Cut", "Status", "Who", "Due", "Length", "Note"]
+                .iter()
+                .enumerate()
+            {
+                let l = crate::shell::header::fit(
+                    f,
+                    head,
+                    &krayumi_ui::text::Style::body(11.0, kit::subtle()).weight(800),
+                    wide(i),
+                );
+                f.put_text(&l, at(i), grid.y + (LIST_ROW - l.height) / 2.0);
+            }
+            for (k, sh) in shown.iter().skip(ui.row).take(rows_fit).enumerate() {
+                let row = Rect::new(
+                    grid.x,
+                    grid.y + LIST_ROW * (k as f32 + 1.0),
+                    grid.w,
+                    LIST_ROW - 4.0,
+                );
+                let key = (sh.scene, sh.cut);
+                let on = ui.picked == Some(key);
+                f.put(
+                    Quad::rect(row.x, row.y, row.w, row.h, kit::well())
+                        .radius(8.0)
+                        .border(if on { 2.0 } else { 0.0 }, t.coral),
+                );
+                let late = shots::behind(sh, today);
+                let cells: [(String, [f32; 4], u16); 6] = [
+                    (format!("{} · {}", sh.scene_name, sh.name), t.ink, 700),
+                    (LABELS[sh.status].to_string(), COLOURS[sh.status], 800),
+                    (sh.assignee.clone(), t.ink, 500),
+                    if late {
+                        (format!("{} · late", sh.due), t.coral, 800)
+                    } else {
+                        (sh.due.clone(), t.ink, 500)
+                    },
+                    (board::length_words(sh.frames, fps), kit::subtle(), 500),
+                    (sh.note.replace('\n', " "), kit::subtle(), 500),
+                ];
+                for (i, (text, c, wt)) in cells.iter().enumerate() {
+                    let l = crate::shell::header::fit(
+                        f,
+                        text,
+                        &krayumi_ui::text::Style::body(12.0, *c).weight(*wt),
+                        wide(i),
+                    );
+                    f.put_text(&l, at(i), row.y + (row.h - l.height) / 2.0);
+                }
+                let name = format!("shots/row/{}/{}", key.0, key.1);
+                let res = f.interact(id(&name), row);
+                f.name_rect(&name, row);
+                if res.clicked {
+                    acts.push(format!("{PREFIX}pick {} {}", key.0, key.1));
+                }
             }
         }
         // the rows: up and down
@@ -324,8 +512,31 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                     }
                 });
                 f.row(36.0, |f| {
-                    f.text_field("shots/note", &mut ui.note, "A note on this cut", d.w * 0.62);
-                    f.text_field("shots/who", &mut ui.who, "Who's on it", d.w * 0.3);
+                    f.text_field("shots/note", &mut ui.note, "A note on this cut", d.w * 0.5);
+                    f.text_field("shots/who", &mut ui.who, "Who's on it", d.w * 0.24);
+                    f.text_field("shots/due", &mut ui.due, "Due (YYYY-MM-DD)", d.w * 0.2);
+                });
+                // the last status changes, newest first
+                let history = if p.log.is_empty() {
+                    "No status changes yet.".to_string()
+                } else {
+                    p.log
+                        .iter()
+                        .rev()
+                        .take(3)
+                        .map(|l| {
+                            let label = LABELS[shots::status_index(Some(l.status.as_str()))];
+                            if l.who.is_empty() {
+                                format!("{label} {}", shots::when(l.at))
+                            } else {
+                                format!("{label} {} by {}", shots::when(l.at), l.who)
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join("  ·  ")
+                };
+                f.row(22.0, |f| {
+                    f.label(&history);
                 });
             },
         );
@@ -334,8 +545,21 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         // (the pictures come a few a frame)
         f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(30));
     }
-    if f.escape_pressed() && !f.has_focus("shots/note") && !f.has_focus("shots/who") {
+    if f.escape_pressed()
+        && !f.has_focus("shots/note")
+        && !f.has_focus("shots/who")
+        && !f.has_focus("shots/due")
+    {
         acts.push(CLOSE.into());
+    }
+    if export {
+        let a = dialog::ask(Ask {
+            title: "Save the shot board as a CSV file".into(),
+            save: true,
+            name: Some("shots.csv".into()),
+            filters: vec![("CSV file".into(), vec!["*.csv".into()])],
+        });
+        ASKED.with(|x| *x.borrow_mut() = Some(a));
     }
     ui.pics = std::mem::take(&mut s.shots.pics);
     s.shots = ui;

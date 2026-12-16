@@ -228,6 +228,10 @@ pub struct CutData {
     pub status: Option<String>,
     pub shot_note: String,
     pub assignee: String,
+    /// production tracking (S15-T13): when it's due ("YYYY-MM-DD"; empty: no date) and its
+    /// status changes, oldest first
+    pub due: String,
+    pub shot_log: Vec<ppstudio::ShotLog>,
 }
 
 /// A camera move key (S9-T05): the camera's frame on cut frame `frame`, and how it gets to

@@ -1080,6 +1080,13 @@ fn practice_timing() -> Vec<Step> {
             "Right-click a cut › Shot board…, click a card, then pick a status under the board.",
         ),
         task(
+            "Due dates",
+            "Give a cut a due date on the shot board.",
+            Wait::Did(&["act:Shots: due*"]),
+            "anim.production",
+            "Right-click a cut › Shot board…, click a card, type a date like 2027-03-01 in Due, then click away.",
+        ),
+        task(
             "Pose test",
             "Play a pose test with keys only.",
             Wait::Did(&["act:Play poses: 2"]),
