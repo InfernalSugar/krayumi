@@ -3505,7 +3505,8 @@ fn flip(e: &mut Engine, s: &mut State, horizontally: bool) {
 fn find_perspective(e: &mut Engine, s: &mut State) {
     let (w, h) = (e.painter.width(), e.painter.height());
     let size = w as usize * h as usize * 4;
-    let has_picture = |px: &[u8]| px.len() >= size && px.chunks_exact(4).any(|p| p[3] > 0);
+    let has_picture =
+        |px: &[u8]| px.len() >= size && px.as_chunks::<4>().0.iter().any(|p| p[3] > 0);
     let active = e.painter.active_layer();
     let mut rgba = e.painter.layer_rgba(active);
     if !has_picture(&rgba) {

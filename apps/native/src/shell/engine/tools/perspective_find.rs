@@ -95,7 +95,7 @@ pub fn from_edges(edges: &[Edge], w: f32, h: f32, keep: &[Pt]) -> Option<Found> 
             break;
         }
         left.retain(|i| !agree.contains(i));
-        points.push((frame.to_canvas(v), score, agree.len()));
+        points.push((frame.canvas_point(v), score, agree.len()));
         if left.len() < 2 {
             break;
         }
@@ -193,7 +193,7 @@ impl Frame {
         })
     }
     /// A vanishing point (homogeneous, frame units) in canvas pixels; None at infinity.
-    fn to_canvas(&self, v: [f64; 3]) -> Option<Pt> {
+    fn canvas_point(&self, v: [f64; 3]) -> Option<Pt> {
         if v[2].abs() < 1e-12 {
             return None;
         }
@@ -652,15 +652,15 @@ mod tests {
 
     #[test]
     fn a_corridor_gives_one_point() {
-        let vp = [520.0, 330.0];
-        let mut lines = vec![
+        let vp: Pt = [520.0, 330.0];
+        let mut lines: Vec<[f32; 4]> = vec![
             // the far wall and the near frame: flat sides, no point
             [380.0, 240.0, 660.0, 240.0],
             [380.0, 420.0, 660.0, 420.0],
             [380.0, 240.0, 380.0, 420.0],
             [660.0, 240.0, 660.0, 420.0],
         ];
-        for p in [
+        let starts: [Pt; 8] = [
             [60.0, 40.0],
             [940.0, 40.0],
             [60.0, 660.0],
@@ -669,7 +669,8 @@ mod tests {
             [940.0, 330.0],
             [300.0, 40.0],
             [740.0, 660.0],
-        ] {
+        ];
+        for p in starts {
             let d = (vp[0] - p[0]).hypot(vp[1] - p[1]);
             lines.push(toward(p, vp, d * 0.55));
         }
