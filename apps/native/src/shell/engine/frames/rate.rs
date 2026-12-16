@@ -190,6 +190,7 @@ pub fn convert(e: &mut Engine, s: &mut State, to: u32) -> bool {
             c.action = remap(&c.action);
             c.dialogue = remap(&c.dialogue);
             keyed(&mut c.shake, |k| &mut k.frame, from, to);
+            keyed(&mut c.camera_keys, |k| &mut k.frame, from, to);
             c.transition_len = c.transition_len.map(|n| len_at(n, from, to).max(2));
         }
         for m in sc.markers.iter_mut() {

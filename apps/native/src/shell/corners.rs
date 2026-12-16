@@ -43,7 +43,7 @@ pub const FILM_SUB: &str = "Film";
 pub const SOUND_SUB: &str = "Sound and video";
 
 /// The project menu's Film submenu: each item is the action that opens it.
-pub const FILM: [&str; 11] = [
+pub const FILM: [&str; 13] = [
     crate::shell::engine::board::OPEN,
     crate::shell::engine::shots::OPEN,
     crate::shell::engine::colour_script::OPEN,
@@ -52,6 +52,8 @@ pub const FILM: [&str; 11] = [
     crate::shell::engine::titles::OPEN,
     crate::shell::engine::labels::OPEN,
     crate::shell::engine::shake::OPEN,
+    crate::shell::engine::camera::OPEN,
+    crate::shell::engine::finish::OPEN,
     crate::shell::engine::particles::OPEN,
     crate::shell::engine::batch::OPEN,
     crate::shell::engine::handoff::OPEN,

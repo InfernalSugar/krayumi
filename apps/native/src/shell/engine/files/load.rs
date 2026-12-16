@@ -611,6 +611,24 @@ pub fn open_bytes(
             Some((p, crate::shell::engine::tools::colour::tone_of_hex(hex)?))
         })
         .collect();
+    // the multiplane's depths and the layers' roles for finishing (S9-T04, S9-T05)
+    s.depths = m
+        .timeline
+        .layer_depths
+        .iter()
+        .filter_map(|(f, d)| Some((*painter_of.get(&f.parse::<u32>().ok()?)?, *d)))
+        .filter(|(_, d)| d.is_finite())
+        .map(|(p, d)| (p, d.clamp(ppstudio::DEPTH_MIN, ppstudio::DEPTH_MAX)))
+        .collect();
+    s.roles = m
+        .timeline
+        .layer_roles
+        .iter()
+        .filter_map(|(f, r)| Some((*painter_of.get(&f.parse::<u32>().ok()?)?, r.clone())))
+        .filter(|(_, r)| ppstudio::LAYER_ROLES.contains(&r.as_str()))
+        .collect();
+    s.camera_ui = None;
+    s.finish_ui = None;
     // layer comps, by the painter's ids
     s.comps = crate::shell::engine::comps::from_json(m.extra.get("layerComps"), |f| {
         painter_of.get(&f).copied()
@@ -632,7 +650,12 @@ pub fn open_bytes(
         crate::shell::engine::mannequin::from_json(m.extra.get("mannequins"), |f| {
             painter_of.get(&f).copied()
         });
+    s.mannequin.places =
+        crate::shell::engine::mannequin::places_from_json(m.extra.get("mannequins"), |f| {
+            painter_of.get(&f).copied()
+        });
     s.mannequin.guide = None;
+    s.mannequin.adjusting = None;
     // a manga page's panels (by the painter's ids)
     let groups: std::collections::HashMap<u32, u32> = e
         .painter
@@ -833,6 +856,26 @@ pub fn open_bytes(
                     shake: crate::shell::engine::frames::cuts::shake_keys(
                         c.camera_shake.iter().map(|k| (k.frame, k.x, k.y, k.zoom)),
                     ),
+                    camera_keys: crate::shell::engine::frames::cuts::camera_keys(
+                        c.camera_keys.iter().map(|k| {
+                            crate::shell::engine::frames::cuts::CameraKey {
+                                frame: k.frame,
+                                cam: Camera {
+                                    x: k.x,
+                                    y: k.y,
+                                    w: k.width,
+                                    h: k.height,
+                                },
+                                ease: k.ease.clone(),
+                            }
+                        }),
+                    ),
+                    lens: c.camera_lens,
+                    finish: c
+                        .finish
+                        .clone()
+                        .map(ppstudio::Finish::fixed)
+                        .filter(|f| !f.is_off()),
                     // (an unknown status: storyboard)
                     status: c
                         .status

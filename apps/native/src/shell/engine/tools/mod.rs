@@ -1502,6 +1502,10 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             xf_commit(e, s);
             colour::fill_all(e, s);
         }
+        n if n == colour::COLOUR_CUT => {
+            xf_commit(e, s);
+            colour::colour_cut(e, s);
+        }
         "Add shadow layer" => colour::add_shade(e, s, false),
         "Add highlight layer" => colour::add_shade(e, s, true),
         "Lip-sync: start" => super::lipsync::start(e, s),

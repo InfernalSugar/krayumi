@@ -577,7 +577,33 @@ fn camera_picture(e: &mut Engine, s: &State, w: u32, h: u32) -> Vec<u8> {
     let c = [cam.x, cam.y, cam.w, cam.h];
     let k = worker::frame_shrink(c, (w, h));
     let src = e.painter.render_frame(&pairs, k, &[]);
-    worker::framed_frame(&src, e.painter.frame_size(k), k, c, (w, h), false)
+    let size = e.painter.frame_size(k);
+    // (finished as the cut says, S9-T04)
+    let fin = crate::shell::engine::finish::finish_of(s, (si, ci)).cloned();
+    let src = match &fin {
+        Some(f) => {
+            let p = &e.painter;
+            let roles = crate::shell::engine::finish::Roles::of(
+                p.layers().iter().map(|l| (l.id, l.id)),
+                &s.roles,
+            );
+            crate::shell::engine::finish::canvas_stage(src, size, k, f, &roles, false, &|hidden| {
+                p.render_frame_alpha(&pairs, k, hidden)
+            })
+        }
+        None => src,
+    };
+    let mut out = worker::framed_frame(&src, size, k, c, (w, h), false);
+    if let Some(f) = &fin {
+        crate::shell::engine::finish::frame_stage(
+            &mut out,
+            (w, h),
+            f,
+            w as f32 / cam.w.max(1.0) as f32,
+            s.frame,
+        );
+    }
+    out
 }
 
 fn board_picture(e: &mut Engine, s: &State, w: u32, h: u32) -> Vec<u8> {

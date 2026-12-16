@@ -315,6 +315,22 @@ pub struct Timeline {
     /// keyframed layer properties: layer id → its keys (frames within the cut)
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub motion: BTreeMap<String, Vec<MotionKey>>,
+    /// the multiplane (S9-T05): layer id → how far it is from the camera (1: where it's
+    /// drawn; see [`DEPTH_MIN`]). Layers with none move with the camera as drawn.
+    #[serde(
+        default,
+        rename = "layerDepths",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub layer_depths: BTreeMap<String, f32>,
+    /// what each layer is when a cut is finished (S9-T04): layer id → one of
+    /// [`LAYER_ROLES`]. Layers with none are cels.
+    #[serde(
+        default,
+        rename = "layerRoles",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub layer_roles: BTreeMap<String, String>,
 }
 
 /// A key of a layer's keyframed properties (opacity, position, size, turn) at a frame.
@@ -830,6 +846,22 @@ pub struct Cut {
     /// own frame; none: still
     #[serde(default, rename = "cameraShake", skip_serializing_if = "Vec::is_empty")]
     pub camera_shake: Vec<ShakeKey>,
+    /// camera moves (S9-T05): the camera's frame on key frames, moving between them; none:
+    /// still (its [`Cut::camera`])
+    #[serde(default, rename = "cameraKeys", skip_serializing_if = "Vec::is_empty")]
+    pub camera_keys: Vec<CameraKey>,
+    /// the camera keys' zooms are a lens's (every plane grows alike); off: the camera moves
+    /// in, and near planes ([`Timeline::layer_depths`]) grow faster than far ones
+    #[serde(
+        default,
+        rename = "cameraLens",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub camera_lens: bool,
+    /// finishing (S9-T04): glow, a gradient, film grain, a vignette, a soft background and
+    /// light on the cels, by the layers' roles ([`Timeline::layer_roles`])
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish: Option<Finish>,
     /// the shot board (S23-T20): how far along the cut is (one of [`SHOT_STATUSES`]; none:
     /// storyboard), a note, and who's on it
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -854,6 +886,172 @@ pub struct ShakeKey {
 
 fn unzoomed() -> f64 {
     1.0
+}
+
+/// A camera move key (S9-T05): on cut frame `frame` the camera frames this part of the
+/// canvas (canvas pixels), and moves to the next key with `ease` (one of
+/// [`CAMERA_EASES`]: even, in, out, in and out, or held).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CameraKey {
+    pub frame: u32,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    #[serde(default = "even_ease")]
+    pub ease: String,
+}
+
+fn even_ease() -> String {
+    "linear".into()
+}
+
+/// The eases a camera key may have.
+pub const CAMERA_EASES: [&str; 5] = ["linear", "in", "out", "inout", "hold"];
+
+/// What a layer is when a cut is finished (S9-T04): the background, the characters' cels,
+/// or effects (glows, sparks, light). Layers with none are cels.
+pub const LAYER_ROLES: [&str; 3] = ["background", "cel", "effect"];
+
+/// How far a layer is from the camera on a multiplane (S9-T05), as many times the drawing's
+/// own distance: 1 moves with the camera as drawn, 4 a quarter as much (far away), 0.5 twice
+/// as much (close to the lens).
+pub const DEPTH_MIN: f32 = 0.25;
+pub const DEPTH_MAX: f32 = 50.0;
+
+/// A cut's finishing (S9-T04): each part 0 (off) to 1 unless it says otherwise. Glow
+/// spreads the light of the effect layers (or the picture's brightest parts, with none, or
+/// with `glow_from` "bright"); a gradient lays two colours over the picture, top to bottom;
+/// film grain is new each frame; a vignette darkens the corners; the background is
+/// softened (as out of focus); the cels take a light's colour.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Finish {
+    #[serde(default)]
+    pub glow: f32,
+    /// how far the glow spreads, canvas pixels
+    #[serde(default = "glow_size", rename = "glowSize")]
+    pub glow_size: f32,
+    /// "effects" or "bright"
+    #[serde(default, rename = "glowFrom", skip_serializing_if = "String::is_empty")]
+    pub glow_from: String,
+    /// `#rrggbb` at the top and the bottom; how strongly; how it's laid ("normal",
+    /// "multiply", "screen", "overlay", "soft-light")
+    #[serde(
+        default,
+        rename = "gradientTop",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub gradient_top: String,
+    #[serde(
+        default,
+        rename = "gradientBottom",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub gradient_bottom: String,
+    #[serde(default, rename = "gradientAmount")]
+    pub gradient: f32,
+    #[serde(
+        default,
+        rename = "gradientMode",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub gradient_mode: String,
+    #[serde(default)]
+    pub grain: f32,
+    /// the grain's size, canvas pixels (1–8)
+    #[serde(default = "grain_size", rename = "grainSize")]
+    pub grain_size: f32,
+    #[serde(default)]
+    pub vignette: f32,
+    /// how soft the background is, canvas pixels of blur (0–64)
+    #[serde(default, rename = "backgroundBlur")]
+    pub background_blur: f32,
+    /// the light on the cels: its colour (`#rrggbb`) and how strongly
+    #[serde(default, rename = "celLight", skip_serializing_if = "String::is_empty")]
+    pub cel_light: String,
+    #[serde(default, rename = "celLightAmount")]
+    pub cel_light_amount: f32,
+}
+
+fn glow_size() -> f32 {
+    24.0
+}
+
+fn grain_size() -> f32 {
+    1.5
+}
+
+impl Default for Finish {
+    fn default() -> Self {
+        Finish {
+            glow: 0.0,
+            glow_size: glow_size(),
+            glow_from: String::new(),
+            gradient_top: String::new(),
+            gradient_bottom: String::new(),
+            gradient: 0.0,
+            gradient_mode: String::new(),
+            grain: 0.0,
+            grain_size: grain_size(),
+            vignette: 0.0,
+            background_blur: 0.0,
+            cel_light: String::new(),
+            cel_light_amount: 0.0,
+        }
+    }
+}
+
+impl Finish {
+    /// Its numbers brought into range (and ones that aren't numbers taken as off).
+    pub fn fixed(mut self) -> Finish {
+        let unit = |v: f32| {
+            if v.is_finite() {
+                v.clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        };
+        let within = |v: f32, lo: f32, hi: f32, or: f32| {
+            if v.is_finite() { v.clamp(lo, hi) } else { or }
+        };
+        self.glow = unit(self.glow);
+        self.glow_size = within(self.glow_size, 1.0, 256.0, glow_size());
+        self.gradient = unit(self.gradient);
+        self.grain = unit(self.grain);
+        self.grain_size = within(self.grain_size, 1.0, 8.0, grain_size());
+        self.vignette = unit(self.vignette);
+        self.background_blur = within(self.background_blur, 0.0, 64.0, 0.0);
+        self.cel_light_amount = unit(self.cel_light_amount);
+        for c in [
+            &mut self.gradient_top,
+            &mut self.gradient_bottom,
+            &mut self.cel_light,
+        ] {
+            if !is_hex_colour(c) {
+                c.clear();
+            }
+        }
+        if !["", "effects", "bright"].contains(&self.glow_from.as_str()) {
+            self.glow_from.clear();
+        }
+        if !["", "normal", "multiply", "screen", "overlay", "soft-light"]
+            .contains(&self.gradient_mode.as_str())
+        {
+            self.gradient_mode.clear();
+        }
+        self
+    }
+
+    /// Whether it changes nothing.
+    pub fn is_off(&self) -> bool {
+        self.glow <= 0.0
+            && (self.gradient <= 0.0
+                || self.gradient_top.is_empty() && self.gradient_bottom.is_empty())
+            && self.grain <= 0.0
+            && self.vignette <= 0.0
+            && self.background_blur <= 0.0
+            && (self.cel_light_amount <= 0.0 || self.cel_light.is_empty())
+    }
 }
 
 /// How far along a cut is, on the shot board (S23-T20), in order.
@@ -1185,6 +1383,8 @@ impl Project {
                     palettes: Vec::new(),
                     colorize: BTreeMap::new(),
                     motion: BTreeMap::new(),
+                    layer_depths: BTreeMap::new(),
+                    layer_roles: BTreeMap::new(),
                 },
                 drawings: BTreeMap::new(),
                 layer_masks: BTreeMap::new(),
@@ -2130,6 +2330,18 @@ impl Project {
         manifest.timeline.layer_stages.retain(|layer, stage| {
             layer.parse::<u32>().is_ok_and(|id| layer_ids.contains(&id))
                 && STAGES.contains(&stage.as_str())
+        });
+        // (and depths and roles: ones for layers that aren't there, depths out of range,
+        // roles this app doesn't know)
+        manifest.timeline.layer_depths.retain(|layer, d| {
+            layer.parse::<u32>().is_ok_and(|id| layer_ids.contains(&id)) && d.is_finite()
+        });
+        for d in manifest.timeline.layer_depths.values_mut() {
+            *d = d.clamp(DEPTH_MIN, DEPTH_MAX);
+        }
+        manifest.timeline.layer_roles.retain(|layer, role| {
+            layer.parse::<u32>().is_ok_and(|id| layer_ids.contains(&id))
+                && LAYER_ROLES.contains(&role.as_str())
         });
         // (and tones: ones for layers that aren't there, or that aren't `#rrggbb`)
         manifest.timeline.layer_tones.retain(|layer, hex| {

@@ -394,7 +394,7 @@ where = [
 ]
 about = [
   "Colorize mask (Krita has the same idea) makes flat colours from rough hints. You don't fill each area: you scribble a little of each colour inside the areas, and every region the lines enclose fills with the colour of the hint in it. The flats go on a layer of their own under the lines, which aren't touched.",
-  "It stays live. Change a hint, add one or redraw a line, and the flats are made again a moment later. A background hint keeps a part clear (no colour), such as the space round a character. Gaps in the lines are closed by the gap width set in its card. In an animation, Carry to next drawing copies the hints to the next drawing of the cut, so it colours with a few fixes.",
+  "It stays live. Change a hint, add one or redraw a line, and the flats are made again a moment later. A background hint keeps a part clear (no colour), such as the space round a character. Gaps in the lines are closed by the gap width set in its card. In an animation, Carry to next drawing copies the hints to the next drawing of the cut, so it colours with a few fixes; Colour the whole cut carries them on through every drawing to the cut's end at once.",
   "While the mask's hints, lines or flats layer is picked, a small card over the canvas offers what it can do: paint hints or stop, background hint, the gap width, make the flats now, carry to the next drawing, and take the mask away.",
 ]
 how = [
@@ -1167,6 +1167,67 @@ keywords = [
   "regions",
   "bucket",
   "auto colour",
+]
+
+[[feature]]
+id = "colour.colour-cut"
+title = "Colour the rest of the cut: fill once, colour the cut"
+area = "colour"
+summary = "Colour one drawing of an animation and every later drawing of the cut gets the same colours: each shape of the lines is found again in the next drawing (where it moved, how it changed shape) and filled the same, frame after frame, as one step."
+where = [
+  "fill:Colour the rest of the cut",
+]
+demo = "colour-cut"
+about = [
+  "Colouring an animation by hand means filling the same shapes on every drawing. Colour the rest of the cut does it from one drawing you've coloured: every shape of its lines that has a colour on your colour layer is carried on to the same shape in each later line drawing of the cut, to the end of the loop range if there is one.",
+  "Each shape is found again by where it overlaps the one before, so a character that moves and turns a little keeps its colours. A shape that changed too much to be found is left for you to fill (the note says how many).",
+  "The lines come from the Fill's Lines from layer and the colours go on the layer you're on, a colour drawing timed exactly like each line drawing (as Carry to next frames does for a single fill).",
+  "Character palettes: Palette from a picture… makes a palette from a model sheet's flat colours, so the colours you fill with are the character's.",
+]
+how = [
+  "Set up colour layers (or pick your colour layer and set the Fill's Lines from to your line layer).",
+  "On the first drawing, fill each shape with its colour (from the character's palette).",
+  "Fill tool › its settings ⚙ › Colour the rest of the cut.",
+  "Step through the cut and fill anything it couldn't find.",
+]
+uses = [
+  "Flatting a walk cycle or a turn from one coloured key.",
+  "Colouring a long cut of a character talking: the face barely changes, so every drawing colours itself.",
+]
+notes = [
+  "Only shapes that are mostly one colour are carried; lines and empty areas are left alone.",
+  "Big jumps between drawings (a shape that moved further than its own size) may not be found: colour that drawing too and run it again from there.",
+  "It's one undo step, however many drawings it coloured.",
+]
+tips = [
+  "Close the gaps in your lines (or use the Fill's Gaps) so every shape is its own.",
+  "Colour the key drawings first and run it from each key: the in-betweens follow.",
+]
+show = "canvas/pill"
+way = [
+  "Your colour layer",
+  "Fill tool",
+  "Its settings ⚙",
+  "Colour the rest of the cut",
+]
+practice = "Colour the first drawing of a cut, then colour the rest of the cut from it."
+related = [
+  "tool.fill",
+  "colour.fill-all",
+  "colour.colorize",
+  "colour.palettes",
+]
+keywords = [
+  "colour the cut",
+  "carry",
+  "flats",
+  "region fill",
+  "follow",
+  "animation",
+  "every frame",
+  "fill once",
+  "model sheet",
+  "character palette",
 ]
 
 [[feature]]

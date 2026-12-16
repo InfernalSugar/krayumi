@@ -1704,6 +1704,144 @@ keywords = [
 
 
 [[feature]]
+id = "anim.camera-moves"
+title = "Camera moves and the multiplane: pans, zooms, trucks and parallax"
+area = "animation"
+summary = "Move a cut's camera over the canvas on keys: pan across a wide background, zoom with the lens or truck in with the camera, eased in and out. Put each layer at its own distance and far layers move less than near ones, as on a multiplane camera. It plays and exports exactly as it shows."
+where = [
+  "window:Camera moves",
+]
+demo = "camera-moves"
+about = [
+  "A still camera makes a cut feel flat. Camera moves makes it travel: right-click a cut on the Cut tray (or in Scenes and cuts) and choose Camera moves….",
+  "A preset lays a move on the cut's camera as two keys, its first frame and its last: Pan right, left, up or down; Zoom in or out; Truck in or out; Pan across the canvas, from one end of a wide (or tall) background to the other; or As the storyboard shows, which follows the arrow on the cut's storyboard panel. A camera as big as the canvas is first made a little smaller, so it has room to move.",
+  "Between two keys the camera eases: Even, Ease in, Ease out, In and out, or Hold (it jumps at the next key). Zooms change size evenly for the eye, so a zoom doesn't rush at the end.",
+  "Click a key on the strip to pick it, then move it with the arrows (a twentieth of the frame each click), zoom it with + and −, or change its ease. Key here makes a key on the frame you're on, where the camera is now. Each change is one undo step.",
+  "The multiplane: every layer has a distance from the camera. As drawn moves with the camera exactly; Far (4) moves a quarter as much, so a background of hills drifts slowly behind; Sky barely moves; Close to the lens (0.5) moves twice as much, so a branch in front whips past. Set it with − and + beside each layer.",
+  "Zoom as a lens makes every layer grow alike, as a camera's zoom does. Turned off (a truck), the camera moves in: near layers grow faster than far ones, which gives depth.",
+  "The camera keys play when you press Play, when the whole scene plays, and in every export. A camera shake still moves the camera on top of them.",
+]
+how = [
+  "Right-click a cut › Camera moves….",
+  "Pick a preset (Pan across the canvas for a wide background).",
+  "Set each layer's distance under Multiplane: the sky far, the foreground near.",
+  "Press Play. To tweak a key, click it on the strip, then nudge, zoom or ease it.",
+]
+uses = [
+  "A slow pan across a wide landscape, the mountains drifting behind the trees.",
+  "A truck in on a character's face at a dramatic moment.",
+  "Following a running character with the background sliding past.",
+  "A storyboard's camera arrows made real in one click.",
+]
+notes = [
+  "With camera keys, the keys set the camera; the cut's own camera (Cut settings) is where the first preset starts.",
+  "Distances move a layer on the canvas as the camera moves, so a far layer needs to be drawn wider than the frame to never show its edge.",
+  "Camera keys and distances are saved in the project. Drawing together doesn't share them yet: each computer keeps its own.",
+]
+tips = [
+  "Draw backgrounds for a pan about twice as wide as the frame, then use Pan across the canvas.",
+  "Three planes are enough for depth: a far background (4), the characters (as drawn) and something near (0.5).",
+  "Ease in and out for a calm move; Even for a camera on a dolly that's already moving.",
+  "A truck with the lens off is more dramatic than a zoom: use it sparingly.",
+]
+show = "region/strip"
+way = [
+  "Cut tray",
+  "Right-click a cut",
+  "Camera moves…",
+]
+practice = "Lay a camera move on a cut and play it."
+related = [
+  "anim.camera-shake",
+  "scenes.cuts",
+  "anim.finishing",
+]
+keywords = [
+  "camera",
+  "pan",
+  "zoom",
+  "truck",
+  "dolly",
+  "parallax",
+  "multiplane",
+  "depth",
+  "keys",
+  "background",
+  "track in",
+  "camera move",
+]
+
+
+[[feature]]
+id = "anim.finishing"
+title = "Finishing: glow, gradients, film grain and roles for each layer"
+area = "animation"
+summary = "Finish a cut as a studio does before it goes out: each layer is the background, a cel or an effect; the effect layers glow, the background softens, the cels take a light's colour, and over it all go a gradient, a vignette and film grain that moves every frame. It shows while playing and in every export."
+where = [
+  "window:Finishing",
+]
+demo = "finishing"
+about = [
+  "Right-click a cut on the Cut tray (or in Scenes and cuts) and choose Finishing…. The card shows the frame you're on, finished, as you change it.",
+  "Look: ready-made looks (Sunset, Night, Old film, Focus on the characters, Magic) set everything at once, as a start. Glow spreads light round the effect layers (or the picture's brightest parts, with its switch on), as far as Glow spreads says. Film grain is new on every frame; the vignette darkens the corners.",
+  "Colour: a gradient of two colours from top to bottom over the picture, laid Normal, Multiply (darker, as a shadow or night), Screen (lighter, as haze), Overlay or Soft light. Soft background blurs the background layers, as a camera focused on the characters. Light on the cels tints the characters with a light's colour, as a sunset or a neon sign.",
+  "Layers: set what each layer is. Background layers are softened, cels are lit, effect layers glow. A layer you haven't set is a cel.",
+  "Each cut has its own finishing; Every cut of the scene copies this cut's to the others. While playing shows it when you press Play (the frames are made ahead, at half quality); every export always has it.",
+]
+how = [
+  "Right-click a cut › Finishing….",
+  "Pick a look, or set the glow, grain and vignette yourself.",
+  "On Layers, make your sparks and lights Effect and your backgrounds Background.",
+  "Press Play, or export.",
+]
+uses = [
+  "A night scene: blue gradient on Multiply, dark corners, glowing street lamps.",
+  "A magic spell whose sparks glow on an effect layer.",
+  "An old-film flashback with grain and a warm tint.",
+  "A close-up where the background is soft behind the character.",
+]
+notes = [
+  "Softening the background or lighting the cels composites the roles apart: background, then cels, then effects. A blend mode on a cel layer then mixes with the other cels, not with the background.",
+  "Finishing shows on the frames playback shows and in exports; the canvas you draw on stays as you drew it.",
+  "A 16-bit picture export leaves the finishing out.",
+  "Finishing and roles are saved in the project. Drawing together doesn't share them yet.",
+]
+tips = [
+  "Keep glows on their own effect layer: they stay bright where the cels are dark.",
+  "A little grain (20 to 30 %) hides banding in gradients and smooth skies.",
+  "Use Every cut of the scene so the whole scene matches, then tweak single cuts.",
+]
+show = "region/strip"
+way = [
+  "Cut tray",
+  "Right-click a cut",
+  "Finishing…",
+]
+practice = "Give a cut a look, and make the glow brighter."
+related = [
+  "anim.camera-moves",
+  "anim.colour-script",
+  "scenes.cuts",
+]
+keywords = [
+  "finishing",
+  "compositing",
+  "glow",
+  "bloom",
+  "gradient",
+  "film grain",
+  "grain",
+  "vignette",
+  "depth of field",
+  "blur",
+  "effect layer",
+  "background",
+  "cel",
+  "look",
+]
+
+
+[[feature]]
 id = "anim.particles"
 title = "Particles: rain, snow, sparks, dust and smoke"
 area = "animation"

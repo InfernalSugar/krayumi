@@ -60,6 +60,17 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
     true
 }
 
+/// The quality playback composites at: as chosen, but a cut with finishing (S9-T04) plays
+/// its finished pictures, made ahead (at half quality when Full is chosen).
+pub fn play_quality(s: &State) -> usize {
+    let q = s.strips.play_quality.min(2);
+    if q == 0 && crate::shell::engine::finish::shows_playing(s) {
+        1
+    } else {
+        q
+    }
+}
+
 /// The most memory the pictures may take (bytes): an eighth of the computer's, at most
 /// 1.5 GB, at least 256 MB.
 pub fn budget() -> usize {
@@ -208,7 +219,7 @@ fn hash_of(v: &impl std::hash::Hash) -> u64 {
 /// not made yet made off the window's thread in that order, within [`budget`]. At full
 /// quality: none (playback composites live).
 pub fn begin(e: &mut Engine, s: &State, order: &[Source]) {
-    let q = s.strips.play_quality.min(2);
+    let q = play_quality(s);
     if q == 0 {
         e.frames.fast.stop();
         return;
@@ -225,6 +236,18 @@ pub fn begin(e: &mut Engine, s: &State, order: &[Source]) {
         p.height(),
         k,
         s.doc_id,
+        // (the finishing and the layers' roles: other pictures)
+        crate::shell::engine::finish::shows_playing(s).then(|| {
+            format!(
+                "{:?}{:?}",
+                s.cuts.scenes.get(s.cuts.scene).map(|sc| sc
+                    .cuts
+                    .iter()
+                    .map(|c| c.finish.clone())
+                    .collect::<Vec<_>>()),
+                s.roles
+            )
+        }),
     ));
     let mode = s.strips.play_poses;
     let fast = &mut e.frames.fast;
@@ -239,10 +262,11 @@ pub fn begin(e: &mut Engine, s: &State, order: &[Source]) {
     let mut wanted: HashSet<u64> = HashSet::new();
     for &src in order {
         let pairs = pairs_in(s, src, mode);
-        let motion: Vec<String> = crate::shell::engine::motion::motions_at(s, src.2)
-            .iter()
-            .map(|m| format!("{m:?}"))
-            .collect();
+        let motion: Vec<String> =
+            crate::shell::engine::motion::motions_in(s, (src.0, src.1), src.2)
+                .iter()
+                .map(|m| format!("{m:?}"))
+                .collect();
         let key = hash_of(&(&pairs, e.frames.revs_sig(&pairs), motion, look));
         e.frames.fast.plan.insert(src, key);
         if wanted.insert(key) && !e.frames.fast.pics.contains_key(&key) {
@@ -277,7 +301,7 @@ pub struct FastShow {
 /// While playing: the pictures made meanwhile in, and what the canvas shows. Whether the
 /// frame on show is a picture (the painter needn't show its drawings).
 pub fn show_now(e: &mut Engine, s: &mut State) -> bool {
-    if !s.playing || s.strips.play_quality == 0 {
+    if !s.playing || play_quality(s) == 0 {
         s.cuts.fast = None;
         return false;
     }
@@ -294,7 +318,7 @@ pub fn show_now(e: &mut Engine, s: &mut State) -> bool {
     let covered = pic.is_some();
     s.cuts.fast = Some(FastShow {
         pic,
-        quality: s.strips.play_quality.min(2),
+        quality: play_quality(s),
         ready: e.frames.fast.ready(),
         total: e.frames.fast.total,
     });

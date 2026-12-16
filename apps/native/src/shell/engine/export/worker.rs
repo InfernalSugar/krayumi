@@ -72,6 +72,17 @@ pub struct Job {
     pub video: Option<crate::shell::engine::video_ref::ExportVideo>,
     /// review burn-in (S23-T29): each output frame's text on it
     pub burn: Option<super::burn::Burn>,
+    /// the cuts' finishing (S9-T04), when any frame has some
+    pub finishing: Option<Finishing>,
+}
+
+/// The cuts' finishing an export uses (S9-T04): the finishes the frames name, the layers'
+/// roles (the window's layer ids), and whether any has grain (each output frame its own).
+#[derive(Debug, Clone, Default)]
+pub struct Finishing {
+    pub finishes: Vec<ppstudio::Finish>,
+    pub roles: std::collections::BTreeMap<u32, String>,
+    pub grain: bool,
 }
 
 /// From the window to the renderer, in order.
@@ -91,6 +102,8 @@ pub enum Msg {
         fx: super::Fx,
         /// keyframed layers' looks on this frame (the window's layer ids)
         motion: Vec<(u32, brush::style::Motion)>,
+        /// its cut's finishing (an index into [`Finishing::finishes`])
+        finish: Option<usize>,
     },
     /// no more frames (or cancelled)
     End,
@@ -277,7 +290,10 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
         transparent: job.transparent,
         // (colour cycling and burn-in send every output frame on its own: a held frame
         // cycles on, or has its own number)
-        frames: if job.cycle.is_some() || job.burn.is_some() {
+        frames: if job.cycle.is_some()
+            || job.burn.is_some()
+            || job.finishing.as_ref().is_some_and(|f| f.grain)
+        {
             job.total
         } else {
             job.frames
@@ -318,6 +334,7 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
         .map(|(c, speed)| (c, speed, job.fps.max(1)));
     let ref_video = job.video.clone();
     let burn = job.burn.clone();
+    let finishing = job.finishing.clone();
     std::thread::Builder::new()
         .name("export-render".into())
         .spawn(move || {
@@ -344,7 +361,7 @@ pub fn spawn(job: Job) -> (mpsc::Sender<Msg>, Arc<Shared>, mpsc::Receiver<Outcom
                 layers,
                 runs,
                 (&cameras, out_size, deep16, cycle.as_ref()),
-                (ref_video.as_ref(), burn.as_ref()),
+                (ref_video.as_ref(), burn.as_ref(), finishing.as_ref()),
             );
             sh.rendered_all.store(true, Ordering::Relaxed);
             let _ = out_tx.send(Out::Done(stats, err));
@@ -400,11 +417,13 @@ fn render(
     layers: Vec<LayerSetup>,
     runs: Vec<Vec<u32>>,
     (cameras, out_size, deep16, cycle): Framing,
-    (video, burn): (
+    (video, burn, finishing): (
         Option<&crate::shell::engine::video_ref::ExportVideo>,
         Option<&super::burn::Burn>,
+        Option<&Finishing>,
     ),
 ) -> (Stats, Option<String>) {
+    use crate::shell::engine::finish;
     // (burn-in: the app's own font, drawn on each output frame)
     let mut ts = burn.map(|_| crate::shell::engine::tools::text::Typesetter::own_font_only());
     let mut st = Stats::default();
@@ -435,6 +454,15 @@ fn render(
     let merged_id = |r: usize| MERGED + r as u32;
     let mut held: HashMap<u32, usize> = HashMap::new();
     let (rw, rh) = p.frame_size(k);
+    // the layers by their roles, as this painter's ids (a merged run: its bottom layer)
+    let froles = finishing.map(|fz| {
+        finish::Roles::of(
+            ids.iter()
+                .filter(|(w, _)| run_of(**w).is_none_or(|r| runs[r][0] == **w))
+                .map(|(w, l)| (*l, *w)),
+            &fz.roles,
+        )
+    });
     // the bottom layers alike from frame to frame, composited once (opaque pictures only)
     let keep = std::cell::RefCell::new(brush::FrameKeep::new());
     loop {
@@ -499,8 +527,12 @@ fn render(
                 cam,
                 fx,
                 motion,
+                finish: fin_at,
             } => {
                 let t = Instant::now();
+                let fin = fin_at
+                    .and_then(|i| finishing?.finishes.get(i))
+                    .zip(froles.as_ref());
                 // (the motions by this painter's layer ids; a merged run's layers have none)
                 let moved: Vec<(u32, brush::style::Motion)> = motion
                     .iter()
@@ -535,6 +567,20 @@ fn render(
                         }
                     })
                 };
+                // the canvas's part of the cut's finishing (S9-T04)
+                let finished = |pairs: &[u32], k: u32, base: Vec<u8>| -> Vec<u8> {
+                    let Some((f, r)) = fin else {
+                        return base;
+                    };
+                    let lp = local(pairs);
+                    let size = painter.frame_size(k);
+                    let moved = &moved;
+                    on(pool, || {
+                        finish::canvas_stage(base, size, k, f, r, transparent, &|hidden| {
+                            painter.render_frame_alpha_moved(&lp, k, hidden, moved)
+                        })
+                    })
+                };
                 let mut px;
                 // (a 16-bit project's plain picture: at 16 bits)
                 let mut px16 = None;
@@ -544,8 +590,13 @@ fn render(
                     px = Vec::new();
                 } else if cameras.is_empty() {
                     px = render(&pairs, k);
+                    px = finished(&pairs, k, px);
                     if let Some((ow, oh)) = resize_to {
                         px = on(pool, || resize::resize(&px, rw, rh, ow, oh));
+                    }
+                    if let Some((f, _)) = fin {
+                        let size = resize_to.unwrap_or((rw, rh));
+                        on(pool, || finish::look_stage(&mut px, size, f));
                     }
                 } else {
                     // through the camera, fitted in the file's frame (each rendered as small as
@@ -554,6 +605,7 @@ fn render(
                         let c = cameras[cam.min(cameras.len() - 1)];
                         let kf = frame_shrink(c, out_size);
                         let src = render(pairs, kf);
+                        let src = finished(pairs, kf, src);
                         let size = painter.frame_size(kf);
                         on(pool, || {
                             framed_frame(&src, size, kf, c, out_size, transparent)
@@ -567,12 +619,37 @@ fn render(
                             None => blend(&mut px, &b, *a),
                         }
                     }
+                    if let Some((f, _)) = fin {
+                        on(pool, || finish::look_stage(&mut px, out_size, f));
+                    }
                     effects(&mut px, fx.dim, fx.white);
                 }
                 let (rw, rh) = if cameras.is_empty() {
                     (rw, rh)
                 } else {
                     out_size
+                };
+                // the grain: each output frame its own (a held drawing's frames too)
+                let grain_size = if cameras.is_empty() {
+                    resize_to.unwrap_or((rw, rh))
+                } else {
+                    (rw, rh)
+                };
+                let grain_scale = if cameras.is_empty() {
+                    grain_size.0 as f32 / dw.max(1) as f32
+                } else {
+                    let c = cameras[cam.min(cameras.len() - 1)];
+                    grain_size.0 as f32 / c[2].max(1.0) as f32
+                };
+                let grain_f = fin
+                    .map(|(f, _)| f)
+                    .filter(|f| f.grain > 0.0 && px16.is_none());
+                let grained = |q: &mut Vec<u8>, n: u32| {
+                    if let Some(f) = grain_f {
+                        on(pool, || {
+                            finish::grain_stage(q, grain_size, f, grain_scale, n)
+                        });
+                    }
                 };
                 // colour cycling: each output frame its own step round (a held frame
                 // becomes as many frames, each cycled on)
@@ -584,6 +661,7 @@ fn render(
                         let shift = ((out_n + r) as f32 / *fps as f32 * speed).floor() as u32;
                         let mut q = px.clone();
                         crate::shell::engine::pixel_art::cycle_pixels(&mut q, cols, shift);
+                        grained(&mut q, out_n + r);
                         if let (Some(b), Some(ts)) = (burn, ts.as_mut()) {
                             b.draw(ts, &mut q, resize_to.unwrap_or((rw, rh)), out_n + r);
                         }
@@ -623,6 +701,7 @@ fn render(
                                 &vid.look,
                             );
                         }
+                        grained(&mut q, out_n + r);
                         if let (Some(b), Some(ts)) = (burn, ts.as_mut()) {
                             b.draw(ts, &mut q, (vw, vh), out_n + r);
                         }
@@ -656,9 +735,33 @@ fn render(
                     };
                     for r in 0..repeat {
                         let mut q = px.clone();
+                        grained(&mut q, out_n + r);
                         b.draw(ts, &mut q, size, out_n + r);
                         if yuv {
                             q = on(pool, || to_yuv(&q, size.0, size.1));
+                        }
+                        if out.send(Out::Frame(q, 1)).is_err() {
+                            return (st, None);
+                        }
+                    }
+                    out_n += repeat;
+                    for d in forget {
+                        if let Some(c) = p.take_drawing_copy(d) {
+                            sh.offer(c.into_buffers());
+                        }
+                        held.remove(&d);
+                    }
+                    st.rendered += 1;
+                    sh.rendered.store(st.rendered, Ordering::Relaxed);
+                    continue;
+                }
+                // grain: each output frame its own picture
+                if grain_f.is_some() {
+                    for r in 0..repeat {
+                        let mut q = px.clone();
+                        grained(&mut q, out_n + r);
+                        if yuv {
+                            q = on(pool, || to_yuv(&q, rw, rh));
                         }
                         if out.send(Out::Frame(q, 1)).is_err() {
                             return (st, None);

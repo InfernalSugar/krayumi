@@ -25,6 +25,7 @@ enum Pixels {
 /// frame showing it), its cut's camera.
 /// (and its keyframed layers' looks)
 /// (and the picture's key, when it's given: fast playback's, S23-T27)
+/// (and its cut's finishing, S9-T04, when playback shows it)
 type HeldJob = (
     Source,
     Vec<u32>,
@@ -32,6 +33,7 @@ type HeldJob = (
     cuts::Camera,
     Vec<(u32, brush::style::Motion)>,
     Option<u64>,
+    Option<ppstudio::Finish>,
 );
 
 /// Held frames being made.
@@ -114,14 +116,18 @@ pub fn start_with(
             pairs,
             px,
             cuts::camera_at(s, src.0, src.1, src.2),
-            crate::shell::engine::motion::motions_at(s, src.2),
+            crate::shell::engine::motion::motions_in(s, (src.0, src.1), src.2),
             key,
+            crate::shell::engine::finish::shows_playing(s)
+                .then(|| crate::shell::engine::finish::finish_of(s, (src.0, src.1)).cloned())
+                .flatten(),
         ));
     }
     let (tx, rx) = mpsc::channel();
     let cancel = Arc::new(AtomicBool::new(false));
     let stop = cancel.clone();
     let edits = p.edits();
+    let roles = s.roles.clone();
     std::thread::Builder::new()
         .name("held-frames".into())
         .spawn(move || {
@@ -131,7 +137,7 @@ pub fn start_with(
                 .start_handler(|_| lower_priority())
                 .build()
                 .ok();
-            let run = || make(w, h, k, layers, jobs, &tx, &stop, edits);
+            let run = || make(w, h, k, layers, jobs, &tx, &stop, (edits, &roles));
             match &pool {
                 Some(p) => p.install(run),
                 None => run(),
@@ -154,7 +160,7 @@ fn make(
     jobs: Vec<HeldJob>,
     tx: &mpsc::Sender<(Source, Arc<HeldPic>)>,
     stop: &AtomicBool,
-    edits: u64,
+    (edits, roles): (u64, &std::collections::BTreeMap<u32, String>),
 ) {
     let mut p = Painter::new(w, h);
     p.set_undo_limit(brush::UNDO_LIMIT_RANGE.start().to_owned());
@@ -172,12 +178,13 @@ fn make(
         ids.insert(id, lid);
     }
     p.clear_history();
+    let froles = crate::shell::engine::finish::Roles::of(ids.iter().map(|(w, l)| (*l, *w)), roles);
     let pairs_all: Vec<(Source, Vec<u32>, cuts::Camera)> =
         jobs.iter().map(|j| (j.0, j.1.clone(), j.3)).collect();
     let mut held: Vec<u32> = Vec::new();
     // the bottom layers alike from frame to frame, composited once
     let mut keep = brush::FrameKeep::new();
-    for (i, (src, pairs, px, camera, motion, given)) in jobs.into_iter().enumerate() {
+    for (i, (src, pairs, px, camera, motion, given, fin)) in jobs.into_iter().enumerate() {
         if stop.load(Ordering::Relaxed) {
             return;
         }
@@ -203,12 +210,33 @@ fn make(
             .iter()
             .filter_map(|(l, m)| Some((*ids.get(l)?, *m)))
             .collect();
-        let rgba = p.render_frame_kept(&mut keep, &local, k, &[], &moved);
+        let mut rgba = p.render_frame_kept(&mut keep, &local, k, &[], &moved);
         let (pw, ph) = p.frame_size(k);
+        // finished as the cut says (S9-T04): the canvas's part, then the camera's frame's
+        if let Some(f) = &fin {
+            rgba = crate::shell::engine::finish::canvas_stage(
+                rgba,
+                (pw, ph),
+                k,
+                f,
+                &froles,
+                false,
+                &|hidden| p.render_frame_alpha_moved(&local, k, hidden, &moved),
+            );
+            crate::shell::engine::finish::in_camera(
+                &mut rgba,
+                (pw, ph),
+                k,
+                [camera.x, camera.y, camera.w, camera.h],
+                f,
+                src.2,
+            );
+        }
         let key = given.unwrap_or_else(|| {
             use std::hash::{Hash, Hasher};
             let mut hs = std::collections::hash_map::DefaultHasher::new();
             (src, edits).hash(&mut hs);
+            format!("{fin:?}").hash(&mut hs);
             // (keys changed: another picture)
             for (l, m) in &motion {
                 (l, m.opacity.to_bits(), m.dx.to_bits(), m.dy.to_bits()).hash(&mut hs);
