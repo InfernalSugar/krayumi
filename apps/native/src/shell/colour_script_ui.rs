@@ -192,10 +192,19 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                             &p.px,
                             pic,
                         );
-                        f.put(
-                            Quad::rect(pic.x, pic.bottom() + 3.0, pic.w, 10.0, rgba(p.colour))
-                                .radius(3.0),
-                        );
+                        // its main colours, each as wide as its share
+                        let mut mx = pic.x;
+                        for (c, share) in &p.main {
+                            let mw = pic.w * share;
+                            f.put(Quad::rect(mx, pic.bottom() + 3.0, mw, 10.0, rgba(*c)));
+                            mx += mw;
+                        }
+                        if p.main.is_empty() {
+                            f.put(
+                                Quad::rect(pic.x, pic.bottom() + 3.0, pic.w, 10.0, rgba(p.colour))
+                                    .radius(3.0),
+                            );
+                        }
                     }
                     None => {
                         missing = true;

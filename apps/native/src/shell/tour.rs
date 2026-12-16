@@ -1059,6 +1059,13 @@ fn practice_timing() -> Vec<Step> {
             "Right-click a cut › Finishing…, pick Night or Magic, then press + beside Glow.",
         ),
         task(
+            "Grade a cut",
+            "Make a cut warmer with the grade.",
+            Wait::Did(&["act:Finish: warmth *"]),
+            "anim.grade",
+            "Right-click a cut › Finishing…, pick the Grade tab, then press + beside Cool – warm.",
+        ),
+        task(
             "Let it snow",
             "Draw a line, then make snow fall from it with Particles… and play it.",
             Wait::Did(&["act:Particles: make"]),

@@ -4881,3 +4881,42 @@ act Smear: style multiples
 act Smear: make
 wait 900
 end
+
+demo grade
+say A sunny field: green grass, a blue sky, a red kite
+tool Brush
+colour #4FA3E0
+size 90
+line 300 0,50 360,50
+colour #5BB04A
+size 90
+line 300 0,180 360,180
+colour #E8492F
+size 18
+stroke 300 200,60 220,40 240,60 220,80 200,60
+act Set hold: 0 4
+say Finishing › Grade: warmer, less saturated, more contrast: late afternoon
+act Finishing…
+act Finish: tab 2
+act Finish: warmth 0.6
+act Finish: saturation -0.3
+act Finish: contrast 0.3
+act Finish: close
+camera
+frame 1
+wait 500
+frame 2
+wait 500
+say A gradient map: dark to deep blue, light to cream, for a dreamy night
+act Finishing…
+act Finish: grade-reset
+act Finish: map-dark #1b2a5e
+act Finish: map-light #fff1c9
+act Finish: map 0.8
+act Finish: close
+camera
+frame 3
+wait 700
+frame 4
+wait 700
+end

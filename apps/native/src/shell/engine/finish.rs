@@ -8,6 +8,9 @@
 //!   three apart (background, then cels, then effects over them).
 //! - **Over the picture:** a gradient of two colours top to bottom (laid normal, multiply,
 //!   screen, overlay or soft light), a vignette, and film grain, new every frame.
+//! - **The grade (S15-T12):** the cut's colours turned, saturated, brightened, given more
+//!   or less contrast, warmed or cooled and tinted, then a gradient map (dark parts to one
+//!   colour, light ones to another), over every frame, before the gradient and vignette.
 //! - Each cut has its own finish ([`ppstudio::Finish`], `CutData::finish`); the same
 //!   functions finish exports ([`canvas_stage`] on the canvas's picture, [`frame_stage`] on
 //!   the frame the camera shows), fast playback's pictures and the card's preview, so they
@@ -29,13 +32,25 @@ pub const OPEN: &str = "Finishing…";
 pub const CLOSE: &str = "Finish: close";
 /// "Finish: glow <0–1>|glow-size <px>|glow-from effects|bright|gradient <0–1>|top <#hex>|
 /// bottom <#hex>|mode <mode>|grain <0–1>|grain-size <px>|vignette <0–1>|blur <px>|
-/// light <0–1>|light-colour <#hex>|look <id>|clear|to-scene|play on|off|tab <n>"
+/// light <0–1>|light-colour <#hex>|look <id>|clear|to-scene|play on|off|tab <n>", and the
+/// grade (S15-T12): "Finish: hue <−180–180>|saturation|brightness|contrast|warmth|tint
+/// <−1–1>|map <0–1>|map-dark <#hex>|map-light <#hex>|grade-reset|copy|paste"
 pub const PREFIX: &str = "Finish: ";
 /// "Finish: role <layer> background|cel|effect" (the layer: its painter id, or "active")
 pub const ROLE: &str = "Finish: role ";
 /// (spelt out: practice checks look for them)
 pub const LOOK: &str = "Finish: look ";
 pub const GLOW: &str = "Finish: glow ";
+pub const PASTE: &str = "Finish: paste";
+/// The grade's sliders (word, name, its least and most, its step).
+pub const GRADES: [(&str, &str, f32, f32, f32); 6] = [
+    ("brightness", "Brightness", -1.0, 1.0, 0.1),
+    ("contrast", "Contrast", -1.0, 1.0, 0.1),
+    ("saturation", "Saturation", -1.0, 1.0, 0.1),
+    ("warmth", "Cool – warm", -1.0, 1.0, 0.1),
+    ("tint", "Green – magenta", -1.0, 1.0, 0.1),
+    ("hue", "Hue", -180.0, 180.0, 15.0),
+];
 
 /// The gradient's ways of laying its colours (id, name).
 pub const MODES: [(&str, &str); 5] = [
@@ -136,8 +151,10 @@ pub fn looks() -> Vec<(&'static str, &'static str, &'static str, Finish)> {
 pub struct FinishUi {
     /// the cut it's on (scene, cut)
     pub cut: (usize, usize),
-    /// 0: the look, 1: the layers' roles
+    /// 0: the look, 1: colour, 2: the grade, 3: the layers' roles
     pub tab: usize,
+    /// a finish copied to paste on another cut (Copy, then Paste)
+    pub copied: Option<Finish>,
     /// the preview of the frame on show: what it was made of, its size and pixels
     pub preview: Option<(u64, u32, u32, Arc<Vec<u8>>)>,
 }
@@ -490,11 +507,107 @@ pub fn look_stage(px: &mut [u8], size: (u32, u32), f: &Finish) {
     shade(px, size, &no_grain, 1.0, 0);
 }
 
+/// A cut's grade, worked out once for a picture ([`Grade::apply`] on each pixel).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Grade {
+    /// the hue turned: a 3 × 3 matrix on linear-ish RGB (about the grey axis)
+    turn: [[f32; 3]; 3],
+    saturation: f32,
+    brightness: f32,
+    contrast: f32,
+    warmth: f32,
+    tint: f32,
+    /// the gradient map's dark and light colours and how strongly
+    map: Option<([f32; 3], [f32; 3], f32)>,
+}
+
+impl Grade {
+    /// The finish's grade; None when it has none.
+    pub fn of(f: &Finish) -> Option<Grade> {
+        if !f.graded() {
+            return None;
+        }
+        let a = f.hue.to_radians();
+        let (c, s) = (a.cos(), a.sin());
+        // (the hue turn used by CSS's hue-rotate: luma kept)
+        let turn = [
+            [
+                0.213 + c * 0.787 - s * 0.213,
+                0.715 - c * 0.715 - s * 0.715,
+                0.072 - c * 0.072 + s * 0.928,
+            ],
+            [
+                0.213 - c * 0.213 + s * 0.143,
+                0.715 + c * 0.285 + s * 0.140,
+                0.072 - c * 0.072 - s * 0.283,
+            ],
+            [
+                0.213 - c * 0.213 - s * 0.787,
+                0.715 - c * 0.715 + s * 0.715,
+                0.072 + c * 0.928 + s * 0.072,
+            ],
+        ];
+        let dark = hex(&f.map_dark);
+        let light = hex(&f.map_light);
+        let map = (f.map_amount > 0.0)
+            .then(|| dark.or(light).zip(light.or(dark)))
+            .flatten()
+            .map(|(d, l)| (d, l, f.map_amount.clamp(0.0, 1.0)));
+        Some(Grade {
+            turn,
+            saturation: f.saturation.clamp(-1.0, 1.0),
+            brightness: f.brightness.clamp(-1.0, 1.0),
+            contrast: f.contrast.clamp(-1.0, 1.0),
+            warmth: f.warmth.clamp(-1.0, 1.0),
+            tint: f.tint.clamp(-1.0, 1.0),
+            map,
+        })
+    }
+
+    /// One colour (0–1 RGB) graded: hue, saturation, warm and tint, brightness, contrast,
+    /// then the gradient map.
+    pub fn apply(&self, c: [f32; 3]) -> [f32; 3] {
+        let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        let m = &self.turn;
+        let mut c = [0, 1, 2].map(|i| m[i][0] * c[0] + m[i][1] * c[1] + m[i][2] * c[2]);
+        if self.saturation != 0.0 {
+            let l = luma(c);
+            let k = 1.0 + self.saturation;
+            c = c.map(|v| l + (v - l) * k);
+        }
+        // warm: more red, less blue; tint: magenta (less green) or green
+        c[0] += 0.08 * self.warmth + 0.04 * self.tint;
+        c[1] -= 0.08 * self.tint;
+        c[2] += -0.08 * self.warmth + 0.04 * self.tint;
+        if self.brightness > 0.0 {
+            // (lifted toward white: highlights don't clip flat)
+            c = c.map(|v| v + (1.0 - v) * self.brightness * 0.6);
+        } else if self.brightness < 0.0 {
+            c = c.map(|v| v * (1.0 + self.brightness * 0.6));
+        }
+        if self.contrast != 0.0 {
+            let k = if self.contrast > 0.0 {
+                1.0 + self.contrast * 1.5
+            } else {
+                1.0 + self.contrast * 0.8
+            };
+            c = c.map(|v| (v - 0.5) * k + 0.5);
+        }
+        c = c.map(|v| v.clamp(0.0, 1.0));
+        if let Some((d, l, a)) = self.map {
+            let t = luma(c);
+            c = [0, 1, 2].map(|i| c[i] + (d[i] + (l[i] - d[i]) * t - c[i]) * a);
+        }
+        c
+    }
+}
+
 fn shade(px: &mut [u8], (w, h): (u32, u32), f: &Finish, scale: f32, seed: u32) {
     let (wu, hu) = (w as usize, h as usize);
     if px.len() < wu * hu * 4 || wu == 0 || hu == 0 {
         return;
     }
+    let graded = Grade::of(f);
     let top = hex(&f.gradient_top);
     let bottom = hex(&f.gradient_bottom);
     let grad = (f.gradient > 0.0)
@@ -521,6 +634,9 @@ fn shade(px: &mut [u8], (w, h): (u32, u32), f: &Finish, scale: f32, seed: u32) {
                 p[1] as f32 / 255.0,
                 p[2] as f32 / 255.0,
             ];
+            if let Some(gr) = &graded {
+                c = gr.apply(c);
+            }
             if let Some(g) = g {
                 for i in 0..3 {
                     let l = lay(mode, c[i], g[i]).clamp(0.0, 1.0);
@@ -680,6 +796,7 @@ pub fn open(s: &mut State) {
     s.finish_ui = Some(FinishUi {
         cut: (s.cuts.scene, s.cuts.cut),
         tab: 0,
+        copied: s.finish_ui.as_ref().and_then(|u| u.copied.clone()),
         preview: None,
     });
 }
@@ -785,6 +902,57 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         }
         "light" => f.cel_light_amount = unit(arg).unwrap_or(f.cel_light_amount),
         "light-colour" => f.cel_light = arg.to_string(),
+        // the grade (S15-T12)
+        "hue" | "saturation" | "brightness" | "contrast" | "warmth" | "tint" => {
+            let Some(v) = arg.parse::<f32>().ok().filter(|v| v.is_finite()) else {
+                return true;
+            };
+            let slot = match word {
+                "hue" => &mut f.hue,
+                "saturation" => &mut f.saturation,
+                "brightness" => &mut f.brightness,
+                "contrast" => &mut f.contrast,
+                "warmth" => &mut f.warmth,
+                _ => &mut f.tint,
+            };
+            // (to the slider's step, so steps add up to round numbers)
+            *slot = if word == "hue" {
+                v.round()
+            } else {
+                (v * 100.0).round() / 100.0
+            };
+        }
+        "map" => f.map_amount = unit(arg).unwrap_or(f.map_amount),
+        "map-dark" => f.map_dark = arg.to_string(),
+        "map-light" => f.map_light = arg.to_string(),
+        "grade-reset" => {
+            let d = Finish::default();
+            f.hue = d.hue;
+            f.saturation = d.saturation;
+            f.brightness = d.brightness;
+            f.contrast = d.contrast;
+            f.warmth = d.warmth;
+            f.tint = d.tint;
+            f.map_amount = d.map_amount;
+            f.map_dark = d.map_dark;
+            f.map_light = d.map_light;
+        }
+        // this cut's whole finish kept, to paste on another cut
+        "copy" => {
+            let fin = finish_of(s, cut).cloned();
+            if let Some(ui) = &mut s.finish_ui {
+                ui.copied = fin;
+            }
+            s.project.note = "Finish copied: go to another cut and Paste.".into();
+            return true;
+        }
+        "paste" => {
+            let Some(c) = s.finish_ui.as_ref().and_then(|u| u.copied.clone()) else {
+                return true;
+            };
+            put(s, cut, Some(c));
+            return true;
+        }
         "look" => {
             if let Some((_, _, _, l)) = looks().into_iter().find(|l| l.0 == arg) {
                 f = l;
@@ -814,7 +982,7 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         }
         "tab" => {
             if let (Some(ui), Ok(t)) = (&mut s.finish_ui, arg.parse::<usize>()) {
-                ui.tab = t.min(2);
+                ui.tab = t.min(3);
             }
             return true;
         }
@@ -999,5 +1167,146 @@ mod tests {
         assert!(tick(&mut e, &mut s));
         let (_, w, h, px) = s.finish_ui.as_ref().unwrap().preview.clone().unwrap();
         assert_eq!(px.len(), (w * h * 4) as usize);
+    }
+
+    /// The grade (S15-T12): each control moves the colours the way it says, off is as drawn.
+    #[test]
+    fn the_grade_moves_colours_the_way_it_says() {
+        assert_eq!(Grade::of(&Finish::default()), None);
+        let g = |f: Finish| Grade::of(&f).expect("graded");
+        let red = [0.8, 0.2, 0.2];
+        let grey = [0.5, 0.5, 0.5];
+        // the hue turned half round: red becomes cyan-ish
+        let c = g(Finish {
+            hue: 180.0,
+            ..Finish::default()
+        })
+        .apply(red);
+        assert!(c[0] < c[1] && c[0] < c[2], "{c:?}");
+        // no saturation: grey, keeping its lightness
+        let c = g(Finish {
+            saturation: -1.0,
+            ..Finish::default()
+        })
+        .apply(red);
+        assert!(
+            (c[0] - c[1]).abs() < 1e-4 && (c[1] - c[2]).abs() < 1e-4,
+            "{c:?}"
+        );
+        // warmer: more red, less blue; magenta: less green
+        let c = g(Finish {
+            warmth: 1.0,
+            ..Finish::default()
+        })
+        .apply(grey);
+        assert!(c[0] > 0.55 && c[2] < 0.45, "{c:?}");
+        let c = g(Finish {
+            tint: 1.0,
+            ..Finish::default()
+        })
+        .apply(grey);
+        assert!(c[1] < 0.45, "{c:?}");
+        // brighter and darker; more contrast spreads light and dark apart
+        let up = g(Finish {
+            brightness: 0.5,
+            ..Finish::default()
+        });
+        assert!(up.apply(grey)[0] > 0.6 && up.apply([1.0; 3])[0] <= 1.0);
+        let down = g(Finish {
+            brightness: -0.5,
+            ..Finish::default()
+        });
+        assert!(down.apply(grey)[0] < 0.4);
+        let more = g(Finish {
+            contrast: 0.5,
+            ..Finish::default()
+        });
+        assert!(more.apply([0.3; 3])[0] < 0.3 && more.apply([0.7; 3])[0] > 0.7);
+        // a gradient map: black to its dark colour, white to its light one
+        let map = g(Finish {
+            map_dark: "#1b2a5e".into(),
+            map_light: "#fff1c9".into(),
+            map_amount: 1.0,
+            ..Finish::default()
+        });
+        let d = map.apply([0.0; 3]);
+        assert!(
+            (d[0] - 0x1b as f32 / 255.0).abs() < 0.01 && (d[2] - 0x5e as f32 / 255.0).abs() < 0.01
+        );
+        let l = map.apply([1.0; 3]);
+        assert!((l[1] - 0xf1 as f32 / 255.0).abs() < 0.01, "{l:?}");
+        // a graded finish isn't off; its numbers are kept in range
+        let f = Finish {
+            warmth: 3.0,
+            hue: 400.0,
+            saturation: f32::NAN,
+            map_dark: "blue".into(),
+            ..Finish::default()
+        }
+        .fixed();
+        assert_eq!((f.warmth, f.hue, f.saturation), (1.0, 180.0, 0.0));
+        assert!(f.map_dark.is_empty());
+        assert!(!f.is_off());
+    }
+
+    /// Done when (S15-T12): a cut's grade shows the same in playback and export: both
+    /// finish frames through [`frame_stage`], so a graded frame is graded either way.
+    #[test]
+    fn a_grade_is_on_the_frame_as_it_plays_and_exports() {
+        let f = Finish {
+            map_dark: "#ff0000".into(),
+            map_light: "#ff0000".into(),
+            map_amount: 1.0,
+            ..Finish::default()
+        };
+        let mut px = solid(8, 8, [40, 200, 90, 255]);
+        frame_stage(&mut px, (8, 8), &f, 1.0, 3);
+        assert!(
+            px.chunks(4).all(|p| p[0] > 250 && p[1] < 5 && p[2] < 5),
+            "{:?}",
+            &px[..4]
+        );
+        // (the grain alone leaves the grade out: it isn't laid twice)
+        let mut px2 = solid(8, 8, [40, 200, 90, 255]);
+        grain_stage(&mut px2, (8, 8), &f, 1.0, 3);
+        assert_eq!(&px2[..4], &[40, 200, 90, 255]);
+    }
+
+    #[test]
+    fn the_grade_is_set_reset_copied_and_pasted_between_cuts() {
+        let mut e = Engine::new(64, 36);
+        let mut s = State::demo();
+        let second = crate::shell::engine::frames::cuts::CutData {
+            id: 99,
+            name: "Two".into(),
+            ..Default::default()
+        };
+        s.cuts.edit()[0].cuts.push(second);
+        let first = (s.cuts.scene, s.cuts.cut);
+        assert!(apply(&mut e, &mut s, OPEN));
+        let rev = s.cuts.rev;
+        assert!(apply(&mut e, &mut s, "Finish: warmth 0.30000001"));
+        assert!(apply(&mut e, &mut s, "Finish: hue -45"));
+        assert!(apply(&mut e, &mut s, "Finish: map-dark #1b2a5e"));
+        assert!(apply(&mut e, &mut s, "Finish: map 0.5"));
+        assert_eq!(s.cuts.rev, rev + 4, "each one undo step");
+        let f = finish_of(&s, first).expect("graded").clone();
+        assert_eq!((f.warmth, f.hue, f.map_amount), (0.3, -45.0, 0.5));
+        // copied, then pasted on the other cut
+        assert!(apply(&mut e, &mut s, "Finish: copy"));
+        let other = s.cuts.scenes[first.0].cuts.len() - 1;
+        s.cuts.cut = other;
+        assert_eq!(finish_of(&s, (first.0, other)), None);
+        assert!(apply(&mut e, &mut s, PASTE));
+        assert_eq!(finish_of(&s, (first.0, other)), Some(&f));
+        // reset: the grade goes, the rest of the finish stays (here: nothing, so it's off)
+        assert!(apply(&mut e, &mut s, "Finish: glow 0.4"));
+        assert!(apply(&mut e, &mut s, "Finish: grade-reset"));
+        let g = finish_of(&s, (first.0, other)).expect("the glow stays");
+        assert!(!g.graded() && g.glow > 0.0);
+        // (a word that isn't a number changes nothing)
+        let rev = s.cuts.rev;
+        assert!(apply(&mut e, &mut s, "Finish: contrast lots"));
+        assert_eq!(s.cuts.rev, rev);
     }
 }
