@@ -2505,6 +2505,9 @@ keywords = [
   "gradient map",
   "colour correction",
   "lut",
+]
+
+[[feature]]
 id = "anim.production"
 title = "Production tracking: due dates, who did what, and reports"
 area = "animation"
