@@ -2542,6 +2542,12 @@ tips = [
   "Set due dates as you share the cuts out, so the report tells you what's late.",
   "Filter to a status and turn on My shots together to see just what you have left to clean up.",
 ]
+show = "region/strip"
+way = [
+  "Cut tray",
+  "Right-click a cut",
+  "Shot board…",
+]
 practice = "Give a cut a due date on the shot board."
 related = [
   "anim.shot-board",
