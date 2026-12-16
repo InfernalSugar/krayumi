@@ -575,6 +575,21 @@ fn put_timeline(e: &mut Engine, s: &mut State, tl: Timeline) {
                         zoom: k[3],
                     })
                     .collect(),
+                // (camera moves and finishing aren't shared yet: this app's own, kept
+                // from the same cut)
+                camera_keys: old
+                    .get(si)
+                    .and_then(|o| o.cuts.iter().find(|x| x.id == c.id))
+                    .map(|x| x.camera_keys.clone())
+                    .unwrap_or_default(),
+                lens: old
+                    .get(si)
+                    .and_then(|o| o.cuts.iter().find(|x| x.id == c.id))
+                    .is_some_and(|x| x.lens),
+                finish: old
+                    .get(si)
+                    .and_then(|o| o.cuts.iter().find(|x| x.id == c.id))
+                    .and_then(|x| x.finish.clone()),
                 status: c.status.clone(),
                 shot_note: c.shot_note.clone(),
                 assignee: c.assignee.clone(),

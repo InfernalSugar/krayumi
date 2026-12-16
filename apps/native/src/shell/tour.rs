@@ -1022,6 +1022,20 @@ fn practice_timing() -> Vec<Step> {
             "Right-click a cut › Camera shake…, pick Impact, then Apply.",
         ),
         task(
+            "Camera moves",
+            "Lay a camera move on a cut and play it.",
+            Wait::Did(&["act:Camera: preset *"]),
+            "anim.camera-moves",
+            "Right-click a cut › Camera moves…, pick Pan right (or Truck in), then press Play.",
+        ),
+        task(
+            "Finish a cut",
+            "Give a cut a look, and make the glow brighter.",
+            Wait::Did(&["act:Finish: glow *"]),
+            "anim.finishing",
+            "Right-click a cut › Finishing…, pick Night or Magic, then press + beside Glow.",
+        ),
+        task(
             "Let it snow",
             "Draw a line, then make snow fall from it with Particles… and play it.",
             Wait::Did(&["act:Particles: make"]),
@@ -2529,6 +2543,13 @@ fn practice_colour() -> Vec<Step> {
             Wait::Flatted,
             "colour.fill-all",
             "Fill tool › settings ⚙ › Fill all regions.",
+        ),
+        task(
+            "Colour the cut",
+            "Colour the first drawing of a cut, then colour the rest of the cut from it.",
+            Wait::Did(&["act:Colour the rest of the cut"]),
+            "colour.colour-cut",
+            "Set up colour layers, fill the first drawing, then Fill tool › settings ⚙ › Colour the rest of the cut.",
         ),
     ]
 }

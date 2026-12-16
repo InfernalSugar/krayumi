@@ -74,6 +74,9 @@ pub const CROUCH_OP: &str = "Mannequin: crouch ";
 pub const REACH_OP: &str = "Mannequin: reach ";
 /// `<joint>`
 pub const RESET_JOINT_OP: &str = "Mannequin: reset joint ";
+/// Move, size or turn a guide on the canvas ("… <layer id>", else the active guide layer,
+/// or the one posed): the Transform tool's box round it, as a selection has.
+pub const ADJUST_OP: &str = "Mannequin: move guide";
 /// The most steps the pose's undo keeps.
 pub const HISTORY_MAX: usize = 100;
 /// Heads tall for the figure on the card (the Anime presets, and the Help's preview).
@@ -583,6 +586,23 @@ pub struct Mannequin {
     pub keys: bool,
     /// where the card's picture is on screen (x, y, w, h; set as it's drawn)
     pub area: [f32; 4],
+    /// a guide on the canvas being moved, sized or turned with the Transform tool's box
+    /// (as a selection is), unlocked meanwhile and locked again when it's kept
+    pub adjusting: Option<Adjusting>,
+    /// where each guide was moved to on the canvas (painter ids): posing it again keeps
+    /// the new pose there
+    pub places: std::collections::BTreeMap<u32, [f32; 6]>,
+    /// guides moved on the canvas (for the practice lessons)
+    pub moved: u32,
+}
+
+/// A guide being moved on the canvas: its layer, its paint's box when it started (a box
+/// that changed: the move was kept, not cancelled), and the box's map as last seen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Adjusting {
+    pub layer: u32,
+    pub bounds: Option<[f32; 4]>,
+    pub m: [f32; 6],
 }
 
 /// Something under way that a copy of the state doesn't take along (a dialog's answer, a
@@ -760,6 +780,11 @@ fn place_guide(e: &mut Engine, s: &mut State) -> Option<u32> {
     let spec = s.mannequin.spec.clone();
     let (w, h) = (e.painter.width(), e.painter.height());
     let rgba = guide_pixels(&spec, w, h);
+    // (a guide being moved: kept where it's been put first)
+    if s.mannequin.adjusting.is_some() {
+        e.apply(s, &crate::state::Action::Other("Transform: commit".into()));
+        adjust_tick(e, s);
+    }
     let old = s
         .mannequin
         .guide
@@ -767,6 +792,7 @@ fn place_guide(e: &mut Engine, s: &mut State) -> Option<u32> {
     if let Some(id) = old {
         e.painter.set_active_layer(id);
     }
+    let place = old.and_then(|id| s.mannequin.places.get(&id).copied());
     let name = match spec.figure {
         Figure::Hand => "Hand guide",
         _ => "Pose guide",
@@ -796,6 +822,16 @@ fn place_guide(e: &mut Engine, s: &mut State) -> Option<u32> {
         super::frames::sync(e, s);
         return None;
     }
+    // (a guide moved on the canvas: the new pose goes where the old one was put)
+    if let Some(m) = place {
+        let depth = e.painter.undo_depth();
+        if e.painter.transform_begin_layers(&[id]).len() == 4 {
+            e.painter.transform_preview(m);
+            e.painter.transform_commit();
+            s.mannequin.places.insert(id, m);
+        }
+        while e.painter.undo_depth() > depth + 1 && e.painter.join_last_edits() {}
+    }
     if let Some(l) = e.painter.layers().iter().find(|l| l.id == id) {
         let mut p = l.props.clone();
         p.opacity = GUIDE_OPACITY;
@@ -812,6 +848,85 @@ fn place_guide(e: &mut Engine, s: &mut State) -> Option<u32> {
     super::frames::sync(e, s);
     super::frames::adopt(e, s, id);
     Some(id)
+}
+
+/// The guide on the canvas ready to move, size or turn, as a selection is: picked,
+/// unlocked, the Transform tool's box round its figure. It's locked again when the move is
+/// kept or cancelled ([`adjust_tick`]).
+fn adjust(e: &mut Engine, s: &mut State, id: u32) -> bool {
+    if !e.painter.layers().iter().any(|l| l.id == id) {
+        return false;
+    }
+    if s.mannequin.adjusting.is_some_and(|a| a.layer == id) && s.tooling.transform.is_some() {
+        return true;
+    }
+    super::tools::colour::activate(e, s, id);
+    if e.painter.active_layer() != id {
+        return false;
+    }
+    // (the whole figure moves, whatever's selected)
+    if e.painter.has_selection() {
+        e.painter.deselect();
+        super::tools::refresh_selection(e, s);
+    }
+    if let Some(l) = e.painter.layers().iter().find(|l| l.id == id) {
+        let mut p = l.props.clone();
+        p.locked = false;
+        p.visible = true;
+        e.painter.set_layer_props(id, p, false);
+    }
+    super::frames::sync(e, s);
+    s.mannequin.adjusting = Some(Adjusting {
+        layer: id,
+        bounds: e.painter.layer_bounds(id),
+        m: super::tools::geom::IDENTITY,
+    });
+    e.apply(s, &crate::state::Action::Other("Transform".into()));
+    s.project.note = "Drag the guide to move it, its corners to size it, just outside them to turn it. Press Done (or pick another tool) to keep it.".into();
+    true
+}
+
+/// A guide being moved: the box's map followed; once the move's kept (or cancelled), the
+/// guide is locked again and where it went remembered. Whether it ended now.
+pub fn adjust_tick(e: &mut Engine, s: &mut State) -> bool {
+    let Some(a) = s.mannequin.adjusting else {
+        return false;
+    };
+    let gone = !e.painter.layers().iter().any(|l| l.id == a.layer);
+    if !gone
+        && e.painter.active_layer() == a.layer
+        && let Some(b) = s.tooling.transform
+    {
+        if b.shape == crate::shell::view::MoveShape::Plain {
+            s.mannequin.adjusting = Some(Adjusting { m: b.m, ..a });
+        }
+        return false;
+    }
+    s.mannequin.adjusting = None;
+    if gone {
+        return true;
+    }
+    // (moved: the box's map on top of where it was before)
+    let now = e.painter.layer_bounds(a.layer);
+    if now != a.bounds && a.m != super::tools::geom::IDENTITY {
+        let before = s
+            .mannequin
+            .places
+            .get(&a.layer)
+            .copied()
+            .unwrap_or(super::tools::geom::IDENTITY);
+        s.mannequin
+            .places
+            .insert(a.layer, super::tools::geom::compose(a.m, before));
+        s.mannequin.moved += 1;
+    }
+    if let Some(l) = e.painter.layers().iter().find(|l| l.id == a.layer) {
+        let mut p = l.props.clone();
+        p.locked = true;
+        e.painter.set_layer_props(a.layer, p, false);
+    }
+    super::frames::sync(e, s);
+    true
 }
 
 /// The guide's pixels at canvas size. A very large canvas gets the figure drawn smaller and
@@ -889,7 +1004,11 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
 /// Whether action `name` needs the drawing (a guide layer, the Reference panel): the pose
 /// window sends those to the main window; the rest it does itself ([`act_pose`]).
 pub fn needs_drawing(name: &str) -> bool {
-    name == GUIDE_OP || name == REFERENCE_OP || name == GESTURE_STOP || name.starts_with(GESTURE_OP)
+    name == GUIDE_OP
+        || name == REFERENCE_OP
+        || name.starts_with(ADJUST_OP)
+        || name == GESTURE_STOP
+        || name.starts_with(GESTURE_OP)
 }
 
 /// A mannequin action that only changes the pose (no drawing): the pose window's own.
@@ -929,6 +1048,20 @@ fn act_drawing(e: &mut Engine, s: &mut State, name: &str) -> bool {
     match name {
         GUIDE_OP => {
             place_guide(e, s);
+        }
+        n if n.starts_with(ADJUST_OP) => {
+            // (a guide named, else the active layer when it's a guide, else the one posed)
+            let a = e.painter.active_layer();
+            let id = n[ADJUST_OP.len()..]
+                .trim()
+                .parse::<u32>()
+                .ok()
+                .or_else(|| s.mannequin.guides.iter().any(|(g, _)| *g == a).then_some(a))
+                .or(s.mannequin.guide)
+                .filter(|id| s.mannequin.guides.iter().any(|(g, _)| g == id));
+            if let Some(id) = id {
+                adjust(e, s, id);
+            }
         }
         REFERENCE_OP => {
             let spec = s.mannequin.spec.clone();
@@ -1236,8 +1369,9 @@ pub fn has_keys(s: &State) -> bool {
 /// The gesture practice: the next random pose in the Reference panel when it's due (the
 /// last one taken away). Whether one came.
 pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
+    let ended = adjust_tick(e, s);
     let Some(g) = s.mannequin.gesture.as_mut() else {
-        return false;
+        return ended;
     };
     if now < g.next {
         return false;
@@ -1280,7 +1414,13 @@ pub fn to_json(s: &State, fid: impl Fn(u32) -> Option<u32>) -> Option<Value> {
         .mannequin
         .guides
         .iter()
-        .filter_map(|(id, spec)| Some(json!({"layer": fid(*id)?, "spec": spec})))
+        .filter_map(|(id, spec)| {
+            let mut g = json!({"layer": fid(*id)?, "spec": spec});
+            if let Some(m) = s.mannequin.places.get(id) {
+                g["place"] = json!(m);
+            }
+            Some(g)
+        })
         .collect();
     (!list.is_empty()).then_some(Value::Array(list))
 }
@@ -1294,6 +1434,26 @@ pub fn from_json(v: Option<&Value>, pid: impl Fn(u32) -> Option<u32>) -> Vec<(u3
                     let id = pid(u32::try_from(g.get("layer")?.as_u64()?).ok()?)?;
                     let spec: Spec = serde_json::from_value(g.get("spec")?.clone()).ok()?;
                     Some((id, spec.fixed()))
+                })
+                .take(64)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Where the guide layers were moved to on the canvas, read from the file (by the
+/// painter's ids).
+pub fn places_from_json(
+    v: Option<&Value>,
+    pid: impl Fn(u32) -> Option<u32>,
+) -> std::collections::BTreeMap<u32, [f32; 6]> {
+    v.and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|g| {
+                    let id = pid(u32::try_from(g.get("layer")?.as_u64()?).ok()?)?;
+                    let m: [f32; 6] = serde_json::from_value(g.get("place")?.clone()).ok()?;
+                    m.iter().all(|v| v.is_finite()).then_some((id, m))
                 })
                 .take(64)
                 .collect()
@@ -1318,6 +1478,8 @@ pub fn open_on(s: &mut State, layer: u32) {
 
 /// The layer menu's item for a guide layer.
 pub const LAYER_ITEM: &str = "Pose the mannequin…";
+/// And its item to move, size or turn the guide on the canvas.
+pub const MOVE_ITEM: &str = "Move the pose guide";
 
 #[cfg(test)]
 mod tests {
@@ -1492,6 +1654,68 @@ mod tests {
         let low = px[300 * 200 * 4..].chunks(4).filter(|p| p[3] > 0).count();
         assert!(low > 1000, "the figure's lower half is there: {low}");
         assert_eq!(e.painter.selection_mask(), mask);
+    }
+
+    /// A guide on the canvas moves like a selection (the Transform tool's box), is locked
+    /// again once kept, and a new pose goes where it was put.
+    #[test]
+    fn a_placed_guide_moves_like_a_selection_and_keeps_its_place_when_posed_again() {
+        use crate::shell::engine::{Phase, Sample};
+        let (mut e, mut s) = engine();
+        assert!(act(&mut e, &mut s, GUIDE_OP));
+        let id = s.mannequin.guide.unwrap();
+        let before = e.painter.layer_bounds(id).unwrap();
+        assert!(act(&mut e, &mut s, ADJUST_OP));
+        assert_eq!(s.tool, crate::state::Tool::Transform);
+        assert!(s.tooling.transform.is_some(), "the box round it");
+        let locked = |e: &Engine, id: u32| {
+            e.painter
+                .layers()
+                .iter()
+                .find(|l| l.id == id)
+                .unwrap()
+                .props
+                .locked
+        };
+        assert!(!locked(&e, id), "unlocked while it moves");
+        let c = ((before[0] + before[2]) / 2.0, (before[1] + before[3]) / 2.0);
+        let at = |x: f32, y: f32| Sample {
+            x,
+            y,
+            pressure: 1.0,
+            tilt: (0.0, 0.0),
+            ms: 0,
+        };
+        e.pointer(&mut s, Phase::Down, at(c.0, c.1));
+        e.pointer(&mut s, Phase::Move, at(c.0 + 20.0, c.1 + 30.0));
+        e.pointer(&mut s, Phase::Up, at(c.0 + 20.0, c.1 + 30.0));
+        assert!(!adjust_tick(&mut e, &mut s), "still moving");
+        e.apply(
+            &mut s,
+            &crate::state::Action::Other("Transform: commit".into()),
+        );
+        assert!(adjust_tick(&mut e, &mut s), "kept");
+        assert!(locked(&e, id), "locked again");
+        let after = e.painter.layer_bounds(id).unwrap();
+        assert!(
+            (after[0] - before[0] - 20.0).abs() <= 2.0
+                && (after[1] - before[1] - 30.0).abs() <= 2.0,
+            "{before:?} → {after:?}"
+        );
+        assert_eq!(s.mannequin.moved, 1);
+        // posed again: where it was put
+        assert!(act(&mut e, &mut s, GUIDE_OP));
+        let id2 = s.mannequin.guide.unwrap();
+        assert_ne!(id2, id);
+        let again = e.painter.layer_bounds(id2).unwrap();
+        assert!(
+            (again[0] - after[0]).abs() <= 2.0 && (again[1] - after[1]).abs() <= 2.0,
+            "{after:?} → {again:?}"
+        );
+        // and its place is saved with it
+        let v = to_json(&s, Some).unwrap();
+        let back = places_from_json(Some(&v), Some);
+        assert!(back.contains_key(&id2));
     }
 
     #[test]

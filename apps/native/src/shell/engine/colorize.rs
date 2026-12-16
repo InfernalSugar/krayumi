@@ -26,6 +26,9 @@ pub const DONE: &str = "Colorize: done";
 pub const BACKGROUND: &str = "Colorize: background hint";
 /// The hints for the line layer's next drawing, from this one's flats.
 pub const CARRY: &str = "Colorize: carry to next drawing";
+/// The hints carried on from drawing to drawing to the cut's end (S9-T01: fill once,
+/// colour the cut), as Carry to next drawing again and again: it ends on the last one.
+pub const CARRY_ALL: &str = "Colorize: colour the whole cut";
 /// Take the mask away (the hints layer goes; the flats stay as they are).
 pub const REMOVE: &str = "Colorize: remove";
 
@@ -96,6 +99,23 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             s.colour_name = "Background hint".into();
         }
         CARRY => carry(e, s),
+        CARRY_ALL => {
+            let mut n = 0u32;
+            // (each drawing's hints from the one before's flats, to the last)
+            while n < 10_000 {
+                let at = s.frame;
+                carry(e, s);
+                if s.frame <= at {
+                    break;
+                }
+                n += 1;
+            }
+            s.project.note = match n {
+                0 => "There's no next drawing on the line layer.".into(),
+                1 => "Coloured 1 more drawing from these hints.".into(),
+                n => format!("Coloured {n} more drawings from these hints."),
+            };
+        }
         REMOVE => {
             if let Some((h, c)) = mask_of_active(e, s) {
                 s.colorize.remove(&h);
@@ -463,6 +483,61 @@ mod tests {
         // the gap setting is the mask's
         e.apply(&mut s, &Action::Other("Colorize: gap 12".into()));
         assert_eq!(mask_of_active(&e, &s).unwrap().1.gap, 12.0);
+    }
+
+    /// Fill once, colour the cut (S9-T01): the hints carried on through every drawing.
+    #[test]
+    fn hints_colour_the_whole_cut() {
+        let (mut e, mut s) = engine();
+        s.frame = 0;
+        e.tick(&mut s, Instant::now());
+        box_lines(&mut e);
+        let lines = e.painter.active_layer();
+        e.apply(&mut s, &Action::Other(MAKE.into()));
+        let (hints, c) = mask_of_active(&e, &s).unwrap();
+        dot(&mut e, &mut s, (90.0, 100.0), [0.9, 0.1, 0.1, 1.0]);
+        dot(&mut e, &mut s, (220.0, 100.0), [0.1, 0.1, 0.9, 1.0]);
+        settle(&mut e, &mut s);
+        // every later drawing on the line layer the same box (two more made if it has fewer)
+        super::super::tools::colour::activate(&mut e, &mut s, lines);
+        let starts = |s: &State| {
+            let track = s.sheet.tracks.iter().find(|t| t.layer == lines).unwrap();
+            super::super::tools::colour::line_starts_after(track, 0, s.frames.saturating_sub(1))
+        };
+        while starts(&s).len() < 2 {
+            let end = s
+                .sheet
+                .tracks
+                .iter()
+                .find(|t| t.layer == lines)
+                .unwrap()
+                .end();
+            e.apply(&mut s, &Action::GoToFrame(end));
+            e.apply(&mut s, &Action::NewDrawing);
+            e.tick(&mut s, Instant::now());
+        }
+        let made = starts(&s);
+        for &n in &made {
+            e.apply(&mut s, &Action::GoToFrame(n));
+            e.tick(&mut s, Instant::now());
+            box_lines(&mut e);
+            e.tick(&mut s, Instant::now());
+        }
+        e.apply(&mut s, &Action::GoToFrame(0));
+        e.tick(&mut s, Instant::now());
+        super::super::tools::colour::activate(&mut e, &mut s, hints);
+        e.apply(&mut s, &Action::Other(CARRY_ALL.into()));
+        assert_eq!(s.frame, *made.last().unwrap(), "on the last drawing");
+        assert!(
+            s.project.note.starts_with("Coloured") && !s.project.note.contains(" 1 more"),
+            "{}",
+            s.project.note
+        );
+        // the last drawing is coloured like the first
+        let left = px(&e, c.flats, 60, 60);
+        let right = px(&e, c.flats, 260, 140);
+        assert!(left[0] > 200 && left[2] < 60, "{left:?}");
+        assert!(right[2] > 200 && right[0] < 60, "{right:?}");
     }
 
     #[test]

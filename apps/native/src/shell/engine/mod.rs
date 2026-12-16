@@ -24,6 +24,7 @@ pub mod branches;
 #[cfg(test)]
 mod branches_tests;
 pub mod brushes;
+pub mod camera;
 pub mod canvas_size;
 pub mod check;
 #[cfg(test)]
@@ -43,6 +44,7 @@ pub mod files;
 pub mod fill;
 pub mod fill_check;
 pub mod film;
+pub mod finish;
 pub mod frames;
 pub mod game_export;
 #[cfg(test)]
@@ -1672,6 +1674,8 @@ impl Engine {
                             || anim_brush::apply(self, s, n)
                             || pencil_test::apply(self, s, n)
                             || shake::apply(self, s, n)
+                            || camera::apply(self, s, n)
+                            || finish::apply(self, s, n)
                             || recording::apply(self, s, n)
                             || particles::apply(self, s, n)
                             || webtoon::apply(self, s, n)
@@ -1925,6 +1929,7 @@ impl Engine {
             | scene3d::tick(self, s)
             | live_paint::tick(self, s)
             | colour_script::tick(self, s)
+            | finish::tick(self, s)
             | track::tick(self, s)
             | pencil_test::tick(self, s)
             | recording::tick(self, s)

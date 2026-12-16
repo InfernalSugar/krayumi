@@ -214,11 +214,102 @@ pub struct CutData {
     pub dialogue: BTreeMap<u32, String>,
     /// camera shake keys (S23-T25), in frame order ([`camera_at`])
     pub shake: Vec<ShakeKey>,
+    /// camera moves (S9-T05): the camera's frame on key frames, moving between them (in
+    /// frame order, [`camera_at`]); none: still
+    pub camera_keys: Vec<CameraKey>,
+    /// zooms between the keys are a lens's (every plane grows alike); off: the camera moves
+    /// in (a truck: near planes grow faster than far ones, [`crate::shell::engine::motion`])
+    pub lens: bool,
+    /// finishing (S9-T04): glow, gradient, film grain, vignette, a soft background, light on
+    /// the cels ([`crate::shell::engine::finish`]); none: as drawn
+    pub finish: Option<ppstudio::Finish>,
     /// the shot board (S23-T20): its status (one of `ppstudio::SHOT_STATUSES`; None:
     /// storyboard), a note and who's on it
     pub status: Option<String>,
     pub shot_note: String,
     pub assignee: String,
+}
+
+/// A camera move key (S9-T05): the camera's frame on cut frame `frame`, and how it gets to
+/// the next key (`motion::EASES`' ids: linear, in, out, inout, hold).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CameraKey {
+    pub frame: u32,
+    pub cam: Camera,
+    pub ease: String,
+}
+
+/// Camera keys kept sensible: in frame order, one a frame, each a frame of some size,
+/// known eases (others: even), at most [`CAMERA_KEYS_MAX`].
+pub fn camera_keys(keys: impl Iterator<Item = CameraKey>) -> Vec<CameraKey> {
+    let mut out: Vec<CameraKey> = keys
+        .filter(|k| {
+            [k.cam.x, k.cam.y, k.cam.w, k.cam.h]
+                .iter()
+                .all(|v| v.is_finite())
+                && k.cam.w >= 1.0
+                && k.cam.h >= 1.0
+        })
+        .map(|mut k| {
+            if !CAMERA_EASES.contains(&k.ease.as_str()) {
+                k.ease = "linear".into();
+            }
+            k
+        })
+        .collect();
+    out.sort_by_key(|k| k.frame);
+    out.dedup_by_key(|k| k.frame);
+    out.truncate(CAMERA_KEYS_MAX);
+    out
+}
+
+/// The most camera keys a cut has.
+pub const CAMERA_KEYS_MAX: usize = 500;
+/// The eases a camera key may have (`motion::EASES`' ids, but an own curve).
+pub const CAMERA_EASES: [&str; 5] = ["linear", "in", "out", "inout", "hold"];
+
+/// How far along (0–1) ease `ease` has got at time `t` (0–1).
+pub fn eased(ease: &str, t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    if ease == "hold" {
+        return 0.0;
+    }
+    match crate::shell::engine::motion::PRESET_CURVES
+        .iter()
+        .find(|(id, _)| *id == ease)
+    {
+        Some((_, c)) => crate::shell::engine::motion::curve_y(*c, t as f32) as f64,
+        None => t,
+    }
+}
+
+/// The camera keys' frame at time `f` (frames, between frames too): each key's frame, and
+/// between two keys its centre moving with the first's ease and its size changing evenly
+/// for the eye (by ratio, so a zoom doesn't rush at the end). Before the first key and
+/// after the last: held. None: no keys.
+pub fn keyed_camera(keys: &[CameraKey], f: f64) -> Option<Camera> {
+    let (first, last) = (keys.first()?, keys.last()?);
+    if f <= first.frame as f64 {
+        return Some(first.cam);
+    }
+    if f >= last.frame as f64 {
+        return Some(last.cam);
+    }
+    let i = keys.iter().rposition(|k| k.frame as f64 <= f)?;
+    let (a, b) = (&keys[i], keys.get(i + 1)?);
+    let span = (b.frame - a.frame).max(1) as f64;
+    let t = eased(&a.ease, (f - a.frame as f64) / span);
+    let mix = |p: f64, q: f64| p + (q - p) * t;
+    let ratio = |p: f64, q: f64| p * (q / p.max(1e-6)).max(1e-6).powf(t);
+    let (w, h) = (ratio(a.cam.w, b.cam.w), ratio(a.cam.h, b.cam.h));
+    let cx = mix(a.cam.x + a.cam.w / 2.0, b.cam.x + b.cam.w / 2.0);
+    let cy = mix(a.cam.y + a.cam.h / 2.0, b.cam.y + b.cam.h / 2.0);
+    Some(Camera {
+        x: cx - w / 2.0,
+        y: cy - h / 2.0,
+        w,
+        h,
+    })
 }
 
 /// A camera shake key: the camera moved by (`x`, `y`) canvas pixels and zoomed in by `zoom`
@@ -483,13 +574,38 @@ pub fn camera_of(s: &State, si: usize, ci: usize) -> Camera {
     Camera::of(c, s.view.doc_w, s.view.doc_h)
 }
 
-/// A cut's camera on frame `f` of the cut: its camera, shaken by its shake keys (S23-T25).
+/// A cut's camera on frame `f` of the cut: its camera moved by its camera keys (S9-T05),
+/// then shaken by its shake keys (S23-T25).
 pub fn camera_at(s: &State, si: usize, ci: usize, f: u32) -> Camera {
-    let c = camera_of(s, si, ci);
+    let c = moved_camera(s, si, ci, f as f64);
     match s.cuts.scenes.get(si).and_then(|sc| sc.cuts.get(ci)) {
         Some(cut) if !cut.shake.is_empty() => shaken(c, shake_at(&cut.shake, f)),
         _ => c,
     }
+}
+
+/// A cut's camera at time `f` (frames) as its camera keys move it (S9-T05), not shaken:
+/// its own camera when it has no keys. Kept on the canvas.
+pub fn moved_camera(s: &State, si: usize, ci: usize, f: f64) -> Camera {
+    let keys = s
+        .cuts
+        .scenes
+        .get(si)
+        .and_then(|sc| sc.cuts.get(ci))
+        .map_or(&[][..], |c| &c.camera_keys[..]);
+    match keyed_camera(keys, f) {
+        Some(c) => Camera::of(Some(c), s.view.doc_w, s.view.doc_h),
+        None => camera_of(s, si, ci),
+    }
+}
+
+/// Whether a cut's camera moves (two camera keys or more).
+pub fn camera_moves(s: &State, si: usize, ci: usize) -> bool {
+    s.cuts
+        .scenes
+        .get(si)
+        .and_then(|sc| sc.cuts.get(ci))
+        .is_some_and(|c| c.camera_keys.len() >= 2)
 }
 
 // ---- the whole scene, cut after cut, with the transitions (`exporting.ts`) ----

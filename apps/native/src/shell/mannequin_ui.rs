@@ -509,6 +509,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         };
         if button(f, "mannequin/guide", place, Kind::Primary, y, &mut x) {
             acts.push(GUIDE_OP.into());
+            // (then ready to move, size or turn on the canvas, as a selection is)
+            acts.push(crate::shell::engine::mannequin::ADJUST_OP.into());
         }
         if button(
             f,

@@ -76,6 +76,8 @@ pub fn menu_items(s: &State, (si, ci, scene): (usize, usize, bool)) -> Vec<Item>
         item(crate::shell::engine::shots::OPEN, ""),
         item(crate::shell::engine::colour_script::OPEN, ""),
         item(crate::shell::engine::shake::OPEN, ""),
+        item(crate::shell::engine::camera::OPEN, ""),
+        item(crate::shell::engine::finish::OPEN, ""),
         item(crate::shell::engine::particles::OPEN, ""),
         item(crate::shell::engine::batch::OPEN, ""),
         item(crate::shell::engine::handoff::OPEN, ""),
@@ -140,6 +142,8 @@ pub fn menu_picked(s: &mut State, (si, ci, scene): (usize, usize, bool), picked:
         return;
     }
     if picked == crate::shell::engine::shake::OPEN
+        || picked == crate::shell::engine::camera::OPEN
+        || picked == crate::shell::engine::finish::OPEN
         || picked == crate::shell::engine::particles::OPEN
     {
         // (the shake of the cut right-clicked: it's opened first)
@@ -592,11 +596,15 @@ pub fn overlay(f: &mut Frame, card: Rect, inner: Rect, s: &State) {
         return;
     }
     let cut = s.cuts.open_cut();
-    if cut.camera.is_none() && !s.cuts.safe_areas && cut.shake.is_empty() {
+    if cut.camera.is_none()
+        && !s.cuts.safe_areas
+        && cut.shake.is_empty()
+        && cut.camera_keys.is_empty()
+    {
         return;
     }
     let (dw, dh) = (s.view.doc_w, s.view.doc_h);
-    // (shaken on this frame, S23-T25)
+    // (moved and shaken on this frame, S9-T05 and S23-T25)
     let c = crate::shell::engine::frames::cuts::camera_at(s, s.cuts.scene, s.cuts.cut, s.frame);
     let v = s.view;
     let to = |x: f64, y: f64| v.to_screen(inner, x as f32, y as f32);

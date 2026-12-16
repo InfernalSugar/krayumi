@@ -1550,6 +1550,18 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
                 {
                     tl.fill_across = across;
                 }
+                // (fill once, colour the cut: every shape coloured here, carried on, S9-T01)
+                if f.button(
+                    "canvas/settings/colour-cut",
+                    crate::shell::engine::tools::colour::COLOUR_CUT,
+                    Kind::Secondary,
+                )
+                .clicked
+                {
+                    s.actions.push(Action::Other(
+                        crate::shell::engine::tools::colour::COLOUR_CUT.into(),
+                    ));
+                }
             }
             if f.button(
                 "canvas/settings/fill-all",

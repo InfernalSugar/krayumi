@@ -643,7 +643,7 @@ fn still_layers_are_merged_and_look_the_same() {
         })
         .collect();
     let plan = Plan::new(&s, 0, s.frames - 1);
-    let runs = static_runs(&layers, &plan);
+    let runs = static_runs(&layers, &plan, &Default::default());
     let bottom3: Vec<u32> = s.sheet.tracks[1..].iter().rev().map(|t| t.layer).collect();
     assert_eq!(runs, vec![bottom3], "the three still layers, bottom up");
 
@@ -1987,4 +1987,36 @@ fn a_review_mp4_shows_the_burn_in_on_every_frame() {
     let want = engine_frame(&mut e, &s, 20);
     assert!(box_diff(&px, &want, w, (4, h - h / 8, w / 4, h - 4)) > 20.0);
     let _ = std::fs::remove_dir_all(d);
+}
+
+/// A cut's finishing goes into its export (S9-T04): a black gradient laid normal over all
+/// of it leaves every pixel black, and grain makes held frames differ.
+#[test]
+fn a_cuts_finishing_is_in_its_export() {
+    let (mut e, mut s) = demo();
+    e.tick(&mut s, Instant::now());
+    let (si, ci) = (s.cuts.scene, s.cuts.cut);
+    s.cuts.edit()[si].cuts[ci].finish = Some(ppstudio::Finish {
+        gradient_top: "#000000".into(),
+        gradient_bottom: "#000000".into(),
+        gradient: 1.0,
+        gradient_mode: "normal".into(),
+        ..Default::default()
+    });
+    let d = tmp("finished");
+    s.export.format = Format::Png;
+    s.sheet.loop_range = Some((0, 1));
+    s.export.loop_only = true;
+    start(&mut e, &mut s, d.join("f.png"));
+    run_out(&mut e, &mut s, Duration::from_secs(60));
+    assert!(
+        matches!(s.export.status, Status::Done(_)),
+        "{:?}",
+        s.export.status
+    );
+    let (_, _, px) = read_png(&d.join("f_0001.png"));
+    assert!(
+        px.chunks(4).all(|p| p[0] < 8 && p[1] < 8 && p[2] < 8),
+        "black all over"
+    );
 }

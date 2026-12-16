@@ -501,6 +501,8 @@ pub struct PlanFrame {
     pub fx: Fx,
     /// keyframed layers' looks on this frame (painter layer id)
     pub motion: Vec<(u32, brush::style::Motion)>,
+    /// its cut's finishing (S9-T04): an index into [`Plan::finishes`]
+    pub finish: Option<usize>,
 }
 
 /// The frames an export writes (the same frames following each other made one held
@@ -511,6 +513,8 @@ pub struct Plan {
     pub spans: HashMap<u32, (usize, usize)>,
     /// each cut's camera (x, y, w, h), as the frames name them
     pub cameras: Vec<[f64; 4]>,
+    /// the cuts' finishes (S9-T04), as the frames name them
+    pub finishes: Vec<ppstudio::Finish>,
 }
 
 impl Plan {
@@ -545,6 +549,17 @@ impl Plan {
                 .or_insert_with(|| cuts::pairs_at(s, src))
                 .clone()
         };
+        let mut finishes: Vec<ppstudio::Finish> = Vec::new();
+        let mut finish_of = |si: usize, ci: usize| {
+            let f = super::finish::finish_of(s, (si, ci))?;
+            Some(match finishes.iter().position(|x| x == f) {
+                Some(i) => i,
+                None => {
+                    finishes.push(f.clone());
+                    finishes.len() - 1
+                }
+            })
+        };
         let mut frames: Vec<PlanFrame> = Vec::new();
         for o in out {
             let (si, ci, fr) = o.src;
@@ -552,7 +567,8 @@ impl Plan {
                 pairs: pairs_of(o.src),
                 repeat: 1,
                 cam: cam_of(si, ci, fr),
-                motion: super::motion::motions_at(s, fr),
+                motion: super::motion::motions_in(s, (si, ci), fr),
+                finish: finish_of(si, ci),
                 fx: Fx {
                     dim: o.dim,
                     white: o.white,
@@ -567,7 +583,8 @@ impl Plan {
                     if p.pairs == f.pairs
                         && p.cam == f.cam
                         && p.fx == f.fx
-                        && p.motion == f.motion =>
+                        && p.motion == f.motion
+                        && p.finish == f.finish =>
                 {
                     p.repeat += 1
                 }
@@ -584,6 +601,7 @@ impl Plan {
             frames,
             spans,
             cameras,
+            finishes,
         }
     }
 
@@ -950,7 +968,13 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
             mask: e.painter.mask_copy(l.id),
         })
         .collect();
-    let runs = static_runs(&layers, &plan);
+    let runs = static_runs(&layers, &plan, &s.roles);
+    // the cuts' finishing (S9-T04)
+    let finishing = (!plan.finishes.is_empty()).then(|| worker::Finishing {
+        grain: plan.finishes.iter().any(|f| f.grain > 0.0),
+        finishes: plan.finishes.clone(),
+        roles: s.roles.clone(),
+    });
     let job = worker::Job {
         format: x.format,
         dpi: s.print_dpi.map(f64::from),
@@ -1001,6 +1025,7 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
             None
         },
         burn: burned,
+        finishing,
     };
     let total = job.total;
     let (tx, shared, done) = worker::spawn(job);
@@ -1028,7 +1053,11 @@ pub fn start(e: &mut Engine, s: &mut State, path: PathBuf) {
 /// blending with no mask, style or clipping (a background, still line work): merged into
 /// one before the first frame, so the renderer holds and composites one drawing for them.
 /// Runs of two or more, bottom first, by layer id.
-fn static_runs(layers: &[worker::LayerSetup], plan: &Plan) -> Vec<Vec<u32>> {
+fn static_runs(
+    layers: &[worker::LayerSetup],
+    plan: &Plan,
+    roles: &std::collections::BTreeMap<u32, String>,
+) -> Vec<Vec<u32>> {
     let Some(first) = plan.frames.first() else {
         return Vec::new();
     };
@@ -1047,11 +1076,16 @@ fn static_runs(layers: &[worker::LayerSetup], plan: &Plan) -> Vec<Vec<u32>> {
                 .as_ref()
                 .is_none_or(|(p, _, _)| p.chunks(2).find(|c| c[0] == l.id).map(|c| c[1]) == d)
         };
+        // (a layer that moves, its keys' or the multiplane's, isn't still)
         let still = d.is_some()
-            && plan
-                .frames
-                .iter()
-                .all(|f| shows(f, l.id) == d && over_shows(f));
+            && plan.frames.iter().all(|f| {
+                shows(f, l.id) == d && over_shows(f) && !f.motion.iter().any(|(m, _)| *m == l.id)
+            });
+        // (a run is one role: finishing composites the roles apart)
+        let role = roles.get(&l.id);
+        if run.last().is_some_and(|prev| roles.get(prev) != role) {
+            runs.push(std::mem::take(&mut run));
+        }
         if still
             && p.blend == brush::Blend::Normal
             && p.adjust.is_none()
@@ -1198,6 +1232,7 @@ fn feed(e: &mut Engine) {
                     cam: f.cam,
                     fx: f.fx.clone(),
                     motion: f.motion.clone(),
+                    finish: f.finish,
                 }
             }
         };

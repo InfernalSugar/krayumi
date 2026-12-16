@@ -76,6 +76,8 @@ This crate (`krayumi-ppstudio`) reads and writes it.
     "drawingKinds": { "D1": "key", "D3": "breakdown" },  // optional: key / breakdown / inbetween
     "layerStages": { "1": "rough", "2": "clean" },  // optional: each layer's production stage
     "layerTones": { "4": "#a89bd9" },  // optional: shading layers' tones
+    "layerDepths": { "2": 4, "5": 0.5 },  // optional: the multiplane, how far each layer is
+    "layerRoles": { "2": "background", "7": "effect" },  // optional: roles for finishing
     "palettes": [                // optional: character palettes
       { "name": "Mina", "colours": [ { "name": "Skin", "hex": "#f2c9a8" } ] } ],
     "mouthCharts": [             // optional: lip-sync, which drawing is each mouth shape
@@ -192,6 +194,21 @@ exported files (a PNG's `pHYs`, a PSD's resolution).
   `pan-left`, `pan-right`, `pan-up`, `pan-down`, `zoom-in` or `zoom-out`; a note for the
   board, it doesn't move the camera). `transitionFrames` (2–240) is a transition's length in frames (none: half a
   second; a flash is always 5), centred on the cut.
+- A cut's **camera keys** (`cameraKeys`, S9-T05) move its camera: each `frame` (of the
+  cut), the camera's `x`, `y`, `width` and `height` there, and the `ease` to the next key
+  (`linear`, `in`, `out`, `inout` or `hold`; none: `linear`). Between keys the camera's
+  middle moves by the ease and its size changes by ratio; before the first key and after
+  the last it holds. With keys, they set the camera and `camera` is what it was before; the
+  shake (`cameraShake`) moves it on top. `cameraLens` (true) makes the keys' zooms a lens's,
+  every layer growing alike (see `layerDepths`).
+- A cut's **finish** (`finish`, S9-T04) is how it's finished when it's played and exported,
+  each part 0–1 (off) unless said: `glow` with `glowSize` (canvas px) from the effect layers
+  (`glowFrom`: `effects`, or `bright` for the picture's brightest parts); a gradient
+  `gradientTop` → `gradientBottom` (`#rrggbb`) at `gradientAmount`, laid `normal`,
+  `multiply`, `screen`, `overlay` or `soft-light` (`gradientMode`); `grain` (new each frame)
+  of `grainSize` px; `vignette`; `backgroundBlur` (px) on the background layers; and a light
+  on the cels, `celLight` (`#rrggbb`) at `celLightAmount`. A reader that doesn't know it shows
+  the cut as drawn.
 - **Drawing marks** (`drawingKinds`) say what a drawing is in the animation: `key`,
   `breakdown` or `inbetween`. Apps show them on the timeline and the exposure sheet (keys
   circled, breakdowns boxed) and use them for flipping and a keys-only onion skin.
@@ -205,6 +222,17 @@ exported files (a PNG's `pHYs`, a PSD's resolution).
   Shadow or Highlight layer (clipped, on Multiply, Screen or Add) keeps the tone it's shaded
   in, and apps paint with it when the layer is picked. Only a nicety: a reader may drop
   tones for layers that aren't there or that aren't `#rrggbb`, and older files have none.
+- **Layer depths** (`layerDepths`) are the multiplane (S9-T05): layer id → how far the
+  layer is from the camera, as many times the drawing's own distance (0.25–50). When a cut's
+  camera moves (`cameraKeys`), a layer at 4 moves a quarter as much as the camera, at 0.5
+  twice as much; and unless the cut's `cameraLens` is true, zooming moves the camera in, so
+  near layers grow faster than far ones. A layer with none (or 1) moves as drawn. A reader
+  that doesn't know depths shows every layer moving with the camera, and may drop depths for
+  layers that aren't there.
+- **Layer roles** (`layerRoles`) say what a layer is when a cut is finished (S9-T04): layer
+  id → `background`, `cel` or `effect` (none: `cel`). A cut's `finish` softens the background
+  layers, lights the cels and glows the effect layers. Only a nicety: a reader may drop
+  roles it doesn't know.
 - **Colorize masks** (`colorize`) flat a line layer from rough colour hints: hints layer
   id → `lines` (the line layer), `flats` (the layer the flat colours go on) and `gap` (px,
   0–64: line gaps up to this wide hold the colour back). The hints layer is an ordinary

@@ -3812,6 +3812,10 @@ fn menu_items_all(s: &State, name: &str, i: usize) -> Option<(String, Vec<(Strin
                         crate::shell::engine::mannequin::LAYER_ITEM.into(),
                         String::new(),
                     ));
+                    items.push((
+                        crate::shell::engine::mannequin::MOVE_ITEM.into(),
+                        String::new(),
+                    ));
                 }
                 let keyed = s
                     .sheet
@@ -4109,6 +4113,14 @@ pub(crate) fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usi
         x if x == crate::shell::engine::mannequin::LAYER_ITEM => {
             if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {
                 crate::shell::engine::mannequin::open_on(s, id);
+            }
+        }
+        x if x == crate::shell::engine::mannequin::MOVE_ITEM => {
+            if let Some(id) = s.sheet.tracks.get(i).map(|t| t.layer) {
+                s.actions.push(Action::Other(format!(
+                    "{}{id}",
+                    crate::shell::engine::mannequin::ADJUST_OP
+                )));
             }
         }
         "Layer style…" => {

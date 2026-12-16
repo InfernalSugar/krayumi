@@ -413,6 +413,20 @@ pub fn project(
                         zoom: k.zoom,
                     })
                     .collect(),
+                camera_keys: c
+                    .camera_keys
+                    .iter()
+                    .map(|k| ppstudio::CameraKey {
+                        frame: k.frame,
+                        x: k.cam.x,
+                        y: k.cam.y,
+                        width: k.cam.w,
+                        height: k.cam.h,
+                        ease: k.ease.clone(),
+                    })
+                    .collect(),
+                camera_lens: c.lens,
+                finish: c.finish.clone().filter(|f| !f.is_off()),
                 status: c.status.clone(),
                 shot_note: c.shot_note.clone(),
                 assignee: c.assignee.clone(),
@@ -447,6 +461,24 @@ pub fn project(
         .filter_map(|(p, c)| {
             let f = fid(*p);
             (f != 0 && here.contains(&f)).then(|| (f.to_string(), tone_hex(*c)))
+        })
+        .collect();
+    // the multiplane's depths and the finishing roles, likewise
+    m.timeline.layer_depths = s
+        .depths
+        .iter()
+        .filter(|(_, d)| (**d - 1.0).abs() > 1e-4)
+        .filter_map(|(p, d)| {
+            let f = fid(*p);
+            (f != 0 && here.contains(&f)).then(|| (f.to_string(), *d))
+        })
+        .collect();
+    m.timeline.layer_roles = s
+        .roles
+        .iter()
+        .filter_map(|(p, r)| {
+            let f = fid(*p);
+            (f != 0 && here.contains(&f)).then(|| (f.to_string(), r.clone()))
         })
         .collect();
     // keyframes, by the file's layer ids

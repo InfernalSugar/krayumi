@@ -185,7 +185,11 @@ pub fn play_view(s: &State, inner: Rect) -> Option<(View, Camera)> {
             // (a cut with no camera plays as it's viewed, unless it shakes or plays fast:
             // then through the whole canvas, shaken)
             let cut = s.cuts.open_cut();
-            if cut.camera.is_none() && cut.shake.is_empty() && s.cuts.fast.is_none() {
+            if cut.camera.is_none()
+                && cut.shake.is_empty()
+                && cut.camera_keys.is_empty()
+                && s.cuts.fast.is_none()
+            {
                 return None;
             }
             crate::shell::engine::frames::cuts::camera_at(s, s.cuts.scene, s.cuts.cut, s.frame)

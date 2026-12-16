@@ -8,7 +8,7 @@ use krayumi_ui::text::Style;
 use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
-use crate::shell::engine::colorize::{BACKGROUND, CARRY, DONE, EDIT, REMOVE, UPDATE};
+use crate::shell::engine::colorize::{BACKGROUND, CARRY, CARRY_ALL, DONE, EDIT, REMOVE, UPDATE};
 use crate::shell::kit;
 use crate::state::{Action, ColorizeMask, State};
 
@@ -114,6 +114,15 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 .clicked
             {
                 push(CARRY);
+            }
+            if f.button(
+                "colorize/carry-all",
+                "Colour the whole cut",
+                Kind::Secondary,
+            )
+            .clicked
+            {
+                push(CARRY_ALL);
             }
             if f.button("colorize/remove", "Remove mask", Kind::Secondary)
                 .clicked

@@ -551,6 +551,18 @@ pub struct State {
     pub fill_check: Option<crate::shell::engine::fill_check::FillCheckUi>,
     /// the Camera shake card (S23-T25)
     pub shake: Option<crate::shell::engine::shake::ShakeUi>,
+    /// the Camera moves card (S9-T05): the cut's camera keys, presets and the multiplane
+    pub camera_ui: Option<crate::shell::engine::camera::CameraUi>,
+    /// the Finishing card (S9-T04): a cut's glow, gradient, grain…, the layers' roles
+    pub finish_ui: Option<crate::shell::engine::finish::FinishUi>,
+    /// playback shows the cuts' finishing (made ahead, as fast playback's pictures)
+    pub finish_play: bool,
+    /// the multiplane (S9-T05): layer (painter id) → how far it is from the camera (1: as
+    /// drawn; `ppstudio::DEPTH_MIN`–`DEPTH_MAX`)
+    pub depths: std::collections::BTreeMap<u32, f32>,
+    /// what each layer is when a cut is finished (S9-T04): layer (painter id) → one of
+    /// `ppstudio::LAYER_ROLES` (none: a cel)
+    pub roles: std::collections::BTreeMap<u32, String>,
     /// the Record sound card (S19-T10)
     pub recording: Option<crate::shell::engine::recording::RecordUi>,
     /// the Particles window (S19-T09)
@@ -765,6 +777,10 @@ impl State {
         s.walk = None;
         s.fill_check = None;
         s.shake = None;
+        s.camera_ui = None;
+        s.finish_ui = None;
+        s.depths.clear();
+        s.roles.clear();
         s.shots.close();
         s.title_anims.clear();
         s.title_card = None;
@@ -1036,6 +1052,11 @@ impl State {
             pencil: None,
             pencil_layer: None,
             shake: None,
+            camera_ui: None,
+            finish_ui: None,
+            finish_play: true,
+            depths: Default::default(),
+            roles: Default::default(),
             recording: None,
             particles: None,
             webtoon: None,

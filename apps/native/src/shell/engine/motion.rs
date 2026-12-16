@@ -244,16 +244,79 @@ pub fn motion_at_time(keys: &[MotionKey], time: f32) -> Motion {
 }
 
 /// Every moving layer's look at `frame` (painter ids): its keys, about its pivot, carried
-/// by its parents (S23-T08).
+/// by its parents (S23-T08), and moved by the multiplane as the open cut's camera moves
+/// (S9-T05).
 pub fn motions_at(s: &State, frame: u32) -> Vec<(u32, Motion)> {
+    motions_in(s, (s.cuts.scene, s.cuts.cut), frame)
+}
+
+/// [`motions_at`] on a frame of cut (scene, cut): the multiplane follows that cut's camera.
+pub fn motions_in(s: &State, cut: (usize, usize), frame: u32) -> Vec<(u32, Motion)> {
     let mut ids: Vec<u32> = s.motion.keys().copied().collect();
     ids.extend(s.parents.keys().copied());
+    ids.extend(s.depths.keys().copied());
     ids.sort_unstable();
     ids.dedup();
     ids.into_iter()
-        .filter(|l| moves(s, *l))
-        .map(|l| (l, world_motion(s, l, frame as f32)))
+        .filter(|l| moves_in(s, cut, *l))
+        .map(|l| (l, world_motion_in(s, cut, l, frame as f32)))
         .collect()
+}
+
+// ---- the multiplane (S9-T05) ----
+
+/// A layer's depth on the multiplane (1: as drawn).
+pub fn depth_of(s: &State, layer: u32) -> f32 {
+    s.depths
+        .get(&layer)
+        .copied()
+        .filter(|d| d.is_finite())
+        .map_or(1.0, |d| d.clamp(ppstudio::DEPTH_MIN, ppstudio::DEPTH_MAX))
+}
+
+/// Whether a layer is moved by the multiplane on cut (scene, cut): it's off the drawing's
+/// plane and the cut's camera moves.
+pub fn parallax_moves(s: &State, cut: (usize, usize), layer: u32) -> bool {
+    (depth_of(s, layer) - 1.0).abs() > 1e-3 && super::frames::cuts::camera_moves(s, cut.0, cut.1)
+}
+
+/// How the multiplane moves a layer at `time` on cut (scene, cut): as the camera moves from
+/// its first key, a layer `d` times as far as the drawing moves `1 / d` as much on screen;
+/// the camera moving in (a truck, not a lens's zoom) grows each layer by how near it is
+/// (`d / (z (d − 1) + 1)` for a zoom of `z`). As a motion of the layer on the canvas: the
+/// camera's frame then shows it so. None: it doesn't move.
+pub fn parallax(s: &State, cut: (usize, usize), layer: u32, time: f32) -> Option<Motion> {
+    if !parallax_moves(s, cut, layer) {
+        return None;
+    }
+    let c = s.cuts.scenes.get(cut.0)?.cuts.get(cut.1)?;
+    let (dw, dh) = (s.view.doc_w, s.view.doc_h);
+    let r = super::frames::cuts::Camera::of(Some(c.camera_keys.first()?.cam), dw, dh);
+    let now = super::frames::cuts::moved_camera(s, cut.0, cut.1, time as f64);
+    let d = depth_of(s, layer) as f64;
+    let (rx, ry) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let (mx, my) = (now.x + now.w / 2.0 - rx, now.y + now.h / 2.0 - ry);
+    let z = r.w / now.w.max(1.0);
+    // (g: how much of the camera's move the layer seems to make; k: its size on the canvas)
+    let (g, k) = if c.lens {
+        (1.0 / d, 1.0)
+    } else {
+        let den = (z * (d - 1.0) + 1.0).max(0.1);
+        (1.0 / den, d / den)
+    };
+    // where the canvas's point p shows: c + Δ + k (p − c − Δ g), as a motion about the
+    // canvas's middle
+    let (cx, cy) = (dw as f64 / 2.0, dh as f64 / 2.0);
+    let dx = rx + mx - k * (rx + mx * g) - cx + k * cx;
+    let dy = ry + my - k * (ry + my * g) - cy + k * cy;
+    let m = Motion {
+        opacity: 1.0,
+        dx: dx as f32,
+        dy: dy as f32,
+        scale: k as f32,
+        angle: 0.0,
+    };
+    (!m.is_none()).then_some(m)
 }
 
 /// The painter shows each layer moved as its keys say at the frame on show (and layers
@@ -712,20 +775,36 @@ pub fn ancestors(s: &State, layer: u32) -> Vec<u32> {
     out
 }
 
-/// Whether a layer moves at all: its own keys, or a parent's.
+/// Whether a layer moves at all: its own keys, or a parent's, or the multiplane as the
+/// open cut's camera moves.
 pub fn moves(s: &State, layer: u32) -> bool {
-    let has = |l: u32| s.motion.get(&l).is_some_and(|k| !k.is_empty());
-    has(layer) || ancestors(s, layer).into_iter().any(has)
+    moves_in(s, (s.cuts.scene, s.cuts.cut), layer)
 }
 
-/// A layer as it shows at a time: its parents' motions carrying its own.
+/// [`moves`] on cut (scene, cut).
+pub fn moves_in(s: &State, cut: (usize, usize), layer: u32) -> bool {
+    let has = |l: u32| s.motion.get(&l).is_some_and(|k| !k.is_empty());
+    has(layer) || ancestors(s, layer).into_iter().any(has) || parallax_moves(s, cut, layer)
+}
+
+/// A layer as it shows at a time: its parents' motions carrying its own, all of it moved
+/// by the multiplane as the open cut's camera moves.
 pub fn world_motion(s: &State, layer: u32, time: f32) -> Motion {
+    world_motion_in(s, (s.cuts.scene, s.cuts.cut), layer, time)
+}
+
+/// [`world_motion`] on cut (scene, cut).
+pub fn world_motion_in(s: &State, cut: (usize, usize), layer: u32, time: f32) -> Motion {
     let chain = ancestors(s, layer);
     let mut m = Motion::NONE;
     for l in chain.iter().rev() {
         m = compose(&m, &own_motion(s, *l, time));
     }
-    compose(&m, &own_motion(s, layer, time))
+    let m = compose(&m, &own_motion(s, layer, time));
+    match parallax(s, cut, layer, time) {
+        Some(p) => compose(&p, &m),
+        None => m,
+    }
 }
 
 /// A layer's keys as an exporter that knows nothing of parents and pivots wants them:

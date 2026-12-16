@@ -4589,3 +4589,132 @@ wait 900
 say It's up in the krayumi.com gallery, under your name
 wait 900
 end
+
+demo camera-moves
+say Far hills on their own layer, sixteen frames long
+tool Brush
+colour #8FA8FF
+size 40
+line 300 0,30 360,30
+colour #4E8F5A
+size 16
+stroke 600 0,150 50,115 100,140 150,105 200,135 250,100 300,130 360,110
+act Set hold: 0 16
+act Camera: depth active 4
+say A tree close to the lens on a layer of its own
+newlayer
+colour #5A3A22
+size 12
+line 300 230,215 230,120
+colour #2E7D32
+size 40
+stroke 300 205,115 230,80 255,115
+act Set hold: 0 16
+act Camera: depth active 0.5
+say Camera moves › Pan right: the hills drift slowly, the tree rushes past
+act Camera moves…
+act Camera: preset pan-right
+act Camera: close
+camera
+frame 1
+wait 110
+frame 2
+wait 110
+frame 3
+wait 110
+frame 4
+wait 110
+frame 5
+wait 110
+frame 6
+wait 110
+frame 7
+wait 110
+frame 8
+wait 110
+frame 9
+wait 110
+frame 10
+wait 110
+frame 11
+wait 110
+frame 12
+wait 110
+frame 13
+wait 110
+frame 14
+wait 110
+frame 15
+wait 110
+frame 16
+wait 110
+wait 300
+end
+
+demo finishing
+say A street at dusk: a lamp, its light on an effect layer
+tool Brush
+colour #5A2D82
+size 60
+line 300 0,190 360,190
+colour #16161A
+size 8
+line 300 120,200 120,60
+act Set hold: 0 6
+newlayer
+act Finish: role active effect
+colour #FFF1C9
+size 26
+stroke 200 112,52 128,58
+act Set hold: 0 6
+say Finishing › Night: blue over everything, dark corners, the lamp glowing (then more glow)
+act Finishing…
+act Finish: look night
+act Finish: grain 0.3
+act Finish: close
+camera
+frame 1
+wait 300
+frame 2
+wait 300
+frame 3
+wait 300
+frame 4
+wait 300
+act Finish: glow 1
+frame 5
+wait 500
+frame 6
+wait 500
+end
+
+demo colour-cut
+say Three drawings of a ball, a line down its middle
+tool Brush
+colour #16161A
+size 4
+stroke 500 40,110 70,80 100,110 70,140 40,110
+line 200 70,80 70,140
+act Insert blank keyframe
+stroke 500 140,110 170,80 200,110 170,140 140,110
+line 200 170,80 170,140
+act Insert blank keyframe
+stroke 500 240,110 270,80 300,110 270,140 240,110
+line 200 270,80 270,140
+frame 1
+act Set up colour layers
+say Colour the first drawing: one fill each side
+tool Fill
+colour #E8492F
+click 56,110
+colour #FFD84D
+click 84,110
+wait 300
+say Fill › its settings › Colour the rest of the cut: the same shapes, every drawing after it
+act Colour the rest of the cut
+wait 700
+frame 2
+wait 600
+frame 3
+wait 900
+end
