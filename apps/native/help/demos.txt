@@ -4824,3 +4824,60 @@ frame 16
 wait 90
 wait 900
 end
+
+demo inbetweens
+say Two keys: a ball on the left, then on the right
+tool Brush
+colour #16161A
+size 5
+stroke 500 50,110 80,80 110,110 80,140 50,110
+act Insert blank keyframe
+stroke 500 250,110 280,80 310,110 280,140 250,110
+frame 1
+act Set hold: 0 6
+say Right-click the key › In-betweens… › Make: guides on their own layer
+act In-betweens…
+act In-betweens: ease inout
+act In-betweens: make
+frame 1
+wait 200
+frame 2
+wait 200
+frame 3
+wait 200
+frame 4
+wait 200
+frame 5
+wait 200
+frame 6
+wait 200
+frame 7
+wait 400
+say Accept one: it joins your layer
+act In-betweens: accept 2
+frame 4
+wait 900
+end
+
+demo smear
+say A ball, then far to the right on the next frame
+tool Brush
+colour #E8492F
+size 5
+stroke 500 40,110 70,80 100,110 70,140 40,110
+act Insert blank keyframe
+stroke 500 260,110 290,80 320,110 290,140 260,110
+say Smear and motion blur › Smear: it stretches back the way it came
+act Smear and motion blur…
+act Smear: style smear
+act Smear: make
+wait 900
+frame 1
+wait 400
+frame 2
+wait 600
+say Multiples: fading copies instead
+act Smear: style multiples
+act Smear: make
+wait 900
+end

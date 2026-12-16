@@ -556,6 +556,10 @@ pub struct State {
     pub fill_check: Option<crate::shell::engine::fill_check::FillCheckUi>,
     /// the Camera shake card (S23-T25)
     pub shake: Option<crate::shell::engine::shake::ShakeUi>,
+    /// the In-betweens card and its review strip (S8-T02, S8-T05)
+    pub inbetween: Option<crate::shell::engine::inbetween::InbetweenUi>,
+    /// the Smear and motion blur card (S8-T04)
+    pub smear: Option<crate::shell::engine::smear::SmearUi>,
     /// the Camera moves card (S9-T05): the cut's camera keys, presets and the multiplane
     pub camera_ui: Option<crate::shell::engine::camera::CameraUi>,
     /// the Finishing card (S9-T04): a cut's glow, gradient, grain…, the layers' roles
@@ -782,6 +786,8 @@ impl State {
         s.walk = None;
         s.fill_check = None;
         s.shake = None;
+        s.inbetween = None;
+        s.smear = None;
         s.camera_ui = None;
         s.finish_ui = None;
         s.depths.clear();
@@ -1060,6 +1066,8 @@ impl State {
             pencil: None,
             pencil_layer: None,
             shake: None,
+            inbetween: None,
+            smear: None,
             camera_ui: None,
             finish_ui: None,
             finish_play: true,

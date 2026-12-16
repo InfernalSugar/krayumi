@@ -217,6 +217,8 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("shake/", "anim.camera-shake"),
         ("camera/", "anim.camera-moves"),
         ("finish/", "anim.finishing"),
+        ("inbetween/", "anim.inbetweens"),
+        ("smear/", "anim.smear"),
         ("record/", "sound.record"),
         ("strips/sound-record", "sound.record"),
         ("particles/", "anim.particles"),

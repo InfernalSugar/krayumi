@@ -232,6 +232,22 @@ const NAMES: &[(&str, Role, &str)] = &[
     ("shake/nudge-right", Role::Button, "Move the key right"),
     ("shake/nudge-up", Role::Button, "Move the key up"),
     ("shake/nudge-down", Role::Button, "Move the key down"),
+    ("inbetween/twos", Role::Switch, "In-betweens on twos"),
+    ("inbetween/go/{n}", Role::Button, "Go to in-between {n}"),
+    (
+        "inbetween/earlier/{n}",
+        Role::Button,
+        "In-between {n} nearer the first key",
+    ),
+    (
+        "inbetween/later/{n}",
+        Role::Button,
+        "In-between {n} nearer the next key",
+    ),
+    ("smear/strength-less", Role::Button, "Reach back less"),
+    ("smear/strength-more", Role::Button, "Reach back further"),
+    ("smear/copies-less", Role::Button, "Fewer copies"),
+    ("smear/copies-more", Role::Button, "More copies"),
     ("camera/lens", Role::Switch, "Zoom as a lens"),
     (
         "camera/keys",

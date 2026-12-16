@@ -60,6 +60,7 @@ pub mod heal;
 pub mod hose;
 pub mod impasto;
 pub mod import;
+pub mod inbetween;
 pub mod ink;
 pub mod ink_over;
 #[cfg(test)]
@@ -113,6 +114,7 @@ pub mod shots;
 pub mod sketch;
 #[cfg(test)]
 mod sketch_tests;
+pub mod smear;
 pub mod solid;
 pub mod sound;
 pub mod spacing;
@@ -1680,6 +1682,8 @@ impl Engine {
                             || pencil_test::apply(self, s, n)
                             || shake::apply(self, s, n)
                             || camera::apply(self, s, n)
+                            || inbetween::apply(self, s, n)
+                            || smear::apply(self, s, n)
                             || finish::apply(self, s, n)
                             || recording::apply(self, s, n)
                             || particles::apply(self, s, n)
