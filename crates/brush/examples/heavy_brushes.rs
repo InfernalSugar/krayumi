@@ -140,8 +140,7 @@ fn main() {
         );
     }
     if let Some(out) = std::env::args().nth(1) {
-        let dir =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/brushes");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/brushes");
         let mut ids: Vec<String> = fs::read_dir(dir)
             .unwrap()
             .filter_map(|e| {
