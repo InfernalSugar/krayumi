@@ -1634,19 +1634,24 @@ fn smudge(@builtin(local_invocation_index) lid: u32) {
 // in the `smudge` pass's order and works the dab's colour out; then its pixels, over as
 // many workgroups as it needs.
 
-// [0..8): the dab's paint (paints, src x3, alpha, flags, op_np); [8..12): the dab (its
-// index), the read's tiles across, its first tile's x and y (written before each dab's
-// passes); then 5 sums per read tile
+// [0..8): the dab's paint (paints, src x3, alpha, flags, op_np); [8..13): a big read's sums
+// added (`wide_sum`), [13]: 1 when they are; then 5 sums per read tile
 @group(0) @binding(10) var<storage, read_write> wide_buf: array<atomic<u32>>;
 
-const WIDE_SUMS: u32 = 12u;
+const WIDE_SUMS: u32 = 16u;
+
+// Which dab the wide passes are on: each pass is dispatched with it as its base workgroup's z
+// (vkCmdDispatchBase), set at each entry point (#961: no buffer written, and waited for,
+// before each dab's passes)
+var<private> wide_k: u32;
 
 fn wide_d() -> u32 {
-    return atomicLoad(&wide_buf[8]);
+    return wide_k;
 }
 
 @compute @workgroup_size(256, 1, 1)
 fn wide_read(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) lid: u32) {
+    wide_k = wg.z;
     let i = wd(wide_d(), D_SMUDGE);
     let x = sf(i, 2u);
     let y = sf(i, 3u);
@@ -1655,9 +1660,12 @@ fn wide_read(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_ind
     let aa = sf(i, 23u);
     let rf = radius + 1.0;
     let t = wg.x;
-    let ntx = atomicLoad(&wide_buf[9]);
-    let tx = bitcast<i32>(atomicLoad(&wide_buf[10])) + i32(t % ntx);
-    let ty = bitcast<i32>(atomicLoad(&wide_buf[11])) + i32(t / ntx);
+    // (the read's tiles, as the host counts them: `read_box`)
+    let tx0 = floor_div(i32(floor(x - rf)), 64);
+    let ty0 = floor_div(i32(floor(y - rf)), 64);
+    let ntx = u32(floor_div(i32(floor(x + rf)), 64) - tx0 + 1);
+    let tx = tx0 + i32(t % ntx);
+    let ty = ty0 + i32(t / ntx);
     let xl = x - f32(tx * 64);
     let yl = y - f32(ty * 64);
     let x0 = max(i32(floor(xl - rf)), 0);
@@ -1704,8 +1712,63 @@ fn wide_read(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_ind
     }
 }
 
+// A big read's tiles' sums are added by `wide_sum` first, if the host dispatched it (each sum
+// a trip to memory: on one invocation, most of a big smudging dab's time, #961): it says so
+// in word 13; otherwise `wide_dab` adds them itself.
+// `wide_sum`: fetched side by side into the workgroup, this many tiles at a time
+const WIDE_CHUNK: u32 = 512u;
+var<workgroup> wide_sums: array<u32, 2560>;
+var<workgroup> wide_n: u32;
+
+// The legacy read's tiles, as the host counts them (`read_box`): across, and in all.
+fn wide_tiles(i: u32) -> vec2<u32> {
+    let x = sf(i, 2u);
+    let y = sf(i, 3u);
+    let rf = sf(i, 4u) + 1.0;
+    let ntx = u32(floor_div(i32(floor(x + rf)), 64) - floor_div(i32(floor(x - rf)), 64) + 1);
+    let nty = u32(floor_div(i32(floor(y + rf)), 64) - floor_div(i32(floor(y - rf)), 64) + 1);
+    return vec2<u32>(ntx, ntx * nty);
+}
+
+// A big read's tiles' sums added (only dispatched for one): fetched side by side, added on
+// the one invocation in the same order as `wide_dab` adds them, left in words 8..12 (bits of
+// f32) for `wide_dab`
+@compute @workgroup_size(64, 1, 1)
+fn wide_sum(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) lid: u32) {
+    wide_k = wg.z;
+    if lid == 0u {
+        wide_n = wide_tiles(wd(wide_d(), D_SMUDGE)).y;
+    }
+    let n = workgroupUniformLoad(&wide_n);
+    var sums = array<f32, 5>(0.0, 0.0, 0.0, 0.0, 0.0);
+    for (var base = 0u; base < n; base += WIDE_CHUNK) {
+        let m = min(WIDE_CHUNK, n - base);
+        for (var k = lid; k < m * 5u; k += 64u) {
+            let at = WIDE_SUMS + base * 5u + k;
+            wide_sums[k] = atomicLoad(&wide_buf[at]);
+            atomicStore(&wide_buf[at], 0u);
+        }
+        workgroupBarrier();
+        if lid == 0u {
+            for (var t = 0u; t < m; t++) {
+                for (var c = 0u; c < 5u; c++) {
+                    sums[c] += f32(wide_sums[t * 5u + c]);
+                }
+            }
+        }
+        workgroupBarrier();
+    }
+    if lid == 0u {
+        for (var c = 0u; c < 5u; c++) {
+            atomicStore(&wide_buf[8u + c], bitcast<u32>(sums[c]));
+        }
+        atomicStore(&wide_buf[13], 1u);
+    }
+}
+
 @compute @workgroup_size(1, 1, 1)
-fn wide_dab() {
+fn wide_dab(@builtin(workgroup_id) wg: vec3<u32>) {
+    wide_k = wg.z;
     let d = wide_d();
     let fl = wd(d, D_FLAGS);
     let i = wd(d, D_SMUDGE);
@@ -1716,17 +1779,19 @@ fn wide_dab() {
             read = pigment_read(i);
         } else {
             // the tiles' sums added as the `smudge` pass adds them: row by row, as floats
-            let x = sf(i, 2u);
-            let y = sf(i, 3u);
-            let rf = sf(i, 4u) + 1.0;
-            let ntx = u32(floor_div(i32(floor(x + rf)), 64) - floor_div(i32(floor(x - rf)), 64) + 1);
-            let nty = u32(floor_div(i32(floor(y + rf)), 64) - floor_div(i32(floor(y - rf)), 64) + 1);
+            let n = wide_tiles(i).y;
             var sums = array<f32, 5>(0.0, 0.0, 0.0, 0.0, 0.0);
-            for (var t = 0u; t < ntx * nty; t++) {
+            if atomicExchange(&wide_buf[13], 0u) == 1u {
                 for (var c = 0u; c < 5u; c++) {
-                    let at = WIDE_SUMS + t * 5u + c;
-                    sums[c] += f32(atomicLoad(&wide_buf[at]));
-                    atomicStore(&wide_buf[at], 0u);
+                    sums[c] = bitcast<f32>(atomicLoad(&wide_buf[8u + c]));
+                }
+            } else {
+                for (var t = 0u; t < n; t++) {
+                    for (var c = 0u; c < 5u; c++) {
+                        let at = WIDE_SUMS + t * 5u + c;
+                        sums[c] += f32(atomicLoad(&wide_buf[at]));
+                        atomicStore(&wide_buf[at], 0u);
+                    }
                 }
             }
             read = legacy_finish(sums[0], sums[1], sums[2], sums[3], sums[4]);
@@ -1755,7 +1820,8 @@ fn wide_dab() {
 }
 
 @compute @workgroup_size(256, 1, 1)
-fn wide_paint(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn wide_paint(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(workgroup_id) wg: vec3<u32>) {
+    wide_k = wg.z;
     if atomicLoad(&wide_buf[0]) == 0u {
         return;
     }
@@ -1767,7 +1833,8 @@ fn wide_paint(@builtin(global_invocation_id) gid: vec3<u32>) {
 // A wide Deform step (#961): its copy over the whole GPU, then (the next dispatch) its moved
 // paint, as the `smudge` pass's `warp` does them on one workgroup.
 @compute @workgroup_size(256, 1, 1)
-fn wide_warp_copy(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn wide_warp_copy(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(workgroup_id) wg: vec3<u32>) {
+    wide_k = wg.z;
     let b = warp_box(wd(wide_d(), D_SMUDGE));
     if gid.x < warp_copy_n(b) {
         warp_copy_px(b, gid.x);
@@ -1775,7 +1842,8 @@ fn wide_warp_copy(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 
 @compute @workgroup_size(256, 1, 1)
-fn wide_warp_write(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn wide_warp_write(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(workgroup_id) wg: vec3<u32>) {
+    wide_k = wg.z;
     let b = warp_box(wd(wide_d(), D_SMUDGE));
     if gid.x < warp_write_n(b) {
         warp_write_px(b, gid.x);

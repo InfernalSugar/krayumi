@@ -44,7 +44,11 @@ const S_PIGMENT: u32 = 8;
 /// time over the whole GPU (`wide_*`), not by the `smudge` pass's one workgroup.
 const WIDE_PX: f32 = 96.0;
 /// The `wide_*` passes' words before the read's sums (the dab's paint, then which dab).
-const WIDE_SUMS: usize = 12;
+const WIDE_SUMS: usize = 16;
+/// Reads over more tiles than this have their sums added by `wide_sum` first, side by side
+/// (on a GPU: a software one runs each invocation on the CPU, where its waits cost more than
+/// they save).
+const WIDE_FEW: u32 = 24;
 pub(crate) const S_FIRST: usize = 5;
 
 /// Pens whose smudge buckets are kept (a stroke's symmetry copies times its strands).
@@ -106,8 +110,11 @@ pub(crate) struct Dabs {
     lay: vk::Pipeline,
     /// its jobs (binding 14, the shader's `lays`)
     lays: Buf,
-    /// the wide smudging passes: `wide_read`, `wide_dab`, `wide_paint`
-    wide: [vk::Pipeline; 5],
+    /// the wide smudging passes: `wide_read`, `wide_dab`, `wide_paint`, the two Deform
+    /// steps, `wide_sum`
+    wide: [vk::Pipeline; 6],
+    /// a software device (lavapipe): no `wide_sum`
+    software: bool,
     pool: vk::DescriptorPool,
     set: vk::DescriptorSet,
     /// jobs, list, dabs, pictures, stamps, smudging, pigment pixels, buckets, the smudge
@@ -189,7 +196,7 @@ impl Dabs {
                     None,
                 )
                 .ctx("vkCreatePipelineLayout")?;
-            let make = |entry: &std::ffi::CStr| {
+            let make_with = |entry: &std::ffi::CStr, flags: vk::PipelineCreateFlags| {
                 let stage = vk::PipelineShaderStageCreateInfo::default()
                     .stage(vk::ShaderStageFlags::COMPUTE)
                     .module(module)
@@ -197,6 +204,7 @@ impl Dabs {
                 d.create_compute_pipelines(
                     gpu.pipeline_cache,
                     &[vk::ComputePipelineCreateInfo::default()
+                        .flags(flags)
                         .stage(stage)
                         .layout(layout)],
                     None,
@@ -204,6 +212,10 @@ impl Dabs {
                 .map(|p| p[0])
                 .map_err(|(_, e)| Error::Vk("vkCreateComputePipelines", e))
             };
+            let make = |entry: &std::ffi::CStr| make_with(entry, vk::PipelineCreateFlags::empty());
+            // (the wide passes are told which dab by their base workgroup: vkCmdDispatchBase)
+            let based =
+                |entry: &std::ffi::CStr| make_with(entry, vk::PipelineCreateFlags::DISPATCH_BASE);
             let pipeline = make(c"main")?;
             let limits = gpu
                 .instance
@@ -215,11 +227,12 @@ impl Dabs {
                 .transpose()?;
             let lay = make(c"lay")?;
             let wide = [
-                make(c"wide_read")?,
-                make(c"wide_dab")?,
-                make(c"wide_paint")?,
-                make(c"wide_warp_copy")?,
-                make(c"wide_warp_write")?,
+                based(c"wide_read")?,
+                based(c"wide_dab")?,
+                based(c"wide_paint")?,
+                based(c"wide_warp_copy")?,
+                based(c"wide_warp_write")?,
+                based(c"wide_sum")?,
             ];
             d.destroy_shader_module(module, None);
             let sizes = [vk::DescriptorPoolSize {
@@ -248,7 +261,13 @@ impl Dabs {
             let scratch = Buf::new(gpu, 4096, storage, false)?;
             let lays = Buf::new(gpu, 4096, storage, true)?;
             std::ptr::write_bytes(lays.ptr as *mut u8, 0, 16);
+            let software = gpu
+                .instance
+                .get_physical_device_properties(gpu.physical)
+                .device_type
+                == vk::PhysicalDeviceType::CPU;
             let mut me = Dabs {
+                software,
                 device: d.clone(),
                 clip,
                 clip_mark: None,
@@ -690,8 +709,11 @@ impl Dabs {
         // (`KRAYUMI_GPU_NO_WIDE`: the `smudge` pass whatever the size, to compare against)
         // (smear dabs and Deform steps too, #961: a smear's colour picked as the pass does,
         // a Deform step's copy and its moved paint each over the whole GPU)
+        // (a dab's number goes in a dispatch's base workgroup, at most 65535 on any device:
+        // a batch bigger than that, never seen, goes the `smudge` pass's way)
         let wide = seq
             && std::env::var_os("KRAYUMI_GPU_NO_WIDE").is_none()
+            && p.dabs.len() < 65535
             && p.dabs.iter().any(|w| wide_dab(w, &p.smudge));
         if wide {
             unsafe { self.record_wide(d, cmd, &p) };
@@ -799,93 +821,29 @@ impl Dabs {
             );
         }
         WIDE_DABS.with(|c| c.set(c.get() + p.dabs.len() as u64));
+        // (each pass told which dab by its base workgroup's z: no buffer written, and
+        // waited for, before each dab)
+        let go = |pipe: vk::Pipeline, k: usize, groups: u32| unsafe {
+            d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, pipe);
+            d.cmd_dispatch_base(cmd, 0, 0, k as u32, groups, 1, 1);
+            step();
+        };
         for (k, w) in p.dabs.iter().enumerate() {
             // (a Deform step: its copy, then its moved paint, as the `smudge` pass's `warp`)
             if let Some((ns, np)) = warp_pixels(w, &p.smudge) {
-                let words: [u32; 4] = [k as u32, 0, 0, 0];
-                let bytes: Vec<u8> = words.iter().flat_map(|v| v.to_ne_bytes()).collect();
-                unsafe {
-                    d.cmd_pipeline_barrier(
-                        cmd,
-                        vk::PipelineStageFlags::COMPUTE_SHADER,
-                        vk::PipelineStageFlags::TRANSFER,
-                        vk::DependencyFlags::empty(),
-                        &[vk::MemoryBarrier::default()
-                            .src_access_mask(
-                                vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE,
-                            )
-                            .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)],
-                        &[],
-                        &[],
-                    );
-                    d.cmd_update_buffer(cmd, self.bufs[9].buffer, 8 * 4, &bytes);
-                    d.cmd_pipeline_barrier(
-                        cmd,
-                        vk::PipelineStageFlags::TRANSFER,
-                        vk::PipelineStageFlags::COMPUTE_SHADER,
-                        vk::DependencyFlags::empty(),
-                        &[vk::MemoryBarrier::default()
-                            .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
-                            .dst_access_mask(
-                                vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE,
-                            )],
-                        &[],
-                        &[],
-                    );
-                    d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.wide[3]);
-                    d.cmd_dispatch(cmd, ns.div_ceil(256).max(1), 1, 1);
-                    step();
-                    d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.wide[4]);
-                    d.cmd_dispatch(cmd, np.div_ceil(256).max(1), 1, 1);
-                    step();
-                }
+                go(self.wide[3], k, ns.div_ceil(256).max(1));
+                go(self.wide[4], k, np.div_ceil(256).max(1));
                 continue;
             }
-            let read = reads(w, &p.smudge);
-            let (ntx, tx0, ty0, n) = read.unwrap_or((1, 0, 0, 0));
-            let words: [u32; 4] = [k as u32, ntx, tx0 as u32, ty0 as u32];
-            let bytes: Vec<u8> = words.iter().flat_map(|v| v.to_ne_bytes()).collect();
-            unsafe {
-                // (the last dab's passes are done reading which dab it was)
-                d.cmd_pipeline_barrier(
-                    cmd,
-                    vk::PipelineStageFlags::COMPUTE_SHADER,
-                    vk::PipelineStageFlags::TRANSFER,
-                    vk::DependencyFlags::empty(),
-                    &[vk::MemoryBarrier::default()
-                        .src_access_mask(
-                            vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE,
-                        )
-                        .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)],
-                    &[],
-                    &[],
-                );
-                d.cmd_update_buffer(cmd, self.bufs[9].buffer, 8 * 4, &bytes);
-                d.cmd_pipeline_barrier(
-                    cmd,
-                    vk::PipelineStageFlags::TRANSFER,
-                    vk::PipelineStageFlags::COMPUTE_SHADER,
-                    vk::DependencyFlags::empty(),
-                    &[vk::MemoryBarrier::default()
-                        .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
-                        .dst_access_mask(
-                            vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE,
-                        )],
-                    &[],
-                    &[],
-                );
-                if n > 0 {
-                    d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.wide[0]);
-                    d.cmd_dispatch(cmd, n, 1, 1);
-                    step();
-                }
-                d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.wide[1]);
-                d.cmd_dispatch(cmd, 1, 1, 1);
-                step();
-                d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.wide[2]);
-                d.cmd_dispatch(cmd, dab_pixels(w).div_ceil(256).max(1), 1, 1);
-                step();
+            let n = reads(w, &p.smudge).map_or(0, |r| r.3);
+            if n > 0 {
+                go(self.wide[0], k, n);
             }
+            if n > WIDE_FEW && !self.software {
+                go(self.wide[5], k, 1);
+            }
+            go(self.wide[1], k, 1);
+            go(self.wide[2], k, dab_pixels(w).div_ceil(256).max(1));
         }
     }
 }

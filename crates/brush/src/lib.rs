@@ -304,6 +304,8 @@ pub const UNDO_LIMIT_RANGE: std::ops::RangeInclusive<usize> = 10..=500;
 #[derive(Default)]
 pub struct UndoSurface {
     tiles: TileMap,
+    /// dabs are drawn only on these tiles (none: everywhere; see `TiledSurface::wants_tile`)
+    wanted: Option<HashSet<TileKey>>,
     /// `Some` while a stroke is recording.
     recording: Option<Snapshot>,
     dirty: HashSet<TileKey>,
@@ -618,6 +620,10 @@ impl TiledSurface for UndoSurface {
 
     fn tile_lookup(&self, tx: i32, ty: i32) -> Option<&TilePixels> {
         self.tiles.get(&(tx, ty)).map(|b| &**b)
+    }
+
+    fn wants_tile(&self, tx: i32, ty: i32) -> bool {
+        self.wanted.as_ref().is_none_or(|w| w.contains(&(tx, ty)))
     }
 
     fn get_color(&self, x: f32, y: f32, radius: f32) -> hokusai::color::RgbaF32 {
@@ -1216,6 +1222,7 @@ impl Clone for UndoSurface {
     fn clone(&self) -> Self {
         Self {
             tiles: self.tiles.clone(),
+            wanted: None,
             recording: None,
             dirty: HashSet::new(),
             touched: HashSet::new(),
@@ -1651,6 +1658,14 @@ pub struct Painter {
     /// on the layer's mask ([`Painter::gpu_land_late`] puts them there whatever is edited
     /// by then)
     gpu_late: Option<(u32, bool)>,
+    /// GPU strokes' paint off the canvas, being painted aside ([`Painter::land_off_canvas`]):
+    /// the layer, whether on its mask, the work
+    #[allow(clippy::type_complexity)]
+    off_late: Vec<(
+        u32,
+        bool,
+        std::thread::JoinHandle<Vec<(TileKey, Option<Box<TilePixels>>)>>,
+    )>,
     /// tips turn with the pen's heading, this many degrees off it (see `set_tip_heading`)
     tip_heading: Option<f32>,
     /// the current stroke's last point, per pen (the stroke, then its symmetry copies)
@@ -1786,6 +1801,7 @@ impl Painter {
             stamp_from: None,
             gpu_end_later: false,
             gpu_late: None,
+            off_late: Vec::new(),
             stamp_to: None,
             tip_heading: None,
             pen_last: Vec::new(),
@@ -3057,6 +3073,8 @@ impl Painter {
 
     /// Apply an edit and return its inverse.
     fn apply(&mut self, e: Edit) -> Edit {
+        // (a stroke's paint off the canvas in before its step is taken back or put again)
+        self.land_off_canvas(true);
         match e {
             Edit::Selection(p) => {
                 let n = (self.width * self.height) as usize;
@@ -3701,6 +3719,11 @@ impl Painter {
             // dabs painted apart from the buffer's smudging, #960)
             let why = self.gpu_why_not(id, b);
             self.cpu_why = why;
+            // (the painter paints this one, off the canvas too: the last stroke's paint there
+            // in first; a GPU stroke doesn't reach those tiles before it ends)
+            if why.is_some() {
+                self.land_off_canvas(true);
+            }
             if why.is_none()
                 && let Some(l) = self.layers.iter_mut().find(|l| l.id == id)
             {
@@ -3995,6 +4018,8 @@ impl Painter {
         read: impl FnOnce(gpu_dabs::GpuDabs, Vec<TileKey>) -> Option<GpuTiles>,
     ) {
         let _probe = krayumi_probe::span("painter.end_stroke_gpu");
+        // (the last stroke's paint off the canvas in before this one's lands there)
+        self.land_off_canvas(true);
         let Some(id) = self.stroking.take() else {
             return;
         };
@@ -4023,6 +4048,10 @@ impl Painter {
                     .iter()
                     .any(|l| l.id == id && l.props.style.any() && l.props.adjust.is_none()));
         self.whole_in(id);
+        // (held in a selection or the shape it began in: it's held in on the canvas, so
+        // nothing of it stays off the canvas, and nothing's painted there)
+        let held_in = !self.line_stroke
+            && clip_of(self.selection.as_deref(), self.stroke_inside.as_deref()).is_some();
         if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
             l.surface.touched.clear();
             l.surface.blend_paint_begin();
@@ -4079,7 +4108,7 @@ impl Painter {
                 if self.gpu_end_later && tiles.is_some() {
                     // (the GPU's tiles come after: [`Painter::gpu_land_late`])
                     self.gpu_late = Some((id, l.editing_mask));
-                    gpu_land(
+                    let off = gpu_land(
                         &mut l.surface,
                         &all,
                         &keys,
@@ -4088,6 +4117,27 @@ impl Painter {
                         true,
                         wrapping,
                     );
+                    // (what it laid off the canvas, the painter's to paint, painted aside
+                    // and put in after too: a big scattering brush there took seconds)
+                    if let Some(off) = off.filter(|_| !held_in) {
+                        let editing = l.editing_mask;
+                        // (no thread to paint it on: painted now, as before)
+                        let work = std::sync::Arc::new(std::sync::Mutex::new(Some((off, all))));
+                        let theirs = work.clone();
+                        let job = std::thread::Builder::new().name("off-canvas".into()).spawn(
+                            move || {
+                                let taken = theirs.lock().ok().and_then(|mut w| w.take());
+                                taken.map(|(off, all)| off.paint(&all)).unwrap_or_default()
+                            },
+                        );
+                        if let Ok(j) = job {
+                            self.off_late.push((id, editing, j));
+                        } else if let Some((off, all)) = work.lock().ok().and_then(|mut w| w.take())
+                        {
+                            let t = off.paint(&all);
+                            put_off_canvas(&mut l.surface, t);
+                        }
+                    }
                     let s = &mut l.surface;
                     for &k in keys.iter().filter(|k| on(k)) {
                         s.remember(k);
@@ -4095,7 +4145,13 @@ impl Painter {
                         s.touched.insert(k);
                     }
                 } else {
-                    gpu_land(&mut l.surface, &all, &keys, tiles, &on, !live, wrapping);
+                    if let Some(off) =
+                        gpu_land(&mut l.surface, &all, &keys, tiles, &on, !live, wrapping)
+                            .filter(|_| !held_in)
+                    {
+                        let t = off.paint(&all);
+                        put_off_canvas(&mut l.surface, t);
+                    }
                 }
             }
             l.surface.blend = None;
@@ -4427,6 +4483,37 @@ impl Painter {
         self.gpu_end_later = later;
     }
 
+    /// Whether a GPU stroke's paint off the canvas is still being painted aside.
+    pub fn off_canvas_pending(&self) -> bool {
+        !self.off_late.is_empty()
+    }
+
+    /// A GPU stroke's paint off the canvas, painted aside as it ended, put in: what's done
+    /// (`wait`: all of it, waiting for what isn't). Whether there's any still to come.
+    pub fn land_off_canvas(&mut self, wait: bool) -> bool {
+        let mut i = 0;
+        while i < self.off_late.len() {
+            if !wait && !self.off_late[i].2.is_finished() {
+                i += 1;
+                continue;
+            }
+            let (id, mask, job) = self.off_late.remove(i);
+            // (a painting that failed: the tiles stay as they were)
+            let Ok(tiles) = job.join() else {
+                continue;
+            };
+            if let Some(l) = self.layers.iter_mut().find(|l| l.id == id) {
+                // (on the surface the stroke was on: the mask, or the colour)
+                let s = match (l.editing_mask == mask, l.mask.as_mut()) {
+                    (true, _) | (false, None) => &mut l.surface,
+                    (false, Some(m)) => m,
+                };
+                put_off_canvas(s, tiles);
+            }
+        }
+        !self.off_late.is_empty()
+    }
+
     /// A GPU stroke that ended with its tiles to come ([`Painter::set_gpu_end_later`]): they
     /// go in now (None: nothing there), as the GPU has them, on the layer and surface (its
     /// colour or its mask) the stroke was on.
@@ -4525,6 +4612,7 @@ impl Painter {
     /// its dabs): what it had so far is painted now, so the stroke shows as it's drawn, not
     /// only when it ends. False: no GPU stroke.
     pub fn gpu_stroke_to_cpu(&mut self) -> bool {
+        self.land_off_canvas(true);
         let Some(id) = self.stroking else {
             return false;
         };
@@ -10844,11 +10932,11 @@ fn gpu_land(
     on: &dyn Fn(&TileKey) -> bool,
     kept: bool,
     wrapping: bool,
-) {
+) -> Option<OffCanvas> {
     let Some(tiles) = tiles else {
         unland(s);
         lay_all_blended(s, all);
-        return;
+        return None;
     };
     // (tiles read back as it was drawn are the stroke's too, changed now)
     let landed: Vec<TileKey> = s.gpu_landed.drain().map(|(k, _)| k).collect();
@@ -10879,15 +10967,8 @@ fn gpu_land(
     // (wrapping: what lands off the canvas is let go, its copies landed inside)
     let off: HashSet<TileKey> = keys.iter().copied().filter(|k| !on(k)).collect();
     if off.is_empty() || wrapping {
-        return;
+        return None;
     }
-    let mut scratch = UndoSurface {
-        tiles: off
-            .iter()
-            .filter_map(|k| s.tiles.get(k).map(|t| (*k, t.clone())))
-            .collect(),
-        ..UndoSurface::default()
-    };
     // (a smudging stroke's dabs take their colour from the canvas the GPU has, which is the
     // canvas only: off it, nothing is painted)
     // (nor a clone stroke's: it copies from the canvas)
@@ -10896,21 +10977,61 @@ fn gpu_land(
         .iter()
         .any(|r| r.smudge.is_some() || r.clone.is_some() || r.pick.is_some() || r.warp.is_some())
     {
-        return;
-    } else {
-        for r in all {
-            let (x0, y0, x1, y1) = dab_keys(&r.dab);
-            if (y0..=y1).any(|y| (x0..=x1).any(|x| off.contains(&(x, y)))) {
-                scratch.lay(r);
-            }
-        }
+        return None;
     }
-    for k in off {
+    // (the tiles as they were, in the stroke's step; changed now, their paint to come)
+    for &k in &off {
         s.remember(k);
         s.dirty.insert(k);
         s.touched.insert(k);
-        if let Some(t) = scratch.tiles.remove(&k) {
-            s.tiles.insert(k, t);
+    }
+    let scratch = UndoSurface {
+        tiles: off
+            .iter()
+            .filter_map(|k| s.tiles.get(k).map(|t| (*k, t.clone())))
+            .collect(),
+        ..UndoSurface::default()
+    };
+    Some(OffCanvas { off, scratch })
+}
+
+/// What a GPU stroke laid off the canvas, which the painter paints itself (the GPU holds
+/// the canvas only): the tiles there, as they were, to lay the stroke's dabs on.
+struct OffCanvas {
+    off: HashSet<TileKey>,
+    scratch: UndoSurface,
+}
+
+impl OffCanvas {
+    /// The dabs of `all` that reach off the canvas laid: the tiles there as they are now.
+    fn paint(mut self, all: &[Recorded]) -> Vec<(TileKey, Option<Box<TilePixels>>)> {
+        // (only there: the dabs' paint on the canvas is the GPU's, and painting it here too
+        // took seconds for a big scattering brush)
+        self.scratch.wanted = Some(self.off.clone());
+        for r in all {
+            let (x0, y0, x1, y1) = dab_keys(&r.dab);
+            if (y0..=y1).any(|y| (x0..=x1).any(|x| self.off.contains(&(x, y)))) {
+                self.scratch.lay(r);
+            }
+        }
+        self.off
+            .into_iter()
+            .map(|k| (k, self.scratch.tiles.remove(&k)))
+            .collect()
+    }
+}
+
+/// Off-canvas tiles painted, put in (see [`OffCanvas`]).
+fn put_off_canvas(s: &mut UndoSurface, tiles: Vec<(TileKey, Option<Box<TilePixels>>)>) {
+    for (k, t) in tiles {
+        s.dirty.insert(k);
+        match t {
+            Some(t) => {
+                s.tiles.insert(k, t);
+            }
+            None => {
+                s.tiles.remove(&k);
+            }
         }
     }
 }

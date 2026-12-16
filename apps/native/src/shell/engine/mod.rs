@@ -2145,8 +2145,9 @@ impl Engine {
     }
 
     pub fn down(&mut self, s: &State, x: f32, y: f32, pressure: f32, tilt: (f32, f32), ms: u32) {
-        // (a stroke that ended without waiting: its last tiles in first, #959)
-        self.gpu_late_now();
+        // (a stroke that ended without waiting: its last tiles in first, #959; its paint off
+        // the canvas only if this stroke is the painter's, which the painter sees to)
+        self.gpu_late_tiles_now();
         let _probe = krayumi_probe::span("engine.down");
         frames::catch_up(self, s);
         // the stroke's colour (strayed once, as the brush says) and feel: the view's zoom
@@ -4028,6 +4029,14 @@ impl Engine {
     /// The painter's pixels made whole before anything reads them: a stroke that ended
     /// without waiting has its last tiles put in now (read now if no frame has yet).
     pub fn gpu_late_now(&mut self) {
+        // (a GPU stroke's paint off the canvas, painted aside: in too)
+        self.painter.land_off_canvas(true);
+        self.gpu_late_tiles_now();
+    }
+
+    /// [`Engine::gpu_late_now`] for the GPU's tiles only (what's painted off the canvas
+    /// aside left to come: a stroke the GPU paints doesn't reach there before it ends).
+    fn gpu_late_tiles_now(&mut self) {
         if self.gpu_late.is_none() {
             return;
         }
@@ -4067,8 +4076,10 @@ impl Engine {
         gpu: &krayumi_gpu::Gpu,
         comp: &mut krayumi_gpu::Compositor,
     ) {
-        // (a stroke ended without waiting: its last tiles, read with the last frame, in)
+        // (a stroke ended without waiting: its last tiles, read with the last frame, in; and
+        // its paint off the canvas, if it's painted by now)
         self.gpu_late_take(gpu, comp, false);
+        self.painter.land_off_canvas(false);
         // (a sketchbook's stroke is on its own compositor)
         if self.sketch.is_none() {
             self.gpu_reads_take(gpu, comp, false);

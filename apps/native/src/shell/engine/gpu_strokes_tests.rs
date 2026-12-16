@@ -407,8 +407,15 @@ fn every_library_brush_paints_the_same_on_the_gpu() {
 #[ignore = "timing: run in release"]
 fn gpu_strokes_speed() {
     let Some(g) = gpu() else { return };
+    // (`KRAYUMI_BRUSHES=all`: every brush; `GPU_ONLY=1`: not painted by the painter too)
     let ids: Vec<String> = std::env::var("KRAYUMI_BRUSHES")
-        .map(|v| v.split(',').map(String::from).collect())
+        .map(|v| {
+            if v == "all" {
+                brushes::BRUSHES.iter().map(|b| b.id.to_string()).collect()
+            } else {
+                v.split(',').map(String::from).collect()
+            }
+        })
         .unwrap_or_else(|_| {
             [
                 "pencilpilot-hair-strands",
@@ -426,13 +433,19 @@ fn gpu_strokes_speed() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(6.0);
     let (w, h) = (3840u32, 2160u32);
+    let settle = std::env::var_os("SETTLE").is_some();
+    let slow = std::env::var_os("SLOW").is_some();
     for id in &ids {
         if !brushes::exists(id) {
             eprintln!("{id}: no such brush");
             continue;
         }
         let mut line = format!("{id} (size {size}):");
+        let gpu_only = std::env::var_os("GPU_ONLY").is_some();
         for on_gpu in [false, true] {
+            if gpu_only && !on_gpu {
+                continue;
+            }
             let mut s = State::demo();
             s.sheet.demo = false;
             s.settings.editable_strokes = 0;
@@ -459,14 +472,25 @@ fn gpu_strokes_speed() {
                 s.tooling.engine_try = Some(spec);
             }
             let frame = |e: &mut Engine, s: &State| {
+                // (the pen's samples since the last frame to the GPU, as the window does)
+                e.pen_flush();
                 let mut c = link.comp.borrow_mut();
                 let comp = c.as_mut().unwrap();
                 let _ = frames::gpu::picture(e, s, &g, comp);
                 comp.composite_pending(&g).unwrap();
+                // (`SETTLE=1`: each frame waits for the GPU's work, so its time is the GPU's too)
+                if settle {
+                    g.settle().unwrap();
+                }
             };
             frame(&mut e, &s);
             let mut frames_ms = Vec::new();
             let mut lifts = Vec::new();
+            let mut ups = Vec::new();
+            // (the engine's share of each frame: the samples worked out into dabs, handed over)
+            let mut engine_ms: Vec<f64> = Vec::new();
+            // (each press: a stroke begun right after the last one's lift)
+            let mut downs: Vec<f64> = Vec::new();
             let mut ms = 0u32;
             for k in 0..4 {
                 let y = 500.0 + k as f32 * 300.0;
@@ -479,13 +503,18 @@ fn gpu_strokes_speed() {
                     )
                 };
                 let (x, yy, p) = at(0);
+                let td = Instant::now();
                 e.down(&s, x, yy, p, (0.0, 0.0), ms);
+                downs.push(td.elapsed().as_secs_f64() * 1e3);
                 // 330 samples 6 ms apart (2 s), a frame every 6 ms
                 for i in 1..330 {
                     let t = Instant::now();
                     ms += 6;
                     let (x, yy, p) = at(i);
+                    let tm = Instant::now();
                     e.moved(x, yy, p, (0.0, 0.0), ms);
+                    e.pen_flush();
+                    engine_ms.push(tm.elapsed().as_secs_f64() * 1e3);
                     if i == 10 && on_gpu && k == 0 {
                         line += if e.painter.stroke_on_gpu() {
                             " [on the GPU]"
@@ -493,15 +522,45 @@ fn gpu_strokes_speed() {
                             " [the painter's]"
                         };
                     }
+                    let wd = krayumi_gpu::wide_dabs();
                     frame(&mut e, &s);
                     frames_ms.push(t.elapsed().as_secs_f64() * 1e3);
+                    // (`SLOW=1`: each frame over the budget, and how many dabs went through the
+                    // wide passes in it)
+                    let took = t.elapsed().as_secs_f64() * 1e3;
+                    if slow && took > 4.0 {
+                        let wide = krayumi_gpu::wide_dabs() - wd;
+                        eprintln!("  stroke {k} sample {i}: {took:.1} ms, {wide} wide dabs");
+                    }
                 }
                 let t = Instant::now();
                 e.up();
+                let up = t.elapsed().as_secs_f64() * 1e3;
+                let later = e.gpu_late.is_some();
                 frame(&mut e, &s);
                 lifts.push(t.elapsed().as_secs_f64() * 1e3);
+                ups.push((up, later));
+            }
+            if on_gpu {
+                // (the lift's own share, and whether its last tiles came with the next frame)
+                let worst = ups.iter().map(|u| u.0).fold(0.0, f64::max);
+                line += &format!(
+                    " [up {worst:.1} ms, {}]",
+                    if ups.iter().all(|u| u.1) {
+                        "tiles later"
+                    } else {
+                        "tiles waited for"
+                    }
+                );
             }
             frames_ms.sort_by(f64::total_cmp);
+            engine_ms.sort_by(f64::total_cmp);
+            let worst_down = downs.iter().copied().fold(0.0, f64::max);
+            line += &format!(" [down {worst_down:.1} ms]");
+            if !engine_ms.is_empty() {
+                let p99 = engine_ms[((engine_ms.len() - 1) as f64 * 0.99) as usize];
+                line += &format!(" [engine p99 {p99:.2} ms]");
+            }
             let pct = |p: f64| frames_ms[((frames_ms.len() - 1) as f64 * p) as usize];
             let lift = lifts.iter().copied().fold(0.0, f64::max);
             line += &format!(
@@ -2822,6 +2881,68 @@ fn a_big_smudging_brush_paints_the_same_on_the_gpu() {
     assert!(on, "a big smudging stroke is the GPU's");
     assert!(painted > 0);
     assert!(over * 1000 <= painted, "{over} of {painted} px differ");
+}
+
+/// A big scattering brush stroked past the canvas's edge, on the GPU: what it lays off the
+/// canvas (the painter's to paint: the GPU holds the canvas only) is painted aside, so the
+/// pen's lift doesn't wait for it (seconds for a big fur brush), nor the next press; once
+/// in, it's the painter's own stroke, off the canvas as on it.
+#[test]
+fn paint_off_the_canvas_is_painted_aside() {
+    let Some(g) = gpu() else { return };
+    let id = "experimental-fur";
+    START.with(|c| c.set(-60.0));
+    LEN.with(|c| c.set(W as f32 + 120.0));
+    let run = |gpu: Option<&Rc<Gpu>>| {
+        hokusai::brushmodes::reset_get_color_rng();
+        let (mut e, mut s) = engine(gpu);
+        brushes::pick(&mut s, id);
+        s.brush_scale *= 3.0;
+        let n = STEPS.with(|c| c.get());
+        let at = |i: u32| {
+            let u = i as f32 / (n - 1) as f32;
+            (
+                START.with(|c| c.get()) + u * LEN.with(|c| c.get()),
+                20.0 + (u * 9.0).sin() * 15.0,
+            )
+        };
+        let (x, y) = at(0);
+        e.down(&s, x, y, 0.8, (0.0, 0.3), 0);
+        for i in 1..n {
+            let (x, y) = at(i);
+            e.moved(x, y, 0.8, (0.0, 0.3), i * 4);
+            if i % 4 == 0 {
+                frame(&mut e, &s);
+            }
+        }
+        let on = e.painter.stroke_on_gpu();
+        e.up();
+        let aside = e.painter.off_canvas_pending();
+        // (the next press doesn't wait for it: the GPU's stroke doesn't reach there)
+        let (x, y) = at(0);
+        e.down(&s, x, y + 200.0, 0.8, (0.0, 0.3), 0);
+        let still = e.painter.off_canvas_pending();
+        e.abandon_stroke();
+        frame(&mut e, &s);
+        (tiles(&e), on, aside, still)
+    };
+    let (c, _, _, _) = run(None);
+    let (gp, on, aside, still) = run(Some(&g));
+    assert!(on, "the GPU paints it");
+    assert!(aside, "its paint off the canvas is painted aside");
+    let off = |t: &Tiles| t.iter().filter(|(k, _)| k.1 < 0 || k.0 < 0).count();
+    assert!(off(&c) > 0, "(the stroke reaches off the canvas)");
+    eprintln!(
+        "off-canvas tiles: painter {} GPU {}; still painting at the next press: {still}",
+        off(&c),
+        off(&gp)
+    );
+    let (most, over, painted) = apart(&c, &gp);
+    eprintln!("{id}: {over} of {painted} px off (at most {most})");
+    assert!(
+        over <= painted / 1000,
+        "{over} of {painted} px differ: what's off the canvas is the painter's stroke"
+    );
 }
 
 /// Every smudging brush at four times its size: the GPU (its wide passes, where a dab is
