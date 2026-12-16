@@ -8,7 +8,7 @@ use std::time::Instant;
 
 fn load(id: &str) -> hokusai::Brush {
     let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/web/static/brushes")
+        .join("../../assets/brushes")
         .join(format!("{id}.myb"));
     let mut b = hokusai::myb::from_str(&fs::read_to_string(p).unwrap()).unwrap();
     brush::set_brush_rgb(&mut b, 150, 60, 40);
@@ -126,7 +126,7 @@ fn main() {
             continue;
         }
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../apps/web/static/brushes")
+            .join("../../assets/brushes")
             .join(format!("{id}.myb"));
         if !path.exists() {
             println!("{id}: not found");
@@ -140,8 +140,7 @@ fn main() {
         );
     }
     if let Some(out) = std::env::args().nth(1) {
-        let dir =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/web/static/brushes");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/brushes");
         let mut ids: Vec<String> = fs::read_dir(dir)
             .unwrap()
             .filter_map(|e| {

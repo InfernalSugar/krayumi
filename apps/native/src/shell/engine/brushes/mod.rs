@@ -1,4 +1,4 @@
-//! The brush library: every brush the current app ships (`apps/web/static/brushes`, listed
+//! The brush library: every brush the current app ships (`assets/brushes`, listed
 //! by its `manifest.json`, compiled in by `build.rs`), My brushes ([`mine`]: made, adjusted
 //! or imported), and how a brush is set up to paint, exactly as the current app sets one up
 //! (`PaintCanvas.svelte` `apply()`: the same engine, so the same pixels).

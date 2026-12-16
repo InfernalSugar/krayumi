@@ -114,5 +114,5 @@ jobs:
           mkdir web
           cp out/* web/
           find dl -type f \( -name '*.sig' -o -name '*.app.tar.gz' \) -exec cp {} web/ \;
-          gh api "repos/$GH_REPO/contents/apps/web/scripts/publish-update.mjs?ref=$SHA" --jq .content | base64 -d > publish-update.mjs
+          gh api "repos/$GH_REPO/contents/tools/release/publish-update.mjs?ref=$SHA" --jq .content | base64 -d > publish-update.mjs
           node publish-update.mjs --version "$VERSION" --notes whats-new.txt web

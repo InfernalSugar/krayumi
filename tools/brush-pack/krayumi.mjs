@@ -10,7 +10,7 @@ import { deflateSync } from 'node:zlib';
 import { nameOf, OWN_CATEGORIES } from './names.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
-const OUT = join(ROOT, 'apps/web/static/brushes');
+const OUT = join(ROOT, 'assets/brushes');
 
 /** pressure in → value change out, as MyPaint curves ([x, y] points) */
 const press = (...pts) => ({ pressure: pts });

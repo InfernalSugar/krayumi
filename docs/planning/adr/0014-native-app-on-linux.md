@@ -1043,7 +1043,7 @@ Every scene and cut is the native app's now, not only the one the file had open.
 Every brush the current app ships, set up and fed exactly as the current app does it.
 
 - **The brush library** (`shell/engine/brushes`, `build.rs`): the 312 bundled brushes in their
-  11 categories, read from `apps/web/static/brushes/manifest.json` at build time and compiled
+  11 categories, read from `assets/brushes/manifest.json` at build time and compiled
   in (3 MB of `.myb` text; the binary is 28 MB). Nothing is read or parsed at start: a brush
   is parsed the first time it paints or is drawn as a picture, then kept.
 - **The picker** (the Brushes tab, `shell/brushes_ui.rs`): a category menu (Favourites,

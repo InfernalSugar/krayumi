@@ -2,8 +2,8 @@
 // The brush library: writes every pack's brushes (.myb), the pictures they use, and their
 // place in a manifest: each brush with its pack (also its picker category) and its own
 // texture, watercolour and stamp settings. The free Studio sets go in
-// apps/web/static/brushes (its manifest, gen/ pictures); the private packs, when
-// tools/brush-pack/library/private is cloned, in apps/web/static/brushes/packs/
+// assets/brushes (its manifest, gen/ pictures); the private packs, when
+// tools/brush-pack/library/private is cloned, in assets/brushes/packs/
 // (git-ignored). The other free brushes (the MyPaint pack and the rest) stay as they are.
 //
 //   node tools/brush-pack/library/build.mjs                 build everything into the app

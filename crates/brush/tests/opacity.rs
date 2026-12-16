@@ -33,7 +33,7 @@ fn paint(b: &hokusai::Brush) -> (u64, Vec<u8>) {
 
 #[test]
 fn the_slider_scales_every_brush_and_full_is_unchanged() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/web/static/brushes");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/brushes");
     let (mut checked, mut scaled) = (0, 0);
     let mut odd: Vec<String> = Vec::new();
     let mut ratios = Vec::new();

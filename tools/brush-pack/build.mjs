@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Vendors the MyPaint brush pack (mypaint-brushes v2.0.2, brush files CC0-1.0)
-// into apps/web/static/brushes and writes manifest.json with categories.
+// into assets/brushes and writes manifest.json with categories.
 //
 // Usage: node tools/brush-pack/build.mjs <path-to-extracted-mypaint-brushes>
 //   (get it with: curl -sL https://api.github.com/repos/mypaint/mypaint-brushes/tarball/v2.0.2 | tar xz)
@@ -22,7 +22,7 @@ if (!existsSync(brushes)) {
 	console.error('usage: build.mjs <extracted mypaint-brushes dir>');
 	process.exit(1);
 }
-const out = resolve(import.meta.dirname, '../../apps/web/static/brushes');
+const out = resolve(import.meta.dirname, '../../assets/brushes');
 
 const SETS = {
 	classic: 'MyPaint Classic',

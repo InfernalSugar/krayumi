@@ -7,10 +7,10 @@ import { resolve } from 'node:path';
 
 /**
  * The brush pack (manifest, .myb files, previews) is served at /brushes, as on the
- * website. It lives in apps/web/static/brushes for now (S1 gives it its own home), and
+ * website. It lives in assets/brushes for now (S1 gives it its own home), and
  * is copied into this app's static/brushes (git-ignored) whenever Vite starts.
  */
-const BRUSHES = resolve(import.meta.dirname, '../web/static/brushes');
+const BRUSHES = resolve(import.meta.dirname, '../../assets/brushes');
 const STATIC_BRUSHES = resolve(import.meta.dirname, 'static/brushes');
 
 function brushPack(): Plugin {

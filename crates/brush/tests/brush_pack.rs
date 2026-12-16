@@ -8,7 +8,7 @@ use brush::Painter;
 
 #[test]
 fn every_brush_in_the_pack_loads_and_paints() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/web/static/brushes");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/brushes");
     let mut count = 0;
     let mut painted = 0;
     // the private brush packs too, where they are built (git-ignored `packs/`)

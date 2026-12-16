@@ -14,7 +14,7 @@ drills to practise them.
 
 ## How it works
 
-- **Website:** SvelteKit (TypeScript), in `apps/web`
+- **Website:** krayumi.com is built from a separate private repo (Krayumi-Web), which uses this repo's shared packages, WebAssembly crates and `content/`
 - **Grader:** Rust compiled to WebAssembly (`crates/grader`, `crates/grader-wasm`). It runs in your browser, so grading is instant and free.
 - **Feedback:** a Rust rules engine (`crates/feedback`) turns measurements into tips written by people (`content/`)
 - **Measured, not guessed.** Scores and tips come from measurements and hand-written rules ([ADR-0002](docs/planning/adr/0002-maths-grading.md)).
@@ -25,10 +25,9 @@ Requirements: Rust (with the `wasm32-unknown-unknown` target), [wasm-pack](https
 
 ```sh
 pnpm install
-pnpm dev          # builds the WASM grader, then starts the site on http://localhost:5173
+pnpm wasm         # builds the WASM grader and brush engine
 cargo test        # Rust tests
-pnpm test         # web unit tests
-pnpm --filter @krayumi/web test:e2e   # browser tests
+pnpm test         # shared packages' unit tests
 ```
 
 ## Configuration
@@ -38,17 +37,9 @@ One git-ignored `.env` at the repo root:
 | Variable | What for |
 |---|---|
 | `PIXABAY_API_KEY` | reference importer + Endless reference service |
-| `DATABASE_PATH` | optional; SQLite file for accounts (default `data/krayumi.db`) |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optional; enables "Continue with Google" (redirect URI: `<site>/auth/google/callback`) |
-| `COMMUNITY` | optional; `on` enables community critique (beta, [ADR-0006](docs/planning/adr/0006-community-critique.md)). Needs the ref-service running with its NSFW model, or sharing is refused |
-| `REF_SERVICE_URL` | optional; where the web server reaches the ref-service (default `http://127.0.0.1:8787`) |
 
 ## Licences
 
 - Code: [MIT](LICENSE)
 - Teaching content in `content/`: [CC BY-SA 4.0](content/README.md)
 - Reference images: each keeps its own licence and is credited on the site. See [LICENSING.md](docs/planning/LICENSING.md).
-
-## Production
-
-`pnpm -C apps/web build`, then `node apps/web/server.js` (`PORT`, default 3000). The custom server adds the live connections for private lobbies ([ADR-0008](docs/planning/adr/0008-private-lobbies.md)).

@@ -1,7 +1,7 @@
 /**
  * Pictures every pack may use: the Studio stamps and screentones, and the picture
  * textures already in the app (papers and tips from ambientCG, Leschge and Krita; see
- * apps/web/static/brushes/textures/manifest.json, ids `pic-…`). Packs add their own in
+ * assets/brushes/textures/manifest.json, ids `pic-…`). Packs add their own in
  * `PackDef.textures`.
  */
 import { HALFTONES } from './halftones.ts';

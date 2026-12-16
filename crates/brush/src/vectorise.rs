@@ -444,7 +444,7 @@ mod tests {
         // the Clean-up pen: thin at light pressure, swelling as it's pressed
         let myb = std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../apps/web/static/brushes/pencilpilot-clean-up-pen.myb"),
+                .join("../../assets/brushes/pencilpilot-clean-up-pen.myb"),
         )
         .unwrap();
         let mut b = hokusai::myb::from_str(&myb).unwrap();

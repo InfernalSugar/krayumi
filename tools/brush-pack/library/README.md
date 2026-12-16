@@ -9,7 +9,7 @@ budgets.
 - **Private:** the brush packs (1,449 brushes in 39 packs), part of the subscription. They
   live in their own private repo, cloned here as `private/` (git-ignored); each pack is
   `private/packs/<id>.ts` and `private/packs/index.ts` gives their order. They build into
-  `apps/web/static/brushes/packs/` (git-ignored, with its own `manifest.json` and `gen/`
+  `assets/brushes/packs/` (git-ignored, with its own `manifest.json` and `gen/`
   pictures), which the website and both apps add on when it is there. Without `private/`
   the tools build the free sets only. A free brush may not use a private pack's picture.
 

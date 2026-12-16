@@ -33,6 +33,21 @@ pub(crate) fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// The website's reference pictures (git-ignored), in the private Krayumi-Web checkout: around
+/// this repo when it is that checkout's `app` folder, else next to it (`../Krayumi-Web`).
+/// `KRAYUMI_REFS_IMAGES` names another folder.
+pub(crate) fn web_images_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("KRAYUMI_REFS_IMAGES") {
+        return PathBuf::from(d);
+    }
+    let around = root().join("../apps/web");
+    if around.is_dir() {
+        around.join("static/references")
+    } else {
+        root().join("../Krayumi-Web/apps/web/static/references")
+    }
+}
+
 fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter()
         .position(|a| a == name)
@@ -239,7 +254,7 @@ pub fn spearman(xs: &[f32], ys: &[f32]) -> f32 {
 
 fn synthetic(per: usize, out: &Path, no_gate: bool) {
     let refs_dir = root().join("content/references");
-    let images = root().join("apps/web/static/references");
+    let images = web_images_dir();
     // (category, family) → level → scores
     let mut by: BTreeMap<(String, &str), [Vec<f32>; 4]> = BTreeMap::new();
     let mut used = 0;

@@ -12,7 +12,7 @@ shared, so they keep the old name:
 
 | What | Where | Why |
 |---|---|---|
-| The eight built-in brushes' ids, `pencilpilot-rough-pencil` … `pencilpilot-hair-strands` (and their files) | `apps/web/static/brushes/`, the brush packs | Saved in projects, favourites and My brushes: a new id would leave those pointing at nothing |
+| The eight built-in brushes' ids, `pencilpilot-rough-pencil` … `pencilpilot-hair-strands` (and their files) | `assets/brushes/`, the brush packs | Saved in projects, favourites and My brushes: a new id would leave those pointing at nothing |
 | Drawing together's strings: `pencilpilot/share/1`, `pencilpilot-share project id`, `pencilpilot-share join v2`, `pencilpilot-share edit v1` | `crates/share` | A shared project's id and every invite are made from them: new ones would orphan shared projects and stop older apps joining |
 | The website's saved-history database, `pencilpilot` | `apps/web/src/lib/history.ts` | People's past drawings in their browser |
 | `.ppstudio` project files, `pp.*` settings keys, the `ppstudio` crate | everywhere | Never had the old name in them |

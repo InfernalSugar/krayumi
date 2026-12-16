@@ -71,7 +71,7 @@ const importer = await import(pathToFileURL(path.join(tmp, 'brush-import.ts')).h
 const { applyTweaks } = await import(pathToFileURL(path.join(tmp, 'custom-brushes.ts')).href);
 fs.rmSync(tmp, { recursive: true, force: true });
 
-const dir = path.join(root, 'apps/web/static/brushes');
+const dir = path.join(root, 'assets/brushes');
 const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
 const source = (id) => fs.readFileSync(path.join(dir, `${id}.myb`), 'utf8');
 const STRANDS = { 'pencilpilot-hair-strands': [6, 24, 0.3, 0.7] };

@@ -7,7 +7,7 @@
     python3 -I tools/native-qa/b4_gate.py studio <out-dir>        (PP_STUDIO: the current app)
     python3 -I tools/native-qa/b4_gate.py conc <work-dir under target/>
 
-- `manifest`: every brush the current app ships (`apps/web/static/brushes/manifest.json`, the
+- `manifest`: every brush the current app ships (`assets/brushes/manifest.json`, the
   list `brushes.ts` loads): ids, names, authors, categories, in order, with each file's hash.
   The completeness oracle.
 - `fixtures`: small brush files of every format the current app imports, made here (nothing

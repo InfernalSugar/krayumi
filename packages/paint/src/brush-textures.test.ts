@@ -173,7 +173,7 @@ describe('picture textures that come with the app', () => {
 
 	it('the brush library’s pictures are all usable, their files there and the sizes they say', async () => {
 		const { readFileSync } = await import('node:fs');
-		const dir = new URL('../../../apps/web/static/brushes/gen/', import.meta.url);
+		const dir = new URL('../../../assets/brushes/gen/', import.meta.url);
 		const raw = JSON.parse(readFileSync(new URL('manifest.json', dir), 'utf8'));
 		const list = readPictureList(raw);
 		expect(list).toHaveLength(raw.length);
@@ -185,7 +185,7 @@ describe('picture textures that come with the app', () => {
 
 	it('the list the tool made is all usable, its files there and the sizes they say', async () => {
 		const { readFileSync } = await import('node:fs');
-		const dir = new URL('../../../apps/web/static/brushes/textures/', import.meta.url);
+		const dir = new URL('../../../assets/brushes/textures/', import.meta.url);
 		const raw = JSON.parse(readFileSync(new URL('manifest.json', dir), 'utf8'));
 		const list = readPictureList(raw);
 		expect(list).toHaveLength(raw.length);

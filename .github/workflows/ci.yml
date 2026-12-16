@@ -92,7 +92,9 @@ jobs:
           -p krayumi-gpu -p krayumi-ui
       - run: cargo check -p krayumi-share
 
-  web:
+  # The shared drawing packages and the brush library (the website is in its own private
+  # repo, Krayumi-Web, which builds against this one)
+  packages:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -108,12 +110,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      # the brush converter the upload checks run (S21-T04)
-      - run: cargo build -p krayumi-brush-convert
       - run: pnpm wasm
       - run: pnpm install --frozen-lockfile
-      - name: Website packages' licences
-        run: pnpm licenses list --prod --json | node tools/licences/web-check.mjs
       # the brush library's free Studio sets (the brush packs are private, in their own
       # repo): files built from their recipes, and every brush paints and is unlike the
       # rest (the timing budgets are checked on the reference machine)
@@ -122,6 +120,5 @@ jobs:
       - run: pnpm lint
       - run: pnpm check
       - run: pnpm test
-      - run: pnpm --filter @krayumi/web exec playwright install --with-deps chromium
-      - run: pnpm --filter @krayumi/web exec playwright test
+      - run: pnpm --filter @krayumi/studio exec playwright install --with-deps chromium
       - run: pnpm --filter @krayumi/studio exec playwright test

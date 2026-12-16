@@ -216,7 +216,7 @@ fn summary(v: &[f32]) -> String {
 
 pub fn run(per: usize, out: &Path) {
     let refs_dir = root().join("content/references");
-    let images = root().join("apps/web/static/references");
+    let images = crate::web_images_dir();
     let mut refs: Vec<(String, GrayImage)> = Vec::new();
     for entry in fs::read_dir(&refs_dir).expect("content/references") {
         let path = entry.unwrap().path();
