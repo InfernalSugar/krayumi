@@ -4291,20 +4291,12 @@ impl Painter {
         // table on the GPU, the layer as the stroke began its own copy)
         let smudge = brush.get(BrushSetting::Smudge);
         let smudges = smudge.base_value != 0.0 || !smudge.inputs.is_empty();
-        // (a smudging read wider than this: the GPU reads it a dab at a time on one of its
-        // cores, slower than the painter's on all of its own)
-        let read = (brush.get(BrushSetting::Radius).base_value
-            + brush.get(BrushSetting::SmudgeRadiusLog).base_value)
-            .exp();
         // (a clone stroke copies from the picture as it began: the GPU has a copy of it,
         // `gpu_clone_source`; it doesn't smudge)
-        if smudges && l.surface.clone.is_none() {
-            if !self.gpu_smudge {
-                return Some("a smudging brush where the GPU doesn't smudge (a sketchbook)");
-            }
-            if read > GPU_SMUDGE_READ {
-                return Some("a smudge reading wider than 4096 px");
-            }
+        // (however big the brush, the brush engine reads at most 1000 px about a dab, which
+        // the GPU's wide passes take, so no read is too wide for it)
+        if smudges && l.surface.clone.is_none() && !self.gpu_smudge {
+            return Some("a smudging brush where the GPU doesn't smudge (a sketchbook)");
         }
         // (an engine that moves the paint there reads it as it goes: the GPU does that
         // in its one-dab-at-a-time pass, where it has one)
@@ -10079,15 +10071,79 @@ impl Painter {
         y1: i32,
         over: &HashMap<(i32, i32), &TilePixels>,
     ) -> Vec<u8> {
+        let tiles = self
+            .layers
+            .iter()
+            .find(|l| l.id == id)
+            .map(|l| &l.colour().tiles);
+        self.rgba_box_of(tiles, x0, y0, x1, y1, over)
+    }
+
+    /// [`Painter::layer_rgba_box_over`] of what strokes paint (as [`Painter::painted_tile`]):
+    /// the layer's mask while it's being edited, else its colour (a mask's greys as RGBA).
+    pub fn painted_rgba_box_over(
+        &self,
+        id: u32,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+        over: &HashMap<(i32, i32), &TilePixels>,
+    ) -> Vec<u8> {
+        let tiles = self
+            .layers
+            .iter()
+            .find(|l| l.id == id)
+            .map(|l| &l.surface.tiles);
+        self.rgba_box_of(tiles, x0, y0, x1, y1, over)
+    }
+
+    /// [`Painter::painted_rgba_box_over`] with nothing over.
+    pub fn painted_rgba_box(&self, id: u32, x0: i32, y0: i32, x1: i32, y1: i32) -> Vec<u8> {
+        self.painted_rgba_box_over(id, x0, y0, x1, y1, &HashMap::new())
+    }
+
+    /// The tiles the stroke under way has changed so far, on what it paints (the painter's
+    /// own: none while it's the GPU's, see [`Painter::gpu_stroke_keys`]).
+    pub fn stroke_keys(&self) -> Vec<(i32, i32)> {
+        let Some(id) = self.stroking else {
+            return Vec::new();
+        };
+        self.layers
+            .iter()
+            .find(|l| l.id == id)
+            .and_then(|l| l.surface.recording.as_ref())
+            .map(|r| r.keys().copied().collect())
+            .unwrap_or_default()
+    }
+
+    /// `tiles`' pixels in the box (see [`Painter::layer_rgba_box_over`]); a sketchbook's
+    /// painter has no edges, so only the box bounds what's read there.
+    fn rgba_box_of(
+        &self,
+        tiles: Option<&TileMap>,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+        over: &HashMap<(i32, i32), &TilePixels>,
+    ) -> Vec<u8> {
         let (bw, bh) = ((x1 - x0).max(0) as usize, (y1 - y0).max(0) as usize);
         let mut out = vec![0u8; bw * bh * 4];
-        let Some(l) = self.layers.iter().find(|l| l.id == id) else {
+        let Some(tiles) = tiles else {
             return out;
         };
-        let tiles = &l.colour().tiles;
         let ts = TILE_SIZE as i32;
-        let (cx0, cy0) = (x0.max(0), y0.max(0));
-        let (cx1, cy1) = (x1.min(self.width as i32), y1.min(self.height as i32));
+        let (cx0, cy0, cx1, cy1) = if self.unbounded {
+            (x0, y0, x1, y1)
+        } else {
+            (
+                x0.max(0),
+                y0.max(0),
+                x1.min(self.width as i32),
+                y1.min(self.height as i32),
+            )
+        };
         if cx0 >= cx1 || cy0 >= cy1 {
             return out;
         }
@@ -10716,10 +10772,6 @@ fn box_blur_line(src: &[f32], dst: &mut [f32], w: usize, h: usize, r: usize, hor
 }
 
 /// Premultiplied blend from `a` (t = 0) to `b` (t = 1): soft selections.
-/// The widest smudging read (radius, px) a GPU stroke takes: past the `smudge` pass's
-/// one workgroup, wide dabs are painted a dab at a time over the whole GPU (`wide_*`).
-const GPU_SMUDGE_READ: f32 = 4096.0;
-
 /// Pens a strand stroke may have (each strand its own, numbered from its symmetry copy's
 /// `k * STRAND_PENS`).
 pub(crate) const STRAND_PENS: u32 = 64;
@@ -11728,6 +11780,21 @@ mod decode_tile_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A smudging brush whose settings make its read wider than 4096 px still paints on the
+    /// GPU: the brush engine reads at most 1000 px about a dab (the painter took such strokes
+    /// for a read that never happens).
+    #[test]
+    fn a_huge_smudging_brush_can_be_the_gpus() {
+        let mut p = Painter::new(256, 256);
+        p.set_gpu_strokes(true);
+        let mut b = Brush::new();
+        b.get_mut(BrushSetting::Radius).base_value = 6000f32.ln();
+        b.get_mut(BrushSetting::SmudgeRadiusLog).base_value = 1.0;
+        b.get_mut(BrushSetting::Smudge).base_value = 1.0;
+        let id = p.active_layer();
+        assert_eq!(p.gpu_why_not(id, &b), None);
+    }
 
     fn pen() -> Brush {
         let mut b = Brush::new();

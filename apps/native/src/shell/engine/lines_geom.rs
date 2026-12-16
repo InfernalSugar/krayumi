@@ -81,19 +81,27 @@ pub fn path_box<'a>(strokes: impl IntoIterator<Item = &'a LineStroke>) -> Option
     (b[0] <= b[2]).then_some(b)
 }
 
-/// The tiles (and the ring just outside the canvas) the boxes cover, as (tx, ty) pairs.
+/// The tiles (and the ring just outside the canvas) the boxes cover, as (tx, ty) pairs. A
+/// canvas of 0 × 0 has no edges (a sketchbook's page): every tile the boxes cover.
 pub fn tiles_of(boxes: &[Box4], w: u32, h: u32) -> Vec<i32> {
-    let cols = (w as f32 / TILE).ceil() as i32 + 2;
-    let rows = (h as f32 / TILE).ceil() as i32 + 2;
+    let (lo, hi_x, hi_y) = if w == 0 || h == 0 {
+        (i32::MIN, i32::MAX, i32::MAX)
+    } else {
+        (
+            -1,
+            (w as f32 / TILE).ceil() as i32,
+            (h as f32 / TILE).ceil() as i32,
+        )
+    };
     let mut keys = std::collections::BTreeSet::new();
     for b in boxes {
         if b[0] > b[2] {
             continue;
         }
-        let tx0 = ((b[0] / TILE).floor() as i32).max(-1);
-        let ty0 = ((b[1] / TILE).floor() as i32).max(-1);
-        let tx1 = ((b[2] / TILE).floor() as i32).min(cols - 2);
-        let ty1 = ((b[3] / TILE).floor() as i32).min(rows - 2);
+        let tx0 = ((b[0] / TILE).floor() as i32).max(lo);
+        let ty0 = ((b[1] / TILE).floor() as i32).max(lo);
+        let tx1 = ((b[2] / TILE).floor() as i32).min(hi_x);
+        let ty1 = ((b[3] / TILE).floor() as i32).min(hi_y);
         for ty in ty0..=ty1 {
             for tx in tx0..=tx1 {
                 keys.insert((ty, tx));
@@ -870,6 +878,28 @@ pub mod tests {
         t.sort();
         assert_eq!(t, [(-1, 0), (-1, 1), (0, 0), (0, 1), (1, 0), (1, 1)]);
         assert!(tiles_of(&[[500.0, 500.0, 600.0, 600.0]], 200, 100).is_empty());
+        // (a sketchbook's page: no edges)
+        let mut t: Vec<(i32, i32)> = tiles_of(&[[-200.0, -10.0, -100.0, 70.0]], 0, 0)
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|t| (t[0], t[1]))
+            .collect();
+        t.sort();
+        assert_eq!(
+            t,
+            [
+                (-4, -1),
+                (-4, 0),
+                (-4, 1),
+                (-3, -1),
+                (-3, 0),
+                (-3, 1),
+                (-2, -1),
+                (-2, 0),
+                (-2, 1)
+            ]
+        );
         let (a, b) = (
             line(5.0, 5.0, 30.0, 5.0, "a"),
             line(150.0, 150.0, 190.0, 190.0, "b"),

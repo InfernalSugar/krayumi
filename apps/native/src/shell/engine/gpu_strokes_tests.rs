@@ -2197,6 +2197,18 @@ fn drag_a_shape(
     u32,
 ) {
     let (mut e, mut s) = engine(gpu);
+    let place = SHAPE_PLACE.with(|c| c.get());
+    FLOAT_SEEN.with(|c| c.set((0, f32::MAX)));
+    if place == PLACE_SKETCH {
+        sketch::start_new(&mut e, &mut s);
+        sketch::picture(&mut e, &mut s, W, H);
+        // (zoomed in and moved: the floating pixels are shown through the view)
+        if let Some(sk) = e.sketch.as_mut() {
+            sk.view.zoom = 2.0;
+            sk.view.cx = 37.0;
+            sk.view.cy = -21.0;
+        }
+    }
     s.settings.editable_strokes = if SHAPE_BLEND.with(|c| c.get()) == brush::Blend::Normal {
         200
     } else {
@@ -2227,7 +2239,13 @@ fn drag_a_shape(
             props.style.inner.shadow.on = true;
         }
         assert!(e.painter.set_layer_props(layer, props, true));
-        frame(&mut e, &s);
+        shape_frame(&mut e, &mut s);
+    }
+    if place == PLACE_MASK {
+        let layer = e.painter.active_layer();
+        assert!(e.painter.add_mask(layer));
+        assert!(e.painter.set_mask_editing(layer, true));
+        shape_frame(&mut e, &mut s);
     }
     e.slide_after = if slide {
         std::time::Duration::ZERO
@@ -2256,20 +2274,20 @@ fn drag_a_shape(
         let (x, y) = ring(i);
         e.pointer(&mut s, Phase::Move, smp(x, y, i * 8));
         if i % 4 == 0 {
-            frame(&mut e, &s);
+            shape_frame(&mut e, &mut s);
         }
     }
     e.tick(
         &mut s,
         Instant::now() + std::time::Duration::from_millis(1500),
     );
-    frame(&mut e, &s);
+    shape_frame(&mut e, &mut s);
     let mut slid = false;
     let (ex, ey) = ring(90);
     if edit {
         e.pointer(&mut s, Phase::Up, smp(ex, ey, 1000));
         e.tick(&mut s, Instant::now());
-        frame(&mut e, &s);
+        shape_frame(&mut e, &mut s);
         e.apply(&mut s, &crate::state::Action::Other("Shape: edit".into()));
         e.pointer(&mut s, Phase::Down, smp(500.0, 300.0, 2000));
         for k in 1..=20u32 {
@@ -2280,10 +2298,12 @@ fn drag_a_shape(
                 smp(500.0 + k as f32 * 6.0, 300.0 + k as f32 * 2.0, 2000 + k * 8),
             );
             e.tick(&mut s, Instant::now());
-            frame(&mut e, &s);
+            shape_frame(&mut e, &mut s);
             slid |= e.float.is_some();
-            // (a slide on the GPU doesn't hand the stroke to the painter, #960)
-            if gpu.is_some() && e.float.is_some() {
+            note_float(&e);
+            // (a slide on the GPU doesn't hand the stroke to the painter, #960; a
+            // sketchbook's does)
+            if gpu.is_some() && e.float.is_some() && place != PLACE_SKETCH {
                 let by = e.painted_by();
                 assert!(
                     !by.contains("held shape"),
@@ -2303,10 +2323,12 @@ fn drag_a_shape(
                 &mut s,
                 Instant::now() + std::time::Duration::from_millis(50),
             );
-            frame(&mut e, &s);
+            shape_frame(&mut e, &mut s);
             slid |= e.float.is_some();
-            // (a slide on the GPU doesn't hand the stroke to the painter, #960)
-            if gpu.is_some() && e.float.is_some() {
+            note_float(&e);
+            // (a slide on the GPU doesn't hand the stroke to the painter, #960; a
+            // sketchbook's does)
+            if gpu.is_some() && e.float.is_some() && place != PLACE_SKETCH {
                 let by = e.painted_by();
                 assert!(
                     !by.contains("held shape"),
@@ -2317,7 +2339,7 @@ fn drag_a_shape(
         e.pointer(&mut s, Phase::Up, smp(ex + 60.0, ey + 100.0, 1400));
     }
     e.tick(&mut s, Instant::now());
-    frame(&mut e, &s);
+    shape_frame(&mut e, &mut s);
     assert!(e.float.is_none(), "nothing left floating once let go");
     let layer = e.painter.active_layer();
     let d = e.painter.layer_drawing(layer);
@@ -2325,13 +2347,136 @@ fn drag_a_shape(
         .into_iter()
         .rev()
         .find_map(|x| x.shape);
-    let px = e.painter.layer_rgba(layer);
+    // (on a mask: the mask; in a sketchbook: the page under the card, W × H of it)
+    let px = match place {
+        PLACE_MASK => e.painter.painted_rgba_box(layer, 0, 0, W as i32, H as i32),
+        PLACE_SKETCH => {
+            let (x, y) = e
+                .sketch
+                .as_ref()
+                .map(|sk| sk.view.to_doc(0.0, 0.0))
+                .unwrap();
+            let (x, y) = (x.floor() as i32, y.floor() as i32);
+            e.painter
+                .painted_rgba_box(layer, x, y, x + W as i32, y + H as i32)
+        }
+        _ => e.painter.layer_rgba(layer),
+    };
     if style != 0 {
         let st = canvas_only(as_tiles(e.painter.layer_styled_tiles(layer)));
         LAST_STYLED.with(|c| *c.borrow_mut() = st);
     }
     let diff = tools::lines_tool::redraw_diff(&mut e, layer);
     (px, kept, slid, diff)
+}
+
+/// [`frame`], or a sketchbook's picture (its own compositor paints there).
+fn shape_frame(e: &mut Engine, s: &mut State) {
+    if e.sketch.is_some() {
+        sketch::picture(e, s, W, H);
+    } else {
+        frame(e, s);
+    }
+}
+
+/// What floats now, noted in [`FLOAT_SEEN`]: the most pixels seen floating, and how far
+/// (card px) the middle of their paint shows from the ring's middle, (500, 300).
+fn note_float(e: &Engine) {
+    let Some(f) = e.float.as_ref() else { return };
+    let (mut n, mut sx, mut sy) = (0u32, 0f64, 0f64);
+    for (i, p) in f.rgba.as_chunks::<4>().0.iter().enumerate() {
+        if p[3] > 0 {
+            n += 1;
+            sx += (i as u32 % f.w) as f64;
+            sy += (i as u32 / f.w) as f64;
+        }
+    }
+    if n == 0 {
+        return;
+    }
+    let (cx, cy) = (
+        f.at.0 + (sx / n as f64) as f32,
+        f.at.1 + (sy / n as f64) as f32,
+    );
+    let m = f.m;
+    let (x, y) = (m[0] * cx + m[2] * cy + m[4], m[1] * cx + m[3] * cy + m[5]);
+    let off = (x - 500.0).hypot(y - 300.0);
+    FLOAT_SEEN.with(|c| {
+        let (most, near) = c.get();
+        c.set((most.max(n), near.min(off)));
+    });
+}
+
+/// Held shapes slide as pixels on a layer's mask (the slide read the colour there, so
+/// nothing floated and the shape was gone until let go) and in a sketchbook (it read the
+/// painter's own small canvas; and the card shows the page through the view, zoomed and
+/// moved here): the shape floats where it was drawn, and is let go as painting it at every
+/// move leaves it.
+fn shapes_slide_on_masks_and_sketchbooks(gpu: Option<&Rc<Gpu>>) {
+    let w = W as usize;
+    let look = |v: &[u8]| {
+        let (mut xs, mut ys) = (Vec::new(), Vec::new());
+        for (i, p) in v.as_chunks::<4>().0.iter().enumerate() {
+            if p[3] > 0 {
+                xs.push(i % w);
+                ys.push(i / w);
+            }
+        }
+        let n = xs.len();
+        if n == 0 {
+            return (0, [0; 4]);
+        }
+        xs.sort_unstable();
+        ys.sort_unstable();
+        let (lo, hi) = (n / 200, n - 1 - n / 200);
+        (n, [xs[lo], ys[lo], xs[hi], ys[hi]])
+    };
+    for (place, name) in [(PLACE_MASK, "a mask"), (PLACE_SKETCH, "a sketchbook")] {
+        SHAPE_PLACE.with(|c| c.set(place));
+        for brush in ["aotz-006-ink-maru", "aotz-039-chalk"] {
+            let what = format!("{brush} on {name}");
+            let (painted, _, slid_a, _) = drag_a_shape(gpu, brush, false, false, false);
+            let (slid_px, _, slid_b, _) = drag_a_shape(gpu, brush, false, false, true);
+            let (floated, off) = FLOAT_SEEN.with(|c| c.get());
+            let ((na, ba), (nb, bb)) = (look(&painted), look(&slid_px));
+            eprintln!("{what}: {floated} px floated, {off:.1} px off; {na} / {nb} px painted");
+            assert!(!slid_a, "{what}: fast enough, drawn at every move");
+            assert!(slid_b, "{what}: slow, slid as pixels");
+            assert!(floated > 500, "{what}: the shape floats ({floated} px)");
+            assert!(
+                off < 12.0,
+                "{what}: it floats where it is ({off:.1} px off)"
+            );
+            assert!(na > 500, "{what}: painted ({na} px)");
+            // (dragged out, the shape let go is bigger than it floated at first, and whole:
+            // in a sketchbook it was made its shape only where the painter's own small
+            // canvas is, the stroke as drawn left everywhere else)
+            assert!(
+                nb * 5 > floated as usize * 6,
+                "{what}: the shape let go as dragged, whole ({nb} px, {floated} floated)"
+            );
+            assert!(
+                na.abs_diff(nb) < na / 10,
+                "{what}: as much paint ({na} against {nb})"
+            );
+            assert!(
+                ba.iter().zip(&bb).all(|(a, b)| a.abs_diff(*b) <= 8),
+                "{what}: in the same place ({ba:?} against {bb:?})"
+            );
+        }
+    }
+    SHAPE_PLACE.with(|c| c.set(PLACE_PLAIN));
+}
+
+#[test]
+fn held_shapes_slide_on_masks_and_in_sketchbooks() {
+    shapes_slide_on_masks_and_sketchbooks(None);
+}
+
+#[test]
+fn held_shapes_slide_on_masks_and_in_sketchbooks_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    shapes_slide_on_masks_and_sketchbooks(Some(&g));
 }
 
 /// Heavy brushes painted again at every move of a held or edited shape held the window up
@@ -2410,11 +2555,19 @@ fn slow_held_and_edited_shapes_slide_as_pixels_on_the_gpu() {
     slow_shapes_slide(Some(&g));
 }
 
+const PLACE_PLAIN: u8 = 0;
+const PLACE_MASK: u8 = 1;
+const PLACE_SKETCH: u8 = 2;
+
 thread_local! {
     /// The style [`drag_a_shape`]'s layer has: 0 none, 1 an outer stroke, 2 an inner shadow;
     /// and its styled look as the drag left it.
     static SHAPE_STYLE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
     static LAST_STYLED: std::cell::RefCell<Tiles> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Where [`drag_a_shape`] draws: [`PLACE_PLAIN`], [`PLACE_MASK`], [`PLACE_SKETCH`].
+    static SHAPE_PLACE: std::cell::Cell<u8> = const { std::cell::Cell::new(PLACE_PLAIN) };
+    /// What [`note_float`] saw: the most pixels floating, the nearest their middle showed.
+    static FLOAT_SEEN: std::cell::Cell<(u32, f32)> = const { std::cell::Cell::new((0, f32::MAX)) };
     /// The blend mode [`drag_a_shape`] paints in.
     static SHAPE_BLEND: std::cell::Cell<brush::Blend> = const { std::cell::Cell::new(brush::Blend::Normal) };
 }

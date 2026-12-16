@@ -820,9 +820,14 @@ pub fn follow_transform(e: &mut Engine, layer: u32, m: g::Affine, follow: &HashS
     }
 }
 
-/// Where a stroke paints: its points' box grown by the brush's reach (document px).
-pub(crate) fn stroke_box(s: &LineStroke) -> g::Box4 {
-    g::bounds(s)
+/// The canvas's size as a redraw's tiles are bounded by it ([`g::tiles_of`]): a
+/// sketchbook's page has no edges (0 × 0), its painter's own small canvas isn't the page.
+fn edges(e: &Engine) -> (u32, u32) {
+    if e.painter.unbounded() {
+        (0, 0)
+    } else {
+        (e.painter.width(), e.painter.height())
+    }
 }
 
 /// A drawing's editable strokes, as they are now.
@@ -857,7 +862,7 @@ pub fn redraw_whole(e: &mut Engine, layer: u32) -> bool {
 
 /// The tiles under `boxes` drawn again from `list` (not a step until `record`).
 fn redraw(e: &mut Engine, layer: u32, list: &[LineStroke], boxes: &[g::Box4]) -> bool {
-    let (w, h) = (e.painter.width(), e.painter.height());
+    let (w, h) = edges(e);
     let mut tiles = g::smudge_area(list, g::tiles_of(boxes, w, h), w, h);
     if tiles.is_empty() {
         // (nothing on the canvas changes: one tile, so the step still exists)
@@ -2293,7 +2298,7 @@ pub fn erased(e: &mut Engine, layer: u32, mark: LineStroke, mode: LineErase) {
 #[cfg(test)]
 pub fn redraw_diff(e: &mut Engine, layer: u32) -> u32 {
     let list = strokes_of(e, layer);
-    let (w, h) = (e.painter.width(), e.painter.height());
+    let (w, h) = edges(e);
     let boxes: Vec<g::Box4> = list.iter().map(g::bounds).collect();
     let tiles = g::tiles_of(&boxes, w, h);
     if !e.painter.lines_begin(layer, &tiles) {
