@@ -159,7 +159,7 @@ pub fn compiled(p: &Plugin) -> Result<Arc<Vec<u32>>, String> {
 pub fn to_straight(px: &[[u16; 4]]) -> Vec<[f32; 4]> {
     let mut out = vec![[0f32; 4]; px.len()];
     par(px, &mut out, |p| {
-        let (c, a) = brush::unpremul_srgb(*p);
+        let (c, a) = brush::layers::unpremul_srgb(*p);
         [c[0], c[1], c[2], a]
     });
     out
@@ -169,7 +169,7 @@ pub fn to_straight(px: &[[u16; 4]]) -> Vec<[f32; 4]> {
 pub fn from_straight(px: &[[f32; 4]]) -> Vec<[u16; 4]> {
     let mut out = vec![[0u16; 4]; px.len()];
     par(px, &mut out, |p| {
-        brush::premul_fix15([p[0], p[1], p[2]], p[3])
+        brush::layers::premul_fix15([p[0], p[1], p[2]], p[3])
     });
     out
 }
