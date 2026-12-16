@@ -262,7 +262,7 @@ uses = [
 ]
 notes = [
   "Only projects (.ppstudio and sketchbooks) are listed; other files in the folder are left alone.",
-  "Delete never removes a file outright: it goes to the system's bin.",
+  "Delete never removes a file outright: it goes to the system's bin (the Recycle Bin on Windows).",
   "Dragging projects out copies them as files, on Linux and on Windows (Explorer, the desktop, chat and mail apps). On Windows the app waits while you drag, and Escape cancels.",
 ]
 tips = [

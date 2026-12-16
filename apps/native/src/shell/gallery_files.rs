@@ -244,6 +244,7 @@ pub fn new_folder(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
 
 /// The bin's folder (Linux: the freedesktop Trash in the data folder; elsewhere: one of
 /// Krayumi's own in its state folder).
+#[cfg_attr(windows, allow(dead_code))]
 fn bin() -> PathBuf {
     #[cfg(target_os = "linux")]
     {
@@ -265,8 +266,51 @@ fn bin() -> PathBuf {
     }
 }
 
+/// Moves it to the system's bin, where the file manager can put it back. Windows: the
+/// Recycle Bin (returns the path it had: the bin keeps it under a name of its own).
+#[cfg(windows)]
+pub fn to_bin(p: &Path) -> std::io::Result<PathBuf> {
+    use windows_sys::Win32::UI::Shell::{
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW,
+        SHFileOperationW,
+    };
+    // (FOF_WANTNUKEWARNING: where there's no Recycle Bin, such as a network share, Windows
+    // asks before deleting for good instead of doing it quietly)
+    const FOF_WANTNUKEWARNING: u32 = 0x4000;
+    if !p.exists() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "not there",
+        ));
+    }
+    // (a whole path: a relative one isn't recycled; the shell doesn't take \\?\ paths;
+    // the list ends in two NULs)
+    let abs = std::path::absolute(p)?;
+    let mut wide: Vec<u16> = abs.as_os_str().to_string_lossy().encode_utf16().collect();
+    wide.extend([0, 0]);
+    let mut op = SHFILEOPSTRUCTW {
+        wFunc: FO_DELETE,
+        pFrom: wide.as_ptr(),
+        fFlags: (FOF_ALLOWUNDO
+            | FOF_NOCONFIRMATION
+            | FOF_SILENT
+            | FOF_NOERRORUI
+            | FOF_WANTNUKEWARNING) as u16,
+        ..Default::default()
+    };
+    // SAFETY: a filled-in operation, its list NUL-ended twice, alive for the call
+    let r = unsafe { SHFileOperationW(&mut op) };
+    if r != 0 || op.fAnyOperationsAborted != 0 || p.exists() {
+        return Err(std::io::Error::other(format!(
+            "the Recycle Bin didn't take it (error {r:#x})"
+        )));
+    }
+    Ok(abs)
+}
+
 /// Moves it to the bin, where the file manager can put it back (its `.trashinfo` says
 /// where it came from and when).
+#[cfg(not(windows))]
 pub fn to_bin(p: &Path) -> std::io::Result<PathBuf> {
     let bin = bin();
     let files = bin.join("files");
@@ -292,6 +336,7 @@ pub fn to_bin(p: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// A path as a `.trashinfo` keeps it (bytes outside the plain ones percent-escaped).
+#[cfg_attr(windows, allow(dead_code))]
 fn escape_path(p: &Path) -> String {
     let mut s = String::new();
     for b in p.to_string_lossy().bytes() {
@@ -305,6 +350,7 @@ fn escape_path(p: &Path) -> String {
 }
 
 /// "2026-12-07T18:32:14" (UTC: the format the Trash spec asks for).
+#[cfg_attr(windows, allow(dead_code))]
 fn trash_time(t: SystemTime) -> String {
     let secs = t
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -451,6 +497,26 @@ mod tests {
         );
     }
 
+    /// How many items the Recycle Bin of `p`'s drive holds.
+    #[cfg(windows)]
+    fn recycled(p: &Path) -> i64 {
+        use windows_sys::Win32::UI::Shell::{SHQUERYRBINFO, SHQueryRecycleBinW};
+        let abs = std::path::absolute(p).unwrap();
+        let root: Vec<u16> = format!("{}\\", &abs.to_string_lossy()[..2])
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        let mut q = SHQUERYRBINFO {
+            cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32,
+            i64Size: 0,
+            i64NumItems: 0,
+        };
+        // SAFETY: a NUL-ended root path, a sized answer
+        let hr = unsafe { SHQueryRecycleBinW(root.as_ptr(), &mut q) };
+        assert!(hr >= 0, "SHQueryRecycleBinW {hr:#x}");
+        q.i64NumItems
+    }
+
     #[test]
     fn duplicate_move_new_folder_and_bin_keep_every_file() {
         let d = folder("ops");
@@ -473,25 +539,32 @@ mod tests {
             sub.join("Fox copy 2.ppstudio")
         );
         // the bin: gone from here, there with where it came from
-        let binned = to_bin(&p).unwrap();
-        assert!(!p.exists());
-        assert_eq!(std::fs::read(&binned).unwrap(), b"fox");
-        let info = binned
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("info")
-            .join(format!("{}.trashinfo", file_name(&binned)));
-        let text = std::fs::read_to_string(info).unwrap();
-        // (an absolute path: Unix's starts at /, Windows' at its drive; the Recycle Bin on
-        // Windows is #999's)
         #[cfg(not(windows))]
-        assert!(text.starts_with("[Trash Info]\nPath=/"), "{text}");
+        {
+            let binned = to_bin(&p).unwrap();
+            assert!(!p.exists());
+            assert_eq!(std::fs::read(&binned).unwrap(), b"fox");
+            let info = binned
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .join("info")
+                .join(format!("{}.trashinfo", file_name(&binned)));
+            let text = std::fs::read_to_string(info).unwrap();
+            assert!(text.starts_with("[Trash Info]\nPath=/"), "{text}");
+            assert!(text.contains("Fox.ppstudio"));
+            assert!(text.contains("DeletionDate=20"));
+        }
+        // Windows: the Recycle Bin holds one more (#999)
         #[cfg(windows)]
-        assert!(text.starts_with("[Trash Info]\nPath="), "{text}");
-        assert!(text.contains("Fox.ppstudio"));
-        assert!(text.contains("DeletionDate=20"));
+        {
+            let before = recycled(&p);
+            to_bin(&p).unwrap();
+            assert!(!p.exists());
+            assert_eq!(recycled(&p), before + 1, "in the Recycle Bin");
+            assert!(to_bin(&p).is_err(), "nothing left to bin");
+        }
         let all = folders_under(&d);
         assert_eq!(all[0].1, "Projects");
         assert!(all.iter().any(|(_, l)| l == "Projects › New folder"));

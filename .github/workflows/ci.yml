@@ -102,27 +102,14 @@ jobs:
   native-app-windows:
     name: Native app tests (Windows)
     runs-on: windows-latest
-    # Not blocking yet: a few tests that wait on the clock run short of time on the runner's
-    # few cores (#1000); a failure here is reported, not a stop
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           key: native-app-tests
-      # (its unit tests, the app's own and the checks in apps/native/tests, all failures listed;
-      # the tests that wait on the clock run after, on their own, as the runner's few cores
-      # shared with 1400 others leave them short of time)
-      - run: >-
-          cargo test -p krayumi-native --tests --no-fail-fast --
-          --skip a_review_png_sequence_has_the_cut_and_frame_on_every_frame_and_a_normal_one_does_not
-          --skip a_timelapse_and_a_drawn_live_film_are_made
-      - run: >-
-          cargo test -p krayumi-native --lib --
-          --test-threads 1
-          a_review_png_sequence_has_the_cut_and_frame_on_every_frame_and_a_normal_one_does_not
-          a_timelapse_and_a_drawn_live_film_are_made
+      # (its unit tests, the app's own and the checks in apps/native/tests, all failures listed)
+      - run: cargo test -p krayumi-native --tests --no-fail-fast
 
   # The shared drawing packages and the brush library (the website is in its own private
   # repo, Krayumi-Web, which builds against this one)
