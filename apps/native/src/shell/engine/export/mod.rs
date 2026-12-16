@@ -53,7 +53,7 @@ pub mod ops {
 }
 
 /// The formats offered, in the dialog's order.
-pub const FORMATS: [Format; 11] = [
+pub const FORMATS: [Format; 12] = [
     Format::Mp4,
     Format::Prores,
     Format::Webm,
@@ -64,6 +64,7 @@ pub const FORMATS: [Format; 11] = [
     Format::Webp,
     Format::Tiff,
     Format::Pdf,
+    Format::Cbz,
     Format::Psd,
 ];
 
@@ -231,6 +232,7 @@ pub fn format_key(f: Format, files: Files) -> &'static str {
         (Format::Webp, _) => "webp",
         (Format::Tiff, _) => "tiff",
         (Format::Pdf, _) => "pdf",
+        (Format::Cbz, _) => "cbz",
     }
 }
 
@@ -248,6 +250,7 @@ pub fn format_of_key(k: &str) -> (Format, Files) {
         "webp" => (Format::Webp, Files::Usual),
         "tiff" => (Format::Tiff, Files::Usual),
         "pdf" => (Format::Pdf, Files::Usual),
+        "cbz" => (Format::Cbz, Files::Usual),
         _ => (Format::Mp4, Files::Usual),
     }
 }
@@ -355,9 +358,11 @@ impl ExportUi {
 
     /// The formats that keep transparency (the current app's `alpha`): not MP4.
     pub fn can_be_transparent(&self) -> bool {
-        // (JPEG and a PDF's pages are on white paper)
-        !matches!(self.format, Format::Mp4 | Format::Jpeg | Format::Pdf)
-            && !(self.format == Format::Psd && self.files == Files::Usual)
+        // (JPEG, a PDF's pages and a comic book's are on white paper)
+        !matches!(
+            self.format,
+            Format::Mp4 | Format::Jpeg | Format::Pdf | Format::Cbz
+        ) && !(self.format == Format::Psd && self.files == Files::Usual)
     }
 }
 
@@ -375,6 +380,7 @@ pub fn format_name(f: Format) -> &'static str {
         Format::Webp => "WebP",
         Format::Tiff => "TIFF",
         Format::Pdf => "PDF",
+        Format::Cbz => "CBZ",
     }
 }
 

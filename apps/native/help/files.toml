@@ -445,13 +445,13 @@ keywords = [
 id = "file.export"
 title = "Export"
 area = "files"
-summary = "Export pictures and videos: PNG, JPEG, WebP, TIFF, PDF and PSD for pictures, GIF, APNG, MP4, WebM and ProRes for animation, for screen or for print."
+summary = "Export pictures and videos: PNG, JPEG, WebP, TIFF, PDF and PSD for pictures, a comic book (CBZ) for pages, GIF, APNG, MP4, WebM and ProRes for animation, for screen or for print."
 where = [
   "file:Export…",
   "window:Export",
 ]
 about = [
-  "Export makes files to share or print, without changing the project. For pictures: PNG (lossless, with transparency), JPEG and WebP (smaller files), TIFF, PDF, and PSD (with layers, for Photoshop and other apps; text layers stay editable text). For animation: GIF, APNG, MP4, WebM and ProRes; videos are made with the FFmpeg that comes with Krayumi.",
+  "Export makes files to share or print, without changing the project. For pictures: PNG (lossless, with transparency), JPEG and WebP (smaller files), TIFF, PDF, and PSD (with layers, for Photoshop and other apps; text layers stay editable text). For comics and webcomics: a PDF with a page a drawing, or a comic book file (CBZ), which comic readers on phones, tablets and e-readers open page by page. For animation: GIF, APNG, MP4, WebM and ProRes; videos are made with the FFmpeg that comes with Krayumi.",
   "You choose what to export: this frame, the cut, the loop, the scene or everything; which layers or stages show; the size and the frame rate. For print makes a CMYK TIFF or PDF for printing. Every export is labelled with the project's colour space so it shows correctly elsewhere.",
 ]
 how = [
@@ -466,10 +466,12 @@ uses = [
   "MP4 for animation on social media.",
   "PSD for handing files to others.",
   "For print for printing shops.",
+  "CBZ for sharing a comic chapter with readers who use a comic app.",
 ]
 notes = [
   "WebM and ProRes work out of the box. MP4 works out of the box on Windows (through Windows' own encoder); on Linux it needs FFmpeg installed on your computer (most systems have it), and without it choose WebM.",
   "PNG and TIFF can also go out as Black and white, 1 bit (manga print) at 600 or 1200 dpi: screentones come out as crisp dots, the size the printer wants.",
+  "A CBZ has a page for each drawing (a drawing held for several frames is one page), numbered in order, on white. Find it under PDF › Comic book (CBZ).",
 ]
 tips = []
 practice = "Export this frame as a PNG."
@@ -484,6 +486,8 @@ keywords = [
   "mp4",
   "video",
   "print",
+  "cbz",
+  "comic",
 ]
 
 [[feature]]

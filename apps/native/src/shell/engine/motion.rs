@@ -319,9 +319,65 @@ pub fn parallax(s: &State, cut: (usize, usize), layer: u32, time: f32) -> Option
     (!m.is_none()).then_some(m)
 }
 
+/// A live take (#405, as Procreate Dreams' performance recording): while the cut plays,
+/// the pen held on the canvas moves the layer, and every frame it passes gets a key where
+/// the pen has it. Moving the pen is the timing: no keys to place by hand.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Live {
+    pub layer: u32,
+    /// where the pen went down, and where it is now (canvas px)
+    pub from: (f32, f32),
+    pub at: (f32, f32),
+    /// the layer's place (its keys' across and down) on the frame the pen went down
+    pub base: (f32, f32),
+}
+
+/// The frame on show keyed where the pen has the layer in a live take: its place moved by
+/// as much as the pen has, its opacity, size and turn as its keys have them there, an even
+/// ease to the next (the next frame's key gives the timing).
+pub fn live_key(s: &mut State, l: &Live) {
+    let frame = s.frame;
+    let keys = s.motion.entry(l.layer).or_default();
+    let m = motion_at(keys, frame);
+    let (x, y) = (l.base.0 + l.at.0 - l.from.0, l.base.1 + l.at.1 - l.from.1);
+    let mut k = keys
+        .iter()
+        .find(|k| k.frame == frame)
+        .cloned()
+        .unwrap_or_else(|| MotionKey::plain(frame, m.opacity, (x, y), m.scale, m.angle, "linear"));
+    (k.x, k.y) = (x, y);
+    k.ease = "linear".into();
+    k.curve = None;
+    k.path_in = None;
+    k.path_out = None;
+    k.fix_shape();
+    set_key(keys, k);
+}
+
+/// A take ends: its keys are one undo step, counted for practice.
+fn live_end(e: &mut Engine, s: &mut State) {
+    if let Some(l) = e.motion_live.take() {
+        live_key(s, &l);
+        s.motion_recording = false;
+        s.motion_held = false;
+        s.motion_live_takes += 1;
+    }
+}
+
 /// The painter shows each layer moved as its keys say at the frame on show (and layers
-/// whose keys went, as they are).
+/// whose keys went, as they are). A live take keys each frame it plays through, the pen
+/// held still or not.
 pub fn show(e: &mut Engine, s: &mut State) {
+    if let Some(l) = e.motion_live {
+        if s.motion_ui == Some(l.layer) && s.motion_live {
+            if s.playing {
+                live_key(s, &l);
+            }
+        } else {
+            // (the card closed or the take switched off mid-take: it ends there)
+            live_end(e, s);
+        }
+    }
     follow_card(e, s);
     let ids: Vec<u32> = e.painter.layers().iter().map(|l| l.id).collect();
     for id in ids {
@@ -551,6 +607,37 @@ pub fn follow_card(e: &Engine, s: &mut State) {
 /// handle or the path itself (and a tap on a key goes to its frame). Whether it took it.
 pub fn path_pointer(e: &mut Engine, s: &mut State, phase: super::Phase, p: (f32, f32)) -> bool {
     use super::Phase;
+    // a live take: armed in the card and playing, a press anywhere on the canvas moves the
+    // layer from where it is
+    if let Some(mut l) = e.motion_live {
+        l.at = p;
+        e.motion_live = Some(l);
+        if phase == Phase::Up {
+            live_end(e, s);
+        } else {
+            live_key(s, &l);
+        }
+        return true;
+    }
+    if phase == Phase::Down
+        && s.motion_live
+        && s.playing
+        && let Some(layer) = s.motion_ui
+    {
+        let m = motion_at(s.motion.get(&layer).map_or(&[][..], |k| &k[..]), s.frame);
+        let l = Live {
+            layer,
+            from: p,
+            at: p,
+            base: (m.dx, m.dy),
+        };
+        // (one undo step when the pen comes up)
+        s.motion_held = true;
+        s.motion_recording = true;
+        e.motion_live = Some(l);
+        live_key(s, &l);
+        return true;
+    }
     match phase {
         Phase::Down => {
             let (Some(layer), Some((al, anchor))) = (s.motion_ui, s.motion_anchor) else {
@@ -1103,6 +1190,63 @@ mod tests {
         };
         // a quarter turn anticlockwise on screen: right of the middle goes up
         assert!(near(apply_motion(&m, wh, (300.0, 150.0)), (210.0, 50.0)));
+    }
+
+    #[test]
+    fn a_live_take_keys_every_frame_it_plays_through_where_the_pen_has_the_layer() {
+        use crate::shell::engine::Phase;
+        let mut s = State::demo();
+        s.view.doc_w = 400;
+        s.view.doc_h = 300;
+        s.frames = 25;
+        let mut e = Engine::new(400, 300);
+        let layer = 903u32;
+        s.motion_ui = Some(layer);
+        // not armed, or not playing: a press is the path's as ever (nothing here to grab)
+        s.playing = true;
+        assert!(!path_pointer(&mut e, &mut s, Phase::Down, (100.0, 100.0)));
+        s.motion_live = true;
+        s.playing = false;
+        assert!(!path_pointer(&mut e, &mut s, Phase::Down, (100.0, 100.0)));
+        // armed and playing: the press starts a take, keyed on the frame it's on
+        s.playing = true;
+        s.frame = 2;
+        assert!(path_pointer(&mut e, &mut s, Phase::Down, (100.0, 100.0)));
+        assert!(s.motion_recording && s.motion_held);
+        assert_eq!(s.motion[&layer].len(), 1);
+        // the pen moves 30 px right as it plays on: that frame's key is 30 px right
+        s.frame = 3;
+        assert!(path_pointer(&mut e, &mut s, Phase::Move, (130.0, 100.0)));
+        // held still while two more frames play: each still gets its key
+        s.frame = 4;
+        show(&mut e, &mut s);
+        s.frame = 5;
+        show(&mut e, &mut s);
+        assert!(path_pointer(&mut e, &mut s, Phase::Up, (130.0, 110.0)));
+        let keys = &s.motion[&layer];
+        let frames: Vec<u32> = keys.iter().map(|k| k.frame).collect();
+        assert_eq!(frames, [2, 3, 4, 5]);
+        assert!(near((keys[0].x, keys[0].y), (0.0, 0.0)));
+        assert!(near((keys[1].x, keys[1].y), (30.0, 0.0)));
+        assert!(near((keys[2].x, keys[2].y), (30.0, 0.0)));
+        // (let go 10 px lower: the last frame's key is where the pen came up)
+        assert!(near((keys[3].x, keys[3].y), (30.0, 10.0)));
+        assert!(keys.iter().all(|k| k.ease == "linear"));
+        assert!(!s.motion_recording && !s.motion_held);
+        assert_eq!(s.motion_live_takes, 1);
+        // a second take starts from where the layer is: it adds to it, not jumps back
+        s.frame = 5;
+        assert!(path_pointer(&mut e, &mut s, Phase::Down, (0.0, 0.0)));
+        s.frame = 6;
+        assert!(path_pointer(&mut e, &mut s, Phase::Move, (0.0, 20.0)));
+        // the card closed mid-take: it ends there
+        s.motion_ui = None;
+        show(&mut e, &mut s);
+        assert!(e.motion_live.is_none() && !s.motion_recording);
+        let last = s.motion[&layer].last().unwrap();
+        assert_eq!(last.frame, 6);
+        assert!(near((last.x, last.y), (30.0, 30.0)));
+        assert_eq!(s.motion_live_takes, 2);
     }
 
     #[test]

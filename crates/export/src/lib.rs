@@ -58,6 +58,9 @@ pub enum Format {
     Tiff,
     /// one PDF with a page a frame (an animation's or a comic's pages as one document)
     Pdf,
+    /// a comic book archive (CBZ): a zip of numbered PNG pages, a page a drawing, on white,
+    /// as comic readers open them
+    Cbz,
 }
 
 impl Format {
@@ -73,6 +76,7 @@ impl Format {
             Format::Webp => "webp",
             Format::Tiff => "tif",
             Format::Pdf => "pdf",
+            Format::Cbz => "cbz",
         }
     }
 
@@ -771,6 +775,13 @@ enum Writer {
     },
     /// a PDF's pages so far
     Pdf { pages: PdfPages },
+    /// a comic book archive: its zip, the pages written so far and the digits they're
+    /// numbered with
+    Cbz {
+        zip: Box<zip::ZipWriter<BufWriter<File>>>,
+        n: u32,
+        digits: usize,
+    },
 }
 
 pub struct Job {
@@ -1138,6 +1149,11 @@ impl Job {
                     None => PdfPages::new(spec.width, spec.height, spec.space),
                 },
             },
+            Format::Cbz => Writer::Cbz {
+                zip: Box::new(zip::ZipWriter::new(file()?)),
+                n: 0,
+                digits: spec.total.max(spec.frames).to_string().len().max(3),
+            },
             Format::Gif => {
                 let mut enc =
                     gif::Encoder::new(file()?, spec.width as u16, spec.height as u16, &[])
@@ -1410,6 +1426,30 @@ impl Job {
                 Some(p) => pages.add_cmyk(&p.to_cmyk(rgba)),
                 None => pages.add(rgba),
             },
+            // (a page a drawing, on white paper as a printed comic's: a held frame is one
+            // page)
+            Writer::Cbz { zip, n, digits } => {
+                let page = over_white(rgba);
+                let mut bytes = Vec::new();
+                {
+                    let mut enc = png::Encoder::new(&mut bytes, w, h);
+                    enc.set_color(png::ColorType::Rgba);
+                    enc.set_depth(png::BitDepth::Eight);
+                    enc.set_compression(png::Compression::Fast);
+                    tag_png(&mut enc, &self.spec.meta, self.spec.space);
+                    png_dpi(&mut enc, self.spec.dpi);
+                    let mut wr = png_header(enc, self.spec.space)?;
+                    wr.write_image_data(&page).map_err(|e| e.to_string())?;
+                    wr.finish().map_err(|e| e.to_string())?;
+                }
+                *n += 1;
+                // (PNG is compressed already: stored as it is)
+                let opts = zip::write::SimpleFileOptions::default()
+                    .compression_method(zip::CompressionMethod::Stored);
+                zip.start_file(format!("page_{:0width$}.png", *n, width = *digits), opts)
+                    .map_err(|e| e.to_string())?;
+                zip.write_all(&bytes).map_err(|e| e.to_string())?;
+            }
             Writer::Video { child, stdin } => {
                 let pipe = stdin.as_mut().ok_or("ffmpeg stopped")?;
                 for _ in 0..repeat {
@@ -1454,6 +1494,11 @@ impl Job {
                     .map_err(|e| e.to_string())?;
                 Ok(self.path.to_string_lossy().into_owned())
             }
+            Writer::Cbz { zip, .. } => {
+                let mut f = zip.finish().map_err(|e| e.to_string())?;
+                f.flush().map_err(|e| e.to_string())?;
+                Ok(self.path.to_string_lossy().into_owned())
+            }
             Writer::Gif { enc, .. } => {
                 enc.into_inner()
                     .map_err(|e| e.to_string())?
@@ -1492,6 +1537,10 @@ impl Job {
             }
             // (nothing written until the end)
             Writer::Pdf { .. } => {}
+            Writer::Cbz { zip, .. } => {
+                drop(zip);
+                let _ = std::fs::remove_file(&self.path);
+            }
             Writer::Video { mut child, stdin } => {
                 drop(stdin);
                 let _ = child.kill();
@@ -2369,6 +2418,27 @@ mod job_still_tests {
         assert!(path.ends_with("comic.pdf"));
         let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
         assert!(text.contains("/Count 3"));
+        // a comic book archive: one zip, a numbered PNG page a drawing (held frames once),
+        // in order, on white
+        let mut job = Job::begin(spec(Format::Cbz, &dir.join("comic.png"), 3)).unwrap();
+        for _ in 0..3 {
+            job.frame(&px, 2).unwrap();
+        }
+        let path = job.end().unwrap();
+        assert!(path.ends_with("comic.cbz"));
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let names: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(sorted, ["page_001.png", "page_002.png", "page_003.png"]);
+        let mut first = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_name("page_001.png").unwrap(), &mut first).unwrap();
+        assert!(first.starts_with(b"\x89PNG"));
+        // cancelled: no half-written file left
+        let mut job = Job::begin(spec(Format::Cbz, &dir.join("gone.cbz"), 3)).unwrap();
+        job.frame(&px, 1).unwrap();
+        job.cancel();
+        assert!(!dir.join("gone.cbz").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

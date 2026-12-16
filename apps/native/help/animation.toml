@@ -670,6 +670,53 @@ keywords = [
 ]
 
 [[feature]]
+id = "anim.motion-live"
+title = "Record motion live"
+area = "animation"
+summary = "Move a layer with your pen while the cut plays, and Krayumi keys every frame where you had it: the timing is your hand's."
+where = [
+  "window:Motion keys",
+  "layer:Motion keys…",
+]
+demo = "motion-live"
+about = [
+  "Setting keys one by one is precise, but some moves are easier to perform than to plan: a leaf drifting, a bee's wobbly flight, a camera that shakes as it follows. Record live lets you act it out. While the cut plays, hold the pen on the canvas and move it: the layer follows your hand, and every frame it plays through gets a key where you had it.",
+  "The layer moves from wherever it is when you press, so a take adds to what's there rather than jumping. Hold the pen still and the layer holds still; let go and the take ends. Each take is one undo step.",
+  "Takes record the position. Opacity, size and turn keep what their keys say on each frame, so you can record the path live and then shape a fade or a turn with the sliders.",
+]
+how = [
+  "Right-click a layer › Motion keys….",
+  "Switch on Record live.",
+  "Press Play (with a loop range, it goes round while you work).",
+  "Hold the pen on the canvas and move it: the layer follows.",
+  "Let go to stop. Undo takes the whole take back.",
+]
+uses = [
+  "Wobbly, natural paths that would take many keys by hand: insects, leaves, dust, a ball bounced in the hand.",
+  "A rough of a move to refine afterwards with timing curves.",
+]
+notes = [
+  "A take keys every frame it passes, so it can make many keys. Remove the ones you don't need, or record again over them.",
+  "The pen moves the layer as the canvas shows it: on a layer carried by a turning parent, record on the parent or before it turns.",
+]
+tips = [
+  "Set a loop range around the move and record a few takes until one feels right.",
+]
+practice = "Record a layer's movement live: switch on Record live, press Play and move it with the pen."
+related = [
+  "anim.motion",
+  "anim.motion-curves",
+]
+keywords = [
+  "performance recording",
+  "record motion",
+  "live",
+  "puppet",
+  "motion capture",
+  "auto-key",
+]
+
+[[feature]]
 id = "anim.coach"
 title = "Animation coach"
 area = "animation"

@@ -354,6 +354,11 @@ pub struct State {
     pub motion_shaped: u32,
     /// the motion card's tab: 0 the keys, 1 the timing curve
     pub motion_tab: usize,
+    /// live recording (#405) armed in the motion card: while it plays, the pen held on the
+    /// canvas moves the layer and keys every frame it passes; a take going on; takes done
+    pub motion_live: bool,
+    pub motion_recording: bool,
+    pub motion_live_takes: u32,
     /// layer comps (`engine::comps`), the one last shown or kept, and their card open
     pub comps: Vec<crate::shell::engine::comps::Comp>,
     pub comp_on: Option<usize>,
@@ -938,6 +943,9 @@ impl State {
             motion_curve_copy: None,
             motion_shaped: 0,
             motion_tab: 0,
+            motion_live: false,
+            motion_recording: false,
+            motion_live_takes: 0,
             comps: Vec::new(),
             comp_on: None,
             comps_ui: false,

@@ -189,6 +189,8 @@ pub enum Wait {
     UpdateChecked,
     /// a motion key's timing curve shaped, or its path bent (S23-T01)
     MotionShaped,
+    /// a live take recorded: a layer moved with the pen while it played (#405)
+    MotionLive,
     /// a stroke in its tone on a shadow (Multiply) shading layer, and on a highlight one
     ShadowToned,
     LightToned,
@@ -966,6 +968,13 @@ fn practice_timing() -> Vec<Step> {
             Wait::MotionShaped,
             "anim.motion-curves",
             "Right-click a layer › Motion keys…, set two keys, then drag the curve's handles or the path on the canvas.",
+        ),
+        task(
+            "Record motion live",
+            "Record a layer's movement live: switch on Record live, press Play and move it with the pen.",
+            Wait::MotionLive,
+            "anim.motion-live",
+            "Right-click a layer › Motion keys…, switch on Record live, press Play, then hold the pen on the canvas and move.",
         ),
         task(
             "Lip-sync",
@@ -3058,6 +3067,7 @@ struct Snap {
     reduce_motion: bool,
     update_checks: u32,
     motion_shaped: u32,
+    motion_live_takes: u32,
 }
 
 fn cels(s: &State) -> usize {
@@ -3111,6 +3121,7 @@ impl Snap {
             reduce_motion: s.settings.reduce_motion,
             update_checks: s.update.checks,
             motion_shaped: s.motion_shaped,
+            motion_live_takes: s.motion_live_takes,
         }
     }
 }
@@ -3345,6 +3356,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::ReduceMotion => s.settings.reduce_motion != was.reduce_motion,
         Wait::UpdateChecked => s.update.checks > was.update_checks,
         Wait::MotionShaped => s.motion_shaped > was.motion_shaped,
+        Wait::MotionLive => s.motion_live_takes > was.motion_live_takes,
     }
 }
 
