@@ -4880,6 +4880,25 @@ say Multiples: fading copies instead
 act Smear: style multiples
 act Smear: make
 wait 900
+
+demo find-perspective
+say A box drawn in 2-point perspective (or a photo of a building)
+tool Brush
+colour #16161A
+size 4
+line 300 150,60 150,170
+line 300 90,66 90,154
+line 300 240,67 240,151
+line 300 150,60 90,66
+line 300 150,170 90,154
+line 300 150,115 90,110
+line 300 150,60 240,67
+line 300 150,170 240,151
+line 300 150,115 240,109
+wait 300
+say Guides › Find from the picture: the vanishing points are set from its edges
+act Guides: find perspective
+wait 1200
 end
 
 demo grade
