@@ -28,6 +28,14 @@ if [ -f "$rhubarb/rhubarb.exe" ]; then
 else
   echo "no Rhubarb at $rhubarb: lip-sync won't be in this package"
 fi
+# FFmpeg (LGPL), fetched by apps/native/packaging/fetch-ffmpeg.sh: beside the app
+# (`krayumi-ffmpeg.exe`, where it looks for it), with its licence
+ffmpeg="$root/target/krayumi-ffmpeg"
+if [ -f "$ffmpeg/krayumi-ffmpeg.exe" ]; then
+  cp "$ffmpeg/krayumi-ffmpeg.exe" "$ffmpeg/krayumi-ffmpeg-LICENSE.txt" "$stage/"
+else
+  echo "no FFmpeg at $ffmpeg: video export needs one installed on the computer"
+fi
 # the licences the app shows (About › Licences reads them from the app itself)
 [ -d "$root/apps/native/licences" ] && cp -a "$root/apps/native/licences" "$stage/licences"
 # a portable copy

@@ -1,0 +1,15 @@
+{
+  "id": "app.krayumi.sample.sepia",
+  "name": "Sepia tone",
+  "version": "1.0.0",
+  "api": 1,
+  "kind": "filter",
+  "author": "Krayumi",
+  "about": "Warm brown old-photo colours, with a soft dark edge. A sample to learn from.",
+  "permissions": ["read-canvas", "change-artwork"],
+  "params": [
+    { "name": "Strength", "min": 0.0, "max": 1.0, "default": 0.8 },
+    { "name": "Dark edge", "min": 0.0, "max": 1.0, "default": 0.3 }
+  ],
+  "code": "filter.wgsl"
+}

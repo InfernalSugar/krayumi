@@ -53,6 +53,9 @@ jobs:
       # (a skip here is a GPU the tests couldn't open: the job fails rather than pass empty)
       - run: "! cargo test -p krayumi-native --lib gpu_strokes -- --test-threads 2 --nocapture 2>&1 | grep 'skipped: no GPU'"
       - run: cargo test -p krayumi-brush --test gpu_smudge -- --test-threads 2
+      # (filter plugins on the GPU, #970; a skip is a GPU the test couldn't open)
+      - run: cargo test -p krayumi-gpu --test plugin_filter -- --nocapture
+      - run: "! cargo test -p krayumi-gpu --test plugin_filter -- --nocapture 2>&1 | grep 'skipped: no GPU'"
 
   # Drawing together (crates/share) on the systems friends use: apps connecting, host
   # hand-over, our own relay, and once over the internet through iroh's public relays.
@@ -91,6 +94,22 @@ jobs:
           -p krayumi-export -p krayumi-sound -p krayumi-together
           -p krayumi-gpu -p krayumi-ui
       - run: cargo check -p krayumi-share
+
+  # The native app's own tests on Windows (#903): every feature, Help, practice, tours, files,
+  # Print layout, Find, sprites… (its unit tests) and the checks in apps/native/tests, beside
+  # the packaging job rather than in it. No GPU or display on the runners: the GPU's tests
+  # skip, and tests that need Linux-only things (Wayland, /dev/video, /proc) are marked so.
+  native-app-windows:
+    name: Native app tests (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: native-app-tests
+      # (its unit tests, the app's own and the checks in apps/native/tests, all failures listed)
+      - run: cargo test -p krayumi-native --tests --no-fail-fast
 
   # The shared drawing packages and the brush library (the website is in its own private
   # repo, Krayumi-Web, which builds against this one)

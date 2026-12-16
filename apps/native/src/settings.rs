@@ -396,6 +396,9 @@ pub struct Settings {
     /// the brushes that glaze: a stroke keeps one even opacity where it crosses itself,
     /// instead of building up darker
     pub brush_glazes: std::collections::BTreeSet<String>,
+    /// the plugins switched on (Settings › Plugins): each one's id and the permissions
+    /// allowed it (#970; none: every plugin off)
+    pub plugins_on: std::collections::BTreeMap<String, Vec<String>>,
     /// your own brush sets, in order (S18-T20)
     pub brush_sets: Vec<crate::shell::engine::brushes::sets::BrushSet>,
     /// the Eraser's and Smudge's own brushes ("eraser", "smudge": brush ids), kept
@@ -614,6 +617,7 @@ impl Default for Settings {
             steady_presets: Vec::new(),
             brush_steady: Default::default(),
             brush_glazes: Default::default(),
+            plugins_on: Default::default(),
             brush_sets: Vec::new(),
             tool_brushes: Default::default(),
             tool_sizes: Default::default(),

@@ -416,7 +416,7 @@ where = [
   "file:Video frames…",
 ]
 about = [
-  "Image sequence… brings in a set of numbered pictures (frame001.png, frame002.png…) as one frame each on a new layer. Video frames… reads a video's frames the same way, for tracing over live action (rotoscoping) or using a reference video. Videos need FFmpeg installed.",
+  "Image sequence… brings in a set of numbered pictures (frame001.png, frame002.png…) as one frame each on a new layer. Video frames… reads a video's frames the same way, for tracing over live action (rotoscoping) or using a reference video. Krayumi brings its own FFmpeg to read videos.",
 ]
 how = [
   "Open File › Image sequence… and pick the pictures, or File › Video frames… and pick a video.",
@@ -427,7 +427,7 @@ uses = [
   "Bringing in animation made in another app.",
 ]
 notes = [
-  "Video frames needs FFmpeg on your computer.",
+  "Video frames reads videos with the FFmpeg that comes with Krayumi (or one installed on your computer).",
 ]
 tips = []
 practice = "Bring in an image sequence or a video's frames."
@@ -451,7 +451,7 @@ where = [
   "window:Export",
 ]
 about = [
-  "Export makes files to share or print, without changing the project. For pictures: PNG (lossless, with transparency), JPEG and WebP (smaller files), TIFF, PDF, and PSD (with layers, for Photoshop and other apps; text layers stay editable text). For animation: GIF, APNG, MP4, WebM and ProRes; the video formats need FFmpeg.",
+  "Export makes files to share or print, without changing the project. For pictures: PNG (lossless, with transparency), JPEG and WebP (smaller files), TIFF, PDF, and PSD (with layers, for Photoshop and other apps; text layers stay editable text). For animation: GIF, APNG, MP4, WebM and ProRes; videos are made with the FFmpeg that comes with Krayumi.",
   "You choose what to export: this frame, the cut, the loop, the scene or everything; which layers or stages show; the size and the frame rate. For print makes a CMYK TIFF or PDF for printing. Every export is labelled with the project's colour space so it shows correctly elsewhere.",
 ]
 how = [
@@ -468,7 +468,7 @@ uses = [
   "For print for printing shops.",
 ]
 notes = [
-  "MP4, WebM and ProRes need FFmpeg on your computer.",
+  "WebM and ProRes work out of the box. MP4 works out of the box on Windows (through Windows' own encoder); on Linux it needs FFmpeg installed on your computer (most systems have it), and without it choose WebM.",
   "PNG and TIFF can also go out as Black and white, 1 bit (manga print) at 600 or 1200 dpi: screentones come out as crisp dots, the size the printer wants.",
 ]
 tips = []
@@ -835,7 +835,7 @@ uses = [
 ]
 notes = [
   "Items are exported from their saved files: save first to include your latest changes.",
-  "MP4, WebM and ProRes need FFmpeg installed, as the Export window does.",
+  "Videos use the FFmpeg that comes with Krayumi, as the Export window does (MP4 on Linux: FFmpeg installed on your computer).",
   "Closing the window doesn't stop the queue; open it again to see how it went.",
   "Two items that would make files of the same name get (2), (3)… after it, so none is written over.",
   "A cut is found in the saved file by its scene's and its own name: rename it, save, and add its cuts again.",

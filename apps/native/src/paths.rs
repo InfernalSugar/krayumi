@@ -169,6 +169,17 @@ pub fn packs_dir() -> PathBuf {
         .join("packs")
 }
 
+/// Plugins installed (`.krayumi-plugin` files), beside the packs.
+pub fn plugins_dir() -> PathBuf {
+    if let Some(h) = override_home() {
+        return h.join("plugins");
+    }
+    current_app_base()
+        .unwrap_or_else(|| home_or_temp().join(".local").join("share"))
+        .join(APP_ID)
+        .join("plugins")
+}
+
 fn home_or_temp() -> PathBuf {
     var("HOME").unwrap_or_else(std::env::temp_dir)
 }

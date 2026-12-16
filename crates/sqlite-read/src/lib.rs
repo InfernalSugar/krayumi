@@ -1,8 +1,9 @@
 //! Reading the tables of an SQLite database held in memory, enough for the files that keep
-//! one inside (Clip Studio's .clip). Read only and self-contained: it walks the table
-//! b-trees from the database header (`sqlite_master` on page 1), follows overflow pages, and
-//! decodes each row's record. Indexes, WAL files and writing aren't needed and aren't here.
-//! Written from SQLite's published file format (sqlite.org/fileformat.html).
+//! one: Clip Studio's .clip (inside it) and its brushes (.sut, which are one). Read only and
+//! self-contained: it walks the table b-trees from the database header (`sqlite_master` on
+//! page 1), follows overflow pages, and decodes each row's record. Indexes, WAL files and
+//! writing aren't needed and aren't here. Written from SQLite's published file format
+//! (sqlite.org/fileformat.html).
 
 use std::collections::{BTreeMap, HashSet};
 

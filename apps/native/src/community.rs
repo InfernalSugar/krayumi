@@ -475,6 +475,7 @@ pub fn install(files: &HashMap<String, Vec<u8>>) -> Result<Vec<(Custom, Extras)>
             tip: pic("tip")?,
             grain: pic("grain")?,
             settings,
+            ..Default::default()
         });
     }
     added.extend(import::keep(imported));

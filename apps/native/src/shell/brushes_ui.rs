@@ -1001,7 +1001,10 @@ pub(crate) fn poll_import(s: &mut State) {
         .and_then(|i| i.lock().ok().and_then(|mut i| i.take()));
     if let Some(r) = done {
         s.panel.picker.importing = None;
-        s.panel.picker.note = br::import::note(r.added.len(), &r.errors);
+        s.panel.picker.note = br::import::note(r.added.len(), r.approximate, &r.errors);
+        for k in &r.kinds {
+            crate::shell::tour::did(s, format!("import:{k}"));
+        }
         // (each one's taper and glaze, kept in Settings)
         br::import::keep_extras(&mut s.settings, &r.added);
         // the sets it brought: kept, the last one shown

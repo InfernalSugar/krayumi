@@ -59,6 +59,15 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let colour = s.colour;
     let palette: Vec<[f32; 4]> = s.palette.iter().map(|(_, c)| *c).collect();
     let mut saved = s.settings.gradient_presets.clone();
+    // the filter plugins switched on (Settings › Plugins)
+    let plugins = crate::plugins::filters_on(&s.settings);
+    // (one switched off meanwhile: back to the built-in filters)
+    if let Some(id) = &ui.plugin
+        && !plugins.iter().any(|p| &p.manifest.id == id)
+    {
+        ui.plugin = None;
+        ui.fa = filter_info(FILTERS[ui.filter.min(FILTERS.len() - 1)].0).1;
+    }
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);
@@ -80,7 +89,15 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         );
         f.column_in(rect.inset(PAD), 10.0, |f| {
             let y0 = f.remaining().y;
-            body(f, &mut ui, colour, &mut actions, &mut saved, &palette);
+            body(
+                f,
+                &mut ui,
+                colour,
+                &mut actions,
+                &mut saved,
+                &palette,
+                &plugins,
+            );
             let used = (f.remaining().y - y0 - 10.0).max(40.0);
             if (f.value(&key, used) - used).abs() > 0.5 {
                 f.set_value(&key, used);
@@ -158,6 +175,7 @@ fn body(
     actions: &mut Vec<Action>,
     saved: &mut Vec<crate::shell::engine::gradients::Saved>,
     palette: &[[f32; 4]],
+    plugins: &[krayumi_plugins::Plugin],
 ) {
     let on_layer = ui.layer.is_some();
     f.heading(if on_layer {
@@ -352,13 +370,17 @@ fn body(
             );
         }
         _ => {
-            // the groups, then the group's filters in rows of four tabs
+            // the groups, then the group's filters in rows of four tabs (a plugin picked:
+            // none of them shows picked)
             let (group, start) = filter_group(ui.filter);
             let groups: Vec<&str> = FILTER_GROUPS.iter().map(|(n, _)| *n).collect();
             let mut g = group;
             let mut i = ui.filter;
+            // (a built-in filter clicked: it takes over from a plugin)
+            let mut clicked = false;
             if f.tabs("adjust/filter-group", &groups, &mut g).changed && g != group {
                 i = FILTER_GROUPS[..g].iter().map(|(_, n)| n).sum();
+                clicked = true;
             } else {
                 let names: Vec<&str> = FILTERS[start..start + FILTER_GROUPS[group].1]
                     .iter()
@@ -366,61 +388,110 @@ fn body(
                     .collect();
                 for (row, names) in names.chunks(4).enumerate() {
                     let at = start + row * 4;
-                    let mut picked = if (at..at + names.len()).contains(&i) {
-                        i - at
-                    } else {
-                        usize::MAX
-                    };
+                    let shown = ui.plugin.is_none() && (at..at + names.len()).contains(&i);
+                    let mut picked = if shown { i - at } else { usize::MAX };
                     if f.tabs(&format!("adjust/filter-{row}"), names, &mut picked)
                         .changed
                     {
                         i = picked + at;
+                        clicked = true;
                     }
                 }
             }
-            if i != ui.filter {
+            if clicked || i != ui.filter {
                 ui.filter = i;
+                ui.plugin = None;
                 ui.fa = filter_info(FILTERS[i].0).1;
             }
-            if FILTERS[ui.filter].0 == "colour-alpha"
-                && f.button("adjust/paper", "Use the current colour", Kind::Secondary)
-                    .clicked
-            {
-                ui.fa[1..4].copy_from_slice(&colour[..3]);
-            }
-            let (sliders, _, mono, seeded) = filter_info(FILTERS[ui.filter].0);
-            for (k, name, min, max, scale, unit) in sliders {
-                let mut v = ui.fa[k];
-                slider(
-                    f,
-                    &format!("filter-{k}"),
-                    name,
-                    &mut v,
-                    min,
-                    max,
-                    scale,
-                    unit,
-                );
-                ui.fa[k] = v;
-            }
-            if let Some((_, name, ..)) = filter_info(FILTERS[ui.filter].0).0.first() {
-                label(
-                    f,
-                    &format!("Drag across the canvas to change {}", name.to_lowercase()),
-                    "",
-                );
-            }
-            if mono {
-                let mut m = ui.mono;
-                if f.toggle("adjust/mono", "Grey", &mut m).changed {
-                    ui.mono = m;
+            // your plugins (switched on in Settings › Plugins), a tab each
+            if !plugins.is_empty() {
+                label(f, "Your plugins", "");
+                let names: Vec<&str> = plugins.iter().map(|p| p.manifest.name.as_str()).collect();
+                for (row, chunk) in names.chunks(3).enumerate() {
+                    let at = row * 3;
+                    let mut picked = ui
+                        .plugin
+                        .as_ref()
+                        .and_then(|id| plugins.iter().position(|p| &p.manifest.id == id))
+                        .filter(|k| (at..at + chunk.len()).contains(k))
+                        .map_or(usize::MAX, |k| k - at);
+                    if f.tabs(&format!("adjust/plugin-{row}"), chunk, &mut picked)
+                        .changed
+                        && let Some(p) = plugins.get(at + picked)
+                    {
+                        ui.plugin = Some(p.manifest.id.clone());
+                        ui.fa = p.defaults();
+                    }
                 }
             }
-            if seeded
-                && f.button("adjust/seed", "Another pattern", Kind::Secondary)
-                    .clicked
+            if let Some(p) = ui
+                .plugin
+                .as_ref()
+                .and_then(|id| plugins.iter().find(|p| &p.manifest.id == id))
             {
-                ui.seed = ui.seed % 9973 + 1;
+                if !p.manifest.about.is_empty() {
+                    kit::text(f, &p.manifest.about, 12.0, kit::subtle(), 500);
+                }
+                for (k, prm) in p.manifest.params.iter().enumerate().take(4) {
+                    let (scale, unit) = if prm.max - prm.min <= 1.0 {
+                        (100.0, "%")
+                    } else {
+                        (1.0, "")
+                    };
+                    let mut v = ui.fa[k];
+                    slider(
+                        f,
+                        &format!("plugin-{k}"),
+                        &prm.name,
+                        &mut v,
+                        prm.min,
+                        prm.max,
+                        scale,
+                        unit,
+                    );
+                    ui.fa[k] = v;
+                }
+            } else {
+                if FILTERS[ui.filter].0 == "colour-alpha"
+                    && f.button("adjust/paper", "Use the current colour", Kind::Secondary)
+                        .clicked
+                {
+                    ui.fa[1..4].copy_from_slice(&colour[..3]);
+                }
+                let (sliders, _, mono, seeded) = filter_info(FILTERS[ui.filter].0);
+                for (k, name, min, max, scale, unit) in sliders {
+                    let mut v = ui.fa[k];
+                    slider(
+                        f,
+                        &format!("filter-{k}"),
+                        name,
+                        &mut v,
+                        min,
+                        max,
+                        scale,
+                        unit,
+                    );
+                    ui.fa[k] = v;
+                }
+                if let Some((_, name, ..)) = filter_info(FILTERS[ui.filter].0).0.first() {
+                    label(
+                        f,
+                        &format!("Drag across the canvas to change {}", name.to_lowercase()),
+                        "",
+                    );
+                }
+                if mono {
+                    let mut m = ui.mono;
+                    if f.toggle("adjust/mono", "Grey", &mut m).changed {
+                        ui.mono = m;
+                    }
+                }
+                if seeded
+                    && f.button("adjust/seed", "Another pattern", Kind::Secondary)
+                        .clicked
+                {
+                    ui.seed = ui.seed % 9973 + 1;
+                }
             }
         }
     }

@@ -9,7 +9,9 @@
 //!   picture tip and a grain, and its settings (`Brush.archive`: size, spacing, StreamLine,
 //!   pressure and speed, taper, glaze, grain, wet mix, colour dynamics) come with it
 //!   ([`crate::procreate`]);
-//! - a PNG, JPEG or WebP: a picture tip (dark, opaque pixels paint).
+//! - `.sut` / `.sutg`: Clip Studio's brushes ([`crate::clip_studio`]);
+//! - a PNG, JPEG or WebP: the ibisPaint brushes in its QR codes ([`crate::ibispaint`]), or
+//!   else a picture tip (dark, opaque pixels paint).
 //!
 //! Run off the window's thread: a file can be big.
 
@@ -32,6 +34,9 @@ pub struct Imported {
     /// settings the file had (a `.brush`'s), as the brush creator keeps them, and those
     /// kept beside it: its grain's, its taper and glaze
     pub settings: Option<crate::procreate::Settings>,
+    /// brought in close but not whole: its pictures couldn't come (an ibisPaint code carries
+    /// none; a Clip Studio tip kept encrypted), so it paints with a round tip
+    pub approximate: bool,
 }
 
 /// Largest tip or grain side kept (pixels).
@@ -594,8 +599,20 @@ pub fn read_file(file_name: &str, bytes: &[u8], max: usize) -> R<Vec<Imported>> 
             list.truncate(max_per_file);
             Ok(list)
         }
+        // Clip Studio's brushes (#968)
+        "sut" | "sutg" => {
+            let mut list = crate::clip_studio::read(bytes, &base)?;
+            list.truncate(max_per_file);
+            Ok(list)
+        }
         "png" | "jpg" | "jpeg" | "webp" => {
             let (rgba, w, h) = decode(bytes)?;
+            // a picture of ibisPaint brush QR codes: their brushes (#969)
+            let mut codes = crate::ibispaint::from_picture(&rgba, w, h);
+            if !codes.is_empty() {
+                codes.truncate(max_per_file);
+                return Ok(codes);
+            }
             Ok(vec![Imported {
                 name: base,
                 tip: Some(shrink(grey_of(&rgba, w, h, false), MAX_TIP)),
@@ -603,7 +620,8 @@ pub fn read_file(file_name: &str, bytes: &[u8], max: usize) -> R<Vec<Imported>> 
             }])
         }
         _ => Err(
-            "use a .myb, .abr, .brush, .brushset, .gbr, .vbr, .kpp, .bundle or a picture".into(),
+            "use a .myb, .abr, .brush, .brushset, .gbr, .vbr, .kpp, .bundle, .sut, .sutg or a picture"
+                .into(),
         ),
     }
 }

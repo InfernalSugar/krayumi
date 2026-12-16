@@ -8,7 +8,10 @@
 //!   picture tip and a grain, and its settings (`Brush.archive`: size, spacing, StreamLine,
 //!   pressure and speed, taper, glaze, grain, wet mix, colour dynamics) come with it
 //!   ([`super::procreate`]);
-//! - a PNG, JPEG or WebP: a picture tip (dark, opaque pixels paint).
+//! - `.sut` / `.sutg`: Clip Studio's brushes (size, opacity, spacing, hardness, angle and
+//!   the tip picture; a group's brushes also become a brush set named after it);
+//! - a PNG, JPEG or WebP: the ibisPaint brushes in its QR codes (size, opacity, pressure; a
+//!   round tip), or else a picture tip (dark, opaque pixels paint).
 //!
 //! Run off the window's thread: a file can be big.
 
@@ -28,7 +31,7 @@ pub struct Extras {
 }
 
 /// The files Import brushes… offers.
-pub const EXTENSIONS: [&str; 13] = [
+pub const EXTENSIONS: [&str; 15] = [
     "myb",
     "abr",
     "brush",
@@ -37,6 +40,8 @@ pub const EXTENSIONS: [&str; 13] = [
     "vbr",
     "kpp",
     "bundle",
+    "sut",
+    "sutg",
     super::sets::EXTENSION,
     "png",
     "jpg",
@@ -51,6 +56,11 @@ pub struct Imports {
     pub added: Vec<(Custom, Extras)>,
     pub errors: Vec<String>,
     pub sets: Vec<(String, Vec<String>)>,
+    /// how many came in with a round tip in place of pictures they couldn't bring
+    pub approximate: usize,
+    /// the kinds of brush brought, for practice's checks: "sut" (Clip Studio's) and
+    /// "ibispaint" (a picture's QR codes)
+    pub kinds: Vec<&'static str>,
 }
 
 /// The most brushes taken from one file (the current app's).
@@ -165,7 +175,34 @@ pub fn import_files(paths: &[std::path::PathBuf]) -> Imports {
             continue;
         }
         match read.and_then(|b| read_file(&name, &b)) {
-            Ok(list) => out.added.extend(keep(list)),
+            Ok(list) => {
+                out.approximate += list.iter().filter(|b| b.approximate).count();
+                let lower = name.to_lowercase();
+                let kind = if lower.ends_with(".sut") || lower.ends_with(".sutg") {
+                    Some("sut")
+                } else if [".png", ".jpg", ".jpeg", ".webp"]
+                    .iter()
+                    .any(|x| lower.ends_with(x))
+                    && list.iter().all(|b| b.approximate)
+                {
+                    // (a picture's brushes, all from codes: a tip alone is never approximate)
+                    Some("ibispaint")
+                } else {
+                    None
+                };
+                if let Some(k) = kind.filter(|k| !out.kinds.contains(k)) {
+                    out.kinds.push(k);
+                }
+                let kept = keep(list);
+                // a Clip Studio group: a brush set named after it, as Clip Studio makes a
+                // tool group
+                if name.to_lowercase().ends_with(".sutg") && kept.len() > 1 {
+                    let stem = name[..name.len() - 5].chars().take(40).collect();
+                    out.sets
+                        .push((stem, kept.iter().map(|(c, _)| c.id.clone()).collect()));
+                }
+                out.added.extend(kept);
+            }
             Err(e) => out.errors.push(format!("{name}: {e}")),
         }
     }
@@ -173,13 +210,21 @@ pub fn import_files(paths: &[std::path::PathBuf]) -> Imports {
 }
 
 /// One line saying how an import went (the current app's `importNote`).
-pub fn note(added: usize, errors: &[String]) -> String {
+pub fn note(added: usize, approximate: usize, errors: &[String]) -> String {
     let mut parts = Vec::new();
     if added > 0 {
         parts.push(format!(
             "Added {added} brush{} to My brushes.",
             if added == 1 { "" } else { "es" }
         ));
+    }
+    if approximate > 0 {
+        let why = "(ibisPaint codes carry no pictures; Clip Studio keeps some locked)";
+        parts.push(if approximate == 1 {
+            format!("One paints with a round tip: its picture couldn't come {why}.")
+        } else {
+            format!("{approximate} paint with a round tip: their pictures couldn't come {why}.")
+        });
     }
     parts.extend(errors.iter().cloned());
     parts.join(" ")
@@ -420,9 +465,13 @@ mod tests {
         let px =
             super::super::preview::draw(&super::super::source(&kept[0].0.id).unwrap(), &t, 64, 64);
         assert!(px.chunks(4).any(|p| p[0] < 128));
-        assert_eq!(note(1, &[]), "Added 1 brush to My brushes.");
+        assert_eq!(note(1, 0, &[]), "Added 1 brush to My brushes.");
         assert_eq!(
-            note(2, &["x: no".into()]),
+            note(2, 2, &[]),
+            "Added 2 brushes to My brushes. 2 paint with a round tip: their pictures couldn't come (ibisPaint codes carry no pictures; Clip Studio keeps some locked)."
+        );
+        assert_eq!(
+            note(2, 0, &["x: no".into()]),
             "Added 2 brushes to My brushes. x: no"
         );
     }

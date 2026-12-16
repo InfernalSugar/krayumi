@@ -1419,7 +1419,14 @@ fn practice_files() -> Vec<Step> {
             "Open Settings › Features.",
             Wait::SettingsAt(9),
             "settings.features",
-            "File › Settings… › Features, the last section.",
+            "File › Settings… › Features, above Plugins.",
+        ),
+        task(
+            "Plugins",
+            "Add the sample plugin in Settings › Plugins and switch it on.",
+            Wait::Did(&["plugin:on"]),
+            "settings.plugins",
+            "File › Settings… › Plugins › Add the sample, then its On switch and Allow and switch on.",
         ),
         task(
             "Interface",
@@ -1790,6 +1797,20 @@ fn practice_drawing() -> Vec<Step> {
             Wait::Did(&["open:dialog/brush-creator"]),
             "brush.creator",
             "Right-click a brush in the Brushes tab › Make a copy…, or the + at the top of the tab.",
+        ),
+        task(
+            "Brushes from Clip Studio",
+            "Import a Clip Studio brush (.sut) or group (.sutg) from the Brushes tab, then paint with it.",
+            Wait::Did(&["import:sut"]),
+            "brush.import-clip-studio",
+            "Brushes tab › Import… and pick the .sut file, or drop it on the window.",
+        ),
+        task(
+            "Brushes from ibisPaint",
+            "Import a screenshot of ibisPaint brush QR codes from the Brushes tab.",
+            Wait::Did(&["import:ibispaint"]),
+            "brush.import-ibispaint",
+            "Brushes tab › Import… and pick the picture with the codes in it.",
         ),
         task(
             "Record it",
@@ -3855,9 +3876,12 @@ mod tests {
                         // (a line layer's strokes cut, bent, corrected or rebrushed in width)
                         "lines" => ["cut", "bent", "fixed", "width"].contains(&what),
                         // (a PDF's page or a GIF's frames brought in)
-                        "import" => ["gif", "pdf"].contains(&what),
+                        // (and brushes from Clip Studio or ibisPaint)
+                        "import" => ["gif", "pdf", "sut", "ibispaint"].contains(&what),
                         // (a side panel tab floated)
                         "panel" => what == "float",
+                        // (a plugin added or switched on, Settings › Plugins)
+                        "plugin" => ["added", "on"].contains(&what),
                         // (Simple or Studio mode switched to)
                         "mode" => ["simple", "studio"].contains(&what),
                         // (an adjustment painted on)

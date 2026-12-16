@@ -37,7 +37,7 @@ pub mod psd;
 pub mod psd_gradient;
 pub mod psd_read;
 pub mod psd_text;
-pub mod sqlite_read;
+pub use krayumi_sqlite_read as sqlite_read;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -785,26 +785,34 @@ pub struct Job {
 /// How much lower a background export runs (Unix nice: 0 is normal, 19 the lowest).
 pub const BACKGROUND_NICE: i32 = 15;
 
-/// Where ffmpeg is: `KRAYUMI_FFMPEG`, the one installed with the app (next to it,
-/// as `krayumi-ffmpeg`: see scripts/fetch-ffmpeg.mjs), the PATH, or a usual folder.
+/// Where ffmpeg is: `KRAYUMI_FFMPEG`, the PATH or a usual folder (one installed on the
+/// computer: it may carry encoders the app's own can't, such as x264), or else the one
+/// shipped with the app, next to it as `krayumi-ffmpeg` (an LGPL build: see
+/// apps/native/packaging/fetch-ffmpeg.sh).
 pub fn find_ffmpeg() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("KRAYUMI_FFMPEG").map(PathBuf::from)
         && p.is_file()
     {
         return Some(p);
     }
+    system_ffmpeg().or_else(bundled_ffmpeg)
+}
+
+/// The FFmpeg shipped beside the app (`krayumi-ffmpeg`), if it's there.
+pub fn bundled_ffmpeg() -> Option<PathBuf> {
     let bundled = if cfg!(windows) {
         "krayumi-ffmpeg.exe"
     } else {
         "krayumi-ffmpeg"
     };
-    if let Some(p) = std::env::current_exe()
+    std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(|d| d.join(bundled)))
-        && p.is_file()
-    {
-        return Some(p);
-    }
+        .filter(|p| p.is_file())
+}
+
+/// An FFmpeg installed on the computer: the PATH, or a usual folder.
+fn system_ffmpeg() -> Option<PathBuf> {
     let exe = if cfg!(windows) {
         "ffmpeg.exe"
     } else {
@@ -826,19 +834,37 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
     dirs.into_iter().map(|d| d.join(exe)).find(|p| p.is_file())
 }
 
-/// What ffmpeg can encode, of the three video formats.
-pub fn video_formats(ffmpeg: &Path) -> Vec<Format> {
-    let Ok(out) = Command::new(ffmpeg)
+/// ffmpeg's list of encoders (empty when it doesn't run).
+fn encoders(ffmpeg: &Path) -> String {
+    Command::new(ffmpeg)
         .args(["-hide_banner", "-encoders"])
         .stdin(Stdio::null())
         .output()
-    else {
-        return Vec::new();
-    };
-    let list = String::from_utf8_lossy(&out.stdout);
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default()
+}
+
+/// The H.264 encoder MP4 goes through: x264 where this FFmpeg has it (a GPL build, such as
+/// most installed ones), else Windows' own (Media Foundation, `h264_mf`: the LGPL build the
+/// app ships has no x264). None: no MP4 with this FFmpeg.
+pub fn h264_encoder(ffmpeg: &Path) -> Option<&'static str> {
+    h264_in(&encoders(ffmpeg))
+}
+
+fn h264_in(list: &str) -> Option<&'static str> {
+    let has = |name: &str| list.split_whitespace().any(|w| w == name);
+    ["libx264", "h264_mf"].into_iter().find(|e| has(e))
+}
+
+/// What ffmpeg can encode, of the three video formats.
+pub fn video_formats(ffmpeg: &Path) -> Vec<Format> {
+    formats_in(&encoders(ffmpeg))
+}
+
+fn formats_in(list: &str) -> Vec<Format> {
     let has = |name: &str| list.split_whitespace().any(|w| w == name);
     let mut v = Vec::new();
-    if has("libx264") {
+    if h264_in(list).is_some() {
         v.push(Format::Mp4);
     }
     if has("prores_ks") {
@@ -850,7 +876,13 @@ pub fn video_formats(ffmpeg: &Path) -> Vec<Format> {
     v
 }
 
+#[cfg(test)]
 fn ffmpeg_args(spec: &Spec, out: &Path) -> Vec<String> {
+    ffmpeg_args_for(spec, out, "libx264")
+}
+
+/// `h264`: the MP4 encoder ([`h264_encoder`]).
+fn ffmpeg_args_for(spec: &Spec, out: &Path, h264: &str) -> Vec<String> {
     let mut a: Vec<String> = [
         "-hide_banner",
         "-loglevel",
@@ -906,7 +938,21 @@ fn ffmpeg_args(spec: &Spec, out: &Path) -> Vec<String> {
         };
         a.extend(sound.iter().map(|s| s.to_string()));
     }
+    let mf = spec.format == Format::Mp4 && h264 == "h264_mf";
     let enc: &[&str] = match (spec.format, spec.transparent) {
+        // Windows' own H.264 (Media Foundation): by quality, 0–100 (no CRF, preset or tune)
+        (Format::Mp4, _) if mf => &[
+            "-c:v",
+            "h264_mf",
+            "-pix_fmt",
+            "yuv420p",
+            "-rate_control",
+            "quality",
+            "-quality",
+            "{mfq}",
+            "-movflags",
+            "+faststart",
+        ],
         (Format::Mp4, _) => &[
             "-c:v",
             "libx264",
@@ -967,10 +1013,14 @@ fn ffmpeg_args(spec: &Spec, out: &Path) -> Vec<String> {
         ],
         _ => &[],
     };
-    let crf = spec.quality.crf(spec.format).to_string();
-    let lean = spec.lean && spec.format == Format::Mp4;
+    let crf = spec.quality.crf(spec.format);
+    // (Media Foundation's quality: higher is better; x264's CRF 16 → 68, 26 → 48)
+    let mfq = (100 - 2 * crf as i32).clamp(30, 95).to_string();
+    let crf = crf.to_string();
+    let lean = spec.lean && spec.format == Format::Mp4 && !mf;
     a.extend(enc.iter().map(|s| match *s {
         "slow" if lean => "medium".to_string(),
+        "{mfq}" => mfq.clone(),
         s => s.replace("{crf}", &crf),
     }));
     if lean {
@@ -1122,6 +1172,11 @@ impl Job {
             }
             Format::Mp4 | Format::Prores | Format::Webm => {
                 let ffmpeg = find_ffmpeg().ok_or("ffmpeg isn't installed")?;
+                let h264 = if spec.format == Format::Mp4 {
+                    h264_encoder(&ffmpeg).ok_or("this FFmpeg can't write MP4 (no H.264)")?
+                } else {
+                    "libx264"
+                };
                 let mut cmd = Command::new(ffmpeg);
                 #[cfg(unix)]
                 if spec.background {
@@ -1136,7 +1191,7 @@ impl Job {
                     }
                 }
                 let mut child = cmd
-                    .args(ffmpeg_args(&spec, &path))
+                    .args(ffmpeg_args_for(&spec, &path, h264))
                     .stdin(Stdio::piped())
                     .stdout(Stdio::null())
                     .stderr(Stdio::piped())
@@ -1661,6 +1716,32 @@ mod tests {
                 ("Credits", "Drawn with Ana and ?")
             ]
         );
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn mp4_goes_through_x264_or_windows_own_h264() {
+        // a GPL FFmpeg (x264), the app's LGPL one on Windows (Media Foundation), on Linux
+        // (no H.264 of either: WebM and ProRes only)
+        let gpl = " V....D libx264  libx264 H.264\n V....D h264_mf  H264 via MediaFoundation\n V..... prores_ks\n V....D libvpx-vp9 ";
+        let win = " V....D libopenh264 \n V....D h264_mf  H264 via MediaFoundation\n V..... prores_ks\n V....D libvpx-vp9 ";
+        let lin =
+            " V....D libopenh264 \n V....D h264_vaapi \n V..... prores_ks\n V....D libvpx-vp9 ";
+        assert_eq!(h264_in(gpl), Some("libx264"));
+        assert_eq!(h264_in(win), Some("h264_mf"));
+        assert_eq!(h264_in(lin), None);
+        assert_eq!(
+            formats_in(win),
+            vec![Format::Mp4, Format::Prores, Format::Webm]
+        );
+        assert_eq!(formats_in(lin), vec![Format::Prores, Format::Webm]);
+        let d = tmp();
+        let mut s = spec(Format::Mp4, &d, "a.mp4", 1);
+        s.lean = true;
+        let a = ffmpeg_args_for(&s, Path::new("/x/a.mp4"), "h264_mf").join(" ");
+        assert!(a.contains("-c:v h264_mf -pix_fmt yuv420p -rate_control quality -quality 68"));
+        assert!(!a.contains("libx264") && !a.contains("-crf") && !a.contains("x264-params"));
+        assert!(a.contains("-movflags +faststart"));
         std::fs::remove_dir_all(d).unwrap();
     }
 

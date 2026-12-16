@@ -76,7 +76,14 @@ lines += ["", "## Code ported from ProCraft (MIT OR Apache-2.0)", "",
 lines += ["", "## Programs carried with it", "",
     "Rhubarb Lip Sync 1.14 (MIT; https://github.com/DanielSWolf/rhubarb-lip-sync), for",
     "lip-sync: its licence and those of the parts it's built with are beside it, in",
-    "lib/krayumi/rhubarb/LICENSE.md."]
+    "lib/krayumi/rhubarb/LICENSE.md.", "",
+    "FFmpeg 9.0.2 (LGPL-3.0-or-later; https://ffmpeg.org), for video export, video",
+    "references and the pencil test: a separate program beside the app (krayumi-ffmpeg),",
+    "not linked into it. It's BtbN's LGPL build (https://github.com/BtbN/FFmpeg-Builds,",
+    "release autobuild-2026-10-31-12-59, ffmpeg-n9.0.2-39-g7adfbe40dc); its source code and",
+    "build scripts are there, and its licence text is beside it (krayumi-ffmpeg-LICENSE.txt).",
+    "You can replace it with your own FFmpeg: put it in its place, or name it in KRAYUMI_FFMPEG.",
+    "An FFmpeg installed on the computer is used before it."]
 # (blank runs of more than one line: one)
 text, blank = [], False
 for line in lines:

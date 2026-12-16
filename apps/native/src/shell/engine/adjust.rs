@@ -397,6 +397,8 @@ pub struct AdjustUi {
     pub keep_light: bool,
     /// a filter (of [`FILTERS`]) and its settings
     pub filter: usize,
+    /// a filter plugin picked instead (its id; #970): its settings are `fa`
+    pub plugin: Option<String>,
     pub fa: [f32; 4],
     pub mono: bool,
     pub seed: u32,
@@ -435,6 +437,7 @@ impl Default for AdjustUi {
             balance_range: 1,
             keep_light: true,
             filter: 0,
+            plugin: None,
             fa: filter_info(FILTERS[0].0).1,
             mono: false,
             seed: 1,
@@ -452,11 +455,18 @@ impl Default for AdjustUi {
 enum Work {
     Colour(Box<ColourAdjust>),
     Filter(Filter),
+    /// a filter plugin (its id) with its settings: on the GPU, at once
+    Plugin(String, [f32; 4]),
 }
 
 impl AdjustUi {
     /// The engine's work for these settings (the colour picked: for Recolour).
     fn work(&self, colour: [f32; 4]) -> Work {
+        if self.kind == FILTER_KIND
+            && let Some(id) = &self.plugin
+        {
+            return Work::Plugin(id.clone(), self.fa);
+        }
         if self.kind == FILTER_KIND {
             let kind = FILTERS[self.filter.min(FILTERS.len() - 1)].0;
             if let Some(f) = Filter::from_parts(kind, self.fa, self.mono, self.seed) {
@@ -626,6 +636,8 @@ pub struct Adjusting {
     gpu: Option<krayumi_gpu::Adjuster>,
     /// the GPU couldn't: the CPU from now on (this session)
     gpu_failed: bool,
+    /// the filter plugin in use on the GPU (its id), made on first use
+    plugin: Option<(String, krayumi_gpu::PluginFilter)>,
 }
 
 /// The most canvas pixels a preview is worked out on the GPU for (its buffers are 64 bytes
@@ -786,7 +798,8 @@ pub fn drag(e: &mut Engine, s: &mut State, phase: super::Phase, x: f32) -> bool 
         e.adjusting.drag = None;
         return false;
     };
-    if ui.kind != FILTER_KIND || ui.layer.is_some() {
+    // (a plugin's settings are its sliders')
+    if ui.kind != FILTER_KIND || ui.layer.is_some() || ui.plugin.is_some() {
         return false;
     }
     if phase == super::Phase::Down {
@@ -946,7 +959,19 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             if e.adjusting.shown.as_ref() != Some(&w)
                 && let Some(src) = e.painter.adjust_source()
             {
-                let t = run(&src, &w);
+                let t = match &w {
+                    Work::Plugin(id, p) => match plugin_tiles(e, &s.settings, &src, id, *p) {
+                        Ok(t) => t,
+                        Err(why) => {
+                            let id = id.clone();
+                            e.painter.adjust_cancel();
+                            plugin_failed(e, s, &id, &why);
+                            e.adjusting = Adjusting::default();
+                            return true;
+                        }
+                    },
+                    _ => run(&src, &w),
+                };
                 if ui.paint {
                     e.adjusting.adjusted = Some(t);
                 } else {
@@ -998,7 +1023,67 @@ fn run(src: &brush::AdjustSource, w: &Work) -> brush::AdjustTiles {
     match w {
         Work::Colour(a) => src.colour(a),
         Work::Filter(f) => src.filter(f),
+        // (a plugin runs on the GPU, in `plugin_tiles`: never here; unchanged if it were)
+        Work::Plugin(..) => src.colour(&ColourAdjust::default()),
     }
+}
+
+/// A filter plugin over the layer in `src`, on the GPU (sandboxed: `krayumi-plugins`).
+/// An error says why, and the caller switches the plugin off.
+fn plugin_tiles(
+    e: &mut Engine,
+    settings: &crate::settings::Settings,
+    src: &brush::AdjustSource,
+    id: &str,
+    p: [f32; 4],
+) -> Result<brush::AdjustTiles, String> {
+    let plugin = crate::plugins::on_by_id(id, settings)
+        .ok_or_else(|| "That plugin is switched off.".to_string())?;
+    let gpu = e
+        .gpu_link
+        .as_ref()
+        .map(|l| l.gpu.clone())
+        .ok_or_else(|| "Filter plugins need the GPU.".to_string())?;
+    let (w, h) = (e.painter.width(), e.painter.height());
+    if e.adjusting
+        .plugin
+        .as_ref()
+        .is_none_or(|(have, _)| have != id)
+    {
+        e.adjusting.plugin = None;
+        let words = crate::plugins::compiled(&plugin)?;
+        let entry = std::ffi::CString::new(krayumi_plugins::ENTRY).map_err(|e| e.to_string())?;
+        let f = krayumi_gpu::PluginFilter::new(&gpu, &words, &entry)
+            .map_err(|e| format!("it couldn't start on the GPU ({e})"))?;
+        e.adjusting.plugin = Some((id.to_string(), f));
+    }
+    let Some((_, f)) = e.adjusting.plugin.as_mut() else {
+        return Err("it couldn't start on the GPU".into());
+    };
+    let t0 = Instant::now();
+    let input = crate::plugins::to_straight(&src.canvas_pixels());
+    let out = f
+        .run(&gpu, w, h, p, &input)
+        .map_err(|e| format!("it failed on the GPU ({e})"))?;
+    let took = t0.elapsed();
+    if took > crate::plugins::TOO_LONG {
+        return Err(format!("it took too long ({:.1} s)", took.as_secs_f32()));
+    }
+    Ok(src.from_canvas(&crate::plugins::from_straight(&out)))
+}
+
+/// A plugin that failed: switched off, said why, and the panel back on a built-in filter.
+fn plugin_failed(e: &mut Engine, s: &mut State, id: &str, why: &str) {
+    let name = crate::plugins::on_by_id(id, &s.settings)
+        .map_or_else(|| "The plugin".to_string(), |p| p.manifest.name);
+    crate::plugins::switch_off(id, &mut s.settings);
+    crate::settings::save(&s.settings);
+    e.adjusting.plugin = None;
+    if let Some(ui) = s.adjust.as_mut() {
+        ui.plugin = None;
+        ui.fa = filter_info(FILTERS[ui.filter.min(FILTERS.len() - 1)].0).1;
+    }
+    s.project.note = format!("{name} was switched off: {why}. Your work is as it was.");
 }
 
 /// Each frame: a preview finished is shown; settings changed since are sent to be worked
@@ -1028,6 +1113,30 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         }
     }
     let now = ui.work(s.colour);
+    // (a filter plugin: on the GPU, at once; one that fails is switched off)
+    if e.adjusting.job.is_none()
+        && e.adjusting.shown.as_ref() != Some(&now)
+        && let Work::Plugin(id, p) = &now
+    {
+        let Some(src) = e.painter.adjust_source() else {
+            return false;
+        };
+        let (id, p) = (id.clone(), *p);
+        match plugin_tiles(e, &s.settings, &src, &id, p) {
+            Ok(t) => {
+                let (tx, rx) = mpsc::channel();
+                let _ = tx.send(t);
+                e.adjusting.job = Some((rx, now.clone()));
+            }
+            Err(why) => {
+                plugin_failed(e, s, &id, &why);
+                return true;
+            }
+        }
+    }
+    let Some(ui) = &s.adjust else {
+        return false;
+    };
     // (a colour change or blur: on the GPU, at once, where there's one)
     if e.adjusting.job.is_none()
         && e.adjusting.shown.as_ref() != Some(&now)

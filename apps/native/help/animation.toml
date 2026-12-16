@@ -2277,7 +2277,7 @@ about = [
   "Paper animators test their timing with a pencil test: each drawing shot in turn and played back, long before any clean-up. Stop-motion works the same way. The Pencil test window does it inside Krayumi.",
   "Point a webcam (or your phone) at the drawing. The window shows the live picture with the last drawing shot faded over it, the onion skin, so you can line up the next one and see its spacing before you shoot it.",
   "Press Enter (or Capture) to shoot. The drawing goes on the Pencil test layer as the next drawing, on ones or on twos, and the playhead moves on. Clean paper (on to start with) keeps the pencil and drops the paper, as paper animation's clean-up does. Off, the photo goes in as it is, fitted to the canvas.",
-  "A webcam plugged into this computer is listed under Camera. For a phone, use an IP-camera app on the same network and type the address it shows (http://… or rtsp://…), then Use phone. FFmpeg reads the camera, so it needs to be installed.",
+  "A webcam plugged into this computer is listed under Camera. For a phone, use an IP-camera app on the same network and type the address it shows (http://… or rtsp://…), then Use phone. FFmpeg, which comes with Krayumi, reads the camera.",
   "Each shot is one undo step: a bad one is undone with Ctrl+Z. Play runs the test from the first shot.",
 ]
 how = [
