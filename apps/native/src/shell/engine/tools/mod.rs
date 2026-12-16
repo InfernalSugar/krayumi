@@ -19,6 +19,7 @@ pub mod guides;
 pub mod lines_tool;
 pub mod overlay;
 pub mod pen;
+pub mod perspective_find;
 pub mod text;
 pub mod vertical;
 pub mod warps;
@@ -1998,6 +1999,8 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
             s.tooling.guides = guides::centred(&s.tooling.guides, w, h);
         }
+        // the perspective guides set from the picture's straight edges (S15-T15)
+        "Guides: find perspective" => find_perspective(e, s),
         "Snap to guides" => s.tooling.snap = !s.tooling.snap,
         "Record timelapse" => s.tooling.timelapse = !s.tooling.timelapse,
         // the drawing being made, picture by picture
@@ -3495,6 +3498,57 @@ fn flip(e: &mut Engine, s: &mut State, horizontally: bool) {
 }
 
 // ---- symmetry ----
+
+/// Find perspective: the guides' vanishing points set from the straight edges of the
+/// picture on the layer you're on (or, when that's empty, the topmost shown layer with a
+/// picture), then shown so they can be dragged to fix.
+fn find_perspective(e: &mut Engine, s: &mut State) {
+    let (w, h) = (e.painter.width(), e.painter.height());
+    let size = w as usize * h as usize * 4;
+    let has_picture =
+        |px: &[u8]| px.len() >= size && px.as_chunks::<4>().0.iter().any(|p| p[3] > 0);
+    let active = e.painter.active_layer();
+    let mut rgba = e.painter.layer_rgba(active);
+    if !has_picture(&rgba) {
+        let shown: Vec<u32> = e
+            .painter
+            .layers()
+            .iter()
+            .rev()
+            .filter(|l| l.props.visible && !l.props.lines && l.id != active)
+            .map(|l| l.id)
+            .collect();
+        rgba = Vec::new();
+        for id in shown {
+            let px = e.painter.layer_rgba(id);
+            if has_picture(&px) {
+                rgba = px;
+                break;
+            }
+        }
+    }
+    if !has_picture(&rgba) {
+        s.project.note =
+            "Find perspective needs a picture: bring in a photo or draw a scene first.".into();
+        return;
+    }
+    let keep = s.tooling.guides.perspective.vps.clone();
+    match perspective_find::find(&rgba, w as usize, h as usize, &keep) {
+        Some(f) => {
+            s.project.note = format!(
+                "Found {}-point perspective from {} straight edges. Turn on Move guides to drag a point if it's a little off.",
+                f.points, f.edges
+            );
+            s.tooling.guides.perspective = guides::Perspective {
+                points: f.points,
+                vps: f.vps,
+            };
+        }
+        None => {
+            s.project.note = "No clear perspective found: it needs straight edges running back into the distance (buildings, rooms, roads).".into();
+        }
+    }
+}
 
 fn set_symmetry(e: &mut Engine, s: &mut State, sym: Sym) {
     s.tooling.guides.symmetry.mode = sym.mode().into();

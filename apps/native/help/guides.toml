@@ -52,6 +52,56 @@ keywords = [
 ]
 
 [[feature]]
+id = "guides.find-perspective"
+title = "Find perspective from a photo"
+area = "guides"
+summary = "Set the perspective guides from a photo or a picture: Krayumi finds its straight edges, works out where they meet, and puts the 1, 2 or 3 vanishing points there, horizon and all."
+where = [
+  "canvas:Guides",
+]
+demo = "find-perspective"
+about = [
+  "Matching perspective guides to a reference photo or a background by eye is fiddly. Find from the picture does it by maths: it finds the straight edges in the picture (walls, windows, roads, the edges of a table), groups them by the point they run to, and sets the perspective guides to match.",
+  "One group of edges running to a point gives 1-point perspective. Two groups give 2-point, left and right along the horizon. When the verticals also lean to a point far above or below the picture, it's 3-point. Edges that stay parallel in the picture (the upright walls of a 2-point view, the flat edges of a 1-point corridor) are left out: they don't meet.",
+  "It looks at the layer you're on. If that layer is empty it uses the topmost shown layer with a picture on it. Nothing is drawn or changed in your picture: only the guides move.",
+]
+how = [
+  "Bring in a photo, or draw the scene's main lines, on a layer.",
+  "Right-click the canvas › More › Guides.",
+  "Under Perspective, click Find from the picture.",
+  "If a point is a little off, turn on Move guides and drag it.",
+]
+uses = [
+  "Drawing a character into a photo or a painted background with the right perspective.",
+  "Tracing over architecture with guides that match the photo.",
+  "Checking the perspective of a rough sketch: are its lines really going to one point?",
+]
+notes = [
+  "It needs straight edges running back into the distance: buildings, rooms, roads, furniture. A face or a landscape with no straight lines has no perspective to find.",
+  "A point can land far off the canvas: its handle then sits on the canvas's edge, pointing the way to it.",
+  "Points it doesn't find are left where they were.",
+]
+tips = [
+  "A photo taken straight on (no wide-angle bending) gives the closest match.",
+  "On a busy photo, put the reference on its own layer and click Find while you're on it.",
+]
+practice = "Draw a box in 2-point perspective, then find its perspective from the picture."
+related = [
+  "guides",
+  "view.references",
+]
+keywords = [
+  "perspective",
+  "vanishing point",
+  "find perspective",
+  "photo",
+  "horizon",
+  "auto perspective",
+  "match perspective",
+  "reference",
+]
+
+[[feature]]
 id = "guides.radial"
 title = "Kaleidoscope and turned symmetry"
 area = "guides"

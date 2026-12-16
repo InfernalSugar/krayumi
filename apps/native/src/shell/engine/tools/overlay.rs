@@ -2372,6 +2372,17 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 tl.guides =
                     gd::with_perspective(&tl.guides, pts as u8, size.0 as f32, size.1 as f32);
             }
+            // the points set from a photo's straight edges (S15-T15)
+            if f.button(
+                "canvas/guides/find-perspective",
+                "Find from the picture",
+                Kind::Secondary,
+            )
+            .clicked
+            {
+                s.actions
+                    .push(Action::Other("Guides: find perspective".into()));
+            }
             let mut on = tl.guides.ruler.on;
             if f.toggle(
                 "canvas/guides/ruler",

@@ -2360,6 +2360,13 @@ fn practice_symmetry() -> Vec<Step> {
             "Right-click the canvas › More › Guides: Grid, then the mm tab under it.",
         ),
         task(
+            "Perspective from a picture",
+            "Draw a box in 2-point perspective (or bring in a photo), then find its perspective.",
+            Wait::Did(&["act:Guides: find perspective"]),
+            "guides.find-perspective",
+            "Right-click the canvas › More › Guides, then Find from the picture under Perspective.",
+        ),
+        task(
             "Perspective",
             "Turn on a 2-point perspective guide and draw a box along it.",
             Wait::Did(&["canvas:Guides"]),
