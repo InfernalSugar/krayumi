@@ -1,13 +1,15 @@
 //! The Finishing card (S9-T04): a cut's look (ready-made looks, glow, grain, a vignette),
 //! its colour (a gradient over the picture, a soft background, a light on the cels) and the
 //! layers' roles (background, cel, effect), with a preview of the frame on show finished.
+//! The Grade tab (S15-T12): brightness, contrast, saturation, cool – warm, green – magenta,
+//! hue and a gradient map over the whole cut; Copy and Paste carry a finish to another cut.
 
 use krayumi_gpu::Quad;
 use krayumi_ui::text::Style;
 use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
-use crate::shell::engine::finish::{self, CLOSE, LOOK, MODES, PREFIX, ROLE, ROLES};
+use crate::shell::engine::finish::{self, CLOSE, GRADES, LOOK, MODES, PASTE, PREFIX, ROLE, ROLES};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
@@ -18,7 +20,7 @@ pub const SWATCHES: [&str; 10] = [
     "#ffffff", "#fff1c9", "#ffc58a", "#ff9a4d", "#ff5c7a", "#c9b8ff", "#8fa8ff", "#5a2d82",
     "#3b4f8f", "#1b2a5e",
 ];
-const TABS: [&str; 3] = ["Look", "Colour", "Layers"];
+const TABS: [&str; 4] = ["Look", "Colour", "Grade", "Layers"];
 
 fn rgba(hex: &str) -> [f32; 4] {
     let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0);
@@ -78,14 +80,16 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             y,
         );
         y += 22.0;
-        let mut tab = ui.tab.min(2);
+        let mut tab = ui.tab.min(3);
         if kit::choices(f, "finish/tab", Rect::new(x, y, iw, 34.0), &TABS, &mut tab) {
             acts.push(format!("{PREFIX}tab {tab}"));
         }
         y += 42.0;
         // the preview (the frame on show, finished)
-        if tab < 2 {
-            let pr = Rect::new(x, y, iw, 190.0);
+        // (smaller on the Grade tab: its sliders need the room)
+        let pic_h = if tab == 2 { 110.0 } else { 190.0 };
+        if tab < 3 {
+            let pr = Rect::new(x, y, iw, pic_h);
             f.put(Quad::rect(pr.x, pr.y, pr.w, pr.h, kit::well()).radius(12.0));
             match &ui.preview {
                 Some((sig, pw, ph, px)) => {
@@ -110,7 +114,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 ),
             }
             f.name_rect("finish/preview", pr);
-            y += 198.0;
+            y += pic_h + 8.0;
         }
         // a row: its name, − value +
         let stepper = |f: &mut Frame,
@@ -294,6 +298,63 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                     acts.push(a);
                 }
             }
+            2 => {
+                // the grade: each a step at a time, from − to +
+                for (word, label, lo, hi, step) in GRADES {
+                    let v = match word {
+                        "brightness" => fin.brightness,
+                        "contrast" => fin.contrast,
+                        "saturation" => fin.saturation,
+                        "warmth" => fin.warmth,
+                        "tint" => fin.tint,
+                        _ => fin.hue,
+                    };
+                    let n = (v / step).round() as i32;
+                    let shown = if n == 0 {
+                        "0".to_string()
+                    } else if word == "hue" {
+                        format!("{:+}°", v.round() as i32)
+                    } else {
+                        format!("{:+} %", n * 10)
+                    };
+                    let at = |k: i32| format!("{PREFIX}{word} {}", k as f32 * step);
+                    if let Some(a) = stepper(
+                        f,
+                        y,
+                        word,
+                        label,
+                        shown,
+                        ((n - 1) as f32 * step >= lo - 1e-3).then(|| at(n - 1)),
+                        ((n + 1) as f32 * step <= hi + 1e-3).then(|| at(n + 1)),
+                    ) {
+                        acts.push(a);
+                    }
+                    y += 32.0;
+                }
+                if let Some(a) = tenths(f, y, "map", "map", "Gradient map", fin.map_amount) {
+                    acts.push(a);
+                }
+                if kit::pill(
+                    f,
+                    "finish/grade-reset",
+                    Rect::new(x + iw - 120.0, y, 120.0, 30.0),
+                    "Reset grade",
+                    Kind::Ghost,
+                    fin.graded(),
+                ) {
+                    acts.push(format!("{PREFIX}grade-reset"));
+                }
+                y += 32.0;
+                put(f, "Shadows", 12.0, t.ink, 600, x + 20.0, y + 8.0);
+                if let Some(a) = swatches(f, y, "map-dark", "map-dark", &fin.map_dark) {
+                    acts.push(a);
+                }
+                y += 30.0;
+                put(f, "Highlights", 12.0, t.ink, 600, x + 20.0, y + 8.0);
+                if let Some(a) = swatches(f, y, "map-light", "map-light", &fin.map_light) {
+                    acts.push(a);
+                }
+            }
             _ => {
                 put(
                     f,
@@ -353,6 +414,27 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         put(f, "While playing", 12.0, t.ink, 600, x, fy - 30.0);
         if kit::switch(f, "finish/play", Rect::new(x + 110.0, fy - 36.0, 52.0, 28.0), &mut play) {
             acts.push(format!("{PREFIX}play {}", if play { "on" } else { "off" }));
+        }
+        // carry the finish to another cut: Copy here, go there, Paste
+        if kit::pill(
+            f,
+            "finish/copy",
+            Rect::new(r.right() - 18.0 - 150.0, fy - 38.0, 72.0, 32.0),
+            "Copy",
+            Kind::Ghost,
+            !fin.is_off(),
+        ) {
+            acts.push(format!("{PREFIX}copy"));
+        }
+        if kit::pill(
+            f,
+            "finish/paste",
+            Rect::new(r.right() - 18.0 - 72.0, fy - 38.0, 72.0, 32.0),
+            "Paste",
+            Kind::Ghost,
+            ui.copied.is_some(),
+        ) {
+            acts.push(PASTE.into());
         }
         if kit::pill(
             f,

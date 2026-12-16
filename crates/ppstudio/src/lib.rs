@@ -971,6 +971,29 @@ pub struct Finish {
     pub cel_light: String,
     #[serde(default, rename = "celLightAmount")]
     pub cel_light_amount: f32,
+    /// the cut's grade (S15-T12), over every frame: the hue turned (degrees, −180–180),
+    /// saturation, brightness, contrast, warm (−1 cool – 1 warm) and tint (−1 green –
+    /// 1 magenta), each 0 as drawn
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub hue: f32,
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub saturation: f32,
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub brightness: f32,
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub contrast: f32,
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub warmth: f32,
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub tint: f32,
+    /// a gradient map (S15-T12): dark parts to one colour, light ones to another
+    /// (`#rrggbb`), mixed in this strongly (0–1)
+    #[serde(default, rename = "mapDark", skip_serializing_if = "String::is_empty")]
+    pub map_dark: String,
+    #[serde(default, rename = "mapLight", skip_serializing_if = "String::is_empty")]
+    pub map_light: String,
+    #[serde(default, rename = "mapAmount", skip_serializing_if = "is_zero_f32")]
+    pub map_amount: f32,
 }
 
 fn glow_size() -> f32 {
@@ -997,6 +1020,15 @@ impl Default for Finish {
             background_blur: 0.0,
             cel_light: String::new(),
             cel_light_amount: 0.0,
+            hue: 0.0,
+            saturation: 0.0,
+            brightness: 0.0,
+            contrast: 0.0,
+            warmth: 0.0,
+            tint: 0.0,
+            map_dark: String::new(),
+            map_light: String::new(),
+            map_amount: 0.0,
         }
     }
 }
@@ -1022,10 +1054,23 @@ impl Finish {
         self.vignette = unit(self.vignette);
         self.background_blur = within(self.background_blur, 0.0, 64.0, 0.0);
         self.cel_light_amount = unit(self.cel_light_amount);
+        self.hue = within(self.hue, -180.0, 180.0, 0.0);
+        for v in [
+            &mut self.saturation,
+            &mut self.brightness,
+            &mut self.contrast,
+            &mut self.warmth,
+            &mut self.tint,
+        ] {
+            *v = within(*v, -1.0, 1.0, 0.0);
+        }
+        self.map_amount = unit(self.map_amount);
         for c in [
             &mut self.gradient_top,
             &mut self.gradient_bottom,
             &mut self.cel_light,
+            &mut self.map_dark,
+            &mut self.map_light,
         ] {
             if !is_hex_colour(c) {
                 c.clear();
@@ -1051,6 +1096,18 @@ impl Finish {
             && self.vignette <= 0.0
             && self.background_blur <= 0.0
             && (self.cel_light_amount <= 0.0 || self.cel_light.is_empty())
+            && !self.graded()
+    }
+
+    /// Whether it changes the colours of the picture (S15-T12: the grade or a gradient map).
+    pub fn graded(&self) -> bool {
+        self.hue != 0.0
+            || self.saturation != 0.0
+            || self.brightness != 0.0
+            || self.contrast != 0.0
+            || self.warmth != 0.0
+            || self.tint != 0.0
+            || (self.map_amount > 0.0 && !(self.map_dark.is_empty() && self.map_light.is_empty()))
     }
 }
 

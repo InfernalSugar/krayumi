@@ -7,7 +7,10 @@
 //!   them), made a few a frame while the window is open and made again when what they show
 //!   changes.
 //! - **A picture's colour** is the average of its pixels; the band gives each picture its
-//!   share of the film (its part of the cut's length).
+//!   share of the film (its part of the cut's length). Under each picture are its **main
+//!   colours** (S15-T12: up to four, each as wide as its share of the picture).
+//! - **Graded (S15-T12):** the pictures show each cut's finishing look and grade, as it
+//!   plays and is exported.
 //! - **Pick a picture** to go to that cut (and that frame); **Export picture…** saves the
 //!   strip and its band as a PNG.
 //!
@@ -51,6 +54,82 @@ pub struct Pic {
     pub sig: u64,
     pub px: Arc<Vec<u8>>,
     pub colour: [u8; 3],
+    /// its main colours, most first, with their share of the picture (0–1, adding to 1)
+    pub main: Vec<([u8; 3], f32)>,
+}
+
+/// How many main colours a picture shows at most.
+pub const MAIN: usize = 4;
+
+/// A picture's main colours (straight RGBA): its pixels gathered round up to [`MAIN`]
+/// colours (k-means, started from the picture's darkest to lightest), most first, with
+/// their share; ones under 3 % of the picture are left out (the rest share it).
+pub fn main_colours(px: &[u8]) -> Vec<([u8; 3], f32)> {
+    let all: Vec<[f32; 3]> = px
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .step_by(3)
+        .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
+        .collect();
+    if all.is_empty() {
+        return Vec::new();
+    }
+    let luma = |c: &[f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let mut sorted = all.clone();
+    sorted.sort_by(|a, b| luma(a).total_cmp(&luma(b)));
+    let mut centres: Vec<[f32; 3]> = (0..MAIN)
+        .map(|i| sorted[(sorted.len() - 1) * (2 * i + 1) / (2 * MAIN)])
+        .collect();
+    let mut owner = vec![0usize; all.len()];
+    for _ in 0..8 {
+        for (o, c) in owner.iter_mut().zip(&all) {
+            *o = (0..centres.len())
+                .min_by(|a, b| {
+                    let d = |k: usize| (0..3).map(|i| (c[i] - centres[k][i]).powi(2)).sum::<f32>();
+                    d(*a).total_cmp(&d(*b))
+                })
+                .unwrap_or(0);
+        }
+        let mut sum = vec![[0.0f32; 4]; centres.len()];
+        for (o, c) in owner.iter().zip(&all) {
+            for i in 0..3 {
+                sum[*o][i] += c[i];
+            }
+            sum[*o][3] += 1.0;
+        }
+        for (k, s) in sum.iter().enumerate() {
+            if s[3] > 0.0 {
+                centres[k] = [s[0] / s[3], s[1] / s[3], s[2] / s[3]];
+            }
+        }
+    }
+    let mut count = vec![0usize; centres.len()];
+    for o in &owner {
+        count[*o] += 1;
+    }
+    // (the same colour twice: one)
+    let mut out: Vec<([u8; 3], f32)> = Vec::new();
+    for (k, c) in centres.iter().enumerate() {
+        let rgb = c.map(|v| v.round().clamp(0.0, 255.0) as u8);
+        let share = count[k] as f32 / all.len() as f32;
+        match out
+            .iter_mut()
+            .find(|(o, _)| (0..3).all(|i| (o[i] as i32 - rgb[i] as i32).abs() <= 6))
+        {
+            Some(o) => o.1 += share,
+            None => out.push((rgb, share)),
+        }
+    }
+    out.retain(|(_, s)| *s >= 0.03);
+    out.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let total: f32 = out.iter().map(|(_, s)| s).sum();
+    if total > 0.0 {
+        for o in &mut out {
+            o.1 /= total;
+        }
+    }
+    out
 }
 
 /// The window ([`State::colour_script`]).
@@ -118,15 +197,24 @@ fn sig(e: &Engine, s: &State, sm: &Sample) -> u64 {
     pairs.hash(&mut h);
     let c = cuts::camera_at(s, sm.scene, sm.cut, sm.frame);
     [c.x, c.y, c.w, c.h].map(f64::to_bits).hash(&mut h);
+    // (graded again when the cut's finish changes)
+    super::finish::finish_of(s, (sm.scene, sm.cut))
+        .and_then(|f| serde_json::to_string(f).ok())
+        .hash(&mut h);
     h.finish() ^ e.frames.revs_sig(&pairs)
 }
 
 /// One picture made.
 fn make(e: &mut Engine, s: &State, sm: &Sample) -> Pic {
-    let px = board::picture_frame(e, s, (sm.scene, sm.cut, sm.frame), THUMB, false, true);
+    let mut px = board::picture_frame(e, s, (sm.scene, sm.cut, sm.frame), THUMB, false, true);
+    // (as it plays: the cut's look and grade, without the grain)
+    if let Some(f) = super::finish::finish_of(s, (sm.scene, sm.cut)) {
+        super::finish::look_stage(&mut px, THUMB, f);
+    }
     Pic {
         sig: sig(e, s, sm),
         colour: average(&px),
+        main: main_colours(&px),
         px: Arc::new(px),
     }
 }
@@ -249,7 +337,20 @@ pub fn sheet(s: &State) -> (Vec<u8>, u32, u32) {
                     out[dst..dst + (tw * 4) as usize]
                         .copy_from_slice(&p.px[src..src + (tw * 4) as usize]);
                 }
-                rect(&mut out, x0, y0 + th, tw, chip, p.colour);
+                // its main colours, each as wide as its share
+                let mut cx = x0;
+                for (k, (c, share)) in p.main.iter().enumerate() {
+                    let cw = if k + 1 == p.main.len() {
+                        x0 + tw - cx
+                    } else {
+                        ((tw as f32 * share).round() as u32).min(x0 + tw - cx)
+                    };
+                    rect(&mut out, cx, y0 + th, cw, chip, *c);
+                    cx += cw;
+                }
+                if p.main.is_empty() {
+                    rect(&mut out, x0, y0 + th, tw, chip, p.colour);
+                }
             }
         }
     }
@@ -441,5 +542,55 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(1, 2), (3, 2), (5, 2)]
         );
+    }
+
+    /// S15-T12: a picture's main colours, with their shares.
+    #[test]
+    fn main_colours_are_found_with_their_shares() {
+        // two thirds red, one third blue
+        let px: Vec<u8> = (0..90 * 60)
+            .flat_map(|i| {
+                if i % 90 < 60 {
+                    [220, 30, 30, 255]
+                } else {
+                    [20, 40, 200, 255]
+                }
+            })
+            .collect();
+        let m = main_colours(&px);
+        assert_eq!(m.len(), 2, "{m:?}");
+        assert!(
+            apart(m[0].0, [220, 30, 30]) <= 2 && (m[0].1 - 2.0 / 3.0).abs() < 0.03,
+            "{m:?}"
+        );
+        assert!(apart(m[1].0, [20, 40, 200]) <= 2, "{m:?}");
+        let total: f32 = m.iter().map(|x| x.1).sum();
+        assert!((total - 1.0).abs() < 1e-4);
+        // one colour: one
+        let flat: Vec<u8> = (0..400).flat_map(|_| [10, 200, 30, 255]).collect();
+        assert_eq!(main_colours(&flat).len(), 1);
+        assert!(main_colours(&[]).is_empty());
+    }
+
+    /// S15-T12: the colour script shows a cut's grade, and makes its pictures again when
+    /// the grade changes.
+    #[test]
+    fn a_graded_cut_shows_graded_in_the_colour_script() {
+        let (mut e, mut s) = film();
+        assert!(apply(&mut e, &mut s, OPEN));
+        make_all(&mut e, &mut s);
+        let before = band(&s)[0].0.expect("made");
+        assert!(apart(before, sky(0, 30)) <= 2);
+        s.cuts.edit()[0].cuts[0].finish = Some(ppstudio::Finish {
+            map_dark: "#ff0000".into(),
+            map_light: "#ff0000".into(),
+            map_amount: 1.0,
+            ..Default::default()
+        });
+        make_all(&mut e, &mut s);
+        let after = band(&s)[0].0.expect("made");
+        assert!(apart(after, [255, 0, 0]) <= 3, "{after:?}");
+        // the next cut, ungraded, is as it was
+        assert!(apart(band(&s)[1].0.expect("made"), sky(1, 30)) <= 2);
     }
 }
