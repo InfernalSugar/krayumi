@@ -2751,7 +2751,7 @@ impl Engine {
             let (k, r) = quickshape::follow(sl.pv, from, (x, y), self.shape.steps);
             sl.to = Some(quickshape::transform(&base, sl.pv, k, r));
             let m = slide_map(sl.pv, sl.k0, sl.r0, k, r);
-            self.float_move(m);
+            self.slide_show(m);
             self.shape.held_due = false;
             return;
         }
@@ -2780,7 +2780,7 @@ impl Engine {
             if let Some(sl) = self.shape.slide.as_mut() {
                 sl.to = Some(quickshape::transform(&base, sl.pv, k, r));
                 let m = slide_map(sl.pv, sl.k0, sl.r0, k, r);
-                self.float_move(m);
+                self.slide_show(m);
                 return;
             }
         }
@@ -2807,45 +2807,46 @@ impl Engine {
             return;
         }
         // (painted by the GPU: its pixels are read back from there, the painter hasn't them;
-        // on a mask or a styled layer the painter takes the stroke over first, and lifts it
-        // as it lifts its own)
+        // in a sketchbook the painter takes the stroke over first, and lifts it as it lifts
+        // its own)
         if self.painter.stroke_on_gpu() {
             // (a blend stroke too, #960: its buffer is laid over the layer's own source as it
             // goes, which is what's read back)
             // (a styled layer too: what the GPU has of its own pixels is read back, the
             // painter's look of it made again once the stroke's dropped)
-            if !self.painter.is_editing_mask() && self.sketch.is_none() {
+            // (a mask too: the mask's own source is read back)
+            if self.sketch.is_none() {
                 self.slide_begin_gpu(pv, k, r);
                 return;
             }
-            self.gpu_give_up("a held shape slid on a mask or in a sketchbook");
+            self.gpu_give_up("a held shape slid in a sketchbook");
         }
-        // (where it was painted: its points and the brush's reach; a plain stroke's isn't
-        // kept, so a small canvas is read whole and a big one goes on painting)
-        let (w, h) = (self.painter.width() as i32, self.painter.height() as i32);
-        let reach = self
-            .lines
-            .recording
-            .as_ref()
-            .map(|r| tools::lines_tool::stroke_box(&r.stroke))
-            .filter(|b| b[0] <= b[2]);
-        let [x0, y0, x1, y1] = match reach {
-            Some(b) => [
-                (b[0].floor() as i32 - 2).max(0),
-                (b[1].floor() as i32 - 2).max(0),
-                (b[2].ceil() as i32 + 2).min(w),
-                (b[3].ceil() as i32 + 2).min(h),
-            ],
-            None if (w as i64) * (h as i64) <= 4096 * 4096 => [0, 0, w, h],
-            None => return,
+        // (where it was painted: the tiles the stroke changed; a sketchbook's page has no
+        // edges)
+        let (w, h) = if self.sketch.is_some() {
+            (i32::MAX, i32::MAX)
+        } else {
+            (self.painter.width() as i32, self.painter.height() as i32)
         };
-        if x0 >= x1 || y0 >= y1 {
+        let lo = if self.sketch.is_some() { i32::MIN } else { 0 };
+        let keys = self.painter.stroke_keys();
+        if keys.is_empty() {
             return;
         }
+        let ts = hokusai::TILE_SIZE as i32;
+        let x0 = (keys.iter().map(|k| k.0).min().unwrap_or(0) * ts).max(lo);
+        let y0 = (keys.iter().map(|k| k.1).min().unwrap_or(0) * ts).max(lo);
+        let x1 = ((keys.iter().map(|k| k.0).max().unwrap_or(0) + 1) * ts).min(w);
+        let y1 = ((keys.iter().map(|k| k.1).max().unwrap_or(0) + 1) * ts).min(h);
+        // (too big to lift: it goes on painting)
+        if x0 >= x1 || y0 >= y1 || (x1 - x0) as i64 * (y1 - y0) as i64 > 4096 * 4096 {
+            return;
+        }
+        // (what the stroke paints: the mask while it's edited)
         let layer = self.painter.active_layer();
-        let with = self.painter.layer_rgba_box(layer, x0, y0, x1, y1);
+        let with = self.painter.painted_rgba_box(layer, x0, y0, x1, y1);
         self.painter.cancel_stroke();
-        let without = self.painter.layer_rgba_box(layer, x0, y0, x1, y1);
+        let without = self.painter.painted_rgba_box(layer, x0, y0, x1, y1);
         // (its pixels: what painting it changed, the rest clear)
         let mut crop = vec![0u8; with.len()];
         for ((o, a), b) in crop
@@ -2871,6 +2872,7 @@ impl Engine {
             r0: r,
             to: None,
         });
+        self.slide_show(IDENTITY);
     }
 
     /// [`Engine::slide_begin`] for a shape the GPU painted: its tiles read back from the GPU
@@ -2885,7 +2887,8 @@ impl Engine {
             return;
         }
         let layer = self.painter.active_layer();
-        let src = frames::gpu::source_of(self.painter.layer_drawing(layer), layer);
+        // (the mask's own source while it's painted)
+        let src = frames::gpu::stroke_source(&self.painter, layer);
         // (what's waiting is painted first, then read)
         self.gpu_send();
         let back = {
@@ -2918,11 +2921,11 @@ impl Engine {
             .collect();
         let with = self
             .painter
-            .layer_rgba_box_over(layer, x0, y0, x1, y1, &over);
+            .painted_rgba_box_over(layer, x0, y0, x1, y1, &over);
         self.painter.cancel_stroke();
         // (without it: after the stroke's dropped, a styled layer's painter having had its
         // tiles read back as it was drawn)
-        let without = self.painter.layer_rgba_box(layer, x0, y0, x1, y1);
+        let without = self.painter.painted_rgba_box(layer, x0, y0, x1, y1);
         if let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
         {
@@ -2959,6 +2962,28 @@ impl Engine {
             r0: r,
             to: None,
         });
+        self.slide_show(IDENTITY);
+    }
+
+    /// The sliding shape's pixels moved by `m` (page → page). A sketchbook's card shows the
+    /// page through its view, so there the move is put through the view as well.
+    fn slide_show(&mut self, m: [f32; 6]) {
+        let m = match &self.sketch {
+            Some(sk) => {
+                let z = sk.view.zoom.clamp(viewport::ZOOM_MIN, viewport::ZOOM_MAX);
+                let (tx, ty) = sk.view.to_screen(0.0, 0.0);
+                [
+                    m[0] * z,
+                    m[1] * z,
+                    m[2] * z,
+                    m[3] * z,
+                    m[4] * z + tx,
+                    m[5] * z + ty,
+                ]
+            }
+            None => m,
+        };
+        self.float_move(m);
     }
 
     /// A sliding held shape put down: the pixels go, and the shape is painted where they
