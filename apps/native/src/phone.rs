@@ -316,8 +316,8 @@ pub fn answer(method: &str, target: &str, token: &str, shared: &Mutex<Shared>) -
             .get("a")
             .and_then(|a| PAD.iter().find(|(id, _)| *id == a.as_str()))
         {
-            Some((id, _)) => Reply {
-                event: Some(Event::Tap(*id)),
+            Some(&(id, _)) => Reply {
+                event: Some(Event::Tap(id)),
                 ..reply(204, "text/plain", "")
             },
             None => reply(404, "text/plain", "No such button."),
@@ -536,7 +536,7 @@ mod tests {
         // (the app makes them)
         {
             let mut s = sh.lock().unwrap();
-            s.frames = vec![Arc::new(vec![1, 2, 3]); 3];
+            s.frames = (0..3).map(|_| Arc::new(vec![1, 2, 3])).collect();
             s.want_frames = false;
         }
         let v: serde_json::Value =
