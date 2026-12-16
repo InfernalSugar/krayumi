@@ -8,6 +8,11 @@ that need them.
   XT, Linux), with every other program closed when power is measured.
 - **What's checked:** every performance PR shows its numbers against these, and a miss blocks the
   merge.
+- **Published (S15-T17):** every native release's performance check (`krayumi --perf-check`, run
+  by the Native app workflow) is compared with the last release's by the Native release workflow
+  (`tools/release/speed.mjs`): over a budget, or more than 20 % slower or bigger, isn't released
+  unless "accept slower" is ticked. The numbers go on the release (`perf.json`) and into
+  `speed.json` on the `native-beta-channel` release, which krayumi.com/speed shows.
 - **Before the switch to the native app:** the same budgets are also checked on a modest Windows
   laptop.
 

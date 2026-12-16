@@ -136,6 +136,8 @@ jobs:
       # rest (the timing budgets are checked on the reference machine)
       - run: node tools/brush-pack/library/build.mjs --check
       - run: node tools/brush-pack/library/qa.mjs --no-timing --strict
+      # the release's speed check (S15-T17)
+      - run: node --test tools/release/
       - run: pnpm lint
       - run: pnpm check
       - run: pnpm test

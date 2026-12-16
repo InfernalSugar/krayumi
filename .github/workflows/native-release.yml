@@ -8,6 +8,11 @@ name: Native release
 # secrets), makes the GitHub pre-release, and, ticked, offers it to the installed betas:
 # the channel's manifest (latest.json) on the native-beta-channel release, which the app
 # reads every few hours and shows as a pop-up.
+#
+# Measured speed (S15-T17): the run's performance check (perf.json) is compared with the
+# last release's; a build slower by more than 20 % (or over a budget) isn't released unless
+# "accept slower" is ticked. Its numbers go on the release (perf.json) and into the history
+# krayumi.com/speed shows (speed.json on the channel release).
 
 on:
   workflow_dispatch:
@@ -27,6 +32,10 @@ on:
       whats_new:
         description: Only if there's no notes file - what's new (docs/releases/native-<version>.md is what's shown)
         default: ''
+      accept_slower:
+        description: Release it even if it's slower than the last release (a slowdown that's understood and wanted)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -55,6 +64,7 @@ jobs:
             [ -n "$run" ] || { echo "::error::No successful Native app run on dev"; exit 1; }
           fi
           echo "Publishing Native app run $run"
+          echo "RUN=$run" >> "$GITHUB_ENV"
           sha=$(gh api "repos/$GH_REPO/actions/runs/$run" --jq '.conclusion + " " + .head_sha')
           case "$sha" in success\ *) ;; *) echo "::error::That run didn't succeed: $sha"; exit 1;; esac
           sha=${sha#success }
@@ -88,6 +98,19 @@ jobs:
           find dl -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*-setup.exe' -o -name '*-portable.zip' \) -exec mv {} out/ \;
           ls -la out
           ls out/*.AppImage out/*-setup.exe >/dev/null
+      # measured speed: no slower than the last release (S15-T17), before anything is published
+      - name: Speed
+        run: |
+          gh run download "$RUN" -n perf-check -D perf || { echo "::error::The run has no perf-check (perf.json)"; exit 1; }
+          gh api "repos/$GH_REPO/contents/tools/release/speed.mjs?ref=$SHA" --jq .content | base64 -d > speed.mjs
+          if gh release view "$CHANNEL" >/dev/null 2>&1 && gh release download "$CHANNEL" -p speed.json -D prev 2>/dev/null; then
+            prev=prev/speed.json
+          else
+            prev=-
+          fi
+          node speed.mjs perf/perf.json "$prev" "$VERSION" "$SHA" ${{ inputs.accept_slower && '--accept-slower' || '' }} > speed.json
+          tail -n 25 speed.json
+          cp perf/perf.json out/perf.json
       - name: Sign the updater's packages
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -151,3 +174,12 @@ jobs:
               --notes "Not a download: the installed Krayumi betas read latest.json here to know a new version is out. Get the app from the latest Krayumi beta release."
           fi
           gh release upload "$CHANNEL" latest.json --clobber
+      # the speed history, for krayumi.com/speed (whether or not it's offered)
+      - name: Publish the speed
+        run: |
+          if ! gh release view "$CHANNEL" >/dev/null 2>&1; then
+            gh release create "$CHANNEL" --target "$SHA" --prerelease \
+              --title "Update channel (read by the app)" \
+              --notes "Not a download: the installed Krayumi betas read latest.json here to know a new version is out. Get the app from the latest Krayumi beta release."
+          fi
+          gh release upload "$CHANNEL" speed.json --clobber
