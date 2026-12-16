@@ -4121,12 +4121,21 @@ impl Painter {
                     // and put in after too: a big scattering brush there took seconds)
                     if let Some(off) = off.filter(|_| !held_in) {
                         let editing = l.editing_mask;
-                        let job = std::thread::Builder::new()
-                            .name("off-canvas".into())
-                            .spawn(move || off.paint(&all));
-                        match job {
-                            Ok(j) => self.off_late.push((id, editing, j)),
-                            Err(_) => {}
+                        // (no thread to paint it on: painted now, as before)
+                        let work = std::sync::Arc::new(std::sync::Mutex::new(Some((off, all))));
+                        let theirs = work.clone();
+                        let job = std::thread::Builder::new().name("off-canvas".into()).spawn(
+                            move || {
+                                let taken = theirs.lock().ok().and_then(|mut w| w.take());
+                                taken.map(|(off, all)| off.paint(&all)).unwrap_or_default()
+                            },
+                        );
+                        if let Ok(j) = job {
+                            self.off_late.push((id, editing, j));
+                        } else if let Some((off, all)) = work.lock().ok().and_then(|mut w| w.take())
+                        {
+                            let t = off.paint(&all);
+                            put_off_canvas(&mut l.surface, t);
                         }
                     }
                     let s = &mut l.surface;
