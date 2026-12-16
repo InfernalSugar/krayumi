@@ -4919,6 +4919,7 @@ frame 3
 wait 700
 frame 4
 wait 700
+end
 
 demo production
 act Cut op: rename 0 0 Wake up
