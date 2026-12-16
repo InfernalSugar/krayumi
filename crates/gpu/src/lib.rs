@@ -143,6 +143,21 @@ pub use dabs::{DAB_WORDS, NO_PICTURE, SMUDGE_WORDS, dab_reach, dab_tiles, wide_d
 #[cfg(target_os = "linux")]
 pub use dmabuf::{DRM_FORMAT_ARGB8888, DRM_FORMAT_XRGB8888, DmabufImage};
 pub use draw2d::{ATLAS_SIZE, Quad, Renderer2d, set_cycle};
+
+/// The window is shown as Display P3 (#398): the interface is drawn in P3 numbers, and
+/// a Display P3 document's pixels go to the screen as they are (not converted to sRGB).
+static SCREEN_P3: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The window is shown as Display P3 (`true`, a wide screen) or sRGB, from the next frame.
+/// Canvases and the compositor check it when their space is next set.
+pub fn set_screen_p3(on: bool) {
+    SCREEN_P3.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the window is shown as Display P3 ([`set_screen_p3`]).
+pub fn screen_p3() -> bool {
+    SCREEN_P3.load(std::sync::atomic::Ordering::Relaxed)
+}
 pub use plugin_filter::PluginFilter;
 
 /// Where the interface's pictures and glyphs go: the renderer's atlas, or nowhere (an
@@ -296,7 +311,16 @@ impl Gpu {
             .application_name(c"Krayumi")
             .engine_name(c"Krayumi")
             .api_version(vk::make_api_version(0, 1, 3, 0));
-        let inst_exts: Vec<_> = INSTANCE_EXTENSIONS.iter().map(|e| e.as_ptr()).collect();
+        #[allow(unused_mut)]
+        let mut inst_exts: Vec<_> = INSTANCE_EXTENSIONS.iter().map(|e| e.as_ptr()).collect();
+        // (Windows: a swapchain in Display P3 where the driver has one, #398)
+        #[cfg(windows)]
+        if unsafe { entry.enumerate_instance_extension_properties(None) }.is_ok_and(|v| {
+            v.iter()
+                .any(|e| e.extension_name_as_c_str() == Ok(ash::ext::swapchain_colorspace::NAME))
+        }) {
+            inst_exts.push(ash::ext::swapchain_colorspace::NAME.as_ptr());
+        }
         let instance = match unsafe {
             entry.create_instance(
                 &vk::InstanceCreateInfo::default()
@@ -1203,6 +1227,8 @@ impl Canvas {
     /// screen's space) or sRGB. Returns whether that changed (then upload the whole picture
     /// again).
     pub fn set_p3(&mut self, p3: bool) -> bool {
+        // (on a Display P3 screen they go as they are)
+        let p3 = p3 && !screen_p3();
         if self.p3.is_some() == p3 {
             return false;
         }

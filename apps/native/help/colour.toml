@@ -28,6 +28,7 @@ uses = [
 notes = [
   "P3 colours outside sRGB can't come back once converted to sRGB: they're pulled to the nearest sRGB colour.",
   "A new project's space is chosen on the start page (Custom).",
+  "On a wide-gamut screen, a Display P3 project shows its full colours: Krayumi asks the system to show the window in Display P3 (on Linux, a compositor with colour management; on Windows, a driver that offers it) and keeps the interface looking as it always does. Elsewhere the P3 colours are shown as near as the screen can. Settings › General › Wide colour turns this off.",
 ]
 tips = [
   "When in doubt, stay in sRGB: it looks the same everywhere.",

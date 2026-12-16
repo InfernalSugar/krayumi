@@ -169,6 +169,14 @@ pub fn packs_dir() -> PathBuf {
         .join("packs")
 }
 
+/// Where scripts are kept (Settings › Plugins › Scripts): `scripts` beside the plugins.
+pub fn scripts_dir() -> PathBuf {
+    if let Some(h) = override_home() {
+        return h.join("scripts");
+    }
+    plugins_dir().with_file_name("scripts")
+}
+
 /// Plugins installed (`.krayumi-plugin` files), beside the packs.
 pub fn plugins_dir() -> PathBuf {
     if let Some(h) = override_home() {

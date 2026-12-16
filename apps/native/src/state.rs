@@ -359,6 +359,8 @@ pub struct State {
     pub motion_live: bool,
     pub motion_recording: bool,
     pub motion_live_takes: u32,
+    /// scripts run (#404; practice's check)
+    pub scripts_run: u32,
     /// layer comps (`engine::comps`), the one last shown or kept, and their card open
     pub comps: Vec<crate::shell::engine::comps::Comp>,
     pub comp_on: Option<usize>,
@@ -415,6 +417,8 @@ pub struct State {
     pub screen_pick: Option<crate::screen_pick::Picking>,
     /// View › New view: the canvas split in two, the other side's view (`views_ui`)
     pub split: Option<crate::shell::views_ui::Split>,
+    /// View › Facing pages (#403): the second view keeps the page facing this one
+    pub facing: bool,
     /// the projects open in tabs (`tabs_ui`; the window's loop keeps the others)
     pub tabs: crate::shell::tabs_ui::TabsUi,
     /// the moodboard (`moodboard_ui`; kept in the project)
@@ -952,6 +956,7 @@ impl State {
             motion_live: false,
             motion_recording: false,
             motion_live_takes: 0,
+            scripts_run: 0,
             comps: Vec::new(),
             comp_on: None,
             comps_ui: false,
@@ -1015,6 +1020,7 @@ impl State {
             screen_picks: 0,
             screen_pick: None,
             split: None,
+            facing: false,
             tabs: Default::default(),
             board: Default::default(),
             notes_ui: Default::default(),

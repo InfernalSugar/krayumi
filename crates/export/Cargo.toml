@@ -16,7 +16,7 @@ plist = { version = "1.10", default-features = false }
 png = "0.18"
 gif = "0.14"
 miniz_oxide = "0.8"
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "avif"] }
 image-webp = "0.2"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 hayro = "0.10"

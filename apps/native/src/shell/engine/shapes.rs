@@ -267,6 +267,39 @@ impl ShapeSpec {
         }
     }
 
+    /// The line text stands on along the shape (#403): an ellipse from its left round over
+    /// its top, a rectangle along its top then round, a line from end to end, a polygon or
+    /// path along its outline (closed ones back to their start).
+    pub fn baseline(&self) -> Vec<Pt> {
+        let (x0, y0, x1, y1) = self.bounds();
+        let mut pts = match self.kind {
+            0 => vec![(x0, y1), (x0, y0), (x1, y0), (x1, y1), (x0, y1)],
+            1 => {
+                let (cx, cy, rx, ry) = (
+                    (x0 + x1) / 2.0,
+                    (y0 + y1) / 2.0,
+                    (x1 - x0) / 2.0,
+                    (y1 - y0) / 2.0,
+                );
+                let n = 180;
+                (0..=n)
+                    .map(|i| {
+                        let t = std::f32::consts::TAU * i as f32 / n as f32;
+                        (cx - rx * t.cos(), cy - ry * t.sin())
+                    })
+                    .collect()
+            }
+            2 => vec![self.a, self.b],
+            _ => self.outline(),
+        };
+        if (self.kind == POLYGON || (self.kind == PATH && self.closed))
+            && let Some(&first) = pts.first()
+        {
+            pts.push(first);
+        }
+        pts
+    }
+
     /// How far (px) point (x, y) is from the shape's edge: negative inside.
     fn edge(&self, x: f32, y: f32) -> f32 {
         let (x0, y0, x1, y1) = self.bounds();

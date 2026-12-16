@@ -847,6 +847,7 @@ pub fn pin_key(p: &Placed, frame: u32, ease: &str, (w, h): (u32, u32)) -> ppstud
         curve: None,
         path_in: None,
         path_out: None,
+        blur: 0.0,
     }
 }
 

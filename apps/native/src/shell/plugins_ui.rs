@@ -158,6 +158,8 @@ pub fn section(f: &mut Frame, st: &mut Settings) {
         kit::text(f, &note, 12.0, kit::subtle(), 500);
     }
     let _ = f.alloc(0.0, 8.0);
+    scripts_part(f, st);
+    let _ = f.alloc(0.0, 8.0);
     let list = crate::plugins::installed();
     if list.is_empty() {
         kit::text(
@@ -263,4 +265,73 @@ pub fn section(f: &mut Frame, st: &mut Settings) {
     if changed {
         crate::settings::save(st);
     }
+}
+
+/// Scripts (#404): what they are, the sample, the folder they're kept in, and each one
+/// found (run from File › Scripts).
+fn scripts_part(f: &mut Frame, st: &mut Settings) {
+    let t = f.theme();
+    kit::text(f, "Scripts", 14.0, t.ink, 700);
+    kit::text(
+        f,
+        "Scripts are short programs that change your project for you: rename, show, hide or fade layers, go to frames, and run the app's own commands. Put .rhai files in the scripts folder and they show in File › Scripts. A script can't open your files or go online, stops if it runs too long, and everything it changes is one step to undo.",
+        12.0,
+        kit::subtle(),
+        400,
+    );
+    let row = f.alloc(0.0, 44.0);
+    let mut x = row.x;
+    for (key, text) in [
+        ("dialog/settings/scripts-sample", "Add the sample script"),
+        ("dialog/settings/scripts-folder", "Open the scripts folder"),
+    ] {
+        let pw = kit::pill_width(f, text);
+        if kit::pill(
+            f,
+            key,
+            krayumi_ui::ui::Rect::new(x, row.y, pw, 44.0),
+            text,
+            Kind::Secondary,
+            !st.plugins_all_off,
+        ) {
+            HERE.with(|h| {
+                let mut h = h.borrow_mut();
+                if key.ends_with("sample") {
+                    h.note = match crate::scripts::install_sample() {
+                        Ok(sc) => {
+                            h.did.push("script:added");
+                            format!("Added {}: find it in File › Scripts.", sc.menu)
+                        }
+                        Err(e) => format!("The sample script couldn't be added: {e}."),
+                    };
+                } else {
+                    let d = crate::scripts::dir();
+                    let _ = std::fs::create_dir_all(&d);
+                    crate::scripts::refresh();
+                    crate::shell::engine::export::show_in_folder(&d.join(format!(
+                        "{}.{}",
+                        crate::scripts::SAMPLE_FILE,
+                        crate::scripts::EXTENSION
+                    )));
+                }
+            });
+        }
+        x += pw + 10.0;
+    }
+    let found = crate::scripts::list();
+    let say = if st.plugins_all_off {
+        "Scripts are off while every plugin is turned off.".to_string()
+    } else if found.is_empty() {
+        "No scripts yet.".to_string()
+    } else {
+        format!(
+            "In File › Scripts: {}",
+            found
+                .iter()
+                .map(|s| s.menu.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    kit::text(f, &say, 12.0, kit::subtle(), 500);
 }

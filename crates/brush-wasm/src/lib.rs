@@ -178,6 +178,7 @@ fn motions_of(n: &[f32]) -> Vec<(u32, brush::style::Motion)> {
                     dy: c[3],
                     scale: c[4],
                     angle: c[5],
+                    blur: 0.0,
                 },
             )
         })
@@ -1748,6 +1749,7 @@ impl PaintCanvas {
             dy,
             scale,
             angle,
+            blur: 0.0,
         };
         self.inner.set_layer_motion(id, Some(m))
     }

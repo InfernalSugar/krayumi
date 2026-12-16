@@ -402,6 +402,14 @@ pub struct Settings {
     /// every plugin off at once, whatever each one's own switch says (Restricted mode;
     /// also switched on at the start after Krayumi closed while a plugin ran: safe mode)
     pub plugins_all_off: bool,
+    /// a Display P3 project shown in its wide colours where the screen and the system can
+    /// (#398); off: converted to sRGB as on any screen
+    pub wide_colour: bool,
+    /// View › Trim and bleed (#403): the printed page's trim line and its safe area, the
+    /// bleed (mm past the trim, to the canvas's edge) and the safe margin (mm inside it)
+    pub trim_guides: bool,
+    pub bleed_mm: f32,
+    pub safe_mm: f32,
     /// your own brush sets, in order (S18-T20)
     pub brush_sets: Vec<crate::shell::engine::brushes::sets::BrushSet>,
     /// the Eraser's and Smudge's own brushes ("eraser", "smudge": brush ids), kept
@@ -622,6 +630,10 @@ impl Default for Settings {
             brush_glazes: Default::default(),
             plugins_on: Default::default(),
             plugins_all_off: false,
+            wide_colour: true,
+            trim_guides: false,
+            bleed_mm: 3.0,
+            safe_mm: 5.0,
             brush_sets: Vec::new(),
             tool_brushes: Default::default(),
             tool_sizes: Default::default(),

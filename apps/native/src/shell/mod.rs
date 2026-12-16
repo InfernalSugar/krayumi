@@ -2842,6 +2842,10 @@ struct FrameRec {
 /// Runs the window until it's closed. A lost graphics device (the driver reset, the card
 /// went away) doesn't end the app: the window opens again on a new device and reopens the
 /// project from its latest recovery copy (a few times; a card that keeps failing ends it).
+/// Frames a window is given to start showing Display P3 (the system's answer can take a
+/// few) before it's left in sRGB.
+const WIDE_TRIES: u32 = 120;
+
 pub fn run_window(opts: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
     let mut opts = opts;
     let mut lost_at = Vec::new();
@@ -2980,6 +2984,9 @@ fn run_window_once(
             maximized: place.maximized,
         },
     )?;
+    // a Display P3 project on a wide screen (#398): asked for, shown, tries while the
+    // system makes up its mind
+    let (mut wide_asked, mut wide_on, mut wide_tries) = (false, false, 0u32);
     // the close button asks (unsaved changes): the app closes when it's ready
     win.ask_before_closing();
     a11y.set_waker(win.waker());
@@ -4755,6 +4762,24 @@ fn run_window_once(
                 || (drag == Drag::Engine && canvas::wants_cursor(&s, canvas_rect, outline_at)),
         );
         outline_shown = !outline_quads.is_empty();
+        // a Display P3 project shown in its wide colours where the window can be (#398):
+        // the interface is drawn in P3 numbers then, the canvas as it is
+        {
+            let want = s.settings.wide_colour && eng.as_ref().is_some_and(|e| !e.space().is_srgb());
+            if want != wide_asked || (want && !wide_on && wide_tries < WIDE_TRIES) {
+                let on = win.set_p3(&gpu, want);
+                wide_tries = if want != wide_asked {
+                    0
+                } else {
+                    wide_tries + 1
+                };
+                wide_asked = want;
+                if on != wide_on {
+                    wide_on = on;
+                    krayumi_gpu::set_screen_p3(on);
+                }
+            }
+        }
         let gpu_from = krayumi_window::clock::now_ns();
         let img = win.acquire(&gpu)?;
         let on_gpu = eng.as_ref().is_some_and(|e| e.frames.gpu.on);

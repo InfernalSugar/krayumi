@@ -302,6 +302,7 @@ pub const PANEL_MENU_ITEMS: &[(&str, &[&str])] = &[
             "New speed lines…",
             "Change the shape…",
             "Export shapes as SVG…",
+            crate::shell::engine::balloons::ITEM,
             "Convert to pixels",
             "Line weight…",
             "Rasterize",

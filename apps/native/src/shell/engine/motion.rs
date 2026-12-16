@@ -135,6 +135,7 @@ fn pick(k: &MotionKey) -> Motion {
         dy: k.y,
         scale: k.scale,
         angle: k.angle,
+        blur: k.blur,
     }
 }
 
@@ -240,6 +241,7 @@ pub fn motion_at_time(keys: &[MotionKey], time: f32) -> Motion {
         dy,
         scale: mix(a.scale, b.scale).max(0.01),
         angle: mix(a.angle, b.angle),
+        blur: mix(a.blur, b.blur).max(0.0),
     }
 }
 
@@ -315,37 +317,111 @@ pub fn parallax(s: &State, cut: (usize, usize), layer: u32, time: f32) -> Option
         dy: dy as f32,
         scale: k as f32,
         angle: 0.0,
+        blur: 0.0,
     };
     (!m.is_none()).then_some(m)
 }
 
 /// A live take (#405, as Procreate Dreams' performance recording): while the cut plays,
 /// the pen held on the canvas moves the layer, and every frame it passes gets a key where
-/// the pen has it. Moving the pen is the timing: no keys to place by hand.
+/// the pen has it. Moving the pen is the timing: no keys to place by hand. Holding Shift
+/// sizes it instead (up: bigger) and Alt turns it (right: clockwise); a change of key
+/// mid-take carries on from where the layer is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Live {
     pub layer: u32,
-    /// where the pen went down, and where it is now (canvas px)
+    /// where the pen was when this part of the take began, and where it is now (canvas px)
     pub from: (f32, f32),
     pub at: (f32, f32),
-    /// the layer's place (its keys' across and down) on the frame the pen went down
-    pub base: (f32, f32),
+    /// the layer's place, size and turn when this part began
+    pub base: Look,
+    /// what the pen does now
+    pub does: LiveDoes,
 }
 
-/// The frame on show keyed where the pen has the layer in a live take: its place moved by
-/// as much as the pen has, its opacity, size and turn as its keys have them there, an even
-/// ease to the next (the next frame's key gives the timing).
+/// What a live take's pen does to the layer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LiveDoes {
+    Move,
+    Size,
+    Turn,
+}
+
+/// The properties a live take records: across, down, size, turn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Look {
+    pub x: f32,
+    pub y: f32,
+    pub scale: f32,
+    pub angle: f32,
+}
+
+/// Pen px up for the layer to double in size in a live take.
+const LIVE_DOUBLE_PX: f32 = 150.0;
+/// Degrees a live take turns the layer for each pen px across.
+const LIVE_DEG_PER_PX: f32 = 0.5;
+
+impl Live {
+    /// The look where the pen has the layer now.
+    pub fn look(&self) -> Look {
+        let (dx, dy) = (self.at.0 - self.from.0, self.at.1 - self.from.1);
+        let b = self.base;
+        match self.does {
+            LiveDoes::Move => Look {
+                x: b.x + dx,
+                y: b.y + dy,
+                ..b
+            },
+            LiveDoes::Size => Look {
+                scale: (b.scale * 2f32.powf(-dy / LIVE_DOUBLE_PX)).clamp(0.1, 4.0),
+                ..b
+            },
+            LiveDoes::Turn => Look {
+                angle: b.angle - dx * LIVE_DEG_PER_PX,
+                ..b
+            },
+        }
+    }
+
+    /// The pen now does `does`: from here on, from where the layer is.
+    pub fn switch(&mut self, does: LiveDoes) {
+        if does != self.does {
+            self.base = self.look();
+            self.from = self.at;
+            self.does = does;
+        }
+    }
+}
+
+/// What the keys held say a live take's pen does: Shift sizes, Alt turns, else it moves.
+fn live_does(s: &State) -> LiveDoes {
+    if s.tooling.shift {
+        LiveDoes::Size
+    } else if s.tooling.alt {
+        LiveDoes::Turn
+    } else {
+        LiveDoes::Move
+    }
+}
+
+/// The frame on show keyed where the pen has the layer in a live take: its place, size and
+/// turn as the pen has them, its opacity and blur as its keys have them there, an even ease
+/// to the next (the next frame's key gives the timing).
 pub fn live_key(s: &mut State, l: &Live) {
     let frame = s.frame;
+    let look = l.look();
     let keys = s.motion.entry(l.layer).or_default();
     let m = motion_at(keys, frame);
-    let (x, y) = (l.base.0 + l.at.0 - l.from.0, l.base.1 + l.at.1 - l.from.1);
     let mut k = keys
         .iter()
         .find(|k| k.frame == frame)
         .cloned()
-        .unwrap_or_else(|| MotionKey::plain(frame, m.opacity, (x, y), m.scale, m.angle, "linear"));
-    (k.x, k.y) = (x, y);
+        .unwrap_or_else(|| {
+            let mut k = MotionKey::plain(frame, m.opacity, (look.x, look.y), 1.0, 0.0, "linear");
+            k.blur = m.blur;
+            k
+        });
+    (k.x, k.y, k.scale, k.angle) = (look.x, look.y, look.scale, look.angle);
     k.ease = "linear".into();
     k.curve = None;
     k.path_in = None;
@@ -368,8 +444,10 @@ fn live_end(e: &mut Engine, s: &mut State) {
 /// whose keys went, as they are). A live take keys each frame it plays through, the pen
 /// held still or not.
 pub fn show(e: &mut Engine, s: &mut State) {
-    if let Some(l) = e.motion_live {
+    if let Some(mut l) = e.motion_live {
         if s.motion_ui == Some(l.layer) && s.motion_live {
+            l.switch(live_does(s));
+            e.motion_live = Some(l);
             if s.playing {
                 live_key(s, &l);
             }
@@ -610,6 +688,7 @@ pub fn path_pointer(e: &mut Engine, s: &mut State, phase: super::Phase, p: (f32,
     // a live take: armed in the card and playing, a press anywhere on the canvas moves the
     // layer from where it is
     if let Some(mut l) = e.motion_live {
+        l.switch(live_does(s));
         l.at = p;
         e.motion_live = Some(l);
         if phase == Phase::Up {
@@ -629,7 +708,13 @@ pub fn path_pointer(e: &mut Engine, s: &mut State, phase: super::Phase, p: (f32,
             layer,
             from: p,
             at: p,
-            base: (m.dx, m.dy),
+            base: Look {
+                x: m.dx,
+                y: m.dy,
+                scale: m.scale,
+                angle: m.angle,
+            },
+            does: live_does(s),
         };
         // (one undo step when the pen comes up)
         s.motion_held = true;
@@ -710,7 +795,8 @@ pub fn path_pointer(e: &mut Engine, s: &mut State, phase: super::Phase, p: (f32,
 /// `Motion: key <frame> <x> <y> <ease> [x1 y1 x2 y2]` (frames counted from 1; the four
 /// numbers are an own curve), `Motion: bend <key> <out x> <out y> <in x> <in y>` (the path
 /// from key number `key` to the next bent by those handles), `Motion: straight <key>`,
-/// `Motion: turn <frame> <degrees>`; and parents and pivots (`parent_action`).
+/// `Motion: turn <frame> <degrees>`, `Motion: blur <frame> <px>`; and parents and pivots
+/// (`parent_action`).
 pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
     let Some(rest) = name.strip_prefix("Motion: ") else {
         return false;
@@ -773,6 +859,20 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             k.angle = deg;
             set_key(keys, k);
         }
+        Some("blur") => {
+            // a key's blur (#405): `Motion: blur <frame> <px>`
+            let (Some(f), Some(px)) = (n(1), n(2)) else {
+                return false;
+            };
+            let frame = (f.max(1.0) as u32) - 1;
+            let mut k = keys
+                .iter()
+                .find(|k| k.frame == frame)
+                .cloned()
+                .unwrap_or_else(|| MotionKey::plain(frame, 1.0, (0.0, 0.0), 1.0, 0.0, "linear"));
+            k.blur = px.clamp(0.0, brush::style::BLUR_MAX);
+            set_key(keys, k);
+        }
         Some("straight") => {
             let Some(i) = n(1) else { return false };
             straighten(keys, (i.max(1.0) as usize) - 1);
@@ -819,6 +919,8 @@ pub fn compose(parent: &Motion, child: &Motion) -> Motion {
         dy: parent.dy + parent.scale * (-x * s + y * co),
         scale: parent.scale * child.scale,
         angle: parent.angle + child.angle,
+        // (a blurred parent blurs what it carries: the softer of the two)
+        blur: parent.blur.max(child.blur),
     }
 }
 
@@ -1165,6 +1267,7 @@ mod tests {
             dy: -12.0,
             scale: 1.5,
             angle: 35.0,
+            blur: 0.0,
         };
         let c = Motion {
             opacity: 0.5,
@@ -1172,6 +1275,7 @@ mod tests {
             dy: 21.0,
             scale: 0.7,
             angle: -80.0,
+            blur: 0.0,
         };
         let both = compose(&p, &c);
         for q in [(0.0, 0.0), (123.0, 45.0), (390.0, 280.0)] {
@@ -1247,6 +1351,27 @@ mod tests {
         assert_eq!(last.frame, 6);
         assert!(near((last.x, last.y), (30.0, 30.0)));
         assert_eq!(s.motion_live_takes, 2);
+        // Shift sizes and Alt turns, each carrying on from where the layer is
+        let layer2 = 904u32;
+        s.motion_ui = Some(layer2);
+        s.frame = 0;
+        assert!(path_pointer(&mut e, &mut s, Phase::Down, (50.0, 50.0)));
+        s.frame = 1;
+        assert!(path_pointer(&mut e, &mut s, Phase::Move, (60.0, 50.0)));
+        s.tooling.shift = true;
+        s.frame = 2;
+        // 150 px up: twice the size; the place stays where the move left it
+        assert!(path_pointer(&mut e, &mut s, Phase::Move, (60.0, -100.0)));
+        s.tooling.shift = false;
+        s.tooling.alt = true;
+        s.frame = 3;
+        // 20 px right: turned 10° clockwise
+        assert!(path_pointer(&mut e, &mut s, Phase::Up, (80.0, -100.0)));
+        s.tooling.alt = false;
+        let k = &s.motion[&layer2];
+        assert!(near((k[1].x, k[1].y), (10.0, 0.0)));
+        assert!((k[2].scale - 2.0).abs() < 1e-3 && near((k[2].x, k[2].y), (10.0, 0.0)));
+        assert!((k[3].angle + 10.0).abs() < 1e-3 && (k[3].scale - 2.0).abs() < 1e-3);
     }
 
     #[test]
@@ -1442,6 +1567,7 @@ mod tests {
             curve: None,
             path_in: None,
             path_out: None,
+            blur: 0.0,
         }
     }
 

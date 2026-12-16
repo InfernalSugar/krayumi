@@ -681,6 +681,15 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     );
     kit::setting(
         f,
+        "Wide colour",
+        "Display P3 projects in their full colours, on screens and systems that can show them",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/wide-colour", r, &mut st.wide_colour);
+        },
+    );
+    kit::setting(
+        f,
         "High contrast",
         "Stronger text and lines, pure white or black cards",
         ROW,

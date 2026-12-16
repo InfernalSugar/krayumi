@@ -72,6 +72,59 @@ pub fn toggle(s: &mut State) {
     };
 }
 
+/// View's item for facing pages (#403, ✓ while on).
+pub const FACING: &str = "Facing pages";
+
+/// The page facing frame `f` of `frames` (a comic's pages are its frames, page 1 the first:
+/// page 1 alone on the right, then spreads 2–3, 4–5…): its frame (none: this one is alone),
+/// and whether `f`'s page is the right-hand one.
+pub fn facing(f: u32, frames: u32) -> (Option<u32>, bool) {
+    let page = f + 1;
+    if page.is_multiple_of(2) {
+        ((f + 1 < frames).then_some(f + 1), false)
+    } else {
+        ((f >= 1).then(|| f - 1), true)
+    }
+}
+
+/// Facing pages on (two views side by side, the other keeping the facing page) or off.
+pub fn toggle_facing(s: &mut State) {
+    s.facing = !s.facing;
+    if !s.facing {
+        s.split = None;
+        return;
+    }
+    follow_facing(s);
+}
+
+/// Each frame, while facing pages are on: the other view keeps the page facing the one
+/// being drawn, on its side of the spread; a page alone (the first, a last even one) shows
+/// by itself.
+pub fn follow_facing(s: &mut State) {
+    if !s.facing {
+        return;
+    }
+    let (partner, right) = facing(s.frame, s.frames.max(1));
+    let Some(partner) = partner else {
+        s.split = None;
+        return;
+    };
+    if s.split.is_none() {
+        toggle(s);
+    }
+    let Some(sp) = s.split.as_mut() else {
+        return;
+    };
+    sp.float = None;
+    if sp.other_frame != Some(partner) {
+        sp.other_frame = Some(partner);
+        sp.pic = None;
+    }
+    if sp.right != right {
+        sp.right = right;
+    }
+}
+
 /// The two halves of `card` (left, right).
 pub fn halves(card: Rect) -> (Rect, Rect) {
     let w = ((card.w - GAP) / 2.0).max(1.0);
@@ -132,6 +185,7 @@ fn over(sp: &Split, card: Rect, win: Rect, p: (f32, f32)) -> Option<bool> {
 /// other (no button held, not on its buttons, no menu or window over it) makes it the one
 /// worked in.
 pub fn cards(f: &mut Frame, card: Rect, s: &mut State) -> (Rect, Option<Rect>) {
+    follow_facing(s);
     let win = f.window();
     let Some(sp) = s.split.as_mut() else {
         return (card, None);
@@ -482,6 +536,35 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn facing_pages_pair_as_a_printed_book() {
+        // page 1 alone on the right; then 2–3, 4–5; a last even page alone on the left
+        assert_eq!(facing(0, 6), (None, true));
+        assert_eq!(facing(1, 6), (Some(2), false));
+        assert_eq!(facing(2, 6), (Some(1), true));
+        assert_eq!(facing(3, 6), (Some(4), false));
+        assert_eq!(facing(5, 6), (None, false));
+        // on: the other view keeps the facing page; on page 1, one view
+        let mut s = State::demo();
+        s.frames = 6;
+        s.frame = 3;
+        toggle_facing(&mut s);
+        let sp = s.split.as_ref().expect("two views");
+        assert_eq!((sp.other_frame, sp.right), (Some(4), false));
+        s.frame = 4;
+        follow_facing(&mut s);
+        let sp = s.split.as_ref().unwrap();
+        assert_eq!((sp.other_frame, sp.right), (Some(3), true));
+        s.frame = 0;
+        follow_facing(&mut s);
+        assert!(s.split.is_none() && s.facing);
+        s.frame = 1;
+        follow_facing(&mut s);
+        assert_eq!(s.split.as_ref().unwrap().other_frame, Some(2));
+        toggle_facing(&mut s);
+        assert!(s.split.is_none() && !s.facing);
+    }
 
     #[test]
     fn the_second_view_starts_fitted_and_goes_away_again() {

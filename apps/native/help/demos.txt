@@ -4958,3 +4958,70 @@ act Shots: view list
 shots
 wait 1600
 end
+
+demo scripts
+tool Brush
+size 24
+colour #3D6BFF
+line 300 40,60 320,60
+colour #E8492F
+line 300 40,110 320,110
+colour #FFD84D
+line 300 40,160 320,160
+wait 300
+say A script is a small text file in the scripts folder
+wait 900
+say File › Scripts runs it, and it changes the project for you
+wait 900
+say Everything it changed is one step: Undo takes it back
+wait 900
+end
+
+demo text-path
+say Text settings › Arc bends a line of text
+tool Text
+act Text: size 30
+act Text: arc 120
+click 70,150
+type ROUND AND ROUND
+wait 300
+act Text: commit
+wait 900
+say Along a shape stands it on a shape's outline instead
+wait 1200
+end
+
+demo balloon
+tool Text
+act Text: size 26
+click 120,70
+type HELLO!
+wait 300
+act Text: commit
+wait 300
+say Right-click the text layer › Speech balloon round it
+act Balloon: around
+wait 1600
+end
+
+demo svg
+tool Brush
+colour #E8492F
+size 18
+stroke 900 40,150 120,60 200,150 280,60
+wait 300
+say File › Export as SVG… saves it for design apps, each layer kept
+wait 1600
+end
+
+demo pages
+tool Brush
+colour #3D6BFF
+size 20
+stroke 900 40,60 120,120 200,60 300,140
+wait 300
+say View › Trim and bleed: the red line is where the page is cut
+wait 1600
+say View › Facing pages shows each spread as the printed book will
+wait 1400
+end

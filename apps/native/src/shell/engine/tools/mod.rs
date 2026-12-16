@@ -2083,6 +2083,48 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             }
             text_update(e, s);
         }
+        // warped into an arc, or stood on a shape's outline (#403)
+        n if n.starts_with(text::ARC) => {
+            if let Ok(v) = n[text::ARC.len()..].trim().parse::<f32>() {
+                let v = v.clamp(-text::ARC_MAX, text::ARC_MAX);
+                match &mut s.tooling.text {
+                    Some(t) => t.spec.arc = v,
+                    None => s.tooling.text_style.arc = v,
+                }
+                crate::shell::tour::did(s, "text:warped");
+                text_update(e, s);
+            }
+        }
+        n if n == text::ALONG => {
+            // the topmost shape layer that shows: its outline, the letters' line
+            let line = e
+                .painter
+                .layers()
+                .iter()
+                .rev()
+                .filter(|l| l.props.visible)
+                .find_map(|l| super::shapes::ShapeSpec::parse(&l.props.shape))
+                .map(|sh| sh.baseline());
+            match (line, &mut s.tooling.text) {
+                (Some(line), Some(t)) if line.len() >= 2 => {
+                    t.spec.path = line
+                        .into_iter()
+                        .take(text::PATH_POINTS_MAX)
+                        .map(|p| [p.0, p.1])
+                        .collect();
+                    t.spec.vertical = false;
+                    crate::shell::tour::did(s, "text:warped");
+                    text_update(e, s);
+                }
+                (Some(_), None) => {
+                    s.project.note = "Click on the canvas with the Text tool first, then Along a shape.".into()
+                }
+                _ => {
+                    s.project.note =
+                        "Draw a shape layer first (Shape tool, Shape layer on): the text follows its outline.".into()
+                }
+            }
+        }
         "Text: commit" => text_commit(e, s),
         "Text: cancel" => text_cancel(e, s),
         // Escape: what's in progress stops; else the selection goes

@@ -16,6 +16,7 @@ pub mod adjust;
 pub mod align;
 pub mod anim_brush;
 pub mod artboards;
+pub mod balloons;
 pub mod batch;
 pub mod beats;
 pub mod board;
@@ -106,6 +107,7 @@ pub mod rive;
 pub mod saved_sel;
 pub mod scan_lines;
 pub mod scene3d;
+pub mod scripts;
 pub mod sel_stroke;
 pub mod shake;
 pub mod shape_curves;
@@ -122,6 +124,7 @@ pub mod sprite;
 #[cfg(test)]
 mod stroke_probe;
 pub mod strokelog;
+pub mod svg_export;
 pub mod timelapse;
 pub mod timesheet;
 pub mod titles;
@@ -1707,6 +1710,8 @@ impl Engine {
                         || files::apply(self, s, a)
                         || matches!(a, Action::Other(n) if crop::apply(self, s, n))
                         || matches!(a, Action::Other(n) if motion::apply(self, s, n))
+                        || matches!(a, Action::Other(n) if scripts::apply(self, s, n))
+                        || matches!(a, Action::Other(n) if balloons::apply(self, s, n))
                         || matches!(a, Action::Other(n) if canvas_size::apply_action(self, s, n))
                         || matches!(a, Action::Other(n) if redraw::apply_action(self, s, n))
                         || matches!(a, Action::Other(n) if align::apply(self, s, n))

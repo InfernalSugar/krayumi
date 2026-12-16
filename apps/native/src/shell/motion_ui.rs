@@ -26,7 +26,7 @@ use crate::state::{Action, State};
 
 const W: f32 = 340.0;
 const PAD: f32 = 16.0;
-const H: f32 = 600.0;
+const H: f32 = 640.0;
 /// The curve box's height, and how far below 0 and above 1 it shows.
 const BOX_H: f32 = 140.0;
 const BELOW: f32 = 0.4;
@@ -103,13 +103,14 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             let r = f.alloc(0.0, l.height);
             f.put_text(&l, r.x, r.y);
             let iw = left.w;
-            let mut v = [now.opacity, now.dx, now.dy, now.scale, now.angle];
-            let rows: [(&str, f32, f32, f32, &str); 5] = [
+            let mut v = [now.opacity, now.dx, now.dy, now.scale, now.angle, now.blur];
+            let rows: [(&str, f32, f32, f32, &str); 6] = [
                 ("Opacity", 0.0, 1.0, 100.0, "%"),
                 ("Across", -2000.0, 2000.0, 1.0, " px"),
                 ("Down", -2000.0, 2000.0, 1.0, " px"),
                 ("Size", 0.1, 4.0, 100.0, "%"),
                 ("Turn", -180.0, 180.0, 1.0, "°"),
+                ("Blur", 0.0, 50.0, 1.0, " px"),
             ];
             let mut moved = false;
             // (each label beside its slider)
@@ -168,6 +169,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 k.y = v[2];
                 k.scale = v[3];
                 k.angle = v[4];
+                k.blur = v[5];
                 if ease == "curve" && k.curve.is_none() {
                     let from = ppstudio::MotionKey {
                         ease: was.clone(),
@@ -195,7 +197,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 let say = if recording {
                     "Recording: the layer follows your pen, a key on every frame."
                 } else {
-                    "Press Play, then hold the pen on the canvas and move: the layer follows, a key on every frame. Let go to stop."
+                    "Press Play, then hold the pen on the canvas and move: the layer follows, a key on every frame. Shift sizes it, Alt turns it. Let go to stop."
                 };
                 let l = f.lay_out(say, &Style::body(12.0, kit::subtle()), Some(left.w));
                 let r = f.alloc(0.0, l.height);

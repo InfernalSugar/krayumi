@@ -1014,7 +1014,12 @@ impl Renderer2d {
                 let mut push = [0u32; 32];
                 push[0] = (fw as f32).to_bits();
                 push[1] = (fh as f32).to_bits();
-                CYCLE.with(|c| push[2..].copy_from_slice(&c.get()));
+                CYCLE.with(|c| push[2..28].copy_from_slice(&c.get()));
+                // a Display P3 screen (#398): the interface drawn in P3 numbers, the
+                // canvas's pictures (a P3 document's then) as they are
+                let p3 = u32::from(crate::screen_p3());
+                push[28] = p3;
+                push[29] = p3;
                 let bytes = std::slice::from_raw_parts(push.as_ptr() as *const u8, 128);
                 d.cmd_push_constants(
                     cmd,
@@ -1226,18 +1231,22 @@ fn host_buffer(
     }
 }
 
+/// The most colours colour cycling takes (the push constants hold 24, beside the screen's
+/// colour space).
+pub const CYCLE_MAX: usize = 24;
+
 thread_local! {
     /// Colour cycling as the next frames draw it: how many colours, how far round, the
     /// colours (RGB8 packed).
-    static CYCLE: std::cell::Cell<[u32; 30]> = const { std::cell::Cell::new([0; 30]) };
+    static CYCLE: std::cell::Cell<[u32; 26]> = const { std::cell::Cell::new([0; 26]) };
 }
 
 /// Pixel art's colour cycling for the frames drawn from now on (this thread's renderer):
-/// canvas quads marked [`Quad::cycling`] show each of `colours` (at most 28) as the one
-/// `shift` further round. No colours: none.
+/// canvas quads marked [`Quad::cycling`] show each of `colours` (at most [`CYCLE_MAX`]) as
+/// the one `shift` further round. No colours: none.
 pub fn set_cycle(colours: &[[u8; 3]], shift: u32) {
-    let mut c = [0u32; 30];
-    let n = colours.len().min(28);
+    let mut c = [0u32; 26];
+    let n = colours.len().min(CYCLE_MAX);
     c[0] = n as u32;
     c[1] = if n > 0 { shift % n as u32 } else { 0 };
     for (i, rgb) in colours.iter().take(n).enumerate() {

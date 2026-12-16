@@ -440,8 +440,13 @@ pub struct LayerStyle {
     pub tone: Option<crate::tone::Tone>,
 }
 
-/// A layer moved, turned, sized and faded as it shows (keyframed properties): about the
-/// canvas's middle, nothing about its paint changed.
+/// Less blur than this on a motion is none.
+pub const BLUR_MIN: f32 = 0.05;
+/// The most blur a motion key gives, px.
+pub const BLUR_MAX: f32 = 100.0;
+
+/// A layer moved, turned, sized, faded and blurred as it shows (keyframed properties):
+/// about the canvas's middle, nothing about its paint changed.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
     /// 0–1
@@ -453,6 +458,8 @@ pub struct Motion {
     pub scale: f32,
     /// degrees, anticlockwise (screen y down)
     pub angle: f32,
+    /// a Gaussian blur over the moved layer, px (σ, as Photoshop's Radius; 0: sharp)
+    pub blur: f32,
 }
 
 impl Motion {
@@ -462,6 +469,7 @@ impl Motion {
         dy: 0.0,
         scale: 1.0,
         angle: 0.0,
+        blur: 0.0,
     };
 
     /// Changes nothing.
@@ -471,6 +479,7 @@ impl Motion {
             && self.dy.abs() < 1e-3
             && (self.scale - 1.0).abs() < 1e-4
             && self.angle.abs() < 1e-3
+            && self.blur < BLUR_MIN
     }
 }
 
@@ -1037,7 +1046,26 @@ pub fn render(
         } else {
             crate::bake(colour, mask)
         };
-        return move_tiles(&whole, &m, canvas)
+        let moved = move_tiles(&whole, &m, canvas);
+        // (blurred on its keys: after the move, so it softens as it shows)
+        let moved = if m.blur >= BLUR_MIN {
+            let area = crate::adjust::Area {
+                width: canvas.0,
+                height: canvas.1,
+                selection: None,
+                keep_alpha: false,
+            };
+            crate::filters::filter_tiles(
+                &moved,
+                &crate::filters::Filter::Gaussian {
+                    radius: m.blur.min(BLUR_MAX),
+                },
+                &area,
+            )
+        } else {
+            moved
+        };
+        return moved
             .into_iter()
             .filter(|&((x, y), _)| x >= tx0 && x <= tx1 && y >= ty0 && y <= ty1)
             .collect();
@@ -1435,6 +1463,45 @@ mod tests {
                 assert!((d[y * w + x] - want).abs() < 1e-3, "({x}, {y})");
             }
         }
+    }
+
+    #[test]
+    fn a_motion_keys_blur_softens_the_moved_layer() {
+        let paint = block(70, 70, 40, 30, RED);
+        let canvas = (256, 256);
+        let all = (0, 0, 3, 3);
+        let moved = |blur: f32| {
+            let st = LayerStyle {
+                motion: Some(Motion {
+                    dx: 10.0,
+                    blur,
+                    ..Motion::NONE
+                }),
+                ..style()
+            };
+            render(&paint, None, &st, all, canvas)
+        };
+        // sharp: moved 10 px right, nothing outside the block
+        let sharp = moved(0.0);
+        assert!(at(&sharp, 85, 85).1 > 0.99);
+        assert!(at(&sharp, 77, 85).1 < 0.01);
+        // blurred: paint spreads past the edge, and the edge is half covered
+        let soft = moved(6.0);
+        assert!(at(&soft, 77, 85).1 > 0.05, "{}", at(&soft, 77, 85).1);
+        assert!(
+            (at(&soft, 80, 85).1 - 0.5).abs() < 0.15,
+            "{}",
+            at(&soft, 80, 85).1
+        );
+        assert!(at(&soft, 100, 85).1 > 0.95);
+        // only a blur, no move: still applied
+        assert!(
+            !Motion {
+                blur: 3.0,
+                ..Motion::NONE
+            }
+            .is_none()
+        );
     }
 
     #[test]

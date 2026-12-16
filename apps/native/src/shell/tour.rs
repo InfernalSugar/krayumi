@@ -191,6 +191,8 @@ pub enum Wait {
     MotionShaped,
     /// a live take recorded: a layer moved with the pen while it played (#405)
     MotionLive,
+    /// a script run from File › Scripts (#404)
+    ScriptRun,
     /// a stroke in its tone on a shadow (Multiply) shading layer, and on a highlight one
     ShadowToned,
     LightToned,
@@ -1478,6 +1480,20 @@ fn practice_files() -> Vec<Step> {
             Wait::SettingsAt(9),
             "settings.features",
             "File › Settings… › Features, above Plugins.",
+        ),
+        task(
+            "Export as SVG",
+            "Export the picture as an SVG with File › Export as SVG….",
+            Wait::Did(&["file:Export as SVG…"]),
+            "file.svg",
+            "File › Export as SVG…, then choose where to save it.",
+        ),
+        task(
+            "Scripts",
+            "Add the sample script in Settings › Plugins, then run it from File › Scripts.",
+            Wait::ScriptRun,
+            "settings.scripts",
+            "File › Settings… › Plugins › Add the sample script, then File › Scripts › Number the layers.",
         ),
         task(
             "Plugins",
@@ -2881,6 +2897,13 @@ fn practice_around() -> Vec<Step> {
             "View › Timeline.",
         ),
         task(
+            "Pages of a book",
+            "Turn on View › Facing pages or View › Trim and bleed.",
+            Wait::Did(&["view:Facing pages", "view:Trim and bleed"]),
+            "view.pages",
+            "View › Facing pages, or View › Trim and bleed.",
+        ),
+        task(
             "A floating panel",
             "Drag a side panel tab (Layer, say) down off the tab bar to float it, then dock it back.",
             Wait::Did(&["panel:float"]),
@@ -2993,6 +3016,20 @@ fn practice_around() -> Vec<Step> {
             "Drag a point of the curve; click to add one, drag one off to take it away.",
         ),
         task(
+            "Text on a path",
+            "Bend a line of text with Arc, or stand it on a shape with Along a shape.",
+            Wait::Did(&["text:warped"]),
+            "text.path",
+            "The Text tool's gear › Arc, or Along a shape with a shape layer drawn.",
+        ),
+        task(
+            "Speech balloons",
+            "Right-click a text layer › Speech balloon round it.",
+            Wait::Did(&["balloon:added"]),
+            "text.balloon",
+            "Write some words with the Text tool, then right-click their layer.",
+        ),
+        task(
             "Manga lettering",
             "Turn on Vertical (manga) in the Text tool's settings and letter a speech bubble in two columns.",
             Wait::Did(&["act:Text: commit"]),
@@ -3096,6 +3133,7 @@ struct Snap {
     update_checks: u32,
     motion_shaped: u32,
     motion_live_takes: u32,
+    scripts_run: u32,
 }
 
 fn cels(s: &State) -> usize {
@@ -3150,6 +3188,7 @@ impl Snap {
             update_checks: s.update.checks,
             motion_shaped: s.motion_shaped,
             motion_live_takes: s.motion_live_takes,
+            scripts_run: s.scripts_run,
         }
     }
 }
@@ -3385,6 +3424,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::UpdateChecked => s.update.checks > was.update_checks,
         Wait::MotionShaped => s.motion_shaped > was.motion_shaped,
         Wait::MotionLive => s.motion_live_takes > was.motion_live_takes,
+        Wait::ScriptRun => s.scripts_run > was.scripts_run,
     }
 }
 
@@ -3940,7 +3980,9 @@ mod tests {
                         // (gestures and the pen's buttons)
                         "gesture" | "pen" => what == "*",
                         // (a text's styled run made)
-                        "text" => what == "run",
+                        "text" => ["run", "warped"].contains(&what),
+                        // (a speech balloon put round a text, #403)
+                        "balloon" => what == "added",
                         // (a line layer's strokes cut, bent, corrected or rebrushed in width)
                         "lines" => ["cut", "bent", "fixed", "width"].contains(&what),
                         // (a PDF's page or a GIF's frames brought in)
@@ -3949,7 +3991,9 @@ mod tests {
                         // (a side panel tab floated)
                         "panel" => what == "float",
                         // (a plugin added or switched on, Settings › Plugins)
-                        "plugin" => ["added", "on"].contains(&what),
+                        "plugin" => ["added", "on", "all-off"].contains(&what),
+                        // (a script added, #404)
+                        "script" => what == "added",
                         // (Simple or Studio mode switched to)
                         "mode" => ["simple", "studio"].contains(&what),
                         // (an adjustment painted on)

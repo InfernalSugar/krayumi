@@ -35,7 +35,13 @@ struct Push {
     // and the colours themselves (RGB8 packed in a u32 each, 4 to a vec4)
     cycle_n: u32,
     cycle_shift: u32,
-    cycle: array<vec4<u32>, 7>,
+    cycle: array<vec4<u32>, 6>,
+    // a Display P3 screen (#398): 1 = what's drawn is turned from sRGB into P3 numbers
+    // (the interface), and the canvas's pictures are P3 already (left as they are)
+    out_p3: u32,
+    canvas_p3: u32,
+    pad0: u32,
+    pad1: u32,
 }
 var<immediate> pc: Push; // (Vulkan push constants)
 
@@ -145,7 +151,7 @@ fn cycle_colour(k: u32) -> vec3<f32> {
 // Colour cycling: a colour of the cycle (to within a level) shows as the one `cycle_shift`
 // further round; any other as it is.
 fn cycled(rgb: vec3<f32>) -> vec3<f32> {
-    let n = min(pc.cycle_n, 28u);
+    let n = min(pc.cycle_n, 24u);
     for (var k = 0u; k < n; k = k + 1u) {
         let d = abs(cycle_colour(k) - rgb);
         if (max(d.r, max(d.g, d.b)) < 1.5 / 255.0) {
@@ -197,8 +203,35 @@ fn squinted(tex: texture_2d<f32>, c: vec2<f32>, size: vec2<f32>, r: f32, flags: 
     return vec4<f32>(m.rgb / m.a, m.a);
 }
 
+// sRGB's colours as Display P3's (both on sRGB's tone curve): premultiplied in and out,
+// through light (crates/colour's matrix, rows transposed as WGSL's columns)
+fn srgb_to_p3(c: vec4<f32>) -> vec4<f32> {
+    if (c.a <= 0.0) {
+        return c;
+    }
+    let m = mat3x3<f32>(
+        0.8224621, 0.0331941, 0.0170827,
+        0.1775380, 0.9668058, 0.0723974,
+        0.0000000, 0.0000000, 0.9105199,
+    );
+    let l = m * to_light(clamp(c.rgb / c.a, vec3<f32>(0.0), vec3<f32>(1.0)));
+    return vec4<f32>(to_encoded(l) * c.a, c.a);
+}
+
 @fragment
 fn fs(i: Out) -> @location(0) vec4<f32> {
+    let c = shade(i);
+    // a Display P3 screen: the interface's sRGB colours in P3 numbers (they look the
+    // same); the canvas's own pictures (kinds 4, 5, 7) already are
+    let kind = i.params.w;
+    let canvas = kind == 4.0 || kind == 5.0 || kind == 7.0;
+    if (pc.out_p3 == 1u && !(canvas && pc.canvas_p3 == 1u)) {
+        return srgb_to_p3(c);
+    }
+    return c;
+}
+
+fn shade(i: Out) -> vec4<f32> {
     let kind = i.params.w;
     if (kind == 5.0) {
         let q = i.clip.x * i.px.x + i.clip.y * i.px.y + i.clip.z;

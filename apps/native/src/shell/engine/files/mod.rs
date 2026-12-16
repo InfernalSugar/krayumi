@@ -207,6 +207,8 @@ enum Asking {
     FramePng((f64, f64, f64, f64)),
     /// where the shape layers' SVG goes
     Svg,
+    /// where the whole picture's SVG goes
+    SvgAll,
     /// where a game export goes (its name: the files are named after it)
     Game,
     /// where a drawing library set's pack goes; a pack to read in
@@ -1158,6 +1160,17 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 e.files.dialog = Some((Asking::Artboards, a));
             }
         }
+        SVG_ALL => {
+            if e.files.dialog.is_none() && !s.home.shown {
+                let a = dialog::ask(Ask {
+                    title: "Export as SVG".into(),
+                    save: true,
+                    name: Some(format!("{}.svg", s.project.name)),
+                    filters: vec![("SVG".into(), vec!["*.svg".into()])],
+                });
+                e.files.dialog = Some((Asking::SvgAll, a));
+            }
+        }
         SVG => {
             if e.files.dialog.is_none() && !s.home.shown {
                 let a = dialog::ask(Ask {
@@ -1399,6 +1412,8 @@ pub fn ask_game_export(e: &mut Engine, s: &mut State) {
 
 /// Layers menu (a shape layer's) › Export shapes as SVG…
 pub const SVG: &str = "Export shapes as SVG…";
+/// File › Export as SVG… (#403): the whole picture, each layer as what it is.
+pub const SVG_ALL: &str = "Export as SVG…";
 
 /// A picture read for File › Import…: its name and pixels (straight RGBA8), or why not.
 type Imported = Result<(String, u32, u32, Vec<u8>), String>;
@@ -3300,6 +3315,13 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 };
                 s.game_export.note = note.clone();
                 s.project.note = note;
+            }
+            (Asking::SvgAll, Some(p)) => {
+                let svg = super::svg_export::svg(e);
+                s.project.note = match crate::paths::write_atomic(&p, svg.as_bytes()) {
+                    Ok(()) => format!("Saved {}", p.display()),
+                    Err(err) => format!("Couldn’t save the SVG: {err}"),
+                };
             }
             (Asking::Svg, Some(p)) => {
                 s.project.note = match std::fs::write(&p, super::shapes::svg(e)) {

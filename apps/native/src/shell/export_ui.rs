@@ -780,7 +780,10 @@ const GROUPS: [(&str, &[Format]); 7] = [
     ("GIF", &[Format::Gif]),
     ("APNG", &[Format::Apng]),
     ("PNG", &[Format::Png]),
-    ("Pictures", &[Format::Jpeg, Format::Webp, Format::Tiff]),
+    (
+        "Pictures",
+        &[Format::Jpeg, Format::Webp, Format::Tiff, Format::Avif],
+    ),
     ("PDF", &[Format::Pdf, Format::Cbz]),
     ("PSD", &[Format::Psd]),
 ];
@@ -801,10 +804,12 @@ fn kinds(x: &crate::shell::engine::export::ExportUi) -> Vec<(&'static str, Forma
             ("Every frame", Format::Psd, Files::PerFrame),
             ("This frame", Format::Psd, Files::Usual),
         ],
-        Format::Jpeg | Format::Webp | Format::Tiff => [Format::Jpeg, Format::Webp, Format::Tiff]
-            .into_iter()
-            .map(|fm| (format_name(fm), fm, Files::Usual))
-            .collect(),
+        Format::Jpeg | Format::Webp | Format::Tiff | Format::Avif => {
+            [Format::Jpeg, Format::Webp, Format::Tiff, Format::Avif]
+                .into_iter()
+                .map(|fm| (format_name(fm), fm, Files::Usual))
+                .collect()
+        }
         // a document of pages, or a comic book (CBZ) for comic readers
         Format::Pdf | Format::Cbz => vec![
             ("PDF document", Format::Pdf, Files::Usual),

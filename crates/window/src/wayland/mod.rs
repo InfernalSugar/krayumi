@@ -15,6 +15,10 @@ use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_output, wl_registry, wl_surface,
 };
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop};
+use wayland_protocols::wp::color_management::v1::client::{
+    wp_color_management_surface_v1, wp_color_manager_v1, wp_image_description_creator_params_v1,
+    wp_image_description_v1,
+};
 use wayland_protocols::wp::cursor_shape::v1::client::{
     wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1,
 };
@@ -182,6 +186,27 @@ pub(crate) struct State {
     pointer_serial: Option<u32>,
     pen_serials: HashMap<ObjectId, (zwp_tablet_tool_v2::ZwpTabletToolV2, u32)>,
     shapes: Option<wp_cursor_shape_manager_v1::WpCursorShapeManagerV1>,
+    /// colour management (#398): what the compositor says it can do
+    cm: ColourOffer,
+}
+
+/// What the compositor's colour management offers, and how the window's Display P3
+/// description is getting on.
+#[derive(Debug, Default, Clone, Copy)]
+struct ColourOffer {
+    display_p3: bool,
+    tf_srgb: bool,
+    tf_gamma22: bool,
+    perceptual: bool,
+    parametric: bool,
+    /// the Display P3 description: None while it's being made, then whether it's ready
+    p3_ready: Option<bool>,
+}
+
+impl ColourOffer {
+    fn p3_possible(&self) -> bool {
+        self.display_p3 && (self.tf_srgb || self.tf_gamma22) && self.perceptual && self.parametric
+    }
 }
 
 struct Slot {
@@ -217,6 +242,12 @@ pub struct Window {
     data: Option<wayland_client::protocol::wl_data_device_manager::WlDataDeviceManager>,
     /// what wakes the window's wait from other threads
     wake: clipboard::Wake,
+    /// colour management (#398): the manager, the window's surface for it, its Display P3
+    /// description, and whether the window is shown as Display P3 now
+    cm: Option<wp_color_manager_v1::WpColorManagerV1>,
+    cm_surface: Option<wp_color_management_surface_v1::WpColorManagementSurfaceV1>,
+    p3_desc: Option<wp_image_description_v1::WpImageDescriptionV1>,
+    p3_on: bool,
 }
 
 /// How a window opens.
@@ -288,6 +319,8 @@ impl Window {
         // the pointer's arrow back after hiding it (where the compositor offers shapes)
         let shapes: Option<wp_cursor_shape_manager_v1::WpCursorShapeManagerV1> =
             globals.bind(&qh, 1..=1, ()).ok();
+        // colour management (#398): the window's pixels can be described as Display P3
+        let cm: Option<wp_color_manager_v1::WpColorManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
         // the clipboard (copying an invite, pasting one)
         let data: Option<wayland_client::protocol::wl_data_device_manager::WlDataDeviceManager> =
             globals.bind(&qh, 1..=3, ()).ok();
@@ -367,7 +400,62 @@ impl Window {
             slot_size: (0, 0),
             data,
             wake,
+            cm,
+            cm_surface: None,
+            p3_desc: None,
+            p3_on: false,
         })
+    }
+
+    /// Whether the compositor can show the window's pixels as Display P3 (#398): it has
+    /// colour management with Display P3 primaries, the sRGB curve and parametric
+    /// descriptions.
+    pub fn can_show_p3(&self, _gpu: &Gpu) -> bool {
+        self.cm.is_some() && self.st.cm.p3_possible() && self.st.cm.p3_ready != Some(false)
+    }
+
+    /// The window's pixels described as Display P3 (`true`: wider colours on a wide screen;
+    /// the interface must be drawn in P3 numbers then) or as sRGB, from the next frame.
+    /// Returns whether they're Display P3 now: describing them takes the compositor's
+    /// answer, so the first frames after asking are still sRGB.
+    pub fn set_p3(&mut self, gpu: &Gpu, on: bool) -> bool {
+        if !on || !self.can_show_p3(gpu) {
+            if self.p3_on {
+                if let Some(c) = &self.cm_surface {
+                    c.unset_image_description();
+                }
+                self.p3_on = false;
+            }
+            return false;
+        }
+        let Some(cm) = self.cm.clone() else {
+            return false;
+        };
+        if self.cm_surface.is_none() {
+            self.cm_surface = Some(cm.get_surface(&self.surface, &self.qh, ()));
+        }
+        if self.p3_desc.is_none() {
+            let maker = cm.create_parametric_creator(&self.qh, ());
+            maker.set_primaries_named(wp_color_manager_v1::Primaries::DisplayP3);
+            maker.set_tf_named(if self.st.cm.tf_srgb {
+                wp_color_manager_v1::TransferFunction::Srgb
+            } else {
+                wp_color_manager_v1::TransferFunction::Gamma22
+            });
+            self.st.cm.p3_ready = None;
+            self.p3_desc = Some(maker.create(&self.qh, ()));
+            let _ = self.conn.flush();
+        }
+        if self.st.cm.p3_ready != Some(true) {
+            return false;
+        }
+        if !self.p3_on
+            && let (Some(c), Some(d)) = (&self.cm_surface, &self.p3_desc)
+        {
+            c.set_image_description(d, wp_color_manager_v1::RenderIntent::Perceptual);
+            self.p3_on = true;
+        }
+        self.p3_on
     }
 
     /// Wait for the compositor (a frame due, a resize, a close…) or a [`Waker`], then handle
@@ -805,6 +893,12 @@ impl Drop for Window {
         for s in self.slots.drain(..) {
             s.buffer.destroy();
         }
+        if let Some(d) = self.p3_desc.take() {
+            d.destroy();
+        }
+        if let Some(c) = self.cm_surface.take() {
+            c.destroy();
+        }
         self.top.destroy();
         self.xdg.destroy();
         self.surface.destroy();
@@ -826,6 +920,56 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
     }
 }
 delegate_noop!(State: ignore wl_compositor::WlCompositor);
+delegate_noop!(State: ignore wp_color_management_surface_v1::WpColorManagementSurfaceV1);
+delegate_noop!(State: ignore wp_image_description_creator_params_v1::WpImageDescriptionCreatorParamsV1);
+
+impl Dispatch<wp_color_manager_v1::WpColorManagerV1, ()> for State {
+    fn event(
+        st: &mut Self,
+        _: &wp_color_manager_v1::WpColorManagerV1,
+        event: wp_color_manager_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use wp_color_manager_v1::{Event, Feature, Primaries, RenderIntent, TransferFunction};
+        match event {
+            Event::SupportedIntent {
+                render_intent: WEnum::Value(RenderIntent::Perceptual),
+            } => st.cm.perceptual = true,
+            Event::SupportedFeature {
+                feature: WEnum::Value(Feature::Parametric),
+            } => st.cm.parametric = true,
+            Event::SupportedTfNamed {
+                tf: WEnum::Value(TransferFunction::Srgb),
+            } => st.cm.tf_srgb = true,
+            Event::SupportedTfNamed {
+                tf: WEnum::Value(TransferFunction::Gamma22),
+            } => st.cm.tf_gamma22 = true,
+            Event::SupportedPrimariesNamed {
+                primaries: WEnum::Value(Primaries::DisplayP3),
+            } => st.cm.display_p3 = true,
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<wp_image_description_v1::WpImageDescriptionV1, ()> for State {
+    fn event(
+        st: &mut Self,
+        _: &wp_image_description_v1::WpImageDescriptionV1,
+        event: wp_image_description_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wp_image_description_v1::Event::Failed { .. } => st.cm.p3_ready = Some(false),
+            wp_image_description_v1::Event::Ready { .. } => st.cm.p3_ready = Some(true),
+            _ => {}
+        }
+    }
+}
 delegate_noop!(State: ignore wp_viewporter::WpViewporter);
 delegate_noop!(State: ignore wp_viewport::WpViewport);
 delegate_noop!(State: ignore wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1);
