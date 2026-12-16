@@ -91,6 +91,7 @@ pub mod pdf_in;
 pub mod pencil_test;
 pub mod pictures;
 pub mod pixel_art;
+pub mod post;
 pub mod practice_art;
 pub mod print;
 pub mod quickshape;
@@ -1700,6 +1701,7 @@ impl Engine {
                         || matches!(a, Action::Other(n) if colours::apply(self, s, n))
                         || matches!(a, Action::Other(n) if files::depth_action(self, s, n))
                         || matches!(a, Action::Other(n) if files::dpi_action(s, n))
+                        || post::apply(self, s, a)
                         || export::apply(self, s, a)
                         || tools::apply(self, s, a)
                         || frames::apply(self, s, a)

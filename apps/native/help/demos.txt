@@ -4573,3 +4573,19 @@ say Apply keeps it as one step: Undo takes it back
 act Adjust: apply
 wait 900
 end
+
+demo post
+say Draw something you're proud of
+tool Brush
+colour #2E4A62
+size 9
+stroke 800 30,140 100,90 170,140 240,90 320,140
+colour #E89B5C
+size 30
+line 500 60,60 300,60
+wait 300
+say File › Post to the community: a title, its brushes and colours go with it
+wait 900
+say It's up in the krayumi.com gallery, under your name
+wait 900
+end

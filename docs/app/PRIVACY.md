@@ -5,7 +5,7 @@ adverts, no tracking and no analytics. Your drawings and projects stay on your c
 unless you choose to send something. This page lists every time the app goes online, what
 it sends, and where.
 
-Last changed: 12 December 2026.
+Last changed: 16 December 2026.
 
 ## What never leaves your computer
 
@@ -54,6 +54,14 @@ session's code can join.
 If you link the app to your krayumi.com account (File › Settings… › Account), the app
 keeps a token for it in a file only you can read, and downloads the brush packs you
 published or saved there. The website's own privacy policy covers your account.
+
+### Posting to the community (only when you press Post)
+
+File › Post to the community… sends, as your linked account: one picture of the drawing
+(at most 2048 pixels on its long side), the title and words you typed, its colours,
+which brushes you left ticked, and whether others may download it. It goes to
+krayumi.com and is public there under your display name. Never the project file, its
+layers or its strokes. You can delete a post on the website.
 
 ### Find references (only when you search)
 
