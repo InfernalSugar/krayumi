@@ -44,7 +44,11 @@ const S_PIGMENT: u32 = 8;
 /// time over the whole GPU (`wide_*`), not by the `smudge` pass's one workgroup.
 const WIDE_PX: f32 = 96.0;
 /// The `wide_*` passes' words before the read's sums (the dab's paint, then which dab).
-const WIDE_SUMS: usize = 12;
+const WIDE_SUMS: usize = 16;
+/// Reads over more tiles than this have their sums added by `wide_sum` first, side by side
+/// (on a GPU: a software one runs each invocation on the CPU, where its waits cost more than
+/// they save).
+const WIDE_FEW: u32 = 24;
 pub(crate) const S_FIRST: usize = 5;
 
 /// Pens whose smudge buckets are kept (a stroke's symmetry copies times its strands).
@@ -106,8 +110,11 @@ pub(crate) struct Dabs {
     lay: vk::Pipeline,
     /// its jobs (binding 14, the shader's `lays`)
     lays: Buf,
-    /// the wide smudging passes: `wide_read`, `wide_dab`, `wide_paint`
-    wide: [vk::Pipeline; 5],
+    /// the wide smudging passes: `wide_read`, `wide_dab`, `wide_paint`, the two Deform
+    /// steps, `wide_sum`
+    wide: [vk::Pipeline; 6],
+    /// a software device (lavapipe): no `wide_sum`
+    software: bool,
     pool: vk::DescriptorPool,
     set: vk::DescriptorSet,
     /// jobs, list, dabs, pictures, stamps, smudging, pigment pixels, buckets, the smudge
@@ -225,6 +232,7 @@ impl Dabs {
                 based(c"wide_paint")?,
                 based(c"wide_warp_copy")?,
                 based(c"wide_warp_write")?,
+                based(c"wide_sum")?,
             ];
             d.destroy_shader_module(module, None);
             let sizes = [vk::DescriptorPoolSize {
@@ -253,7 +261,13 @@ impl Dabs {
             let scratch = Buf::new(gpu, 4096, storage, false)?;
             let lays = Buf::new(gpu, 4096, storage, true)?;
             std::ptr::write_bytes(lays.ptr as *mut u8, 0, 16);
+            let software = gpu
+                .instance
+                .get_physical_device_properties(gpu.physical)
+                .device_type
+                == vk::PhysicalDeviceType::CPU;
             let mut me = Dabs {
+                software,
                 device: d.clone(),
                 clip,
                 clip_mark: None,
@@ -824,6 +838,9 @@ impl Dabs {
             let n = reads(w, &p.smudge).map_or(0, |r| r.3);
             if n > 0 {
                 go(self.wide[0], k, n);
+            }
+            if n > WIDE_FEW && !self.software {
+                go(self.wide[5], k, 1);
             }
             go(self.wide[1], k, 1);
             go(self.wide[2], k, dab_pixels(w).div_ceil(256).max(1));
