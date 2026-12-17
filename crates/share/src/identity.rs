@@ -11,6 +11,8 @@ use crate::{Result, err};
 #[derive(Clone)]
 pub struct Identity {
     secret: SecretKey,
+    /// shows the supporter badge to the others (a subscriber's app says so; S17-T12)
+    badge: bool,
 }
 
 impl std::fmt::Debug for Identity {
@@ -24,6 +26,7 @@ impl Identity {
     pub fn generate() -> Self {
         Self {
             secret: SecretKey::generate(),
+            badge: false,
         }
     }
 
@@ -36,6 +39,7 @@ impl Identity {
                 .map_err(|_| err(format!("{} isn't a Krayumi key", path.display())))?;
             return Ok(Self {
                 secret: SecretKey::from_bytes(&key),
+                badge: false,
             });
         }
         let me = Self::generate();
@@ -44,6 +48,18 @@ impl Identity {
         }
         write_private(path, &me.secret.to_bytes()).map_err(err)?;
         Ok(me)
+    }
+
+    /// This identity showing the supporter badge to the others, or not (S17-T12: the app says
+    /// so for a subscriber; it's the app's word, as a name is).
+    pub fn with_badge(mut self, on: bool) -> Self {
+        self.badge = on;
+        self
+    }
+
+    /// Whether it shows the supporter badge.
+    pub fn badge(&self) -> bool {
+        self.badge
     }
 
     /// The member id other apps see (the public key, as text).

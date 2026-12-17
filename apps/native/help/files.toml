@@ -771,7 +771,9 @@ how = [
   "Press Send report.",
 ]
 uses = []
-notes = []
+notes = [
+  "Subscribers' reports are marked priority and looked at first (Settings › Account). Nothing about your account goes in the public report.",
+]
 tips = [
   "Steps to make it happen again help the most.",
 ]

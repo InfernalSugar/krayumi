@@ -1,0 +1,3 @@
+# Supporters: subscribers who chose to be listed in Help › About Krayumi (S17-T12), one name a
+# line. Made from krayumi.com/api/supporters by tools/release/supporters.mjs before a release;
+# lines starting with # are left out.

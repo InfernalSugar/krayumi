@@ -1,0 +1,41 @@
+name: Supporters
+
+# The app's credits list its supporters (S17-T12): subscribers who chose to be listed on
+# krayumi.com. Every Monday (or by hand) this takes the list from krayumi.com/api/supporters
+# into apps/native/assets/credits/supporters.txt and opens a pull request when it changed, so
+# the next release carries it. The site down or not offering it yet: nothing changes.
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/release/supporters.mjs
+      - name: A pull request when the list changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet; then echo "No change."; exit 0; fi
+          branch=chore/supporters-$(date +%Y%m%d)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "Supporters in the credits, from krayumi.com"
+          git push -u origin "$branch"
+          gh pr create --base dev --head "$branch" \
+            --title "Supporters in the credits, from krayumi.com" \
+            --body "The weekly update of apps/native/assets/credits/supporters.txt (S17-T12)."
