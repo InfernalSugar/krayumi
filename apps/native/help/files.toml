@@ -532,6 +532,53 @@ keywords = [
 ]
 
 [[feature]]
+id = "file.screens"
+title = "Export for screens"
+summary = "Save the picture at several sizes in one go (1×, 2×, 3×, 4×) for apps and web pages, named the way they expect: name.png, name@2x.png, name@3x.png."
+area = "files"
+where = [
+  "file:Export for screens…",
+  "window:Export for screens",
+]
+demo = "screens"
+about = [
+  "Phones and sharp laptop screens show two or three screen pixels for each point, so apps and web pages want each picture at several sizes. Export for screens writes them all at once, each named with its size (@2x, @3x), as iOS, Android tools and a web page's srcset expect.",
+  "Pick what to export: the whole picture, each artboard as its own set of files (named after it), or only the layers picked (the current layer when none are). Pick the sizes, and the size the canvas is drawn at: draw at 3× and the 1× and 2× files are made smaller from it, which looks sharpest.",
+  "PNG keeps see-through parts; JPEG is on white; WebP is lossless and keeps see-through parts. Each file is tagged with the project's colour space.",
+]
+how = [
+  "Open File › Export for screens… (or Export › For screens).",
+  "Pick what to export, the sizes, the size the canvas is drawn at, and the format.",
+  "Press Export… and name the files: the sizes go beside it.",
+]
+uses = [
+  "App icons and buttons at 1×, 2× and 3×.",
+  "Pictures for a web page's srcset.",
+  "A sticker sheet's artboards, each at every size.",
+]
+notes = [
+  "Larger sizes made from a smaller canvas are smoothed, not sharper: draw at the largest size you need when you can.",
+  "Pixel art grows in whole squares, so it stays crisp.",
+]
+tips = [
+  "Use artboards (right-click the canvas › More › Artboards…) to export several icons from one canvas.",
+]
+practice = "Export the picture at 1×, 2× and 3× with File › Export for screens…."
+related = [
+  "file.export",
+  "artboards",
+]
+keywords = [
+  "screens",
+  "@2x",
+  "@3x",
+  "retina",
+  "srcset",
+  "icons",
+  "density",
+]
+
+[[feature]]
 id = "file.post"
 title = "Post to the community"
 area = "files"

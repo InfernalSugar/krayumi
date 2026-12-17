@@ -474,6 +474,7 @@ pub const WINDOWS: &[&str] = &[
     "Bones",
     "Replay",
     "For games and the web",
+    "Export for screens",
     "Redraw at a higher resolution",
     "Drawing library",
     "Line weight",

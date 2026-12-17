@@ -527,6 +527,8 @@ pub struct State {
     pub replay: Option<crate::shell::engine::replay::ReplayUi>,
     /// Export › For games and the web: its window
     pub game_export: crate::shell::engine::game_export::GameUi,
+    /// Export for screens (#403): its window
+    pub screens: crate::shell::engine::screens::ScreensUi,
     /// a PDF's page picker (File › Import… of a PDF)
     pub pdf: Option<crate::shell::engine::pdf_in::PdfUi>,
     /// Redraw at a higher resolution: the window, while it's open
@@ -1057,6 +1059,7 @@ impl State {
             lipsync: None,
             replay: None,
             game_export: Default::default(),
+            screens: Default::default(),
             pdf: None,
             redraw: None,
             line_weight: None,

@@ -1771,7 +1771,7 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         Tool::Gradient => 210.0,
         Tool::Lasso => 290.0,
         Tool::Lines => 300.0,
-        Tool::Text => 640.0,
+        Tool::Text => 740.0,
         _ => 300.0,
     };
     f.popup_fit(SETTINGS, x, y, w, h, 22.0, 16.0, 1.0, |f| {
@@ -1869,6 +1869,23 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 if f.slider("canvas/settings/text-arc", &mut av, -180.0, 180.0, iw).changed {
                     st.arc = av.round();
                 }
+                // the flag's wave and the bulge (#403), for text in its box
+                if st.path.is_empty() && st.arc == 0.0 {
+                    label(f, "Flag", &format!("{}", st.flag.round()));
+                    let mut fv = st.flag;
+                    if f.slider("canvas/settings/text-flag", &mut fv, -text::WARP_MAX, text::WARP_MAX, iw)
+                        .changed
+                    {
+                        st.flag = fv.round();
+                    }
+                    label(f, "Bulge", &format!("{}", st.bulge.round()));
+                    let mut bv = st.bulge;
+                    if f.slider("canvas/settings/text-bulge", &mut bv, -text::WARP_MAX, text::WARP_MAX, iw)
+                        .changed
+                    {
+                        st.bulge = bv.round();
+                    }
+                }
                 f.row(8.0, |f| {
                     if f.button(
                         "canvas/settings/text-along",
@@ -1879,12 +1896,14 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                     {
                         s.actions.push(Action::Other(text::ALONG.into()));
                     }
-                    if (!st.path.is_empty() || st.arc != 0.0)
+                    if (!st.path.is_empty() || st.arc != 0.0 || st.flag != 0.0 || st.bulge != 0.0)
                         && f.button("canvas/settings/text-straight", "Straight", Kind::Ghost)
                             .clicked
                     {
                         st.path.clear();
                         st.arc = 0.0;
+                        st.flag = 0.0;
+                        st.bulge = 0.0;
                     }
                 });
             }
@@ -1925,8 +1944,40 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             {
                 s.actions.push(Action::Other("Text: import font".into()));
             }
+            // text styles (#403): saved looks, one click each (× forgets one)
+            f.heading("Styles");
+            let styles: Vec<String> = s.settings.text_styles.iter().map(|x| x.name.clone()).collect();
+            for (i, name) in styles.iter().enumerate() {
+                f.row(6.0, |f| {
+                    if f.button(&format!("canvas/settings/text-style-{i}"), name, Kind::Secondary)
+                        .clicked
+                    {
+                        s.actions.push(Action::Other(format!("{}{i}", text::USE_STYLE)));
+                    }
+                    if f.button(&format!("canvas/settings/text-style-forget-{i}"), "×", Kind::Ghost)
+                        .clicked
+                    {
+                        s.actions.push(Action::Other(format!("{}{i}", text::FORGET_STYLE)));
+                    }
+                });
+            }
+            f.row(8.0, |f| {
+                if f.button("canvas/settings/text-save-character", "Save character style", Kind::Ghost)
+                    .clicked
+                {
+                    s.actions.push(Action::Other(text::SAVE_CHARACTER.into()));
+                }
+                if f.button("canvas/settings/text-save-paragraph", "Save paragraph style", Kind::Ghost)
+                    .clicked
+                {
+                    s.actions.push(Action::Other(text::SAVE_PARAGRAPH.into()));
+                }
+            });
             let mut ran = false;
             if st != was {
+                if st.flag != was.flag || st.bulge != was.bulge {
+                    crate::shell::tour::did(s, "text:warp");
+                }
                 let from_here = s.tooling.text_from_here;
                 match &mut s.tooling.text {
                     Some(x) if from_here && !x.text.is_empty() => {

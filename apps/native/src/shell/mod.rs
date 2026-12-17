@@ -118,6 +118,7 @@ pub mod scene3d_ui;
 pub mod scenes_ui;
 #[cfg(test)]
 mod screens_tests;
+pub mod screens_ui;
 pub mod shake_ui;
 pub mod shape_ui;
 pub mod shift_ui;
@@ -561,6 +562,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     export_ui::build(f, s);
     lipsync_ui::build(f, win, s);
     game_ui::build(f, win, s);
+    screens_ui::build(f, win, s);
     pdf_ui::build(f, win, s);
     redraw_ui::build(f, win, s);
     beats_ui::build(f, win, s);
