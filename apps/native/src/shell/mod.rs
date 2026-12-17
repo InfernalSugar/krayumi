@@ -7,6 +7,8 @@
 pub mod a11y_names;
 #[cfg(test)]
 mod a11y_tests;
+#[cfg(test)]
+mod offline_tests;
 pub mod account_ui;
 pub mod actions_ui;
 pub mod adjust_ui;

@@ -1,7 +1,15 @@
-# The `.ppstudio` project file, version 1
+# The Krayumi project file (`.krayumi`), version 1
 
 A Krayumi project is a standard **zip** file, so any zip tool can look inside.
 This crate (`krayumi-ppstudio`) reads and writes it.
+
+- **Its name:** `.krayumi`. Projects from before the rename are `.ppstudio`: the same
+  format, byte for byte, and they open the same way. (Inside, `manifest.json` still says
+  `"format": "ppstudio"`, so every file, old or new, reads alike.)
+- **It's open, and your work is yours (S15-T19):** this description and the reader and
+  writer in this crate are published under the MIT licence (`LICENSE`), so any program can
+  read and write Krayumi projects, with or without Krayumi. The format will stay documented
+  here as it changes, and Krayumi keeps reading every version it has ever written.
 
 | Entry | Compression | What |
 |---|---|---|

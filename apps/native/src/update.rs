@@ -418,6 +418,12 @@ impl Updater {
         let _ = self.tx.send(Ask::Install(offer));
     }
 
+    /// (checks: the timer's look made due now)
+    #[cfg(test)]
+    pub fn make_due(&mut self) {
+        self.next = Some(Instant::now());
+    }
+
     /// The timer's look when it's due (`on`: Settings lets it look).
     pub fn tick(&mut self, on: bool, skip: &str) {
         if on && self.next.is_some_and(|t| Instant::now() >= t) {
