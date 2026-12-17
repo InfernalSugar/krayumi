@@ -181,9 +181,23 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         |f| {
             let t = f.theme();
             match &b.outcome {
-                Some(Outcome::Filed { number, url }) => {
+                Some(Outcome::Filed {
+                    number,
+                    url,
+                    priority,
+                }) => {
                     f.alloc(0.0, 4.0);
                     kit::text(f, "Thanks! Your report is in.", 17.0, t.ink, 700);
+                    // (a subscriber's: priority support, S17-T11)
+                    if *priority {
+                        kit::text(
+                            f,
+                            "As a subscriber, yours is marked priority: it's looked at first.",
+                            13.0,
+                            t.ink,
+                            600,
+                        );
+                    }
                     let line = if *number > 0 {
                         format!("It's issue #{number} on GitHub, where you can follow it: {url}")
                     } else {
@@ -352,6 +366,7 @@ mod tests {
         Outcome::Filed {
             number: 777,
             url: "https://github.com/o/r/issues/777".into(),
+            priority: false,
         }
     }
 
@@ -443,7 +458,8 @@ mod tests {
             h.s.bug.outcome,
             Some(Outcome::Filed {
                 number: 777,
-                url: "https://github.com/o/r/issues/777".into()
+                url: "https://github.com/o/r/issues/777".into(),
+                priority: false
             })
         );
         h.save("bug-window-thanks");

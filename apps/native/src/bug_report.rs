@@ -13,6 +13,10 @@
 //!   many at once) is kept in the app's state folder (`bug-reports/`) and sent again, a
 //!   little after the next start ([`send_kept_later`]). A report the website refuses (too
 //!   short, too long) isn't kept: the window says why.
+//! - **Priority for subscribers** (S17-T11, #565): with a linked account whose subscription
+//!   pass is good ([`crate::subscription::current`]), the report goes with the link's token, so
+//!   the website labels it priority and says so; it says so here too. Nothing about the account
+//!   goes in the public issue, and without a subscription no token is sent at all.
 //! - `KRAYUMI_BUG_URL` points it at another site (checks, a local website).
 
 use std::collections::BTreeMap;
@@ -95,8 +99,12 @@ pub fn fit(mut r: Report) -> Report {
 /// How a report went.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
-    /// filed as this issue
-    Filed { number: u64, url: String },
+    /// filed as this issue (`priority`: as a subscriber's, labelled priority)
+    Filed {
+        number: u64,
+        url: String,
+        priority: bool,
+    },
     /// couldn't reach the website: kept, sent again later
     Kept,
     /// the website said no (why): not kept
@@ -159,15 +167,31 @@ pub fn send(url: &str, r: &Report) -> Outcome {
     outcome
 }
 
+/// The linked account's token, when its subscription pass is good (a subscriber's report goes
+/// with it, for priority support); otherwise none is sent.
+pub fn priority_token() -> Option<String> {
+    crate::subscription::current()?;
+    crate::community::load_account().map(|a| a.token)
+}
+
 /// Posts `r` to `url`: the website's answer (Kept: it couldn't get there).
 fn post(url: &str, r: &Report) -> Outcome {
+    post_with(url, r, priority_token().as_deref())
+}
+
+/// [`post`] with the token given (none: sent as anyone's).
+fn post_with(url: &str, r: &Report, token: Option<&str>) -> Outcome {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(20)))
         .user_agent(concat!("Krayumi/", env!("CARGO_PKG_VERSION")))
         .http_status_as_error(false)
         .build()
         .into();
-    match agent.post(url).send_json(r) {
+    let mut req = agent.post(url);
+    if let Some(t) = token {
+        req = req.header("authorization", &format!("Bearer {t}"));
+    }
+    match req.send_json(r) {
         Err(_) => Outcome::Kept,
         Ok(mut res) => {
             let status = res.status().as_u16();
@@ -176,6 +200,8 @@ fn post(url: &str, r: &Report) -> Outcome {
                 struct Filed {
                     number: u64,
                     url: String,
+                    #[serde(default)]
+                    priority: bool,
                 }
                 match res
                     .body_mut()
@@ -186,11 +212,13 @@ fn post(url: &str, r: &Report) -> Outcome {
                     Ok(f) => Outcome::Filed {
                         number: f.number,
                         url: f.url,
+                        priority: f.priority,
                     },
                     // (it was taken, whatever the answer looked like)
                     Err(_) => Outcome::Filed {
                         number: 0,
                         url: String::new(),
+                        priority: false,
                     },
                 }
             } else if status == 429 || status >= 500 {
@@ -393,6 +421,66 @@ mod tests {
         (url, rx)
     }
 
+    /// A subscriber's report goes with the link's token (and only then), and the website's
+    /// "priority" comes back to say so (S17-T11).
+    #[test]
+    fn a_subscribers_report_goes_with_its_token_and_comes_back_priority() {
+        let site = |body: &'static str| {
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/api/bug-report", l.local_addr().unwrap());
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let (mut s, _) = l.accept().unwrap();
+                let mut r = BufReader::new(s.try_clone().unwrap());
+                let (mut len, mut auth) = (0, String::new());
+                loop {
+                    let mut line = String::new();
+                    r.read_line(&mut line).unwrap();
+                    let low = line.to_ascii_lowercase();
+                    if let Some(v) = low.strip_prefix("content-length:") {
+                        len = v.trim().parse().unwrap();
+                    }
+                    if low.starts_with("authorization:") {
+                        auth = line.trim().to_string();
+                    }
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let mut got = vec![0; len];
+                r.read_exact(&mut got).unwrap();
+                let _ = tx.send(auth);
+                write!(
+                    s,
+                    "HTTP/1.1 200 X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            });
+            (url, rx)
+        };
+        let (url, auth) = site(r#"{"ok":true,"priority":true,"number":9,"url":"u"}"#);
+        assert_eq!(
+            post_with(&url, &report(), Some("tok-123")),
+            Outcome::Filed {
+                number: 9,
+                url: "u".into(),
+                priority: true
+            }
+        );
+        assert!(auth.recv().unwrap().ends_with("Bearer tok-123"));
+        // no subscription: no token at all
+        let (url, auth) = site(r#"{"ok":true,"number":10,"url":"u"}"#);
+        assert!(matches!(
+            post_with(&url, &report(), None),
+            Outcome::Filed {
+                priority: false,
+                ..
+            }
+        ));
+        assert_eq!(auth.recv().unwrap(), "");
+    }
+
     #[test]
     fn a_report_needs_a_title_and_what_happened() {
         let mut r = report();
@@ -449,7 +537,8 @@ mod tests {
             send(&url, &report()),
             Outcome::Filed {
                 number: 512,
-                url: "https://github.com/o/r/issues/512".into()
+                url: "https://github.com/o/r/issues/512".into(),
+                priority: false
             }
         );
         let sent: Report = serde_json::from_str(&got.recv().unwrap()).unwrap();

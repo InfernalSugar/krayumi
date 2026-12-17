@@ -557,7 +557,7 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                             4 => files_section(f, st, sw),
                             6 => crate::shell::devices_ui::section(f, st, devs),
                             7 => crate::shell::check_ui::section(f, st, chk, &mut chk_acts),
-                            8 => crate::shell::account_ui::section(f, acct),
+                            8 => crate::shell::account_ui::section(f, acct, st),
                             9 => crate::shell::features::section(f, st),
                             10 => crate::shell::plugins_ui::section(f, st),
                             _ => together(f, st),
@@ -2155,6 +2155,19 @@ pub const PRIVACY: &str = include_str!("../../../../docs/app/PRIVACY.md");
 
 const ABOUT_SIZE: (f32, f32) = (680.0, 700.0);
 
+/// The supporters' names for the credits (S17-T12): `assets/credits/supporters.txt`, one a
+/// line, taken from krayumi.com before each release (tools/release/supporters.mjs).
+const SUPPORTERS_FILE: &str = include_str!("../../assets/credits/supporters.txt");
+
+/// The supporters listed in About, in the file's order (comments and blank lines left out).
+pub fn supporters() -> Vec<&'static str> {
+    SUPPORTERS_FILE
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect()
+}
+
 /// The credits, a paragraph each: (heading, text).
 pub const CREDITS: &[(&str, &str)] = &[
     (
@@ -2255,6 +2268,19 @@ fn about(f: &mut Frame, win: Rect, s: &mut State) {
                 f.alloc(0.0, 2.0);
                 kit::text(f, h, 14.0, t.ink, 700);
                 kit::text(f, body, 13.0, subtle(), 500);
+            }
+            // the subscribers who chose to be listed (S17-T12): thank you
+            let names = supporters();
+            if !names.is_empty() {
+                f.alloc(0.0, 2.0);
+                kit::text(f, "Supporters", 14.0, t.ink, 700);
+                kit::text(
+                    f,
+                    &format!("Thank you for keeping Krayumi going: {}.", names.join(", ")),
+                    13.0,
+                    subtle(),
+                    500,
+                );
             }
             f.alloc(0.0, 2.0);
             kit::text(
@@ -3749,6 +3775,17 @@ mod tests {
         for font in ["Bricolage Grotesque", "Inter"] {
             assert!(NOTICES.contains(&format!("## The font {font} (OFL-1.1)")));
         }
+    }
+
+    /// The supporters file (S17-T12): its comment lines never show as names.
+    #[test]
+    fn the_supporters_file_lists_only_names() {
+        assert!(SUPPORTERS_FILE.starts_with("# Supporters"));
+        assert!(
+            supporters()
+                .iter()
+                .all(|n| !n.is_empty() && !n.starts_with('#'))
+        );
     }
 
     #[test]
