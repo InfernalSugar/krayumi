@@ -42,6 +42,14 @@ pub fn inputs() -> Vec<Input> {
     .collect()
 }
 
+/// The name of the system's own input (what opening none uses); none when there isn't one.
+pub fn default_input_name() -> Option<String> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    let d = cpal::default_host().default_input_device()?;
+    let id = d.id().ok().map(|i| i.to_string());
+    d.description().map(|n| n.name().to_string()).ok().or(id)
+}
+
 /// Whether an input is one of ALSA's software plugins (a null sink, rate converters, channel
 /// mixers, OSS or JACK bridges), listed by the system as an input but no microphone.
 fn plugin(id: &str, name: &str) -> bool {

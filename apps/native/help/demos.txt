@@ -5159,6 +5159,25 @@ say Taking a break starts the count again; a five-minute pause counts too
 wait 1200
 end
 
+demo voice
+say Voice commands: say what to do, and keep drawing
+tool Brush
+colour #16161A
+size 6
+stroke 800 40,80 120,50 200,90 300,60
+wait 300
+say “New layer”
+act Voice: new layer
+colour #E8492F
+stroke 800 40,150 140,120 240,160 320,130
+wait 400
+say “Undo”: the red line goes
+act Voice: undo
+wait 600
+say “Bigger”, “next frame”, “zoom in”…: Settings lists them all
+wait 900
+end
+
 demo ideas
 tool Brush
 colour #E8492F

@@ -209,6 +209,7 @@ about = [
   "The keyboard reaches everything: Tab moves to the next control and Shift+Tab back, with a ring round the one you're on. Enter or Space presses it; the arrow keys step a slider or move along a row of tabs. Tab into a text field to type in it. A click with the mouse hides the ring until you press Tab again.",
   "In Settings › General: Size makes the whole interface larger (up to 200%); High contrast makes quiet text and lines as strong as the rest and the cards pure white (or pure black in the dark theme); Reduce motion stops sliding and easing, and keeps Help's previews still until you play them; Wide colour shows Display P3 projects in their full colours on screens that can.",
   "Easier on your body (S15-T18): Steady hands (Settings › Pen and canvas) takes a tremor's wobbles out of every line; break reminders (Settings › General) ask you to rest after the drawing time you choose. Size in Settings › General makes every button, slider and tab bigger, and so easier to hit.",
+  "Voice commands (Settings › General, off unless turned on): say “undo”, “new layer”, “bigger”, “next frame” and more; a small speech model runs on your computer and nothing you say is sent anywhere.",
   "One hand: the Phone helper (project menu) turns a phone into a pad of big buttons (undo, redo, brush, eraser, size, frames) beside you, and every shortcut can be changed in Settings › Keyboard shortcuts so the ones you use sit under one hand.",
   "Sticky keys: to press Shift, Ctrl or Alt one at a time instead of holding them, turn on your system's sticky keys (Windows: Settings › Accessibility › Keyboard; GNOME: Settings › Accessibility › Typing; KDE: System Settings › Accessibility › Modifier Keys; macOS: Accessibility › Keyboard). Krayumi follows them in shortcuts and while drawing.",
 ]
@@ -946,4 +947,55 @@ keywords = [
   "eyes",
   "pomodoro",
   "health",
+]
+
+[[feature]]
+id = "settings.voice"
+title = "Voice commands"
+area = "settings"
+summary = "Say “undo”, “new layer”, “bigger”, “next frame” and more, and Krayumi does it while your hands stay on the drawing. A small speech model runs on your computer: nothing you say is sent anywhere."
+where = [
+  "settings:General",
+]
+demo = "voice"
+about = [
+  "Voice commands let you undo, switch tools, change the brush's size, add a layer, step through frames, play, zoom and save by saying so, without reaching for the keyboard: easier with one hand, with a tremor or with a sore wrist.",
+  "The speech is understood on your computer by a small model (whisper.cpp's, in English). The first time you turn voice commands on, Krayumi downloads it once (32 MB, from Hugging Face) and checks it; after that it works offline. What you say is never kept or sent.",
+  "With voice commands on, Settings shows what it's doing (getting the model, listening), the last thing it heard, the microphone in use with the others to choose from, and every command you can say.",
+]
+how = [
+  "Open File › Settings… › General and turn on Voice commands.",
+  "Wait for Listening (the first time, it gets its speech model).",
+  "Pick a microphone if the system's own isn't the one you speak into.",
+  "Say a command, with a short pause after it: “undo”, “new layer”, “bigger”, “next frame”.",
+]
+uses = [
+  "Undoing and switching tools without letting go of the pen.",
+  "Drawing with one hand, or with a hand that tires quickly.",
+  "Flipping through frames while you look at the animation.",
+]
+notes = [
+  "Off by default. It listens only while it's on, and only for the commands in Settings' list: anything else it hears is let go.",
+  "Short words work best said on their own, with a breath before and after.",
+  "English only for now.",
+]
+tips = [
+  "A headset microphone hears you better than one across the room.",
+  "Say “stop” to stop playing, “fit” to see the whole canvas.",
+]
+practice = "Turn on voice commands and say “undo”."
+related = [
+  "settings.accessibility",
+  "together.phone-helper",
+]
+keywords = [
+  "voice",
+  "speech",
+  "microphone",
+  "speak",
+  "dictation",
+  "hands-free",
+  "accessibility",
+  "commands",
+  "whisper",
 ]

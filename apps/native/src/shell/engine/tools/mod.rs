@@ -2006,6 +2006,10 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         "Snap to guides" => s.tooling.snap = !s.tooling.snap,
         // the break reminder shown now (S15-T18: the help's preview, and checks)
         "Break reminder" => s.breaks.showing = true,
+        // words done as if heard by voice commands (the help's preview, and checks)
+        n if n.starts_with(crate::shell::voice_ui::SAY) => {
+            crate::shell::voice_ui::apply(s, n);
+        }
         "Record timelapse" => s.tooling.timelapse = !s.tooling.timelapse,
         // the drawing being made, picture by picture
         "Watch the timelapse…" => {

@@ -146,6 +146,7 @@ pub mod update_ui;
 pub mod video_ref_ui;
 pub mod view;
 pub mod views_ui;
+pub mod voice_ui;
 pub mod walk_ui;
 pub mod webtoon_ui;
 pub mod workspaces;
@@ -3115,6 +3116,15 @@ fn run_window_once(
             }
         }));
     }
+    // and what voice commands hear (S15-T18)
+    {
+        let w = std::sync::Mutex::new(win.waker());
+        crate::shell::voice_ui::set_waker(std::sync::Arc::new(move || {
+            if let Ok(w) = w.lock() {
+                w.wake();
+            }
+        }));
+    }
     let mut mapper = crate::devices::map::Mapper::default();
     let mut has_focus = true;
     // the brush's outline was in the last frame (the pointer leaving the canvas clears it)
@@ -3353,6 +3363,11 @@ fn run_window_once(
                     let now = std::time::Instant::now();
                     // what the phone helper did (S15-T16)
                     if crate::shell::phone_ui::drain(&mut s) {
+                        dirty = true;
+                        ui.active();
+                    }
+                    // voice commands: listening as Settings says, what's heard done
+                    if crate::shell::voice_ui::tick(&mut s) {
                         dirty = true;
                         ui.active();
                     }
