@@ -1268,6 +1268,10 @@ impl Engine {
         // Edit Shape: a press on the last snapped shape's handle drags it
         if self.edit_shape_pointer(s, phase, (p.x, p.y)) {
             self.mirror_shape(s);
+            // (picked again: its box and points follow the shape)
+            if s.tooling.line_sel.is_some() {
+                tools::lines_tool::publish(self, s);
+            }
             return;
         }
         // a stroke picked up by holding the pen on it: the pen moves it, and puts it down
@@ -1519,6 +1523,9 @@ impl Engine {
         {
             let changed = self.shape_bar(s, what);
             self.mirror_shape(s);
+            if s.tooling.line_sel.is_some() {
+                tools::lines_tool::publish(self, s);
+            }
             return changed;
         }
         // pixel art's switches and its colour swap
@@ -4666,7 +4673,7 @@ impl Engine {
     }
 
     /// A snapped shape picked again with the Brush (held on and let go): its Edit shape bar
-    /// and handles come back, as just after it snapped. The bar's choices that need only the
+    /// and handles come back, as just after it snapped, while it stays picked. The bar's choices that need only the
     /// shape itself (Straight / Corners / Curved, Perfect, Move); not the other kinds the stroke
     /// as first drawn could be, which isn't kept. Every choice is a step of its own. Whether it
     /// opened.
@@ -4705,10 +4712,9 @@ impl Engine {
             return false;
         }
         let stroke = pen.iter().map(|p| (p.0, p.1)).collect();
+        // (it stays picked too: a press on it off the handles moves it, as before, and the
+        // bar comes back when it's let go)
         self.tools.lines.shape_pen = Some(quickshape::Along::of(&pen));
-        self.tools.lines.picked = false;
-        s.tooling.line_sel = None;
-        s.tooling.line_view = None;
         let depth = self.undo_depth();
         self.shape_edit = Some(ShapeEdit {
             layer,

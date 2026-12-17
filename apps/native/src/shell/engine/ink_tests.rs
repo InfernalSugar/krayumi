@@ -870,7 +870,10 @@ fn a_snapped_shape_picked_again_gets_its_edit_shape_bar_back() {
     e.tick(&mut s, t0 + std::time::Duration::from_millis(600));
     at(&mut e, &mut s, Phase::Up, on, 5600);
     e.tick(&mut s, Instant::now());
-    assert!(s.tooling.line_sel.is_none(), "the bar, not a box round it");
+    assert!(
+        s.tooling.line_sel.is_some(),
+        "still picked: its box moves it"
+    );
     let names = |s: &State| {
         quickshape::bar_choices(
             s.tooling.shape_now.as_ref().expect("the bar back"),
@@ -901,7 +904,13 @@ fn a_snapped_shape_picked_again_gets_its_edit_shape_bar_back() {
     let curved = lines_tool::strokes_of(&mut e, l);
     assert!(matches!(curved[0].shape, Some(EditShape::Curve { .. })));
     assert_eq!(steps(&e), picked_depth + 2, "two steps");
-    // put down by another stroke: its changes stay steps of their own
+    // put down (a press elsewhere lets it go), then another stroke: its changes stay steps
+    // of their own
+    stroke(&mut e, &mut s, &run((40.0, 20.0), (200.0, 20.0)));
+    assert!(
+        s.tooling.shape_now.is_none() && s.tooling.line_sel.is_none(),
+        "let go"
+    );
     stroke(&mut e, &mut s, &run((40.0, 20.0), (200.0, 20.0)));
     assert_eq!(steps(&e), picked_depth + 3);
     e.apply(&mut s, &crate::state::Action::Undo);
