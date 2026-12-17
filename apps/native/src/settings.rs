@@ -278,6 +278,10 @@ pub struct Settings {
     /// break reminders (S15-T18): a reminder to rest after this many minutes of drawing
     /// (0: none; one of `drawtime::BREAK_EVERY`)
     pub break_every: u32,
+    /// voice commands (S15-T18): listening for "undo", "new layer"… (off unless turned on),
+    /// and the microphone (an input's id; none: the system's own)
+    pub voice_commands: bool,
+    pub voice_input: Option<String>,
     pub warmup_minutes: u32,
     pub warmup_weak: bool,
     pub warmup_drills: Vec<String>,
@@ -579,6 +583,8 @@ impl Default for Settings {
             drawing_time: true,
             drawing_goal: 0,
             break_every: 0,
+            voice_commands: false,
+            voice_input: None,
             warmup_minutes: 5,
             warmup_weak: false,
             warmup_drills: crate::shell::engine::warmup::POOL

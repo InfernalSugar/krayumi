@@ -126,6 +126,8 @@ pub struct About {
     pub licences: bool,
     /// the privacy policy showing
     pub privacy: bool,
+    /// Krayumi's promises showing (S15-T19)
+    pub promises: bool,
 }
 
 /// The Canvas size window: the sides as typed (in `unit`), the side locked to the other,
@@ -765,6 +767,18 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
                 }
             },
         );
+    }
+    kit::setting(
+        f,
+        "Voice commands",
+        "Say “undo”, “new layer”, “next frame”…: a small speech model on this computer, nothing you say is sent anywhere",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/voice", r, &mut st.voice_commands);
+        },
+    );
+    if st.voice_commands {
+        crate::shell::voice_ui::settings_part(f, st);
     }
     kit::setting(
         f,
@@ -2071,6 +2085,10 @@ pub const NOTICES: &str = include_str!("../../licences/third-party.txt");
 /// sends.
 pub const PRIVACY: &str = include_str!("../../../../docs/app/PRIVACY.md");
 
+/// Krayumi's promises (S15-T19, docs/app/PROMISES.md): free forever, your files are yours,
+/// offline with no account, every system an equal; krayumi.com shows the same page.
+pub const PROMISES: &str = include_str!("../../../../docs/app/PROMISES.md");
+
 const ABOUT_SIZE: (f32, f32) = (680.0, 700.0);
 
 /// The supporters' names for the credits (S17-T12): `assets/credits/supporters.txt`, one a
@@ -2123,6 +2141,8 @@ fn about(f: &mut Frame, win: Rect, s: &mut State) {
         ABOUT_SIZE,
         if a.privacy {
             "Privacy"
+        } else if a.promises {
+            "Our promises"
         } else if a.licences {
             "Licences"
         } else {
@@ -2130,17 +2150,20 @@ fn about(f: &mut Frame, win: Rect, s: &mut State) {
         },
         |f| {
             let t = f.theme();
-            if a.licences || a.privacy {
+            if a.licences || a.privacy || a.promises {
                 let area = f.remaining();
                 let back = Rect::new(area.x, area.y, kit::pill_width(f, "Back"), 44.0);
                 if kit::pill(f, "dialog/about/back", back, "Back", Kind::Secondary, true) {
                     a.licences = false;
                     a.privacy = false;
+                    a.promises = false;
                 }
                 f.alloc(0.0, 44.0);
                 let view = f.remaining();
                 if a.privacy {
                     text_view(f, view, PRIVACY, "dialog/about/privacy-text");
+                } else if a.promises {
+                    text_view(f, view, PROMISES, "dialog/about/promises-text");
                 } else {
                     text_view(f, view, NOTICES, "dialog/about/notices");
                 }
@@ -2257,6 +2280,18 @@ fn about(f: &mut Frame, win: Rect, s: &mut State) {
             ) {
                 a.privacy = true;
             }
+            let w4 = kit::pill_width(f, "Our promises");
+            let b4 = Rect::new(b3.right() + 10.0, row.y, w4, 44.0);
+            if kit::pill(
+                f,
+                "dialog/about/promises",
+                b4,
+                "Our promises",
+                Kind::Secondary,
+                true,
+            ) {
+                a.promises = true;
+            }
             if let Some(line) = &update.checked {
                 kit::text(f, line, 13.0, subtle(), 500);
             }
@@ -2266,6 +2301,7 @@ fn about(f: &mut Frame, win: Rect, s: &mut State) {
     if !open {
         s.dialogs.about.licences = false;
         s.dialogs.about.privacy = false;
+        s.dialogs.about.promises = false;
     }
     s.dialogs.about.open = open;
     s.dialogs.about.was = was;
@@ -3645,6 +3681,32 @@ mod tests {
                 })
                 .collect(),
         )
+    }
+
+    /// S15-T19: the promises show whole in the About window and say each one.
+    #[test]
+    fn the_promises_show_whole_and_say_each_one() {
+        for l in PROMISES.lines() {
+            assert!(
+                l.chars().count() <= 96,
+                "too long for the About window: {l}"
+            );
+        }
+        for what in [
+            "free and open-source",
+            "No feature is ever locked",
+            ".krayumi",
+            "MIT licence",
+            "works offline",
+            "never goes online",
+            "optional subscription",
+            "never handle your money",
+        ] {
+            assert!(
+                PROMISES.to_lowercase().contains(&what.to_lowercase()),
+                "the promises don't say {what}"
+            );
+        }
     }
 
     #[test]

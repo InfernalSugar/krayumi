@@ -27,3 +27,4 @@ pub mod subscription;
 pub mod subscription_brushes;
 pub mod sysmem;
 pub mod update;
+pub mod voice;
