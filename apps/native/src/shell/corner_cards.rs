@@ -262,7 +262,7 @@ fn kinds(s: &State) -> Vec<(String, String, String)> {
             set.brushes.len().to_string(),
         ));
     }
-    for (c, name) in br::CATEGORIES {
+    for (c, name) in br::categories() {
         out.push((
             c.to_string(),
             name.to_string(),
@@ -315,7 +315,7 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         }
         let sw = 200.0f32.min(r.w - hl.width - 80.0);
         let sr = Rect::new(pr.x - 8.0 - sw, r.y + 10.0, sw, 36.0);
-        let n = br::BRUSHES.len() + mine::list().len();
+        let n = br::brushes().len() + mine::list().len();
         let mut q = std::mem::take(&mut s.panel.picker.query);
         f.row_in(sr, 0.0, |f| {
             f.text_field(
@@ -603,7 +603,7 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
                 let kind = br::bundled(bid).map_or_else(
                     || "My brushes".to_string(),
                     |b| {
-                        let c = br::CATEGORIES
+                        let c = br::categories()
                             .iter()
                             .find(|c| c.0 == b.category)
                             .map_or("", |c| c.1);

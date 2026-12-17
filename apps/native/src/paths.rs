@@ -17,6 +17,26 @@
 use std::path::{Path, PathBuf};
 
 /// The native app's id: its folders, and the window's app id (the desktop entry's name).
+/// A Krayumi project's file extension: `.krayumi` (S15-T19; PencilPilot's was `.ppstudio`).
+pub const PROJECT_EXT: &str = "krayumi";
+/// The old extension: such projects still open everywhere, and save where they are; new
+/// projects are `.krayumi`. (The app's own files kept aside, recovery copies, versions and
+/// branches, keep it, so the ones already there are still found.)
+pub const OLD_PROJECT_EXT: &str = "ppstudio";
+
+/// Whether an extension (no dot, any case) is a project's: the new one or the old one.
+pub fn is_project_ext(x: &str) -> bool {
+    x.eq_ignore_ascii_case(PROJECT_EXT) || x.eq_ignore_ascii_case(OLD_PROJECT_EXT)
+}
+
+/// Whether a path names a project file (`.krayumi`, or the old `.ppstudio`).
+pub fn is_project_file(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .and_then(|x| x.to_str())
+        .is_some_and(is_project_ext)
+}
+
 pub const APP_ID: &str = "app.krayumi.native";
 /// The current app's (Tauri's identifier: its data folder's name).
 pub const CURRENT_APP_ID: &str = "app.krayumi.studio";
@@ -167,6 +187,15 @@ pub fn packs_dir() -> PathBuf {
         .unwrap_or_else(|| home_or_temp().join(".local").join("share"))
         .join(APP_ID)
         .join("packs")
+}
+
+/// Krayumi's own brush packs, downloaded for a subscriber (S17-T02): `brush-packs` beside the
+/// content packs, one folder each.
+pub fn brush_packs_dir() -> PathBuf {
+    if let Some(h) = override_home() {
+        return h.join("brush-packs");
+    }
+    packs_dir().with_file_name("brush-packs")
 }
 
 /// Where scripts are kept (Settings › Plugins › Scripts): `scripts` beside the plugins.
@@ -411,5 +440,21 @@ mod test_program_tests {
         ] {
             assert!(!is_test_program(Path::new(exe)), "{exe}");
         }
+    }
+}
+
+#[cfg(test)]
+mod project_ext_tests {
+    use super::*;
+
+    #[test]
+    fn krayumi_files_and_older_ppstudio_ones_are_projects() {
+        assert!(is_project_file("/films/Morning.krayumi"));
+        assert!(is_project_file("Morning.KRAYUMI"));
+        assert!(is_project_file("/old/Morning.ppstudio"));
+        assert!(!is_project_file("Morning.krayumi.txt"));
+        assert!(!is_project_file("Morning.kra"));
+        assert!(!is_project_file("krayumi"));
+        assert!(is_project_ext("krayumi") && is_project_ext("ppstudio") && !is_project_ext("psd"));
     }
 }

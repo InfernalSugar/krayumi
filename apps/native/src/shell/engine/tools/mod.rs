@@ -2106,6 +2106,78 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 text_update(e, s);
             }
         }
+        // text styles (#403): the look saved, given to the text, forgotten
+        v @ (text::SAVE_CHARACTER | text::SAVE_PARAGRAPH) => {
+            let paragraph = v == text::SAVE_PARAGRAPH;
+            let spec = match &s.tooling.text {
+                Some(t) => text::TextSpec {
+                    text: t.text.clone(),
+                    ..t.spec.clone()
+                },
+                None => s.tooling.text_style.clone(),
+            };
+            if s.settings.text_styles.len() >= text::STYLES_MAX {
+                s.project.note = format!(
+                    "There are {} text styles: forget one first.",
+                    text::STYLES_MAX
+                );
+            } else {
+                let saved = text::SavedStyle::of(&spec, paragraph, &s.settings.text_styles);
+                s.project.note = format!("Saved the style “{}”", saved.name);
+                s.settings.text_styles.push(saved);
+                crate::shell::tour::did(s, "text:style-saved");
+            }
+        }
+        n if n.starts_with(text::USE_STYLE) => {
+            if let Some(st) = n[text::USE_STYLE.len()..]
+                .trim()
+                .parse::<usize>()
+                .ok()
+                .and_then(|i| s.settings.text_styles.get(i).cloned())
+            {
+                let here = s.tooling.text_from_here;
+                match &mut s.tooling.text {
+                    Some(t) if here && !st.paragraph && !t.text.is_empty() => {
+                        t.spec.text = t.text.clone();
+                        st.apply_from_end(&mut t.spec);
+                    }
+                    Some(t) => st.apply_whole(&mut t.spec),
+                    None => st.apply_whole(&mut s.tooling.text_style),
+                }
+                crate::shell::tour::did(s, "text:style");
+                text_update(e, s);
+            }
+        }
+        n if n.starts_with(text::FORGET_STYLE) => {
+            if let Ok(i) = n[text::FORGET_STYLE.len()..].trim().parse::<usize>()
+                && i < s.settings.text_styles.len()
+            {
+                s.settings.text_styles.remove(i);
+            }
+        }
+        // the flag's wave and the bulge (#403)
+        n if n.starts_with(text::FLAG) || n.starts_with(text::BULGE) => {
+            let flag = n.starts_with(text::FLAG);
+            let rest = &n[if flag {
+                text::FLAG.len()
+            } else {
+                text::BULGE.len()
+            }..];
+            if let Ok(v) = rest.trim().parse::<f32>() {
+                let v = v.clamp(-text::WARP_MAX, text::WARP_MAX);
+                let st = match &mut s.tooling.text {
+                    Some(t) => &mut t.spec,
+                    None => &mut s.tooling.text_style,
+                };
+                if flag {
+                    st.flag = v;
+                } else {
+                    st.bulge = v;
+                }
+                crate::shell::tour::did(s, "text:warp");
+                text_update(e, s);
+            }
+        }
         n if n == text::ALONG => {
             // the topmost shape layer that shows: its outline, the letters' line
             let line = e

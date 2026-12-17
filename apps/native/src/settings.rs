@@ -551,6 +551,8 @@ pub struct Settings {
     pub gallery_order: std::collections::BTreeMap<String, Vec<String>>,
     /// recorded actions (filters and adjustments played back: `engine::actions`)
     pub actions: Vec<crate::shell::engine::actions::SavedAction>,
+    /// text styles saved in the Text settings (#403): character and paragraph styles
+    pub text_styles: Vec<crate::shell::engine::tools::text::SavedStyle>,
 }
 
 impl Default for Settings {
@@ -703,6 +705,7 @@ impl Default for Settings {
             gallery_sort: "date".into(),
             gallery_order: Default::default(),
             app_palettes: Vec::new(),
+            text_styles: Vec::new(),
         }
     }
 }

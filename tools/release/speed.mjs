@@ -9,7 +9,10 @@
 // release by more than SLOWER (frame time, median or slowest) or uses more memory by more
 // than SLOWER, or misses a budget, unless --accept-slower (the release workflow's input,
 // for a slowdown that's understood and wanted). The numbers come from GitHub's runners,
-// which vary by a few per cent from run to run: SLOWER leaves room for that.
+// which aren't all as fast: so frame times are compared for the machine's speed (`relative`:
+// the frame time ÷ the time the same runner took over a fixed reference work, both the best
+// of several rounds), and by milliseconds only with a release measured before that. SLOWER
+// leaves room for what's left of the runners' noise.
 
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -37,6 +40,8 @@ export function entry(perf, version, sha, date = new Date().toISOString()) {
 		memoryMb: n(perf.memoryMb),
 		memoryBudgetMb: n(perf.memoryBudgetMb),
 		threads: perf.threads,
+		machineMs: n(perf.machineMs),
+		relative: n(perf.relative),
 		machine: 'GitHub Actions ubuntu-22.04 runner'
 	};
 }
@@ -53,16 +58,21 @@ export function problems(now, last) {
 		out.push(`it takes ${now.memoryMb.toFixed(0)} MB, over the ${now.memoryBudgetMb.toFixed(0)} MB budget`);
 	}
 	if (last) {
-		for (const [key, what, unit] of [
-			['medianMs', 'a frame (median)', 'ms'],
-			['slowestMs', 'the slowest frame', 'ms'],
-			['memoryMb', 'memory', 'MB']
+		// (both measured against their runner's speed: the frames compared for it, so a
+		// slower runner isn't a slower release)
+		const fair = now.relative != null && last.relative != null && now.machineMs > 0 && last.machineMs > 0;
+		const scale = fair ? now.machineMs / last.machineMs : 1;
+		for (const [key, what, unit, scaled] of [
+			['medianMs', 'a frame (median)', 'ms', true],
+			['slowestMs', 'the slowest frame', 'ms', true],
+			['memoryMb', 'memory', 'MB', false]
 		]) {
-			const a = last[key];
+			const a = last[key] == null ? null : last[key] * (scaled ? scale : 1);
 			const b = now[key];
 			if (a != null && b != null && a > 0 && b > a * SLOWER) {
+				const how = scaled && fair ? ' (for this runner\'s speed)' : '';
 				out.push(
-					`${what}: ${b.toFixed(1)} ${unit}, ${Math.round((b / a - 1) * 100)} % more than ${last.version}'s ${a.toFixed(1)} ${unit}`
+					`${what}: ${b.toFixed(1)} ${unit}, ${Math.round((b / a - 1) * 100)} % more than ${last.version}'s ${a.toFixed(1)} ${unit}${how}`
 				);
 			}
 		}

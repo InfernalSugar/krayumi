@@ -749,6 +749,12 @@ mod tests {
                 Event::Colour([0x33, 0x66, 0xcc])
             ]
         );
+        // (the server queues each event, then wakes the app: the last wake can come a moment
+        // after its event is read here, so it's waited for)
+        let t0 = std::time::Instant::now();
+        while woken.load(Ordering::Relaxed) < 4 && t0.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert_eq!(woken.load(Ordering::Relaxed), 4);
         drop(server);
     }

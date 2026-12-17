@@ -44,7 +44,7 @@ pub fn site() -> String {
         .to_string()
 }
 
-fn keys() -> Vec<(String, [u8; 32])> {
+pub(crate) fn keys() -> Vec<(String, [u8; 32])> {
     let b64 = base64::engine::general_purpose::STANDARD;
     let mut out: Vec<(String, String)> = PACK_KEYS
         .iter()
@@ -63,7 +63,7 @@ fn keys() -> Vec<(String, [u8; 32])> {
         .collect()
 }
 
-fn agent(secs: u64) -> ureq::Agent {
+pub(crate) fn agent(secs: u64) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(secs)))
         .user_agent(concat!("Krayumi/", env!("CARGO_PKG_VERSION")))
@@ -102,7 +102,7 @@ pub fn load_account() -> Option<Account> {
 }
 
 /// Writes `bytes` to `path`, readable by the person only.
-fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
@@ -305,7 +305,7 @@ pub fn verify_pack(pack: &Pack, keys: &[(String, [u8; 32])]) -> Result<(), Strin
     .map_err(|_| "its signature doesn't match: it may have been changed".to_string())
 }
 
-fn hex(b: &[u8]) -> String {
+pub(crate) fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 

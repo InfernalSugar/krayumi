@@ -11,7 +11,10 @@ that need them.
 - **Published (S15-T17):** every native release's performance check (`krayumi --perf-check`, run
   by the Native app workflow) is compared with the last release's by the Native release workflow
   (`tools/release/speed.mjs`): over a budget, or more than 20 % slower or bigger, isn't released
-  unless "accept slower" is ticked. The numbers go on the release (`perf.json`) and into
+  unless "accept slower" is ticked. GitHub's runners aren't all as fast, so the check makes its
+  frames in 5 rounds and the best counts, times a fixed reference work that's none of the app's
+  code on the same runner, and releases are compared for that runner's speed (frame time ÷
+  reference time), not by raw milliseconds. The numbers go on the release (`perf.json`) and into
   `speed.json` on the `native-beta-channel` release, which krayumi.com/speed shows.
 - **Before the switch to the native app:** the same budgets are also checked on a modest Windows
   laptop.

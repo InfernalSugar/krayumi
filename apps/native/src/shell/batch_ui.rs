@@ -59,7 +59,10 @@ fn ask(what: &'static str) {
             title: "A project to add to the queue".into(),
             save: false,
             name: None,
-            filters: vec![("Krayumi project".into(), vec!["*.ppstudio".into()])],
+            filters: vec![(
+                "Krayumi project".into(),
+                vec!["*.krayumi".into(), "*.ppstudio".into()],
+            )],
         })
     };
     ASKED.with(|x| *x.borrow_mut() = Some((what, a)));

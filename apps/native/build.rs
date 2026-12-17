@@ -31,13 +31,13 @@ fn main() {
     let s = |v: &serde_json::Value, k: &str| v[k].as_str().expect(k).to_string();
     let mut out = String::new();
     out.push_str("/// The library's categories (id, name), in the current app's order.\n");
-    out.push_str("pub static CATEGORIES: &[(&str, &str)] = &[\n");
+    out.push_str("pub static BUILT_CATEGORIES: &[(&str, &str)] = &[\n");
     for c in m["categories"].as_array().expect("categories") {
         writeln!(out, "    ({:?}, {:?}),", s(c, "id"), s(c, "name")).unwrap();
     }
     out.push_str("];\n\n");
     out.push_str("/// Every bundled brush, in the manifest's order.\n");
-    out.push_str("pub static BRUSHES: &[Bundled] = &[\n");
+    out.push_str("pub static BUILT_BRUSHES: &[Bundled] = &[\n");
     for b in m["brushes"].as_array().expect("brushes") {
         let id = s(b, "id");
         assert!(

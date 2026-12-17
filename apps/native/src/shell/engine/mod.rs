@@ -107,6 +107,7 @@ pub mod rive;
 pub mod saved_sel;
 pub mod scan_lines;
 pub mod scene3d;
+pub mod screens;
 pub mod scripts;
 pub mod sel_stroke;
 pub mod shake;
@@ -1653,6 +1654,11 @@ impl Engine {
             && (n == game_export::OPEN || n.starts_with("Game export: "))
         {
             return game_export::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
+            && (n == screens::OPEN || n.starts_with("Screens: "))
+        {
+            return screens::apply(self, s, n);
         }
         if let Action::Other(n) = a
             && n.starts_with("Check: ")
@@ -5335,7 +5341,7 @@ mod stroke_end_timing {
     fn a_brush_is_parsed_once() {
         let s = State::demo();
         let t = std::time::Instant::now();
-        let _ = hokusai::myb::from_str(brushes::BRUSHES[0].myb).unwrap();
+        let _ = hokusai::myb::from_str(brushes::brushes()[0].myb).unwrap();
         let parse = t.elapsed();
         let _ = Engine::brush(&s).unwrap();
         let t = std::time::Instant::now();

@@ -2,8 +2,8 @@
 //!
 //!   krayumi                                  the app (the shell, Phase 2)
 //!   krayumi --help | --version               this text, or the version (no window)
-//!   krayumi path.ppstudio                    …with that project open
-//!   krayumi --export a.ppstudio b.ppstudio   each project exported in turn (no window): every
+//!   krayumi path.krayumi                     …with that project open
+//!   krayumi --export a.krayumi b.krayumi     each project exported in turn (no window): every
 //!               [--format mp4] [--stage final]   scene, as mp4, gif, png, webm, mov or apng, the
 //!               [--out-dir folder]               final picture (or --stage all); beside each
 //!                                                project unless --out-dir; exit 1 if any failed
@@ -70,14 +70,14 @@ fn check_args(a: &[String]) -> Result<(), String> {
             i += 2;
             continue;
         }
-        if ON_THEIR_OWN.contains(&x) || x.ends_with(".ppstudio") {
+        if ON_THEIR_OWN.contains(&x) || krayumi_native::paths::is_project_file(x) {
             i += 1;
             continue;
         }
         return Err(if x.starts_with('-') {
             format!("unknown option {x}")
         } else {
-            format!("{x} isn't a project (.ppstudio)")
+            format!("{x} isn't a project (.krayumi)")
         });
     }
     Ok(())
@@ -184,7 +184,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // (each project named, one after another; a line each)
         let paths: Vec<std::path::PathBuf> = a
             .iter()
-            .filter(|x| x.ends_with(".ppstudio"))
+            .filter(|x| krayumi_native::paths::is_project_file(x))
             .map(std::path::PathBuf::from)
             .collect();
         let dir = val("--out-dir").map(std::path::PathBuf::from);
@@ -256,7 +256,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         stats: val("--stats"),
         save_doc: val("--save-doc"),
         workspace,
-        open: a.iter().find(|x| x.ends_with(".ppstudio")).cloned(),
+        open: a
+            .iter()
+            .find(|x| krayumi_native::paths::is_project_file(x))
+            .cloned(),
         together,
         name: val("--name"),
         start_page: a.iter().any(|x| x == "--start-page"),
@@ -275,7 +278,10 @@ mod tests {
     #[test]
     fn anything_unknown_is_refused_before_a_window() {
         assert!(check_args(&args("")).is_ok());
+        assert!(check_args(&args("a.krayumi")).is_ok());
+        // (an older project, from before the rename, still opens)
         assert!(check_args(&args("a.ppstudio")).is_ok());
+        assert!(check_args(&args("A.KRAYUMI")).is_ok());
         assert!(check_args(&args("--quit-after 5 --stats s.json --host --name Ana")).is_ok());
         assert!(check_args(&args("--frobnicate")).is_err());
         assert!(check_args(&args("notes.txt")).is_err());

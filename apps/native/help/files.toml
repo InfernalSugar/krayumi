@@ -48,7 +48,7 @@ where = [
   "key:open",
 ]
 about = [
-  "Open… reads Krayumi projects (.ppstudio) and other apps' files: Photoshop (.psd), Krita (.kra), Procreate (.procreate), Clip Studio Paint (.clip) and Aseprite (.aseprite, .ase), keeping their layers, blend modes, masks and as much else as Krayumi has an equivalent for. Recent projects are listed under Open and on the start page.",
+  "Open… reads Krayumi projects (.krayumi, and older .ppstudio ones) and other apps' files: Photoshop (.psd), Krita (.kra), Procreate (.procreate), Clip Studio Paint (.clip) and Aseprite (.aseprite, .ase), keeping their layers, blend modes, masks and as much else as Krayumi has an equivalent for. Recent projects are listed under Open and on the start page.",
   "A Clip Studio file comes in with its raster layers, folders, blend modes, opacity, clipping and masks, at its size and resolution. Vector and text layers come in as the pixels Clip Studio drew for them. Correction, gradient and colour-fill layers are settings rather than pixels, so they're left out, and you're told which.",
   "An Aseprite file comes in as a timeline: every layer and group, every frame as a drawing held for as long as it showed (the shortest frame sets the frame rate), linked cels as one drawing shown again, its tags as markers on the timeline, its palette as palettes, and pixel-art mode on. Indexed and greyscale sprites come in as colour; tilemap layers come in as the pixels their tiles make.",
   "Anything that didn't come in as it was is said under the project's name once it's open.",
@@ -532,6 +532,53 @@ keywords = [
 ]
 
 [[feature]]
+id = "file.screens"
+title = "Export for screens"
+summary = "Save the picture at several sizes in one go (1×, 2×, 3×, 4×) for apps and web pages, named the way they expect: name.png, name@2x.png, name@3x.png."
+area = "files"
+where = [
+  "file:Export for screens…",
+  "window:Export for screens",
+]
+demo = "screens"
+about = [
+  "Phones and sharp laptop screens show two or three screen pixels for each point, so apps and web pages want each picture at several sizes. Export for screens writes them all at once, each named with its size (@2x, @3x), as iOS, Android tools and a web page's srcset expect.",
+  "Pick what to export: the whole picture, each artboard as its own set of files (named after it), or only the layers picked (the current layer when none are). Pick the sizes, and the size the canvas is drawn at: draw at 3× and the 1× and 2× files are made smaller from it, which looks sharpest.",
+  "PNG keeps see-through parts; JPEG is on white; WebP is lossless and keeps see-through parts. Each file is tagged with the project's colour space.",
+]
+how = [
+  "Open File › Export for screens… (or Export › For screens).",
+  "Pick what to export, the sizes, the size the canvas is drawn at, and the format.",
+  "Press Export… and name the files: the sizes go beside it.",
+]
+uses = [
+  "App icons and buttons at 1×, 2× and 3×.",
+  "Pictures for a web page's srcset.",
+  "A sticker sheet's artboards, each at every size.",
+]
+notes = [
+  "Larger sizes made from a smaller canvas are smoothed, not sharper: draw at the largest size you need when you can.",
+  "Pixel art grows in whole squares, so it stays crisp.",
+]
+tips = [
+  "Use artboards (right-click the canvas › More › Artboards…) to export several icons from one canvas.",
+]
+practice = "Export the picture at 1×, 2× and 3× with File › Export for screens…."
+related = [
+  "file.export",
+  "artboards",
+]
+keywords = [
+  "screens",
+  "@2x",
+  "@3x",
+  "retina",
+  "srcset",
+  "icons",
+  "density",
+]
+
+[[feature]]
 id = "file.post"
 title = "Post to the community"
 area = "files"
@@ -912,7 +959,7 @@ about = [
   "Finishing a series means exporting dozens of shots. Right-click the Cut tray › Batch export… opens a queue: Add a project… adds a saved project file (every scene of it), Add this project adds the one you're in, and Add its cuts adds each of its cuts as an item of its own.",
   "Each item has its format (MP4, GIF, PNG sequence, WebM, ProRes MOV or APNG: click it to change) and its stage: Final (the finished picture, without storyboard, rough or tone lines) or Every layer. Save to says where the files go: beside each project, or a folder you choose. Each file is named after its project (and cut).",
   "Start exports them one after another on their own, from their saved files, so you can carry on drawing, even in the same project. Each row shows how far it's got, then Done or why it failed; a failure never stops the rest, and Start again retries what didn't finish. Stop ends the queue after the one being written is cancelled.",
-  "From a terminal, `krayumi --export a.ppstudio b.ppstudio --format mp4 --out-dir films` does the same without a window, a line for each project (`--stage all` for every layer).",
+  "From a terminal, `krayumi --export a.krayumi b.krayumi --format mp4 --out-dir films` does the same without a window, a line for each project (`--stage all` for every layer).",
 ]
 how = [
   "Right-click the Cut tray on the timeline › Batch export….",

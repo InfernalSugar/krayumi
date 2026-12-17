@@ -211,6 +211,8 @@ enum Asking {
     SvgAll,
     /// where a game export goes (its name: the files are named after it)
     Game,
+    /// where Export for screens' files go (named after it, #403)
+    Screens,
     /// where a drawing library set's pack goes; a pack to read in
     LibExport(super::library::LibSet),
     LibImport,
@@ -1410,6 +1412,22 @@ pub fn ask_game_export(e: &mut Engine, s: &mut State) {
     e.files.dialog = Some((Asking::Game, a));
 }
 
+/// Export for screens (#403): what to name the files (they go beside it, `@2x` and so on).
+pub fn ask_screens(e: &mut Engine, s: &mut State) {
+    if e.files.dialog.is_some() || s.home.shown {
+        return;
+    }
+    let (kind, ext) = super::screens::FORMATS[s.screens.format.min(2)];
+    let a = dialog::ask(Ask {
+        title: "Export for screens: name the files (sizes get @2x, @3x…)".into(),
+        save: true,
+        name: Some(format!("{}.{ext}", s.project.name)),
+        filters: vec![(kind.into(), vec![format!("*.{ext}")])],
+    });
+    s.screens.note.clear();
+    e.files.dialog = Some((Asking::Screens, a));
+}
+
 /// Layers menu (a shape layer's) › Export shapes as SVG…
 pub const SVG: &str = "Export shapes as SVG…";
 /// File › Export as SVG… (#403): the whole picture, each layer as what it is.
@@ -1476,6 +1494,7 @@ pub fn dropped(e: &mut Engine, s: &mut State, paths: Vec<PathBuf>) -> bool {
     // (a Photoshop file, dropped, opens as a project too)
     if let Some(p) = paths.iter().find(|p| {
         [
+            "krayumi",
             "ppstudio",
             "psd",
             "psb",
@@ -1703,6 +1722,7 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
                         (
                             "Krayumi projects and other apps' files".into(),
                             vec![
+                                "*.krayumi".into(),
                                 "*.ppstudio".into(),
                                 "*.krsketch".into(),
                                 "*.psd".into(),
@@ -1714,7 +1734,7 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
                                 "*.ase".into(),
                             ],
                         ),
-                        (FILTER.into(), vec!["*.ppstudio".into()]),
+                        (FILTER.into(), vec!["*.krayumi".into(), "*.ppstudio".into()]),
                         ("Krayumi sketchbooks".into(), vec!["*.krsketch".into()]),
                         ("Photoshop".into(), vec!["*.psd".into(), "*.psb".into()]),
                         ("Krita".into(), vec!["*.kra".into()]),
@@ -1809,8 +1829,8 @@ fn ask_save_as(e: &mut Engine, s: &State, then: Option<Then>) {
     let a = dialog::ask(Ask {
         title: "Save the project".into(),
         save: true,
-        name: Some(format!("{}.ppstudio", s.project.name)),
-        filters: vec![(FILTER.into(), vec!["*.ppstudio".into()])],
+        name: Some(format!("{}.krayumi", s.project.name)),
+        filters: vec![(FILTER.into(), vec!["*.krayumi".into()])],
     });
     e.files.dialog = Some((Asking::SaveAs(then), a));
 }
@@ -3077,10 +3097,9 @@ fn find_recovery() -> Vec<(PathBuf, Option<PathBuf>)> {
     let mut found: Vec<(std::time::SystemTime, PathBuf, Option<PathBuf>)> = Vec::new();
     for entry in rd.flatten() {
         let rec = entry.path();
-        if rec
-            .extension()
-            .is_none_or(|x| x != "ppstudio" && x != "krsketch")
-        {
+        if rec.extension().is_none_or(|x| {
+            !x.to_str().is_some_and(crate::paths::is_project_ext) && x != "krsketch"
+        }) {
             continue;
         }
         let Ok(when) = entry.metadata().and_then(|m| m.modified()) else {
@@ -3316,6 +3335,23 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 s.game_export.note = note.clone();
                 s.project.note = note;
             }
+            (Asking::Screens, Some(p)) => {
+                let note = match super::screens::write(e, s, &p) {
+                    Ok(files) => {
+                        crate::shell::tour::did(s, "file:screens");
+                        format!(
+                            "Saved {} file{} in {}",
+                            files.len(),
+                            if files.len() == 1 { "" } else { "s" },
+                            p.parent()
+                                .map_or_else(String::new, |d| d.display().to_string())
+                        )
+                    }
+                    Err(err) => format!("Couldn’t export: {err}"),
+                };
+                s.screens.note = note.clone();
+                s.project.note = note;
+            }
             (Asking::SvgAll, Some(p)) => {
                 let svg = super::svg_export::svg(e);
                 s.project.note = match crate::paths::write_atomic(&p, svg.as_bytes()) {
@@ -3492,9 +3528,14 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 let ext = if e.sketch.is_some() {
                     super::sketch::EXT
                 } else {
-                    "ppstudio"
+                    crate::paths::PROJECT_EXT
                 };
-                if p.extension().is_none_or(|x| x != ext) {
+                // (a project named .ppstudio on purpose stays so)
+                let kept = e.sketch.is_none()
+                    && p.extension()
+                        .and_then(|x| x.to_str())
+                        .is_some_and(crate::paths::is_project_ext);
+                if !kept && p.extension().is_none_or(|x| x != ext) {
                     p.as_mut_os_string().push(".");
                     p.as_mut_os_string().push(ext);
                 }
