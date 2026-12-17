@@ -90,10 +90,8 @@ pub fn tick(s: &mut State) -> bool {
             ON.with(|o| *o.borrow_mut() = None);
             start(input);
         }
-        (true, None) => {
-            if STATUS.with(|st| st.borrow().failed_with.as_ref() != Some(&input)) {
-                start(input);
-            }
+        (true, None) if STATUS.with(|st| st.borrow().failed_with.as_ref() != Some(&input)) => {
+            start(input);
         }
         _ => {}
     }
