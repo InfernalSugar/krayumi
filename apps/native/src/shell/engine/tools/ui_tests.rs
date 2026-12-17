@@ -2675,6 +2675,7 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
         }
         Wait::SteadyHands => s.settings.steady_hands = 0.5,
         Wait::BreakReminder => s.settings.break_every = 30,
+        Wait::Voice => s.settings.voice_commands = true,
         Wait::TwoViews => crate::shell::views_ui::toggle(s),
         Wait::Replied => {
             let n = crate::shell::notes_ui::new_note(s, "Hi", 0, None, false);

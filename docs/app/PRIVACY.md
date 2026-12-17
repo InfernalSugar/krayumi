@@ -77,6 +77,15 @@ are kept (Wikimedia Commons, museums, NASA and others). Those sites see an ordin
 download, with your internet address. What you've seen is kept in the app's cache
 folder on your computer.
 
+### Voice commands (off unless you turn them on)
+
+Voice commands listen to your microphone and understand what you say with a small speech
+model that runs on your computer. What you say is never recorded to a file or sent
+anywhere. The first time you turn them on, the app downloads the speech model (32 MB)
+from Hugging Face (huggingface.co); it's checked and kept on your computer, and after that
+voice commands work offline. Hugging Face sees an ordinary download, with your internet
+address. Turn them off in Settings › General.
+
 ### Opening links
 
 Links you click (a help page, a picture's source, the website) open in your own web

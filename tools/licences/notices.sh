@@ -52,6 +52,12 @@ if foxit:
         line = line.rstrip()
         line = line[3:] if line.startswith("// ") else line.lstrip("/")
         lines.extend(textwrap.wrap(line, 96) or [""])
+# whisper.cpp and ggml (voice commands, S15-T18), built into the crate whisper-rs-sys (MIT)
+wcpp = sorted(glob.glob(os.path.expanduser(os.environ.get("CARGO_HOME", "~/.cargo")) + "/registry/src/*/whisper-rs-sys-*/whisper.cpp/LICENSE"))
+if wcpp:
+    lines += ["", "## whisper.cpp and ggml, in the crate whisper-rs-sys (MIT)", ""]
+    for line in pathlib.Path(wcpp[-1]).read_text(encoding="utf-8").splitlines():
+        lines.extend(textwrap.wrap(line.rstrip(), 96) or [""])
 # source code ported into the app's own files (its notice kept there too)
 lines += ["", "## Code ported from ProCraft (MIT OR Apache-2.0)", "",
     "QuickShape's fitting (apps/native/src/shell/engine/quickshape.rs and shape_curves.rs),",

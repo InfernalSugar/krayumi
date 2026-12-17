@@ -75,6 +75,8 @@ minisign-verify = "0.2"
 # community brushes (S21-T12): the website's pack signatures and file checks
 ed25519-dalek = "3"
 sha2 = "0.11"
+# voice commands (S15-T18): whisper.cpp, built in (MIT), CPU only
+whisper-rs = "0.16"
 base64 = "0.22"
 unicode-normalization = "0.1.25"
 # screen readers and other assistive technology: the interface's accessibility tree
