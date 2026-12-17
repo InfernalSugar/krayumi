@@ -2098,6 +2098,29 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 text_update(e, s);
             }
         }
+        // the flag's wave and the bulge (#403)
+        n if n.starts_with(text::FLAG) || n.starts_with(text::BULGE) => {
+            let flag = n.starts_with(text::FLAG);
+            let rest = &n[if flag {
+                text::FLAG.len()
+            } else {
+                text::BULGE.len()
+            }..];
+            if let Ok(v) = rest.trim().parse::<f32>() {
+                let v = v.clamp(-text::WARP_MAX, text::WARP_MAX);
+                let st = match &mut s.tooling.text {
+                    Some(t) => &mut t.spec,
+                    None => &mut s.tooling.text_style,
+                };
+                if flag {
+                    st.flag = v;
+                } else {
+                    st.bulge = v;
+                }
+                crate::shell::tour::did(s, "text:warp");
+                text_update(e, s);
+            }
+        }
         n if n == text::ALONG => {
             // the topmost shape layer that shows: its outline, the letters' line
             let line = e

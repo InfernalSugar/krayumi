@@ -235,9 +235,54 @@ keywords = [
   "text on path",
   "arc text",
   "curved text",
-  "warp text",
   "circle text",
   "badge",
+]
+
+[[feature]]
+id = "text.warp"
+title = "Flag and bulge text"
+area = "text-shapes"
+summary = "Warp a text so it waves like a flag, or swells in the middle like a balloon (or pinches in), and it stays editable."
+where = [
+  "tool:Text",
+]
+about = [
+  "In the Text tool's settings (the gear on the pill), Flag makes the text wave once from left to right: up on the left, down on the right (negative numbers the other way). Bulge makes the middle of the text taller than its ends, like lettering printed on a balloon; negative numbers pinch the middle in.",
+  "Use them together for a flag that also swells. The warp works on any text in its box, over several lines too, and keeps its fonts, sizes, colours and outline. You can keep typing and editing while it's warped.",
+  "Straight takes every warp away (Flag, Bulge, Arc and Along a shape).",
+]
+how = [
+  "Pick the Text tool, click on the canvas and type.",
+  "Open the Text settings (the gear on the pill).",
+  "Drag Flag or Bulge (with Arc at 0 and no shape followed).",
+  "Press Straight to take the warp away.",
+]
+uses = [
+  "Banners and pennants that wave.",
+  "Cartoon titles and sound effects that swell.",
+  "Logo lettering squeezed in the middle.",
+]
+notes = [
+  "Flag and Bulge are for text in its box: with Arc or Along a shape the letters follow that line instead.",
+  "The warp goes across the canvas: a turned text waves across, not along its turn.",
+]
+tips = [
+  "Small values (20–40) look natural; 100 is a strong effect.",
+]
+demo = "text-warp"
+practice = "Warp a text with Flag or Bulge in the Text settings."
+related = [
+  "tool.text",
+  "text.path",
+]
+keywords = [
+  "warp text",
+  "flag text",
+  "bulge",
+  "wave text",
+  "inflate",
+  "pinch",
 ]
 
 [[feature]]

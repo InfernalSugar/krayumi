@@ -211,6 +211,8 @@ enum Asking {
     SvgAll,
     /// where a game export goes (its name: the files are named after it)
     Game,
+    /// where Export for screens' files go (named after it, #403)
+    Screens,
     /// where a drawing library set's pack goes; a pack to read in
     LibExport(super::library::LibSet),
     LibImport,
@@ -1408,6 +1410,22 @@ pub fn ask_game_export(e: &mut Engine, s: &mut State) {
     });
     s.game_export.note.clear();
     e.files.dialog = Some((Asking::Game, a));
+}
+
+/// Export for screens (#403): what to name the files (they go beside it, `@2x` and so on).
+pub fn ask_screens(e: &mut Engine, s: &mut State) {
+    if e.files.dialog.is_some() || s.home.shown {
+        return;
+    }
+    let (kind, ext) = super::screens::FORMATS[s.screens.format.min(2)];
+    let a = dialog::ask(Ask {
+        title: "Export for screens: name the files (sizes get @2x, @3x…)".into(),
+        save: true,
+        name: Some(format!("{}.{ext}", s.project.name)),
+        filters: vec![(kind.into(), vec![format!("*.{ext}")])],
+    });
+    s.screens.note.clear();
+    e.files.dialog = Some((Asking::Screens, a));
 }
 
 /// Layers menu (a shape layer's) › Export shapes as SVG…
@@ -3314,6 +3332,23 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                     Err(err) => format!("Couldn’t export: {err}"),
                 };
                 s.game_export.note = note.clone();
+                s.project.note = note;
+            }
+            (Asking::Screens, Some(p)) => {
+                let note = match super::screens::write(e, s, &p) {
+                    Ok(files) => {
+                        crate::shell::tour::did(s, "file:screens");
+                        format!(
+                            "Saved {} file{} in {}",
+                            files.len(),
+                            if files.len() == 1 { "" } else { "s" },
+                            p.parent()
+                                .map_or_else(String::new, |d| d.display().to_string())
+                        )
+                    }
+                    Err(err) => format!("Couldn’t export: {err}"),
+                };
+                s.screens.note = note.clone();
                 s.project.note = note;
             }
             (Asking::SvgAll, Some(p)) => {

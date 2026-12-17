@@ -418,6 +418,19 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             crate::shell::engine::game_export::OPEN.into(),
         ));
     }
+    // 1×, 2×, 3× at once, for apps and web pages (#403)
+    if f.button(
+        "export/screens",
+        "For screens (1×, 2×, 3×)…",
+        krayumi_ui::ui::Kind::Secondary,
+    )
+    .clicked
+    {
+        s.export.open = false;
+        s.actions.push(crate::state::Action::Other(
+            crate::shell::engine::screens::OPEN.into(),
+        ));
+    }
     let video = is_video(s.export.format);
     let first_cut = match s.export.scope {
         2 => (0, 0),

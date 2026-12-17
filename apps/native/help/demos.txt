@@ -5024,6 +5024,26 @@ say Along a shape stands it on a shape's outline instead
 wait 1200
 end
 
+demo text-warp
+say Text settings › Flag makes the text wave
+tool Text
+act Text: size 34
+act Text: flag 70
+click 40,40
+type WAVY FLAG
+wait 300
+act Text: commit
+wait 1000
+say Bulge swells the middle, like letters on a balloon
+act Text: flag 0
+act Text: bulge 80
+click 40,130
+type BALLOON
+wait 300
+act Text: commit
+wait 1400
+end
+
 demo balloon
 tool Text
 act Text: size 26
@@ -5044,6 +5064,18 @@ size 18
 stroke 900 40,150 120,60 200,150 280,60
 wait 300
 say File › Export as SVG… saves it for design apps, each layer kept
+wait 1600
+end
+
+demo screens
+tool Brush
+colour #3D6BFF
+size 24
+stroke 900 60,140 150,50 240,140
+wait 300
+say File › Export for screens… saves it at 1×, 2× and 3× in one go
+wait 1600
+say Named name.png, name@2x.png, name@3x.png, as apps and web pages expect
 wait 1600
 end
 

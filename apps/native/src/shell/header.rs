@@ -103,6 +103,7 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
     ("Film of the drawing…", ""),
     ("Export…", "Ctrl+E"),
     (crate::shell::engine::files::SVG_ALL, ""),
+    (crate::shell::engine::screens::OPEN, ""),
     (crate::shell::engine::post::ITEM, ""),
     (crate::shell::engine::print::OPEN, "Ctrl+P"),
     ("Actions…", ""),
@@ -689,9 +690,9 @@ pub(crate) fn file_item(s: &mut State, item: String) {
             let dpi = s.dpi();
             s.dialogs.canvas.show(s.view.doc_w, s.view.doc_h, dpi)
         }
-        crate::shell::engine::redraw::ITEM | crate::shell::engine::print::OPEN => {
-            s.actions.push(Action::Other(item))
-        }
+        crate::shell::engine::redraw::ITEM
+        | crate::shell::engine::print::OPEN
+        | crate::shell::engine::screens::OPEN => s.actions.push(Action::Other(item)),
         "Crop to selection" => s.actions.push(Action::Other(
             crate::shell::engine::canvas_size::CROP.into(),
         )),

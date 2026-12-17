@@ -1489,6 +1489,13 @@ fn practice_files() -> Vec<Step> {
             "File › Export as SVG…, then choose where to save it.",
         ),
         task(
+            "Export for screens",
+            "Export the picture at 1×, 2× and 3× with File › Export for screens….",
+            Wait::Did(&["file:screens"]),
+            "file.screens",
+            "File › Export for screens…, then Export… and name the files.",
+        ),
+        task(
             "Scripts",
             "Add the sample script in Settings › Plugins, then run it from File › Scripts.",
             Wait::ScriptRun,
@@ -3035,6 +3042,13 @@ fn practice_around() -> Vec<Step> {
             Wait::Did(&["text:warped"]),
             "text.path",
             "The Text tool's gear › Arc, or Along a shape with a shape layer drawn.",
+        ),
+        task(
+            "Flag and bulge",
+            "Warp a text with Flag or Bulge in the Text settings.",
+            Wait::Did(&["text:warp"]),
+            "text.warp",
+            "Pick the Text tool, click and type, then the gear › Flag or Bulge.",
         ),
         task(
             "Speech balloons",

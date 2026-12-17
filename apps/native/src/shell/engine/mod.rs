@@ -107,6 +107,7 @@ pub mod rive;
 pub mod saved_sel;
 pub mod scan_lines;
 pub mod scene3d;
+pub mod screens;
 pub mod scripts;
 pub mod sel_stroke;
 pub mod shake;
@@ -1620,6 +1621,11 @@ impl Engine {
             && (n == game_export::OPEN || n.starts_with("Game export: "))
         {
             return game_export::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
+            && (n == screens::OPEN || n.starts_with("Screens: "))
+        {
+            return screens::apply(self, s, n);
         }
         if let Action::Other(n) = a
             && n.starts_with("Check: ")
