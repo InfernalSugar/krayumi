@@ -1944,6 +1944,35 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             {
                 s.actions.push(Action::Other("Text: import font".into()));
             }
+            // text styles (#403): saved looks, one click each (× forgets one)
+            f.heading("Styles");
+            let styles: Vec<String> = s.settings.text_styles.iter().map(|x| x.name.clone()).collect();
+            for (i, name) in styles.iter().enumerate() {
+                f.row(6.0, |f| {
+                    if f.button(&format!("canvas/settings/text-style-{i}"), name, Kind::Secondary)
+                        .clicked
+                    {
+                        s.actions.push(Action::Other(format!("{}{i}", text::USE_STYLE)));
+                    }
+                    if f.button(&format!("canvas/settings/text-style-forget-{i}"), "×", Kind::Ghost)
+                        .clicked
+                    {
+                        s.actions.push(Action::Other(format!("{}{i}", text::FORGET_STYLE)));
+                    }
+                });
+            }
+            f.row(8.0, |f| {
+                if f.button("canvas/settings/text-save-character", "Save character style", Kind::Ghost)
+                    .clicked
+                {
+                    s.actions.push(Action::Other(text::SAVE_CHARACTER.into()));
+                }
+                if f.button("canvas/settings/text-save-paragraph", "Save paragraph style", Kind::Ghost)
+                    .clicked
+                {
+                    s.actions.push(Action::Other(text::SAVE_PARAGRAPH.into()));
+                }
+            });
             let mut ran = false;
             if st != was {
                 if st.flag != was.flag || st.bulge != was.bulge {

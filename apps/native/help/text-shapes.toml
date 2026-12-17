@@ -240,6 +240,50 @@ keywords = [
 ]
 
 [[feature]]
+id = "text.styles"
+title = "Paragraph and character styles"
+area = "text-shapes"
+summary = "Save a text's look as a style and give it to any text with one click: character styles for the letters, paragraph styles for the letters and how the lines sit."
+where = [
+  "tool:Text",
+]
+about = [
+  "A character style keeps the letters' look: font, size, colour, bold, italic, underline and outline. A paragraph style keeps all that and how the lines sit too: alignment, line height, letter spacing and wrap width.",
+  "Styles are in the Text tool's settings (the gear on the pill), under Styles. Save character style or Save paragraph style saves the look you're writing with, named after it (\"Georgia 48 bold\", \"¶ Georgia 48 bold centre\"). Click a style to give it to the text: the whole text, or, with From here on picked, a character style goes to what you type next.",
+  "Styles are kept with Krayumi, not one project, so every comic page and title can use the same ones. × forgets a style.",
+]
+how = [
+  "Pick the Text tool, click on the canvas and type.",
+  "Set the font, size, colour and alignment you want in the Text settings.",
+  "Press Save character style or Save paragraph style.",
+  "Click another text (or start a new one) and click the style to give it that look.",
+]
+uses = [
+  "The same lettering on every page of a comic: dialogue, captions, sound effects.",
+  "Titles and subtitles that match across a series of posts.",
+]
+notes = [
+  "Giving a style to the whole text replaces its styled parts (From here on) with the style's look.",
+  "A style keeps the look as it was saved: changing a text afterwards doesn't change the style.",
+]
+tips = [
+  "Save a paragraph style for each kind of text (Dialogue, Caption, Title) and use only those, so every page matches.",
+]
+demo = "text-styles"
+practice = "Save a text style in the Text settings, then give it to a text."
+related = [
+  "tool.text",
+  "text.warp",
+]
+keywords = [
+  "paragraph style",
+  "character style",
+  "text style",
+  "styles",
+  "typography",
+]
+
+[[feature]]
 id = "text.warp"
 title = "Flag and bulge text"
 area = "text-shapes"

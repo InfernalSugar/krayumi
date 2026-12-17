@@ -112,6 +112,116 @@ pub const BULGE: &str = "Text: bulge ";
 /// The flag and bulge warps' limit (either way).
 pub const WARP_MAX: f32 = 100.0;
 
+/// Text styles (#403): the look being written saved as a character style or a paragraph
+/// style; `Text: style <n>` gives a saved one to the text, `Text: forget style <n>` drops it.
+pub const SAVE_CHARACTER: &str = "Text: save character style";
+pub const SAVE_PARAGRAPH: &str = "Text: save paragraph style";
+pub const USE_STYLE: &str = "Text: style ";
+pub const FORGET_STYLE: &str = "Text: forget style ";
+/// Most text styles kept.
+pub const STYLES_MAX: usize = 40;
+
+/// A saved text style (#403, Settings keeps them for every project): a character style
+/// (the letters' look) or a paragraph style (that, and how the lines sit: alignment, line
+/// height, letter spacing, wrap width).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SavedStyle {
+    pub name: String,
+    pub paragraph: bool,
+    pub font: String,
+    pub size: f32,
+    pub color: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub outline: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outline_color: Option<String>,
+    pub align: String,
+    pub line_height: f32,
+    pub letter_spacing: f32,
+    pub width: f32,
+}
+
+impl SavedStyle {
+    /// The look of `s` where it's being written (its last letter's, runs and all) saved,
+    /// named after it ("Georgia 48 bold", "¶ Georgia 48 centre"), not as one in `taken`.
+    pub fn of(s: &TextSpec, paragraph: bool, taken: &[SavedStyle]) -> SavedStyle {
+        let n = s.text.chars().count();
+        let l = s.look_at(n.saturating_sub(1));
+        let mut name = format!("{} {}", l.font, l.size.round());
+        if l.bold {
+            name.push_str(" bold");
+        }
+        if l.italic {
+            name.push_str(" italic");
+        }
+        if paragraph {
+            let align = match s.align.as_str() {
+                "center" => "centre",
+                a => a,
+            };
+            name = format!("¶ {name} {align}");
+        }
+        let base = name.clone();
+        let mut k = 2;
+        while taken.iter().any(|t| t.name == name) {
+            name = format!("{base} {k}");
+            k += 1;
+        }
+        SavedStyle {
+            name,
+            paragraph,
+            font: l.font,
+            size: l.size,
+            color: l.color,
+            bold: l.bold,
+            italic: l.italic,
+            underline: l.underline,
+            outline: s.outline,
+            outline_color: s.outline_color.clone(),
+            align: s.align.clone(),
+            line_height: s.line_height,
+            letter_spacing: s.letter_spacing,
+            width: s.width,
+        }
+    }
+
+    /// Given to the whole of `s`: its letters' look (any styled runs let go), and for a
+    /// paragraph style how its lines sit too.
+    pub fn apply_whole(&self, s: &mut TextSpec) {
+        s.font = self.font.clone();
+        s.size = self.size.clamp(SIZE_MIN, SIZE_MAX);
+        s.color = self.color.clone();
+        s.bold = self.bold;
+        s.italic = self.italic;
+        s.underline = self.underline;
+        s.outline = self.outline.clamp(0.0, 16.0);
+        s.outline_color = self.outline_color.clone();
+        s.runs.clear();
+        if self.paragraph {
+            s.align = self.align.clone();
+            s.line_height = self.line_height.clamp(0.5, 4.0);
+            s.letter_spacing = self.letter_spacing.clamp(-50.0, 200.0);
+            s.width = self.width.clamp(0.0, 1e5);
+        }
+    }
+
+    /// A character style given to what's typed next on (a styled run from the text's end).
+    pub fn apply_from_end(&self, s: &mut TextSpec) {
+        let st = self.clone();
+        s.style_from_end(|r| {
+            r.font = Some(st.font.clone());
+            r.size = Some(st.size.clamp(SIZE_MIN, SIZE_MAX));
+            r.color = Some(st.color.clone());
+            r.bold = Some(st.bold);
+            r.italic = Some(st.italic);
+            r.underline = Some(st.underline);
+        });
+    }
+}
+
 /// Most points a text's path keeps.
 pub const PATH_POINTS_MAX: usize = 4000;
 /// The arc's limit, degrees.
@@ -1906,6 +2016,52 @@ mod tests {
         assert_eq!(parse_text("[1]"), None);
         assert_eq!(parse_text(&text_json(&s)).unwrap(), s);
         assert!(text_json(&s).contains("\"lineHeight\""));
+    }
+
+    #[test]
+    fn text_styles_are_saved_and_given_to_texts() {
+        let a = TextSpec {
+            font: "Georgia".into(),
+            size: 48.0,
+            bold: true,
+            align: "center".into(),
+            line_height: 1.6,
+            color: "#e8492f".into(),
+            ..spec("Title")
+        };
+        let ch = SavedStyle::of(&a, false, &[]);
+        assert_eq!(ch.name, "Georgia 48 bold");
+        let para = SavedStyle::of(&a, true, &[]);
+        assert_eq!(para.name, "¶ Georgia 48 bold centre");
+        // a second with the same look gets its own name
+        assert_eq!(
+            SavedStyle::of(&a, false, &[ch.clone()]).name,
+            "Georgia 48 bold 2"
+        );
+        // kept in Settings as JSON and back
+        let back: SavedStyle =
+            serde_json::from_str(&serde_json::to_string(&para).unwrap()).unwrap();
+        assert_eq!(back, para);
+        // a character style leaves how the lines sit alone
+        let mut b = spec("Body text");
+        b.runs.push(TextRun {
+            from: 2,
+            size: Some(10.0),
+            ..Default::default()
+        });
+        ch.apply_whole(&mut b);
+        assert_eq!((b.font.as_str(), b.size, b.bold), ("Georgia", 48.0, true));
+        assert_eq!((b.align.as_str(), b.line_height), ("left", 1.2));
+        assert!(b.runs.is_empty());
+        // a paragraph style sets them too
+        para.apply_whole(&mut b);
+        assert_eq!((b.align.as_str(), b.line_height), ("center", 1.6));
+        // from here on: a run at the end with the style's look
+        let mut c = spec("Hi");
+        ch.apply_from_end(&mut c);
+        let r = c.runs.last().unwrap();
+        assert_eq!((r.from, r.size, r.bold), (2, Some(48.0), Some(true)));
+        assert_eq!(c.size, 24.0);
     }
 
     #[test]

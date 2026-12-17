@@ -5024,6 +5024,27 @@ say Along a shape stands it on a shape's outline instead
 wait 1200
 end
 
+demo text-styles
+say Set the look, then Text settings › Save paragraph style
+tool Text
+act Text: size 36
+click 40,40
+type CHAPTER ONE
+wait 300
+act Text: save paragraph style
+act Text: commit
+wait 900
+say Click a style to give another text the same look
+act Text: size 14
+click 40,130
+type the next page
+wait 300
+act Text: style 0
+wait 400
+act Text: commit
+wait 1400
+end
+
 demo text-warp
 say Text settings › Flag makes the text wave
 tool Text

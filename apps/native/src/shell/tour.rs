@@ -3044,6 +3044,13 @@ fn practice_around() -> Vec<Step> {
             "The Text tool's gear › Arc, or Along a shape with a shape layer drawn.",
         ),
         task(
+            "Text styles",
+            "Save a text style in the Text settings, then give it to a text.",
+            Wait::Did(&["text:style"]),
+            "text.styles",
+            "Pick the Text tool, click and type, then the gear › Save paragraph style, and click the style.",
+        ),
+        task(
             "Flag and bulge",
             "Warp a text with Flag or Bulge in the Text settings.",
             Wait::Did(&["text:warp"]),
