@@ -768,6 +768,18 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     }
     kit::setting(
         f,
+        "Voice commands",
+        "Say “undo”, “new layer”, “next frame”…: a small speech model on this computer, nothing you say is sent anywhere",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/voice", r, &mut st.voice_commands);
+        },
+    );
+    if st.voice_commands {
+        crate::shell::voice_ui::settings_part(f, st);
+    }
+    kit::setting(
+        f,
         "Count my drawing time",
         "Hours drawn per day and per project, on the start page; idle time isn't counted",
         ROW,

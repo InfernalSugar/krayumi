@@ -65,6 +65,8 @@ pub enum Wait {
     SteadyHands,
     /// a break reminder chosen in Settings (S15-T18)
     BreakReminder,
+    /// voice commands turned on in Settings (S15-T18)
+    Voice,
     /// a review note left
     Note,
     Guide,
@@ -2387,6 +2389,13 @@ fn practice_symmetry() -> Vec<Step> {
             "File › Settings… › Pen and canvas, then drag Steady hands up.",
         ),
         task(
+            "Voice commands",
+            "Turn on voice commands and say “undo”.",
+            Wait::Voice,
+            "settings.voice",
+            "File › Settings… › General: Voice commands. The first time, it gets its speech model.",
+        ),
+        task(
             "Breaks",
             "Choose how often Krayumi reminds you to take a break.",
             Wait::BreakReminder,
@@ -3332,6 +3341,7 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::GridMm => s.tooling.guides.grid.on && s.tooling.guides.grid.unit == "mm",
         Wait::SteadyHands => s.settings.steady_hands > 0.0,
         Wait::BreakReminder => s.settings.break_every > 0,
+        Wait::Voice => s.settings.voice_commands,
         Wait::Note => s.notes.len() > was.notes,
         Wait::Guide => s.guide.on,
         Wait::HelpOpen => s.help.open,

@@ -25,3 +25,4 @@ pub mod shell;
 pub mod state;
 pub mod sysmem;
 pub mod update;
+pub mod voice;
