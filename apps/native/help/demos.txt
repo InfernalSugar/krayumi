@@ -5159,6 +5159,32 @@ say Taking a break starts the count again; a five-minute pause counts too
 wait 1200
 end
 
+demo actions-folder
+tool Brush
+colour #3D6BFF
+size 22
+stroke 900 40,150 140,50 260,150
+wait 300
+say File › Actions…: record filters and adjustments once
+wait 1400
+say On a folder of pictures… plays it on every picture in a folder
+wait 1600
+say The results go in a Krayumi actions folder; your pictures stay as they were
+wait 1600
+end
+
+demo action-plugins
+tool Brush
+colour #1FA37A
+size 22
+stroke 900 40,150 140,50 260,150
+wait 300
+say Settings › Plugins › Add the sample action, then switch it on
+wait 1600
+say It shows in File › Scripts: run it, and Undo takes it back
+wait 1600
+end
+
 demo voice
 say Voice commands: say what to do, and keep drawing
 tool Brush

@@ -1408,6 +1408,13 @@ fn practice_files() -> Vec<Step> {
             "File › Actions….",
         ),
         task(
+            "Actions on a folder",
+            "Play an action on a folder of pictures from File › Actions….",
+            Wait::Did(&["actions:folder"]),
+            "file.actions-folder",
+            "Record an action first, then On a folder of pictures… under it, and pick a folder.",
+        ),
+        task(
             "Project settings",
             "Open the project's settings.",
             Wait::Did(&["open:dialog/project"]),
@@ -1535,6 +1542,13 @@ fn practice_files() -> Vec<Step> {
             Wait::Did(&["plugin:on"]),
             "settings.plugins",
             "File › Settings… › Plugins › Add the sample, then its On switch and Allow and switch on.",
+        ),
+        task(
+            "Action plugins",
+            "Add the sample action in Settings › Plugins, switch it on and run it from File › Scripts.",
+            Wait::Did(&["plugin:action-ran"]),
+            "settings.action-plugins",
+            "File › Settings… › Plugins › Add the sample action, switch it On, then File › Scripts › Show every layer.",
         ),
         task(
             "Interface",
@@ -4098,7 +4112,9 @@ mod tests {
                         // (a side panel tab floated)
                         "panel" => what == "float",
                         // (a plugin added or switched on, Settings › Plugins)
-                        "plugin" => ["added", "on", "all-off"].contains(&what),
+                        "plugin" => ["added", "on", "all-off", "action-ran"].contains(&what),
+                        // (an action played on a folder of pictures, #404)
+                        "actions" => what == "folder",
                         // (a script added, #404)
                         "script" => what == "added",
                         // (Simple or Studio mode switched to)

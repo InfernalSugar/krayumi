@@ -695,6 +695,54 @@ keywords = [
 ]
 
 [[feature]]
+id = "file.actions-folder"
+title = "Play an action on a folder"
+area = "files"
+summary = "Play a recorded action on every picture in a folder at once: each one is changed and saved in a new folder, and your pictures stay as they were."
+where = [
+  "window:Actions",
+]
+show = "corners/project"
+way = [
+  "File › Actions…",
+  "On a folder of pictures…",
+]
+demo = "actions-folder"
+about = [
+  "In the Actions window, each action has On a folder of pictures…. Pick a folder and Krayumi opens every PNG, JPEG and WebP picture in it, one at a time, plays the action on it, and saves the result with the same name in a folder called \"Krayumi actions\" inside it.",
+  "Your pictures are never changed. It runs in the background, so you can keep drawing; the note at the bottom says how far it's got and, at the end, what it did and any picture it couldn't do.",
+]
+how = [
+  "Record an action: File › Actions… › Record, apply filters and adjustments, then Stop and keep.",
+  "Press On a folder of pictures… under the action.",
+  "Pick the folder.",
+  "Find the results in its Krayumi actions folder.",
+]
+uses = [
+  "The same colour grade on a whole set of photos or references.",
+  "Turning a folder of scans into clean, high-contrast line art in one go.",
+]
+notes = [
+  "Pictures larger than 16384 pixels on a side are skipped and listed.",
+  "Only the pictures directly in the folder are done, not the folders inside it.",
+]
+tips = [
+  "Try the action on one picture first (Play on a layer) before playing it on a whole folder.",
+]
+practice = "Play an action on a folder of pictures from File › Actions…."
+related = [
+  "file.actions",
+  "colour.adjustments",
+]
+keywords = [
+  "batch",
+  "folder",
+  "many pictures",
+  "automation",
+  "macro",
+]
+
+[[feature]]
 id = "file.project-settings"
 title = "Project settings"
 area = "files"

@@ -40,14 +40,36 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         s.project.note = "Scripts don't run while drawing together.".into();
         return true;
     }
-    let Some(script) = crate::scripts::list().into_iter().find(|x| x.file == file) else {
-        s.project.note = format!("The script {file} isn't in the scripts folder any more.");
+    // (a script in the folder, or an action plugin switched on: #404)
+    let plugin = file.strip_prefix(crate::plugins::ACTION_RUN);
+    let found = if plugin.is_some() {
+        crate::plugins::action_scripts(&s.settings)
+            .into_iter()
+            .find(|x| x.file == file)
+    } else {
+        crate::scripts::list().into_iter().find(|x| x.file == file)
+    };
+    let Some(script) = found else {
+        s.project.note = if plugin.is_some() {
+            "That plugin is off or was removed (Settings › Plugins).".into()
+        } else {
+            format!("The script {file} isn't in the scripts folder any more.")
+        };
         crate::scripts::refresh();
         return true;
     };
     let snap = snapshot(e, s);
     crate::crash::note(format!("script: {}", script.menu));
-    let out = match crate::scripts::run(&script.code, &snap) {
+    // (an action plugin: safe mode knows which one, if Krayumi closes in it)
+    if let Some(id) = plugin {
+        crate::plugins::running(id);
+        crate::shell::tour::did(s, "plugin:action-ran");
+    }
+    let ran = crate::scripts::run(&script.code, &snap);
+    if plugin.is_some() {
+        crate::plugins::done_running();
+    }
+    let out = match ran {
         Ok(o) => o,
         Err(why) => {
             s.project.note = format!("{} stopped: {why}. Nothing was changed.", script.menu);
@@ -114,6 +136,28 @@ fn make(e: &mut Engine, s: &mut State, ops: &[Op]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sample_action_plugin_shows_every_layer() {
+        let mut s = State::demo();
+        let mut e = Engine::new(64, 48);
+        e.tick(&mut s, std::time::Instant::now());
+        let id = e.painter.layers()[0].id;
+        let mut p = e.painter.layers()[0].props.clone();
+        p.visible = false;
+        p.opacity = 0.4;
+        assert!(e.painter.set_layer_props(id, p, true));
+        let out =
+            crate::scripts::run(krayumi_plugins::SAMPLE_ACTION_CODE, &snapshot(&e, &s)).unwrap();
+        assert!(make(&mut e, &mut s, &out.ops) >= 1);
+        let l = e.painter.layers().iter().find(|l| l.id == id).unwrap();
+        assert!(
+            l.props.visible && l.props.opacity > 0.99,
+            "{:?}",
+            l.props.opacity
+        );
+        assert!(out.said.join(" ").contains("Showed"), "{:?}", out.said);
+    }
 
     #[test]
     fn a_script_renames_layers_as_one_undo_step() {

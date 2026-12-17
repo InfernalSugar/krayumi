@@ -600,7 +600,7 @@ uses = [
   "Writing your own filter: the sample's filter.wgsl explains each line.",
 ]
 notes = [
-  "Only filters run in this version. Buttons, panels, brush behaviours and new layer kinds come later.",
+  "Filters and actions run in this version (see Action plugins). Panels, brush behaviours and new layer kinds come later.",
   "A filter is a short WGSL function; Krayumi checks and compiles it, and refuses one that loops or reaches outside the layer.",
 ]
 tips = [
@@ -620,6 +620,49 @@ keywords = [
   "sandbox",
   "safe mode",
   "restricted mode",
+]
+
+[[feature]]
+id = "settings.action-plugins"
+title = "Action plugins"
+area = "settings"
+summary = "An action plugin is a script someone packed as a plugin: switch it on in Settings › Plugins and it shows in File › Scripts, ready to run on your project."
+where = [
+  "settings:Plugins",
+]
+demo = "action-plugins"
+about = [
+  "Some plugins are actions rather than filters. An action does a job for you in one step: rename, show, hide or fade layers, go to frames, or run the app's own commands. It's a script (the same safe commands as File › Scripts) packed in a .krayumi-plugin file with its name, author and the permission it asks for.",
+  "Like every plugin it comes in switched off. Switch it on, read what it asks for (to change your artwork), and Allow and switch on: it then shows in File › Scripts under its name. Everything it changes is one step, so Undo takes it back.",
+  "It runs in the scripts' sandbox: it can't open your files, go online or load other code, and it's stopped if it runs too long. Turn every plugin off hides it with the rest, and safe mode knows if Krayumi ever closes while it runs.",
+]
+how = [
+  "Open File › Settings… › Plugins.",
+  "Click Add the sample action (or Add a plugin… and pick one).",
+  "Switch it On and click Allow and switch on.",
+  "Run it from File › Scripts.",
+]
+uses = [
+  "Tidy-up jobs shared by other artists: name layers, show everything, set up frames.",
+  "Packing your own script with a name and version to share it.",
+]
+notes = [
+  "An action can't ask for panels, files or the internet; Krayumi refuses one that does.",
+]
+tips = [
+  "To write one, start from a script that works in File › Scripts, then pack it as action.rhai with a plugin.json (see Krayumi's sample).",
+]
+practice = "Add the sample action in Settings › Plugins, switch it on and run it from File › Scripts."
+related = [
+  "settings.plugins",
+  "settings.scripts",
+]
+keywords = [
+  "action plugin",
+  "plugins",
+  "scripts",
+  "automation",
+  "rhai",
 ]
 
 [[feature]]

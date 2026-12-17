@@ -1,25 +1,75 @@
 //! The Actions card (File → Actions…), as the current app's: record the filters and
 //! adjustments applied, then play an action back on the layer or on each of its drawings
-//! through the cut; delete one.
+//! through the cut, or on every picture in a folder (#404); delete one.
 
 use krayumi_gpu::Quad;
 use krayumi_ui::text::Style;
 use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
-use crate::shell::engine::actions::{DELETE, PLAY, PLAY_EACH, RECORD, STOP};
+use std::cell::RefCell;
+
+use crate::shell::dialog::{self, Asked};
+use crate::shell::engine::actions::{self, DELETE, ON_FOLDER, PLAY, PLAY_EACH, RECORD, STOP};
 use crate::shell::kit;
 use crate::state::{Action, State};
+
+thread_local! {
+    /// The folder asked for, and which action it's for.
+    static ASKED: RefCell<Option<(usize, Asked)>> = const { RefCell::new(None) };
+}
+
+/// A folder answered: the action played on it. A folder run finished: its note.
+fn poll(f: &mut Frame, s: &mut State) {
+    let got = ASKED.with(|x| {
+        let mut x = x.borrow_mut();
+        let (i, a) = x.as_ref()?;
+        let i = *i;
+        let ans = a.answer();
+        if ans.is_some() {
+            *x = None;
+        }
+        Some((i, ans))
+    });
+    if let Some((i, ans)) = got {
+        match ans {
+            None => f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(100)),
+            Some(Some(p)) => s.actions.push(Action::Other(format!(
+                "{ON_FOLDER}{i} {}",
+                p.to_string_lossy()
+            ))),
+            Some(None) => {}
+        }
+    }
+    let running = actions::FOLDER
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|r| (r.done, r.total, r.finished)));
+    match running {
+        Some((_, _, true)) => {
+            if let Some(n) = actions::folder_note() {
+                s.project.note = n;
+            }
+        }
+        Some((done, total, false)) => {
+            s.project.note = format!("Playing the action on the folder: {done} of {total}…");
+            f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(250));
+        }
+        None => {}
+    }
+}
 
 const W: f32 = 360.0;
 const PAD: f32 = 16.0;
 
 pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
+    poll(f, s);
     if !s.actions_ui {
         return;
     }
     let n = s.settings.actions.len();
-    let h = 150.0 + n as f32 * 84.0;
+    let h = 150.0 + n as f32 * 126.0;
+    let mut folder_for: Option<usize> = None;
     let win = f.window();
     let y = (card.y + 70.0).min(win.bottom() - h - 8.0).max(win.y + 8.0);
     let rect = Rect::new(card.right() - W - 16.0, y, W, h);
@@ -115,10 +165,26 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                         push.push(format!("{DELETE}{i}"));
                     }
                 });
+                // every picture in a folder, saved in a folder of their own inside it
+                if f.button(
+                    &format!("actions/folder-{i}"),
+                    "On a folder of pictures…",
+                    Kind::Secondary,
+                )
+                .clicked
+                {
+                    folder_for = Some(i);
+                }
             }
         });
     });
     s.actions.extend(push.into_iter().map(Action::Other));
+    if let Some(i) = folder_for
+        && ASKED.with(|x| x.borrow().is_none())
+    {
+        let a = dialog::ask_folder("A folder of pictures to play the action on");
+        ASKED.with(|x| *x.borrow_mut() = Some((i, a)));
+    }
     if close {
         s.actions_ui = false;
     }
