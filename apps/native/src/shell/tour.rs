@@ -1479,6 +1479,13 @@ fn practice_files() -> Vec<Step> {
             "File › Settings… › Account.",
         ),
         task(
+            "Your subscription",
+            "Open Settings › Account and find your subscription.",
+            Wait::SettingsAt(8),
+            "settings.subscription",
+            "File › Settings… › Account, under the link to your krayumi.com account.",
+        ),
+        task(
             "Features",
             "Open Settings › Features.",
             Wait::SettingsAt(9),
