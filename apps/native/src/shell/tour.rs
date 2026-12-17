@@ -1486,6 +1486,13 @@ fn practice_files() -> Vec<Step> {
             "File › Settings… › Account, under the link to your krayumi.com account.",
         ),
         task(
+            "What subscribers get",
+            "Open Settings › Account and find Get new betas early.",
+            Wait::SettingsAt(8),
+            "settings.supporter",
+            "File › Settings… › Account, under your subscription (shown when subscribed).",
+        ),
+        task(
             "Features",
             "Open Settings › Features.",
             Wait::SettingsAt(9),
@@ -1547,6 +1554,13 @@ fn practice_files() -> Vec<Step> {
             Wait::Did(&["open:dialog/about"]),
             "start.about",
             "Help › About Krayumi.",
+        ),
+        task(
+            "Suggest a feature",
+            "Open the ideas board from Help › Suggest a feature….",
+            Wait::Did(&["help:Suggest a feature…"]),
+            "start.ideas",
+            "Help › Suggest a feature…: it opens in your browser.",
         ),
         task(
             "Updates",

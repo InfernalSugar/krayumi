@@ -51,6 +51,28 @@ fn manifest(version: &str) -> Manifest {
     .unwrap()
 }
 
+/// A subscriber's look (S17-T09): the early channel beside the beta one, and whichever offer
+/// is newer.
+#[test]
+fn the_early_channel_offers_the_newer_of_the_two() {
+    assert_eq!(early_url_of(CHANNEL_URL), EARLY_URL);
+    let beta = offer_of(&manifest("99.0.0"), "1.0.0", "");
+    let early = offer_of(&manifest("99.1.0-beta.1"), "1.0.0", "");
+    assert_eq!(
+        newer(beta.clone(), early.clone()).unwrap().version,
+        "99.1.0-beta.1"
+    );
+    assert_eq!(
+        newer(early.clone(), beta.clone()).unwrap().version,
+        "99.1.0-beta.1"
+    );
+    // an early one older than everyone's: everyone's
+    let old = offer_of(&manifest("98.0.0"), "1.0.0", "");
+    assert_eq!(newer(beta, old).unwrap().version, "99.0.0");
+    assert_eq!(newer(None, early).unwrap().version, "99.1.0-beta.1");
+    assert!(newer(None, None).is_none());
+}
+
 #[test]
 fn only_a_newer_version_not_skipped_is_offered() {
     let o = offer_of(&manifest("0.9.0-beta.2"), "0.9.0-beta.1", "").unwrap();
