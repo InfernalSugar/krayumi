@@ -93,6 +93,12 @@ pub fn install_sample(st: &mut Settings) -> Result<Plugin, String> {
     install(&bytes, st)
 }
 
+/// Installs Krayumi's sample action (switched off, as any other).
+pub fn install_sample_action(st: &mut Settings) -> Result<Plugin, String> {
+    let bytes = krayumi_plugins::sample_action().write()?;
+    install(&bytes, st)
+}
+
 /// Removes a plugin: its file, and its switch.
 pub fn remove(id: &str, st: &mut Settings) {
     let _ = std::fs::remove_file(dir().join(format!("{id}.{EXTENSION}")));
@@ -189,13 +195,37 @@ pub fn set_all_off(off: bool, st: &mut Settings) {
     }
 }
 
-/// The filter plugins switched on, for Adjust › Filters (none while all are off).
-pub fn filters_on(st: &Settings) -> Vec<Plugin> {
+/// The plugins of a kind switched on (none while all are off).
+fn on_of_kind(st: &Settings, kind: krayumi_plugins::Kind) -> Vec<Plugin> {
     if st.plugins_all_off || st.plugins_on.is_empty() {
         return Vec::new();
     }
-    installed().into_iter().filter(|p| is_on(p, st)).collect()
+    installed()
+        .into_iter()
+        .filter(|p| p.manifest.kind == kind && is_on(p, st))
+        .collect()
 }
+
+/// The filter plugins switched on, for Adjust › Filters (none while all are off).
+pub fn filters_on(st: &Settings) -> Vec<Plugin> {
+    on_of_kind(st, krayumi_plugins::Kind::Filter)
+}
+
+/// The action plugins switched on (#404), as scripts for File › Scripts: each run as
+/// [`ACTION_RUN`] and its id (none while all are off).
+pub fn action_scripts(st: &Settings) -> Vec<crate::scripts::Script> {
+    on_of_kind(st, krayumi_plugins::Kind::Action)
+        .into_iter()
+        .map(|p| crate::scripts::Script {
+            file: format!("{ACTION_RUN}{}", p.manifest.id),
+            menu: p.manifest.name.clone(),
+            code: p.code,
+        })
+        .collect()
+}
+
+/// An action plugin's script "file" (what `Script: run` names): this, then its id.
+pub const ACTION_RUN: &str = "plugin:";
 
 /// A plugin switched on, by id.
 pub fn on_by_id(id: &str, st: &Settings) -> Option<Plugin> {
@@ -288,6 +318,19 @@ mod tests {
         assert!(filters_on(&st).is_empty());
         remove(&p.manifest.id, &mut st);
         assert!(installed().is_empty());
+        // an action plugin: off until allowed, then a script for File › Scripts (and
+        // never a filter)
+        let a = install_sample_action(&mut st).unwrap();
+        assert!(action_scripts(&st).is_empty());
+        switch_on(&a, &mut st);
+        let sc = action_scripts(&st);
+        assert_eq!(sc.len(), 1);
+        assert_eq!(sc[0].file, format!("{ACTION_RUN}{}", a.manifest.id));
+        assert!(filters_on(&st).is_empty());
+        set_all_off(true, &mut st);
+        assert!(action_scripts(&st).is_empty());
+        set_all_off(false, &mut st);
+        remove(&a.manifest.id, &mut st);
         // a bad file isn't kept
         assert!(install(b"nope", &mut st).is_err());
         assert!(installed().is_empty());

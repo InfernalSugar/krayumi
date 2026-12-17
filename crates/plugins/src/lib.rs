@@ -1,6 +1,12 @@
-//! Krayumi's plugins (#970, the plugin part of #404), safe by design. The first kind is
-//! the filter: a short WGSL function run on the GPU over a layer's pixels, shown under
-//! Adjust › Filters like a built-in one.
+//! Krayumi's plugins (#970, the plugin part of #404), safe by design. Two kinds run:
+//!
+//! - **Filter:** a short WGSL function run on the GPU over a layer's pixels, shown under
+//!   Adjust › Filters like a built-in one.
+//! - **Action** (#404): a script (`action.rhai`, Rhai, the same safe commands as File ›
+//!   Scripts: rename, show, hide or fade layers, go to frames, the app's own commands),
+//!   shown in File › Scripts. It runs in the scripts' sandbox (no files, no network, no
+//!   other code, a time and an operation limit, one undo step); it asks to change the
+//!   artwork.
 //!
 //! - **A file:** one `.krayumi-plugin`, a zip holding `plugin.json` (the manifest: its id,
 //!   name, version, the plugin API it's written for, its kind, the permissions it asks
@@ -26,6 +32,10 @@ use serde::{Deserialize, Serialize};
 
 /// The plugin API this Krayumi offers.
 pub const API: u32 = 1;
+/// The longest action code (bytes).
+pub const MAX_ACTION_CODE: usize = 64 << 10;
+/// An action plugin's code file, when its manifest names none of its own.
+pub const ACTION_CODE: &str = "action.rhai";
 /// The largest `.krayumi-plugin` read (bytes).
 pub const MAX_FILE: usize = 1 << 20;
 /// The longest filter code (bytes): a filter is a short function.
@@ -66,7 +76,7 @@ impl Permission {
     }
 }
 
-/// A plugin's kind. Only filters run yet; the others are refused as "not yet".
+/// A plugin's kind. Filters and actions run; the others are refused as "not yet".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
@@ -143,7 +153,17 @@ impl Plugin {
         };
         let manifest: Manifest = serde_json::from_str(&text("plugin.json")?)
             .map_err(|e| format!("its plugin.json can't be read: {e}"))?;
-        let code = text(&manifest.code)?;
+        // (an action whose manifest names no code: action.rhai)
+        let file = if manifest.kind == Kind::Action && manifest.code == default_code() {
+            ACTION_CODE.to_string()
+        } else {
+            manifest.code.clone()
+        };
+        let code = text(&file)?;
+        let manifest = Manifest {
+            code: file,
+            ..manifest
+        };
         Plugin::from_parts(manifest, code)
     }
 
@@ -171,8 +191,39 @@ impl Plugin {
                 m.api
             ));
         }
-        if m.kind != Kind::Filter {
-            return Err("only filter plugins run in this version of Krayumi".into());
+        match m.kind {
+            Kind::Filter => {}
+            Kind::Action => {
+                if !m.permissions.contains(&Permission::ChangeArtwork) {
+                    return Err(
+                        "an action must ask for \"change-artwork\" in its permissions".into(),
+                    );
+                }
+                if m.permissions.iter().any(|p| {
+                    matches!(
+                        p,
+                        Permission::Network | Permission::Files | Permission::Panel
+                    )
+                }) {
+                    return Err("an action can't ask for panels, files or the network".into());
+                }
+                if !m.params.is_empty() {
+                    return Err("an action has no settings".into());
+                }
+                if code.trim().is_empty() {
+                    return Err("its action has no code".into());
+                }
+                if code.len() > MAX_ACTION_CODE {
+                    return Err(format!(
+                        "its code is too long (over {} KB)",
+                        MAX_ACTION_CODE >> 10
+                    ));
+                }
+                return Ok(Plugin { manifest, code });
+            }
+            _ => {
+                return Err("only filter and action plugins run in this version of Krayumi".into());
+            }
         }
         for p in [Permission::ReadCanvas, Permission::ChangeArtwork] {
             if !m.permissions.contains(&p) {
@@ -444,6 +495,32 @@ pub fn sample() -> Plugin {
     }
 }
 
+/// Krayumi's sample action (Settings › Plugins › Add the sample action): every layer
+/// shown at full strength.
+pub fn sample_action() -> Plugin {
+    let manifest = Manifest {
+        id: "app.krayumi.sample.show-all".into(),
+        name: "Show every layer".into(),
+        version: "1.0.0".into(),
+        api: API,
+        kind: Kind::Action,
+        author: "Krayumi".into(),
+        about:
+            "Shows every hidden layer at full strength, in one step. A sample action to learn from."
+                .into(),
+        permissions: vec![Permission::ChangeArtwork],
+        params: Vec::new(),
+        code: ACTION_CODE.into(),
+    };
+    Plugin {
+        manifest,
+        code: SAMPLE_ACTION_CODE.into(),
+    }
+}
+
+/// The sample action's code (`assets/plugins/show-all/action.rhai`).
+pub const SAMPLE_ACTION_CODE: &str = include_str!("../../../assets/plugins/show-all/action.rhai");
+
 /// The sample's code (`assets/plugins/sepia/filter.wgsl`).
 pub const SAMPLE_CODE: &str = include_str!("../../../assets/plugins/sepia/filter.wgsl");
 
@@ -514,6 +591,58 @@ mod tests {
     }
 
     #[test]
+    fn an_action_plugin_goes_round_a_file_and_is_checked() {
+        let a = sample_action();
+        let back = Plugin::read(&a.write().unwrap()).unwrap();
+        assert_eq!(back, a);
+        let m: Manifest =
+            serde_json::from_str(include_str!("../../../assets/plugins/show-all/plugin.json"))
+                .unwrap();
+        assert_eq!(m, a.manifest);
+        let with = |f: &dyn Fn(&mut Manifest)| {
+            let mut m = a.manifest.clone();
+            f(&mut m);
+            Plugin::from_parts(m, a.code.clone())
+        };
+        assert!(
+            with(&|m| m.permissions.clear())
+                .unwrap_err()
+                .contains("change-artwork")
+        );
+        assert!(
+            with(&|m| m.permissions.push(Permission::Files))
+                .unwrap_err()
+                .contains("files")
+        );
+        assert!(
+            with(&|m| m.params = sample().manifest.params)
+                .unwrap_err()
+                .contains("no settings")
+        );
+        assert!(Plugin::from_parts(a.manifest.clone(), " ".into()).is_err());
+        // a manifest that names no code: action.rhai
+        let mut bare = a.clone();
+        bare.manifest.code = default_code();
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        {
+            use std::io::Write;
+            let mut z = zip::ZipWriter::new(&mut bytes);
+            let o = zip::write::SimpleFileOptions::default();
+            z.start_file("plugin.json", o).unwrap();
+            z.write_all(serde_json::to_string(&bare.manifest).unwrap().as_bytes())
+                .unwrap();
+            z.start_file(ACTION_CODE, o).unwrap();
+            z.write_all(a.code.as_bytes()).unwrap();
+            z.finish().unwrap();
+        }
+        let read = Plugin::read(&bytes.into_inner()).unwrap();
+        assert_eq!(
+            (read.manifest.code.as_str(), read.code.as_str()),
+            (ACTION_CODE, a.code.as_str())
+        );
+    }
+
+    #[test]
     fn manifests_are_checked() {
         let s = sample();
         let with = |f: &dyn Fn(&mut Manifest)| {
@@ -530,7 +659,7 @@ mod tests {
         assert!(
             with(&|m| m.kind = Kind::Panel)
                 .unwrap_err()
-                .contains("only filter")
+                .contains("only filter and action")
         );
         assert!(
             with(&|m| m.permissions.retain(|p| *p != Permission::ChangeArtwork))

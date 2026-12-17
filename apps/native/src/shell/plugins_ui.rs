@@ -1,6 +1,7 @@
 //! Settings › Plugins (#970): add a plugin (a `.krayumi-plugin` file, or Krayumi's
 //! sample), switch each on (its permissions shown and allowed first) or off, and remove it.
-//! A plugin switched on shows under Adjust › Filters › Your plugins.
+//! A filter plugin switched on shows under Adjust › Filters › Your plugins; an action
+//! plugin (#404) in File › Scripts.
 
 use std::cell::RefCell;
 
@@ -66,7 +67,7 @@ pub fn section(f: &mut Frame, st: &mut Settings) {
     });
     kit::text(
         f,
-        "Plugins add filters made by others. A plugin does nothing until you switch it on, and it asks first for what it needs. It runs in a sandbox: it can't open your files or go online, and a plugin that fails or hangs is switched off without taking your work with it.",
+        "Plugins add filters and actions made by others. A plugin does nothing until you switch it on, and it asks first for what it needs. It runs in a sandbox: it can't open your files or go online, and a plugin that fails or hangs is switched off without taking your work with it.",
         13.0,
         kit::subtle(),
         400,
@@ -115,6 +116,10 @@ pub fn section(f: &mut Frame, st: &mut Settings) {
     for (key, text) in [
         ("dialog/settings/plugins-add", "Add a plugin…"),
         ("dialog/settings/plugins-sample", "Add the sample"),
+        (
+            "dialog/settings/plugins-sample-action",
+            "Add the sample action",
+        ),
     ] {
         let pw = kit::pill_width(f, text);
         if kit::pill(
@@ -138,7 +143,12 @@ pub fn section(f: &mut Frame, st: &mut Settings) {
                         )],
                     }));
                 } else {
-                    h.note = match crate::plugins::install_sample(st) {
+                    let added = if key.ends_with("action") {
+                        crate::plugins::install_sample_action(st)
+                    } else {
+                        crate::plugins::install_sample(st)
+                    };
+                    h.note = match added {
                         Ok(p) => {
                             h.did.push("plugin:added");
                             format!(
@@ -164,7 +174,7 @@ pub fn section(f: &mut Frame, st: &mut Settings) {
     if list.is_empty() {
         kit::text(
             f,
-            "No plugins yet. Add the sample to see how one works: a sepia tone under Adjust › Filters.",
+            "No plugins yet. Add the samples to see how they work: a sepia tone under Adjust › Filters, and Show every layer in File › Scripts.",
             13.0,
             kit::subtle(),
             500,
@@ -178,8 +188,13 @@ pub fn section(f: &mut Frame, st: &mut Settings) {
         kit::text(
             f,
             &format!(
-                "{}  ·  {}{}",
+                "{}  ·  {}  ·  {}{}",
                 m.name,
+                if m.kind == krayumi_plugins::Kind::Action {
+                    "action"
+                } else {
+                    "filter"
+                },
                 m.version,
                 if m.author.is_empty() {
                     String::new()
@@ -218,10 +233,14 @@ pub fn section(f: &mut Frame, st: &mut Settings) {
                     let mut h = h.borrow_mut();
                     h.asking = None;
                     h.did.push("plugin:on");
-                    h.note = format!(
-                        "{} is on: find it under Adjust › Filters › Your plugins.",
-                        m.name
-                    );
+                    h.note = if m.kind == krayumi_plugins::Kind::Action {
+                        format!("{} is on: find it in File › Scripts.", m.name)
+                    } else {
+                        format!(
+                            "{} is on: find it under Adjust › Filters › Your plugins.",
+                            m.name
+                        )
+                    };
                 });
                 changed = true;
             }

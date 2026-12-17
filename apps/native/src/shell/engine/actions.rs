@@ -2,6 +2,11 @@
 //! applied while recording, kept as a named action, played back on the layer (one undo
 //! step), or on each of its drawings through the cut (one undo step a drawing).
 //!
+//! Played on a folder (#404): every picture in it (PNG, JPEG, WebP) opened on its own, the
+//! action played on it, and saved under the same name in a "Krayumi actions" folder inside
+//! it (the pictures themselves are never changed), on a thread of its own while the app goes
+//! on being used.
+//!
 //! A step is kept as the apps share it: a filter (its kind, four numbers, grey, pattern)
 //! or an adjustment (the AdjustSpec JSON, its blur, its recolour).
 
@@ -21,6 +26,168 @@ pub const PLAY: &str = "Actions: play ";
 pub const PLAY_EACH: &str = "Actions: play each ";
 /// `Actions: delete <n>`
 pub const DELETE: &str = "Actions: delete ";
+/// `Actions: on folder <n> <folder>` plays the n-th action on every picture in the folder.
+pub const ON_FOLDER: &str = "Actions: on folder ";
+/// Where the pictures an action was played on go, inside the folder.
+pub const OUT_DIR: &str = "Krayumi actions";
+/// The largest picture played on (either side, px).
+pub const FOLDER_MAX_SIDE: u32 = 16384;
+
+/// An action being played on a folder (or the last one): how far it got.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FolderRun {
+    pub name: String,
+    pub done: usize,
+    pub total: usize,
+    /// the pictures that couldn't be done, and why
+    pub failed: Vec<String>,
+    pub out: std::path::PathBuf,
+    pub finished: bool,
+}
+
+/// The folder run going on (or the last one, until its note is shown).
+pub static FOLDER: std::sync::Mutex<Option<FolderRun>> = std::sync::Mutex::new(None);
+
+/// The pictures in `dir` an action can be played on, by name.
+pub fn pictures_in(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut v: Vec<_> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .filter(|p| {
+            p.extension().and_then(|x| x.to_str()).is_some_and(|x| {
+                matches!(
+                    x.to_ascii_lowercase().as_str(),
+                    "png" | "jpg" | "jpeg" | "webp"
+                )
+            })
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+/// The action played on one picture, saved under its name in `out` (same format).
+pub fn play_on_file(
+    steps: &[Step],
+    src: &std::path::Path,
+    out: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    let img = image::ImageReader::open(src)
+        .map_err(|e| e.to_string())?
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?
+        .decode()
+        .map_err(|e| e.to_string())?
+        .to_rgba8();
+    let (w, h) = img.dimensions();
+    if w == 0 || h == 0 || w > FOLDER_MAX_SIDE || h > FOLDER_MAX_SIDE {
+        return Err(format!("{w}×{h} is too big"));
+    }
+    let mut e = Engine::new(w, h);
+    let a = e.painter.active_layer();
+    if !e.painter.replace_layer_rgba(a, img.as_raw(), true) {
+        return Err("the picture couldn’t be put on a layer".into());
+    }
+    play(&mut e, steps);
+    let px = e.painter.layer_rgba(a);
+    let name = src.file_name().ok_or("no file name")?;
+    let to = out.join(name);
+    let jpeg = to
+        .extension()
+        .and_then(|x| x.to_str())
+        .is_some_and(|x| matches!(x.to_ascii_lowercase().as_str(), "jpg" | "jpeg"));
+    if jpeg {
+        let rgb: Vec<u8> = px
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[1], p[2]])
+            .collect();
+        image::save_buffer(&to, &rgb, w, h, image::ColorType::Rgb8)
+    } else {
+        image::save_buffer(&to, &px, w, h, image::ColorType::Rgba8)
+    }
+    .map_err(|e| e.to_string())?;
+    Ok(to)
+}
+
+/// Plays `action` on every picture in `dir`, one after another, on a thread of its own;
+/// [`FOLDER`] says how far it got.
+pub fn play_on_folder(action: SavedAction, dir: std::path::PathBuf) -> Result<(), String> {
+    if FOLDER
+        .lock()
+        .ok()
+        .is_some_and(|g| g.as_ref().is_some_and(|r| !r.finished))
+    {
+        return Err("an action is already being played on a folder".into());
+    }
+    let pics = pictures_in(&dir);
+    if pics.is_empty() {
+        return Err("there are no PNG, JPEG or WebP pictures in that folder".into());
+    }
+    let out = dir.join(OUT_DIR);
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    if let Ok(mut g) = FOLDER.lock() {
+        *g = Some(FolderRun {
+            name: action.name.clone(),
+            total: pics.len(),
+            out: out.clone(),
+            ..Default::default()
+        });
+    }
+    std::thread::Builder::new()
+        .name("actions-folder".into())
+        .spawn(move || {
+            for p in pics {
+                let r = play_on_file(&action.steps, &p, &out);
+                if let Ok(mut g) = FOLDER.lock()
+                    && let Some(run) = g.as_mut()
+                {
+                    run.done += 1;
+                    if let Err(err) = r {
+                        let n = p
+                            .file_name()
+                            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                        run.failed.push(format!("{n}: {err}"));
+                    }
+                }
+            }
+            if let Ok(mut g) = FOLDER.lock()
+                && let Some(run) = g.as_mut()
+            {
+                run.finished = true;
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// What a finished folder run did, as a note (once: the run is let go).
+pub fn folder_note() -> Option<String> {
+    let mut g = FOLDER.lock().ok()?;
+    if !g.as_ref()?.finished {
+        return None;
+    }
+    let r = g.take()?;
+    let ok = r.done - r.failed.len();
+    let mut note = format!(
+        "Played “{}” on {ok} picture{}: saved in {}",
+        r.name,
+        if ok == 1 { "" } else { "s" },
+        r.out.display()
+    );
+    if !r.failed.is_empty() {
+        note.push_str(&format!(
+            ". Couldn’t do {}: {}",
+            r.failed.len(),
+            r.failed.join("; ")
+        ));
+    }
+    Some(note)
+}
 
 /// How many steps an action keeps, and how many actions are kept.
 pub const MAX_STEPS: usize = 64;
@@ -142,6 +309,24 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         }
         return true;
     }
+    if let Some(rest) = name.strip_prefix(ON_FOLDER) {
+        let (i, dir) = rest.split_once(' ').unwrap_or((rest, ""));
+        let Some(a) = i
+            .parse::<usize>()
+            .ok()
+            .and_then(|i| s.settings.actions.get(i).cloned())
+        else {
+            return true;
+        };
+        s.project.note = match play_on_folder(a, std::path::PathBuf::from(dir)) {
+            Ok(()) => {
+                crate::shell::tour::did(s, "actions:folder");
+                "Playing the action on the folder's pictures…".into()
+            }
+            Err(err) => format!("Couldn’t play it on the folder: {err}"),
+        };
+        return true;
+    }
     let at = |p: &str| name.strip_prefix(p).and_then(|n| n.parse::<usize>().ok());
     if let Some(i) = at(PLAY_EACH) {
         let Some(a) = s.settings.actions.get(i).cloned() else {
@@ -236,6 +421,43 @@ mod tests {
         let j = serde_json::to_string(&s.settings.actions).unwrap();
         let back: Vec<SavedAction> = serde_json::from_str(&j).unwrap();
         assert_eq!(back, s.settings.actions);
+        // played on a folder of pictures: each saved beside, the pictures kept
+        let dir = std::env::temp_dir().join(format!("krayumi-actions-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let pic = image::RgbaImage::from_pixel(8, 6, image::Rgba([200, 40, 40, 255]));
+        pic.save(dir.join("a.png")).unwrap();
+        image::DynamicImage::ImageRgba8(pic.clone())
+            .to_rgb8()
+            .save(dir.join("b.jpg"))
+            .unwrap();
+        std::fs::write(dir.join("notes.txt"), "not a picture").unwrap();
+        assert_eq!(pictures_in(&dir).len(), 2);
+        e.apply(
+            &mut s,
+            &Action::Other(format!("{ON_FOLDER}0 {}", dir.display())),
+        );
+        let t0 = std::time::Instant::now();
+        let note = loop {
+            if let Some(n) = folder_note() {
+                break n;
+            }
+            assert!(t0.elapsed() < std::time::Duration::from_secs(60));
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert!(note.contains("on 2 pictures"), "{note}");
+        let out = image::open(dir.join(OUT_DIR).join("a.png"))
+            .unwrap()
+            .to_rgba8();
+        assert!(out.get_pixel(0, 0)[0] < 80, "{:?}", out.get_pixel(0, 0));
+        let jpg = image::open(dir.join(OUT_DIR).join("b.jpg"))
+            .unwrap()
+            .to_rgb8();
+        assert!(jpg.get_pixel(3, 3)[0] < 100, "{:?}", jpg.get_pixel(3, 3));
+        // the picture itself unchanged
+        let kept = image::open(dir.join("a.png")).unwrap().to_rgba8();
+        assert_eq!(kept.get_pixel(0, 0)[0], 200);
+        let _ = std::fs::remove_dir_all(&dir);
         // deleted
         e.apply(&mut s, &Action::Other(format!("{DELETE}0")));
         assert!(s.settings.actions.is_empty());

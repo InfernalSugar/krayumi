@@ -1,0 +1,12 @@
+{
+  "id": "app.krayumi.sample.show-all",
+  "name": "Show every layer",
+  "version": "1.0.0",
+  "api": 1,
+  "kind": "action",
+  "author": "Krayumi",
+  "about": "Shows every hidden layer at full strength, in one step. A sample action to learn from.",
+  "permissions": ["change-artwork"],
+  "params": [],
+  "code": "action.rhai"
+}

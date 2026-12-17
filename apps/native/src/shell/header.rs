@@ -564,10 +564,13 @@ pub(crate) fn menus(f: &mut Frame, s: &mut State) {
     // (Versions… only for a project with a file)
     let has_file = s.project.path.is_some();
     // the scripts (#404), after Actions… (none while every plugin is off)
+    // (and the action plugins switched on)
     let scripts = if s.settings.plugins_all_off {
         Vec::new()
     } else {
-        crate::scripts::list()
+        let mut v = crate::scripts::list();
+        v.extend(crate::plugins::action_scripts(&s.settings));
+        v
     };
     let mut script_picked = Vec::new();
     let picked = f.menu(FILE_MENU, |m| {
