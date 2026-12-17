@@ -1356,16 +1356,10 @@ impl Frame<'_> {
         self.icon_stroked(path, x, y, size, color, 2.0);
     }
 
-    /// An icon with its line `stroke` wide (in the 24 × 24 box; the design's are 2 to 2.2).
-    pub fn icon_stroked(
-        &mut self,
-        path: &str,
-        x: f32,
-        y: f32,
-        size: f32,
-        color: [f32; 4],
-        stroke: f32,
-    ) {
+    /// An icon put in the atlas (as [`Frame::icon_stroked`] draws it), for quads made
+    /// outside the pass (the pointer's tool cursor): its place in the atlas and its side in
+    /// device pixels; none when the atlas has no room.
+    pub fn icon_uv(&mut self, path: &str, size: f32, stroke: f32) -> Option<([f32; 4], u32)> {
         let px = (size * self.s()).round().max(1.0) as u32;
         let key = (format!("{path}|{stroke}"), px);
         let uv = match self.ui.icons.get(&key) {
@@ -1377,7 +1371,23 @@ impl Frame<'_> {
                 uv
             }
         };
-        if let Some(uv) = uv {
+        uv.map(|uv| (uv, px))
+    }
+
+    /// An icon with its line `stroke` wide (in the 24 × 24 box; the design's are 2 to 2.2).
+    pub fn icon_stroked(
+        &mut self,
+        path: &str,
+        x: f32,
+        y: f32,
+        size: f32,
+        color: [f32; 4],
+        stroke: f32,
+    ) {
+        let Some((uv, px)) = self.icon_uv(path, size, stroke) else {
+            return;
+        };
+        {
             let s = self.s();
             let q = Quad::glyph(
                 (x * s).round(),

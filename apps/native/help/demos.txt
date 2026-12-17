@@ -5058,3 +5058,23 @@ wait 1600
 say View › Facing pages shows each spread as the printed book will
 wait 1400
 end
+
+demo tool-cursors
+say Each tool has its own pointer: the brush shows its outline
+tool Brush
+colour #16161A
+size 5
+stroke 900 60,40 150,30 160,120 70,130 60,40
+wait 300
+say The others: a fine crosshair where they act, with the tool's icon beside it
+tool Fill
+colour #FFD84D
+click 110,80
+wait 600
+tool Eyedropper
+click 110,80
+wait 600
+tool Brush
+stroke 600 200,60 300,140
+wait 900
+end

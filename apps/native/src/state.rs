@@ -252,6 +252,9 @@ pub struct State {
     /// shortcut actions pressed from the quick ring, waiting to be pressed as their keys
     /// (the shell takes them at its next pass)
     pub key_taps: Vec<&'static str>,
+    /// the pointer's tool cursor over the canvas: the tool's icon and the hand's, put in the
+    /// atlas each pass (`canvas::prepare_cursor`) for the cursor drawn with the newest input
+    pub cursor_icons: crate::shell::canvas::CursorIcons,
     pub tool: Tool,
     /// the current colour (straight RGBA) and its name
     pub colour: [f32; 4],
@@ -859,6 +862,7 @@ impl State {
             canvas_ui: Vec::new(),
             ring_flick: None,
             key_taps: Vec::new(),
+            cursor_icons: Default::default(),
             tool: Tool::Brush,
             colour: hex(0x16161A),
             colour_name: "Ink".into(),

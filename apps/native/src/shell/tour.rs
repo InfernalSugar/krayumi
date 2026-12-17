@@ -2376,6 +2376,13 @@ fn practice_symmetry() -> Vec<Step> {
             "Right-click the canvas › More › Guides: Grid, then the mm tab under it.",
         ),
         task(
+            "Each tool's pointer",
+            "Pick the Eyedropper and look at the pointer over the canvas.",
+            Wait::Tool(Tool::Eyedropper),
+            "settings.pointer",
+            "Pick the Eyedropper (I) on the tools, then move over the canvas: a crosshair with its icon.",
+        ),
+        task(
             "Perspective from a picture",
             "Draw a box in 2-point perspective (or bring in a photo), then find its perspective.",
             Wait::Did(&["act:Guides: find perspective"]),

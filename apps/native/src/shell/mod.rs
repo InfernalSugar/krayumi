@@ -259,6 +259,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // (community brushes: the account's network work finished here, S21-T12)
     account_ui::tick(f, s);
     s.canvas_ui.clear();
+    // (each tool's own pointer over the canvas: its icon ready in the atlas)
+    canvas::prepare_cursor(f, s);
     // (a window picked from the project menu: the open ones put away first)
     corners::later(f, s);
     if s.home.shown {
@@ -4773,6 +4775,17 @@ fn run_window_once(
             space || over_ui,
             ui.scale,
         );
+        // each other tool's own pointer: a crosshair and its icon, or the hand while Space
+        // is held
+        if !over_ui {
+            outline_quads.extend(canvas::tool_cursor_quads(
+                &s,
+                canvas_rect,
+                outline_at,
+                space,
+                ui.scale,
+            ));
+        }
         // (the selection badge isn't the brush's outline: the system's arrow stays)
         let badge_only = outline_quads.is_empty();
         outline_quads.splice(0..0, trail_quads);

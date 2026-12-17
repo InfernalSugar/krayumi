@@ -1476,6 +1476,138 @@ pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
 // ---- the brush's outline ----
 
 /// Whether the pointer at `at` (logical) shows the brush's outline over the canvas.
+/// A tool's icon in the atlas, for its cursor: dark over a light halo (each its place and
+/// side in device pixels).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct CursorIcon {
+    pub tool: Option<Tool>,
+    pub icon: Option<([f32; 4], u32)>,
+    pub halo: Option<([f32; 4], u32)>,
+}
+
+/// The tool's cursor icon and the hand's (Space held), made each pass.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct CursorIcons {
+    pub tool: CursorIcon,
+    pub hand: CursorIcon,
+}
+
+/// The size a tool's icon is drawn at beside the pointer (logical px).
+pub const CURSOR_ICON: f32 = 18.0;
+
+/// What the pointer looks like over the canvas with each tool: the painting tools show
+/// the brush's outline (Smudge and Clone with their icon too), the Hand an open hand, the
+/// rest a fine crosshair where they act with the tool's icon beside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolCursor {
+    Outline,
+    OutlineAndIcon,
+    Hand,
+    Crosshair,
+}
+
+pub fn tool_cursor(t: Tool) -> ToolCursor {
+    match t {
+        Tool::Brush | Tool::Eraser => ToolCursor::Outline,
+        Tool::Smudge | Tool::Clone => ToolCursor::OutlineAndIcon,
+        Tool::Hand => ToolCursor::Hand,
+        _ => ToolCursor::Crosshair,
+    }
+}
+
+fn cursor_icon(f: &mut Frame, t: Tool) -> CursorIcon {
+    let path = crate::shell::tools::tool_info(t).2;
+    CursorIcon {
+        tool: Some(t),
+        icon: f.icon_uv(path, CURSOR_ICON, 2.2),
+        halo: f.icon_uv(path, CURSOR_ICON, 5.5),
+    }
+}
+
+/// The tool's and the hand's icons put in the atlas for this pass's cursor.
+pub fn prepare_cursor(f: &mut Frame, s: &mut State) {
+    let tool = if tool_cursor(s.tool) == ToolCursor::Outline {
+        CursorIcon::default()
+    } else {
+        cursor_icon(f, s.tool)
+    };
+    let hand = cursor_icon(f, Tool::Hand);
+    s.cursor_icons = CursorIcons { tool, hand };
+}
+
+/// Whether the pointer at `at` shows a tool's own cursor (not the system's arrow): over the
+/// canvas, in a workspace that draws, with the start page away.
+pub fn wants_tool_cursor(s: &State, card: Rect, at: Option<(f32, f32)>) -> bool {
+    at.is_some_and(|(x, y)| card.contains(x, y))
+        && s.workspace != Workspace::Review
+        && !s.home.shown
+}
+
+/// A tool's cursor that isn't the brush's outline (logical px; device px at `scale`): the
+/// open hand centred on the pointer, or a fine crosshair at it with the tool's icon up and
+/// to the right; and the icon alone beside an outline (Smudge, Clone).
+pub fn tool_cursor_quads(
+    s: &State,
+    card: Rect,
+    at: Option<(f32, f32)>,
+    hand: bool,
+    scale: f32,
+) -> Vec<Quad> {
+    let Some((cx, cy)) = at else {
+        return Vec::new();
+    };
+    if !wants_tool_cursor(s, card, at) {
+        return Vec::new();
+    }
+    let look = if hand {
+        ToolCursor::Hand
+    } else {
+        tool_cursor(s.tool)
+    };
+    let icons = if hand {
+        s.cursor_icons.hand
+    } else {
+        s.cursor_icons.tool
+    };
+    let dark = [0.09, 0.09, 0.1, 0.92];
+    let light = [1.0, 1.0, 1.0, 0.95];
+    let mut out = Vec::new();
+    let icon_at = |out: &mut Vec<Quad>, x: f32, y: f32| {
+        for (part, col) in [(icons.halo, light), (icons.icon, dark)] {
+            if let Some((uv, px)) = part {
+                // (on whole device pixels, so the icon stays sharp)
+                let k = scale.max(0.01);
+                let side = px as f32 / k;
+                let (x, y) = ((x * k).round() / k, (y * k).round() / k);
+                out.push(Quad::glyph(x, y, side, side, uv, col));
+            }
+        }
+    };
+    match look {
+        ToolCursor::Outline => {}
+        ToolCursor::Hand => icon_at(&mut out, cx - CURSOR_ICON / 2.0, cy - CURSOR_ICON / 2.0),
+        ToolCursor::OutlineAndIcon => icon_at(&mut out, cx + 10.0, cy - CURSOR_ICON - 8.0),
+        ToolCursor::Crosshair => {
+            let (g, l) = (3.0, 9.0);
+            for (x, y, w, h) in [
+                (cx - l, cy - 0.5, l - g, 1.0),
+                (cx + g, cy - 0.5, l - g, 1.0),
+                (cx - 0.5, cy - l, 1.0, l - g),
+                (cx - 0.5, cy + g, 1.0, l - g),
+            ] {
+                out.push(Quad::rect(x - 1.0, y - 1.0, w + 2.0, h + 2.0, dark));
+                out.push(Quad::rect(x, y, w, h, light));
+            }
+            out.push(Quad::rect(cx - 1.0, cy - 1.0, 2.0, 2.0, dark).radius(1.0));
+            icon_at(&mut out, cx + 8.0, cy - CURSOR_ICON - 6.0);
+        }
+    }
+    let clip = [card.x, card.y, card.right(), card.bottom()];
+    out.into_iter()
+        .map(|q| q.clip(clip).scaled(scale))
+        .collect()
+}
+
 pub fn wants_cursor(s: &State, card: Rect, at: Option<(f32, f32)>) -> bool {
     at.is_some_and(|(x, y)| card.contains(x, y))
         && crate::shell::engine::Engine::paints(s)
@@ -2228,5 +2360,53 @@ fn import_card(f: &mut Frame, card: Rect, s: &mut State) {
         s.actions.push(Action::File(
             crate::shell::engine::files::IMPORT_STOP.into(),
         ));
+    }
+}
+
+#[cfg(test)]
+mod cursor_tests {
+    use super::*;
+
+    /// Every tool shows something of its own over the canvas: an outline (the painting
+    /// tools), or a crosshair with its icon, or the hand; nothing over the Review workspace
+    /// or off the canvas.
+    #[test]
+    fn every_tool_has_its_own_pointer() {
+        let card = Rect::new(0.0, 0.0, 400.0, 300.0);
+        let at = Some((200.0, 150.0));
+        for t in crate::shell::tools::ALL_TOOLS {
+            let mut s = State::demo();
+            s.workspace = Workspace::Draw;
+            s.home.shown = false;
+            s.tool = t;
+            // (the icons as a pass would have put them in the atlas)
+            let icon = CursorIcon {
+                tool: Some(t),
+                icon: Some(([0.0, 0.0, 0.1, 0.1], 18)),
+                halo: Some(([0.1, 0.0, 0.2, 0.1], 18)),
+            };
+            s.cursor_icons = CursorIcons {
+                tool: icon,
+                hand: icon,
+            };
+            let own = tool_cursor_quads(&s, card, at, false, 1.0);
+            match tool_cursor(t) {
+                ToolCursor::Outline => assert!(own.is_empty(), "{t:?}"),
+                ToolCursor::Crosshair => assert!(own.len() >= 10, "{t:?}: crosshair and icon"),
+                ToolCursor::Hand | ToolCursor::OutlineAndIcon => {
+                    assert_eq!(own.len(), 2, "{t:?}: its icon on its halo")
+                }
+            }
+            // Space: the hand, whatever the tool
+            assert_eq!(tool_cursor_quads(&s, card, at, true, 1.0).len(), 2, "{t:?}");
+            // off the canvas, or in Review: the system's arrow
+            assert!(tool_cursor_quads(&s, card, Some((500.0, 10.0)), false, 1.0).is_empty());
+            s.workspace = Workspace::Review;
+            assert!(tool_cursor_quads(&s, card, at, true, 1.0).is_empty());
+        }
+        // the painting tools keep the brush's outline
+        assert_eq!(tool_cursor(Tool::Brush), ToolCursor::Outline);
+        assert_eq!(tool_cursor(Tool::Fill), ToolCursor::Crosshair);
+        assert_eq!(tool_cursor(Tool::Hand), ToolCursor::Hand);
     }
 }
