@@ -345,15 +345,19 @@ about = [
   "You subscribe on krayumi.com (krayumi.com/subscribe), monthly or yearly. Polar sells it for Krayumi and handles the payment and taxes: your card never reaches Krayumi.",
   "A linked app asks krayumi.com whether you're subscribed a little after it starts, then twice a day while it's open, and when you press Check my subscription. The website's answer is signed, and the app checks that signature before believing it.",
   "Offline is fine: the app trusts its last answer for up to 14 days, and never past the end of the period you paid for (plus a few days).",
+  "Subscribers get Krayumi's own brush packs: 39 packs, over 1,400 brushes, each pack its own kind in Brushes. They come by themselves after the subscription is checked, and new packs come the same way, without an app update. Every pack is checked before it's kept: krayumi.com signs it, and the app checks the signature and every file.",
+  "If your subscription ends, the packs are taken off this computer at the next check (what you already drew with them stays as it is). Subscribe again and they come back.",
 ]
 how = [
   "Open File › Settings… › Account, and link your account if it isn't yet (Link my Krayumi account).",
   "Press See the subscription to open krayumi.com/subscribe, choose monthly or yearly, and pay on Polar's page.",
   "Back in the app, press Check my subscription: it says you're a subscriber and when it renews.",
+  "Open Brushes: Krayumi's brush packs are at the end of the kinds, one kind each.",
   "To change your card or plan, or to cancel, press Manage on krayumi.com. A cancelled subscription lasts until the end of the period you paid for.",
 ]
 uses = [
   "Seeing at a glance whether your subscription is active, and when it renews or ends.",
+  "Having every one of Krayumi's brush packs, and every new one, on each computer you draw on.",
   "Getting to the website's subscription page from the app.",
 ]
 notes = [
@@ -376,6 +380,8 @@ keywords = [
   "cancel",
   "payment",
   "Polar",
+  "brush packs",
+  "more brushes",
 ]
 
 [[feature]]

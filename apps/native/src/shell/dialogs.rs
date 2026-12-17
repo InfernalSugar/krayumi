@@ -3673,7 +3673,7 @@ mod tests {
     fn the_credits_name_each_built_in_brush_and_its_licence() {
         let all: String = CREDITS.iter().map(|(_, t)| *t).collect();
         // every bundled brush's author (or pack) is credited
-        for b in crate::shell::engine::brushes::BRUSHES {
+        for b in crate::shell::engine::brushes::brushes() {
             let who = match b.author {
                 "MyPaint Classic" | "MyPaint Experimental" => "MyPaint team",
                 "Krayumi" => "Krayumi’s own",

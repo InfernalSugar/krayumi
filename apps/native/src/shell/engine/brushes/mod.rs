@@ -28,14 +28,14 @@ use std::sync::{Mutex, OnceLock};
 use brush::Painter;
 use hokusai::BrushSetting;
 
-/// A brush that comes with the app.
-#[derive(Debug)]
+/// A brush that comes with the app (or with a subscription pack, S17-T02).
+#[derive(Debug, Clone, Copy)]
 pub struct Bundled {
     /// its file's name (the current app's id: in project files and drawing together)
     pub id: &'static str,
     pub name: &'static str,
     pub author: &'static str,
-    /// one of [`CATEGORIES`]' ids
+    /// one of [`categories`]' ids
     pub category: &'static str,
     /// the `.myb` file
     pub myb: &'static str,
@@ -54,36 +54,189 @@ pub struct LibPicture {
 
 include!(concat!(env!("OUT_DIR"), "/brush_library.rs"));
 
+// ---- the live library: the built-in brushes, and subscription packs (S17-T02) ----
+
+/// One of Krayumi's own brush packs, installed for a subscriber
+/// ([`crate::subscription_brushes`]): its category, brushes, textures and pictures.
+#[derive(Debug, Clone, Default)]
+pub struct ExtraPack {
+    pub id: String,
+    pub name: String,
+    /// (id, name, author, the `.myb`'s text)
+    pub brushes: Vec<(String, String, String, String)>,
+    /// each brush's texture settings, as its manifest entry gives them
+    pub textures: Vec<(String, serde_json::Map<String, serde_json::Value>)>,
+    /// (picture id, kind, w, h, its file)
+    pub pictures: Vec<(String, String, u32, u32, std::path::PathBuf)>,
+}
+
+/// The library as it is now. Built-in brushes alone until subscription packs are added;
+/// swapped whole when they change ([`set_extra_packs`]), so a reader never sees half of it.
+pub struct Live {
+    /// bumped at every change (caches keyed on a brush's parse use it)
+    pub generation: u64,
+    pub brushes: &'static [Bundled],
+    pub categories: &'static [(&'static str, &'static str)],
+    by_id: HashMap<&'static str, usize>,
+    textures: HashMap<String, Texture>,
+    pictures: HashMap<String, (String, u32, u32, std::path::PathBuf)>,
+}
+
+fn live_cell() -> &'static std::sync::RwLock<std::sync::Arc<Live>> {
+    static LIVE: OnceLock<std::sync::RwLock<std::sync::Arc<Live>>> = OnceLock::new();
+    LIVE.get_or_init(|| std::sync::RwLock::new(std::sync::Arc::new(build_live(0, &[]))))
+}
+
+/// The library now.
+pub fn live() -> std::sync::Arc<Live> {
+    live_cell()
+        .read()
+        .map_or_else(|e| e.into_inner().clone(), |l| l.clone())
+}
+
+/// Every brush in the library, built-in ones first, in the library's order.
+pub fn brushes() -> &'static [Bundled] {
+    live().brushes
+}
+
+/// The library's categories (id, name): the built-in ones, then each subscription pack's.
+pub fn categories() -> &'static [(&'static str, &'static str)] {
+    live().categories
+}
+
+/// Strings for the library's lifetime: kept once per text, so adding the same pack again
+/// (a check, an update with the same files) costs nothing more.
+fn keep(text: &str) -> &'static str {
+    static KEPT: OnceLock<Mutex<std::collections::HashSet<&'static str>>> = OnceLock::new();
+    let mut kept = KEPT
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(k) = kept.get(text) {
+        return k;
+    }
+    let k: &'static str = Box::leak(text.to_string().into_boxed_str());
+    kept.insert(k);
+    k
+}
+
+fn build_live(generation: u64, extra: &[ExtraPack]) -> Live {
+    let mut brushes: Vec<Bundled> = BUILT_BRUSHES.to_vec();
+    let mut categories: Vec<(&'static str, &'static str)> = BUILT_CATEGORIES.to_vec();
+    let mut textures = HashMap::new();
+    let mut pictures = HashMap::new();
+    for p in extra {
+        // (a pack's brushes never take the place of a built-in one)
+        let fresh: Vec<_> = p
+            .brushes
+            .iter()
+            .filter(|(id, ..)| !BUILT_BRUSHES.iter().any(|b| b.id == id))
+            .collect();
+        if fresh.is_empty() {
+            continue;
+        }
+        let cat = keep(&p.id);
+        if !categories.iter().any(|c| c.0 == cat) {
+            categories.push((cat, keep(&p.name)));
+        }
+        for (id, name, author, myb) in fresh {
+            brushes.push(Bundled {
+                id: keep(id),
+                name: keep(name),
+                author: keep(author),
+                category: cat,
+                myb: keep(myb),
+            });
+        }
+        for (id, t) in &p.textures {
+            textures.insert(id.clone(), texture_of_json(t));
+        }
+        for (id, kind, w, h, file) in &p.pictures {
+            pictures.insert(id.clone(), (kind.clone(), *w, *h, file.clone()));
+        }
+    }
+    let brushes: &'static [Bundled] = if brushes.len() == BUILT_BRUSHES.len() {
+        BUILT_BRUSHES
+    } else {
+        Box::leak(brushes.into_boxed_slice())
+    };
+    let categories: &'static [(&'static str, &'static str)] =
+        if categories.len() == BUILT_CATEGORIES.len() {
+            BUILT_CATEGORIES
+        } else {
+            Box::leak(categories.into_boxed_slice())
+        };
+    Live {
+        generation,
+        by_id: brushes.iter().enumerate().map(|(i, b)| (b.id, i)).collect(),
+        brushes,
+        categories,
+        textures,
+        pictures,
+    }
+}
+
+/// The subscription packs in the library now: these, in this order (none: the built-in
+/// brushes alone). Pictures already drawn are kept; brushes whose pack left show as missing.
+pub fn set_extra_packs(extra: &[ExtraPack]) {
+    let mut cell = live_cell()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let next = build_live(cell.generation + 1, extra);
+    *cell = std::sync::Arc::new(next);
+}
+
 /// A library picture by id, as grey (the current app's `greyOf`: each pixel's red), decoded
 /// the first time it's wanted and kept.
 pub fn library_picture(id: &str) -> Option<std::sync::Arc<mine::Picture>> {
-    static KEPT: OnceLock<Mutex<HashMap<String, Option<std::sync::Arc<mine::Picture>>>>> =
-        OnceLock::new();
+    type Kept = Mutex<HashMap<String, (u64, Option<std::sync::Arc<mine::Picture>>)>>;
+    static KEPT: OnceLock<Kept> = OnceLock::new();
     let kept = KEPT.get_or_init(Default::default);
-    if let Some(p) = kept.lock().ok()?.get(id) {
+    let built = PICTURES.iter().find(|p| p.id == id);
+    // (a subscription pack's picture: read from its file; it may come or go, S17-T02)
+    let l = live();
+    let generation = if built.is_some() { 0 } else { l.generation };
+    if let Some((g, p)) = kept.lock().ok()?.get(id)
+        && *g == generation
+    {
         return p.clone();
     }
-    let e = PICTURES.iter().find(|p| p.id == id)?;
-    let pic = image::load_from_memory(e.png).ok().and_then(|img| {
-        let rgba = img.to_rgba8();
-        let (w, h) = rgba.dimensions();
-        ((w, h) == (e.w, e.h)).then(|| {
-            std::sync::Arc::new(mine::Picture {
-                id: e.id.into(),
-                name: e.id.into(),
-                kind: e.kind.into(),
-                w,
-                h,
-                // (a clear pixel reads as 0, as the canvas gives it)
-                px: rgba
-                    .pixels()
-                    .map(|p| if p[3] == 0 { 0 } else { p[0] })
-                    .collect(),
-            })
-        })
-    });
-    kept.lock().ok()?.insert(id.to_string(), pic.clone());
+    let pic = match built {
+        Some(e) => grey_picture(e.png, id, e.kind, e.w, e.h),
+        None => l.pictures.get(id).and_then(|(kind, w, h, file)| {
+            grey_picture(&std::fs::read(file).ok()?, id, kind, *w, *h)
+        }),
+    };
+    kept.lock()
+        .ok()?
+        .insert(id.to_string(), (generation, pic.clone()));
     pic
+}
+
+/// A library picture's PNG as grey, when it's the size the library says.
+fn grey_picture(
+    png: &[u8],
+    id: &str,
+    kind: &str,
+    want_w: u32,
+    want_h: u32,
+) -> Option<std::sync::Arc<mine::Picture>> {
+    let rgba = image::load_from_memory(png).ok()?.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    ((w, h) == (want_w, want_h)).then(|| {
+        std::sync::Arc::new(mine::Picture {
+            id: id.into(),
+            name: id.into(),
+            kind: kind.into(),
+            w,
+            h,
+            // (a clear pixel reads as 0, as the canvas gives it)
+            px: rgba
+                .pixels()
+                .map(|p| if p[3] == 0 { 0 } else { p[0] })
+                .collect(),
+        })
+    })
 }
 
 /// A picture by id: one of My pictures, or the library's.
@@ -113,9 +266,8 @@ const HAIR: &str = "pencilpilot-hair-strands";
 
 /// A bundled brush by its id.
 pub fn bundled(id: &str) -> Option<&'static Bundled> {
-    static BY_ID: OnceLock<HashMap<&'static str, usize>> = OnceLock::new();
-    let map = BY_ID.get_or_init(|| BRUSHES.iter().enumerate().map(|(i, b)| (b.id, i)).collect());
-    map.get(id).map(|&i| &BRUSHES[i])
+    let l = live();
+    l.by_id.get(id).map(|&i| &l.brushes[i])
 }
 
 /// One of My brushes (made, adjusted or imported here).
@@ -155,7 +307,12 @@ pub fn parsed(id: &str) -> Option<hokusai::Brush> {
     type Cache = Mutex<HashMap<String, (u64, hokusai::Brush)>>;
     static CACHE: OnceLock<Cache> = OnceLock::new();
     // (one of My brushes may have changed since)
-    let gen_ = if is_custom(id) { mine::generation() } else { 0 };
+    // (or a subscription pack updated: S17-T02)
+    let gen_ = if is_custom(id) {
+        mine::generation()
+    } else {
+        live().generation
+    };
     let cache = CACHE.get_or_init(Default::default);
     if let Some((g, b)) = cache.lock().ok()?.get(id)
         && *g == gen_
@@ -173,7 +330,11 @@ pub use krayumi_brush_look::{radius, setup};
 pub fn natural_radius(id: &str) -> Option<f32> {
     type Cache = Mutex<HashMap<String, (u64, f32)>>;
     static CACHE: OnceLock<Cache> = OnceLock::new();
-    let gen_ = if is_custom(id) { mine::generation() } else { 0 };
+    let gen_ = if is_custom(id) {
+        mine::generation()
+    } else {
+        live().generation
+    };
     let cache = CACHE.get_or_init(Default::default);
     if let Some(&(g, r)) = cache.lock().ok()?.get(id)
         && g == gen_
@@ -434,108 +595,111 @@ impl LineTexture for Texture {
 }
 
 /// A bundled brush's own texture settings from the manifest (the current app's
-/// `addBrushDefaults`: each checked and clamped).
+/// `addBrushDefaults`: each checked and clamped); a subscription pack's brushes' too.
 fn manifest_texture(id: &str) -> Option<Texture> {
     static ALL: OnceLock<HashMap<String, Texture>> = OnceLock::new();
     let all = ALL.get_or_init(|| {
         let m: serde_json::Value = serde_json::from_str(MANIFEST).unwrap_or_default();
         let mut out = HashMap::new();
         for b in m["brushes"].as_array().into_iter().flatten() {
-            let (Some(id), Some(t)) = (b["id"].as_str(), b["texture"].as_object()) else {
-                continue;
-            };
-            let pic = |k: &str| {
-                t.get(k)
-                    .and_then(|v| v.as_str())
-                    .filter(|v| v.len() <= 120)
-                    .map(String::from)
-            };
-            let num = |k: &str, lo: f32, hi: f32| {
-                t.get(k)
-                    .and_then(|v| v.as_f64())
-                    .filter(|v| v.is_finite())
-                    .map(|v| (v as f32).clamp(lo, hi))
-            };
-            let d = Texture::default();
-            let strands = t.get("strands").and_then(|s| {
-                let n = |k: &str, lo: f32, hi: f32, dflt: f32| {
-                    s[k].as_f64()
-                        .filter(|v| v.is_finite())
-                        .map_or(dflt, |v| (v as f32).clamp(lo, hi))
-                };
-                let count = n("count", 0.0, 24.0, 0.0).round() as u32;
-                (count >= 2).then(|| Strands {
-                    count,
-                    spread: n("spread", 1.0, 30.0, 10.0),
-                    wobble: n("wobble", 0.0, 1.0, 0.35),
-                    taper: n("taper", 0.0, 1.0, 0.6),
-                })
-            });
-            let wash = t.get("wash").and_then(|w| {
-                let n = |k: &str| {
-                    w[k].as_f64()
-                        .filter(|v| v.is_finite())
-                        .map_or(0.0, |v| (v as f32).clamp(0.0, 1.0))
-                };
-                let w = Wash {
-                    edge: n("edge"),
-                    bleed: n("bleed"),
-                    granulation: n("granulation"),
-                };
-                (w.edge >= 0.01 || w.bleed >= 0.01 || w.granulation >= 0.01).then_some(w)
-            });
-            out.insert(
-                id.to_string(),
-                Texture {
-                    grain: pic("grain"),
-                    grain_scale: num("grainScale", 0.05, 8.0).unwrap_or(d.grain_scale),
-                    grain_strength: num("grainStrength", 0.0, 1.0).unwrap_or(d.grain_strength),
-                    tip: pic("tip"),
-                    dual: pic("dual"),
-                    dual_size: num("dualSize", 0.05, 2.0).unwrap_or(d.dual_size),
-                    dual_scatter: num("dualScatter", 0.0, 2.0).unwrap_or(d.dual_scatter),
-                    dual_count: num("dualCount", 1.0, 12.0).map_or(d.dual_count, |v| v as u32),
-                    strands,
-                    wash,
-                    stamp: t.get("stamp").and_then(|v| v.as_bool()) == Some(true),
-                    heading: num("heading", -360.0, 360.0),
-                    grain_motion: GrainMotion {
-                        moving: t.get("grainMoving").and_then(|v| v.as_bool()) == Some(true),
-                        rotation: num("grainRotation", -360.0, 360.0).unwrap_or(0.0),
-                        depth_jitter: num("grainDepthJitter", 0.0, 1.0).unwrap_or(0.0),
-                        offset_jitter: num("grainOffsetJitter", 0.0, 1.0).unwrap_or(0.0),
-                        subtract: t.get("grainMode").and_then(|v| v.as_str()) == Some("subtract"),
-                        pressure: num("grainPressure", 0.0, 1.0).unwrap_or(0.0),
-                    },
-                    dual_brush: t.get("dualBrush").and_then(|d| {
-                        let id = d["id"].as_str().filter(|v| v.len() <= 120)?.to_string();
-                        let mode = d["mode"].as_str().unwrap_or("multiply");
-                        Some(DualBrush {
-                            id,
-                            mode: if DualBrush::MODES.contains(&mode) {
-                                mode.into()
-                            } else {
-                                "multiply".into()
-                            },
-                            size: d["size"]
-                                .as_f64()
-                                .map_or(1.0, |v| (v as f32).clamp(0.1, 4.0)),
-                        })
-                    }),
-                    engine: t
-                        .get("engine")
-                        .and_then(|v| v.as_str())
-                        .and_then(brush::engines::Engine::parse)
-                        .map(|e| e.spec()),
-                    live: t.get("live").and_then(|l| {
-                        serde_json::from_value::<krayumi_brush_look::Live>(l.clone()).ok()
-                    }),
-                },
-            );
+            if let (Some(id), Some(t)) = (b["id"].as_str(), b["texture"].as_object()) {
+                out.insert(id.to_string(), texture_of_json(t));
+            }
         }
         out
     });
-    all.get(id).cloned()
+    all.get(id)
+        .cloned()
+        .or_else(|| live().textures.get(id).cloned())
+}
+
+/// A brush's texture settings as a manifest gives them, each checked and clamped.
+pub fn texture_of_json(t: &serde_json::Map<String, serde_json::Value>) -> Texture {
+    let pic = |k: &str| {
+        t.get(k)
+            .and_then(|v| v.as_str())
+            .filter(|v| v.len() <= 120)
+            .map(String::from)
+    };
+    let num = |k: &str, lo: f32, hi: f32| {
+        t.get(k)
+            .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite())
+            .map(|v| (v as f32).clamp(lo, hi))
+    };
+    let d = Texture::default();
+    let strands = t.get("strands").and_then(|s| {
+        let n = |k: &str, lo: f32, hi: f32, dflt: f32| {
+            s[k].as_f64()
+                .filter(|v| v.is_finite())
+                .map_or(dflt, |v| (v as f32).clamp(lo, hi))
+        };
+        let count = n("count", 0.0, 24.0, 0.0).round() as u32;
+        (count >= 2).then(|| Strands {
+            count,
+            spread: n("spread", 1.0, 30.0, 10.0),
+            wobble: n("wobble", 0.0, 1.0, 0.35),
+            taper: n("taper", 0.0, 1.0, 0.6),
+        })
+    });
+    let wash = t.get("wash").and_then(|w| {
+        let n = |k: &str| {
+            w[k].as_f64()
+                .filter(|v| v.is_finite())
+                .map_or(0.0, |v| (v as f32).clamp(0.0, 1.0))
+        };
+        let w = Wash {
+            edge: n("edge"),
+            bleed: n("bleed"),
+            granulation: n("granulation"),
+        };
+        (w.edge >= 0.01 || w.bleed >= 0.01 || w.granulation >= 0.01).then_some(w)
+    });
+    Texture {
+        grain: pic("grain"),
+        grain_scale: num("grainScale", 0.05, 8.0).unwrap_or(d.grain_scale),
+        grain_strength: num("grainStrength", 0.0, 1.0).unwrap_or(d.grain_strength),
+        tip: pic("tip"),
+        dual: pic("dual"),
+        dual_size: num("dualSize", 0.05, 2.0).unwrap_or(d.dual_size),
+        dual_scatter: num("dualScatter", 0.0, 2.0).unwrap_or(d.dual_scatter),
+        dual_count: num("dualCount", 1.0, 12.0).map_or(d.dual_count, |v| v as u32),
+        strands,
+        wash,
+        stamp: t.get("stamp").and_then(|v| v.as_bool()) == Some(true),
+        heading: num("heading", -360.0, 360.0),
+        grain_motion: GrainMotion {
+            moving: t.get("grainMoving").and_then(|v| v.as_bool()) == Some(true),
+            rotation: num("grainRotation", -360.0, 360.0).unwrap_or(0.0),
+            depth_jitter: num("grainDepthJitter", 0.0, 1.0).unwrap_or(0.0),
+            offset_jitter: num("grainOffsetJitter", 0.0, 1.0).unwrap_or(0.0),
+            subtract: t.get("grainMode").and_then(|v| v.as_str()) == Some("subtract"),
+            pressure: num("grainPressure", 0.0, 1.0).unwrap_or(0.0),
+        },
+        dual_brush: t.get("dualBrush").and_then(|d| {
+            let id = d["id"].as_str().filter(|v| v.len() <= 120)?.to_string();
+            let mode = d["mode"].as_str().unwrap_or("multiply");
+            Some(DualBrush {
+                id,
+                mode: if DualBrush::MODES.contains(&mode) {
+                    mode.into()
+                } else {
+                    "multiply".into()
+                },
+                size: d["size"]
+                    .as_f64()
+                    .map_or(1.0, |v| (v as f32).clamp(0.1, 4.0)),
+            })
+        }),
+        engine: t
+            .get("engine")
+            .and_then(|v| v.as_str())
+            .and_then(brush::engines::Engine::parse)
+            .map(|e| e.spec()),
+        live: t
+            .get("live")
+            .and_then(|l| serde_json::from_value::<krayumi_brush_look::Live>(l.clone()).ok()),
+    }
 }
 
 /// A brush's texture settings: its own (one of My brushes', or a bundled brush's defaults).
@@ -582,13 +746,13 @@ pub fn style(p: &mut Painter, t: &Texture, ids: &mut HashMap<String, u32>) {
 
 /// The brushes of a category, in the library's order.
 pub fn in_category(cat: &str) -> impl Iterator<Item = &'static Bundled> + '_ {
-    BRUSHES.iter().filter(move |b| b.category == cat)
+    brushes().iter().filter(move |b| b.category == cat)
 }
 
 /// The bundled brushes whose name or author has `q` in it (any case), in the library's order.
 pub fn search(q: &str) -> Vec<&'static Bundled> {
     let q = q.trim().to_lowercase();
-    BRUSHES
+    brushes()
         .iter()
         .filter(|b| b.name.to_lowercase().contains(&q) || b.author.to_lowercase().contains(&q))
         .collect()
@@ -848,15 +1012,22 @@ mod tests {
         // (as many as the current app's manifest lists: its free brushes and its packs,
         // with the private packs when this build has them)
         let m: serde_json::Value = serde_json::from_str(MANIFEST).unwrap();
-        assert_eq!(BRUSHES.len(), m["brushes"].as_array().unwrap().len());
-        assert_eq!(CATEGORIES.len(), m["categories"].as_array().unwrap().len());
-        assert!(BRUSHES.len() >= 312);
-        assert_eq!(CATEGORIES[0], ("animation", "Animation"));
+        assert_eq!(BUILT_BRUSHES.len(), m["brushes"].as_array().unwrap().len());
+        assert_eq!(
+            BUILT_CATEGORIES.len(),
+            m["categories"].as_array().unwrap().len()
+        );
+        assert!(BUILT_BRUSHES.len() >= 312);
+        assert_eq!(BUILT_CATEGORIES[0], ("animation", "Animation"));
         // every brush in one of the categories, every category with brushes
-        for b in BRUSHES {
-            assert!(CATEGORIES.iter().any(|c| c.0 == b.category), "{}", b.id);
+        for b in BUILT_BRUSHES {
+            assert!(
+                BUILT_CATEGORIES.iter().any(|c| c.0 == b.category),
+                "{}",
+                b.id
+            );
         }
-        for (c, _) in CATEGORIES {
+        for (c, _) in BUILT_CATEGORIES {
             assert!(in_category(c).count() > 0, "{c}");
         }
         assert_eq!(in_category("fx").count(), 58);
@@ -864,8 +1035,8 @@ mod tests {
         assert_eq!(bundled(STARTING_BRUSH).unwrap().name, "Round nib");
         assert_eq!(bundled(DEFAULT_ERASER).unwrap().category, "erasers");
         // ids are unique
-        let ids: std::collections::HashSet<_> = BRUSHES.iter().map(|b| b.id).collect();
-        assert_eq!(ids.len(), BRUSHES.len());
+        let ids: std::collections::HashSet<_> = BUILT_BRUSHES.iter().map(|b| b.id).collect();
+        assert_eq!(ids.len(), BUILT_BRUSHES.len());
     }
 
     #[test]

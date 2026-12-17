@@ -189,6 +189,15 @@ pub fn packs_dir() -> PathBuf {
         .join("packs")
 }
 
+/// Krayumi's own brush packs, downloaded for a subscriber (S17-T02): `brush-packs` beside the
+/// content packs, one folder each.
+pub fn brush_packs_dir() -> PathBuf {
+    if let Some(h) = override_home() {
+        return h.join("brush-packs");
+    }
+    packs_dir().with_file_name("brush-packs")
+}
+
 /// Where scripts are kept (Settings › Plugins › Scripts): `scripts` beside the plugins.
 pub fn scripts_dir() -> PathBuf {
     if let Some(h) = override_home() {

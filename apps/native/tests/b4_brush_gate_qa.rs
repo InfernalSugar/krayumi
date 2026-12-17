@@ -25,7 +25,9 @@
 use std::path::PathBuf;
 
 use hokusai::BrushSetting;
-use krayumi_native::shell::engine::brushes::{self, BRUSHES, CATEGORIES};
+use krayumi_native::shell::engine::brushes::{
+    self, BUILT_BRUSHES as BRUSHES, BUILT_CATEGORIES as CATEGORIES,
+};
 use krayumi_native::shell::engine::{Engine, Phase, Sample};
 use krayumi_native::state::{State, Tool};
 use serde_json::Value;
