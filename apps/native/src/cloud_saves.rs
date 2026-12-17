@@ -201,6 +201,9 @@ pub struct Cloud {
     pub projects: Vec<Project>,
     pub used: u64,
     pub space: u64,
+    /// the subscription ended: when everything here will be deleted (ms; kept 90 days)
+    #[serde(rename = "deletesAt")]
+    pub deletes_at: Option<u64>,
 }
 
 fn agent(secs: u64) -> ureq::Agent {

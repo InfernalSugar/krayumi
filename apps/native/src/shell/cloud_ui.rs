@@ -306,6 +306,14 @@ fn finish_backup(s: &mut State, path: &Path, res: Result<cs::Saved, cs::Problem>
     }
 }
 
+/// What the window says when the subscription has ended and the cloud will be emptied.
+pub fn deletes_note(at: u64) -> String {
+    format!(
+        "Your subscription has ended, so these projects will be deleted from the cloud on {}. Open the ones you want to keep, or subscribe again to keep them all.",
+        crate::subscription::day_of(at)
+    )
+}
+
 fn size(b: u64) -> String {
     if b < 1_000_000 {
         format!("{} KB", b.div_ceil(1000))
@@ -686,6 +694,10 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 kit::text(f, &u.note, 13.0, t.ink, 500);
             }
             if let Some(c) = &u.cloud {
+                // (the subscription ended: kept 90 days, then deleted)
+                if let Some(at) = c.deletes_at {
+                    kit::text(f, &deletes_note(at), 14.0, t.coral, 700);
+                }
                 if c.space > 0 {
                     kit::text(
                         f,
@@ -867,6 +879,15 @@ pub fn apply(s: &mut State, a: &Action) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_deletion_date_is_said() {
+        assert!(deletes_note(1_797_508_800_000).contains("on 17 Dec 2026"));
+        let c: Cloud = serde_json::from_str(r#"{"projects":[],"deletesAt":5}"#).unwrap();
+        assert_eq!(c.deletes_at, Some(5));
+        let c: Cloud = serde_json::from_str(r#"{"projects":[],"deletesAt":null}"#).unwrap();
+        assert_eq!(c.deletes_at, None);
+    }
 
     #[test]
     fn sizes_read_plainly() {
