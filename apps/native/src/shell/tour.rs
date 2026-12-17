@@ -4074,7 +4074,9 @@ mod tests {
                         // (a side panel tab floated)
                         "panel" => what == "float",
                         // (a plugin added or switched on, Settings › Plugins)
-                        "plugin" => ["added", "on", "all-off"].contains(&what),
+                        "plugin" => ["added", "on", "all-off", "action-ran"].contains(&what),
+                        // (an action played on a folder of pictures, #404)
+                        "actions" => what == "folder",
                         // (a script added, #404)
                         "script" => what == "added",
                         // (Simple or Studio mode switched to)
