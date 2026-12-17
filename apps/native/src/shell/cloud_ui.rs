@@ -36,6 +36,8 @@ const SYNC_EVERY: Duration = Duration::from_secs(5 * 60);
 /// How often changes to settings are looked for (so the newest change wins by when it was
 /// made).
 const LOOK_EVERY: Duration = Duration::from_secs(60);
+/// How often the open project's file is looked at for a new save.
+const WATCH_EVERY: Duration = Duration::from_secs(2);
 
 /// A thread's answer, taken once.
 #[derive(Debug, Clone)]
@@ -92,6 +94,8 @@ pub struct Runner {
     started: Option<Instant>,
     /// the project file last seen, its size and time, and when it was seen to change
     watching: Option<(PathBuf, (u64, u64), Option<Instant>)>,
+    /// when the file was last looked at (every couple of seconds, not every frame)
+    watched_at: Option<Instant>,
     backup: Option<(Slot<BackupResult>, Progress)>,
     /// what the last backup said
     pub backup_note: String,
@@ -125,6 +129,8 @@ pub struct CloudUi {
     get_job: Option<GetJob>,
     /// a file brought down, to open and link once it's here: (file, project, version)
     getting: Option<(PathBuf, String, u64)>,
+    /// `cloud.json`, read when the window opens and after a file comes down
+    index: Option<cs::Index>,
     remove_job: Option<Slot<(String, Result<(), cs::Problem>)>>,
 }
 
@@ -201,6 +207,14 @@ pub fn tick(f: &mut Frame, s: &mut State) {
 
 /// A project saved: backed up a few seconds after its file stops changing.
 fn watch_saves(f: &mut Frame, s: &mut State, now: Instant) {
+    let r = &mut s.account.cloud;
+    // (a save happens while the app is drawing frames: no need to wake it to look)
+    if r.watched_at.is_some_and(|t| now - t < WATCH_EVERY)
+        && r.watching.as_ref().is_none_or(|w| w.2.is_none())
+    {
+        return;
+    }
+    r.watched_at = Some(now);
     let Some(path) = s.project.path.clone().filter(|p| p.exists()) else {
         return;
     };
@@ -538,6 +552,7 @@ fn poll_window(f: &mut Frame, s: &mut State) {
                         );
                         cs::save(&idx);
                     }
+                    u.index = None;
                     u.note = format!("Opened {}.", path.display());
                     open = Some(path);
                 }
@@ -627,7 +642,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         }
     }
     let subscribed = crate::looks::subscriber();
-    let idx = cs::load();
+    let idx = s.cloud.index.get_or_insert_with(cs::load).clone();
     let mut open = s.cloud.open;
     let mut was = s.cloud.was;
     let mut close = false;
@@ -801,6 +816,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     );
     if refresh {
         s.cloud.cloud = None;
+        s.cloud.index = None;
         s.cloud.note.clear();
     }
     if let Some(id) = want_versions
@@ -840,6 +856,7 @@ pub fn apply(s: &mut State, a: &Action) -> bool {
         Action::File(n) if n == ITEM => {
             s.cloud.open = true;
             s.cloud.cloud = None;
+            s.cloud.index = None;
             s.cloud.note.clear();
             true
         }
