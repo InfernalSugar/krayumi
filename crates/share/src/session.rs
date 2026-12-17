@@ -53,6 +53,9 @@ pub struct Member {
     pub name: String,
     /// how to reach them (their relay; IP addresses only without relays)
     pub addr: EndpointAddr,
+    /// shows the supporter badge (S17-T12; left out of the wire when not)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub badge: bool,
 }
 
 /// What happens in the session, in the order the app should apply it.
@@ -350,6 +353,7 @@ impl Core {
             id: endpoint.id().to_string(),
             name: clean_name(name),
             addr,
+            badge: id.badge(),
         };
         let (events, rx) = unbounded_channel();
         let core = Arc::new(Core {
@@ -470,6 +474,7 @@ impl Core {
             name: self.me.name.clone(),
             addr: self.me.addr.clone(),
             resume,
+            badge: self.me.badge,
         };
         wire::write(&mut send, &hello).await?;
         let answer = tokio::time::timeout(HANDSHAKE, wire::read(&mut recv))
@@ -725,6 +730,7 @@ async fn serve(conn: Connection, core: Arc<Core>) -> Result<()> {
         name,
         addr,
         resume,
+        badge,
     }) = hello
     else {
         conn.close(1u32.into(), b"hello first");
@@ -774,6 +780,7 @@ async fn serve(conn: Connection, core: Arc<Core>) -> Result<()> {
         id: remote.to_string(),
         name: clean_name(&name),
         addr: EndpointAddr::from_parts(remote, addr.addrs),
+        badge,
     };
     let (out, out_rx) = unbounded_channel();
     let n = {

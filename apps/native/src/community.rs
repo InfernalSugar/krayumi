@@ -31,9 +31,12 @@ use crate::shell::engine::brushes::{GrainMotion, Texture, procreate};
 /// The website.
 pub const SITE: &str = "https://krayumi.com";
 /// The website's pack-signing public keys: (key id, raw Ed25519 public key, base64). The
-/// private key lives only on the website (`apps/web/scripts/brush-signing-key.mjs`). Empty
-/// until the owner makes it: until then no community pack installs (fail closed).
-pub const PACK_KEYS: &[(&str, &str)] = &[];
+/// private key lives only on the website (`apps/web/scripts/brush-signing-key.mjs`, made by the
+/// owner on 2026-12-17). It signs community packs and Krayumi's own subscription packs.
+pub const PACK_KEYS: &[(&str, &str)] = &[(
+    "9aa8a29d00ab71aa",
+    "cdSkGY97jnCE2R9kXZK6ILz4GqN48/njxg96YZH4paY=",
+)];
 /// The largest pack downloaded, all its files together.
 pub const MAX_PACK_BYTES: u64 = 60_000_000;
 

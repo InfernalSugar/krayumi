@@ -22,7 +22,9 @@ Every six hours while it's open, the app downloads a small file from GitHub (the
 release list on github.com/InfernalSugar/krayumi) to see whether there's a newer beta.
 Nothing about you or your work is sent: GitHub sees an ordinary download, with your
 internet address, as any website does. You can turn update checks off in
-Help › About Krayumi ("Tell me when there's a new version").
+Help › About Krayumi ("Tell me when there's a new version"). A subscriber's app with
+"Get new betas early" on (File › Settings… › Account) downloads a second small file the
+same way, for betas that go to subscribers first; nothing more is sent.
 
 ### Reporting a bug (only when you press Send)
 
@@ -31,7 +33,10 @@ GitHub. If you leave "Include the app's details" on, it adds the app's version, 
 system, your screen size and the workspace and tool you were using. It never sends a
 project, a file path, your name or your email. A crash report goes with it only if you
 choose to send one after a crash. Reports that can't be sent are kept on your computer
-and tried again later.
+and tried again later. If the app is linked to a krayumi.com account that's subscribed,
+the report goes with the link's token so the website can mark it priority; the token only
+tells krayumi.com whose report it is, and nothing about your account goes in the public
+issue. Without a subscription no token is sent.
 
 ### Check my drawing with AI (off unless you turn it on)
 
@@ -47,7 +52,8 @@ to that service. That service's own privacy policy applies to what it receives.
 The layers you share travel to the other people in the session, directly between the
 apps where it can, otherwise through a relay server: iroh's public relays (run by n0,
 the makers of iroh), or your own if you set one in Settings. Only people with the
-session's code can join.
+session's code can join. The others see the name you typed and, if you subscribe and leave
+"Show my ♥ Supporter badge" on, the badge; nothing else about your account.
 
 ### Community brushes and your account (only if you link one)
 

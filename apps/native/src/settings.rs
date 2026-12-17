@@ -553,6 +553,10 @@ pub struct Settings {
     pub actions: Vec<crate::shell::engine::actions::SavedAction>,
     /// text styles saved in the Text settings (#403): character and paragraph styles
     pub text_styles: Vec<crate::shell::engine::tools::text::SavedStyle>,
+    /// subscribers: offered early betas too (S17-T09; only with a good subscription pass)
+    pub early_betas: bool,
+    /// subscribers: the supporter badge shown to others when drawing together (S17-T12)
+    pub show_badge: bool,
 }
 
 impl Default for Settings {
@@ -706,6 +710,8 @@ impl Default for Settings {
             gallery_order: Default::default(),
             app_palettes: Vec::new(),
             text_styles: Vec::new(),
+            early_betas: true,
+            show_badge: true,
         }
     }
 }

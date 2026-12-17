@@ -5177,3 +5177,29 @@ wait 600
 say “Bigger”, “next frame”, “zoom in”…: Settings lists them all
 wait 900
 end
+
+demo ideas
+tool Brush
+colour #E8492F
+size 20
+stroke 900 40,140 150,60 260,140
+wait 300
+say Help › Suggest a feature… opens the ideas board on krayumi.com
+wait 1600
+say Subscribers suggest features and vote; anyone can read it
+wait 1600
+end
+
+demo supporter
+tool Brush
+colour #1FA37A
+size 20
+stroke 900 40,140 150,60 260,140
+wait 300
+say Settings › Account: subscribers get new betas early
+wait 1500
+say Their bug reports are marked priority
+wait 1400
+say And a ♥ Supporter badge when drawing together
+wait 1600
+end

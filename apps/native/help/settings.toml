@@ -386,6 +386,46 @@ keywords = [
 ]
 
 [[feature]]
+id = "settings.supporter"
+title = "What subscribers get in the app"
+area = "settings"
+summary = "Besides content and services, subscribers get early betas, priority bug reports, a say in what's built, and a ♥ Supporter badge, all from Settings › Account."
+where = [
+  "settings:Account",
+]
+demo = "supporter"
+about = [
+  "Early betas: new versions often go to subscribers first. With Get new betas early on, the app looks for them too and offers whichever version is newest. Turn it off to wait for everyone's release.",
+  "Priority support: a subscriber's Report a bug goes to the front of the queue. The report is still public, and nothing about your account goes in it: the website only labels it priority, and the app says so when it's in.",
+  "A say in what's built: suggest features and vote on krayumi.com/ideas (Help › Suggest a feature…).",
+  "The ♥ Supporter badge shows by your name when drawing together (Show my ♥ Supporter badge), and by your name in the community on krayumi.com. You can also give a name for Help › About Krayumi › Supporters on your krayumi.com account page.",
+]
+how = [
+  "Open File › Settings… › Account, with the app linked to your subscribed account.",
+  "Switch Get new betas early and Show my ♥ Supporter badge as you like.",
+]
+uses = [
+  "Trying new features before everyone else.",
+  "Getting a bug you hit looked at first.",
+]
+notes = [
+  "These show only while your subscription pass is good (see Account: your subscription). The app itself never locks a tool.",
+]
+tips = []
+practice = "Open Settings › Account and find Get new betas early."
+related = [
+  "settings.subscription",
+  "start.ideas",
+]
+keywords = [
+  "early beta",
+  "priority support",
+  "supporter badge",
+  "subscriber",
+  "perks",
+]
+
+[[feature]]
 id = "settings.startup"
 title = "Starting Krayumi"
 area = "settings"

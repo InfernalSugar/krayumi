@@ -1488,6 +1488,13 @@ fn practice_files() -> Vec<Step> {
             "File › Settings… › Account, under the link to your krayumi.com account.",
         ),
         task(
+            "What subscribers get",
+            "Open Settings › Account and find Get new betas early.",
+            Wait::SettingsAt(8),
+            "settings.supporter",
+            "File › Settings… › Account, under your subscription (shown when subscribed).",
+        ),
+        task(
             "Features",
             "Open Settings › Features.",
             Wait::SettingsAt(9),
@@ -1549,6 +1556,13 @@ fn practice_files() -> Vec<Step> {
             Wait::Did(&["open:dialog/about"]),
             "start.about",
             "Help › About Krayumi.",
+        ),
+        task(
+            "Suggest a feature",
+            "Open the ideas board from Help › Suggest a feature….",
+            Wait::Did(&["help:Suggest a feature…"]),
+            "start.ideas",
+            "Help › Suggest a feature…: it opens in your browser.",
         ),
         task(
             "Updates",
@@ -1814,6 +1828,13 @@ fn practice_drawing() -> Vec<Step> {
             Wait::Did(&["act:Shape: edit"]),
             "drawing.quickshape",
             "Move is the last button on the Edit shape bar; Escape goes back to drawing.",
+        ),
+        task(
+            "Change a shape later",
+            "Snap a curve and draw something else, then hold the Brush still on the curve until it's picked up and let go: pick Straight on the bar.",
+            Wait::Did(&["act:Edit shape bar opened again"]),
+            "drawing.quickshape",
+            "Hold still on the snapped shape itself, not on empty canvas; the bar comes back when you let go.",
         ),
         task(
             "Snap it afterwards",

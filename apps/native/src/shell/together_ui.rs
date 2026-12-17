@@ -312,8 +312,10 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             m.name.as_str()
         };
         let you = if m.id == info.me.id { " (you)" } else { "" };
+        // (a subscriber: the supporter badge, S17-T12)
+        let badge = if m.badge { "  ♥ Supporter" } else { "" };
         let l = f.lay_out(
-            &format!("{name}{you}"),
+            &format!("{name}{you}{badge}"),
             &Style::body(13.0, t.ink).weight(600),
             None,
         );
@@ -580,6 +582,7 @@ mod tests {
             id: key.public().to_string(),
             name: name.into(),
             addr: krayumi_share::EndpointAddr::new(key.public()),
+            badge: false,
         }
     }
 

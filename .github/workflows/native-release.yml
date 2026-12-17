@@ -7,7 +7,9 @@ name: Native release
 # AppImage and the Windows setup) with the release key (the TAURI_SIGNING_PRIVATE_KEY
 # secrets), makes the GitHub pre-release, and, ticked, offers it to the installed betas:
 # the channel's manifest (latest.json) on the native-beta-channel release, which the app
-# reads every few hours and shows as a pop-up.
+# reads every few hours and shows as a pop-up. With "early" ticked it goes on the
+# native-early-channel release instead: only subscribers' apps look there (S17-T09: early
+# betas); run it again later without "early" to offer it to everyone.
 #
 # Measured speed (S15-T17): the run's performance check (perf.json) is compared with the
 # last release's; a build slower by more than 20 % (or over a budget) isn't released unless
@@ -29,6 +31,10 @@ on:
         description: Offer it to the installed betas (the update pop-up)
         type: boolean
         default: true
+      early:
+        description: Subscribers first - offer it only on the early channel (subscribers' apps), not to everyone yet
+        type: boolean
+        default: false
       whats_new:
         description: Only if there's no notes file - what's new (docs/releases/native-<version>.md is what's shown)
         default: ''
@@ -167,13 +173,16 @@ jobs:
           }, null, 2));
           JS
           cat latest.json
-          # the channel: a release of its own whose latest.json the apps read
-          if ! gh release view "$CHANNEL" >/dev/null 2>&1; then
-            gh release create "$CHANNEL" --target "$SHA" --prerelease \
+          # the channel: a release of its own whose latest.json the apps read (subscribers'
+          # apps read the early one too)
+          offer_to="$CHANNEL"
+          if [ "${{ inputs.early }}" = "true" ]; then offer_to=native-early-channel; fi
+          if ! gh release view "$offer_to" >/dev/null 2>&1; then
+            gh release create "$offer_to" --target "$SHA" --prerelease \
               --title "Update channel (read by the app)" \
               --notes "Not a download: the installed Krayumi betas read latest.json here to know a new version is out. Get the app from the latest Krayumi beta release."
           fi
-          gh release upload "$CHANNEL" latest.json --clobber
+          gh release upload "$offer_to" latest.json --clobber
       # the speed history, for krayumi.com/speed (whether or not it's offered)
       - name: Publish the speed
         run: |
