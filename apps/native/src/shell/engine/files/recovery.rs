@@ -109,8 +109,9 @@ pub fn list_in(dir: &Path) -> Vec<Listed> {
         .map(|e| e.path())
         // (not a save of one still being written: `….ppstudio.saving`)
         .filter(|p| {
-            p.extension()
-                .is_some_and(|x| x == "ppstudio" || x == "krsketch")
+            p.extension().is_some_and(|x| {
+                x.to_str().is_some_and(crate::paths::is_project_ext) || x == "krsketch"
+            })
         })
         .map(|p| {
             let of = of(&p);

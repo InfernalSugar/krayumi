@@ -448,10 +448,7 @@ own strokes, or people (ADR-0002). Suggested first five: T01, T02, T03, T04 + T0
   - **What:** write the promises down and keep them (a page on krayumi.com and in the app's About): the `.ppstudio` format documented and open (FORMAT.md published, a reader library under a permissive licence), every feature works offline, no account needed for the app, exports to standard formats always free, Linux, Windows and macOS (and tablets, S13-T01) as equals, and the pricing model (one-time, or free with paid packs) decided by the owner. A check in CI that the app makes no network calls in a solo project (S12-T01 already plans the test).
   - **Done when:** the promises page is live, the format spec and reader are published, and the offline test runs in CI.
 
-- **S15-T20** Creator shop: brushes, palettes, templates and lessons `server` `web` `app` `legal`
-  - **Why:** a marketplace grows the community and brings in money: artists sell what they make, Krayumi takes a share. The private brush packs (#385) can be the first products.
-  - **What:** a shop on krayumi.com and inside the app: brush packs, palettes, gamut masks, templates, composition guides, drawing-library sets, mannequin poses, lessons and replays (S15-T03); creator accounts with payouts (Stripe Connect or similar), reviews, refunds; a licence for each item (personal / commercial); installs in one click into My brushes etc.; checks on upload (file safety, the NSFW guard, no stolen or AI-made brushes or pictures, ADR-0003's rules); taxes handled by the payment provider. Needs the server (S16-T01) and a legal review.
-  - **Done when:** a creator uploads a brush pack, a buyer pays and it installs in the app, and the creator is paid out.
+- ~~**S15-T20** Creator shop~~: dropped by the owner on 2026-12-17 (#444). Krayumi never sells anything for users or handles their money: creators link their own Patreon, Buy Me a Coffee or PayPal, and supporters pay them directly.
 
 ## S16 — Play together: drawing games and Krayumi's own server
 Chosen by the owner on 2026-12-01: drawing for fun, together or against one another. **The

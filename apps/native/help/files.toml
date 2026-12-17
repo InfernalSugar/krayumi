@@ -48,7 +48,7 @@ where = [
   "key:open",
 ]
 about = [
-  "Open… reads Krayumi projects (.ppstudio) and other apps' files: Photoshop (.psd), Krita (.kra), Procreate (.procreate), Clip Studio Paint (.clip) and Aseprite (.aseprite, .ase), keeping their layers, blend modes, masks and as much else as Krayumi has an equivalent for. Recent projects are listed under Open and on the start page.",
+  "Open… reads Krayumi projects (.krayumi, and older .ppstudio ones) and other apps' files: Photoshop (.psd), Krita (.kra), Procreate (.procreate), Clip Studio Paint (.clip) and Aseprite (.aseprite, .ase), keeping their layers, blend modes, masks and as much else as Krayumi has an equivalent for. Recent projects are listed under Open and on the start page.",
   "A Clip Studio file comes in with its raster layers, folders, blend modes, opacity, clipping and masks, at its size and resolution. Vector and text layers come in as the pixels Clip Studio drew for them. Correction, gradient and colour-fill layers are settings rather than pixels, so they're left out, and you're told which.",
   "An Aseprite file comes in as a timeline: every layer and group, every frame as a drawing held for as long as it showed (the shortest frame sets the frame rate), linked cels as one drawing shown again, its tags as markers on the timeline, its palette as palettes, and pixel-art mode on. Indexed and greyscale sprites come in as colour; tilemap layers come in as the pixels their tiles make.",
   "Anything that didn't come in as it was is said under the project's name once it's open.",
@@ -912,7 +912,7 @@ about = [
   "Finishing a series means exporting dozens of shots. Right-click the Cut tray › Batch export… opens a queue: Add a project… adds a saved project file (every scene of it), Add this project adds the one you're in, and Add its cuts adds each of its cuts as an item of its own.",
   "Each item has its format (MP4, GIF, PNG sequence, WebM, ProRes MOV or APNG: click it to change) and its stage: Final (the finished picture, without storyboard, rough or tone lines) or Every layer. Save to says where the files go: beside each project, or a folder you choose. Each file is named after its project (and cut).",
   "Start exports them one after another on their own, from their saved files, so you can carry on drawing, even in the same project. Each row shows how far it's got, then Done or why it failed; a failure never stops the rest, and Start again retries what didn't finish. Stop ends the queue after the one being written is cancelled.",
-  "From a terminal, `krayumi --export a.ppstudio b.ppstudio --format mp4 --out-dir films` does the same without a window, a line for each project (`--stage all` for every layer).",
+  "From a terminal, `krayumi --export a.krayumi b.krayumi --format mp4 --out-dir films` does the same without a window, a line for each project (`--stage all` for every layer).",
 ]
 how = [
   "Right-click the Cut tray on the timeline › Batch export….",

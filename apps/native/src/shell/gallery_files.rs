@@ -12,7 +12,7 @@ use std::time::SystemTime;
 use super::engine::files::listing::{self, Listed};
 
 /// The project files the gallery lists.
-pub const EXTS: [&str; 2] = ["ppstudio", "krsketch"];
+pub const EXTS: [&str; 3] = ["krayumi", "ppstudio", "krsketch"];
 
 /// How the gallery is sorted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
