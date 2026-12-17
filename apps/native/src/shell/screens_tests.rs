@@ -208,19 +208,10 @@ fn settings_change_the_app_and_are_kept() {
     };
     a.key("comma", None, true);
     assert!(a.s.dialogs.settings.open, "Ctrl+, opens Settings");
-    // Left-handed: the third row's switch
-    let win = Rect::new(0.0, 0.0, W, H);
-    let c = crate::shell::kit::modal_content(win, (980.0, 640.0));
-    let body_x = c.x + 196.0 + 28.0;
-    let lw = ((c.w - 196.0 - 28.0) * 0.42).min(250.0);
+    // Left-handed's switch (its place: the rows above it are as tall as their words)
     let before = a.s.header.layout;
-    // (rows are as tall as their words: down the switches' column, past the first two
-    // rows, until it flips)
-    let mut y = c.y + 2.0 * 52.0 + 2.0 * 10.0;
-    while !a.s.settings.left_handed && y < c.y + 260.0 {
-        a.click(body_x + lw + 20.0 + 22.0, y);
-        y += 6.0;
-    }
+    let r = a.ui.rect_of("settings/left").expect("Left-handed's switch");
+    a.click(r.x + r.w / 2.0, r.y + r.h / 2.0);
     assert!(a.s.settings.left_handed);
     assert_eq!(a.s.settings.ui_scale, 1.0, "nothing else changed");
     // kept (the shell writes it when it changes; here, as it would)

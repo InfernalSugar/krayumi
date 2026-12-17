@@ -938,6 +938,11 @@ notes = [
 tips = [
   "Toned grey is a quick way to judge whites: paint them in and see them stand out from the paper.",
 ]
+way = [
+  "Settings",
+  "General",
+  "Paper look",
+]
 practice = "Open Settings › General and find Colour scheme, Behind the page and Paper look."
 related = [
   "settings.subscription",
