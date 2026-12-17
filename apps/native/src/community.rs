@@ -63,7 +63,7 @@ fn keys() -> Vec<(String, [u8; 32])> {
         .collect()
 }
 
-fn agent(secs: u64) -> ureq::Agent {
+pub(crate) fn agent(secs: u64) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(secs)))
         .user_agent(concat!("Krayumi/", env!("CARGO_PKG_VERSION")))
@@ -102,7 +102,7 @@ pub fn load_account() -> Option<Account> {
 }
 
 /// Writes `bytes` to `path`, readable by the person only.
-fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }

@@ -320,6 +320,7 @@ tips = []
 practice = "Open Settings › Account."
 related = [
   "brush.creator",
+  "settings.subscription",
 ]
 keywords = [
   "account",
@@ -329,6 +330,51 @@ keywords = [
   "library",
   "link",
   "sync",
+]
+
+[[feature]]
+id = "settings.subscription"
+title = "Account: your subscription"
+area = "settings"
+summary = "Settings › Account shows whether your linked krayumi.com account is subscribed. The app itself is free and stays free: every tool works, and every file opens and saves, with or without a subscription."
+where = [
+  "settings:Account",
+]
+about = [
+  "The subscription pays for content and services that live on Krayumi's servers or cost money to make: brush and content packs, cloud saves, AI critique without your own key, hosted drawing together. They arrive one by one. Nothing already in the app is ever locked behind it.",
+  "You subscribe on krayumi.com (krayumi.com/subscribe), monthly or yearly. Polar sells it for Krayumi and handles the payment and taxes: your card never reaches Krayumi.",
+  "A linked app asks krayumi.com whether you're subscribed a little after it starts, then twice a day while it's open, and when you press Check my subscription. The website's answer is signed, and the app checks that signature before believing it.",
+  "Offline is fine: the app trusts its last answer for up to 14 days, and never past the end of the period you paid for (plus a few days).",
+]
+how = [
+  "Open File › Settings… › Account, and link your account if it isn't yet (Link my Krayumi account).",
+  "Press See the subscription to open krayumi.com/subscribe, choose monthly or yearly, and pay on Polar's page.",
+  "Back in the app, press Check my subscription: it says you're a subscriber and when it renews.",
+  "To change your card or plan, or to cancel, press Manage on krayumi.com. A cancelled subscription lasts until the end of the period you paid for.",
+]
+uses = [
+  "Seeing at a glance whether your subscription is active, and when it renews or ends.",
+  "Getting to the website's subscription page from the app.",
+]
+notes = [
+  "Unlinking the app forgets the subscription here too. Your subscription itself stays on your account.",
+  "If the website says you're subscribed but the app can't confirm it, update the app.",
+]
+tips = []
+practice = "Open Settings › Account and find your subscription."
+related = [
+  "settings.account",
+]
+keywords = [
+  "subscription",
+  "subscribe",
+  "subscriber",
+  "plan",
+  "monthly",
+  "yearly",
+  "cancel",
+  "payment",
+  "Polar",
 ]
 
 [[feature]]

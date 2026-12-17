@@ -23,5 +23,6 @@ pub mod scripts;
 pub mod settings;
 pub mod shell;
 pub mod state;
+pub mod subscription;
 pub mod sysmem;
 pub mod update;
