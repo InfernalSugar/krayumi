@@ -138,7 +138,7 @@ fn open_save_as_and_cancel_through_the_dialog() {
     );
     let lines: Vec<&str> = recent.lines().collect();
     assert!(lines[0].ends_with("fresh.ppstudio"), "{lines:?}");
-    assert!(lines[1].ends_with("walk two.ppstudio"));
+    assert!(lines[1].ends_with("walk two.krayumi"));
     assert!(lines[2].ends_with("walk.ppstudio"));
     assert_eq!(s.project.recent.len(), 3);
     unsafe { std::env::remove_var("KRAYUMI_DIALOG_ANSWER") };
