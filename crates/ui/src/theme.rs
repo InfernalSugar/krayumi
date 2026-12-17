@@ -133,12 +133,14 @@ impl Theme {
         }
     }
 
-    /// The light or the dark theme.
+    /// The light or the dark theme (or the colour scheme picked, [`set_scheme`], which is
+    /// light or dark itself).
     pub fn of(dark: bool) -> Theme {
-        let mut t = if dark {
-            Theme::dark()
-        } else {
-            Theme::default()
+        let picked = SCHEME.load(std::sync::atomic::Ordering::Relaxed) as usize;
+        let mut t = match SCHEMES.get(picked.wrapping_sub(1)) {
+            Some(id) => scheme(id).unwrap_or_default(),
+            None if dark => Theme::dark(),
+            None => Theme::default(),
         };
         // the person's own accent and surround (Settings), over either theme
         if let Some(c) = rgb_of(ACCENT.load(std::sync::atomic::Ordering::Relaxed)) {
@@ -188,6 +190,112 @@ impl Theme {
     }
 }
 
+/// The colour schemes beyond Light and Dark (S17-T20, the subscription's): their ids, as
+/// [`scheme`] knows them.
+pub const SCHEMES: [&str; 4] = ["warm-paper", "pastel", "night-ink", "deep-sea"];
+
+/// A colour scheme by its id ([`SCHEMES`]): a whole theme, light or dark. Each keeps text as
+/// readable as Light and Dark do (see the tests).
+pub fn scheme(id: &str) -> Option<Theme> {
+    Some(match id {
+        "warm-paper" => Theme {
+            paper: hex(0xF3EBDD),
+            card: hex(0xFBF6EC),
+            ink: hex(0x2B2118),
+            line: hex(0xE3D6C1),
+            muted: hex(0x5C4D3C),
+            on_ink: hex(0xFBF6EC),
+            tablist: hex(0xEDE2CF),
+            pressed: hex(0xE0D2BA),
+            subtle: hex(0x65553F),
+            label: hex(0x4A3C2E),
+            disabled: hex(0xB3A48F),
+            desk: hex(0xE8DCC6),
+            note: hex(0xFFF0C9),
+            coral: hex(0xB5502A),
+            lilac: hex(0xE4D9F5),
+            dark: hex(0x2B2118),
+            dark_raised: hex(0x3D3024),
+            dark_line: hex(0x45372A),
+            on_dark: hex(0xFBF6EC),
+            ..Theme::default()
+        },
+        "pastel" => Theme {
+            paper: hex(0xF4F1FA),
+            card: hex(0xFFFFFF),
+            ink: hex(0x24213A),
+            line: hex(0xE3DDF0),
+            muted: hex(0x4F4A66),
+            on_ink: hex(0xF4F1FA),
+            tablist: hex(0xECE6F7),
+            pressed: hex(0xDED6EF),
+            subtle: hex(0x5D5875),
+            label: hex(0x3E3956),
+            disabled: hex(0xABA6BD),
+            desk: hex(0xE9E4F4),
+            note: hex(0xFFF2D6),
+            coral: hex(0x7458CF),
+            dark: hex(0x24213A),
+            dark_raised: hex(0x35314F),
+            dark_line: hex(0x3B3757),
+            ..Theme::default()
+        },
+        "night-ink" => Theme {
+            paper: hex(0x0B0D14),
+            card: hex(0x151926),
+            ink: hex(0xE8ECF5),
+            line: hex(0x2A3042),
+            muted: hex(0xA3ABC2),
+            on_ink: hex(0x0B0D14),
+            tablist: hex(0x1E2333),
+            pressed: hex(0x2C3348),
+            subtle: hex(0xA3ABC2),
+            label: hex(0xC8CEDD),
+            disabled: hex(0x545C73),
+            desk: hex(0x0F121B),
+            note: hex(0x33301E),
+            coral: hex(0x4A78F0),
+            lilac: hex(0x3A3F78),
+            dark: hex(0x080A10),
+            focus: hex(0x8AB4F8),
+            ..Theme::dark()
+        },
+        "deep-sea" => Theme {
+            paper: hex(0x0C1A1E),
+            card: hex(0x13262B),
+            ink: hex(0xE6F2F1),
+            line: hex(0x24403F),
+            muted: hex(0x9DBDBA),
+            on_ink: hex(0x0C1A1E),
+            tablist: hex(0x1A3236),
+            pressed: hex(0x24444A),
+            subtle: hex(0x9DBDBA),
+            label: hex(0xC5DEDB),
+            disabled: hex(0x4E6B6A),
+            desk: hex(0x0E1F23),
+            note: hex(0x2E3320),
+            coral: hex(0x1F8A75),
+            lilac: hex(0x2E4A6B),
+            dark: hex(0x081417),
+            focus: hex(0x7FD8C9),
+            ..Theme::dark()
+        },
+        _ => return None,
+    })
+}
+
+/// The colour scheme picked: 0 none (Light or Dark), else 1 + its place in [`SCHEMES`].
+static SCHEME: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The interface in colour scheme `id` from now on ([`SCHEMES`]; None or another: Light or
+/// Dark as set). Whether it changed.
+pub fn set_scheme(id: Option<&str>) -> bool {
+    let i = id
+        .and_then(|id| SCHEMES.iter().position(|s| *s == id))
+        .map_or(0, |i| i as u8 + 1);
+    SCHEME.swap(i, std::sync::atomic::Ordering::Relaxed) != i
+}
+
 static CONTRAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The interface in high contrast from now on (or not).
@@ -228,4 +336,64 @@ pub fn current() -> Theme {
 /// The interface is drawn dark from now on, or light.
 pub fn set_dark(dark: bool) {
     DARK.store(dark, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn luminance(c: [f32; 4]) -> f32 {
+        let lin = |v: f32| {
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+    }
+
+    fn contrast(a: [f32; 4], b: [f32; 4]) -> f32 {
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    /// Every colour scheme keeps its text readable (WCAG): the ink 7:1 on the paper, the
+    /// cards and the wells, quiet text 4.5:1, text on the accent 3:1 (buttons' bold
+    /// labels), as Light and Dark do.
+    #[test]
+    fn every_scheme_keeps_its_text_readable() {
+        let mut all = vec![("light", Theme::default()), ("dark", Theme::dark())];
+        all.extend(SCHEMES.iter().map(|id| (*id, scheme(id).unwrap())));
+        let mut bad = Vec::new();
+        for (name, t) in all {
+            for (bg_name, bg) in [("paper", t.paper), ("card", t.card), ("tablist", t.tablist)] {
+                for (fg_name, fg, least) in [
+                    ("ink", t.ink, 7.0),
+                    ("subtle", t.subtle, 4.5),
+                    ("label", t.label, 4.5),
+                    ("muted", t.muted, 4.5),
+                ] {
+                    let c = contrast(fg, bg);
+                    if c < least {
+                        bad.push(format!("{name}: {fg_name} on {bg_name} {c:.2}"));
+                    }
+                }
+            }
+            let c = contrast(t.on_coral, t.coral);
+            if c < 3.0 {
+                bad.push(format!("{name}: on the accent {c:.2}"));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// A dark scheme says it's dark (icons and the canvas's marks follow), a light one light.
+    #[test]
+    fn schemes_say_whether_they_are_dark() {
+        for id in SCHEMES {
+            let t = scheme(id).unwrap();
+            assert_eq!(t.dark_mode, luminance(t.paper) < 0.2, "{id}");
+        }
+    }
 }

@@ -82,6 +82,42 @@ impl Quad {
         }
     }
 
+    /// The canvas as [`Quad::canvas`] (over `rect` through `map`) on a paper look, only on
+    /// screen (S17-T20): the page's colour and grain multiplied into it, as paint on that
+    /// paper (see-through parts show the paper). `paper` 1 cold-press, 2 toned grey, 3 kraft,
+    /// 4 manga paper with a light grid. Only the canvas's part is drawn, over the canvas
+    /// quad; [`Quad::look`] and [`Quad::vision`] apply to it as to that.
+    pub fn canvas_paper(
+        rect: [f32; 4],
+        map: [f32; 6],
+        size: [f32; 2],
+        paper: u8,
+        sharp: bool,
+    ) -> Quad {
+        Quad {
+            rect,
+            fill: [0.0; 4],
+            border_color: [map[4], map[5], size[0], size[1]],
+            uv: [map[0], map[1], map[2], map[3]],
+            params: [f32::from(paper), if sharp { 1.0 } else { 0.0 }, 0.0, 8.0],
+            clip: NO_CLIP,
+        }
+    }
+
+    /// A rectangle filled with a pattern, behind the page (S17-T20): `pattern` 1 a wooden
+    /// desk, 2 a cutting mat, 3 slate; `a` and `b` its two colours (straight RGBA). Takes
+    /// `radius`; the pattern stays with the rectangle.
+    pub fn pattern(x: f32, y: f32, w: f32, h: f32, pattern: u8, a: [f32; 4], b: [f32; 4]) -> Quad {
+        Quad {
+            rect: [x, y, w, h],
+            fill: premul(a),
+            border_color: premul(b),
+            uv: [f32::from(pattern), 0.0, 0.0, 0.0],
+            params: [0.0, 0.0, 0.0, 9.0],
+            clip: NO_CLIP,
+        }
+    }
+
     /// A piece of the second picture (the pixels being moved) shown through a projective
     /// map: over `rect` (frame pixels, the piece's bounds on screen), frame pixel → its
     /// pixel as `h` (row-major 3×3: `(h0·x + h1·y + h2, h3·x + h4·y + h5) / (h6·x + h7·y +
@@ -234,9 +270,9 @@ impl Quad {
             self.clip[2] *= s;
             return self;
         }
-        if self.params[3] == 4.0 || self.params[3] == 7.0 {
+        if self.params[3] == 4.0 || self.params[3] == 7.0 || self.params[3] == 8.0 {
             // a canvas: its map now takes the scaled pixels; its corners scale (a video's
-            // params.x is its opacity)
+            // params.x is its opacity, a paper's its look)
             for v in &mut self.uv {
                 *v /= s;
             }
@@ -279,7 +315,7 @@ impl Quad {
             self.clip[2] -= self.clip[0] * dx + self.clip[1] * dy;
             return self;
         }
-        if self.params[3] == 4.0 || self.params[3] == 7.0 {
+        if self.params[3] == 4.0 || self.params[3] == 7.0 || self.params[3] == 8.0 {
             // a canvas: the same canvas pixel shows (dx, dy) further on
             let [a, b, c, d] = self.uv;
             self.border_color[0] -= a * dx + b * dy;

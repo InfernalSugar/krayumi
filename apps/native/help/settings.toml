@@ -950,6 +950,65 @@ keywords = [
 ]
 
 [[feature]]
+id = "settings.looks"
+title = "Looks: colour schemes, behind the page and paper"
+area = "settings"
+summary = "Subscribers can dress Krayumi up: colour schemes for the whole interface beyond Light and Dark, a wooden desk, cutting mat, slate or gradient behind the page, and paper looks for the page itself (cold-press, toned grey, kraft, manga grid). They're a thank-you for subscribing: every tool, Light, Dark and High contrast stay free."
+where = [
+  "settings:General",
+]
+about = [
+  "Colour scheme changes the colours of the whole interface: Warm paper and Pastel are light, Night ink and Deep sea are dark. Each one keeps text as easy to read as Light and Dark do. High contrast still works over any of them.",
+  "Behind the page puts something round the canvas instead of a plain colour: a wooden desk, a cutting mat with its grid, slate, or a Dusk or Sea gradient. It stays put while you move and zoom the page.",
+  "Paper look shows the page as cold-press watercolour paper, toned grey, brown kraft, or white manga paper with a light blue grid. Your paint sits on it as ink would. It's only on the screen: the drawing, its exports, its thumbnails and what others see in Draw together keep their own colours.",
+  "They need the subscription (Settings › Account). If it ends, the free look comes back by itself and nothing in your projects changes; your picks are kept and come back if you subscribe again.",
+]
+how = [
+  "Open File › Settings… › General.",
+  "Under Theme, pick a Colour scheme, what's Behind the page and a Paper look. Each one shows at once.",
+  "Pick the first choice of each (Light or Dark, The colour, White) to go back to the free look.",
+]
+uses = [
+  "A warmer or darker room to draw in for long sessions.",
+  "Seeing how line art reads on toned or kraft paper before you print it on that.",
+  "A manga grid on screen to keep panels and lettering straight, without it ever being drawn.",
+]
+notes = [
+  "Settings › General › Around the canvas still sets the plain colour round the page when Behind the page is The colour.",
+]
+tips = [
+  "Toned grey is a quick way to judge whites: paint them in and see them stand out from the paper.",
+]
+way = [
+  "Settings",
+  "General",
+  "Paper look",
+]
+practice = "Open Settings › General and find Colour scheme, Behind the page and Paper look."
+related = [
+  "settings.subscription",
+  "settings.accessibility",
+]
+keywords = [
+  "theme",
+  "colour scheme",
+  "appearance",
+  "background",
+  "desk",
+  "wood",
+  "cutting mat",
+  "slate",
+  "gradient",
+  "paper",
+  "cold-press",
+  "kraft",
+  "toned",
+  "manga paper",
+  "grid",
+  "subscriber",
+]
+
+[[feature]]
 id = "settings.voice"
 title = "Voice commands"
 area = "settings"
