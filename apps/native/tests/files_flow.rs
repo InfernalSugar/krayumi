@@ -100,7 +100,8 @@ fn open_save_as_and_cancel_through_the_dialog() {
     unsafe { std::env::set_var("KRAYUMI_DIALOG_ANSWER", &to) };
     assert!(e.apply(&mut s, &Action::File(files::SAVE_AS.into())));
     settle(&mut e, &mut s);
-    let saved = PathBuf::from(format!("{}.ppstudio", to.display()));
+    // (new projects are .krayumi)
+    let saved = PathBuf::from(format!("{}.krayumi", to.display()));
     assert!(saved.is_file(), "{}", s.project.note);
     assert_eq!(s.project.path.as_deref(), Some(saved.as_path()));
     assert_eq!(s.project.name, "walk two");
