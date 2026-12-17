@@ -1498,7 +1498,9 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             text_commit(e, s);
             super::line_colour::run(e, s);
         }
-        n if n.starts_with("Steady preset") && super::brushes::steady::act(s, n) => {}
+        n if (n.starts_with("Steady preset")
+            || n.starts_with(super::brushes::steady::HANDS_OP))
+            && super::brushes::steady::act(s, n) => {}
         "Fill all regions" => {
             xf_commit(e, s);
             colour::fill_all(e, s);
@@ -2002,6 +2004,8 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         // the perspective guides set from the picture's straight edges (S15-T15)
         "Guides: find perspective" => find_perspective(e, s),
         "Snap to guides" => s.tooling.snap = !s.tooling.snap,
+        // the break reminder shown now (S15-T18: the help's preview, and checks)
+        "Break reminder" => s.breaks.showing = true,
         "Record timelapse" => s.tooling.timelapse = !s.tooling.timelapse,
         // the drawing being made, picture by picture
         "Watch the timelapse…" => {

@@ -742,6 +742,30 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
             kit::switch(f, "settings/warmup-offer", r, &mut st.warmup_offer);
         },
     );
+    {
+        use crate::shell::engine::drawtime::BREAK_EVERY;
+        kit::setting(
+            f,
+            "Remind me to take a break",
+            "After this much drawing: rest your hand and eyes (a pause of five minutes counts)",
+            ROW,
+            |f, r| {
+                let mut i = BREAK_EVERY
+                    .iter()
+                    .position(|m| *m == st.break_every)
+                    .unwrap_or(0);
+                if kit::choices(
+                    f,
+                    "settings/break-every",
+                    r,
+                    &["Off", "20 min", "30 min", "45 min", "1 h", "1½ h"],
+                    &mut i,
+                ) {
+                    st.break_every = BREAK_EVERY[i];
+                }
+            },
+        );
+    }
     kit::setting(
         f,
         "Count my drawing time",
@@ -1114,6 +1138,21 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
         &mut st.motion_filter,
         (0.0, 1.0),
         |v| format!("{}%", (v * 100.0).round()),
+    );
+    slider_row(
+        f,
+        "Steady hands",
+        "For a hand that shakes: wobbles and small back-and-forths taken out (the line follows a little behind)",
+        "settings/steady-hands",
+        &mut st.steady_hands,
+        (0.0, 1.0),
+        |v| {
+            if v <= 0.0 {
+                "Off".to_string()
+            } else {
+                format!("{}%", (v * 100.0).round())
+            }
+        },
     );
     slider_row(
         f,

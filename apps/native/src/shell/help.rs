@@ -424,6 +424,7 @@ pub const WINDOWS: &[&str] = &[
     "Check fills",
     "Colour script",
     "Phone helper",
+    "Break reminder",
     "Light and shadow",
     "Track a point",
     "Pencil test",

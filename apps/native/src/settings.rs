@@ -275,6 +275,9 @@ pub struct Settings {
     /// turned off), and a daily goal in minutes (0: none)
     pub drawing_time: bool,
     pub drawing_goal: u32,
+    /// break reminders (S15-T18): a reminder to rest after this many minutes of drawing
+    /// (0: none; one of `drawtime::BREAK_EVERY`)
+    pub break_every: u32,
     pub warmup_minutes: u32,
     pub warmup_weak: bool,
     pub warmup_drills: Vec<String>,
@@ -333,6 +336,9 @@ pub struct Settings {
     pub motion_filter: f32,
     /// pressure smoothing: the pen's pressure jitter evened out, 0–1
     pub pressure_smoothing: f32,
+    /// Steady hands (S15-T18): for a hand that shakes, a tremor's wobbles and small
+    /// reversals taken out of the line, 0–1 (0: off)
+    pub steady_hands: f32,
     /// a short line drawn ahead of the pen as it moves, guessed from its last samples and
     /// replaced by the real stroke on the next frame (#962): the line keeps up with the pen
     pub pen_prediction: bool,
@@ -566,6 +572,7 @@ impl Default for Settings {
             warmup_offer: false,
             drawing_time: true,
             drawing_goal: 0,
+            break_every: 0,
             warmup_minutes: 5,
             warmup_weak: false,
             warmup_drills: crate::shell::engine::warmup::POOL
@@ -600,6 +607,7 @@ impl Default for Settings {
             motion_filter: 0.0,
             pen_prediction: true,
             pressure_smoothing: 0.0,
+            steady_hands: 0.0,
             onion: Onion::default(),
             cursor: Cursor::Outline,
             cursor_while_painting: true,
@@ -1056,6 +1064,7 @@ impl Settings {
             &mut self.motion_filter,
             &mut self.pressure_smoothing,
             &mut self.mouse_taper,
+            &mut self.steady_hands,
         ] {
             if !v.is_finite() {
                 *v = 0.0;
@@ -1063,6 +1072,10 @@ impl Settings {
         }
         self.motion_filter = self.motion_filter.clamp(0.0, 1.0);
         self.pressure_smoothing = self.pressure_smoothing.clamp(0.0, 1.0);
+        if !crate::shell::engine::drawtime::BREAK_EVERY.contains(&self.break_every) {
+            self.break_every = 0;
+        }
+        self.steady_hands = self.steady_hands.clamp(0.0, 1.0);
         self.mouse_taper = self.mouse_taper.clamp(0.0, 100.0);
         self.steady_presets = std::mem::take(&mut self.steady_presets)
             .into_iter()

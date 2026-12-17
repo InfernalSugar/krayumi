@@ -121,6 +121,7 @@ pub mod solid;
 pub mod sound;
 pub mod spacing;
 pub mod sprite;
+mod steady_hands;
 #[cfg(test)]
 mod stroke_probe;
 pub mod strokelog;
@@ -416,6 +417,8 @@ struct Filter {
     pts: std::collections::VecDeque<StrokePoint>,
     first: usize,
     out: usize,
+    /// Steady hands (S15-T18), before the rest: a tremor's wobbles and reversals taken out
+    steady: steady_hands::SteadyHands,
 }
 
 impl Filter {
@@ -434,8 +437,38 @@ impl Filter {
         }
     }
 
-    /// A point in; those it lets out (each once the points after it it needs are in).
+    /// With Steady hands at `amount` (0–1) for a view zoomed `zoom` times.
+    fn with_steady(mut self, amount: f32, zoom: f32) -> Filter {
+        self.steady = steady_hands::SteadyHands::new(amount, zoom);
+        self
+    }
+
+    /// A point in; those it lets out (through Steady hands first, when it's on).
     fn push(&mut self, x: f32, y: f32, p: f32, tilt: (f32, f32), dt: f64) -> Vec<StrokePoint> {
+        if !self.steady.on() {
+            return self.push_one(x, y, p, tilt, dt);
+        }
+        let mut out = Vec::new();
+        for (x, y, p, tilt, dt) in self.steady.push((x, y, p, tilt, dt)) {
+            out.extend(self.push_one(x, y, p, tilt, dt));
+        }
+        out
+    }
+
+    /// The stroke's end: Steady hands' last points, then those still held.
+    fn end(&mut self) -> Vec<StrokePoint> {
+        let mut out = Vec::new();
+        if self.steady.on() {
+            for (x, y, p, tilt, dt) in self.steady.end() {
+                out.extend(self.push_one(x, y, p, tilt, dt));
+            }
+        }
+        out.extend(self.end_held());
+        out
+    }
+
+    /// A point in; those it lets out (each once the points after it it needs are in).
+    fn push_one(&mut self, x: f32, y: f32, p: f32, tilt: (f32, f32), dt: f64) -> Vec<StrokePoint> {
         // the pressure: eased, a jump of more than a quarter let through half way at once
         let p = match self.pressure {
             Some(was) if self.keep > 0.0 => {
@@ -459,8 +492,8 @@ impl Filter {
         out
     }
 
-    /// The stroke's end: the points still held, each averaged with what's there.
-    fn end(&mut self) -> Vec<StrokePoint> {
+    /// The points still held, each averaged with what's there.
+    fn end_held(&mut self) -> Vec<StrokePoint> {
         let mut out = Vec::new();
         while self.out < self.first + self.pts.len() {
             out.push(self.at(self.out));
@@ -3428,6 +3461,7 @@ impl Engine {
             Filter::default()
         } else {
             Filter::new(s.settings.motion_filter, s.settings.pressure_smoothing)
+                .with_steady(s.settings.steady_hands, s.view.zoom)
         };
         self.taper = Taper::new(match s.tool {
             Tool::Brush | Tool::Eraser if !self.no_steady => {

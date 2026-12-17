@@ -307,13 +307,81 @@ fn what(s: &State) -> (String, Option<String>) {
     (project, skill)
 }
 
+/// A pause from drawing this long (seconds) is a break: the reminder starts over.
+pub const BREAK_RESET: f64 = 300.0;
+/// The reminder's choices (minutes of drawing; 0: off).
+pub const BREAK_EVERY: [u32; 6] = [0, 20, 30, 45, 60, 90];
+/// "Remind me later" puts it off this long (minutes of drawing).
+pub const SNOOZE_MINUTES: f64 = 10.0;
+
+/// Break reminders (S15-T18): drawing since the last break, counted as drawing time is (a
+/// press and the short pause before it), whether or not drawing time is kept; a pause of
+/// [`BREAK_RESET`] is a break. Due after Settings' minutes, it's shown when the pen lifts.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Breaks {
+    /// seconds drawn since the last break
+    pub drawn: f64,
+    down: Option<f64>,
+    last_up: Option<f64>,
+    /// seconds drawn when it's next due (0: Settings' minutes)
+    due_at: f64,
+    /// the reminder showing
+    pub showing: bool,
+}
+
+impl Breaks {
+    /// A press on the canvas (`down`) or its end at `now`, reminding every `every` minutes
+    /// of drawing (0: never).
+    pub fn press(&mut self, now: f64, down: bool, every: u32) {
+        if down {
+            if let Some(up) = self.last_up.take() {
+                let gap = now - up;
+                if gap >= BREAK_RESET {
+                    self.rested();
+                } else if (0.0..=IDLE_SECS).contains(&gap) {
+                    self.drawn += gap;
+                }
+            }
+            self.down = Some(now);
+            return;
+        }
+        let Some(at) = self.down.take() else {
+            return;
+        };
+        self.drawn += (now - at).clamp(0.0, PRESS_MAX_SECS);
+        self.last_up = Some(now);
+        let due = if self.due_at > 0.0 {
+            self.due_at
+        } else {
+            every as f64 * 60.0
+        };
+        if every > 0 && !self.showing && self.drawn >= due {
+            self.showing = true;
+        }
+    }
+
+    /// A break taken: counting starts again.
+    pub fn rested(&mut self) {
+        self.drawn = 0.0;
+        self.due_at = 0.0;
+        self.showing = false;
+    }
+
+    /// Reminded again after [`SNOOZE_MINUTES`] more of drawing.
+    pub fn snooze(&mut self) {
+        self.showing = false;
+        self.due_at = self.drawn + SNOOZE_MINUTES * 60.0;
+    }
+}
+
 /// A press on the canvas (`down`) or its end: counted, when Settings counts drawing time
-/// and the tool draws.
+/// and the tool draws; and towards the break reminder.
 pub fn press(s: &mut State, down: bool) {
-    if !s.settings.drawing_time {
+    if down && !draws(s.tool) {
         return;
     }
-    if down && !draws(s.tool) {
+    s.breaks.press(clock(), down, s.settings.break_every);
+    if !s.settings.drawing_time {
         return;
     }
     let (project, skill) = what(s);
@@ -488,5 +556,55 @@ mod tests {
         assert!(!big.days.contains_key("2024-01-01"));
         let json = serde_json::to_string(&big).unwrap();
         assert_eq!(Log::parse(&json), big);
+    }
+
+    /// S15-T18: the reminder comes after the minutes of drawing (not of the window being
+    /// open), when the pen lifts; a five-minute pause is a break; later puts it off.
+    #[test]
+    fn a_break_is_due_after_drawing_and_a_pause_counts_as_one() {
+        let mut b = Breaks::default();
+        // 20 minutes: strokes of 20 s with 10 s between, 40 of them
+        let mut t = 0.0;
+        let stroke = |b: &mut Breaks, t: &mut f64| {
+            b.press(*t, true, 20);
+            *t += 20.0;
+            b.press(*t, false, 20);
+            *t += 10.0;
+        };
+        for _ in 0..39 {
+            stroke(&mut b, &mut t);
+        }
+        assert!(!b.showing, "{} s", b.drawn);
+        // (a long look away isn't drawing)
+        t += 120.0;
+        stroke(&mut b, &mut t);
+        assert!(!b.showing, "{} s", b.drawn);
+        for _ in 0..2 {
+            stroke(&mut b, &mut t);
+        }
+        assert!(b.showing && b.drawn >= 1200.0, "{} s", b.drawn);
+        // later: ten more minutes
+        b.snooze();
+        assert!(!b.showing);
+        for _ in 0..19 {
+            stroke(&mut b, &mut t);
+        }
+        assert!(!b.showing);
+        for _ in 0..2 {
+            stroke(&mut b, &mut t);
+        }
+        assert!(b.showing);
+        // a five-minute pause: a break taken
+        t += BREAK_RESET + 1.0;
+        b.press(t, true, 20);
+        assert!(!b.showing && b.drawn == 0.0);
+        // off: never
+        let mut off = Breaks::default();
+        for _ in 0..200 {
+            off.press(t, true, 0);
+            t += 30.0;
+            off.press(t, false, 0);
+        }
+        assert!(!off.showing);
     }
 }
