@@ -114,19 +114,24 @@ fn path_ok(p: &str) -> bool {
 
 /// A listed pack is signed by one of the website's keys, and plainly named.
 pub fn verify(p: &Listed, keys: &[(String, [u8; 32])]) -> Result<(), String> {
-    verify_with(HEADER, p, keys)
+    verify_with(HEADER, (MAX_FILE_BYTES, MAX_PACK_BYTES), p, keys)
 }
 
-/// [`verify`] under `header`.
-pub fn verify_with(header: &str, p: &Listed, keys: &[(String, [u8; 32])]) -> Result<(), String> {
+/// [`verify`] under `header`, with its own limits: (one file, the whole pack) in bytes.
+pub fn verify_with(
+    header: &str,
+    (max_file, max_pack): (u64, u64),
+    p: &Listed,
+    keys: &[(String, [u8; 32])],
+) -> Result<(), String> {
     if !id_ok(&p.id) {
         return Err("a bad pack id".into());
     }
     if let Some(f) = p.files.iter().find(|f| !path_ok(&f.path)) {
         return Err(format!("a bad file name: {}", f.path));
     }
-    if p.files.iter().any(|f| f.bytes > MAX_FILE_BYTES)
-        || p.files.iter().map(|f| f.bytes).sum::<u64>() > MAX_PACK_BYTES
+    if p.files.iter().any(|f| f.bytes > max_file)
+        || p.files.iter().map(|f| f.bytes).sum::<u64>() > max_pack
     {
         return Err("it's too large".into());
     }
@@ -364,6 +369,7 @@ pub fn sync_with(
             list: "/api/subscription/brushes",
             file: "/api/subscription/brushes/file",
             header: HEADER,
+            limits: (MAX_FILE_BYTES, MAX_PACK_BYTES),
             check: &check,
         },
         site,
@@ -382,6 +388,8 @@ pub struct PackSource<'a> {
     pub file: &'a str,
     /// what each listing is signed after
     pub header: &'a str,
+    /// the most one file, and a whole pack, may be (bytes)
+    pub limits: (u64, u64),
     /// whether a downloaded pack (in its own folder) is usable
     pub check: &'a dyn Fn(&Path, &Listed) -> Result<(), String>,
 }
@@ -433,7 +441,7 @@ pub fn sync_from(
     let mut wanted = std::collections::HashSet::new();
     for p in list.packs.iter().take(500) {
         wanted.insert(p.id.clone());
-        if let Err(why) = verify_with(from.header, p, keys) {
+        if let Err(why) = verify_with(from.header, from.limits, p, keys) {
             out.refused.push((p.name.clone(), why));
             continue;
         }
@@ -480,7 +488,13 @@ fn write_json(path: &Path, v: &impl Serialize) -> Result<(), String> {
 /// Downloads a checked pack into a folder of its own, each file checked against the signed
 /// listing (files the old version has with the same hash are copied, not downloaded), then
 /// puts it in place of the old one.
-fn install(from: &PackSource, site: &str, auth: &str, root: &Path, p: &Listed) -> Result<(), String> {
+fn install(
+    from: &PackSource,
+    site: &str,
+    auth: &str,
+    root: &Path,
+    p: &Listed,
+) -> Result<(), String> {
     std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
     let part = root.join(format!(".{}.part", p.id));
     let _ = std::fs::remove_dir_all(&part);
@@ -513,7 +527,7 @@ fn install(from: &PackSource, site: &str, auth: &str, root: &Path, p: &Listed) -
                     }
                     r.body_mut()
                         .with_config()
-                        .limit(f.bytes.min(MAX_FILE_BYTES) + 1)
+                        .limit(f.bytes.min(from.limits.0) + 1)
                         .read_to_vec()
                         .map_err(|e| format!("{}: {e}", f.path))?
                 }

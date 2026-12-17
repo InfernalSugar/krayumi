@@ -21,6 +21,9 @@ use crate::subscription_brushes::{self as sb, Listed, PackSource, Synced};
 
 /// What each content pack's listing is signed after (the website's `contentListing`).
 pub const HEADER: &str = "krayumi-content-pack-v1";
+/// The most one file (a font can be big) and a whole pack may be, as the website's.
+pub const MAX_FILE_BYTES: u64 = 16_000_000;
+pub const MAX_PACK_BYTES: u64 = 100_000_000;
 
 /// A downloaded pack (in its own folder) is usable: it reads, it's the one listed, a
 /// subscription pack, of the kind listed.
@@ -59,6 +62,7 @@ pub fn sync_with(
             list: "/api/subscription/packs",
             file: "/api/subscription/packs/file",
             header: HEADER,
+            limits: (MAX_FILE_BYTES, MAX_PACK_BYTES),
             check: &check,
         },
         site,
