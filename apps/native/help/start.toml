@@ -290,18 +290,19 @@ keywords = [
 id = "start.about"
 title = "About Krayumi"
 area = "start"
-summary = "About Krayumi shows the version you have and the licences of everything built into the app."
+summary = "About Krayumi shows the version you have, the licences of everything built into the app, the privacy policy and Krayumi's promises to you."
 where = [
   "help:About Krayumi",
   "window:About Krayumi",
 ]
 about = [
   "Help › About Krayumi shows the app's version, useful when reporting a bug or checking for updates. Its Licences part lists the open-source software built into Krayumi and the licence each comes under.",
+  "Our promises lists what Krayumi promises you: the app is free and open-source forever with no feature ever locked, your .krayumi files are in an open, documented format any program can read, everything on your computer works offline with no account, and Krayumi never handles your money. The same page is on krayumi.com/promises.",
   "Its credits name where the brushes and fonts come from, and, under Supporters, the subscribers who chose to be listed: thank you. The list is updated with each release.",
 ]
 how = [
   "Open Help › About Krayumi.",
-  "Look at the version, or open Licences for the list.",
+  "Look at the version, or open Licences, Privacy or Our promises.",
 ]
 uses = []
 notes = []
