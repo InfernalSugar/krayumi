@@ -26,6 +26,7 @@ pub mod shell;
 pub mod state;
 pub mod subscription;
 pub mod subscription_brushes;
+pub mod subscription_packs;
 pub mod sysmem;
 pub mod update;
 pub mod voice;

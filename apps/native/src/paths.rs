@@ -198,6 +198,15 @@ pub fn brush_packs_dir() -> PathBuf {
     packs_dir().with_file_name("brush-packs")
 }
 
+/// Krayumi's content packs downloaded for a subscriber (S17-T04, T19): `subscription-packs`
+/// beside the person's own packs, one folder each (each with its signed `listing.json`).
+pub fn subscription_packs_dir() -> PathBuf {
+    if let Some(h) = override_home() {
+        return h.join("subscription-packs");
+    }
+    packs_dir().with_file_name("subscription-packs")
+}
+
 /// Where scripts are kept (Settings › Plugins › Scripts): `scripts` beside the plugins.
 pub fn scripts_dir() -> PathBuf {
     if let Some(h) = override_home() {

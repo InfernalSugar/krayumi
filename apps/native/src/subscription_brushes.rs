@@ -7,7 +7,8 @@
 //!   one they aren't shown at all.
 //! - **Ends with the subscription:** when krayumi.com says the account isn't subscribed (any
 //!   more), they're deleted from this computer ([`remove_all`]). Pictures already drawn with
-//!   them aren't touched. Subscribing again brings them back.
+//!   them aren't touched. Subscribing again brings them back. **Monthly packs** (S17-T19: a
+//!   `month` in their `pack.json`) are the subscriber's to keep: they stay, and still show.
 //! - **Checked before anything is kept** ([`sync`]): each pack's listing is signed by the
 //!   website's pack key (one of [`crate::community::PACK_KEYS`]) under its own header
 //!   (`krayumi-official-pack-v1`, the id, the version, then each file with its SHA-256 and
@@ -51,6 +52,9 @@ pub struct Listed {
     pub signature: String,
     pub key_id: String,
     pub files: Vec<ListedFile>,
+    /// a content pack's kind (`palettes`…; brush packs: empty)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -62,15 +66,27 @@ pub struct ListedFile {
 
 #[derive(Debug, Deserialize)]
 struct List {
+    /// (an old website without it: what the status said)
+    #[serde(default = "yes")]
+    subscribed: bool,
     #[serde(default)]
     packs: Vec<Listed>,
 }
 
+fn yes() -> bool {
+    true
+}
+
 /// What the website signed (its `officialListing`).
 pub fn listing(p: &Listed) -> String {
+    listing_with(HEADER, p)
+}
+
+/// What the website signed, under `header` (brush packs: [`HEADER`]; content packs: their own).
+pub fn listing_with(header: &str, p: &Listed) -> String {
     let mut files: Vec<&ListedFile> = p.files.iter().collect();
     files.sort_by(|a, b| a.path.cmp(&b.path));
-    let mut out = format!("{HEADER}\n{}\n{}\n", p.id, p.version);
+    let mut out = format!("{header}\n{}\n{}\n", p.id, p.version);
     for f in files {
         out.push_str(&format!("{} {} {}\n", f.path, f.sha256, f.bytes));
     }
@@ -98,6 +114,11 @@ fn path_ok(p: &str) -> bool {
 
 /// A listed pack is signed by one of the website's keys, and plainly named.
 pub fn verify(p: &Listed, keys: &[(String, [u8; 32])]) -> Result<(), String> {
+    verify_with(HEADER, p, keys)
+}
+
+/// [`verify`] under `header`.
+pub fn verify_with(header: &str, p: &Listed, keys: &[(String, [u8; 32])]) -> Result<(), String> {
     if !id_ok(&p.id) {
         return Err("a bad pack id".into());
     }
@@ -120,7 +141,7 @@ pub fn verify(p: &Listed, keys: &[(String, [u8; 32])]) -> Result<(), String> {
     ed25519_dalek::VerifyingKey::from_bytes(raw)
         .map_err(|_| "a damaged key")?
         .verify_strict(
-            listing(p).as_bytes(),
+            listing_with(header, p).as_bytes(),
             &ed25519_dalek::Signature::from_bytes(&sig),
         )
         .map_err(|_| "its signature doesn't match: it may have been changed".to_string())
@@ -128,7 +149,7 @@ pub fn verify(p: &Listed, keys: &[(String, [u8; 32])]) -> Result<(), String> {
 
 // ── what's here ───────────────────────────────────────────────────────────────────────
 
-fn read_listing(dir: &Path) -> Option<Listed> {
+pub(crate) fn read_listing(dir: &Path) -> Option<Listed> {
     serde_json::from_slice(&std::fs::read(dir.join("listing.json")).ok()?).ok()
 }
 
@@ -146,6 +167,16 @@ pub fn installed_in(root: &Path) -> Vec<Listed> {
         .collect();
     out.sort_by(|a, b| a.position.cmp(&b.position).then(a.id.cmp(&b.id)));
     out
+}
+
+/// A pack's month (`2026-12`) when it's a monthly pack, the subscriber's to keep (S17-T19): from
+/// its `pack.json` (a signed file).
+pub fn month_of(dir: &Path) -> Option<String> {
+    let m: Value = serde_json::from_slice(&std::fs::read(dir.join("pack.json")).ok()?).ok()?;
+    m["month"]
+        .as_str()
+        .filter(|m| packs::valid_month(m))
+        .map(str::to_string)
 }
 
 /// A pack on disk as the library takes it: its category, brushes, textures and pictures.
@@ -222,36 +253,48 @@ pub fn show(subscribed: bool) -> usize {
 }
 
 pub fn show_from(root: &Path, subscribed: bool) -> usize {
-    let packs: Vec<ExtraPack> = if subscribed {
-        installed_in(root)
-            .iter()
-            .filter_map(|l| match load_pack(&root.join(&l.id), l) {
-                Ok(p) => Some(p),
-                Err(e) => {
-                    crate::applog::warn(format!("brush pack {} left out: {e}", l.id));
-                    None
-                }
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
+    // (not subscribed: only the monthly packs, which are the person's to keep)
+    let packs: Vec<ExtraPack> = installed_in(root)
+        .iter()
+        .filter(|l| subscribed || month_of(&root.join(&l.id)).is_some())
+        .filter_map(|l| match load_pack(&root.join(&l.id), l) {
+            Ok(p) => Some(p),
+            Err(e) => {
+                crate::applog::warn(format!("brush pack {} left out: {e}", l.id));
+                None
+            }
+        })
+        .collect();
     brushes::set_extra_packs(&packs);
     packs.len()
 }
 
-/// Deletes every subscription pack here (the subscription ended), and takes them out of the
-/// library. Returns their names.
+/// Deletes every subscription pack here (the subscription ended) but the monthly ones (the
+/// person's to keep), and shows what's left. Returns the deleted packs' names.
 pub fn remove_all() -> Vec<String> {
-    let gone = remove_all_in(&crate::paths::brush_packs_dir());
-    brushes::set_extra_packs(&[]);
+    let root = crate::paths::brush_packs_dir();
+    let gone = remove_all_in(&root);
+    show_from(&root, false);
     gone
 }
 
-/// Deletes the packs in `root` (the library isn't touched). Returns their names.
+/// Deletes the packs in `root` but the monthly ones (the library isn't touched). Returns their
+/// names.
 pub fn remove_all_in(root: &Path) -> Vec<String> {
-    let gone: Vec<String> = installed_in(root).into_iter().map(|l| l.name).collect();
-    let _ = std::fs::remove_dir_all(root);
+    let mut gone = Vec::new();
+    for l in installed_in(root) {
+        let dir = root.join(&l.id);
+        if month_of(&dir).is_none() {
+            let _ = std::fs::remove_dir_all(&dir);
+            gone.push(l.name);
+        }
+    }
+    // (half-downloaded folders)
+    for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with('.') {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
     gone
 }
 
@@ -272,26 +315,25 @@ pub struct Synced {
 impl Synced {
     /// What it did, in a sentence (empty: nothing changed).
     pub fn note(&self) -> String {
-        if let Some(gone) = &self.ended {
-            return if gone.is_empty() {
-                String::new()
-            } else {
-                "Your subscription ended, so its brush packs were taken off this app. Subscribe again to bring them back.".into()
-            };
-        }
+        self.note_for("brush pack", "brush packs")
+    }
+
+    /// [`note`](Self::note), its packs called `one` / `many` ("palette pack"…).
+    pub fn note_for(&self, one: &str, many: &str) -> String {
         let mut s = Vec::new();
-        let n = |v: &[String], one: &str, many: &str| match v.len() {
+        if self.ended.as_ref().is_some_and(|g| !g.is_empty()) {
+            s.push(format!(
+                "Your subscription ended, so its {many} were taken off this app (monthly packs are yours to keep). Subscribe again to bring them back."
+            ));
+        }
+        let n = |v: &[String], verb: &str| match v.len() {
             0 => None,
-            1 => Some(format!("{one} “{}”.", v[0])),
-            k => Some(format!("{many} {k} brush packs.")),
+            1 => Some(format!("{verb} the {one} “{}”.", v[0])),
+            k => Some(format!("{verb} {k} {many}.")),
         };
-        s.extend(n(&self.added, "Added the brush pack", "Added"));
-        s.extend(n(&self.updated, "Updated the brush pack", "Updated"));
-        s.extend(n(
-            &self.removed,
-            "Krayumi took down the brush pack",
-            "Krayumi took down",
-        ));
+        s.extend(n(&self.added, "Added"));
+        s.extend(n(&self.updated, "Updated"));
+        s.extend(n(&self.removed, "Krayumi took down"));
         for (name, why) in &self.refused {
             s.push(format!("“{name}” wasn’t added: {why}."));
         }
@@ -316,16 +358,56 @@ pub fn sync_with(
     keys: &[(String, [u8; 32])],
     root: &Path,
 ) -> Result<Synced, SyncError> {
+    let check = |dir: &Path, l: &Listed| load_pack(dir, l).map(|_| ());
+    sync_from(
+        &PackSource {
+            list: "/api/subscription/brushes",
+            file: "/api/subscription/brushes/file",
+            header: HEADER,
+            check: &check,
+        },
+        site,
+        token,
+        keys,
+        root,
+    )
+}
+
+/// Where a kind of signed pack comes from (brush packs; content packs,
+/// [`crate::subscription_packs`]), and how a downloaded one is checked before it's kept.
+pub struct PackSource<'a> {
+    /// the list's address on the site
+    pub list: &'a str,
+    /// where a file is, by its SHA-256 (`<file>/<hash>`)
+    pub file: &'a str,
+    /// what each listing is signed after
+    pub header: &'a str,
+    /// whether a downloaded pack (in its own folder) is usable
+    pub check: &'a dyn Fn(&Path, &Listed) -> Result<(), String>,
+}
+
+/// Brings the packs `from` lists into `root`: new and changed ones downloaded (each checked),
+/// ones no longer listed deleted. Not subscribed: every pack here but the monthly ones is
+/// deleted (`ended`), and the monthly packs the website still gives this account (a former
+/// subscriber's) are brought, so they reach a new computer too.
+pub fn sync_from(
+    from: &PackSource,
+    site: &str,
+    token: &str,
+    keys: &[(String, [u8; 32])],
+    root: &Path,
+) -> Result<Synced, SyncError> {
     let auth = format!("Bearer {token}");
     let mut r = crate::community::agent(30)
-        .get(&format!("{site}/api/subscription/brushes"))
+        .get(&format!("{site}{}", from.list))
         .header("authorization", &auth)
         .call()
         .map_err(|e| SyncError::Other(format!("couldn't reach krayumi.com: {e}")))?;
     match r.status().as_u16() {
         200 => {}
         401 => return Err(SyncError::Unlinked),
-        // not subscribed, or the subscription isn't offered: none of them here
+        // not subscribed, or the subscription isn't offered: none of them here (but the
+        // monthly ones, the person's to keep)
         403 | 404 => {
             return Ok(Synced {
                 ended: Some(remove_all_in(root)),
@@ -340,19 +422,21 @@ pub fn sync_with(
         .limit(16 << 20)
         .read_json()
         .map_err(|e| SyncError::Other(e.to_string()))?;
+    let mut out = Synced::default();
+    if !list.subscribed {
+        out.ended = Some(remove_all_in(root));
+    }
     let here: HashMap<String, Listed> = installed_in(root)
         .into_iter()
         .map(|l| (l.id.clone(), l))
         .collect();
-    let mut out = Synced::default();
     let mut wanted = std::collections::HashSet::new();
     for p in list.packs.iter().take(500) {
-        if let Err(why) = verify(p, keys) {
+        wanted.insert(p.id.clone());
+        if let Err(why) = verify_with(from.header, p, keys) {
             out.refused.push((p.name.clone(), why));
-            wanted.insert(p.id.clone());
             continue;
         }
-        wanted.insert(p.id.clone());
         let old = here.get(&p.id);
         if old.is_some_and(|o| o.signature == p.signature) {
             // (same files: only its place in the list may have moved)
@@ -361,7 +445,7 @@ pub fn sync_with(
             }
             continue;
         }
-        match install(site, &auth, root, p) {
+        match install(from, site, &auth, root, p) {
             Ok(()) => {
                 if old.is_some() {
                     out.updated.push(p.name.clone());
@@ -372,10 +456,14 @@ pub fn sync_with(
             Err(why) => out.refused.push((p.name.clone(), why)),
         }
     }
-    for (id, l) in &here {
-        if !wanted.contains(id) {
-            let _ = std::fs::remove_dir_all(root.join(id));
-            out.removed.push(l.name.clone());
+    // (a pack no longer listed was taken down; a former subscriber's monthly packs aren't
+    // all listed, and stay)
+    if list.subscribed {
+        for (id, l) in &here {
+            if !wanted.contains(id) {
+                let _ = std::fs::remove_dir_all(root.join(id));
+                out.removed.push(l.name.clone());
+            }
         }
     }
     Ok(out)
@@ -392,7 +480,7 @@ fn write_json(path: &Path, v: &impl Serialize) -> Result<(), String> {
 /// Downloads a checked pack into a folder of its own, each file checked against the signed
 /// listing (files the old version has with the same hash are copied, not downloaded), then
 /// puts it in place of the old one.
-fn install(site: &str, auth: &str, root: &Path, p: &Listed) -> Result<(), String> {
+fn install(from: &PackSource, site: &str, auth: &str, root: &Path, p: &Listed) -> Result<(), String> {
     std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
     let part = root.join(format!(".{}.part", p.id));
     let _ = std::fs::remove_dir_all(&part);
@@ -412,10 +500,7 @@ fn install(site: &str, auth: &str, root: &Path, p: &Listed) -> Result<(), String
                 Some(b) => b,
                 None => {
                     let mut r = agent
-                        .get(&format!(
-                            "{site}/api/subscription/brushes/file/{}",
-                            f.sha256
-                        ))
+                        .get(&format!("{site}{}/{}", from.file, f.sha256))
                         .header("authorization", auth)
                         .call()
                         .map_err(|e| format!("couldn't download {}: {e}", f.path))?;
@@ -442,7 +527,7 @@ fn install(site: &str, auth: &str, root: &Path, p: &Listed) -> Result<(), String
         }
         write_json(&part.join("listing.json"), p)?;
         // (it must load before it replaces the old one)
-        load_pack(&part, p)?;
+        (from.check)(&part, p)?;
         Ok(())
     })();
     if let Err(e) = result {
@@ -508,7 +593,25 @@ mod tests {
         version: &str,
         position: i64,
     ) -> (Listed, BTreeMap<String, Vec<u8>>) {
-        let f = files(id, version);
+        signed(sk, id, version, position, files(id, version))
+    }
+
+    /// A monthly pack (S17-T19): its pack.json says its month.
+    fn monthly(sk: &SigningKey, id: &str, month: &str) -> (Listed, BTreeMap<String, Vec<u8>>) {
+        let mut f = files(id, "1.0.0");
+        let mut m: Value = serde_json::from_slice(&f["pack.json"]).unwrap();
+        m["month"] = month.into();
+        f.insert("pack.json".into(), serde_json::to_vec(&m).unwrap());
+        signed(sk, id, "1.0.0", 9, f)
+    }
+
+    fn signed(
+        sk: &SigningKey,
+        id: &str,
+        version: &str,
+        position: i64,
+        f: BTreeMap<String, Vec<u8>>,
+    ) -> (Listed, BTreeMap<String, Vec<u8>>) {
         let mut l = Listed {
             id: id.into(),
             name: "Ink Lab".into(),
@@ -518,6 +621,7 @@ mod tests {
             position,
             signature: String::new(),
             key_id: "k1".into(),
+            kind: String::new(),
             files: f
                 .iter()
                 .map(|(p, b)| ListedFile {
@@ -540,6 +644,16 @@ mod tests {
     }
 
     fn site(status: u16, packs: Vec<(Listed, BTreeMap<String, Vec<u8>>)>) -> Site {
+        site_for(status, true, packs)
+    }
+
+    /// [`site`], saying whether the account is `subscribed` (a former subscriber is given
+    /// their monthly packs).
+    fn site_for(
+        status: u16,
+        subscribed: bool,
+        packs: Vec<(Listed, BTreeMap<String, Vec<u8>>)>,
+    ) -> Site {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", l.local_addr().unwrap());
         let downloads = Arc::new(Mutex::new(Vec::new()));
@@ -554,7 +668,7 @@ mod tests {
             })
             .collect();
         let list = serde_json::to_vec(&serde_json::json!({
-            "subscribed": true,
+            "subscribed": subscribed,
             "packs": packs.iter().map(|(l, _)| l).collect::<Vec<_>>()
         }))
         .unwrap();
@@ -786,5 +900,48 @@ mod tests {
             Err(SyncError::Unlinked)
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn monthly_packs_stay_when_the_subscription_ends_and_come_to_a_new_computer() {
+        let (sk, keys) = key();
+        let root = tmp("monthly");
+        sync_with(
+            &site(
+                200,
+                vec![
+                    listed(&sk, "ink-lab", "1.0.0", 0),
+                    monthly(&sk, "dec-2026", "2026-12"),
+                ],
+            )
+            .url,
+            "good-token",
+            &keys,
+            &root,
+        )
+        .unwrap();
+        assert_eq!(month_of(&root.join("dec-2026")).as_deref(), Some("2026-12"));
+        // the subscription ends: the monthly pack stays, and still shows
+        let ended = sync_with(&site(403, vec![]).url, "good-token", &keys, &root).unwrap();
+        assert_eq!(ended.ended, Some(vec!["Ink Lab".to_string()]));
+        assert!(ended.note().contains("monthly packs are yours to keep"));
+        let left: Vec<String> = installed_in(&root).into_iter().map(|l| l.id).collect();
+        assert_eq!(left, vec!["dec-2026".to_string()]);
+        // and a former subscriber's new computer gets it from the website
+        let fresh = tmp("monthly-new");
+        let got = sync_with(
+            &site_for(200, false, vec![monthly(&sk, "dec-2026", "2026-12")]).url,
+            "good-token",
+            &keys,
+            &fresh,
+        )
+        .unwrap();
+        assert_eq!(got.added, vec!["Ink Lab".to_string()]);
+        assert_eq!(installed_in(&fresh).len(), 1);
+        // (unlinking keeps it too)
+        remove_all_in(&fresh);
+        assert_eq!(installed_in(&fresh).len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&fresh);
     }
 }

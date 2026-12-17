@@ -1256,9 +1256,24 @@ fn pose_tab(
         .map(|n| n.to_string())
         .collect();
     names.push("Random".into());
+    let ready = names.len();
+    // the content packs' poses for this figure (S17-T04)
+    let packed: Vec<(String, Spec)> = crate::shell::engine::mannequin::pack_poses()
+        .into_iter()
+        .filter(|(_, p)| p.figure == spec.figure)
+        .collect();
+    names.extend(packed.iter().map(|(n, _)| n.clone()));
     let (hit, used) = pills(f, "mannequin/pose", r, &names, None);
-    if let Some(i) = hit {
-        if i + 1 == names.len() {
+    if let Some(i) = hit.filter(|i| *i >= ready) {
+        // (a pack's pose, seen as this one is)
+        let keep = spec.clone();
+        *spec = packed[i - ready].1.clone();
+        spec.view = keep.view;
+        spec.model = keep.model;
+        spec.own_colours = keep.own_colours;
+        spec.faces = keep.faces;
+    } else if let Some(i) = hit {
+        if i + 1 == ready {
             let mut seed = (spec
                 .pose
                 .iter()

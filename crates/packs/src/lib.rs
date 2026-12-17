@@ -1,4 +1,5 @@
-//! Krayumi content packs: palettes, composition guides and starter projects, made by
+//! Krayumi content packs: palettes, composition guides, starter projects, gamut masks, paper
+//! textures, screentones, image hoses, mannequin poses, new-project templates and fonts, made by
 //! Krayumi, each either free (shipped with the app, open source) or part of the
 //! subscription (downloaded into the person's own packs folder, never in the public repo).
 //!
@@ -59,20 +60,66 @@ pub enum Kind {
     Palettes,
     Guides,
     Projects,
+    /// gamut masks for the colour wheel
+    Masks,
+    /// paper textures: grain pictures for brushes
+    Papers,
+    /// screentone presets
+    Tones,
+    /// image hoses
+    Hoses,
+    /// mannequin poses
+    Poses,
+    /// new-project templates (a size, a frame rate)
+    Templates,
+    /// fonts for the Text tool
+    Fonts,
 }
 
 impl Kind {
+    pub const ALL: [Kind; 10] = [
+        Kind::Palettes,
+        Kind::Guides,
+        Kind::Projects,
+        Kind::Masks,
+        Kind::Papers,
+        Kind::Tones,
+        Kind::Hoses,
+        Kind::Poses,
+        Kind::Templates,
+        Kind::Fonts,
+    ];
     pub fn id(self) -> &'static str {
         match self {
             Kind::Palettes => "palettes",
             Kind::Guides => "guides",
             Kind::Projects => "projects",
+            Kind::Masks => "gamut-masks",
+            Kind::Papers => "papers",
+            Kind::Tones => "screentones",
+            Kind::Hoses => "image-hoses",
+            Kind::Poses => "poses",
+            Kind::Templates => "templates",
+            Kind::Fonts => "fonts",
         }
     }
-    fn from_id(s: &str) -> Option<Kind> {
-        [Kind::Palettes, Kind::Guides, Kind::Projects]
-            .into_iter()
-            .find(|k| k.id() == s)
+    /// What it's called in a sentence ("3 palettes").
+    pub fn plural(self) -> &'static str {
+        match self {
+            Kind::Palettes => "palettes",
+            Kind::Guides => "composition guides",
+            Kind::Projects => "starter projects",
+            Kind::Masks => "gamut masks",
+            Kind::Papers => "paper textures",
+            Kind::Tones => "screentones",
+            Kind::Hoses => "image hoses",
+            Kind::Poses => "poses",
+            Kind::Templates => "templates",
+            Kind::Fonts => "fonts",
+        }
+    }
+    pub fn from_id(s: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|k| k.id() == s)
     }
 }
 
@@ -123,12 +170,79 @@ pub struct Project {
     pub preview: Option<PathBuf>,
 }
 
+/// A gamut mask, as the app saves one (its `name` replaced by the item's).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mask {
+    pub name: String,
+    pub mask: Value,
+}
+
+/// A paper texture: a picture (greys) brushes can use as their grain.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Paper {
+    pub name: String,
+    pub file: PathBuf,
+}
+
+/// A screentone, as a layer keeps one (`dots 60 45 600 #000000 smooth`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tone {
+    pub name: String,
+    pub tone: String,
+}
+
+/// An image hose: its settings (as the app saves them) and 1 to [`MAX_TIPS`] pictures.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hose {
+    pub name: String,
+    pub settings: Value,
+    pub tips: Vec<PathBuf>,
+}
+
+/// A mannequin pose, as the app saves one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pose {
+    pub name: String,
+    pub pose: Value,
+}
+
+/// A new project's template.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Template {
+    pub name: String,
+    pub note: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub grey: bool,
+}
+
+/// A font file (`.ttf` or `.otf`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Font {
+    pub name: String,
+    pub file: PathBuf,
+}
+
+/// The most pictures a hose may have.
+pub const MAX_TIPS: usize = 64;
+/// A template's sides, and its frame rate.
+pub const TEMPLATE_SIDES: (u32, u32) = (16, 16384);
+pub const TEMPLATE_FPS: (u32, u32) = (1, 120);
+
 /// A pack's items, by kind.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Items {
     Palettes(Vec<Palette>),
     Guides(Vec<Guide>),
     Projects(Vec<Project>),
+    Masks(Vec<Mask>),
+    Papers(Vec<Paper>),
+    Tones(Vec<Tone>),
+    Hoses(Vec<Hose>),
+    Poses(Vec<Pose>),
+    Templates(Vec<Template>),
+    Fonts(Vec<Font>),
 }
 
 impl Items {
@@ -137,6 +251,13 @@ impl Items {
             Items::Palettes(v) => v.len(),
             Items::Guides(v) => v.len(),
             Items::Projects(v) => v.len(),
+            Items::Masks(v) => v.len(),
+            Items::Papers(v) => v.len(),
+            Items::Tones(v) => v.len(),
+            Items::Hoses(v) => v.len(),
+            Items::Poses(v) => v.len(),
+            Items::Templates(v) => v.len(),
+            Items::Fonts(v) => v.len(),
         }
     }
     pub fn is_empty(&self) -> bool {
@@ -160,15 +281,27 @@ pub struct Pack {
     pub source: Source,
     /// a picture of the pack, inside its folder
     pub preview: Option<PathBuf>,
+    /// a monthly pack's month (`2026-12`): the subscriber keeps it, even after the
+    /// subscription ends (S17-T19)
+    pub month: Option<String>,
     pub items: Items,
 }
 
 impl Pack {
-    /// Whether this person can use it: free packs always; subscription packs while
-    /// `subscribed`.
+    /// Whether this person can use it: free packs and monthly packs (theirs to keep) always;
+    /// subscription packs while `subscribed`.
     pub fn usable(&self, subscribed: bool) -> bool {
-        self.tier == Tier::Free || subscribed
+        self.tier == Tier::Free || self.month.is_some() || subscribed
     }
+}
+
+/// `YYYY-MM`
+pub fn valid_month(m: &str) -> bool {
+    let b = m.as_bytes();
+    b.len() == 7
+        && b[4] == b'-'
+        && b[..4].iter().chain(&b[5..]).all(u8::is_ascii_digit)
+        && matches!(m[5..].parse::<u8>(), Ok(1..=12))
 }
 
 /// An id: `a-z 0-9 -`, starting and ending with a letter or digit, up to 64 long.
@@ -310,7 +443,38 @@ pub fn read_pack(dir: &Path, source: Source) -> Result<Pack, String> {
                 .map(|(i, x)| project(dir, x).map_err(|e| format!("project {}: {e}", i + 1)))
                 .collect::<Result<_, _>>()?,
         ),
+        Kind::Masks => Items::Masks(each(&head.items, "gamut mask", |x| mask(x))?),
+        Kind::Papers => Items::Papers(each(&head.items, "paper", |x| {
+            Ok(Paper {
+                name: named(x)?,
+                file: file_of(dir, x, &["png"])?,
+            })
+        })?),
+        Kind::Tones => Items::Tones(each(&head.items, "screentone", |x| tone(x))?),
+        Kind::Hoses => Items::Hoses(each(&head.items, "image hose", |x| hose(dir, x))?),
+        Kind::Poses => Items::Poses(each(&head.items, "pose", |x| {
+            let pose = x.get("pose").filter(|p| p.is_object()).ok_or("no pose")?;
+            Ok(Pose {
+                name: named(x)?,
+                pose: pose.clone(),
+            })
+        })?),
+        Kind::Templates => Items::Templates(each(&head.items, "template", |x| template(x))?),
+        Kind::Fonts => Items::Fonts(each(&head.items, "font", |x| {
+            Ok(Font {
+                name: named(x)?,
+                file: file_of(dir, x, &["ttf", "otf"])?,
+            })
+        })?),
     };
+    let month = match v.get("month").and_then(Value::as_str) {
+        Some(m) if valid_month(m) => Some(m.to_string()),
+        Some(m) => return Err(format!("month {m:?}: YYYY-MM")),
+        None => None,
+    };
+    if month.is_some() && tier == Tier::Free {
+        return Err("a free pack has no month".into());
+    }
     let version = text(v.get("version"), 20);
     Ok(Pack {
         id: head.id,
@@ -328,7 +492,140 @@ pub fn read_pack(dir: &Path, source: Source) -> Result<Pack, String> {
         dir: dir.to_path_buf(),
         source,
         preview,
+        month,
         items,
+    })
+}
+
+/// Each item read with `f`; the first that fails says which.
+fn each<T>(
+    items: &[Value],
+    what: &str,
+    f: impl Fn(&Value) -> Result<T, String>,
+) -> Result<Vec<T>, String> {
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, x)| f(x).map_err(|e| format!("{what} {}: {e}", i + 1)))
+        .collect()
+}
+
+fn named(v: &Value) -> Result<String, String> {
+    let name = text(v.get("name"), NAME_MAX);
+    if name.is_empty() {
+        Err("no name".into())
+    } else {
+        Ok(name)
+    }
+}
+
+/// The item's `file`, one of `exts`, in the pack's folder.
+fn file_of(dir: &Path, v: &Value, exts: &[&str]) -> Result<PathBuf, String> {
+    let rel = v.get("file").and_then(Value::as_str).ok_or("no file")?;
+    file_in(dir, rel, exts)
+}
+
+fn file_in(dir: &Path, rel: &str, exts: &[&str]) -> Result<PathBuf, String> {
+    let ext = Path::new(rel)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if !exts.contains(&ext.as_str()) {
+        return Err(format!("{rel}: a .{} file", exts.join(" or .")));
+    }
+    inside(dir, rel)
+}
+
+fn mask(v: &Value) -> Result<Mask, String> {
+    let name = named(v)?;
+    let m = v.get("mask").filter(|m| m.is_object()).ok_or("no mask")?;
+    let shapes = m
+        .get("shapes")
+        .and_then(Value::as_array)
+        .ok_or("no shapes")?;
+    if shapes.is_empty() || shapes.len() > 16 {
+        return Err("1 to 16 shapes".into());
+    }
+    let mut mask = m.clone();
+    mask["name"] = Value::String(name.clone());
+    Ok(Mask { name, mask })
+}
+
+/// The patterns a screentone can have (the app's `brush::tone::ToneKind`).
+pub const TONE_KINDS: [&str; 4] = ["dots", "lines", "cross", "noise"];
+
+fn tone(v: &Value) -> Result<Tone, String> {
+    let name = named(v)?;
+    let t = text(v.get("tone"), 80);
+    // `<kind> <lpi> <angle> <dpi> #rrggbb smooth|crisp`: read fully by the app
+    let parts: Vec<&str> = t.split_whitespace().collect();
+    let num = |i: usize| {
+        parts
+            .get(i)
+            .and_then(|p| p.parse::<f32>().ok())
+            .filter(|n| n.is_finite())
+    };
+    if parts.len() != 6
+        || !TONE_KINDS.contains(&parts[0])
+        || num(1).is_none()
+        || num(2).is_none()
+        || num(3).is_none()
+        || read_hex(parts[4]).is_none()
+        || !matches!(parts[5], "smooth" | "crisp")
+    {
+        return Err(format!("tone {t:?}: `dots 60 45 600 #000000 smooth`"));
+    }
+    Ok(Tone { name, tone: t })
+}
+
+fn hose(dir: &Path, v: &Value) -> Result<Hose, String> {
+    let name = named(v)?;
+    let settings = v
+        .get("settings")
+        .cloned()
+        .unwrap_or(Value::Object(Default::default()));
+    if !settings.is_object() {
+        return Err("settings: an object".into());
+    }
+    let tips = v.get("tips").and_then(Value::as_array).ok_or("no tips")?;
+    if tips.is_empty() || tips.len() > MAX_TIPS {
+        return Err(format!("1 to {MAX_TIPS} tips"));
+    }
+    let tips = tips
+        .iter()
+        .map(|t| file_in(dir, t.as_str().unwrap_or(""), &["png"]))
+        .collect::<Result<_, _>>()?;
+    Ok(Hose {
+        name,
+        settings,
+        tips,
+    })
+}
+
+fn template(v: &Value) -> Result<Template, String> {
+    let name = named(v)?;
+    let n = |k: &str| v.get(k).and_then(Value::as_u64).unwrap_or(0);
+    let (w, h, fps) = (
+        n("width"),
+        n("height"),
+        v.get("fps").and_then(Value::as_u64).unwrap_or(24),
+    );
+    let (lo, hi) = TEMPLATE_SIDES;
+    if !(lo as u64..=hi as u64).contains(&w) || !(lo as u64..=hi as u64).contains(&h) {
+        return Err(format!("width and height: {lo} to {hi}"));
+    }
+    let (flo, fhi) = TEMPLATE_FPS;
+    if !(flo as u64..=fhi as u64).contains(&fps) {
+        return Err(format!("fps: {flo} to {fhi}"));
+    }
+    Ok(Template {
+        name,
+        note: text(v.get("note"), TEXT_MAX),
+        width: w as u32,
+        height: h as u32,
+        fps: fps as u32,
+        grey: v.get("grey").and_then(Value::as_bool).unwrap_or(false),
     })
 }
 
@@ -447,6 +744,11 @@ pub fn load(dirs: &[(PathBuf, Source)]) -> Library {
         let mut found: Vec<PathBuf> = rd
             .filter_map(|e| e.ok().map(|e| e.path()))
             .filter(|p| p.is_dir())
+            // (a pack being downloaded or checked: `.<id>.part`)
+            .filter(|p| {
+                !p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+            })
             .collect();
         found.sort();
         for p in found {

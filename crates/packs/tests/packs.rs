@@ -183,3 +183,148 @@ fn ids_hex_and_versions() {
     }
     assert!(newer("1.10.0", "1.9.2") && newer("2", "1.9") && !newer("1.0", "1.0.0"));
 }
+
+#[test]
+fn every_new_kind_reads_with_its_files() {
+    let root = scratch("new-kinds");
+    let pack = |id: &str, kind: &str, items: serde_json::Value| {
+        json!({ "format": 1, "id": id, "name": id, "kind": kind, "tier": "subscription",
+                "items": items })
+    };
+    let d = write(
+        &root,
+        "masks",
+        pack(
+            "masks",
+            "gamut-masks",
+            json!([{ "name": "Sunset", "mask": { "name": "x", "turn": 0.0,
+                "shapes": [{ "kind": "polygon", "pts": [[0.0, -0.9], [0.5, 0.5], [-0.5, 0.5]] }] } }]),
+        ),
+    );
+    let Items::Masks(m) = read_pack(&d, Source::User).unwrap().items else {
+        panic!()
+    };
+    assert_eq!(m[0].mask["name"], "Sunset");
+
+    let d = write(
+        &root,
+        "papers",
+        pack(
+            "papers",
+            "papers",
+            json!([{ "name": "Cold press", "file": "cp.png" }]),
+        ),
+    );
+    assert!(read_pack(&d, Source::User).unwrap_err().contains("missing"));
+    std::fs::write(d.join("cp.png"), b"png").unwrap();
+    assert_eq!(read_pack(&d, Source::User).unwrap().kind, Kind::Papers);
+
+    let d = write(
+        &root,
+        "tones",
+        pack(
+            "tones",
+            "screentones",
+            json!([{ "name": "Old print", "tone": "dots 42.5 45 600 #202020 crisp" }]),
+        ),
+    );
+    assert!(read_pack(&d, Source::User).is_ok());
+    let d = write(
+        &root,
+        "tones-bad",
+        pack(
+            "tones-bad",
+            "screentones",
+            json!([{ "name": "x", "tone": "stars" }]),
+        ),
+    );
+    assert!(
+        read_pack(&d, Source::User)
+            .unwrap_err()
+            .contains("screentone 1")
+    );
+
+    let d = write(
+        &root,
+        "hoses",
+        pack(
+            "hoses",
+            "image-hoses",
+            json!([{ "name": "Leaves", "settings": { "spacing": 0.5 }, "tips": ["a.png", "b.png"] }]),
+        ),
+    );
+    std::fs::write(d.join("a.png"), b"png").unwrap();
+    std::fs::write(d.join("b.png"), b"png").unwrap();
+    let Items::Hoses(h) = read_pack(&d, Source::User).unwrap().items else {
+        panic!()
+    };
+    assert_eq!(h[0].tips.len(), 2);
+
+    let d = write(
+        &root,
+        "poses",
+        pack(
+            "poses",
+            "poses",
+            json!([{ "name": "Leaping", "pose": { "figure": "man" } }]),
+        ),
+    );
+    assert_eq!(read_pack(&d, Source::User).unwrap().items.len(), 1);
+
+    let d = write(
+        &root,
+        "templates",
+        pack(
+            "templates",
+            "templates",
+            json!([{ "name": "Webtoon strip", "note": "800 wide", "width": 800, "height": 12800, "fps": 12 }]),
+        ),
+    );
+    let Items::Templates(t) = read_pack(&d, Source::User).unwrap().items else {
+        panic!()
+    };
+    assert_eq!(
+        (t[0].width, t[0].height, t[0].fps, t[0].grey),
+        (800, 12800, 12, false)
+    );
+    let d = write(
+        &root,
+        "templates-bad",
+        pack(
+            "templates-bad",
+            "templates",
+            json!([{ "name": "Huge", "width": 99999, "height": 10 }]),
+        ),
+    );
+    assert!(read_pack(&d, Source::User).is_err());
+
+    let d = write(
+        &root,
+        "fonts",
+        pack(
+            "fonts",
+            "fonts",
+            json!([{ "name": "Hand", "file": "hand.exe" }]),
+        ),
+    );
+    assert!(read_pack(&d, Source::User).unwrap_err().contains(".ttf"));
+}
+
+#[test]
+fn monthly_packs_are_kept_without_the_subscription() {
+    let root = scratch("monthly");
+    let mut p = palettes("dec", "subscription");
+    p["month"] = json!("2026-12");
+    let d = write(&root, "dec", p);
+    let pack = read_pack(&d, Source::User).unwrap();
+    assert_eq!(pack.month.as_deref(), Some("2026-12"));
+    assert!(pack.usable(false));
+    // a bad month, or a month on a free pack, is refused
+    let mut p = palettes("bad", "subscription");
+    p["month"] = json!("2026-13");
+    assert!(read_pack(&write(&root, "bad", p), Source::User).is_err());
+    let mut p = palettes("free-month", "free");
+    p["month"] = json!("2026-12");
+    assert!(read_pack(&write(&root, "free-month", p), Source::User).is_err());
+    assert!(packs::valid_month("2027-01") && !packs::valid_month("27-01"));
+}

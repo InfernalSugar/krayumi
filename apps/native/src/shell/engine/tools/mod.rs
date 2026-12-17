@@ -3953,12 +3953,16 @@ fn draw_shape(
 // ---- text ----
 
 fn typesetter(e: &mut Engine) -> &mut text::Typesetter {
-    e.tools.typesetter.get_or_insert_with(text::Typesetter::new)
+    let t = e.tools.typesetter.get_or_insert_with(text::Typesetter::new);
+    // (the content packs' fonts, S17-T04)
+    t.add_pack_fonts();
+    t
 }
 
 /// The fonts the Text settings offer, looked up again (an import, a text opened).
 pub fn list_fonts(e: &mut Engine, s: &mut State) {
     let mut extra: Vec<String> = e.tools.fonts.iter().map(|f| f.0.clone()).collect();
+    extra.extend(typesetter(e).pack_fonts.clone());
     if let Some(t) = &s.tooling.text {
         extra.push(t.spec.font.clone());
     }

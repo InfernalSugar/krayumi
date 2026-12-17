@@ -1740,6 +1740,10 @@ fn pictures_of(kind: &str) -> Vec<(String, String)> {
             .filter(|p| p.kind == kind)
             .map(|p| (p.id.to_string(), p.id.to_string())),
     );
+    // the content packs' paper textures (S17-T04)
+    if kind == "grain" {
+        out.extend(br::pack_papers());
+    }
     out
 }
 

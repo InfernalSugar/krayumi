@@ -767,6 +767,11 @@ pub struct Typesetter {
     /// that fade in letter by letter (S23-T18). Set: texts are drawn the rich way, so every
     /// frame of a title is laid out the same.
     pub letter_alpha: Option<Vec<f32>>,
+    /// the content packs' fonts (S17-T04): the packs' generation last looked at, the files
+    /// loaded, and the names they're offered under
+    packs_seen: u64,
+    pack_files: std::collections::HashSet<std::path::PathBuf>,
+    pub pack_fonts: Vec<String>,
 }
 
 impl Default for Typesetter {
@@ -785,7 +790,37 @@ impl Typesetter {
             aliases: Default::default(),
             system: false,
             letter_alpha: None,
+            packs_seen: 0,
+            pack_files: Default::default(),
+            pack_fonts: Vec::new(),
         }
+    }
+
+    /// The fonts in the content packs this person can use, loaded (each file once) and
+    /// offered under their names; looked at again when the packs change.
+    pub fn add_pack_fonts(&mut self) {
+        let generation = crate::packs::generation();
+        if self.packs_seen == generation || self.packs_seen == u64::MAX {
+            return;
+        }
+        self.packs_seen = generation;
+        let mut names = Vec::new();
+        for p in crate::packs::usable(packs::Kind::Fonts) {
+            let packs::Items::Fonts(list) = &p.items else {
+                continue;
+            };
+            for it in list {
+                let fresh = !self.pack_files.contains(&it.file);
+                let ok = !fresh
+                    || std::fs::metadata(&it.file).is_ok_and(|m| m.len() <= 16 << 20)
+                        && std::fs::read(&it.file).is_ok_and(|b| self.add_font(&it.name, b));
+                if ok {
+                    self.pack_files.insert(it.file.clone());
+                    names.push(it.name.clone());
+                }
+            }
+        }
+        self.pack_fonts = names;
     }
 
     /// With the app's own font only, the system's never loaded (Help's previews: loading
@@ -793,6 +828,8 @@ impl Typesetter {
     pub fn own_font_only() -> Typesetter {
         let mut t = Typesetter::new();
         t.system = true;
+        // (nor the packs' fonts)
+        t.packs_seen = u64::MAX;
         t
     }
 

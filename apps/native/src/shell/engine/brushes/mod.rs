@@ -241,7 +241,68 @@ fn grey_picture(
 
 /// A picture by id: one of My pictures, or the library's.
 pub fn picture(id: &str) -> Option<std::sync::Arc<mine::Picture>> {
-    mine::picture(id).or_else(|| library_picture(id))
+    mine::picture(id)
+        .or_else(|| library_picture(id))
+        .or_else(|| pack_paper(id))
+}
+
+/// A content pack's paper texture's picture id (S17-T04): `paper-<pack id>-<n>`.
+pub fn pack_paper_id(pack: &str, n: usize) -> String {
+    format!("paper-{pack}-{n}")
+}
+
+/// The paper textures in the content packs this person can use: (picture id, name).
+pub fn pack_papers() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for p in crate::packs::usable(packs::Kind::Papers) {
+        if let packs::Items::Papers(list) = &p.items {
+            for (n, it) in list.iter().enumerate() {
+                out.push((pack_paper_id(&p.id, n), format!("{} · {}", it.name, p.name)));
+            }
+        }
+    }
+    out
+}
+
+/// A content pack's paper texture as a grain picture (greys: each pixel's red), read the
+/// first time it's wanted and kept. None: not one, or the pack isn't usable (any more).
+pub fn pack_paper(id: &str) -> Option<std::sync::Arc<mine::Picture>> {
+    type Kept = Mutex<HashMap<String, std::sync::Arc<mine::Picture>>>;
+    static KEPT: OnceLock<Kept> = OnceLock::new();
+    let rest = id.strip_prefix("paper-")?;
+    // (asked for while painting: read once)
+    let kept = KEPT.get_or_init(Default::default);
+    if let Some(pic) = kept.lock().ok()?.get(id) {
+        return Some(pic.clone());
+    }
+    let (pack, n) = rest.rsplit_once('-')?;
+    let n: usize = n.parse().ok()?;
+    let p = crate::packs::usable(packs::Kind::Papers)
+        .into_iter()
+        .find(|p| p.id == pack)?;
+    let packs::Items::Papers(list) = &p.items else {
+        return None;
+    };
+    let it = list.get(n)?;
+    // (a paper texture as big as a grain may be: the brush tiles it)
+    let img = image::open(&it.file).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    if w == 0 || h == 0 || w > 2048 || h > 2048 {
+        return None;
+    }
+    let pic = std::sync::Arc::new(mine::Picture {
+        id: id.into(),
+        name: it.name.clone(),
+        kind: "grain".into(),
+        w,
+        h,
+        px: img
+            .pixels()
+            .map(|p| if p[3] == 0 { 0 } else { p[0] })
+            .collect(),
+    });
+    kept.lock().ok()?.insert(id.to_string(), pic.clone());
+    Some(pic)
 }
 
 /// The brush a new start paints with (the current app's `DEFAULT_BRUSH`).

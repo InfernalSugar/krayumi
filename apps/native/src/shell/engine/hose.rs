@@ -12,6 +12,7 @@
 //! the config folder's `hoses/` (a `hose.json` and its tips as PNGs). Tips come from
 //! pictures, from a sheet of them (rows × columns), or from a Krita / GIMP `.gih` file.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -401,16 +402,58 @@ pub fn delete(name: &str) {
 /// Every hose: the app's, then yours.
 pub fn all() -> Vec<Hose> {
     let mut v = built_in().to_vec();
+    v.extend(pack_hoses());
     v.extend(own_hoses());
     v
 }
 
-/// A hose by its name (yours win over the app's of the same name).
+/// A hose by its name (yours win over the app's and the packs' of the same name).
 pub fn find(name: &str) -> Option<Hose> {
     own_hoses()
         .into_iter()
         .find(|h| h.name == name)
         .or_else(|| built_in().iter().find(|h| h.name == name).cloned())
+        .or_else(|| pack_hoses().into_iter().find(|h| h.name == name))
+}
+
+/// The hoses in the content packs this person can use (S17-T04), named `<hose> · <pack>`;
+/// their pictures read once per pack version. A hose none of whose pictures read is left out.
+pub fn pack_hoses() -> Vec<Hose> {
+    type Kept = std::sync::Mutex<HashMap<(String, String), Vec<Hose>>>;
+    static KEPT: std::sync::OnceLock<Kept> = std::sync::OnceLock::new();
+    let kept = KEPT.get_or_init(Default::default);
+    let mut out = Vec::new();
+    for p in crate::packs::usable(packs::Kind::Hoses) {
+        let key = (p.id.clone(), p.version.clone());
+        if let Some(v) = kept.lock().ok().and_then(|k| k.get(&key).cloned()) {
+            out.extend(v);
+            continue;
+        }
+        let packs::Items::Hoses(list) = &p.items else {
+            continue;
+        };
+        let made: Vec<Hose> = list
+            .iter()
+            .filter_map(|it| {
+                let tips: Vec<Tip> = it
+                    .tips
+                    .iter()
+                    .filter_map(|t| tip_from_picture(t).ok())
+                    .collect();
+                (!tips.is_empty()).then(|| Hose {
+                    name: format!("{} · {}", it.name, p.name),
+                    tips,
+                    set: sane(serde_json::from_value(it.settings.clone()).unwrap_or_default()),
+                    own: false,
+                })
+            })
+            .collect();
+        if let Ok(mut k) = kept.lock() {
+            k.insert(key, made.clone());
+        }
+        out.extend(made);
+    }
+    out
 }
 
 // ---- tips from files ----

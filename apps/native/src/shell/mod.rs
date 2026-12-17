@@ -35,6 +35,8 @@ pub mod corner_cards;
 pub mod corners;
 #[cfg(test)]
 mod corners_tests;
+#[cfg(test)]
+mod pack_kinds_tests;
 pub mod crash_ui;
 pub mod creator;
 pub mod creator_advanced;

@@ -1,5 +1,6 @@
 //! The content packs this app can use (`crates/packs`, spec in its `FORMAT.md`): the free
-//! ones shipped beside the app, and the person's own (downloads) in [`paths::packs_dir`].
+//! ones shipped beside the app, the person's own in [`paths::packs_dir`], and Krayumi's own
+//! for subscribers in [`paths::subscription_packs_dir`] ([`crate::subscription_packs`]).
 //! Read once, when first asked; [`reload`] after a download.
 
 use crate::paths;
@@ -30,11 +31,10 @@ pub fn bundled_dir() -> Option<PathBuf> {
     places.into_iter().find(|p| p.is_dir())
 }
 
-/// Whether this person has the subscription. Until accounts exist, a subscription pack is
-/// only ever in someone's packs folder because they got it as a subscriber, so the ones
-/// there are theirs.
+/// Whether this person has the subscription (a kept pass that checks out, S17-T01): a
+/// subscription pack is usable only then, but a monthly pack always (theirs to keep).
 pub fn subscribed() -> bool {
-    true
+    crate::looks::subscriber()
 }
 
 fn read() -> Library {
@@ -43,6 +43,8 @@ fn read() -> Library {
         dirs.push((d, Source::Bundled));
     }
     dirs.push((paths::packs_dir(), Source::User));
+    // Krayumi's own, downloaded for a subscriber (S17-T04)
+    dirs.push((paths::subscription_packs_dir(), Source::User));
     let lib = packs::load(&dirs);
     for (p, why) in &lib.problems {
         eprintln!("krayumi: pack {} left out: {why}", p.display());
@@ -61,12 +63,20 @@ pub fn library() -> Arc<Library> {
     cell().read().map(|l| l.clone()).unwrap_or_default()
 }
 
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 /// Read the folders again (after a pack is downloaded or removed).
 pub fn reload() {
     let fresh = Arc::new(read());
     if let Ok(mut l) = cell().write() {
         *l = fresh;
     }
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Bumped at each [`reload`]: what's built from the packs (fonts) can tell when to look again.
+pub fn generation() -> u64 {
+    GENERATION.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The packs of a kind this person can use, free first, then by name.
