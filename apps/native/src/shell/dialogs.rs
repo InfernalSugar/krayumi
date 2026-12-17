@@ -1370,7 +1370,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
     kit::setting(
         f,
         "Pointer over the canvas",
-        "With the brush and eraser",
+        "With the brush and eraser (every other tool shows its own icon)",
         ROW,
         |f, r| {
             let mut i = match st.cursor {

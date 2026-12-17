@@ -709,3 +709,46 @@ keywords = [
   "full screen",
   "procreate",
 ]
+
+[[feature]]
+id = "settings.pointer"
+title = "Each tool's pointer"
+area = "settings"
+summary = "Over the canvas the pointer shows what the tool is: the brush and eraser their outline (or a crosshair or a dot, as Settings says), Smudge and Clone their outline and icon, the Hand an open hand, and every other tool a fine crosshair where it acts with its icon beside it."
+where = [
+  "settings:Brushes",
+]
+demo = "tool-cursors"
+about = [
+  "You can always tell which tool you're holding without looking away from the drawing. The painting tools show the outline of the brush at its real size and shape. Every other tool (Fill, the selections, the magic wand, Transform, Liquify, Gradient, the pen path, Measure, Select line, the Eyedropper, Text and Shape) shows a fine crosshair exactly where it acts, with the tool's icon up and to the right of it.",
+  "Holding Space for the hand shows an open hand, whatever tool is picked.",
+  "Settings › Brushes › Pointer over the canvas sets how the brush and the eraser look: their outline, a crosshair or a dot.",
+]
+how = [
+  "Pick a tool and move the pointer over the canvas: its icon shows beside the crosshair.",
+  "Hold Space to see the hand.",
+  "For the brush and eraser, choose Brush outline, Crosshair or Dot in Settings › Brushes › Pointer over the canvas.",
+]
+uses = [
+  "Knowing at a glance that Fill or the Eyedropper is picked before you click.",
+  "Placing a selection, a gradient or a measure exactly: the crosshair's middle is where it starts.",
+]
+notes = [
+  "Over the panels and menus the pointer is the system's usual arrow.",
+  "In the Review workspace the pointer stays the system's arrow.",
+]
+tips = [
+  "The crosshair's centre is the exact point: line it up with a pixel when filling small gaps.",
+]
+practice = "Pick the Eyedropper and look at the pointer over the canvas."
+related = [
+  "settings.pen-feel",
+]
+keywords = [
+  "cursor",
+  "pointer",
+  "crosshair",
+  "tool icon",
+  "brush outline",
+  "mouse pointer",
+]
