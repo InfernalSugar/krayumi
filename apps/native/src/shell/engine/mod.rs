@@ -1774,6 +1774,7 @@ impl Engine {
                         || matches!(a, Action::Other(n) if files::dpi_action(s, n))
                         || post::apply(self, s, a)
                         || share::apply(self, s, a)
+                        || crate::shell::cloud_ui::apply(s, a)
                         || export::apply(self, s, a)
                         || tools::apply(self, s, a)
                         || frames::apply(self, s, a)

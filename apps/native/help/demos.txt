@@ -5245,3 +5245,19 @@ wait 900
 say Its own page on krayumi.com, with a player: private, or public on your portfolio
 wait 900
 end
+
+demo cloud-projects
+say Save a project: it's backed up to krayumi.com
+tool Brush
+colour #3A6EA5
+size 14
+stroke 700 40,140 120,70 200,140 280,70
+wait 300
+say Only what changed goes up, every save a version
+colour #E8A33C
+size 24
+line 400 60,40 260,40
+wait 600
+say File › Cloud projects: open it on another computer, or an earlier version
+wait 900
+end

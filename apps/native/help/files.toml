@@ -677,6 +677,52 @@ keywords = [
 ]
 
 [[feature]]
+id = "file.cloud"
+title = "Cloud projects"
+area = "files"
+summary = "With the subscription, every project you save is backed up to krayumi.com with its versions, and Cloud projects brings any of them to this computer: the newest, or an earlier version as a copy."
+demo = "cloud-projects"
+where = [
+  "file:Cloud projects…",
+  "window:Cloud projects",
+]
+about = [
+  "Each time you save a project to a file, Krayumi backs it up to your krayumi.com account a few seconds later. Only what changed goes up: a project is sent in pieces (each tile is one), so a small change to a big project takes seconds. Your projects stay ordinary files on your computer too.",
+  "Every save is a version. krayumi.com keeps the last 50, one a day for half a year, and any you named. Open one as a copy to go back to it.",
+  "On another computer, Open brings the newest version down, into Krayumi Cloud in your projects folder. If the file here has changes of its own that aren't in the cloud, the cloud's version opens as a copy beside it: nothing is overwritten.",
+  "If two computers save the same project from the same version, both are kept, and the app says so.",
+]
+how = [
+  "Link your account and subscribe (Settings › Account), and leave Back up my projects on.",
+  "Save a project: it's backed up a few seconds later.",
+  "On any computer, open File › Cloud projects… and press Open on a project.",
+  "To go back to an earlier version, press Versions, then Open as a copy on the one you want.",
+]
+uses = [
+  "Working on a desktop and a laptop.",
+  "Never losing a project, or an earlier state of it.",
+]
+notes = [
+  "Remove from the cloud deletes every version there; the files on your computers stay.",
+  "If your subscription ends, new saves aren't backed up, but what's in the cloud stays yours to bring down.",
+]
+tips = []
+practice = "Open Cloud projects."
+related = [
+  "settings.sync",
+  "settings.subscription",
+]
+keywords = [
+  "cloud",
+  "backup",
+  "sync",
+  "versions",
+  "history",
+  "restore",
+  "other computer",
+]
+
+[[feature]]
 id = "file.film"
 title = "A film of the drawing"
 area = "files"

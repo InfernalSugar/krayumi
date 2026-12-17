@@ -1401,6 +1401,13 @@ fn practice_files() -> Vec<Step> {
             "File › Share link….",
         ),
         task(
+            "Cloud projects",
+            "Open Cloud projects.",
+            Wait::Did(&["file:Cloud projects…"]),
+            "file.cloud",
+            "File › Cloud projects….",
+        ),
+        task(
             "A film of the drawing",
             "Open Film of the drawing.",
             Wait::Did(&["file:Film of the drawing…"]),
@@ -1514,6 +1521,13 @@ fn practice_files() -> Vec<Step> {
             Wait::SettingsAt(0),
             "settings.looks",
             "File › Settings… › General, under Theme.",
+        ),
+        task(
+            "Sync with your other computers",
+            "Open Settings › Account and find Your other computers.",
+            Wait::SettingsAt(8),
+            "settings.sync",
+            "File › Settings… › Account, under your subscription (shown when subscribed).",
         ),
         task(
             "What subscribers get",
