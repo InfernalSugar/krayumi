@@ -399,13 +399,16 @@ fn subscription_part(f: &mut Frame, a: &mut AccountUi) {
     let site = community::site();
     if let Some(p) = &a.sub {
         kit::text(f, &sub::describe(p), 15.0, f.theme().ink, 700);
-        if kit::button(
-            f,
-            "dialog/settings/account-sub-manage",
-            "Manage on krayumi.com",
-            Kind::Ghost,
-            true,
-        ) {
+        // (a gift from Krayumi has nothing to manage)
+        if p.plan != "gift"
+            && kit::button(
+                f,
+                "dialog/settings/account-sub-manage",
+                "Manage on krayumi.com",
+                Kind::Ghost,
+                true,
+            )
+        {
             open_in_browser(&format!("{site}/account#subscription"));
         }
     } else {

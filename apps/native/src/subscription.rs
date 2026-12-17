@@ -30,6 +30,8 @@ use crate::community::SyncError;
 pub const SUB_KEYS: &[&str] = &[];
 /// What every pass is signed after.
 pub const PASS_HEADER: &str = "krayumi-sub-v1";
+/// A gift with no end, in a pass: 9999-12-31 (the website's `NO_END`).
+pub const NO_END: u64 = 253_402_300_799_000;
 /// How often a linked app asks again while it runs.
 pub const CHECK_EVERY_MS: u64 = 12 * 3600 * 1000;
 
@@ -212,9 +214,18 @@ pub fn check_with(
     Ok(Checked::Answer(a, pass))
 }
 
-/// The pass in a sentence, for Settings › Account.
+/// The pass in a sentence, for Settings › Account (a gift from Krayumi says so).
 pub fn describe(p: &Pass) -> String {
     let day = day_of(p.until);
+    // a subscription the owner gave (S17-T01): nothing to pay or manage
+    if p.plan == "gift" {
+        return if p.until >= NO_END {
+            "You have a subscription from Krayumi, with no end date. Thank you for being here!"
+                .into()
+        } else {
+            format!("You have a subscription from Krayumi until {day}. Thank you for being here!")
+        };
+    }
     let plan = match p.plan.as_str() {
         "monthly" => " (monthly)",
         "yearly" => " (yearly)",
@@ -339,6 +350,17 @@ mod tests {
             describe(&b),
             "You’re a subscriber until 6 Jan 2027. It won’t renew."
         );
+        b.plan = "gift".into();
+        assert_eq!(
+            describe(&b),
+            "You have a subscription from Krayumi until 6 Jan 2027. Thank you for being here!"
+        );
+        b.until = NO_END;
+        assert_eq!(
+            describe(&b),
+            "You have a subscription from Krayumi, with no end date. Thank you for being here!"
+        );
+        assert_eq!(day_of(NO_END), "31 Dec 9999");
     }
 
     /// A stand-in website (one request), answering `/api/app/subscription`.

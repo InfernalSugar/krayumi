@@ -358,6 +358,7 @@ uses = [
 ]
 notes = [
   "Unlinking the app forgets the subscription here too. Your subscription itself stays on your account.",
+  "Krayumi sometimes gives a subscription (a prize, a thank-you): the app says \"You have a subscription from Krayumi\" with its end date, or no end date. There's nothing to pay and nothing to cancel.",
   "If the website says you're subscribed but the app can't confirm it, update the app.",
 ]
 tips = []
