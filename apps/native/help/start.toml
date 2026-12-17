@@ -298,6 +298,7 @@ where = [
 about = [
   "Help › About Krayumi shows the app's version, useful when reporting a bug or checking for updates. Its Licences part lists the open-source software built into Krayumi and the licence each comes under.",
   "Our promises lists what Krayumi promises you: the app is free and open-source forever with no feature ever locked, your .krayumi files are in an open, documented format any program can read, everything on your computer works offline with no account, and Krayumi never handles your money. The same page is on krayumi.com/promises.",
+  "Its credits name where the brushes and fonts come from, and, under Supporters, the subscribers who chose to be listed: thank you. The list is updated with each release.",
 ]
 how = [
   "Open Help › About Krayumi.",
@@ -314,6 +315,47 @@ keywords = [
   "version",
   "licences",
   "credits",
+]
+
+[[feature]]
+id = "start.ideas"
+title = "Suggest a feature"
+area = "start"
+summary = "Help › Suggest a feature… opens krayumi.com/ideas, the board where subscribers suggest features and vote on what's built next. Anyone can read it."
+where = [
+  "help:Suggest a feature…",
+]
+demo = "ideas"
+about = [
+  "Krayumi is built with the people who use it. The ideas board on krayumi.com lists features people have asked for, how many votes each has, and whether it's planned, being built or done.",
+  "Subscribers suggest features (a line, and what they'd use it for) and vote, one vote an idea; a vote can be taken back. The most wanted go on the plan. Anyone can read the board, subscribed or not.",
+  "Suggestions are about what Krayumi builds: the app itself stays free, and nothing on the board locks a tool.",
+]
+how = [
+  "Open Help › Suggest a feature…: the board opens in your browser.",
+  "Sign in on krayumi.com, then vote for ideas you want, or suggest your own (subscribers).",
+]
+uses = [
+  "Asking for the tool you miss most.",
+  "Seeing what's coming next.",
+]
+notes = [
+  "Something broken rather than missing? Use Report a bug instead: it's followed up as an issue.",
+]
+tips = [
+  "Say what you'd use it for, not only what it is: it helps pick the right design.",
+]
+practice = "Open the ideas board from Help › Suggest a feature…."
+related = [
+  "settings.supporter",
+  "file.bug",
+]
+keywords = [
+  "feature request",
+  "ideas",
+  "vote",
+  "roadmap",
+  "suggest",
 ]
 
 [[feature]]

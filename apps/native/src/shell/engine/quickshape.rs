@@ -143,6 +143,9 @@ const ROUND_COVERS: f32 = 0.5;
 const CORNER_TOLERANCE: f32 = 0.08;
 /// The action that snaps the last stroke to its shape after the fact (no hold).
 pub const SNAP_LAST: &str = "Snap the last stroke to a shape";
+/// A snapped shape picked again with the Brush: its Edit shape bar back (the practice
+/// task waits for it).
+pub const REOPENED: &str = "Edit shape bar opened again";
 /// How far a hook at a stroke's end is looked for, at most: screen pixels.
 pub const END_HOOK_PX: f32 = 30.0;
 

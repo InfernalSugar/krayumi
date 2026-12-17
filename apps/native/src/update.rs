@@ -13,6 +13,12 @@
 //!   closed, then starts the new version. Installed another way (a .deb, the portable .zip),
 //!   the update is offered as a download from the releases page instead.
 //!
+//! - **Early betas for subscribers** (S17-T09, #563): a version can go out to subscribers first,
+//!   on the `native-early-channel` release (the Native release workflow's "early" box). A
+//!   linked app with a good subscription pass and Settings' `earlyBetas` on looks there too,
+//!   and is offered whichever of the two is newer ([`newer`]); everyone else only ever looks at
+//!   the beta channel.
+//!
 //! Everything that waits on the network runs on a thread of its own ([`Updater`]); the
 //! window only reads what it found.
 
@@ -26,6 +32,15 @@ use serde::Deserialize;
 /// Where the native beta's releases are offered.
 pub const CHANNEL_URL: &str =
     "https://github.com/InfernalSugar/krayumi/releases/download/native-beta-channel/latest.json";
+/// Where versions out to subscribers first are offered (S17-T09).
+pub const EARLY_URL: &str =
+    "https://github.com/InfernalSugar/krayumi/releases/download/native-early-channel/latest.json";
+
+/// The early channel beside a channel's manifest (the beta channel's: [`EARLY_URL`]).
+pub fn early_url_of(url: &str) -> String {
+    url.replace("native-beta-channel", "native-early-channel")
+}
+
 /// The release key's public half (the current app's, in its `tauri.conf.json`): minisign's
 /// public key file, base64.
 pub const PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZFQThDQzI5N0M1NzM4QjMKUldTek9GZDhLY3lvYnZXWjB6Y2hpSFcxajhXV3JxbmQxVklpalNlNWxLU1BNY3NBd0U4M0hHVWkK";
@@ -136,6 +151,20 @@ pub fn compare(a: &str, b: &str) -> Option<std::cmp::Ordering> {
         }
     }
     Some(Equal)
+}
+
+/// The newer of two offers (either may be none).
+pub fn newer(a: Option<Offer>, b: Option<Offer>) -> Option<Offer> {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            if compare(&b.version, &a.version) == Some(std::cmp::Ordering::Greater) {
+                Some(b)
+            } else {
+                Some(a)
+            }
+        }
+        (a, b) => a.or(b),
+    }
 }
 
 /// What a manifest offers this build: a newer version, not the one skipped (`skip` empty:
@@ -322,7 +351,12 @@ pub enum Stage {
 
 /// What the window asks of the updater's thread, and what it hears back.
 enum Ask {
-    Check { skip: String, asked: bool },
+    /// (early: look at the early channel too)
+    Check {
+        skip: String,
+        asked: bool,
+        early: bool,
+    },
     Install(Offer),
 }
 
@@ -350,6 +384,9 @@ pub struct Updater {
     busy: bool,
     /// a download is
     installing: bool,
+    /// Settings lets it look at the early channel (it does when the subscription pass is good
+    /// too, S17-T09)
+    pub early_on: bool,
 }
 
 impl Updater {
@@ -370,13 +407,22 @@ impl Updater {
             .spawn(move || {
                 for a in ask_rx {
                     let said = match a {
-                        Ask::Check { skip, asked } => match fetch_manifest(&url) {
-                            Ok(m) => Heard::Found {
-                                offer: offer_of(&m, VERSION, if asked { "" } else { &skip }),
-                                asked,
-                            },
-                            Err(e) => Heard::Failed(e),
-                        },
+                        Ask::Check { skip, asked, early } => {
+                            let skip = if asked { "" } else { skip.as_str() };
+                            // (a subscriber's: the early channel too, whichever is newer)
+                            let soon = early
+                                .then(|| fetch_manifest(&early_url_of(&url)).ok())
+                                .flatten()
+                                .and_then(|m| offer_of(&m, VERSION, skip));
+                            match fetch_manifest(&url) {
+                                Ok(m) => Heard::Found {
+                                    offer: newer(offer_of(&m, VERSION, skip), soon),
+                                    asked,
+                                },
+                                Err(_) if soon.is_some() => Heard::Found { offer: soon, asked },
+                                Err(e) => Heard::Failed(e),
+                            }
+                        }
                         Ask::Install(offer) => install_offer(&offer, &heard_tx, &key, target()),
                     };
                     if heard_tx.send(said).is_err() {
@@ -391,6 +437,7 @@ impl Updater {
             next: Some(Instant::now() + FIRST_CHECK),
             busy: false,
             installing: false,
+            early_on: false,
         }
     }
 
@@ -406,9 +453,12 @@ impl Updater {
             return;
         }
         self.busy = true;
+        // (the pass checked only now, when it looks: not every frame)
+        let early = self.early_on && crate::subscription::current().is_some();
         let _ = self.tx.send(Ask::Check {
             skip: skip.to_string(),
             asked,
+            early,
         });
         self.next = Some(Instant::now() + CHECK_EVERY);
     }

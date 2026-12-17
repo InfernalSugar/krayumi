@@ -83,6 +83,9 @@ pub enum Frame {
         addr: EndpointAddr,
         #[serde(default)]
         resume: Option<Resume>,
+        /// the joiner shows the supporter badge (S17-T12)
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        badge: bool,
     },
     /// host → joiner: you're in; who is here (in the order they came); the last edit's
     /// number; what the host has seen of each author; edits the joiner missed
@@ -169,6 +172,38 @@ pub async fn read(recv: &mut RecvStream) -> Result<Option<Frame>> {
 
 #[cfg(test)]
 mod tests {
+
+    /// The supporter badge (S17-T12) travels with a member and a hello, and is left out of
+    /// the wire when it's off (older apps and recordings read the same).
+    #[test]
+    fn the_supporter_badge_travels_only_when_on() {
+        let key = iroh::SecretKey::generate();
+        let m = Member {
+            id: key.public().to_string(),
+            name: "Mina".into(),
+            addr: EndpointAddr::new(key.public()),
+            badge: false,
+        };
+        let plain = serde_json::to_string(&m).unwrap();
+        assert!(!plain.contains("badge"), "{plain}");
+        let back: Member = serde_json::from_str(&plain).unwrap();
+        assert!(!back.badge);
+        let on = Member { badge: true, ..m };
+        let back: Member = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
+        assert!(back.badge);
+        let hello = Frame::Hello {
+            project: "p".into(),
+            proof: "x".into(),
+            name: "Mina".into(),
+            addr: EndpointAddr::new(key.public()),
+            resume: None,
+            badge: true,
+        };
+        let back: Frame = serde_json::from_str(&serde_json::to_string(&hello).unwrap()).unwrap();
+        assert!(matches!(back, Frame::Hello { badge: true, .. }));
+        assert!(crate::Identity::generate().with_badge(true).badge());
+    }
+
     use super::*;
 
     #[test]

@@ -349,7 +349,9 @@ fn start(e: &mut Engine, s: &mut State, how: net::Start) {
         return;
     }
     let id = match e.together.identity.clone().map_or_else(net::identity, Ok) {
-        Ok(id) => id,
+        // (a subscriber's shows the supporter badge to the others, unless Settings says not,
+        // S17-T12)
+        Ok(id) => id.with_badge(s.settings.show_badge && crate::subscription::current().is_some()),
         Err(err) => {
             s.together.error = err;
             return;
