@@ -4,7 +4,9 @@
 //! references to look at, and the cut playing.
 //!
 //! - **Paired by the code:** every request carries the secret in the QR code's address
-//!   (`k`); anything without it is turned away. The server only runs while the helper is
+//!   (`k`); anything without it is turned away. Without a camera that reads codes, the
+//!   phone opens the short address and types the 6-digit [`Shared::pin`] instead, which
+//!   gives it the secret; five wrong tries lock it for a minute. The server only runs while the helper is
 //!   on, and stops when it's turned off or the app closes.
 //! - **What the phone sends** arrives as [`Event`]s on a channel, and the app is woken for
 //!   them; the shortcut pad's buttons are the app's own shortcuts ([`PAD`]), pressed as
@@ -70,6 +72,21 @@ pub struct Shared {
     pub fps: u32,
     /// the phone asked for the cut's frames: the app makes them, then clears this
     pub want_frames: bool,
+    /// the 6-digit code typed on a phone instead of scanning (new each time it's on)
+    pub pin: String,
+    /// wrong codes typed since the last right one, and when typing is let again
+    pub misses: u32,
+    pub locked_until: Option<std::time::Instant>,
+}
+
+/// Wrong codes before typing is locked, and for how long.
+pub const MISSES: u32 = 5;
+pub const LOCKED: Duration = Duration::from_secs(60);
+
+/// A 6-digit code from the secret.
+fn pin_of(token: &str) -> String {
+    let v = u64::from_str_radix(&token[..token.len().min(15)], 16).unwrap_or(0);
+    format!("{:06}", v % 1_000_000)
 }
 
 /// The helper's server, running.
@@ -107,6 +124,7 @@ impl Server {
         let (tx, rx) = channel();
         let shared = Arc::new(Mutex::new(Shared {
             fps: 24,
+            pin: pin_of(&token),
             ..Shared::default()
         }));
         let stop = Arc::new(AtomicBool::new(false));
@@ -130,6 +148,19 @@ impl Server {
     /// The address to open on the phone (the QR code's).
     pub fn url(&self) -> String {
         format!("http://{}/?k={}", self.addr, self.token)
+    }
+
+    /// The short address to type on the phone instead (then its code, [`Server::pin`]).
+    pub fn address(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+
+    /// The 6-digit code typed on the phone at [`Server::address`].
+    pub fn pin(&self) -> String {
+        self.shared
+            .lock()
+            .map(|s| s.pin.clone())
+            .unwrap_or_default()
     }
 }
 
@@ -293,11 +324,16 @@ pub fn answer(method: &str, target: &str, token: &str, shared: &Mutex<Shared>) -
         .map(|(k, v)| (decode(k), decode(v)))
         .collect();
     if q.get("k").map(String::as_str) != Some(token) {
-        return reply(
-            403,
-            "text/plain; charset=utf-8",
-            "Scan the code in Krayumi's Phone helper again.",
-        );
+        return match (method, path) {
+            // no secret yet: the page to type the 6-digit code on
+            ("GET", "/") => reply(200, "text/html; charset=utf-8", PAIR_PAGE),
+            ("POST", "/pair") => pair(q.get("c").map(String::as_str), token, shared),
+            _ => reply(
+                403,
+                "text/plain; charset=utf-8",
+                "Scan the code in Krayumi's Phone helper again.",
+            ),
+        };
     }
     let index = || q.get("i").and_then(|i| i.parse::<usize>().ok());
     let json = |v: serde_json::Value| reply(200, "application/json", v.to_string());
@@ -378,6 +414,73 @@ pub fn answer(method: &str, target: &str, token: &str, shared: &Mutex<Shared>) -
         _ => reply(404, "text/plain", "Not here."),
     }
 }
+
+/// A typed code: the secret when it's right; wrong ones counted, and locked a while after
+/// [`MISSES`].
+fn pair(code: Option<&str>, token: &str, shared: &Mutex<Shared>) -> Reply {
+    let mut sh = shared.lock().unwrap_or_else(|e| e.into_inner());
+    let now = std::time::Instant::now();
+    if sh.locked_until.is_some_and(|t| now < t) {
+        return reply(
+            403,
+            "application/json",
+            serde_json::json!({ "error": "Too many wrong codes: wait a minute, then try again." })
+                .to_string(),
+        );
+    }
+    sh.locked_until = None;
+    let typed: String = code
+        .unwrap_or("")
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect();
+    if !sh.pin.is_empty() && typed == sh.pin {
+        sh.misses = 0;
+        return reply(
+            200,
+            "application/json",
+            serde_json::json!({ "k": token }).to_string(),
+        );
+    }
+    sh.misses += 1;
+    if sh.misses >= MISSES {
+        sh.misses = 0;
+        sh.locked_until = Some(now + LOCKED);
+    }
+    reply(
+        403,
+        "application/json",
+        serde_json::json!({ "error": "That's not the code: check the one in Krayumi." })
+            .to_string(),
+    )
+}
+
+/// The page a phone without the secret gets: type the 6-digit code Krayumi shows.
+const PAIR_PAGE: &str = r##"<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Krayumi helper</title>
+<style>
+body{margin:0;font:16px system-ui,sans-serif;background:#FBF8F3;color:#16161A;padding:24px}
+h1{font-size:20px;margin:0 0 8px}p{color:#6B6B72}
+input{width:100%;box-sizing:border-box;font:700 32px system-ui;letter-spacing:8px;text-align:center;padding:12px;border-radius:14px;border:2px solid #0002}
+button{width:100%;margin-top:12px;padding:14px;border:0;border-radius:14px;background:#E8492F;color:#fff;font:700 16px system-ui}
+#say{min-height:22px}
+</style></head><body>
+<h1>Krayumi helper</h1>
+<p>Type the 6-digit code shown in Krayumi's Phone helper.</p>
+<input id="c" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" autofocus>
+<button id="go">Pair</button>
+<p id="say"></p>
+<script>
+const go=async()=>{const c=document.getElementById('c').value.replace(/\D/g,'');
+ const r=await fetch('/pair?c='+c,{method:'POST'});const j=await r.json().catch(()=>({}));
+ if(j.k){location.replace('/?k='+encodeURIComponent(j.k));}
+ else document.getElementById('say').textContent=j.error||'That didn\'t work: try again.';};
+document.getElementById('go').onclick=go;
+document.getElementById('c').addEventListener('keydown',e=>{if(e.key==='Enter')go();});
+</script></body></html>
+"##;
 
 /// The phone's page: four tabs (Pad, Colour, References, Play), no files of its own.
 const PAGE: &str = r##"<!DOCTYPE html>
@@ -472,15 +575,56 @@ mod tests {
             frames: Vec::new(),
             fps: 12,
             want_frames: false,
+            pin: "123456".into(),
+            misses: 0,
+            locked_until: None,
         })
+    }
+
+    /// Without a camera that reads codes: the short address shows a page to type the
+    /// 6-digit code on, the right code gives the secret, five wrong ones lock it a minute.
+    #[test]
+    fn a_typed_code_pairs_and_guessing_is_locked_out() {
+        let sh = shared();
+        let page = answer("GET", "/", "secret", &sh);
+        assert_eq!(page.status, 200);
+        assert!(String::from_utf8_lossy(&page.body).contains("6-digit code"));
+        let ok = answer("POST", "/pair?c=123456", "secret", &sh);
+        assert_eq!(ok.status, 200);
+        let v: serde_json::Value = serde_json::from_slice(&ok.body).unwrap();
+        assert_eq!(v["k"], "secret");
+        // (spaces typed in it are fine)
+        assert_eq!(answer("POST", "/pair?c=123+456", "secret", &sh).status, 200);
+        for _ in 0..MISSES {
+            let r = answer("POST", "/pair?c=000000", "secret", &sh);
+            assert_eq!(r.status, 403);
+            assert!(!String::from_utf8_lossy(&r.body).contains("secret"));
+        }
+        // locked: even the right code waits
+        let r = answer("POST", "/pair?c=123456", "secret", &sh);
+        assert_eq!(r.status, 403);
+        assert!(String::from_utf8_lossy(&r.body).contains("wait a minute"));
+        // a minute later it's let again
+        sh.lock().unwrap().locked_until = Some(std::time::Instant::now());
+        assert_eq!(answer("POST", "/pair?c=123456", "secret", &sh).status, 200);
+        // and the page with the secret is the helper itself
+        let full = answer("GET", "/?k=secret", "secret", &sh);
+        assert!(String::from_utf8_lossy(&full.body).contains("Pad"));
+    }
+
+    #[test]
+    fn a_pin_is_six_digits_and_follows_the_secret() {
+        let a = pin_of("0123456789abcdef0123456789abcdef");
+        assert_eq!(a.len(), 6);
+        assert!(a.chars().all(|c| c.is_ascii_digit()));
+        assert_ne!(a, pin_of("fedcba9876543210fedcba9876543210"));
+        assert_eq!(pin_of(""), "000000");
     }
 
     #[test]
     fn nothing_without_the_code() {
         let sh = shared();
         for (m, t) in [
-            ("GET", "/"),
-            ("GET", "/?k=nope"),
             ("POST", "/tap?a=undo"),
             ("POST", "/tap?a=undo&k=wrong"),
             ("GET", "/ref?i=0"),
