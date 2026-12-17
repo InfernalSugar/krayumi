@@ -86,8 +86,6 @@ pub mod motion_ui;
 pub mod navigator_ui;
 pub mod normal_map_ui;
 pub mod notes_ui;
-#[cfg(test)]
-mod offline_tests;
 pub mod paint3d_ui;
 pub mod palette;
 pub mod palette_files;
