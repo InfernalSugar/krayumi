@@ -12,7 +12,7 @@ use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::settings::Settings;
 use crate::shell::kit;
-use crate::state::{Action, State};
+use crate::state::State;
 use crate::voice::{self, COMMANDS, Heard, Listener, MODEL_BYTES};
 
 /// "Voice: <words>": the words done as if heard (the help's preview, and checks).
@@ -297,6 +297,7 @@ pub fn doing() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::Action;
 
     #[test]
     fn words_said_do_their_command() {

@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use crate::state::Action;
@@ -176,9 +176,10 @@ pub fn command_for(text: &str) -> Option<&'static Command> {
     {
         return Some(c);
     }
+    let heard = heard.as_str();
     let (best, score) = COMMANDS
         .iter()
-        .flat_map(|c| c.say.iter().map(move |p| (c, alike(&words(p), &heard))))
+        .flat_map(|c| c.say.iter().map(move |p| (c, alike(&words(p), heard))))
         .max_by(|a, b| a.1.total_cmp(&b.1))?;
     (score >= 0.8).then_some(best)
 }
