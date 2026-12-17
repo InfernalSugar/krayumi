@@ -160,7 +160,7 @@ pub(crate) fn first_category(s: &State) -> String {
         return "favourites".into();
     }
     br::bundled(id)
-        .map_or(br::CATEGORIES[0].0, |b| b.category)
+        .map_or(br::categories()[0].0, |b| b.category)
         .to_string()
 }
 
@@ -170,7 +170,7 @@ pub(crate) fn category_name(s: &State, c: &str) -> String {
         "recent" => "Recent".into(),
         "mine" => "My brushes".into(),
         c if c.starts_with("set:") => set_of(s, c).map_or_else(|| "Set".into(), |x| x.name.clone()),
-        c => br::CATEGORIES
+        c => br::categories()
             .iter()
             .find(|x| x.0 == c)
             .map_or("Brushes", |x| x.1)
@@ -238,7 +238,7 @@ pub fn library(f: &mut Frame, body: Rect, grid_bottom: f32, s: &mut State) {
     }
     // the search
     let sr = Rect::new(cr.right() + 8.0, body.y, body.w - cw - 8.0, h);
-    let n = br::BRUSHES.len();
+    let n = br::brushes().len();
     let mut q = std::mem::take(&mut s.panel.picker.query);
     f.row_in(sr, 0.0, |f| {
         f.text_field(
@@ -378,7 +378,7 @@ fn category_menu(f: &mut Frame, s: &mut State) {
             m.danger(DELETE_SET, "");
         }
         m.separator();
-        for (c, name) in br::CATEGORIES {
+        for (c, name) in br::categories() {
             m.item(name, &br::in_category(c).count().to_string());
         }
     });
@@ -396,7 +396,7 @@ fn category_menu(f: &mut Frame, s: &mut State) {
                 .iter()
                 .position(|x| set_label(&x.name) == name)
                 .map_or_else(|| s.panel.picker.category.clone(), |i| format!("set:{i}")),
-            name => br::CATEGORIES
+            name => br::categories()
                 .iter()
                 .find(|c| c.1 == name)
                 .map_or_else(|| s.panel.picker.category.clone(), |c| c.0.to_string()),

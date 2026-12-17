@@ -9,6 +9,12 @@
 //! - **Memory:** what the project and its frames took (the process's resident memory, on
 //!   Linux) must fit [`MEMORY_BUDGET_MB`], what a 4 GB tablet can give a drawing app.
 //!
+//! Steady on shared machines (CI's runners): the frames are made in [`ROUNDS`] rounds and the
+//! best round counts (another job on the same machine only ever makes a round slower), and
+//! a fixed piece of work that's none of the app's code ([`machine_ms`]) is timed the same
+//! way, so a release can be compared with the last one for the machine's speed
+//! (`relative`: frame time ÷ machine time), not by milliseconds on whichever runner it got.
+//!
 //! It prints what it measured (and writes it as JSON with `--json <file>`), and fails (exit
 //! code 1) when a budget is missed. CI runs it on every release build (`native.yml`).
 //! Measured on the CPU, which is what exports and fast playback use; the canvas itself
@@ -26,6 +32,8 @@ pub const FRAMES: usize = 48;
 pub const ANIMATED: u32 = 4;
 /// 24 frames a second.
 pub const FRAME_BUDGET_MS: f64 = 1000.0 / 24.0;
+/// Rounds of frames made: the best counts.
+pub const ROUNDS: usize = 5;
 /// A 4 GB tablet's share for a drawing app.
 pub const MEMORY_BUDGET_MB: f64 = 1536.0;
 
@@ -46,6 +54,12 @@ pub struct Report {
     pub memory_mb: Option<f64>,
     pub memory_budget_mb: f64,
     pub threads: usize,
+    /// each round's median frame time (the best is `median_ms`)
+    pub round_medians_ms: Vec<f64>,
+    /// how long the machine took over the fixed reference work ([`machine_ms`], the best of
+    /// [`ROUNDS`]), and the frame time as a share of it: what compares across machines
+    pub machine_ms: f64,
+    pub relative: f64,
 }
 
 impl Report {
@@ -162,30 +176,86 @@ pub fn measure(w: u32, h: u32, layers: u32, frames: usize) -> Result<Report, Str
     std::hint::black_box(p.render_frame(&pairs(0), 1, &[]));
     let whole_ms = t.elapsed().as_secs_f64() * 1000.0;
     // the frames one after another, as playback and exports make them (the first few make
-    // the kept bottom layers: they count too)
-    let mut keep = brush::FrameKeep::new();
-    let mut times = Vec::with_capacity(frames);
-    for f in 0..frames.max(1) {
-        let t = Instant::now();
-        let px = p.render_frame_kept(&mut keep, &pairs(f), 1, &[], &[]);
-        std::hint::black_box(&px);
-        times.push(t.elapsed().as_secs_f64() * 1000.0);
+    // the kept bottom layers: they count too); in rounds, each starting afresh, the best
+    // round counting (its median and its slowest)
+    let mut medians = Vec::with_capacity(ROUNDS);
+    let mut slowest = f64::MAX;
+    let mut n = 0;
+    for _ in 0..ROUNDS {
+        let mut keep = brush::FrameKeep::new();
+        let mut times = Vec::with_capacity(frames);
+        for f in 0..frames.max(1) {
+            let t = Instant::now();
+            let px = p.render_frame_kept(&mut keep, &pairs(f), 1, &[], &[]);
+            std::hint::black_box(&px);
+            times.push(t.elapsed().as_secs_f64() * 1000.0);
+        }
+        times.sort_by(f64::total_cmp);
+        n = times.len();
+        medians.push(times[times.len() / 2]);
+        slowest = slowest.min(*times.last().unwrap_or(&0.0));
     }
     let after = resident_mb();
-    times.sort_by(f64::total_cmp);
+    let median_ms = medians.iter().copied().fold(f64::MAX, f64::min);
+    let machine = machine_ms();
     Ok(Report {
         width: w,
         height: h,
         layers: made,
-        frames: times.len(),
-        median_ms: times[times.len() / 2],
-        slowest_ms: *times.last().unwrap_or(&0.0),
+        frames: n,
+        median_ms,
+        slowest_ms: slowest,
         whole_ms,
         frame_budget_ms: FRAME_BUDGET_MS,
         memory_mb: before.zip(after).map(|(b, a)| (a - b).max(0.0)),
         memory_budget_mb: MEMORY_BUDGET_MB,
-        threads: std::thread::available_parallelism().map_or(1, |n| n.get()),
+        threads: threads(),
+        round_medians_ms: medians,
+        machine_ms: machine,
+        relative: if machine > 0.0 {
+            median_ms / machine
+        } else {
+            0.0
+        },
     })
+}
+
+fn threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get())
+}
+
+/// How fast this machine is, in ms: a fixed piece of work that's none of the app's code (so
+/// it doesn't change when the app does), shaped as compositing is (a 1080p picture's worth
+/// of 16-bit channels mixed over another, several times, split over every thread, as the
+/// frames are), the best of [`ROUNDS`].
+pub fn machine_ms() -> f64 {
+    const PASSES: usize = 12;
+    let n = (WIDTH * HEIGHT * 4) as usize;
+    let src: Vec<u16> = (0..n)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 17) as u16)
+        .collect();
+    let mut dst: Vec<u16> = (0..n).map(|i| (i as u16).wrapping_mul(31)).collect();
+    let k = threads();
+    let chunk = n.div_ceil(k).max(4);
+    let mut best = f64::MAX;
+    for _ in 0..ROUNDS {
+        let t = Instant::now();
+        std::thread::scope(|sc| {
+            for (d, s) in dst.chunks_mut(chunk).zip(src.chunks(chunk)) {
+                sc.spawn(move || {
+                    for pass in 0..PASSES {
+                        let a = 0x4000 + pass as u32 * 0x300;
+                        for (dv, sv) in d.iter_mut().zip(s) {
+                            *dv = ((*sv as u32 * a + *dv as u32 * (0x8000 - a)) >> 15) as u16;
+                        }
+                    }
+                });
+            }
+        });
+        std::hint::black_box(&dst);
+        best = best.min(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    best
 }
 
 /// `krayumi --perf-check [--json <file>]`: measures, prints, writes the JSON; an error if a
@@ -203,6 +273,16 @@ pub fn run(json: Option<String>) -> Result<(), String> {
     println!(
         "  (a frame made whole, every layer again: {:.1} ms)",
         r.whole_ms
+    );
+    println!(
+        "  rounds: {} (the best counts); this machine: {:.1} ms for the reference work, a frame {:.2}× that",
+        r.round_medians_ms
+            .iter()
+            .map(|m| format!("{m:.1}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        r.machine_ms,
+        r.relative
     );
     match r.memory_mb {
         Some(m) => println!("  memory: {m:.0} MB (budget {:.0} MB)", r.memory_budget_mb),
@@ -231,6 +311,10 @@ mod tests {
         assert!(r.layers >= 8);
         assert_eq!(r.frames, 6);
         assert!(r.median_ms >= 0.0 && r.slowest_ms >= r.median_ms);
+        // the best of the rounds counts, and the machine's speed comes with it
+        assert_eq!(r.round_medians_ms.len(), ROUNDS);
+        assert!(r.round_medians_ms.iter().all(|m| *m >= r.median_ms));
+        assert!(r.machine_ms > 0.0 && r.relative > 0.0);
     }
 
     #[test]
@@ -257,6 +341,9 @@ mod tests {
             memory_mb: Some(100.0),
             memory_budget_mb: MEMORY_BUDGET_MB,
             threads: 1,
+            round_medians_ms: vec![10.0],
+            machine_ms: 5.0,
+            relative: 2.0,
         };
         assert!(r.missed().is_empty());
         r.median_ms = 50.0;

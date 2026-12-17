@@ -91,12 +91,136 @@ pub struct TextSpec {
     /// from its start (empty: laid out in the box). One line.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub path: Vec<[f32; 2]>,
+    /// a flag warp (#403): the text waves up and down once across, -100–100 (% of half
+    /// its size); 0: none
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub flag: f32,
+    /// a bulge warp (#403): the middle of the text taller (positive) or pinched
+    /// (negative), -100–100; 0: none
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub bulge: f32,
 }
 
 /// The action that stands the text being written on the nearest shape layer's outline.
 pub const ALONG: &str = "Text: along a shape";
 /// `Text: arc <degrees>`: the text bent into an arc.
 pub const ARC: &str = "Text: arc ";
+
+/// `Text: flag <-100–100>` and `Text: bulge <-100–100>`: the text warped (#403).
+pub const FLAG: &str = "Text: flag ";
+pub const BULGE: &str = "Text: bulge ";
+/// The flag and bulge warps' limit (either way).
+pub const WARP_MAX: f32 = 100.0;
+
+/// Text styles (#403): the look being written saved as a character style or a paragraph
+/// style; `Text: style <n>` gives a saved one to the text, `Text: forget style <n>` drops it.
+pub const SAVE_CHARACTER: &str = "Text: save character style";
+pub const SAVE_PARAGRAPH: &str = "Text: save paragraph style";
+pub const USE_STYLE: &str = "Text: style ";
+pub const FORGET_STYLE: &str = "Text: forget style ";
+/// Most text styles kept.
+pub const STYLES_MAX: usize = 40;
+
+/// A saved text style (#403, Settings keeps them for every project): a character style
+/// (the letters' look) or a paragraph style (that, and how the lines sit: alignment, line
+/// height, letter spacing, wrap width).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SavedStyle {
+    pub name: String,
+    pub paragraph: bool,
+    pub font: String,
+    pub size: f32,
+    pub color: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub outline: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outline_color: Option<String>,
+    pub align: String,
+    pub line_height: f32,
+    pub letter_spacing: f32,
+    pub width: f32,
+}
+
+impl SavedStyle {
+    /// The look of `s` where it's being written (its last letter's, runs and all) saved,
+    /// named after it ("Georgia 48 bold", "¶ Georgia 48 centre"), not as one in `taken`.
+    pub fn of(s: &TextSpec, paragraph: bool, taken: &[SavedStyle]) -> SavedStyle {
+        let n = s.text.chars().count();
+        let l = s.look_at(n.saturating_sub(1));
+        let mut name = format!("{} {}", l.font, l.size.round());
+        if l.bold {
+            name.push_str(" bold");
+        }
+        if l.italic {
+            name.push_str(" italic");
+        }
+        if paragraph {
+            let align = match s.align.as_str() {
+                "center" => "centre",
+                a => a,
+            };
+            name = format!("¶ {name} {align}");
+        }
+        let base = name.clone();
+        let mut k = 2;
+        while taken.iter().any(|t| t.name == name) {
+            name = format!("{base} {k}");
+            k += 1;
+        }
+        SavedStyle {
+            name,
+            paragraph,
+            font: l.font,
+            size: l.size,
+            color: l.color,
+            bold: l.bold,
+            italic: l.italic,
+            underline: l.underline,
+            outline: s.outline,
+            outline_color: s.outline_color.clone(),
+            align: s.align.clone(),
+            line_height: s.line_height,
+            letter_spacing: s.letter_spacing,
+            width: s.width,
+        }
+    }
+
+    /// Given to the whole of `s`: its letters' look (any styled runs let go), and for a
+    /// paragraph style how its lines sit too.
+    pub fn apply_whole(&self, s: &mut TextSpec) {
+        s.font = self.font.clone();
+        s.size = self.size.clamp(SIZE_MIN, SIZE_MAX);
+        s.color = self.color.clone();
+        s.bold = self.bold;
+        s.italic = self.italic;
+        s.underline = self.underline;
+        s.outline = self.outline.clamp(0.0, 16.0);
+        s.outline_color = self.outline_color.clone();
+        s.runs.clear();
+        if self.paragraph {
+            s.align = self.align.clone();
+            s.line_height = self.line_height.clamp(0.5, 4.0);
+            s.letter_spacing = self.letter_spacing.clamp(-50.0, 200.0);
+            s.width = self.width.clamp(0.0, 1e5);
+        }
+    }
+
+    /// A character style given to what's typed next on (a styled run from the text's end).
+    pub fn apply_from_end(&self, s: &mut TextSpec) {
+        let st = self.clone();
+        s.style_from_end(|r| {
+            r.font = Some(st.font.clone());
+            r.size = Some(st.size.clamp(SIZE_MIN, SIZE_MAX));
+            r.color = Some(st.color.clone());
+            r.bold = Some(st.bold);
+            r.italic = Some(st.italic);
+            r.underline = Some(st.underline);
+        });
+    }
+}
 
 /// Most points a text's path keeps.
 pub const PATH_POINTS_MAX: usize = 4000;
@@ -245,6 +369,8 @@ impl Default for TextSpec {
             vertical: false,
             arc: 0.0,
             path: Vec::new(),
+            flag: 0.0,
+            bulge: 0.0,
         }
     }
 }
@@ -317,6 +443,8 @@ pub fn parse_text(json: &str) -> Option<TextSpec> {
             .map(str::to_string),
         vertical: o.get("vertical") == Some(&serde_json::Value::Bool(true)),
         arc: num("arc", -ARC_MAX, ARC_MAX, 0.0),
+        flag: num("flag", -WARP_MAX, WARP_MAX, 0.0),
+        bulge: num("bulge", -WARP_MAX, WARP_MAX, 0.0),
         path: o
             .get("path")
             .and_then(|v| v.as_array())
@@ -536,6 +664,96 @@ pub fn point_at(line: &[(f32, f32, f32)], d: f32) -> ((f32, f32), f32) {
         (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t),
         (b.1 - a.1).atan2(b.0 - a.0),
     )
+}
+
+/// How far a flag warp moves the text at most, times its size per 100.
+const FLAG_AMP: f32 = 0.5;
+/// How much taller a bulge warp makes the text's middle at most (per 100).
+const BULGE_GAIN: f32 = 0.6;
+
+/// A flag's and a bulge's warp across the text: for `u` from its left (0) to its right (1),
+/// how far a column moves down (px) and how much it's stretched about the middle.
+pub fn warp_at(s: &TextSpec, u: f32) -> (f32, f32) {
+    let u = u.clamp(0.0, 1.0);
+    let flag = s.flag.clamp(-WARP_MAX, WARP_MAX) / WARP_MAX;
+    let bulge = s.bulge.clamp(-WARP_MAX, WARP_MAX) / WARP_MAX;
+    let off = -flag * s.size * FLAG_AMP * (std::f32::consts::TAU * u).sin();
+    let k = (1.0 + bulge * BULGE_GAIN * (std::f32::consts::PI * u).sin()).max(0.05);
+    (off, k)
+}
+
+/// A drawn text's picture warped (#403): each column moved up or down and stretched about
+/// the line `mid` as [`warp_at`] says, across the text's box (`left`, `width`); kept on a
+/// canvas `ch` tall.
+fn warp_pixels(
+    p: &TextPixels,
+    left: f32,
+    width: f32,
+    mid: f32,
+    s: &TextSpec,
+    ch: u32,
+) -> TextPixels {
+    if p.w == 0 || p.h == 0 {
+        return p.clone();
+    }
+    let width = width.max(1.0);
+    let kmax = (1.0 + s.bulge.clamp(0.0, WARP_MAX) / WARP_MAX * BULGE_GAIN).max(1.0);
+    let amp = s.flag.abs() / WARP_MAX * s.size * FLAG_AMP;
+    let top = p.y as f32;
+    let bottom = (p.y + p.h as i32) as f32;
+    let ny0 = (mid + (top - mid) * kmax - amp).floor().max(0.0) as i32;
+    let ny1 = (mid + (bottom - mid) * kmax + amp).ceil().min(ch as f32) as i32;
+    if ny1 <= ny0 {
+        return p.clone();
+    }
+    let nh = (ny1 - ny0) as u32;
+    let w = p.w;
+    // (premultiplied, sampled between rows)
+    let get = |x: u32, y: i32| -> [f32; 4] {
+        if y < 0 || y >= p.h as i32 {
+            return [0.0; 4];
+        }
+        let i = ((y as u32 * w + x) * 4) as usize;
+        let al = p.rgba[i + 3] as f32 / 255.0;
+        [
+            p.rgba[i] as f32 * al,
+            p.rgba[i + 1] as f32 * al,
+            p.rgba[i + 2] as f32 * al,
+            al,
+        ]
+    };
+    let mut rgba = vec![0u8; (w * nh * 4) as usize];
+    for x in 0..w {
+        let u = ((p.x + x as i32) as f32 + 0.5 - left) / width;
+        let (off, k) = warp_at(s, u);
+        for ny in 0..nh {
+            // (back from where it lands to where it was drawn)
+            let cy = (ny0 + ny as i32) as f32 + 0.5;
+            let sy = mid + (cy - off - mid) / k - top - 0.5;
+            let y0 = sy.floor();
+            let t = sy - y0;
+            let (a, b) = (get(x, y0 as i32), get(x, y0 as i32 + 1));
+            let c: [f32; 4] = [0, 1, 2, 3].map(|j| a[j] * (1.0 - t) + b[j] * t);
+            if c[3] <= 0.0 {
+                continue;
+            }
+            let o = ((ny * w + x) * 4) as usize;
+            rgba[o..o + 4].copy_from_slice(&[
+                (c[0] / c[3]).round().clamp(0.0, 255.0) as u8,
+                (c[1] / c[3]).round().clamp(0.0, 255.0) as u8,
+                (c[2] / c[3]).round().clamp(0.0, 255.0) as u8,
+                (c[3] * 255.0).round().clamp(0.0, 255.0) as u8,
+            ]);
+        }
+    }
+    TextPixels {
+        x: p.x,
+        y: ny0,
+        w,
+        h: nh,
+        rgba,
+        layout: p.layout.clone(),
+    }
 }
 
 pub struct Typesetter {
@@ -1147,6 +1365,8 @@ impl Typesetter {
             vertical: false,
             arc: 0.0,
             path: Vec::new(),
+            flag: 0.0,
+            bulge: 0.0,
         }
     }
 
@@ -1233,6 +1453,8 @@ impl Typesetter {
                 vertical: false,
                 arc: 0.0,
                 path: Vec::new(),
+                flag: 0.0,
+                bulge: 0.0,
             };
             let adv = self.measure(&spec, &spec.text) + s.letter_spacing;
             placed.push((i, at + adv / 2.0, l.size));
@@ -1590,6 +1812,16 @@ impl Typesetter {
         if s.path.len() >= 2 || s.arc.abs() >= 0.5 {
             return self.render_on_path(s, cw, ch);
         }
+        if s.flag.abs() >= 0.5 || s.bulge.abs() >= 0.5 {
+            let flat = TextSpec {
+                flag: 0.0,
+                bulge: 0.0,
+                ..s.clone()
+            };
+            let pic = self.render(&flat, cw, ch);
+            let mid = s.y + pic.layout.height / 2.0;
+            return warp_pixels(&pic, s.x, pic.layout.width, mid, s, ch);
+        }
         if s.rich() || self.letter_alpha.is_some() {
             return self.render_rich(s, cw, ch);
         }
@@ -1784,6 +2016,124 @@ mod tests {
         assert_eq!(parse_text("[1]"), None);
         assert_eq!(parse_text(&text_json(&s)).unwrap(), s);
         assert!(text_json(&s).contains("\"lineHeight\""));
+    }
+
+    #[test]
+    fn text_styles_are_saved_and_given_to_texts() {
+        let a = TextSpec {
+            font: "Georgia".into(),
+            size: 48.0,
+            bold: true,
+            align: "center".into(),
+            line_height: 1.6,
+            color: "#e8492f".into(),
+            ..spec("Title")
+        };
+        let ch = SavedStyle::of(&a, false, &[]);
+        assert_eq!(ch.name, "Georgia 48 bold");
+        let para = SavedStyle::of(&a, true, &[]);
+        assert_eq!(para.name, "¶ Georgia 48 bold centre");
+        // a second with the same look gets its own name
+        assert_eq!(
+            SavedStyle::of(&a, false, std::slice::from_ref(&ch)).name,
+            "Georgia 48 bold 2"
+        );
+        // kept in Settings as JSON and back
+        let back: SavedStyle =
+            serde_json::from_str(&serde_json::to_string(&para).unwrap()).unwrap();
+        assert_eq!(back, para);
+        // a character style leaves how the lines sit alone
+        let mut b = spec("Body text");
+        b.runs.push(TextRun {
+            from: 2,
+            size: Some(10.0),
+            ..Default::default()
+        });
+        ch.apply_whole(&mut b);
+        assert_eq!((b.font.as_str(), b.size, b.bold), ("Georgia", 48.0, true));
+        assert_eq!((b.align.as_str(), b.line_height), ("left", 1.2));
+        assert!(b.runs.is_empty());
+        // a paragraph style sets them too
+        para.apply_whole(&mut b);
+        assert_eq!((b.align.as_str(), b.line_height), ("center", 1.6));
+        // from here on: a run at the end with the style's look
+        let mut c = spec("Hi");
+        ch.apply_from_end(&mut c);
+        let r = c.runs.last().unwrap();
+        assert_eq!((r.from, r.size, r.bold), (2, Some(48.0), Some(true)));
+        assert_eq!(c.size, 24.0);
+    }
+
+    #[test]
+    fn flag_and_bulge_warp_the_text() {
+        let mut t = Typesetter::new();
+        let ink = |p: &TextPixels| p.rgba.chunks(4).filter(|c| c[3] > 128).count();
+        let flat = t.render(&spec("Wave the flag"), 600, 600);
+        assert!(flat.w > 0 && ink(&flat) > 50);
+        // a flag: taller (the letters go up and down), about as much ink
+        let flag = t.render(
+            &TextSpec {
+                flag: 100.0,
+                ..spec("Wave the flag")
+            },
+            600,
+            600,
+        );
+        assert!(flag.h > flat.h, "{} vs {}", flag.h, flat.h);
+        let (a, b) = (ink(&flag) as f32, ink(&flat) as f32);
+        assert!(a > b * 0.7 && a < b * 1.4, "{a} vs {b}");
+        // the left of a flag rises and its right falls
+        assert!(
+            warp_at(
+                &TextSpec {
+                    flag: 100.0,
+                    ..spec("x")
+                },
+                0.25
+            )
+            .0 < 0.0
+        );
+        assert!(
+            warp_at(
+                &TextSpec {
+                    flag: 100.0,
+                    ..spec("x")
+                },
+                0.75
+            )
+            .0 > 0.0
+        );
+        // a bulge: the middle taller, the ends as they were; a pinch: shorter
+        let big = TextSpec {
+            bulge: 100.0,
+            ..spec("x")
+        };
+        assert!(warp_at(&big, 0.5).1 > 1.5 && (warp_at(&big, 0.0).1 - 1.0).abs() < 1e-4);
+        let pinch = TextSpec {
+            bulge: -100.0,
+            ..spec("x")
+        };
+        assert!(warp_at(&pinch, 0.5).1 < 0.5);
+        let bulged = t.render(
+            &TextSpec {
+                bulge: 100.0,
+                ..spec("Wave the flag")
+            },
+            600,
+            600,
+        );
+        assert!(bulged.h > flat.h && ink(&bulged) > ink(&flat));
+        // kept with the text
+        let st = TextSpec {
+            flag: 40.0,
+            bulge: -20.0,
+            ..spec("x")
+        };
+        let back = parse_text(&text_json(&st)).unwrap();
+        assert_eq!((back.flag, back.bulge), (40.0, -20.0));
+        // out of bounds: held to ±100
+        let wild = parse_text(r#"{"text":"x","flag":900,"bulge":-900}"#).unwrap();
+        assert_eq!((wild.flag, wild.bulge), (100.0, -100.0));
     }
 
     #[test]

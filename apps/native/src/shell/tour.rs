@@ -1479,6 +1479,13 @@ fn practice_files() -> Vec<Step> {
             "File › Settings… › Account.",
         ),
         task(
+            "Your subscription",
+            "Open Settings › Account and find your subscription.",
+            Wait::SettingsAt(8),
+            "settings.subscription",
+            "File › Settings… › Account, under the link to your krayumi.com account.",
+        ),
+        task(
             "Features",
             "Open Settings › Features.",
             Wait::SettingsAt(9),
@@ -1491,6 +1498,13 @@ fn practice_files() -> Vec<Step> {
             Wait::Did(&["file:Export as SVG…"]),
             "file.svg",
             "File › Export as SVG…, then choose where to save it.",
+        ),
+        task(
+            "Export for screens",
+            "Export the picture at 1×, 2× and 3× with File › Export for screens….",
+            Wait::Did(&["file:screens"]),
+            "file.screens",
+            "File › Export for screens…, then Export… and name the files.",
         ),
         task(
             "Scripts",
@@ -3062,6 +3076,20 @@ fn practice_around() -> Vec<Step> {
             "The Text tool's gear › Arc, or Along a shape with a shape layer drawn.",
         ),
         task(
+            "Text styles",
+            "Save a text style in the Text settings, then give it to a text.",
+            Wait::Did(&["text:style"]),
+            "text.saved-styles",
+            "Pick the Text tool, click and type, then the gear › Save paragraph style, and click the style.",
+        ),
+        task(
+            "Flag and bulge",
+            "Warp a text with Flag or Bulge in the Text settings.",
+            Wait::Did(&["text:warp"]),
+            "text.warp",
+            "Pick the Text tool, click and type, then the gear › Flag or Bulge.",
+        ),
+        task(
             "Speech balloons",
             "Right-click a text layer › Speech balloon round it.",
             Wait::Did(&["balloon:added"]),
@@ -4021,7 +4049,7 @@ mod tests {
                         // (gestures and the pen's buttons)
                         "gesture" | "pen" => what == "*",
                         // (a text's styled run made)
-                        "text" => ["run", "warped"].contains(&what),
+                        "text" => ["run", "warped", "warp", "style"].contains(&what),
                         // (a speech balloon put round a text, #403)
                         "balloon" => what == "added",
                         // (a line layer's strokes cut, bent, corrected or rebrushed in width)
