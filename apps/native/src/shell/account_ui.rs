@@ -1,5 +1,7 @@
 //! Settings › Account (S21-T10, T12): link the app to a krayumi.com account, so the brushes
-//! the person shares and favourites there come here, checked ([`crate::community`]).
+//! the person shares and favourites there come here, checked ([`crate::community`]); and
+//! whether that account is subscribed (S17-T01, [`crate::subscription`]: shown, never locks
+//! anything).
 //!
 //! The network work runs off the window's thread; [`tick`] (each frame) takes its answer and
 //! finishes on the window's thread what lives in Settings: the brush sets, tapers, glazes.
@@ -14,6 +16,7 @@ use super::kit;
 use crate::community::{self, Poll, SyncError, Synced};
 use crate::shell::engine::brushes as br;
 use crate::state::State;
+use crate::subscription::{self as sub, Checked, Pass};
 
 /// Settings' section.
 pub const SECTION: &str = "Account";
@@ -22,6 +25,8 @@ const SYNC_AFTER_START: Duration = Duration::from_secs(20);
 /// How often a link waiting for approval asks, and for how long.
 const POLL_EVERY: Duration = Duration::from_secs(3);
 const POLL_FOR: Duration = Duration::from_secs(10 * 60);
+/// How often a linked app that stays open asks about the subscription again.
+const SUB_EVERY: Duration = Duration::from_millis(sub::CHECK_EVERY_MS);
 
 #[derive(Debug)]
 pub enum Msg {
@@ -32,6 +37,8 @@ pub enum Msg {
     Synced(Synced),
     SyncFailed(SyncError),
     Unlinked(Vec<(String, Vec<String>)>),
+    /// what the website said about the subscription
+    Sub(Result<Checked, SyncError>),
 }
 
 type Slot = Arc<Mutex<Vec<Msg>>>;
@@ -48,6 +55,13 @@ pub struct AccountUi {
     pub note: String,
     started: Option<Instant>,
     synced_once: bool,
+    /// the subscription: a checked pass (kept, trusted offline until it runs out)
+    pub sub: Option<Pass>,
+    /// the website doesn't offer the subscription (yet): nothing about it is shown
+    pub sub_off: bool,
+    /// what the last subscription check said, when it wasn't the pass itself
+    pub sub_note: String,
+    sub_asked: Option<Instant>,
     slot: Option<Slot>,
 }
 
@@ -118,17 +132,36 @@ fn start_sync(a: &mut AccountUi) {
         a.linked = false;
         return;
     };
+    a.sub_asked = Some(Instant::now());
     spawn(a, move |send| {
-        send(match community::sync(&community::site(), &acct.token) {
+        let site = community::site();
+        let synced = community::sync(&site, &acct.token);
+        let unlinked = matches!(synced, Err(SyncError::Unlinked));
+        send(match synced {
             Ok(s) => Msg::Synced(s),
             Err(e) => Msg::SyncFailed(e),
-        })
+        });
+        if !unlinked {
+            send(Msg::Sub(sub::check(&site, &acct.token)));
+        }
+    });
+}
+
+fn start_sub_check(a: &mut AccountUi) {
+    let Some(acct) = community::load_account() else {
+        a.linked = false;
+        return;
+    };
+    a.sub_asked = Some(Instant::now());
+    spawn(a, move |send| {
+        send(Msg::Sub(sub::check(&community::site(), &acct.token)));
     });
 }
 
 fn start_unlink(a: &mut AccountUi) {
     spawn(a, |send| {
         community::unlink(&community::site());
+        sub::forget();
         send(Msg::Unlinked(community::uninstall_all()));
     });
 }
@@ -151,6 +184,15 @@ pub fn tick(f: &mut Frame, s: &mut State) {
         a.checked = true;
         a.linked = community::load_account().is_some();
         a.started = Some(Instant::now());
+        a.sub = if a.linked { sub::current() } else { None };
+    }
+    // (a pass that ran out while the app was open stops showing)
+    if a.sub.as_ref().is_some_and(|p| p.exp <= sub::now_ms()) {
+        a.sub = None;
+    }
+    if a.linked && !a.busy && a.synced_once && a.sub_asked.is_some_and(|t| t.elapsed() >= SUB_EVERY)
+    {
+        start_sub_check(a);
     }
     if a.linked && !a.synced_once && !a.busy {
         let due = a.started.map_or(Instant::now(), |t| t + SYNC_AFTER_START);
@@ -192,9 +234,11 @@ pub fn tick(f: &mut Frame, s: &mut State) {
                 s.account.note = finish_sync(s, done);
             }
             Msg::SyncFailed(SyncError::Unlinked) => {
+                sub::forget();
                 let a = &mut s.account;
                 a.busy = false;
                 a.linked = false;
+                a.sub = None;
                 a.note =
                     "This app was unlinked on krayumi.com. Link it again to bring your brushes."
                         .into();
@@ -204,13 +248,54 @@ pub fn tick(f: &mut Frame, s: &mut State) {
                 s.account.note =
                     format!("Couldn’t bring your brushes: {e}. They’ll come next time.");
             }
+            Msg::Sub(r) => {
+                let a = &mut s.account;
+                a.busy = false;
+                finish_sub(a, r);
+            }
             Msg::Unlinked(gone) => {
                 drop_sets(s, &gone);
                 let a = &mut s.account;
                 a.busy = false;
                 a.linked = false;
+                a.sub = None;
+                a.sub_note.clear();
                 a.note = "Unlinked. Your community brushes were taken off this app.".into();
             }
+        }
+    }
+}
+
+/// What a subscription check found, kept for Settings › Account. Offline or a refusal keeps
+/// the pass already held (it's trusted until it runs out).
+fn finish_sub(a: &mut AccountUi, r: Result<Checked, SyncError>) {
+    match r {
+        Ok(Checked::NotOffered) => {
+            a.sub_off = true;
+            a.sub = None;
+            a.sub_note.clear();
+        }
+        Ok(Checked::Answer(answer, pass)) => {
+            a.sub_off = false;
+            a.sub_note = if answer.subscribed && pass.is_none() {
+                // (subscribed on the website, but no pass this app can check: say so, don't
+                // pretend)
+                "krayumi.com says you’re subscribed, but this app couldn’t confirm it. Updating the app should fix it.".into()
+            } else if answer.past_due {
+                "Your last subscription payment didn’t go through. Update your card on krayumi.com to keep it.".into()
+            } else {
+                String::new()
+            };
+            a.sub = pass;
+        }
+        Err(SyncError::Unlinked) => {
+            sub::forget();
+            a.sub = None;
+            a.linked = false;
+        }
+        Err(SyncError::Other(e)) => {
+            a.sub_note =
+                format!("Couldn’t check your subscription: {e}. It’ll be checked next time.");
         }
     }
 }
@@ -281,6 +366,7 @@ pub fn section(f: &mut Frame, a: &mut AccountUi) {
             a.note = "Bringing your brushes…".into();
             start_sync(a);
         }
+        subscription_part(f, a);
         if kit::button(
             f,
             "dialog/settings/account-unlink",
@@ -301,5 +387,56 @@ pub fn section(f: &mut Frame, a: &mut AccountUi) {
     }
     if !a.note.is_empty() {
         kit::text(f, &a.note, 13.0, f.theme().ink, 500);
+    }
+}
+
+/// Settings › Account's subscription lines (S17-T01): whether the account is subscribed, and
+/// where to subscribe or manage it on krayumi.com. Nothing in the app depends on it.
+fn subscription_part(f: &mut Frame, a: &mut AccountUi) {
+    if a.sub_off {
+        return;
+    }
+    let site = community::site();
+    if let Some(p) = &a.sub {
+        kit::text(f, &sub::describe(p), 15.0, f.theme().ink, 700);
+        if kit::button(
+            f,
+            "dialog/settings/account-sub-manage",
+            "Manage on krayumi.com",
+            Kind::Ghost,
+            true,
+        ) {
+            open_in_browser(&format!("{site}/account#subscription"));
+        }
+    } else {
+        kit::text(
+            f,
+            "Not subscribed. The app stays free, every tool: the subscription pays for content and services.",
+            13.0,
+            kit::subtle(),
+            400,
+        );
+        if kit::button(
+            f,
+            "dialog/settings/account-sub-see",
+            "See the subscription",
+            Kind::Ghost,
+            true,
+        ) {
+            open_in_browser(&format!("{site}/subscribe"));
+        }
+    }
+    if kit::button(
+        f,
+        "dialog/settings/account-sub-check",
+        "Check my subscription",
+        Kind::Ghost,
+        !a.busy,
+    ) {
+        a.sub_note = "Checking your subscription…".into();
+        start_sub_check(a);
+    }
+    if !a.sub_note.is_empty() {
+        kit::text(f, &a.sub_note, 13.0, f.theme().ink, 500);
     }
 }

@@ -15,7 +15,9 @@ Decided by the owner on 2026-12-06.
 - **Reference photos stay free.** They come from Pixabay at no cost, so they're never part
   of the subscription.
 - A subscription is a sale: it runs only under the owner's own licence, through a payment
-  provider that handles taxes.
+  provider that handles taxes. Chosen on 2026-12-17: **Polar** (polar.sh, merchant of record,
+  for tax compliance everywhere), **$4.99 a month** or **$49.99 a year**. Setup: the website
+  repo's `deploy/polar/README.md`.
 
 ## What the subscription gives (one issue each)
 | Task | What |
