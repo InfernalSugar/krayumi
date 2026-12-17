@@ -2480,6 +2480,8 @@ impl Engine {
                     }
                     None => {
                         self.put_shape_down();
+                        // (its bar and handles gone at once, whatever the press does next)
+                        self.mirror_shape(s);
                         false
                     }
                 }
