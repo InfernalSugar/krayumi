@@ -113,6 +113,7 @@ pub mod sel_stroke;
 pub mod shake;
 pub mod shape_curves;
 pub mod shapes;
+pub mod share;
 pub mod shots;
 pub mod sketch;
 #[cfg(test)]
@@ -1772,6 +1773,7 @@ impl Engine {
                         || matches!(a, Action::Other(n) if files::depth_action(self, s, n))
                         || matches!(a, Action::Other(n) if files::dpi_action(s, n))
                         || post::apply(self, s, a)
+                        || share::apply(self, s, a)
                         || export::apply(self, s, a)
                         || tools::apply(self, s, a)
                         || frames::apply(self, s, a)
@@ -1936,6 +1938,7 @@ impl Engine {
             | krayumi_probe::measure("tick.import.tick", || import::tick(self, s))
             | krayumi_probe::measure("tick.pdf_in.tick", || pdf_in::tick(self, s))
             | krayumi_probe::measure("tick.film.tick", || film::tick(self, s))
+            | krayumi_probe::measure("tick.share.tick", || share::tick(self, s))
             | krayumi_probe::measure("tick.player_ui.tick", || {
                 crate::shell::player_ui::tick(self, s)
             });

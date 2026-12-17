@@ -22,6 +22,7 @@ pub mod priority;
 pub mod screen_pick;
 pub mod scripts;
 pub mod settings;
+pub mod share_links;
 pub mod shell;
 pub mod state;
 pub mod subscription;

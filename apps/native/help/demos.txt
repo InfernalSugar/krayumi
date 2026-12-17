@@ -5229,3 +5229,19 @@ wait 1400
 say And a ♥ Supporter badge when drawing together
 wait 1600
 end
+
+demo share-link
+say Draw something, or animate it
+tool Brush
+colour #2E4A62
+size 12
+stroke 700 40,150 110,80 180,150 250,80 320,150
+colour #E89B5C
+size 26
+line 400 80,50 280,50
+wait 300
+say File › Share link: a drawing, the animation or the timelapse
+wait 900
+say Its own page on krayumi.com, with a player: private, or public on your portfolio
+wait 900
+end

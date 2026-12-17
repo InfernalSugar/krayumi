@@ -628,6 +628,8 @@ pub struct State {
     pub bug: crate::shell::bug_ui::BugUi,
     /// File › Post to the community…: its window (S24-T05)
     pub post: crate::shell::post_ui::PostUi,
+    /// File › Share link…: its window (S17-T07, T08)
+    pub share: crate::shell::share_ui::ShareUi,
     /// "Krayumi closed unexpectedly" (the last run crashed, or the device was lost)
     pub crash: crate::shell::crash_ui::CrashUi,
     /// the start page's gallery: the projects folder's projects and folders
@@ -1047,6 +1049,7 @@ impl State {
             splash: Default::default(),
             bug: Default::default(),
             post: Default::default(),
+            share: Default::default(),
             crash: Default::default(),
             gallery: Default::default(),
             adjust: None,
