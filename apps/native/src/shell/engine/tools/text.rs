@@ -2035,7 +2035,7 @@ mod tests {
         assert_eq!(para.name, "¶ Georgia 48 bold centre");
         // a second with the same look gets its own name
         assert_eq!(
-            SavedStyle::of(&a, false, &[ch.clone()]).name,
+            SavedStyle::of(&a, false, std::slice::from_ref(&ch)).name,
             "Georgia 48 bold 2"
         );
         // kept in Settings as JSON and back
