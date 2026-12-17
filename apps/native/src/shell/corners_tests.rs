@@ -219,7 +219,7 @@ fn the_brush_button_picks_the_brush_then_shows_the_brushes() {
         "the card runs past the room {room:?}"
     );
     // a click on a kind opens it, the card stays
-    let pencils = crate::shell::engine::brushes::CATEGORIES[0].0;
+    let pencils = crate::shell::engine::brushes::categories()[0].0;
     sh.click(&format!("corners/brush-kind/{pencils}"));
     assert_eq!(sh.s.panel.picker.category, pencils);
     assert_eq!(cards::open(), Some(Card::Brushes));

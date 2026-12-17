@@ -350,7 +350,7 @@ fn every_library_brush_paints_the_same_on_the_gpu() {
     let (mut cpu_ms, mut gpu_ms) = (0.0, 0.0);
     let mut worst: Vec<(f64, String)> = Vec::new();
     let (mut n, mut unrepeatable) = (0, 0);
-    for b in brushes::BRUSHES {
+    for b in brushes::brushes() {
         if only
             .as_ref()
             .is_some_and(|o| !o.iter().any(|x| b.id.contains(x.as_str())))
@@ -411,7 +411,10 @@ fn gpu_strokes_speed() {
     let ids: Vec<String> = std::env::var("KRAYUMI_BRUSHES")
         .map(|v| {
             if v == "all" {
-                brushes::BRUSHES.iter().map(|b| b.id.to_string()).collect()
+                brushes::brushes()
+                    .iter()
+                    .map(|b| b.id.to_string())
+                    .collect()
             } else {
                 v.split(',').map(String::from).collect()
             }
@@ -2772,7 +2775,7 @@ fn every_brush_snaps_on_the_gpu_and_keeps_its_shape() {
     let mut on_gpu = Vec::new();
     let mut on_cpu = Vec::new();
     let mut bad = Vec::new();
-    for b in brushes::BRUSHES.iter() {
+    for b in brushes::brushes().iter() {
         // (erasers on an empty layer paint nothing to see)
         if b.category == "erasers" {
             continue;
@@ -2957,7 +2960,7 @@ fn every_smudging_brush_big_paints_the_same_on_the_gpu() {
     let mut cpu = Vec::new();
     let mut edges = Vec::new();
     let mut n = 0;
-    for b in brushes::BRUSHES {
+    for b in brushes::brushes() {
         let Some(src) = brushes::parsed(b.id) else {
             continue;
         };
@@ -4385,7 +4388,7 @@ fn which_brushes_the_painter_paints_and_why() {
         ("Multiply", 1.0),
         ("sketchbook", 1.0),
     ] {
-        for b in brushes::BRUSHES {
+        for b in brushes::brushes() {
             let (mut e, mut s) = engine(Some(&g));
             if place == "sketchbook" {
                 sketch::start_new(&mut e, &mut s);

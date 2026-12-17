@@ -14,7 +14,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use krayumi_native::shell::engine::brushes::{self, BRUSHES};
+use krayumi_native::shell::engine::brushes::{self, BUILT_BRUSHES as BRUSHES};
 use krayumi_native::shell::engine::{Engine, Phase, Sample};
 use krayumi_native::state::{State, Tool};
 

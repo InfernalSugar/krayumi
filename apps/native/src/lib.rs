@@ -24,5 +24,6 @@ pub mod settings;
 pub mod shell;
 pub mod state;
 pub mod subscription;
+pub mod subscription_brushes;
 pub mod sysmem;
 pub mod update;

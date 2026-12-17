@@ -17,6 +17,7 @@ use crate::community::{self, Poll, SyncError, Synced};
 use crate::shell::engine::brushes as br;
 use crate::state::State;
 use crate::subscription::{self as sub, Checked, Pass};
+use crate::subscription_brushes as sub_brushes;
 
 /// Settings' section.
 pub const SECTION: &str = "Account";
@@ -39,6 +40,8 @@ pub enum Msg {
     Unlinked(Vec<(String, Vec<String>)>),
     /// what the website said about the subscription
     Sub(Result<Checked, SyncError>),
+    /// what bringing (or taking off) the subscription's brush packs did (S17-T02)
+    Packs(Result<sub_brushes::Synced, SyncError>),
 }
 
 type Slot = Arc<Mutex<Vec<Msg>>>;
@@ -61,6 +64,8 @@ pub struct AccountUi {
     pub sub_off: bool,
     /// what the last subscription check said, when it wasn't the pass itself
     pub sub_note: String,
+    /// what the subscription's brush packs last did (added, updated, taken off)
+    pub packs_note: String,
     sub_asked: Option<Instant>,
     slot: Option<Slot>,
 }
@@ -142,9 +147,32 @@ fn start_sync(a: &mut AccountUi) {
             Err(e) => Msg::SyncFailed(e),
         });
         if !unlinked {
-            send(Msg::Sub(sub::check(&site, &acct.token)));
+            check_and_bring_packs(&site, &acct.token, send);
         }
     });
+}
+
+/// Asks about the subscription, then brings its brush packs (a confirmed subscriber), or
+/// takes them off this computer (the website says it's not subscribed, or doesn't offer it).
+/// Unconfirmed (offline, a pass this app can't check): the packs stay as they are.
+fn check_and_bring_packs(site: &str, token: &str, send: &dyn Fn(Msg)) {
+    let checked = sub::check(site, token);
+    let packs = match &checked {
+        Ok(Checked::Answer(_, Some(_))) => Some(sub_brushes::sync(site, token)),
+        Ok(Checked::Answer(a, None)) if !a.subscribed => Some(Ok(sub_brushes::Synced {
+            ended: Some(sub_brushes::remove_all()),
+            ..Default::default()
+        })),
+        Ok(Checked::NotOffered) => Some(Ok(sub_brushes::Synced {
+            ended: Some(sub_brushes::remove_all()),
+            ..Default::default()
+        })),
+        _ => None,
+    };
+    send(Msg::Sub(checked));
+    if let Some(p) = packs {
+        send(Msg::Packs(p));
+    }
 }
 
 fn start_sub_check(a: &mut AccountUi) {
@@ -154,7 +182,7 @@ fn start_sub_check(a: &mut AccountUi) {
     };
     a.sub_asked = Some(Instant::now());
     spawn(a, move |send| {
-        send(Msg::Sub(sub::check(&community::site(), &acct.token)));
+        check_and_bring_packs(&community::site(), &acct.token, send);
     });
 }
 
@@ -162,6 +190,7 @@ fn start_unlink(a: &mut AccountUi) {
     spawn(a, |send| {
         community::unlink(&community::site());
         sub::forget();
+        sub_brushes::remove_all();
         send(Msg::Unlinked(community::uninstall_all()));
     });
 }
@@ -185,10 +214,16 @@ pub fn tick(f: &mut Frame, s: &mut State) {
         a.linked = community::load_account().is_some();
         a.started = Some(Instant::now());
         a.sub = if a.linked { sub::current() } else { None };
+        // the subscription's brush packs: shown only while it's confirmed (read off the
+        // window's thread: 39 packs)
+        if a.sub.is_some() {
+            std::thread::spawn(|| sub_brushes::show(true));
+        }
     }
-    // (a pass that ran out while the app was open stops showing)
+    // (a pass that ran out while the app was open stops showing, and its packs with it)
     if a.sub.as_ref().is_some_and(|p| p.exp <= sub::now_ms()) {
         a.sub = None;
+        sub_brushes::show(false);
     }
     if a.linked && !a.busy && a.synced_once && a.sub_asked.is_some_and(|t| t.elapsed() >= SUB_EVERY)
     {
@@ -252,6 +287,17 @@ pub fn tick(f: &mut Frame, s: &mut State) {
                 let a = &mut s.account;
                 a.busy = false;
                 finish_sub(a, r);
+            }
+            Msg::Packs(r) => {
+                let a = &mut s.account;
+                a.busy = false;
+                a.packs_note = match r {
+                    Ok(done) => done.note(),
+                    Err(SyncError::Unlinked) => String::new(),
+                    Err(SyncError::Other(e)) => format!(
+                        "Couldn’t bring the subscription’s brush packs: {e}. They’ll come next time."
+                    ),
+                };
             }
             Msg::Unlinked(gone) => {
                 drop_sets(s, &gone);
@@ -399,6 +445,13 @@ fn subscription_part(f: &mut Frame, a: &mut AccountUi) {
     let site = community::site();
     if let Some(p) = &a.sub {
         kit::text(f, &sub::describe(p), 15.0, f.theme().ink, 700);
+        kit::text(
+            f,
+            "Krayumi’s brush packs are in Brushes, each pack its own kind, while you’re subscribed.",
+            13.0,
+            kit::subtle(),
+            400,
+        );
         // (a gift from Krayumi has nothing to manage)
         if p.plan != "gift"
             && kit::button(
@@ -441,5 +494,8 @@ fn subscription_part(f: &mut Frame, a: &mut AccountUi) {
     }
     if !a.sub_note.is_empty() {
         kit::text(f, &a.sub_note, 13.0, f.theme().ink, 500);
+    }
+    if !a.packs_note.is_empty() {
+        kit::text(f, &a.packs_note, 13.0, f.theme().ink, 500);
     }
 }

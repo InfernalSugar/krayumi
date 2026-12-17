@@ -3012,7 +3012,7 @@ fn brush_eraser_and_smudge_each_keep_their_own_brush_and_size() {
 #[test]
 fn a_new_project_starts_with_settings_brush_and_grid() {
     let mut set = crate::settings::Settings::default();
-    let other = crate::shell::engine::brushes::BRUSHES
+    let other = crate::shell::engine::brushes::brushes()
         .iter()
         .map(|b| b.id)
         .find(|b| {

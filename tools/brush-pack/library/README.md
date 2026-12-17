@@ -12,6 +12,10 @@ budgets.
   `assets/brushes/packs/` (git-ignored, with its own `manifest.json` and `gen/`
   pictures), which the website and both apps add on when it is there. Without `private/`
   the tools build the free sets only. A free brush may not use a private pack's picture.
+- **Publishing:** subscribers get the private packs from krayumi.com, never in an app build.
+  After `build.mjs`, `publish.mjs` sends each pack to the website (see its first lines); a
+  changed or new pack reaches subscribers without an app update. Move or delete
+  `assets/brushes/packs/` before building the app to try it as subscribers get it.
 
 ## Rules
 

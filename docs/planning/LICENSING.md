@@ -60,3 +60,9 @@ or one of the credited picture textures above. No letters, logos, characters or 
 
 Regenerate with `node tools/brush-pack/library/build.mjs` (last, after the other scripts); CI
 checks that the free files are up to date.
+
+Subscribers get the brush packs from krayumi.com (S17-T02): `node tools/brush-pack/library/publish.mjs`
+sends each built pack to the website (`OFFICIAL_PACKS_TOKEN`), which keeps it privately, signs it,
+and serves it only to a subscriber's linked app; the app adds it to Brushes while the
+subscription is confirmed (`apps/native/src/subscription_brushes.rs`). Public builds never have
+them.

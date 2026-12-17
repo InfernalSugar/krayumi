@@ -44,7 +44,7 @@ pub fn site() -> String {
         .to_string()
 }
 
-fn keys() -> Vec<(String, [u8; 32])> {
+pub(crate) fn keys() -> Vec<(String, [u8; 32])> {
     let b64 = base64::engine::general_purpose::STANDARD;
     let mut out: Vec<(String, String)> = PACK_KEYS
         .iter()
@@ -305,7 +305,7 @@ pub fn verify_pack(pack: &Pack, keys: &[(String, [u8; 32])]) -> Result<(), Strin
     .map_err(|_| "its signature doesn't match: it may have been changed".to_string())
 }
 
-fn hex(b: &[u8]) -> String {
+pub(crate) fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 

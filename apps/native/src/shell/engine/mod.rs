@@ -5341,7 +5341,7 @@ mod stroke_end_timing {
     fn a_brush_is_parsed_once() {
         let s = State::demo();
         let t = std::time::Instant::now();
-        let _ = hokusai::myb::from_str(brushes::BRUSHES[0].myb).unwrap();
+        let _ = hokusai::myb::from_str(brushes::brushes()[0].myb).unwrap();
         let parse = t.elapsed();
         let _ = Engine::brush(&s).unwrap();
         let t = std::time::Instant::now();

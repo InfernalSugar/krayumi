@@ -1192,7 +1192,7 @@ fn the_quick_rings_brush_type_picks_a_brush() {
     assert!(!sh.s.panel.ring_kinds_open, "back to the brushes");
     assert_eq!(
         sh.s.panel.ring_kind,
-        crate::shell::engine::brushes::CATEGORIES[0].0
+        crate::shell::engine::brushes::categories()[0].0
     );
     assert!(sh.ui.overlay_open(), "the pop-up stays");
 }

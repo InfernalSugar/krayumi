@@ -974,7 +974,7 @@ pub fn brushes(f: &mut Frame, s: &mut State) {
         ("mine".into(), "My brushes".into()),
     ];
     kinds.extend(
-        br::CATEGORIES
+        br::categories()
             .iter()
             .map(|(k, n)| (k.to_string(), n.to_string())),
     );
