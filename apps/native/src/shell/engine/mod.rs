@@ -350,6 +350,9 @@ struct ShapeEdit {
     /// the shape as it was when the handle being dragged was pressed (a drag that only
     /// shifts it whole slides a slow brush's stroke as pixels)
     from: Option<quickshape::EditShape>,
+    /// opened again later (the shape picked up again, not just snapped): its edits stay
+    /// steps of their own when it's put down, never joined to whatever step came before
+    reopened: bool,
 }
 
 /// A handle drag that took `from` to `to` without changing its form (it shifted whole, as an
@@ -1274,6 +1277,8 @@ impl Engine {
                 self.grabbed = false;
                 // (it stays picked: its points, box and handles can be dragged next)
                 self.tools.lines.picked = s.tooling.line_sel.is_some() && s.tool != Tool::Lines;
+                // (a snapped shape: its Edit shape bar comes back)
+                self.reopen_shape(s);
             }
             return;
         }
@@ -4412,6 +4417,7 @@ impl Engine {
                 stroke: std::mem::take(&mut self.shape.fitted),
                 alts: std::mem::take(&mut self.shape.alts),
                 from: None,
+                reopened: false,
             }),
             _ => None,
         };
@@ -4654,7 +4660,75 @@ impl Engine {
             stroke: pts,
             alts: found.iter().map(|c| c.kind).collect(),
             from: None,
+            reopened: false,
         });
+        true
+    }
+
+    /// A snapped shape picked again with the Brush (held on and let go): its Edit shape bar
+    /// and handles come back, as just after it snapped. The bar's choices that need only the
+    /// shape itself (Straight / Corners / Curved, Perfect, Move); not the other kinds the stroke
+    /// as first drawn could be, which isn't kept. Every choice is a step of its own. Whether it
+    /// opened.
+    fn reopen_shape(&mut self, s: &mut State) -> bool {
+        if s.tool != Tool::Brush || self.shape_edit.is_some() || self.tools.lines.drag.is_some() {
+            return false;
+        }
+        let Some(layer) = s.tooling.line_sel.as_ref().map(|x| x.layer) else {
+            return false;
+        };
+        let picked = tools::lines_tool::selected(self, s);
+        let [one] = picked.as_slice() else {
+            return false;
+        };
+        let Some(shape) = one.shape.clone() else {
+            return false;
+        };
+        if one.erase {
+            return false;
+        }
+        // (the stroke as it's drawn now, along the shape: what Straight / Curved fit again,
+        // and the pen along it when it's drawn again)
+        let pen: Vec<quickshape::PenSample> = {
+            let mut ms = 0f64;
+            one.pts
+                .as_chunks::<6>()
+                .0
+                .iter()
+                .map(|c| {
+                    ms += c[5] as f64 * 1000.0;
+                    (c[0], c[1], c[2], (c[3], c[4]), ms as u32)
+                })
+                .collect()
+        };
+        if pen.len() < 2 {
+            return false;
+        }
+        let stroke = pen.iter().map(|p| (p.0, p.1)).collect();
+        self.tools.lines.shape_pen = Some(quickshape::Along::of(&pen));
+        self.tools.lines.picked = false;
+        s.tooling.line_sel = None;
+        s.tooling.line_view = None;
+        let depth = self.undo_depth();
+        self.shape_edit = Some(ShapeEdit {
+            layer,
+            id: one.id.clone(),
+            shape,
+            dragging: None,
+            kept: None,
+            loose: None,
+            tapped: None,
+            step: Some(depth),
+            steps: 0,
+            moving: false,
+            grab: None,
+            stroke,
+            alts: Vec::new(),
+            from: None,
+            reopened: true,
+        });
+        self.mirror_shape(s);
+        crate::shell::tour::did(s, format!("act:{}", quickshape::REOPENED));
         true
     }
 
@@ -4799,7 +4873,7 @@ impl Engine {
         let Some(ed) = self.shape_edit.take() else {
             return;
         };
-        if ed.step == Some(self.undo_depth()) {
+        if !ed.reopened && ed.step == Some(self.undo_depth()) {
             for _ in 0..ed.steps {
                 self.painter.join_last_edits();
             }

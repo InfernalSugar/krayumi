@@ -827,6 +827,106 @@ fn the_edit_shape_bars_straight_makes_a_curve_a_line_and_curved_brings_it_back()
     );
 }
 
+/// A snapped shape put down (another stroke drawn), then picked again by holding the Brush on
+/// it: its Edit shape bar comes back (the choices that need only the shape). Each change is a
+/// step of its own: undo takes them back one by one, to the shape as it was picked, and
+/// never past it into the stroke drawn before.
+#[test]
+fn a_snapped_shape_picked_again_gets_its_edit_shape_bar_back() {
+    use crate::shell::engine::quickshape::EditShape;
+    let (mut e, mut s, l) = line_layer();
+    s.settings.quick_shape = true;
+    let wave: Vec<(f32, f32)> = (0..=60)
+        .map(|i| {
+            let u = i as f32 / 60.0;
+            (
+                60.0 + 300.0 * u,
+                150.0 + 60.0 * (u * std::f32::consts::TAU).sin(),
+            )
+        })
+        .collect();
+    at(&mut e, &mut s, Phase::Down, wave[0], 0);
+    for (i, p) in wave.iter().enumerate().skip(1) {
+        at(&mut e, &mut s, Phase::Move, *p, i as u32 * 8);
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    at(&mut e, &mut s, Phase::Up, wave[60], 600);
+    e.tick(&mut s, Instant::now());
+    // another stroke: the shape is put down, its bar gone
+    stroke(&mut e, &mut s, &run((40.0, 280.0), (200.0, 280.0)));
+    assert!(s.tooling.shape_now.is_none(), "the bar gone");
+    let before = lines_tool::strokes_of(&mut e, l);
+    assert_eq!(before.len(), 2);
+    assert!(matches!(before[0].shape, Some(EditShape::Curve { .. })));
+    let depth = steps(&e);
+    // held still on the curve, then let go: picked, and the bar is back
+    s.settings.hold_to_move = true;
+    let on = (before[0].pts[30 * 6], before[0].pts[30 * 6 + 1]);
+    let t0 = Instant::now();
+    at(&mut e, &mut s, Phase::Down, on, 5000);
+    e.tick(&mut s, t0 + std::time::Duration::from_millis(600));
+    at(&mut e, &mut s, Phase::Up, on, 5600);
+    e.tick(&mut s, Instant::now());
+    assert!(s.tooling.line_sel.is_none(), "the bar, not a box round it");
+    let names = |s: &State| {
+        quickshape::bar_choices(
+            s.tooling.shape_now.as_ref().expect("the bar back"),
+            s.tooling.shape_kept.as_ref(),
+            s.tooling.shape_solid,
+        )
+        .into_iter()
+        .map(|c| (c.0, c.2))
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(&s),
+        [("Straight", false), ("Corners", false), ("Curved", true)]
+    );
+    assert!(!s.tooling.shape_handles.is_empty(), "its handles");
+    let picked = lines_tool::strokes_of(&mut e, l);
+    assert_eq!(picked, before, "picking it changed nothing");
+    let picked_depth = steps(&e);
+    // Line, then Curved back: two steps
+    e.apply(&mut s, &crate::state::Action::Other("Shape: line".into()));
+    let lined = lines_tool::strokes_of(&mut e, l);
+    let Some(EditShape::Poly { pts, .. }) = &lined[0].shape else {
+        panic!("a line: {:?}", lined[0].shape)
+    };
+    assert_eq!(pts.len(), 2, "one straight line");
+    assert_eq!(lined[1], before[1], "the other stroke untouched");
+    e.apply(&mut s, &crate::state::Action::Other("Shape: curved".into()));
+    let curved = lines_tool::strokes_of(&mut e, l);
+    assert!(matches!(curved[0].shape, Some(EditShape::Curve { .. })));
+    assert_eq!(steps(&e), picked_depth + 2, "two steps");
+    // put down by another stroke: its changes stay steps of their own
+    stroke(&mut e, &mut s, &run((40.0, 20.0), (200.0, 20.0)));
+    assert_eq!(steps(&e), picked_depth + 3);
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(lines_tool::strokes_of(&mut e, l), curved, "the curve again");
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(lines_tool::strokes_of(&mut e, l), lined, "the line");
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(
+        lines_tool::strokes_of(&mut e, l),
+        before,
+        "as it was picked"
+    );
+    // (picking it up made no step of its own)
+    assert_eq!(steps(&e), depth);
+    // and on: the stroke drawn before, then the shape's own snap
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert_eq!(lines_tool::strokes_of(&mut e, l).len(), 1);
+    // redo all the way: the latest again
+    for _ in 0..4 {
+        e.apply(&mut s, &crate::state::Action::Redo);
+    }
+    assert_eq!(lines_tool::strokes_of(&mut e, l).len(), 3);
+    assert_eq!(lines_tool::strokes_of(&mut e, l)[..2], curved[..2]);
+}
+
 /// A circle drawn and held: the bar's Ellipse makes it an ellipse (it did nothing: a circle
 /// is an ellipse with both radii equal), and Circle then Ellipse brings the ellipse back.
 #[test]
