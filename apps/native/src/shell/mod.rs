@@ -88,6 +88,8 @@ pub mod normal_map_ui;
 pub mod notes_ui;
 #[cfg(test)]
 mod offline_tests;
+#[cfg(test)]
+mod pack_kinds_tests;
 pub mod paint3d_ui;
 pub mod palette;
 pub mod palette_files;

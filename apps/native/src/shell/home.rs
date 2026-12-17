@@ -863,16 +863,40 @@ fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
     }
 }
 
-/// A starter project from a content pack: its file, name, note and pack.
-struct Starter {
-    file: PathBuf,
-    name: String,
-    note: String,
+/// A starter from a content pack: a project (opened as a new, untitled copy) or a template
+/// (a new project of its size, S17-T04), its name and note.
+pub(crate) struct Starter {
+    pub(crate) what: StarterIs,
+    pub(crate) name: String,
+    pub(crate) note: String,
 }
 
-/// The starter projects in the packs this person can use, in the packs' order.
-fn starters() -> Vec<Starter> {
+pub(crate) enum StarterIs {
+    Project(PathBuf),
+    /// width, height, fps, greyscale
+    Template(u32, u32, u32, bool),
+}
+
+/// The templates, then the starter projects, in the packs this person can use, in the packs'
+/// order.
+pub(crate) fn starters() -> Vec<Starter> {
     let mut out = Vec::new();
+    for p in crate::packs::usable(packs::Kind::Templates) {
+        if let packs::Items::Templates(list) = p.items {
+            for it in list {
+                let size = format!("{} × {} · {} fps", it.width, it.height, it.fps);
+                out.push(Starter {
+                    what: StarterIs::Template(it.width, it.height, it.fps, it.grey),
+                    name: it.name,
+                    note: if it.note.is_empty() {
+                        format!("{size} · {}", p.name)
+                    } else {
+                        format!("{size} · {}", it.note)
+                    },
+                });
+            }
+        }
+    }
     for p in crate::packs::usable(packs::Kind::Projects) {
         if let packs::Items::Projects(list) = p.items {
             for it in list {
@@ -882,7 +906,7 @@ fn starters() -> Vec<Starter> {
                     it.note
                 };
                 out.push(Starter {
-                    file: it.file,
+                    what: StarterIs::Project(it.file),
                     name: it.name,
                     note,
                 });
@@ -912,21 +936,30 @@ fn starters_card(f: &mut Frame, r: Rect, s: &mut State, list: &[Starter]) {
             &st.name,
             &st.note,
             |f, well| {
+                match st.what {
+                // (a template: its shape, as New's)
+                StarterIs::Template(w, h, ..) => {
+                    shape(f, well.x + well.w / 2.0, well.y + well.h / 2.0, w, h, 44.0)
+                }
                 // (a film frame)
-                f.icon(
+                StarterIs::Project(_) => f.icon(
                 "M4 6h16v12H4z M4 9h16 M4 15h16 M8 6v3 M12 6v3 M16 6v3 M8 15v3 M12 15v3 M16 15v3",
                 well.x + well.w / 2.0 - 16.0,
                 well.y + well.h / 2.0 - 16.0,
                 32.0,
                 t.ink,
-            )
+            ),
+            }
             },
         ) {
-            s.actions.push(Action::File(format!(
-                "{}{}",
-                files::OPEN_STARTER,
-                st.file.display()
-            )));
+            s.actions.push(match &st.what {
+                StarterIs::Project(file) => {
+                    Action::File(format!("{}{}", files::OPEN_STARTER, file.display()))
+                }
+                StarterIs::Template(w, h, fps, grey) => {
+                    new_action_in(*w, *h, *fps, false, false, *grey)
+                }
+            });
         }
     }
 }

@@ -43,6 +43,14 @@ pub fn menu_items(s: &State) -> Vec<(String, String)> {
         let _ = id;
         out.push((name.to_string(), tick(now == Some(name))));
     }
+    // the content packs' masks (S17-T04)
+    let packed = pack_masks();
+    if !packed.is_empty() {
+        out.push(("-".into(), String::new()));
+        for (label, m) in &packed {
+            out.push((label.clone(), tick(now == Some(m.name.as_str()))));
+        }
+    }
     let own: Vec<&Mask> = s.settings.gamut_masks.iter().collect();
     if !own.is_empty() {
         out.push(("-".into(), String::new()));
@@ -64,6 +72,22 @@ pub fn menu_items(s: &State) -> Vec<(String, String)> {
     out.push((IMPORT.to_string(), String::new()));
     if s.gamut.is_some() {
         out.push((EXPORT.to_string(), String::new()));
+    }
+    out
+}
+
+/// The masks in the content packs this person can use (S17-T04): (the menu's text, the
+/// mask). Damaged ones are left out.
+pub fn pack_masks() -> Vec<(String, Mask)> {
+    let mut out = Vec::new();
+    for p in crate::packs::usable(packs::Kind::Masks) {
+        if let packs::Items::Masks(list) = &p.items {
+            for it in list {
+                if let Some(m) = gamut::from_json(Some(&it.mask)) {
+                    out.push((format!("{} · {}", m.name, p.name), m));
+                }
+            }
+        }
     }
     out
 }
@@ -107,6 +131,10 @@ pub fn picked(s: &mut State, item: &str) -> bool {
                 let Some(mut m) = gamut::preset(id) else {
                     return false;
                 };
+                m.turn = keep_turn(s);
+                Some(m)
+            } else if let Some((_, m)) = pack_masks().into_iter().find(|(l, _)| l == x) {
+                let mut m = m;
                 m.turn = keep_turn(s);
                 Some(m)
             } else if let Some(name) = x.strip_suffix(" (yours)") {

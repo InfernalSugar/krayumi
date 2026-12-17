@@ -1495,6 +1495,13 @@ fn practice_files() -> Vec<Step> {
             "File › Settings… › Account, under the link to your krayumi.com account.",
         ),
         task(
+            "Content packs",
+            "Open Settings › Account, where your subscription brings its content packs.",
+            Wait::SettingsAt(8),
+            "settings.content-packs",
+            "File › Settings… › Account; then each kind where it belongs (Colour's Mask menu, Starters…).",
+        ),
+        task(
             "Looks",
             "Open Settings › General and find Colour scheme, Behind the page and Paper look.",
             Wait::SettingsAt(0),

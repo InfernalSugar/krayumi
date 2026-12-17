@@ -36,6 +36,25 @@ const PRESETS: [(&str, f32, f32); 4] = [
     ("Very fine", 120.0, 45.0),
 ];
 
+/// The menu of the content packs' screentones.
+pub const PACKS_MENU: &str = "tone/packs-menu";
+
+/// The screentones in the content packs this person can use (S17-T04): (the menu's text,
+/// the tone). Ones this app can't read are left out.
+pub fn pack_tones() -> Vec<(String, brush::tone::Tone)> {
+    let mut out = Vec::new();
+    for p in crate::packs::usable(packs::Kind::Tones) {
+        if let packs::Items::Tones(list) = &p.items {
+            for it in list {
+                if let Some(t) = brush::tone::Tone::parse(&it.tone) {
+                    out.push((format!("{} · {}", it.name, p.name), t.clamped()));
+                }
+            }
+        }
+    }
+    out
+}
+
 pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     let mut open = s.dialogs.style.open;
     let mut was = s.dialogs.style.was;
@@ -111,6 +130,33 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                     tone.angle = *angle;
                 }
                 x += pw + 6.0;
+            }
+            // the content packs' screentones (S17-T04): a menu
+            let packed = pack_tones();
+            if !packed.is_empty() {
+                let text = "From packs ▾";
+                let pw = kit::pill_width(f, text) - 8.0;
+                if kit::pill(
+                    f,
+                    "tone/packs",
+                    Rect::new(x, y + 4.0, pw, 36.0),
+                    text,
+                    Kind::Ghost,
+                    true,
+                ) {
+                    f.open(PACKS_MENU, x, y + 44.0);
+                }
+                if f.is_open(PACKS_MENU)
+                    && let Some(item) = f.menu(PACKS_MENU, |m| {
+                        m.head("Screentones from your packs");
+                        for (label, _) in &packed {
+                            m.item(label, "");
+                        }
+                    })
+                    && let Some((_, t)) = packed.iter().find(|(l, _)| *l == item)
+                {
+                    tone = *t;
+                }
             }
             y += ROW;
             slide(

@@ -6,6 +6,8 @@
 //   ... publish.mjs --only watercolour-pro,ink-lab     just these packs
 //   ... publish.mjs --remove ink-lab                   take a pack down
 //   ... publish.mjs --dry                              build each pack's upload, send nothing
+//   ... publish.mjs --only dec-2026 --month 2026-12    a monthly pack (S17-T19): subscribers
+//                                                      keep it after their subscription ends
 //
 // Each pack goes up on its own: its pack.json (format 1: its category, its brushes' manifest
 // entries, its pictures) with every brush's .myb and the pictures named after it. Its version
@@ -45,6 +47,12 @@ async function send(method, path, body) {
   if (!res.ok)
     throw new Error(`${method} ${path}: ${res.status} ${text.slice(0, 300)}`);
   return JSON.parse(text);
+}
+
+const month = opt("--month");
+if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+  console.error("--month: YYYY-MM");
+  process.exit(1);
 }
 
 const remove = opt("--remove");
@@ -87,6 +95,7 @@ export function packFiles(pack, version) {
         name: pack.name,
         description: pack.description ?? "",
         version,
+        ...(month ? { month } : {}),
         category: { id: category.id, name: category.name },
         // (the manifest's entries as they are, less where the build kept the file)
         brushes: brushes.map(({ dir: _dir, ...b }) => b),

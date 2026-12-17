@@ -950,6 +950,22 @@ fn guide_pixels(spec: &Spec, w: u32, h: u32) -> Vec<u8> {
     }
 }
 
+/// The poses in the content packs this person can use (S17-T04): (`<pose> · <pack>`, the
+/// pose). Ones this version can't read are left out.
+pub fn pack_poses() -> Vec<(String, Spec)> {
+    let mut out = Vec::new();
+    for p in crate::packs::usable(packs::Kind::Poses) {
+        if let packs::Items::Poses(list) = &p.items {
+            for it in list {
+                if let Ok(spec) = serde_json::from_value::<Spec>(it.pose.clone()) {
+                    out.push((format!("{} · {}", it.name, p.name), spec.fixed()));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Where your poses are kept.
 fn mine_path() -> std::path::PathBuf {
     crate::paths::config_dir().join("poses.json")

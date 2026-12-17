@@ -347,7 +347,7 @@ about = [
   "A linked app asks krayumi.com whether you're subscribed a little after it starts, then twice a day while it's open, and when you press Check my subscription. The website's answer is signed, and the app checks that signature before believing it.",
   "Offline is fine: the app trusts its last answer for up to 14 days, and never past the end of the period you paid for (plus a few days).",
   "Subscribers get Krayumi's own brush packs: 39 packs, over 1,400 brushes, each pack its own kind in Brushes. They come by themselves after the subscription is checked, and new packs come the same way, without an app update. Every pack is checked before it's kept: krayumi.com signs it, and the app checks the signature and every file.",
-  "If your subscription ends, the packs are taken off this computer at the next check (what you already drew with them stays as it is). Subscribe again and they come back.",
+  "If your subscription ends, the packs are taken off this computer at the next check (what you already drew with them stays as it is), except the monthly packs, which are yours to keep. Subscribe again and they come back.",
 ]
 how = [
   "Open File › Settings… › Account, and link your account if it isn't yet (Link my Krayumi account).",
@@ -383,6 +383,53 @@ keywords = [
   "Polar",
   "brush packs",
   "more brushes",
+]
+
+[[feature]]
+id = "settings.content-packs"
+title = "Content packs and monthly packs"
+area = "settings"
+summary = "Subscribers get Krayumi's content packs: palettes, gamut masks, paper textures, screentones, image hoses, mannequin poses, new-project templates, fonts, composition guides and starter projects. Each one shows where it belongs, and a new pack arrives every month that you keep, even if you stop subscribing."
+where = [
+  "settings:Account",
+]
+about = [
+  "The packs come by themselves after your subscription is checked in Settings › Account, like the brush packs, and new ones come the same way, without an app update. krayumi.com signs each pack, and the app checks the signature and every file before keeping it.",
+  "Each kind shows where you'd look for it: palettes in Colour's palettes, gamut masks in Colour's Mask menu, paper textures as grains in the brush maker, screentones under From packs in the Screentone window, image hoses in Brushes › Image hose, poses beside the mannequin's ready-made poses, templates and starter projects on the start page under Starters, and fonts in the Text tool's font list. Their names end with the pack's name.",
+  "Monthly packs: each month a new pack of brushes, palettes and paper textures, made by artists or licensed from them. Packs you received are yours to keep: they stay and still work after your subscription ends, and krayumi.com gives them back to a new computer you link.",
+  "If your subscription ends, the other content packs are taken off this computer at the next check. What you already made with them stays as it is. Subscribe again and they come back.",
+]
+how = [
+  "Link your account in File › Settings… › Account and press Check my subscription.",
+  "Wait for the note saying the packs were added.",
+  "Open the place for a kind, for example Colour's Mask menu, and pick one whose name ends with the pack's name.",
+]
+uses = [
+  "More palettes, masks, papers and tones to start a picture with.",
+  "A new pack to try every month.",
+  "The same packs on every computer you draw on.",
+]
+notes = [
+  "Text that uses a pack's font shows with another font on a computer that doesn't have the pack.",
+  "A brush that uses a pack's paper texture paints without it on a computer that doesn't have the pack.",
+]
+tips = []
+practice = "Open Settings › Account, where your subscription brings its content packs."
+related = [
+  "settings.subscription",
+]
+keywords = [
+  "content packs",
+  "monthly pack",
+  "palettes",
+  "gamut masks",
+  "paper textures",
+  "screentones",
+  "image hoses",
+  "poses",
+  "templates",
+  "fonts",
+  "keep",
 ]
 
 [[feature]]
