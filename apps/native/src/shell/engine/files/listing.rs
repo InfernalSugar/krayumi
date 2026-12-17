@@ -55,7 +55,7 @@ impl Listed {
     }
 }
 
-/// A project's name from its file: the file's name without `.ppstudio`.
+/// A project's name from its file: the file's name without `.krayumi` (or `.ppstudio`).
 pub fn stem(path: &Path) -> String {
     path.file_stem()
         .map_or_else(|| "Untitled".into(), |n| n.to_string_lossy().into_owned())

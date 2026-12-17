@@ -475,7 +475,7 @@ pub fn command_line(
         other => return Err(format!("no stage {other}: final or all")),
     };
     if paths.is_empty() {
-        return Err("--export needs projects (.ppstudio files) to export".into());
+        return Err("--export needs projects (.krayumi files) to export".into());
     }
     let stop = AtomicBool::new(false);
     let settings = crate::settings::load();

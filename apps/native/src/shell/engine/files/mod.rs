@@ -1476,6 +1476,7 @@ pub fn dropped(e: &mut Engine, s: &mut State, paths: Vec<PathBuf>) -> bool {
     // (a Photoshop file, dropped, opens as a project too)
     if let Some(p) = paths.iter().find(|p| {
         [
+            "krayumi",
             "ppstudio",
             "psd",
             "psb",
@@ -1703,6 +1704,7 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
                         (
                             "Krayumi projects and other apps' files".into(),
                             vec![
+                                "*.krayumi".into(),
                                 "*.ppstudio".into(),
                                 "*.krsketch".into(),
                                 "*.psd".into(),
@@ -1714,7 +1716,7 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
                                 "*.ase".into(),
                             ],
                         ),
-                        (FILTER.into(), vec!["*.ppstudio".into()]),
+                        (FILTER.into(), vec!["*.krayumi".into(), "*.ppstudio".into()]),
                         ("Krayumi sketchbooks".into(), vec!["*.krsketch".into()]),
                         ("Photoshop".into(), vec!["*.psd".into(), "*.psb".into()]),
                         ("Krita".into(), vec!["*.kra".into()]),
@@ -1809,8 +1811,8 @@ fn ask_save_as(e: &mut Engine, s: &State, then: Option<Then>) {
     let a = dialog::ask(Ask {
         title: "Save the project".into(),
         save: true,
-        name: Some(format!("{}.ppstudio", s.project.name)),
-        filters: vec![(FILTER.into(), vec!["*.ppstudio".into()])],
+        name: Some(format!("{}.krayumi", s.project.name)),
+        filters: vec![(FILTER.into(), vec!["*.krayumi".into()])],
     });
     e.files.dialog = Some((Asking::SaveAs(then), a));
 }
@@ -3077,10 +3079,9 @@ fn find_recovery() -> Vec<(PathBuf, Option<PathBuf>)> {
     let mut found: Vec<(std::time::SystemTime, PathBuf, Option<PathBuf>)> = Vec::new();
     for entry in rd.flatten() {
         let rec = entry.path();
-        if rec
-            .extension()
-            .is_none_or(|x| x != "ppstudio" && x != "krsketch")
-        {
+        if rec.extension().is_none_or(|x| {
+            !x.to_str().is_some_and(crate::paths::is_project_ext) && x != "krsketch"
+        }) {
             continue;
         }
         let Ok(when) = entry.metadata().and_then(|m| m.modified()) else {
@@ -3492,9 +3493,14 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
                 let ext = if e.sketch.is_some() {
                     super::sketch::EXT
                 } else {
-                    "ppstudio"
+                    crate::paths::PROJECT_EXT
                 };
-                if p.extension().is_none_or(|x| x != ext) {
+                // (a project named .ppstudio on purpose stays so)
+                let kept = e.sketch.is_none()
+                    && p.extension()
+                        .and_then(|x| x.to_str())
+                        .is_some_and(crate::paths::is_project_ext);
+                if !kept && p.extension().is_none_or(|x| x != ext) {
                     p.as_mut_os_string().push(".");
                     p.as_mut_os_string().push(ext);
                 }
