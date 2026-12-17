@@ -5024,7 +5024,7 @@ say Along a shape stands it on a shape's outline instead
 wait 1200
 end
 
-demo text-styles
+demo saved-styles
 say Set the look, then Text settings › Save paragraph style
 tool Text
 act Text: size 36

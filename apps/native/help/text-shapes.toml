@@ -240,7 +240,7 @@ keywords = [
 ]
 
 [[feature]]
-id = "text.styles"
+id = "text.saved-styles"
 title = "Paragraph and character styles"
 area = "text-shapes"
 summary = "Save a text's look as a style and give it to any text with one click: character styles for the letters, paragraph styles for the letters and how the lines sit."
@@ -269,7 +269,7 @@ notes = [
 tips = [
   "Save a paragraph style for each kind of text (Dialogue, Caption, Title) and use only those, so every page matches.",
 ]
-demo = "text-styles"
+demo = "saved-styles"
 practice = "Save a text style in the Text settings, then give it to a text."
 related = [
   "tool.text",

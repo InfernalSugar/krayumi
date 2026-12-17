@@ -3047,7 +3047,7 @@ fn practice_around() -> Vec<Step> {
             "Text styles",
             "Save a text style in the Text settings, then give it to a text.",
             Wait::Did(&["text:style"]),
-            "text.styles",
+            "text.saved-styles",
             "Pick the Text tool, click and type, then the gear › Save paragraph style, and click the style.",
         ),
         task(
@@ -4015,7 +4015,7 @@ mod tests {
                         // (gestures and the pen's buttons)
                         "gesture" | "pen" => what == "*",
                         // (a text's styled run made)
-                        "text" => ["run", "warped"].contains(&what),
+                        "text" => ["run", "warped", "warp", "style"].contains(&what),
                         // (a speech balloon put round a text, #403)
                         "balloon" => what == "added",
                         // (a line layer's strokes cut, bent, corrected or rebrushed in width)
