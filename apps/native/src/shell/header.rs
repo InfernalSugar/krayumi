@@ -105,6 +105,7 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
     (crate::shell::engine::files::SVG_ALL, ""),
     (crate::shell::engine::screens::OPEN, ""),
     (crate::shell::engine::post::ITEM, ""),
+    (crate::shell::engine::share::ITEM, ""),
     (crate::shell::engine::print::OPEN, "Ctrl+P"),
     ("Actions…", ""),
     ("", ""),

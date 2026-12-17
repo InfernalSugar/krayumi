@@ -88,6 +88,21 @@ fn from_file(keep: &mut Option<FileReader>, path: &std::path::Path, i: usize) ->
     keep.as_mut()?.opened.timelapse_picture(i).ok()
 }
 
+/// Picture `i` of the timelapse as it's kept (a JPEG): the project file's, then those taken
+/// here (also what a share link sends, S17-T07).
+pub(crate) fn jpeg_of(
+    e: &mut crate::shell::engine::Engine,
+    s: &State,
+    i: usize,
+) -> Option<Vec<u8>> {
+    let in_file = e.timelapse.in_file.len();
+    if i < in_file {
+        from_file(&mut e.timelapse_file, s.project.path.as_ref()?, i)
+    } else {
+        Some(e.timelapse.taken.get(i - in_file)?.jpeg.clone())
+    }
+}
+
 /// The engine's side: picture `i` of the timelapse (the project file's, then those taken
 /// here), decoded and made smaller.
 fn picture(
@@ -95,12 +110,7 @@ fn picture(
     s: &State,
     i: usize,
 ) -> Option<(u32, u32, Vec<u8>)> {
-    let in_file = e.timelapse.in_file.len();
-    let jpeg = if i < in_file {
-        from_file(&mut e.timelapse_file, s.project.path.as_ref()?, i)?
-    } else {
-        e.timelapse.taken.get(i - in_file)?.jpeg.clone()
-    };
+    let jpeg = jpeg_of(e, s, i)?;
     let img = image::load_from_memory(&jpeg).ok()?;
     let k = (SHOWN as f32 / img.width().max(img.height()) as f32).min(1.0);
     let img = if k < 1.0 {

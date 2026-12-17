@@ -1394,6 +1394,13 @@ fn practice_files() -> Vec<Step> {
             "File › Post to the community….",
         ),
         task(
+            "Share link",
+            "Open Share link.",
+            Wait::Did(&["file:Share link…"]),
+            "file.share-link",
+            "File › Share link….",
+        ),
+        task(
             "A film of the drawing",
             "Open Film of the drawing.",
             Wait::Did(&["file:Film of the drawing…"]),

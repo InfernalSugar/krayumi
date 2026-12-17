@@ -125,6 +125,7 @@ mod screens_tests;
 pub mod screens_ui;
 pub mod shake_ui;
 pub mod shape_ui;
+pub mod share_ui;
 pub mod shift_ui;
 pub mod shortcuts;
 pub mod shots_ui;
@@ -288,6 +289,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         crash_ui::window(f, win, s);
         bug_ui::window(f, win, s);
         post_ui::window(f, win, s);
+        share_ui::window(f, win, s);
         files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
         update_ui::card(f, win, s);
         splash::build(f, win, s);
@@ -578,6 +580,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     crash_ui::window(f, win, s);
     bug_ui::window(f, win, s);
     post_ui::window(f, win, s);
+    share_ui::window(f, win, s);
     update_ui::card(f, win, s);
     palette::build(f, win, s);
     // guide mode, then Help's Show me: over everything

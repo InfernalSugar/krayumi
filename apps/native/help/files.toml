@@ -626,6 +626,57 @@ keywords = [
 ]
 
 [[feature]]
+id = "file.share-link"
+title = "Share link"
+area = "files"
+summary = "Share link puts a drawing, the animation or the timelapse on its own krayumi.com page with a player, as a private link or public, and builds your portfolio from the ones you pick. It comes with the subscription."
+demo = "share-link"
+where = [
+  "file:Share link…",
+  "window:Share link",
+]
+about = [
+  "Share link makes a page on krayumi.com for what you share: the drawing as it looks now, the cut frame by frame with a player (play, pause, step through), or the drawing being made from its timelapse. Send the link to anyone: they don't need Krayumi or an account to watch it.",
+  "A link is private unless you make it public: only people you give it to can see it, and search engines don't list it. Public links can go on your portfolio, a page on krayumi.com with every piece you put there, built from the app alone. Krayumi sometimes features portfolio pieces in the community gallery.",
+  "What goes is the pictures (an animation's frames as its PNG export makes them, a held drawing once), the title and words you type, and the frame rate. Never the project file, its layers or its strokes. krayumi.com checks the pictures before the link works.",
+  "Your links lists every link you made: copy it, open it, make it public or private, put it on your portfolio or take it off, or take it down (its page and pictures are deleted).",
+]
+how = [
+  "Open File › Share link….",
+  "Pick Drawing, Animation or Timelapse, and give it a title.",
+  "Turn on Public if anyone may find it, and On my portfolio to show it there.",
+  "Press Share. When it's up, Copy the link or Open it.",
+  "Later, open Your links to change or take down a link, or to open your portfolio.",
+]
+uses = [
+  "Sending an animation to a friend or a client, playing in their browser.",
+  "Showing how a drawing was made, from its timelapse.",
+  "A portfolio page that stays up to date from the app.",
+]
+notes = [
+  "Making links needs the subscription and your krayumi.com account linked in Settings › Account. Links you already made stay up after a subscription ends, and you can still change or take them down.",
+  "A share takes up to 600 different pictures; a big canvas is made smaller (720 pixels tall for an animation).",
+  "Only work you made yourself. Anyone can report a link that breaks the rules.",
+]
+tips = [
+  "A long hold costs nothing: a drawing held for many frames is sent once.",
+]
+practice = "Open Share link."
+related = [
+  "file.post",
+  "settings.subscription",
+]
+keywords = [
+  "share",
+  "link",
+  "portfolio",
+  "publish",
+  "player",
+  "animation",
+  "timelapse",
+]
+
+[[feature]]
 id = "file.film"
 title = "A film of the drawing"
 area = "files"
