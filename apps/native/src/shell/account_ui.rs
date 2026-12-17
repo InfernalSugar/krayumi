@@ -378,7 +378,7 @@ fn drop_sets(s: &mut State, gone: &[(String, Vec<String>)]) {
 }
 
 /// Settings › Account.
-pub fn section(f: &mut Frame, a: &mut AccountUi) {
+pub fn section(f: &mut Frame, a: &mut AccountUi, st: &mut crate::settings::Settings) {
     kit::text(
         f,
         "Link this app to your krayumi.com account, and the community brushes you share and add to your library there come here too: checked first, then yours to use offline.",
@@ -412,7 +412,7 @@ pub fn section(f: &mut Frame, a: &mut AccountUi) {
             a.note = "Bringing your brushes…".into();
             start_sync(a);
         }
-        subscription_part(f, a);
+        subscription_part(f, a, st);
         if kit::button(
             f,
             "dialog/settings/account-unlink",
@@ -438,7 +438,7 @@ pub fn section(f: &mut Frame, a: &mut AccountUi) {
 
 /// Settings › Account's subscription lines (S17-T01): whether the account is subscribed, and
 /// where to subscribe or manage it on krayumi.com. Nothing in the app depends on it.
-fn subscription_part(f: &mut Frame, a: &mut AccountUi) {
+fn subscription_part(f: &mut Frame, a: &mut AccountUi, st: &mut crate::settings::Settings) {
     if a.sub_off {
         return;
     }
@@ -464,6 +464,25 @@ fn subscription_part(f: &mut Frame, a: &mut AccountUi) {
         {
             open_in_browser(&format!("{site}/account#subscription"));
         }
+        // what subscribers get besides content (S17-T09, T11): early betas, a say in what's
+        // built, priority bug reports
+        f.toggle(
+            "dialog/settings/account-early-betas",
+            "Get new betas early (before everyone else)",
+            &mut st.early_betas,
+        );
+        f.toggle(
+            "dialog/settings/account-badge",
+            "Show my ♥ Supporter badge when drawing together",
+            &mut st.show_badge,
+        );
+        kit::text(
+            f,
+            "Your bug reports are marked priority, and you can suggest features and vote on krayumi.com/ideas (Help › Suggest a feature…).",
+            12.0,
+            kit::subtle(),
+            400,
+        );
     } else {
         kit::text(
             f,

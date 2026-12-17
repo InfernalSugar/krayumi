@@ -25,9 +25,8 @@ use serde::{Deserialize, Serialize};
 use crate::community::SyncError;
 
 /// The website's subscription-pass public keys (raw Ed25519, base64). The private key lives only
-/// on the website (`SUBSCRIPTION_SIGNING_KEY_FILE`). Empty until the owner makes it: until then
-/// no pass checks, so no one shows as a subscriber (fail closed).
-pub const SUB_KEYS: &[&str] = &[];
+/// on the website (`SUBSCRIPTION_SIGNING_KEY_FILE`, made by the owner on 2026-12-17).
+pub const SUB_KEYS: &[&str] = &["UK1nBd/b7SmJezPhL+LkWb4oOEzomFIAjQ1HDZtFnJE="];
 /// What every pass is signed after.
 pub const PASS_HEADER: &str = "krayumi-sub-v1";
 /// A gift with no end, in a pass: 9999-12-31 (the website's `NO_END`).

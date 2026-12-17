@@ -121,6 +121,10 @@ pub const FILE_ITEMS: &[(&str, &str)] = &[
     ("Quit", "Ctrl+Q"),
 ];
 
+/// Help › Suggest a feature… (S17-T09): krayumi.com's ideas board, where subscribers suggest
+/// and vote (anyone can read it).
+pub const SUGGEST: &str = "Suggest a feature…";
+
 /// The Help menu: (item, shortcut); an empty item is a separator. (Guide mode, tours,
 /// practice and What's new join it as they're built: docs/planning/HELP_AND_TOURS.md.)
 pub const HELP_ITEMS: &[(&str, &str)] = &[
@@ -134,6 +138,7 @@ pub const HELP_ITEMS: &[(&str, &str)] = &[
     (crate::shell::engine::guided::OPEN, ""),
     (SHORTCUTS, ""),
     ("", ""),
+    (SUGGEST, ""),
     (crate::shell::crash_ui::ITEM, ""),
     (ABOUT, ""),
 ];
@@ -760,6 +765,10 @@ pub(crate) fn help_item(s: &mut State, item: &str) {
             s.dialogs.settings.section = 3;
         }
         ABOUT => s.dialogs.about.open = true,
+        SUGGEST => crate::shell::account_ui::open_in_browser(&format!(
+            "{}/ideas",
+            crate::community::site()
+        )),
         crate::shell::crash_ui::ITEM => crate::shell::crash_ui::open_latest(s),
         _ => {}
     }

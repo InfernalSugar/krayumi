@@ -2133,6 +2133,7 @@ fn carry_out_update(s: &mut State, u: &mut crate::update::Updater, ask: update_u
     match ask {
         Check => {
             s.update.checked = Some("Looking…".into());
+            u.early_on = s.settings.early_betas;
             u.check(&s.settings.skip_version, true);
         }
         Install => {
@@ -4543,6 +4544,7 @@ fn run_window_once(
         }
         // updates: the timer's look, what the updater's thread found, what the card asked
         if let Some(u) = &mut updater {
+            u.early_on = s.settings.early_betas;
             u.tick(s.settings.check_updates, &s.settings.skip_version);
             for h in u.heard() {
                 update_ui::heard(&mut s, h);
