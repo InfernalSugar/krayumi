@@ -704,7 +704,7 @@ uses = [
 ]
 notes = [
   "Remove from the cloud deletes every version there; the files on your computers stay.",
-  "If your subscription ends, new saves aren't backed up, but what's in the cloud stays yours to bring down.",
+  "If your subscription ends, new saves aren't backed up, and what's in the cloud is kept for 90 days so you can bring it down, then deleted. Cloud projects shows the date. Subscribing again before then keeps everything.",
 ]
 tips = []
 practice = "Open Cloud projects."

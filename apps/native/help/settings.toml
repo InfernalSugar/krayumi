@@ -456,6 +456,7 @@ uses = [
 ]
 notes = [
   "Unlinking the app stops it; your settings here stay as they are.",
+  "If your subscription ends, the synced copy on krayumi.com is kept for 90 days, then deleted. The settings on each computer stay as they are.",
 ]
 tips = []
 practice = "Open Settings › Account and find Your other computers."
