@@ -3815,3 +3815,110 @@ fn wet_paint_shows_its_bar_and_dries_from_it() {
         "the bar goes when it's dry"
     );
 }
+
+/// S17-T20: a subscriber's paper look shows on the page and a backdrop round it, on screen
+/// only (the drawing stays as painted); without the subscription the plain page and desk
+/// show again.
+#[test]
+fn a_paper_look_and_backdrop_show_on_screen_only() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.colour = [0.05, 0.05, 0.05, 1.0];
+    sh.scribble(500.0, 350.0, 120.0);
+    sh.pass();
+    let (dw, dh) = (sh.s.view.doc_w as f32, sh.s.view.doc_h as f32);
+    let px = |rgba: &[u8], p: (f32, f32)| {
+        let i = ((p.1.round() as usize) * W as usize + p.0.round() as usize) * 4;
+        [rgba[i], rgba[i + 1], rgba[i + 2]]
+    };
+    // an empty spot of the page, the scribble's line, and the desk round the page
+    let empty = sh.screen((dw * 0.9, dh * 0.9));
+    let ink = sh.screen((500.0 + 120.0, 350.0));
+    // (under the page, in the card)
+    let below = sh.screen((dw / 2.0, dh));
+    let desk = (below.0, below.1 + 30.0);
+    assert!(
+        sh.canvas.contains(desk.0, desk.1),
+        "the desk shows under the page"
+    );
+    let plain = sh.drawn();
+    let white = px(&plain, empty);
+    assert!(white.iter().all(|c| *c > 245), "a white page: {white:?}");
+    let desk_plain = px(&plain, desk);
+    crate::looks::set_subscriber(true);
+    sh.s.settings.paper_look = "kraft".into();
+    sh.s.settings.backdrop = "wood".into();
+    let looked = sh.drawn();
+    sh.save("settings-looks-kraft-wood");
+    let kraft = px(&looked, empty);
+    assert!(
+        kraft[0] < 230 && kraft[0] > kraft[1] && kraft[1] > kraft[2],
+        "kraft brown: {kraft:?}"
+    );
+    let line = px(&looked, ink);
+    assert!(line.iter().all(|c| *c < 80), "the ink stays dark: {line:?}");
+    let wood = px(&looked, desk);
+    assert!(
+        wood != desk_plain && wood[0] > wood[2] + 30,
+        "a wooden desk: {wood:?} (was {desk_plain:?})"
+    );
+    // on screen only: the drawing itself is still white there
+    let (ex, ey) = ((dw * 0.9) as usize, (dh * 0.9) as usize);
+    let i = (ey * sh.s.view.doc_w as usize + ex) * 4;
+    let doc = sh.e.painter.rgba();
+    assert!(
+        doc[i + 3] == 0 || doc[i..i + 3].iter().all(|c| *c > 245),
+        "the drawing keeps its own colours"
+    );
+    // the manga grid and the cutting mat, for the eye
+    sh.s.settings.paper_look = "manga".into();
+    sh.s.settings.backdrop = "mat".into();
+    sh.drawn();
+    sh.save("settings-looks-manga-mat");
+    sh.s.settings.paper_look = "cold-press".into();
+    sh.s.settings.backdrop = "dusk".into();
+    sh.drawn();
+    sh.save("settings-looks-coldpress-dusk");
+    // the subscription ended: the plain page and desk again, the picks kept
+    crate::looks::set_subscriber(false);
+    let after = sh.drawn();
+    assert_eq!(px(&after, empty), white, "white again");
+    assert_eq!(px(&after, desk), desk_plain, "the desk's colour again");
+    assert_eq!(sh.s.settings.paper_look, "cold-press");
+}
+
+/// S17-T20, for the eye (PP_SAVE only: a colour scheme is the whole interface's, so it's
+/// never set while other tests draw): Night ink and Warm paper over the Draw mode, and
+/// Settings › General's looks.
+#[test]
+fn colour_schemes_shots() {
+    if std::env::var("PP_SAVE").is_err() {
+        return;
+    }
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    crate::looks::set_subscriber(true);
+    sh.s.colour = [0.05, 0.05, 0.05, 1.0];
+    sh.scribble(500.0, 350.0, 120.0);
+    for (id, paper, back) in [
+        ("night-ink", "toned-grey", "slate"),
+        ("warm-paper", "cold-press", "wood"),
+    ] {
+        krayumi_ui::theme::set_scheme(Some(id));
+        sh.ui.theme = krayumi_ui::theme::Theme::of(false);
+        sh.s.settings.scheme = id.into();
+        sh.s.settings.paper_look = paper.into();
+        sh.s.settings.backdrop = back.into();
+        sh.drawn();
+        sh.save(&format!("settings-looks-scheme-{id}"));
+    }
+    sh.s.dialogs.settings.open = true;
+    sh.s.dialogs.settings.section = 0;
+    sh.pass();
+    sh.pass();
+    sh.save("settings-looks-general");
+    krayumi_ui::theme::set_scheme(None);
+    crate::looks::set_subscriber(false);
+}

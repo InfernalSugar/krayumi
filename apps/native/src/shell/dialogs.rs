@@ -626,22 +626,30 @@ fn own_colour(f: &mut Frame, name: &str, r: Rect, value: &mut String, presets: &
 }
 
 fn general(f: &mut Frame, st: &mut Settings, now: &str) {
-    kit::setting(f, "Theme", "The paper stays white", ROW, |f, r| {
-        let mut i = match st.theme {
-            Theme::Light => 0,
-            Theme::Dark => 1,
-            Theme::System => 2,
-        };
-        if kit::choices(
-            f,
-            "settings/theme",
-            r,
-            &["Light", "Dark", "As the system"],
-            &mut i,
-        ) {
-            st.theme = [Theme::Light, Theme::Dark, Theme::System][i];
-        }
-    });
+    kit::setting(
+        f,
+        "Theme",
+        "The page stays white (Paper look, below, can change it)",
+        ROW,
+        |f, r| {
+            let mut i = match st.theme {
+                Theme::Light => 0,
+                Theme::Dark => 1,
+                Theme::System => 2,
+            };
+            if kit::choices(
+                f,
+                "settings/theme",
+                r,
+                &["Light", "Dark", "As the system"],
+                &mut i,
+            ) {
+                st.theme = [Theme::Light, Theme::Dark, Theme::System][i];
+            }
+        },
+    );
+    // (a subscriber's colour scheme, backdrop and paper look, right under the theme)
+    looks(f, st);
     kit::setting(f, "Size of everything", "", ROW, |f, r| {
         let names = ["80%", "90%", "100%", "110%", "125%", "150%"];
         let mut i = UI_SCALES
@@ -903,6 +911,80 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
             kit::colour_chips(f, "settings/checker-colour", rr, &mut st.checker_colour, &o);
         },
     );
+}
+
+/// A look's row in Settings: its label, note, name, the looks, the free one's name and
+/// what's picked.
+type LookRow<'a> = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [crate::looks::Look],
+    &'static str,
+    &'a mut String,
+);
+
+/// The subscription's looks (S17-T20): a colour scheme, what's behind the page and a paper
+/// look, each picked from its names (the first: the free one). Without the subscription
+/// they show what there is, not picked (what was picked is kept for when it's back).
+fn looks(f: &mut Frame, st: &mut Settings) {
+    use crate::looks::{BACKDROPS, PAPERS, SCHEMES};
+    let on = crate::looks::subscriber();
+    let rows: [LookRow; 3] = [
+        (
+            "Colour scheme",
+            "Over Light or Dark: the whole interface in other colours",
+            "settings/scheme",
+            &SCHEMES,
+            "Light or Dark",
+            &mut st.scheme,
+        ),
+        (
+            "Behind the page",
+            "A desk, a mat or a gradient round the canvas (else Around the canvas, further down)",
+            "settings/backdrop",
+            &BACKDROPS,
+            "The colour",
+            &mut st.backdrop,
+        ),
+        (
+            "Paper look",
+            "How the page looks on screen; never in the drawing or its exports",
+            "settings/paper-look",
+            &PAPERS,
+            "White",
+            &mut st.paper_look,
+        ),
+    ];
+    for (label, note, name, list, free, value) in rows {
+        let note = if on {
+            note.to_string()
+        } else {
+            format!("{note}. With the subscription (Settings › Account)")
+        };
+        kit::setting(f, label, &note, ROW, |f, r| {
+            let mut names = vec![free];
+            names.extend(list.iter().map(|l| l.name));
+            if !on {
+                // (what there is, to see: picking waits for the subscription)
+                let text = names[1..].join(" · ");
+                let l = f.lay_out(&text, &Style::body(13.0, subtle()).weight(600), Some(r.w));
+                f.put_text(&l, r.x, r.y + (r.h - l.height) / 2.0);
+                return;
+            }
+            let mut i = list
+                .iter()
+                .position(|l| l.id == value.as_str())
+                .map_or(0, |i| i + 1);
+            if kit::choices(f, name, r, &names, &mut i) {
+                *value = if i == 0 {
+                    String::new()
+                } else {
+                    list[i - 1].id.to_string()
+                };
+            }
+        });
+    }
 }
 
 /// Colour chips' choices: `presets`, then the colour being painted with (when it's another).

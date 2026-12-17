@@ -59,13 +59,21 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
     // (how it looks, the pixels being moved too: they're part of the picture)
     let (look, squint, vision) = (s.look.shader(), s.look.squint, s.look.vision.index());
     let cycling = s.pixel.on && s.pixel.cycle.on;
+    // a subscriber's backdrop behind the page (S17-T20), else the desk's colour
+    let outside = match crate::looks::backdrop(&s.settings) {
+        Some(b) => {
+            backdrop(f, r, b);
+            [0.0; 4]
+        }
+        None => desk(),
+    };
     // the whole card shows the view (the desk round the document), its corners rounded
     f.put(
         Quad::canvas(
             [r.x, r.y, r.w, r.h],
             v.inverse_affine(inner, 1.0),
             [v.doc_w as f32, v.doc_h as f32],
-            desk(),
+            outside,
             sharp(s, v.zoom),
         )
         .radius(24.0)
@@ -73,6 +81,21 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
         .vision(vision)
         .cycling(cycling),
     );
+    // and its paper look, on screen only (the drawing, its exports and thumbnails keep
+    // their own colours)
+    if let Some(paper) = crate::looks::paper(&s.settings) {
+        f.put(
+            Quad::canvas_paper(
+                [r.x, r.y, r.w, r.h],
+                v.inverse_affine(inner, 1.0),
+                [v.doc_w as f32, v.doc_h as f32],
+                paper,
+                sharp(s, v.zoom),
+            )
+            .look(look, squint)
+            .vision(vision),
+        );
+    }
     // the reference video's frame (S23-T15): on a straight view, over the document
     video_frame(
         f,
@@ -143,6 +166,19 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
     }
     play_badges(f, r, s);
     inner
+}
+
+/// A subscriber's backdrop over the card `r` (behind the page): a pattern or a gradient.
+fn backdrop(f: &mut Frame, r: Rect, b: crate::looks::Backdrop) {
+    use crate::looks::Backdrop;
+    let c = krayumi_ui::theme::hex;
+    f.put(
+        match b {
+            Backdrop::Pattern(n, a, b) => Quad::pattern(r.x, r.y, r.w, r.h, n, c(a), c(b)),
+            Backdrop::Gradient(a, b) => Quad::gradient(r.x, r.y, r.w, r.h, c(a), c(b), (0.6, 1.0)),
+        }
+        .radius(24.0),
+    );
 }
 
 /// The reference video's frame showing now, multiplied into the canvas as on a light table

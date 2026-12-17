@@ -486,6 +486,12 @@ pub struct Settings {
     /// colour (with white), the current app's `checkerSize` and `checkerColour`
     pub checker_size: u32,
     pub checker_colour: String,
+    /// the subscription's looks (S17-T20), by id ([`crate::looks`]; empty: none): the
+    /// interface's colour scheme, what's behind the page and the page's paper look (on
+    /// screen only). Kept when the subscription ends, shown only while it's on.
+    pub scheme: String,
+    pub backdrop: String,
+    pub paper_look: String,
     /// where the file dialogs start (the current app's `projectFolder`; empty: the system's
     /// choice; kept as the current app keeps none: null)
     #[serde(serialize_with = "none_if_empty", deserialize_with = "empty_if_none")]
@@ -677,6 +683,9 @@ impl Default for Settings {
             surround: String::new(),
             checker_size: 10,
             checker_colour: "#e9e6de".into(),
+            scheme: String::new(),
+            backdrop: String::new(),
+            paper_look: String::new(),
             project_folder: String::new(),
             share_relay: String::new(),
             ask_to_delete: true,
@@ -1008,6 +1017,16 @@ impl Settings {
         for c in [&mut self.accent, &mut self.surround] {
             if !c.is_empty() && Onion::rgb(c, u32::MAX) == u32::MAX {
                 c.clear();
+            }
+        }
+        // (a look this app doesn't know: none)
+        for (v, known) in [
+            (&mut self.scheme, crate::looks::SCHEMES.as_slice()),
+            (&mut self.backdrop, crate::looks::BACKDROPS.as_slice()),
+            (&mut self.paper_look, crate::looks::PAPERS.as_slice()),
+        ] {
+            if !known.iter().any(|l| l.id == v.as_str()) {
+                v.clear();
             }
         }
         if Onion::rgb(&self.checker_colour, u32::MAX) == u32::MAX {

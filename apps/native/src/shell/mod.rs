@@ -1860,6 +1860,7 @@ pub fn render_png(
     let dark = dark_theme(&s.settings, None);
     krayumi_ui::theme::set_dark(dark);
     krayumi_ui::theme::set_high_contrast(s.settings.high_contrast);
+    krayumi_ui::theme::set_scheme(crate::looks::scheme(&s.settings));
     ui.theme = krayumi_ui::theme::Theme::of(dark);
     ui.text.wait_for_fonts();
     let (w, h) = (width as f32, height as f32);
@@ -2572,6 +2573,10 @@ fn shot_frame(gpu: &Gpu, img: &krayumi_gpu::FrameImage, n: &mut u32) {
 /// Whether the interface is dark: Settings' theme, or as the system is (`system`: what it
 /// says, when known).
 pub fn dark_theme(s: &crate::settings::Settings, system: Option<bool>) -> bool {
+    // (a subscriber's colour scheme is light or dark itself)
+    if let Some(dark) = crate::looks::scheme_dark(s) {
+        return dark;
+    }
     match s.theme {
         crate::settings::Theme::Light => false,
         crate::settings::Theme::Dark => true,
@@ -4395,6 +4400,8 @@ fn run_window_once(
             krayumi_ui::theme::set_high_contrast(s.settings.high_contrast);
             recoloured = true;
         }
+        // a subscriber's colour scheme (S17-T20; the free theme when it ends)
+        recoloured |= krayumi_ui::theme::set_scheme(crate::looks::scheme(&s.settings));
         // reduce motion: nothing slides or eases
         ui.reduce_motion = s.settings.reduce_motion;
         ui.smooth_scroll = !s.settings.reduce_motion;

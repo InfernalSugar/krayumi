@@ -27,6 +27,12 @@
 //           u0 v0 u1 v1) fitted inside the canvas, centred; params.x its opacity, params.y
 //           the flags as kind 4's, params.z its tint (RGB8 packed; negative: the video's
 //           own colours). Only the video's part of the canvas is drawn.
+//   kind 8: the canvas on a paper look, only on screen: kind 4's map (uv, border_color),
+//           the paper's colour and grain multiplied in (see-through parts show the paper);
+//           params.x the paper (1 cold-press, 2 toned grey, 3 kraft, 4 manga with a light
+//           grid), params.y the flags as kind 4's. Only the canvas's part is drawn.
+//   kind 9: a rounded rectangle filled with a pattern from `fill` to `border_color`
+//           (uv.x: 1 a wooden desk, 2 a cutting mat, 3 slate), in its own pixels
 // Colours are premultiplied; blending is "over".
 
 struct Push {
@@ -218,13 +224,132 @@ fn srgb_to_p3(c: vec4<f32>) -> vec4<f32> {
     return vec4<f32>(to_encoded(l) * c.a, c.a);
 }
 
+// ── paper and patterns (kinds 8, 9): value noise ─────────────────────────────────────
+
+fn hash2(p: vec2<f32>) -> f32 {
+    var q = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);
+    q = q + dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
+fn vnoise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = hash2(i);
+    let b = hash2(i + vec2<f32>(1.0, 0.0));
+    let c = hash2(i + vec2<f32>(0.0, 1.0));
+    let d = hash2(i + vec2<f32>(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+// four octaves, 0–1
+fn fbm(p: vec2<f32>) -> f32 {
+    var v = 0.0;
+    var a = 0.5;
+    var q = p;
+    for (var k = 0; k < 4; k = k + 1) {
+        v = v + a * vnoise(q);
+        q = q * 2.03 + vec2<f32>(17.1, 9.2);
+        a = a * 0.5;
+    }
+    return v / 0.9375;
+}
+
+// how much of a line `w` pixels wide at `d` (pixels from its middle) covers this pixel
+fn line_cover(d: f32, w: f32) -> f32 {
+    return clamp(w * 0.5 + 0.5 - d, 0.0, 1.0);
+}
+
+// A paper's colour at canvas pixel `c` (the canvas `size`), seen at `k` canvas pixels a
+// screen pixel: its grain fades where it would be finer than the screen shows.
+fn paper_at(c: vec2<f32>, size: vec2<f32>, look: u32, k: f32) -> vec3<f32> {
+    let fine = 1.0 - smoothstep(1.0, 4.0, k);
+    var out = vec3<f32>(1.0);
+    switch look {
+        case 1u: {
+            // cold-press: warm white, its tooth in two sizes
+            let g = fbm(c / 3.0) * 0.6 + fbm(c / 14.0) * 0.4;
+            out = vec3<f32>(0.985, 0.975, 0.95) * (1.0 - 0.09 * (g - 0.5) * fine);
+        }
+        case 2u: {
+            // toned grey: a mid grey sheet, a light tooth
+            let g = fbm(c / 2.5);
+            out = vec3<f32>(0.80, 0.80, 0.78) * (1.0 - 0.06 * (g - 0.5) * fine);
+        }
+        case 3u: {
+            // kraft: brown, long fibres and specks
+            let fibre = fbm(vec2<f32>(c.x / 18.0, c.y / 2.5));
+            let speck = step(0.985, hash2(floor(c / 2.0))) * fine;
+            let base = vec3<f32>(0.79, 0.66, 0.49) * (1.0 - 0.12 * (fibre - 0.5) * fine);
+            out = base * (1.0 - 0.25 * speck);
+        }
+        case 4u: {
+            // manga paper: white, a light blue grid (a fine one, every fifth line stronger)
+            let cell = max(size.x, size.y) / 48.0;
+            let g = c / cell;
+            let d = abs(fract(g + 0.5) - 0.5) * cell / max(k, 0.0001);
+            let major = abs(fract(g / 5.0 + 0.5) - 0.5) * cell * 5.0 / max(k, 0.0001);
+            // (the fine lines fade out when they'd crowd the screen)
+            let fine_shows = smoothstep(4.0, 10.0, cell / max(k, 0.0001));
+            let minor_a = max(line_cover(d.x, 1.0), line_cover(d.y, 1.0)) * 0.35 * fine_shows;
+            let major_a = max(line_cover(major.x, 1.2), line_cover(major.y, 1.2)) * 0.6;
+            let blue = vec3<f32>(0.70, 0.84, 1.0);
+            out = mix(vec3<f32>(1.0), blue, max(minor_a, major_a));
+        }
+        default: {
+            out = vec3<f32>(1.0);
+        }
+    }
+    return out;
+}
+
+// A pattern behind the page at `p` (its own pixels): `a` and `b` its colours (straight).
+fn pattern_at(p: vec2<f32>, kind: u32, a: vec3<f32>, b: vec3<f32>) -> vec3<f32> {
+    var out = a;
+    switch kind {
+        case 1u: {
+            // a wooden desk: planks 140 px tall, their grain running along, seams between
+            let plank = floor(p.y / 140.0);
+            let q = vec2<f32>(p.x + plank * 517.0, p.y);
+            let warp = fbm(vec2<f32>(q.x * 0.004, q.y * 0.02)) * 8.0;
+            let rings = 0.5 + 0.5 * sin(q.y * 0.18 + warp + fbm(q * vec2<f32>(0.002, 0.03)) * 4.0);
+            let streak = fbm(vec2<f32>(q.x * 0.01, q.y * 0.3));
+            let tone = hash2(vec2<f32>(plank, 3.0)) * 0.25;
+            var c = mix(a, b, clamp(rings * 0.55 + streak * 0.3 + tone, 0.0, 1.0));
+            let seam = line_cover(abs(fract(p.y / 140.0 + 0.5) - 0.5) * 140.0, 1.5);
+            c = mix(c, b * 0.6, seam * 0.8);
+            out = c;
+        }
+        case 2u: {
+            // a cutting mat: lines every 20 px, stronger every 100
+            let d = abs(fract(p / 20.0 + 0.5) - 0.5) * 20.0;
+            let m = abs(fract(p / 100.0 + 0.5) - 0.5) * 100.0;
+            let fine = max(line_cover(d.x, 1.0), line_cover(d.y, 1.0)) * 0.25;
+            let big = max(line_cover(m.x, 1.5), line_cover(m.y, 1.5)) * 0.55;
+            let mottle = (fbm(p / 40.0) - 0.5) * 0.04;
+            out = mix(a + mottle, b, max(fine, big));
+        }
+        case 3u: {
+            // slate: dark stone, mottled, faint layers
+            let m = fbm(p / 90.0) * 0.7 + fbm(vec2<f32>(p.x / 400.0, p.y / 25.0)) * 0.3;
+            let grit = (hash2(floor(p)) - 0.5) * 0.03;
+            out = mix(a, b, clamp(m, 0.0, 1.0)) + grit;
+        }
+        default: {
+            out = a;
+        }
+    }
+    return out;
+}
+
 @fragment
 fn fs(i: Out) -> @location(0) vec4<f32> {
     let c = shade(i);
     // a Display P3 screen: the interface's sRGB colours in P3 numbers (they look the
     // same); the canvas's own pictures (kinds 4, 5, 7) already are
     let kind = i.params.w;
-    let canvas = kind == 4.0 || kind == 5.0 || kind == 7.0;
+    let canvas = kind == 4.0 || kind == 5.0 || kind == 7.0 || kind == 8.0;
     if (pc.out_p3 == 1u && !(canvas && pc.canvas_p3 == 1u)) {
         return srgb_to_p3(c);
     }
@@ -351,6 +476,46 @@ fn shade(i: Out) -> vec4<f32> {
         t = vec4<f32>(t.rgb * mix(vec3<f32>(1.0), by, op), t.a);
         t = shown(t, flags);
         return vec4<f32>(t.rgb * t.a, t.a);
+    }
+    if (kind == 8.0) {
+        let size = i.map_t.zw;
+        let c = vec2<f32>(
+            i.map.x * i.px.x + i.map.y * i.px.y + i.map_t.x,
+            i.map.z * i.px.x + i.map.w * i.px.y + i.map_t.y,
+        );
+        if (c.x < 0.0 || c.y < 0.0 || c.x >= size.x || c.y >= size.y) {
+            discard;
+        }
+        let flags = u32(i.params.y + 0.5);
+        // (canvas pixels a screen pixel)
+        let k = length(vec2<f32>(i.map.x, i.map.z));
+        let paper = paper_at(c, size, u32(i.params.x + 0.5), k);
+        var t: vec4<f32>;
+        if ((flags & 8u) != 0u) {
+            // squinting: blurred as kind 4's (its look already shown), on the paper
+            t = squinted(canvas, c, size, 6.0 * k, flags);
+            let under = t.rgb * t.a + vec3<f32>(1.0 - t.a);
+            return vec4<f32>(under * paper, 1.0);
+        }
+        if ((flags & 1u) == 1u) {
+            t = textureLoad(canvas, vec2<i32>(floor(c)), 0);
+        } else {
+            t = textureSampleLevel(canvas, samp, c / size, 0.0);
+        }
+        // (see-through: the paper; paint multiplied into it, as ink on that sheet)
+        let under = t.rgb * t.a + vec3<f32>(1.0 - t.a);
+        t = shown(vec4<f32>(under * paper, 1.0), flags);
+        return vec4<f32>(t.rgb * t.a, t.a);
+    }
+    if (kind == 9.0) {
+        let r = min(i.params.x, min(i.half_size.x, i.half_size.y));
+        let d = round_box(i.local, i.half_size, r);
+        let cover = clamp(0.5 - d, 0.0, 1.0);
+        let a = i.fill.rgb / max(i.fill.a, 0.0001);
+        let b = i.border_color.rgb / max(i.border_color.a, 0.0001);
+        let p = i.local + i.half_size;
+        let c = clamp(pattern_at(p, u32(i.map.x + 0.5), a, b), vec3<f32>(0.0), vec3<f32>(1.0));
+        return vec4<f32>(c, 1.0) * cover;
     }
     if (kind == 1.0) {
         return i.fill * textureSampleLevel(atlas, samp, i.uv, 0.0).a;

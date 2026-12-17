@@ -1486,6 +1486,13 @@ fn practice_files() -> Vec<Step> {
             "File › Settings… › Account, under the link to your krayumi.com account.",
         ),
         task(
+            "Looks",
+            "Open Settings › General and find Colour scheme, Behind the page and Paper look.",
+            Wait::SettingsAt(0),
+            "settings.looks",
+            "File › Settings… › General, under Theme.",
+        ),
+        task(
             "Features",
             "Open Settings › Features.",
             Wait::SettingsAt(9),
