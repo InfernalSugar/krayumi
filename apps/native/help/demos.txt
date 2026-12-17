@@ -5078,3 +5078,30 @@ tool Brush
 stroke 600 200,60 300,140
 wait 900
 end
+
+demo steady-hands
+say A slow line drawn with a shaky hand: it wobbles and doubles back
+tool Brush
+colour #16161A
+size 4
+act Steady hands: 0
+stroke 2400 30,92 38,91 45,86 53,81 61,73 68,70 76,75 84,74 92,66 99,62 107,56 115,56 122,63 130,60 138,52 145,50 153,48 161,51 168,57 176,53 184,46 192,47 199,49 207,53 215,59 222,54 230,49 238,55 245,60 253,64 261,68 268,64 276,62 284,71 292,77 299,80 307,83 315,80 322,80 330,92
+wait 400
+say Steady hands on: the same shaky movement comes out as a clean line
+act Steady hands: 1
+stroke 2400 30,192 38,191 45,186 53,181 61,173 68,170 76,175 84,174 92,166 99,162 107,156 115,156 122,163 130,160 138,152 145,150 153,148 161,151 168,157 176,153 184,146 192,147 199,149 207,153 215,159 222,154 230,149 238,155 245,160 253,164 261,168 268,164 276,162 284,171 292,177 299,180 307,183 315,180 322,180 330,192
+wait 900
+act Steady hands: 0
+end
+
+demo breaks
+say Drawing for a while: after the time you chose, a reminder shows when the pen lifts
+tool Brush
+colour #16161A
+size 5
+stroke 800 40,60 120,40 200,70 300,50
+stroke 800 40,120 140,100 240,130 320,110
+act Break reminder
+say Taking a break starts the count again; a five-minute pause counts too
+wait 1200
+end

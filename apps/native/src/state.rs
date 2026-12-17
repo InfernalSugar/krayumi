@@ -442,6 +442,8 @@ pub struct State {
     pub drills: crate::shell::engine::drills::DrillsUi,
     /// drawing time counted (S19-T12, `engine::drawtime`)
     pub drawtime: crate::shell::engine::drawtime::Tracker,
+    /// break reminders (S15-T18): drawing since the last break, and the reminder showing
+    pub breaks: crate::shell::engine::drawtime::Breaks,
     /// Coach mode: guided drawing through a picture (`engine::guided`)
     pub guided: crate::shell::engine::guided::GuidedUi,
     pub panels_ui: crate::shell::engine::panels::PanelsUi,
@@ -975,6 +977,7 @@ impl State {
             page: None,
             drills: Default::default(),
             drawtime: Default::default(),
+            breaks: Default::default(),
             guided: Default::default(),
             panels_ui: Default::default(),
             ink_overs: Vec::new(),

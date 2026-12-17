@@ -61,6 +61,10 @@ pub enum Wait {
     Kaleidoscope,
     /// the grid on, set in millimetres
     GridMm,
+    /// Settings' Steady hands turned on (S15-T18)
+    SteadyHands,
+    /// a break reminder chosen in Settings (S15-T18)
+    BreakReminder,
     /// a review note left
     Note,
     Guide,
@@ -2376,6 +2380,20 @@ fn practice_symmetry() -> Vec<Step> {
             "Right-click the canvas › More › Guides: Grid, then the mm tab under it.",
         ),
         task(
+            "Steady hands",
+            "Turn on Steady hands and draw a slow, shaky line.",
+            Wait::SteadyHands,
+            "settings.steady-hands",
+            "File › Settings… › Pen and canvas, then drag Steady hands up.",
+        ),
+        task(
+            "Breaks",
+            "Choose how often Krayumi reminds you to take a break.",
+            Wait::BreakReminder,
+            "settings.breaks",
+            "File › Settings… › General: Remind me to take a break, then pick a time.",
+        ),
+        task(
             "Each tool's pointer",
             "Pick the Eyedropper and look at the pointer over the canvas.",
             Wait::Tool(Tool::Eyedropper),
@@ -3312,6 +3330,8 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
                 && s.tooling.guides.symmetry.n >= 8.0
         }
         Wait::GridMm => s.tooling.guides.grid.on && s.tooling.guides.grid.unit == "mm",
+        Wait::SteadyHands => s.settings.steady_hands > 0.0,
+        Wait::BreakReminder => s.settings.break_every > 0,
         Wait::Note => s.notes.len() > was.notes,
         Wait::Guide => s.guide.on,
         Wait::HelpOpen => s.help.open,

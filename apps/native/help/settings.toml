@@ -208,6 +208,9 @@ about = [
   "Screen readers and other assistive technology can see every button, switch, slider, tab and field in Krayumi, with its name, what it is and its state: Orca on Linux, NVDA and Narrator on Windows. They can press buttons, flip switches and set sliders too. Icon-only buttons have names as well (Undo, Play or pause, Show layer 2…).",
   "The keyboard reaches everything: Tab moves to the next control and Shift+Tab back, with a ring round the one you're on. Enter or Space presses it; the arrow keys step a slider or move along a row of tabs. Tab into a text field to type in it. A click with the mouse hides the ring until you press Tab again.",
   "In Settings › General: Size makes the whole interface larger (up to 200%); High contrast makes quiet text and lines as strong as the rest and the cards pure white (or pure black in the dark theme); Reduce motion stops sliding and easing, and keeps Help's previews still until you play them; Wide colour shows Display P3 projects in their full colours on screens that can.",
+  "Easier on your body (S15-T18): Steady hands (Settings › Pen and canvas) takes a tremor's wobbles out of every line; break reminders (Settings › General) ask you to rest after the drawing time you choose. Size in Settings › General makes every button, slider and tab bigger, and so easier to hit.",
+  "One hand: the Phone helper (project menu) turns a phone into a pad of big buttons (undo, redo, brush, eraser, size, frames) beside you, and every shortcut can be changed in Settings › Keyboard shortcuts so the ones you use sit under one hand.",
+  "Sticky keys: to press Shift, Ctrl or Alt one at a time instead of holding them, turn on your system's sticky keys (Windows: Settings › Accessibility › Keyboard; GNOME: Settings › Accessibility › Typing; KDE: System Settings › Accessibility › Modifier Keys; macOS: Accessibility › Keyboard). Krayumi follows them in shortcuts and while drawing.",
 ]
 how = [
   "Press Tab to start moving through the window with the keyboard. Enter or Space presses what the ring is on.",
@@ -751,4 +754,103 @@ keywords = [
   "tool icon",
   "brush outline",
   "mouse pointer",
+]
+
+[[feature]]
+id = "settings.steady-hands"
+title = "Steady hands: drawing with a shaky hand"
+area = "settings"
+summary = "For a hand that shakes: Steady hands takes a tremor's wobbles and small back-and-forths out of every line, while the line still goes where you mean it to."
+where = [
+  "settings:Pen and canvas",
+]
+demo = "steady-hands"
+about = [
+  "A tremor, a tired hand or a wobbly pen makes a line ripple from side to side and double back on itself in small steps. Steady hands lets the tiny movements go and evens out the ripple along the line, so slow, careful lines come out clean.",
+  "It works along the line, not in time: the line is averaged over a short stretch either side of each point, the same each way, so it doesn't drift or cut inside a curve. The price is that the line is drawn a little behind the pen (up to about 40 pixels on screen at full strength), and catches up the moment you lift it.",
+  "It's measured on screen, so it feels the same at every zoom. Motion filtering, just above it, still evens out the pen's own fine jitter; the two work together.",
+]
+how = [
+  "Open File › Settings… › Pen and canvas.",
+  "Drag Steady hands up: a little for a slight shake, all the way for a strong tremor.",
+  "Draw slowly: the slower the line, the more of the shake it can take out.",
+]
+uses = [
+  "Drawing with a tremor, after an injury, or with a tired or older hand.",
+  "Clean lines from a mouse or a trackpad, which wobble more than a pen.",
+  "Ink lines on a wobbly tablet or a phone propped on a knee.",
+]
+notes = [
+  "Off (0%) by default.",
+  "Very sharp corners come out slightly rounded at full strength: lift the pen at a corner to keep it sharp.",
+  "For bigger buttons and text everywhere, use Size in Settings › General (up to 200%): every button, slider and tab gets bigger, and easier to hit.",
+]
+tips = [
+  "Lifting between strokes gives the cleanest corners.",
+  "Pair it with a Steady lines preset (Line art) for ink.",
+]
+practice = "Turn on Steady hands and draw a slow, shaky line."
+related = [
+  "settings.pen-feel",
+  "settings.accessibility",
+]
+keywords = [
+  "tremor",
+  "shaky hand",
+  "steady",
+  "stabiliser",
+  "stabilizer",
+  "parkinson",
+  "accessibility",
+  "wobble",
+  "jitter",
+  "smoothing",
+]
+
+[[feature]]
+id = "settings.breaks"
+title = "Break reminders"
+area = "settings"
+summary = "After the drawing time you choose, a small card reminds you to rest your hand and your eyes. Only drawing counts, and a five-minute pause counts as a break."
+where = [
+  "settings:General",
+  "window:Break reminder",
+]
+demo = "breaks"
+about = [
+  "Long sessions without a pause strain the hand, the wrist and the eyes. Choose 20, 30 or 45 minutes, an hour or an hour and a half, and Krayumi counts the time you actually draw: each stroke and the short pauses between strokes, not time away from the pen or a window left open.",
+  "When the time's up, a small card shows in the canvas's corner the moment you lift the pen, never in the middle of a stroke. Taking a break starts the count again; Remind me later asks again after ten more minutes of drawing. Stepping away for five minutes counts as a break by itself.",
+  "Off unless you choose a time. It works whether or not drawing time is kept for the start page.",
+]
+how = [
+  "Open File › Settings… › General.",
+  "Under Remind me to take a break, pick how long you'd like to draw before a reminder.",
+  "When the card shows, press Taking a break, or Remind me later.",
+]
+uses = [
+  "Avoiding repetitive strain in long sessions.",
+  "Resting your eyes: look at something far away for a minute.",
+]
+notes = [
+  "Only drawing counts: looking around with the Hand, measuring or picking colours doesn't.",
+  "The reminder never stops you drawing: ignore it and carry on.",
+]
+tips = [
+  "Use the break to stretch your fingers and roll your shoulders.",
+]
+practice = "Choose how often Krayumi reminds you to take a break."
+related = [
+  "settings.steady-hands",
+  "settings.accessibility",
+]
+keywords = [
+  "break",
+  "rest",
+  "reminder",
+  "strain",
+  "rsi",
+  "wrist",
+  "eyes",
+  "pomodoro",
+  "health",
 ]

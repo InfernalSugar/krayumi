@@ -17,6 +17,7 @@ pub mod beats_ui;
 pub mod board_ui;
 pub mod bones_ui;
 pub mod branches_ui;
+pub mod break_ui;
 pub mod brushes_ui;
 pub mod bug_ui;
 pub mod camera_ui;
@@ -85,6 +86,8 @@ pub mod motion_ui;
 pub mod navigator_ui;
 pub mod normal_map_ui;
 pub mod notes_ui;
+#[cfg(test)]
+mod offline_tests;
 pub mod paint3d_ui;
 pub mod palette;
 pub mod palette_files;
@@ -490,6 +493,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         },
         s,
     );
+    // the break reminder (S15-T18), in the canvas's corner
+    break_ui::build(f, r.canvas, s);
     phone_ui::build(
         f,
         if corners_ui {

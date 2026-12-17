@@ -10,6 +10,8 @@ use crate::state::{State, Tool};
 
 /// The action that picks a preset by name (`Steady preset: Line art`).
 pub const PICK_OP: &str = "Steady preset: ";
+/// "Steady hands: <0–1>" (S15-T18): Settings' Steady hands set (0: off).
+pub const HANDS_OP: &str = "Steady hands: ";
 /// The action that saves the settings as they are as a preset of your own.
 pub const SAVE_OP: &str = "Steady preset save";
 /// The action that forgets one of your own, by name.
@@ -202,6 +204,13 @@ pub fn act(s: &mut State, name: &str) -> bool {
         let n = n.trim();
         if !pick(s, n) {
             s.project.note = format!("There's no steady preset called {n}.");
+        }
+        true
+    } else if let Some(v) = name.strip_prefix(HANDS_OP) {
+        if let Ok(v) = v.trim().parse::<f32>()
+            && v.is_finite()
+        {
+            s.settings.steady_hands = v.clamp(0.0, 1.0);
         }
         true
     } else {
