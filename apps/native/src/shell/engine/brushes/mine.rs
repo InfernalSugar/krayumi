@@ -392,6 +392,154 @@ pub fn save_picture(name: &str, kind: &str, w: u32, h: u32, px: Vec<u8>) -> Opti
     Some(id)
 }
 
+// ---- settings sync (S17-T18) ----
+
+/// The largest picture sync carries (its PNG as base64, under the website's item limit).
+const SYNC_PICTURE_MAX: usize = 1_900_000;
+
+/// My brushes and their pictures as sync items ([`crate::settings_sync`]): `brush/<id>` (the
+/// brush, its texture settings) and `picture/<id>` (its PNG, as base64; made once each).
+pub fn sync_items() -> Vec<(String, Value)> {
+    type Made = Mutex<HashMap<String, Option<String>>>;
+    static PNGS: OnceLock<Made> = OnceLock::new();
+    let Ok(s) = store().lock() else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, Value)> = s
+        .brushes
+        .iter()
+        .map(|b| {
+            (
+                format!("brush/{}", b.id),
+                serde_json::json!({
+                    "brush": b,
+                    "texture": s.textures.get(&b.id),
+                }),
+            )
+        })
+        .collect();
+    let pngs = PNGS.get_or_init(Default::default);
+    for p in &s.pictures {
+        let b64 = pngs.lock().ok().and_then(|mut m| {
+            m.entry(p.id.clone())
+                .or_insert_with(|| {
+                    use base64::Engine as _;
+                    let b =
+                        base64::engine::general_purpose::STANDARD.encode(grey_png(p.w, p.h, &p.px));
+                    (b.len() <= SYNC_PICTURE_MAX).then_some(b)
+                })
+                .clone()
+        });
+        if let Some(png) = b64 {
+            out.push((
+                format!("picture/{}", p.id),
+                serde_json::json!({
+                    "name": p.name, "kind": p.kind, "w": p.w, "h": p.h, "png": png
+                }),
+            ));
+        }
+    }
+    out
+}
+
+/// Puts in brushes and pictures that came from another computer (`None`: deleted there), and
+/// keeps them.
+pub fn take_synced(items: &[(String, Option<Value>)]) {
+    let Ok(mut s) = store().lock() else { return };
+    let mut files = Vec::new();
+    let (mut brushes, mut pictures) = (false, false);
+    for (key, v) in items {
+        if let Some(id) = key.strip_prefix("brush/") {
+            if !is_mine(id) {
+                continue;
+            }
+            brushes = true;
+            let got = v
+                .as_ref()
+                .and_then(|v| serde_json::from_value::<Custom>(v["brush"].clone()).ok())
+                .filter(|b| b.id == id && !b.base.is_empty());
+            match got {
+                Some(b) => {
+                    match v
+                        .as_ref()
+                        .and_then(|v| serde_json::from_value::<Texture>(v["texture"].clone()).ok())
+                    {
+                        Some(t) => s.textures.insert(id.to_string(), t),
+                        None => s.textures.remove(id),
+                    };
+                    match s.brushes.iter().position(|x| x.id == id) {
+                        Some(i) => s.brushes[i] = b,
+                        None => s.brushes.push(b),
+                    }
+                }
+                None => {
+                    s.brushes.retain(|x| x.id != id);
+                    s.textures.remove(id);
+                }
+            }
+        } else if let Some(id) = key.strip_prefix("picture/") {
+            if !id.starts_with("img-") || id.contains(['/', '\\', '.']) {
+                continue;
+            }
+            pictures = true;
+            let got = v.as_ref().and_then(|v| {
+                use base64::Engine as _;
+                let png = base64::engine::general_purpose::STANDARD
+                    .decode(v["png"].as_str()?)
+                    .ok()?;
+                let d = png::Decoder::new(std::io::Cursor::new(png.clone()));
+                let mut r = d.read_info().ok()?;
+                let mut buf = vec![0; r.output_buffer_size()?];
+                let info = r.next_frame(&mut buf).ok()?;
+                let ok = info.color_type == png::ColorType::Grayscale
+                    && info.bit_depth == png::BitDepth::Eight
+                    && info.width <= 4096
+                    && info.height <= 4096;
+                ok.then(|| {
+                    (
+                        Picture {
+                            id: id.to_string(),
+                            name: v["name"]
+                                .as_str()
+                                .unwrap_or("Picture")
+                                .chars()
+                                .take(40)
+                                .collect(),
+                            kind: if v["kind"] == "grain" { "grain" } else { "tip" }.into(),
+                            w: info.width,
+                            h: info.height,
+                            px: buf[..info.buffer_size()].to_vec(),
+                        },
+                        png,
+                    )
+                })
+            });
+            s.pictures.retain(|p| p.id != id);
+            match got {
+                Some((p, png)) => {
+                    files.push((dir().join("brush-textures").join(format!("{id}.png")), png));
+                    s.pictures.push(Arc::new(p));
+                }
+                None => {
+                    let _ = std::fs::remove_file(
+                        dir().join("brush-textures").join(format!("{id}.png")),
+                    );
+                }
+            }
+        }
+    }
+    if brushes {
+        files.push(brushes_file(&s));
+        files.push(textures_file(&s));
+    }
+    if pictures {
+        files.push(pictures_file(&s));
+    }
+    if !files.is_empty() {
+        keep(files);
+    }
+}
+
 pub use krayumi_brush_look::tweaks::{apply_tweaks, clean_setting, tweaks_of};
 
 #[cfg(test)]

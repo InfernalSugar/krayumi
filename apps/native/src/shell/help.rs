@@ -458,6 +458,7 @@ pub const WINDOWS: &[&str] = &[
     "Export",
     "Post to the community",
     "Share link",
+    "Cloud projects",
     "A film of the drawing",
     "Actions",
     "Layer comps",

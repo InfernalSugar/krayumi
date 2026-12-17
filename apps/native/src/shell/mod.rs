@@ -25,6 +25,7 @@ pub mod canvas;
 pub mod chart_ui;
 pub mod check_ui;
 pub mod clips_ui;
+pub mod cloud_ui;
 pub mod coach_ui;
 pub mod colorize_ui;
 pub mod colour_script_ui;
@@ -266,6 +267,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     let win = Rect::new(0.0, 0.0, width, height);
     // (community brushes: the account's network work finished here, S21-T12)
     account_ui::tick(f, s);
+    cloud_ui::tick(f, s);
     s.canvas_ui.clear();
     // (each tool's own pointer over the canvas: its icon ready in the atlas)
     canvas::prepare_cursor(f, s);
@@ -290,6 +292,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         bug_ui::window(f, win, s);
         post_ui::window(f, win, s);
         share_ui::window(f, win, s);
+        cloud_ui::window(f, win, s);
         files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
         update_ui::card(f, win, s);
         splash::build(f, win, s);
@@ -581,6 +584,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     bug_ui::window(f, win, s);
     post_ui::window(f, win, s);
     share_ui::window(f, win, s);
+    cloud_ui::window(f, win, s);
     update_ui::card(f, win, s);
     palette::build(f, win, s);
     // guide mode, then Help's Show me: over everything

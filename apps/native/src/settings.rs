@@ -563,6 +563,12 @@ pub struct Settings {
     pub early_betas: bool,
     /// subscribers: the supporter badge shown to others when drawing together (S17-T12)
     pub show_badge: bool,
+    /// subscribers: settings, My brushes, palettes, workspaces, shortcuts synced with the
+    /// account's other computers (S17-T18; this computer's choice, never synced itself)
+    pub sync_settings: bool,
+    /// subscribers: every project saved is backed up to krayumi.com, with its versions
+    /// (S17-T03; this computer's choice)
+    pub cloud_backup: bool,
 }
 
 impl Default for Settings {
@@ -721,6 +727,8 @@ impl Default for Settings {
             text_styles: Vec::new(),
             early_betas: true,
             show_badge: true,
+            sync_settings: true,
+            cloud_backup: true,
         }
     }
 }

@@ -71,6 +71,8 @@ pub struct AccountUi {
     pub packs_note: String,
     /// what its content packs last did
     pub content_note: String,
+    /// cloud saves and settings sync (S17-T03, T18): backups, syncs, conflicts
+    pub cloud: crate::shell::cloud_ui::Runner,
     sub_asked: Option<Instant>,
     slot: Option<Slot>,
 }
@@ -212,6 +214,7 @@ fn start_unlink(a: &mut AccountUi) {
     spawn(a, |send| {
         community::unlink(&community::site());
         sub::forget();
+        crate::settings_sync::forget();
         sub_brushes::remove_all();
         sub_packs::remove_all();
         crate::looks::set_subscriber(false);
@@ -509,6 +512,7 @@ fn subscription_part(f: &mut Frame, a: &mut AccountUi, st: &mut crate::settings:
             "Show my ♥ Supporter badge when drawing together",
             &mut st.show_badge,
         );
+        crate::shell::cloud_ui::section(f, &mut a.cloud, st);
         kit::text(
             f,
             "Your bug reports are marked priority, and you can suggest features and vote on krayumi.com/ideas (Help › Suggest a feature…).",

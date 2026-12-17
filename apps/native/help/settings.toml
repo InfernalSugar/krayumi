@@ -433,6 +433,48 @@ keywords = [
 ]
 
 [[feature]]
+id = "settings.sync"
+title = "Sync with your other computers"
+area = "settings"
+summary = "With the subscription, your settings, My brushes, palettes, workspaces, keyboard shortcuts, quick ring and gestures are the same on every computer you link. A change made on two computers keeps the newer one, and shows you the other."
+where = [
+  "settings:Account",
+]
+about = [
+  "Turn on Sync settings, My brushes, palettes, workspaces and shortcuts in Settings › Account. The app syncs a little after it starts and every few minutes while it's open.",
+  "Each setting, shortcut, palette, workspace and brush syncs on its own: a palette changed on the desktop and another on the laptop both stay.",
+  "Screens, tablets and pens, and folders stay each computer's own.",
+  "When the same thing was changed on two computers, the newer change is kept and the other shows under Changed on two computers, with Use this one instead. Nothing is lost silently.",
+]
+how = [
+  "Open File › Settings… › Account (linked and subscribed).",
+  "Leave Sync settings… on, on each computer.",
+  "Press Sync now to sync at once.",
+]
+uses = [
+  "Setting things up once, not on every computer.",
+]
+notes = [
+  "Unlinking the app stops it; your settings here stay as they are.",
+]
+tips = []
+practice = "Open Settings › Account and find Your other computers."
+related = [
+  "file.cloud",
+  "settings.subscription",
+]
+keywords = [
+  "sync",
+  "settings",
+  "other computer",
+  "laptop",
+  "brushes",
+  "shortcuts",
+  "palettes",
+  "workspaces",
+]
+
+[[feature]]
 id = "settings.supporter"
 title = "What subscribers get in the app"
 area = "settings"
