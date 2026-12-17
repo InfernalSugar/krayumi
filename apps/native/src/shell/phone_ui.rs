@@ -36,6 +36,9 @@ pub struct PhoneUi {
     pub open: bool,
     /// the address the QR code holds (empty: the helper's off)
     pub url: String,
+    /// the short address and 6-digit code, typed on a phone that can't scan the code
+    pub address: String,
+    pub pin: String,
     /// why it couldn't start
     pub error: String,
     /// a phone opened the page
@@ -71,6 +74,8 @@ fn start(s: &mut State) {
     match Server::start(false, wake) {
         Ok(server) => {
             s.phone.url = server.url();
+            s.phone.address = server.address();
+            s.phone.pin = server.pin();
             s.phone.error.clear();
             s.phone.paired = false;
             SENT_REFS.with(|r| r.borrow_mut().clear());
@@ -86,6 +91,8 @@ fn start(s: &mut State) {
 fn stop(s: &mut State) {
     SERVER.with(|x| *x.borrow_mut() = None);
     s.phone.url.clear();
+    s.phone.address.clear();
+    s.phone.pin.clear();
     s.phone.paired = false;
     s.phone.last.clear();
 }
@@ -225,7 +232,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         return;
     }
     let ui = s.phone.clone();
-    let (w, h) = (440.0f32.min(area.w - 32.0), 560.0f32.min(area.h - 32.0));
+    let (w, h) = (460.0f32.min(area.w - 32.0), 660.0f32.min(area.h - 32.0));
     let r = Rect::new(
         area.x + (area.w - w) / 2.0,
         area.y + (area.h - h) / 2.0,
@@ -266,7 +273,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         );
         if !ui.url.is_empty() {
             // the code, on white
-            let side = (iw * 0.62).min(r.bottom() - y - 150.0).max(120.0);
+            let side = (iw * 0.5).min(r.bottom() - y - 290.0).max(120.0);
             let q = Rect::new(x + (iw - side) / 2.0, y, side, side);
             f.put(Quad::rect(q.x, q.y, q.w, q.h, [1.0; 4]).radius(10.0));
             for c in crate::shell::together_ui::qr_cells(&ui.url, q) {
@@ -274,23 +281,45 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             }
             f.name_rect("phone/code", q);
             y += side + 10.0;
-            put(f, &ui.url, 11.0, kit::subtle(), 600, &mut y);
+            // no camera that reads codes: the short address, then the code to type
             put(
                 f,
-                if ui.paired {
+                &format!("Can't scan it? Open {} on the phone and type:", ui.address),
+                12.0,
+                t.ink,
+                600,
+                &mut y,
+            );
+            let spaced = if ui.pin.len() == 6 {
+                format!("{} {}", &ui.pin[..3], &ui.pin[3..])
+            } else {
+                ui.pin.clone()
+            };
+            put(f, &spaced, 28.0, t.ink, 800, &mut y);
+            f.name_rect("phone/pin", Rect::new(x, y - 44.0, iw, 40.0));
+            if ui.paired {
+                put(
+                    f,
                     if ui.last.is_empty() {
                         "A phone is paired."
                     } else {
                         ui.last.as_str()
-                    }
-                } else {
-                    "Waiting for a phone… If it can't connect, let Krayumi through this computer's firewall."
-                },
-                12.0,
-                if ui.paired { t.ink } else { kit::subtle() },
-                700,
-                &mut y,
-            );
+                    },
+                    12.0,
+                    t.ink,
+                    700,
+                    &mut y,
+                );
+            } else {
+                put(
+                    f,
+                    "Waiting for a phone… Not connecting? Put the phone on the same Wi-Fi as this computer: not mobile data, and not a guest network (those keep devices apart). On Windows, press Allow when it asks about the firewall.",
+                    12.0,
+                    kit::subtle(),
+                    600,
+                    &mut y,
+                );
+            }
         } else {
             put(
                 f,

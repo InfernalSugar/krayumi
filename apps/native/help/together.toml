@@ -57,6 +57,7 @@ about = [
 how = [
   "Open the project menu (top left) › Phone helper….",
   "Scan the code with your phone's camera and open the page (the phone must be on the same Wi-Fi as the computer).",
+  "Can't scan it? Type the short address shown under the code into the phone's browser, then the 6-digit code.",
   "Use the Pad, Colour, References and Play tabs on the phone.",
   "Turn off when you're done (closing the window keeps it on).",
 ]
@@ -68,7 +69,8 @@ uses = [
 notes = [
   "The page only answers the phone with the code: the address in the QR code carries a secret that changes each time the helper is turned on.",
   "It runs on your home network only, straight between the phone and the computer: nothing goes through the internet.",
-  "If the phone can't connect, the computer's firewall may be blocking it: let Krayumi through (it listens on port 47615).",
+  "Not connecting? The phone must be on the same Wi-Fi as the computer: not on mobile data, and not on a guest network (guest, school and office networks often keep devices apart). On Windows, press Allow the first time it asks about the firewall.",
+  "Typing the code: five wrong codes in a row lock it for a minute, so it can't be guessed. The code is new each time the helper is turned on.",
   "The colour picker takes a photo rather than showing the camera live: phone browsers only give a live camera to secure (https) sites.",
 ]
 tips = [

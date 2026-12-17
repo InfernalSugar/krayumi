@@ -342,6 +342,12 @@ const NAMES: &[(&str, Role, &str)] = &[
     ("labels/swatch/{n}", Role::Button, "Colour label {n}"),
     ("shots/up", Role::Button, "Shot board: the rows above"),
     ("shots/down", Role::Button, "Shot board: the rows below"),
+    ("phone/code", Role::Image, "The phone helper's QR code"),
+    (
+        "phone/pin",
+        Role::Image,
+        "The 6-digit code to type on the phone",
+    ),
     (
         "shots/progress",
         Role::Image,
