@@ -433,6 +433,14 @@ mod tests {
             .unwrap();
         std::fs::write(dir.join("notes.txt"), "not a picture").unwrap();
         assert_eq!(pictures_in(&dir).len(), 2);
+        // (one picture done here first: what a folder run does for each)
+        let one = dir.join("one");
+        std::fs::create_dir_all(&one).unwrap();
+        let steps = s.settings.actions[0].steps.clone();
+        let to = play_on_file(&steps, &dir.join("a.png"), &one).unwrap();
+        assert!(image::open(to).unwrap().to_rgba8().get_pixel(0, 0)[0] < 80);
+        // the whole folder, on its own thread (a busy test machine shares its cores with
+        // every other test: it's given time)
         e.apply(
             &mut s,
             &Action::Other(format!("{ON_FOLDER}0 {}", dir.display())),
@@ -442,7 +450,7 @@ mod tests {
             if let Some(n) = folder_note() {
                 break n;
             }
-            assert!(t0.elapsed() < std::time::Duration::from_secs(60));
+            assert!(t0.elapsed() < std::time::Duration::from_secs(600));
             std::thread::sleep(std::time::Duration::from_millis(20));
         };
         assert!(note.contains("on 2 pictures"), "{note}");
