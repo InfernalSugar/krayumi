@@ -443,14 +443,14 @@ pub fn read_pack(dir: &Path, source: Source) -> Result<Pack, String> {
                 .map(|(i, x)| project(dir, x).map_err(|e| format!("project {}: {e}", i + 1)))
                 .collect::<Result<_, _>>()?,
         ),
-        Kind::Masks => Items::Masks(each(&head.items, "gamut mask", |x| mask(x))?),
+        Kind::Masks => Items::Masks(each(&head.items, "gamut mask", mask)?),
         Kind::Papers => Items::Papers(each(&head.items, "paper", |x| {
             Ok(Paper {
                 name: named(x)?,
                 file: file_of(dir, x, &["png"])?,
             })
         })?),
-        Kind::Tones => Items::Tones(each(&head.items, "screentone", |x| tone(x))?),
+        Kind::Tones => Items::Tones(each(&head.items, "screentone", tone)?),
         Kind::Hoses => Items::Hoses(each(&head.items, "image hose", |x| hose(dir, x))?),
         Kind::Poses => Items::Poses(each(&head.items, "pose", |x| {
             let pose = x.get("pose").filter(|p| p.is_object()).ok_or("no pose")?;
@@ -459,7 +459,7 @@ pub fn read_pack(dir: &Path, source: Source) -> Result<Pack, String> {
                 pose: pose.clone(),
             })
         })?),
-        Kind::Templates => Items::Templates(each(&head.items, "template", |x| template(x))?),
+        Kind::Templates => Items::Templates(each(&head.items, "template", template)?),
         Kind::Fonts => Items::Fonts(each(&head.items, "font", |x| {
             Ok(Font {
                 name: named(x)?,
