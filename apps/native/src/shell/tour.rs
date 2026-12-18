@@ -3099,6 +3099,13 @@ fn practice_around() -> Vec<Step> {
             "Everyone has Beginner to start with; more unlock with levels and badges.",
         ),
         task(
+            "Your profile picture",
+            "Make the open drawing your profile picture (level bar › Badges › Use the open drawing). Needs your account linked.",
+            Wait::Did(&["xp:picture"]),
+            "start.profile",
+            "It uses the middle square of the drawing. Borders round it unlock every 10 levels.",
+        ),
+        task(
             "Line art in one click",
             "Pick the G nib, open the brush settings and click Line art under Steady preset, then ink a line that ends on another line.",
             Wait::SteadyPreset,
@@ -4190,7 +4197,9 @@ mod tests {
                         "script" => what == "added",
                         // (XP and its cards: the level bar looked at, the challenges, badges and
                         // a title; a drawing prompt started, S17-T22 to T27)
-                        "xp" => ["look", "challenges", "badges", "title"].contains(&what),
+                        "xp" => {
+                            ["look", "challenges", "badges", "title", "picture"].contains(&what)
+                        }
                         "prompts" => what == "start",
                         // (Simple or Studio mode switched to)
                         "mode" => ["simple", "studio"].contains(&what),

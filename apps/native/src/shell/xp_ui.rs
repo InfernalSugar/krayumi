@@ -60,6 +60,10 @@ pub struct XpUi {
     pub show_challenges: bool,
     /// the Badges window is open (S17-T25)
     pub badges_open: bool,
+    /// the profile picture or border being sent (S17-T26): what krayumi.com said, when it has
+    pub profile_job: Option<std::sync::Arc<std::sync::Mutex<Option<Result<(), String>>>>>,
+    /// what the last one said
+    pub profile_note: String,
     /// the pointer was on the bar last pass (practice notices a look once per visit)
     hovered: bool,
     /// active drawing time (S17-T23)

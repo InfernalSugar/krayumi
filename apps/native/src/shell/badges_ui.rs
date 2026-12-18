@@ -12,6 +12,40 @@ use crate::badges::{BADGES, Badge};
 use crate::shell::kit;
 use crate::state::State;
 
+/// The open drawing as the profile picture (S17-T26).
+pub const USE_DRAWING: &str = "Profile: use the drawing";
+
+/// The picture (a drawing, `w` × `h` straight RGBA) or a border sent, off the window's thread.
+fn send_profile(s: &mut State, png: Option<Vec<u8>>, border: Option<String>) {
+    let Some(account) = crate::community::load_account() else {
+        s.xp.profile_note = "Link your account first (Settings › Account).".into();
+        return;
+    };
+    let job = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let out = job.clone();
+    let url = crate::community::site();
+    let spawned = std::thread::Builder::new()
+        .name("profile".into())
+        .spawn(move || {
+            let r = crate::profile::send(&url, &account.token, png.as_deref(), border.as_deref());
+            if let Ok(mut g) = out.lock() {
+                *g = Some(r);
+            }
+        });
+    if spawned.is_ok() {
+        s.xp.profile_job = Some(job);
+        s.xp.profile_note = "Sending…".into();
+    }
+}
+
+/// The open drawing as the profile picture: its middle square, 256 × 256.
+pub fn send_picture(s: &mut State, rgba: &[u8], w: u32, h: u32) {
+    match crate::profile::picture_of(rgba, w, h) {
+        Some(png) => send_profile(s, Some(png), None),
+        None => s.xp.profile_note = "There's no drawing to use.".into(),
+    }
+}
+
 /// The most pinned by the name.
 pub const PINS_MAX: usize = 3;
 const COLS: usize = 3;
@@ -70,7 +104,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     let w = 760.0f32.min(win.w - 32.0);
     let rows = BADGES.len().div_ceil(COLS);
     let body_h = rows as f32 * TILE_H;
-    let h = (body_h + if linked { 230.0 } else { 150.0 }).min(win.h - 32.0);
+    let h = (body_h + if linked { 320.0 } else { 150.0 }).min(win.h - 32.0);
     let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + (win.h - h) / 2.0, w, h);
     let mut close = false;
     let mut toggle_pin: Option<&'static str> = None;
@@ -89,6 +123,34 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         })
         .collect();
     let chosen = site.as_ref().and_then(|x| x.title.clone());
+    // the profile picture's answer (S17-T26)
+    if let Some(job) = s.xp.profile_job.clone() {
+        let done = job.lock().ok().and_then(|mut g| g.take());
+        match done {
+            Some(Ok(())) => {
+                s.xp.profile_job = None;
+                s.xp.profile_note = "Saved: it shows by your name on krayumi.com.".into();
+            }
+            Some(Err(e)) => {
+                s.xp.profile_job = None;
+                s.xp.profile_note = e;
+            }
+            None => f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(300)),
+        }
+    }
+    let borders: Vec<&'static crate::profile::Border> = crate::profile::BORDERS
+        .iter()
+        .filter(|b| {
+            b.unlocked(level, &earned, sub)
+                || site
+                    .as_ref()
+                    .is_some_and(|x| x.borders.iter().any(|i| i == b.id))
+        })
+        .collect();
+    let border_now = site.as_ref().and_then(|x| x.border.clone());
+    let profile_note = s.xp.profile_note.clone();
+    let mut use_drawing = false;
+    let mut pick_border: Option<&'static str> = None;
     f.overlay(|f| {
         let _ = f.interact(id("badges/card"), r);
         f.name_rect("window/Badges", r);
@@ -162,6 +224,45 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 f.put_text(&nl, x + 4.0, y + (30.0 - nl.height) / 2.0);
             }
             top = y + 30.0 + 14.0;
+            // the picture and its border (S17-T26)
+            let lab = f.lay_out("Picture:", &Style::body(13.0, t.ink).weight(700), None);
+            f.put_text(&lab, inner.x, top + (30.0 - lab.height) / 2.0);
+            let mut x = inner.x + lab.width + 10.0;
+            let mut y = top;
+            let label = "Use the open drawing";
+            let pw = kit::pill_width(f, label);
+            if kit::pill(f, "badges/picture", Rect::new(x, y, pw, 30.0), label, Kind::Ghost, true) {
+                use_drawing = true;
+            }
+            f.describe("badges/picture", krayumi_ui::a11y::Role::Button, "Use the open drawing as your profile picture");
+            x += pw + 12.0;
+            let bl = f.lay_out("Border:", &Style::body(13.0, t.ink).weight(700), None);
+            f.put_text(&bl, x, y + (30.0 - bl.height) / 2.0);
+            x += bl.width + 8.0;
+            let start = x;
+            let mut items: Vec<(&str, &str)> = vec![("", "None")];
+            items.extend(borders.iter().map(|b| (b.id, b.name)));
+            for (bid, bname) in items {
+                let on = border_now.as_deref().unwrap_or("") == bid;
+                let bw = kit::pill_width(f, bname);
+                if x + bw > inner.right() {
+                    x = start;
+                    y += 36.0;
+                }
+                let name = format!("badges/border/{}", if bid.is_empty() { "none" } else { bid });
+                if kit::pill(f, &name, Rect::new(x, y, bw, 30.0), bname, if on { Kind::Primary } else { Kind::Ghost }, true) {
+                    pick_border = Some(crate::profile::BORDERS.iter().find(|b| b.id == bid).map_or("", |b| b.id));
+                }
+                f.describe(&name, krayumi_ui::a11y::Role::Button, &format!("Border: {bname}"));
+                x += bw + 6.0;
+            }
+            y += 30.0;
+            if !profile_note.is_empty() {
+                let nl = f.lay_out(&profile_note, &Style::body(12.0, kit::subtle()).weight(500), Some(inner.w));
+                f.put_text(&nl, inner.x, y + 4.0);
+                y += nl.height + 4.0;
+            }
+            top = y + 14.0;
         }
         let body = Rect::new(inner.x, top, inner.w, inner.bottom() - top);
         f.column_in(body, 0.0, |f| {
@@ -248,6 +349,17 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     });
     if close {
         s.xp.badges_open = false;
+    }
+    if use_drawing {
+        s.actions
+            .push(crate::state::Action::Other(USE_DRAWING.into()));
+        crate::shell::tour::did(s, "xp:picture");
+    }
+    if let Some(b) = pick_border {
+        if let Some(site) = s.xp.ledger().site.as_mut() {
+            site.border = (!b.is_empty()).then(|| b.to_string());
+        }
+        send_profile(s, None, Some(b.to_string()));
     }
     if toggle_pin.is_none() && toggle_icon.is_none() && toggle_title.is_none() {
         return;

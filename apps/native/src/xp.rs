@@ -164,6 +164,9 @@ pub struct Site {
     /// the title chosen (S17-T27), and those unlocked
     pub title: Option<String>,
     pub titles: Vec<String>,
+    /// the border round the picture (S17-T26), and those unlocked
+    pub border: Option<String>,
+    pub borders: Vec<String>,
 }
 
 /// This computer's side: entries waiting, what the website said, the highest level shown.
@@ -372,6 +375,8 @@ impl Ledger {
             icon: r.icon.clone(),
             title: r.title.clone(),
             titles: r.titles.clone(),
+            border: r.border.clone(),
+            borders: r.borders.clone(),
         });
     }
 
@@ -763,6 +768,9 @@ pub struct Reply {
     /// the title chosen and those unlocked (S17-T27)
     pub title: Option<String>,
     pub titles: Vec<String>,
+    /// the border chosen and those unlocked (S17-T26)
+    pub border: Option<String>,
+    pub borders: Vec<String>,
 }
 
 /// A badge the account has, and when.
