@@ -34,6 +34,7 @@ notes = [
 ]
 tips = [
   "Save a scene's perspective as a guide set and load it for every drawing of that scene.",
+  "Hold Shift while dragging the ruler's end, or an assistant's turn handle, to turn it in 15° steps.",
 ]
 practice = "Turn on a 2-point perspective guide and draw a box along it."
 related = [

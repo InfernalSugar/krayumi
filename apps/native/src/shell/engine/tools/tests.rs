@@ -5123,3 +5123,107 @@ fn the_cel_shading_practice_runs_start_to_finish_on_its_drawing() {
         "some lines took their flats' colours"
     );
 }
+
+/// Shift snaps angles to 15° in every tool: a line at 20° goes to 15°, a straight stroke
+/// picks from twelve directions 15° apart, the Shape tool's line and the ruler's end turn
+/// in 15° steps.
+#[test]
+fn shift_snaps_angles_to_15_degrees_in_every_tool() {
+    let at = |deg: f32, len: f32| {
+        let a = deg.to_radians();
+        (len * a.cos(), len * a.sin())
+    };
+    let angle = |p: (f32, f32)| p.1.atan2(p.0).to_degrees();
+    // the rule
+    assert!((angle(snap_angle((0.0, 0.0), at(20.0, 100.0), SNAP_DEG)) - 15.0).abs() < 0.01);
+    assert!((angle(snap_angle((0.0, 0.0), at(23.0, 100.0), SNAP_DEG)) - 30.0).abs() < 0.01);
+    // the Brush's, Eraser's and Smudge's straight strokes: twelve ways, 15° apart
+    let dirs = guides::straight_dirs();
+    assert_eq!(dirs.len(), 12);
+    for (k, d) in dirs.iter().enumerate() {
+        let a = d[1].atan2(d[0]).to_degrees();
+        assert!((a - 15.0 * k as f32).abs() < 0.01, "{k}: {a}");
+    }
+    // a stroke going off at 32°: held along 30°
+    let u = guides::closest_direction(&dirs, [at(32.0, 1.0).0, at(32.0, 1.0).1]).unwrap();
+    assert!((u[1].atan2(u[0]).to_degrees() - 30.0).abs() < 0.01);
+    // the Shape tool's line
+    let mut s = State::demo();
+    s.tooling.shift = true;
+    s.tooling.shape_kind = ShapeKind::Line;
+    let end = shape_end(&s, (0.0, 0.0), at(52.0, 80.0));
+    assert!((angle(end) - 45.0).abs() < 0.01, "{}", angle(end));
+    let end = shape_end(&s, (0.0, 0.0), at(64.0, 80.0));
+    assert!((angle(end) - 60.0).abs() < 0.01, "{}", angle(end));
+}
+
+/// A stamp stands along its drag (its top the way the pen goes: the guide line from its
+/// middle follows the pen): the eye shine oval upright dragged up, lying flat dragged
+/// across; and with Shift the drag goes in 15° steps, so a drag at 32° lays it at 30°.
+#[test]
+fn stamps_stand_along_their_drag_and_snap_to_15_degrees_with_shift() {
+    // the long axis of what a stamp painted (degrees, y down; ±90 is upright)
+    let stamp = |to: (f32, f32), shift: bool| -> f32 {
+        let (mut e, mut s) = engine();
+        e.tick(&mut s, std::time::Instant::now());
+        let lid = e.painter.active_layer();
+        s.tool = Tool::Brush;
+        s.brush_id = "studio-manga-eye-oval".into();
+        s.set_brush_px(60.0);
+        s.tooling.shift = shift;
+        e.down(&s, 200.0, 150.0, 1.0, (0.0, 0.0), 0);
+        for i in 1..=20 {
+            let t = i as f32 / 20.0;
+            e.moved(
+                200.0 + (to.0 - 200.0) * t,
+                150.0 + (to.1 - 150.0) * t,
+                1.0,
+                (0.0, 0.0),
+                i * 8,
+            );
+        }
+        e.up();
+        e.painter.flush();
+        let px = e.painter.layer_rgba(lid);
+        let (mut n, mut sx, mut sy, mut sxx, mut syy, mut sxy) =
+            (0f64, 0f64, 0f64, 0f64, 0f64, 0f64);
+        for y in 0..300 {
+            for x in 0..400 {
+                if px[(y * 400 + x) * 4 + 3] > 128 {
+                    let (xf, yf) = (x as f64, y as f64);
+                    n += 1.0;
+                    sx += xf;
+                    sy += yf;
+                    sxx += xf * xf;
+                    syy += yf * yf;
+                    sxy += xf * yf;
+                }
+            }
+        }
+        assert!(n > 500.0, "a stamp painted");
+        let (mx, my) = (sx / n, sy / n);
+        let (vx, vy, cxy) = (sxx / n - mx * mx, syy / n - my * my, sxy / n - mx * my);
+        (0.5 * (2.0 * cxy).atan2(vx - vy)).to_degrees() as f32
+    };
+    // (an axis: the same either way round)
+    let off = |a: f32, want: f32| {
+        let d = (a - want).rem_euclid(180.0);
+        d.min(180.0 - d)
+    };
+    let up = stamp((200.0, 60.0), false);
+    assert!(
+        off(up, 90.0) < 3.0,
+        "dragged up: upright, along the line ({up})"
+    );
+    let across = stamp((290.0, 150.0), false);
+    assert!(
+        off(across, 0.0) < 3.0,
+        "dragged across: lying along it ({across})"
+    );
+    let r = 32f32.to_radians();
+    let snapped = stamp((200.0 + 90.0 * r.cos(), 150.0 + 90.0 * r.sin()), true);
+    assert!(
+        off(snapped, 30.0) < 3.0,
+        "Shift: 32° goes to 30° ({snapped})"
+    );
+}

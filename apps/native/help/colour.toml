@@ -80,7 +80,7 @@ notes = [
   "Gradient fill layers go to Photoshop files and back as Photoshop's own gradient fills, every stop kept.",
 ]
 tips = [
-  "Hold Shift while dragging the Gradient tool to keep its direction to 45° steps.",
+  "Hold Shift while dragging the Gradient tool to keep its direction to 15° steps.",
   "Set a stop to Use the brush colour after picking a colour from the picture with the eyedropper.",
 ]
 practice = "Open the gradient editor from the Gradient tool's settings, add a third colour, and lay a diamond gradient."

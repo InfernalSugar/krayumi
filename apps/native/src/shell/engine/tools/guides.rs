@@ -647,19 +647,16 @@ pub fn grid_lines(g: &Guides, w: f32, h: f32) -> Vec<Seg> {
 }
 
 /// The grid crossing nearest `p` (with the grid off, `p` itself).
-/// Shift + drag: a stroke goes straight, across, down or at 45° (the current app's).
-pub const STRAIGHT_DIRS: [Pt; 4] = [
-    [1.0, 0.0],
-    [0.0, 1.0],
-    [
-        std::f32::consts::FRAC_1_SQRT_2,
-        std::f32::consts::FRAC_1_SQRT_2,
-    ],
-    [
-        std::f32::consts::FRAC_1_SQRT_2,
-        -std::f32::consts::FRAC_1_SQRT_2,
-    ],
-];
+/// Shift + drag: a stroke goes straight, in 15° steps (across, down and 45° among them):
+/// the twelve directions a line can take (each one way; a stroke goes either way along it).
+pub fn straight_dirs() -> Vec<Pt> {
+    (0..12)
+        .map(|k| {
+            let a = (k as f32 * super::SNAP_DEG).to_radians();
+            [a.cos(), a.sin()]
+        })
+        .collect()
+}
 
 pub fn snap_to_grid(g: &Guides, p: Pt) -> Pt {
     if !g.grid.on {

@@ -154,10 +154,20 @@ fn a_dragged_stamp_paints_nothing_until_the_pen_lifts_and_previews_meanwhile() {
     let [x, y, r, a] = pv[0];
     assert_eq!((x, y), (100.0, 60.0), "at the first point");
     assert!((r - 40.0).abs() < 0.01, "the drag's length: {r}");
-    assert!((a - 90.0).abs() < 0.01, "turned down the drag: {a}");
+    // (its top points the way the drag goes: dragged down, upside down)
+    assert!((a.abs() - 180.0).abs() < 0.01, "turned down the drag: {a}");
     p.end_stroke(&b);
     assert!(p.stamp_preview(&b).is_empty(), "down: no preview");
     assert!(alpha(&p, 100 - 30, 60) > 100, "down, as big as the drag");
+    // dragged up: upright, as a tap; dragged right: its top to the right
+    for (to, want) in [((100.0, 20.0), 0.0f32), ((140.0, 100.0), 90.0)] {
+        p.begin_stroke();
+        p.stroke_to(&b, 100.0, 100.0, 1.0, 0.0, 0.0, 0.01);
+        p.stroke_to(&b, to.0, to.1, 1.0, 0.0, 0.0, 0.01);
+        let [_, _, _, a] = p.stamp_preview(&b)[0];
+        assert!((a - want).abs() < 0.01, "to {to:?}: {a}");
+        p.end_stroke(&b);
+    }
     // a tap: the brush's own size, at once on lifting
     p.begin_stroke();
     p.stroke_to(&b, 40.0, 40.0, 1.0, 0.0, 0.0, 0.01);

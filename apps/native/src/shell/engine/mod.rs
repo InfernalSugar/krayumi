@@ -2337,6 +2337,13 @@ impl Engine {
         // Snap to ink: the stroke starts on ink close by; Shift: a line from the last end
         let (x, y) = self.ink_begin(s, x, y);
         let line_from = self.line_from(s);
+        // (Shift's line from the last end goes in 15° steps, as every tool's Shift does)
+        let (x, y) = match &line_from {
+            Some(l) if !s.tooling.guides.grid.on => {
+                tools::snap_angle((l.x, l.y), (x, y), tools::SNAP_DEG)
+            }
+            _ => (x, y),
+        };
         self.keep = self.keep_for(s, x, y);
         let (x, y) = match &self.keep {
             Keep::Along { origin, u } => {
@@ -3404,7 +3411,7 @@ impl Engine {
         }
         // (the current app decides once the stroke has gone 20 screen px)
         let after = 20.0 / s.view.zoom.max(1e-3);
-        // Shift + drag: straight, across, down or at 45° (from a grid crossing, grid on)
+        // Shift + drag: straight, in 15° steps (from a grid crossing, grid on)
         if s.tooling.shift && matches!(s.tool, Tool::Brush | Tool::Eraser | Tool::Smudge) {
             let origin = if g.grid.on {
                 gd::snap_to_grid(g, [x, y])
@@ -3413,7 +3420,7 @@ impl Engine {
             };
             return Keep::Deciding {
                 origin,
-                dirs: gd::STRAIGHT_DIRS.to_vec(),
+                dirs: gd::straight_dirs(),
                 choices: Vec::new(),
                 after,
                 held: Vec::new(),
@@ -3473,7 +3480,12 @@ impl Engine {
             return true;
         }
         let origin = *origin;
-        let u = gd::closest_direction(dirs, d);
+        // (which way: all the held points together, not only the last, so a hand's wobble
+        // at the start doesn't tip it onto the next of Shift's 15° lines)
+        let way = held.iter().fold([0.0f32, 0.0], |a, p| {
+            [a[0] + p.0 - origin[0], a[1] + p.1 - origin[1]]
+        });
+        let u = gd::closest_direction(dirs, way);
         // an assistant when it fits the way the stroke goes better than a guide line
         let c = tools::assistants::choose(choices, d);
         let held = std::mem::take(held);

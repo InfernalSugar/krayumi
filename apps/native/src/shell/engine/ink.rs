@@ -327,7 +327,7 @@ impl Engine {
     }
 
     /// Shift pressed during a stroke (the current app's): the stroke drawn again from where
-    /// it began, held across, down or at 45° as a stroke begun with Shift is, then on to `p`.
+    /// it began, held straight in 15° steps as a stroke begun with Shift is, then on to `p`.
     pub(super) fn straighten(&mut self, s: &State, p: super::Sample) {
         let first = self.painted[0];
         self.abandon_stroke();
@@ -392,11 +392,12 @@ impl Engine {
         let hover = at.filter(|_| !self.is_stroking() && strokes(s.tool));
         let line = hover.filter(|_| s.tooling.shift).and_then(|p| {
             let from = self.line_from(s)?;
+            // (on the grid's crossings with the grid on, else in 15° steps from the end)
             let to = if s.tooling.guides.grid.on {
                 let q = tools::guides::snap_to_grid(&s.tooling.guides, [p.0, p.1]);
                 (q[0], q[1])
             } else {
-                p
+                tools::snap_angle((from.x, from.y), p, tools::SNAP_DEG)
             };
             Some([from.x, from.y, to.0, to.1])
         });
@@ -637,7 +638,9 @@ mod engine_tests {
         s.tooling.shift = true;
         e.ink_hover(&mut s, Some((50.0, 50.0)));
         let l = s.tooling.line_hover.expect("Shift: the line");
-        assert_eq!((l[2], l[3]), (50.0, 50.0));
+        // (in 15° steps from the last end, (200, 280): (50, 50) is −123°, shown at −120°)
+        let a = (l[3] - l[1]).atan2(l[2] - l[0]).to_degrees();
+        assert!((a + 120.0).abs() < 0.01, "{a}");
         s.tooling.shift = false;
         s.settings.ink_snap = true;
         e.ink_hover(&mut s, Some((195.0, 100.0)));
