@@ -290,6 +290,13 @@ pub fn last(d: &mut DrillsUi, id: &str) -> Option<f64> {
 }
 
 fn save_result(d: &mut DrillsUi, r: DrillResult) {
+    // (a drill finished earns XP by how it went, S17-T22)
+    crate::xp::earn(
+        crate::xp::Source::Drill,
+        crate::xp::drill_xp(r.avg as f32),
+        &r.id,
+        None,
+    );
     let list = results(d);
     list.push(r);
     let n = list.len();

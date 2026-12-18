@@ -227,6 +227,8 @@ pub struct HeaderLayout {
     pub tabs: [Rect; crate::settings::MAX_WORKSPACES],
     /// the Simple | Studio switch, left of Undo
     pub mode: Rect,
+    /// the level bar (S17-T22), left of the switch (none: hidden in Settings)
+    pub xp: Rect,
     pub undo: Rect,
     pub redo: Rect,
     pub together: Rect,
@@ -313,6 +315,11 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             + 36.0
             + if r.w >= MODE_MIN_W {
                 crate::shell::mode::switch_width(f) + 12.0
+            } else {
+                0.0
+            }
+            + if s.settings.show_xp && r.w >= MODE_MIN_W {
+                crate::shell::xp_ui::BAR_W + 8.0
             } else {
                 0.0
             };
@@ -423,6 +430,17 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     if mw > 0.0 {
         crate::shell::mode::switch(f, l.mode, s);
     }
+    // the level bar (S17-T22): left of the switch (a narrow window: no room for it, as for
+    // the switch)
+    l.xp = if s.settings.show_xp && r.w >= MODE_MIN_W {
+        let w = crate::shell::xp_ui::BAR_W;
+        Rect::new(l.mode.x - 8.0 - w, cy - 22.0, w, 44.0)
+    } else {
+        Rect::new(l.mode.x, cy - 22.0, 0.0, 44.0)
+    };
+    if l.xp.w > 0.0 {
+        crate::shell::xp_ui::bar(f, l.xp, s);
+    }
     if icon_button(f, "header/undo", l.undo, UNDO, "Undo (Ctrl+Z)", s.can_undo) {
         s.actions.push(Action::Undo);
     }
@@ -447,8 +465,8 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         .take(crate::settings::MAX_WORKSPACES)
         .map(|w| (w.id.clone(), w.name.clone()))
         .collect();
-    // (between Help, the last menu, and Undo)
-    let room = (l.mode.x - l.help.right() - 24.0).max(120.0);
+    // (between Help, the last menu, and the level bar or Undo)
+    let room = (l.xp.x - l.help.right() - 24.0).max(120.0);
     let natural: Vec<f32> = defs
         .iter()
         .map(|(_, n)| f.lay_out(n, &label(t.ink), None).width + 32.0)
@@ -456,7 +474,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     let gaps = (defs.len().saturating_sub(1)) as f32 * 4.0 + 8.0;
     let widths = fit_widths(&natural, room - gaps);
     let total = widths.iter().sum::<f32>() + gaps;
-    let free = (l.mode.x - l.help.right() - total).max(0.0);
+    let free = (l.xp.x - l.help.right() - total).max(0.0);
     l.tablist = Rect::new(l.help.right() + free / 2.0, cy - 24.0, total, 48.0);
     let tl = l.tablist;
     f.put(Quad::rect(tl.x, tl.y, tl.w, tl.h, tablist()).radius(16.0));
@@ -1021,6 +1039,8 @@ mod tests {
         assert!(l.file.right() < l.view.x && l.view.right() < l.tablist.x);
         assert!(l.tablist.right() < l.undo.x && l.undo.right() < l.redo.x);
         assert!(l.tablist.right() <= l.mode.x && l.mode.right() < l.undo.x);
+        // the level bar (S17-T22) between the tabs and the switch
+        assert!(l.xp.w > 0.0 && l.tablist.right() <= l.xp.x && l.xp.right() < l.mode.x);
         assert!(l.redo.right() < l.together.x && l.together.right() < l.export.x);
         assert!(l.export.right() < l.bug.x && (l.bug.w, l.bug.h) == (44.0, 44.0));
         assert!(

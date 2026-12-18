@@ -33,3 +33,4 @@ pub mod subscription_packs;
 pub mod sysmem;
 pub mod update;
 pub mod voice;
+pub mod xp;

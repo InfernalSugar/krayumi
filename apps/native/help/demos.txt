@@ -4391,6 +4391,21 @@ act Live paint: dry now
 wait 500
 end
 
+demo xp
+tool Brush
+size 6
+colour #16161A
+say Drawing, drills and practice earn XP: a point a minute of drawing
+stroke 900 40,150 110,60 190,120 300,50
+stroke 700 60,190 160,170 300,190
+wait 500
+xp
+say Your level is in the header; rest the pointer on it for today's XP
+wait 2600
+say A new level shows a small card for a moment. Hide it all in Settings › General
+wait 1800
+end
+
 demo drawing-time
 tool Brush
 size 6

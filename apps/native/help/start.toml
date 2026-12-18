@@ -763,6 +763,59 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.xp"
+title = "XP and levels"
+area = "start"
+summary = "Practice earns XP: drawing time, drills and practice tasks. Your level shows in a slim bar in the header, and resting the pointer on it shows your XP and what earned it today. With an account, your XP is kept on krayumi.com and follows you to every computer. It's free, and you can hide it."
+where = [
+  "settings:General",
+]
+about = [
+  "Drawing earns a point a minute (counted the same way as Drawing time: real drawing, not a window left open), up to four hours' worth a day. A finished drill earns 12 to 30 points depending on how it went, and each practice task earns 10 the first time you do it.",
+  "Levels come quickly at first and more slowly later: level 2 takes 100 XP, level 3 another 283, and each level a little more than the last. There's no top level. You never go down a level, even if the way XP is counted changes.",
+  "The bar sits in the header, left of Undo. It says your level and fills up towards the next one. Rest the pointer on it to see your total, how much more the next level takes, and today's XP by where it came from.",
+  "When you reach a new level a small card says so under the header for a few seconds; click it to close it sooner. There's no sound, and nothing nags you.",
+  "With your account linked (Settings › Account), XP goes to krayumi.com a little after you earn it, and your level shows on your account page and portfolio. Working offline is fine: XP waits on this computer and goes up later. Two computers on one account add up without counting anything twice.",
+  "Without an account, XP is kept on this computer, and it's added to your account once, the first time you link one.",
+  "The website checks what it's sent, so editing files on your computer can't add XP. Deleting your account deletes its XP too.",
+]
+how = [
+  "Draw, do drills, or do practice tasks (Help › Practice…): XP comes by itself.",
+  "Rest the pointer on the level bar in the header to see where you are.",
+  "To hide the bar and the level-up card, turn off Show XP and levels in Settings › General. XP still counts while they're hidden.",
+]
+uses = [
+  "A small sense of progress for practising a little every day.",
+  "Seeing how much of today's practice came from drawing and how much from drills.",
+]
+notes = [
+  "Turning off Count my drawing time also stops XP from drawing time.",
+  "A practice task earns XP once, even if you do it again or on another computer.",
+  "XP is free with an account: it doesn't need the subscription.",
+]
+tips = [
+  "A quick warm-up of drills is the fastest way to a first level.",
+]
+demo = "xp"
+practice = "Rest the pointer on the level bar in the header to see today's XP."
+related = [
+  "start.drawing-time",
+  "start.drills",
+  "start.practice",
+  "settings.account",
+]
+keywords = [
+  "xp",
+  "points",
+  "level",
+  "levels",
+  "level up",
+  "experience",
+  "progress",
+  "gamification",
+]
+
+[[feature]]
 id = "start.coach"
 title = "Coach mode"
 area = "start"
