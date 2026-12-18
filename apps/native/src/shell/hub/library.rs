@@ -221,7 +221,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         m.x,
         y,
         m.w,
-        &["All", "From Krayumi", "From the community"],
+        &["All", "Official", "From the community"],
         &mut source,
     );
     s.hub.library.source = source;
@@ -322,16 +322,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                 let sy = pv.bottom() + 16.0 + nl.height;
                 match &it.origin {
                     Origin::Krayumi { .. } => {
-                        kit::put_line(
-                            f,
-                            "Krayumi · subscription",
-                            r.x,
-                            sy,
-                            12.0,
-                            kit::subtle(),
-                            600,
-                            None,
-                        );
+                        kit::put_line(f, "Official", r.x, sy, 12.0, kit::subtle(), 600, None);
                     }
                     _ => {
                         let by = format!(

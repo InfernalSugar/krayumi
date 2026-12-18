@@ -234,7 +234,13 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     let w = (win.w - 32.0).min(MAX_W);
     let top = header(f, Rect::new(x0, win.y + 16.0, w, 56.0), s);
     let y = top.bottom() + 16.0;
-    cards(f, Rect::new(x0, y, w, (win.bottom() - y).max(0.0)), win, s);
+    cards(
+        f,
+        Rect::new(x0, y, w, (win.bottom() - y).max(0.0)),
+        win,
+        s,
+        false,
+    );
 }
 
 /// The start page's keys: New, Open, Quit, Settings (the hub's too).
@@ -375,7 +381,9 @@ fn header(f: &mut Frame, top: Rect, s: &mut State) -> Rect {
 /// The start page's cards (unsaved work, New, the warm-up, starters, Recent, drawing time,
 /// challenges, the gallery), scrolling in `area` (the hub's Projects page shows them too);
 /// `win` is the whole window (its scroll bar goes at its right edge).
-pub fn cards(f: &mut Frame, area: Rect, win: Rect, s: &mut State) {
+/// `projects_only`: the hub's Projects page (the warm-up, drawing time and challenges have
+/// pages of their own there).
+pub fn cards(f: &mut Frame, area: Rect, win: Rect, s: &mut State, projects_only: bool) {
     let t = f.theme();
     let x0 = area.x;
     let w = area.w;
@@ -439,15 +447,19 @@ pub fn cards(f: &mut Frame, area: Rect, win: Rect, s: &mut State) {
     };
     // the gallery: every project in the projects folder
     let gallery_h = crate::shell::gallery::height(f, s, w, PAD);
-    let drawtime_h = drawtime_h(s);
+    let drawtime_h = if projects_only { 0.0 } else { drawtime_h(s) };
     // today's challenges (S17-T24), with XP and levels shown
-    let chall_h = if s.settings.show_xp {
+    let chall_h = if s.settings.show_xp && !projects_only {
         PAD * 2.0 + 36.0 + 12.0 + crate::shell::xp_ui::list_h(s)
     } else {
         0.0
     };
     // the warm-up: its own card, right under New
-    let warm_h = warm_h(f, s, w - 2.0 * PAD);
+    let warm_h = if projects_only {
+        0.0
+    } else {
+        warm_h(f, s, w - 2.0 * PAD)
+    };
     let gaps = [
         recovery_h, new_h, warm_h, starters_h, recent_h, drawtime_h, chall_h, gallery_h,
     ]
@@ -482,9 +494,11 @@ pub fn cards(f: &mut Frame, area: Rect, win: Rect, s: &mut State) {
     card(f, Rect::new(x0, cy, w, new_h));
     new_card(f, Rect::new(x0, cy, w, new_h).inset(PAD), s);
     cy += new_h + 16.0;
-    card(f, Rect::new(x0, cy, w, warm_h));
-    warm_card(f, Rect::new(x0, cy, w, warm_h).inset(PAD), s);
-    cy += warm_h + 16.0;
+    if warm_h > 0.0 {
+        card(f, Rect::new(x0, cy, w, warm_h));
+        warm_card(f, Rect::new(x0, cy, w, warm_h).inset(PAD), s);
+        cy += warm_h + 16.0;
+    }
     if starters_h > 0.0 {
         card(f, Rect::new(x0, cy, w, starters_h));
         starters_card(f, Rect::new(x0, cy, w, starters_h).inset(PAD), s, &starters);

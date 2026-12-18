@@ -79,6 +79,7 @@ pub fn projects(f: &mut Frame, area: Rect, s: &mut State) {
         Rect::new(m.x, top, m.w, (m.bottom() - top).max(0.0)),
         area,
         s,
+        true,
     );
 }
 
