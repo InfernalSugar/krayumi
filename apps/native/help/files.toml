@@ -840,6 +840,53 @@ keywords = [
 ]
 
 [[feature]]
+id = "file.action-keys"
+title = "Keys for actions"
+area = "files"
+summary = "Give a recorded action a key of its own: press it and the action plays on the layer you're on."
+where = [
+  "window:Actions",
+]
+show = "corners/project"
+way = [
+  "File › Actions…",
+  "Give it a key…",
+]
+demo = "action-keys"
+about = [
+  "Each action in File › Actions… has Give it a key…. Press it, then the key or combination you want (Ctrl + Alt + 1, F9…). From then on that key plays the action on the layer you're on, as one undo step, without opening the Actions window.",
+  "A key that one of Krayumi's shortcuts or another action already has is refused, and the note says which has it, so nothing you use stops working. No key takes it off again.",
+]
+how = [
+  "Open File › Actions… and record an action, if you have none yet.",
+  "Press Give it a key… under the action.",
+  "Press the key or combination you want (Esc stops).",
+  "Close the window and press the key on any layer.",
+]
+uses = [
+  "A clean-up you do on every scan, on one key.",
+  "Your usual colour grade, a key away while you paint.",
+]
+notes = [
+  "Held down, the key plays the action once, not over and over.",
+  "The key does nothing while you type in a field or a text on the canvas.",
+]
+tips = [
+  "Keys with Ctrl + Alt, or F5–F12, are seldom taken by anything else.",
+]
+practice = "Give an action a key in File › Actions…, then press it."
+related = [
+  "file.actions",
+  "file.actions-folder",
+]
+keywords = [
+  "shortcut",
+  "hotkey",
+  "macro",
+  "key",
+]
+
+[[feature]]
 id = "file.project-settings"
 title = "Project settings"
 area = "files"

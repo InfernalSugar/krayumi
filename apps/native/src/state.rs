@@ -344,6 +344,12 @@ pub struct State {
     /// actions: the steps being recorded (None: not recording), and the card open
     pub actions_rec: Option<Vec<crate::shell::engine::actions::Step>>,
     pub actions_ui: bool,
+    /// the action (by place) waiting for the key that will play it (#404)
+    pub actions_key: Option<usize>,
+    /// the key pressed while one waits (its keysym and Ctrl, Shift, Alt)
+    pub actions_key_pressed: Option<(String, bool, bool, bool)>,
+    /// the key that played an action, while it's held (held, it plays once)
+    pub actions_key_held: Option<String>,
     /// the motion keys card, open on this layer (painter id)
     pub motion_ui: Option<u32>,
     /// the motion path's anchor (S23-T01): the card's layer and its middle at rest
@@ -1056,6 +1062,9 @@ impl State {
             notes_ui: Default::default(),
             actions_rec: None,
             actions_ui: false,
+            actions_key: None,
+            actions_key_pressed: None,
+            actions_key_held: None,
             motion_ease: "inout".into(),
             stage_view: "all".into(),
             view_custom: Vec::new(),

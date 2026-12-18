@@ -9,6 +9,9 @@
 //!   so; the app carries on.
 //! - All of them off at once (Settings' `plugins_all_off`, Restricted mode): nothing a
 //!   plugin added is offered, each one's own switch kept for when they're back on.
+//! - Signed (#404): a signed plugin's key is kept by its id the first time it's added; an
+//!   update must be signed with that key, or it isn't installed (the one there stays).
+//!   An unsigned plugin is added, and Settings › Plugins says it isn't signed.
 //! - Safe mode: a plugin's id is on disk while it runs ([`running`], [`done_running`]).
 //!   If Krayumi closes in it (a crash, a driver reset, the process killed), the next start
 //!   finds it there and starts with every plugin off ([`safe_mode_at_start`]).
@@ -78,11 +81,23 @@ fn forget() {
 /// switched off; one with the same id is replaced and switched off again until allowed.
 pub fn install(bytes: &[u8], st: &mut Settings) -> Result<Plugin, String> {
     let p = Plugin::read(bytes)?;
+    // an update of a signed plugin: signed by the same author, or not taken
+    if let Some(known) = st.plugins_signers.get(&p.manifest.id)
+        && p.signer.as_ref() != Some(known)
+    {
+        return Err(format!(
+            "it isn't signed by whoever made the {} you have, so it can't replace it (remove that one first, if you trust this one)",
+            p.manifest.name
+        ));
+    }
     let d = dir();
     std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
     let file = d.join(format!("{}.{EXTENSION}", p.manifest.id));
     crate::paths::write_atomic(&file, bytes).map_err(|e| e.to_string())?;
     st.plugins_on.remove(&p.manifest.id);
+    if let Some(k) = &p.signer {
+        st.plugins_signers.insert(p.manifest.id.clone(), k.clone());
+    }
     forget();
     Ok(p)
 }
@@ -103,6 +118,7 @@ pub fn install_sample_action(st: &mut Settings) -> Result<Plugin, String> {
 pub fn remove(id: &str, st: &mut Settings) {
     let _ = std::fs::remove_file(dir().join(format!("{id}.{EXTENSION}")));
     st.plugins_on.remove(id);
+    st.plugins_signers.remove(id);
     forget();
 }
 
@@ -375,6 +391,47 @@ mod tests {
         set_all_off(false, &mut st);
         assert!(safe_mode_reason().is_none());
         assert!(is_on(&p, &st), "its own switch was kept");
+        crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
+        forget();
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn an_update_of_a_signed_plugin_must_come_from_its_author() {
+        use ed25519_dalek::SigningKey;
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let home =
+            std::env::temp_dir().join(format!("krayumi-plugins-sign-test-{}", std::process::id()));
+        crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(home.clone()));
+        forget();
+        let mut st = Settings::default();
+        let file = krayumi_plugins::sample().write().unwrap();
+        let mine = SigningKey::from_bytes(&[1u8; 32]);
+        let theirs = SigningKey::from_bytes(&[2u8; 32]);
+        let sign = |k: &SigningKey| krayumi_plugins::sign::sign(&file, k).unwrap();
+        // added signed: its author's key kept
+        let p = install(&sign(&mine), &mut st).unwrap();
+        assert!(p.signer.is_some());
+        assert_eq!(st.plugins_signers.get(&p.manifest.id), p.signer.as_ref());
+        switch_on(&p, &mut st);
+        // an update signed by someone else, or not signed: refused, the one there kept on
+        assert!(install(&sign(&theirs), &mut st).is_err());
+        assert!(install(&file, &mut st).is_err());
+        assert_eq!(installed()[0].signer, p.signer);
+        assert!(is_on(&p, &st));
+        // by the same author: taken (off until allowed again, as any update)
+        assert!(install(&sign(&mine), &mut st).is_ok());
+        // removed, the key goes: another's can be added after that
+        remove(&p.manifest.id, &mut st);
+        assert!(st.plugins_signers.is_empty());
+        assert!(install(&sign(&theirs), &mut st).is_ok());
+        remove(&p.manifest.id, &mut st);
+        // unsigned, then signed: the key is kept from then on
+        install(&file, &mut st).unwrap();
+        assert!(st.plugins_signers.is_empty());
+        install(&sign(&mine), &mut st).unwrap();
+        assert!(install(&file, &mut st).is_err());
+        remove(&p.manifest.id, &mut st);
         crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
         forget();
         let _ = std::fs::remove_dir_all(home);

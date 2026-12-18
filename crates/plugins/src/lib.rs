@@ -11,6 +11,9 @@
 //! - **A file:** one `.krayumi-plugin`, a zip holding `plugin.json` (the manifest: its id,
 //!   name, version, the plugin API it's written for, its kind, the permissions it asks
 //!   for and its settings) and its code (`filter.wgsl`). [`Plugin::read`].
+//! - **Signed, if its author signs it:** a `signature.json` over every file in it
+//!   ([`sign`]); a file changed after signing is refused, and the app keeps the key so an
+//!   update must come from the same author.
 //! - **Versioned:** a manifest names the plugin API it was written for ([`API`]); an
 //!   older one keeps working, a newer one is refused with a note to update Krayumi.
 //! - **Permissions asked, not assumed:** a filter must ask to read the layer and to
@@ -27,6 +30,8 @@
 //! settings in `p` (the manifest's sliders). What it returns is clamped to 0–1.
 
 use std::io::Read;
+
+pub mod sign;
 
 use serde::{Deserialize, Serialize};
 
@@ -130,6 +135,9 @@ fn default_code() -> String {
 pub struct Plugin {
     pub manifest: Manifest,
     pub code: String,
+    /// who signed it (their public key, base64), checked against its files; None: not
+    /// signed ([`sign`])
+    pub signer: Option<String>,
 }
 
 impl Plugin {
@@ -164,7 +172,11 @@ impl Plugin {
             code: file,
             ..manifest
         };
-        Plugin::from_parts(manifest, code)
+        let signer = sign::signer(bytes)?;
+        Ok(Plugin {
+            signer,
+            ..Plugin::from_parts(manifest, code)?
+        })
     }
 
     /// A plugin from its manifest and code, checked as [`Plugin::read`] does.
@@ -219,7 +231,11 @@ impl Plugin {
                         MAX_ACTION_CODE >> 10
                     ));
                 }
-                return Ok(Plugin { manifest, code });
+                return Ok(Plugin {
+                    manifest,
+                    code,
+                    signer: None,
+                });
             }
             _ => {
                 return Err("only filter and action plugins run in this version of Krayumi".into());
@@ -258,7 +274,11 @@ impl Plugin {
             }
         }
         compile_filter(&code)?;
-        Ok(Plugin { manifest, code })
+        Ok(Plugin {
+            manifest,
+            code,
+            signer: None,
+        })
     }
 
     /// Its settings' starting values (in `p`'s order; the rest 0).
@@ -492,6 +512,7 @@ pub fn sample() -> Plugin {
     Plugin {
         manifest,
         code: SAMPLE_CODE.into(),
+        signer: None,
     }
 }
 
@@ -515,6 +536,7 @@ pub fn sample_action() -> Plugin {
     Plugin {
         manifest,
         code: SAMPLE_ACTION_CODE.into(),
+        signer: None,
     }
 }
 

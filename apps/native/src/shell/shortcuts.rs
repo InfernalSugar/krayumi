@@ -520,8 +520,33 @@ pub fn route(
         }
         return Routed::Gone;
     }
+    // an action waiting for its key (File › Actions…) has it as it is
+    if s.actions_key.is_some() {
+        if pressed {
+            s.actions_key_pressed = Some((name.to_string(), ctrl, shift, alt));
+        }
+        return Routed::Gone;
+    }
     if typing || s.tooling.text.is_some() {
         return Routed::Same;
+    }
+    // a key given to a recorded action plays it on the layer (#404), once while held
+    if !pressed && s.actions_key_held.as_deref() == Some(name) {
+        s.actions_key_held = None;
+        return Routed::Gone;
+    }
+    if let Some(combo) = combo_of(name, ctrl, shift, alt)
+        && let Some(i) = crate::shell::engine::actions::by_key(&s.settings.actions, &combo)
+    {
+        if pressed && s.actions_key_held.as_deref() != Some(name) {
+            s.actions_key_held = Some(name.to_string());
+            s.actions.push(crate::state::Action::Other(format!(
+                "{}{i}",
+                crate::shell::engine::actions::PLAY
+            )));
+            crate::shell::tour::did(s, "actions:key");
+        }
+        return Routed::Gone;
     }
     // (a shortcut pressed: practice checks it)
     if pressed
@@ -621,6 +646,46 @@ mod tests {
                 a.id
             );
         }
+    }
+
+    #[test]
+    fn an_action_key_plays_it_once_while_held_and_is_caught_while_set() {
+        use crate::shell::engine::actions::{PLAY, SavedAction};
+        use crate::state::{Action, State};
+        let mut s = State::demo();
+        s.settings.actions = vec![SavedAction {
+            name: "Grade".into(),
+            key: "Ctrl+Alt+1".into(),
+            ..Default::default()
+        }];
+        let plays = |s: &State| {
+            s.actions
+                .iter()
+                .filter(|a| matches!(a, Action::Other(x) if *x == format!("{PLAY}0")))
+                .count()
+        };
+        let m = (true, false, true);
+        assert_eq!(route(&mut s, false, "1", true, m), Routed::Gone);
+        // held (the key repeats): played once
+        assert_eq!(route(&mut s, false, "1", true, m), Routed::Gone);
+        assert_eq!(plays(&s), 1);
+        // let go (Ctrl already up): gone too, and it plays again next time
+        assert_eq!(
+            route(&mut s, false, "1", false, (false, false, true)),
+            Routed::Gone
+        );
+        assert_eq!(route(&mut s, false, "1", true, m), Routed::Gone);
+        assert_eq!(plays(&s), 2);
+        // while typing, the key types
+        assert_eq!(route(&mut s, true, "1", true, m), Routed::Same);
+        // an action waiting for its key gets it, and nothing plays
+        s.actions_key = Some(0);
+        assert_eq!(route(&mut s, false, "2", true, m), Routed::Gone);
+        assert_eq!(
+            s.actions_key_pressed,
+            Some(("2".to_string(), true, false, true))
+        );
+        assert_eq!(plays(&s), 2);
     }
 
     #[test]
