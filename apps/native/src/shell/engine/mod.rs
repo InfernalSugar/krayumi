@@ -1195,6 +1195,10 @@ impl Engine {
             Phase::Down => {
                 drawtime::press(s, true);
                 s.xp.clock.down(now, p.x, p.y);
+                // (a prompt being drawn: something's on its page)
+                if let Some(r) = s.prompts.run.as_mut() {
+                    r.strokes += 1;
+                }
                 // (a brush never used before: a daily challenge, S17-T24)
                 if s.tool == crate::state::Tool::Brush {
                     crate::xp::note(crate::challenges::Event::Brush(s.brush_id.clone()));
@@ -1523,6 +1527,12 @@ impl Engine {
             self.shape_edit = None;
             s.tooling.shape_handles.clear();
             s.tooling.shape_now = None;
+        }
+        // the endless daily challenge's prompts (S17-T21)
+        if let Action::Other(n) = a
+            && crate::shell::prompts_ui::act(s, n)
+        {
+            return false;
         }
         // QuickShape after the fact: the last stroke snapped to its shape (one step)
         if let Action::Other(n) = a

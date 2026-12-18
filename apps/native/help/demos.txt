@@ -4420,6 +4420,19 @@ say All three earn a bonus, and days in a row make a streak
 wait 2000
 end
 
+demo prompts
+tool Brush
+size 6
+colour #16161A
+prompt
+say A prompt a day: something to draw, a time limit and a style
+wait 2600
+say Draw it from your imagination, then press I'm done
+wait 2200
+say Check my drawing scores it; your streak and results are kept
+wait 2200
+end
+
 demo drawing-time
 tool Brush
 size 6

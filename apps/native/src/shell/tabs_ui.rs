@@ -342,6 +342,8 @@ pub fn carry(from: &State, to: &mut State) {
     to.spotlight = from.spotlight.clone();
     // (XP belongs to the person: one ledger, whichever tab shows, S17-T22)
     to.xp = from.xp.clone();
+    // (a prompt asked for goes to the new tab; its history is the person's)
+    to.prompts = from.prompts.clone();
 }
 
 #[cfg(test)]

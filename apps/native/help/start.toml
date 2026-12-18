@@ -866,6 +866,56 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.prompts"
+title = "Drawing prompts"
+area = "start"
+summary = "A drawing prompt each day: something to draw from your imagination, a time limit and a style, such as \"a fox in the rain, 15 minutes, ink only\". Draw it on a page of its own, press I'm done, and Check my drawing scores it. Your streak and results are kept. With the subscription, more prompts after the day's one, as many as you like, and your whole history."
+where = [
+  "help:Drills and lessons…",
+  "window:Drills",
+]
+about = [
+  "Everyone gets the same prompt on the same day (a new one at midnight UTC, like the daily picture). It's made from the date, so it works without a connection.",
+  "Starting it opens a new tab with a blank page, and a card in the corner shows the prompt and the time left. The style is a goal to practise, not a rule the app enforces.",
+  "Press I'm done when you're happy, or keep going until the time runs out. Check my drawing then looks at the page, and what it asks you to fix, weighed by how much it matters, makes your score out of 10. Its panel stays open so you can see why.",
+  "Drawing a prompt earns 30 XP, and days in a row with a prompt drawn make a streak. Drawing the same prompt again keeps the better score.",
+  "Free for everyone: the day's prompt, your streak, and your last few results. The subscription adds more prompts after the day's one, as many as you like, your whole history, and the stats: how many you've drawn, your average and your best streak.",
+  "The daily picture in the same tab stays free and works as before.",
+]
+how = [
+  "Open Help › Drills and lessons… and pick the Pictures tab.",
+  "Under Drawing prompt, press Draw today's prompt.",
+  "Draw it, then press I'm done on the card. Give up closes the card without a score.",
+  "With the subscription, press Another prompt for the next one.",
+]
+uses = [
+  "Drawing from imagination every day, with a fresh idea you didn't have to think of.",
+  "Practising one thing at a time: values, silhouettes, a big brush, a single line.",
+]
+notes = [
+  "Something must be drawn before I'm done can score it.",
+  "Results stay on this computer, in a small file next to your settings.",
+]
+tips = [
+  "Read the style first: it's the part of the prompt that teaches the most.",
+]
+demo = "prompts"
+practice = "Start today's drawing prompt from Drills and lessons › Pictures."
+related = [
+  "start.drills",
+  "start.challenges",
+  "start.xp",
+]
+keywords = [
+  "prompt",
+  "drawing prompt",
+  "daily prompt",
+  "imagination",
+  "endless",
+  "inktober",
+]
+
+[[feature]]
 id = "start.coach"
 title = "Coach mode"
 area = "start"
