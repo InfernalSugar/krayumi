@@ -567,6 +567,9 @@ where = [
 ]
 about = [
   "Each lesson is a few short steps with diagrams: what to look at, why, and how to draw it. It starts with what you'll learn and ends with Practise it, a Start button for the drill that trains it, and the next lesson.",
+  "Some lessons have a picture to learn from: a public-domain plate from a classic anatomy book, or a historic photograph, always with its credit. Pictures load once and then show offline too.",
+  "Study from references, near a lesson's end, opens Find references on the lesson's topic (free-to-use photos, credited), so you can draw what you just learnt from real life.",
+  "The Figure & anatomy lessons go from the line of action and the skeleton's landmarks to the muscles that shape the body, region by region, and how they bunch and stretch in action. The Anatomy courses take them in order.",
   "A drill's tips link the lesson that teaches them: Lesson › in the card opens it.",
   "Progress puts each skill on a radar: line confidence, proportions and angles, placement, outlines, big shapes, light and dark. A skill's score is the average of its drills' latest results, so it moves as you play them. Lately lists your last results.",
 ]

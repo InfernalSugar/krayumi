@@ -76,6 +76,7 @@ pub mod inbetween_ui;
 pub mod kit;
 pub mod labels_ui;
 pub mod layout;
+pub mod lesson_photos;
 pub mod library_ui;
 pub mod light_ui;
 pub mod line_weight_ui;

@@ -47,7 +47,7 @@ fn start(f: impl FnOnce(mpsc::Sender<Msg>) + Send + 'static) {
 }
 
 /// A search for `q` in `category`.
-fn search(s: &mut State, q: String) {
+pub(crate) fn search(s: &mut State, q: String) {
     let cat = CATEGORIES[s.ref_find.category.min(CATEGORIES.len() - 1)].0;
     s.ref_find.busy = true;
     s.ref_find.note = format!("Searching for “{q}”…");

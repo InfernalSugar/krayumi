@@ -8,7 +8,7 @@ learn:
   - C and S curves
   - Pushing the curve for energy
 drill: gesture-30-second
-next: the-mannequin-figure
+next: line-of-action-pose
 ---
 
 ## One curve first
@@ -27,3 +27,7 @@ Most good poses sit on a **C curve** (bending one way) or an **S curve** (bendin
 ## Push it
 
 Once the line is down, exaggerate it a little. Then build the body along it: the torso follows the curve, the limbs reach out from it. Thirty-second gesture drawings are the best practice: only the line and the big masses, nothing else.
+
+<photo src="https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d2/The_Horse_in_Motion_high_res.jpg/960px-The_Horse_in_Motion_high_res.jpg" page="https://commons.wikimedia.org/wiki/File:The_Horse_in_Motion_high_res.jpg" credit="Eadweard Muybridge, The Horse in Motion (1878). Public domain, via Wikimedia Commons." alt="Muybridge's photographs of a galloping horse in sequence: each frame has its own clear line of action." />
+
+<references query="dancer" category="Real life">Thirty seconds a pose: one line of action each, then the body on it.</references>
