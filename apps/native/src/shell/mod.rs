@@ -12,6 +12,7 @@ pub mod actions_ui;
 pub mod adjust_ui;
 pub mod align_ui;
 pub mod artboards_ui;
+pub mod badges_ui;
 pub mod batch_ui;
 pub mod beats_ui;
 pub mod board_ui;
@@ -36,6 +37,7 @@ pub mod corner_cards;
 pub mod corners;
 #[cfg(test)]
 mod corners_tests;
+pub mod courses_ui;
 pub mod crash_ui;
 pub mod creator;
 pub mod creator_advanced;
@@ -110,6 +112,7 @@ pub mod pose_window;
 pub mod post_ui;
 pub mod print_ui;
 pub mod printing;
+pub mod profile_ui;
 pub mod prompts_ui;
 pub mod rate_ui;
 pub mod record_ui;
@@ -117,6 +120,7 @@ pub mod redraw_ui;
 pub mod refine_ui;
 pub mod refs;
 pub mod replay_ui;
+pub mod reports_ui;
 pub mod retime_ui;
 pub mod ring;
 pub mod scan_ui;
@@ -273,6 +277,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // (XP: awards and drawing time into the ledger, sent to the account, S17-T22)
     xp_ui::tick(f, s);
     prompts_ui::tick(f, s);
+    courses_ui::tick(f, s);
+    reports_ui::tick(f, s);
     s.canvas_ui.clear();
     // (each tool's own pointer over the canvas: its icon ready in the atlas)
     canvas::prepare_cursor(f, s);
@@ -593,6 +599,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     cloud_ui::window(f, win, s);
     prompts_ui::card(f, win, s);
     xp_ui::popover(f, win, s);
+    badges_ui::window(f, win, s);
+    profile_ui::window(f, win, s);
     xp_ui::party(f, win, s);
     update_ui::card(f, win, s);
     palette::build(f, win, s);
@@ -2238,6 +2246,7 @@ fn switch_tab(
             old.tabs.open_after = None;
             old.tabs.drill_after = None;
             old.prompts.asked = None;
+            old.prompts.asked_course = None;
             others[at] = Some((old, e));
             others.insert(at + 1, None);
             (fresh(), at + 1)
@@ -4634,6 +4643,7 @@ fn run_window_once(
             s.drawtime
                 .save(crate::shell::engine::drawtime::clock(), quitting);
             crate::shell::xp_ui::keep(&mut s, quitting);
+            crate::shell::courses_ui::keep(&mut s);
         }
         if std::mem::take(&mut s.quit_now) {
             eprintln!("krayumi: quitting");

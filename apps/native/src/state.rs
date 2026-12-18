@@ -438,6 +438,12 @@ pub struct State {
     pub xp: crate::shell::xp_ui::XpUi,
     /// the endless daily challenge's prompts (S17-T21, `shell::prompts_ui`)
     pub prompts: crate::shell::prompts_ui::PromptsUi,
+    /// courses and their certificates (S17-T13, T28, `shell::courses_ui`)
+    pub courses: crate::shell::courses_ui::CoursesUi,
+    /// the monthly progress report (S17-T14, `shell::reports_ui`)
+    pub reports: crate::shell::reports_ui::ReportsUi,
+    /// your profile (S17-T29, `shell::profile_ui`)
+    pub profile: crate::shell::profile_ui::ProfileUi,
     /// thick-paint layers and their companions, and the light on them (`engine::impasto`)
     pub thick: Vec<crate::shell::engine::impasto::Thick>,
     /// a manga page's panels (`engine::panels`), and the Manga panels window
@@ -984,6 +990,9 @@ impl State {
             account: Default::default(),
             xp: Default::default(),
             prompts: Default::default(),
+            courses: Default::default(),
+            reports: Default::default(),
+            profile: Default::default(),
             hose: None,
             thick: Vec::new(),
             page: None,

@@ -916,6 +916,318 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.badges"
+title = "Badges"
+area = "start"
+summary = "Badges mark milestones: your first drawing, 10, 100 and 1000 hours drawn, 7, 30 and 365 days in a row, drills finished, daily challenges, drawing prompts, levels, and community work (sharing drawings, likes from others, being featured, brushes others save, an idea of yours built), and more. Each gives its XP once, a few are hidden until you find them, and you can show up to three by your name."
+where = [
+  "settings:General",
+]
+about = [
+  "Open them from the level bar: click it, then Badges at the top right of the card. Earned badges show in their colour (bronze, silver, gold, or purple for the special ones) with their mark; the others are faded, and hidden ones show as ??? until you earn them.",
+  "Each badge gives its XP once. With your account linked, krayumi.com checks your badges from your XP, so they can't be faked, and gives their XP when the app next syncs; a badge earned offline is given then. A badge you've earned is never taken away, even if its rule changes later.",
+  "Without an account, the app shows the badges your drawing on this computer has earned; they're kept, and their XP added, when you link one.",
+  "Community badges are counted by krayumi.com from the community itself: drawings you share (still up), likes from other people (not your own), weeks your drawing was featured, brush packs you share and how many others save them, likes you give, and an idea of yours that was built. They show here once the app next syncs.",
+  "Click an earned badge to show it by your name (up to three) on the community pages and your portfolio. Gold and special badges also unlock an icon: press Icon on one to show its mark by your name.",
+]
+how = [
+  "Click the level bar at the top of the window, then Badges.",
+  "Click an earned badge to show it by your name, or again to stop.",
+  "Press Icon on a gold or special badge to show its icon by your name.",
+]
+uses = [
+  "Milestones to aim for, and a quiet record of how far you've come.",
+  "Showing a streak or a thousand hours by your name in the community.",
+]
+notes = [
+  "Pins and icons need your account linked (Settings › Account).",
+  "Hidden with the level bar: Show XP and levels in Settings › General.",
+]
+tips = [
+  "The hidden ones are small surprises: there's one for a very long day of drawing.",
+]
+demo = "badges"
+practice = "Open your badges from the level bar's card."
+related = [
+  "start.xp",
+  "start.challenges",
+  "start.prompts",
+  "settings.account",
+]
+keywords = [
+  "badges",
+  "achievements",
+  "milestones",
+  "medals",
+  "trophies",
+  "icon",
+]
+
+[[feature]]
+id = "start.titles"
+title = "Titles"
+area = "start"
+summary = "A few words under your name, such as Sketcher, Line Master or Daily Drawer, unlocked by levels, badges and the subscription. Choose one in the Badges window, and it shows to others on krayumi.com."
+where = [
+  "settings:General",
+]
+about = [
+  "Titles come from a fixed list, so they're always friendly. Everyone starts with Beginner; Sketcher, Illustrator and Master Artist come with levels 5, 15 and 30, and others with badges (Line Master for 100 drills, Daily Drawer for 30 days in a row, Community Favourite for 100 likes from others, Featured Artist, Brush Maker, and more). A few are hidden, like the badges they come from.",
+  "Open the Badges window (click the level bar, then Badges): the Title row lists the ones you've unlocked. Click one to show it under your name on your portfolio and in the community; click it again to show none. The website lists the locked ones and how to unlock them on your account page.",
+  "Krayumi Supporter shows only while you subscribe: it goes when the subscription ends, and comes back with a new one.",
+  "If a title is renamed, the new name shows everywhere by itself.",
+]
+how = [
+  "Click the level bar at the top of the window, then Badges.",
+  "In the Title row, click the title to show.",
+]
+uses = [
+  "Showing others what you've worked at, in a word or two.",
+]
+notes = [
+  "Choosing a title needs your account linked (Settings › Account).",
+]
+tips = [
+  "Your account page on krayumi.com says how to unlock each title you don't have yet.",
+]
+demo = "badges"
+practice = "Choose a title in the Badges window."
+related = [
+  "start.badges",
+  "start.xp",
+  "settings.account",
+]
+keywords = [
+  "title",
+  "titles",
+  "rank",
+  "name",
+]
+
+[[feature]]
+id = "start.profile"
+title = "Profile picture and border"
+area = "start"
+summary = "Your picture shows by your name on krayumi.com: one of your drawings from the app, a picture you upload on the website, a preset, or your initials. A border round it shows what you've done: one unlocks every 10 levels, others with badges, and some move."
+where = [
+  "settings:General",
+]
+about = [
+  "From the app: open a drawing, then the Badges window (click the level bar, then Badges) and press Use the open drawing. The middle square of the drawing is made 256 × 256 and sent. Like every picture on krayumi.com it's checked first; if it's refused, the window says why.",
+  "On your account page on krayumi.com you can also upload a picture (it's cropped to a square), pick one of 12 presets, or choose no picture to show your initials.",
+  "Borders: Bronze, Silver, Gold and Rose gold rings at levels 10, 20, 30 and 40, Aurora at 50; Ink ring, Drill grid, Daily flame, Eternal flame, Night sky and Spotlight (five featured weeks) come with badges; Supporter coral while you subscribe. Pick one in the Badges window's Border row, or None. The ones marked as moving turn slowly (not when reduced motion is on).",
+  "A subscriber's border goes back to none when the subscription ends, and comes back with a new one. Everything earned by drawing stays yours.",
+]
+how = [
+  "Open the drawing you want, then click the level bar › Badges › Use the open drawing.",
+  "In the same window, click a border in the Border row.",
+]
+uses = [
+  "Making your portfolio and your posts in the community yours.",
+]
+notes = [
+  "Needs your account linked (Settings › Account).",
+  "Others see your picture and border by your name in the community and on your portfolio.",
+]
+tips = [
+  "A drawing with its subject in the middle makes the best picture: the edges are cut to a circle.",
+]
+demo = "badges"
+practice = "Make the open drawing your profile picture from the Badges window."
+related = [
+  "start.badges",
+  "start.titles",
+  "settings.account",
+]
+keywords = [
+  "profile picture",
+  "avatar",
+  "picture",
+  "border",
+  "frame",
+]
+
+[[feature]]
+id = "start.courses"
+title = "Courses"
+area = "start"
+summary = "A course is a path from start to finish over a few weeks, such as perspective or anime faces: the lessons and drills in order, a checkpoint at the end of each week, and a final project scored by Check my drawing. Finish one for a certificate. Courses come with the subscription; the lessons and drills stay free."
+where = [
+  "help:Drills and lessons…",
+  "window:Drills",
+]
+about = [
+  "Open Help › Drills and lessons… and pick the Courses tab. Each course says how many weeks it has; Start begins it, and Open shows where you are.",
+  "Inside a course, each week lists its steps: lessons to read and drills to finish. The next step has its own button (Read or Start); steps count in order, so a drill you do early is simply practice. The week ends with a checkpoint: a drill to finish at a score, as many tries as you like.",
+  "After the last week comes the final project: a drawing from the course's prompt, in a page of its own with a timer, like a drawing prompt. Press I'm done and Check my drawing scores it; reach the course's bar to finish. You can try again as often as you need.",
+  "Each step earns XP, and each checkpoint more. Finishing a course gives a certificate (see Certificates), a badge and a title.",
+  "If a course is updated after you start it, you keep the version you started: what you need doesn't change under you. Your progress is kept with your account, so you can carry on on another computer.",
+]
+how = [
+  "Help › Drills and lessons… › Courses, then Start on a course.",
+  "Press the button on the next step; come back to the tab to see what's next.",
+  "When the weeks are done, press Start on the final project.",
+]
+uses = [
+  "Learning one subject properly, in order, instead of picking drills at random.",
+]
+notes = [
+  "Courses come with the subscription. A course you started and the certificates you earned stay yours if it ends.",
+  "Progress goes to your account while it's linked (Settings › Account).",
+]
+tips = [
+  "One week of a course takes about as long as a few short sessions: steady beats fast.",
+]
+demo = "courses"
+practice = "Start a course from Drills and lessons › Courses."
+related = [
+  "start.drills",
+  "start.certificates",
+  "start.prompts",
+]
+keywords = [
+  "course",
+  "courses",
+  "learning path",
+  "curriculum",
+  "weeks",
+  "checkpoint",
+  "final project",
+]
+
+[[feature]]
+id = "start.certificates"
+title = "Certificates"
+area = "start"
+summary = "Finishing a course gives a certificate: your name, the course, the date, and your final project's picture and score, with its own page on krayumi.com where anyone can check it's real. Save it as a PDF to share or print."
+where = [
+  "help:Drills and lessons…",
+  "window:Drills",
+]
+about = [
+  "When your final project passes, the app asks krayumi.com for your certificate while your account is linked. It gets a unique id and a public page (krayumi.com/certificates/…) showing the course, the name on it, the date and the final project.",
+  "Open the finished course (Drills and lessons › Courses) and press Save as PDF: the certificate is saved as a one-page PDF in a Certificates folder beside your projects.",
+  "A certificate also earns XP, a badge and a title, and shows on your profile. It stays yours after the subscription ends.",
+  "If a certificate is ever withdrawn (for cheating), its page says so.",
+]
+how = [
+  "Finish a course's final project.",
+  "Open the course and press Save as PDF.",
+]
+uses = [
+  "Proof of finishing a course, to share or print.",
+]
+notes = [
+  "The certificate is issued while your account is linked (Settings › Account); a course finished offline gets it at the next sync.",
+]
+tips = [
+  "Send the certificate's page rather than the PDF: anyone can check it there.",
+]
+demo = "courses"
+practice = "Save a finished course's certificate as a PDF."
+related = [
+  "start.courses",
+  "start.badges",
+  "settings.account",
+]
+keywords = [
+  "certificate",
+  "diploma",
+  "proof",
+  "pdf",
+]
+
+[[feature]]
+id = "start.reports"
+title = "Monthly progress report"
+area = "start"
+summary = "Your month summed up: how long you drew, your drill scores against last month, what Check my drawing finds more or less often, and three drills to focus on next. It's made only from what your app synced with your account. With the subscription."
+where = [
+  "help:Drills and lessons…",
+  "window:Drills",
+]
+about = [
+  "Open Help › Drills and lessons…, pick Progress, and press This month (or The month before) under Monthly report.",
+  "Drawing time and drills come from your XP, which the app already keeps with your account. When Check my drawing looks at a drawing, the app also sends which checks found something and how much it mattered: never the drawing itself.",
+  "The report compares the month with the one before: more or less drawing, each drill's average, and each check (wobbly lines, values, tangents…) coming up more often, less often, or new.",
+  "Focus on next suggests three drills, each with its Start button: the drill for what Check my drawing keeps finding, then your weakest drills.",
+  "The same report is on your account page on krayumi.com.",
+]
+how = [
+  "Help › Drills and lessons… › Progress, then This month.",
+  "Press Start on a drill under Focus on next.",
+]
+uses = [
+  "Seeing whether practice is working, and what to practise next.",
+]
+notes = [
+  "Needs your account linked (Settings › Account) and the subscription.",
+  "Nothing is sent without a linked account.",
+]
+tips = [
+  "Use Check my drawing on your own drawings as you go: the report learns most from it.",
+]
+demo = "drawing-time"
+practice = "Open your monthly report from Drills and lessons › Progress."
+related = [
+  "start.drills",
+  "start.drawing-time",
+  "settings.account",
+]
+keywords = [
+  "report",
+  "progress",
+  "monthly",
+  "trends",
+  "statistics",
+]
+
+[[feature]]
+id = "start.profile-page"
+title = "Your profile"
+area = "start"
+summary = "One page that shows who you are and how far you've come: your picture and border, name, title, level, pinned badges, your practice (drawing time, streaks, drills, skills), all your badges, certificates and courses in progress, and your portfolio. You choose what others see; at first it's only your name, picture and level."
+where = [
+  "settings:General",
+]
+about = [
+  "Open it from the level bar: click the bar at the top of the window, then Profile. The same page is on krayumi.com (your portfolio address), where others can see it.",
+  "Others always see your name and picture. Your level, title and pinned badges show too, unless you make the profile private. Everything else (about you, your practice and skills, all your badges, certificates, courses in progress) is off until you switch it on, here or on your account page.",
+  "A private profile shows only your name and picture. Portfolio pieces show as they always have (you put each one there), unless the profile is private.",
+  "Write a few words about yourself under A few words about you and press Save; it follows the community's rules, like everything people can read. Links (up to three) are added on your account page.",
+]
+how = [
+  "Click the level bar, then Profile.",
+  "Switch on the parts others may see.",
+  "Write a few words about you and press Save.",
+]
+uses = [
+  "Showing others your progress and what you've earned, as much as you like.",
+]
+notes = [
+  "Needs your account linked (Settings › Account): the profile lives on krayumi.com.",
+  "Deleting your account deletes the page.",
+]
+tips = [
+  "Show your practice if you like to keep yourself honest: streaks are easier to keep when someone can see them.",
+]
+demo = "badges"
+practice = "Open your profile from the level bar's card."
+related = [
+  "start.badges",
+  "start.profile",
+  "start.titles",
+  "start.certificates",
+]
+keywords = [
+  "profile",
+  "privacy",
+  "bio",
+  "public",
+  "stats",
+]
+
+[[feature]]
 id = "start.coach"
 title = "Coach mode"
 area = "start"

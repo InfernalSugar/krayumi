@@ -3085,6 +3085,55 @@ fn practice_around() -> Vec<Step> {
             "It's under the daily challenge in the Pictures tab. Draw it, then press I'm done for your score.",
         ),
         task(
+            "Your badges",
+            "Open your badges: click the level bar in the header, then Badges in the corner of the card.",
+            Wait::Did(&["xp:badges"]),
+            "start.badges",
+            "The level bar is left of Undo; the Badges button is at the top right of the card that opens.",
+        ),
+        task(
+            "A title under your name",
+            "Choose a title in the Badges window (level bar › Badges › Title). Needs your account linked.",
+            Wait::Did(&["xp:title"]),
+            "start.titles",
+            "Everyone has Beginner to start with; more unlock with levels and badges.",
+        ),
+        task(
+            "Your profile picture",
+            "Make the open drawing your profile picture (level bar › Badges › Use the open drawing). Needs your account linked.",
+            Wait::Did(&["xp:picture"]),
+            "start.profile",
+            "It uses the middle square of the drawing. Borders round it unlock every 10 levels.",
+        ),
+        task(
+            "A course",
+            "Start a course (Help › Drills and lessons… › Courses). Courses come with the subscription.",
+            Wait::Did(&["courses:start"]),
+            "start.courses",
+            "Each course lists its weeks; the next step has its own button.",
+        ),
+        task(
+            "Your certificate",
+            "Open a course you finished and save its certificate as a PDF.",
+            Wait::Did(&["courses:pdf"]),
+            "start.certificates",
+            "Finished courses show Your certificate at the bottom, with Save as PDF.",
+        ),
+        task(
+            "Your month",
+            "Open your monthly report (Help › Drills and lessons… › Progress › This month). Needs your account linked and the subscription.",
+            Wait::Did(&["report:open"]),
+            "start.reports",
+            "It's at the bottom of the Progress tab, under Lately.",
+        ),
+        task(
+            "Your profile",
+            "Open your profile: click the level bar at the top of the window, then Profile. Needs your account linked.",
+            Wait::Did(&["xp:profile"]),
+            "start.profile-page",
+            "Profile is beside Badges at the top right of the card that opens.",
+        ),
+        task(
             "Line art in one click",
             "Pick the G nib, open the brush settings and click Line art under Steady preset, then ink a line that ends on another line.",
             Wait::SteadyPreset,
@@ -4176,8 +4225,20 @@ mod tests {
                         "script" => what == "added",
                         // (XP and its cards: the level bar looked at, the challenges, badges and
                         // a title; a drawing prompt started, S17-T22 to T27)
-                        "xp" => ["look", "challenges", "badges", "title"].contains(&what),
+                        "xp" => [
+                            "look",
+                            "challenges",
+                            "badges",
+                            "title",
+                            "picture",
+                            "profile",
+                        ]
+                        .contains(&what),
                         "prompts" => what == "start",
+                        // (a course started, a certificate saved, S17-T13/T28)
+                        "courses" => ["start", "pdf"].contains(&what),
+                        // (the monthly report fetched, S17-T14)
+                        "report" => what == "open",
                         // (Simple or Studio mode switched to)
                         "mode" => ["simple", "studio"].contains(&what),
                         // (an adjustment painted on)

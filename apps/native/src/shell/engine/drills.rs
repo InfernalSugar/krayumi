@@ -53,7 +53,7 @@ pub const PIC_TIME: &str = "Drills: timed time ";
 pub const PIC_COUNT: &str = "Drills: gesture count ";
 pub const PIC_SECS: &str = "Drills: gesture time ";
 /// The Drills window's tabs: 0 drills, 1 lessons, 2 progress, 3 pictures.
-pub const TABS: usize = 4;
+pub const TABS: usize = 5;
 /// The drills' canvas (the website's).
 pub const W: u32 = 800;
 pub const H: u32 = 600;
@@ -298,6 +298,7 @@ fn save_result(d: &mut DrillsUi, r: DrillResult) {
         None,
     );
     crate::xp::note(crate::challenges::Event::Drill(r.avg as f32));
+    crate::courses::note(crate::courses::Event::Drill(r.id.clone(), r.avg as f32));
     let list = results(d);
     list.push(r);
     let n = list.len();
@@ -1049,6 +1050,8 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 s.drills.tab = 1;
                 s.drills.lesson = Some(id.to_string());
                 s.drills.lessons_read += 1;
+                // (a course's next step, if it's this lesson: S17-T13)
+                crate::courses::note(crate::courses::Event::Lesson(id.to_string()));
             }
         }
         DONE => done(e, s),

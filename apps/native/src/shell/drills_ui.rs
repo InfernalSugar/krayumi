@@ -18,7 +18,7 @@ use crate::state::{Action, State};
 
 /// A line of text laid out in `w` at (`x`, `y`): its height.
 #[allow(clippy::too_many_arguments)]
-fn para(
+pub(crate) fn para(
     f: &mut Frame,
     x: f32,
     y: f32,
@@ -143,6 +143,8 @@ enum Body {
         Vec<dr::DrillResult>,
     ),
     Pictures(PicsTab),
+    /// courses (S17-T13): drawn from the state itself
+    Courses,
 }
 
 /// The Pictures tab's: today's score (if done) and the daily streak, the choices.
@@ -156,10 +158,11 @@ struct PicsTab {
 }
 
 /// The tabs as shown: their index (`drills::TAB`'s) and name.
-const TABS: [(usize, &str); 4] = [
+const TABS: [(usize, &str); 5] = [
     (0, "Drills"),
     (3, "Pictures"),
     (1, "Lessons"),
+    (4, "Courses"),
     (2, "Progress"),
 ];
 
@@ -219,6 +222,7 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
                 secs: s.drills.secs(),
             })
         }
+        (4, _) => Body::Courses,
         _ => Body::Progress(
             dr::skill_scores(&mut s.drills),
             dr::results(&mut s.drills).clone(),
@@ -382,11 +386,16 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
                             let name = result_name(&r.id);
                             y += para(f, x, y, rw, &format!("{name}: {:.1}", r.avg), 13.0, t.ink, 600) + 4.0;
                         }
+                        // the monthly report (S17-T14)
+                        y += crate::shell::reports_ui::block(f, x, y, rw, s, &mut acts);
                     }
                     Body::Pictures(p) => {
                         y += pictures_tab(f, x, y, rw, p, &mut acts);
                         // the endless daily challenge's prompt (S17-T21)
                         y += crate::shell::prompts_ui::block(f, x, y, rw, s, &mut acts);
+                    }
+                    Body::Courses => {
+                        y += crate::shell::courses_ui::tab(f, x, y, rw, s, &mut acts);
                     }
                 }
                 let _ = f.alloc(0.0, (y - top).max(0.0));
@@ -756,7 +765,7 @@ fn warm_block(
 
 /// A list row: title, what it is, a button on the right. Its height.
 #[allow(clippy::too_many_arguments)]
-fn row(
+pub(crate) fn row(
     f: &mut Frame,
     x: f32,
     y: f32,

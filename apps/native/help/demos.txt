@@ -4433,6 +4433,35 @@ say Check my drawing scores it; your streak and results are kept
 wait 2200
 end
 
+demo badges
+tool Brush
+size 6
+colour #16161A
+badges
+say Badges mark milestones: hours drawn, days in a row, drills, levels
+wait 2600
+say Each one gives its XP once; a few are hidden until you find them
+wait 2400
+say Pin up to three to show by your name on krayumi.com
+wait 2200
+end
+
+demo courses
+tool Brush
+size 6
+colour #16161A
+say A course: weeks of lessons and drills in order
+stroke 900 40,150 110,60 190,120 300,50
+wait 500
+say Each week ends with a checkpoint drill to pass at a score
+wait 2400
+say Then a final project, scored by Check my drawing
+prompt
+wait 2400
+say Pass it for a certificate anyone can check on krayumi.com
+wait 2200
+end
+
 demo drawing-time
 tool Brush
 size 6

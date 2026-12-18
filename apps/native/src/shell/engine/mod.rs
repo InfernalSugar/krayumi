@@ -1528,6 +1528,37 @@ impl Engine {
             s.tooling.shape_handles.clear();
             s.tooling.shape_now = None;
         }
+        // courses (S17-T13): a passed final project's page kept for its certificate; the rest
+        if let Action::Other(n) = a
+            && let Some(id) = n.strip_prefix(crate::shell::courses_ui::PICTURE)
+        {
+            let (w, h) = (self.painter.width(), self.painter.height());
+            if let Some(png) = crate::profile::square_png(self.painter.rgba(), w, h, 512) {
+                s.courses.pictures.retain(|(k, _)| k != id);
+                s.courses.pictures.push((id.to_string(), png));
+            }
+            return false;
+        }
+        if let Action::Other(n) = a
+            && crate::shell::courses_ui::act(s, n)
+        {
+            return false;
+        }
+        // the monthly progress report (S17-T14)
+        if let Action::Other(n) = a
+            && crate::shell::reports_ui::act(s, n)
+        {
+            return false;
+        }
+        // the open drawing as the profile picture (S17-T26)
+        if let Action::Other(n) = a
+            && n == crate::shell::badges_ui::USE_DRAWING
+        {
+            let (w, h) = (self.painter.width(), self.painter.height());
+            let rgba = self.painter.rgba().to_vec();
+            crate::shell::badges_ui::send_picture(s, &rgba, w, h);
+            return false;
+        }
         // the endless daily challenge's prompts (S17-T21)
         if let Action::Other(n) = a
             && crate::shell::prompts_ui::act(s, n)
