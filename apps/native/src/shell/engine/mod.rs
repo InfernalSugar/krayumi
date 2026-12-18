@@ -3422,7 +3422,9 @@ impl Engine {
                 origin,
                 dirs: gd::straight_dirs(),
                 choices: Vec::new(),
-                after,
+                // (twice as far before choosing: 15° steps are close together, and a
+                // short dip at the start mustn't tip a flat line onto the next step)
+                after: after * 2.0,
                 held: Vec::new(),
             };
         }
@@ -3480,11 +3482,15 @@ impl Engine {
             return true;
         }
         let origin = *origin;
-        // (which way: all the held points together, not only the last, so a hand's wobble
-        // at the start doesn't tip it onto the next of Shift's 15° lines)
-        let way = held.iter().fold([0.0f32, 0.0], |a, p| {
-            [a[0] + p.0 - origin[0], a[1] + p.1 - origin[1]]
-        });
+        // (which way: the held points of the far half together, so a hand's wobble
+        // evens out, and a dip at the start doesn't tip it onto the next of Shift's 15°
+        // lines)
+        let half = *after * 0.5;
+        let way = held
+            .iter()
+            .map(|p| [p.0 - origin[0], p.1 - origin[1]])
+            .filter(|v| v[0].hypot(v[1]) >= half)
+            .fold([0.0f32, 0.0], |a, v| [a[0] + v[0], a[1] + v[1]]);
         let u = gd::closest_direction(dirs, way);
         // an assistant when it fits the way the stroke goes better than a guide line
         let c = tools::assistants::choose(choices, d);
