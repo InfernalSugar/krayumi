@@ -436,6 +436,8 @@ pub struct State {
     pub account: crate::shell::account_ui::AccountUi,
     /// XP and levels (S17-T22, `shell::xp_ui`): the ledger, its sending, a level-up shown
     pub xp: crate::shell::xp_ui::XpUi,
+    /// the endless daily challenge's prompts (S17-T21, `shell::prompts_ui`)
+    pub prompts: crate::shell::prompts_ui::PromptsUi,
     /// thick-paint layers and their companions, and the light on them (`engine::impasto`)
     pub thick: Vec<crate::shell::engine::impasto::Thick>,
     /// a manga page's panels (`engine::panels`), and the Manga panels window
@@ -981,6 +983,7 @@ impl State {
             devices: Default::default(),
             account: Default::default(),
             xp: Default::default(),
+            prompts: Default::default(),
             hose: None,
             thick: Vec::new(),
             page: None,

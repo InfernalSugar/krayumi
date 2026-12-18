@@ -110,6 +110,7 @@ pub mod pose_window;
 pub mod post_ui;
 pub mod print_ui;
 pub mod printing;
+pub mod prompts_ui;
 pub mod rate_ui;
 pub mod record_ui;
 pub mod redraw_ui;
@@ -271,6 +272,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     cloud_ui::tick(f, s);
     // (XP: awards and drawing time into the ledger, sent to the account, S17-T22)
     xp_ui::tick(f, s);
+    prompts_ui::tick(f, s);
     s.canvas_ui.clear();
     // (each tool's own pointer over the canvas: its icon ready in the atlas)
     canvas::prepare_cursor(f, s);
@@ -589,6 +591,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     post_ui::window(f, win, s);
     share_ui::window(f, win, s);
     cloud_ui::window(f, win, s);
+    prompts_ui::card(f, win, s);
     xp_ui::popover(f, win, s);
     xp_ui::party(f, win, s);
     update_ui::card(f, win, s);
@@ -2234,6 +2237,7 @@ fn switch_tab(
             // (the file to open is the new tab's, not this one's)
             old.tabs.open_after = None;
             old.tabs.drill_after = None;
+            old.prompts.asked = None;
             others[at] = Some((old, e));
             others.insert(at + 1, None);
             (fresh(), at + 1)

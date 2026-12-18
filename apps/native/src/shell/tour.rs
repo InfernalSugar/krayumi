@@ -3078,6 +3078,13 @@ fn practice_around() -> Vec<Step> {
             "The bar that says Level, left of Undo: one click opens the card, a click elsewhere closes it.",
         ),
         task(
+            "Today's drawing prompt",
+            "Start today's drawing prompt (Help › Drills and lessons… › Pictures › Draw today's prompt).",
+            Wait::Did(&["prompts:start"]),
+            "start.prompts",
+            "It's under the daily challenge in the Pictures tab. Draw it, then press I'm done for your score.",
+        ),
+        task(
             "Line art in one click",
             "Pick the G nib, open the brush settings and click Line art under Steady preset, then ink a line that ends on another line.",
             Wait::SteadyPreset,

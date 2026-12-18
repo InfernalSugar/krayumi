@@ -385,6 +385,8 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
                     }
                     Body::Pictures(p) => {
                         y += pictures_tab(f, x, y, rw, p, &mut acts);
+                        // the endless daily challenge's prompt (S17-T21)
+                        y += crate::shell::prompts_ui::block(f, x, y, rw, s, &mut acts);
                     }
                 }
                 let _ = f.alloc(0.0, (y - top).max(0.0));

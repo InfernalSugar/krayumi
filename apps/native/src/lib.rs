@@ -21,6 +21,7 @@ pub mod perfcheck;
 pub mod phone;
 pub mod plugins;
 pub mod priority;
+pub mod prompts;
 pub mod screen_pick;
 pub mod scripts;
 pub mod settings;
