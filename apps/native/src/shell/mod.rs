@@ -37,6 +37,7 @@ pub mod corner_cards;
 pub mod corners;
 #[cfg(test)]
 mod corners_tests;
+pub mod courses_ui;
 pub mod crash_ui;
 pub mod creator;
 pub mod creator_advanced;
@@ -274,6 +275,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // (XP: awards and drawing time into the ledger, sent to the account, S17-T22)
     xp_ui::tick(f, s);
     prompts_ui::tick(f, s);
+    courses_ui::tick(f, s);
     s.canvas_ui.clear();
     // (each tool's own pointer over the canvas: its icon ready in the atlas)
     canvas::prepare_cursor(f, s);
@@ -2240,6 +2242,7 @@ fn switch_tab(
             old.tabs.open_after = None;
             old.tabs.drill_after = None;
             old.prompts.asked = None;
+            old.prompts.asked_course = None;
             others[at] = Some((old, e));
             others.insert(at + 1, None);
             (fresh(), at + 1)
@@ -4636,6 +4639,7 @@ fn run_window_once(
             s.drawtime
                 .save(crate::shell::engine::drawtime::clock(), quitting);
             crate::shell::xp_ui::keep(&mut s, quitting);
+            crate::shell::courses_ui::keep(&mut s);
         }
         if std::mem::take(&mut s.quit_now) {
             eprintln!("krayumi: quitting");

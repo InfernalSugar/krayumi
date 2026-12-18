@@ -1048,6 +1048,96 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.courses"
+title = "Courses"
+area = "start"
+summary = "A course is a path from start to finish over a few weeks, such as perspective or anime faces: the lessons and drills in order, a checkpoint at the end of each week, and a final project scored by Check my drawing. Finish one for a certificate. Courses come with the subscription; the lessons and drills stay free."
+where = [
+  "help:Drills and lessons…",
+  "window:Drills",
+]
+about = [
+  "Open Help › Drills and lessons… and pick the Courses tab. Each course says how many weeks it has; Start begins it, and Open shows where you are.",
+  "Inside a course, each week lists its steps: lessons to read and drills to finish. The next step has its own button (Read or Start); steps count in order, so a drill you do early is simply practice. The week ends with a checkpoint: a drill to finish at a score, as many tries as you like.",
+  "After the last week comes the final project: a drawing from the course's prompt, in a page of its own with a timer, like a drawing prompt. Press I'm done and Check my drawing scores it; reach the course's bar to finish. You can try again as often as you need.",
+  "Each step earns XP, and each checkpoint more. Finishing a course gives a certificate (see Certificates), a badge and a title.",
+  "If a course is updated after you start it, you keep the version you started: what you need doesn't change under you. Your progress is kept with your account, so you can carry on on another computer.",
+]
+how = [
+  "Help › Drills and lessons… › Courses, then Start on a course.",
+  "Press the button on the next step; come back to the tab to see what's next.",
+  "When the weeks are done, press Start on the final project.",
+]
+uses = [
+  "Learning one subject properly, in order, instead of picking drills at random.",
+]
+notes = [
+  "Courses come with the subscription. A course you started and the certificates you earned stay yours if it ends.",
+  "Progress goes to your account while it's linked (Settings › Account).",
+]
+tips = [
+  "One week of a course takes about as long as a few short sessions: steady beats fast.",
+]
+demo = "courses"
+practice = "Start a course from Drills and lessons › Courses."
+related = [
+  "start.drills",
+  "start.certificates",
+  "start.prompts",
+]
+keywords = [
+  "course",
+  "courses",
+  "learning path",
+  "curriculum",
+  "weeks",
+  "checkpoint",
+  "final project",
+]
+
+[[feature]]
+id = "start.certificates"
+title = "Certificates"
+area = "start"
+summary = "Finishing a course gives a certificate: your name, the course, the date, and your final project's picture and score, with its own page on krayumi.com where anyone can check it's real. Save it as a PDF to share or print."
+where = [
+  "help:Drills and lessons…",
+  "window:Drills",
+]
+about = [
+  "When your final project passes, the app asks krayumi.com for your certificate while your account is linked. It gets a unique id and a public page (krayumi.com/certificates/…) showing the course, the name on it, the date and the final project.",
+  "Open the finished course (Drills and lessons › Courses) and press Save as PDF: the certificate is saved as a one-page PDF in a Certificates folder beside your projects.",
+  "A certificate also earns XP, a badge and a title, and shows on your profile. It stays yours after the subscription ends.",
+  "If a certificate is ever withdrawn (for cheating), its page says so.",
+]
+how = [
+  "Finish a course's final project.",
+  "Open the course and press Save as PDF.",
+]
+uses = [
+  "Proof of finishing a course, to share or print.",
+]
+notes = [
+  "The certificate is issued while your account is linked (Settings › Account); a course finished offline gets it at the next sync.",
+]
+tips = [
+  "Send the certificate's page rather than the PDF: anyone can check it there.",
+]
+demo = "courses"
+practice = "Save a finished course's certificate as a PDF."
+related = [
+  "start.courses",
+  "start.badges",
+  "settings.account",
+]
+keywords = [
+  "certificate",
+  "diploma",
+  "proof",
+  "pdf",
+]
+
+[[feature]]
 id = "start.coach"
 title = "Coach mode"
 area = "start"

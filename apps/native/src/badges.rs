@@ -58,6 +58,8 @@ pub enum Stat {
     Packs,
     Favourites,
     IdeasBuilt,
+    /// course certificates (S17-T28)
+    Certificates,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -563,6 +565,31 @@ pub const BADGES: &[Badge] = &[
         true,
         true,
     ),
+    // courses (S17-T28)
+    b(
+        "course-1",
+        "Graduate",
+        "Finished a course",
+        Silver,
+        "Grad",
+        300,
+        Certificates,
+        1,
+        false,
+        true,
+    ),
+    b(
+        "course-3",
+        "Lifelong learner",
+        "Finished three courses",
+        Gold,
+        "3Grad",
+        600,
+        Certificates,
+        3,
+        false,
+        true,
+    ),
 ];
 
 pub fn badge(id: &str) -> Option<&'static Badge> {
@@ -647,7 +674,7 @@ impl Stats {
             Level => level as u64,
             // (share links and community work are the website's to count)
             Shares | Posts | LikesReceived | LikesGiven | Featured | Packs | Favourites
-            | IdeasBuilt => 0,
+            | IdeasBuilt | Certificates => 0,
             BestDay => self.best_day as u64,
             Perfect => self.perfect as u64,
             Comeback => self.runs().1 as u64,
@@ -673,7 +700,7 @@ mod tests {
     fn the_list_is_whole() {
         let ids: BTreeSet<&str> = BADGES.iter().map(|b| b.id).collect();
         assert_eq!(ids.len(), BADGES.len(), "ids unique");
-        assert_eq!(BADGES.len(), 38, "the website's list has 38 too");
+        assert_eq!(BADGES.len(), 40, "the website's list has 40 too");
         assert!(BADGES.iter().all(|b| !b.mark.is_empty() && b.xp > 0));
         assert_eq!(BADGES.iter().filter(|b| b.hidden).count(), 4);
     }

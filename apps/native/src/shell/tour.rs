@@ -3106,6 +3106,20 @@ fn practice_around() -> Vec<Step> {
             "It uses the middle square of the drawing. Borders round it unlock every 10 levels.",
         ),
         task(
+            "A course",
+            "Start a course (Help › Drills and lessons… › Courses). Courses come with the subscription.",
+            Wait::Did(&["courses:start"]),
+            "start.courses",
+            "Each course lists its weeks; the next step has its own button.",
+        ),
+        task(
+            "Your certificate",
+            "Open a course you finished and save its certificate as a PDF.",
+            Wait::Did(&["courses:pdf"]),
+            "start.certificates",
+            "Finished courses show Your certificate at the bottom, with Save as PDF.",
+        ),
+        task(
             "Line art in one click",
             "Pick the G nib, open the brush settings and click Line art under Steady preset, then ink a line that ends on another line.",
             Wait::SteadyPreset,
@@ -4201,6 +4215,8 @@ mod tests {
                             ["look", "challenges", "badges", "title", "picture"].contains(&what)
                         }
                         "prompts" => what == "start",
+                        // (a course started, a certificate saved, S17-T13/T28)
+                        "courses" => ["start", "pdf"].contains(&what),
                         // (Simple or Studio mode switched to)
                         "mode" => ["simple", "studio"].contains(&what),
                         // (an adjustment painted on)

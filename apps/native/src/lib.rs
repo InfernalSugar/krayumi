@@ -10,6 +10,7 @@ pub mod challenges;
 pub mod cloud_saves;
 pub mod community;
 pub mod community_post;
+pub mod courses;
 pub mod crash;
 pub mod devices;
 /// The debugging tool: local builds only (`--features devtools`)

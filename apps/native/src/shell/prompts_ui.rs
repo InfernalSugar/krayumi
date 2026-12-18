@@ -46,6 +46,8 @@ pub struct Run {
     /// presses on the canvas since it began (none: nothing to score)
     pub strokes: u32,
     pub note: String,
+    /// a course's final project (S17-T13): the course's id (scored for it, not kept as a prompt)
+    pub course: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -53,6 +55,8 @@ pub struct PromptsUi {
     history: Option<History>,
     /// a prompt asked for, its page still to make (in the new tab)
     pub asked: Option<Prompt>,
+    /// …and the course it's the final project of
+    pub asked_course: Option<String>,
     pub run: Option<Run>,
     /// what the Pictures tab says after a press (needs the subscription…)
     pub note: String,
@@ -89,6 +93,30 @@ pub fn act(s: &mut State, name: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+/// A course's final project (S17-T13): drawn as a prompt is, in a tab of its own, scored for
+/// the course.
+pub fn start_final(s: &mut State, course: &str, f: &packs::FinalProject) {
+    s.prompts.note.clear();
+    s.prompts.asked = Some(Prompt {
+        day: today(),
+        n: 0,
+        subject: f.prompt.clone(),
+        setting: String::new(),
+        style: "Final project".into(),
+        how: if f.how.is_empty() {
+            format!("reach {:.1} with Check my drawing", f.bar)
+        } else {
+            format!("{} (reach {:.1})", f.how, f.bar)
+        },
+        minutes: f.minutes,
+    });
+    s.prompts.asked_course = Some(course.to_string());
+    s.drills.open = false;
+    if !s.home.shown {
+        s.tabs.ask = Some(crate::shell::tabs_ui::TabAsk::New);
+    }
 }
 
 /// The next prompt: the day's, or (with the subscription) one more after it.
@@ -130,6 +158,7 @@ pub fn tick(f: &mut Frame, s: &mut State) {
             phase: Phase::Drawing,
             strokes: 0,
             note: String::new(),
+            course: s.prompts.asked_course.take(),
         });
     }
     let Some(run) = s.prompts.run.as_ref() else {
@@ -166,6 +195,18 @@ pub fn tick(f: &mut Frame, s: &mut State) {
             };
             let score = prompts::score_of(&report);
             run.phase = Phase::Scored(score);
+            // (a course's final project: scored for the course)
+            if let Some(course) = run.course.clone() {
+                let passed = crate::shell::courses_ui::final_scored(s, &course, score);
+                if let Some(run) = s.prompts.run.as_mut() {
+                    run.note = if passed {
+                        "Passed: the course is finished. Your certificate is on its way.".into()
+                    } else {
+                        "Not quite the course's bar yet: Check my drawing says what to work on. Try again when you're ready.".into()
+                    };
+                }
+                return;
+            }
             let secs = run.started.elapsed().as_secs().min(u32::MAX as u64) as u32;
             let p = run.prompt.clone();
             let (day, n, what) = (p.day.clone(), p.n, p.what());
@@ -242,7 +283,9 @@ pub fn card(f: &mut Frame, win: Rect, s: &mut State) {
     );
     let inner = r.inset(16.0);
     let fit = crate::shell::header::fit;
-    let head = if run.prompt.n == 0 {
+    let head = if run.course.is_some() {
+        "Final project".to_string()
+    } else if run.prompt.n == 0 {
         "Today's prompt".to_string()
     } else {
         format!("Prompt {}", run.prompt.n + 1)
@@ -316,7 +359,7 @@ pub fn card(f: &mut Frame, win: Rect, s: &mut State) {
         }
         Phase::Checking(_) => {}
         Phase::Scored(_) => {
-            if crate::looks::subscriber() {
+            if crate::looks::subscriber() && run.course.is_none() {
                 button(
                     f,
                     "prompts/another",

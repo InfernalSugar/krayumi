@@ -64,13 +64,18 @@ pub const SIDE: u32 = 256;
 /// A drawing (straight RGBA, `w` × `h`) as a profile picture: its middle square, 256 × 256,
 /// on white, as a PNG.
 pub fn picture_of(rgba: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
+    square_png(rgba, w, h, SIDE)
+}
+
+/// A drawing's middle square, `out` × `out`, on white, as a PNG.
+pub fn square_png(rgba: &[u8], w: u32, h: u32, out: u32) -> Option<Vec<u8>> {
     let side = w.min(h);
     if side == 0 {
         return None;
     }
     let img = image::RgbaImage::from_raw(w, h, rgba.get(..(w * h * 4) as usize)?.to_vec())?;
     let sq = image::imageops::crop_imm(&img, (w - side) / 2, (h - side) / 2, side, side).to_image();
-    crate::share_links::png_of(sq.as_raw(), side, side, SIDE, SIDE)
+    crate::share_links::png_of(sq.as_raw(), side, side, out.min(side), out.min(side))
 }
 
 /// Sends the picture (a PNG) and/or the border ("": none) to krayumi.com. Off the window's

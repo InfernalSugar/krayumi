@@ -64,6 +64,7 @@ pub const TITLES: &[Title] = &[
     ),
     t("brush-maker", "Brush Maker", Rule::Badge("favs-10")),
     t("idea-maker", "Idea Maker", Rule::Badge("idea-built")),
+    t("graduate", "Graduate", Rule::Badge("course-1")),
     t("supporter", "Krayumi Supporter", Rule::Supporter),
 ];
 
@@ -111,7 +112,7 @@ mod tests {
     fn the_list_is_whole_and_unlocks() {
         let ids: std::collections::BTreeSet<&str> = TITLES.iter().map(|t| t.id).collect();
         assert_eq!(ids.len(), TITLES.len());
-        assert_eq!(TITLES.len(), 20, "the website's list has 20 too");
+        assert_eq!(TITLES.len(), 21, "the website's list has 21 too");
         for t in TITLES {
             if let Rule::Badge(b) = t.rule {
                 assert!(crate::badges::badge(b).is_some(), "{}", t.id);

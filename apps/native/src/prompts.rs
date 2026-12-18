@@ -138,7 +138,11 @@ impl Default for Prompt {
 impl Prompt {
     /// "A fox, in the rain"
     pub fn what(&self) -> String {
-        let mut s = format!("{}, {}", self.subject, self.setting);
+        let mut s = if self.setting.is_empty() {
+            self.subject.clone()
+        } else {
+            format!("{}, {}", self.subject, self.setting)
+        };
         if let Some(c) = s.get(..1) {
             s = c.to_uppercase() + &s[1..];
         }
