@@ -33,6 +33,8 @@ pub const CLOSE: &str = "Drills: close";
 /// The window's tab (then 0–2), a lesson to read (then its id), back to the list.
 pub const TAB: &str = "Drills: tab ";
 pub const LESSON: &str = "Drills: lesson ";
+/// A lesson's Study from references: Find references opened on `<category>|<query>`.
+pub const LESSON_REFS: &str = "Drills: lesson references ";
 pub const LESSONS_BACK: &str = "Drills: lessons";
 /// The warm-up (`engine::warmup`): start one as Settings choose; its length (then the
 /// minutes), weak spots first or not, a drill in or out (then its id); at its end, keep the
@@ -1042,6 +1044,23 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 s.drills.tab = t.min(TABS - 1);
                 s.drills.open = true;
             }
+        }
+        n if n.starts_with(LESSON_REFS) => {
+            // (the studio's Find references card, searched for the lesson's topic; from the
+            // start page, the studio comes up first)
+            let rest = &n[LESSON_REFS.len()..];
+            let (cat, q) = rest.split_once('|').unwrap_or(("Real life", rest));
+            s.ref_find.category = crate::shell::engine::ref_find::CATEGORIES
+                .iter()
+                .position(|c| c.1 == cat)
+                .unwrap_or(0);
+            s.ref_find.query = q.to_string();
+            s.ref_find.open = true;
+            s.drills.open = false;
+            if s.home.shown {
+                s.home.hide();
+            }
+            crate::shell::find_ui::search(s, q.to_string());
         }
         n if n.starts_with(LESSON) => {
             let id = n[LESSON.len()..].trim();

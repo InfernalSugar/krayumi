@@ -10,6 +10,62 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../content/lessons/acting-and-staging.md"),
     ),
     (
+        "anatomy-abdomen",
+        include_str!("../../../content/lessons/anatomy-abdomen.md"),
+    ),
+    (
+        "anatomy-back",
+        include_str!("../../../content/lessons/anatomy-back.md"),
+    ),
+    (
+        "anatomy-chest",
+        include_str!("../../../content/lessons/anatomy-chest.md"),
+    ),
+    (
+        "anatomy-for-artists",
+        include_str!("../../../content/lessons/anatomy-for-artists.md"),
+    ),
+    (
+        "anatomy-forearm",
+        include_str!("../../../content/lessons/anatomy-forearm.md"),
+    ),
+    (
+        "anatomy-hips",
+        include_str!("../../../content/lessons/anatomy-hips.md"),
+    ),
+    (
+        "anatomy-in-motion",
+        include_str!("../../../content/lessons/anatomy-in-motion.md"),
+    ),
+    (
+        "anatomy-landmarks",
+        include_str!("../../../content/lessons/anatomy-landmarks.md"),
+    ),
+    (
+        "anatomy-lower-leg",
+        include_str!("../../../content/lessons/anatomy-lower-leg.md"),
+    ),
+    (
+        "anatomy-neck",
+        include_str!("../../../content/lessons/anatomy-neck.md"),
+    ),
+    (
+        "anatomy-shoulder",
+        include_str!("../../../content/lessons/anatomy-shoulder.md"),
+    ),
+    (
+        "anatomy-simplify",
+        include_str!("../../../content/lessons/anatomy-simplify.md"),
+    ),
+    (
+        "anatomy-thigh",
+        include_str!("../../../content/lessons/anatomy-thigh.md"),
+    ),
+    (
+        "anatomy-upper-arm",
+        include_str!("../../../content/lessons/anatomy-upper-arm.md"),
+    ),
+    (
         "animal-construction",
         include_str!("../../../content/lessons/animal-construction.md"),
     ),
@@ -179,6 +235,14 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../content/lessons/line-of-action.md"),
     ),
     (
+        "line-of-action-animation",
+        include_str!("../../../content/lessons/line-of-action-animation.md"),
+    ),
+    (
+        "line-of-action-pose",
+        include_str!("../../../content/lessons/line-of-action-pose.md"),
+    ),
+    (
         "line-weight",
         include_str!("../../../content/lessons/line-weight.md"),
     ),
@@ -335,6 +399,21 @@ pub enum Block {
         svg: String,
         label: String,
     },
+    /// a picture to learn from (a public-domain plate, a photo): its address, its page, its
+    /// credit (always shown under it), and what it shows
+    Photo {
+        src: String,
+        page: String,
+        credit: String,
+        alt: String,
+    },
+    /// a practice from references: Find references opened on `query` in `category`, and
+    /// what to draw from them
+    References {
+        query: String,
+        category: String,
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -357,7 +436,7 @@ pub struct Lesson {
 }
 
 /// The skills as the lessons group them, in the website's order (id, name).
-pub const SKILLS: [(&str, &str); 9] = [
+pub const SKILLS: [(&str, &str); 10] = [
     ("placement", "Size & placement"),
     ("proportions", "Proportions & angles"),
     ("silhouette", "Big shapes"),
@@ -367,6 +446,7 @@ pub const SKILLS: [(&str, &str); 9] = [
     ("colour", "Colour"),
     ("environment", "Environments"),
     ("animation", "Animation"),
+    ("figure", "Figure & anatomy"),
 ];
 
 /// Every lesson, by title (as the website lists them).
@@ -445,21 +525,57 @@ fn diagram(svg: &str) -> Block {
     Block::Diagram { svg: styled, label }
 }
 
+/// An attribute's value in a tag (`name="…"`), entities in it undone.
+fn attr(tag: &str, name: &str) -> String {
+    tag.split(&format!("{name}=\""))
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .unwrap_or("")
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+}
+
 fn blocks(text: &str) -> Vec<Block> {
     let mut out = Vec::new();
     let mut rest = text;
-    // diagrams first, in place
+    // diagrams, pictures and reference practices, in place
     loop {
-        let Some(s) = rest.find("<svg") else {
+        let next = ["<svg", "<photo", "<references"]
+            .iter()
+            .filter_map(|t| rest.find(t).map(|i| (i, *t)))
+            .min();
+        let Some((s, tag)) = next else {
             out.extend(prose(rest));
             break;
         };
         out.extend(prose(&rest[..s]));
-        let Some(e) = rest[s..].find("</svg>") else {
+        let close = match tag {
+            "<svg" => "</svg>",
+            "<photo" => "/>",
+            _ => "</references>",
+        };
+        let Some(e) = rest[s..].find(close) else {
             break;
         };
-        out.push(diagram(&rest[s..s + e + 6]));
-        rest = &rest[s + e + 6..];
+        let whole = &rest[s..s + e + close.len()];
+        out.push(match tag {
+            "<svg" => diagram(whole),
+            "<photo" => Block::Photo {
+                src: attr(whole, "src"),
+                page: attr(whole, "page"),
+                credit: attr(whole, "credit"),
+                alt: attr(whole, "alt"),
+            },
+            _ => {
+                let open = whole.find('>').unwrap_or(0);
+                Block::References {
+                    query: attr(&whole[..open], "query"),
+                    category: attr(&whole[..open], "category"),
+                    text: plain(whole[open + 1..whole.len() - close.len()].trim()),
+                }
+            }
+        });
+        rest = &rest[s + e + close.len()..];
     }
     out
 }
@@ -591,6 +707,52 @@ mod tests {
                 l.id
             );
         }
+    }
+
+    #[test]
+    fn photos_keep_their_credit_and_references_their_topic() {
+        for l in lessons() {
+            for b in l.steps.iter().flat_map(|s| &s.blocks) {
+                match b {
+                    Block::Photo {
+                        src,
+                        page,
+                        credit,
+                        alt,
+                    } => {
+                        assert!(
+                            src.starts_with("https://") && page.starts_with("https://"),
+                            "{}",
+                            l.id
+                        );
+                        assert!(
+                            credit.contains("ublic domain") || credit.contains("CC BY"),
+                            "{}: {credit}",
+                            l.id
+                        );
+                        assert!(!alt.is_empty(), "{}", l.id);
+                    }
+                    Block::References {
+                        query,
+                        category,
+                        text,
+                    } => {
+                        assert!(!query.is_empty() && !text.is_empty(), "{}", l.id);
+                        assert!(
+                            ["Real life", "Animals", "Environment", "Master studies"]
+                                .contains(&category.as_str()),
+                            "{}: {category}",
+                            l.id
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let l = lesson("anatomy-shoulder").unwrap();
+        let blocks: Vec<&Block> = l.steps.iter().flat_map(|s| &s.blocks).collect();
+        assert!(blocks.iter().any(|b| matches!(b, Block::Photo { .. })));
+        assert!(blocks.iter().any(|b| matches!(b, Block::References { .. })));
     }
 
     #[test]

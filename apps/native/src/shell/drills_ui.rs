@@ -356,6 +356,35 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
                                         }
                                         k += 1;
                                     }
+                                    // a plate or photo to learn from, always with its credit
+                                    drills::lessons::Block::Photo { src, credit, alt, .. } => {
+                                        match crate::shell::lesson_photos::get(src) {
+                                            crate::shell::lesson_photos::Shown::Ready(p) => {
+                                                let w = (p.0 as f32).min(rw).min(520.0);
+                                                let h = w * p.1 as f32 / p.0.max(1) as f32;
+                                                let r = Rect::new(x, y, w, h);
+                                                f.put(Quad::rect(r.x - 8.0, r.y - 8.0, r.w + 16.0, r.h + 16.0, t.paper).radius(16.0));
+                                                f.picture(&format!("drills/lesson/photo/{src}"), p.0, p.1, &p.2, r);
+                                                f.describe_area(&format!("drills/lesson/photo/{src}"), krayumi_ui::a11y::Role::Image, alt, r);
+                                                y += h + 12.0;
+                                            }
+                                            crate::shell::lesson_photos::Shown::Loading => {
+                                                f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(120));
+                                                y += para(f, x, y, rw, "Loading the picture…", 13.0, kit::subtle(), 500) + 8.0;
+                                            }
+                                            crate::shell::lesson_photos::Shown::Unavailable => {
+                                                y += para(f, x, y, rw, &format!("(A picture to learn from shows here when you're online: {alt})"), 13.0, kit::subtle(), 500) + 6.0;
+                                            }
+                                        }
+                                        y += para(f, x, y, rw, credit, 11.5, kit::subtle(), 500) + 14.0;
+                                    }
+                                    // draw from references: Find references opened on the topic
+                                    drills::lessons::Block::References { query, category, text } => {
+                                        let (q, c) = (query.clone(), category.clone());
+                                        y += row(f, x, y, rw, "Study from references", text, "Find references", &format!("drills/lesson-refs/{}/{q}", l.id), &format!("Find references for {q}"), &mut || {
+                                            acts.push(Action::Other(format!("{}{c}|{q}", dr::LESSON_REFS)))
+                                        });
+                                    }
                                 }
                             }
                             y += 6.0;
