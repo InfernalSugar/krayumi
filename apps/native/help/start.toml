@@ -822,7 +822,7 @@ keywords = [
 id = "start.challenges"
 title = "Daily challenges"
 area = "start"
-summary = "Three small goals each day, one easy, one medium and one hard, such as drawing for 25 minutes, finishing two drills or trying a brush you've never used. Each earns XP, all three earn a bonus, and days with all three done make a streak. Click the level bar in the header to see them; they're on the start page too."
+summary = "Three small goals each day, one easy, one medium and one hard, such as drawing for 25 minutes, finishing two drills or trying a brush you've never used. Each earns XP, all three earn a bonus, and days with all three done make a streak. Click the level bar at the top of the window to see them; they're on the start page too."
 where = [
   "settings:General",
 ]
@@ -834,7 +834,7 @@ about = [
   "With an account, each challenge counts once whichever computer finishes it, and your streak counts days finished on any of them. Changing time zone can't bring back a day that's already gone.",
 ]
 how = [
-  "Click the level bar in the header (left of Undo) to open today's challenges; click anywhere else to close them.",
+  "Click the level bar at the top of the window (left of Undo) to open today's challenges; click anywhere else to close them.",
   "Or open the start page: Today's challenges is under Drawing time.",
   "Do them in any order; they count by themselves.",
 ]
@@ -850,7 +850,7 @@ tips = [
   "The easy one is usually done by just opening a drawing and getting going.",
 ]
 demo = "challenges"
-practice = "Click the level bar in the header to open today's challenges."
+practice = "Click the level bar at the top of the window to open today's challenges."
 related = [
   "start.xp",
   "start.drills",
