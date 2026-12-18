@@ -224,6 +224,9 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         &["All", "Official", "From the community"],
         &mut source,
     );
+    if source == 1 && s.hub.library.source != 1 {
+        crate::shell::tour::did(s, "hub:official");
+    }
     s.hub.library.source = source;
     y += sw + 14.0;
     let words: Vec<&str> = super::resources::KINDS.iter().map(|k| k.0).collect();

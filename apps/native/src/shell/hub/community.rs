@@ -520,6 +520,7 @@ fn feed_tab(f: &mut Frame, body: Rect, s: &mut State, narrow: bool) {
 }
 
 fn step(s: &mut State, by: i32, n: usize) {
+    crate::shell::tour::did(s, "hub:next post");
     let c = &mut s.hub.community;
     let at = c.at as i32 + by;
     c.at = at.clamp(0, n as i32 - 1) as usize;
@@ -652,6 +653,9 @@ fn actions_column(f: &mut Frame, art: Rect, s: &mut State, p: &Post) {
                 "cheer" => cheer(s, p),
                 "save" => save(s, p),
                 "notes" | "playbook" => {
+                    if !pb_open {
+                        crate::shell::tour::did(s, "hub:playbook");
+                    }
                     let to = if pb_open { 0.0 } else { 1.0 };
                     s.hub.community.playbook.go(to, Instant::now());
                 }

@@ -181,6 +181,8 @@ pub struct HubUi {
     pub enter: Ease,
     /// the narrow layout's "More" menu is open
     pub more_open: bool,
+    /// the page last told to Help's practice tasks
+    told: String,
     /// Post your work: the picker is open; a project opened to be posted
     pub post_open: bool,
     pub post_after_open: Option<std::path::PathBuf>,
@@ -228,6 +230,12 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         rail::side(f, Rect::new(win.x, win.y, RAIL_W, win.h), s);
         Rect::new(win.x + RAIL_W, win.y, win.w - RAIL_W, win.h)
     };
+    // (Help's practice tasks: the page opened)
+    let key = s.hub.page.key().to_string();
+    if s.hub.told != key {
+        s.hub.told = key.clone();
+        crate::shell::tour::did(s, format!("hub:{key}"));
+    }
     // the page comes in: a short fade and a small rise
     let now = Instant::now();
     let k = s.hub.enter.value(now, still(s));

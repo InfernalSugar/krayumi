@@ -1316,3 +1316,259 @@ keywords = [
   "practice",
   "tasks",
 ]
+
+[[feature]]
+id = "start.hub"
+title = "The start page"
+area = "start"
+summary = "The start page is a hub for everything outside the canvas: a side menu on the left, the page it picks on the right, and the bell in the top right corner."
+about = [
+  "The side menu has Home, Projects, Practice, Resources, My Library, Learn, Progress and Community, with Settings, your level and Sign in at its foot. Each page shows a few things with room round them; the rest is one click away.",
+  "Home shows where you left off (your last project, large, with Open), today's challenge, the warm-up and the course you're on, and a line for your monthly report and newest badges.",
+  "Projects has everything that was on the old start page: unsaved work found, New, starter projects, Recent and the gallery of your projects folder. Practice has the warm-up, today's picture, today's idea, timed and gesture sessions and drills. Learn has your courses and lessons. Progress has your level, challenges, drawing time and monthly report.",
+  "On a narrow window the side menu becomes a bar at the bottom: Home, Projects, Library, Community and More.",
+]
+how = [
+  "Click the coral mark (top left of the studio) to come back to the start page.",
+  "Pick a page in the side menu.",
+  "Back to your project is at the top of the side menu while one is open.",
+]
+uses = [
+  "Picking up where you left off.",
+  "Finding practice, lessons and your progress in one place.",
+]
+notes = [
+  "Settings › Reduce motion stops pages, panels and the bell's panel easing in.",
+]
+tips = [
+  "Ctrl+N makes a new project and Ctrl+O opens one from any page.",
+]
+show = "hub/menu/home"
+practice = "Open the start page and visit each page in the side menu."
+related = [
+  "start.resources",
+  "start.library",
+  "start.community",
+  "start.bell",
+]
+keywords = [
+  "home",
+  "hub",
+  "start",
+  "menu",
+  "dashboard",
+]
+
+[[feature]]
+id = "start.resources"
+title = "Resources"
+area = "start"
+summary = "Resources has the packs the Krayumi team makes for subscribers. One Get button on each, whatever it holds, puts it in your library."
+about = [
+  "Packs of brushes, palettes, poses, masks, templates and textures, made by the Krayumi team and included with the subscription. A new one comes each month.",
+  "Get puts a pack into your library and the app brings it at once; it then shows where it belongs (palettes in Colour, poses beside the mannequin, templates under New…). In library means you have it.",
+  "Search and Filter (newest, most popular, A to Z; this week or this month; only what's not in your library) narrow the list, and the chips pick a kind.",
+]
+how = [
+  "Open Resources in the side menu.",
+  "Pick a kind, or search.",
+  "Press Get on a pack. Click its picture to see what's inside first.",
+]
+uses = [
+  "Adding Krayumi's packs one by one, only the ones you want.",
+]
+notes = [
+  "Without the subscription the Get buttons are greyed and a bar offers it. Monthly packs you received stay yours.",
+]
+tips = []
+show = "hub/menu/resources"
+practice = "Open Resources and look inside a pack."
+related = [
+  "start.library",
+  "start.pack",
+]
+keywords = [
+  "packs",
+  "subscription",
+  "get",
+  "download",
+  "official",
+]
+
+[[feature]]
+id = "start.library"
+title = "My Library"
+area = "start"
+summary = "My Library has everything you got from Resources (Official) and the Hub (the community's), in one place, each with its maker."
+about = [
+  "Official packs are Krayumi's own; the community's show who made them, and their name opens the maker's profile.",
+  "The bin takes an item out of your library (and off this computer); Undo puts it back for a few seconds after.",
+  "If a maker takes something down, or Krayumi removes it for a rule, it leaves your library and the bell says why.",
+]
+how = [
+  "Open My Library in the side menu.",
+  "Pick All, Official or From the community, and a kind, or search.",
+  "Click an item to see what's inside, or the bin to remove it.",
+]
+uses = [
+  "Seeing everything you've added, and tidying it.",
+]
+notes = []
+tips = []
+show = "hub/menu/library"
+practice = "Open My Library and filter it to Official."
+related = [
+  "start.resources",
+  "start.community",
+  "start.bell",
+]
+keywords = [
+  "library",
+  "my packs",
+  "remove",
+  "official",
+  "community",
+]
+
+[[feature]]
+id = "start.pack"
+title = "A pack's page"
+area = "start"
+summary = "A pack's own page shows what's inside it and who made it, with Get, or In library and Remove."
+about = [
+  "Open one by clicking a pack in Resources, My Library or the Hub. It lists every item inside (once it's on this computer), and the Made by card: the Krayumi team, or the maker with View profile, Follow and their support links.",
+]
+how = [
+  "Click a pack's picture.",
+  "Read what's inside; press Get, or Remove from my library.",
+  "Back (top left) goes to where you came from.",
+]
+uses = [
+  "Checking a pack before getting it.",
+  "Following someone whose packs you like.",
+]
+notes = []
+tips = []
+practice = "Open a pack from Resources and go back."
+related = [
+  "start.resources",
+  "start.library",
+]
+keywords = [
+  "pack",
+  "contents",
+  "maker",
+  "credit",
+]
+
+[[feature]]
+id = "start.community"
+title = "Community"
+area = "start"
+summary = "Community has Featured, Following and the Hub: pictures and animations people made in Krayumi, and the brushes, palettes, templates, masks, textures and poses they share."
+about = [
+  "Featured is ranked: newer posts and those with more cheers, saves and notes come first, this week's picks a little higher, and newer artists get seen; never more than two from one person on a page. Following shows the people you follow, newest first.",
+  "A post shows large, at its own shape. Cheers, notes, saved and the Playbook sit on it in a column down its right edge. Up and Down, or dragging the post up or down, go to the next one. An animation plays with one smooth line under it.",
+  "The Playbook slides in from the right (the post makes room, never covered): who made it, its palette (Add to my palettes), the brushes it used, and the artist's support links. Krayumi takes nothing.",
+  "The Hub tab lists what people share, with one Get button each, like Resources. If its maker takes it down it leaves your library too.",
+]
+how = [
+  "Open Community in the side menu.",
+  "Featured, Following or Hub along the top.",
+  "Press Up or Down for the next post; press the Playbook on the post to see how it was made.",
+]
+uses = [
+  "Finding work you like, and how it was made.",
+  "Getting brushes and palettes other artists made.",
+]
+notes = [
+  "Posting is only from Krayumi: + Post your work picks one of your projects.",
+]
+tips = [
+  "Follow someone from their post or their pack's page to see their new work under Following.",
+]
+show = "hub/menu/community"
+practice = "Open Community, go to the next post with Down, and open its Playbook."
+related = [
+  "start.post",
+  "start.library",
+  "start.bell",
+]
+keywords = [
+  "community",
+  "feed",
+  "featured",
+  "following",
+  "hub",
+  "playbook",
+  "cheer",
+]
+
+[[feature]]
+id = "start.post"
+title = "Post your work"
+area = "start"
+summary = "Post your work, on the Community page, posts one of your Krayumi projects: a picture, or an animation with its frames."
+about = [
+  "Only work made in Krayumi can be posted. Pick one of your projects (the open one first); it opens and the post window fills in from it: a title, its palette and brushes. An animation goes with its frames and plays in Community.",
+]
+how = [
+  "On Community, press + Post your work.",
+  "Pick a project.",
+  "Give it a title and press Post.",
+]
+uses = [
+  "Sharing a finished picture or animation.",
+]
+notes = [
+  "An animation's frames take a moment to get ready before Post can send them.",
+]
+tips = []
+show = "hub/community/post"
+practice = "Open Post your work and pick a project."
+related = [
+  "file.post",
+  "start.community",
+]
+keywords = [
+  "post",
+  "share",
+  "upload",
+  "animation",
+]
+
+[[feature]]
+id = "start.bell"
+title = "Notifications"
+area = "start"
+summary = "The bell in the top right corner of every start page says what happened: new followers, cheers, notes, new posts from people you follow, packs updated or new, and anything you kept that was removed, and why."
+about = [
+  "The red number is how many are new. Click the bell and its panel slides in from the right; click a line to go there.",
+  "A removal always says who removed it (its maker, or the Krayumi team) and why; it has already left your library.",
+]
+how = [
+  "Click the bell (top right).",
+  "Mark all read, or click a line.",
+  "Close it with the arrow, Escape, or a click beside it.",
+]
+uses = [
+  "Knowing who followed or cheered you.",
+  "Finding out why a pack you kept is gone.",
+]
+notes = [
+  "It needs your krayumi.com account (Sign in).",
+]
+tips = []
+show = "hub/bell"
+practice = "Open the bell and close it again."
+related = [
+  "start.community",
+  "start.library",
+]
+keywords = [
+  "notifications",
+  "bell",
+  "alerts",
+  "followers",
+  "removed",
+]

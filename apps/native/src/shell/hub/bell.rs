@@ -155,6 +155,7 @@ pub fn toggle(s: &mut State) {
     };
     s.hub.bell.open.go(to, Instant::now());
     if to > 0.5 {
+        crate::shell::tour::did(s, "hub:bell");
         s.hub.bell.asked = None;
     }
 }

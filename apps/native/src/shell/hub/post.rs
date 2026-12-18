@@ -16,6 +16,7 @@ use crate::state::{Action, State};
 /// Opens the picker.
 pub fn open(s: &mut State) {
     s.hub.post_open = true;
+    crate::shell::tour::did(s, "hub:post your work");
 }
 
 /// The picker, over the hub, while it's open.
