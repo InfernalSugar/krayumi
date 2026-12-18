@@ -3127,6 +3127,13 @@ fn practice_around() -> Vec<Step> {
             "It's at the bottom of the Progress tab, under Lately.",
         ),
         task(
+            "Your profile",
+            "Open your profile: click the level bar at the top of the window, then Profile. Needs your account linked.",
+            Wait::Did(&["xp:profile"]),
+            "start.profile-page",
+            "Profile is beside Badges at the top right of the card that opens.",
+        ),
+        task(
             "Line art in one click",
             "Pick the G nib, open the brush settings and click Line art under Steady preset, then ink a line that ends on another line.",
             Wait::SteadyPreset,
@@ -4218,9 +4225,15 @@ mod tests {
                         "script" => what == "added",
                         // (XP and its cards: the level bar looked at, the challenges, badges and
                         // a title; a drawing prompt started, S17-T22 to T27)
-                        "xp" => {
-                            ["look", "challenges", "badges", "title", "picture"].contains(&what)
-                        }
+                        "xp" => [
+                            "look",
+                            "challenges",
+                            "badges",
+                            "title",
+                            "picture",
+                            "profile",
+                        ]
+                        .contains(&what),
                         "prompts" => what == "start",
                         // (a course started, a certificate saved, S17-T13/T28)
                         "courses" => ["start", "pdf"].contains(&what),

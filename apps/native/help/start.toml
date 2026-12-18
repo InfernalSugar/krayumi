@@ -1183,6 +1183,51 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.profile-page"
+title = "Your profile"
+area = "start"
+summary = "One page that shows who you are and how far you've come: your picture and border, name, title, level, pinned badges, your practice (drawing time, streaks, drills, skills), all your badges, certificates and courses in progress, and your portfolio. You choose what others see; at first it's only your name, picture and level."
+where = [
+  "settings:General",
+]
+about = [
+  "Open it from the level bar: click the bar at the top of the window, then Profile. The same page is on krayumi.com (your portfolio address), where others can see it.",
+  "Others always see your name and picture. Your level, title and pinned badges show too, unless you make the profile private. Everything else (about you, your practice and skills, all your badges, certificates, courses in progress) is off until you switch it on, here or on your account page.",
+  "A private profile shows only your name and picture. Portfolio pieces show as they always have (you put each one there), unless the profile is private.",
+  "Write a few words about yourself under A few words about you and press Save; it follows the community's rules, like everything people can read. Links (up to three) are added on your account page.",
+]
+how = [
+  "Click the level bar, then Profile.",
+  "Switch on the parts others may see.",
+  "Write a few words about you and press Save.",
+]
+uses = [
+  "Showing others your progress and what you've earned, as much as you like.",
+]
+notes = [
+  "Needs your account linked (Settings › Account): the profile lives on krayumi.com.",
+  "Deleting your account deletes the page.",
+]
+tips = [
+  "Show your practice if you like to keep yourself honest: streaks are easier to keep when someone can see them.",
+]
+demo = "badges"
+practice = "Open your profile from the level bar's card."
+related = [
+  "start.badges",
+  "start.profile",
+  "start.titles",
+  "start.certificates",
+]
+keywords = [
+  "profile",
+  "privacy",
+  "bio",
+  "public",
+  "stats",
+]
+
+[[feature]]
 id = "start.coach"
 title = "Coach mode"
 area = "start"
