@@ -1603,6 +1603,8 @@ impl Frame<'_> {
         // (wider than it's drawn: a thin bar is easy to hit)
         let hit = Rect::new(track.x - 5.0, track.y, track.w + 10.0, track.h);
         let res = self.interact(id(&format!("{key}/bar")), hit);
+        // (named for screen readers: it's dragged like a slider)
+        self.describe(&format!("{key}/bar"), Role::Slider, "Scroll");
         let p = self.ui.pointer;
         let mut grab = self.value(&drag_key, -1.0);
         if p.pressed && res.hovered {
