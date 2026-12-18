@@ -978,7 +978,7 @@ about = [
   "If a title is renamed, the new name shows everywhere by itself.",
 ]
 how = [
-  "Click the level bar in the header, then Badges.",
+  "Click the level bar at the top of the window, then Badges.",
   "In the Title row, click the title to show.",
 ]
 uses = [
