@@ -30,6 +30,11 @@ use self::rig::{Figure, Rig, V3};
 use super::Engine;
 use crate::state::State;
 
+/// Whether the 3D anime figures (the built-in ones and your own VRoid characters) are
+/// offered. Off: only the wooden mannequin is (user's choice, 2026-12-18). Everything for
+/// them stays, so a project posed with one still opens and shows it; true brings them back.
+pub const THREE_D_FIGURES: bool = false;
+
 /// The actions (`Action::Other`).
 pub const GUIDE_OP: &str = "Mannequin: guide";
 pub const REFERENCE_OP: &str = "Mannequin: reference";
@@ -402,10 +407,23 @@ impl Spec {
         fast: bool,
         held: Option<render::Camera>,
     ) -> render::Drawn {
+        self.draw_close_lit(w, h, close, fast, held, None)
+    }
+
+    /// [`Spec::draw_close`] lit by the light sources' `lamps` (None: its own light).
+    pub fn draw_close_lit(
+        &self,
+        w: u32,
+        h: u32,
+        close: Close,
+        fast: bool,
+        held: Option<render::Camera>,
+        lamps: Option<&render::Lamps>,
+    ) -> render::Drawn {
         if let Some(m) = self.figure_model() {
             return self.draw_model(&m, w, h, self.guide_colours(), close, fast, held);
         }
-        render::draw_close(
+        render::draw_lit(
             &self.rig(),
             &self.pose,
             &self.view,
@@ -415,11 +433,23 @@ impl Spec {
             close,
             fast,
             held,
+            lamps,
         )
     }
 
     /// The picture, `w`×`h`, in the guide's colours or a wooden mannequin's.
     pub fn draw(&self, w: u32, h: u32, wood: bool) -> render::Drawn {
+        self.draw_lit(w, h, wood, None)
+    }
+
+    /// [`Spec::draw`] lit by the light sources' `lamps` (None: its own light).
+    pub fn draw_lit(
+        &self,
+        w: u32,
+        h: u32,
+        wood: bool,
+        lamps: Option<&render::Lamps>,
+    ) -> render::Drawn {
         if let Some(m) = self.figure_model() {
             // (a reference shows its own colours; a guide as chosen)
             let c = if wood {
@@ -429,13 +459,17 @@ impl Spec {
             };
             return self.draw_model(&m, w, h, c, Close::default(), false, None);
         }
-        render::draw(
+        render::draw_lit(
             &self.rig(),
             &self.pose,
             &self.view,
             w,
             h,
             if wood { &WOOD } else { self.look() },
+            Close::default(),
+            false,
+            None,
+            lamps,
         )
     }
 
@@ -513,6 +547,9 @@ pub const ANGLES: [(&str, f32, f32, f32); 5] = [
 pub struct Mannequin {
     pub open: bool,
     pub spec: Spec,
+    /// the light sources' lights (Guides › Light sources) while they show: the figure is
+    /// lit by them on screen, as a guide and as a reference
+    pub lamps: Option<render::Lamps>,
     /// the joint picked (its angles show)
     pub picked: Option<usize>,
     /// the card's tab: Pose, Figure, Camera
@@ -662,6 +699,8 @@ pub struct Shown {
     pub h: u32,
     pub close: Close,
     pub fast: bool,
+    /// the light sources it was lit by
+    pub lamps: Option<render::Lamps>,
     pub drawn: Arc<render::Drawn>,
 }
 
@@ -760,7 +799,8 @@ fn ref_size(e: &Engine) -> (u32, u32) {
 /// The spec as a reference picture, named `name`, shown in the Reference panel.
 fn to_reference(e: &Engine, s: &mut State, spec: &Spec, name: &str) -> bool {
     let (w, h) = ref_size(e);
-    let d = spec.draw(w, h, true);
+    let lamps = s.mannequin.lamps.clone();
+    let d = spec.draw_lit(w, h, true, lamps.as_ref());
     let bytes = png_over_white(&d.rgba, w, h);
     match s.tooling.refs.add(name, bytes) {
         Ok(()) => {
@@ -779,7 +819,8 @@ fn to_reference(e: &Engine, s: &mut State, spec: &Spec, name: &str) -> bool {
 fn place_guide(e: &mut Engine, s: &mut State) -> Option<u32> {
     let spec = s.mannequin.spec.clone();
     let (w, h) = (e.painter.width(), e.painter.height());
-    let rgba = guide_pixels(&spec, w, h);
+    let lamps = s.mannequin.lamps.clone();
+    let rgba = guide_pixels(&spec, w, h, lamps.as_ref());
     // (a guide being moved: kept where it's been put first)
     if s.mannequin.adjusting.is_some() {
         e.apply(s, &crate::state::Action::Other("Transform: commit".into()));
@@ -931,17 +972,17 @@ pub fn adjust_tick(e: &mut Engine, s: &mut State) -> bool {
 
 /// The guide's pixels at canvas size. A very large canvas gets the figure drawn smaller and
 /// scaled up (a faint guide needn't be sharper; drawing it full size would take gigabytes).
-fn guide_pixels(spec: &Spec, w: u32, h: u32) -> Vec<u8> {
+fn guide_pixels(spec: &Spec, w: u32, h: u32, lamps: Option<&render::Lamps>) -> Vec<u8> {
     const MAX_SIDE: u32 = 2048;
     if w.max(h) <= MAX_SIDE {
-        return spec.draw(w, h, false).rgba;
+        return spec.draw_lit(w, h, false, lamps).rgba;
     }
     let k = MAX_SIDE as f32 / w.max(h) as f32;
     let (sw, sh) = (
         ((w as f32 * k).round() as u32).max(1),
         ((h as f32 * k).round() as u32).max(1),
     );
-    let small = spec.draw(sw, sh, false).rgba;
+    let small = spec.draw_lit(sw, sh, false, lamps).rgba;
     match image::RgbaImage::from_raw(sw, sh, small) {
         Some(img) => {
             image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle).into_raw()
@@ -1385,6 +1426,12 @@ pub fn has_keys(s: &State) -> bool {
 /// The gesture practice: the next random pose in the Reference panel when it's due (the
 /// last one taken away). Whether one came.
 pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
+    // the light sources light the figure while they show
+    let lamps = super::light_guide::mannequin_lights(s)
+        .map(|(list, ambient)| render::Lamps { list, ambient });
+    if s.mannequin.lamps != lamps {
+        s.mannequin.lamps = lamps;
+    }
     let ended = adjust_tick(e, s);
     let Some(g) = s.mannequin.gesture.as_mut() else {
         return ended;

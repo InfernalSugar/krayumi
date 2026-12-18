@@ -125,10 +125,6 @@ pub enum Wait {
     Reached,
     /// a body's hand posed (a ready-made hand pose or curled), and a guide placed
     Fisted,
-    /// a guide of a 3D figure placed
-    Figured,
-    /// a 3D figure's face set, and a guide placed
-    Faced,
     /// the pose room opened in its own window, and a guide placed
     Windowed,
     /// a chibi (under 4 heads tall) placed as a guide and drawn over
@@ -1879,20 +1875,6 @@ fn practice_drawing() -> Vec<Step> {
             "The hand's tip is the dot at the knuckles; its poses replace the body's in the Pose tab.",
         ),
         task(
-            "A 3D figure",
-            "Pick a built-in figure on Pose mannequin's Figure tab (or add your own VRoid character), pose it, Place as guide and draw over it on a new layer.",
-            Wait::Figured,
-            "guides.pose-figures",
-            "Figure tab › Built-in, or Yours › Add a VRoid figure….",
-        ),
-        task(
-            "Make a face",
-            "Pose a 3D figure, give it a mood or aim its eyes on the Face tab, Place as guide and draw the face over it on a new layer.",
-            Wait::Faced,
-            "guides.pose-faces",
-            "The Face tab shows next to Camera when a 3D figure is posed.",
-        ),
-        task(
             "Pose on the side",
             "Open Pose mannequin in its own window (Own window), pose there, Place as guide, then draw over it on a new layer in the main window.",
             Wait::Windowed,
@@ -2578,6 +2560,13 @@ fn practice_symmetry() -> Vec<Step> {
             "Right-click the canvas › More › Wrap around (seamless tile).",
         ),
         task(
+            "Light it up",
+            "Open Guides › Light sources…, add a second light in another colour, drag both round the drawing, then Build.",
+            Wait::Did(&["act:Light sources: build"]),
+            "guides.lights",
+            "Right-click the canvas › More › Guides › Light sources…; drag the suns on the canvas.",
+        ),
+        task(
             "Measure",
             "Measure the width of something you drew.",
             Wait::Tool(Tool::Measure),
@@ -3065,7 +3054,7 @@ fn practice_around() -> Vec<Step> {
         ),
         task(
             "Turn the view",
-            "Turn the view (4 or 6), then straighten it (5).",
+            "Turn the view (hold D and drag, or 4 or 6), then straighten it (5).",
             Wait::Turned,
             "view.rotate",
             "View › Rotate view, or press H to flip it.",
@@ -3644,21 +3633,6 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
             };
             (s.mannequin.hands_posed > 0 || s.mannequin.guides.iter().any(|(_, sp)| curled(sp)))
                 && !s.mannequin.guides.is_empty()
-                && s.tooling.history_done > was.drawn + 1
-        }
-        Wait::Figured => {
-            s.mannequin
-                .guides
-                .iter()
-                .any(|(_, sp)| !sp.model.is_empty())
-                && s.tooling.history_done > was.drawn + 1
-        }
-        Wait::Faced => {
-            s.mannequin.faced > 0
-                && s.mannequin
-                    .guides
-                    .iter()
-                    .any(|(_, sp)| !sp.model.is_empty())
                 && s.tooling.history_done > was.drawn + 1
         }
         Wait::Windowed => {

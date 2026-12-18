@@ -190,6 +190,9 @@ pub fn move_guides(g: &Guides, p: &Plan) -> Guides {
     out.ruler.a = pt(g.ruler.a);
     out.ruler.b = pt(g.ruler.b);
     out.symmetry.c = pt(g.symmetry.c);
+    for l in &mut out.lighting.lamps {
+        l.at = pt(l.at);
+    }
     out
 }
 

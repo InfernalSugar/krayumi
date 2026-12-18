@@ -400,7 +400,7 @@ keywords = [
 id = "guides.mannequin"
 title = "Pose mannequin"
 area = "guides"
-summary = "A 3D figure to pose and draw over: a man, a woman, a child or a hand. Drag its joints, turn the camera, pick a lens for foreshortening, and place it as a faint guide layer or use it as a reference."
+summary = "A wooden 3D mannequin to pose and draw over: a man, a woman, a child or a hand. Drag its joints, turn the camera, pick a lens for foreshortening, and place it as a faint guide layer or use it as a reference."
 where = [
   "canvas:Pose mannequin…",
   "window:Pose mannequin",
@@ -711,113 +711,6 @@ keywords = [
 ]
 
 [[feature]]
-id = "guides.pose-figures"
-title = "3D anime figures: built-in and your own (VRoid)"
-area = "guides"
-summary = "Five anime figures come with Krayumi (a young man, a young woman, a child, a chibi boy and girl), and you can add your own characters made in VRoid Studio (.vrm). Pose them like the mannequin: every pose, ring, reach, pin and hand pose works on them."
-where = [
-  "canvas:Pose mannequin…",
-  "window:Pose mannequin",
-]
-about = [
-  "The simple mannequin shows a pose; a 3D figure shows it on a real character, with hair, clothes and proportions. The Figure tab's Built-in row has five ready to use: a young man, a young woman, a child, a chibi boy and a chibi girl. (A pose or guide saved with the grown-up or old man or woman, which no longer come with Krayumi, opens on the young one.) They were made for Krayumi and may be used for anything, commercial work included.",
-  "Your own characters work too: VRoid Studio (free) makes anime characters and exports them as .vrm files. Add one with Add a VRoid figure… under Yours, and it's posed in place of the mannequin.",
-  "Everything you can do to the mannequin works on it: the ready-made poses, dragging joints, the rotation rings, Move hands & feet, pins, the hands' poses and fingers, Mirror and Undo. Its hair and clothes follow the body.",
-  "Colours shows the figure in its own colours or in the guide's pale blue. Place as guide draws it at the canvas's size; Use as reference puts it in the Reference panel in its own colours.",
-  "Your figures are kept in the app's settings folder and listed on the Figure tab in every project. A project with a guide of one keeps a copy of it inside, so it opens with that figure on any computer.",
-  "The tab shows what the figure's maker allows (personal or commercial use). Krayumi never uploads your figures anywhere.",
-]
-how = [
-  "Right-click the canvas › More › Pose mannequin…, then the Figure tab.",
-  "Click a figure in the Built-in row, or, for your own character, export it from VRoid Studio (Export as VRM) and continue below.",
-  "Click Add a VRoid figure… and pick the .vrm file. It's posed straight away.",
-  "Pose it, then Place as guide and draw over it on a new layer.",
-  "Click None to go back to the simple mannequin; Remove from my figures takes it off the list.",
-]
-uses = [
-  "Your own characters in any pose, from any angle, with their real proportions and outfit.",
-  "Checking how a costume folds when the character sits or crouches.",
-  "Consistent characters across many panels.",
-]
-notes = [
-  "glTF and GLB figures with a humanoid skeleton (as Mixamo's) work too.",
-  "Hair and clothes go with the bone they hang from; they don't swing as VRoid's physics would.",
-  "Figures are shown on the processor: a very detailed figure takes a moment to redraw at a large size. While you drag, the picture is drawn rougher to keep up.",
-]
-tips = [
-  "Guide blue makes a calmer guide to draw over; Its own colours helps with colour and costume.",
-  "VRoid's sample models have their own terms: check them before you share pictures made from them.",
-]
-demo = "mannequin-figures"
-practice = "A 3D figure."
-related = [
-  "guides.mannequin",
-  "guides.pose-room",
-]
-keywords = [
-  "vroid",
-  "vrm",
-  "3d figure",
-  "3d model",
-  "anime",
-  "character",
-  "pose",
-  "glb",
-  "gltf",
-  "mixamo",
-]
-
-[[feature]]
-id = "guides.pose-faces"
-title = "Faces on 3D figures: expressions, blinking, the mouth, the eyes"
-area = "guides"
-summary = "A 3D figure with expressions gets a Face tab: pick a mood (Happy, Angry, Sad, Relaxed, Surprised or the figure's own) and how strong, close the eyes, shape the mouth (A, I, U, E, O) and drag where the eyes look."
-where = [
-  "canvas:Pose mannequin…",
-  "window:Pose mannequin",
-]
-about = [
-  "VRoid figures come with expressions. The Face tab shows the ones the figure has: a mood, one at a time, with its Strength; Eyes closed for a blink or a sleepy look; the mouth's shapes for talking or shouting, with how far it's Open.",
-  "Eyes look is a small pad: drag the dot and the eyes turn that way (the middle is straight ahead; Look ahead puts them back). A figure whose eyes are bones turns them as far as its maker allowed; one that uses look expressions blends those.",
-  "The face is part of the pose: it's kept with the guide layer and with your saved poses, and Undo steps back through it.",
-]
-how = [
-  "Pose a 3D figure (Figure tab › 3D figure).",
-  "Open the Face tab.",
-  "Click a mood and set its Strength; drag Eyes closed or pick a mouth shape.",
-  "Drag the dot in Eyes look to aim the eyes.",
-]
-uses = [
-  "Expression sheets: the same character, happy, angry, sad, from the same angle.",
-  "A pose whose face fits it: a shout while punching, a smile while waving.",
-]
-notes = [
-  "The simple mannequin has no face: the Face tab shows only for 3D figures with expressions.",
-  "A mood that closes the eyes (Happy) hides where they look.",
-]
-tips = [
-  "Half Strength is often more natural than full.",
-  "Eyes looking away from the camera with the head turned towards it reads as shy or sly.",
-]
-demo = "mannequin-faces"
-practice = "Make a face."
-related = [
-  "guides.pose-figures",
-  "guides.mannequin",
-]
-keywords = [
-  "face",
-  "expression",
-  "emotion",
-  "smile",
-  "blink",
-  "mouth",
-  "eyes",
-  "gaze",
-  "vroid",
-]
-
-[[feature]]
 id = "guides.pose-window"
 title = "Pose in its own window (another monitor)"
 area = "guides"
@@ -828,7 +721,7 @@ where = [
 ]
 about = [
   "Pop out fills Krayumi's window with the pose room, which covers your drawing. Own window opens the pose room as a separate window instead: put it on a second monitor, make it as big as you like, and pose there while you draw in the main window.",
-  "Everything in the pose room works in the window: posing, rings, Move hands & feet, the hands, 3D figures and their faces, Undo (Ctrl+Z there undoes the pose; in the main window it undoes the drawing). Place as guide and Use as reference in the pose window put the figure into the drawing in the main window.",
+  "Everything in the pose room works in the window: posing, rings, Move hands & feet, the hands, Undo (Ctrl+Z there undoes the pose; in the main window it undoes the drawing). Place as guide and Use as reference in the pose window put the figure into the drawing in the main window.",
   "While the pose window is open, the main window shows a small note in its place. Bring it back (or Pop in in the pose window, or its close button) puts the pose room back into the main window; Done puts the mannequin away.",
 ]
 how = [
@@ -915,4 +808,61 @@ keywords = [
   "lens",
   "obj",
   "gltf",
+]
+
+[[feature]]
+id = "guides.lights"
+title = "Light sources: see how light falls on your drawing"
+area = "guides"
+summary = "Place lights over your drawing, as many as you like, drag them round the canvas and give each its own colour, strength and height: the drawing shows where the light falls, where the shadow goes and where a highlight shines, to help with shading. Build paints it in as layers, and the pose mannequin is lit by the same lights."
+where = [
+  "canvas:Guides",
+  "window:Light sources",
+]
+about = [
+  "Each light is a small sun on the canvas, in its own colour: drag it to move it. A Lamp lights what's nearest to it most, so moving it close makes a hot spot; Sunlight is so far away that its light comes from one direction everywhere. Height is how high above the page the light is: low gives long, raking light across the forms, high lights them from the front.",
+  "Krayumi reads your drawing's shapes as rounded forms: every part your line art closes off, and every painted area, is puffed up from its outline like a pillow. The side facing a light gets its colour, the side away from all of them falls into shadow, and with Shine up a glossy highlight shows where a form faces a light. A painted background that fills the canvas is taken as flat, facing you.",
+  "It's a guide: it only shows on screen, never in your drawing or its exports, until you press Build. Build paints the light in for the frame on show as two layers on top: Light: shading (Multiply, the shadows and the light's colour) and Light: highlights (Screen, the brightest light and the shine), plain paint you can paint over, rub out or lower the opacity of. One undo step. The preview hides itself after Build, so the drawing isn't lit twice: switch Show on to change the lights again.",
+  "The pose mannequin is lit by the same lights while they show, in their colours, in the pose room and in the guide or reference you place from it.",
+]
+how = [
+  "Right-click the canvas › More › Guides, then Light sources… (or switch on Show the lights). The first light appears up and to the left.",
+  "Drag the sun on the canvas to move the light round your drawing, and watch the shading follow.",
+  "On the card, pick a colour for it (or Use the colour picked), and set its Strength and Height. Choose Lamp or Sunlight.",
+  "Click + Add a light for another one (a rim light, a coloured bounce). Each has its own colour and settings: click Light 1, Light 2… to pick one.",
+  "Set In shadow (how dark the shadow side gets) and Shine (how glossy the forms are), and Preview for how strongly it shows over the drawing.",
+  "Click Build to paint it in as Shading and Highlights layers, or switch Show off to hide the lights.",
+]
+uses = [
+  "Working out where the shadow and the highlight go on a character before shading.",
+  "Trying a warm key light and a cool rim light, or a coloured light from a sign or a fire.",
+  "Lighting a pose mannequin the same way as the scene you're drawing.",
+]
+notes = [
+  "A flat drawing has no real depth, so the shapes are an estimate: right for simple forms (a head, an arm, a ball, a sleeve), not for small detail such as a nose or the folds of cloth. Close the line art round each part so it's read as its own form.",
+  "Shapes don't cast shadows on each other: each form is lit on its own.",
+  "Up to 16 lights. They're kept with the project and in guide sets.",
+]
+tips = [
+  "Put one strong warm light up on one side and a weaker cool one low on the other: the classic key and rim.",
+  "Lower Preview to see your own colours through the light while you paint the shading by hand.",
+  "After Build, set the Shading layer to a lower opacity, or paint over it with the Eraser for softer shadows.",
+]
+demo = "light-sources"
+practice = "Open Guides › Light sources…, add a second light in another colour, drag both round the drawing, then Build."
+related = [
+  "colour.light-shadow",
+  "colour.cel-shading",
+  "guides.mannequin",
+  "guides",
+]
+keywords = [
+  "light",
+  "lamp",
+  "sun",
+  "shadow",
+  "shading",
+  "highlight",
+  "rim light",
+  "lighting",
 ]

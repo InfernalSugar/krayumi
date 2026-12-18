@@ -562,6 +562,7 @@ impl ToolsUi {
                     (g.perspective.points > 0).then(|| format!("{}-point", g.perspective.points)),
                     g.ruler.on.then(|| "Ruler".to_string()),
                     guides::composition_on(g).then(|| "Composition".to_string()),
+                    g.lighting.showing().then(|| "Lights".to_string()),
                 ]
                 .into_iter()
                 .flatten()
@@ -3686,7 +3687,12 @@ pub enum GuideHandle {
     Centre,
     /// an assistant's centre, its turn / size handle, its other size
     Assistant(usize, u8),
+    /// a light source (Guides › Light sources): always there to drag while the lights show
+    Lamp(usize),
 }
+
+/// How near a light's handle a press takes it (screen px): its sun's size.
+pub const LAMP_REACH: f32 = 16.0;
 
 /// The guides' points that can be moved, for those that are on.
 pub fn guide_handles(g: &guides::Guides, zoom: f32) -> Vec<(GuideHandle, guides::Pt)> {
@@ -3726,6 +3732,12 @@ pub fn guide_handles(g: &guides::Guides, zoom: f32) -> Vec<(GuideHandle, guides:
         }
         out.push((GuideHandle::Assistant(i, 0), c));
     }
+    // (the lights last: drawn over the rest, and the first looked for when pressed)
+    if g.lighting.show {
+        for (i, l) in g.lighting.lamps.iter().enumerate() {
+            out.push((GuideHandle::Lamp(i), l.at));
+        }
+    }
     out
 }
 
@@ -3745,14 +3757,29 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
                 RULER_END_REACH
             } / s.view.zoom.max(1e-3);
             let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
-            let hit = guide_handles(&s.tooling.guides, s.view.zoom)
+            let lamp_reach = LAMP_REACH / s.view.zoom.max(1e-3);
+            let mut handles = guide_handles(&s.tooling.guides, s.view.zoom);
+            // (the lights first: their suns sit over the rest)
+            handles.reverse();
+            let hit = handles
                 .into_iter()
-                .filter(|(k, _)| move_all || matches!(k, GuideHandle::RulerA | GuideHandle::RulerB))
-                .find(|(_, q)| {
+                .filter(|(k, _)| {
+                    move_all
+                        || matches!(
+                            k,
+                            GuideHandle::RulerA | GuideHandle::RulerB | GuideHandle::Lamp(_)
+                        )
+                })
+                .find(|(k, q)| {
                     // (a point off the canvas is taken by its handle on the edge)
                     let q = guides::edge_pin(*q, w, h, 12.0 / s.view.zoom.max(1e-3))
                         .map_or(*q, |(at, _)| at);
-                    (q[0] - p.0).hypot(q[1] - p.1) <= reach
+                    let r = if matches!(k, GuideHandle::Lamp(_)) {
+                        lamp_reach
+                    } else {
+                        reach
+                    };
+                    (q[0] - p.0).hypot(q[1] - p.1) <= r
                 });
             let Some((handle, _)) = hit else {
                 return false;
@@ -3775,6 +3802,14 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
                 GuideHandle::RulerA => g.ruler.a = to,
                 GuideHandle::RulerB => g.ruler.b = to,
                 GuideHandle::Centre => g.symmetry.c = to,
+                GuideHandle::Lamp(i) => {
+                    if let Some(l) = g.lighting.lamps.get_mut(i) {
+                        l.at = to;
+                    }
+                    if let Some(u) = s.light_guide.as_mut() {
+                        u.picked = i;
+                    }
+                }
                 GuideHandle::Assistant(i, part) => {
                     if let Some(a) = g.assistants.get_mut(i) {
                         let (vx, vy) = (to[0] - a.x, to[1] - a.y);

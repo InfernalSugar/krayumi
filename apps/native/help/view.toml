@@ -81,7 +81,7 @@ keywords = [
 id = "view.rotate"
 title = "Rotate and flip the view"
 area = "view"
-summary = "Turn or mirror your view of the canvas to draw at a comfortable angle or check the drawing with fresh eyes. The drawing itself never changes."
+summary = "Turn or mirror your view of the canvas to draw at a comfortable angle or check the drawing with fresh eyes: hold D and drag with the mouse or pen to turn it smoothly, or turn it in steps. The drawing itself never changes."
 where = [
   "view:Rotate view",
   "view:Flip view",
@@ -93,12 +93,15 @@ where = [
   "key:rotate-right",
   "key:rotate-reset",
   "key:mirror",
+  "key:turn-view",
 ]
 about = [
-  "Artists turn their paper to draw curves and lines at the angle their hand likes. Rotating the view does that: 4 and 6 turn it 15° left and right, 5 straightens it, and the canvas menu has 45°, 90° and 180°. Flipping the view (H) mirrors it left to right, which shows mistakes your eye has got used to, such as a face that leans or eyes at different heights.",
+  "Artists turn their paper to draw curves and lines at the angle their hand likes. Rotating the view does that. Hold D and drag on the canvas, with the mouse or the pen: the view turns round its middle, following your hand smoothly, and settles upright (or at 90°, 180° or 270°) when you come close to it; hold Shift as well to turn in 15° steps. Holding Space and then Shift while dragging does the same. Or 4 and 6 turn it 15° left and right, 5 straightens it, and the canvas menu has 45°, 90° and 180°. Flipping the view (H) mirrors it left to right, which shows mistakes your eye has got used to, such as a face that leans or eyes at different heights.",
   "Neither changes the drawing or its exports: they only change how it's shown.",
 ]
 how = [
+  "Hold D, then drag on the canvas with the mouse or the pen: the view turns with your hand. Let go of D to draw again.",
+  "Hold Shift as well while turning to go in 15° steps; near upright it snaps straight on its own.",
   "Press 4 or 6 to turn the view 15° left or right; press 5 to straighten it.",
   "Press H to mirror the view; press H again to go back.",
   "Right-click the canvas › More › Rotate view for 45°, 90° or 180°, or Reset view.",
@@ -110,8 +113,11 @@ uses = [
 notes = [
   "Rulers hide while the view is turned.",
 ]
-tips = []
-practice = "Turn the view (4 or 6), then straighten it (5)."
+tips = [
+  "Turn the view so your hand draws a curve the way it likes to, then press 5 to straighten it again.",
+  "Another key for turning: Settings › Keyboard shortcuts › Turn the view.",
+]
+practice = "Turn the view (hold D and drag, or 4 or 6), then straighten it (5)."
 related = [
   "view.zoom",
   "tool.hand",
@@ -119,6 +125,8 @@ related = [
 ]
 keywords = [
   "rotate canvas",
+  "turn canvas",
+  "rotate view drag",
   "flip view",
   "mirror view",
 ]

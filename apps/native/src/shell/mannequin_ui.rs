@@ -171,15 +171,18 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let m = &mut s.mannequin;
     let fast = m.drag.is_some() || m.panning.is_some() || m.ring.is_some() || m.ik_drag.is_some();
     let stale = !matches!(&m.shown, Some(sh) if sh.spec == m.spec && (sh.w, sh.h) == (vw, vh)
-        && sh.close == m.close && sh.fast == fast);
+        && sh.close == m.close && sh.fast == fast && sh.lamps == m.lamps);
     if stale {
-        let d = m.spec.draw_close(vw, vh, m.close, fast, m.held);
+        let d = m
+            .spec
+            .draw_close_lit(vw, vh, m.close, fast, m.held, m.lamps.as_ref());
         m.shown = Some(Shown {
             spec: m.spec.clone(),
             w: vw,
             h: vh,
             close: m.close,
             fast,
+            lamps: m.lamps.clone(),
             drawn: Arc::new(d),
         });
     }
@@ -1707,8 +1710,9 @@ fn figure_tab(
         *picked = None;
     }
     y += ROW;
-    // 3D figures: Krayumi's own, yours, and adding one (a VRoid Studio .vrm)
-    if !spec.figure.is_hand() {
+    // 3D figures: Krayumi's own, yours, and adding one (a VRoid Studio .vrm); hidden while
+    // only the wooden mannequin is offered
+    if crate::shell::engine::mannequin::THREE_D_FIGURES && !spec.figure.is_hand() {
         use crate::shell::engine::mannequin::model::BUILTIN;
         label(f, "Built-in", Rect::new(r.x, y, r.w, ROW));
         let names: Vec<String> = BUILTIN.iter().map(|b| b.2.to_string()).collect();
@@ -1813,7 +1817,21 @@ fn figure_tab(
                 y += lay.height + 12.0;
             }
         }
-        if y + ROW <= r.bottom() + 1.0
+        // (3D figures hidden: one from an older project goes back to the wooden mannequin)
+        if !crate::shell::engine::mannequin::THREE_D_FIGURES && y + ROW <= r.bottom() + 1.0 {
+            let text = "Use the wooden mannequin";
+            let bw = kit::pill_width(f, text) - 8.0;
+            if kit::pill(
+                f,
+                "mannequin/wooden",
+                Rect::new(r.x, y, bw, ROW - 4.0),
+                text,
+                Kind::Primary,
+                true,
+            ) {
+                acts.push(FIGURE_OP.into());
+            }
+        } else if y + ROW <= r.bottom() + 1.0
             && !crate::shell::engine::mannequin::model::is_builtin(&spec.model)
         {
             let text = "Remove from my figures";

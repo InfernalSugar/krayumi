@@ -69,6 +69,7 @@ mod ink_tests;
 pub mod labels;
 pub mod library;
 pub mod light;
+pub mod light_guide;
 pub mod line_colour;
 pub mod line_fix;
 pub mod line_weight;
@@ -703,6 +704,9 @@ pub struct Engine {
     pub recorder: Option<krayumi_sound::record::Recorder>,
     /// the missed-fill checker's scan under way (S23-T28)
     pub fill_check: fill_check::Job,
+    /// the light sources' preview: the drawing's shapes read, and the map (Guides › Light
+    /// sources…)
+    pub light_guide: light_guide::Cache,
     /// a spot heal, patch or content-aware fill working on its own thread (S19-T04)
     /// (boxed: the engine is moved whole, so it stays as small as it can)
     pub heal: Option<Box<heal::Job>>,
@@ -1013,6 +1017,7 @@ impl Engine {
             video: video_ref::VideoFrames::default(),
             clips: clips::ClipCopies::default(),
             fill_check: fill_check::Job::default(),
+            light_guide: light_guide::Cache::default(),
             scene_meshes: Default::default(),
             live: None,
             live_stroke: None,
@@ -1791,6 +1796,7 @@ impl Engine {
                             || colour_script::apply(self, s, n)
                             || crate::shell::phone_ui::apply(self, s, n)
                             || light::apply(self, s, n)
+                            || light_guide::apply(self, s, n)
                             || track::apply(self, s, n)
                             || anim_brush::apply(self, s, n)
                             || pencil_test::apply(self, s, n)
@@ -2064,7 +2070,8 @@ impl Engine {
             | track::tick(self, s)
             | pencil_test::tick(self, s)
             | recording::tick(self, s)
-            | titles::tick(self, s);
+            | titles::tick(self, s)
+            | krayumi_probe::measure("tick.light_guide.tick", || light_guide::tick(self, s));
         // (changes the interface made itself: a static layer, a clip moved or muted)
         krayumi_probe::measure("tick.frames.history.record", || {
             frames::history::record(self, s, false)
@@ -2129,6 +2136,7 @@ impl Engine {
                 .map(|_| std::time::Instant::now() + std::time::Duration::from_millis(200)),
             sound::next_tick_at(self, s),
             sound::mixer::next_tick_at(s, s.playing),
+            light_guide::next_tick_at(self, s),
             video_ref::next_tick_at(self, s),
             pencil_test::next_tick_at(self, s),
             recording::next_tick_at(s),

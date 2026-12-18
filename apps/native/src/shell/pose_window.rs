@@ -32,6 +32,8 @@ struct MainPart {
     gesture: Option<Gesture>,
     gesture_poses: u32,
     note: String,
+    /// the light sources' lights
+    lamps: Option<crate::shell::engine::mannequin::render::Lamps>,
 }
 
 impl MainPart {
@@ -44,6 +46,7 @@ impl MainPart {
             gesture: m.gesture.clone(),
             gesture_poses: m.gesture_poses,
             note: s.project.note.clone(),
+            lamps: m.lamps.clone(),
         }
     }
 
@@ -54,6 +57,7 @@ impl MainPart {
         m.placed = self.placed;
         m.gesture = self.gesture.clone();
         m.gesture_poses = self.gesture_poses;
+        m.lamps = self.lamps.clone();
         s.project.note = self.note.clone();
     }
 }

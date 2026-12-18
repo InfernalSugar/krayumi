@@ -144,6 +144,93 @@ pub struct Guides {
     /// canvas shows 3 × 3
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wrap: bool,
+    /// light sources over the drawing, to see how its shapes would be lit (a guide: only on
+    /// screen until built into layers, [`crate::shell::engine::light_guide`])
+    #[serde(default, skip_serializing_if = "Lighting::unused")]
+    pub lighting: Lighting,
+}
+
+/// One light source (Guides › Light sources…).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Lamp {
+    /// where it is over the drawing (canvas pixels; it may be off the canvas)
+    pub at: Pt,
+    /// how high above the page, as a share of the canvas's longer side (low: long, raking
+    /// light; high: light from the front)
+    pub height: f32,
+    /// its colour, "#rrggbb"
+    pub colour: String,
+    /// how bright (0–2; 1 as bright as daylight on white)
+    pub strength: f32,
+    /// sunlight: so far away that its light comes from one direction everywhere (from the
+    /// canvas's middle towards it), never fading; else a lamp, lighting what's nearest most
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sun: bool,
+    /// switched off (kept, not lighting anything)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
+}
+
+/// The light sources and how they show.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Lighting {
+    /// the preview over the drawing and the lights' handles shown
+    pub show: bool,
+    pub lamps: Vec<Lamp>,
+    /// the light everywhere, even in shadow (0–1)
+    pub ambient: f32,
+    /// how shiny the shapes are (0: matt, no highlight; 1: glossy)
+    pub gloss: f32,
+    /// how strongly the preview shows over the drawing (0–1)
+    #[serde(default = "one")]
+    pub preview: f32,
+}
+
+impl Default for Lighting {
+    fn default() -> Self {
+        Lighting {
+            show: false,
+            lamps: Vec::new(),
+            ambient: 0.35,
+            gloss: 0.35,
+            preview: 1.0,
+        }
+    }
+}
+
+impl Lighting {
+    /// Nothing to keep in a file (no lights, nothing shown).
+    pub fn unused(&self) -> bool {
+        !self.show && self.lamps.is_empty()
+    }
+
+    /// The lights that light (shown and switched on).
+    pub fn lit(&self) -> impl Iterator<Item = &Lamp> {
+        self.lamps.iter().filter(|l| !l.off)
+    }
+
+    /// Whether the preview shows: on, with a light switched on.
+    pub fn showing(&self) -> bool {
+        self.show && self.lit().next().is_some()
+    }
+}
+
+/// The most light sources a drawing keeps.
+pub const MOST_LAMPS: usize = 16;
+
+/// A new light: up and to the left of the canvas's middle (the usual "light from the top
+/// left"), warm white; the second and later ones each a little further round.
+pub fn new_lamp(n: usize, w: f32, h: f32) -> Lamp {
+    let a = (225.0f32 + 70.0 * n as f32).to_radians();
+    let r = w.min(h) * 0.38;
+    Lamp {
+        at: [w / 2.0 + a.cos() * r, h / 2.0 + a.sin() * r],
+        height: 0.35,
+        colour: if n == 0 { "#fff2d6" } else { "#ffffff" }.into(),
+        strength: 1.0,
+        sun: false,
+        off: false,
+    }
 }
 
 pub const COMPOSITIONS: [&str; 9] = [
@@ -207,6 +294,7 @@ pub fn default_guides(w: f32, h: f32) -> Guides {
         composition: no_composition(),
         assistants: Vec::new(),
         wrap: false,
+        lighting: Lighting::default(),
     }
 }
 
@@ -272,6 +360,8 @@ pub fn centred(g: &Guides, w: f32, h: f32) -> Guides {
         // (assistants stay where they were put)
         assistants: g.assistants.clone(),
         wrap: g.wrap,
+        // (lights too)
+        lighting: g.lighting.clone(),
     }
 }
 

@@ -198,6 +198,41 @@ impl Pen<'_, '_> {
     }
 }
 
+/// A light source's handle at `c` (screen px): a sun in its colour, its rays, an ink ring
+/// round it (two, picked); faded while it's switched off.
+fn sun(pen: &mut Pen, c: (f32, f32), lamp: &super::guides::Lamp, picked: bool) {
+    let rgb = crate::shell::engine::light_guide::rgb(&lamp.colour);
+    let a = if lamp.off { 0.4 } else { 1.0 };
+    let col = [rgb[0], rgb[1], rgb[2], a];
+    let ink = [0.09, 0.09, 0.1, a];
+    // rays (sunlight: longer)
+    let long = if lamp.sun { 15.0 } else { 12.0 };
+    for k in 0..8 {
+        let t = k as f32 * std::f32::consts::FRAC_PI_4;
+        let (dx, dy) = (t.cos(), t.sin());
+        let a0 = (c.0 + dx * 9.0, c.1 + dy * 9.0);
+        let a1 = (c.0 + dx * long, c.1 + dy * long);
+        pen.f.put(Quad::segment(a0, a1, 3.5, ink).clip(pen.clip));
+        pen.f.put(Quad::segment(a0, a1, 1.8, col).clip(pen.clip));
+    }
+    let r = 7.0;
+    pen.f.put(
+        Quad::rect(c.0 - r, c.1 - r, 2.0 * r, 2.0 * r, col)
+            .radius(r)
+            .border(1.5, ink)
+            .clip(pen.clip),
+    );
+    if picked {
+        let r = long + 5.0;
+        pen.f.put(
+            Quad::rect(c.0 - r, c.1 - r, 2.0 * r, 2.0 * r, [0.0; 4])
+                .radius(r)
+                .border(2.0, ACCENT)
+                .clip(pen.clip),
+        );
+    }
+}
+
 /// When the marching ants started marching.
 fn ants_clock() -> std::time::Instant {
     static AT: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -391,6 +426,16 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             // Move guides: their points, as handles (one off the canvas pinned to its edge)
             // (the ruler's ends always, to drag; the rest with Move guides)
             for (k, p) in super::guide_handles(g, z) {
+                // a light: a small sun in its colour (the one picked ringed)
+                if let super::GuideHandle::Lamp(i) = k {
+                    let Some(lamp) = g.lighting.lamps.get(i) else {
+                        continue;
+                    };
+                    let picked = s.light_guide.as_ref().is_some_and(|u| u.picked == i);
+                    let p = gd::edge_pin(p, w, h, 12.0).map_or(p, |(at, _)| at);
+                    sun(&mut pen, to((p[0], p[1])), lamp, picked);
+                    continue;
+                }
                 let ruler = matches!(k, super::GuideHandle::RulerA | super::GuideHandle::RulerB);
                 if s.tooling.move_guides || ruler {
                     let p = gd::edge_pin(p, w, h, 12.0).map_or(p, |(at, _)| at);
@@ -2738,6 +2783,44 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             }
             if let Some(i) = drop {
                 tl.guides.assistants.remove(i);
+            }
+            // light sources: shown or not, and their card (as many lights as wanted)
+            label(f, "Light sources", &{
+                let n = tl.guides.lighting.lamps.len();
+                if n == 0 {
+                    "none".to_string()
+                } else {
+                    format!("{n} light{}", if n == 1 { "" } else { "s" })
+                }
+            });
+            let mut lit = tl.guides.lighting.show;
+            let mut open_lights = false;
+            if f.toggle(
+                "canvas/guides/lights",
+                "Show the lights and how they fall",
+                &mut lit,
+            )
+            .changed
+            {
+                tl.guides.lighting.show = lit;
+                // (none yet: the card adds one)
+                open_lights = lit && tl.guides.lighting.lamps.is_empty();
+            }
+            f.row(34.0, |f| {
+                if f.button(
+                    "canvas/guides/lights-open",
+                    crate::shell::engine::light_guide::OPEN,
+                    Kind::Secondary,
+                )
+                .clicked
+                {
+                    open_lights = true;
+                }
+            });
+            if open_lights {
+                s.actions.push(Action::Other(
+                    crate::shell::engine::light_guide::OPEN.into(),
+                ));
             }
             // guide sets: these guides kept under a name, put back with a click
             let mut act: Option<String> = None;

@@ -82,6 +82,10 @@ const fn a(
     }
 }
 
+/// The turn key's usual key: held, a drag turns the view smoothly (the window's loop
+/// watches it; a key set for it in Settings comes through as this).
+pub const TURN_KEY: &str = "d";
+
 /// The groups, in order.
 pub const GROUPS: [&str; 7] = [
     "Tools",
@@ -193,6 +197,13 @@ pub const ACTIONS: &[Shortcut] = &[
     a("rotate-left", "Rotate left", "View", "4", k("4")),
     a("rotate-right", "Rotate right", "View", "6", k("6")),
     a("rotate-reset", "Straighten the view", "View", "5", k("5")),
+    a(
+        "turn-view",
+        "Turn the view: hold and drag (mouse or pen)",
+        "View",
+        "D",
+        k(TURN_KEY),
+    ),
     a("mirror", "Mirror the view", "View", "H", k("h")),
     a(
         "grey-view",

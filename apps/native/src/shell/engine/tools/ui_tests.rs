@@ -2708,23 +2708,6 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
                 .push((1, crate::shell::engine::mannequin::Spec::default()));
             s.tooling.history_done += 2;
         }
-        Wait::Faced => {
-            s.mannequin.faced += 1;
-            let sp = crate::shell::engine::mannequin::Spec {
-                model: "abcd".into(),
-                ..Default::default()
-            };
-            s.mannequin.guides.push((1, sp));
-            s.tooling.history_done += 2;
-        }
-        Wait::Figured => {
-            let sp = crate::shell::engine::mannequin::Spec {
-                model: "abcd".into(),
-                ..Default::default()
-            };
-            s.mannequin.guides.push((1, sp));
-            s.tooling.history_done += 2;
-        }
         Wait::Fisted => {
             s.mannequin.hands_posed += 1;
             s.mannequin
@@ -3923,4 +3906,159 @@ fn colour_schemes_shots() {
     sh.save("settings-looks-general");
     krayumi_ui::theme::set_scheme(None);
     crate::looks::set_subscriber(false);
+}
+
+/// Light sources (Guides › Light sources…): the card opens with a light, the drawing shows
+/// lit from its side on screen (the drawing itself unchanged), a second light in another
+/// colour adds to it, Build makes the two layers (one undo step), and the canvas menu has it.
+#[test]
+fn light_sources_light_the_drawing_on_screen_and_build_layers() {
+    use crate::shell::engine::light_guide;
+    use crate::state::Action;
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    // a ball: a filled blue disc on a layer of its own
+    let (dw, dh) = (sh.s.view.doc_w as usize, sh.s.view.doc_h as usize);
+    let mut px = vec![0u8; dw * dh * 4];
+    for y in 0..dh {
+        for x in 0..dw {
+            let d = ((x as f32 - 700.0).powi(2) + (y as f32 - 500.0).powi(2)).sqrt();
+            if d < 220.0 {
+                px[(y * dw + x) * 4..(y * dw + x) * 4 + 4].copy_from_slice(&[140, 180, 230, 255]);
+            }
+        }
+    }
+    crate::shell::engine::frames::take_layer(&mut sh.e, &mut sh.s, "Ball", &px);
+    sh.pass();
+    // (the window's loop ticks the engine every frame: its history keeps each step)
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.e.painter.flush();
+    let before_doc = sh.e.painter.rgba().to_vec();
+    let plain = sh.drawn();
+    // the card, a light to the left of the drawing
+    let act = |sh: &mut Shell, a: &str| {
+        sh.s.actions.push(Action::Other(a.into()));
+        sh.pass();
+    };
+    act(&mut sh, light_guide::OPEN);
+    assert!(sh.s.light_guide.is_some(), "the card's open");
+    assert_eq!(sh.s.tooling.guides.lighting.lamps.len(), 1, "with a light");
+    act(&mut sh, "Light sources: move 0 300 500");
+    act(&mut sh, "Light sources: height 0 0.15");
+    let wait_map = |sh: &mut Shell| {
+        for _ in 0..400 {
+            light_guide::tick(&mut sh.e, &mut sh.s);
+            if sh.s.light_map.is_some() && light_guide::next_tick_at(&sh.e, &sh.s).is_none() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("no light map");
+    };
+    wait_map(&mut sh);
+    let lit = sh.drawn();
+    sh.save("light-sources-one");
+    // brightness at a point of the drawing, on screen
+    let at = |px: &[u8], d: (f32, f32)| {
+        let (x, y) = sh.screen(d);
+        let i = (y as usize * W as usize + x as usize) * 4;
+        px[i] as i32 + px[i + 1] as i32 + px[i + 2] as i32
+    };
+    let (left, right) = ((560.0, 500.0), (840.0, 500.0));
+    assert!(
+        at(&lit, left) > at(&lit, right) + 60,
+        "lit from the left: {} vs {}",
+        at(&lit, left),
+        at(&lit, right)
+    );
+    assert!(
+        at(&lit, right) < at(&plain, right),
+        "the far side darker than without lights"
+    );
+    sh.e.painter.flush();
+    assert_eq!(sh.e.painter.rgba(), &before_doc[..], "only on screen");
+    // a second light, pink, on the right
+    act(&mut sh, light_guide::ADD);
+    assert_eq!(sh.s.tooling.guides.lighting.lamps.len(), 2);
+    act(&mut sh, "Light sources: colour 1 #ff4fd2");
+    act(&mut sh, "Light sources: move 1 1100 500");
+    wait_map(&mut sh);
+    let two = sh.drawn();
+    sh.save("light-sources-two");
+    let i = {
+        let (x, y) = sh.screen(right);
+        (y as usize * W as usize + x as usize) * 4
+    };
+    assert!(
+        two[i] as i32 > lit[i] as i32 + 20 && two[i] as i32 > two[i + 1] as i32,
+        "the right side pink now"
+    );
+    // its handles: a press on a sun drags it
+    let sun = sh.s.tooling.guides.lighting.lamps[0].at;
+    sh.canvas_drag(&[(sun[0], sun[1]), (320.0, 420.0), (340.0, 400.0)]);
+    let moved = sh.s.tooling.guides.lighting.lamps[0].at;
+    assert!(
+        (moved[0] - 340.0).abs() < 1.0 && (moved[1] - 400.0).abs() < 1.0,
+        "{moved:?}"
+    );
+    sh.e.painter.flush();
+    assert_eq!(
+        sh.e.painter.rgba(),
+        &before_doc[..],
+        "dragging a light doesn't paint"
+    );
+    // Build: two layers, one undo step
+    let n = sh.e.painter.layers().len();
+    act(&mut sh, light_guide::BUILD);
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    let painter_names: Vec<String> =
+        sh.e.painter
+            .layers()
+            .iter()
+            .map(|l| l.props.name.clone())
+            .collect();
+    assert_eq!(sh.e.painter.layers().len(), n + 2, "{painter_names:?}");
+    assert_eq!(
+        painter_names[painter_names.len() - 2..],
+        [light_guide::SHADING_LAYER, light_guide::HIGHLIGHT_LAYER],
+        "on top"
+    );
+    assert!(
+        !sh.s.tooling.guides.lighting.show,
+        "the preview hidden after Build (it'd light it twice)"
+    );
+    sh.save("light-sources-built");
+    sh.e.apply(&mut sh.s, &Action::Undo);
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    assert_eq!(sh.e.painter.layers().len(), n, "one undo takes both away");
+    // the pose mannequin, lit by the same lights (shown again)
+    act(&mut sh, "Light sources: show on");
+    sh.s.mannequin.open = true;
+    crate::shell::engine::mannequin::tick(&mut sh.e, &mut sh.s, std::time::Instant::now());
+    assert_eq!(
+        sh.s.mannequin.lamps.as_ref().map(|l| l.list.len()),
+        Some(2),
+        "both lights on the mannequin"
+    );
+    sh.pass();
+    sh.pass();
+    sh.save("light-sources-mannequin");
+    sh.s.mannequin.open = false;
+    sh.pass();
+    // the card's Show switch, then Close
+    act(&mut sh, "Light sources: show off");
+    wait_map_off(&mut sh);
+    act(&mut sh, light_guide::CLOSE);
+    assert!(sh.s.light_guide.is_none());
+}
+
+fn wait_map_off(sh: &mut Shell) {
+    crate::shell::engine::light_guide::tick(&mut sh.e, &mut sh.s);
+    assert!(
+        sh.s.light_map.is_none(),
+        "no preview while the lights are hidden"
+    );
 }
