@@ -5,7 +5,8 @@
 //! - **Levelling up** ([`party`]): a small card under the header, gone after a few seconds or
 //!   at a click. Never in the way, never a sound.
 //! - **In the background** ([`tick`]): awards from the app go in the ledger, drawing time
-//!   turns into XP a minute at a time, and waiting XP goes to krayumi.com (shortly after it's
+//!   (S17-T23: [`xp::ActiveClock`], lenient about pauses) turns into XP a minute at a time, a dot
+//!   on the bar saying whether it counts, and waiting XP goes to krayumi.com (shortly after it's
 //!   earned, then every few minutes) while the app is linked to an account.
 //! - Settings › General › *Show XP and levels* hides the bar and the cheer; XP still counts.
 
@@ -51,6 +52,10 @@ pub struct XpUi {
     pub party: Option<(u32, Instant)>,
     /// the pointer was on the bar last pass (practice notices a look once per visit)
     hovered: bool,
+    /// active drawing time (S17-T23)
+    pub clock: xp::ActiveClock,
+    /// the canvas's card last pass (its presses are the engine's to count)
+    pub canvas: Rect,
 }
 
 impl XpUi {
@@ -97,15 +102,36 @@ pub fn tick(f: &mut Frame, s: &mut State) {
             x.send_at = Some(x.send_at.map_or(due, |t| t.min(due)));
         }
     }
-    // drawing time, a minute at a time (Settings › General's count: off, no XP from it)
-    if s.settings.drawing_time && x.looked_at.is_none_or(|t| now - t >= LOOK_EVERY) {
-        x.looked_at = Some(now);
-        let today = drawtime::today();
-        let secs = s.drawtime.log().on(today);
-        let before = (l.time_seen.clone(), l.time_minutes, l.pending.len());
-        l.drew(&drawtime::key(today), secs, now_ms);
-        changed |= (l.time_seen.clone(), l.time_minutes, l.pending.len()) != before;
+    // active drawing time (S17-T23): what the window saw is activity (a press off the
+    // canvas, the wheel, keys but undo and redo; the canvas's own presses and the actions
+    // come from the engine), then the time counted a few seconds at a time
+    let t = drawtime::clock();
+    if !s.home.shown {
+        let p = f.pointer();
+        let on_canvas =
+            x.canvas.contains(p.x, p.y) && !s.canvas_ui.iter().any(|r| r.contains(p.x, p.y));
+        let keys = f
+            .keys()
+            .iter()
+            .any(|k| !(k.ctrl && matches!(k.name.as_str(), "z" | "Z" | "y" | "Y")));
+        if (p.pressed && !on_canvas) || p.scroll != 0.0 || keys {
+            x.clock.act(t);
+        }
     }
+    let wall = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64());
+    x.clock.wall(t, wall);
+    if x.looked_at.is_none_or(|w| now - w >= LOOK_EVERY) || !x.clock.running(t) {
+        x.looked_at = Some(now);
+        let secs = x.clock.tick(t);
+        // (Settings › General's Count my drawing time off: no XP from time)
+        if s.settings.drawing_time && secs > 0.0 {
+            l.active(&drawtime::key(drawtime::today()), secs, now_ms);
+            changed = true;
+        }
+    }
+    // (no wake for it: idle time up to the pause is counted at the next pass)
     // the website's answer
     if let Some(job) = x.job.clone() {
         let done = job.lock().ok().and_then(|mut g| g.take());
@@ -218,8 +244,19 @@ pub fn keep(s: &mut State, quitting: bool) {
     }
 }
 
-/// What resting on the bar says.
-pub fn summary(l: &Ledger, day: &str) -> String {
+/// Drawing time's state, under the level: counting, paused, or off.
+pub fn status(s: &State) -> &'static str {
+    if !s.settings.drawing_time {
+        "Drawing time XP is off: turn on Count my drawing time in Settings › General"
+    } else if s.xp.clock.running(drawtime::clock()) {
+        "Drawing time: counting"
+    } else {
+        "Paused: draw to continue"
+    }
+}
+
+/// What resting on the bar says (`status`: drawing time's, [`status`]).
+pub fn summary(l: &Ledger, day: &str, status: &str) -> String {
     let v = l.level();
     let mut out = format!(
         "Level {} · {} XP · {} more to level {}",
@@ -238,6 +275,9 @@ pub fn summary(l: &Ledger, day: &str) -> String {
             .map(|(src, n)| format!("{} {n}", src.name()))
             .collect();
         out.push_str(&format!(". Today: {sum} XP ({})", parts.join(", ")));
+    }
+    if !status.is_empty() {
+        out.push_str(&format!(". {status}"));
     }
     out
 }
@@ -258,9 +298,14 @@ fn thousands(n: u64) -> String {
 pub fn bar(f: &mut Frame, r: Rect, s: &mut State) {
     let t = f.theme();
     let day = drawtime::key(drawtime::today());
+    let state = status(s);
+    let counting = s
+        .settings
+        .drawing_time
+        .then(|| s.xp.clock.running(drawtime::clock()));
     let l = s.xp.ledger();
     let v = l.level();
-    let tip = summary(l, &day);
+    let tip = summary(l, &day, state);
     let name = "header/xp";
     let res = f.interact(id(name), r);
     f.describe(name, krayumi_ui::a11y::Role::Generic, &tip);
@@ -277,6 +322,12 @@ pub fn bar(f: &mut Frame, r: Rect, s: &mut State) {
     );
     let top = r.y + (r.h - label.height - 9.0) / 2.0;
     f.put_text(&label, r.x + (r.w - label.width) / 2.0, top);
+    // drawing time: a dot, coral while it counts, faint while paused (none when it's off)
+    if let Some(on) = counting {
+        let c = if on { t.coral } else { alpha(t.ink, 0.25) };
+        let cy = top + label.height / 2.0;
+        f.put(Quad::rect(r.x + 7.0, cy - 3.0, 6.0, 6.0, c).radius(3.0));
+    }
     let track = Rect::new(r.x + 12.0, top + label.height + 4.0, r.w - 24.0, 5.0);
     f.put(Quad::rect(track.x, track.y, track.w, track.h, alpha(t.ink, 0.12)).radius(2.5));
     let k = if v.step == 0 {
@@ -384,7 +435,7 @@ pub fn sample_svg(w: u32, h: u32) -> String {
         (BAR_W - 24.0) * v.into as f32 / v.step.max(1) as f32
     ));
     // what resting on it says
-    let tip = summary(&l, day);
+    let tip = summary(&l, day, "");
     let (a, b) = tip.split_once(". ").unwrap_or((tip.as_str(), ""));
     o.push_str(&format!(
         "<rect x='16' y='72' width='{}' height='58' rx='10' fill='#16161A'/>\
@@ -417,7 +468,7 @@ mod tests {
         let mut l = Ledger::default();
         let day = "2026-12-18";
         assert_eq!(
-            summary(&l, day),
+            summary(&l, day, ""),
             "Level 1 · 0 XP · 100 more to level 2. No XP yet today: drawing, drills and practice earn it."
         );
         let _ = l.add(xp::entry(
@@ -443,8 +494,8 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(
-            summary(&l, day),
-            "Level 4 · 1,290 XP · 413 more to level 5. Today: 90 XP (drawing time 60, drills 30)"
+            summary(&l, day, "Paused: draw to continue"),
+            "Level 4 · 1,290 XP · 413 more to level 5. Today: 90 XP (drawing time 60, drills 30). Paused: draw to continue"
         );
         assert!(sample_svg(400, 300).contains("Level 4"));
     }

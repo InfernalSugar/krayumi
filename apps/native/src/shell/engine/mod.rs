@@ -1189,11 +1189,18 @@ impl Engine {
 
     fn pointer_inner(&mut self, s: &mut State, phase: Phase, p: Sample) {
         self.frames.gpu.input_at = Some(std::time::Instant::now());
-        // drawing time (S19-T12): presses on the canvas counted
+        // drawing time (S19-T12): presses on the canvas counted; and XP's (S17-T23)
+        let now = drawtime::clock();
         match phase {
-            Phase::Down => drawtime::press(s, true),
-            Phase::Up => drawtime::press(s, false),
-            _ => {}
+            Phase::Down => {
+                drawtime::press(s, true);
+                s.xp.clock.down(now, p.x, p.y);
+            }
+            Phase::Move => s.xp.clock.moved(p.x, p.y),
+            Phase::Up => {
+                drawtime::press(s, false);
+                s.xp.clock.up(now);
+            }
         }
         // (the pen's twist, for the points it paints)
         self.twist_now = s.tooling.twist;
@@ -1467,6 +1474,12 @@ impl Engine {
         self.gpu_late_now();
         krayumi_probe::event("action", || format!("{a:?}"));
         let _probe = krayumi_probe::span("engine.action");
+        // (anything asked for is activity for XP's drawing time, S17-T23; undo and redo
+        // only a few in a row)
+        match a {
+            Action::Undo | Action::Redo => s.xp.clock.undo(drawtime::clock()),
+            _ => s.xp.clock.act(drawtime::clock()),
+        }
         self.apply_inner(s, a)
     }
 

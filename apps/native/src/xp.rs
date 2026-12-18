@@ -169,7 +169,7 @@ pub struct Ledger {
     pub best: u32,
     /// this computer's XP by day and source (the last few days)
     pub days: BTreeMap<String, BTreeMap<Source, u32>>,
-    /// drawing time: today's seconds already turned into XP (drawing-time.json's count)
+    /// drawing time: the day being counted, and its seconds not yet a whole minute
     pub time_seen: (String, f64),
     /// whole minutes drawn not yet in an entry (they count on the bar already)
     pub time_minutes: u32,
@@ -233,26 +233,24 @@ impl Ledger {
         Added::Kept(n)
     }
 
-    /// Drawing time: today's seconds drawn so far (drawing-time.json's). Whole minutes not
-    /// counted yet become XP (an entry every [`TIME_CHUNK`] of them, or at [`Self::flush_time`]).
-    pub fn drew(&mut self, day: &str, secs: f64, now_ms: u64) {
-        if self.time_seen.0 != day {
-            // (a new day: what was left of yesterday goes in first)
-            self.flush_time(now_ms);
-            // (the first look ever, or a new day: from what's counted now, never backwards)
-            let start = if self.time_seen.0.is_empty() {
-                secs
-            } else {
-                0.0
-            };
-            self.time_seen = (day.to_string(), start);
-        }
-        let new = secs - self.time_seen.1;
-        if new < 60.0 {
+    /// Drawing time: `secs` more of active drawing ([`ActiveClock`]) on `day`. Whole minutes
+    /// become XP (an entry every [`TIME_CHUNK`] of them, or at [`Self::flush_time`]), up to
+    /// [`TIME_A_DAY`] a day.
+    pub fn active(&mut self, day: &str, secs: f64, now_ms: u64) {
+        if !(secs.is_finite() && secs > 0.0) {
             return;
         }
-        let minutes = (new / 60.0).floor();
-        self.time_seen.1 += minutes * 60.0;
+        if self.time_seen.0 != day {
+            // (a new day: what was left of the last one goes in first)
+            self.flush_time(now_ms);
+            self.time_seen = (day.to_string(), 0.0);
+        }
+        self.time_seen.1 += secs;
+        if self.time_seen.1 < 60.0 {
+            return;
+        }
+        let minutes = (self.time_seen.1 / 60.0).floor();
+        self.time_seen.1 -= minutes * 60.0;
         let left = TIME_A_DAY
             .saturating_sub(self.used(day, Source::Time))
             .saturating_sub(self.time_minutes);
@@ -422,6 +420,175 @@ fn new_id(now_ms: u64) -> String {
         crate::settings_sync::device_name()
     );
     format!("x-{}", &hex(&Sha256::digest(seed.as_bytes()))[..32])
+}
+
+// ── active drawing time (S17-T23) ───────────────────────────────────────────────────────
+
+/// Time with nothing done that still counts (looking at a reference, thinking), seconds.
+pub const IDLE_GRACE: f64 = 180.0;
+/// The window unfocused or minimised: counting stops this long after (alt-tabbing to a
+/// reference is fine).
+pub const UNFOCUSED_GRACE: f64 = 60.0;
+/// One press counts at most this long (a pen resting on the tablet).
+pub const PRESS_MAX: f64 = 300.0;
+/// The wall clock ahead of (or behind) the steady clock by more than this since the last look:
+/// the computer slept, or the clock was changed. The time between isn't counted.
+pub const GAP: f64 = 20.0;
+/// Undo and redo in a row past this many aren't activity (an undo/redo loop changes nothing).
+pub const UNDO_RUN: u32 = 4;
+/// Strokes remembered to notice one repeated.
+const RECENT_STROKES: usize = 8;
+
+/// Active drawing time, for XP: anything done in the app is activity (strokes, erasing,
+/// panning, zooming, picking colours and brushes, layers, undo…). Counting carries on for
+/// [`IDLE_GRACE`] after the last of it, then pauses until the next; the pause beyond that
+/// isn't counted. Times are the steady clock's seconds (`drawtime::clock`).
+#[derive(Debug, Clone, Default)]
+pub struct ActiveClock {
+    /// the last activity
+    last: Option<f64>,
+    /// counting began again here (after a pause)
+    resumed: f64,
+    /// counted up to here
+    counted_to: Option<f64>,
+    /// the last look at the wall clock: (steady, wall) seconds
+    wall_seen: Option<(f64, f64)>,
+    /// a press under way: when it began, and its path's fingerprint so far
+    press: Option<(f64, u64, (i32, i32))>,
+    /// the window lost focus here
+    unfocused: Option<f64>,
+    /// undo and redo in a row
+    undo_run: u32,
+    /// the last strokes' fingerprints
+    recent: std::collections::VecDeque<u64>,
+    /// seconds counted not yet taken
+    owed: f64,
+}
+
+impl ActiveClock {
+    /// Until when the time counts (none: never yet).
+    fn horizon(&self) -> Option<f64> {
+        let mut h = self.last.map(|t| t + IDLE_GRACE);
+        if let Some((at, ..)) = self.press {
+            h = Some(h.map_or(at + PRESS_MAX, |h| h.max(at + PRESS_MAX)));
+        }
+        match (h, self.unfocused) {
+            (Some(h), Some(u)) => Some(h.min(u + UNFOCUSED_GRACE)),
+            (h, _) => h,
+        }
+    }
+
+    /// Whether it's counting at `now`.
+    pub fn running(&self, now: f64) -> bool {
+        self.horizon().is_some_and(|h| now < h)
+    }
+
+    fn wake(&mut self, now: f64) {
+        // (paused: counting starts again from here, never from before)
+        if !self.running(now) {
+            self.settle(now);
+            self.resumed = now;
+        }
+    }
+
+    /// Something done in the app (not undo or redo, not a canvas press).
+    pub fn act(&mut self, now: f64) {
+        self.wake(now);
+        self.undo_run = 0;
+        self.last = Some(self.last.map_or(now, |l| l.max(now)));
+    }
+
+    /// An undo or a redo: activity, unless it's one of many in a row.
+    pub fn undo(&mut self, now: f64) {
+        self.undo_run += 1;
+        if self.undo_run <= UNDO_RUN {
+            self.wake(now);
+            self.last = Some(self.last.map_or(now, |l| l.max(now)));
+        }
+    }
+
+    /// The pen down on the canvas at (x, y).
+    pub fn down(&mut self, now: f64, x: f32, y: f32) {
+        self.wake(now);
+        self.press = Some((now, 0xcbf2_9ce4_8422_2325, (i32::MIN, i32::MIN)));
+        self.moved(x, y);
+    }
+
+    /// The pen moved while down.
+    pub fn moved(&mut self, x: f32, y: f32) {
+        if let Some((_, fp, cell)) = &mut self.press {
+            // (on a 4-pixel grid: the same stroke drawn again lands on the same cells)
+            let c = ((x / 4.0).round() as i32, (y / 4.0).round() as i32);
+            if c != *cell {
+                *cell = c;
+                for v in [c.0, c.1] {
+                    for b in v.to_le_bytes() {
+                        *fp = (*fp ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The pen lifted: the press counted (at most [`PRESS_MAX`]); a stroke that repeats a
+    /// recent one exactly isn't activity past its own press.
+    pub fn up(&mut self, now: f64) {
+        let Some((at, fp, _)) = self.press else {
+            return;
+        };
+        self.settle(now);
+        self.press = None;
+        let end = now.min(at + PRESS_MAX);
+        if self.recent.contains(&fp) {
+            // (the press itself counted while it lasted; no grace after it)
+            self.last = Some(
+                self.last
+                    .map_or(end - IDLE_GRACE, |l| l.max(end - IDLE_GRACE)),
+            );
+            return;
+        }
+        self.recent.push_back(fp);
+        if self.recent.len() > RECENT_STROKES {
+            self.recent.pop_front();
+        }
+        self.undo_run = 0;
+        self.last = Some(self.last.map_or(end, |l| l.max(end)));
+    }
+
+    /// The window gained or lost focus (minimised: lost).
+    pub fn focus(&mut self, now: f64, on: bool) {
+        self.settle(now);
+        self.unfocused = if on { None } else { Some(now) };
+    }
+
+    /// The wall clock now (seconds), beside the steady clock's `now`: a jump between them
+    /// since the last look (asleep, the clock changed) drops the time since then.
+    pub fn wall(&mut self, now: f64, wall: f64) {
+        if let Some((s0, w0)) = self.wall_seen.replace((now, wall))
+            && ((wall - w0) - (now - s0)).abs() > GAP
+        {
+            self.counted_to = Some(now);
+        }
+    }
+
+    /// Counts up to `now` into what's owed.
+    fn settle(&mut self, now: f64) {
+        let from = self.counted_to.unwrap_or(now).max(self.resumed);
+        self.counted_to = Some(now.max(from));
+        if let Some(h) = self.horizon() {
+            let to = now.min(h);
+            if to > from {
+                self.owed += to - from;
+            }
+        }
+    }
+
+    /// The seconds counted since the last call (nothing needs to wake for it: time to a pause
+    /// is counted at the next call).
+    pub fn tick(&mut self, now: f64) -> f64 {
+        self.settle(now);
+        std::mem::take(&mut self.owed)
+    }
 }
 
 // ── awards from anywhere in the app ─────────────────────────────────────────────────────
@@ -659,24 +826,141 @@ mod tests {
     #[test]
     fn drawing_minutes_become_xp_capped_at_four_hours() {
         let mut l = Ledger::default();
-        // (the first look: what was drawn before XP existed doesn't count)
-        l.drew("2026-12-18", 3000.0, NOW);
-        assert_eq!(l.total(), 0);
-        l.drew("2026-12-18", 3000.0 + 7.0 * 60.0 + 30.0, NOW);
+        l.active("2026-12-18", 7.0 * 60.0 + 30.0, NOW);
         assert_eq!(l.time_minutes, 7);
         assert_eq!(l.total(), 7, "shown before it's an entry");
         assert!(l.pending.is_empty());
-        l.drew("2026-12-18", 3000.0 + 12.0 * 60.0, NOW);
+        l.active("2026-12-18", 4.0 * 60.0 + 30.0, NOW);
         assert_eq!(l.pending.len(), 1, "ten minutes: an entry");
         assert_eq!(l.pending[0].amount, 12);
-        // (a whole day: four hours of XP)
-        l.drew("2026-12-18", 3000.0 + 10.0 * 3600.0, NOW);
+        // (a whole day: four hours of XP, an hour an entry at most)
+        l.active("2026-12-18", 10.0 * 3600.0, NOW);
         l.flush_time(NOW);
         assert_eq!(l.used("2026-12-18", Source::Time), TIME_A_DAY);
-        // (the next day starts from nothing; yesterday's leftovers went in)
-        l.drew("2026-12-19", 120.0, NOW + 86_400_000);
+        assert!(l.pending.iter().all(|e| e.amount <= 60));
+        // (the next day starts from nothing; the last one's leftovers went in)
+        l.active("2026-12-19", 120.0, NOW + 86_400_000);
         assert_eq!(l.time_minutes, 2);
         assert_eq!(l.today("2026-12-19"), vec![(Source::Time, 2)]);
+    }
+
+    /// Ticks every 5 s from `from` to `to`, the seconds counted.
+    fn run(c: &mut ActiveClock, from: f64, to: f64) -> f64 {
+        let mut t = from;
+        let mut sum = 0.0;
+        while t <= to {
+            sum += c.tick(t);
+            t += 5.0;
+        }
+        sum
+    }
+
+    #[test]
+    fn an_hour_of_drawing_with_pauses_counts_whole() {
+        let mut c = ActiveClock::default();
+        let mut sum = 0.0;
+        // a stroke every 40 s for an hour, each a little different, and a 2½-minute look
+        // at a reference in the middle
+        let mut t = 0.0;
+        let mut i = 0;
+        while t < 3600.0 {
+            c.down(t, i as f32 * 9.0, 0.0);
+            c.moved(i as f32 * 9.0 + 40.0, 30.0);
+            sum += c.tick(t + 2.0);
+            c.up(t + 2.0);
+            // (the app ticks every few seconds while it counts)
+            let next = t + if i == 40 { 150.0 } else { 40.0 };
+            sum += run(&mut c, t + 5.0, next - 1.0);
+            t = next;
+            i += 1;
+        }
+        sum += c.tick(t);
+        assert!((sum - t).abs() < 1.0, "{sum} of {t}");
+    }
+
+    #[test]
+    fn left_alone_it_stops_within_three_minutes_and_starts_again_at_once() {
+        let mut c = ActiveClock::default();
+        c.act(0.0);
+        let sum = run(&mut c, 0.0, 1200.0);
+        assert!((sum - IDLE_GRACE).abs() < 0.01, "{sum}");
+        assert!(!c.running(1200.0));
+        // (no ticks while paused; the next action counts from itself, not from the pause)
+        c.act(2000.0);
+        assert!(c.running(2000.0));
+        let sum = c.tick(2003.0);
+        assert!((sum - 3.0).abs() < 0.01, "{sum}");
+    }
+
+    #[test]
+    fn unfocused_it_stops_after_a_minute() {
+        let mut c = ActiveClock::default();
+        c.act(0.0);
+        c.tick(10.0);
+        c.focus(10.0, false);
+        let sum = run(&mut c, 15.0, 300.0);
+        assert!((sum - UNFOCUSED_GRACE).abs() < 0.01, "{sum}");
+        c.focus(300.0, true);
+        assert!(!c.running(300.0), "coming back isn't activity");
+    }
+
+    #[test]
+    fn sleep_and_clock_jumps_add_nothing() {
+        let mut c = ActiveClock::default();
+        c.wall(0.0, 1_000_000.0);
+        c.act(0.0);
+        assert!((c.tick(5.0) - 5.0).abs() < 0.01);
+        // (asleep an hour: the steady clock moved 10 s, the wall clock an hour)
+        c.wall(15.0, 1_003_610.0);
+        assert_eq!(c.tick(15.0), 0.0);
+        // (the clock put back a day)
+        c.act(20.0);
+        c.wall(30.0, 1_003_620.0 - 86_400.0);
+        assert_eq!(c.tick(30.0), 0.0);
+        // (then counting goes on as usual)
+        c.wall(40.0, 1_003_630.0 - 86_400.0);
+        assert!((c.tick(40.0) - 10.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn idle_time_is_counted_without_waking() {
+        let mut c = ActiveClock::default();
+        c.act(0.0);
+        // (no call for twenty minutes: the three minutes' grace, no more)
+        assert!((c.tick(1200.0) - IDLE_GRACE).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_resting_pen_counts_five_minutes_at_most() {
+        let mut c = ActiveClock::default();
+        c.down(0.0, 10.0, 10.0);
+        let sum = run(&mut c, 0.0, 1000.0);
+        assert!((sum - PRESS_MAX).abs() < 0.01, "{sum}");
+    }
+
+    #[test]
+    fn repeated_strokes_and_undo_loops_arent_activity() {
+        let mut c = ActiveClock::default();
+        let stroke = |c: &mut ActiveClock, t: f64| {
+            c.down(t, 0.0, 0.0);
+            c.moved(100.0, 50.0);
+            c.up(t + 1.0);
+        };
+        stroke(&mut c, 0.0);
+        assert!(c.running(100.0), "a new stroke: three minutes' grace");
+        let mut c = ActiveClock::default();
+        stroke(&mut c, 0.0);
+        stroke(&mut c, 400.0);
+        assert!(!c.running(450.0), "the same stroke again: no grace");
+        // undo, redo, undo, redo… past a few, nothing
+        let mut c = ActiveClock::default();
+        for k in 0..20 {
+            c.undo(k as f64 * 60.0);
+        }
+        assert!(!c.running(20.0 * 60.0 + 10.0), "a loop of undos");
+        c.act(1300.0);
+        c.undo(1310.0);
+        assert!(c.running(1310.0 + 170.0), "an undo after real work counts");
     }
 
     #[test]
