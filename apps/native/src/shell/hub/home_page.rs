@@ -45,12 +45,7 @@ pub fn course_now(s: &mut State) -> Option<(String, String, usize, usize, String
 }
 
 fn step_name(step: &packs::CourseStep) -> String {
-    match step {
-        packs::CourseStep::Lesson(id) => crate::shell::drills_ui::lesson_title(id),
-        packs::CourseStep::Drill { id, .. } => drills::drill(id)
-            .map(|d| d.name.clone())
-            .unwrap_or_else(|| id.clone()),
-    }
+    crate::courses::describe(step)
 }
 
 /// A month's name from `YYYY-MM` ("November").

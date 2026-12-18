@@ -1968,6 +1968,8 @@ impl Engine {
         let t = krayumi_probe::measure("tick.together.tick", || together::tick(self, s, now));
         let f = krayumi_probe::measure("tick.files.tick", || files::tick(self, s, now));
         let x = krayumi_probe::measure("tick.export.tick", || export::tick(self, s, now));
+        // (a post's frames, once the export wrote them)
+        post::tick(s);
         let p = krayumi_probe::measure("tick.frames.tick", || frames::tick(self, s, now));
         // a snapped stroke kept as drawn: its shape now, a step after the stroke's (and after
         // the timeline's note of a frame it began, which joins the stroke's)
