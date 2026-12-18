@@ -276,6 +276,39 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     ) {
         s.actions.push(Action::File(files::OPEN.into()));
     }
+    // signing in, where anyone looks for it (linking lives in Settings › Account too)
+    let who = if s.account.linked {
+        "My profile"
+    } else if s.account.busy {
+        "Signing in…"
+    } else {
+        "Sign in"
+    };
+    let who_w = kit::pill_width(f, who);
+    x -= who_w + 8.0;
+    if kit::pill(
+        f,
+        "home/sign-in",
+        Rect::new(x, cy - 22.0, who_w, 44.0),
+        who,
+        if s.account.linked {
+            Kind::Ghost
+        } else {
+            Kind::Secondary
+        },
+        !s.account.busy,
+    ) {
+        crate::shell::account_ui::sign_in(s);
+    }
+    f.describe(
+        "home/sign-in",
+        krayumi_ui::a11y::Role::Button,
+        if s.account.linked {
+            "Open my profile"
+        } else {
+            "Sign in to your krayumi.com account"
+        },
+    );
     let set_w = kit::pill_width(f, "Settings");
     x -= set_w + 8.0;
     if kit::pill(

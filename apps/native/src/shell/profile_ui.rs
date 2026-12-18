@@ -255,6 +255,8 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     let mut open_site = false;
     let mut save_bio = false;
     let mut privacy = p.as_ref().and_then(|p| p.privacy.clone());
+    let linked = s.account.linked;
+    let mut sign_in = false;
     let before = privacy.clone();
     f.overlay(|f| {
         let _ = f.interact(id("profile/card"), r);
@@ -284,6 +286,10 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 line(f, &note, 12.5, t.coral, 600);
             }
             let Some(p) = &p else {
+                // (not signed in: the way to, right here)
+                if !linked && f.button("profile/sign-in", "Sign in", Kind::Primary).clicked {
+                    sign_in = true;
+                }
                 return;
             };
             let lvl = p.level.as_ref().map_or(String::new(), |l| {
@@ -374,6 +380,10 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         });
     });
     s.profile.bio = bio.clone();
+    if sign_in {
+        crate::shell::account_ui::sign_in(s);
+        s.profile.note = "Confirm in your browser, then open your profile again.".into();
+    }
     if close {
         s.profile.open = false;
     }
