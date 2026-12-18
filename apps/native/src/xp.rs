@@ -193,6 +193,16 @@ impl Ledger {
     }
 
     /// Today's XP from this computer for `source`.
+    /// Minutes of drawing time counted today (in entries and not yet).
+    pub fn minutes_on(&self, day: &str) -> u32 {
+        self.used(day, Source::Time)
+            + if self.time_seen.0 == day {
+                self.time_minutes
+            } else {
+                0
+            }
+    }
+
     fn used(&self, day: &str, source: Source) -> u32 {
         self.days
             .get(day)
@@ -613,6 +623,24 @@ pub fn earn(source: Source, amount: u32, what: &str, once: Option<&str>) {
 }
 
 /// Awards waiting to go in the ledger.
+/// Something happened that daily challenges count ([`crate::challenges`]); taken on the
+/// window's next pass.
+pub fn note(ev: crate::challenges::Event) {
+    if let Ok(mut q) = NOTES.lock() {
+        q.push(ev);
+    }
+}
+
+static NOTES: Mutex<Vec<crate::challenges::Event>> = Mutex::new(Vec::new());
+
+/// Events waiting for the challenges.
+pub fn take_notes() -> Vec<crate::challenges::Event> {
+    NOTES
+        .lock()
+        .map(|mut q| std::mem::take(&mut *q))
+        .unwrap_or_default()
+}
+
 pub fn take_earned() -> Vec<Entry> {
     EARNED
         .lock()
@@ -679,6 +707,9 @@ pub struct Reply {
     pub level: u32,
     pub day: String,
     pub today: Vec<DayXp>,
+    /// days with all three daily challenges done, on any computer (S17-T24)
+    #[serde(rename = "challengeDays")]
+    pub challenge_days: Vec<String>,
 }
 
 /// Why XP didn't go up.

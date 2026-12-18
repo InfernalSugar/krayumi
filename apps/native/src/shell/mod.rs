@@ -589,6 +589,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     post_ui::window(f, win, s);
     share_ui::window(f, win, s);
     cloud_ui::window(f, win, s);
+    xp_ui::popover(f, win, s);
     xp_ui::party(f, win, s);
     update_ui::card(f, win, s);
     palette::build(f, win, s);

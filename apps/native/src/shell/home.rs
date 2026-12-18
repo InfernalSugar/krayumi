@@ -388,18 +388,32 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     // the gallery: every project in the projects folder
     let gallery_h = crate::shell::gallery::height(f, s, w, PAD);
     let drawtime_h = drawtime_h(s);
+    // today's challenges (S17-T24), with XP and levels shown
+    let chall_h = if s.settings.show_xp {
+        PAD * 2.0 + 36.0 + 12.0 + crate::shell::xp_ui::list_h(s)
+    } else {
+        0.0
+    };
     // the warm-up: its own card, right under New
     let warm_h = warm_h(f, s, w - 2.0 * PAD);
     let gaps = [
-        recovery_h, new_h, warm_h, starters_h, recent_h, drawtime_h, gallery_h,
+        recovery_h, new_h, warm_h, starters_h, recent_h, drawtime_h, chall_h, gallery_h,
     ]
     .iter()
     .filter(|h| **h > 0.0)
     .count()
     .saturating_sub(1) as f32
         * 16.0;
-    let content_h =
-        recovery_h + new_h + warm_h + starters_h + recent_h + drawtime_h + gallery_h + gaps + 16.0;
+    let content_h = recovery_h
+        + new_h
+        + warm_h
+        + starters_h
+        + recent_h
+        + drawtime_h
+        + chall_h
+        + gallery_h
+        + gaps
+        + 16.0;
     let view = Rect::new(x0, y, w, (win.bottom() - y).max(0.0));
     let key = "home/scroll";
     let max = (content_h - view.h).max(0.0);
@@ -440,6 +454,13 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         card(f, Rect::new(x0, cy, w, drawtime_h));
         drawtime_card(f, Rect::new(x0, cy, w, drawtime_h).inset(PAD), s);
         cy += drawtime_h + 16.0;
+    }
+    if chall_h > 0.0 {
+        card(f, Rect::new(x0, cy, w, chall_h));
+        let r = Rect::new(x0, cy, w, chall_h).inset(PAD);
+        heading(f, r, "Today's challenges");
+        crate::shell::xp_ui::list(f, Rect::new(r.x, r.y + 48.0, r.w.min(720.0), r.h - 48.0), s);
+        cy += chall_h + 16.0;
     }
     card(f, Rect::new(x0, cy, w, gallery_h));
     crate::shell::gallery::card(f, Rect::new(x0, cy, w, gallery_h).inset(PAD), s, view);

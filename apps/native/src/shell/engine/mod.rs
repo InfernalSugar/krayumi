@@ -1195,6 +1195,10 @@ impl Engine {
             Phase::Down => {
                 drawtime::press(s, true);
                 s.xp.clock.down(now, p.x, p.y);
+                // (a brush never used before: a daily challenge, S17-T24)
+                if s.tool == crate::state::Tool::Brush {
+                    crate::xp::note(crate::challenges::Event::Brush(s.brush_id.clone()));
+                }
             }
             Phase::Move => s.xp.clock.moved(p.x, p.y),
             Phase::Up => {

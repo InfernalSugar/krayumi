@@ -819,6 +819,53 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.challenges"
+title = "Daily challenges"
+area = "start"
+summary = "Three small goals each day, one easy, one medium and one hard, such as drawing for 25 minutes, finishing two drills or trying a brush you've never used. Each earns XP, all three earn a bonus, and days with all three done make a streak. Click the level bar in the header to see them; they're on the start page too."
+where = [
+  "settings:General",
+]
+about = [
+  "A new set comes at midnight, your computer's own. The app picks them from what you haven't done lately, so they move you around: drawing, drills, practice tasks, Check my drawing, timed pictures, a new brush.",
+  "They tick off as you go: drawing minutes fill up, drills and tasks count one by one. A finished one shows a small card for a moment and its XP is added: 20 for easy, 35 for medium, 50 for hard, and 50 more when all three are done.",
+  "Days in a row with all three done make your streak. One missed day a week is a free rest day and keeps the streak going.",
+  "A challenge that can't be done, such as drawing time when Count my drawing time is off, or practice tasks when you've done them all, isn't picked, and one already picked is swapped for another.",
+  "With an account, each challenge counts once whichever computer finishes it, and your streak counts days finished on any of them. Changing time zone can't bring back a day that's already gone.",
+]
+how = [
+  "Click the level bar in the header (left of Undo) to open today's challenges; click anywhere else to close them.",
+  "Or open the start page: Today's challenges is under Drawing time.",
+  "Do them in any order; they count by themselves.",
+]
+uses = [
+  "A reason to come back each day, with a small goal that's easy to meet.",
+  "Trying parts of the app you'd skip otherwise.",
+]
+notes = [
+  "Hidden with the level bar: Show XP and levels in Settings › General.",
+  "The free daily drawing challenge in Drills › Pictures stays as it is.",
+]
+tips = [
+  "The easy one is usually done by just opening a drawing and getting going.",
+]
+demo = "challenges"
+practice = "Click the level bar in the header to open today's challenges."
+related = [
+  "start.xp",
+  "start.drills",
+  "start.practice",
+]
+keywords = [
+  "daily challenges",
+  "challenges",
+  "goals",
+  "streak",
+  "daily",
+  "quests",
+]
+
+[[feature]]
 id = "start.coach"
 title = "Coach mode"
 area = "start"

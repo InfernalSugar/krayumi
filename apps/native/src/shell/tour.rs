@@ -3071,6 +3071,13 @@ fn practice_around() -> Vec<Step> {
             "It's the small bar that says Level. Hidden? Turn on Show XP and levels in Settings › General.",
         ),
         task(
+            "Today's challenges",
+            "Click the level bar in the header to open today's three challenges.",
+            Wait::Did(&["xp:challenges"]),
+            "start.challenges",
+            "The bar that says Level, left of Undo: one click opens the card, a click elsewhere closes it.",
+        ),
+        task(
             "Line art in one click",
             "Pick the G nib, open the brush settings and click Line art under Steady preset, then ink a line that ends on another line.",
             Wait::SteadyPreset,
@@ -3657,6 +3664,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                     &k,
                     Some(&k),
                 );
+                crate::xp::note(crate::challenges::Event::Practice);
                 s.settings.practice_done.push(k);
             }
             run.nice = Some(std::time::Instant::now());

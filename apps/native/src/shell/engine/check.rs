@@ -362,6 +362,8 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         match rx.try_recv() {
             Ok(r) => {
                 s.check.maths = Some(r);
+                // (a drawing checked: a daily challenge, S17-T24)
+                crate::xp::note(crate::challenges::Event::Check);
                 s.check.maths_busy = false;
                 e.check.maths = None;
                 changed = true;
