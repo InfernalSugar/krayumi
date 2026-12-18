@@ -871,6 +871,7 @@ title = "Drawing prompts"
 area = "start"
 summary = "A drawing prompt each day: something to draw from your imagination, a time limit and a style, such as \"a fox in the rain, 15 minutes, ink only\". Draw it on a page of its own, press I'm done, and Check my drawing scores it. Your streak and results are kept. With the subscription, more prompts after the day's one, as many as you like, and your whole history."
 where = [
+  "help:Drills and lessons…",
   "window:Drills",
 ]
 about = [
