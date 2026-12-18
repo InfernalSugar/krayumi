@@ -1015,7 +1015,7 @@ where = [
 about = [
   "From the app: open a drawing, then the Badges window (click the level bar, then Badges) and press Use the open drawing. The middle square of the drawing is made 256 × 256 and sent. Like every picture on krayumi.com it's checked first; if it's refused, the window says why.",
   "On your account page on krayumi.com you can also upload a picture (it's cropped to a square), pick one of 12 presets, or choose no picture to show your initials.",
-  "Borders: Bronze, Silver, Gold and Rose gold rings at levels 10, 20, 30 and 40, Aurora at 50; Ink ring, Drill grid, Daily flame, Eternal flame and Night sky come with badges; Supporter coral while you subscribe. Pick one in the Badges window's Border row, or None. The ones marked as moving turn slowly (not when reduced motion is on).",
+  "Borders: Bronze, Silver, Gold and Rose gold rings at levels 10, 20, 30 and 40, Aurora at 50; Ink ring, Drill grid, Daily flame, Eternal flame, Night sky and Spotlight (five featured weeks) come with badges; Supporter coral while you subscribe. Pick one in the Badges window's Border row, or None. The ones marked as moving turn slowly (not when reduced motion is on).",
   "A subscriber's border goes back to none when the subscription ends, and comes back with a new one. Everything earned by drawing stays yours.",
 ]
 how = [

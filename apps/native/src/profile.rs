@@ -39,6 +39,7 @@ pub const BORDERS: &[Border] = &[
     b("flame", "Daily flame", Rule::Badge("streak-30"), true),
     b("eternal", "Eternal flame", Rule::Badge("streak-365"), true),
     b("night", "Night sky", Rule::Badge("marathon"), true),
+    b("spotlight", "Spotlight", Rule::Badge("featured-5"), true),
     b("supporter", "Supporter coral", Rule::Supporter, true),
 ];
 
@@ -128,11 +129,11 @@ mod tests {
 
     #[test]
     fn borders_unlock_and_a_drawing_becomes_a_picture() {
-        assert_eq!(BORDERS.len(), 11, "the website's list has 11 too");
+        assert_eq!(BORDERS.len(), 12, "the website's list has 12 too");
         let none = std::collections::BTreeSet::new();
         assert!(BORDERS[0].unlocked(10, &none, false));
         assert!(!BORDERS[0].unlocked(9, &none, false));
-        assert!(!BORDERS[10].unlocked(99, &none, false));
+        assert!(!BORDERS[11].unlocked(99, &none, false));
         // (a wide red drawing: its middle square, 256 × 256)
         let (w, h) = (600u32, 300u32);
         let rgba: Vec<u8> = (0..w * h).flat_map(|_| [200u8, 30, 30, 255]).collect();
