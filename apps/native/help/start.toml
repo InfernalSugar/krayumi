@@ -916,6 +916,53 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.badges"
+title = "Badges"
+area = "start"
+summary = "Badges mark milestones: your first drawing, 10, 100 and 1000 hours drawn, 7, 30 and 365 days in a row, drills finished, daily challenges, drawing prompts, levels and more. Each gives its XP once, a few are hidden until you find them, and you can show up to three by your name."
+where = [
+  "settings:General",
+]
+about = [
+  "Open them from the level bar: click it, then Badges at the top right of the card. Earned badges show in their colour (bronze, silver, gold, or purple for the special ones) with their mark; the others are faded, and hidden ones show as ??? until you earn them.",
+  "Each badge gives its XP once. With your account linked, krayumi.com checks your badges from your XP, so they can't be faked, and gives their XP when the app next syncs; a badge earned offline is given then. A badge you've earned is never taken away, even if its rule changes later.",
+  "Without an account, the app shows the badges your drawing on this computer has earned; they're kept, and their XP added, when you link one.",
+  "Click an earned badge to show it by your name (up to three) on the community pages and your portfolio. Gold and special badges also unlock an icon: press Icon on one to show its mark by your name.",
+]
+how = [
+  "Click the level bar in the header, then Badges.",
+  "Click an earned badge to show it by your name, or again to stop.",
+  "Press Icon on a gold or special badge to show its icon by your name.",
+]
+uses = [
+  "Milestones to aim for, and a quiet record of how far you've come.",
+  "Showing a streak or a thousand hours by your name in the community.",
+]
+notes = [
+  "Pins and icons need your account linked (Settings › Account).",
+  "Hidden with the level bar: Show XP and levels in Settings › General.",
+]
+tips = [
+  "The hidden ones are small surprises: there's one for a very long day of drawing.",
+]
+demo = "badges"
+practice = "Open your badges from the level bar's card."
+related = [
+  "start.xp",
+  "start.challenges",
+  "start.prompts",
+  "settings.account",
+]
+keywords = [
+  "badges",
+  "achievements",
+  "milestones",
+  "medals",
+  "trophies",
+  "icon",
+]
+
+[[feature]]
 id = "start.coach"
 title = "Coach mode"
 area = "start"

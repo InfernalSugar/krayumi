@@ -157,6 +157,10 @@ pub struct Site {
     pub today: Vec<(String, u64)>,
     /// the link it's for (its `linked_at`): another link starts over
     pub linked_at: u64,
+    /// the account's badges (S17-T25), those pinned by the name, and the name's icon
+    pub badges: Vec<String>,
+    pub pins: Vec<String>,
+    pub icon: Option<String>,
 }
 
 /// This computer's side: entries waiting, what the website said, the highest level shown.
@@ -173,6 +177,12 @@ pub struct Ledger {
     pub time_seen: (String, f64),
     /// whole minutes drawn not yet in an entry (they count on the bar already)
     pub time_minutes: u32,
+    /// what this computer's XP shows, for badges (S17-T25)
+    pub stats: crate::badges::Stats,
+    /// badges already told about (a new one shows a notice once)
+    pub seen_badges: std::collections::BTreeSet<String>,
+    /// badges looked at once (the first look tells of nothing)
+    pub badges_looked: bool,
 }
 
 /// What [`Ledger::add`] made of an award.
@@ -235,6 +245,7 @@ impl Ledger {
             self.days.remove(&k);
         }
         let n = e.amount;
+        self.stats.count(&e);
         self.pending.push(e);
         if self.pending.len() > PENDING_MAX {
             let over = self.pending.len() - PENDING_MAX;
@@ -353,7 +364,37 @@ impl Ledger {
             day: r.day.clone(),
             today: r.today.iter().map(|t| (t.source.clone(), t.xp)).collect(),
             linked_at,
+            badges: r.badges.iter().map(|b| b.id.clone()).collect(),
+            pins: r.pins.clone(),
+            icon: r.icon.clone(),
         });
+    }
+
+    /// The badges earned: the account's (the website's word) and what this computer's XP
+    /// shows (offline, or before linking).
+    pub fn badges(&self) -> std::collections::BTreeSet<String> {
+        let mut out: std::collections::BTreeSet<String> = self
+            .stats
+            .earned(self.level().level)
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        if let Some(s) = &self.site {
+            out.extend(s.badges.iter().cloned());
+        }
+        out
+    }
+
+    /// Badges earned since the last look (the first look: none, they're all just noted).
+    pub fn new_badges(&mut self) -> Vec<String> {
+        let all = self.badges();
+        let fresh: Vec<String> = all.difference(&self.seen_badges).cloned().collect();
+        self.seen_badges = all;
+        if !self.badges_looked {
+            self.badges_looked = true;
+            return Vec::new();
+        }
+        fresh
     }
 
     /// The account unlinked, or another linked: the website's numbers are forgotten.
@@ -710,6 +751,33 @@ pub struct Reply {
     /// days with all three daily challenges done, on any computer (S17-T24)
     #[serde(rename = "challengeDays")]
     pub challenge_days: Vec<String>,
+    /// the account's badges (S17-T25), the pinned ones and the name's icon
+    pub badges: Vec<EarnedBadge>,
+    pub pins: Vec<String>,
+    pub icon: Option<String>,
+}
+
+/// A badge the account has, and when.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct EarnedBadge {
+    pub id: String,
+    pub at: u64,
+}
+
+/// Sends the badges to show by the name (S17-T25): `pins` (up to three) and the `icon`
+/// ("": none). Runs off the window's thread.
+pub fn send_shown(site: &str, token: &str, pins: &[String], icon: &str) -> Result<(), String> {
+    let body = serde_json::json!({ "pins": pins, "icon": icon });
+    let r = crate::community::agent(30)
+        .post(&format!("{site}/api/app/badges"))
+        .header("authorization", &format!("Bearer {token}"))
+        .send_json(&body);
+    match r {
+        Ok(r) if r.status().as_u16() == 200 => Ok(()),
+        Ok(r) => Err(format!("krayumi.com said no ({})", r.status().as_u16())),
+        Err(e) => Err(format!("couldn't reach krayumi.com: {e}")),
+    }
 }
 
 /// Why XP didn't go up.

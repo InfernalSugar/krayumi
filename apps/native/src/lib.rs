@@ -4,6 +4,7 @@
 pub mod a11y;
 pub mod ai;
 pub mod applog;
+pub mod badges;
 pub mod bug_report;
 pub mod challenges;
 pub mod cloud_saves;

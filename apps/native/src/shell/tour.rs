@@ -3085,6 +3085,13 @@ fn practice_around() -> Vec<Step> {
             "It's under the daily challenge in the Pictures tab. Draw it, then press I'm done for your score.",
         ),
         task(
+            "Your badges",
+            "Open your badges: click the level bar in the header, then Badges in the corner of the card.",
+            Wait::Did(&["xp:badges"]),
+            "start.badges",
+            "The level bar is left of Undo; the Badges button is at the top right of the card that opens.",
+        ),
+        task(
             "Line art in one click",
             "Pick the G nib, open the brush settings and click Line art under Steady preset, then ink a line that ends on another line.",
             Wait::SteadyPreset,

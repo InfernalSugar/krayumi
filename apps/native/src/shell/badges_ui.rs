@@ -1,0 +1,274 @@
+//! The Badges window (S17-T25, [`crate::badges`]): every badge, earned ones in their tier's
+//! colour with their mark, the rest faded (hidden ones as ???). With an account linked, a
+//! click on an earned badge pins it by your name (up to three), and badges that unlock an
+//! icon can be picked to show by it. Opened from the level bar's challenges card.
+
+use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
+use krayumi_ui::theme::alpha;
+use krayumi_ui::ui::{Frame, Kind, Rect, id};
+
+use crate::badges::{BADGES, Badge};
+use crate::shell::kit;
+use crate::state::State;
+
+/// The most pinned by the name.
+pub const PINS_MAX: usize = 3;
+const COLS: usize = 3;
+const TILE_H: f32 = 64.0;
+
+/// A badge's medal: its tier's colour, its mark in the middle (faded when not earned).
+pub fn medal(f: &mut Frame, r: Rect, b: &Badge, earned: bool) {
+    let t = f.theme();
+    let (bg, fg) = b.tier.colours();
+    let (bg, fg, mark) = if earned {
+        (bg, fg, b.mark)
+    } else if b.hidden {
+        (alpha(t.ink, 0.08), alpha(t.ink, 0.4), "?")
+    } else {
+        (alpha(bg, 0.35), alpha(fg, 0.45), b.mark)
+    };
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, bg).radius(r.w / 2.0));
+    let l = crate::shell::header::fit(f, mark, &Style::body(12.0, fg).weight(800), r.w - 4.0);
+    f.put_text(
+        &l,
+        r.x + (r.w - l.width) / 2.0,
+        r.y + (r.h - l.height) / 2.0,
+    );
+}
+
+/// Pins or the icon changed: kept with the account (and on the website, off the window's
+/// thread).
+fn send(s: &mut State) {
+    let Some(site) = s.xp.ledger().site.clone() else {
+        return;
+    };
+    let Some(account) = crate::community::load_account() else {
+        return;
+    };
+    let (pins, icon) = (site.pins.clone(), site.icon.clone().unwrap_or_default());
+    let url = crate::community::site();
+    let _ = std::thread::Builder::new()
+        .name("badges".into())
+        .spawn(move || {
+            if let Err(e) = crate::xp::send_shown(&url, &account.token, &pins, &icon) {
+                crate::applog::warn(format!("badges by the name weren't kept: {e}"));
+            }
+        });
+}
+
+/// The window, while it's open.
+pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
+    if !s.xp.badges_open {
+        return;
+    }
+    let t = f.theme();
+    let earned = s.xp.ledger().badges();
+    let site = s.xp.ledger().site.clone();
+    let linked = site.is_some();
+    let w = 760.0f32.min(win.w - 32.0);
+    let rows = BADGES.len().div_ceil(COLS);
+    let body_h = rows as f32 * TILE_H;
+    let h = (body_h + 150.0).min(win.h - 32.0);
+    let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + (win.h - h) / 2.0, w, h);
+    let mut close = false;
+    let mut toggle_pin: Option<&'static str> = None;
+    let mut toggle_icon: Option<&'static str> = None;
+    f.overlay(|f| {
+        let _ = f.interact(id("badges/card"), r);
+        f.name_rect("window/Badges", r);
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                .radius(22.0)
+                .border(1.0, alpha(t.ink, 0.15)),
+        );
+        let inner = r.inset(22.0);
+        let head = f.lay_out("Badges", &Style::display(22.0, t.ink).weight(800), None);
+        f.put_text(&head, inner.x, inner.y);
+        let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
+        if kit::pill(f, "badges/close", cr, "×", Kind::Ghost, true) || kit::esc(f) {
+            close = true;
+        }
+        f.describe("badges/close", krayumi_ui::a11y::Role::Button, "Close the badges");
+        let line = if linked {
+            format!(
+                "{} of {} earned. Click an earned badge to show it by your name (up to {PINS_MAX}); gold and special ones unlock an icon.",
+                earned.len(),
+                BADGES.len()
+            )
+        } else {
+            format!(
+                "{} of {} earned on this computer. Link your account (Settings › Account) to keep them, get their XP and show them by your name.",
+                earned.len(),
+                BADGES.len()
+            )
+        };
+        let ll = f.lay_out(&line, &Style::body(12.5, kit::subtle()).weight(500), Some(inner.w));
+        f.put_text(&ll, inner.x, inner.y + 38.0);
+        let top = inner.y + 38.0 + ll.height + 14.0;
+        let body = Rect::new(inner.x, top, inner.w, inner.bottom() - top);
+        f.column_in(body, 0.0, |f| {
+            f.scroll_area("badges/scroll", body.h, body_h, |f| {
+                let y0 = f.alloc(0.0, 0.0).y;
+                let cw = body.w / COLS as f32;
+                for (i, b) in BADGES.iter().enumerate() {
+                    let x = body.x + (i % COLS) as f32 * cw;
+                    let y = y0 + (i / COLS) as f32 * TILE_H;
+                    let tile = Rect::new(x, y, cw - 8.0, TILE_H - 8.0);
+                    let got = earned.contains(b.id);
+                    let pinned = site.as_ref().is_some_and(|s| s.pins.iter().any(|p| p == b.id));
+                    let is_icon = site.as_ref().is_some_and(|s| s.icon.as_deref() == Some(b.id));
+                    let name = format!("badges/{}", b.id);
+                    // (a badge with an icon: its own button on the right picks the icon)
+                    let icon_btn = (b.icon && got && linked)
+                        .then(|| Rect::new(tile.right() - 58.0, tile.y + (tile.h - 26.0) / 2.0, 52.0, 26.0));
+                    let main = match icon_btn {
+                        Some(ib) => Rect::new(tile.x, tile.y, ib.x - tile.x - 4.0, tile.h),
+                        None => tile,
+                    };
+                    let res = f.interact(id(&name), main);
+                    let secret = b.hidden && !got;
+                    let label = if secret {
+                        "A hidden badge: keep drawing".to_string()
+                    } else {
+                        format!("{}: {}{}", b.name, b.about, if got { ", earned" } else { "" })
+                    };
+                    f.describe(&name, krayumi_ui::a11y::Role::Button, &label);
+                    if pinned || is_icon {
+                        f.put(
+                            Quad::rect(tile.x, tile.y, tile.w, tile.h, alpha(t.coral, 0.08))
+                                .radius(12.0)
+                                .border(1.5, t.coral),
+                        );
+                    } else if res.hovered && got && linked {
+                        f.put(Quad::rect(tile.x, tile.y, tile.w, tile.h, alpha(t.ink, 0.05)).radius(12.0));
+                    }
+                    medal(f, Rect::new(tile.x + 8.0, tile.y + 8.0, 40.0, 40.0), b, got);
+                    let tx = tile.x + 58.0;
+                    let tw = main.right() - tx - 6.0;
+                    let title = if secret { "???" } else { b.name };
+                    let tl = crate::shell::header::fit(
+                        f,
+                        title,
+                        &Style::body(13.5, if got { t.ink } else { kit::subtle() }).weight(700),
+                        tw,
+                    );
+                    f.put_text(&tl, tx, tile.y + 8.0);
+                    let sub = if secret {
+                        "A surprise".to_string()
+                    } else if pinned {
+                        format!("Shown by your name · {} XP", b.xp)
+                    } else if is_icon {
+                        format!("Your name's icon · {} XP", b.xp)
+                    } else {
+                        format!("{} · {} XP", b.about, b.xp)
+                    };
+                    let sl = crate::shell::header::fit(f, &sub, &Style::body(11.5, kit::subtle()).weight(500), tw);
+                    f.put_text(&sl, tx, tile.y + 8.0 + tl.height + 2.0);
+                    if res.clicked && got && linked {
+                        toggle_pin = Some(b.id);
+                    }
+                    if res.hovered && got && linked {
+                        let tip = if pinned {
+                            "Click: stop showing it by your name"
+                        } else {
+                            "Click: show it by your name (up to three)"
+                        };
+                        f.tooltip(id(&name), tip, main);
+                    }
+                    if let Some(ib) = icon_btn {
+                        let bname = format!("badges/{}/icon", b.id);
+                        let label = if is_icon { "Icon on" } else { "Icon" };
+                        if kit::pill(f, &bname, ib, label, if is_icon { Kind::Primary } else { Kind::Ghost }, true) {
+                            toggle_icon = Some(b.id);
+                        }
+                        f.describe(&bname, krayumi_ui::a11y::Role::Button, &format!("Show the {} icon by your name", b.name));
+                    }
+                }
+                let _ = f.alloc(0.0, body_h);
+            });
+        });
+    });
+    if close {
+        s.xp.badges_open = false;
+    }
+    if toggle_pin.is_none() && toggle_icon.is_none() {
+        return;
+    }
+    let Some(site) = s.xp.ledger().site.as_mut() else {
+        return;
+    };
+    if let Some(b) = toggle_pin {
+        if let Some(i) = site.pins.iter().position(|p| p == b) {
+            site.pins.remove(i);
+        } else if site.pins.len() < PINS_MAX {
+            site.pins.push(b.to_string());
+        }
+    }
+    if let Some(b) = toggle_icon {
+        site.icon = if site.icon.as_deref() == Some(b) {
+            None
+        } else {
+            Some(b.to_string())
+        };
+    }
+    send(s);
+}
+
+/// A picture of the window, for Help's preview.
+pub fn sample_svg(w: u32, h: u32) -> String {
+    let (w, h) = (w as f32, h as f32);
+    let hex = |c: [f32; 4]| {
+        format!(
+            "#{:02X}{:02X}{:02X}",
+            (c[0] * 255.0) as u8,
+            (c[1] * 255.0) as u8,
+            (c[2] * 255.0) as u8
+        )
+    };
+    let mut o = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='{w}' height='{h}'><rect width='{w}' height='{h}' fill='#FBF7F1'/>\
+         <text x='20' y='34' font-family='sans-serif' font-size='18' font-weight='800' fill='#16161A'>Badges</text>"
+    );
+    let shown = [
+        "first-drawing",
+        "streak-7",
+        "drills-10",
+        "hours-10",
+        "marathon",
+        "level-5",
+    ];
+    for (i, id) in shown.iter().enumerate() {
+        let Some(b) = crate::badges::badge(id) else {
+            continue;
+        };
+        let got = i < 3;
+        let (bg, fg) = b.tier.colours();
+        let x = 20.0 + (i % 2) as f32 * (w / 2.0);
+        let y = 56.0 + (i / 2) as f32 * 56.0;
+        let (mark, name) = if !got && b.hidden {
+            ("?", "???")
+        } else {
+            (b.mark, b.name)
+        };
+        let op = if got { 1.0 } else { 0.4 };
+        o.push_str(&format!(
+            "<circle cx='{}' cy='{}' r='20' fill='{}' fill-opacity='{op}'/>\
+             <text x='{}' y='{}' font-family='sans-serif' font-size='11' font-weight='800' fill='{}' text-anchor='middle'>{mark}</text>\
+             <text x='{}' y='{}' font-family='sans-serif' font-size='13' font-weight='700' fill='#16161A' fill-opacity='{op}'>{name}</text>",
+            x + 20.0,
+            y + 20.0,
+            hex(bg),
+            x + 20.0,
+            y + 24.0,
+            hex(fg),
+            x + 50.0,
+            y + 24.0
+        ));
+    }
+    o.push_str(&format!(
+        "<text x='20' y='{}' font-family='sans-serif' font-size='12' fill='#6B6670'>Click an earned badge to show it by your name</text></svg>",
+        h - 18.0
+    ));
+    o
+}

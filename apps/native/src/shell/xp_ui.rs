@@ -58,6 +58,8 @@ pub struct XpUi {
     minutes_seen: u32,
     /// the challenges' card under the level bar is open
     pub show_challenges: bool,
+    /// the Badges window is open (S17-T25)
+    pub badges_open: bool,
     /// the pointer was on the bar last pass (practice notices a look once per visit)
     hovered: bool,
     /// active drawing time (S17-T23)
@@ -223,9 +225,11 @@ pub fn tick(f: &mut Frame, s: &mut State) {
                         {
                             x.daily_dirty = true;
                         }
-                        // (the account's level, first seen: as it stands, no party)
+                        // (the account's level and badges, first seen: as they stand, no party)
                         if fresh {
                             let _ = l.level_up();
+                            let all = l.badges();
+                            l.seen_badges.extend(all);
                         }
                         x.note = String::new();
                         x.send_at = Some(now + if more { SEND_AFTER } else { SEND_EVERY });
@@ -256,6 +260,19 @@ pub fn tick(f: &mut Frame, s: &mut State) {
             x.party = Some((
                 format!("Level {n}!"),
                 "You levelled up. Keep drawing!".to_string(),
+                now,
+            ));
+        }
+    }
+    // a new badge (S17-T25)
+    for id in l.new_badges() {
+        changed = true;
+        if let Some(b) = crate::badges::badge(&id)
+            && s.settings.show_xp
+        {
+            x.party = Some((
+                format!("Badge: {}", b.name),
+                format!("{} · +{} XP", b.about, b.xp),
                 now,
             ));
         }
@@ -602,6 +619,28 @@ pub fn popover(f: &mut Frame, win: Rect, s: &mut State) {
     );
     f.put_text(&head, r.x + 22.0, r.y + 20.0);
     list(f, Rect::new(r.x + 22.0, r.y + 50.0, r.w - 44.0, lh), s);
+    // the badges (S17-T25), from the card's corner
+    let n = s.xp.ledger().badges().len();
+    let label = format!("Badges · {n}");
+    let bw = crate::shell::kit::pill_width(f, &label);
+    let br = Rect::new(r.right() - 22.0 - bw, r.y + 14.0, bw, 30.0);
+    if crate::shell::kit::pill(
+        f,
+        "xp/badges",
+        br,
+        &label,
+        krayumi_ui::ui::Kind::Ghost,
+        true,
+    ) {
+        s.xp.badges_open = true;
+        s.xp.show_challenges = false;
+        crate::shell::tour::did(s, "xp:badges");
+    }
+    f.describe(
+        "xp/badges",
+        krayumi_ui::a11y::Role::Button,
+        "Open your badges",
+    );
 }
 
 /// A picture of the challenges' card, for Help's preview.

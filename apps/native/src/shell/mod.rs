@@ -12,6 +12,7 @@ pub mod actions_ui;
 pub mod adjust_ui;
 pub mod align_ui;
 pub mod artboards_ui;
+pub mod badges_ui;
 pub mod batch_ui;
 pub mod beats_ui;
 pub mod board_ui;
@@ -593,6 +594,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     cloud_ui::window(f, win, s);
     prompts_ui::card(f, win, s);
     xp_ui::popover(f, win, s);
+    badges_ui::window(f, win, s);
     xp_ui::party(f, win, s);
     update_ui::card(f, win, s);
     palette::build(f, win, s);
