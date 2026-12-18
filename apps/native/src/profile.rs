@@ -104,7 +104,7 @@ pub fn send(
         .build()
         .send_json(serde_json::Value::Object(body));
     match r {
-        Ok(mut r) if r.status().as_u16() == 200 => Ok(()),
+        Ok(r) if r.status().as_u16() == 200 => Ok(()),
         Ok(mut r) => {
             #[derive(serde::Deserialize, Default)]
             #[serde(default)]

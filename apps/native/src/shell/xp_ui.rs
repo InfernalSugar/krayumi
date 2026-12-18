@@ -37,6 +37,8 @@ const SAVE_EVERY: Duration = Duration::from_secs(30);
 const PARTY_FOR: Duration = Duration::from_secs(6);
 
 type Job = Arc<Mutex<Option<(u64, Result<Reply, Problem>)>>>;
+/// A profile picture or border on its way (S17-T26): krayumi.com's answer, when it has one.
+pub type ProfileJob = Arc<Mutex<Option<Result<(), String>>>>;
 
 #[derive(Debug, Clone, Default)]
 pub struct XpUi {
@@ -61,7 +63,7 @@ pub struct XpUi {
     /// the Badges window is open (S17-T25)
     pub badges_open: bool,
     /// the profile picture or border being sent (S17-T26): what krayumi.com said, when it has
-    pub profile_job: Option<std::sync::Arc<std::sync::Mutex<Option<Result<(), String>>>>>,
+    pub profile_job: Option<ProfileJob>,
     /// what the last one said
     pub profile_note: String,
     /// the pointer was on the bar last pass (practice notices a look once per visit)
