@@ -135,6 +135,9 @@ pub enum Tier {
     Free,
     /// Subscribers: downloaded into their own packs folder.
     Subscription,
+    /// Made by someone in the community and shared in the Hub (made in Krayumi, checked and
+    /// signed by krayumi.com): anyone who got it.
+    Community,
 }
 
 /// Where a pack was found.
@@ -429,6 +432,26 @@ impl Items {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+
+    /// Each item's name, in order (a pack's page lists them).
+    pub fn names(&self) -> Vec<String> {
+        fn n<T>(v: &[T], f: impl Fn(&T) -> &String) -> Vec<String> {
+            v.iter().map(|x| f(x).clone()).collect()
+        }
+        match self {
+            Items::Palettes(v) => n(v, |x| &x.name),
+            Items::Guides(v) => n(v, |x| &x.name),
+            Items::Projects(v) => n(v, |x| &x.name),
+            Items::Masks(v) => n(v, |x| &x.name),
+            Items::Papers(v) => n(v, |x| &x.name),
+            Items::Tones(v) => n(v, |x| &x.name),
+            Items::Hoses(v) => n(v, |x| &x.name),
+            Items::Poses(v) => n(v, |x| &x.name),
+            Items::Templates(v) => n(v, |x| &x.name),
+            Items::Fonts(v) => n(v, |x| &x.name),
+            Items::Courses(v) => n(v, |x| &x.name),
+        }
+    }
 }
 
 /// A pack, read and checked.
@@ -457,7 +480,10 @@ impl Pack {
     /// Whether this person can use it: free packs and monthly packs (theirs to keep) always;
     /// subscription packs while `subscribed`.
     pub fn usable(&self, subscribed: bool) -> bool {
-        self.tier == Tier::Free || self.month.is_some() || subscribed
+        self.tier == Tier::Free
+            || self.tier == Tier::Community
+            || self.month.is_some()
+            || subscribed
     }
 }
 
@@ -567,6 +593,7 @@ pub fn read_pack(dir: &Path, source: Source) -> Result<Pack, String> {
     let tier = match head.tier.as_str() {
         "free" => Tier::Free,
         "subscription" => Tier::Subscription,
+        "community" => Tier::Community,
         t => return Err(format!("tier {t:?}")),
     };
     // the app's own folder ships with the open-source app: free packs only

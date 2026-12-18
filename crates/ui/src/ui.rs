@@ -852,6 +852,18 @@ impl Frame<'_> {
         }
     }
 
+    /// Fades what was drawn since [`Frame::here`] gave `start`: `k` as opaque (0 → 1).
+    pub fn fade_from(&mut self, start: usize, k: f32) {
+        let list = if self.in_overlay {
+            &mut self.overlay
+        } else {
+            &mut self.quads
+        };
+        for q in list.iter_mut().skip(start) {
+            *q = q.faded(k);
+        }
+    }
+
     /// The pointer, as this pass sees it.
     pub fn pointer(&self) -> Pointer {
         self.ui.pointer

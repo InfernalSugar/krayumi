@@ -32,6 +32,16 @@ fn premul(c: [f32; 4]) -> [f32; 4] {
 const NO_CLIP: [f32; 4] = [-1e9, -1e9, 1e9, 1e9];
 
 impl Quad {
+    /// The same, `k` as opaque (0 → 1): its colours scaled (they're premultiplied), for a
+    /// part of the interface fading in or out.
+    pub fn faded(mut self, k: f32) -> Quad {
+        let k = k.clamp(0.0, 1.0);
+        for c in self.fill.iter_mut().chain(self.border_color.iter_mut()) {
+            *c *= k;
+        }
+        self
+    }
+
     /// The canvas (the picture given to [`Renderer2d::draw_layered`]), shown over the
     /// rectangle (x, y, w, h, frame pixels) through `map`: frame pixel → canvas pixel as
     /// `[a, b, c, d, tx, ty]` (`canvas = (a·x + b·y + tx, c·x + d·y + ty)`). Outside the

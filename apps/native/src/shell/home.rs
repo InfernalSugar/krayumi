@@ -229,8 +229,16 @@ const RECENT: (f32, f32) = (206.0, 180.0);
 pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     s.home.poll();
     crate::shell::gallery::poll(s);
-    let t = f.theme();
-    // its keys: New, Open, Quit, Settings
+    keys(f, s);
+    let x0 = win.x + ((win.w - MAX_W) / 2.0).max(16.0);
+    let w = (win.w - 32.0).min(MAX_W);
+    let top = header(f, Rect::new(x0, win.y + 16.0, w, 56.0), s);
+    let y = top.bottom() + 16.0;
+    cards(f, Rect::new(x0, y, w, (win.bottom() - y).max(0.0)), win, s);
+}
+
+/// The start page's keys: New, Open, Quit, Settings (the hub's too).
+pub fn keys(f: &mut Frame, s: &mut State) {
     if !f.typing() {
         if f.take_key("n", true) {
             s.dialogs.new_project.show(&s.settings);
@@ -245,10 +253,11 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             s.dialogs.settings.open = true;
         }
     }
-    let x0 = win.x + ((win.w - MAX_W) / 2.0).max(16.0);
-    let w = (win.w - 32.0).min(MAX_W);
-    // ---- the top: the mark and the name; About, Settings, Open…, the bug ----
-    let top = Rect::new(x0, win.y + 16.0, w, 56.0);
+}
+
+/// The old start page's top: the mark and the name; About, Settings, Open…, the bug. Its rect.
+fn header(f: &mut Frame, top: Rect, s: &mut State) -> Rect {
+    let t = f.theme();
     let cy = top.y + top.h / 2.0;
     f.put(Quad::rect(top.x, cy - 22.0, 44.0, 44.0, t.coral).radius(14.0));
     f.icon(
@@ -360,8 +369,18 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             s.home.hide();
         }
     }
+    top
+}
+
+/// The start page's cards (unsaved work, New, the warm-up, starters, Recent, drawing time,
+/// challenges, the gallery), scrolling in `area` (the hub's Projects page shows them too);
+/// `win` is the whole window (its scroll bar goes at its right edge).
+pub fn cards(f: &mut Frame, area: Rect, win: Rect, s: &mut State) {
+    let t = f.theme();
+    let x0 = area.x;
+    let w = area.w;
     // what went wrong last (a project that didn't open)
-    let mut y = top.bottom() + 16.0;
+    let mut y = area.y;
     if !s.project.note.is_empty() {
         let l = f.lay_out(
             &s.project.note,
@@ -447,7 +466,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         + gallery_h
         + gaps
         + 16.0;
-    let view = Rect::new(x0, y, w, (win.bottom() - y).max(0.0));
+    let view = Rect::new(x0, y, w, (area.bottom() - y).max(0.0));
     let key = "home/scroll";
     let max = (content_h - view.h).max(0.0);
     let free = !f.any_open();
@@ -541,7 +560,7 @@ fn warm_chips(f: &mut Frame, s: &State, w: f32) -> Vec<(&'static str, String, f3
 }
 
 /// The warm-up card's height for content `w` wide.
-fn warm_h(f: &mut Frame, s: &State, w: f32) -> f32 {
+pub(crate) fn warm_h(f: &mut Frame, s: &State, w: f32) -> f32 {
     let t = f.theme();
     let text = f.lay_out(WARM_TEXT, &Style::body(14.0, t.ink), Some(w * 0.62));
     let rows = warm_chips(f, s, w).last().map_or(1, |c| c.3 + 1) as f32;
@@ -549,7 +568,7 @@ fn warm_h(f: &mut Frame, s: &State, w: f32) -> f32 {
 }
 
 /// The warm-up card: what it is, its length, weak spots first, which drills, and Start.
-fn warm_card(f: &mut Frame, r: Rect, s: &mut State) {
+pub(crate) fn warm_card(f: &mut Frame, r: Rect, s: &mut State) {
     use crate::shell::engine::drills as dr;
     use crate::shell::engine::warmup;
     let t = f.theme();
@@ -1147,7 +1166,7 @@ fn recent_card(
 }
 
 /// Drawing time's card (S19-T12): how high it is for what's been drawn.
-fn drawtime_h(s: &mut State) -> f32 {
+pub(crate) fn drawtime_h(s: &mut State) -> f32 {
     if !s.settings.drawing_time {
         return 0.0;
     }
@@ -1176,7 +1195,7 @@ const CHART_H: f32 = 96.0;
 
 /// Drawing time's card: this week, today (against the goal), days in a row, the last 30
 /// days as bars, and the time per project and per drill over them.
-fn drawtime_card(f: &mut Frame, r: Rect, s: &mut State) {
+pub(crate) fn drawtime_card(f: &mut Frame, r: Rect, s: &mut State) {
     let t = f.theme();
     heading(f, r, "Drawing time");
     let today = drawtime::today();

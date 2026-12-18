@@ -72,6 +72,7 @@ pub mod help_ui;
 pub mod history_ui;
 pub mod home;
 pub mod hose_ui;
+pub mod hub;
 pub mod inbetween_ui;
 pub mod kit;
 pub mod labels_ui;
@@ -279,6 +280,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     prompts_ui::tick(f, s);
     courses_ui::tick(f, s);
     reports_ui::tick(f, s);
+    // (a project opened to be posted from the hub: its post window, once it's in)
+    hub::post::after_open(s);
     s.canvas_ui.clear();
     // (each tool's own pointer over the canvas: its icon ready in the atlas)
     canvas::prepare_cursor(f, s);
@@ -294,7 +297,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         } else {
             Rect::new(0.0, page.y - 8.0, width, height - page.y + 8.0)
         };
-        home::build(f, page, s);
+        hub::build(f, page, s);
         tabs_ui::confirm(f, win, s);
         dialogs::build(f, win, s);
         // (the first time: the tour offered over the start page)
