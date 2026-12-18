@@ -1344,6 +1344,11 @@ tips = [
   "Ctrl+N makes a new project and Ctrl+O opens one from any page.",
 ]
 show = "hub/menu/home"
+way = [
+  "The coral mark",
+  "Start page",
+  "Practice",
+]
 practice = "Open the start page and visit each page in the side menu."
 related = [
   "start.resources",
@@ -1382,6 +1387,11 @@ notes = [
 ]
 tips = []
 show = "hub/menu/resources"
+way = [
+  "Start page",
+  "Resources",
+  "Get",
+]
 practice = "Open Resources and look inside a pack."
 related = [
   "start.library",
@@ -1416,6 +1426,11 @@ uses = [
 notes = []
 tips = []
 show = "hub/menu/library"
+way = [
+  "Start page",
+  "My Library",
+  "Official",
+]
 practice = "Open My Library and filter it to Official."
 related = [
   "start.resources",
@@ -1449,6 +1464,12 @@ uses = [
 ]
 notes = []
 tips = []
+show = "hub/menu/resources"
+way = [
+  "Resources",
+  "A pack's picture",
+  "What's inside",
+]
 practice = "Open a pack from Resources and go back."
 related = [
   "start.resources",
@@ -1488,6 +1509,11 @@ tips = [
   "Follow someone from their post or their pack's page to see their new work under Following.",
 ]
 show = "hub/menu/community"
+way = [
+  "Start page",
+  "Community",
+  "Playbook",
+]
 practice = "Open Community, go to the next post with Down, and open its Playbook."
 related = [
   "start.post",
@@ -1525,6 +1551,11 @@ notes = [
 ]
 tips = []
 show = "hub/community/post"
+way = [
+  "Community",
+  "+ Post your work",
+  "Your projects",
+]
 practice = "Open Post your work and pick a project."
 related = [
   "file.post",
@@ -1560,6 +1591,11 @@ notes = [
 ]
 tips = []
 show = "hub/bell"
+way = [
+  "Start page",
+  "The bell",
+  "Mark all read",
+]
 practice = "Open the bell and close it again."
 related = [
   "start.community",
