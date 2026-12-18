@@ -756,6 +756,49 @@ keywords = [
 ]
 
 [[feature]]
+id = "settings.signed-plugins"
+title = "Signed plugins"
+area = "settings"
+summary = "A plugin can be signed by the person who made it: Krayumi checks the signature, and an update must be signed by the same person."
+where = [
+  "settings:Plugins",
+]
+demo = "signed-plugins"
+about = [
+  "Under each plugin in Settings › Plugins, Krayumi says whether it's signed. A signed plugin carries its author's signature over every file in it, and Krayumi shows the start of their key.",
+  "If anything in a signed plugin was changed after it was signed, Krayumi refuses it. Once a signed plugin is added, an update to it must be signed by the same author, so nobody else can pass off their file as a new version of it; the one you have stays as it is.",
+  "Plugins that aren't signed can still be added. Krayumi says so, so you only switch them on if you trust where they came from.",
+]
+how = [
+  "Open File › Settings… › Plugins.",
+  "Add a plugin with Add a plugin….",
+  "Read the line under it: signed by its author (and their key), or not signed.",
+]
+uses = [
+  "Knowing an update really comes from the person who made the plugin.",
+  "Spotting a plugin file that was changed by someone else.",
+]
+notes = [
+  "To add a version from someone else, remove the one you have first.",
+  "Signing says who made a plugin, not that it's good: every plugin still runs in the sandbox and asks before it changes anything.",
+]
+tips = [
+  "Making plugins? Sign every version with the same key (krayumi-sign-plugin, see the plugins page on krayumi.com), and keep a copy of the key: without it you can't sign an update.",
+]
+practice = "Add a plugin in Settings › Plugins and read whether it's signed."
+related = [
+  "settings.plugins",
+  "settings.action-plugins",
+]
+keywords = [
+  "signature",
+  "signed",
+  "trust",
+  "author",
+  "plugins",
+]
+
+[[feature]]
 id = "settings.scripts"
 title = "Scripts"
 area = "settings"

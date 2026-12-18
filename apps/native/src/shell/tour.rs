@@ -1429,6 +1429,13 @@ fn practice_files() -> Vec<Step> {
             "Record an action first, then On a folder of pictures… under it, and pick a folder.",
         ),
         task(
+            "Keys for actions",
+            "Give an action a key in File › Actions…, then press it.",
+            Wait::Did(&["actions:key"]),
+            "file.action-keys",
+            "Record an action first, then Give it a key… under it, press a key, and press it again with the window closed.",
+        ),
+        task(
             "Project settings",
             "Open the project's settings.",
             Wait::Did(&["open:dialog/project"]),
@@ -1577,6 +1584,13 @@ fn practice_files() -> Vec<Step> {
             Wait::Did(&["plugin:action-ran"]),
             "settings.action-plugins",
             "File › Settings… › Plugins › Add the sample action, switch it On, then File › Scripts › Show every layer.",
+        ),
+        task(
+            "Signed plugins",
+            "Add a plugin in Settings › Plugins and read whether it's signed.",
+            Wait::Did(&["plugin:added"]),
+            "settings.signed-plugins",
+            "File › Settings… › Plugins › Add a plugin… (or a sample), then read the line under it.",
         ),
         task(
             "Interface",
@@ -4228,8 +4242,9 @@ mod tests {
                         "panel" => what == "float",
                         // (a plugin added or switched on, Settings › Plugins)
                         "plugin" => ["added", "on", "all-off", "action-ran"].contains(&what),
-                        // (an action played on a folder of pictures, #404)
-                        "actions" => what == "folder",
+                        // (an action played on a folder of pictures, given a key or played by
+                        // it, #404)
+                        "actions" => ["folder", "key-set", "key"].contains(&what),
                         // (a script added, #404)
                         "script" => what == "added",
                         // (XP and its cards: the level bar looked at, the challenges, badges and

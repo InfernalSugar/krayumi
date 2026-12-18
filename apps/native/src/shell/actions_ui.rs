@@ -1,6 +1,7 @@
 //! The Actions card (File → Actions…), as the current app's: record the filters and
 //! adjustments applied, then play an action back on the layer or on each of its drawings
-//! through the cut, or on every picture in a folder (#404); delete one.
+//! through the cut, or on every picture in a folder (#404); give one a key that plays it;
+//! delete one.
 
 use krayumi_gpu::Quad;
 use krayumi_ui::text::Style;
@@ -62,13 +63,47 @@ fn poll(f: &mut Frame, s: &mut State) {
 const W: f32 = 360.0;
 const PAD: f32 = 16.0;
 
+/// The key pressed for the action waiting for one: given it, or why not (Esc stops).
+fn take_key(s: &mut State) {
+    let (Some(i), Some((name, ctrl, shift, alt))) = (s.actions_key, s.actions_key_pressed.take())
+    else {
+        return;
+    };
+    if name == "Escape" {
+        s.actions_key = None;
+        return;
+    }
+    let Some(combo) = crate::shell::shortcuts::combo_of(&name, ctrl, shift, alt) else {
+        return;
+    };
+    match actions::key_refused(&s.settings.keys, &s.settings.actions, i, &combo) {
+        Some(why) => s.project.note = why,
+        None => {
+            if let Some(a) = s.settings.actions.get_mut(i) {
+                a.key = combo.clone();
+                s.project.note = format!("{combo} plays {} now.", a.name);
+                crate::shell::tour::did(s, "actions:key-set");
+            }
+            s.actions_key = None;
+        }
+    }
+}
+
 pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     poll(f, s);
     if !s.actions_ui {
+        s.actions_key = None;
         return;
     }
+    take_key(s);
+    if s.actions_key.is_some_and(|i| i >= s.settings.actions.len()) {
+        s.actions_key = None;
+    }
     let n = s.settings.actions.len();
-    let h = 150.0 + n as f32 * 126.0;
+    let h = 150.0 + n as f32 * 168.0;
+    let waiting = s.actions_key;
+    let mut key_for: Option<usize> = None;
+    let mut unkey: Option<usize> = None;
     let mut folder_for: Option<usize> = None;
     let win = f.window();
     let y = (card.y + 70.0).min(win.bottom() - h - 8.0).max(win.y + 8.0);
@@ -76,11 +111,11 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let mut push: Vec<String> = Vec::new();
     let mut close = false;
     let recording = s.actions_rec.as_ref().map(Vec::len);
-    let names: Vec<(String, usize)> = s
+    let names: Vec<(String, usize, String)> = s
         .settings
         .actions
         .iter()
-        .map(|a| (a.name.clone(), a.steps.len()))
+        .map(|a| (a.name.clone(), a.steps.len(), a.key.clone()))
         .collect();
     f.overlay(|f| {
         let t = f.theme();
@@ -133,7 +168,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     close = true;
                 }
             });
-            for (i, (name, steps)) in names.iter().enumerate() {
+            for (i, (name, steps, key)) in names.iter().enumerate() {
                 let l = f.lay_out(
                     &format!(
                         "{name} · {steps} step{}",
@@ -175,10 +210,40 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 {
                     folder_for = Some(i);
                 }
+                // a key that plays it on the layer
+                f.row(34.0, |f| {
+                    let label = if waiting == Some(i) {
+                        "Press a key… (Esc stops)".to_string()
+                    } else if key.is_empty() {
+                        "Give it a key…".to_string()
+                    } else {
+                        format!("Key: {key}")
+                    };
+                    if f.button(&format!("actions/key-{i}"), &label, Kind::Secondary)
+                        .clicked
+                    {
+                        key_for = Some(i);
+                    }
+                    if !key.is_empty()
+                        && f.button(&format!("actions/unkey-{i}"), "No key", Kind::Ghost)
+                            .clicked
+                    {
+                        unkey = Some(i);
+                    }
+                });
             }
         });
     });
     s.actions.extend(push.into_iter().map(Action::Other));
+    if let Some(i) = key_for {
+        s.actions_key = if waiting == Some(i) { None } else { Some(i) };
+        s.actions_key_pressed = None;
+    }
+    if let Some(i) = unkey
+        && let Some(a) = s.settings.actions.get_mut(i)
+    {
+        a.key.clear();
+    }
     if let Some(i) = folder_for
         && ASKED.with(|x| x.borrow().is_none())
     {

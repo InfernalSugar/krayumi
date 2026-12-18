@@ -412,6 +412,9 @@ pub struct Settings {
     /// the plugins switched on (Settings › Plugins): each one's id and the permissions
     /// allowed it (#970; none: every plugin off)
     pub plugins_on: std::collections::BTreeMap<String, Vec<String>>,
+    /// each signed plugin's author's key, as first installed (#404): an update must be
+    /// signed with it
+    pub plugins_signers: std::collections::BTreeMap<String, String>,
     /// every plugin off at once, whatever each one's own switch says (Restricted mode;
     /// also switched on at the start after Krayumi closed while a plugin ran: safe mode)
     pub plugins_all_off: bool,
@@ -665,6 +668,7 @@ impl Default for Settings {
             brush_steady: Default::default(),
             brush_glazes: Default::default(),
             plugins_on: Default::default(),
+            plugins_signers: Default::default(),
             plugins_all_off: false,
             wide_colour: true,
             trim_guides: false,
