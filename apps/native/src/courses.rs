@@ -70,6 +70,8 @@ pub enum Event {
     Lesson(String),
     /// a drill finished, its average (1–10)
     Drill(String, f32),
+    /// a practice task done (`set/n`)
+    Practice(String),
 }
 
 /// What [`Progress::apply`] counted: a step (its XP and id) or a checkpoint.
@@ -135,6 +137,7 @@ impl Progress {
     pub fn apply(&mut self, ev: &Event, now_ms: u64) -> Option<Counted> {
         let matches = |s: &CourseStep, checkpoint: bool| match (s, ev) {
             (CourseStep::Lesson(a), Event::Lesson(b)) => a == b,
+            (CourseStep::Practice(a), Event::Practice(b)) => a == b,
             (CourseStep::Drill { id, min }, Event::Drill(d, avg)) => {
                 id == d && *avg >= min.unwrap_or(if checkpoint { 6.0 } else { 1.0 })
             }
@@ -186,6 +189,10 @@ pub fn describe(s: &CourseStep) -> String {
         CourseStep::Lesson(id) => format!(
             "Read {}",
             drills::lessons::lesson(id).map_or(id.as_str(), |l| l.title.as_str())
+        ),
+        CourseStep::Practice(key) => format!(
+            "Practise {}",
+            crate::shell::tour::task_title(key).unwrap_or_else(|| key.clone())
         ),
         CourseStep::Drill { id, min } => {
             let name = drills::drill(id).map_or(id.as_str(), |d| d.name.as_str());
