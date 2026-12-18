@@ -48,6 +48,11 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     }
     let mut close = false;
     let mut pick: Option<Option<std::path::PathBuf>> = None;
+    let mut share: Option<packs::Pack> = None;
+    let mut tab = s.hub.post_tab;
+    let own = own_packs();
+    let note = s.hub.share_note.clone();
+    let sharing = s.hub.net.busy("hub/publish");
     f.overlay(|f| {
         f.put(Quad::rect(win.x, win.y, win.w, win.h, alpha(t.ink, 0.28)));
         f.block(win);
@@ -89,11 +94,40 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             .radius(12.0),
         );
         f.icon(super::icons::CLOSE, cb.x + 11.0, cb.y + 11.0, 18.0, t.ink);
+        // your projects, or your packs (palettes, masks, templates…: shared in the Hub)
+        let mut tx = x;
+        for (i, name) in ["Your projects", "Your packs"].iter().enumerate() {
+            let w = kit::pill_width(f, name) - 4.0;
+            if super::widgets::chip(f, &format!("hub/post/tab/{i}"), Rect::new(tx, r.y + 96.0, w, 34.0), name, tab == i) {
+                tab = i;
+            }
+            tx += w + 6.0;
+        }
         let cols = if r.w > 600.0 { 3 } else { 2 };
         let gap = 14.0;
         let cw = (r.w - 64.0 - (cols - 1) as f32 * gap) / cols as f32;
-        let y0 = r.y + 120.0;
-        if list.is_empty() {
+        let y0 = r.y + 150.0;
+        if tab == 1 {
+            let line = if own.is_empty() {
+                "Packs you make in Krayumi (palettes, masks, templates, textures, poses) show here."
+            } else {
+                "Share one in the Hub: anyone can Get it, credited to you. Every picture in it is checked first."
+            };
+            kit::put_line(f, line, x, y0, 13.0, kit::subtle(), 500, Some(r.w - 64.0));
+            for (i, p) in own.iter().enumerate() {
+                let rr = Rect::new(x, y0 + 34.0 + i as f32 * 58.0, r.w - 64.0, 50.0);
+                f.put(Quad::rect(rr.x, rr.y, rr.w, rr.h, t.card).radius(12.0).border(1.0, t.line));
+                kit::put_line(f, &p.name, rr.x + 16.0, rr.y + 8.0, 14.0, t.ink, 600, Some(rr.w - 160.0));
+                let what = format!("{} · {} items", super::widgets::kind_word(p.kind.id()), p.items.len());
+                kit::put_line(f, &what, rr.x + 16.0, rr.y + 28.0, 12.0, kit::subtle(), 500, None);
+                let sw = kit::pill_width(f, "Share");
+                if kit::pill(f, &format!("hub/post/share/{i}"), Rect::new(rr.right() - 10.0 - sw, rr.y + 7.0, sw, 36.0), "Share", Kind::Primary, !sharing) {
+                    share = Some(p.clone());
+                }
+            }
+            let status = if sharing { "Sharing…" } else { &note };
+            kit::put_line(f, status, x, r.bottom() - 28.0 - 28.0, 13.0, t.ink, 600, Some(r.w - 200.0));
+        } else if list.is_empty() {
             kit::put_line(
                 f,
                 "Make something first: your projects show here.",
@@ -105,7 +139,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 None,
             );
         }
-        for (i, (name, path, thumb)) in list.iter().enumerate() {
+        for (i, (name, path, thumb)) in list.iter().enumerate().filter(|_| tab == 0) {
             let tr = Rect::new(
                 x + (i % cols) as f32 * (cw + gap),
                 y0 + (i / cols) as f32 * 150.0,
@@ -167,6 +201,10 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             close = true;
         }
     });
+    s.hub.post_tab = tab;
+    if let Some(p) = share {
+        share_pack(s, &p);
+    }
     if kit::esc(f) {
         close = true;
     }
@@ -201,5 +239,82 @@ pub fn after_open(s: &mut State) {
         s.hub.post_after_open = None;
         s.actions
             .push(Action::File(crate::shell::engine::post::ITEM.into()));
+    }
+}
+
+/// Your own packs that the Hub takes (in your packs folder; not Krayumi's, not the Hub's).
+pub fn own_packs() -> Vec<packs::Pack> {
+    let mine = crate::paths::packs_dir();
+    const KINDS: [&str; 6] = [
+        "palettes",
+        "templates",
+        "gamut-masks",
+        "papers",
+        "screentones",
+        "poses",
+    ];
+    crate::packs::library()
+        .packs
+        .iter()
+        .filter(|p| p.dir.starts_with(&mine) && KINDS.contains(&p.kind.id()))
+        .cloned()
+        .collect()
+}
+
+/// Sends a pack of yours to the Hub: its files (JSON and PNG), its pack.json marked as a
+/// community pack, and its picture as the cover.
+pub fn share_pack(s: &mut State, p: &packs::Pack) {
+    use base64::Engine as _;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let mut files = serde_json::Map::new();
+    let Ok(rd) = std::fs::read_dir(&p.dir) else {
+        s.hub.share_note = "Its folder couldn't be read.".into();
+        return;
+    };
+    for e in rd.flatten() {
+        let path = e.path();
+        let Some(name) = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(str::to_string)
+        else {
+            continue;
+        };
+        if !(name.ends_with(".png") || name.ends_with(".json")) || !path.is_file() {
+            continue;
+        }
+        let Ok(mut bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        if name == "pack.json"
+            && let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(&bytes)
+        {
+            v["tier"] = "community".into();
+            bytes = serde_json::to_vec(&v).unwrap_or(bytes);
+        }
+        files.insert(name, b64.encode(&bytes).into());
+    }
+    let thumb = p
+        .preview
+        .as_ref()
+        .and_then(|x| std::fs::read(x).ok())
+        .filter(|b| b.len() <= 300_000)
+        .map(|b| b64.encode(b));
+    s.hub.share_note.clear();
+    s.hub.share_name = p.name.clone();
+    s.hub.net.post(
+        "hub/publish",
+        "/api/app/hub/publish",
+        serde_json::json!({ "files": files, "thumb": thumb }),
+    );
+}
+
+/// The Hub's answer to a share (each pass).
+pub fn take(s: &mut State) {
+    if let Some(r) = s.hub.net.take("hub/publish") {
+        s.hub.share_note = match r {
+            Ok(_) => format!("{} is in the Hub.", s.hub.share_name),
+            Err(e) => e,
+        };
     }
 }

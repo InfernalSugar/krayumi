@@ -186,6 +186,10 @@ pub struct HubUi {
     /// Post your work: the picker is open; a project opened to be posted
     pub post_open: bool,
     pub post_after_open: Option<std::path::PathBuf>,
+    /// the picker's tab (your projects, your packs), and what the last share said
+    pub post_tab: usize,
+    pub share_note: String,
+    pub share_name: String,
     pub bell: bell::Bell,
     pub net: net::Net,
     pub resources: resources::ResourcesUi,
@@ -220,6 +224,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     // (answers to Gets and removals, whichever page sent them)
     resources::take(s);
     library::take(s);
+    post::take(s);
     crate::shell::home::keys(f, s);
     let narrow = win.w < NARROW;
     let t = f.theme();
