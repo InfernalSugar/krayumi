@@ -340,6 +340,8 @@ pub fn carry(from: &State, to: &mut State) {
     to.tours_ui = from.tours_ui;
     to.practice_ui = from.practice_ui;
     to.spotlight = from.spotlight.clone();
+    // (XP belongs to the person: one ledger, whichever tab shows, S17-T22)
+    to.xp = from.xp.clone();
 }
 
 #[cfg(test)]

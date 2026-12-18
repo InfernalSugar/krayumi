@@ -1,0 +1,726 @@
+//! XP, points and levels (S17-T22): one ledger per account, on krayumi.com, fed from this
+//! computer.
+//!
+//! - **Entries:** every award is an entry (its own id, its source, how much, when, the local
+//!   day it counts for), so the total can be rebuilt and nothing counts twice. Anything in
+//!   the app earns with [`earn`] (drills, practice tasks, drawing time; challenges, badges and
+//!   courses later); the entry waits in [`Ledger::pending`] until the website takes it.
+//! - **The website owns the total** (`/api/app/xp`): it checks each entry (a known source, a
+//!   plausible amount, no time in the future, a cap per source per day) and keeps it once by
+//!   its id, so two computers, or one sending twice, never double. A tampered `xp.json` can't
+//!   raise the account's total past those caps.
+//! - **Offline, or no account yet:** entries wait here and the bar counts them at once; they
+//!   go up when the app is linked (claimed once: an entry the website took is gone from here).
+//! - **Levels** ([`level_of`]): level n → n + 1 takes round(100 × n^1.5) XP, no cap. The
+//!   highest level reached is kept, here and on the website: nobody goes down a level.
+//!
+//! Kept in `xp.json` in the config folder. The website's copy of the curve and the sources is
+//! `apps/web/src/lib/server/xp.ts` in Krayumi-Web: keep them the same.
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+/// Where XP comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    /// drawing time: 1 XP a minute
+    Time,
+    /// a drill finished (a warm-up's drills too)
+    Drill,
+    /// a practice task or lesson step done the first time
+    Lesson,
+    /// a daily challenge (S17-T24)
+    Challenge,
+    /// a badge earned (S17-T25)
+    Badge,
+    /// a course step (S17-T28)
+    Course,
+    /// a course certificate (S17-T28)
+    Certificate,
+}
+
+impl Source {
+    /// The most one entry may give, and one day (the website's caps, `SOURCES` in xp.ts).
+    pub fn caps(self) -> (u32, u32) {
+        match self {
+            Source::Time => (60, TIME_A_DAY),
+            Source::Drill => (40, 600),
+            Source::Lesson => (25, 600),
+            Source::Challenge => (100, 400),
+            Source::Badge => (250, 1000),
+            Source::Course => (100, 600),
+            Source::Certificate => (500, 1000),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Time => "drawing time",
+            Source::Drill => "drills",
+            Source::Lesson => "practice",
+            Source::Challenge => "challenges",
+            Source::Badge => "badges",
+            Source::Course => "courses",
+            Source::Certificate => "certificates",
+        }
+    }
+
+    fn of(name: &str) -> Option<Source> {
+        serde_json::from_value(serde_json::Value::String(name.to_string())).ok()
+    }
+}
+
+/// Drawing time's XP a day, at most (4 hours; the time is still logged).
+pub const TIME_A_DAY: u32 = 240;
+/// Entries kept waiting at most (the oldest go first: weeks offline at most).
+pub const PENDING_MAX: usize = 20_000;
+/// Days of this computer's own XP kept by source (the day caps, today's breakdown).
+const DAYS_KEPT: usize = 8;
+/// Drawing minutes go into one entry once there are this many (and when XP is sent).
+pub const TIME_CHUNK: u32 = 10;
+
+// ── levels ──────────────────────────────────────────────────────────────────────────────
+
+/// XP from level `n` to level `n + 1`.
+pub fn step_of(n: u32) -> u64 {
+    (100.0 * (n as f64).powf(1.5)).round() as u64
+}
+
+/// XP needed to reach level `n` (level 1: none).
+pub fn xp_for(n: u32) -> u64 {
+    (1..n).map(step_of).sum()
+}
+
+/// The level a total reaches.
+pub fn level_of(total: u64) -> u32 {
+    let mut n = 1;
+    let mut need = 0;
+    while n < 100_000 {
+        need += step_of(n);
+        if total < need {
+            return n;
+        }
+        n += 1;
+    }
+    n
+}
+
+/// A level as shown: the level (never below `best`), XP into it and the XP it takes.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Level {
+    pub total: u64,
+    pub level: u32,
+    pub into: u64,
+    pub step: u64,
+}
+
+pub fn level_view(total: u64, best: u32) -> Level {
+    let level = level_of(total).max(best).max(1);
+    let step = step_of(level);
+    let into = total.saturating_sub(xp_for(level)).min(step);
+    Level {
+        total,
+        level,
+        into,
+        step,
+    }
+}
+
+// ── the ledger ──────────────────────────────────────────────────────────────────────────
+
+/// One award.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Entry {
+    pub id: String,
+    pub source: Source,
+    pub amount: u32,
+    /// when it was earned (ms since 1970)
+    pub at: u64,
+    /// the local day it counts for (`2026-12-18`)
+    pub day: String,
+    /// what it was for (a drill's id, a practice task's…)
+    #[serde(rename = "ref", default)]
+    pub what: String,
+}
+
+/// What the website last said: the account's total and level, and a day's XP by source.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Site {
+    pub total: u64,
+    pub level: u32,
+    pub day: String,
+    pub today: Vec<(String, u64)>,
+    /// the link it's for (its `linked_at`): another link starts over
+    pub linked_at: u64,
+}
+
+/// This computer's side: entries waiting, what the website said, the highest level shown.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Ledger {
+    pub pending: Vec<Entry>,
+    pub site: Option<Site>,
+    /// the highest level shown here (celebrated once)
+    pub best: u32,
+    /// this computer's XP by day and source (the last few days)
+    pub days: BTreeMap<String, BTreeMap<Source, u32>>,
+    /// drawing time: today's seconds already turned into XP (drawing-time.json's count)
+    pub time_seen: (String, f64),
+    /// whole minutes drawn not yet in an entry (they count on the bar already)
+    pub time_minutes: u32,
+}
+
+/// What [`Ledger::add`] made of an award.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Added {
+    /// kept (the XP it gives: less than asked when the day's cap is near)
+    Kept(u32),
+    /// nothing: the day's cap for its source is reached, or the id is waiting already
+    Nothing,
+}
+
+impl Ledger {
+    pub fn parse(text: &str) -> Ledger {
+        let mut l: Ledger = serde_json::from_str(text).unwrap_or_default();
+        l.pending
+            .retain(|e| e.amount > 0 && e.amount <= e.source.caps().0 && valid_id(&e.id));
+        l
+    }
+
+    /// Today's XP from this computer for `source`.
+    fn used(&self, day: &str, source: Source) -> u32 {
+        self.days
+            .get(day)
+            .and_then(|d| d.get(&source))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// An award: kept to send, within its source's caps for the day.
+    pub fn add(&mut self, mut e: Entry) -> Added {
+        let (per, a_day) = e.source.caps();
+        if !valid_id(&e.id) || self.pending.iter().any(|p| p.id == e.id) {
+            return Added::Nothing;
+        }
+        let left = a_day.saturating_sub(self.used(&e.day, e.source));
+        e.amount = e.amount.min(per).min(left);
+        if e.amount == 0 {
+            return Added::Nothing;
+        }
+        *self
+            .days
+            .entry(e.day.clone())
+            .or_default()
+            .entry(e.source)
+            .or_default() += e.amount;
+        while self.days.len() > DAYS_KEPT {
+            let Some(k) = self.days.keys().next().cloned() else {
+                break;
+            };
+            self.days.remove(&k);
+        }
+        let n = e.amount;
+        self.pending.push(e);
+        if self.pending.len() > PENDING_MAX {
+            let over = self.pending.len() - PENDING_MAX;
+            self.pending.drain(..over);
+        }
+        Added::Kept(n)
+    }
+
+    /// Drawing time: today's seconds drawn so far (drawing-time.json's). Whole minutes not
+    /// counted yet become XP (an entry every [`TIME_CHUNK`] of them, or at [`Self::flush_time`]).
+    pub fn drew(&mut self, day: &str, secs: f64, now_ms: u64) {
+        if self.time_seen.0 != day {
+            // (a new day: what was left of yesterday goes in first)
+            self.flush_time(now_ms);
+            // (the first look ever, or a new day: from what's counted now, never backwards)
+            let start = if self.time_seen.0.is_empty() {
+                secs
+            } else {
+                0.0
+            };
+            self.time_seen = (day.to_string(), start);
+        }
+        let new = secs - self.time_seen.1;
+        if new < 60.0 {
+            return;
+        }
+        let minutes = (new / 60.0).floor();
+        self.time_seen.1 += minutes * 60.0;
+        let left = TIME_A_DAY
+            .saturating_sub(self.used(day, Source::Time))
+            .saturating_sub(self.time_minutes);
+        self.time_minutes += (minutes as u32).min(left);
+        if self.time_minutes >= TIME_CHUNK {
+            self.flush_time(now_ms);
+        }
+    }
+
+    /// Minutes drawn and not yet in an entry go into one.
+    pub fn flush_time(&mut self, now_ms: u64) {
+        if self.time_minutes == 0 || self.time_seen.0.is_empty() {
+            return;
+        }
+        let mut n = std::mem::take(&mut self.time_minutes);
+        let day = self.time_seen.0.clone();
+        // (an entry gives at most an hour)
+        while n > 0 {
+            let chunk = n.min(Source::Time.caps().0);
+            n -= chunk;
+            let _ = self.add(entry(Source::Time, chunk, &day, "", now_ms, None));
+        }
+    }
+
+    /// The total as shown: the website's, and what's waiting to go up.
+    pub fn total(&self) -> u64 {
+        let waiting: u64 = self.pending.iter().map(|e| e.amount as u64).sum();
+        self.site.as_ref().map_or(0, |s| s.total) + waiting + self.time_minutes as u64
+    }
+
+    /// The level as shown (never below the highest reached, here or on the website).
+    pub fn level(&self) -> Level {
+        let site = self.site.as_ref().map_or(1, |s| s.level);
+        level_view(self.total(), self.best.max(site))
+    }
+
+    /// A new level reached since the last look: it's kept, and returned once to celebrate.
+    pub fn level_up(&mut self) -> Option<u32> {
+        let l = self.level().level;
+        if l > self.best {
+            let first = self.best == 0;
+            self.best = l;
+            // (the first look: the level as it stands, no party)
+            return (!first).then_some(l);
+        }
+        None
+    }
+
+    /// `day`'s XP by source, most first: the website's for the account, and what's waiting
+    /// here (or this computer's own, with no account).
+    pub fn today(&self, day: &str) -> Vec<(Source, u64)> {
+        let mut m: BTreeMap<Source, u64> = BTreeMap::new();
+        match self.site.as_ref().filter(|s| s.day == day) {
+            Some(s) => {
+                for (name, xp) in &s.today {
+                    if let Some(src) = Source::of(name) {
+                        *m.entry(src).or_default() += xp;
+                    }
+                }
+                for e in self.pending.iter().filter(|e| e.day == day) {
+                    *m.entry(e.source).or_default() += e.amount as u64;
+                }
+            }
+            None => {
+                for (src, n) in self.days.get(day).into_iter().flatten() {
+                    *m.entry(*src).or_default() += *n as u64;
+                }
+            }
+        }
+        if self.time_seen.0 == day && self.time_minutes > 0 {
+            *m.entry(Source::Time).or_default() += self.time_minutes as u64;
+        }
+        let mut v: Vec<(Source, u64)> = m.into_iter().filter(|x| x.1 > 0).collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        v
+    }
+
+    /// The website's answer put in: the entries it took or refused are done with.
+    pub fn took(&mut self, r: &Reply, linked_at: u64) {
+        let gone: std::collections::BTreeSet<&str> = r
+            .taken
+            .iter()
+            .map(|t| t.id.as_str())
+            .chain(r.refused.iter().map(|t| t.id.as_str()))
+            .collect();
+        self.pending.retain(|e| !gone.contains(e.id.as_str()));
+        self.site = Some(Site {
+            total: r.total,
+            level: r.level,
+            day: r.day.clone(),
+            today: r.today.iter().map(|t| (t.source.clone(), t.xp)).collect(),
+            linked_at,
+        });
+    }
+
+    /// The account unlinked, or another linked: the website's numbers are forgotten.
+    pub fn unlinked(&mut self) {
+        self.site = None;
+        self.best = level_of(self.total());
+    }
+}
+
+/// An id the website takes (letters, digits and `:._-/`, 4 to 80 long).
+pub fn valid_id(id: &str) -> bool {
+    (4..=80).contains(&id.len())
+        && id.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b":._-/".contains(&b))
+}
+
+/// An award as an entry. `once`: an id of its own for something that counts only once ever
+/// (a practice task), so two computers can't both earn it; otherwise a new id.
+pub fn entry(
+    source: Source,
+    amount: u32,
+    day: &str,
+    what: &str,
+    now_ms: u64,
+    once: Option<&str>,
+) -> Entry {
+    let id = match once {
+        Some(key) => {
+            let clean: String = key
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || ":._-/".contains(c) {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            let id = format!("{}:{clean}", source.name().replace(' ', "-"));
+            if valid_id(&id) {
+                id
+            } else {
+                format!("once:{}", &hex(&Sha256::digest(key.as_bytes()))[..40])
+            }
+        }
+        None => new_id(now_ms),
+    };
+    Entry {
+        id,
+        source,
+        amount,
+        at: now_ms,
+        day: day.to_string(),
+        what: what.chars().take(120).collect(),
+    }
+}
+
+fn hex(b: &[u8]) -> String {
+    crate::community::hex(b)
+}
+
+/// A new id: never the same twice, on this computer or another.
+fn new_id(now_ms: u64) -> String {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let seed = format!(
+        "{now_ms}/{nanos}/{n}/{}/{}",
+        std::process::id(),
+        crate::settings_sync::device_name()
+    );
+    format!("x-{}", &hex(&Sha256::digest(seed.as_bytes()))[..32])
+}
+
+// ── awards from anywhere in the app ─────────────────────────────────────────────────────
+
+static EARNED: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+
+/// Something earned XP (taken into the ledger on the window's next pass). `once`: see
+/// [`entry`].
+pub fn earn(source: Source, amount: u32, what: &str, once: Option<&str>) {
+    let day = crate::shell::engine::drawtime::key(crate::shell::engine::drawtime::today());
+    let e = entry(
+        source,
+        amount,
+        &day,
+        what,
+        crate::subscription::now_ms(),
+        once,
+    );
+    if let Ok(mut q) = EARNED.lock() {
+        q.push(e);
+    }
+}
+
+/// Awards waiting to go in the ledger.
+pub fn take_earned() -> Vec<Entry> {
+    EARNED
+        .lock()
+        .map(|mut q| std::mem::take(&mut *q))
+        .unwrap_or_default()
+}
+
+/// A drill's XP by its average score (1 to 10): 12 to 30.
+pub fn drill_xp(avg: f32) -> u32 {
+    10 + (avg.clamp(1.0, 10.0) * 2.0).round() as u32
+}
+
+/// A practice task's XP.
+pub const LESSON_XP: u32 = 10;
+
+// ── the file ────────────────────────────────────────────────────────────────────────────
+
+fn file() -> std::path::PathBuf {
+    crate::paths::config_dir().join("xp.json")
+}
+
+pub fn load() -> Ledger {
+    std::fs::read(file())
+        .map(|b| Ledger::parse(&String::from_utf8_lossy(&b)))
+        .unwrap_or_default()
+}
+
+pub fn save(l: &Ledger) {
+    let Ok(json) = serde_json::to_vec(l) else {
+        return;
+    };
+    let path = file();
+    if let Some(d) = path.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    if let Err(e) = crate::paths::write_atomic(&path, &json) {
+        crate::applog::warn(format!("XP wasn't kept ({e})"));
+    }
+}
+
+// ── the website ─────────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Taken {
+    pub id: String,
+    pub amount: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct DayXp {
+    pub source: String,
+    pub xp: u64,
+}
+
+/// The website's answer.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Reply {
+    pub taken: Vec<Taken>,
+    pub refused: Vec<Taken>,
+    pub total: u64,
+    pub level: u32,
+    pub day: String,
+    pub today: Vec<DayXp>,
+}
+
+/// Why XP didn't go up.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Problem {
+    Unlinked,
+    Other(String),
+}
+
+/// Sends waiting entries (up to 500; none: just asks) and gets the account's level and
+/// `day`'s XP. Runs off the window's thread.
+pub fn send(site: &str, token: &str, entries: &[Entry], day: &str) -> Result<Reply, Problem> {
+    let agent = crate::community::agent(30);
+    let auth = format!("Bearer {token}");
+    let status = |s: u16| match s {
+        401 => Problem::Unlinked,
+        404 => Problem::Other("XP isn't open on krayumi.com yet".into()),
+        s => Problem::Other(format!("krayumi.com said no ({s})")),
+    };
+    let mut r = if entries.is_empty() {
+        agent
+            .get(&format!("{site}/api/app/xp?day={day}"))
+            .header("authorization", &auth)
+            .call()
+    } else {
+        let body = serde_json::json!({ "entries": &entries[..entries.len().min(500)], "day": day });
+        agent
+            .post(&format!("{site}/api/app/xp"))
+            .header("authorization", &auth)
+            .send_json(&body)
+    }
+    .map_err(|e| match e {
+        ureq::Error::StatusCode(s) => status(s),
+        e => Problem::Other(format!("couldn't reach krayumi.com: {e}")),
+    })?;
+    if r.status().as_u16() != 200 {
+        return Err(status(r.status().as_u16()));
+    }
+    r.body_mut()
+        .read_json()
+        .map_err(|e| Problem::Other(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: u64 = 1_797_595_200_000;
+
+    #[test]
+    fn levels_match_the_website() {
+        assert_eq!(
+            [1, 2, 3, 4].map(step_of),
+            [100, 283, 520, 800],
+            "quick at first"
+        );
+        assert_eq!((xp_for(1), xp_for(2), xp_for(3)), (0, 100, 383));
+        // (the same numbers as xp.test.ts on the website)
+        assert_eq!(xp_for(10), 11_106);
+        assert_eq!(xp_for(50), 689_513);
+        assert_eq!(level_of(99), 1);
+        assert_eq!(level_of(100), 2);
+        assert_eq!(level_of(xp_for(250)), 250);
+        let v = level_view(150, 1);
+        assert_eq!((v.level, v.into, v.step), (2, 50, 283));
+        assert_eq!(level_view(150, 4).level, 4, "never below the best");
+    }
+
+    fn drill(l: &mut Ledger, n: u32) -> Added {
+        l.add(entry(Source::Drill, n, "2026-12-18", "lines", NOW, None))
+    }
+
+    #[test]
+    fn waiting_xp_counts_at_once_and_the_website_takes_it_once() {
+        let mut l = Ledger::default();
+        assert_eq!(drill(&mut l, 30), Added::Kept(30));
+        assert_eq!(drill(&mut l, 30), Added::Kept(30));
+        assert_eq!(l.total(), 60);
+        // (the website took both; the account had 500 from another computer)
+        let ids: Vec<Taken> = l
+            .pending
+            .iter()
+            .map(|e| Taken {
+                id: e.id.clone(),
+                amount: e.amount as u64,
+            })
+            .collect();
+        let r = Reply {
+            taken: ids,
+            total: 560,
+            level: 3,
+            day: "2026-12-18".into(),
+            today: vec![
+                DayXp {
+                    source: "drill".into(),
+                    xp: 60,
+                },
+                DayXp {
+                    source: "time".into(),
+                    xp: 90,
+                },
+            ],
+            ..Default::default()
+        };
+        l.took(&r, 1);
+        assert!(l.pending.is_empty());
+        assert_eq!(l.total(), 560, "not doubled");
+        assert_eq!(l.level().level, 3);
+        assert_eq!(
+            l.today("2026-12-18"),
+            vec![(Source::Time, 90), (Source::Drill, 60)]
+        );
+        // (one more here, not sent yet: on top)
+        drill(&mut l, 20);
+        assert_eq!(l.total(), 580);
+        assert_eq!(l.today("2026-12-18")[1], (Source::Drill, 80));
+    }
+
+    #[test]
+    fn the_same_award_twice_counts_once_and_caps_hold() {
+        let mut l = Ledger::default();
+        let once = entry(
+            Source::Lesson,
+            LESSON_XP,
+            "2026-12-18",
+            "Layers 1",
+            NOW,
+            Some("layers/1"),
+        );
+        assert_eq!(once.id, "practice:layers/1");
+        assert_eq!(l.add(once.clone()), Added::Kept(10));
+        assert_eq!(l.add(once), Added::Nothing);
+        // (one entry: at most 40 for a drill)
+        assert_eq!(drill(&mut l, 999), Added::Kept(40));
+        for _ in 0..20 {
+            drill(&mut l, 40);
+        }
+        assert_eq!(l.used("2026-12-18", Source::Drill), 600, "a day's cap");
+        assert_eq!(drill(&mut l, 40), Added::Nothing);
+        // (an odd key still makes an id the website takes)
+        let odd = entry(Source::Lesson, 5, "2026-12-18", "", NOW, Some("é#ø 💥"));
+        assert!(valid_id(&odd.id), "{}", odd.id);
+    }
+
+    #[test]
+    fn drawing_minutes_become_xp_capped_at_four_hours() {
+        let mut l = Ledger::default();
+        // (the first look: what was drawn before XP existed doesn't count)
+        l.drew("2026-12-18", 3000.0, NOW);
+        assert_eq!(l.total(), 0);
+        l.drew("2026-12-18", 3000.0 + 7.0 * 60.0 + 30.0, NOW);
+        assert_eq!(l.time_minutes, 7);
+        assert_eq!(l.total(), 7, "shown before it's an entry");
+        assert!(l.pending.is_empty());
+        l.drew("2026-12-18", 3000.0 + 12.0 * 60.0, NOW);
+        assert_eq!(l.pending.len(), 1, "ten minutes: an entry");
+        assert_eq!(l.pending[0].amount, 12);
+        // (a whole day: four hours of XP)
+        l.drew("2026-12-18", 3000.0 + 10.0 * 3600.0, NOW);
+        l.flush_time(NOW);
+        assert_eq!(l.used("2026-12-18", Source::Time), TIME_A_DAY);
+        // (the next day starts from nothing; yesterday's leftovers went in)
+        l.drew("2026-12-19", 120.0, NOW + 86_400_000);
+        assert_eq!(l.time_minutes, 2);
+        assert_eq!(l.today("2026-12-19"), vec![(Source::Time, 2)]);
+    }
+
+    #[test]
+    fn a_level_up_is_celebrated_once_and_levels_never_drop() {
+        let mut l = Ledger::default();
+        assert_eq!(l.level_up(), None, "the first look");
+        drill(&mut l, 40);
+        drill(&mut l, 40);
+        assert_eq!(l.level_up(), None);
+        drill(&mut l, 40);
+        assert_eq!(l.level_up(), Some(2));
+        assert_eq!(l.level_up(), None);
+        // (the website's total came back lower: the level stays)
+        l.took(
+            &Reply {
+                taken: l
+                    .pending
+                    .iter()
+                    .map(|e| Taken {
+                        id: e.id.clone(),
+                        amount: 0,
+                    })
+                    .collect(),
+                total: 50,
+                level: 2,
+                ..Default::default()
+            },
+            1,
+        );
+        assert_eq!(l.level().level, 2);
+    }
+
+    #[test]
+    fn a_tampered_file_is_cleaned() {
+        let mut l = Ledger::default();
+        drill(&mut l, 30);
+        let mut json: serde_json::Value = serde_json::to_value(&l).unwrap();
+        json["pending"][0]["amount"] = 99999.into();
+        json["pending"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({ "id": "bad id!", "source": "drill", "amount": 5, "at": NOW, "day": "2026-12-18" }));
+        let back = Ledger::parse(&json.to_string());
+        assert!(back.pending.is_empty());
+        assert_eq!(Ledger::parse("not json"), Ledger::default());
+    }
+}

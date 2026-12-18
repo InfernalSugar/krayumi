@@ -3064,6 +3064,13 @@ fn practice_around() -> Vec<Step> {
             "File › Start page, then scroll down to Drawing time; rest the pointer on a bar for that day.",
         ),
         task(
+            "Your level",
+            "Rest the pointer on the level bar in the header, left of Undo, to see your XP and what earned it today.",
+            Wait::Did(&["xp:look"]),
+            "start.xp",
+            "It's the small bar that says Level. Hidden? Turn on Show XP and levels in Settings › General.",
+        ),
+        task(
             "Line art in one click",
             "Pick the G nib, open the brush settings and click Line art under Steady preset, then ink a line that ends on another line.",
             Wait::SteadyPreset,
@@ -3643,6 +3650,13 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         if run.practice {
             let k = task_id(run.id, run.at);
             if !s.settings.practice_done.contains(&k) {
+                // (a practice task's XP, once ever: its own id on every computer, S17-T22)
+                crate::xp::earn(
+                    crate::xp::Source::Lesson,
+                    crate::xp::LESSON_XP,
+                    &k,
+                    Some(&k),
+                );
                 s.settings.practice_done.push(k);
             }
             run.nice = Some(std::time::Instant::now());
@@ -4145,6 +4159,10 @@ mod tests {
                         "actions" => what == "folder",
                         // (a script added, #404)
                         "script" => what == "added",
+                        // (XP and its cards: the level bar looked at, the challenges, badges and
+                        // a title; a drawing prompt started, S17-T22 to T27)
+                        "xp" => ["look", "challenges", "badges", "title"].contains(&what),
+                        "prompts" => what == "start",
                         // (Simple or Studio mode switched to)
                         "mode" => ["simple", "studio"].contains(&what),
                         // (an adjustment painted on)

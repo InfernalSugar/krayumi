@@ -434,6 +434,8 @@ pub struct State {
     pub devices: crate::shell::devices_ui::Devices,
     /// Settings › Account and the community brushes' sync (S21-T12)
     pub account: crate::shell::account_ui::AccountUi,
+    /// XP and levels (S17-T22, `shell::xp_ui`): the ledger, its sending, a level-up shown
+    pub xp: crate::shell::xp_ui::XpUi,
     /// thick-paint layers and their companions, and the light on them (`engine::impasto`)
     pub thick: Vec<crate::shell::engine::impasto::Thick>,
     /// a manga page's panels (`engine::panels`), and the Manga panels window
@@ -978,6 +980,7 @@ impl State {
             mixer: Default::default(),
             devices: Default::default(),
             account: Default::default(),
+            xp: Default::default(),
             hose: None,
             thick: Vec::new(),
             page: None,

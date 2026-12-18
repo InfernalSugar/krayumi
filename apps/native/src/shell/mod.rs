@@ -156,6 +156,7 @@ pub mod voice_ui;
 pub mod walk_ui;
 pub mod webtoon_ui;
 pub mod workspaces;
+pub mod xp_ui;
 
 use krayumi_gpu::{Canvas, Compositor, FrameImage, Gpu, Renderer2d};
 use krayumi_ui::ui::{Frame, Rect, Ui};
@@ -268,6 +269,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // (community brushes: the account's network work finished here, S21-T12)
     account_ui::tick(f, s);
     cloud_ui::tick(f, s);
+    // (XP: awards and drawing time into the ledger, sent to the account, S17-T22)
+    xp_ui::tick(f, s);
     s.canvas_ui.clear();
     // (each tool's own pointer over the canvas: its icon ready in the atlas)
     canvas::prepare_cursor(f, s);
@@ -294,6 +297,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         share_ui::window(f, win, s);
         cloud_ui::window(f, win, s);
         files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
+        xp_ui::party(f, win, s);
         update_ui::card(f, win, s);
         splash::build(f, win, s);
         a11y_names::apply(f);
@@ -585,6 +589,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     post_ui::window(f, win, s);
     share_ui::window(f, win, s);
     cloud_ui::window(f, win, s);
+    xp_ui::party(f, win, s);
     update_ui::card(f, win, s);
     palette::build(f, win, s);
     // guide mode, then Help's Show me: over everything
@@ -4617,6 +4622,7 @@ fn run_window_once(
             let quitting = s.quit_now;
             s.drawtime
                 .save(crate::shell::engine::drawtime::clock(), quitting);
+            crate::shell::xp_ui::keep(&mut s, quitting);
         }
         if std::mem::take(&mut s.quit_now) {
             eprintln!("krayumi: quitting");

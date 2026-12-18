@@ -275,6 +275,9 @@ pub struct Settings {
     /// turned off), and a daily goal in minutes (0: none)
     pub drawing_time: bool,
     pub drawing_goal: u32,
+    /// XP and levels (S17-T22): the level bar in the header and the level-up card (on unless
+    /// turned off; XP still counts when they're hidden)
+    pub show_xp: bool,
     /// break reminders (S15-T18): a reminder to rest after this many minutes of drawing
     /// (0: none; one of `drawtime::BREAK_EVERY`)
     pub break_every: u32,
@@ -594,6 +597,7 @@ impl Default for Settings {
             warmup_offer: false,
             drawing_time: true,
             drawing_goal: 0,
+            show_xp: true,
             break_every: 0,
             voice_commands: false,
             voice_input: None,
