@@ -77,6 +77,21 @@ impl App {
         self.s.home.wait();
     }
 
+    /// The hub's Projects page (the start page's cards: New, Recent, the gallery).
+    fn projects(&mut self) {
+        self.s.hub.go(crate::shell::hub::Page::Projects);
+        // (already in: the page's short rise would move what's clicked between passes)
+        self.s.hub.enter = crate::shell::hub::Ease::at_rest(1.0);
+        self.pass();
+        self.pass();
+    }
+
+    /// The middle of a control drawn last pass, by its name.
+    fn at(&self, name: &str) -> (f32, f32) {
+        let r = self.ui.rect_of(name).unwrap_or_else(|| panic!("no {name}"));
+        (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    }
+
     fn click(&mut self, x: f32, y: f32) {
         self.ui.pointer_moved(x, y);
         self.pass();
@@ -126,18 +141,6 @@ impl App {
 }
 
 /// Where the start page's New tile `i` is (as `home::build` lays them out at W).
-fn new_tile(i: usize) -> (f32, f32) {
-    // (nine tiles at 1440: the page is 1160 wide, 28 padding, 12 apart; too narrow for
-    // one row, so five a row, the rest below)
-    let w = 1160.0 - 56.0;
-    let cols = 5;
-    let tw = (w - (cols - 1) as f32 * 12.0) / cols as f32;
-    let x0 = (W - 1160.0) / 2.0 + 28.0;
-    (
-        x0 + (i % cols) as f32 * (tw + 12.0) + tw / 2.0,
-        88.0 + 28.0 + 52.0 + 40.0 + (i / cols) as f32 * (148.0 + 12.0),
-    )
-}
 
 #[test]
 fn the_app_starts_on_the_start_page_and_a_template_makes_a_project() {
@@ -149,8 +152,9 @@ fn the_app_starts_on_the_start_page_and_a_template_makes_a_project() {
     assert_eq!(a.s.project.name, "Untitled");
     assert_eq!(a.s.layers.len(), 1);
     assert!(!a.s.sheet.demo);
-    // Square: 1080 × 1080 at 12 fps
-    let (x, y) = new_tile(2);
+    // Square: 1080 × 1080 at 12 fps (New is on the hub's Projects page)
+    a.projects();
+    let (x, y) = a.at("home/new/2");
     a.click(x, y);
     assert!(!a.s.home.shown, "a new project leaves the start page");
     assert_eq!((a.e.painter.width(), a.e.painter.height()), (1080, 1080));
@@ -173,7 +177,8 @@ fn new_project_takes_any_size_and_frame_rate() {
         return;
     };
     // Custom opens New project on its fields
-    let (x, y) = new_tile(home::TEMPLATES.len());
+    a.projects();
+    let (x, y) = a.at("home/new/custom");
     a.click(x, y);
     assert!(a.s.dialogs.new_project.open && a.s.dialogs.new_project.custom);
     a.s.dialogs.new_project.width = "640".into();
@@ -272,6 +277,7 @@ fn recent_projects_open_and_leave_the_list_from_the_start_page() {
     let Some(mut a) = App::new(State::start(Default::default())) else {
         return;
     };
+    a.projects();
     let data = a.s.home.data.clone().unwrap();
     assert_eq!(data.recent.len(), 1);
     assert!(data.recent[0].thumb.is_some(), "with its thumbnail");
@@ -577,8 +583,7 @@ fn the_gallery_shows_the_projects_folder_and_works_on_several() {
         return;
     };
     crate::shell::gallery::wait(&mut a.s);
-    a.pass();
-    a.pass();
+    a.projects();
     let tile = |a: &App, name: &str| {
         a.s.gallery
             .tiles
@@ -654,6 +659,12 @@ fn the_gallery_shows_the_projects_folder_and_works_on_several() {
     a.s.settings.gallery_sort = "own".into();
     a.pass();
     a.pass();
+    // (the gallery is below the fold on the hub's Projects page: scrolled to, as one would)
+    a.ui.smooth_scroll = false;
+    a.ui.pointer_moved(W / 2.0, H / 2.0);
+    a.ui.scrolled(1e7);
+    a.pass();
+    a.pass();
     let (owl, fox) = (tile(&a, "Owl"), tile(&a, "Fox"));
     drag(&mut a, owl, (fox.0 - 40.0, fox.1));
     a.ui.pointer_button(false);
@@ -675,7 +686,10 @@ fn the_gallery_shows_the_projects_folder_and_works_on_several() {
     assert!(o < f, "Owl before Fox now: {names:?}");
     a.ui.pointer_moved(10.0, 10.0);
     a.pass();
-    // out of the window: the system's drag
+    // out of the window: the system's drag (the new order in, and drawn)
+    crate::shell::gallery::wait(&mut a.s);
+    a.pass();
+    a.pass();
     let fox = tile(&a, "Fox");
     drag(&mut a, fox, (W - 1.0, fox.1));
     assert_eq!(

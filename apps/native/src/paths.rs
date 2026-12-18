@@ -200,6 +200,15 @@ pub fn brush_packs_dir() -> PathBuf {
 
 /// Krayumi's content packs downloaded for a subscriber (S17-T04, T19): `subscription-packs`
 /// beside the person's own packs, one folder each (each with its signed `listing.json`).
+/// The Hub's packs got from the community (palettes, masks, templates…; brushes go with the
+/// community brushes).
+pub fn hub_packs_dir() -> PathBuf {
+    if let Some(h) = override_home() {
+        return h.join("hub-packs");
+    }
+    packs_dir().with_file_name("hub-packs")
+}
+
 pub fn subscription_packs_dir() -> PathBuf {
     if let Some(h) = override_home() {
         return h.join("subscription-packs");

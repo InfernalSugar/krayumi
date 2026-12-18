@@ -1394,6 +1394,55 @@ fn practice_files() -> Vec<Step> {
             "File › Post to the community….",
         ),
         task(
+            "The start page",
+            "Open the start page and visit Practice in its side menu.",
+            Wait::Did(&["hub:practice"]),
+            "start.hub",
+            "The coral mark, top left, then Practice in the side menu.",
+        ),
+        task(
+            "Resources",
+            "Open Resources, then a pack's page.",
+            Wait::Did(&["hub:pack"]),
+            "start.resources",
+            "Start page › Resources › click a pack's picture.",
+        ),
+        task(
+            "My Library",
+            "Open My Library and show only Official packs.",
+            Wait::Did(&["hub:official"]),
+            "start.library",
+            "Start page › My Library › Official.",
+        ),
+        task(
+            "A pack's page",
+            "Open a pack's own page.",
+            Wait::Did(&["hub:pack"]),
+            "start.pack",
+            "Click a pack in Resources, My Library or the Hub.",
+        ),
+        task(
+            "Community",
+            "Open Community and go to the next post.",
+            Wait::Did(&["hub:next post"]),
+            "start.community",
+            "Start page › Community, then Down (or drag the post up).",
+        ),
+        task(
+            "Post your work",
+            "Open Post your work.",
+            Wait::Did(&["hub:post your work"]),
+            "start.post",
+            "Start page › Community › + Post your work.",
+        ),
+        task(
+            "Notifications",
+            "Open the bell.",
+            Wait::Did(&["hub:bell"]),
+            "start.bell",
+            "The bell, top right of the start page.",
+        ),
+        task(
             "Share link",
             "Open Share link.",
             Wait::Did(&["file:Share link…"]),
@@ -4265,6 +4314,22 @@ mod tests {
                         "report" => what == "open",
                         // (Simple or Studio mode switched to)
                         "mode" => ["simple", "studio"].contains(&what),
+                        // (the start page's hub: a page opened, the next post, the
+                        // Playbook, Post your work, the bell, Official in My Library)
+                        "hub" => {
+                            crate::shell::hub::Page::MENU
+                                .iter()
+                                .any(|(k, _)| *k == what)
+                                || [
+                                    "pack",
+                                    "next post",
+                                    "playbook",
+                                    "post your work",
+                                    "bell",
+                                    "official",
+                                ]
+                                .contains(&what)
+                        }
                         // (an adjustment painted on)
                         "adjust" => what == "painted",
                         // (the quick ring: a colour chip, or any action on it)

@@ -711,6 +711,8 @@ pub struct State {
     pub settings: crate::settings::Settings,
     /// the start page (`shell/home.rs`): showing, its lists
     pub home: crate::shell::home::HomeUi,
+    /// the start page as a hub: its page, the bell, Resources, My Library, Community
+    pub hub: crate::shell::hub::HubUi,
     /// the app's own windows over the shell: New project, Settings, About, Project
     /// settings… (`shell/dialogs.rs`)
     pub dialogs: crate::shell::dialogs::DialogsUi,
@@ -1194,6 +1196,7 @@ impl State {
             together: Default::default(),
             settings: Default::default(),
             home: Default::default(),
+            hub: Default::default(),
             dialogs: Default::default(),
             header: Default::default(),
             tools: Default::default(),

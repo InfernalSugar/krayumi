@@ -149,6 +149,13 @@ fn start_link(a: &mut AccountUi) {
     });
 }
 
+/// Brings the account's packs now (a pack just got or removed in the hub).
+pub fn sync_now(s: &mut State) {
+    if s.account.linked && !s.account.busy {
+        start_sync(&mut s.account);
+    }
+}
+
 fn start_sync(a: &mut AccountUi) {
     let Some(acct) = community::load_account() else {
         a.linked = false;
@@ -165,6 +172,10 @@ fn start_sync(a: &mut AccountUi) {
         });
         if !unlinked {
             check_and_bring_packs(&site, &acct.token, send);
+            // (the Hub's packs got from the community: palettes, masks, templates…)
+            if let Err(e) = crate::hub_packs::sync(&site, &acct.token) {
+                crate::applog::warn(format!("hub packs: {e:?}"));
+            }
         }
     });
 }
@@ -227,6 +238,8 @@ fn start_unlink(a: &mut AccountUi) {
         crate::settings_sync::forget();
         sub_brushes::remove_all();
         sub_packs::remove_all();
+        sub_brushes::remove_all_in(&crate::paths::hub_packs_dir());
+        crate::packs::reload();
         crate::looks::set_subscriber(false);
         send(Msg::Unlinked(community::uninstall_all()));
     });

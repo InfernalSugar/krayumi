@@ -83,7 +83,7 @@ about = [
   "If strokes don't respond to pressure, or feel too light or heavy, the pen test shows what the app receives from your pen: its pressure and tilt as you draw, and test strokes with your current settings.",
 ]
 how = [
-  "On the start page, press Pen test.",
+  "On the start page, press Pen test at the foot of the side menu.",
   "Draw: watch the pressure and tilt, and the strokes.",
   "Adjust Settings › Pen and canvas if it feels wrong.",
 ]
@@ -93,7 +93,7 @@ uses = [
 ]
 notes = []
 tips = []
-show = "home/pen-test"
+show = "hub/pen-test"
 way = [
   "Start page",
   "Pen test",

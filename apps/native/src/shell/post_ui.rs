@@ -42,6 +42,18 @@ pub struct PostUi {
     pub send_with: Option<cp::SendWith>,
     /// where Post was at the last pass
     pub post_at: Rect,
+    /// an animation: its frames (posted as an animation, not a picture)
+    pub moving: Option<cp::Moving>,
+    /// its frames being written out to be read (the export's settings, put back after)
+    pub collecting: Option<Collecting>,
+}
+
+/// An animation's frames being gathered: where the export writes them, and the export
+/// window's settings as they were.
+#[derive(Debug, Clone)]
+pub struct Collecting {
+    pub dir: std::path::PathBuf,
+    pub saved: Box<crate::shell::engine::export::ExportUi>,
 }
 
 impl PostUi {
@@ -273,7 +285,24 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             }
         },
     );
-    if send && let (Some(acct), Some(pic)) = (community::load_account(), s.post.picture.clone()) {
+    if send
+        && s.post.collecting.is_none()
+        && let Some(m) = s.post.moving.clone()
+        && let Some(acct) = community::load_account()
+    {
+        // an animation: its frames, on a thread of its own
+        let post = s.post.post();
+        s.post.outcome = None;
+        s.post.sending = Some(Sending::start_with(
+            community::site(),
+            acct.token,
+            post,
+            Box::new(move |site: &str, token: &str, p: &Post| cp::send_moving(site, token, p, &m)),
+        ));
+        f.unfocus();
+    } else if send
+        && let (Some(acct), Some(pic)) = (community::load_account(), s.post.picture.clone())
+    {
         let how = s.post.send_with.unwrap_or(cp::send);
         let post = s.post.post();
         s.post.outcome = None;

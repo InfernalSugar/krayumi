@@ -52,6 +52,19 @@ fn open(e: &mut Engine, s: &mut State) {
         .map(|(id, p)| (id, p.brushes))
         .collect();
     let brushes = cp::with_packs(&ids, &installed);
+    // an animation (more than one frame in this cut): its frames, written out by the export
+    // and read back (the window says so meanwhile)
+    s.post.moving = None;
+    let mut wanted = s.export.clone();
+    wanted.scope = 0;
+    wanted.loop_only = false;
+    wanted.pad = (0, 0);
+    let saved = std::mem::replace(&mut s.export, wanted);
+    let frames = super::export::out_frames_of(s, true).len();
+    s.export = saved;
+    if frames > 1 && s.post.collecting.is_none() {
+        start_frames(e, s);
+    }
     let p = &mut s.post;
     p.show(&s.project.name);
     p.picture = Some(Arc::new((pw, ph, px)));
@@ -63,6 +76,81 @@ fn open(e: &mut Engine, s: &mut State) {
             (b, name, true)
         })
         .collect();
+}
+
+/// Writes this cut's frames out as PNGs into a folder of their own (the export, with its
+/// settings put back once they're read: [`tick`]).
+fn start_frames(e: &mut Engine, s: &mut State) {
+    let dir = std::env::temp_dir().join(format!("krayumi-post-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let saved = Box::new(s.export.clone());
+    let x = &mut s.export;
+    x.format = super::export::Format::Png;
+    x.files = super::export::Files::Usual;
+    x.scope = 0;
+    x.loop_only = false;
+    x.pad = (0, 0);
+    x.size = 3; // 1080p (frames are made smaller still when posted)
+    x.transparent = false;
+    x.show = 0;
+    x.fps = 0;
+    x.one_bit = false;
+    x.print = false;
+    x.status = super::export::Status::Idle;
+    s.post.collecting = Some(crate::shell::post_ui::Collecting {
+        dir: dir.clone(),
+        saved,
+    });
+    super::export::start(e, s, dir.join("frame.png"));
+}
+
+/// Each pass: frames written out for a post are read back (in order), and the export's
+/// settings put back.
+pub fn tick(s: &mut State) {
+    let Some(c) = s.post.collecting.as_ref() else {
+        return;
+    };
+    let done = match &s.export.status {
+        super::export::Status::Done(_) => true,
+        super::export::Status::Running { .. } | super::export::Status::Asking => false,
+        _ => true,
+    };
+    if !done {
+        return;
+    }
+    let dir = c.dir.clone();
+    let saved = c.saved.clone();
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
+        .map(|r| {
+            r.filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().is_some_and(|x| x == "png"))
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+    let frames: Vec<Arc<(u32, u32, Vec<u8>)>> = files
+        .iter()
+        .take(cp::MAX_FRAMES)
+        .filter_map(|p| image::open(p).ok())
+        .map(|i| {
+            let i = i.to_rgba8();
+            Arc::new((i.width(), i.height(), i.into_raw()))
+        })
+        .collect();
+    let _ = std::fs::remove_dir_all(&dir);
+    s.export = *saved;
+    s.export.status = super::export::Status::Idle;
+    s.export_progress = None;
+    s.post.collecting = None;
+    if frames.len() > 1 {
+        s.post.moving = Some(cp::Moving {
+            fps: s.fps.max(1),
+            frames,
+        });
+    }
 }
 
 /// Box-filtered to at most `side` on its long side.

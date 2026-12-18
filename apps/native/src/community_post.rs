@@ -89,8 +89,80 @@ pub fn post_url(site: &str) -> String {
 
 /// Sends `p` with the app's `token`: the website's answer.
 pub fn send(site: &str, token: &str, p: &Post) -> Outcome {
+    match serde_json::to_value(p) {
+        Ok(v) => send_value(site, token, &v, 60),
+        Err(_) => Outcome::Refused("This post couldn't be made ready.".into()),
+    }
+}
+
+/// An animation's frames for a post: each as straight RGBA, and the frames a second.
+#[derive(Debug, Clone, Default)]
+pub struct Moving {
+    pub fps: u32,
+    pub frames: Vec<std::sync::Arc<(u32, u32, Vec<u8>)>>,
+}
+
+/// The website's limits for a post that moves (its `MAX_FRAMES`, `MAX_FRAMES_BYTES`).
+pub const MAX_FRAMES: usize = 240;
+pub const MAX_FRAMES_BYTES: usize = 38_000_000;
+/// A frame's long side (smaller than a picture's: there are many).
+pub const FRAME_SIDE: u32 = 960;
+
+/// Sends `p` as an animation: its frames, each a PNG over white at most [`FRAME_SIDE`] on
+/// its long side (made smaller together until they fit the website's limit).
+pub fn send_moving(site: &str, token: &str, p: &Post, m: &Moving) -> Outcome {
+    let frames: Vec<_> = m.frames.iter().take(MAX_FRAMES).collect();
+    let Some(first) = frames.first() else {
+        return Outcome::Refused("This animation has no frames.".into());
+    };
+    let mut side = FRAME_SIDE.min(first.0.max(first.1));
+    let encoded = loop {
+        let mut out = Vec::with_capacity(frames.len());
+        let mut total = 0usize;
+        let mut dims = (0, 0);
+        for f in &frames {
+            let (pw, ph, px) = shrink(&f.2, f.0, f.1, side);
+            let Some(png) = encode(&over_white(&px), pw, ph) else {
+                return Outcome::Refused("A frame couldn't be made ready.".into());
+            };
+            total += png.len();
+            dims = (pw, ph);
+            out.push(png);
+        }
+        if total <= MAX_FRAMES_BYTES || side <= 240 {
+            break (out, dims, total);
+        }
+        side = side * 3 / 4;
+    };
+    let (pngs, (w, h), total) = encoded;
+    if total > MAX_FRAMES_BYTES {
+        return Outcome::Refused("This animation is too big to post: try fewer frames.".into());
+    }
+    let Ok(mut v) = serde_json::to_value(p) else {
+        return Outcome::Refused("This post couldn't be made ready.".into());
+    };
+    let b64 = base64::engine::general_purpose::STANDARD;
+    if let Some(o) = v.as_object_mut() {
+        o.remove("png");
+        o.insert("kind".into(), "animation".into());
+        o.insert("fps".into(), m.fps.clamp(1, 60).into());
+        o.insert("width".into(), w.into());
+        o.insert("height".into(), h.into());
+        o.insert(
+            "frames".into(),
+            pngs.iter()
+                .map(|b| serde_json::Value::from(b64.encode(b)))
+                .collect::<Vec<_>>()
+                .into(),
+        );
+    }
+    send_value(site, token, &v, 180)
+}
+
+/// Sends a post's JSON (a picture's or an animation's) and reads the website's answer.
+fn send_value(site: &str, token: &str, body: &serde_json::Value, secs: u64) -> Outcome {
     let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(60)))
+        .timeout_global(Some(Duration::from_secs(secs)))
         .user_agent(concat!("Krayumi/", env!("CARGO_PKG_VERSION")))
         .http_status_as_error(false)
         .build()
@@ -98,7 +170,7 @@ pub fn send(site: &str, token: &str, p: &Post) -> Outcome {
     let res = agent
         .post(&post_url(site))
         .header("authorization", &format!("Bearer {token}"))
-        .send_json(p);
+        .send_json(body);
     let mut res = match res {
         Ok(r) => r,
         Err(_) => return Outcome::Offline,
