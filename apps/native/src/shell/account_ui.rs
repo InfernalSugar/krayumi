@@ -97,6 +97,16 @@ fn spawn(a: &mut AccountUi, job: impl FnOnce(&dyn Fn(Msg)) + Send + 'static) {
     });
 }
 
+/// Sign in: link this app to a krayumi.com account (the browser opens to confirm it), from
+/// anywhere (the start page, the project menu); signed in already: the profile.
+pub fn sign_in(s: &mut State) {
+    if s.account.linked {
+        crate::shell::profile_ui::open(s);
+    } else if !s.account.busy {
+        start_link(&mut s.account);
+    }
+}
+
 fn start_link(a: &mut AccountUi) {
     a.note.clear();
     spawn(a, |send| {

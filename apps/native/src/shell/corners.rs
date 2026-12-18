@@ -29,6 +29,9 @@ use crate::shell::panel;
 use crate::shell::tools::{ALL_TOOLS, tool_info};
 use crate::state::{Action, State, Tool, Workspace};
 
+/// The File and project menus' most height (the rest of a long one scrolls).
+pub const MENU_MAX_H: f32 = 560.0;
+
 /// The corners' menus.
 pub const PROJECT_MENU: &str = "corners/project";
 pub const MODE_MENU: &str = "corners/mode";
@@ -218,6 +221,8 @@ const BRUSHES: &str = "M18.4 3.6a2 2 0 0 1 2.9 2.9L13 14.8 10.2 12z M10.2 12c-2.
 const UNDO: &str = "M9 14L4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11";
 const REDO: &str = "M15 14l5-5-5-5 M20 9H9.5a5.5 5.5 0 0 0 0 11H13";
 const CHEVRON: &str = "M6 9l6 6 6-6";
+/// The workspace's icon (four panes).
+const WORKSPACE_ICON: &str = "M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z";
 
 /// Where the regions go in the canvas-first interface: the canvas is the whole window; the
 /// mode's strip floats over its foot (none in Draw).
@@ -634,20 +639,26 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         &Style::body(14.0, t.ink).weight(600),
         Some(200.0),
     );
-    let mw = ml.width.min(200.0) + 28.0 + 18.0;
-    let sw = crate::shell::mode::switch_width(f);
-    let all = mw + 8.0 + sw;
-    let cx = win.x + win.w / 2.0;
-    let chip = Rect::new(cx - all / 2.0, M, mw, B);
-    // (the projects' tabs, once two are open: in the gap between the top left corner and
-    // the mode, never under either)
-    let gap_x = tl.right() + 12.0;
+    let _ = ml;
+    // (the workspace as an icon by the project, on the left; Simple | Studio as icons on the
+    // right, before the tools)
+    let chip = Rect::new(tl.right() + 12.0, M, B, B);
+    let sw = crate::shell::mode::icon_switch_width();
+    let tools_w = if review {
+        0.0
+    } else {
+        PAD * 2.0 + 5.0 * B + 12.0
+    };
+    let sr = Rect::new(win.right() - M - tools_w - sw, M, sw, B);
+    // (the projects' tabs, once two are open: between the workspace and the mode switch,
+    // never under either)
+    let gap_x = chip.right() + 12.0;
     let tab_h = crate::shell::tabs_ui::STRIP_H - 8.0;
     TABS_ROOM.with(|c| {
         c.set(Rect::new(
             gap_x,
             tl.y + (tl.h - tab_h) / 2.0,
-            (chip.x - 12.0 - gap_x).max(0.0),
+            (sr.x - 12.0 - gap_x).max(0.0),
             win.h,
         ))
     });
@@ -669,15 +680,21 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             ([0.0; 4], t.ink)
         };
         f.put(Quad::rect(chip.x, chip.y, chip.w, chip.h, bg).radius(B / 2.0));
-        let ml = f.lay_out(&mode_name, &Style::body(14.0, fg).weight(600), Some(200.0));
-        f.put_text(&ml, chip.x + 14.0, chip.y + (B - ml.height) / 2.0);
-        f.icon(CHEVRON, chip.right() - 28.0, chip.y + 13.0, 14.0, fg);
+        f.icon(
+            WORKSPACE_ICON,
+            chip.x + (B - 20.0) / 2.0,
+            chip.y + (B - 20.0) / 2.0,
+            20.0,
+            fg,
+        );
+        if res.hovered && !open {
+            f.tooltip(id("corners/mode"), &format!("Workspace: {mode_name}"), chip);
+        }
         if res.clicked && !open {
             open_mode = Some((chip.x, chip.bottom() + 6.0));
         }
-        let sr = Rect::new(chip.right() + 8.0, M, sw, B);
-        cluster(f, sr, 14.0);
-        crate::shell::mode::switch(f, sr, s);
+        cluster(f, sr, B / 2.0);
+        crate::shell::mode::icon_switch(f, sr, s);
     });
     if let Some((x, y)) = open_mode {
         f.open(MODE_MENU, x, y);
@@ -1223,6 +1240,8 @@ fn menus(f: &mut Frame, s: &mut State) {
         .collect();
     let mut recent_picked = Vec::new();
     let picked = f.menu(PROJECT_MENU, |m| {
+        // (a long list: a sensible height, the rest scrolls)
+        m.max_height(MENU_MAX_H);
         for (text, hint) in header::FILE_ITEMS {
             if text.is_empty() {
                 m.separator();

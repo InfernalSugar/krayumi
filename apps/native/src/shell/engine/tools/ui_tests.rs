@@ -2278,6 +2278,7 @@ fn every_control_has_a_card_in_guide_mode() {
                 // (what isn't a control of its own: scroll areas, a menu's rows by number,
                 // the regions)
                 if n.ends_with("/scroll")
+                    || n.ends_with("/scroll/bar")
                     || n.contains("/item/")
                     || n.ends_with("/menu")
                     || n.ends_with("/button")
