@@ -3290,6 +3290,14 @@ fn practice_around() -> Vec<Step> {
     ]
 }
 
+/// A practice task's title by its id (`set/n`): "Animate a bounce: Onion skin".
+pub fn task_title(key: &str) -> Option<String> {
+    let (set, n) = key.split_once('/')?;
+    let set = SETS.iter().find(|t| t.id == set)?;
+    let task = (set.tasks)().into_iter().nth(n.parse().ok()?)?;
+    Some(format!("{}: {}", set.title, task.title))
+}
+
 /// The tasks' ids as Settings keeps them done.
 pub fn task_id(set: &str, i: usize) -> String {
     format!("{set}/{i}")
@@ -3721,6 +3729,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                     Some(&k),
                 );
                 crate::xp::note(crate::challenges::Event::Practice);
+                crate::courses::note(crate::courses::Event::Practice(k.clone()));
                 s.settings.practice_done.push(k);
             }
             run.nice = Some(std::time::Instant::now());

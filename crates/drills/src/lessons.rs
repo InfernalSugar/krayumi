@@ -6,6 +6,10 @@
 /// Every lesson file, built in (a test keeps the list the folder's).
 const FILES: &[(&str, &str)] = &[
     (
+        "acting-and-staging",
+        include_str!("../../../content/lessons/acting-and-staging.md"),
+    ),
+    (
         "animal-construction",
         include_str!("../../../content/lessons/animal-construction.md"),
     ),
@@ -38,12 +42,21 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../content/lessons/anime-turned-head.md"),
     ),
     (
+        "anticipation-and-follow-through",
+        include_str!("../../../content/lessons/anticipation-and-follow-through.md"),
+    ),
+    ("arcs", include_str!("../../../content/lessons/arcs.md")),
+    (
         "atmospheric-perspective",
         include_str!("../../../content/lessons/atmospheric-perspective.md"),
     ),
     (
         "big-shapes-first",
         include_str!("../../../content/lessons/big-shapes-first.md"),
+    ),
+    (
+        "buildings-and-streets",
+        include_str!("../../../content/lessons/buildings-and-streets.md"),
     ),
     (
         "cartoon-exaggeration",
@@ -58,12 +71,28 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../content/lessons/checking-as-you-go.md"),
     ),
     (
+        "colour-harmonies",
+        include_str!("../../../content/lessons/colour-harmonies.md"),
+    ),
+    (
+        "colour-in-shadows",
+        include_str!("../../../content/lessons/colour-in-shadows.md"),
+    ),
+    (
+        "colour-scripts-and-mood",
+        include_str!("../../../content/lessons/colour-scripts-and-mood.md"),
+    ),
+    (
         "comparing-width-and-height",
         include_str!("../../../content/lessons/comparing-width-and-height.md"),
     ),
     (
         "composition-and-cropping",
         include_str!("../../../content/lessons/composition-and-cropping.md"),
+    ),
+    (
+        "depth-in-layers",
+        include_str!("../../../content/lessons/depth-in-layers.md"),
     ),
     (
         "draw-what-you-see",
@@ -74,6 +103,10 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../content/lessons/drawing-ellipses.md"),
     ),
     (
+        "drawing-from-imagination",
+        include_str!("../../../content/lessons/drawing-from-imagination.md"),
+    ),
+    (
         "drawing-from-the-shoulder",
         include_str!("../../../content/lessons/drawing-from-the-shoulder.md"),
     ),
@@ -82,12 +115,36 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../content/lessons/drawing-hands-simply.md"),
     ),
     (
+        "drawing-nature",
+        include_str!("../../../content/lessons/drawing-nature.md"),
+    ),
+    (
+        "ease-in-and-out",
+        include_str!("../../../content/lessons/ease-in-and-out.md"),
+    ),
+    (
+        "eye-level-and-scale",
+        include_str!("../../../content/lessons/eye-level-and-scale.md"),
+    ),
+    (
         "finding-angles",
         include_str!("../../../content/lessons/finding-angles.md"),
     ),
     (
+        "folds-and-drapery",
+        include_str!("../../../content/lessons/folds-and-drapery.md"),
+    ),
+    (
+        "foreshortening",
+        include_str!("../../../content/lessons/foreshortening.md"),
+    ),
+    (
         "gesture-and-flow",
         include_str!("../../../content/lessons/gesture-and-flow.md"),
+    ),
+    (
+        "hands-and-feet",
+        include_str!("../../../content/lessons/hands-and-feet.md"),
     ),
     (
         "hard-and-soft-edges",
@@ -98,28 +155,80 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../content/lessons/hatching.md"),
     ),
     (
+        "hue-value-saturation",
+        include_str!("../../../content/lessons/hue-value-saturation.md"),
+    ),
+    (
+        "interiors",
+        include_str!("../../../content/lessons/interiors.md"),
+    ),
+    (
+        "keys-breakdowns-inbetweens",
+        include_str!("../../../content/lessons/keys-breakdowns-inbetweens.md"),
+    ),
+    (
         "light-and-form-shadow",
         include_str!("../../../content/lessons/light-and-form-shadow.md"),
+    ),
+    (
+        "limited-palettes",
+        include_str!("../../../content/lessons/limited-palettes.md"),
+    ),
+    (
+        "line-of-action",
+        include_str!("../../../content/lessons/line-of-action.md"),
     ),
     (
         "line-weight",
         include_str!("../../../content/lessons/line-weight.md"),
     ),
     (
+        "lip-sync-and-dialogue",
+        include_str!("../../../content/lessons/lip-sync-and-dialogue.md"),
+    ),
+    (
+        "local-colour-and-light",
+        include_str!("../../../content/lessons/local-colour-and-light.md"),
+    ),
+    (
+        "materials-and-texture",
+        include_str!("../../../content/lessons/materials-and-texture.md"),
+    ),
+    (
         "measuring-with-units",
         include_str!("../../../content/lessons/measuring-with-units.md"),
+    ),
+    (
+        "multiple-lights",
+        include_str!("../../../content/lessons/multiple-lights.md"),
     ),
     (
         "negative-space",
         include_str!("../../../content/lessons/negative-space.md"),
     ),
     (
+        "occlusion-and-contact",
+        include_str!("../../../content/lessons/occlusion-and-contact.md"),
+    ),
+    (
         "one-confident-stroke",
         include_str!("../../../content/lessons/one-confident-stroke.md"),
     ),
     (
+        "overlap-and-contour",
+        include_str!("../../../content/lessons/overlap-and-contour.md"),
+    ),
+    (
+        "overlapping-action",
+        include_str!("../../../content/lessons/overlapping-action.md"),
+    ),
+    (
         "perspective-basics",
         include_str!("../../../content/lessons/perspective-basics.md"),
+    ),
+    (
+        "planes-and-form",
+        include_str!("../../../content/lessons/planes-and-form.md"),
     ),
     (
         "planning-the-page",
@@ -130,8 +239,24 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../content/lessons/proportions-of-the-face.md"),
     ),
     (
+        "proportions-of-the-figure",
+        include_str!("../../../content/lessons/proportions-of-the-figure.md"),
+    ),
+    (
+        "saturation-and-focus",
+        include_str!("../../../content/lessons/saturation-and-focus.md"),
+    ),
+    (
+        "secondary-action-and-appeal",
+        include_str!("../../../content/lessons/secondary-action-and-appeal.md"),
+    ),
+    (
         "seeing-the-whole-subject",
         include_str!("../../../content/lessons/seeing-the-whole-subject.md"),
+    ),
+    (
+        "shading-basic-forms",
+        include_str!("../../../content/lessons/shading-basic-forms.md"),
     ),
     (
         "simplifying-into-shapes",
@@ -142,12 +267,60 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../content/lessons/squint-for-values.md"),
     ),
     (
+        "storytelling-environments",
+        include_str!("../../../content/lessons/storytelling-environments.md"),
+    ),
+    (
+        "the-bouncing-ball",
+        include_str!("../../../content/lessons/the-bouncing-ball.md"),
+    ),
+    (
+        "the-five-tones",
+        include_str!("../../../content/lessons/the-five-tones.md"),
+    ),
+    (
+        "the-mannequin-figure",
+        include_str!("../../../content/lessons/the-mannequin-figure.md"),
+    ),
+    (
+        "the-walk-cycle",
+        include_str!("../../../content/lessons/the-walk-cycle.md"),
+    ),
+    (
+        "three-point-perspective",
+        include_str!("../../../content/lessons/three-point-perspective.md"),
+    ),
+    (
+        "time-of-day-light",
+        include_str!("../../../content/lessons/time-of-day-light.md"),
+    ),
+    (
+        "timing-and-spacing",
+        include_str!("../../../content/lessons/timing-and-spacing.md"),
+    ),
+    (
         "two-point-perspective",
         include_str!("../../../content/lessons/two-point-perspective.md"),
     ),
     (
+        "value-composition",
+        include_str!("../../../content/lessons/value-composition.md"),
+    ),
+    (
         "value-range",
         include_str!("../../../content/lessons/value-range.md"),
+    ),
+    (
+        "warm-and-cool-light",
+        include_str!("../../../content/lessons/warm-and-cool-light.md"),
+    ),
+    (
+        "weight-and-force",
+        include_str!("../../../content/lessons/weight-and-force.md"),
+    ),
+    (
+        "what-animation-is",
+        include_str!("../../../content/lessons/what-animation-is.md"),
     ),
 ];
 
@@ -184,13 +357,16 @@ pub struct Lesson {
 }
 
 /// The skills as the lessons group them, in the website's order (id, name).
-pub const SKILLS: [(&str, &str); 6] = [
+pub const SKILLS: [(&str, &str); 9] = [
     ("placement", "Size & placement"),
     ("proportions", "Proportions & angles"),
     ("silhouette", "Big shapes"),
     ("outline", "Outlines"),
     ("tone", "Light & dark"),
     ("line_confidence", "Line confidence"),
+    ("colour", "Colour"),
+    ("environment", "Environments"),
+    ("animation", "Animation"),
 ];
 
 /// Every lesson, by title (as the website lists them).

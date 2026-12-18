@@ -25,6 +25,7 @@ pub const BACK: &str = "Courses: back";
 pub const START: &str = "Courses: start ";
 pub const FINAL: &str = "Courses: final ";
 pub const PDF: &str = "Courses: pdf ";
+pub const PRACTISE: &str = "Courses: practise ";
 /// (the engine takes the page's picture for a passed final project)
 pub const PICTURE: &str = "Courses: picture ";
 
@@ -120,6 +121,11 @@ pub fn act(s: &mut State, name: &str) -> bool {
             return true;
         };
         crate::shell::prompts_ui::start_final(s, id, &c.final_project);
+    } else if let Some(key) = name.strip_prefix(PRACTISE) {
+        if let Some((set, n)) = key.split_once('/') {
+            s.drills.open = false;
+            crate::shell::tour::practise(s, set, n.parse().unwrap_or(0));
+        }
     } else if let Some(id) = name.strip_prefix(PDF) {
         save_pdf(s, id);
     } else {
@@ -161,7 +167,18 @@ fn save_pdf(s: &mut State, id: &str) {
 pub fn tick(f: &mut Frame, s: &mut State) {
     let now = Instant::now();
     let now_ms = crate::subscription::now_ms();
-    let events = courses::take_events();
+    let mut events = courses::take_events();
+    // (a practice task the next step names, done before: it counts)
+    if let Some(b) = &s.courses.book {
+        for p in &b.progress {
+            if let Next::Step(packs::CourseStep::Practice(k)) = p.next()
+                && s.settings.practice_done.contains(&k)
+                && !events.contains(&courses::Event::Practice(k.clone()))
+            {
+                events.push(courses::Event::Practice(k));
+            }
+        }
+    }
     let linked = s.account.linked;
     let c = &mut s.courses;
     let book = c.book.get_or_insert_with(|| {
@@ -466,9 +483,11 @@ fn course_view(
                     packs::CourseStep::Drill { id, .. } => {
                         format!("{}{id}", crate::shell::engine::drills::START)
                     }
+                    packs::CourseStep::Practice(key) => format!("{PRACTISE}{key}"),
                 };
                 let label = match st {
                     packs::CourseStep::Lesson(_) => "Read",
+                    packs::CourseStep::Practice(_) => "Practise",
                     _ => "Start",
                 };
                 y += row(

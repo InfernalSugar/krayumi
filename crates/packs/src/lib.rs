@@ -248,7 +248,12 @@ pub struct CourseWeek {
 #[derive(Debug, Clone, PartialEq)]
 pub enum CourseStep {
     Lesson(String),
-    Drill { id: String, min: Option<f32> },
+    /// one of the app's practice tasks, done (`set/n`: Help › Practice…'s set and its task)
+    Practice(String),
+    Drill {
+        id: String,
+        min: Option<f32>,
+    },
 }
 
 /// The final project: a drawing from a prompt in a time, scored by Check my drawing.
@@ -272,6 +277,14 @@ fn course_step(v: &Value) -> Result<CourseStep, String> {
             && s.bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
     };
+    if let Some(t) = v.get("practice").and_then(Value::as_str) {
+        let ok = t
+            .split_once('/')
+            .is_some_and(|(set, n)| id_ok(set) && n.parse::<u16>().is_ok());
+        return ok
+            .then(|| CourseStep::Practice(t.to_string()))
+            .ok_or_else(|| format!("practice {t:?}: set/number"));
+    }
     if let Some(l) = v.get("lesson").and_then(Value::as_str) {
         return id_ok(l)
             .then(|| CourseStep::Lesson(l.to_string()))
@@ -290,7 +303,7 @@ fn course_step(v: &Value) -> Result<CourseStep, String> {
             min,
         });
     }
-    Err("a step is a lesson or a drill".into())
+    Err("a step is a lesson, a drill or a practice task".into())
 }
 
 /// A course from its JSON (a pack's item, or one kept with someone's progress).
