@@ -112,6 +112,7 @@ pub mod pose_window;
 pub mod post_ui;
 pub mod print_ui;
 pub mod printing;
+pub mod profile_ui;
 pub mod prompts_ui;
 pub mod rate_ui;
 pub mod record_ui;
@@ -599,6 +600,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     prompts_ui::card(f, win, s);
     xp_ui::popover(f, win, s);
     badges_ui::window(f, win, s);
+    profile_ui::window(f, win, s);
     xp_ui::party(f, win, s);
     update_ui::card(f, win, s);
     palette::build(f, win, s);

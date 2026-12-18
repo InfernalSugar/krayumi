@@ -647,6 +647,19 @@ pub fn popover(f: &mut Frame, win: Rect, s: &mut State) {
         krayumi_ui::a11y::Role::Button,
         "Open your badges",
     );
+    // your profile (S17-T29), beside it
+    let pl = "Profile";
+    let pw = crate::shell::kit::pill_width(f, pl);
+    let pr = Rect::new(br.x - 8.0 - pw, br.y, pw, 30.0);
+    if crate::shell::kit::pill(f, "xp/profile", pr, pl, krayumi_ui::ui::Kind::Ghost, true) {
+        s.xp.show_challenges = false;
+        crate::shell::profile_ui::open(s);
+    }
+    f.describe(
+        "xp/profile",
+        krayumi_ui::a11y::Role::Button,
+        "Open your profile",
+    );
 }
 
 /// A picture of the challenges' card, for Help's preview.

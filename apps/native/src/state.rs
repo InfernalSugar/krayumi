@@ -442,6 +442,8 @@ pub struct State {
     pub courses: crate::shell::courses_ui::CoursesUi,
     /// the monthly progress report (S17-T14, `shell::reports_ui`)
     pub reports: crate::shell::reports_ui::ReportsUi,
+    /// your profile (S17-T29, `shell::profile_ui`)
+    pub profile: crate::shell::profile_ui::ProfileUi,
     /// thick-paint layers and their companions, and the light on them (`engine::impasto`)
     pub thick: Vec<crate::shell::engine::impasto::Thick>,
     /// a manga page's panels (`engine::panels`), and the Manga panels window
@@ -990,6 +992,7 @@ impl State {
             prompts: Default::default(),
             courses: Default::default(),
             reports: Default::default(),
+            profile: Default::default(),
             hose: None,
             thick: Vec::new(),
             page: None,
