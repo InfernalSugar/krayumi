@@ -599,6 +599,8 @@ pub(crate) fn menus(f: &mut Frame, s: &mut State) {
     };
     let mut script_picked = Vec::new();
     let picked = f.menu(FILE_MENU, |m| {
+        // (a long list: a sensible height, the rest scrolls)
+        m.max_height(crate::shell::corners::MENU_MAX_H);
         for (text, hint) in FILE_ITEMS {
             if text.is_empty() {
                 m.separator();
