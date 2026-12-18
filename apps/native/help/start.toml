@@ -930,7 +930,7 @@ about = [
   "Click an earned badge to show it by your name (up to three) on the community pages and your portfolio. Gold and special badges also unlock an icon: press Icon on one to show its mark by your name.",
 ]
 how = [
-  "Click the level bar in the header, then Badges.",
+  "Click the level bar at the top of the window, then Badges.",
   "Click an earned badge to show it by your name, or again to stop.",
   "Press Icon on a gold or special badge to show its icon by your name.",
 ]
