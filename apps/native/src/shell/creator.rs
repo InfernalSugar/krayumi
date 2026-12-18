@@ -864,9 +864,15 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
     );
     if max > 0.0 {
         let t = f.theme();
-        let bar_h = (area.h * area.h / content).max(24.0);
-        let by = area.y + (area.h - bar_h) * off.min(max) / max;
-        f.put(Quad::rect(area.right() + 10.0, by, 4.0, bar_h, alpha(t.ink, 0.25)).radius(2.0));
+        let _ = off;
+        f.scroll_bar(
+            &key,
+            Rect::new(area.right() + 10.0, area.y, 4.0, area.h),
+            area.h,
+            max,
+            alpha(t.ink, 0.25),
+            24.0,
+        );
     }
 }
 

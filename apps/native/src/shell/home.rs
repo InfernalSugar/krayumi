@@ -465,11 +465,15 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     card(f, Rect::new(x0, cy, w, gallery_h));
     crate::shell::gallery::card(f, Rect::new(x0, cy, w, gallery_h).inset(PAD), s, view);
     f.clip_from(start, Rect::new(win.x, view.y, win.w, view.h));
-    if max > 0.0 {
-        let bar_h = (view.h * view.h / content_h).max(24.0);
-        let by = view.y + (view.h - bar_h) * off / max;
-        f.put(Quad::rect(win.right() - 10.0, by, 4.0, bar_h, alpha(t.ink, 0.25)).radius(2.0));
-    }
+    let _ = off;
+    f.scroll_bar(
+        key,
+        Rect::new(win.right() - 10.0, view.y, 4.0, view.h),
+        view.h,
+        max,
+        alpha(t.ink, 0.25),
+        24.0,
+    );
 }
 
 // ---- the warm-up (M6-T07): its own card, as it's what to do before drawing ----
