@@ -8,12 +8,17 @@
 //   ... publish.mjs --dry                              build each pack's upload, send nothing
 //   ... publish.mjs --only dec-2026 --month 2026-12    a monthly pack (S17-T19): subscribers
 //                                                      keep it after their subscription ends
+//   ... publish.mjs --thumbs <dir> --covers <dir>      the packs page's pictures: each brush's
+//                                                      stroke, <dir>/<pack id>/<n>.png (n: its
+//                                                      place in the pack; drawn by brush-look's
+//                                                      pack_previews example), and each pack's
+//                                                      cover, <dir>/<pack id>.jpg (or .png)
 //
 // Each pack goes up on its own: its pack.json (format 1: its category, its brushes' manifest
 // entries, its pictures) with every brush's .myb and the pictures named after it. Its version
 // is the date and time of the build, so an app knows it changed; the site and the apps only
 // move the files that did. The site checks, stores privately and signs it.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
@@ -24,6 +29,8 @@ const opt = (k) => {
   return i >= 0 ? args[i + 1] : undefined;
 };
 const dry = args.includes("--dry");
+const thumbsDir = opt("--thumbs");
+const coversDir = opt("--covers");
 const site = (process.env.KRAYUMI_SITE ?? "https://krayumi.com").replace(
   /\/+$/,
   "",
@@ -131,11 +138,25 @@ for (const [position, pack] of manifest.packs.entries()) {
     );
     continue;
   }
+  // the packs page's pictures, when they're there
+  const thumbs = [];
+  if (thumbsDir)
+    for (let n = 0; existsSync(join(thumbsDir, pack.id, `${n}.png`)); n++)
+      thumbs.push(
+        readFileSync(join(thumbsDir, pack.id, `${n}.png`)).toString("base64"),
+      );
+  const cover = coversDir
+    ? ["jpg", "png"]
+        .map((e) => join(coversDir, `${pack.id}.${e}`))
+        .find((f) => existsSync(f))
+    : undefined;
   const done = await send("POST", "/api/official-packs", {
     position,
     files: Object.fromEntries(
       [...files].map(([k, v]) => [k, v.toString("base64")]),
     ),
+    thumbs,
+    ...(cover ? { cover: readFileSync(cover).toString("base64") } : {}),
   });
   console.log(
     `${done.id} ${done.version}: ${done.brushes} brushes, ${(done.bytes / 1e6).toFixed(2)} MB`,
