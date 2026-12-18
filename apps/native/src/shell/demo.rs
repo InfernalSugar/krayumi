@@ -95,6 +95,9 @@ pub enum Step {
     /// the header's level bar, what resting on it says, and the level-up card (S17-T22),
     /// drawn as a picture, not the canvas (any other step but `act` goes back to the canvas)
     Xp,
+    /// today's challenges' card (S17-T24), drawn as a picture, not the canvas (any other step
+    /// but `act` goes back to the canvas)
+    Challenges,
     /// a sample tall page cut into webtoon strips (S19-T17), not the canvas (any other step
     /// but `act` goes back to the canvas)
     Webtoon,
@@ -296,6 +299,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
             "mix" => Step::Mix,
             "hours" => Step::Hours,
             "xp" => Step::Xp,
+            "challenges" => Step::Challenges,
             "webtoon" => Step::Webtoon,
             "print" => Step::Print,
             "gradient" => {
@@ -500,6 +504,8 @@ pub struct Run {
     hours: bool,
     /// showing the level bar (`xp`), not the canvas
     xp: bool,
+    /// showing today's challenges (`challenges`), not the canvas
+    challenges: bool,
     /// showing webtoon strips (`webtoon`), not the canvas
     webtoon: bool,
     /// showing a printed page (`print`), not the canvas
@@ -789,6 +795,7 @@ impl Run {
             mix: false,
             hours: false,
             xp: false,
+            challenges: false,
             webtoon: false,
             print: false,
             camera: false,
@@ -953,6 +960,12 @@ impl Run {
         }
         if !matches!(
             step,
+            Step::Challenges | Step::Wait(_) | Step::Say(_) | Step::Act(_)
+        ) {
+            self.challenges = false;
+        }
+        if !matches!(
+            step,
             Step::Webtoon | Step::Wait(_) | Step::Say(_) | Step::Act(_)
         ) {
             self.webtoon = false;
@@ -1059,6 +1072,10 @@ impl Run {
             }
             Step::Xp => {
                 self.xp = true;
+                self.changed = true;
+            }
+            Step::Challenges => {
+                self.challenges = true;
                 self.changed = true;
             }
             Step::Webtoon => {
@@ -1200,6 +1217,9 @@ impl Run {
             drills::render::rasterize(&svg, w, h).unwrap_or_default()
         } else if self.xp {
             let svg = crate::shell::xp_ui::sample_svg(w, h);
+            drills::render::rasterize(&svg, w, h).unwrap_or_default()
+        } else if self.challenges {
+            let svg = crate::shell::xp_ui::challenges_svg(w, h);
             drills::render::rasterize(&svg, w, h).unwrap_or_default()
         } else if self.mix {
             let svg = crate::shell::engine::sound::mixer::mix_svg(&self.s, w, h);

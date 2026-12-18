@@ -297,6 +297,7 @@ fn save_result(d: &mut DrillsUi, r: DrillResult) {
         &r.id,
         None,
     );
+    crate::xp::note(crate::challenges::Event::Drill(r.avg as f32));
     let list = results(d);
     list.push(r);
     let n = list.len();
@@ -728,6 +729,7 @@ pub fn done(e: &mut Engine, s: &mut State) {
         ss.scored_at = Some(Instant::now());
         s.drills.rounds_done += 1;
         s.drills.picture_rounds += 1;
+        crate::xp::note(crate::challenges::Event::Picture);
         return;
     }
     let Some(d) = drills::drill(&ss.id) else {
@@ -784,6 +786,7 @@ pub fn done(e: &mut Engine, s: &mut State) {
     s.drills.rounds_done += 1;
     if on_picture {
         s.drills.picture_rounds += 1;
+        crate::xp::note(crate::challenges::Event::Picture);
     }
     if blind {
         set_hidden(e, dl, false);

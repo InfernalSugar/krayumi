@@ -18,6 +18,7 @@ use krayumi_ui::text::Style;
 use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Rect, id};
 
+use crate::challenges::{self, Daily, Event};
 use crate::shell::engine::drawtime;
 use crate::state::State;
 use crate::xp::{self, Added, Ledger, Problem, Reply};
@@ -48,8 +49,15 @@ pub struct XpUi {
     send_at: Option<Instant>,
     /// what the last send said (Settings › Account shows it)
     pub note: String,
-    /// a level reached: shown until then
-    pub party: Option<(u32, Instant)>,
+    /// a level reached or a challenge done: its title and line, shown from then
+    pub party: Option<(String, String, Instant)>,
+    /// today's challenges (S17-T24), read from `challenges.json` the first time
+    pub daily: Option<Daily>,
+    daily_dirty: bool,
+    /// today's drawing minutes last told to the challenges
+    minutes_seen: u32,
+    /// the challenges' card under the level bar is open
+    pub show_challenges: bool,
     /// the pointer was on the bar last pass (practice notices a look once per visit)
     hovered: bool,
     /// active drawing time (S17-T23)
@@ -132,6 +140,72 @@ pub fn tick(f: &mut Frame, s: &mut State) {
         }
     }
     // (no wake for it: idle time up to the pause is counted at the next pass)
+    // daily challenges (S17-T24): today's set, moved on by what happened
+    let day = drawtime::key(drawtime::today());
+    let d = x.daily.get_or_insert_with(|| {
+        if cfg!(test) {
+            Daily::default()
+        } else {
+            challenges::load()
+        }
+    });
+    if d.tried.is_empty() {
+        // (the brushes in hand when challenges began aren't new)
+        d.tried.insert(s.brush_id.clone());
+        x.daily_dirty = true;
+    }
+    let can = challenges::Can {
+        minutes: s.settings.drawing_time,
+        practice_left: practice_left(&s.settings),
+    };
+    if d.refresh(&day, &can) {
+        x.daily_dirty = true;
+    }
+    let mut events = xp::take_notes();
+    let minutes = l.minutes_on(&day);
+    if minutes != x.minutes_seen {
+        x.minutes_seen = minutes;
+        events.push(Event::Minutes(minutes));
+    }
+    let mut cheer = None;
+    for ev in &events {
+        let fin = d.apply(ev, &day);
+        for (tier, text) in &fin.slots {
+            xp::earn(
+                xp::Source::Challenge,
+                tier.xp(),
+                text,
+                Some(&format!("{day}:{}", tier.id())),
+            );
+            cheer = Some((
+                "Challenge done!".to_string(),
+                format!("{text} · +{} XP", tier.xp()),
+            ));
+            x.daily_dirty = true;
+        }
+        if fin.bonus {
+            xp::earn(
+                xp::Source::Challenge,
+                challenges::BONUS_XP,
+                "All three daily challenges",
+                Some(&format!("{day}:all")),
+            );
+            let (n, _) = d.streak(&day);
+            cheer = Some((
+                "All three done!".to_string(),
+                format!(
+                    "+{} XP · {n} {} in a row",
+                    challenges::BONUS_XP,
+                    if n == 1 { "day" } else { "days" }
+                ),
+            ));
+        }
+    }
+    if let Some((a, b)) = cheer
+        && s.settings.show_xp
+    {
+        x.party = Some((a, b, now));
+    }
     // the website's answer
     if let Some(job) = x.job.clone() {
         let done = job.lock().ok().and_then(|mut g| g.take());
@@ -143,6 +217,12 @@ pub fn tick(f: &mut Frame, s: &mut State) {
                         let fresh = l.site.as_ref().is_none_or(|s| s.linked_at != linked_at);
                         let more = l.pending.len() > r.taken.len() + r.refused.len();
                         l.took(&r, linked_at);
+                        // (all three done on another computer: the streak knows)
+                        if let Some(d) = x.daily.as_mut()
+                            && d.merge_days(&r.challenge_days)
+                        {
+                            x.daily_dirty = true;
+                        }
                         // (the account's level, first seen: as it stands, no party)
                         if fresh {
                             let _ = l.level_up();
@@ -173,7 +253,11 @@ pub fn tick(f: &mut Frame, s: &mut State) {
     if let Some(n) = l.level_up() {
         changed = true;
         if s.settings.show_xp {
-            x.party = Some((n, now));
+            x.party = Some((
+                format!("Level {n}!"),
+                "You levelled up. Keep drawing!".to_string(),
+                now,
+            ));
         }
     }
     if changed {
@@ -188,7 +272,7 @@ pub fn tick(f: &mut Frame, s: &mut State) {
             f.again_at(due);
         }
     }
-    if let Some((_, at)) = x.party {
+    if let Some((_, _, at)) = x.party {
         if now >= at + PARTY_FOR || !s.settings.show_xp {
             x.party = None;
         } else {
@@ -234,13 +318,21 @@ fn start_send(x: &mut XpUi) {
 pub fn keep(s: &mut State, quitting: bool) {
     let x = &mut s.xp;
     let now = Instant::now();
-    if !x.dirty || (!quitting && x.saved_at.is_some_and(|t| now - t < SAVE_EVERY)) {
+    if !(x.dirty || x.daily_dirty)
+        || (!quitting && x.saved_at.is_some_and(|t| now - t < SAVE_EVERY))
+    {
         return;
     }
-    x.dirty = false;
     x.saved_at = Some(now);
-    if let Some(l) = &x.ledger {
+    if std::mem::take(&mut x.dirty)
+        && let Some(l) = &x.ledger
+    {
         xp::save(l);
+    }
+    if std::mem::take(&mut x.daily_dirty)
+        && let Some(d) = &x.daily
+    {
+        challenges::save(d);
     }
 }
 
@@ -338,29 +430,243 @@ pub fn bar(f: &mut Frame, r: Rect, s: &mut State) {
     if k > 0.0 {
         f.put(Quad::rect(track.x, track.y, (track.w * k).max(5.0), track.h, t.coral).radius(2.5));
     }
-    if res.hovered {
-        f.tooltip(id(name), &tip, r);
+    if res.hovered && !s.xp.show_challenges {
+        f.tooltip(id(name), &format!("{tip}. Click for today's challenges"), r);
         if !s.xp.hovered {
             crate::shell::tour::did(s, "xp:look");
         }
     }
     s.xp.hovered = res.hovered;
+    // a click: today's challenges under it (S17-T24)
+    if res.clicked {
+        s.xp.show_challenges = !s.xp.show_challenges;
+        if s.xp.show_challenges {
+            crate::shell::tour::did(s, "xp:challenges");
+        }
+    }
+}
+
+// ── daily challenges (S17-T24) ──────────────────────────────────────────────────────────
+
+/// Practice tasks not done yet (the challenges that need them).
+fn practice_left(st: &crate::settings::Settings) -> usize {
+    static TOTAL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let total = *TOTAL.get_or_init(|| {
+        crate::shell::tour::SETS
+            .iter()
+            .map(|set| (set.tasks)().len())
+            .sum()
+    });
+    total.saturating_sub(st.practice_done.len())
+}
+
+/// A challenge's row.
+const ROW_H: f32 = 48.0;
+
+/// How tall today's challenges are as a list.
+pub fn list_h(s: &State) -> f32 {
+    let n = s.xp.daily.as_ref().map_or(0, |d| d.slots.len()).max(1);
+    n as f32 * ROW_H + 34.0
+}
+
+/// Today's challenges in `r`: each with its tick, its text, its XP and how far it's got; then
+/// the bonus and the streak. (The level bar's card and the start page's.)
+pub fn list(f: &mut Frame, r: Rect, s: &State) {
+    let t = f.theme();
+    let subtle = crate::shell::kit::subtle();
+    let day = drawtime::key(drawtime::today());
+    let Some(d) = s.xp.daily.as_ref() else {
+        return;
+    };
+    let mut y = r.y;
+    if d.slots.is_empty() {
+        let l = f.lay_out(
+            "No challenges today. New ones come at midnight.",
+            &Style::body(14.0, subtle).weight(500),
+            None,
+        );
+        f.put_text(&l, r.x, y + (ROW_H - l.height) / 2.0);
+        y += ROW_H;
+    }
+    for slot in &d.slots {
+        let Some(k) = challenges::kind(&slot.kind) else {
+            continue;
+        };
+        let cy = y + ROW_H / 2.0;
+        let c = Rect::new(r.x, cy - 10.0, 20.0, 20.0);
+        if slot.done {
+            f.put(Quad::rect(c.x, c.y, c.w, c.h, t.coral).radius(10.0));
+            f.put(Quad::rect(c.x + 6.0, c.y + 6.0, 8.0, 8.0, t.on_coral).radius(4.0));
+        } else {
+            f.put(
+                Quad::rect(c.x, c.y, c.w, c.h, alpha(t.ink, 0.0))
+                    .radius(10.0)
+                    .border(2.0, alpha(t.ink, 0.3)),
+            );
+        }
+        let prog = if slot.done {
+            "Done".to_string()
+        } else if k.need == challenges::Need::Minutes {
+            format!("{} / {} min", slot.progress, k.target)
+        } else if k.target > 1 {
+            format!("{} / {}", slot.progress, k.target)
+        } else {
+            String::new()
+        };
+        let pl = f.lay_out(
+            &prog,
+            &Style::body(13.0, if slot.done { t.coral } else { subtle }).weight(700),
+            None,
+        );
+        f.put_text(&pl, r.right() - pl.width, cy - pl.height / 2.0);
+        let tx = c.right() + 12.0;
+        let tw = (r.right() - pl.width - 12.0 - tx).max(40.0);
+        let title = crate::shell::header::fit(f, k.text, &Style::body(14.0, t.ink).weight(600), tw);
+        let tier = match k.tier {
+            challenges::Tier::Easy => "Easy",
+            challenges::Tier::Medium => "Medium",
+            challenges::Tier::Hard => "Hard",
+        };
+        let sub = f.lay_out(
+            &format!("{tier} · +{} XP", k.tier.xp()),
+            &Style::body(12.0, subtle).weight(500),
+            None,
+        );
+        let th = title.height + sub.height;
+        f.put_text(&title, tx, cy - th / 2.0);
+        f.put_text(&sub, tx, cy - th / 2.0 + title.height);
+        y += ROW_H;
+    }
+    let (n, rest) = d.streak(&day);
+    let bonus = if d.bonus {
+        format!("All three done: +{} XP", challenges::BONUS_XP)
+    } else {
+        format!("All three: +{} XP", challenges::BONUS_XP)
+    };
+    let streak = match n {
+        0 => "no streak yet".to_string(),
+        1 => "1 day in a row".to_string(),
+        n => format!("{n} days in a row"),
+    };
+    let rest = if rest {
+        " (this week's rest day used)"
+    } else {
+        ""
+    };
+    let foot = crate::shell::header::fit(
+        f,
+        &format!("{bonus} · {streak}{rest}"),
+        &Style::body(12.5, subtle).weight(600),
+        r.w,
+    );
+    f.put_text(&foot, r.x, y + 10.0);
+}
+
+/// The card under the level bar, while it's open (a click elsewhere closes it).
+pub fn popover(f: &mut Frame, win: Rect, s: &mut State) {
+    if !s.xp.show_challenges {
+        return;
+    }
+    let anchor = s.header.layout.xp;
+    if anchor.w <= 0.0 || s.home.shown || !s.settings.show_xp {
+        s.xp.show_challenges = false;
+        return;
+    }
+    let t = f.theme();
+    let w = 420.0f32.min(win.w - 16.0);
+    let lh = list_h(s);
+    let r = Rect::new(
+        (anchor.right() - w).max(win.x + 8.0),
+        anchor.bottom() + 8.0,
+        w,
+        20.0 + 30.0 + lh + 20.0,
+    );
+    let p = f.pointer();
+    if p.pressed && !r.contains(p.x, p.y) && !anchor.contains(p.x, p.y) {
+        s.xp.show_challenges = false;
+        return;
+    }
+    let name = "xp/challenges";
+    let _ = f.interact(id(name), r);
+    f.describe(name, krayumi_ui::a11y::Role::Generic, "Today's challenges");
+    s.canvas_ui.push(r);
+    f.put(
+        Quad::rect(r.x, r.y, r.w, r.h, t.card)
+            .radius(18.0)
+            .border(1.0, alpha(t.ink, 0.15)),
+    );
+    let head = f.lay_out(
+        "Today's challenges",
+        &Style::display(17.0, t.ink).weight(800),
+        None,
+    );
+    f.put_text(&head, r.x + 22.0, r.y + 20.0);
+    list(f, Rect::new(r.x + 22.0, r.y + 50.0, r.w - 44.0, lh), s);
+}
+
+/// A picture of the challenges' card, for Help's preview.
+pub fn challenges_svg(w: u32, h: u32) -> String {
+    let (w, h) = (w as f32, h as f32);
+    let mut o = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='{w}' height='{h}'><rect width='{w}' height='{h}' fill='#FBF7F1'/>\
+         <rect x='16' y='14' width='{}' height='{}' rx='18' fill='#FFFFFF' stroke='#16161A' stroke-opacity='0.15'/>\
+         <text x='36' y='44' font-family='sans-serif' font-size='17' font-weight='800' fill='#16161A'>Today's challenges</text>",
+        w - 32.0,
+        h - 28.0
+    );
+    let rows = [
+        (true, "Finish a drill", "Easy · +20 XP", "Done"),
+        (
+            false,
+            "Draw for 25 minutes",
+            "Medium · +35 XP",
+            "12 / 25 min",
+        ),
+        (false, "Score 7 or more in a drill", "Hard · +50 XP", ""),
+    ];
+    for (i, (done, text, sub, prog)) in rows.iter().enumerate() {
+        let cy = 80.0 + i as f32 * 48.0;
+        if *done {
+            o.push_str(&format!(
+                "<circle cx='46' cy='{cy}' r='10' fill='#F0715A'/><circle cx='46' cy='{cy}' r='4' fill='#FFFFFF'/>"
+            ));
+        } else {
+            o.push_str(&format!(
+                "<circle cx='46' cy='{cy}' r='9' fill='none' stroke='#16161A' stroke-opacity='0.3' stroke-width='2'/>"
+            ));
+        }
+        o.push_str(&format!(
+            "<text x='68' y='{}' font-family='sans-serif' font-size='14' font-weight='600' fill='#16161A'>{text}</text>\
+             <text x='68' y='{}' font-family='sans-serif' font-size='12' fill='#6B6670'>{sub}</text>\
+             <text x='{}' y='{}' font-family='sans-serif' font-size='13' font-weight='700' fill='{}' text-anchor='end'>{prog}</text>",
+            cy - 2.0,
+            cy + 14.0,
+            w - 36.0,
+            cy + 4.0,
+            if *done { "#F0715A" } else { "#6B6670" }
+        ));
+    }
+    o.push_str(&format!(
+        "<text x='36' y='{}' font-family='sans-serif' font-size='12.5' font-weight='600' fill='#6B6670'>All three: +50 XP · 4 days in a row</text></svg>",
+        80.0 + 3.0 * 48.0 - 4.0
+    ));
+    o
 }
 
 /// The level-up card, under the header in the middle (gone after a few seconds or a click).
 pub fn party(f: &mut Frame, win: Rect, s: &mut State) {
-    let Some((n, _)) = s.xp.party else {
+    let Some((title, line, _)) = s.xp.party.clone() else {
         return;
     };
     let t = f.theme();
-    let w = 320.0f32.min(win.w - 32.0);
+    let w = 360.0f32.min(win.w - 32.0);
     let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + 76.0, w, 72.0);
     let name = "xp/party";
     let res = f.interact(id(name), r);
     f.describe(
         name,
         krayumi_ui::a11y::Role::Button,
-        &format!("Level {n} reached. Click to close."),
+        &format!("{title} {line}. Click to close."),
     );
     s.canvas_ui.push(r);
     f.put(
@@ -368,16 +674,14 @@ pub fn party(f: &mut Frame, win: Rect, s: &mut State) {
             .radius(18.0)
             .border(2.0, t.coral),
     );
-    let title = f.lay_out(
-        &format!("Level {n}!"),
+    let title = crate::shell::header::fit(
+        f,
+        &title,
         &Style::display(20.0, t.coral).weight(800),
-        None,
+        r.w - 24.0,
     );
-    let line = f.lay_out(
-        "You levelled up. Keep drawing!",
-        &Style::body(13.0, t.ink).weight(600),
-        None,
-    );
+    let line =
+        crate::shell::header::fit(f, &line, &Style::body(13.0, t.ink).weight(600), r.w - 24.0);
     let th = title.height + 2.0 + line.height;
     f.put_text(
         &title,

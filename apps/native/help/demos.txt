@@ -4406,6 +4406,20 @@ say A new level shows a small card for a moment. Hide it all in Settings › Gen
 wait 1800
 end
 
+demo challenges
+tool Brush
+size 6
+colour #16161A
+say Three small goals a day: easy, medium and hard
+stroke 900 40,150 110,60 190,120 300,50
+wait 400
+challenges
+say Click the level bar to see them; they tick off as you go
+wait 2600
+say All three earn a bonus, and days in a row make a streak
+wait 2000
+end
+
 demo drawing-time
 tool Brush
 size 6
