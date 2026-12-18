@@ -69,6 +69,7 @@ mod ink_tests;
 pub mod labels;
 pub mod library;
 pub mod light;
+pub mod light_guide;
 pub mod line_colour;
 pub mod line_fix;
 pub mod line_weight;
@@ -703,6 +704,9 @@ pub struct Engine {
     pub recorder: Option<krayumi_sound::record::Recorder>,
     /// the missed-fill checker's scan under way (S23-T28)
     pub fill_check: fill_check::Job,
+    /// the light sources' preview: the drawing's shapes read, and the map (Guides › Light
+    /// sources…)
+    pub light_guide: light_guide::Cache,
     /// a spot heal, patch or content-aware fill working on its own thread (S19-T04)
     /// (boxed: the engine is moved whole, so it stays as small as it can)
     pub heal: Option<Box<heal::Job>>,
@@ -1013,6 +1017,7 @@ impl Engine {
             video: video_ref::VideoFrames::default(),
             clips: clips::ClipCopies::default(),
             fill_check: fill_check::Job::default(),
+            light_guide: light_guide::Cache::default(),
             scene_meshes: Default::default(),
             live: None,
             live_stroke: None,
@@ -1791,6 +1796,7 @@ impl Engine {
                             || colour_script::apply(self, s, n)
                             || crate::shell::phone_ui::apply(self, s, n)
                             || light::apply(self, s, n)
+                            || light_guide::apply(self, s, n)
                             || track::apply(self, s, n)
                             || anim_brush::apply(self, s, n)
                             || pencil_test::apply(self, s, n)
@@ -2064,7 +2070,8 @@ impl Engine {
             | track::tick(self, s)
             | pencil_test::tick(self, s)
             | recording::tick(self, s)
-            | titles::tick(self, s);
+            | titles::tick(self, s)
+            | krayumi_probe::measure("tick.light_guide.tick", || light_guide::tick(self, s));
         // (changes the interface made itself: a static layer, a clip moved or muted)
         krayumi_probe::measure("tick.frames.history.record", || {
             frames::history::record(self, s, false)
@@ -2129,6 +2136,7 @@ impl Engine {
                 .map(|_| std::time::Instant::now() + std::time::Duration::from_millis(200)),
             sound::next_tick_at(self, s),
             sound::mixer::next_tick_at(s, s.playing),
+            light_guide::next_tick_at(self, s),
             video_ref::next_tick_at(self, s),
             pencil_test::next_tick_at(self, s),
             recording::next_tick_at(s),
@@ -2329,6 +2337,13 @@ impl Engine {
         // Snap to ink: the stroke starts on ink close by; Shift: a line from the last end
         let (x, y) = self.ink_begin(s, x, y);
         let line_from = self.line_from(s);
+        // (Shift's line from the last end goes in 15° steps, as every tool's Shift does)
+        let (x, y) = match &line_from {
+            Some(l) if !s.tooling.guides.grid.on => {
+                tools::snap_angle((l.x, l.y), (x, y), tools::SNAP_DEG)
+            }
+            _ => (x, y),
+        };
         self.keep = self.keep_for(s, x, y);
         let (x, y) = match &self.keep {
             Keep::Along { origin, u } => {
@@ -3396,7 +3411,7 @@ impl Engine {
         }
         // (the current app decides once the stroke has gone 20 screen px)
         let after = 20.0 / s.view.zoom.max(1e-3);
-        // Shift + drag: straight, across, down or at 45° (from a grid crossing, grid on)
+        // Shift + drag: straight, in 15° steps (from a grid crossing, grid on)
         if s.tooling.shift && matches!(s.tool, Tool::Brush | Tool::Eraser | Tool::Smudge) {
             let origin = if g.grid.on {
                 gd::snap_to_grid(g, [x, y])
@@ -3405,9 +3420,11 @@ impl Engine {
             };
             return Keep::Deciding {
                 origin,
-                dirs: gd::STRAIGHT_DIRS.to_vec(),
+                dirs: gd::straight_dirs(),
                 choices: Vec::new(),
-                after,
+                // (twice as far before choosing: 15° steps are close together, and a
+                // short dip at the start mustn't tip a flat line onto the next step)
+                after: after * 2.0,
                 held: Vec::new(),
             };
         }
@@ -3465,7 +3482,16 @@ impl Engine {
             return true;
         }
         let origin = *origin;
-        let u = gd::closest_direction(dirs, d);
+        // (which way: the held points of the far half together, so a hand's wobble
+        // evens out, and a dip at the start doesn't tip it onto the next of Shift's 15°
+        // lines)
+        let half = *after * 0.5;
+        let way = held
+            .iter()
+            .map(|p| [p.0 - origin[0], p.1 - origin[1]])
+            .filter(|v| v[0].hypot(v[1]) >= half)
+            .fold([0.0f32, 0.0], |a, v| [a[0] + v[0], a[1] + v[1]]);
+        let u = gd::closest_direction(dirs, way);
         // an assistant when it fits the way the stroke goes better than a guide line
         let c = tools::assistants::choose(choices, d);
         let held = std::mem::take(held);

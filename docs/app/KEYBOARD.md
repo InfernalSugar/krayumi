@@ -72,6 +72,7 @@ On macOS, Ctrl is ⌘ (Command).
 | Rotate left | `4` |
 | Rotate right | `6` |
 | Straighten the view | `5` |
+| Turn the view: hold and drag (mouse or pen) | `D` |
 | Mirror the view | `H` |
 | Grayscale view (on / off) | `Ctrl+Y` |
 | Reference pictures (show / hide) | `Alt+R` |

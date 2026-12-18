@@ -74,6 +74,8 @@ pub fn ring_actions() -> impl Iterator<Item = &'static crate::shell::shortcuts::
 
 /// The actions [`ring_actions`] leaves out.
 const NOT_ON_RING: &[&str] = &[
+    // (held while dragging on the canvas: a button can't be held)
+    "turn-view",
     "brush",
     "eraser",
     "picker",

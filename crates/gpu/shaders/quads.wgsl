@@ -26,7 +26,10 @@
 //           kind 4's map (uv, border_color), the video a picture in the atlas (fill: its
 //           u0 v0 u1 v1) fitted inside the canvas, centred; params.x its opacity, params.y
 //           the flags as kind 4's, params.z its tint (RGB8 packed; negative: the video's
-//           own colours). Only the video's part of the canvas is drawn.
+//           own colours; -2: a light map, see below). Only the video's part of the canvas is
+//           drawn. A light map (Guides › Light sources) is multiplied in the same way, but
+//           its colour is how much light falls there, halved (mid grey: as it is; up to
+//           twice as bright), and only where its alpha is.
 //   kind 8: the canvas on a paper look, only on screen: kind 4's map (uv, border_color),
 //           the paper's colour and grain multiplied in (see-through parts show the paper);
 //           params.x the paper (1 cold-press, 2 toned grey, 3 kraft, 4 manga with a light
@@ -462,10 +465,14 @@ fn shade(i: Out) -> vec4<f32> {
         } else {
             t = textureSampleLevel(canvas, samp, c / size, 0.0);
         }
-        let v = textureSampleLevel(atlas, samp, mix(auv.xy, auv.zw, f), 0.0).rgb;
+        let v4 = textureSampleLevel(atlas, samp, mix(auv.xy, auv.zw, f), 0.0);
+        let v = v4.rgb;
         let op = clamp(i.params.x, 0.0, 1.0);
         var by: vec3<f32>;
-        if (i.params.z < 0.0) {
+        if (i.params.z < -1.5) {
+            // a light map (premultiplied): twice its colour where it applies, else as it is
+            by = vec3<f32>(1.0 - v4.a) + 2.0 * v;
+        } else if (i.params.z < 0.0) {
             by = v;
         } else {
             let p = u32(i.params.z + 0.5);
@@ -473,7 +480,7 @@ fn shade(i: Out) -> vec4<f32> {
             let lum = dot(v, vec3<f32>(0.2126, 0.7152, 0.0722));
             by = mix(tint, vec3<f32>(1.0), lum);
         }
-        t = vec4<f32>(t.rgb * mix(vec3<f32>(1.0), by, op), t.a);
+        t = vec4<f32>(min(t.rgb * mix(vec3<f32>(1.0), by, op), vec3<f32>(1.0)), t.a);
         t = shown(t, flags);
         return vec4<f32>(t.rgb * t.a, t.a);
     }

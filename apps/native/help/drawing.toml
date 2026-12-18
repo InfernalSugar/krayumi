@@ -33,10 +33,12 @@ notes = [
   "A stroke only changes the layer you're on. If nothing appears, check that the layer is shown, not locked, and that you're not painting on its mask.",
 ]
 tips = [
-  "Shift+click draws a straight line from where your last stroke ended.",
+  "Shift+click draws a straight line from where your last stroke ended, in 15° steps.",
+  "Hold Shift and drag for a straight stroke: it keeps to the nearest 15° (across, down and 45° among them). Every tool that draws a line or turns something does the same with Shift.",
   "Alt+click picks a colour from the picture without leaving the Brush.",
   "Hold the pen still at the end of a stroke to snap it to a line, circle or rectangle (QuickShape), then drag its handles to adjust it.",
   "Raise Steady lines for smooth inking, lower it for quick sketching where you want the line to follow the pen exactly.",
+  "Stamp brushes (the Stamps and the Manga & anime sets: eye shines, stars, leaves…): tap for one at the brush's size, or drag: it grows to your drag and turns so its top points where the pen goes, along the guide line. Hold Shift for 15° steps.",
 ]
 demo = "brush"
 practice = "Pick the Brush and paint a wavy line across the canvas."
@@ -557,7 +559,7 @@ notes = [
   "It fills the whole layer (or the selection), covering what's on that layer. Put gradients on a layer of their own.",
 ]
 tips = [
-  "Hold Shift while dragging to keep the direction to 45° steps.",
+  "Hold Shift while dragging to keep the direction to 15° steps.",
   "Select an area first to keep the gradient inside it.",
   "A gradient on a layer set to Multiply or Soft Light shades the picture under it.",
 ]

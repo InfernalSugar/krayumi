@@ -562,6 +562,7 @@ impl ToolsUi {
                     (g.perspective.points > 0).then(|| format!("{}-point", g.perspective.points)),
                     g.ruler.on.then(|| "Ruler".to_string()),
                     guides::composition_on(g).then(|| "Composition".to_string()),
+                    g.lighting.showing().then(|| "Lights".to_string()),
                 ]
                 .into_iter()
                 .flatten()
@@ -749,8 +750,11 @@ pub fn measure_text(m: [(f32, f32); 2]) -> String {
     format!("{} px · {}°", len.round(), deg.round() as i32 % 180)
 }
 
+/// Shift's angle step for every tool (lines, strokes, gradients, turns): 15°.
+pub const SNAP_DEG: f32 = 15.0;
+
 /// `to` turned onto the nearest `deg`-degree step round `from`.
-fn snap_angle(from: (f32, f32), to: (f32, f32), deg: f32) -> (f32, f32) {
+pub(crate) fn snap_angle(from: (f32, f32), to: (f32, f32), deg: f32) -> (f32, f32) {
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
     let step = deg.to_radians();
     let a = (dy.atan2(dx) / step).round() * step;
@@ -1141,7 +1145,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                 }
             }
         }
-        // Gradient: a drag lays it, previewed as it goes (Shift: in 45° steps); one undo
+        // Gradient: a drag lays it, previewed as it goes (Shift: in 15° steps); one undo
         // step, as the current app's
         (Tool::Gradient, Phase::Down) => {
             xf_commit(e, s);
@@ -1156,11 +1160,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
             if let Drag::Gradient { from, moved } = e.tools.drag {
                 let mut to = at;
                 if s.tooling.shift {
-                    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
-                    let step = std::f32::consts::FRAC_PI_4;
-                    let a = (dy.atan2(dx) / step).round() * step;
-                    let d = dx.hypot(dy);
-                    to = (from.0 + d * a.cos(), from.1 + d * a.sin());
+                    to = snap_angle(from, to, SNAP_DEG);
                 }
                 let moved = moved || (to.0 - from.0).hypot(to.1 - from.1) >= 1.0;
                 if moved {
@@ -1211,7 +1211,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
             }
             // Shift: in 15° steps from the point before
             let p = match path.anchors.last() {
-                Some(l) if shift => snap_angle(l.p, at, 15.0),
+                Some(l) if shift => snap_angle(l.p, at, SNAP_DEG),
                 _ => at,
             };
             path.anchors.push(pen::corner(p));
@@ -1234,7 +1234,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                 let p0 = path.anchors.get(index).map(|a| a.p).unwrap_or(at);
                 if part != pen::Part::Out || (at.0 - p0.0).hypot(at.1 - p0.1) >= 2.0 {
                     let to = if shift && part != pen::Part::P {
-                        snap_angle(p0, at, 15.0)
+                        snap_angle(p0, at, SNAP_DEG)
                     } else {
                         at
                     };
@@ -1256,7 +1256,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                 && let Some([from, _]) = s.tooling.measure
             {
                 let to = if s.tooling.shift {
-                    snap_angle(from, at, 15.0)
+                    snap_angle(from, at, SNAP_DEG)
                 } else {
                     at
                 };
@@ -3686,7 +3686,12 @@ pub enum GuideHandle {
     Centre,
     /// an assistant's centre, its turn / size handle, its other size
     Assistant(usize, u8),
+    /// a light source (Guides › Light sources): always there to drag while the lights show
+    Lamp(usize),
 }
+
+/// How near a light's handle a press takes it (screen px): its sun's size.
+pub const LAMP_REACH: f32 = 16.0;
 
 /// The guides' points that can be moved, for those that are on.
 pub fn guide_handles(g: &guides::Guides, zoom: f32) -> Vec<(GuideHandle, guides::Pt)> {
@@ -3726,6 +3731,12 @@ pub fn guide_handles(g: &guides::Guides, zoom: f32) -> Vec<(GuideHandle, guides:
         }
         out.push((GuideHandle::Assistant(i, 0), c));
     }
+    // (the lights last: drawn over the rest, and the first looked for when pressed)
+    if g.lighting.show {
+        for (i, l) in g.lighting.lamps.iter().enumerate() {
+            out.push((GuideHandle::Lamp(i), l.at));
+        }
+    }
     out
 }
 
@@ -3745,14 +3756,29 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
                 RULER_END_REACH
             } / s.view.zoom.max(1e-3);
             let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
-            let hit = guide_handles(&s.tooling.guides, s.view.zoom)
+            let lamp_reach = LAMP_REACH / s.view.zoom.max(1e-3);
+            let mut handles = guide_handles(&s.tooling.guides, s.view.zoom);
+            // (the lights first: their suns sit over the rest)
+            handles.reverse();
+            let hit = handles
                 .into_iter()
-                .filter(|(k, _)| move_all || matches!(k, GuideHandle::RulerA | GuideHandle::RulerB))
-                .find(|(_, q)| {
+                .filter(|(k, _)| {
+                    move_all
+                        || matches!(
+                            k,
+                            GuideHandle::RulerA | GuideHandle::RulerB | GuideHandle::Lamp(_)
+                        )
+                })
+                .find(|(k, q)| {
                     // (a point off the canvas is taken by its handle on the edge)
                     let q = guides::edge_pin(*q, w, h, 12.0 / s.view.zoom.max(1e-3))
                         .map_or(*q, |(at, _)| at);
-                    (q[0] - p.0).hypot(q[1] - p.1) <= reach
+                    let r = if matches!(k, GuideHandle::Lamp(_)) {
+                        lamp_reach
+                    } else {
+                        reach
+                    };
+                    (q[0] - p.0).hypot(q[1] - p.1) <= r
                 });
             let Some((handle, _)) = hit else {
                 return false;
@@ -3764,6 +3790,7 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
             let Drag::Guide(handle) = e.tools.drag else {
                 return false;
             };
+            let shift = s.tooling.shift;
             let g = &mut s.tooling.guides;
             let to = [p.0, p.1];
             match handle {
@@ -3772,9 +3799,32 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
                         *v = to;
                     }
                 }
-                GuideHandle::RulerA => g.ruler.a = to,
-                GuideHandle::RulerB => g.ruler.b = to,
+                // (Shift: the ruler in 15° steps round its other end)
+                GuideHandle::RulerA => {
+                    g.ruler.a = if shift {
+                        let q = snap_angle((g.ruler.b[0], g.ruler.b[1]), (to[0], to[1]), SNAP_DEG);
+                        [q.0, q.1]
+                    } else {
+                        to
+                    }
+                }
+                GuideHandle::RulerB => {
+                    g.ruler.b = if shift {
+                        let q = snap_angle((g.ruler.a[0], g.ruler.a[1]), (to[0], to[1]), SNAP_DEG);
+                        [q.0, q.1]
+                    } else {
+                        to
+                    }
+                }
                 GuideHandle::Centre => g.symmetry.c = to,
+                GuideHandle::Lamp(i) => {
+                    if let Some(l) = g.lighting.lamps.get_mut(i) {
+                        l.at = to;
+                    }
+                    if let Some(u) = s.light_guide.as_mut() {
+                        u.picked = i;
+                    }
+                }
                 GuideHandle::Assistant(i, part) => {
                     if let Some(a) = g.assistants.get_mut(i) {
                         let (vx, vy) = (to[0] - a.x, to[1] - a.y);
@@ -3788,6 +3838,11 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
                             0 => (a.x, a.y) = (to[0], to[1]),
                             1 => {
                                 a.angle = (-vy).atan2(vx).to_degrees().rem_euclid(360.0);
+                                // (Shift: in 15° steps)
+                                if shift {
+                                    a.angle =
+                                        ((a.angle / SNAP_DEG).round() * SNAP_DEG).rem_euclid(360.0);
+                                }
                                 if matches!(a.kind.as_str(), "ellipse" | "concentric" | "fisheye") {
                                     a.rx = vx.hypot(vy).max(2.0);
                                 }
@@ -3858,19 +3913,14 @@ fn symmetry_of(s: &State) -> Option<Symmetry> {
 
 // ---- shapes ----
 
-/// Where a shape's drag ends: with Shift, a line at a multiple of 45°, a square, a circle.
+/// Where a shape's drag ends: with Shift, a line in 15° steps, a square, a circle.
 fn shape_end(s: &State, from: (f32, f32), to: (f32, f32)) -> (f32, f32) {
     if !s.tooling.shift {
         return to;
     }
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
     match s.tooling.shape_kind {
-        ShapeKind::Line => {
-            let q = std::f32::consts::FRAC_PI_4;
-            let a = (dy.atan2(dx) / q).round() * q;
-            let len = dx.hypot(dy);
-            (from.0 + len * a.cos(), from.1 + len * a.sin())
-        }
+        ShapeKind::Line => snap_angle(from, to, SNAP_DEG),
         _ => {
             let k = dx.abs().max(dy.abs());
             (from.0 + k.copysign(dx), from.1 + k.copysign(dy))

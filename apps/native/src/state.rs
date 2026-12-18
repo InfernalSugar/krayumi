@@ -577,6 +577,10 @@ pub struct State {
     pub track: Option<crate::shell::engine::track::TrackUi>,
     /// the Light and shadow card (S23-T32)
     pub light: Option<crate::shell::engine::light::LightUi>,
+    /// the Light sources card (Guides › Light sources…), and the light map the canvas shows
+    /// while the lights are on
+    pub light_guide: Option<crate::shell::engine::light_guide::LightGuideUi>,
+    pub light_map: Option<crate::shell::engine::light_guide::LightMap>,
     /// the colour script window (S23-T30)
     pub colour_script: crate::shell::engine::colour_script::ScriptUi,
     /// the Phone helper window (S15-T16)
@@ -1113,6 +1117,8 @@ impl State {
             colour_script: Default::default(),
             phone: Default::default(),
             light: None,
+            light_guide: None,
+            light_map: None,
             track: None,
             pencil: None,
             pencil_layer: None,

@@ -79,6 +79,7 @@ pub mod labels_ui;
 pub mod layout;
 pub mod lesson_photos;
 pub mod library_ui;
+pub mod light_guide_ui;
 pub mod light_ui;
 pub mod line_weight_ui;
 pub mod lipsync_ui;
@@ -482,6 +483,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     walk_ui::build(f, room, s);
     fill_check_ui::build(f, room, s);
     light_ui::build(f, room, s);
+    light_guide_ui::build(f, room, s);
     track_ui::build(f, r.canvas, s);
     shake_ui::build(f, room, s);
     camera_ui::build(f, room, s);
@@ -2664,11 +2666,48 @@ enum Drag {
     Engine,
     /// moving the view: where the pointer was
     Pan(f32, f32),
-    /// turning the view: the pointer's angle about the card's centre
-    Rotate(f32),
+    /// turning the view: the pointer's angle about the card's centre when the drag began,
+    /// and the view's angle then (the turn follows the pointer, snapping near upright)
+    Rotate(f32, f32),
     /// sizing the brush (Ctrl+Alt+drag, Alt+right-drag): where the pointer was pressed
     /// (screen, logical) and the size then
     Size(f32, f32, f32),
+}
+
+/// Within this of upright, sideways or upside down (radians), a turn by hand snaps to it.
+const TURN_SNAP: f32 = 2.5 * std::f32::consts::PI / 180.0;
+
+/// A drag turning the view begins at screen point `at` (the card `cr`).
+fn rotate_start(s: &State, cr: Rect, at: (f32, f32)) -> Drag {
+    let c = (cr.x + cr.w / 2.0, cr.y + cr.h / 2.0);
+    Drag::Rotate((at.1 - c.1).atan2(at.0 - c.0), s.view.angle)
+}
+
+/// The view's angle for a turn by hand: as far round as the pointer has gone since the drag
+/// began (`a`, the view at `from`), snapping to upright, sideways and upside down when
+/// near; with `steps` (Shift), 15° at a time.
+pub fn turned_angle(a: f32, now: f32, from: f32, steps: bool) -> f32 {
+    use std::f32::consts::{FRAC_PI_2, TAU};
+    let want = (from + now - a).rem_euclid(TAU);
+    let step = if steps { 15f32.to_radians() } else { FRAC_PI_2 };
+    let near = (want / step).round() * step;
+    if steps || (want - near).abs() < TURN_SNAP {
+        near.rem_euclid(TAU)
+    } else {
+        want
+    }
+}
+
+/// The view turned by hand to follow the pointer at `at` (see [`turned_angle`]), about the
+/// card's centre.
+fn turn_view(s: &mut State, cr: Rect, at: (f32, f32), a: f32, from: f32, steps: bool) {
+    let c = (cr.x + cr.w / 2.0, cr.y + cr.h / 2.0);
+    let now = (at.1 - c.1).atan2(at.0 - c.0);
+    let to = turned_angle(a, now, from, steps);
+    let by = to - s.view.angle;
+    if by.abs() > 1e-6 {
+        s.view.rotate_about(cr, c, by);
+    }
 }
 
 /// Ctrl+Z held: how long before it keeps undoing (so a key held a little long undoes once),
@@ -3141,6 +3180,8 @@ fn run_window_once(
     // the touch screen's fingers
     let mut touches = touch::Touches::default();
     let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
+    // the turn key held (D, Settings › Keyboard shortcuts can change it): a drag turns the view
+    let mut turn_key = false;
     // Ctrl+Z held: when it went down and the last undo (after a moment it keeps undoing)
     let mut undo_hold: Option<(std::time::Instant, std::time::Instant)> = None;
     // game controllers (their own thread, waking the window) and what their controls do
@@ -3677,12 +3718,9 @@ fn run_window_once(
                                     view_moved = true;
                                     drag = Drag::Pan(x as f32, y as f32);
                                 }
-                                Drag::Rotate(a) => {
-                                    let c = (cr.x + cr.w / 2.0, cr.y + cr.h / 2.0);
-                                    let now = (y as f32 - c.1).atan2(x as f32 - c.0);
-                                    s.view.rotate_about(cr, c, now - a);
+                                Drag::Rotate(a, from) => {
+                                    turn_view(&mut s, cr, (x as f32, y as f32), a, from, shift);
                                     view_moved = true;
-                                    drag = Drag::Rotate(now);
                                 }
                                 Drag::None => ui.pointer_moved(x as f32, y as f32),
                             }
@@ -3721,11 +3759,10 @@ fn run_window_once(
                             } else if pressed
                                 && view_here(x, y, &s, &ui)
                                 && !on_canvas_ui(&s, x, y)
-                                && (middle || moves_view(&s, space))
+                                && (middle || moves_view(&s, space) || turn_key)
                             {
-                                drag = if shift && !middle {
-                                    let c = (cr.x + cr.w / 2.0, cr.y + cr.h / 2.0);
-                                    Drag::Rotate((y as f32 - c.1).atan2(x as f32 - c.0))
+                                drag = if (shift && !middle) || (turn_key && !middle) {
+                                    rotate_start(&s, cr, (x as f32, y as f32))
                                 } else {
                                     Drag::Pan(x as f32, y as f32)
                                 };
@@ -3961,10 +3998,15 @@ fn run_window_once(
                                 drag = Drag::Size(x as f32, y as f32, s.brush_scale);
                             } else if down
                                 && view_here(x, y, &s, &ui)
-                                && moves_view(&s, space)
+                                && (moves_view(&s, space) || turn_key)
                                 && !on_canvas_ui(&s, x, y)
                             {
-                                drag = Drag::Pan(x as f32, y as f32);
+                                // (the turn key held, or Space and Shift: the view turns)
+                                drag = if turn_key || (space && shift) {
+                                    rotate_start(&s, cr, (x as f32, y as f32))
+                                } else {
+                                    Drag::Pan(x as f32, y as f32)
+                                };
                             } else if down && engine_here(x, y, &s, &ui) {
                                 s.paint3d.pen_on = model_here(x, y, &s, &ui);
                                 s.paint3d.last = s.paint3d.pen_on.and_then(|a| {
@@ -4022,6 +4064,14 @@ fn run_window_once(
                                     drag = Drag::None
                                 }
                                 (Drag::Pan(..), PenPhase::Down) => {}
+                                (Drag::Rotate(a, from), PenPhase::Move) => {
+                                    turn_view(&mut s, cr, (x as f32, y as f32), a, from, shift);
+                                    view_moved = true;
+                                }
+                                (Drag::Rotate(..), PenPhase::Up | PenPhase::Leave) => {
+                                    drag = Drag::None
+                                }
+                                (Drag::Rotate(..), PenPhase::Down) => {}
                                 (Drag::Size(x0, _, from), PenPhase::Move) => {
                                     s.brush_scale = engine::brushes::size_dragged(
                                         from,
@@ -4103,6 +4153,16 @@ fn run_window_once(
                                 && !(k.pressed && (k.mods.shift || k.mods.ctrl))
                             {
                                 space = k.pressed;
+                            }
+                            // the turn key: held, a drag with the mouse or the pen turns the
+                            // view (its usual key, after the keymap's routing)
+                            if k.name.eq_ignore_ascii_case(shortcuts::TURN_KEY)
+                                && !ui.typing()
+                                && !k.mods.ctrl
+                                && !k.mods.alt
+                            {
+                                turn_key = k.pressed;
+                                cursor_moved = true;
                             }
                             // flipping, as animators flip paper: R held (Shift+R: the keys and
                             // breakdowns); let go, back (not while typing, not with Ctrl or Alt)
@@ -4278,6 +4338,7 @@ fn run_window_once(
                             a11y.focused(false);
                             mapper.release();
                             (shift, alt, ctrl, space) = (false, false, false, false);
+                            turn_key = false;
                             undo_hold = None;
                             size_hold = None;
                             (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
@@ -4853,7 +4914,7 @@ fn run_window_once(
                 &s,
                 canvas_rect,
                 outline_at,
-                space,
+                space || turn_key,
                 ui.scale,
             ));
         }
@@ -5462,5 +5523,35 @@ mod tab_tests {
             .map(|t| (t.name.as_str(), t.unsaved))
             .collect();
         assert_eq!(n, [("Forest", true), ("River", false)]);
+    }
+}
+
+#[cfg(test)]
+mod turn_tests {
+    use super::turned_angle;
+
+    fn deg(r: f32) -> f32 {
+        r.to_degrees()
+    }
+
+    /// Turning by hand follows the pointer smoothly, settles upright (and at 90°, 180°,
+    /// 270°) near it, and goes in 15° steps with Shift.
+    #[test]
+    fn the_view_turns_with_the_pointer_and_snaps_near_upright() {
+        let r = f32::to_radians;
+        // the pointer 40° further round: the view 40° turned
+        assert!((deg(turned_angle(r(10.0), r(50.0), 0.0, false)) - 40.0).abs() < 0.01);
+        // smooth: a little further is a little further (no steps)
+        let a = deg(turned_angle(0.0, r(40.3), 0.0, false));
+        assert!((a - 40.3).abs() < 0.01, "{a}");
+        // near upright (and the other quarters): snapped
+        assert!(deg(turned_angle(0.0, r(1.5), 0.0, false)).abs() < 1e-3);
+        assert!((deg(turned_angle(0.0, r(91.8), 0.0, false)) - 90.0).abs() < 1e-3);
+        // from a turned view, back past upright the other way: wraps round
+        let b = deg(turned_angle(0.0, r(-30.0), r(10.0), false));
+        assert!((b - 340.0).abs() < 0.01, "{b}");
+        // Shift: 15° steps
+        assert!((deg(turned_angle(0.0, r(37.0), 0.0, true)) - 30.0).abs() < 1e-3);
+        assert!((deg(turned_angle(0.0, r(38.0), 0.0, true)) - 45.0).abs() < 1e-3);
     }
 }

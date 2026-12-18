@@ -172,6 +172,8 @@ pub fn pointer(s: &mut State, phase: super::Phase, at: (f32, f32)) {
     let zoom = s.view.zoom.max(0.01);
     let canvas = (s.view.doc_w, s.view.doc_h);
     let tol = SNAP_PX / zoom;
+    // (Shift: the turn in 15° steps, as every tool's)
+    let shift = s.tooling.shift;
     let Some(fr) = s.tooling.crop.as_mut() else {
         return;
     };
@@ -312,7 +314,12 @@ pub fn pointer(s: &mut State, phase: super::Phase, at: (f32, f32)) {
             Some(CropDrag::Turn { a0, from }) => {
                 let now = (at.1 - fr.c.1).atan2(at.0 - fr.c.0).to_degrees();
                 let a = (a0 + now - from + 180.0).rem_euclid(360.0) - 180.0;
-                fr.angle = pull_angle(a);
+                fr.angle = if shift {
+                    let k = super::tools::SNAP_DEG;
+                    ((a / k).round() * k + 180.0).rem_euclid(360.0) - 180.0
+                } else {
+                    pull_angle(a)
+                };
             }
             None => {}
         },

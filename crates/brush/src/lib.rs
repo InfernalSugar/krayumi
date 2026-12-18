@@ -11472,13 +11472,17 @@ type StampDrag = ((f32, f32), (f32, f32));
 pub const STAMP_MAX_RADIUS: f32 = 500.0;
 
 /// A stamp's radius and angle (degrees) from its drag: the drag's length (at most
-/// [`STAMP_MAX_RADIUS`]) and direction; a tap, or a pen that wobbled a little, the brush's
-/// own size (`r0`), upright.
+/// [`STAMP_MAX_RADIUS`]) and its direction, the picture's top pointing the way the drag
+/// goes (dragged up it stands upright, as a tap does; the guide line from its middle to
+/// its top follows the pen); a tap, or a pen that wobbled a little, the brush's own size
+/// (`r0`), upright.
 fn stamp_geometry(from: (f32, f32), to: (f32, f32), r0: f32) -> (f32, f32) {
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
     let drag = dx.hypot(dy);
     if drag > (r0 * 0.3).max(4.0) {
-        (drag.min(STAMP_MAX_RADIUS), dy.atan2(dx).to_degrees())
+        // (0° is upright: the drag's angle, measured from straight up)
+        let a = (dy.atan2(dx).to_degrees() + 90.0 + 180.0).rem_euclid(360.0) - 180.0;
+        (drag.min(STAMP_MAX_RADIUS), a)
     } else {
         (r0, 0.0)
     }

@@ -1537,9 +1537,9 @@ fn moved(e: &mut Engine, s: &mut State, layer: u32, at: g::Pt, shift: bool) {
         LineDrag::Move { start, before, ids } => {
             let (mut dx, mut dy) = (at.0 - start.0, at.1 - start.1);
             if shift {
-                // across, down or at 45°
+                // in 15° steps (across, down, 45° among them)
                 let a = dy.atan2(dx);
-                let step = std::f32::consts::FRAC_PI_4;
+                let step = super::SNAP_DEG.to_radians();
                 let k = (a / step).round() * step;
                 let len = dx.hypot(dy) * (a - k).cos();
                 (dx, dy) = (k.cos() * len, k.sin() * len);

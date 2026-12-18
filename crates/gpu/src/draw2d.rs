@@ -9,6 +9,8 @@ use super::{COLOR_RANGE, Canvas, Compositor, Ctx, Error, FrameImage, Gpu, Result
 
 /// The atlas is this many pixels a side (RGBA8, premultiplied).
 pub const ATLAS_SIZE: u32 = 2048;
+/// Kind 7's params.z for a light map (Quad::canvas_light) rather than a video's tint.
+const LIGHT_MAP: f32 = -2.0;
 
 const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quads.spv"));
 
@@ -88,6 +90,28 @@ impl Quad {
             border_color: [map[4], map[5], size[0], size[1]],
             uv: [map[0], map[1], map[2], map[3]],
             params: [opacity, if sharp { 1.0 } else { 0.0 }, z, 7.0],
+            clip: NO_CLIP,
+        }
+    }
+
+    /// The canvas with a light map multiplied into it (Guides › Light sources), as
+    /// [`Quad::canvas_video`]: the map (a picture in the atlas, the canvas's shape, fitted
+    /// over it) is how much light falls on each place, halved (mid grey: as it is), and its
+    /// alpha where it applies; `opacity` how strongly it shows.
+    pub fn canvas_light(
+        rect: [f32; 4],
+        map: [f32; 6],
+        size: [f32; 2],
+        sharp: bool,
+        atlas_uv: [f32; 4],
+        opacity: f32,
+    ) -> Quad {
+        Quad {
+            rect,
+            fill: atlas_uv,
+            border_color: [map[4], map[5], size[0], size[1]],
+            uv: [map[0], map[1], map[2], map[3]],
+            params: [opacity, if sharp { 1.0 } else { 0.0 }, LIGHT_MAP, 7.0],
             clip: NO_CLIP,
         }
     }

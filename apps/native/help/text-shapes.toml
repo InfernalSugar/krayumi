@@ -113,7 +113,7 @@ how = [
   "Press U, or pick Shape on the tool rail (it's on the Everything workspace's rail).",
   "Click the chip at the canvas's foot and choose Line, Rectangle, Ellipse or Polygon (− / + for the sides).",
   "Turn Shape layer on or off on the chip.",
-  "Drag on the canvas to draw the shape. Hold Shift for a square, circle or 45° line.",
+  "Drag on the canvas to draw the shape. Hold Shift for a square, a circle or a line in 15° steps.",
   "For a shape layer, right-click it › Change the shape… to adjust its fill, outline, corners and size later.",
 ]
 uses = [

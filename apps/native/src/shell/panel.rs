@@ -5882,15 +5882,9 @@ mod tests {
                 h.s.mannequin.popped = false;
                 h.s.mannequin.close = Default::default();
             }
-            // 3D figures: the Figure tab lists yours; picking one poses it
+            // the 3D anime figures are hidden (only the wooden mannequin): the Figure tab
+            // has no Built-in or Yours rows
             {
-                use crate::shell::engine::mannequin::model;
-                let bytes = std::env::var("KRAYUMI_TEST_VRM")
-                    .ok()
-                    .and_then(|p| std::fs::read(p).ok())
-                    .unwrap_or_else(model::tests::tiny_vrm);
-                let (id, _) = model::add_figure(&bytes).unwrap();
-                h.s.mannequin.figures = None;
                 h.s.mannequin.spec = crate::shell::engine::mannequin::Spec::of(
                     crate::shell::engine::mannequin::rig::Figure::Woman,
                 );
@@ -5899,71 +5893,14 @@ mod tests {
                 for _ in 0..2 {
                     mm(&mut h);
                 }
-                h.save("mannequin-figures");
-                click(&mut h, "mannequin/model-1");
-                let want = format!("{}{id}", crate::shell::engine::mannequin::FIGURE_OP);
+                assert!(h.ui.rect_of("mannequin/builtin-0").is_none());
+                assert!(h.ui.rect_of("mannequin/model-0").is_none());
                 assert!(
-                    h.s.actions
-                        .iter()
-                        .any(|a| matches!(a, crate::state::Action::Other(o) if *o == want)),
-                    "picking the figure asks for {want}"
+                    h.ui.rect_of("mannequin/proportions-0").is_some(),
+                    "the wooden figure's own rows"
                 );
-                // posed with it: the pose room, the figure's tab with its licence
-                h.s.mannequin.spec.model = id.clone();
-                h.s.mannequin.popped = true;
-                for _ in 0..2 {
-                    mm(&mut h);
-                }
-                h.save("mannequin-figure-room");
-                assert!(h.ui.rect_of("mannequin/forget-figure").is_some());
                 h.s.mannequin.tab = 0;
-                h.s.mannequin.picked = Some(body::L_ELBOW);
-                for _ in 0..2 {
-                    mm(&mut h);
-                }
-                h.save("mannequin-figure-posing");
-                // its Face tab: a mood, the eyes dragged to look aside
-                h.s.mannequin.tab = 3;
-                for _ in 0..2 {
-                    mm(&mut h);
-                }
-                assert_eq!(h.s.mannequin.tab, 3, "the Face tab's there");
-                click(&mut h, "mannequin/mood-1");
-                assert!(h.s.mannequin.spec.face("happy") > 0.0, "happy on");
-                h.save("mannequin-face-tab");
-                let pad = h.ui.rect_of("mannequin/gaze").expect("the eyes' pad");
-                h.ui.pointer_moved(pad.x + pad.w / 2.0, pad.y + pad.h / 2.0);
-                mm(&mut h);
-                h.ui.pointer_button(true);
-                mm(&mut h);
-                h.ui.pointer_moved(pad.right() - 4.0, pad.y + 6.0);
-                mm(&mut h);
-                h.ui.pointer_button(false);
-                mm(&mut h);
-                let g = h.s.mannequin.spec.gaze;
-                assert!(
-                    g[0] > 0.8 && g[1] > 0.8,
-                    "looking to its left and up: {g:?}"
-                );
-                assert!(h.s.mannequin.faced > 0);
-                // the face close
-                let d = h.s.mannequin.shown.as_ref().unwrap().drawn.clone();
-                let &(_, x, y) = d.joints.iter().find(|(j, ..)| *j == body::HEAD).unwrap();
-                let [_, _, vw, vh] = h.s.mannequin.area;
-                h.s.mannequin.close = Default::default();
-                h.s.mannequin.close =
-                    h.s.mannequin
-                        .close
-                        .onto(4.0, [x - vw / 2.0, y - 40.0 - vh / 2.0]);
-                for _ in 0..2 {
-                    mm(&mut h);
-                }
-                h.save("mannequin-figure-face");
-                h.s.mannequin.close = Default::default();
-                h.s.mannequin.tab = 0;
-                h.s.mannequin.popped = false;
                 h.s.mannequin.spec = Default::default();
-                model::forget(&id);
             }
             h.s.mannequin.open = false;
         }

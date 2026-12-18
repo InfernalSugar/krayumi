@@ -105,6 +105,15 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
         v.inverse_affine(inner, 1.0),
         [r.x, r.y, r.right(), r.bottom()],
     );
+    // the light sources' preview: how the light falls, multiplied in (Guides › Light sources)
+    light_frame(
+        f,
+        s,
+        &v,
+        [r.x, r.y, r.w, r.h],
+        v.inverse_affine(inner, 1.0),
+        [r.x, r.y, r.right(), r.bottom()],
+    );
     // wrap-around: the picture again on every side, so the tile's seams show joined
     if s.tooling.guides.wrap {
         let m = v.inverse_affine(inner, 1.0);
@@ -201,6 +210,34 @@ fn video_frame(f: &mut Frame, s: &State, v: &View, rect: [f32; 4], map: [f32; 6]
             uv,
             vr.opacity,
             tint,
+        )
+        .look(s.look.shader(), false)
+        .vision(s.look.vision.index())
+        .clip(clip),
+    );
+}
+
+/// The light sources' light map, multiplied into the canvas on screen (only: never in the
+/// drawing), through the same `map` as the canvas, inside `clip`.
+fn light_frame(f: &mut Frame, s: &State, v: &View, rect: [f32; 4], map: [f32; 6], clip: [f32; 4]) {
+    let Some(m) = &s.light_map else {
+        return;
+    };
+    let l = &s.tooling.guides.lighting;
+    if !l.showing() || s.playing {
+        return;
+    }
+    let Some(uv) = f.picture_uv("canvas/light-map", m.w, m.h, &m.rgba) else {
+        return;
+    };
+    f.put(
+        Quad::canvas_light(
+            rect,
+            map,
+            [v.doc_w as f32, v.doc_h as f32],
+            sharp(s, v.zoom),
+            uv,
+            l.preview,
         )
         .look(s.look.shader(), false)
         .vision(s.look.vision.index())

@@ -81,9 +81,9 @@ function rng(seed: number) {
 
 const VEINS = [-0.4, -0.05, 0.3];
 const leaf: Inside = (u, v) => {
-	// a pointed oval leaning 45°, with a thin midrib left unpainted and a short stem
-	const [c, s] = [Math.SQRT1_2, Math.SQRT1_2];
-	const [x, y] = [u * c + v * s, -u * s + v * c];
+	// a pointed oval standing upright (its tip up, the stem down: a stamp's drag turns it
+	// to lie along the guide line), with a thin midrib left unpainted and a short stem
+	const [x, y] = [-v, u];
 	const body = (x / 0.82) ** 2 + (y / (0.4 * (1 - (x / 0.9) ** 2) ** 0.4 + 0.001)) ** 2 < 1;
 	if (!body) return x < -0.7 && x > -0.95 && Math.abs(y) < 0.035;
 	const rib = Math.abs(y) < 0.025 && x > -0.75 && x < 0.6;
@@ -204,7 +204,8 @@ const pine: Inside = (u, v) =>
 	inTri(u, v, [0, -0.3, -0.66, 0.55, 0.66, 0.55]) ||
 	(Math.abs(u) < 0.09 && v >= 0.5 && v < 0.88);
 
-const moon: Inside = (u, v) => disc(0, 0, 0.8)(u, v) && !disc(0.38, -0.2, 0.68)(u, v);
+// (upright: its horns straight up and down, as ☾, so it stands along the guide line)
+const moon: Inside = (u, v) => disc(0, 0, 0.8)(u, v) && !disc(0.42, 0, 0.68)(u, v);
 
 const bubble: Inside = (u, v) => {
 	const r = Math.hypot(u, v);

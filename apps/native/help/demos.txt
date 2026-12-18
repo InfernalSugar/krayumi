@@ -2032,32 +2032,6 @@ act Mannequin: guide
 wait 1400
 end
 
-demo mannequin-figures
-canvas 300 260
-say Five anime figures come with Krayumi
-act Mannequin: figure b0000004
-act Mannequin: guide
-wait 900
-say It takes every pose the mannequin does
-act Mannequin: joint 6 0 0 110
-act Mannequin: joint 7 60 0 0
-act Mannequin: guide
-wait 1400
-end
-
-demo mannequin-faces
-canvas 300 260
-say A 3D figure's Face tab: moods, the mouth, the eyes
-act Mannequin: figure b0000004
-act Mannequin: face happy 1
-act Mannequin: guide
-wait 1000
-act Mannequin: face surprised 0.8
-act Mannequin: face aa 0.6
-act Mannequin: guide
-wait 1400
-end
-
 demo mannequin-window
 canvas 300 260
 say Pose in a window of its own, on another monitor
@@ -5355,4 +5329,28 @@ line 400 60,40 260,40
 wait 600
 say File › Cloud projects: open it on another computer, or an earlier version
 wait 900
+end
+
+demo light-sources
+canvas 300 220
+say Light sources: lights you place over your drawing
+tool Brush
+colour #16161A
+size 4
+stroke 900 150,40 200,60 220,110 200,160 150,180 100,160 80,110 100,60 150,40
+tool Fill
+colour #8FB8E8
+click 150,110
+act Light sources…
+act Light sources: move 0 40 30
+wait 700
+say Drag each light round; as many as you like, each its own colour
+act Light sources: add
+act Light sources: colour 1 #ff4fd2
+act Light sources: move 1 280 190
+act Light sources: strength 1 0.8
+wait 700
+say Build paints the light in as Shading and Highlights layers
+act Light sources: build
+wait 1600
 end
