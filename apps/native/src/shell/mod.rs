@@ -603,6 +603,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     devtools_ui::build(f, canvas);
     // the icon-only widgets' names, for assistive technology
     a11y_names::apply(f);
+    // (XP's drawing time: presses on the canvas are the engine's to count)
+    s.xp.canvas = canvas;
     (mark, canvas)
 }
 
@@ -4253,6 +4255,8 @@ fn run_window_once(
                         // eraser press pick the paper's white instead of erasing)
                         InputEvent::Focus(false) => {
                             has_focus = false;
+                            s.xp.clock
+                                .focus(crate::shell::engine::drawtime::clock(), false);
                             a11y.focused(false);
                             mapper.release();
                             (shift, alt, ctrl, space) = (false, false, false, false);
@@ -4263,6 +4267,8 @@ fn run_window_once(
                         }
                         InputEvent::Focus(true) => {
                             has_focus = true;
+                            s.xp.clock
+                                .focus(crate::shell::engine::drawtime::clock(), true);
                             a11y.focused(true);
                         }
                         InputEvent::Paste(text) => {
