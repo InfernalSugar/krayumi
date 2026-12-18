@@ -4159,6 +4159,10 @@ mod tests {
                         "actions" => what == "folder",
                         // (a script added, #404)
                         "script" => what == "added",
+                        // (XP and its cards: the level bar looked at, the challenges, badges and
+                        // a title; a drawing prompt started, S17-T22 to T27)
+                        "xp" => ["look", "challenges", "badges", "title"].contains(&what),
+                        "prompts" => what == "start",
                         // (Simple or Studio mode switched to)
                         "mode" => ["simple", "studio"].contains(&what),
                         // (an adjustment painted on)
