@@ -34,6 +34,7 @@ pub mod subscription;
 pub mod subscription_brushes;
 pub mod subscription_packs;
 pub mod sysmem;
+pub mod titles;
 pub mod update;
 pub mod voice;
 pub mod xp;

@@ -47,11 +47,12 @@ fn send(s: &mut State) {
         return;
     };
     let (pins, icon) = (site.pins.clone(), site.icon.clone().unwrap_or_default());
+    let title = site.title.clone().unwrap_or_default();
     let url = crate::community::site();
     let _ = std::thread::Builder::new()
         .name("badges".into())
         .spawn(move || {
-            if let Err(e) = crate::xp::send_shown(&url, &account.token, &pins, &icon) {
+            if let Err(e) = crate::xp::send_shown(&url, &account.token, &pins, &icon, &title) {
                 crate::applog::warn(format!("badges by the name weren't kept: {e}"));
             }
         });
@@ -69,11 +70,25 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     let w = 760.0f32.min(win.w - 32.0);
     let rows = BADGES.len().div_ceil(COLS);
     let body_h = rows as f32 * TILE_H;
-    let h = (body_h + 150.0).min(win.h - 32.0);
+    let h = (body_h + if linked { 230.0 } else { 150.0 }).min(win.h - 32.0);
     let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + (win.h - h) / 2.0, w, h);
     let mut close = false;
     let mut toggle_pin: Option<&'static str> = None;
     let mut toggle_icon: Option<&'static str> = None;
+    let mut toggle_title: Option<&'static str> = None;
+    // the titles unlocked (S17-T27): the website's word, and what's earned here
+    let level = s.xp.ledger().level().level;
+    let sub = crate::looks::subscriber();
+    let titles: Vec<&'static crate::titles::Title> = crate::titles::TITLES
+        .iter()
+        .filter(|ti| {
+            ti.unlocked(level, &earned, sub)
+                || site
+                    .as_ref()
+                    .is_some_and(|x| x.titles.iter().any(|i| i == ti.id))
+        })
+        .collect();
+    let chosen = site.as_ref().and_then(|x| x.title.clone());
     f.overlay(|f| {
         let _ = f.interact(id("badges/card"), r);
         f.name_rect("window/Badges", r);
@@ -105,7 +120,49 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         };
         let ll = f.lay_out(&line, &Style::body(12.5, kit::subtle()).weight(500), Some(inner.w));
         f.put_text(&ll, inner.x, inner.y + 38.0);
-        let top = inner.y + 38.0 + ll.height + 14.0;
+        let mut top = inner.y + 38.0 + ll.height + 12.0;
+        // the title under your name: one of those unlocked (with an account)
+        if linked {
+            let lab = f.lay_out("Title:", &Style::body(13.0, t.ink).weight(700), None);
+            f.put_text(&lab, inner.x, top + (30.0 - lab.height) / 2.0);
+            let mut x = inner.x + lab.width + 10.0;
+            let mut y = top;
+            for ti in &titles {
+                let on = chosen.as_deref() == Some(ti.id);
+                let tw = kit::pill_width(f, ti.name);
+                if x + tw > inner.right() {
+                    x = inner.x + lab.width + 10.0;
+                    y += 36.0;
+                }
+                let name = format!("badges/title/{}", ti.id);
+                if kit::pill(
+                    f,
+                    &name,
+                    Rect::new(x, y, tw, 30.0),
+                    ti.name,
+                    if on { Kind::Primary } else { Kind::Ghost },
+                    true,
+                ) {
+                    toggle_title = Some(ti.id);
+                }
+                f.describe(&name, krayumi_ui::a11y::Role::Button, &format!("Title: {}", ti.name));
+                x += tw + 6.0;
+            }
+            let locked = crate::titles::TITLES.len() - titles.len();
+            if locked > 0 {
+                let nl = f.lay_out(
+                    &format!("{locked} more to unlock"),
+                    &Style::body(12.0, kit::subtle()).weight(500),
+                    None,
+                );
+                if x + nl.width > inner.right() {
+                    x = inner.x + lab.width + 10.0;
+                    y += 36.0;
+                }
+                f.put_text(&nl, x + 4.0, y + (30.0 - nl.height) / 2.0);
+            }
+            top = y + 30.0 + 14.0;
+        }
         let body = Rect::new(inner.x, top, inner.w, inner.bottom() - top);
         f.column_in(body, 0.0, |f| {
             f.scroll_area("badges/scroll", body.h, body_h, |f| {
@@ -192,7 +249,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     if close {
         s.xp.badges_open = false;
     }
-    if toggle_pin.is_none() && toggle_icon.is_none() {
+    if toggle_pin.is_none() && toggle_icon.is_none() && toggle_title.is_none() {
         return;
     }
     let Some(site) = s.xp.ledger().site.as_mut() else {
@@ -205,6 +262,13 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             site.pins.push(b.to_string());
         }
     }
+    if let Some(ti) = toggle_title {
+        site.title = if site.title.as_deref() == Some(ti) {
+            None
+        } else {
+            Some(ti.to_string())
+        };
+    }
     if let Some(b) = toggle_icon {
         site.icon = if site.icon.as_deref() == Some(b) {
             None
@@ -213,6 +277,9 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         };
     }
     send(s);
+    if toggle_title.is_some() {
+        crate::shell::tour::did(s, "xp:title");
+    }
 }
 
 /// A picture of the window, for Help's preview.

@@ -964,6 +964,47 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.titles"
+title = "Titles"
+area = "start"
+summary = "A few words under your name, such as Sketcher, Line Master or Daily Drawer, unlocked by levels, badges and the subscription. Choose one in the Badges window, and it shows to others on krayumi.com."
+where = [
+  "settings:General",
+]
+about = [
+  "Titles come from a fixed list, so they're always friendly. Everyone starts with Beginner; Sketcher, Illustrator and Master Artist come with levels 5, 15 and 30, and others with badges (Line Master for 100 drills, Daily Drawer for 30 days in a row, and more). A few are hidden, like the badges they come from.",
+  "Open the Badges window (click the level bar, then Badges): the Title row lists the ones you've unlocked. Click one to show it under your name on your portfolio and in the community; click it again to show none. The website lists the locked ones and how to unlock them on your account page.",
+  "Krayumi Supporter shows only while you subscribe: it goes when the subscription ends, and comes back with a new one.",
+  "If a title is renamed, the new name shows everywhere by itself.",
+]
+how = [
+  "Click the level bar in the header, then Badges.",
+  "In the Title row, click the title to show.",
+]
+uses = [
+  "Showing others what you've worked at, in a word or two.",
+]
+notes = [
+  "Choosing a title needs your account linked (Settings › Account).",
+]
+tips = [
+  "Your account page on krayumi.com says how to unlock each title you don't have yet.",
+]
+demo = "badges"
+practice = "Choose a title in the Badges window."
+related = [
+  "start.badges",
+  "start.xp",
+  "settings.account",
+]
+keywords = [
+  "title",
+  "titles",
+  "rank",
+  "name",
+]
+
+[[feature]]
 id = "start.coach"
 title = "Coach mode"
 area = "start"

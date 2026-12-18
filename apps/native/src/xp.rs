@@ -161,6 +161,9 @@ pub struct Site {
     pub badges: Vec<String>,
     pub pins: Vec<String>,
     pub icon: Option<String>,
+    /// the title chosen (S17-T27), and those unlocked
+    pub title: Option<String>,
+    pub titles: Vec<String>,
 }
 
 /// This computer's side: entries waiting, what the website said, the highest level shown.
@@ -367,6 +370,8 @@ impl Ledger {
             badges: r.badges.iter().map(|b| b.id.clone()).collect(),
             pins: r.pins.clone(),
             icon: r.icon.clone(),
+            title: r.title.clone(),
+            titles: r.titles.clone(),
         });
     }
 
@@ -755,6 +760,9 @@ pub struct Reply {
     pub badges: Vec<EarnedBadge>,
     pub pins: Vec<String>,
     pub icon: Option<String>,
+    /// the title chosen and those unlocked (S17-T27)
+    pub title: Option<String>,
+    pub titles: Vec<String>,
 }
 
 /// A badge the account has, and when.
@@ -767,8 +775,14 @@ pub struct EarnedBadge {
 
 /// Sends the badges to show by the name (S17-T25): `pins` (up to three) and the `icon`
 /// ("": none). Runs off the window's thread.
-pub fn send_shown(site: &str, token: &str, pins: &[String], icon: &str) -> Result<(), String> {
-    let body = serde_json::json!({ "pins": pins, "icon": icon });
+pub fn send_shown(
+    site: &str,
+    token: &str,
+    pins: &[String],
+    icon: &str,
+    title: &str,
+) -> Result<(), String> {
+    let body = serde_json::json!({ "pins": pins, "icon": icon, "title": title });
     let r = crate::community::agent(30)
         .post(&format!("{site}/api/app/badges"))
         .header("authorization", &format!("Bearer {token}"))

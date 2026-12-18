@@ -3092,6 +3092,13 @@ fn practice_around() -> Vec<Step> {
             "The level bar is left of Undo; the Badges button is at the top right of the card that opens.",
         ),
         task(
+            "A title under your name",
+            "Choose a title in the Badges window (level bar › Badges › Title). Needs your account linked.",
+            Wait::Did(&["xp:title"]),
+            "start.titles",
+            "Everyone has Beginner to start with; more unlock with levels and badges.",
+        ),
+        task(
             "Line art in one click",
             "Pick the G nib, open the brush settings and click Line art under Steady preset, then ink a line that ends on another line.",
             Wait::SteadyPreset,
