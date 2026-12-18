@@ -361,6 +361,8 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
     if let Some(rx) = &e.check.maths {
         match rx.try_recv() {
             Ok(r) => {
+                // (what it found, for the monthly report: S17-T14)
+                crate::shell::reports_ui::note_check(&r);
                 s.check.maths = Some(r);
                 // (a drawing checked: a daily challenge, S17-T24)
                 crate::xp::note(crate::challenges::Event::Check);

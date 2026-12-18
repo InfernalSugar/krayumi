@@ -119,6 +119,7 @@ pub mod redraw_ui;
 pub mod refine_ui;
 pub mod refs;
 pub mod replay_ui;
+pub mod reports_ui;
 pub mod retime_ui;
 pub mod ring;
 pub mod scan_ui;
@@ -276,6 +277,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     xp_ui::tick(f, s);
     prompts_ui::tick(f, s);
     courses_ui::tick(f, s);
+    reports_ui::tick(f, s);
     s.canvas_ui.clear();
     // (each tool's own pointer over the canvas: its icon ready in the atlas)
     canvas::prepare_cursor(f, s);

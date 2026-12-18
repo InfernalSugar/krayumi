@@ -386,6 +386,8 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
                             let name = result_name(&r.id);
                             y += para(f, x, y, rw, &format!("{name}: {:.1}", r.avg), 13.0, t.ink, 600) + 4.0;
                         }
+                        // the monthly report (S17-T14)
+                        y += crate::shell::reports_ui::block(f, x, y, rw, s, &mut acts);
                     }
                     Body::Pictures(p) => {
                         y += pictures_tab(f, x, y, rw, p, &mut acts);

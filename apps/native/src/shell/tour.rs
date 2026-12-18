@@ -3120,6 +3120,13 @@ fn practice_around() -> Vec<Step> {
             "Finished courses show Your certificate at the bottom, with Save as PDF.",
         ),
         task(
+            "Your month",
+            "Open your monthly report (Help › Drills and lessons… › Progress › This month). Needs your account linked and the subscription.",
+            Wait::Did(&["report:open"]),
+            "start.reports",
+            "It's at the bottom of the Progress tab, under Lately.",
+        ),
+        task(
             "Line art in one click",
             "Pick the G nib, open the brush settings and click Line art under Steady preset, then ink a line that ends on another line.",
             Wait::SteadyPreset,
@@ -4217,6 +4224,8 @@ mod tests {
                         "prompts" => what == "start",
                         // (a course started, a certificate saved, S17-T13/T28)
                         "courses" => ["start", "pdf"].contains(&what),
+                        // (the monthly report fetched, S17-T14)
+                        "report" => what == "open",
                         // (Simple or Studio mode switched to)
                         "mode" => ["simple", "studio"].contains(&what),
                         // (an adjustment painted on)

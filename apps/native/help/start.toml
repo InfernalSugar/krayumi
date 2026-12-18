@@ -1138,6 +1138,51 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.reports"
+title = "Monthly progress report"
+area = "start"
+summary = "Your month summed up: how long you drew, your drill scores against last month, what Check my drawing finds more or less often, and three drills to focus on next. It's made only from what your app synced with your account. With the subscription."
+where = [
+  "help:Drills and lessons…",
+  "window:Drills",
+]
+about = [
+  "Open Help › Drills and lessons…, pick Progress, and press This month (or The month before) under Monthly report.",
+  "Drawing time and drills come from your XP, which the app already keeps with your account. When Check my drawing looks at a drawing, the app also sends which checks found something and how much it mattered: never the drawing itself.",
+  "The report compares the month with the one before: more or less drawing, each drill's average, and each check (wobbly lines, values, tangents…) coming up more often, less often, or new.",
+  "Focus on next suggests three drills, each with its Start button: the drill for what Check my drawing keeps finding, then your weakest drills.",
+  "The same report is on your account page on krayumi.com.",
+]
+how = [
+  "Help › Drills and lessons… › Progress, then This month.",
+  "Press Start on a drill under Focus on next.",
+]
+uses = [
+  "Seeing whether practice is working, and what to practise next.",
+]
+notes = [
+  "Needs your account linked (Settings › Account) and the subscription.",
+  "Nothing is sent without a linked account.",
+]
+tips = [
+  "Use Check my drawing on your own drawings as you go: the report learns most from it.",
+]
+demo = "drawing-time"
+practice = "Open your monthly report from Drills and lessons › Progress."
+related = [
+  "start.drills",
+  "start.drawing-time",
+  "settings.account",
+]
+keywords = [
+  "report",
+  "progress",
+  "monthly",
+  "trends",
+  "statistics",
+]
+
+[[feature]]
 id = "start.coach"
 title = "Coach mode"
 area = "start"

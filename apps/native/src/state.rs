@@ -440,6 +440,8 @@ pub struct State {
     pub prompts: crate::shell::prompts_ui::PromptsUi,
     /// courses and their certificates (S17-T13, T28, `shell::courses_ui`)
     pub courses: crate::shell::courses_ui::CoursesUi,
+    /// the monthly progress report (S17-T14, `shell::reports_ui`)
+    pub reports: crate::shell::reports_ui::ReportsUi,
     /// thick-paint layers and their companions, and the light on them (`engine::impasto`)
     pub thick: Vec<crate::shell::engine::impasto::Thick>,
     /// a manga page's panels (`engine::panels`), and the Manga panels window
@@ -987,6 +989,7 @@ impl State {
             xp: Default::default(),
             prompts: Default::default(),
             courses: Default::default(),
+            reports: Default::default(),
             hose: None,
             thick: Vec::new(),
             page: None,

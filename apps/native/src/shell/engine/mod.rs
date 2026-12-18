@@ -1544,6 +1544,12 @@ impl Engine {
         {
             return false;
         }
+        // the monthly progress report (S17-T14)
+        if let Action::Other(n) = a
+            && crate::shell::reports_ui::act(s, n)
+        {
+            return false;
+        }
         // the open drawing as the profile picture (S17-T26)
         if let Action::Other(n) = a
             && n == crate::shell::badges_ui::USE_DRAWING
