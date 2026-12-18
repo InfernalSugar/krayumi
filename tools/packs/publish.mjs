@@ -10,9 +10,13 @@
 //   ... publish.mjs --remove <pack id>             take a pack down
 //   ... publish.mjs --dry <pack folder>…           check what would go, send nothing
 //
+// The packs page on krayumi.com shows anyone what's in each pack; for papers, hoses and poses it
+// shows small pictures, which go with the pack when they're there: thumbs/<pack id>/<n>.png
+// (one per item, in order) beside the packs folder (`--thumbs <dir>` for another place).
+//
 // The site checks the pack, stores its files privately and signs it.
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { basename, join, relative } from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
 
 const args = process.argv.slice(2);
 const flag = (k) => {
@@ -26,6 +30,7 @@ const dry = args.includes("--dry");
 if (dry) args.splice(args.indexOf("--dry"), 1);
 const remove = flag("--remove");
 const position = Number(flag("--position") ?? 0);
+const thumbsDir = flag("--thumbs");
 const site = (process.env.KRAYUMI_SITE ?? "https://krayumi.com").replace(/\/+$/, "");
 const token = process.env.OFFICIAL_PACKS_TOKEN ?? "";
 if (!dry && !token) {
@@ -81,9 +86,15 @@ for (const dir of args) {
     console.log(`${what} (not sent)`);
     continue;
   }
+  // the page's small pictures, one per item, when they're there
+  const tdir = join(thumbsDir ?? join(dirname(resolve(dir)), "..", "thumbs"), pack.id);
+  const thumbs = [];
+  for (let n = 0; existsSync(join(tdir, `${n}.png`)); n++)
+    thumbs.push(readFileSync(join(tdir, `${n}.png`)).toString("base64"));
   const done = await send("POST", "/api/content-packs", {
     position,
     files: Object.fromEntries([...files].map(([k, v]) => [k, v.toString("base64")])),
+    thumbs,
   });
   console.log(`${done.id} ${done.version}: ${what}`);
 }
