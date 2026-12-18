@@ -3243,6 +3243,10 @@ impl Engine {
         let dropped = self.painter.gpu_stroke_keys();
         let layer = self.painter.active_layer();
         self.painter.cancel_stroke();
+        // (the dropped stroke's tiles still on their way back from the GPU must never land:
+        // they'd put pieces of the hand-drawn stroke back under the shape, and its undo
+        // would keep them)
+        self.gpu_reads_drop();
         if let Some(link) = self.stroke_link()
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
@@ -3302,6 +3306,7 @@ impl Engine {
         }
         self.slide_drop();
         self.painter.cancel_stroke();
+        self.gpu_reads_drop();
         if let Some(link) = self.stroke_link()
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()

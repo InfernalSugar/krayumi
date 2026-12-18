@@ -1579,6 +1579,69 @@ impl Frame<'_> {
         cur
     }
 
+    /// A scroll bar for the scrolled view `key` (as [`Frame::glide_scroll`] keeps it): its
+    /// thumb drawn in `track` (`track.x` is its column), dragged with the pointer, and a press
+    /// on the track jumps there. `view_h` is the part shown, `max` how far it scrolls.
+    pub fn scroll_bar(
+        &mut self,
+        key: &str,
+        track: Rect,
+        view_h: f32,
+        max: f32,
+        colour: [f32; 4],
+        min_h: f32,
+    ) {
+        if max <= 0.0 || track.h <= 0.0 {
+            return;
+        }
+        let drag_key = format!("{key}/drag");
+        let to_key = format!("{key}/to");
+        let off = self.value(key, 0.0).clamp(0.0, max);
+        let bar_h = (track.h * view_h / (view_h + max)).max(min_h).min(track.h);
+        let room = (track.h - bar_h).max(1.0);
+        let by = track.y + room * off / max;
+        // (wider than it's drawn: a thin bar is easy to hit)
+        let hit = Rect::new(track.x - 5.0, track.y, track.w + 10.0, track.h);
+        let res = self.interact(id(&format!("{key}/bar")), hit);
+        // (named for screen readers: it's dragged like a slider)
+        self.describe(&format!("{key}/bar"), Role::Slider, "Scroll");
+        let p = self.ui.pointer;
+        let mut grab = self.value(&drag_key, -1.0);
+        if p.pressed && res.hovered {
+            // (on the thumb: held where it was grabbed; on the track: its middle jumps there)
+            grab = if (by..by + bar_h).contains(&p.y) {
+                p.y - by
+            } else {
+                bar_h / 2.0
+            };
+            self.set_value(&drag_key, grab);
+        }
+        let mut y = by;
+        if grab >= 0.0 {
+            if p.down {
+                y = (p.y - grab).clamp(track.y, track.y + room);
+                let to = (y - track.y) / room * max;
+                self.set_value(key, to);
+                self.set_value(&to_key, to);
+                self.again_at(Instant::now());
+            } else {
+                self.set_value(&drag_key, -1.0);
+                grab = -1.0;
+            }
+        }
+        let shown = if grab >= 0.0 || res.hovered {
+            alpha(colour, (colour[3] * 1.8).min(1.0))
+        } else {
+            colour
+        };
+        let w = if grab >= 0.0 || res.hovered {
+            track.w + 2.0
+        } else {
+            track.w
+        };
+        self.put(Quad::rect(track.x - (w - track.w) / 2.0, y, w, bar_h, shown).radius(w / 2.0));
+    }
+
     /// Asks for another pass at `at` (or sooner, if one was asked for already): work done
     /// elsewhere (pictures drawn off the thread) shows then.
     pub fn again_at(&mut self, at: Instant) {
@@ -2362,11 +2425,15 @@ impl Frame<'_> {
         for q in &mut self.overlay[o0..] {
             *q = q.clip(clip);
         }
-        if max > 0.0 {
-            let bar_h = (h * h / content_h).max(24.0);
-            let y = rect.y + (h - bar_h) * off / max;
-            self.put(Quad::rect(rect.right() - 6.0, y, 4.0, bar_h, alpha(t.ink, 0.25)).radius(2.0));
-        }
+        let _ = off;
+        self.scroll_bar(
+            &key,
+            Rect::new(rect.right() - 6.0, rect.y, 4.0, h),
+            h,
+            max,
+            alpha(t.ink, 0.25),
+            24.0,
+        );
     }
 
     // ---- menus and pop-ups ----
@@ -2647,12 +2714,15 @@ impl Frame<'_> {
             for q in &mut self.overlay[items_from..] {
                 *q = q.clip(clip);
             }
-            // the bar
-            let track = h - 2.0 * pad;
-            let bar_h = (track * h / full_h).max(24.0);
-            let by = rect.y + pad + (track - bar_h) * off / scroll_max;
-            self.put(
-                Quad::rect(rect.right() - 9.0, by, 4.0, bar_h, alpha(t.on_dark, 0.35)).radius(2.0),
+            // the bar (dragged, or its track pressed)
+            let _ = (off, full_h);
+            self.scroll_bar(
+                &scroll_key,
+                Rect::new(rect.right() - 9.0, rect.y + pad, 4.0, h - 2.0 * pad),
+                h - 2.0 * pad,
+                scroll_max,
+                alpha(t.on_dark, 0.35),
+                24.0,
             );
         }
         self.check_spill(name, rect, items_from, self.blocking.len());

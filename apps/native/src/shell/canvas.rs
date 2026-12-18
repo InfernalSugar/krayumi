@@ -1528,24 +1528,23 @@ pub struct CursorIcons {
     pub hand: CursorIcon,
 }
 
-/// The size a tool's icon is drawn at beside the pointer (logical px).
-pub const CURSOR_ICON: f32 = 18.0;
+/// The size a tool's icon is drawn at as the pointer (logical px).
+pub const CURSOR_ICON: f32 = 24.0;
 
 /// What the pointer looks like over the canvas with each tool: the painting tools show
-/// the brush's outline (Smudge and Clone with their icon too), the Hand an open hand, the
-/// rest a fine crosshair where they act with the tool's icon beside it.
+/// the brush's outline, the Hand an open hand, and the rest **are** their tool: its icon is
+/// the pointer, placed so the part that acts (the eyedropper's tip) is under the pointer, or
+/// centred on it with a fine dot where it acts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolCursor {
     Outline,
-    OutlineAndIcon,
     Hand,
     Crosshair,
 }
 
 pub fn tool_cursor(t: Tool) -> ToolCursor {
     match t {
-        Tool::Brush | Tool::Eraser => ToolCursor::Outline,
-        Tool::Smudge | Tool::Clone => ToolCursor::OutlineAndIcon,
+        Tool::Brush | Tool::Eraser | Tool::Smudge | Tool::Clone => ToolCursor::Outline,
         Tool::Hand => ToolCursor::Hand,
         _ => ToolCursor::Crosshair,
     }
@@ -1622,26 +1621,30 @@ pub fn tool_cursor_quads(
     match look {
         ToolCursor::Outline => {}
         ToolCursor::Hand => icon_at(&mut out, cx - CURSOR_ICON / 2.0, cy - CURSOR_ICON / 2.0),
-        ToolCursor::OutlineAndIcon => icon_at(&mut out, cx + 10.0, cy - CURSOR_ICON - 8.0),
         ToolCursor::Crosshair => {
-            let (g, l) = (3.0, 9.0);
-            for (x, y, w, h) in [
-                (cx - l, cy - 0.5, l - g, 1.0),
-                (cx + g, cy - 0.5, l - g, 1.0),
-                (cx - 0.5, cy - l, 1.0, l - g),
-                (cx - 0.5, cy + g, 1.0, l - g),
-            ] {
-                out.push(Quad::rect(x - 1.0, y - 1.0, w + 2.0, h + 2.0, dark));
-                out.push(Quad::rect(x, y, w, h, light));
+            // the tool itself is the pointer: its working point on the pointer
+            let (hx, hy) = hot_spot(s.tool);
+            icon_at(&mut out, cx - hx * CURSOR_ICON, cy - hy * CURSOR_ICON);
+            // (centred tools: a fine dot shows exactly where they act)
+            if (hx, hy) == (0.5, 0.5) {
+                out.push(Quad::rect(cx - 2.0, cy - 2.0, 4.0, 4.0, light).radius(2.0));
+                out.push(Quad::rect(cx - 1.0, cy - 1.0, 2.0, 2.0, dark).radius(1.0));
             }
-            out.push(Quad::rect(cx - 1.0, cy - 1.0, 2.0, 2.0, dark).radius(1.0));
-            icon_at(&mut out, cx + 8.0, cy - CURSOR_ICON - 6.0);
         }
     }
     let clip = [card.x, card.y, card.right(), card.bottom()];
     out.into_iter()
         .map(|q| q.clip(clip).scaled(scale))
         .collect()
+}
+
+/// Where a tool's icon acts, as a fraction of the icon (its working point goes under the
+/// pointer): the eyedropper's tip; the rest act at their middle.
+pub fn hot_spot(t: Tool) -> (f32, f32) {
+    match t {
+        Tool::Eyedropper => (0.1, 0.9),
+        _ => (0.5, 0.5),
+    }
 }
 
 pub fn wants_cursor(s: &State, card: Rect, at: Option<(f32, f32)>) -> bool {
@@ -2428,8 +2431,10 @@ mod cursor_tests {
             let own = tool_cursor_quads(&s, card, at, false, 1.0);
             match tool_cursor(t) {
                 ToolCursor::Outline => assert!(own.is_empty(), "{t:?}"),
-                ToolCursor::Crosshair => assert!(own.len() >= 10, "{t:?}: crosshair and icon"),
-                ToolCursor::Hand | ToolCursor::OutlineAndIcon => {
+                ToolCursor::Crosshair => {
+                    assert!(own.len() >= 2, "{t:?}: the tool's icon as the pointer");
+                }
+                ToolCursor::Hand => {
                     assert_eq!(own.len(), 2, "{t:?}: its icon on its halo")
                 }
             }

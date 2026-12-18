@@ -2430,11 +2430,15 @@ fn text_view(f: &mut Frame, view: Rect, text: &str, key: &str) {
         kit::put_line(f, text, view.x + 14.0, y, size, color, weight, None);
     }
     f.clip_from(start, view.inset(4.0));
-    if max > 0.0 {
-        let bar_h = (view.h * view.h / content).max(24.0);
-        let by = view.y + (view.h - bar_h) * off / max;
-        f.put(Quad::rect(view.right() - 8.0, by, 4.0, bar_h, alpha(t.ink, 0.25)).radius(2.0));
-    }
+    let _ = off;
+    f.scroll_bar(
+        key,
+        Rect::new(view.right() - 8.0, view.y, 4.0, view.h),
+        view.h,
+        max,
+        alpha(t.ink, 0.25),
+        24.0,
+    );
 }
 
 // ---- Versions (File › Versions…) ----
