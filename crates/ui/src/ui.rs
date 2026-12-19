@@ -200,6 +200,8 @@ struct Open {
     id: Id,
     x: f32,
     y: f32,
+    /// when it opened (it slides in)
+    at: Instant,
 }
 
 /// A text field's editing state.
@@ -861,6 +863,20 @@ impl Frame<'_> {
         };
         for q in list.iter_mut().skip(start) {
             *q = q.faded(k);
+        }
+    }
+
+    /// Moves what was drawn since [`Frame::here`] gave `start` by (`dx`, `dy`) (logical): a
+    /// card sliding in.
+    pub fn shift_from(&mut self, start: usize, dx: f32, dy: f32) {
+        let sc = self.s();
+        let list = if self.in_overlay {
+            &mut self.overlay
+        } else {
+            &mut self.quads
+        };
+        for q in list.iter_mut().skip(start) {
+            *q = q.moved(dx * sc, dy * sc);
         }
     }
 
@@ -2524,7 +2540,17 @@ impl Frame<'_> {
         {
             self.ui.to_pick = None;
         }
-        self.ui.open = Some(Open { id: id(name), x, y });
+        // (opened again where it is: it doesn't slide in again)
+        let at = match self.ui.open {
+            Some(o) if o.id == id(name) => o.at,
+            _ => Instant::now(),
+        };
+        self.ui.open = Some(Open {
+            id: id(name),
+            x,
+            y,
+            at,
+        });
         // (a menu opens with none of its submenus open)
         self.ui.values.remove(&id(&format!("{name}/sub")));
         // (and scrolled to its top)
@@ -2563,6 +2589,7 @@ impl Frame<'_> {
         let was = self.in_overlay;
         self.in_overlay = true;
         let top_from = self.begin_top();
+        let slide_from = self.overlay.len();
         let mut top_rects = Vec::new();
         let pad = 6.0;
         // measure
@@ -2818,6 +2845,14 @@ impl Frame<'_> {
             }
         }
         self.set_value(&sub_key, sub_open);
+        // (it slides in: down a little and fading in, a sixth of a second)
+        let t = o.at.elapsed().as_secs_f32() / 0.16;
+        if t < 1.0 && !self.ui.reduce_motion {
+            let k = 1.0 - (1.0 - t).powi(3);
+            self.shift_from(slide_from, 0.0, -(1.0 - k) * 8.0);
+            self.fade_from(slide_from, k);
+            self.again_at(Instant::now() + Duration::from_millis(16));
+        }
         self.end_top(top_from, &top_rects);
         self.in_overlay = was;
         if let Some(picked) = sub_chosen {
