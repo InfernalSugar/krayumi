@@ -655,6 +655,8 @@ fn settings_persist() {
         new_fps: 12,
         reopen_last: true,
         recent_count: 6,
+        // (canvas first: the only layout, as every settings file opens)
+        interface: settings::CORNERS.into(),
         ..Default::default()
     };
     settings::save(&s);
@@ -723,19 +725,15 @@ fn damaged_settings() -> Vec<&'static str> {
         let got = std::panic::catch_unwind(settings::load);
         assert!(got.is_ok(), "{name}: loading panicked");
         let got = got.unwrap();
-        if *name == "wrong kinds" {
-            // (a settings file, readable, from before the interface was a setting: it
-            // opens canvas first, S18-T51)
-            assert_eq!(
-                got,
-                Settings {
-                    interface: settings::CORNERS.into(),
-                    ..Settings::default()
-                }
-            );
-        } else {
-            assert_eq!(got, Settings::default(), "{name}");
-        }
+        // (every settings file opens canvas first: the only layout)
+        assert_eq!(
+            got,
+            Settings {
+                interface: settings::CORNERS.into(),
+                ..Settings::default()
+            },
+            "{name}"
+        );
         // a change is kept, as the app keeps one
         settings::save(&Settings {
             left_handed: true,
@@ -762,7 +760,13 @@ fn damaged_settings() -> Vec<&'static str> {
     // settings.json a folder: no crash either way
     wipe_home();
     std::fs::create_dir_all(settings::file()).unwrap();
-    assert_eq!(settings::load(), Settings::default());
+    assert_eq!(
+        settings::load(),
+        Settings {
+            interface: settings::CORNERS.into(),
+            ..Settings::default()
+        }
+    );
     settings::save(&Settings::default());
     settings::flush();
     save_json("b2-settings-damaged.json", &serde_json::Value::Object(res));
