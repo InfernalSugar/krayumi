@@ -59,6 +59,13 @@ pub(crate) fn typed_angle(text: &str) -> Option<f32> {
 
 pub const SELECTION_MENU: &str = "canvas/selection";
 pub const SETTINGS: &str = "canvas/brush-settings";
+/// Clone, Spot heal and Patch's icons.
+const CLONE_ICONS: [&str; 3] = [
+    "M8 3h13v13H8z M4 8v13h13",
+    "M12 4v3 M12 17v3 M4 12h3 M17 12h3 M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+    "M4 4h9v9H4z M11 11h9v9h-9z",
+];
+
 /// The Fill settings' tab picked (kept between openings), and the tabs.
 const FILL_TAB: &str = "canvas/settings/fill-tab";
 const FILL_TABS: [(&str, &str); 2] = [
@@ -2278,7 +2285,12 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 tl.lasso_smoothing = (v / 0.05).round() * 0.05;
             }
             let mut hard = tl.lasso_hard;
-            if f.toggle("canvas/settings/lasso-hard", "Hard edges", &mut hard)
+            if f.toggle_hint(
+"canvas/settings/lasso-hard",
+"Hard edges",
+"No soft edge round the shape.",
+&mut hard,
+)
                 .changed
             {
                 tl.lasso_hard = hard;
@@ -2307,7 +2319,12 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         if s.tool == Tool::Pen {
             f.heading("Pen path");
             let mut taper = tl.pen_taper;
-            if f.toggle("canvas/settings/pen-taper", "Taper the ends", &mut taper)
+            if f.toggle_hint(
+"canvas/settings/pen-taper",
+"Taper the ends",
+"The stroke thins out at both ends.",
+&mut taper,
+)
                 .changed
             {
                 tl.pen_taper = taper;
@@ -2386,7 +2403,12 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 return;
             }
             let mut v = tl.gradient_dither;
-            if f.toggle("canvas/settings/gradient-dither", "Dither", &mut v)
+            if f.toggle_hint(
+"canvas/settings/gradient-dither",
+"Dither",
+"Fine noise so the blend has no bands.",
+&mut v,
+)
                 .changed
             {
                 tl.gradient_dither = v;
@@ -2426,7 +2448,11 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         {
             use crate::shell::engine::heal;
             let mut k = tl.clone_mode.min(heal::MODES.len() - 1);
-            if f.tabs("canvas/settings/clone-mode", &heal::MODES, &mut k).changed {
+            let modes: Vec<(&str, &str)> = CLONE_ICONS.iter().copied().zip(heal::MODES).collect();
+            if f
+                .icon_tabs("canvas/settings/clone-mode", &modes, &mut k, &[])
+                .changed
+            {
                 tl.clone_mode = k;
                 tl.heal_drag = None;
             }
@@ -2449,19 +2475,34 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             tl.clone_setting = true;
         }
         let mut v = tl.clone_aligned;
-        if f.toggle("canvas/settings/clone-aligned", "Aligned", &mut v)
+        if f.toggle_hint(
+"canvas/settings/clone-aligned",
+"Aligned",
+"The source moves with your brush.",
+&mut v,
+)
             .changed
         {
             tl.clone_aligned = v;
         }
         let mut v = tl.clone_all_layers;
-        if f.toggle("canvas/settings/clone-all", "All layers", &mut v)
+        if f.toggle_hint(
+"canvas/settings/clone-all",
+"All layers",
+"Copy what you see, not just this layer.",
+&mut v,
+)
             .changed
         {
             tl.clone_all_layers = v;
         }
         let mut v = tl.clone_heal;
-        if f.toggle("canvas/settings/clone-heal", "Heal", &mut v)
+        if f.toggle_hint(
+"canvas/settings/clone-heal",
+"Heal",
+"Blend the copy into what's around it.",
+&mut v,
+)
             .changed
         {
             tl.clone_heal = v;
