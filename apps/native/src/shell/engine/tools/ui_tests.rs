@@ -377,6 +377,13 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
     );
     // every assistant's + button inside the card (as wide as the Copies slider at most)
     let full = sh.ui.rect_of("canvas/guides/copies").unwrap();
+    // (the assistants: on their own tab)
+    let tab = sh
+        .ui
+        .rect_of("canvas/guides/tabs/4")
+        .expect("the Assist tab");
+    sh.click((tab.x + tab.w / 2.0, tab.y + tab.h / 2.0));
+    sh.pass();
     for k in 0..crate::shell::engine::tools::assistants::KINDS.len() {
         let b = sh
             .ui
@@ -2862,6 +2869,25 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
                 margin: 0.0,
                 gutter: 0.0,
                 cuts: Vec::new(),
+                boxes: Vec::new(),
+                panels: vec![
+                    crate::shell::engine::panels::PanelLayers {
+                        group: 0,
+                        frame: 1,
+                        drawing: 1,
+                        border: 1,
+                        width: 1.0,
+                    };
+                    3
+                ],
+            })
+        }
+        Wait::PanelBoxes => {
+            s.page = Some(crate::shell::engine::panels::Page {
+                margin: 0.0,
+                gutter: 0.0,
+                cuts: Vec::new(),
+                boxes: vec![[0.0, 0.0, 10.0, 10.0]; 3],
                 panels: vec![
                     crate::shell::engine::panels::PanelLayers {
                         group: 0,

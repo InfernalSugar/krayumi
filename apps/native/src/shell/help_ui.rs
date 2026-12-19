@@ -759,8 +759,7 @@ fn card(
         bx -= 8.0;
     }
     let _ = f.alloc(w, HEAD_GAP);
-    para(f, &x.summary, w, 0.0, &summary_style(f));
-    let _ = f.alloc(w, SUMMARY_GAP);
+    // the live preview first, at the top of the entry: the feature at work before the words
     if let Some(p) = shown {
         preview(f, p, w, replay);
     }
@@ -769,6 +768,8 @@ fn card(
         let pw = w.min(WAY_H * 360.0 / 220.0 * 1.15);
         crate::shell::path_preview::draw(f, Rect::new(r.x, r.y, pw, WAY_H), way, t, still);
     }
+    para(f, &x.summary, w, 0.0, &summary_style(f));
+    let _ = f.alloc(w, SUMMARY_GAP);
     // where it is
     section(f, "WHERE");
     let chips = crate::shell::help::where_chips(&x.at, keys);

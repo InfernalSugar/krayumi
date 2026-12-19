@@ -171,6 +171,8 @@ pub enum Wait {
     LinesColoured,
     /// a manga page of at least three panels
     Panels,
+    /// a page laid out as at least three boxes in the Manga panels pop-up
+    PanelBoxes,
     /// a steady-lines preset picked, then a stroke drawn
     SteadyPreset,
     /// Ink over the rough used, a stroke inked, and the rough put back
@@ -1639,7 +1641,7 @@ fn practice_files() -> Vec<Step> {
         ),
         task(
             "Interface",
-            "Open Settings › Features and find Interface: Canvas first or Classic.",
+            "Open Settings › Features: the extras you can switch on or off.",
             Wait::SettingsAt(9),
             "settings.interface",
             "Project menu (or File) › Settings… › Features.",
@@ -2089,6 +2091,13 @@ fn practice_layers() -> Vec<Step> {
             Wait::Panels,
             "layers.manga-panels",
             "Right-click a layer in the Layer tab › Manga panels… › Make a page, then drag across the canvas.",
+        ),
+        task(
+            "Panels as boxes",
+            "In Manga panels, lay out at least three boxes (move, size, add or split them), then Make the page.",
+            Wait::PanelBoxes,
+            "layers.manga-panel-boxes",
+            "Right-click a layer in the Layer tab › Manga panels…, then drag the boxes on the page picture.",
         ),
         task(
             "Ink over a rough",
@@ -3671,6 +3680,10 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::ShadeTint => s.shade_picks > was.shade_picks,
         Wait::LinesColoured => s.lines_coloured > was.lines_coloured,
         Wait::Panels => s.page.as_ref().is_some_and(|p| p.panels.len() >= 3),
+        Wait::PanelBoxes => s
+            .page
+            .as_ref()
+            .is_some_and(|p| p.boxes.len() >= 3 && p.panels.len() >= 3),
         Wait::InkedOver => {
             s.inked_over > was.inked_over
                 && s.ink_overs.is_empty()

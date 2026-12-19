@@ -1,5 +1,7 @@
-//! The command palette (S19-T11): Ctrl+Space (Settings › Keyboard shortcuts can change it)
-//! opens a search box over everything the app can do (the tools, every shortcut action,
+//! Quick find, the command palette (S19-T11): Ctrl+Space (Settings › Keyboard shortcuts can
+//! change it) slides a search pill down from the top of the window; what's typed grows a list
+//! under it, five rows at a time (it scrolls), over everything the app has: the brushes, the
+//! lessons, the recent projects, the tools, every shortcut action,
 //! the File, View and Help menus, the canvas's, the selection's and the layer's menus, the
 //! timeline's layer menu, the adjustments and filters, the settings pages, the workspaces
 //! and Help's entries). Type a few letters ("gaus"), pick with the arrows, Enter runs it,
@@ -25,10 +27,15 @@ pub const KEY: &str = "command-palette";
 /// The pop-up's name, and its search field's.
 pub const NAME: &str = "palette";
 const FIELD: &str = "palette/search";
-const W: f32 = 600.0;
-const ROW: f32 = 44.0;
-/// How many rows show at once (the list scrolls with the arrows).
-pub const ROWS: usize = 9;
+/// How many rows show at once (the list scrolls, with the arrows or the wheel).
+pub const ROWS: usize = 5;
+/// The pill: its width open, its height; a row's height under it.
+const PILL_W: f32 = 560.0;
+const PILL_H: f32 = 52.0;
+/// How long the pill takes to come down (and go back up), and the list to grow.
+const OPEN_MS: f32 = 420.0;
+const CLOSE_MS: f32 = 200.0;
+const GROW_MS: f32 = 260.0;
 
 /// The palette's own state (in [`State::command_palette`]).
 #[derive(Debug, Clone, Default)]
@@ -41,11 +48,15 @@ pub struct PaletteUi {
     pub top: usize,
     /// what the last run said (a command that can't run now: why)
     pub note: Option<String>,
-    /// its pop-up was opened (closed since by a click outside: the palette closes)
-    shown: bool,
     /// a menu item picked through its menu: passes left for the menu to take it (its menu
     /// isn't shown, say the panel's hidden: then it's forgotten, and the note says why)
     waiting: Option<(u8, String)>,
+    /// when it opened (the pill slides down from then), and when it was put away (it goes
+    /// back up)
+    opened: Option<Instant>,
+    closed: Option<Instant>,
+    /// the list's height easing: from, to, since when
+    grow: (f32, f32, Option<Instant>),
 }
 
 /// How a command runs.
@@ -68,6 +79,32 @@ pub enum Run {
     Workspace(String),
     /// Help, on the entry
     Help(String),
+    /// a brush (its id), picked, with the Brush tool
+    Brush(String),
+    /// a lesson (its id), opened in Drills and lessons
+    Lesson(String),
+    /// a recent project (its file), opened
+    Project(String),
+}
+
+impl Command {
+    /// What kind of thing it is, as the list's chip says it.
+    pub fn kind(&self) -> &'static str {
+        match &self.run {
+            Run::Tool(_) => "Tool",
+            Run::Brush(_) => "Brush",
+            Run::Lesson(_) => "Lesson",
+            Run::Project(_) => "Project",
+            Run::Settings(_) => "Setting",
+            Run::Workspace(_) => "Workspace",
+            Run::Help(_) => "Feature",
+            Run::Layer(_) | Run::Timeline(_) => "Layer",
+            Run::Act(_) if self.id.starts_with("filter:") => "Filter",
+            Run::Act(_) => "Adjust",
+            Run::Key(_) => "Action",
+            Run::Menu(..) => "Menu",
+        }
+    }
 }
 
 /// One thing the palette offers.
@@ -333,6 +370,53 @@ pub fn commands(s: &State) -> Vec<Command> {
     // the same label once (the first: a shortcut's, which says its key)
     let mut seen = std::collections::HashSet::new();
     out.retain(|c| seen.insert(c.label.to_lowercase()));
+    // the brushes (a brush named as a tool is still a brush: kept), the lessons, the
+    // recent projects
+    let cats: std::collections::HashMap<&str, &str> = crate::shell::engine::brushes::categories()
+        .iter()
+        .copied()
+        .collect();
+    for b in crate::shell::engine::brushes::brushes() {
+        let cat = cats.get(b.category).copied().unwrap_or("Brushes");
+        let group = if b.author.is_empty() {
+            cat.to_string()
+        } else {
+            format!("{cat} · {}", b.author)
+        };
+        let mut c = cmd(
+            format!("brush:{}", b.id),
+            b.name,
+            &group,
+            "",
+            Run::Brush(b.id.to_string()),
+        );
+        c.words = "brush".into();
+        out.push(c);
+    }
+    for l in drills::lessons::lessons() {
+        let mut c = cmd(
+            format!("lesson:{}", l.id),
+            &l.title,
+            "Learn › lessons",
+            "",
+            Run::Lesson(l.id.clone()),
+        );
+        c.words = format!("lesson learn {}", l.skill);
+        out.push(c);
+    }
+    if let Some(d) = &s.home.data {
+        for p in d.recent.iter().filter(|p| p.found).take(20) {
+            let mut c = cmd(
+                format!("project:{}", p.path.display()),
+                &p.name,
+                "Recent projects",
+                "",
+                Run::Project(p.path.to_string_lossy().into_owned()),
+            );
+            c.words = "project open recent file".into();
+            out.push(c);
+        }
+    }
     // Help's entries last (their titles may say what a command says: both are kept)
     for f in &help::catalogue().features {
         let mut c = cmd(
@@ -464,6 +548,28 @@ pub fn help_for(c: &Command) -> Option<String> {
     if let Run::Help(id) = &c.run {
         return Some(id.clone());
     }
+    // (a brush: the Brushes card's; a lesson: Drills and lessons'; a project: the start
+    // page's)
+    let about = match &c.run {
+        Run::Brush(_) => Some("window:Brushes"),
+        Run::Lesson(_) => Some(crate::shell::engine::drills::OPEN),
+        Run::Project(_) => Some("file:Open…"),
+        _ => None,
+    };
+    if let Some(key) = about {
+        let cat = crate::shell::help::catalogue();
+        if let Some(f) = cat.covering(key).next() {
+            return Some(f.id.clone());
+        }
+        let word = match &c.run {
+            Run::Brush(_) => "brushes",
+            Run::Lesson(_) => "lessons",
+            _ => "projects",
+        };
+        return crate::shell::help_ui::search(word)
+            .first()
+            .map(|f| f.id.clone());
+    }
     let cat = crate::shell::help::catalogue();
     // (a filter or an adjustment: the Adjust panel's; a submenu's choice: its item's)
     let key = if c.id.starts_with("filter:") || c.id.starts_with("adjust:") {
@@ -484,12 +590,22 @@ pub fn help_for(c: &Command) -> Option<String> {
 /// Opens it (Ctrl+Space: closes it when open).
 pub fn toggle(s: &mut State) {
     if s.command_palette.open {
-        s.command_palette.open = false;
+        put_away(s);
     } else {
         s.command_palette = PaletteUi {
             open: true,
+            opened: Some(Instant::now()),
             ..Default::default()
         };
+    }
+}
+
+/// Closes it: the pill goes back up.
+pub fn put_away(s: &mut State) {
+    let p = &mut s.command_palette;
+    if p.open {
+        p.open = false;
+        p.closed = Some(Instant::now());
     }
 }
 
@@ -499,7 +615,7 @@ pub fn run(f: &mut Frame, s: &mut State, c: &Command) {
         s.command_palette.note = Some(format!("{}: {why}.", c.label));
         return;
     }
-    s.command_palette.open = false;
+    put_away(s);
     f.unfocus();
     s.settings.palette_used.insert(c.id.clone(), now());
     // (the oldest forgotten past 200)
@@ -538,6 +654,20 @@ pub fn run(f: &mut Frame, s: &mut State, c: &Command) {
         }
         Run::Workspace(w) => crate::shell::workspaces::switch(s, w),
         Run::Help(h) => s.help.show(Some(h)),
+        Run::Brush(b) => {
+            // (the Brush tool first: picked with the eraser in hand, it would be the
+            // eraser's brush)
+            s.tool = Tool::Brush;
+            crate::shell::engine::brushes::pick(s, b);
+        }
+        Run::Lesson(l) => s.actions.push(Action::Other(format!(
+            "{}{l}",
+            crate::shell::engine::drills::LESSON
+        ))),
+        Run::Project(path) => s.actions.push(Action::File(format!(
+            "{}{path}",
+            crate::shell::engine::files::OPEN_RECENT
+        ))),
     }
 }
 
@@ -572,8 +702,11 @@ pub fn keys(f: &mut Frame, s: &mut State) {
     }
     let help = f.take_alt_key("Return") || f.take_alt_key("KP_Enter");
     let enter = !help && (f.take_key("Return", false) || f.take_key("KP_Enter", false));
+    // (nothing typed: no list shows, so Enter runs nothing)
+    let typed = !s.command_palette.query.trim().is_empty();
+    let (help, enter) = (help && typed, enter && typed);
     if f.take_key("Escape", false) {
-        p.open = false;
+        put_away(s);
         f.unfocus();
         return;
     }
@@ -581,7 +714,7 @@ pub fn keys(f: &mut Frame, s: &mut State) {
         let list = found(s, &s.command_palette.query.clone());
         if let Some(c) = list.get(s.command_palette.at).cloned() {
             if help {
-                s.command_palette.open = false;
+                put_away(s);
                 f.unfocus();
                 if let Some(h) = help_for(&c) {
                     s.help.show(Some(&h));
@@ -595,7 +728,21 @@ pub fn keys(f: &mut Frame, s: &mut State) {
     }
 }
 
-/// The pop-up, at the top of the window.
+/// Eased: quick, then settling (`t` 0 → 1).
+fn ease_out(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+}
+
+/// Eased with a little overshoot (the pill's drop).
+fn ease_back(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    let c = 1.4;
+    1.0 + (c + 1.0) * (t - 1.0).powi(3) + c * (t - 1.0).powi(2)
+}
+
+/// Quick find: the pill at the top of the window and, once something's typed, the list
+/// under it (five rows, scrolling). It slides down when it opens and back up when it closes
+/// (Settings › Reduce motion: at once).
 pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     // a menu item still not taken by its menu (not shown now): forgotten, and said
     if let Some((left, label)) = s.command_palette.waiting.take()
@@ -610,44 +757,75 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             s.project.note = format!("{label} couldn't run: its menu isn't showing.");
         }
     }
+    let still = s.settings.reduce_motion;
+    let now_i = Instant::now();
+    let t = f.theme();
+    let w = PILL_W.min(win.w - 32.0);
+    let cx = win.x + win.w / 2.0;
+    let top = win.y + 18.0;
     if !s.command_palette.open {
-        if f.is_open(NAME) {
-            f.close();
+        // (put away a moment ago: it goes back up, out of the pointer's reach)
+        if let Some(at) = s.command_palette.closed
+            && !still
+        {
+            let k = now_i.duration_since(at).as_secs_f32() * 1000.0 / CLOSE_MS;
+            if k < 1.0 {
+                let e = ease_out(k);
+                let pw = w - (w - 150.0) * e;
+                let r = Rect::new(cx - pw / 2.0, top - (PILL_H + 30.0) * e, pw, PILL_H);
+                f.overlay(|f| {
+                    let start = f.here();
+                    pill_back(f, r);
+                    f.fade_from(start, 1.0 - e);
+                });
+                f.again_at(now_i + std::time::Duration::from_millis(16));
+                return;
+            }
         }
-        s.command_palette.shown = false;
+        s.command_palette.closed = None;
         return;
     }
-    if !f.is_open(NAME) {
-        if s.command_palette.shown {
-            // (closed by a click outside it)
-            s.command_palette.open = false;
-            s.command_palette.shown = false;
-            f.unfocus();
-            return;
-        }
-        f.open(NAME, 0.0, 0.0);
-        s.command_palette.shown = true;
-    }
-    let t = f.theme();
-    let list = found(s, &s.command_palette.query);
+    let query = s.command_palette.query.clone();
+    let typed = !query.trim().is_empty();
+    let list = if typed { found(s, &query) } else { Vec::new() };
     let now_s = now();
-    let shown = list.len().min(ROWS);
-    // (the pop-up's column puts its gap between the field, the rows, the note and the foot)
-    let g = t.gap * 1.5;
-    let note_h = if s.command_palette.note.is_some() {
-        22.0 + g
+    // the pill coming down and widening
+    let opened = *s.command_palette.opened.get_or_insert(now_i);
+    let k = if still {
+        1.0
     } else {
-        0.0
+        now_i.duration_since(opened).as_secs_f32() * 1000.0 / OPEN_MS
     };
-    let h = 16.0 * 2.0 + t.control_height + g + (shown.max(1) as f32) * ROW + note_h + g + 18.0;
-    let w = W.min(win.w - 32.0);
-    let rect = Rect::new(
-        win.x + (win.w - w) / 2.0,
-        win.y + (win.h * 0.12).min(110.0),
-        w,
-        h,
+    let drop = ease_back(k);
+    let widen = ease_out(((k * OPEN_MS) - 80.0).max(0.0) / (OPEN_MS - 80.0));
+    let pw = 150.0 + (w - 150.0) * widen;
+    let pill = Rect::new(
+        cx - pw / 2.0,
+        top - (PILL_H + 30.0) * (1.0 - drop),
+        pw,
+        PILL_H,
     );
+    // the list's height, eased to what it shows
+    let foot_h = 34.0;
+    let rows = list.len().min(ROWS);
+    let want_h = match (typed, list.len()) {
+        (false, _) => 0.0,
+        (true, 0) => 52.0,
+        (true, _) => rows as f32 * ROW_H + 12.0 + foot_h,
+    };
     let p = &mut s.command_palette;
+    if (p.grow.1 - want_h).abs() > 0.5 {
+        let from = grow_now(p.grow, now_i, still);
+        p.grow = (from, want_h, Some(now_i));
+    }
+    let list_h = grow_now(p.grow, now_i, still);
+    let moving = k < 1.0
+        || p.grow
+            .2
+            .is_some_and(|a| now_i.duration_since(a).as_secs_f32() * 1000.0 < GROW_MS);
+    if moving && !still {
+        f.again_at(now_i + std::time::Duration::from_millis(16));
+    }
     p.at = p.at.min(list.len().saturating_sub(1));
     if p.at < p.top {
         p.top = p.at;
@@ -655,44 +833,135 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         p.top = p.at + 1 - ROWS;
     }
     p.top = p.top.min(list.len().saturating_sub(ROWS));
-    let mut query = p.query.clone();
-    let (at, top) = (p.at, p.top);
+    let lr = Rect::new(cx - w / 2.0, pill.bottom() + 10.0, w, list_h);
+    // a click outside both puts it away (and goes on to what's there)
+    let pt = f.pointer();
+    if pt.pressed && !pill.contains(pt.x, pt.y) && !(list_h > 1.0 && lr.contains(pt.x, pt.y)) {
+        put_away(s);
+        f.unfocus();
+        return;
+    }
+    // the wheel over the list scrolls it, a row at a time
+    if list_h > 1.0 && lr.contains(pt.x, pt.y) && pt.scroll != 0.0 {
+        let p = &mut s.command_palette;
+        let n = list.len().saturating_sub(ROWS);
+        p.top = if pt.scroll > 0.0 {
+            (p.top + 1).min(n)
+        } else {
+            p.top.saturating_sub(1)
+        };
+        p.at = p.at.clamp(p.top, p.top + ROWS - 1);
+    }
+    let mut q = query.clone();
+    let (at, row_top) = (s.command_palette.at, s.command_palette.top);
     let mut clicked = None;
-    let note = p.note.clone();
-    f.popup_at(NAME, rect, 22.0, 16.0, 1.0, |f| {
-        let res = f.text_field(
-            FIELD,
-            &mut query,
-            "Type an action: blur, flip, new layer…",
-            w - 32.0,
-        );
-        if !f.has_focus(FIELD) && !res.clicked {
-            f.focus(FIELD, query.len());
+    let note = s.command_palette.note.clone();
+    f.overlay(|f| {
+        f.block(pill);
+        if list_h > 1.0 {
+            f.block(lr);
         }
-        let rows = f.alloc(0.0, (shown.max(1) as f32) * ROW);
+        f.name_rect("window/Quick find", pill);
+        // (it slides its own way)
+        f.own_motion();
+        // the pill: the magnifier, the field (bare: the pill is its box), Esc
+        pill_back(f, pill);
+        let start = f.here();
+        f.icon(
+            crate::shell::hub::icons::SEARCH,
+            pill.x + 18.0,
+            pill.y + (PILL_H - 18.0) / 2.0,
+            18.0,
+            subtle(),
+        );
+        let fw = (pill.w - 18.0 - 28.0 - 60.0).max(40.0);
+        let fr = Rect::new(
+            pill.x + 40.0,
+            pill.y + (PILL_H - t.control_height) / 2.0,
+            fw,
+            t.control_height,
+        );
+        f.column_in(fr, 0.0, |f| {
+            f.text_field_in(
+                FIELD,
+                &mut q,
+                "Find a tool, brush, feature or setting",
+                fw,
+                -4.0,
+                false,
+            );
+        });
+        if !f.has_focus(FIELD) {
+            f.focus(FIELD, q.len());
+        }
+        let el = f.lay_out("Esc", &Style::body(12.0, subtle()).weight(600), None);
+        let er = Rect::new(
+            pill.right() - 16.0 - el.width - 16.0,
+            pill.y + (PILL_H - 24.0) / 2.0,
+            el.width + 16.0,
+            24.0,
+        );
+        f.put(
+            Quad::rect(er.x, er.y, er.w, er.h, alpha(t.ink, 0.0))
+                .radius(8.0)
+                .border(1.0, t.line),
+        );
+        f.put_text(&el, er.x + 8.0, er.y + (24.0 - el.height) / 2.0);
+        // (while it's still narrow, its words fade in after it)
+        if widen < 1.0 {
+            f.fade_from(start, widen);
+        }
+        if list_h <= 1.0 {
+            return;
+        }
+        // the list under it
+        f.put(
+            Quad::rect(
+                lr.x,
+                lr.y + 8.0,
+                lr.w,
+                lr.h,
+                alpha([0.0, 0.0, 0.0, 1.0], 0.35),
+            )
+            .radius(22.0)
+            .shadow(26.0),
+        );
+        f.put(
+            Quad::rect(lr.x, lr.y, lr.w, lr.h, t.card)
+                .radius(22.0)
+                .border(1.0, t.line),
+        );
+        let body = f.here();
         if list.is_empty() {
-            let r = rows;
             crate::shell::kit::put_line(
                 f,
-                "Nothing found. Try another word, or Help (F1).",
-                r.x + 12.0,
-                r.y + 13.0,
+                &format!(
+                    "Nothing called “{}”. Try a tool, a brush or a setting.",
+                    query.trim()
+                ),
+                lr.x + 20.0,
+                lr.y + 16.0,
                 14.0,
                 subtle(),
                 500,
-                None,
+                Some(lr.w - 40.0),
             );
         }
-        for (k, c) in list.iter().enumerate().skip(top).take(ROWS) {
-            let r = Rect::new(rows.x, rows.y + (k - top) as f32 * ROW, rows.w, ROW - 2.0);
+        for (k, c) in list.iter().enumerate().skip(row_top).take(ROWS) {
+            let r = Rect::new(
+                lr.x + 6.0,
+                lr.y + 6.0 + (k - row_top) as f32 * ROW_H,
+                lr.w - 12.0,
+                ROW_H,
+            );
             let rid = id(&format!("palette/row/{k}"));
             let hit = f.interact(rid, r);
             if let Some(n) = f.node(rid) {
                 n.role = Role::ListItem;
                 n.name = if c.keys.is_empty() {
-                    format!("{}, {}", c.label, c.group)
+                    format!("{}, {}, {}", c.label, c.kind(), c.group)
                 } else {
-                    format!("{}, {}, {}", c.label, c.group, c.keys)
+                    format!("{}, {}, {}, {}", c.label, c.kind(), c.group, c.keys)
                 };
                 n.selected = Some(k == at);
                 n.disabled = c.off.is_some();
@@ -706,20 +975,41 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                         r.h,
                         alpha(t.ink, if k == at { 0.08 } else { 0.04 }),
                     )
-                    .radius(12.0),
+                    .radius(14.0),
                 );
             }
-            let ink = if c.off.is_some() { subtle() } else { t.ink };
-            let right = if c.keys.is_empty() {
-                0.0
-            } else {
-                let l = f.lay_out(&c.keys, &Style::body(12.0, t.ink).weight(600), None);
+            // the kind, at the right; its key before it
+            let kl = f.lay_out(
+                &c.kind().to_uppercase(),
+                &Style::body(10.5, subtle()).weight(700),
+                None,
+            );
+            let mut right = r.right() - 12.0 - kl.width;
+            f.put_text(&kl, right, r.y + (r.h - kl.height) / 2.0);
+            if !c.keys.is_empty() {
+                let l = f.lay_out(&c.keys, &Style::body(12.0, subtle()).weight(600), None);
                 let kw = l.width + 16.0;
-                let kr = Rect::new(r.right() - 10.0 - kw, r.y + (r.h - 22.0) / 2.0, kw, 22.0);
-                f.put(Quad::rect(kr.x, kr.y, kr.w, kr.h, crate::shell::kit::well()).radius(7.0));
-                f.put_text(&l, kr.x + 8.0, kr.y + (kr.h - l.height) / 2.0);
-                kw + 16.0
-            };
+                right -= 10.0 + kw;
+                let kr = Rect::new(right, r.y + (r.h - 24.0) / 2.0, kw, 24.0);
+                f.put(
+                    Quad::rect(kr.x, kr.y, kr.w, kr.h, alpha(t.ink, 0.0))
+                        .radius(8.0)
+                        .border(1.0, t.line),
+                );
+                f.put_text(&l, kr.x + 8.0, kr.y + (24.0 - l.height) / 2.0);
+            }
+            let room = (right - r.x - 24.0).max(40.0);
+            let ink = if c.off.is_some() { subtle() } else { t.ink };
+            crate::shell::kit::put_line(
+                f,
+                &c.label,
+                r.x + 12.0,
+                r.y + 6.0,
+                14.0,
+                ink,
+                600,
+                Some(room),
+            );
             let used = s
                 .settings
                 .palette_used
@@ -730,49 +1020,65 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 (None, Some(u)) => format!("{} · {u}", c.group),
                 (None, None) => c.group.clone(),
             };
-            let sl = f.lay_out(&side, &Style::body(12.0, subtle()).weight(500), Some(200.0));
-            let sw = sl.width;
-            f.put_text(
-                &sl,
-                r.right() - right - 10.0 - sw,
-                r.y + (r.h - sl.height) / 2.0,
-            );
             crate::shell::kit::put_line(
                 f,
-                &c.label,
+                &side,
                 r.x + 12.0,
-                r.y + 11.0,
-                14.0,
-                ink,
-                600,
-                Some((r.w - right - sw - 34.0).max(40.0)),
+                r.y + 26.0,
+                12.0,
+                subtle(),
+                500,
+                Some(room),
             );
             if hit.clicked {
                 clicked = Some(k);
             }
         }
-        if let Some(n) = &note {
-            let r = f.alloc(0.0, 22.0);
-            crate::shell::kit::put_line(f, n, r.x + 12.0, r.y + 2.0, 13.0, t.coral, 600, None);
+        if !list.is_empty() {
+            // the foot: the keys, and how many
+            let fy = lr.y + 6.0 + rows as f32 * ROW_H + 6.0;
+            f.put(Quad::rect(lr.x, fy, lr.w, 1.0, t.line));
+            let count = if list.len() == 1 {
+                "1 result".to_string()
+            } else {
+                format!("{} results", list.len())
+            };
+            let foot = match &note {
+                Some(n) => n.clone(),
+                None => "↑↓ move · Enter opens · Alt+Enter: its Help · Esc closes".into(),
+            };
+            crate::shell::kit::put_line(
+                f,
+                &foot,
+                lr.x + 18.0,
+                fy + 9.0,
+                12.0,
+                if note.is_some() { t.coral } else { subtle() },
+                500,
+                Some(lr.w - 140.0),
+            );
+            let cl = f.lay_out(&count, &Style::body(12.0, subtle()).weight(500), None);
+            f.put_text(&cl, lr.right() - 18.0 - cl.width, fy + 9.0);
+            // (a scroll mark while there's more than shows)
+            if list.len() > ROWS {
+                let track = rows as f32 * ROW_H;
+                let bar = (track * ROWS as f32 / list.len() as f32).max(18.0);
+                let by = lr.y + 6.0 + (track - bar) * row_top as f32 / (list.len() - ROWS) as f32;
+                f.put(Quad::rect(lr.right() - 5.0, by, 3.0, bar, alpha(t.ink, 0.18)).radius(1.5));
+            }
+            f.describe_area(
+                "palette/found",
+                Role::Generic,
+                &format!("{count}: {}", list.get(at).map_or("", |c| c.label.as_str())),
+                Rect::new(lr.x, fy, lr.w, foot_h),
+            );
         }
-        let r = f.alloc(0.0, 18.0);
-        let count = match list.len() {
-            0 => String::new(),
-            1 => "1 found · ".into(),
-            n => format!("{n} found · "),
-        };
-        let foot = format!("{count}↑↓ pick · Enter runs · Alt+Enter: its Help · Esc closes");
-        crate::shell::kit::put_line(f, &foot, r.x + 12.0, r.y, 12.0, subtle(), 500, None);
-        f.describe_area(
-            "palette/found",
-            Role::Generic,
-            &format!("{count}{}", list.get(at).map_or("", |c| c.label.as_str())),
-            r,
-        );
+        // (what doesn't fit while it grows is cut at its edge)
+        f.clip_from(body, lr);
     });
     let p = &mut s.command_palette;
-    if query != p.query {
-        p.query = query;
+    if q != p.query {
+        p.query = q;
         p.at = 0;
         p.top = 0;
         p.note = None;
@@ -783,6 +1089,36 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         s.command_palette.at = k;
         run(f, s, &c);
     }
+}
+
+/// A row's height in the list.
+const ROW_H: f32 = 48.0;
+
+/// The list's height now, of its easing (from, to, since).
+fn grow_now(g: (f32, f32, Option<Instant>), now: Instant, still: bool) -> f32 {
+    let (from, to, at) = g;
+    match at {
+        Some(a) if !still => {
+            let k = now.duration_since(a).as_secs_f32() * 1000.0 / GROW_MS;
+            from + (to - from) * ease_out(k)
+        }
+        _ => to,
+    }
+}
+
+/// The pill's look: dark, round, a soft shadow.
+fn pill_back(f: &mut Frame, r: Rect) {
+    let t = f.theme();
+    f.put(
+        Quad::rect(r.x, r.y + 8.0, r.w, r.h, alpha([0.0, 0.0, 0.0, 1.0], 0.35))
+            .radius(r.h / 2.0)
+            .shadow(22.0),
+    );
+    f.put(
+        Quad::rect(r.x, r.y, r.w, r.h, t.card)
+            .radius(r.h / 2.0)
+            .border(1.0, t.line),
+    );
 }
 
 #[cfg(test)]
@@ -878,6 +1214,45 @@ mod tests {
             .find(|c| c.id == "selection:Feather selection")
             .unwrap();
         assert_eq!(c.off, Some("Needs a selection"));
+    }
+
+    /// Quick find (12-19): brushes, lessons and the rest in the one search, each saying
+    /// what kind of thing it is; picking a brush picks it with the Brush tool.
+    #[test]
+    fn quick_find_finds_brushes_and_lessons_and_says_what_they_are() {
+        let mut s = State::demo();
+        let b = crate::shell::engine::brushes::brushes()
+            .iter()
+            .find(|b| b.name.len() > 4)
+            .expect("a bundled brush");
+        let list = found(&s, b.name);
+        let c = list
+            .iter()
+            .find(|c| c.id == format!("brush:{}", b.id))
+            .unwrap_or_else(|| panic!("{} not found", b.name));
+        assert_eq!(c.kind(), "Brush");
+        assert!(list.iter().take(ROWS).any(|x| x.id == c.id), "near the top");
+        let l = &drills::lessons::lessons()[0];
+        let lc = found(&s, &l.title)
+            .into_iter()
+            .find(|c| c.id == format!("lesson:{}", l.id))
+            .expect("the lesson");
+        assert_eq!(lc.kind(), "Lesson");
+        assert_eq!(
+            top(&s, "gaus"),
+            "Gaussian blur",
+            "filters still first for their words"
+        );
+        // a brush picked: it's the brush, with the Brush tool
+        s.tool = Tool::Eraser;
+        s.command_palette.open = true;
+        let mut ui = krayumi_ui::ui::Ui::new(1.0);
+        let mut atlas = krayumi_gpu::NoAtlas;
+        let c = c.clone();
+        ui.pass(&mut atlas, 800.0, 600.0, |f| run(f, &mut s, &c));
+        assert_eq!(s.tool, Tool::Brush);
+        assert_eq!(s.paint_brush(), b.id);
+        assert!(!s.command_palette.open, "it closes");
     }
 
     #[test]

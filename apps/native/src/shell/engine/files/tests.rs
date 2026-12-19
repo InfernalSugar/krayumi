@@ -3986,3 +3986,85 @@ fn aseprite_frame_times_become_holds() {
     // never faster than 60 frames a second
     assert_eq!(aseprite_timing(&[1, 1]).0, 60);
 }
+
+/// The reporter's file (beta.4, "light test"): two layers saved with the same id, so the
+/// timeline kept only one layer's drawing and the other (the colouring, a square) didn't
+/// show when it was opened again. Opening such a file puts it right: the second layer gets
+/// an id of its own and the drawing no frame showed; saving it again keeps both.
+#[test]
+fn two_layers_sharing_an_id_open_with_both_drawings() {
+    let d = dir("shared-id");
+    let path = d.join("light test.krayumi");
+    let (w, h) = (120, 80);
+    let mut p = Project::new("Krayumi 0.1.1-beta.4", "2026-12-19T16:00:00Z", w, h, 12);
+    // the outline, and the colouring on a second layer: both with id 1
+    let outline = picture(w, h, 1);
+    let mut colour = vec![0u8; (w * h * 4) as usize];
+    for px in colour.chunks_mut(4).skip(10).step_by(3) {
+        px.copy_from_slice(&[120, 100, 200, 255]);
+    }
+    p.manifest.layers = vec![layer(1, "Layer 1"), layer(1, "Line layer 2")];
+    p.put_drawing("D8", &outline, None).unwrap();
+    p.put_drawing("D5", &colour, None).unwrap();
+    p.manifest.timeline.frames = vec![ppstudio::Frame {
+        hold: 2,
+        cels: [(1u32, "D8".to_string())].into(),
+    }];
+    p.save(&path).unwrap();
+
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path), "{}", s.project.note);
+    assert_eq!(e.painter.layers().len(), 2, "both layers open");
+    let seen = seen(&mut e, &s);
+    // (within a level, as every drawing that opens: the painter keeps them premultiplied,
+    // so a soft edge's pixels may round by one)
+    let shows = |want: &[u8]| {
+        seen.drawings.values().any(|got| {
+            let (colour, alpha) = drawing_diff(want, got);
+            colour <= 1 && alpha <= 1
+        })
+    };
+    assert!(
+        shows(&colour),
+        "the colouring's drawing is on its layer again"
+    );
+    assert!(shows(&outline), "and the outline's on its own");
+
+    // saved again: an id each, a drawing each
+    let out = d.join("light test again.krayumi");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let m = Project::open(&out).unwrap().manifest;
+    let ids: std::collections::HashSet<u32> = m.layers.iter().map(|l| l.id).collect();
+    assert_eq!(
+        ids.len(),
+        2,
+        "an id each: {:?}",
+        m.layers.iter().map(|l| l.id).collect::<Vec<_>>()
+    );
+    assert!(
+        m.timeline.frames.iter().all(|f| f.cels.len() == 2),
+        "each frame shows both layers: {:?}",
+        m.timeline.frames
+    );
+}
+
+/// Saving never gives two layers the same id, whatever the map from the painter's layers to
+/// the file's holds (an id given out twice lost a layer's drawing on the next open).
+#[test]
+fn saving_gives_every_layer_its_own_id() {
+    let d = dir("own-id");
+    let path = d.join("chase.ppstudio");
+    web_project(&path);
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path));
+    // (the map wrong: every layer pointed at the first layer's id)
+    let first = *e.files.doc.layer_ids.values().min().unwrap();
+    for v in e.files.doc.layer_ids.values_mut() {
+        *v = first;
+    }
+    let out = d.join("again.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let m = Project::open(&out).unwrap().manifest;
+    let ids: std::collections::HashSet<u32> = m.layers.iter().map(|l| l.id).collect();
+    assert_eq!(ids.len(), m.layers.len(), "an id each");
+}

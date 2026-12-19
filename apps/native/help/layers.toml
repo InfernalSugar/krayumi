@@ -299,6 +299,57 @@ keywords = [
 ]
 
 [[feature]]
+id = "layers.manga-panel-boxes"
+title = "Manga panels: lay out the boxes"
+area = "layers"
+summary = "Lay a manga or comic page out as boxes on a picture of the page in the Manga panels window: drag a box to move it, drag its corner to size it, add, split and delete boxes, then Make the page. Snap lines them up with the margins and with each other a gutter apart; Free hand puts them exactly where you drop them."
+where = [
+  "layer:Manga panels…",
+  "window:Manga panels",
+]
+show = "corners/layers"
+way = [
+  "Right-click a layer in the Layers card",
+  "Manga panels…",
+]
+about = [
+  "The window shows the whole page with its panels as boxes. Drag inside a box to move it; drag the round handle at its bottom right corner to make it bigger or smaller. Click a box to pick it (a coral ring shows which).",
+  "Snap, at the top, lines each box up as you drag: its edges stick to the page's margin, to the other boxes' edges, and to a gutter's width away from them, and a coral line shows what it stuck to. Free hand turns that off, for panels that overlap or sit at odd places.",
+  "+ Add a panel puts a new box in the middle of the page. Split it cuts the box you picked in two, a gutter apart, across its longer side. Delete takes the picked box away. Start again brings the first layout back.",
+  "Make the page turns the boxes into real panels: each one a group with a white frame, a drawing layer clipped inside it and its own border, as a page cut on the canvas has. Change the boxes later and click Update the page: the panels follow, and ones you deleted go. One undo step each time.",
+]
+how = [
+  "Right-click any layer in the Layers card › Manga panels….",
+  "Pick Snap or Free hand.",
+  "Drag the boxes on the page picture to move them, and their corners to size them; add, split or delete boxes.",
+  "Click Make the page (or Update the page), then draw in each panel.",
+]
+uses = [
+  "Comic and manga pages with panels of any size, not just cut from edge to edge.",
+  "Overlapping inset panels, with Free hand.",
+]
+notes = [
+  "A page laid out as boxes is changed in the window; cutting on the canvas is for pages made by cutting.",
+  "Margin and Gutter set what Snap lines the boxes up to.",
+]
+tips = [
+  "Make the rows first with Split it, then size each panel: Snap keeps the gutters even.",
+]
+demo = "manga-panel-boxes"
+practice = "Lay out at least three boxes in Manga panels, then Make the page."
+related = [
+  "layers.manga-panels",
+  "layers.groups",
+]
+keywords = [
+  "comic",
+  "manga",
+  "panel layout",
+  "boxes",
+  "snap",
+]
+
+[[feature]]
 id = "layers.manga-panels"
 title = "Manga panels"
 area = "layers"

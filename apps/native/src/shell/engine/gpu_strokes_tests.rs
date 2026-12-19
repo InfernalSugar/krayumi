@@ -4709,3 +4709,117 @@ fn a_curve_snapped_leaves_no_copy_on_the_gpu() {
         a_curve_snapped_leaves_no_copy(Some(&g), way);
     }
 }
+
+/// The reporter again (beta.4), with a thick brush: after a wavy stroke snapped to a curve,
+/// a block of the hand-drawn stroke stayed beside the curve, cut square along the tiles,
+/// and undo kept it. A long, thick stroke drawn with a frame at every move (so the tiles the
+/// brush has left are read back while it's drawn), held still to snap: nothing of the
+/// hand-drawn stroke may stay, now or after undo and redo.
+#[test]
+fn a_thick_curve_snapped_after_its_tiles_came_back_leaves_no_copy() {
+    use crate::shell::engine::tools::lines_tool;
+    let Some(g) = gpu() else { return };
+    for size in [24.0f32, 48.0] {
+        let (mut e, mut s) = engine(Some(&g));
+        brushes::pick(&mut s, "deevad-liner");
+        s.set_brush_px(size);
+        s.settings.quick_shape = true;
+        s.settings.shape_curve = true;
+        s.settings.hold_to_move = true;
+        s.settings.editable_strokes = 200;
+        s.view.zoom = 1.0;
+        let layer = e.painter.active_layer();
+        let at = |i: u32| {
+            let t = i as f32 / 240.0;
+            Sample {
+                x: 220.0 + t * 520.0 + (t * 90.0).sin() * 4.0,
+                y: 120.0 + (t * std::f32::consts::PI).sin() * 300.0 + (t * 60.0).cos() * 6.0,
+                pressure: 0.9,
+                tilt: (0.0, 0.0),
+                ms: i * 8,
+            }
+        };
+        e.pointer(&mut s, Phase::Down, at(0));
+        for i in 1..=240u32 {
+            e.pointer(&mut s, Phase::Move, at(i));
+            frame(&mut e, &s);
+        }
+        e.tick(
+            &mut s,
+            Instant::now() + std::time::Duration::from_millis(900),
+        );
+        frame(&mut e, &s);
+        frame(&mut e, &s);
+        e.pointer(&mut s, Phase::Up, at(240));
+        for _ in 0..4 {
+            e.tick(&mut s, Instant::now());
+            frame(&mut e, &s);
+        }
+        let what = format!("{size} px");
+        let list = lines_tool::strokes_of(&mut e, layer);
+        let Some(shape) = list.iter().find_map(|l| l.shape.clone()) else {
+            eprintln!("{what}: didn't snap");
+            continue;
+        };
+        let path = crate::shell::engine::quickshape::shape_path(&shape);
+        let reach = size / 2.0 + 4.0;
+        let near = |x: f32, y: f32| {
+            path.windows(2).any(|w| {
+                let (a, b) = (w[0], w[1]);
+                let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                let l2 = (dx * dx + dy * dy).max(1e-6);
+                let t = (((x - a.0) * dx + (y - a.1) * dy) / l2).clamp(0.0, 1.0);
+                (a.0 + t * dx - x).hypot(a.1 + t * dy - y) < reach
+            })
+        };
+        let off = |e: &Engine| {
+            let rgba = e.painter.layer_rgba(layer);
+            let mut n = 0;
+            for y in 40..520u32 {
+                for x in 160..820u32 {
+                    if rgba[((y * W + x) * 4 + 3) as usize] > 60 && !near(x as f32, y as f32) {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        let gpu_off = |e: &Engine| {
+            let gp = e
+                .gpu_link
+                .clone()
+                .unwrap()
+                .comp
+                .borrow_mut()
+                .as_mut()
+                .unwrap()
+                .read_back(&g)
+                .unwrap();
+            let mut n = 0;
+            for y in 40..520u32 {
+                for x in 160..820u32 {
+                    if gp[((y * W + x) * 4) as usize] < 180 && !near(x as f32, y as f32) {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        assert_eq!(list.len(), 1, "{what}: one stroke");
+        assert_eq!(
+            off(&e),
+            0,
+            "{what}: nothing of the hand-drawn stroke in the layer"
+        );
+        assert_eq!(gpu_off(&e), 0, "{what}: nor on screen");
+        // undo, redo: the shape again, alone
+        e.apply(&mut s, &crate::state::Action::Undo);
+        e.tick(&mut s, Instant::now());
+        frame(&mut e, &s);
+        e.apply(&mut s, &crate::state::Action::Redo);
+        e.tick(&mut s, Instant::now());
+        frame(&mut e, &s);
+        assert_eq!(off(&e), 0, "{what}: undo and redo bring no copy back");
+        assert_eq!(gpu_off(&e), 0, "{what}: nor on screen after undo and redo");
+    }
+}

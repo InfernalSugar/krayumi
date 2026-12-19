@@ -642,7 +642,12 @@ fn track_ref(i: usize) -> u32 {
 pub fn screen_state(name: &str) -> Option<State> {
     let settings = crate::settings::load();
     let mut s = match name {
-        "home" | "splash" => State::start(settings),
+        "home" | "splash" => {
+            // (one frame: the page as it shows once it's in)
+            let mut s = State::start(settings);
+            s.hub.enter = hub::Ease::at_rest(1.0);
+            s
+        }
         // a start page section: hub-practice, hub-library, hub-progress…
         n if n.starts_with("hub-") => {
             let page = hub::Page::from_key(&n[4..])?;
@@ -1729,6 +1734,8 @@ pub fn screen_state(name: &str) -> Option<State> {
         }
         // the Adjust panel, on Curves
         "palette" => {
+            // (one frame: Quick find as it shows once it's down, its list grown)
+            s.settings.reduce_motion = true;
             crate::shell::palette::toggle(&mut s);
             s.command_palette.query = "blur".into();
             s.settings.palette_used.insert(
@@ -3129,6 +3136,8 @@ fn run_window_once(
     }
     let mut r = Renderer2d::new(&gpu)?;
     let mut ui = Ui::new(win.scale() as f32 * s.settings.ui_scale);
+    // cards, pop-ups and menus slide in and out (Reduce motion: at once)
+    ui.motion = true;
     // the pose room's own window, while it's open
     let mut pose_win: Option<pose_window::PoseWindow> = None;
     // (checks: `KRAYUMI_POSE_WINDOW` opens the pose room in its own window at start)
@@ -3792,6 +3801,9 @@ fn run_window_once(
                                         (shift, alt, ctrl);
                                     s.tooling.pen_input = false;
                                     s.tooling.twist = 0.0;
+                                    // (a card open over the canvas goes away as the stroke
+                                    // starts: the same tap draws)
+                                    corner_cards::close();
                                     e.pointer(&mut s, engine::Phase::Down, p);
                                     drew = true;
                                     drag = Drag::Engine;
@@ -4045,6 +4057,9 @@ fn run_window_once(
                                         };
                                         let smp = sample(&s, x, y, pressure, tilt, p.time_ms);
                                         if phase == engine::Phase::Down {
+                                            // (the pen on the canvas: a card open goes away
+                                            // and the stroke starts, as a click's does)
+                                            corner_cards::close();
                                             (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
                                                 (shift, alt, ctrl);
                                             s.tooling.pen_input = true;

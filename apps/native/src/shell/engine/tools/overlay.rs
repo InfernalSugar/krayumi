@@ -27,8 +27,97 @@ fn subtle() -> [f32; 4] {
     krayumi_ui::theme::current().subtle
 }
 
+thread_local! {
+    /// The symmetry axis's angle as it's being typed.
+    static AXIS_TYPED: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// An angle as the field shows it: whole degrees bare, else to a tenth ("-26", "12.5").
+fn trim_angle(a: f32) -> String {
+    let r = (a * 10.0).round() / 10.0;
+    if (r - r.round()).abs() < 1e-4 {
+        format!("{}", r.round() as i32)
+    } else {
+        format!("{r:.1}")
+    }
+}
+
+/// An angle typed ("-26", "12.5°", " 90 "), turned into −180° to 180° (400 is 40); none if it
+/// isn't a number.
+pub(crate) fn typed_angle(text: &str) -> Option<f32> {
+    let a = text
+        .trim()
+        .trim_end_matches('°')
+        .trim()
+        .replace('−', "-")
+        .parse::<f32>()
+        .ok()
+        .filter(|a| a.is_finite())?;
+    let a = (a + 180.0).rem_euclid(360.0) - 180.0;
+    Some((a * 10.0).round() / 10.0)
+}
+
 pub const SELECTION_MENU: &str = "canvas/selection";
 pub const SETTINGS: &str = "canvas/brush-settings";
+/// The Text settings' tab picked (kept between openings), and the tabs.
+const TEXT_TAB: &str = "canvas/settings/text-tab";
+const TEXT_TABS: [(&str, &str); 4] = [
+    ("M5 5h14 M12 5v14 M9 19h6", "Type"),
+    ("M4 5h16 M4 10h11 M4 15h16 M4 20h9", "Layout"),
+    ("M3 16c4-9 14-9 18 0", "Shape"),
+    ("M6 4h12v16l-6-4-6 4z", "Styles"),
+];
+
+/// Clone, Spot heal and Patch's icons.
+const CLONE_ICONS: [&str; 3] = [
+    "M8 3h13v13H8z M4 8v13h13",
+    "M12 4v3 M12 17v3 M4 12h3 M17 12h3 M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+    "M4 4h9v9H4z M11 11h9v9h-9z",
+];
+
+/// The Fill settings' tab picked (kept between openings), and the tabs.
+const FILL_TAB: &str = "canvas/settings/fill-tab";
+const FILL_TABS: [(&str, &str); 2] = [
+    (
+        "M5 11l6-6 7 7-6 6z M20 16c0 2 1 3 1 4a1 1 0 0 1-2 0c0-1 1-2 1-4z",
+        "Fill",
+    ),
+    (
+        "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+        "Flats",
+    ),
+];
+
+/// A quiet line of words in a pop-up, `w` wide.
+fn kit_note(f: &mut Frame, text: &str, w: f32) {
+    let l = f.lay_out(text, &Style::body(13.0, subtle()), Some(w));
+    let r = f.alloc(0.0, l.height);
+    f.put_text(&l, r.x, r.y);
+}
+
+/// The Guides pop-up's tab picked (kept between openings).
+pub const GUIDES_TAB: &str = "canvas/guides/tab";
+/// The Guides pop-up's tabs: an icon (24 × 24) and a name each.
+const GUIDE_TABS: [(&str, &str); 6] = [
+    ("M3 3h18v18H3z M3 9h18 M3 15h18 M9 3v18 M15 3v18", "Grid"),
+    (
+        "M2 12h20 M12 12 3 3 M12 12 3 21 M12 12l9-9 M12 12l9 9",
+        "Perspective",
+    ),
+    ("M12 2v20 M8 6l-5 6 5 6 M16 6l5 6-5 6", "Symmetry"),
+    (
+        "M3 3h18v18H3z M9 3v18 M15 3v18 M3 9h18 M3 15h18",
+        "Composition",
+    ),
+    (
+        "M12 6c5 0 9 2.7 9 6s-4 6-9 6-9-2.7-9-6 4-6 9-6z M2 22 22 2",
+        "Assist",
+    ),
+    (
+        "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 1v3 M12 20v3 M1 12h3 M20 12h3 M4 4l2 2 M18 18l2 2 M4 20l2-2 M18 6l2-2",
+        "Light",
+    ),
+];
 
 const DARK: [f32; 4] = [0.09, 0.09, 0.1, 0.9];
 const LIGHT: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
@@ -1480,7 +1569,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     let key = format!("{CONTENT}/{}", fill as u8);
     let win = f.window();
     let h = (f.value(&key, h - 32.0) + 32.0).min(win.bottom() - y - 8.0);
-    let w = 300.0;
+    let w = 420.0f32.min(win.w - 16.0);
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
         let top = f.alloc(0.0, 0.0).y;
         let measure = |f: &mut Frame| {
@@ -1530,138 +1619,159 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             s.panel.opacity = op.round();
         }
         if fill {
-            gap_choice(f, s, iw);
-            let mut under = s.panel.fill_under;
-            f.toggle("canvas/settings/under", "Fill under the lines", &mut under);
-            s.panel.fill_under = under;
-            let tl = &mut s.tooling;
-            label(
-                f,
-                "Tolerance",
-                &format!("{}%", (tl.fill_tolerance * 100.0).round()),
-            );
-            let mut v = tl.fill_tolerance;
-            if f.slider("canvas/settings/fill-tolerance", &mut v, 0.0, 0.6, iw)
+            // two tabs: the fill itself, and colouring the flats at once
+            let mut ftab = f.value(FILL_TAB, 0.0) as usize;
+            if f.icon_tabs("canvas/settings/fill-tabs", &FILL_TABS, &mut ftab, &[])
                 .changed
             {
-                tl.fill_tolerance = (v / 0.02).round() * 0.02;
+                f.set_value(FILL_TAB, ftab as f32);
             }
-            let mut all = tl.fill_all_layers;
-            if f.toggle("canvas/settings/fill-all", "Sample all layers", &mut all)
-                .changed
-            {
-                tl.fill_all_layers = all;
-            }
-            // lines from: what you see (this layer), or a line-art layer's lines (a click:
-            // the next one, top layer first)
-            let first = if tl.fill_all_layers {
-                "What you see"
-            } else {
-                "This layer"
-            };
-            let choices: Vec<(u32, String)> = std::iter::once((0, first.to_string()))
-                .chain(
-                    s.layers
-                        .iter()
-                        .zip(&s.sheet.tracks)
-                        .map(|(l, t)| (t.layer, format!("Reference: {}", l.name))),
-                )
-                .collect();
-            let at = choices.iter().position(|c| c.0 == tl.fill_ref).unwrap_or(0);
-            label(f, "Lines from", "");
-            if f.button(
-                "canvas/settings/fill-ref",
-                &format!("{} ›", choices[at].1),
-                if at == 0 {
-                    Kind::Secondary
-                } else {
-                    Kind::Primary
-                },
-            )
-            .clicked
-            {
-                tl.fill_ref = choices[(at + 1) % choices.len()].0;
-                if tl.fill_ref == 0 {
-                    tl.fill_across = false;
-                }
-            }
-            if tl.fill_ref != 0 {
-                let mut across = tl.fill_across;
-                if f.toggle(
-                    "canvas/settings/fill-across",
-                    "Carry to next frames",
-                    &mut across,
-                )
-                .changed
+            if ftab == 0 {
+                gap_choice(f, s, iw);
+                let mut under = s.panel.fill_under;
+                f.toggle_hint(
+                    "canvas/settings/under",
+                    "Fill under the lines",
+                    "The colour slips under the line edges, no gaps.",
+                    &mut under,
+                );
+                s.panel.fill_under = under;
+                let tl = &mut s.tooling;
+                label(
+                    f,
+                    "Tolerance",
+                    &format!("{}%", (tl.fill_tolerance * 100.0).round()),
+                );
+                let mut v = tl.fill_tolerance;
+                if f.slider("canvas/settings/fill-tolerance", &mut v, 0.0, 0.6, iw)
+                    .changed
                 {
-                    tl.fill_across = across;
+                    tl.fill_tolerance = (v / 0.02).round() * 0.02;
                 }
-                // (fill once, colour the cut: every shape coloured here, carried on, S9-T01)
+                let mut all = tl.fill_all_layers;
+                if f.toggle("canvas/settings/fill-all", "Sample all layers", &mut all)
+                    .changed
+                {
+                    tl.fill_all_layers = all;
+                }
+                // lines from: what you see (this layer), or a line-art layer's lines (a click:
+                // the next one, top layer first)
+                let first = if tl.fill_all_layers {
+                    "What you see"
+                } else {
+                    "This layer"
+                };
+                let choices: Vec<(u32, String)> = std::iter::once((0, first.to_string()))
+                    .chain(
+                        s.layers
+                            .iter()
+                            .zip(&s.sheet.tracks)
+                            .map(|(l, t)| (t.layer, format!("Reference: {}", l.name))),
+                    )
+                    .collect();
+                let at = choices.iter().position(|c| c.0 == tl.fill_ref).unwrap_or(0);
+                label(f, "Lines from", "");
                 if f.button(
-                    "canvas/settings/colour-cut",
-                    crate::shell::engine::tools::colour::COLOUR_CUT,
+                    "canvas/settings/fill-ref",
+                    &format!("{} ›", choices[at].1),
+                    if at == 0 {
+                        Kind::Secondary
+                    } else {
+                        Kind::Primary
+                    },
+                )
+                .clicked
+                {
+                    tl.fill_ref = choices[(at + 1) % choices.len()].0;
+                    if tl.fill_ref == 0 {
+                        tl.fill_across = false;
+                    }
+                }
+                if tl.fill_ref != 0 {
+                    let mut across = tl.fill_across;
+                    if f.toggle(
+                        "canvas/settings/fill-across",
+                        "Carry to next frames",
+                        &mut across,
+                    )
+                    .changed
+                    {
+                        tl.fill_across = across;
+                    }
+                    // (fill once, colour the cut: every shape coloured here, carried on, S9-T01)
+                    if f.button(
+                        "canvas/settings/colour-cut",
+                        crate::shell::engine::tools::colour::COLOUR_CUT,
+                        Kind::Secondary,
+                    )
+                    .clicked
+                    {
+                        s.actions.push(Action::Other(
+                            crate::shell::engine::tools::colour::COLOUR_CUT.into(),
+                        ));
+                    }
+                }
+            }
+            if ftab == 1 {
+                kit_note(
+                    f,
+                    "Colour every closed area at once, then tidy the lines to match.",
+                    iw,
+                );
+                if f.button(
+                    "canvas/settings/fill-all-regions",
+                    "Fill all regions",
+                    Kind::Primary,
+                )
+                .clicked
+                {
+                    s.actions.push(Action::Other("Fill all regions".into()));
+                }
+                // the lines take a darker version of the flat colour they border
+                let k = s.tooling.line_colour_strength;
+                label(
+                    f,
+                    "Line colour strength",
+                    &format!("{}%", (k * 100.0).round()),
+                );
+                let mut v = k * 100.0;
+                if f.slider("canvas/settings/line-colour", &mut v, 0.0, 100.0, iw)
+                    .changed
+                {
+                    s.tooling.line_colour_strength = (v.round() / 100.0).clamp(0.0, 1.0);
+                }
+                if f.button(
+                    "canvas/settings/line-colour-go",
+                    "Colour lines from flats",
                     Kind::Secondary,
                 )
                 .clicked
                 {
-                    s.actions.push(Action::Other(
-                        crate::shell::engine::tools::colour::COLOUR_CUT.into(),
-                    ));
+                    s.actions
+                        .push(Action::Other(crate::shell::engine::line_colour::OP.into()));
                 }
-            }
-            if f.button(
-                "canvas/settings/fill-all",
-                "Fill all regions",
-                Kind::Secondary,
-            )
-            .clicked
-            {
-                s.actions.push(Action::Other("Fill all regions".into()));
-            }
-            // the lines take a darker version of the flat colour they border
-            let k = s.tooling.line_colour_strength;
-            label(
-                f,
-                "Line colour strength",
-                &format!("{}%", (k * 100.0).round()),
-            );
-            let mut v = k * 100.0;
-            if f.slider("canvas/settings/line-colour", &mut v, 0.0, 100.0, iw)
-                .changed
-            {
-                s.tooling.line_colour_strength = (v.round() / 100.0).clamp(0.0, 1.0);
-            }
-            if f.button(
-                "canvas/settings/line-colour-go",
-                "Colour lines from flats",
-                Kind::Secondary,
-            )
-            .clicked
-            {
-                s.actions
-                    .push(Action::Other(crate::shell::engine::line_colour::OP.into()));
-            }
-            // the tones Set up colour layers gives Shadow and Highlight
-            tone_choice(f, s, false);
-            tone_choice(f, s, true);
-            if f.button(
-                "canvas/settings/setup-colour",
-                "Set up colour layers",
-                Kind::Secondary,
-            )
-            .clicked
-            {
-                s.actions.push(Action::Other("Set up colour layers".into()));
-            }
-            if f.button(
-                "canvas/settings/colorize",
-                "Colorize mask (flats from hints)",
-                Kind::Secondary,
-            )
-            .clicked
-            {
-                s.actions
-                    .push(Action::Other(crate::shell::engine::colorize::MAKE.into()));
+                // the tones Set up colour layers gives Shadow and Highlight
+                tone_choice(f, s, false);
+                tone_choice(f, s, true);
+                if f.button(
+                    "canvas/settings/setup-colour",
+                    "Set up colour layers",
+                    Kind::Secondary,
+                )
+                .clicked
+                {
+                    s.actions.push(Action::Other("Set up colour layers".into()));
+                }
+                if f.button(
+                    "canvas/settings/colorize",
+                    "Colorize mask (flats from hints)",
+                    Kind::Secondary,
+                )
+                .clicked
+                {
+                    s.actions
+                        .push(Action::Other(crate::shell::engine::colorize::MAKE.into()));
+                }
             }
             measure(f);
             return;
@@ -1681,6 +1791,9 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
                 s.tooling.line_erase = LineErase::ALL[k];
             }
         }
+        // (then the steady lines, in their own section)
+        f.rule();
+        f.caption("Steady lines", "");
         // the Brush's steady-lines presets: one click sets Steady lines, the motion
         // filter, Snap to ink and the taper; the brush keeps the one picked
         if s.tool == Tool::Brush {
@@ -1760,6 +1873,9 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         {
             br::set_smoothing(s, st / 100.0);
         }
+        // (then the pen and ink, in their own section)
+        f.rule();
+        f.caption("Pen and ink", "");
         let flip = |list: &mut Vec<Tool>, on: bool| {
             list.retain(|t| *t != pressure_tool);
             if on {
@@ -1767,15 +1883,21 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             }
         };
         let mut ps = s.tools.pressure_size.contains(&pressure_tool);
-        if f.toggle("canvas/settings/psize", "Pressure changes size", &mut ps)
-            .changed
+        if f.toggle_hint(
+            "canvas/settings/psize",
+            "Pressure changes size",
+            "Press harder for thicker lines.",
+            &mut ps,
+        )
+        .changed
         {
             flip(&mut s.tools.pressure_size, ps);
         }
         let mut po = s.tools.pressure_opacity.contains(&pressure_tool);
-        if f.toggle(
+        if f.toggle_hint(
             "canvas/settings/popacity",
             "Pressure changes opacity",
+            "Press harder for stronger colour.",
             &mut po,
         )
         .changed
@@ -1786,14 +1908,24 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         // end on lines close by
         if s.tool == Tool::Brush {
             let mut close = s.settings.close_fill;
-            if f.toggle("canvas/settings/close-fill", "Close & fill", &mut close)
-                .changed
+            if f.toggle_hint(
+                "canvas/settings/close-fill",
+                "Close & fill",
+                "A loop you draw is filled in.",
+                &mut close,
+            )
+            .changed
             {
                 s.settings.close_fill = close;
             }
             let mut ink = s.settings.ink_snap;
-            if f.toggle("canvas/settings/ink-snap", "Snap to ink", &mut ink)
-                .changed
+            if f.toggle_hint(
+                "canvas/settings/ink-snap",
+                "Snap to ink",
+                "Lines join up with the ink near them.",
+                &mut ink,
+            )
+            .changed
             {
                 s.settings.ink_snap = ink;
             }
@@ -1838,6 +1970,12 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 f.put_text(&l, r.x, r.y);
                 f.put_text(&vl, r.right() - vl.width, r.y);
             };
+            // one part at a time: Type, Layout, Shape, Styles
+            let mut ttab = f.value(TEXT_TAB, 0.0) as usize;
+            if f.icon_tabs("canvas/settings/text-tabs", &TEXT_TABS, &mut ttab, &[]).changed {
+                f.set_value(TEXT_TAB, ttab as f32);
+            }
+            if ttab == 0 {
             // the font: a click, the next one offered
             let at = fonts.iter().position(|x| *x == st.font).unwrap_or(0);
             if f.button("canvas/settings/text-font", &format!("Font: {} ›", st.font), Kind::Secondary)
@@ -1857,6 +1995,8 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 f.toggle("canvas/settings/text-bold", "Bold", &mut st.bold);
                 f.toggle("canvas/settings/text-italic", "Italic", &mut st.italic);
             });
+            }
+            if ttab == 1 {
             // manga's vertical text: top to bottom, columns right to left (S19-T17)
             f.toggle(
                 "canvas/settings/text-vertical",
@@ -1907,6 +2047,8 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                     }
                 }
             }
+            }
+            if ttab == 2 {
             // warped into an arc, or along a shape's outline (#403)
             if !st.vertical {
                 label(f, "Arc", &format!("{}°", st.arc.round()));
@@ -1952,6 +2094,8 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                     }
                 });
             }
+            }
+            if ttab == 0 {
             // underlined, outlined (in the colour picked)
             f.toggle("canvas/settings/text-underline", "Underline", &mut st.underline);
             label(f, "Outline", &format!("{} px", st.outline.round()));
@@ -1989,6 +2133,8 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             {
                 s.actions.push(Action::Other("Text: import font".into()));
             }
+            }
+            if ttab == 3 {
             // text styles (#403): saved looks, one click each (× forgets one)
             f.heading("Styles");
             let styles: Vec<String> = s.settings.text_styles.iter().map(|x| x.name.clone()).collect();
@@ -2018,6 +2164,7 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                     s.actions.push(Action::Other(text::SAVE_PARAGRAPH.into()));
                 }
             });
+            }
             let mut ran = false;
             if st != was {
                 if st.flag != was.flag || st.bulge != was.bulge {
@@ -2162,7 +2309,12 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 tl.lasso_smoothing = (v / 0.05).round() * 0.05;
             }
             let mut hard = tl.lasso_hard;
-            if f.toggle("canvas/settings/lasso-hard", "Hard edges", &mut hard)
+            if f.toggle_hint(
+"canvas/settings/lasso-hard",
+"Hard edges",
+"No soft edge round the shape.",
+&mut hard,
+)
                 .changed
             {
                 tl.lasso_hard = hard;
@@ -2191,7 +2343,12 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         if s.tool == Tool::Pen {
             f.heading("Pen path");
             let mut taper = tl.pen_taper;
-            if f.toggle("canvas/settings/pen-taper", "Taper the ends", &mut taper)
+            if f.toggle_hint(
+"canvas/settings/pen-taper",
+"Taper the ends",
+"The stroke thins out at both ends.",
+&mut taper,
+)
                 .changed
             {
                 tl.pen_taper = taper;
@@ -2270,7 +2427,12 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 return;
             }
             let mut v = tl.gradient_dither;
-            if f.toggle("canvas/settings/gradient-dither", "Dither", &mut v)
+            if f.toggle_hint(
+"canvas/settings/gradient-dither",
+"Dither",
+"Fine noise so the blend has no bands.",
+&mut v,
+)
                 .changed
             {
                 tl.gradient_dither = v;
@@ -2310,7 +2472,11 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         {
             use crate::shell::engine::heal;
             let mut k = tl.clone_mode.min(heal::MODES.len() - 1);
-            if f.tabs("canvas/settings/clone-mode", &heal::MODES, &mut k).changed {
+            let modes: Vec<(&str, &str)> = CLONE_ICONS.iter().copied().zip(heal::MODES).collect();
+            if f
+                .icon_tabs("canvas/settings/clone-mode", &modes, &mut k, &[])
+                .changed
+            {
                 tl.clone_mode = k;
                 tl.heal_drag = None;
             }
@@ -2333,19 +2499,34 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             tl.clone_setting = true;
         }
         let mut v = tl.clone_aligned;
-        if f.toggle("canvas/settings/clone-aligned", "Aligned", &mut v)
+        if f.toggle_hint(
+"canvas/settings/clone-aligned",
+"Aligned",
+"The source moves with your brush.",
+&mut v,
+)
             .changed
         {
             tl.clone_aligned = v;
         }
         let mut v = tl.clone_all_layers;
-        if f.toggle("canvas/settings/clone-all", "All layers", &mut v)
+        if f.toggle_hint(
+"canvas/settings/clone-all",
+"All layers",
+"Copy what you see, not just this layer.",
+&mut v,
+)
             .changed
         {
             tl.clone_all_layers = v;
         }
         let mut v = tl.clone_heal;
-        if f.toggle("canvas/settings/clone-heal", "Heal", &mut v)
+        if f.toggle_hint(
+"canvas/settings/clone-heal",
+"Heal",
+"Blend the copy into what's around it.",
+&mut v,
+)
             .changed
         {
             tl.clone_heal = v;
@@ -2362,8 +2543,8 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     // it holds, as the last pass measured it, or the window's room, scrolling the rest)
     const CONTENT: &str = "canvas/guides/content";
     let win = f.window();
-    let w = 440.0f32.min(win.w - 16.0);
-    let content = f.value(CONTENT, 728.0);
+    let w = 560.0f32.min(win.w - 16.0);
+    let content = f.value(CONTENT, 560.0);
     let h = (content + 32.0).min(win.h - 16.0).max(120.0);
     let y = y.min(win.bottom() - h - 8.0).max(win.y + 8.0);
     let x = x.min(win.right() - w - 8.0).max(win.x + 8.0);
@@ -2377,6 +2558,19 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         (s.colour[1].clamp(0.0, 1.0) * 255.0).round() as u8,
         (s.colour[2].clamp(0.0, 1.0) * 255.0).round() as u8
     );
+    // (a dot on each tab whose guide is on)
+    let on = {
+        let tl = &s.tooling;
+        let g = &tl.guides;
+        [
+            g.grid.on,
+            g.perspective.points > 0 || g.ruler.on,
+            tl.symmetry() != Sym::Off,
+            !g.composition.preset.is_empty() && g.composition.preset != "off",
+            !g.assistants.is_empty(),
+            g.lighting.show,
+        ]
+    };
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
         f.scroll_area("canvas/guides", h - 32.0, content, |f| {
             let t = f.theme();
@@ -2389,439 +2583,478 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 f.put_text(&l, r.x, r.y);
                 f.put_text(&vl, r.right() - vl.width, r.y);
             };
+            // (where it starts, to measure how tall it all is)
+            let top = f.remaining().y;
             f.heading("Guides");
-            let tl = &mut s.tooling;
-            // the grid
-            let mut on = tl.guides.grid.on;
-            if f.toggle("canvas/guides/grid", "Grid", &mut on).changed {
-                tl.guides.grid.on = on;
-            }
-            let mut kind = (tl.guides.grid.kind == "isometric") as usize;
-            if f.tabs(
-                "canvas/guides/grid-kind",
-                &["Square", "Isometric"],
-                &mut kind,
-            )
-            .changed
-            {
-                tl.guides.grid.kind = if kind == 1 { "isometric" } else { "square" }.into();
-            }
-            // its size in the unit picked (at the drawing's print resolution)
-            let mut u = gd::GRID_UNITS
-                .iter()
-                .position(|x| x.0 == tl.guides.grid.unit)
-                .unwrap_or(0);
-            if f.tabs("canvas/guides/grid-unit", &["px", "mm", "cm", "in"], &mut u)
+            // one guide at a time: its tab (a dot on those switched on)
+            let mut tab = f.value(GUIDES_TAB, 0.0) as usize;
+            if f.icon_tabs("canvas/guides/tabs", &GUIDE_TABS, &mut tab, &on)
                 .changed
             {
-                tl.guides.grid.unit = gd::GRID_UNITS[u].0.into();
+                f.set_value(GUIDES_TAB, tab as f32);
             }
-            let unit = tl.guides.grid.unit.clone();
-            let shown = gd::from_px(tl.guides.grid.size, &unit, dpi);
-            let text = if unit == "px" {
-                format!("{} px", tl.guides.grid.size.round())
-            } else {
-                format!(
-                    "{shown:.prec$} {unit} at {} ppi",
-                    dpi.round(),
-                    prec = if unit == "mm" { 1 } else { 2 }
+            if tab == 0 {
+                let tl = &mut s.tooling;
+                // the grid
+                let mut on = tl.guides.grid.on;
+                if f.toggle("canvas/guides/grid", "Grid", &mut on).changed {
+                    tl.guides.grid.on = on;
+                }
+                let mut kind = (tl.guides.grid.kind == "isometric") as usize;
+                if f.tabs(
+                    "canvas/guides/grid-kind",
+                    &["Square", "Isometric"],
+                    &mut kind,
                 )
-            };
-            label(f, "Grid size", &text);
-            let mut v = tl.guides.grid.size;
-            if f.slider("canvas/guides/grid-size", &mut v, 8.0, 512.0, iw)
                 .changed
-            {
-                tl.guides.grid.size = if unit == "px" {
-                    v.round()
+                {
+                    tl.guides.grid.kind = if kind == 1 { "isometric" } else { "square" }.into();
+                }
+                // its size in the unit picked (at the drawing's print resolution)
+                let mut u = gd::GRID_UNITS
+                    .iter()
+                    .position(|x| x.0 == tl.guides.grid.unit)
+                    .unwrap_or(0);
+                if f.tabs("canvas/guides/grid-unit", &["px", "mm", "cm", "in"], &mut u)
+                    .changed
+                {
+                    tl.guides.grid.unit = gd::GRID_UNITS[u].0.into();
+                }
+                let unit = tl.guides.grid.unit.clone();
+                let shown = gd::from_px(tl.guides.grid.size, &unit, dpi);
+                let text = if unit == "px" {
+                    format!("{} px", tl.guides.grid.size.round())
                 } else {
-                    gd::to_px(gd::grid_step(gd::from_px(v, &unit, dpi), &unit), &unit, dpi).max(8.0)
+                    format!(
+                        "{shown:.prec$} {unit} at {} ppi",
+                        dpi.round(),
+                        prec = if unit == "mm" { 1 } else { 2 }
+                    )
                 };
+                label(f, "Grid size", &text);
+                let mut v = tl.guides.grid.size;
+                if f.slider("canvas/guides/grid-size", &mut v, 8.0, 512.0, iw)
+                    .changed
+                {
+                    tl.guides.grid.size = if unit == "px" {
+                        v.round()
+                    } else {
+                        gd::to_px(gd::grid_step(gd::from_px(v, &unit, dpi), &unit), &unit, dpi)
+                            .max(8.0)
+                    };
+                }
+                // its look: how strong, how thick, its colour
+                label(
+                    f,
+                    "Grid strength",
+                    &format!("{}%", (tl.guides.grid.opacity * 100.0).round()),
+                );
+                let mut v = tl.guides.grid.opacity;
+                if f.slider("canvas/guides/grid-opacity", &mut v, 0.05, 1.0, iw)
+                    .changed
+                {
+                    tl.guides.grid.opacity = (v * 20.0).round() / 20.0;
+                }
+                label(
+                    f,
+                    "Grid lines",
+                    &format!("{:.1} px", tl.guides.grid.thickness),
+                );
+                let mut v = tl.guides.grid.thickness;
+                if f.slider("canvas/guides/grid-thickness", &mut v, 0.5, 4.0, iw)
+                    .changed
+                {
+                    tl.guides.grid.thickness = (v * 2.0).round() / 2.0;
+                }
+                f.row(36.0, |f| {
+                    if f.button(
+                        "canvas/guides/grid-colour",
+                        "Grid in the colour picked",
+                        Kind::Secondary,
+                    )
+                    .clicked
+                    {
+                        tl.guides.grid.colour = Some(colour_hex);
+                    }
+                    if tl.guides.grid.colour.is_some()
+                        && f.button(
+                            "canvas/guides/grid-colour-reset",
+                            "Settings' colour",
+                            Kind::Secondary,
+                        )
+                        .clicked
+                    {
+                        tl.guides.grid.colour = None;
+                    }
+                });
             }
-            // its look: how strong, how thick, its colour
-            label(
-                f,
-                "Grid strength",
-                &format!("{}%", (tl.guides.grid.opacity * 100.0).round()),
-            );
-            let mut v = tl.guides.grid.opacity;
-            if f.slider("canvas/guides/grid-opacity", &mut v, 0.05, 1.0, iw)
+            if tab == 1 {
+                let tl = &mut s.tooling;
+                // perspective
+                label(f, "Perspective", "");
+                let mut pts = tl.guides.perspective.points as usize;
+                if f.tabs(
+                    "canvas/guides/perspective",
+                    &["Off", "1-point", "2-point", "3-point"],
+                    &mut pts,
+                )
                 .changed
-            {
-                tl.guides.grid.opacity = (v * 20.0).round() / 20.0;
-            }
-            label(
-                f,
-                "Grid lines",
-                &format!("{:.1} px", tl.guides.grid.thickness),
-            );
-            let mut v = tl.guides.grid.thickness;
-            if f.slider("canvas/guides/grid-thickness", &mut v, 0.5, 4.0, iw)
-                .changed
-            {
-                tl.guides.grid.thickness = (v * 2.0).round() / 2.0;
-            }
-            f.row(36.0, |f| {
+                {
+                    tl.guides =
+                        gd::with_perspective(&tl.guides, pts as u8, size.0 as f32, size.1 as f32);
+                }
+                // the points set from a photo's straight edges (S15-T15)
                 if f.button(
-                    "canvas/guides/grid-colour",
-                    "Grid in the colour picked",
+                    "canvas/guides/find-perspective",
+                    "Find from the picture",
                     Kind::Secondary,
                 )
                 .clicked
                 {
-                    tl.guides.grid.colour = Some(colour_hex);
+                    s.actions
+                        .push(Action::Other("Guides: find perspective".into()));
                 }
-                if tl.guides.grid.colour.is_some()
-                    && f.button(
-                        "canvas/guides/grid-colour-reset",
-                        "Settings' colour",
-                        Kind::Secondary,
-                    )
-                    .clicked
-                {
-                    tl.guides.grid.colour = None;
-                }
-            });
-            // perspective
-            label(f, "Perspective", "");
-            let mut pts = tl.guides.perspective.points as usize;
-            if f.tabs(
-                "canvas/guides/perspective",
-                &["Off", "1-point", "2-point", "3-point"],
-                &mut pts,
-            )
-            .changed
-            {
-                tl.guides =
-                    gd::with_perspective(&tl.guides, pts as u8, size.0 as f32, size.1 as f32);
-            }
-            // the points set from a photo's straight edges (S15-T15)
-            if f.button(
-                "canvas/guides/find-perspective",
-                "Find from the picture",
-                Kind::Secondary,
-            )
-            .clicked
-            {
-                s.actions
-                    .push(Action::Other("Guides: find perspective".into()));
-            }
-            let mut on = tl.guides.ruler.on;
-            if f.toggle(
-                "canvas/guides/ruler",
-                "Ruler (strokes started by it run along it)",
-                &mut on,
-            )
-            .changed
-            {
-                tl.guides.ruler.on = on;
-            }
-            // symmetry
-            label(f, "Symmetry", "");
-            let mut sym = Sym::ALL
-                .iter()
-                .position(|x| *x == tl.symmetry())
-                .unwrap_or(0);
-            if f.tabs(
-                "canvas/guides/symmetry",
-                &["Off", "Vertical", "Horizontal", "Both", "Radial"],
-                &mut sym,
-            )
-            .changed
-            {
-                tl.guides.symmetry.mode = Sym::ALL[sym].mode().into();
-            }
-            if tl.symmetry() == Sym::Radial {
-                // mirrored parts in between (a kaleidoscope), or only turned copies
-                let mut k = usize::from(!tl.guides.symmetry.mirror);
-                if f.tabs("canvas/guides/radial-kind", &["Mirror", "Rotate"], &mut k)
-                    .changed
-                {
-                    tl.guides.symmetry.mirror = k == 0;
-                }
-                let parts = brush::Symmetry::radial_parts(
-                    tl.guides.symmetry.n.round() as u32,
-                    !tl.guides.symmetry.mirror,
-                );
-                label(f, "Parts", &format!("{parts}"));
-                let mut v = tl.guides.symmetry.n;
-                if f.slider("canvas/guides/copies", &mut v, 2.0, gd::MOST_PARTS, iw)
-                    .changed
-                {
-                    tl.guides.symmetry.n = v.round();
-                }
-            } else if tl.symmetry() != Sym::Off {
-                let mut on = tl.guides.symmetry.rotational;
+                let mut on = tl.guides.ruler.on;
                 if f.toggle(
-                    "canvas/guides/rotational",
-                    "Turn the copies round instead of mirroring",
+                    "canvas/guides/ruler",
+                    "Ruler (strokes started by it run along it)",
                     &mut on,
                 )
                 .changed
                 {
-                    tl.guides.symmetry.rotational = on;
+                    tl.guides.ruler.on = on;
                 }
             }
-            if tl.symmetry() != Sym::Off {
-                label(f, "Axis", &format!("{}°", tl.guides.symmetry.angle.round()));
-                let mut v = tl.guides.symmetry.angle;
-                if f.slider("canvas/guides/axis", &mut v, -180.0, 180.0, iw)
+            if tab == 2 {
+                let tl = &mut s.tooling;
+                // symmetry
+                label(f, "Symmetry", "");
+                let mut sym = Sym::ALL
+                    .iter()
+                    .position(|x| *x == tl.symmetry())
+                    .unwrap_or(0);
+                if f.tabs(
+                    "canvas/guides/symmetry",
+                    &["Off", "Vertical", "Horizontal", "Both", "Radial"],
+                    &mut sym,
+                )
+                .changed
+                {
+                    tl.guides.symmetry.mode = Sym::ALL[sym].mode().into();
+                }
+                if tl.symmetry() == Sym::Radial {
+                    // mirrored parts in between (a kaleidoscope), or only turned copies
+                    let mut k = usize::from(!tl.guides.symmetry.mirror);
+                    if f.tabs("canvas/guides/radial-kind", &["Mirror", "Rotate"], &mut k)
+                        .changed
+                    {
+                        tl.guides.symmetry.mirror = k == 0;
+                    }
+                    let parts = brush::Symmetry::radial_parts(
+                        tl.guides.symmetry.n.round() as u32,
+                        !tl.guides.symmetry.mirror,
+                    );
+                    label(f, "Parts", &format!("{parts}"));
+                    let mut v = tl.guides.symmetry.n;
+                    if f.slider("canvas/guides/copies", &mut v, 2.0, gd::MOST_PARTS, iw)
+                        .changed
+                    {
+                        tl.guides.symmetry.n = v.round();
+                    }
+                } else if tl.symmetry() != Sym::Off {
+                    let mut on = tl.guides.symmetry.rotational;
+                    if f.toggle(
+                        "canvas/guides/rotational",
+                        "Turn the copies round instead of mirroring",
+                        &mut on,
+                    )
                     .changed
-                {
-                    tl.guides.symmetry.angle = v.round();
+                    {
+                        tl.guides.symmetry.rotational = on;
+                    }
+                }
+                if tl.symmetry() != Sym::Off {
+                    label(f, "Axis", &format!("{}°", tl.guides.symmetry.angle.round()));
+                    let mut v = tl.guides.symmetry.angle;
+                    if f.slider("canvas/guides/axis", &mut v, -180.0, 180.0, iw)
+                        .changed
+                    {
+                        tl.guides.symmetry.angle = v.round();
+                    }
+                    // (or typed: any angle, to a tenth of a degree; −180° to 180°)
+                    let name = "canvas/guides/axis-typed";
+                    let mut typed = AXIS_TYPED.with(|t| t.borrow().clone());
+                    if !f.has_focus(name) {
+                        typed = format!("{}°", trim_angle(tl.guides.symmetry.angle));
+                    }
+                    let changed = f.text_field(name, &mut typed, "Type an angle", iw).changed;
+                    if changed && let Some(a) = typed_angle(&typed) {
+                        tl.guides.symmetry.angle = a;
+                    }
+                    AXIS_TYPED.with(|t| *t.borrow_mut() = typed);
                 }
             }
-            // composition: the next preset each press, flipped either way
-            let names = [
-                ("off", "Off"),
-                ("thirds", "Thirds"),
-                ("phi", "Golden ratio"),
-                ("spiral", "Golden spiral"),
-                ("triangles", "Triangles"),
-                ("diagonals", "Diagonals"),
-                ("cross", "Cross"),
-                ("armature", "Armature"),
-                ("safe", "Safe areas"),
-            ];
-            // (then My compositions: guides of one's own)
-            let mine = crate::shell::compose_ui::mine(s);
-            let tl = &mut s.tooling;
-            let custom_id = (tl.guides.composition.preset == "custom")
-                .then(|| {
-                    tl.guides
-                        .composition
-                        .custom
-                        .as_ref()
-                        .and_then(super::compose::read_def)
-                        .map(|d| (d.id, d.name))
-                })
-                .flatten();
-            let all: Vec<(String, String)> = names
-                .iter()
-                .map(|(k, n)| (k.to_string(), n.to_string()))
-                .chain(
-                    mine.iter()
-                        .map(|d| (format!("custom:{}", d.id), d.name.clone())),
-                )
-                .collect();
-            let key_now = match &custom_id {
-                Some((id, _)) => format!("custom:{id}"),
-                None => tl.guides.composition.preset.clone(),
-            };
-            let now = all.iter().position(|(k, _)| *k == key_now);
-            let shown = match (now, &custom_id) {
-                (Some(i), _) => all[i].1.clone(),
-                (None, Some((_, n))) => n.clone(),
-                _ => "Off".into(),
-            };
-            // (one's own can be named at length: cut, so the row stays in the pop-up)
-            let shown = crate::shell::strips::ellipsize(&shown, 18);
-            // its button, with "Make your own…" (or "Change it…") beside it; then bringing
-            // some in and deleting one's own
-            let mut make = false;
-            let mut import = false;
-            let mut forget = None;
-            let mut next_preset = false;
-            f.row(34.0, |f| {
-                if f.button(
-                    "canvas/guides/composition",
-                    &format!("Composition: {shown} ›"),
-                    Kind::Secondary,
-                )
-                .clicked
-                {
-                    next_preset = true;
-                }
-                let text = if custom_id.is_some() {
-                    "Change it…"
-                } else {
-                    "Make your own…"
+            if tab == 3 {
+                // composition: the next preset each press, flipped either way
+                let names = [
+                    ("off", "Off"),
+                    ("thirds", "Thirds"),
+                    ("phi", "Golden ratio"),
+                    ("spiral", "Golden spiral"),
+                    ("triangles", "Triangles"),
+                    ("diagonals", "Diagonals"),
+                    ("cross", "Cross"),
+                    ("armature", "Armature"),
+                    ("safe", "Safe areas"),
+                ];
+                // (then My compositions: guides of one's own)
+                let mine = crate::shell::compose_ui::mine(s);
+                let tl = &mut s.tooling;
+                let custom_id = (tl.guides.composition.preset == "custom")
+                    .then(|| {
+                        tl.guides
+                            .composition
+                            .custom
+                            .as_ref()
+                            .and_then(super::compose::read_def)
+                            .map(|d| (d.id, d.name))
+                    })
+                    .flatten();
+                let all: Vec<(String, String)> = names
+                    .iter()
+                    .map(|(k, n)| (k.to_string(), n.to_string()))
+                    .chain(
+                        mine.iter()
+                            .map(|d| (format!("custom:{}", d.id), d.name.clone())),
+                    )
+                    .collect();
+                let key_now = match &custom_id {
+                    Some((id, _)) => format!("custom:{id}"),
+                    None => tl.guides.composition.preset.clone(),
                 };
-                if f.button("canvas/guides/compose", text, Kind::Secondary)
+                let now = all.iter().position(|(k, _)| *k == key_now);
+                let shown = match (now, &custom_id) {
+                    (Some(i), _) => all[i].1.clone(),
+                    (None, Some((_, n))) => n.clone(),
+                    _ => "Off".into(),
+                };
+                // (one's own can be named at length: cut, so the row stays in the pop-up)
+                let shown = crate::shell::strips::ellipsize(&shown, 18);
+                // its button, with "Make your own…" (or "Change it…") beside it; then bringing
+                // some in and deleting one's own
+                let mut make = false;
+                let mut import = false;
+                let mut forget = None;
+                let mut next_preset = false;
+                f.row(34.0, |f| {
+                    if f.button(
+                        "canvas/guides/composition",
+                        &format!("Composition: {shown} ›"),
+                        Kind::Secondary,
+                    )
                     .clicked
-                {
-                    make = true;
-                }
-            });
-            if next_preset {
-                let next = &all[now.map_or(0, |i| (i + 1) % all.len())].0;
-                match next.strip_prefix("custom:") {
-                    Some(id) => {
-                        if let Some(d) = mine.iter().find(|d| d.id == id) {
-                            // (not flipped, as the current app's `useOwn`)
-                            let c = &mut tl.guides.composition;
-                            c.preset = "custom".into();
-                            c.custom = Some(super::compose::write_def(d, true));
-                            c.flip_x = false;
-                            c.flip_y = false;
-                        }
+                    {
+                        next_preset = true;
                     }
-                    None => tl.guides.composition.preset = next.clone(),
-                }
-            }
-            f.row(34.0, |f| {
-                if f.button("canvas/guides/compose-import", "Import…", Kind::Secondary)
-                    .clicked
-                {
-                    import = true;
-                }
-                if let Some((id, _)) = &custom_id
-                    && mine.iter().any(|d| d.id == *id)
-                    && f.button("canvas/guides/compose-delete", "Delete", Kind::Secondary)
+                    let text = if custom_id.is_some() {
+                        "Change it…"
+                    } else {
+                        "Make your own…"
+                    };
+                    if f.button("canvas/guides/compose", text, Kind::Secondary)
                         .clicked
-                {
-                    forget = Some(id.clone());
-                }
-            });
-            if make {
-                f.close();
-                crate::shell::compose_ui::open(s);
-            }
-            if import {
-                crate::shell::compose_ui::import(s);
-            }
-            if let Some(id) = forget {
-                crate::shell::compose_ui::delete(s, &id);
-                s.tooling.guides.composition.preset = "off".into();
-                s.tooling.guides.composition.custom = None;
-            }
-            if !s.composer.open && !s.composer.note.is_empty() {
-                let n = s.composer.note.clone();
-                let l = f.lay_out(&n, &Style::body(12.0, subtle()).weight(600), Some(iw));
-                let r = f.alloc(0.0, l.height);
-                f.put_text(&l, r.x, r.y);
-            }
-            let tl = &mut s.tooling;
-            let mut fx = tl.guides.composition.flip_x;
-            if f.toggle("canvas/guides/flip-x", "Flip across", &mut fx)
-                .changed
-            {
-                tl.guides.composition.flip_x = fx;
-            }
-            let mut fy = tl.guides.composition.flip_y;
-            if f.toggle("canvas/guides/flip-y", "Flip down", &mut fy)
-                .changed
-            {
-                tl.guides.composition.flip_y = fy;
-            }
-            // drawing assistants: add one (the next kind each click), each one's strength
-            // and its removal
-            // (the canvas's size, as the guides last knew it)
-            let (cw, ch) = if size.0 == 0 {
-                (1920.0, 1080.0)
-            } else {
-                (size.0 as f32, size.1 as f32)
-            };
-            let mut add: Option<usize> = None;
-            if tl.guides.assistants.len() < super::assistants::MAX {
-                // (as many to a row as fit the card: the names are of different lengths)
-                let gap = f.theme().gap;
-                let mut rows: Vec<Vec<usize>> = Vec::new();
-                let mut used = f32::INFINITY;
-                for (k, (_, name)) in super::assistants::KINDS.iter().enumerate() {
-                    let bw = crate::shell::kit::pill_width(f, &format!("+ {name}"));
-                    if used + gap + bw > iw {
-                        rows.push(Vec::new());
-                        used = -gap;
+                    {
+                        make = true;
                     }
-                    used += gap + bw;
-                    if let Some(r) = rows.last_mut() {
-                        r.push(k);
-                    }
-                }
-                for row in rows {
-                    f.row(34.0, |f| {
-                        for k in row {
-                            let name = super::assistants::KINDS[k].1;
-                            if f.button(
-                                &format!("canvas/guides/add-{k}"),
-                                &format!("+ {name}"),
-                                Kind::Secondary,
-                            )
-                            .clicked
-                            {
-                                add = Some(k);
+                });
+                if next_preset {
+                    let next = &all[now.map_or(0, |i| (i + 1) % all.len())].0;
+                    match next.strip_prefix("custom:") {
+                        Some(id) => {
+                            if let Some(d) = mine.iter().find(|d| d.id == id) {
+                                // (not flipped, as the current app's `useOwn`)
+                                let c = &mut tl.guides.composition;
+                                c.preset = "custom".into();
+                                c.custom = Some(super::compose::write_def(d, true));
+                                c.flip_x = false;
+                                c.flip_y = false;
                             }
                         }
-                    });
+                        None => tl.guides.composition.preset = next.clone(),
+                    }
                 }
-            }
-            if let Some(k) = add {
-                let kind = super::assistants::KINDS[k].0;
-                tl.guides.assistants.push(super::assistants::new_assistant(
-                    kind,
-                    cw.max(1.0),
-                    ch.max(1.0),
-                ));
-            }
-            let mut drop: Option<usize> = None;
-            for (i, a) in tl.guides.assistants.iter_mut().enumerate() {
-                let name = super::assistants::KINDS
-                    .iter()
-                    .find(|(id, _)| *id == a.kind)
-                    .map_or("Assistant", |(_, n)| *n);
-                label(
-                    f,
-                    &format!("{name}: snap strength"),
-                    &format!("{}%", (a.strength * 100.0).round()),
-                );
-                let mut v = a.strength;
-                if f.slider(&format!("canvas/guides/assist-{i}"), &mut v, 0.0, 1.0, iw)
+                f.row(34.0, |f| {
+                    if f.button("canvas/guides/compose-import", "Import…", Kind::Secondary)
+                        .clicked
+                    {
+                        import = true;
+                    }
+                    if let Some((id, _)) = &custom_id
+                        && mine.iter().any(|d| d.id == *id)
+                        && f.button("canvas/guides/compose-delete", "Delete", Kind::Secondary)
+                            .clicked
+                    {
+                        forget = Some(id.clone());
+                    }
+                });
+                if make {
+                    f.close();
+                    crate::shell::compose_ui::open(s);
+                }
+                if import {
+                    crate::shell::compose_ui::import(s);
+                }
+                if let Some(id) = forget {
+                    crate::shell::compose_ui::delete(s, &id);
+                    s.tooling.guides.composition.preset = "off".into();
+                    s.tooling.guides.composition.custom = None;
+                }
+                if !s.composer.open && !s.composer.note.is_empty() {
+                    let n = s.composer.note.clone();
+                    let l = f.lay_out(&n, &Style::body(12.0, subtle()).weight(600), Some(iw));
+                    let r = f.alloc(0.0, l.height);
+                    f.put_text(&l, r.x, r.y);
+                }
+                let tl = &mut s.tooling;
+                let mut fx = tl.guides.composition.flip_x;
+                if f.toggle("canvas/guides/flip-x", "Flip across", &mut fx)
                     .changed
                 {
-                    a.strength = (v * 20.0).round() / 20.0;
+                    tl.guides.composition.flip_x = fx;
                 }
-                if f.button(
-                    &format!("canvas/guides/assist-{i}-remove"),
-                    &format!("Remove {name}"),
-                    Kind::Secondary,
-                )
-                .clicked
+                let mut fy = tl.guides.composition.flip_y;
+                if f.toggle("canvas/guides/flip-y", "Flip down", &mut fy)
+                    .changed
                 {
-                    drop = Some(i);
+                    tl.guides.composition.flip_y = fy;
                 }
             }
-            if let Some(i) = drop {
-                tl.guides.assistants.remove(i);
-            }
-            // light sources: shown or not, and their card (as many lights as wanted)
-            label(f, "Light sources", &{
-                let n = tl.guides.lighting.lamps.len();
-                if n == 0 {
-                    "none".to_string()
+            if tab == 4 {
+                let tl = &mut s.tooling;
+                // drawing assistants: add one (the next kind each click), each one's strength
+                // and its removal
+                // (the canvas's size, as the guides last knew it)
+                let (cw, ch) = if size.0 == 0 {
+                    (1920.0, 1080.0)
                 } else {
-                    format!("{n} light{}", if n == 1 { "" } else { "s" })
+                    (size.0 as f32, size.1 as f32)
+                };
+                let mut add: Option<usize> = None;
+                if tl.guides.assistants.len() < super::assistants::MAX {
+                    // (as many to a row as fit the card: the names are of different lengths)
+                    let gap = f.theme().gap;
+                    let mut rows: Vec<Vec<usize>> = Vec::new();
+                    let mut used = f32::INFINITY;
+                    for (k, (_, name)) in super::assistants::KINDS.iter().enumerate() {
+                        let bw = crate::shell::kit::pill_width(f, &format!("+ {name}"));
+                        if used + gap + bw > iw {
+                            rows.push(Vec::new());
+                            used = -gap;
+                        }
+                        used += gap + bw;
+                        if let Some(r) = rows.last_mut() {
+                            r.push(k);
+                        }
+                    }
+                    for row in rows {
+                        f.row(34.0, |f| {
+                            for k in row {
+                                let name = super::assistants::KINDS[k].1;
+                                if f.button(
+                                    &format!("canvas/guides/add-{k}"),
+                                    &format!("+ {name}"),
+                                    Kind::Secondary,
+                                )
+                                .clicked
+                                {
+                                    add = Some(k);
+                                }
+                            }
+                        });
+                    }
                 }
-            });
-            let mut lit = tl.guides.lighting.show;
-            let mut open_lights = false;
-            if f.toggle(
-                "canvas/guides/lights",
-                "Show the lights and how they fall",
-                &mut lit,
-            )
-            .changed
-            {
-                tl.guides.lighting.show = lit;
-                // (none yet: the card adds one)
-                open_lights = lit && tl.guides.lighting.lamps.is_empty();
+                if let Some(k) = add {
+                    let kind = super::assistants::KINDS[k].0;
+                    tl.guides.assistants.push(super::assistants::new_assistant(
+                        kind,
+                        cw.max(1.0),
+                        ch.max(1.0),
+                    ));
+                }
+                let mut drop: Option<usize> = None;
+                for (i, a) in tl.guides.assistants.iter_mut().enumerate() {
+                    let name = super::assistants::KINDS
+                        .iter()
+                        .find(|(id, _)| *id == a.kind)
+                        .map_or("Assistant", |(_, n)| *n);
+                    label(
+                        f,
+                        &format!("{name}: snap strength"),
+                        &format!("{}%", (a.strength * 100.0).round()),
+                    );
+                    let mut v = a.strength;
+                    if f.slider(&format!("canvas/guides/assist-{i}"), &mut v, 0.0, 1.0, iw)
+                        .changed
+                    {
+                        a.strength = (v * 20.0).round() / 20.0;
+                    }
+                    if f.button(
+                        &format!("canvas/guides/assist-{i}-remove"),
+                        &format!("Remove {name}"),
+                        Kind::Secondary,
+                    )
+                    .clicked
+                    {
+                        drop = Some(i);
+                    }
+                }
+                if let Some(i) = drop {
+                    tl.guides.assistants.remove(i);
+                }
             }
-            f.row(34.0, |f| {
-                if f.button(
-                    "canvas/guides/lights-open",
-                    crate::shell::engine::light_guide::OPEN,
-                    Kind::Secondary,
+            if tab == 5 {
+                let tl = &mut s.tooling;
+                // light sources: shown or not, and their card (as many lights as wanted)
+                label(f, "Light sources", &{
+                    let n = tl.guides.lighting.lamps.len();
+                    if n == 0 {
+                        "none".to_string()
+                    } else {
+                        format!("{n} light{}", if n == 1 { "" } else { "s" })
+                    }
+                });
+                let mut lit = tl.guides.lighting.show;
+                let mut open_lights = false;
+                if f.toggle(
+                    "canvas/guides/lights",
+                    "Show the lights and how they fall",
+                    &mut lit,
                 )
-                .clicked
+                .changed
                 {
-                    open_lights = true;
+                    tl.guides.lighting.show = lit;
+                    // (none yet: the card adds one)
+                    open_lights = lit && tl.guides.lighting.lamps.is_empty();
                 }
-            });
-            if open_lights {
-                s.actions.push(Action::Other(
-                    crate::shell::engine::light_guide::OPEN.into(),
-                ));
+                f.row(34.0, |f| {
+                    if f.button(
+                        "canvas/guides/lights-open",
+                        crate::shell::engine::light_guide::OPEN,
+                        Kind::Secondary,
+                    )
+                    .clicked
+                    {
+                        open_lights = true;
+                    }
+                });
+                if open_lights {
+                    s.actions.push(Action::Other(
+                        crate::shell::engine::light_guide::OPEN.into(),
+                    ));
+                }
             }
+            f.rule();
+            let tl = &mut s.tooling;
             // guide sets: these guides kept under a name, put back with a click
             let mut act: Option<String> = None;
             f.row(34.0, |f| {
@@ -2879,7 +3112,7 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 s.actions.push(Action::Other("Guides: centre".into()));
             }
             // (how tall it all is, for the next pass)
-            let used = content.max(h - 32.0) - f.remaining().h;
+            let used = f.remaining().y - top;
             f.set_value(CONTENT, used.max(60.0));
         });
     });
@@ -3977,6 +4210,22 @@ fn pivot_mark(f: &mut Frame, card: Rect, s: &State) {
 
 #[cfg(test)]
 mod tests {
+    /// The user's ask (12-19): the symmetry axis's angle typed, not only slid.
+    #[test]
+    fn an_axis_angle_is_read_as_typed() {
+        use super::typed_angle;
+        assert_eq!(typed_angle("-26"), Some(-26.0));
+        assert_eq!(typed_angle(" 12.5° "), Some(12.5));
+        assert_eq!(typed_angle("−45"), Some(-45.0), "a typographic minus");
+        assert_eq!(typed_angle("400"), Some(40.0), "round the circle");
+        assert_eq!(typed_angle("-190"), Some(170.0));
+        assert_eq!(typed_angle("33.333"), Some(33.3), "to a tenth");
+        assert_eq!(typed_angle("abc"), None);
+        assert_eq!(typed_angle(""), None);
+        assert_eq!(super::trim_angle(-26.0), "-26");
+        assert_eq!(super::trim_angle(12.5), "12.5");
+    }
+
     #[test]
     fn the_shade_covers_the_page_outside_the_selection() {
         // a 100 × 100 page with a 20 × 20 hole at (40, 40)

@@ -5354,3 +5354,16 @@ say Build paints the light in as Shading and Highlights layers
 act Light sources: build
 wait 1600
 end
+
+demo manga-panel-boxes
+canvas 300 400
+say Lay the page out as boxes in Manga panels
+act Panels: boxes 12 12 276 104; 12 128 132 120; 156 128 132 260; 12 260 132 128
+wait 900
+say Move and size them: they snap a gutter apart
+act Panels: boxes 12 12 276 104; 12 128 132 160; 156 128 132 260; 12 300 132 88
+wait 900
+say Split one, delete one, then Update the page
+act Panels: boxes 12 12 132 104; 156 12 132 104; 12 128 132 160; 156 128 132 260; 12 300 132 88
+wait 1200
+end

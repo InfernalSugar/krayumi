@@ -1112,7 +1112,9 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         let item = if item == "Guides" {
             "Guides settings".to_string()
         } else if item == format!("Symmetry › {RADIAL_CUSTOM}") {
-            // radial on (keeping its count), and the settings with the Copies slider
+            // radial on (keeping its count), and the settings with the Copies slider (on
+            // their Symmetry tab)
+            f.set_value(crate::shell::engine::tools::overlay::GUIDES_TAB, 2.0);
             if sym != crate::shell::engine::tools::Sym::Radial {
                 s.actions
                     .push(Action::Other(format!("Symmetry: radial {copies}")));

@@ -260,12 +260,30 @@ pub fn project(
     m.timeline.fps = s.fps.clamp(1, 120);
 
     // ---- layers: the painter's, bottom first, keeping what the file had for each ----
-    let mut next_id = base.layers.iter().map(|l| l.id).max().unwrap_or(0) + 1;
+    // (each layer its own id in the file: one already given to another layer of this save,
+    // or never given, gets a new one above every id the file or the map has used; an id
+    // given out twice lost a layer's drawing on the next open)
+    let mut next_id = base
+        .layers
+        .iter()
+        .map(|l| l.id)
+        .chain(doc.layer_ids.values().copied())
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let mut taken = std::collections::HashSet::new();
     for pl in e.painter.layers() {
-        doc.layer_ids.entry(pl.id).or_insert_with(|| {
-            next_id += 1;
-            next_id - 1
-        });
+        if e.frames.previews.contains(&pl.id) {
+            continue;
+        }
+        match doc.layer_ids.get(&pl.id) {
+            Some(&f) if taken.insert(f) => {}
+            _ => {
+                doc.layer_ids.insert(pl.id, next_id);
+                taken.insert(next_id);
+                next_id += 1;
+            }
+        }
     }
     let fid = |pid: u32| doc.layer_ids.get(&pid).copied().unwrap_or(0);
     m.layers = e

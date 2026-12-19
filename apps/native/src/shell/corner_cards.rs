@@ -44,6 +44,25 @@ thread_local! {
     static HARMONY: Cell<bool> = const { Cell::new(false) };
 }
 
+thread_local! {
+    /// The card open at the last look, and when it opened (it slides in from then).
+    static OPENED: Cell<Option<(Card, std::time::Instant)>> = const { Cell::new(None) };
+}
+
+/// When the card open now opened (none open: None). Looked at each pass, so a card is
+/// timed from the pass it first showed, however it was opened.
+pub fn opened_at() -> Option<std::time::Instant> {
+    let now = open()?;
+    OPENED.with(|o| match o.get() {
+        Some((c, at)) if c == now => Some(at),
+        _ => {
+            let at = std::time::Instant::now();
+            o.set(Some((now, at)));
+            Some(at)
+        }
+    })
+}
+
 /// The card open.
 pub fn open() -> Option<Card> {
     OPEN.with(|o| o.get())
@@ -51,6 +70,7 @@ pub fn open() -> Option<Card> {
 
 /// Opens `card`, putting away the one open.
 pub fn show(card: Card) {
+    CLOSING.with(|c| c.set(None));
     OPEN.with(|o| o.set(Some(card)));
 }
 
@@ -76,6 +96,12 @@ pub fn toggle(card: Card) {
     if just && open().is_none() {
         return;
     }
+    let was = open();
+    if was == Some(card) {
+        close();
+        return;
+    }
+    CLOSING.with(|c| c.set(None));
     OPEN.with(|o| {
         o.set(if o.get() == Some(card) {
             None
@@ -85,9 +111,23 @@ pub fn toggle(card: Card) {
     });
 }
 
-/// Puts the card away.
+thread_local! {
+    /// The card put away a moment ago, and when: it slides out.
+    static CLOSING: Cell<Option<(Card, std::time::Instant)>> = const { Cell::new(None) };
+}
+
+/// The card sliding out, if one is (and when it started to).
+pub fn closing() -> Option<(Card, std::time::Instant)> {
+    CLOSING.with(|c| c.get())
+}
+
+/// Puts the card away (it slides out).
 pub fn close() {
+    if let Some(c) = open() {
+        CLOSING.with(|x| x.set(Some((c, std::time::Instant::now()))));
+    }
     OPEN.with(|o| o.set(None));
+    OPENED.with(|o| o.set(None));
 }
 
 /// Its name, as the side panel's tabs and Help's Show me call it.
@@ -102,7 +142,7 @@ pub fn of_tab(tab: &str) -> Option<Card> {
 }
 
 /// The cards' widths (the design's).
-pub const BRUSHES_W: f32 = 578.0;
+pub const BRUSHES_W: f32 = 660.0;
 pub const COLOUR_W: f32 = 334.0;
 pub const LAYERS_W: f32 = 320.0;
 
@@ -244,20 +284,27 @@ pub fn build(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mu
     s.panel.screen = win;
     let start = crate::shell::corners::slide_start(f);
     let reduce = s.settings.reduce_motion;
+    let draw = |f: &mut Frame, s: &mut State, c: Card| match c {
+        Card::Brushes => brushes(f, win, right, top, bottom, s),
+        Card::Colour => colour(f, win, right, top, bottom, s),
+        Card::Layers => layers(f, win, right, top, bottom, s),
+        Card::Tools => {}
+    };
     match open() {
-        Some(Card::Brushes) => {
-            brushes(f, win, right, top, bottom, s);
-            crate::shell::corners::slide_in(f, "card/brushes", start, reduce);
+        Some(c) => {
+            draw(f, s, c);
+            crate::shell::corners::slide_in(f, start, reduce);
         }
-        Some(Card::Colour) => {
-            colour(f, win, right, top, bottom, s);
-            crate::shell::corners::slide_in(f, "card/colour", start, reduce);
+        // (one put away a moment ago slides out, out of the pointer's reach)
+        None => {
+            if let Some((c, _)) = closing()
+                && c != Card::Tools
+                && crate::shell::corners::sliding_out(reduce)
+            {
+                f.reach_only_in(Rect::default(), |f| draw(f, s, c));
+                crate::shell::corners::slide_out(f, start);
+            }
         }
-        Some(Card::Layers) => {
-            layers(f, win, right, top, bottom, s);
-            crate::shell::corners::slide_in(f, "card/layers", start, reduce);
-        }
-        Some(Card::Tools) | None => {}
     }
     // (their menus: the side panel's, the brush's, the cards' own)
     if matches!(open(), Some(Card::Brushes | Card::Colour | Card::Layers)) {
@@ -271,11 +318,11 @@ pub fn build(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mu
 // ---- Brushes ----
 
 const HEAD_H: f32 = 52.0;
-const KIND_W: f32 = 170.0;
-const KIND_H: f32 = 26.0;
-const ROW_H: f32 = 46.0;
-const STROKE_W: f32 = 150.0;
-const STROKE_H: f32 = 34.0;
+const KIND_W: f32 = 206.0;
+const KIND_H: f32 = 38.0;
+/// A brush's row: its whole stroke across it, its name inside at the top left.
+const ROW_H: f32 = 92.0;
+const ROW_GAP: f32 = 8.0;
 
 /// The kinds on the left: what's kept ("favourites"…), its name and count.
 fn kinds(s: &State) -> Vec<(String, String, String)> {
@@ -326,6 +373,8 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         // starts the stroke or the tool at once, no second tap)
         crate::shell::corners::own(f, r);
         f.name_rect("window/Brushes card", r);
+        // (it slides its own way)
+        f.own_motion();
         card_back(f, r);
         let t = f.theme();
         // the head: the name, the search, +
@@ -486,6 +535,27 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
     }
 }
 
+/// A brush kind's icon (24 × 24): kept, recent, yours, a set, or the category's.
+fn kind_icon(key: &str) -> &'static str {
+    match key {
+        "favourites" => STAR,
+        "recent" => "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 7v5l3 2",
+        "mine" => "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c1-4 4-6 8-6s7 2 8 6",
+        k if k.starts_with("set:") => "M4 6h16 M4 12h16 M4 18h10",
+        "animation" => "M4 4h16v16H4z M9 4v16 M15 4v16",
+        "pencils" => "M16 3l5 5L9 20H4v-5z",
+        "inks" => "M12 3l6 9-6 9-6-9z M12 12v4",
+        "markers" => "M7 16l9-9 3 3-9 9H7z M5 21h5",
+        "charcoal" => "M5 18l11-11 3 3L8 21z M4 21h3",
+        "airbrush" => "M7 19a3 3 0 1 0 6 0 3 3 0 0 0-6 0 M13 6h7 M13 9h5 M15 3h4",
+        "paint" => "M6 3h12v6H6z M12 9v4 M10 13h4l-1 7h-2z",
+        "watercolour" => "M12 3c3 5 7 8 7 12a7 7 0 0 1-14 0c0-4 4-7 7-12z",
+        "blend" => "M4 15c3-6 6 2 9-4s4 0 7-3",
+        "erasers" => "M8 20l-5-5 10-10 7 7-8 8z M14 20h6",
+        _ => "M4 4h7v7H4z M13 13h7v7h-7z M15 4l5 5 M4 15l5 5",
+    }
+}
+
 /// The kinds, a list that scrolls: a click opens one; a right-click, your sets' menu.
 fn kind_list(f: &mut Frame, area: Rect, s: &mut State) {
     let t = f.theme();
@@ -509,21 +579,30 @@ fn kind_list(f: &mut Frame, area: Rect, s: &mut State) {
                 let res = f.interact(id(&wname), rr);
                 f.describe(&wname, krayumi_ui::a11y::Role::Button, name);
                 let on = !searching && s.panel.picker.category == *key;
+                // (the one open: solid, as the design's picked tab)
+                let fg = if on { t.on_ink } else { t.label };
                 if on {
-                    f.put(Quad::rect(rr.x, rr.y, rr.w, rr.h, t.tablist).radius(8.0));
+                    f.put(Quad::rect(rr.x, rr.y, rr.w, rr.h, t.ink).radius(10.0));
                 } else if res.hovered {
-                    f.put(Quad::rect(rr.x, rr.y, rr.w, rr.h, alpha(t.ink, 0.05)).radius(8.0));
+                    f.put(Quad::rect(rr.x, rr.y, rr.w, rr.h, alpha(t.ink, 0.06)).radius(10.0));
                 }
-                let nl = f.lay_out(
-                    name,
-                    &Style::body(13.0, t.ink).weight(if on { 700 } else { 500 }),
-                    None,
+                f.icon(
+                    kind_icon(key),
+                    rr.x + 10.0,
+                    rr.y + (KIND_H - 18.0) / 2.0,
+                    18.0,
+                    fg,
                 );
+                let nl = f.lay_out(name, &Style::body(13.0, fg).weight(600), None);
                 let first = f.here();
-                f.put_text(&nl, rr.x + 10.0, rr.y + (KIND_H - nl.height) / 2.0);
+                f.put_text(&nl, rr.x + 36.0, rr.y + (KIND_H - nl.height) / 2.0);
                 f.clip_from(first, Rect::new(rr.x, rr.y, rr.w - 34.0, rr.h));
                 if !count.is_empty() {
-                    let cl = f.lay_out(count, &Style::body(12.0, t.subtle), None);
+                    let cl = f.lay_out(
+                        count,
+                        &Style::body(12.0, if on { alpha(t.on_ink, 0.7) } else { t.subtle }),
+                        None,
+                    );
                     f.put_text(
                         &cl,
                         rr.right() - 10.0 - cl.width,
@@ -576,7 +655,7 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
         return;
     }
     let picked = s.paint_brush().to_string();
-    let content = ids.len() as f32 * (ROW_H + 2.0) - 2.0;
+    let content = ids.len() as f32 * (ROW_H + ROW_GAP) - ROW_GAP;
     let mut pending = false;
     let mut pick: Option<String> = None;
     let mut menu: Option<(String, f32, f32)> = None;
@@ -587,7 +666,7 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
         |_, _| content,
         |f, lr| {
             for (k, bid) in ids.iter().enumerate() {
-                let rr = Rect::new(lr.x, lr.y + k as f32 * (ROW_H + 2.0), lr.w, ROW_H);
+                let rr = Rect::new(lr.x, lr.y + k as f32 * (ROW_H + ROW_GAP), lr.w, ROW_H);
                 // (only what's on screen: its picture is asked for then)
                 if rr.bottom() < area.y || rr.y > area.bottom() {
                     continue;
@@ -597,23 +676,22 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
                 let name = br::name(bid);
                 f.describe(&wname, krayumi_ui::a11y::Role::Button, &name);
                 let on = *bid == picked;
-                if on {
-                    f.put(
-                        Quad::rect(rr.x, rr.y, rr.w, rr.h, alpha(t.coral, 0.12))
-                            .radius(10.0)
-                            .border(1.5, t.coral),
-                    );
+                // the row: the paper the stroke is drawn on (white in either theme, as the
+                // stroke shows truly on it); the picked one ringed in coral
+                let paper = [1.0, 1.0, 1.0, 1.0];
+                let row = Quad::rect(rr.x, rr.y, rr.w, rr.h, paper).radius(14.0);
+                f.put(if on {
+                    row.border(3.0, t.coral)
                 } else if res.hovered {
-                    f.put(Quad::rect(rr.x, rr.y, rr.w, rr.h, alpha(t.ink, 0.05)).radius(10.0));
-                }
-                // the stroke, on white (the paper it's drawn on)
-                let pr = Rect::new(
-                    rr.x + 8.0,
-                    rr.y + (ROW_H - STROKE_H) / 2.0,
-                    STROKE_W,
-                    STROKE_H,
-                );
-                f.put(Quad::rect(pr.x, pr.y, pr.w, pr.h, [1.0, 1.0, 1.0, 1.0]).radius(6.0));
+                    row.border(2.0, alpha(t.ink, 0.35))
+                } else {
+                    row.border(1.0, t.line)
+                });
+                // the whole stroke across the row, as the app draws it (its own shape kept)
+                let sh = ROW_H - 34.0;
+                let sw = (sh * preview::WIDE_W as f32 / preview::WIDE_H as f32).min(rr.w - 24.0);
+                let sh = sw * preview::WIDE_H as f32 / preview::WIDE_W as f32;
+                let pr = Rect::new(rr.x + (rr.w - sw) / 2.0, rr.bottom() - 6.0 - sh, sw, sh);
                 match preview::get_wide(bid) {
                     Some(px) => {
                         let key = format!(
@@ -628,9 +706,9 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
                     }
                     None => pending = true,
                 }
-                // the name and its kind
-                let tx = pr.right() + 10.0;
-                let tw = (rr.right() - 8.0 - tx).max(0.0);
+                // its name inside it, top left (coral when picked), and its kind beside
+                let tx = rr.x + 14.0;
+                let tw = (rr.right() - 34.0 - tx).max(0.0);
                 let kind = br::bundled(bid).map_or_else(
                     || "My brushes".to_string(),
                     |b| {
@@ -641,13 +719,25 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
                         format!("{c} · {}", b.author)
                     },
                 );
-                let nl = f.lay_out(&name, &Style::body(13.0, t.ink).weight(600), Some(tw));
-                let kl = f.lay_out(&kind, &Style::body(11.5, t.subtle).weight(500), Some(tw));
-                let ty = rr.y + (ROW_H - nl.height - kl.height - 2.0) / 2.0;
+                let ink = [0.086, 0.086, 0.102, 1.0];
+                let nl = f.lay_out(
+                    &name,
+                    &Style::body(13.5, if on { t.coral } else { ink }).weight(700),
+                    None,
+                );
+                let kl = f.lay_out(
+                    &kind,
+                    &Style::body(11.5, [0.37, 0.365, 0.39, 1.0]).weight(500),
+                    None,
+                );
                 let first = f.here();
-                f.put_text(&nl, tx, ty);
-                f.put_text(&kl, tx, ty + nl.height + 2.0);
-                f.clip_from(first, Rect::new(tx, rr.y, tw, rr.h));
+                f.put_text(&nl, tx, rr.y + 10.0);
+                f.put_text(
+                    &kl,
+                    tx + nl.width + 10.0,
+                    rr.y + 10.0 + (nl.height - kl.height) / 2.0,
+                );
+                f.clip_from(first, Rect::new(tx, rr.y, tw, 32.0));
                 if br::is_favourite(s, bid) {
                     f.icon(STAR, rr.right() - 22.0, rr.y + 6.0, 12.0, t.coral);
                 }
@@ -760,6 +850,8 @@ fn colour(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
         // starts the stroke or the tool at once, no second tap)
         crate::shell::corners::own(f, r);
         f.name_rect("window/Colour card", r);
+        // (it slides its own way)
+        f.own_motion();
         card_back(f, r);
         let x = r.x + PAD;
         let cw = r.w - 2.0 * PAD;
@@ -1448,6 +1540,8 @@ fn layers(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
         // starts the stroke or the tool at once, no second tap)
         crate::shell::corners::own(f, r);
         f.name_rect("window/Layer card", r);
+        // (it slides its own way)
+        f.own_motion();
         card_back(f, r);
         let t = f.theme();
         if s.panel.renaming.is_none()
