@@ -4823,3 +4823,44 @@ fn a_thick_curve_snapped_after_its_tiles_came_back_leaves_no_copy() {
         assert_eq!(gpu_off(&e), 0, "{what}: nor on screen after undo and redo");
     }
 }
+
+/// #1145: strokes drawn one right after another, the pen down again while the frame that
+/// reads the last stroke's tiles may still be on the GPU: every stroke ends up in its layer
+/// (none given up as lost while the frame finished, none dropped with the next stroke's
+/// reads), and the screen and the layer agree.
+#[test]
+fn quick_strokes_all_land_in_their_layer() {
+    let Some(g) = gpu() else { return };
+    let (mut e, s) = engine(Some(&g));
+    let link = e.gpu_link.clone().unwrap();
+    let rows: Vec<f32> = (0..14).map(|i| 30.0 + i as f32 * 40.0).collect();
+    let mut late = 0;
+    for &y in &rows {
+        e.down(&s, 40.0, y, 0.8, (0.0, 0.0), 0);
+        for i in 1..40u32 {
+            e.moved(40.0 + i as f32 * 22.0, y, 0.8, (0.0, 0.0), i * 5);
+            if i % 4 == 0 {
+                frame(&mut e, &s);
+            }
+        }
+        e.up();
+        late += usize::from(e.gpu_late.is_some());
+        // a frame sent off as the window sends one (not waited for, nothing landed after
+        // it): the read of the last tiles goes with it
+        {
+            let mut c = link.comp.borrow_mut();
+            let comp = c.as_mut().unwrap();
+            let _ = frames::gpu::picture(&mut e, &s, &g, comp);
+            comp.composite_pending(&g).unwrap();
+        }
+        // (the next stroke's pen comes down at once)
+    }
+    frame(&mut e, &s);
+    e.gpu_late_now();
+    eprintln!("{late} of {} strokes ended with their tiles to come", rows.len());
+    for &y in &rows {
+        let y = y as i32;
+        let ink = ink_rows(&e, y - 6, y + 6);
+        assert!(ink > 300, "the stroke at y {y} is in its layer ({ink} px)");
+    }
+}

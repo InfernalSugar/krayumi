@@ -2559,6 +2559,12 @@ impl Compositor {
     /// The reads asked for done now, with what's waiting to be painted, and waited for: for a
     /// compositor that makes no frame (one that only paints), or when no frame took them.
     pub fn flush_reads(&mut self, gpu: &Gpu) -> Result<()> {
+        // (reads a frame took that the GPU may still be running: waited for, so they're
+        // ready to take, not given up as lost while the frame finishes, #1145)
+        if !self.going.is_empty() {
+            self.sync.settle()?;
+            self.reads_done(true);
+        }
         if self.asks.is_empty() {
             return Ok(());
         }

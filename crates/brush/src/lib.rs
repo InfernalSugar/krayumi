@@ -1656,8 +1656,9 @@ pub struct Painter {
     gpu_end_later: bool,
     /// the GPU stroke that ended with its last tiles to come: its layer, and whether it was
     /// on the layer's mask ([`Painter::gpu_land_late`] puts them there whatever is edited
-    /// by then)
-    gpu_late: Option<(u32, bool)>,
+    /// by then), and the drawing it showed (its colour tiles go to that drawing, wherever
+    /// it is by then)
+    gpu_late: Option<(u32, bool, u32)>,
     /// GPU strokes' paint off the canvas, being painted aside ([`Painter::land_off_canvas`]):
     /// the layer, whether on its mask, the work
     #[allow(clippy::type_complexity)]
@@ -4107,7 +4108,7 @@ impl Painter {
                 gpu_held = tiles.is_some();
                 if self.gpu_end_later && tiles.is_some() {
                     // (the GPU's tiles come after: [`Painter::gpu_land_late`])
-                    self.gpu_late = Some((id, l.editing_mask));
+                    self.gpu_late = Some((id, l.editing_mask, l.drawing));
                     let off = gpu_land(
                         &mut l.surface,
                         &all,
@@ -4519,12 +4520,29 @@ impl Painter {
     /// colour or its mask) the stroke was on.
     pub fn gpu_land_late(&mut self, tiles: GpuTiles) {
         let on = self.on_canvas();
-        let Some((layer, mask)) = self.gpu_late.take() else {
+        let Some((layer, mask, drawing)) = self.gpu_late.take() else {
             return;
         };
         let Some(l) = self.layers.iter_mut().find(|l| l.id == layer) else {
             return;
         };
+        // (another drawing showing on the layer by now, a frame further: the stroke's colour
+        // tiles go to the drawing it was drawn on, kept, #1145)
+        if !mask && drawing != 0 && l.drawing != drawing {
+            if let Some(kept) = self.cels.get_mut(&drawing) {
+                for (k, px) in tiles.into_iter().filter(|t| on(&t.0)) {
+                    match px {
+                        Some(px) => {
+                            kept.insert(k, px);
+                        }
+                        None => {
+                            kept.remove(&k);
+                        }
+                    }
+                }
+            }
+            return;
+        }
         // (the surface the stroke was on: the mask, or the colour, whichever is edited now)
         let s = if mask == l.editing_mask {
             &mut l.surface
