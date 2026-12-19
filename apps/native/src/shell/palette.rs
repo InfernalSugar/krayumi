@@ -860,6 +860,8 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             f.block(lr);
         }
         f.name_rect("window/Quick find", pill);
+        // (it slides its own way)
+        f.own_motion();
         // the pill: the magnifier, the field (bare: the pill is its box), Esc
         pill_back(f, pill);
         let start = f.here();

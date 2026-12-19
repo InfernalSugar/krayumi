@@ -3136,6 +3136,8 @@ fn run_window_once(
     }
     let mut r = Renderer2d::new(&gpu)?;
     let mut ui = Ui::new(win.scale() as f32 * s.settings.ui_scale);
+    // cards, pop-ups and menus slide in and out (Reduce motion: at once)
+    ui.motion = true;
     // the pose room's own window, while it's open
     let mut pose_win: Option<pose_window::PoseWindow> = None;
     // (checks: `KRAYUMI_POSE_WINDOW` opens the pose room in its own window at start)

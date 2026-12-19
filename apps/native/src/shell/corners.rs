@@ -1074,6 +1074,8 @@ fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
         // canvas takes that same tap)
         own(f, r);
         f.name_rect("window/Tools", r);
+        // (it slides its own way)
+        f.own_motion();
         f.put(
             Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
                 .radius(18.0)

@@ -72,6 +72,12 @@ pub const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
 /// How long input must have stopped before the system's fonts join (see [`Ui::pass`]).
 pub const FONTS_JOIN_WHEN_CALM: Duration = Duration::from_millis(400);
 
+/// How long a card, pop-up or menu takes to slide in (s), and out, and how far it travels
+/// (logical px): it rises into place, and sinks away.
+const CARD_IN: f32 = 0.24;
+const CARD_OUT: f32 = 0.18;
+const CARD_RISE: f32 = 16.0;
+
 /// The pointer, in logical pixels.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Pointer {
@@ -254,6 +260,17 @@ pub struct Ui {
     pub smooth_scroll: bool,
     /// reduce motion (Settings): eased values jump to where they're going
     pub reduce_motion: bool,
+    /// cards, pop-ups and menus slide in and out (the app's window turns it on; checks and
+    /// pictures drawn for files keep it off, so what they read is still)
+    pub motion: bool,
+    /// cards and pop-ups shown now, by name: when each appeared (it slides in from then)
+    cards_at: HashMap<Id, Instant>,
+    /// what each card or pop-up drew this pass and the last (device px): one gone since
+    /// slides out
+    cards_now: HashMap<Id, Vec<Quad>>,
+    cards_last: HashMap<Id, Vec<Quad>>,
+    /// cards and pop-ups put away, still sliding out: what they drew, and when they went
+    leaving: Vec<(Vec<Quad>, Instant)>,
     open: Option<Open>,
     /// where overlays were in the last pass: the pointer is theirs there
     blocking: Vec<Rect>,
@@ -353,6 +370,11 @@ impl Ui {
             glides: HashMap::new(),
             smooth_scroll: true,
             reduce_motion: false,
+            motion: false,
+            cards_at: HashMap::new(),
+            cards_now: HashMap::new(),
+            cards_last: HashMap::new(),
+            leaving: Vec::new(),
             open: None,
             blocking: Vec::new(),
             tops: Vec::new(),
@@ -629,6 +651,8 @@ impl Ui {
             self.icons.clear();
             self.pictures.clear();
             self.shown.clear();
+            self.leaving.clear();
+            self.cards_last.clear();
         }
         // the atlas filled up (many pictures: the brush library's): it starts over, and what
         // shows now goes in again
@@ -637,6 +661,8 @@ impl Ui {
             self.icons.clear();
             self.pictures.clear();
             self.shown.clear();
+            self.leaving.clear();
+            self.cards_last.clear();
         }
         self.text.new_pass();
         self.keyboard();
@@ -681,6 +707,7 @@ impl Ui {
             }],
             in_overlay: false,
             hovered_any: None,
+            window_name: None,
         };
         build(&mut f);
         f.focus_ring();
@@ -696,6 +723,39 @@ impl Ui {
         // (menus and pop-ups over the rest of the overlay, the deeper last)
         for layer in top {
             overlay.extend(layer);
+        }
+        // cards and pop-ups put away this pass slide out (down a little, fading), over the
+        // rest; they take no pointer
+        let gone: Vec<Id> = self
+            .cards_last
+            .keys()
+            .filter(|k| !self.cards_now.contains_key(k))
+            .copied()
+            .collect();
+        for k in &gone {
+            self.cards_at.remove(k);
+            let drawn = self.cards_last.remove(k);
+            if let Some(q) =
+                drawn.filter(|_| self.motion && !self.reduce_motion && !self.spill_check)
+            {
+                self.leaving.push((q, self.now));
+            }
+        }
+        self.cards_last = std::mem::take(&mut self.cards_now);
+        let (now, sc) = (self.now, self.scale);
+        self.leaving
+            .retain(|(_, at)| now.duration_since(*at).as_secs_f32() < CARD_OUT);
+        for (q, at) in &self.leaving {
+            let t = now.duration_since(*at).as_secs_f32() / CARD_OUT;
+            let k = t * t;
+            overlay.extend(
+                q.iter()
+                    .map(|q| q.moved(0.0, k * CARD_RISE * sc).faded(1.0 - k)),
+            );
+        }
+        if !self.leaving.is_empty() {
+            let next = now + Duration::from_millis(16);
+            self.next_at = Some(self.next_at.map_or(next, |a| a.min(next)));
         }
         self.tops = tops;
         self.rects = std::mem::take(&mut self.rects_now);
@@ -790,6 +850,9 @@ type Picture = (u64, u32, u32, Option<[f32; 4]>);
 
 /// One pass: widgets are placed and drawn into it.
 pub struct Frame<'a> {
+    /// the card being drawn in [`Frame::overlay`], named by its `window/…` area: it slides
+    /// in and out
+    window_name: Option<String>,
     ui: &'a mut Ui,
     r: &'a mut dyn Atlas,
     quads: Vec<Quad>,
@@ -968,8 +1031,54 @@ impl Frame<'_> {
     pub fn overlay(&mut self, build: impl FnOnce(&mut Self)) {
         let was = self.in_overlay;
         self.in_overlay = true;
+        let start = self.overlay.len();
+        let outer = self.window_name.take();
         build(self);
+        // (a card named in it, `window/…`: it slides in, and out when it's put away)
+        if let Some(name) = self.window_name.take() {
+            self.card_motion(&name, start);
+        }
+        self.window_name = outer;
         self.in_overlay = was;
+    }
+
+    /// The card being drawn moves itself (it slides its own way): [`Frame::overlay`]
+    /// leaves it be.
+    pub fn own_motion(&mut self) {
+        self.window_name = None;
+    }
+
+    /// The card or pop-up `name`, drawn since `start` (in the list being drawn): for the
+    /// first moments after it appears it rises into place and fades in (Reduce motion: at
+    /// once), and what it drew is kept so it slides out when it's put away.
+    pub fn card_motion(&mut self, name: &str, start: usize) {
+        let key = id(name);
+        let now = self.ui.now;
+        let seen = self.ui.cards_last.contains_key(&key) || self.ui.cards_now.contains_key(&key);
+        let at = if seen {
+            *self.ui.cards_at.entry(key).or_insert(now)
+        } else {
+            self.ui.cards_at.insert(key, now);
+            now
+        };
+        let list = if self.in_overlay {
+            &self.overlay
+        } else {
+            &self.quads
+        };
+        let start = start.min(list.len());
+        let drawn = list[start..].to_vec();
+        self.ui.cards_now.insert(key, drawn);
+        if !self.ui.motion || self.ui.reduce_motion || self.ui.spill_check {
+            return;
+        }
+        let t = now.duration_since(at).as_secs_f32() / CARD_IN;
+        if t < 1.0 {
+            let k = 1.0 - (1.0 - t).powi(3);
+            self.shift_from(start, 0.0, (1.0 - k) * CARD_RISE);
+            self.fade_from(start, k);
+            self.again_at(now + Duration::from_millis(16));
+        }
     }
 
     /// The pointer over `rect` belongs to what's drawn there in the overlay.
@@ -2526,6 +2635,9 @@ impl Frame<'_> {
     /// Names an area (a region of the window) so [`Frame::rect_of`] finds it.
     pub fn name_rect(&mut self, name: &str, rect: Rect) {
         self.ui.rects_now.insert(id(name), rect);
+        if self.in_overlay && self.window_name.is_none() && name.starts_with("window/") {
+            self.window_name = Some(name.to_string());
+        }
     }
 
     pub fn is_open(&self, name: &str) -> bool {
@@ -2602,6 +2714,8 @@ impl Frame<'_> {
         };
         build(&mut m);
         let t = self.ui.theme;
+        // (dark in the dark theme, as the design's menus; light cards in the light one)
+        let mp = MenuLook::of(&t);
         let was = self.in_overlay;
         self.in_overlay = true;
         let top_from = self.begin_top();
@@ -2616,7 +2730,7 @@ impl Frame<'_> {
                 Item::Head(s) => (
                     self.lay_out(
                         &s.to_uppercase(),
-                        &Style::body(11.0, t.on_dark_muted).weight(600),
+                        &Style::body(11.0, mp.muted).weight(600),
                         None,
                     ),
                     None,
@@ -2626,20 +2740,15 @@ impl Frame<'_> {
                 } => (
                     self.lay_out(
                         text,
-                        &Style::body(13.0, if *danger { hex(0xFF7A66) } else { t.on_dark })
-                            .weight(500),
+                        &Style::body(13.0, if *danger { mp.danger } else { mp.ink }).weight(500),
                         None,
                     ),
                     (!hint.is_empty())
-                        .then(|| self.lay_out(hint, &Style::body(12.0, t.on_dark_muted), None)),
+                        .then(|| self.lay_out(hint, &Style::body(12.0, mp.muted), None)),
                 ),
                 Item::Sub { text, hint, .. } => (
-                    self.lay_out(text, &Style::body(13.0, t.on_dark).weight(500), None),
-                    Some(self.lay_out(
-                        &format!("{hint} ›"),
-                        &Style::body(12.0, t.on_dark_muted),
-                        None,
-                    )),
+                    self.lay_out(text, &Style::body(13.0, mp.ink).weight(500), None),
+                    Some(self.lay_out(&format!("{hint} ›"), &Style::body(12.0, mp.muted), None)),
                 ),
                 Item::Sep => (Laid::default(), None),
             })
@@ -2681,9 +2790,9 @@ impl Frame<'_> {
                 .shadow(18.0),
         );
         self.put(
-            Quad::rect(rect.x, rect.y, w, h, hex(0x1E1E24))
+            Quad::rect(rect.x, rect.y, w, h, mp.bg)
                 .radius(16.0)
-                .border(1.0, hex(0x34343C)),
+                .border(1.0, mp.line),
         );
         let scroll_key = format!("{name}/scroll");
         let off = self.glide_scroll(&scroll_key, rect, scroll_max, true);
@@ -2721,7 +2830,7 @@ impl Frame<'_> {
                     row.y + 4.0,
                     row.w - 16.0,
                     1.0,
-                    hex(0x34343C),
+                    mp.line,
                 )),
                 Item::Entry { text, .. } => {
                     self.ui
@@ -2730,7 +2839,7 @@ impl Frame<'_> {
                     let r = self.interact(id(&format!("{name}/item/{i}")), row);
                     self.describe(&format!("{name}/item/{i}"), Role::MenuItem, text);
                     if r.hovered {
-                        self.put(Quad::rect(row.x, row.y, row.w, row.h, hex(0x2E2E36)).radius(9.0));
+                        self.put(Quad::rect(row.x, row.y, row.w, row.h, mp.hover).radius(9.0));
                     }
                     self.put_text(l, row.x + 10.0, row.y + (row.h - l.height) / 2.0);
                     if let Some(hint) = hint {
@@ -2757,7 +2866,7 @@ impl Frame<'_> {
                         sub_open = i as f32;
                     }
                     if r.hovered || sub_open as i64 == i as i64 {
-                        self.put(Quad::rect(row.x, row.y, row.w, row.h, hex(0x2E2E36)).radius(9.0));
+                        self.put(Quad::rect(row.x, row.y, row.w, row.h, mp.hover).radius(9.0));
                     }
                     self.put_text(l, row.x + 10.0, row.y + (row.h - l.height) / 2.0);
                     if let Some(hint) = hint {
@@ -2789,7 +2898,7 @@ impl Frame<'_> {
                 Rect::new(rect.right() - 9.0, rect.y + pad, 4.0, h - 2.0 * pad),
                 h - 2.0 * pad,
                 scroll_max,
-                alpha(t.on_dark, 0.35),
+                alpha(mp.ink, 0.35),
                 24.0,
             );
         }
@@ -2802,9 +2911,9 @@ impl Frame<'_> {
                 .iter()
                 .map(|(c, h)| {
                     (
-                        self.lay_out(c, &Style::body(13.0, t.on_dark).weight(500), None),
+                        self.lay_out(c, &Style::body(13.0, mp.ink).weight(500), None),
                         (!h.is_empty())
-                            .then(|| self.lay_out(h, &Style::body(12.0, t.on_dark_muted), None)),
+                            .then(|| self.lay_out(h, &Style::body(12.0, mp.muted), None)),
                     )
                 })
                 .collect();
@@ -2833,9 +2942,9 @@ impl Frame<'_> {
                     .shadow(18.0),
             );
             self.put(
-                Quad::rect(sr.x, sr.y, sw, sh, hex(0x1E1E24))
+                Quad::rect(sr.x, sr.y, sw, sh, mp.bg)
                     .radius(16.0)
-                    .border(1.0, hex(0x34343C)),
+                    .border(1.0, mp.line),
             );
             for (k, ((c, _), (l, h))) in choices.iter().zip(&cl).enumerate() {
                 let r = Rect::new(
@@ -2849,7 +2958,7 @@ impl Frame<'_> {
                     n.role = Role::MenuItem;
                 }
                 if res.hovered {
-                    self.put(Quad::rect(r.x, r.y, r.w, r.h, hex(0x2E2E36)).radius(9.0));
+                    self.put(Quad::rect(r.x, r.y, r.w, r.h, mp.hover).radius(9.0));
                 }
                 self.put_text(l, r.x + 10.0, r.y + (r.h - l.height) / 2.0);
                 if let Some(h) = h {
@@ -2861,14 +2970,8 @@ impl Frame<'_> {
             }
         }
         self.set_value(&sub_key, sub_open);
-        // (it slides in: down a little and fading in, a sixth of a second)
-        let t = o.at.elapsed().as_secs_f32() / 0.16;
-        if t < 1.0 && !self.ui.reduce_motion {
-            let k = 1.0 - (1.0 - t).powi(3);
-            self.shift_from(slide_from, 0.0, -(1.0 - k) * 8.0);
-            self.fade_from(slide_from, k);
-            self.again_at(Instant::now() + Duration::from_millis(16));
-        }
+        // (it slides in, and out when it's put away, as cards and pop-ups do)
+        self.card_motion(name, slide_from);
         self.end_top(top_from, &top_rects);
         self.in_overlay = was;
         if let Some(picked) = sub_chosen {
@@ -2994,6 +3097,7 @@ impl Frame<'_> {
                 m.insert_str(0, "(padding) ");
             }
         }
+        self.card_motion(name, top_from);
         self.end_top(top_from, &[rect]);
         self.in_overlay = was;
     }
@@ -3045,6 +3149,7 @@ impl Frame<'_> {
         let (from, blocks_from) = (self.overlay.len(), self.blocking.len());
         self.within(inner, Dir::Column, t.gap * 1.5, build);
         self.check_spill(name, rect, from, blocks_from);
+        self.card_motion(name, top_from);
         self.end_top(top_from, &[rect]);
         self.in_overlay = was;
     }
@@ -3167,6 +3272,42 @@ fn raster_icon(path: &str, px: u32, stroke: f32) -> Option<Vec<u8>> {
             .flat_map(|p| [p[3]; 4])
             .collect(),
     )
+}
+
+/// A menu's colours: dark in the dark theme (the design's menus), the theme's own light
+/// card, ink and lines in the light one.
+#[derive(Clone, Copy)]
+struct MenuLook {
+    bg: [f32; 4],
+    line: [f32; 4],
+    hover: [f32; 4],
+    ink: [f32; 4],
+    muted: [f32; 4],
+    danger: [f32; 4],
+}
+
+impl MenuLook {
+    fn of(t: &Theme) -> MenuLook {
+        if t.dark_mode {
+            MenuLook {
+                bg: hex(0x1E1E24),
+                line: hex(0x34343C),
+                hover: hex(0x2E2E36),
+                ink: t.on_dark,
+                muted: t.on_dark_muted,
+                danger: hex(0xFF7A66),
+            }
+        } else {
+            MenuLook {
+                bg: t.card,
+                line: t.line,
+                hover: t.tablist,
+                ink: t.ink,
+                muted: t.subtle,
+                danger: hex(0xC0391F),
+            }
+        }
+    }
 }
 
 fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {

@@ -373,6 +373,8 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         // starts the stroke or the tool at once, no second tap)
         crate::shell::corners::own(f, r);
         f.name_rect("window/Brushes card", r);
+        // (it slides its own way)
+        f.own_motion();
         card_back(f, r);
         let t = f.theme();
         // the head: the name, the search, +
@@ -807,6 +809,8 @@ fn colour(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
         // starts the stroke or the tool at once, no second tap)
         crate::shell::corners::own(f, r);
         f.name_rect("window/Colour card", r);
+        // (it slides its own way)
+        f.own_motion();
         card_back(f, r);
         let x = r.x + PAD;
         let cw = r.w - 2.0 * PAD;
@@ -1495,6 +1499,8 @@ fn layers(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
         // starts the stroke or the tool at once, no second tap)
         crate::shell::corners::own(f, r);
         f.name_rect("window/Layer card", r);
+        // (it slides its own way)
+        f.own_motion();
         card_back(f, r);
         let t = f.theme();
         if s.panel.renaming.is_none()
