@@ -4009,7 +4009,6 @@ fn two_layers_sharing_an_id_open_with_both_drawings() {
     p.manifest.timeline.frames = vec![ppstudio::Frame {
         hold: 2,
         cels: [(1u32, "D8".to_string())].into(),
-        ..Default::default()
     }];
     p.save(&path).unwrap();
 
