@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 # the native beta's own version (its releases are tagged native-v<this>)
-version = "0.1.1-beta.3"
+version = "0.1.1-beta.4"
 
 [features]
 # Local builds only (never CI releases): records strokes, actions and where each frame's
