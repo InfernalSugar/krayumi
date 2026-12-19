@@ -44,6 +44,25 @@ thread_local! {
     static HARMONY: Cell<bool> = const { Cell::new(false) };
 }
 
+thread_local! {
+    /// The card open at the last look, and when it opened (it slides in from then).
+    static OPENED: Cell<Option<(Card, std::time::Instant)>> = const { Cell::new(None) };
+}
+
+/// When the card open now opened (none open: None). Looked at each pass, so a card is
+/// timed from the pass it first showed, however it was opened.
+pub fn opened_at() -> Option<std::time::Instant> {
+    let now = open()?;
+    OPENED.with(|o| match o.get() {
+        Some((c, at)) if c == now => Some(at),
+        _ => {
+            let at = std::time::Instant::now();
+            o.set(Some((now, at)));
+            Some(at)
+        }
+    })
+}
+
 /// The card open.
 pub fn open() -> Option<Card> {
     OPEN.with(|o| o.get())
@@ -51,6 +70,7 @@ pub fn open() -> Option<Card> {
 
 /// Opens `card`, putting away the one open.
 pub fn show(card: Card) {
+    CLOSING.with(|c| c.set(None));
     OPEN.with(|o| o.set(Some(card)));
 }
 
@@ -76,6 +96,12 @@ pub fn toggle(card: Card) {
     if just && open().is_none() {
         return;
     }
+    let was = open();
+    if was == Some(card) {
+        close();
+        return;
+    }
+    CLOSING.with(|c| c.set(None));
     OPEN.with(|o| {
         o.set(if o.get() == Some(card) {
             None
@@ -85,9 +111,23 @@ pub fn toggle(card: Card) {
     });
 }
 
-/// Puts the card away.
+thread_local! {
+    /// The card put away a moment ago, and when: it slides out.
+    static CLOSING: Cell<Option<(Card, std::time::Instant)>> = const { Cell::new(None) };
+}
+
+/// The card sliding out, if one is (and when it started to).
+pub fn closing() -> Option<(Card, std::time::Instant)> {
+    CLOSING.with(|c| c.get())
+}
+
+/// Puts the card away (it slides out).
 pub fn close() {
+    if let Some(c) = open() {
+        CLOSING.with(|x| x.set(Some((c, std::time::Instant::now()))));
+    }
     OPEN.with(|o| o.set(None));
+    OPENED.with(|o| o.set(None));
 }
 
 /// Its name, as the side panel's tabs and Help's Show me call it.
@@ -244,20 +284,27 @@ pub fn build(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mu
     s.panel.screen = win;
     let start = crate::shell::corners::slide_start(f);
     let reduce = s.settings.reduce_motion;
+    let draw = |f: &mut Frame, s: &mut State, c: Card| match c {
+        Card::Brushes => brushes(f, win, right, top, bottom, s),
+        Card::Colour => colour(f, win, right, top, bottom, s),
+        Card::Layers => layers(f, win, right, top, bottom, s),
+        Card::Tools => {}
+    };
     match open() {
-        Some(Card::Brushes) => {
-            brushes(f, win, right, top, bottom, s);
-            crate::shell::corners::slide_in(f, "card/brushes", start, reduce);
+        Some(c) => {
+            draw(f, s, c);
+            crate::shell::corners::slide_in(f, start, reduce);
         }
-        Some(Card::Colour) => {
-            colour(f, win, right, top, bottom, s);
-            crate::shell::corners::slide_in(f, "card/colour", start, reduce);
+        // (one put away a moment ago slides out, out of the pointer's reach)
+        None => {
+            if let Some((c, _)) = closing()
+                && c != Card::Tools
+                && crate::shell::corners::sliding_out(reduce)
+            {
+                f.reach_only_in(Rect::default(), |f| draw(f, s, c));
+                crate::shell::corners::slide_out(f, start);
+            }
         }
-        Some(Card::Layers) => {
-            layers(f, win, right, top, bottom, s);
-            crate::shell::corners::slide_in(f, "card/layers", start, reduce);
-        }
-        Some(Card::Tools) | None => {}
     }
     // (their menus: the side panel's, the brush's, the cards' own)
     if matches!(open(), Some(Card::Brushes | Card::Colour | Card::Layers)) {
