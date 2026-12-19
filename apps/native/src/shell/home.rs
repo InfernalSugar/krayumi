@@ -147,6 +147,11 @@ pub struct HomeUi {
     loading: Option<listing::Pending<HomeData>>,
     /// where the Recent tiles were drawn (for checks)
     pub tiles: Vec<(PathBuf, Rect)>,
+    /// the drawing open behind the page, never saved: first in Recent (its picture made by
+    /// the engine once the page shows, #1108)
+    pub current: Option<listing::Thumb>,
+    /// the engine is to make [`HomeUi::current`]'s picture
+    pub current_due: bool,
 }
 
 impl HomeUi {
@@ -159,6 +164,8 @@ impl HomeUi {
     pub fn show_from_studio(&mut self) {
         self.show();
         self.from_studio = true;
+        self.current = None;
+        self.current_due = true;
     }
 
     pub fn hide(&mut self) {
@@ -427,15 +434,18 @@ pub fn cards(f: &mut Frame, area: Rect, win: Rect, s: &mut State, projects_only:
         .iter()
         .take(s.settings.recent_count as usize)
         .collect();
+    // (the drawing open behind, never saved: a tile of its own first, #1108)
+    let this =
+        usize::from(s.home.from_studio && s.project.path.is_none() && s.home.current.is_some());
     let recent_h = if s.settings.recent_count == 0 {
         0.0
-    } else if shown_recent.is_empty() {
+    } else if shown_recent.is_empty() && this == 0 {
         PAD * 2.0 + 36.0 + 16.0 + 20.0
     } else {
         PAD * 2.0
             + 36.0
             + 16.0
-            + shown_recent.len().div_ceil(per_row(RECENT.0)) as f32 * (RECENT.1 + 12.0)
+            + (shown_recent.len() + this).div_ceil(per_row(RECENT.0)) as f32 * (RECENT.1 + 12.0)
             - 12.0
     };
     // starter projects from the content packs (none: no card)
@@ -1066,7 +1076,50 @@ fn recent_card(
     let t = f.theme();
     heading(f, r, "Recent");
     let y0 = r.y + 36.0 + 16.0;
-    if items.is_empty() {
+    // the drawing open behind the page, never saved: first, a click goes back to it (#1108)
+    let this = s.home.from_studio && s.project.path.is_none() && s.home.current.is_some();
+    if this {
+        let tr = Rect::new(r.x, y0, tile_w, RECENT.1);
+        f.name_rect("home/recent/this", tr);
+        let res = f.interact(id("home/recent/this"), tr);
+        let inside = view.contains(f.pointer().x, f.pointer().y);
+        let bg = if res.hovered && inside {
+            crate::shell::header::mix(t.card, t.ink, if res.held { 0.08 } else { 0.04 })
+        } else {
+            t.card
+        };
+        f.put(
+            Quad::rect(tr.x, tr.y, tr.w, tr.h, bg)
+                .radius(20.0)
+                .border(1.0, t.line),
+        );
+        let well = Rect::new(tr.x + 10.0, tr.y + 10.0, tr.w - 20.0, 116.0);
+        kit::thumb(f, "home/recent/this", well, s.home.current.as_ref(), 14.0);
+        kit::put_line(
+            f,
+            &s.project.name,
+            tr.x + 14.0,
+            well.bottom() + 10.0,
+            14.0,
+            t.ink,
+            700,
+            Some(tr.w - 28.0),
+        );
+        kit::put_line(
+            f,
+            "Open now · not saved yet",
+            tr.x + 14.0,
+            well.bottom() + 30.0,
+            12.0,
+            subtle(),
+            500,
+            Some(tr.w - 28.0),
+        );
+        if res.clicked && inside {
+            s.home.hide();
+        }
+    }
+    if items.is_empty() && !this {
         let msg = if s.home.data.is_none() {
             "…"
         } else {
@@ -1076,10 +1129,15 @@ fn recent_card(
         return;
     }
     let now = std::time::SystemTime::now();
+    if items.is_empty() {
+        return;
+    }
+    let first = usize::from(this);
     for (i, item) in items.iter().enumerate() {
+        let k = i + first;
         let tr = Rect::new(
-            r.x + (i % per_row) as f32 * (tile_w + 12.0),
-            y0 + (i / per_row) as f32 * (RECENT.1 + 12.0),
+            r.x + (k % per_row) as f32 * (tile_w + 12.0),
+            y0 + (k / per_row) as f32 * (RECENT.1 + 12.0),
             tile_w,
             RECENT.1,
         );

@@ -2012,9 +2012,9 @@ fn paint_blend_row(f: &mut Frame, s: &mut State, r: Rect) {
         "Erases (no mode)".to_string()
     } else {
         let glaze = if crate::shell::engine::brushes::glazes(s) {
-            " · Glaze"
-        } else {
             ""
+        } else {
+            " · Builds up"
         };
         format!("{}{glaze} ▾", s.panel.paint_blend.label())
     };
@@ -3103,7 +3103,23 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     };
     let lock_shown = !card || layer.locked || shared.is_some();
     let lock = Rect::new(badge_x - 4.0 - 30.0, eye.y, 30.0, 30.0);
-    let text_end = if lock_shown { lock.x } else { badge_x };
+    // the picked layer's trash (a pen has no right-click): not on the last layer, nor on
+    // someone else's shared one
+    let trash_shown =
+        card && on && s.layers.len() > 1 && shared.as_ref().is_none_or(|a| a.mine || a.can_draw);
+    let trash = Rect::new(
+        if lock_shown { lock.x } else { badge_x } - 4.0 - 30.0,
+        eye.y,
+        30.0,
+        30.0,
+    );
+    let text_end = if trash_shown {
+        trash.x
+    } else if lock_shown {
+        lock.x
+    } else {
+        badge_x
+    };
     let text_w = (text_end - 4.0 - tx).max(0.0);
     if s.panel.renaming == Some(Renaming::Layer(lid)) {
         rename_field(
@@ -3125,6 +3141,19 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     }
     hit!(s, eye, "eye/{i}");
     hit!(s, lock, "lock/{i}");
+    if trash_shown {
+        hit!(s, trash, "trash/{i}");
+        if layer_icon(
+            f,
+            &format!("panel/trash/{i}"),
+            trash,
+            TRASH,
+            false,
+            "Delete layer",
+        ) {
+            s.actions.push(Action::Other(ops::DELETE_LAYER.into()));
+        }
+    }
     let (path, tip) = if layer.visible {
         (EYE, "Hide layer")
     } else {
@@ -4674,6 +4703,8 @@ mod tests {
         ui: Ui,
         s: State,
         gpu: Gpu,
+        /// the rows drawn as the canvas-first Layers card's
+        card: bool,
     }
 
     fn harness(w: Workspace) -> Option<Harness> {
@@ -4690,7 +4721,13 @@ mod tests {
         ui.text.wait_for_fonts();
         let mut s = State::demo();
         s.workspace = w;
-        let mut h = Harness { r, ui, s, gpu };
+        let mut h = Harness {
+            r,
+            ui,
+            s,
+            gpu,
+            card: false,
+        };
         h.pass();
         Some(h)
     }
@@ -4700,8 +4737,15 @@ mod tests {
         fn pass(&mut self) -> bool {
             let panel = layout::regions(W, H, self.s.workspace).panel;
             let s = &mut self.s;
+            let card = self.card;
             self.ui
-                .pass(&mut self.r, W, H, |f| build(f, panel, s))
+                .pass(&mut self.r, W, H, |f| {
+                    if card {
+                        in_card_style(|| build(f, panel, s))
+                    } else {
+                        build(f, panel, s)
+                    }
+                })
                 .is_some()
         }
         /// With `PP_SAVE` set (a folder), the window as it is now, as `<name>.png`.
@@ -4772,6 +4816,42 @@ mod tests {
             y += if *it == "-" { 9.0 } else { 32.0 };
         }
         panic!("no {entry}");
+    }
+
+    /// The Layers card: the picked layer's row has a trash button (a pen has no right-click)
+    /// that deletes it; the other rows have none, and the last layer keeps its own.
+    #[test]
+    fn the_picked_layers_trash_deletes_it() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        h.card = true;
+        h.click("tab/2");
+        let picked = h.s.active_layer;
+        assert!(
+            h.shown(&format!("trash/{picked}")),
+            "the picked row's trash"
+        );
+        let others = (0..h.s.layers.len()).filter(|i| *i != picked);
+        for i in others {
+            assert!(!h.shown(&format!("trash/{i}")), "row {i} has none");
+        }
+        h.click(&format!("trash/{picked}"));
+        assert!(
+            h.s.actions
+                .iter()
+                .any(|a| matches!(a, Action::Other(n) if n == crate::shell::engine::frames::ops::DELETE_LAYER)),
+            "deletes the layer: {:?}",
+            h.s.actions
+        );
+        // (one layer left: nothing to delete it for)
+        h.s.actions.clear();
+        h.s.layers.truncate(1);
+        h.s.sheet.tracks.truncate(1);
+        h.s.active_layer = 0;
+        h.pass();
+        h.pass();
+        assert!(!h.shown("trash/0"), "the last layer stays");
     }
 
     /// The brush creator: its sample stroke comes, the try-it canvas paints, Save keeps the
@@ -6954,7 +7034,16 @@ mod tests {
         let off = (last + 16.0 + 6.0) - (top + 300.0);
         h.click_at(m.x + 30.0, color - off.max(0.0));
         assert_eq!(h.s.panel.paint_blend, brush::Blend::Color);
-        // Glaze: the brush keeps it, and the button says so
+        // every brush glazes unless Build up is picked (#1142); the brush keeps either
+        assert!(
+            crate::shell::engine::brushes::glazes(&h.s),
+            "glazes at first"
+        );
+        h.click("paint-blend");
+        let m = h.s.panel.menu_at;
+        let top = m.y.clamp(8.0, H - 300.0 - 8.0);
+        h.click_at(m.x + 30.0, entry_y(top, &all, BUILD_UP));
+        assert!(!crate::shell::engine::brushes::glazes(&h.s), "builds up");
         h.click("paint-blend");
         let m = h.s.panel.menu_at;
         let top = m.y.clamp(8.0, H - 300.0 - 8.0);

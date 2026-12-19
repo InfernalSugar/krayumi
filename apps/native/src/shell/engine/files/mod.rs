@@ -56,6 +56,8 @@ pub const OPEN_RECENT: &str = "Open recent: ";
 pub const CONFIRM_SAVE: &str = "Save first: Save";
 pub const CONFIRM_DISCARD: &str = "Save first: Don't save";
 pub const CONFIRM_CANCEL: &str = "Save first: Cancel";
+/// Drawing together, another project asked for: leave the session, then go on.
+pub const LEAVE_TOGETHER: &str = "Drawing together: leave and go on";
 /// The File menu's Quit (Ctrl+Q), and the window's close button.
 pub const QUIT: &str = "Quit";
 /// closing to start a new version (an update): "Save first?" as quitting asks
@@ -171,6 +173,8 @@ pub enum Then {
     /// a new sketchbook (an endless page)
     NewSketch,
     Quit,
+    /// the start page (drawing together: once the session's left)
+    StartPage,
     /// quitting for an update (the new version starts as this one leaves)
     Restart,
 }
@@ -1216,6 +1220,13 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 carry_out(e, s, t);
             }
         }
+        LEAVE_TOGETHER => {
+            s.project.asking = None;
+            if let Some(t) = e.files.then.take() {
+                super::together::leave(e, s, None);
+                first(e, s, t);
+            }
+        }
         CONFIRM_CANCEL => {
             s.project.asking = None;
             // (a PDF's page drawn to open is let go too)
@@ -1226,6 +1237,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             }
             e.files.then = None;
         }
+        crate::shell::header::START_PAGE => first(e, s, Then::StartPage),
         QUIT => {
             if s.project.asking.is_none() {
                 first(e, s, Then::Quit);
@@ -1605,6 +1617,29 @@ pub fn first(e: &mut Engine, s: &mut State, then: Then) {
     if e.files.dialog.is_some() || s.project.asking.is_some() {
         return;
     }
+    // drawing together: another project here leaves the session (asked first; quitting
+    // leaves it anyway)
+    if e.together.live() && !matches!(then, Then::Quit | Then::Restart) {
+        s.project.asking = Some(Question {
+            title: "Leave Draw together?".into(),
+            detail: "You're drawing with others on this canvas. Going to another one leaves \
+                     the session: they keep drawing without you, and you can join again \
+                     with the invite code."
+                .into(),
+            buttons: vec![
+                ("Leave".into(), LEAVE_TOGETHER.into(), Kind::Primary),
+                ("Stay".into(), CONFIRM_CANCEL.into(), Kind::Ghost),
+            ],
+            dismiss: CONFIRM_CANCEL.into(),
+        });
+        e.files.then = Some(then);
+        return;
+    }
+    // (the start page replaces nothing: the project stays open behind it)
+    if then == Then::StartPage {
+        carry_out(e, s, then);
+        return;
+    }
     // (kept as a recovery copy; a sketchbook's copy that couldn't be written is asked about)
     if s.project.unsaved && !s.settings.ask_to_save && keep_unsaved(e, s) {
         carry_out(e, s, then);
@@ -1674,6 +1709,7 @@ fn finish_sketch_autosave(e: &mut Engine) -> Option<Result<(), String>> {
 
 fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
     match then {
+        Then::StartPage => s.home.show_from_studio(),
         Then::New => {
             new(e, s);
             s.home.hide();

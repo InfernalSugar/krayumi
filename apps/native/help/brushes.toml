@@ -272,13 +272,13 @@ where = [
   "panel:Brushes",
 ]
 about = [
-  "Most brushes build up: at 50% opacity, a stroke that crosses itself is darker where it crosses, as ink is. A glaze is painted whole first, then laid over the picture at the brush's opacity, so a 50% glaze stays 50% wherever it goes, crossings and scribbles included.",
-  "Each brush keeps its own choice. Open the Mode menu in the Brushes tab (above Size) and pick Glaze or Build up. The button says Glaze when it's on.",
+  "Every brush glazes, as Procreate's opacity does: a stroke is painted whole first, then laid over the picture at the opacity you set, so a stroke at 50% stays 50% wherever it goes, crossings, scribbles and a pen held still included. It never comes out stronger than the opacity.",
+  "Build up is the other way: the stroke gets darker where it crosses itself, as ink does. Each brush keeps its own choice. Open the Mode menu in the Brushes tab (above Size) and pick Glaze or Build up. The button says Builds up when that's picked.",
   "A new stroke still covers an earlier one: a glaze only stays even within one stroke, as a layer of glaze over paint does.",
 ]
 how = [
   "Pick a brush in the Brushes tab and set its Opacity below 100%.",
-  "Open Mode (above Size) and pick Glaze: one even opacity.",
+  "Glaze is on for every brush (if Mode says Builds up, open it and pick Glaze: one even opacity).",
   "Scribble back and forth in one stroke: it stays one even tone.",
 ]
 uses = [
@@ -287,7 +287,7 @@ uses = [
   "Markers and highlighters that shouldn't double up within a stroke.",
 ]
 notes = [
-  "A glaze stroke is kept as pixels (it isn't an editable line stroke), as a stroke in a blend mode is.",
+  "Below 100% opacity a glaze stroke is kept as pixels (it isn't an editable line stroke), as a stroke in a blend mode is. At 100% it's the same either way, and stays editable.",
   "The Eraser, Smudge and Clone don't glaze.",
 ]
 tips = [

@@ -40,6 +40,8 @@ thread_local! {
     static OPEN: Cell<Option<Card>> = const { Cell::new(None) };
     /// The Colour card shows every palette (its Palettes tab).
     static PALETTES: Cell<bool> = const { Cell::new(false) };
+    /// The Colour card shows the colour mixer (its Mixer tab, #1157).
+    static MIXER: Cell<bool> = const { Cell::new(false) };
     /// The Colour card shows the harmonies and shades under its buttons.
     static HARMONY: Cell<bool> = const { Cell::new(false) };
 }
@@ -387,11 +389,8 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
             pr,
             "New brush, import, texture, image hose",
         ) {
-            f.open(
-                NEW_BRUSH_MENU,
-                (pr.right() - 250.0).max(win.x),
-                pr.bottom() + 6.0,
-            );
+            let (x, y) = beside(r, pr, 250.0, win);
+            f.open(NEW_BRUSH_MENU, x, y);
         }
         let sw = 200.0f32.min(r.w - hl.width - 80.0);
         let sr = Rect::new(pr.x - 8.0 - sw, r.y + 10.0, sw, 36.0);
@@ -448,7 +447,7 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         let shown = if eraser {
             "Erases".to_string()
         } else {
-            let glaze = if br::glazes(s) { " · Glaze" } else { "" };
+            let glaze = if br::glazes(s) { "" } else { " · Builds up" };
             format!("{}{glaze} ▾", s.panel.paint_blend.label())
         };
         let ml = f.lay_out(&shown, &Style::body(12.5, t.on_ink).weight(600), None);
@@ -775,6 +774,19 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
     }
 }
 
+/// Where a menu `w` wide opened from button `b` on card `card` goes: beside the card, to
+/// its left (or right, when there's no room on the left), level with the button; under
+/// the button only when there's room on neither side (#1115).
+fn beside(card: Rect, b: Rect, w: f32, win: Rect) -> (f32, f32) {
+    if card.x - 8.0 - w >= win.x + 8.0 {
+        (card.x - 8.0 - w, b.y)
+    } else if card.right() + 8.0 + w <= win.right() - 8.0 {
+        (card.right() + 8.0, b.y)
+    } else {
+        ((b.right() - w).max(win.x + 8.0), b.bottom() + 6.0)
+    }
+}
+
 const STAR: &str = "M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8Z";
 
 fn new_brush_menu(f: &mut Frame, s: &mut State) {
@@ -869,6 +881,13 @@ fn colour(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
             y += crate::shell::colour_values::grey_view(f, x, y, cw, s) + GAP;
         } else {
             y += tabs(f, x, y, cw, s) + GAP;
+            // the mixer, in the card (no window of its own, far away)
+            if MIXER.with(|m| m.get()) {
+                y += crate::shell::mixer_ui::page(f, x, y, cw, s);
+                used = y + PAD - r.y;
+                close = put_away(f, r);
+                return;
+            }
             if PALETTES.with(|p| p.get()) {
                 all_palettes(f, Rect::new(x, y, cw, (r.bottom() - PAD - y).max(0.0)), s);
                 used = h.max(420.0);
@@ -902,7 +921,10 @@ fn tabs(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     let h = 64.0;
     f.put(Quad::rect(x, y, w, h, t.tablist).radius(14.0));
     let palettes = PALETTES.with(|p| p.get());
-    let picked = if palettes {
+    let mixer = MIXER.with(|m| m.get());
+    let picked = if mixer {
+        3
+    } else if palettes {
         4
     } else if s.settings.colour_values {
         2
@@ -915,7 +937,8 @@ fn tabs(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
         let wname = format!("corners/colour-tab/{name}");
         let res = f.interact(id(&wname), r);
         f.describe(&wname, krayumi_ui::a11y::Role::Tab, name);
-        let on = k == picked || (k == 3 && s.mixer.open);
+        // (one highlight: the page shown)
+        let on = k == picked;
         let fg = if on { t.on_ink } else { t.label };
         if on {
             f.put(Quad::rect(r.x, r.y, r.w, r.h, t.ink).radius(11.0));
@@ -927,8 +950,13 @@ fn tabs(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
         f.icon(COLOUR_TAB_ICONS[k], r.x + (r.w - 20.0) / 2.0, top, 20.0, fg);
         f.put_text(&l, r.x + (r.w - l.width) / 2.0, top + 24.0);
         if res.clicked {
+            MIXER.with(|m| m.set(k == 3));
             match k {
-                3 => crate::shell::mixer_ui::toggle(s),
+                3 => {
+                    PALETTES.with(|p| p.set(false));
+                    // (the mixer's window, if it was open: the card's page is it now)
+                    s.mixer.open = false;
+                }
                 4 => PALETTES.with(|p| p.set(true)),
                 _ => {
                     PALETTES.with(|p| p.set(false));
@@ -1578,11 +1606,9 @@ fn layers(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
         }
         let pr = Rect::new(r.right() - PAD - 32.0, r.y + PAD, 32.0, 32.0);
         if plus(f, "panel/new-layer", pr, "New layer…") {
-            f.open(
-                NEW_LAYER_MENU,
-                (pr.right() - 244.0).max(win.x + 8.0),
-                pr.bottom() + 6.0,
-            );
+            // (beside the card, never over it: its list and colours stay in sight, #1115)
+            let (x, y) = beside(r, pr, 244.0, win);
+            f.open(NEW_LAYER_MENU, x, y);
         }
         let mut ly = r.y + PAD + 32.0 + 8.0;
         if simple {
@@ -1638,7 +1664,7 @@ fn layers(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
     }
 }
 
-const NEW_LAYER: &str = "New layer";
+pub(crate) const NEW_LAYER: &str = "New layer";
 const NEW_LINE: &str = "New line layer";
 const NEW_ADJUST: &str = "New adjustment layer";
 const NEW_GROUP: &str = "New group";

@@ -5227,3 +5227,167 @@ fn stamps_stand_along_their_drag_and_snap_to_15_degrees_with_shift() {
         "Shift: 32° goes to 30° ({snapped})"
     );
 }
+
+/// #1142: the opacity set caps a stroke, as Procreate's does: a big brush at 5 %, a tap
+/// held still (its dabs all in one place) and a drag that crosses itself, never come out
+/// stronger than about 5 %; Build up picked for the brush, the drag builds up past it.
+#[test]
+fn a_stroke_at_5_percent_stays_at_5_percent() {
+    let most = |e: &mut Engine| -> u8 {
+        let id = e.painter.active_layer();
+        e.painter
+            .layer_rgba(id)
+            .chunks(4)
+            .map(|p| p[3])
+            .max()
+            .unwrap_or(0)
+    };
+    let paint = |e: &mut Engine, s: &mut State| {
+        let at = |x: f32, y: f32, ms: u32| Sample {
+            x,
+            y,
+            pressure: 1.0,
+            tilt: (0.0, 0.0),
+            ms,
+        };
+        // a tap held for half a second
+        e.pointer(s, Phase::Down, at(100.0, 150.0, 0));
+        for i in 1..60 {
+            e.pointer(s, Phase::Move, at(100.0, 150.0, i * 8));
+        }
+        e.pointer(s, Phase::Up, at(100.0, 150.0, 480));
+        // a drag there and back over itself
+        e.pointer(s, Phase::Down, at(220.0, 100.0, 1000));
+        for i in 1..80u32 {
+            let t = i as f32 / 79.0;
+            let x = 220.0 + (t * std::f32::consts::TAU).sin() * 120.0;
+            e.pointer(s, Phase::Move, at(x, 100.0 + t * 100.0, 1000 + i * 8));
+        }
+        e.pointer(s, Phase::Up, at(220.0, 200.0, 1700));
+    };
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Brush;
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    s.panel.opacity = 5.0;
+    s.brush_scale = 6.0;
+    paint(&mut e, &mut s);
+    let a = most(&mut e);
+    assert!(a > 0, "it painted");
+    // (5 % of 255 is 13; a little over for rounding)
+    assert!(a <= 16, "at most about 5 %: {a} of 255");
+    // Build up: the dabs of one stroke build up past the opacity
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Brush;
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    s.panel.opacity = 5.0;
+    s.brush_scale = 6.0;
+    crate::shell::engine::brushes::set_glaze(&mut s, false);
+    paint(&mut e, &mut s);
+    assert!(most(&mut e) > 30, "builds up: {}", most(&mut e));
+}
+
+/// #1124: Select line on an ordinary layer (no line layer: the canvas-first default),
+/// strokes drawn with the pen as anyone draws them: a tap on one picks it, Shift adds
+/// another, and the picked one moves.
+#[test]
+fn select_line_picks_a_stroke_on_an_ordinary_layer() {
+    let (mut e, mut s) = sheet_engine();
+    s.workspace = crate::state::Workspace::Draw;
+    s.tool = Tool::Brush;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(8.0);
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    let layer = e.painter.active_layer();
+    for y in [60.0, 120.0] {
+        let at = |x: f32, ms: u32| Sample {
+            x,
+            y,
+            pressure: 1.0,
+            tilt: (0.0, 0.0),
+            ms,
+        };
+        e.pointer(&mut s, Phase::Down, at(50.0, 0));
+        for i in 1..=50 {
+            e.pointer(&mut s, Phase::Move, at(50.0 + i as f32 * 4.0, i * 8));
+        }
+        e.pointer(&mut s, Phase::Up, at(250.0, 420));
+        e.tick(&mut s, std::time::Instant::now());
+    }
+    assert!(
+        lines_tool::editable(&e, layer),
+        "the layer's strokes are kept editable"
+    );
+    assert_eq!(lines_tool::strokes_of(&mut e, layer).len(), 2);
+    s.tool = Tool::Lines;
+    click(&mut e, &mut s, (150.0, 121.0));
+    let sel = s
+        .tooling
+        .line_sel
+        .clone()
+        .expect("a tap on a stroke picks it");
+    assert_eq!(sel.ids.len(), 1);
+    s.tooling.shift = true;
+    click(&mut e, &mut s, (150.0, 59.0));
+    s.tooling.shift = false;
+    assert_eq!(s.tooling.line_sel.as_ref().map(|x| x.ids.len()), Some(2));
+}
+
+/// #1125: a fill inside lines drawn with tapered ends (thin, soft tips, a stroke ending
+/// inside the shape) leaves no white slivers: every pixel inside is either the line's or
+/// the fill's, the soft edges and tips filled under.
+#[test]
+fn a_fill_leaves_no_slivers_at_tapered_tips() {
+    let (mut e, mut s) = sheet_engine();
+    s.workspace = crate::state::Workspace::Draw;
+    // (no shape made of a stroke held at its end)
+    s.settings.quick_shape = false;
+    ring(&mut e, &mut s, [100.0, 80.0, 260.0, 220.0]);
+    // a tapered stroke inside: pressure falls to nothing at both ends
+    s.tool = Tool::Brush;
+    // (a G-pen: as wide as the pen presses, so its ends taper to a point)
+    s.brush_id = "aotz-007-ink-gpen".into();
+    s.set_brush_px(10.0);
+    e.down(&s, 120.0, 150.0, 0.05, (0.0, 0.0), 0);
+    for i in 1..=60 {
+        let t = i as f32 / 60.0;
+        let p = (t * std::f32::consts::PI).sin().max(0.02);
+        e.moved(
+            120.0 + t * 110.0,
+            150.0 - (t * 3.0).sin() * 30.0,
+            p,
+            (0.0, 0.0),
+            i * 8,
+        );
+    }
+    e.up();
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Fill;
+    // (the lines on this layer only: the fill's own)
+    s.tooling.fill_all_layers = false;
+    s.colour = [0.2, 0.4, 1.0, 1.0];
+    click(&mut e, &mut s, (180.0, 200.0));
+    // inside the ring (clear of its own line): nothing left unfilled
+    let w = e.painter.width();
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    let mut holes = Vec::new();
+    for y in 90..210u32 {
+        for x in 110..250u32 {
+            let a = l[((y * w + x) * 4 + 3) as usize];
+            if a < 230 {
+                holes.push((x, y, a));
+            }
+        }
+    }
+    if let Ok(dir) = std::env::var("PP_SAVE") {
+        let file = std::fs::File::create(format!("{dir}/fill-slivers.png")).unwrap();
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, e.painter.height());
+        enc.set_color(png::ColorType::Rgba);
+        enc.write_header().unwrap().write_image_data(&l).unwrap();
+    }
+    assert!(
+        holes.is_empty(),
+        "{} pixels inside not filled, e.g. {:?}",
+        holes.len(),
+        &holes[..holes.len().min(8)]
+    );
+}

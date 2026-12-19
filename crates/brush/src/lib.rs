@@ -1656,8 +1656,9 @@ pub struct Painter {
     gpu_end_later: bool,
     /// the GPU stroke that ended with its last tiles to come: its layer, and whether it was
     /// on the layer's mask ([`Painter::gpu_land_late`] puts them there whatever is edited
-    /// by then)
-    gpu_late: Option<(u32, bool)>,
+    /// by then), and the drawing it showed (its colour tiles go to that drawing, wherever
+    /// it is by then)
+    gpu_late: Option<(u32, bool, u32)>,
     /// GPU strokes' paint off the canvas, being painted aside ([`Painter::land_off_canvas`]):
     /// the layer, whether on its mask, the work
     #[allow(clippy::type_complexity)]
@@ -4107,7 +4108,7 @@ impl Painter {
                 gpu_held = tiles.is_some();
                 if self.gpu_end_later && tiles.is_some() {
                     // (the GPU's tiles come after: [`Painter::gpu_land_late`])
-                    self.gpu_late = Some((id, l.editing_mask));
+                    self.gpu_late = Some((id, l.editing_mask, l.drawing));
                     let off = gpu_land(
                         &mut l.surface,
                         &all,
@@ -4519,12 +4520,29 @@ impl Painter {
     /// colour or its mask) the stroke was on.
     pub fn gpu_land_late(&mut self, tiles: GpuTiles) {
         let on = self.on_canvas();
-        let Some((layer, mask)) = self.gpu_late.take() else {
+        let Some((layer, mask, drawing)) = self.gpu_late.take() else {
             return;
         };
         let Some(l) = self.layers.iter_mut().find(|l| l.id == layer) else {
             return;
         };
+        // (another drawing showing on the layer by now, a frame further: the stroke's colour
+        // tiles go to the drawing it was drawn on, kept, #1145)
+        if !mask && drawing != 0 && l.drawing != drawing {
+            if let Some(kept) = self.cels.get_mut(&drawing) {
+                for (k, px) in tiles.into_iter().filter(|t| on(&t.0)) {
+                    match px {
+                        Some(px) => {
+                            kept.insert(k, px);
+                        }
+                        None => {
+                            kept.remove(&k);
+                        }
+                    }
+                }
+            }
+            return;
+        }
         // (the surface the stroke was on: the mask, or the colour, whichever is edited now)
         let s = if mask == l.editing_mask {
             &mut l.surface
@@ -4886,6 +4904,12 @@ impl Painter {
             self.wrap,
         );
         let mut mask = grow_mask(&flood, w, h, grow as usize);
+        // (filling under the lines: on under their soft edges and tapered tips too, so no
+        // light halo or sliver is left between the fill and a line, #1125)
+        if grow > 0 {
+            let seed = source[y as usize * w + x as usize];
+            soak_edges(&mut mask, &source, w, h, seed, tol, SOAK_REACH);
+        }
         if let Some(sel) = &self.selection {
             for (m, &s) in mask.iter_mut().zip(sel) {
                 *m &= s > 0;
@@ -6248,6 +6272,10 @@ impl Painter {
 
     /// `transform_preview_h` on a session `t` (a transform's, or lifted strokes').
     pub(crate) fn preview_float(&mut self, t: &mut TransformSession, hm: [f32; 9]) -> bool {
+        // a move alone (no scale, turn or distortion) goes by whole pixels: resampled at a
+        // fraction of a pixel each frame, thin lines shimmered and changed width as they
+        // moved, and the move put them down softened (#1134)
+        let hm = whole_pixel_move(hm);
         let Some(inv) = h_invert(hm) else {
             return false;
         };
@@ -10691,6 +10719,84 @@ fn scaled_keys(t: &TileMap, sx: f32, sy: f32, w: u32, h: u32) -> HashSet<TileKey
 
 /// Pixels connected to (x, y) whose colour is within `tol` (per channel, 0–255)
 /// of the seed pixel (scanline flood fill).
+/// A projective map that only moves (its linear part the identity, no perspective) with
+/// its move rounded to whole pixels; any other map as it is.
+fn whole_pixel_move(hm: [f32; 9]) -> [f32; 9] {
+    let near = |v: f32, to: f32| (v - to).abs() < 1e-4;
+    let [a, b, e, c, d, f, g, h, i] = hm;
+    if near(a, 1.0)
+        && near(b, 0.0)
+        && near(c, 0.0)
+        && near(d, 1.0)
+        && near(g, 0.0)
+        && near(h, 0.0)
+        && near(i, 1.0)
+    {
+        [1.0, 0.0, e.round(), 0.0, 1.0, f.round(), 0.0, 0.0, 1.0]
+    } else {
+        hm
+    }
+}
+
+/// How far a fill under the lines reaches into their soft edges ([`soak_edges`]), px.
+const SOAK_REACH: usize = 8;
+/// A line pixel this far from the fill's seed colour (a channel, 0–255) is its solid core:
+/// the fill stops there.
+const SOAK_SOLID: i32 = 240;
+
+/// The fill `mask` carried on under the lines' soft edges: into pixels that aren't the
+/// filled area's colour (they're a line's) but aren't a line's solid core either, up to
+/// `reach` px, never into another area's open pixels (so it can't go past a line).
+fn soak_edges(
+    mask: &mut [bool],
+    src: &[[u8; 4]],
+    w: usize,
+    h: usize,
+    seed: [u8; 4],
+    tol: i32,
+    reach: usize,
+) {
+    let far = |p: [u8; 4]| {
+        (0..4)
+            .map(|k| (p[k] as i32 - seed[k] as i32).abs())
+            .max()
+            .unwrap_or(0)
+    };
+    let soft = |i: usize| {
+        let d = far(src[i]);
+        d > tol && d < SOAK_SOLID
+    };
+    let mut front: Vec<usize> = (0..w * h).filter(|&i| mask[i]).collect();
+    for _ in 0..reach {
+        let mut next = Vec::new();
+        for &i in &front {
+            let (x, y) = (i % w, i / w);
+            let mut go = |j: usize| {
+                if !mask[j] && soft(j) {
+                    mask[j] = true;
+                    next.push(j);
+                }
+            };
+            if x > 0 {
+                go(i - 1);
+            }
+            if x + 1 < w {
+                go(i + 1);
+            }
+            if y > 0 {
+                go(i - w);
+            }
+            if y + 1 < h {
+                go(i + w);
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        front = next;
+    }
+}
+
 fn flood(src: &[[u8; 4]], w: usize, h: usize, x: usize, y: usize, tol: i32) -> Vec<bool> {
     let seed = src[y * w + x];
     let near = |p: [u8; 4]| (0..4).all(|k| (p[k] as i32 - seed[k] as i32).abs() <= tol);
@@ -14520,6 +14626,44 @@ mod tests {
         assert!(p.redo());
         p.flush();
         assert!(px(&p, 100, 80)[0] < 100);
+    }
+
+    /// #1134: a move by a fraction of a pixel shows (and puts down) the lifted pixels
+    /// exactly as they were, a whole pixel on: never resampled, so thin lines don't
+    /// shimmer as they move.
+    #[test]
+    fn a_move_goes_by_whole_pixels() {
+        let mut p = Painter::new(256, 128);
+        let b = pen();
+        line(&mut p, &b, 30.0);
+        p.flush();
+        let before = p.rgba().to_vec();
+        p.transform_begin();
+        let row = |p: &Painter, y: u32| -> Vec<[u8; 3]> { (0..256).map(|x| px(p, x, y)).collect() };
+        for (dy, at) in [(10.4f32, 10u32), (10.6, 11), (20.5, 21)] {
+            assert!(p.transform_preview([1.0, 0.0, 0.0, 1.0, 0.0, dy]));
+            p.flush();
+            for y in 20..40u32 {
+                let was: Vec<[u8; 3]> = (0..256)
+                    .map(|x| {
+                        let i = ((y * 256 + x) * 4) as usize;
+                        [before[i], before[i + 1], before[i + 2]]
+                    })
+                    .collect();
+                assert_eq!(
+                    row(&p, y + at),
+                    was,
+                    "moved {dy}: row {y} as it was, {at} px on"
+                );
+            }
+        }
+        assert!(p.transform_commit());
+        p.flush();
+        let i = |x: u32, y: u32| ((y * 256 + x) * 4) as usize;
+        assert_eq!(
+            p.rgba()[i(100, 51)..i(100, 51) + 4],
+            before[i(100, 30)..i(100, 30) + 4]
+        );
     }
 
     #[test]

@@ -272,6 +272,15 @@ pub struct Ui {
     /// cards and pop-ups put away, still sliding out: what they drew, and when they went
     leaving: Vec<(Vec<Quad>, Instant)>,
     open: Option<Open>,
+    /// whether the open menu or pop-up was drawn (or asked after) this pass: one nothing
+    /// drew any more, its owner gone, closes (#1156)
+    open_seen: std::cell::Cell<bool>,
+    /// each overlay drawn at the last pass (a card, a window): where its blocked areas
+    /// start and end in `blocking`
+    overlay_calls: Vec<(usize, usize)>,
+    /// the menu a press just closed (outside it: on the button that opened it, say), until
+    /// that press is let go: the button's click then doesn't open it again (#1110)
+    closed_by_press: Option<Id>,
     /// where overlays were in the last pass: the pointer is theirs there
     blocking: Vec<Rect>,
     /// The menus and pop-ups of the last pass, with their depth (1: opened from the page or
@@ -376,6 +385,9 @@ impl Ui {
             cards_last: HashMap::new(),
             leaving: Vec::new(),
             open: None,
+            open_seen: std::cell::Cell::new(false),
+            overlay_calls: Vec::new(),
+            closed_by_press: None,
             blocking: Vec::new(),
             tops: Vec::new(),
             hover: None,
@@ -598,6 +610,16 @@ impl Ui {
         self.open.is_some()
     }
 
+    /// Whether the open menu or pop-up is `name`.
+    pub fn open_is(&self, name: &str) -> bool {
+        self.open.is_some_and(|o| o.id == id(name))
+    }
+
+    /// Closes the open menu or pop-up (a press on the canvas: it closes, and draws).
+    pub fn close_menu(&mut self) {
+        self.open = None;
+    }
+
     /// Is (x, y) (logical) on something drawn above everything in the last pass (a card
     /// over the canvas): the pointer there is the interface's.
     /// Where overlays were in the last pass (logical), for checks.
@@ -687,6 +709,7 @@ impl Ui {
             }
         }
         let open_before = self.open;
+        self.open_seen.set(false);
         self.resize_cursor = false;
         let mut f = Frame {
             ui: self,
@@ -697,6 +720,8 @@ impl Ui {
             tops: Vec::new(),
             depth: 0,
             blocking: Vec::new(),
+            overlay_calls: Vec::new(),
+            overlay_k: None,
             areas: vec![Area {
                 rect: Rect::new(0.0, 0.0, w, h),
                 dir: Dir::Column,
@@ -717,9 +742,11 @@ impl Ui {
             top,
             tops,
             blocking,
+            overlay_calls,
             hovered_any,
             ..
         } = f;
+        self.overlay_calls = overlay_calls;
         // (menus and pop-ups over the rest of the overlay, the deeper last)
         for layer in top {
             overlay.extend(layer);
@@ -792,8 +819,15 @@ impl Ui {
             && open_before.is_some()
             && !self.blocking.iter().any(|b| b.contains(p.x, p.y))
         {
+            self.closed_by_press = self.open.map(|o| o.id);
             self.open = None;
             self.shown.clear();
+        }
+        // a menu or pop-up nothing drew this pass (the card or bar that opened it has gone)
+        // closes with it: left open, unseen, it blocked the canvas and came back with the
+        // card (#1156)
+        if open_before.is_some() && self.open == open_before && !self.open_seen.get() {
+            self.open = None;
         }
         self.blocking = blocking;
         // hovering: when it started (for tooltips)
@@ -805,6 +839,7 @@ impl Ui {
         let p = &mut self.pointer;
         if p.released {
             self.held = None;
+            self.closed_by_press = None;
         }
         (p.pressed, p.released, p.context, p.scroll) = (false, false, false, 0.0);
         self.keys.clear();
@@ -866,6 +901,10 @@ pub struct Frame<'a> {
     /// How deep in menus and pop-ups what's being drawn is (0: neither).
     depth: u32,
     blocking: Vec<Rect>,
+    /// each overlay drawn this pass: where its blocked areas start and end
+    overlay_calls: Vec<(usize, usize)>,
+    /// the overlay being drawn now (its place in `overlay_calls`)
+    overlay_k: Option<usize>,
     areas: Vec<Area>,
     in_overlay: bool,
     hovered_any: Option<Id>,
@@ -1033,7 +1072,13 @@ impl Frame<'_> {
         self.in_overlay = true;
         let start = self.overlay.len();
         let outer = self.window_name.take();
+        let k = self.overlay_calls.len();
+        self.overlay_calls
+            .push((self.blocking.len(), self.blocking.len()));
+        let outer_k = self.overlay_k.replace(k);
         build(self);
+        self.overlay_calls[k].1 = self.blocking.len();
+        self.overlay_k = outer_k;
         // (a card named in it, `window/…`: it slides in, and out when it's put away)
         if let Some(name) = self.window_name.take() {
             self.card_motion(&name, start);
@@ -1294,7 +1339,19 @@ impl Frame<'_> {
             return false;
         }
         let n = self.blocking.len();
-        self.ui.blocking.iter().skip(n).any(|b| b.contains(x, y))
+        // (its own card's area doesn't cover it, blocked before or after it's drawn: only
+        // what later overlays drew, #1106)
+        let own = self
+            .overlay_k
+            .and_then(|k| self.ui.overlay_calls.get(k))
+            .copied()
+            .unwrap_or((0, 0));
+        self.ui
+            .blocking
+            .iter()
+            .enumerate()
+            .skip(n)
+            .any(|(i, b)| !(own.0..own.1).contains(&i) && b.contains(x, y))
     }
 
     /// Whether (`x`, `y`) is under a menu or pop-up drawn over what's being drawn now (at the
@@ -1869,6 +1926,11 @@ impl Frame<'_> {
     /// A tooltip under `anchor`, once the pointer has rested on `owner` a moment.
     pub fn tooltip(&mut self, owner: Id, text: &str, anchor: Rect) {
         if !self.ui.tooltips {
+            return;
+        }
+        // (a menu open: a tooltip under it, its button's, was left half hidden, #1115; the
+        // menu's own tooltips, drawn in it, still show)
+        if self.ui.open.is_some() && self.depth == 0 {
             return;
         }
         let Some((h, since)) = self.ui.hover else {
@@ -2832,16 +2894,26 @@ impl Frame<'_> {
         }
     }
 
+    /// (Asked by whatever draws it: the open one asked after is still owned, and stays.)
     pub fn is_open(&self, name: &str) -> bool {
-        self.ui.open.is_some_and(|o| o.id == id(name))
+        let open = self.ui.open.is_some_and(|o| o.id == id(name));
+        if open {
+            self.ui.open_seen.set(true);
+        }
+        open
     }
 
     /// Where the menu or pop-up `name` was opened (logical), if it's open.
     pub fn open_at(&self, name: &str) -> Option<(f32, f32)> {
-        self.ui
+        let at = self
+            .ui
             .open
             .filter(|o| o.id == id(name))
-            .map(|o| (o.x, o.y))
+            .map(|o| (o.x, o.y));
+        if at.is_some() {
+            self.ui.open_seen.set(true);
+        }
+        at
     }
 
     /// The whole window (logical).
@@ -2851,6 +2923,16 @@ impl Frame<'_> {
 
     /// Open the menu or pop-up `name` at (x, y) (logical), closing any other.
     pub fn open(&mut self, name: &str, x: f32, y: f32) {
+        // (the press on its button closed it: that button's click doesn't open it again, so
+        // pressing a button again closes what it opened, #1110)
+        if self.ui.closed_by_press == Some(id(name)) {
+            return;
+        }
+        // (a click on what opened it, while it's open: it closes)
+        if self.ui.pointer.released && self.ui.open.is_some_and(|o| o.id == id(name)) {
+            self.ui.open = None;
+            return;
+        }
         // (an item waiting for another menu: that menu has closed, it's forgotten)
         if self
             .ui
@@ -2894,6 +2976,7 @@ impl Frame<'_> {
     /// item clicked closes it, and its text is returned.
     pub fn menu(&mut self, name: &str, build: impl FnOnce(&mut Menu)) -> Option<String> {
         let o = self.ui.open.filter(|o| o.id == id(name))?;
+        self.ui.open_seen.set(true);
         // (an item picked for the person: as if clicked, without drawing the menu)
         if let Some((_, item)) = self.ui.to_pick.take_if(|(m, _)| *m == id(name)) {
             self.close();

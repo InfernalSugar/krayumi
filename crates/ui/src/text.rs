@@ -97,8 +97,15 @@ struct Shelves {
 }
 
 impl Shelves {
+    /// A place for a `w` × `h` picture with a clear pixel all round it (written clear with
+    /// it: [`padded`]), so filtering never reaches a neighbour's pixels, or pixels left in
+    /// the atlas from before it started over (#1154). The picture's own corner.
     fn place(&mut self, w: u32, h: u32) -> Option<(u32, u32)> {
-        let (w, h) = (w + 1, h + 1); // a pixel between glyphs, so filtering never bleeds
+        let at = self.place_box(w + 2, h + 2)?;
+        Some((at.0 + 1, at.1 + 1))
+    }
+
+    fn place_box(&mut self, w: u32, h: u32) -> Option<(u32, u32)> {
         for s in &mut self.shelves {
             if s.1 >= h && s.1 <= h + 8 && s.2 + w <= ATLAS_SIZE {
                 let at = (s.2, s.0);
@@ -114,6 +121,18 @@ impl Shelves {
         self.bottom += h;
         Some(at)
     }
+}
+
+/// `rgba` (`w` × `h`) inside a clear pixel all round: what goes in the atlas.
+fn padded(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
+    let (pw, ph) = (w as usize + 2, h as usize + 2);
+    let mut out = vec![0u8; pw * ph * 4];
+    for row in 0..h as usize {
+        let from = row * w as usize * 4;
+        let to = ((row + 1) * pw + 1) * 4;
+        out[to..to + w as usize * 4].copy_from_slice(&rgba[from..from + w as usize * 4]);
+    }
+    out
 }
 
 /// Fonts, shaping, and the glyphs already in the atlas.
@@ -332,7 +351,7 @@ impl Text {
             self.full = true;
             return None;
         };
-        r.atlas_put(x, y, w, h, rgba);
+        r.atlas_put(x - 1, y - 1, w + 2, h + 2, &padded(w, h, rgba));
         let s = ATLAS_SIZE as f32;
         Some([
             x as f32 / s,
@@ -389,7 +408,7 @@ impl Text {
                     self.full = true;
                     return None;
                 };
-                r.atlas_put(x, y, w, h, &rgba);
+                r.atlas_put(x - 1, y - 1, w + 2, h + 2, &padded(w, h, &rgba));
                 Some(Slot {
                     x,
                     y,
@@ -402,5 +421,43 @@ impl Text {
             });
         self.glyphs.insert(key, slot);
         slot
+    }
+}
+
+#[cfg(test)]
+mod atlas_tests {
+    use super::{Shelves, padded};
+
+    /// #1154: each glyph goes in with a clear pixel all round it, written with it, and no
+    /// two glyphs' boxes (border and all) touch: filtering at a glyph's edge only ever
+    /// samples its own clear border.
+    #[test]
+    fn glyphs_go_in_with_a_clear_border_and_never_touch() {
+        let px = vec![255u8; 3 * 2 * 4];
+        let out = padded(3, 2, &px);
+        assert_eq!(out.len(), 5 * 4 * 4);
+        let at = |x: usize, y: usize| out[(y * 5 + x) * 4 + 3];
+        for x in 0..5 {
+            assert_eq!((at(x, 0), at(x, 3)), (0, 0), "top and bottom rows clear");
+        }
+        for y in 0..4 {
+            assert_eq!((at(0, y), at(4, y)), (0, 0), "left and right columns clear");
+        }
+        assert_eq!(at(1, 1), 255);
+        assert_eq!(at(3, 2), 255);
+        // boxes of many glyphs: none overlap
+        let mut sh = Shelves::default();
+        let mut boxes = Vec::new();
+        for (w, h) in [(7, 12), (5, 14), (9, 9), (3, 16), (7, 12), (12, 4)] {
+            let (x, y) = sh.place(w, h).unwrap();
+            boxes.push((x - 1, y - 1, w + 2, h + 2));
+        }
+        for (i, a) in boxes.iter().enumerate() {
+            for b in &boxes[i + 1..] {
+                let apart =
+                    a.0 + a.2 <= b.0 || b.0 + b.2 <= a.0 || a.1 + a.3 <= b.1 || b.1 + b.3 <= a.1;
+                assert!(apart, "{a:?} and {b:?} overlap");
+            }
+        }
     }
 }

@@ -407,8 +407,12 @@ pub struct Settings {
     pub steady_presets: Vec<crate::shell::engine::brushes::steady::Preset>,
     pub brush_steady: std::collections::BTreeMap<String, String>,
     /// the brushes that glaze: a stroke keeps one even opacity where it crosses itself,
-    /// instead of building up darker
+    /// instead of building up darker (kept for brush sets; every brush glazes now unless
+    /// it's in `brush_builds`)
     pub brush_glazes: std::collections::BTreeSet<String>,
+    /// the brushes that build up within a stroke (Build up picked): every other brush
+    /// glazes, its stroke capped at the opacity set, as Procreate's opacity is (#1142)
+    pub brush_builds: std::collections::BTreeSet<String>,
     /// the plugins switched on (Settings › Plugins): each one's id and the permissions
     /// allowed it (#970; none: every plugin off)
     pub plugins_on: std::collections::BTreeMap<String, Vec<String>>,
@@ -667,6 +671,7 @@ impl Default for Settings {
             steady_presets: Vec::new(),
             brush_steady: Default::default(),
             brush_glazes: Default::default(),
+            brush_builds: Default::default(),
             plugins_on: Default::default(),
             plugins_signers: Default::default(),
             plugins_all_off: false,

@@ -2242,6 +2242,19 @@ fn carry_out_update(s: &mut State, u: &mut crate::update::Updater, ask: update_u
 
 /// Carries out what the tabs asked for: a new tab (on the start page, with an engine
 /// `fresh` makes), another tab shown, or one closed. The project leaving is kept in
+/// A press on the canvas with a menu or pop-up open: it closes, and the press draws
+/// (#1111). Liquify's options stay while you push the paint about.
+fn menus_give_way(ui: &mut Ui, s: &State) {
+    if !ui.overlay_open() {
+        return;
+    }
+    let liquify = s.tool == crate::state::Tool::Liquify
+        && ui.open_is(crate::shell::engine::tools::overlay::SETTINGS);
+    if !liquify {
+        ui.close_menu();
+    }
+}
+
 /// `others` at its place; the one showing comes out of it. Returns the engine to use.
 fn switch_tab(
     ask: tabs_ui::TabAsk,
@@ -3664,7 +3677,8 @@ fn run_window_once(
                             || (engine::Engine::takes_canvas_input(s)
                                 // (the start page over it: its clicks are its own)
                                 && !s.home.shown
-                                && !ui.overlay_open()
+                                // (a menu open: a press off it, on the canvas, closes it and
+                                // draws, #1111; on it, it's the menu's)
                                 && !ui.over_overlay(x as f32, y as f32)
                                 && !s.canvas_ui.iter().any(|r| r.contains(x as f32, y as f32))
                                 && cr.contains(x as f32, y as f32))
@@ -3787,6 +3801,7 @@ fn run_window_once(
                                     Drag::Pan(x as f32, y as f32)
                                 };
                             } else if pressed && !middle && engine_here(x, y, &s, &ui) {
+                                menus_give_way(&mut ui, &s);
                                 s.paint3d.pen_on = model_here(x, y, &s, &ui);
                                 s.paint3d.last = s.paint3d.pen_on.and_then(|a| {
                                     engine::paint3d::canvas_point(&s, a, x as f32, y as f32)
@@ -4031,6 +4046,7 @@ fn run_window_once(
                                     Drag::Pan(x as f32, y as f32)
                                 };
                             } else if down && engine_here(x, y, &s, &ui) {
+                                menus_give_way(&mut ui, &s);
                                 s.paint3d.pen_on = model_here(x, y, &s, &ui);
                                 s.paint3d.last = s.paint3d.pen_on.and_then(|a| {
                                     engine::paint3d::canvas_point(&s, a, x as f32, y as f32)

@@ -64,7 +64,7 @@ pub fn export(set: &BrushSet, settings: &crate::settings::Settings) -> Vec<u8> {
             "texture": tex,
             "pictures": pics,
             "taper": settings.brush_tapers.get(id).copied().unwrap_or(0.0),
-            "glaze": settings.brush_glazes.contains(id),
+            "glaze": super::glaze_of(settings, id),
         }));
     }
     serde_json::to_vec_pretty(&json!({

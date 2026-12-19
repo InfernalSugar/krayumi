@@ -1859,6 +1859,16 @@ impl Engine {
     /// Returns whether the picture changed.
     pub fn tick(&mut self, s: &mut State, now: std::time::Instant) -> bool {
         let _probe = krayumi_probe::span("engine.tick");
+        // the start page over a drawing never saved: its picture, for Recent (#1108)
+        if s.home.current_due {
+            s.home.current_due = false;
+            if s.project.path.is_none() && !self.painter.is_blank() {
+                self.gpu_late_now();
+                frames::picture(self, s);
+                let (w, h, px) = files::save::thumbnail(self);
+                s.home.current = Some(std::sync::Arc::new((w, h, px)));
+            }
+        }
         // (a stroke that ended without waiting: its last tiles in if a frame has read them;
         // a shape about to be made from it needs them now)
         if self.shape_due.is_some() {
@@ -4162,7 +4172,8 @@ impl Engine {
         if self.gpu_late.is_none() {
             return;
         }
-        if flush && comp.flush_reads(gpu).is_err() {
+        if flush && let Err(err) = comp.flush_reads(gpu) {
+            crate::applog::warn(format!("reading a GPU stroke's last tiles failed: {err}"));
             comp.drop_reads();
         }
         match comp.take_reads(GPU_LATE_TAG) {
@@ -4172,6 +4183,11 @@ impl Engine {
             // (lost: the GPU failed, or its tiles were let go: the painter's own, as they
             // were, stand; the GPU's put back from them)
             None => {
+                crate::applog::warn(format!(
+                    "a GPU stroke's last tiles were lost (flush {flush}, reads waiting {}): \
+                     its layer keeps the pixels from before it (#1145)",
+                    comp.reads_waiting()
+                ));
                 self.painter.gpu_late_lost();
                 if let Some((src, _)) = self.gpu_late {
                     comp.forget(src);
@@ -4213,11 +4229,13 @@ impl Engine {
             return;
         }
         let Some(link) = self.gpu_link.clone() else {
+            crate::applog::warn("a GPU stroke's last tiles were lost: no GPU any more (#1145)");
             self.gpu_late = None;
             self.painter.gpu_late_lost();
             return;
         };
         let Ok(mut c) = link.comp.try_borrow_mut() else {
+            crate::applog::warn("a GPU stroke's last tiles couldn't land yet: the GPU was busy");
             return;
         };
         if let Some(c) = c.as_mut() {
@@ -4261,6 +4279,9 @@ impl Engine {
     /// Reads of the GPU stroke's tiles asked for and not landed dropped (a stroke over, or
     /// the painter taking it over): any still coming are for no stroke.
     fn gpu_reads_drop(&mut self) {
+        // (the last stroke's tiles still to come aren't these: they land first, or dropping
+        // every read would lose them and its lines, #1145)
+        self.gpu_late_tiles_now();
         let r = &mut self.gpu_reads;
         r.tag = r.tag.wrapping_add(1);
         r.waiting = false;
@@ -4651,6 +4672,11 @@ impl Engine {
                 c.as_mut()?.read_tiles(&link.gpu, src, &keys).ok()
             });
             if asked_later {
+                if self.gpu_late.is_some() {
+                    crate::applog::warn(
+                        "a GPU stroke ended with the last one's tiles still to come (#1145)",
+                    );
+                }
                 self.gpu_late = Some((src, layer));
             }
             self.gpu_stroke_failed = false;

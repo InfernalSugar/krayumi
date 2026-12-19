@@ -884,3 +884,214 @@ fn speed_lines_go_round_while_drawing_together() {
     assert_eq!(moved.lines.centre, [c[0] + 60.0, c[1] + 30.0]);
     same(&mut host, &mut guest, "the moved lines on the guest");
 }
+
+/// Undo and redo here change the others' pictures too: the guest's and the host's.
+#[test]
+fn undo_and_redo_go_round() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    undo_and_redo(&mut host, &mut guest);
+}
+
+fn undo_and_redo(host: &mut App, guest: &mut App) {
+    let (host, guest) = (host, guest);
+    let blank = guest.picture();
+    guest.stroke(700.0);
+    same(host, guest, "the guest's stroke is on the host");
+    assert!(guest.picture() != blank, "the stroke is there");
+    guest.s.actions.push(Action::Undo);
+    guest.tick();
+    assert!(guest.picture() == blank, "undone here");
+    same(host, guest, "the guest's undo is on the host");
+    guest.s.actions.push(Action::Redo);
+    guest.tick();
+    same(host, guest, "the guest's redo is on the host");
+    host.stroke(500.0);
+    same(host, guest, "the host's stroke is on the guest");
+    host.s.actions.push(Action::Undo);
+    host.tick();
+    same(host, guest, "the host's undo is on the guest");
+    // two undos in a row, quickly
+    guest.s.actions.push(Action::Undo);
+    guest.tick();
+    host.s.actions.push(Action::Undo);
+    host.tick();
+    same(host, guest, "both undid again");
+}
+
+/// Both drawing on one layer (the host let the guest draw on it): each one's undo takes
+/// back their own stroke only, everywhere, and the other's stays.
+#[test]
+fn undo_on_a_shared_layer_takes_back_only_your_own() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    let clean_of = |a: &App| a.s.layers.iter().position(|l| l.name == "Clean").unwrap();
+    let ci = clean_of(&guest);
+    let lid = guest.s.together.access[ci].as_ref().unwrap().lid.clone();
+    guest
+        .s
+        .actions
+        .push(Action::Other(format!("{}{lid}", ops::ASK)));
+    until(&mut [&mut host, &mut guest], 20, "the ask", |a| {
+        a[0].s.together.rows.iter().any(|r| !r.asks.is_empty())
+    });
+    let who = guest.e.together.me.clone();
+    host.s
+        .actions
+        .push(Action::Other(format!("{}{lid} {who}", ops::LET)));
+    until(&mut [&mut host, &mut guest], 20, "let draw", |a| {
+        let i = a[1]
+            .s
+            .layers
+            .iter()
+            .position(|l| l.name == "Clean")
+            .unwrap();
+        !a[1].s.layers[i].locked
+    });
+    for a in [&mut host, &mut guest] {
+        let i = clean_of(a);
+        let id = a.s.sheet.tracks[i].layer;
+        crate::shell::engine::frames::catch_up(&mut a.e, &a.s);
+        a.e.painter.set_active_layer(id);
+        a.s.active_layer = i;
+        crate::shell::engine::frames::sheet_changed(&mut a.e, &mut a.s);
+    }
+    settle(&mut [&mut host, &mut guest], 300);
+    let before = host.picture();
+    host.stroke(500.0);
+    same(&mut host, &mut guest, "the host's stroke");
+    let host_only = host.picture();
+    // (strokes 12 px apart: their tiles are the same ones)
+    guest.stroke(512.0);
+    same(&mut host, &mut guest, "the guest's stroke");
+    guest.s.actions.push(Action::Undo);
+    guest.tick();
+    same(&mut host, &mut guest, "the guest's undo");
+    let w = host.e.painter.width() as usize;
+    let (n, at) = differ(&host.picture(), &host_only, w);
+    assert_eq!(
+        n, 0,
+        "the guest's undo left the host's stroke as it was ({at:?})"
+    );
+    host.s.actions.push(Action::Undo);
+    host.tick();
+    same(&mut host, &mut guest, "the host's undo");
+    let (n, at) = differ(&host.picture(), &before, w);
+    assert_eq!(n, 0, "both undone: as before ({at:?})");
+}
+
+/// Both drawing at once, as people do: strokes on their own layers at the same time (each
+/// app taking the other's changes mid-stroke), undos between; the drawings end the same.
+#[test]
+fn drawing_at_once_ends_the_same() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    let mut ms = 0u32;
+    for round in 0..12u32 {
+        let (hy, gy) = (200.0 + round as f32 * 37.0, 260.0 + round as f32 * 41.0);
+        let at = |x: f32, y: f32, ms: u32| Sample {
+            x,
+            y,
+            pressure: 0.7,
+            tilt: (0.0, 0.0),
+            ms,
+        };
+        host.s.tool = Tool::Brush;
+        guest.s.tool = Tool::Brush;
+        host.e.pointer(&mut host.s, Phase::Down, at(100.0, hy, ms));
+        guest
+            .e
+            .pointer(&mut guest.s, Phase::Down, at(1200.0, gy, ms));
+        for i in 1..60u32 {
+            ms += 8;
+            let f = i as f32;
+            host.e.pointer(
+                &mut host.s,
+                Phase::Move,
+                at(100.0 + f * 14.0, hy + (f * 0.3).sin() * 40.0, ms),
+            );
+            guest.e.pointer(
+                &mut guest.s,
+                Phase::Move,
+                at(1200.0 - f * 13.0, gy + (f * 0.2).cos() * 50.0, ms),
+            );
+            // (each app's window loops on while the pen moves: the other's changes come in)
+            if i % 3 == 0 {
+                host.tick();
+                guest.tick();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        ms += 8;
+        host.e.pointer(&mut host.s, Phase::Up, at(940.0, hy, ms));
+        // (the guest lifts a moment later)
+        host.tick();
+        guest.tick();
+        guest
+            .e
+            .pointer(&mut guest.s, Phase::Up, at(430.0, gy, ms + 30));
+        host.tick();
+        guest.tick();
+        if round % 4 == 3 {
+            guest.s.actions.push(Action::Undo);
+            host.s.actions.push(Action::Undo);
+        }
+    }
+    same(&mut host, &mut guest, "drawing at once");
+}
+
+/// Another project while drawing together: asked first; Stay keeps the session, Leave
+/// leaves it and goes on (a new project here).
+#[test]
+fn a_new_project_asks_then_leaves_the_session() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    use crate::shell::engine::files;
+    guest.s.actions.push(Action::File(files::NEW.into()));
+    guest.tick();
+    let q = guest.s.project.asking.clone().expect("asked first");
+    assert_eq!(q.title, "Leave Draw together?");
+    // Stay: still drawing together
+    guest
+        .s
+        .actions
+        .push(Action::File(files::CONFIRM_CANCEL.into()));
+    guest.tick();
+    assert!(guest.s.project.asking.is_none());
+    assert!(guest.e.together.live(), "stayed");
+    // the start page asks too
+    crate::shell::header::file_item(&mut guest.s, crate::shell::header::START_PAGE.into());
+    guest.tick();
+    assert!(guest.s.project.asking.is_some(), "the start page asks");
+    assert!(!guest.s.home.shown, "not yet");
+    guest
+        .s
+        .actions
+        .push(Action::File(files::CONFIRM_CANCEL.into()));
+    guest.tick();
+    // Leave: out of the session, then the new project
+    let doc = guest.s.doc_id;
+    guest.s.actions.push(Action::File(files::NEW.into()));
+    guest.tick();
+    guest
+        .s
+        .actions
+        .push(Action::File(files::LEAVE_TOGETHER.into()));
+    guest.tick();
+    assert!(!guest.e.together.live(), "left");
+    // (the demo project has changes: then asked to save them, as without the session)
+    if guest.s.project.asking.is_some() {
+        guest
+            .s
+            .actions
+            .push(Action::File(files::CONFIRM_DISCARD.into()));
+        guest.tick();
+    }
+    assert_ne!(guest.s.doc_id, doc, "a new project");
+    until(
+        &mut [&mut host, &mut guest],
+        20,
+        "the host sees it go",
+        |a| a[0].s.together.info.as_ref().unwrap().members.len() == 1,
+    );
+}

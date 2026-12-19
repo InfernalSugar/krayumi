@@ -733,6 +733,7 @@ fn reset(s: &mut State, bid: &str) {
     s.settings.brush_sizes.remove(bid);
     s.settings.brush_tapers.remove(bid);
     s.settings.brush_glazes.remove(bid);
+    s.settings.brush_builds.remove(bid);
     if br::is_custom(bid) {
         if let Some(mut c) = mine::get(bid) {
             c.tweaks.clear();

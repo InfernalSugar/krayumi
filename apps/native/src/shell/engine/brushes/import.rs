@@ -137,7 +137,10 @@ pub fn keep_extras(s: &mut crate::settings::Settings, added: &[(Custom, Extras)]
             s.brush_tapers.insert(c.id.clone(), x.taper);
         }
         if x.glaze {
+            s.brush_builds.remove(&c.id);
             s.brush_glazes.insert(c.id.clone());
+        } else {
+            s.brush_builds.insert(c.id.clone());
         }
     }
 }

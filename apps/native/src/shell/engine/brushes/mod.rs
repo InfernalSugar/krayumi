@@ -930,23 +930,34 @@ pub fn set_taper(s: &mut State, px: f32) {
 }
 
 /// Whether the picked brush glazes (a stroke stays one even opacity where it crosses
-/// itself) rather than building up.
+/// itself, never past the opacity set) rather than building up: every brush does unless
+/// Build up is picked for it (#1142: at 5 % a stroke's dabs built up to almost solid).
 pub fn glazes(s: &State) -> bool {
-    s.settings.brush_glazes.contains(s.paint_brush())
+    glaze_of(&s.settings, s.paint_brush())
+}
+
+/// Whether brush `id` glazes ([`glazes`]).
+pub fn glaze_of(st: &crate::settings::Settings, id: &str) -> bool {
+    !st.brush_builds.contains(id)
 }
 
 /// Whether the next stroke glazes: the Brush (not the eraser, smudge or clone) with a
 /// glazing brush.
 pub fn glazes_now(s: &State) -> bool {
-    s.tool == crate::state::Tool::Brush && glazes(s)
+    // (at full opacity a glaze is the stroke as it builds up: it stays an editable stroke)
+    s.tool == crate::state::Tool::Brush
+        && glazes(s)
+        && crate::shell::engine::tools::stroke_opacity(s) < 0.995
 }
 
 pub fn set_glaze(s: &mut State, on: bool) {
     let id = s.paint_brush().to_string();
     if on {
+        s.settings.brush_builds.remove(&id);
         s.settings.brush_glazes.insert(id);
     } else {
         s.settings.brush_glazes.remove(&id);
+        s.settings.brush_builds.insert(id);
     }
 }
 

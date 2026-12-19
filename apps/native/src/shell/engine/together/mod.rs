@@ -1107,6 +1107,9 @@ fn local_changes(e: &mut Engine, s: &mut State) {
     if e.is_stroking() {
         return;
     }
+    // (a GPU stroke that just ended: its last tiles in first. Read before they land, the
+    // others got the stroke with holes in it, and the tiles that came late never went)
+    e.gpu_late_now();
     let edited = e.painter.take_edited();
     // (tiles changed here aren't as they came any more)
     for (d, keys) in &edited {

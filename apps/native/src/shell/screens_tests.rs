@@ -715,3 +715,35 @@ fn the_gallery_shows_the_projects_folder_and_works_on_several() {
     a.pass();
     assert_eq!(a.s.gallery.data.as_ref().unwrap().dir, projects);
 }
+
+/// #1108: a drawing never saved shows first in Recent when the start page comes back
+/// over it, with its picture; a click goes back to it.
+#[test]
+fn the_drawing_just_made_shows_in_recent() {
+    let _d = home_dir("this-drawing");
+    let Some(mut a) = App::new(State::start(Default::default())) else {
+        return;
+    };
+    a.projects();
+    let (x, y) = a.at("home/new/2");
+    a.click(x, y);
+    assert!(!a.s.home.shown);
+    // a stroke, never saved
+    a.s.tool = crate::state::Tool::Brush;
+    a.e.down(&a.s, 200.0, 200.0, 0.8, (0.0, 0.0), 0);
+    for i in 1..30u32 {
+        a.e.moved(200.0 + i as f32 * 10.0, 220.0, 0.8, (0.0, 0.0), i * 8);
+    }
+    a.e.up();
+    a.pass();
+    assert!(a.s.project.path.is_none());
+    // back to the start page
+    let mark = a.s.header.layout.mark;
+    a.click(mark.x + 20.0, mark.y + 20.0);
+    assert!(a.s.home.shown && a.s.home.from_studio);
+    a.projects();
+    assert!(a.s.home.current.is_some(), "its picture was made");
+    let (x, y) = a.at("home/recent/this");
+    a.click(x, y);
+    assert!(!a.s.home.shown, "the tile goes back to the drawing");
+}

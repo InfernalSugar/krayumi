@@ -773,7 +773,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("shots.csv");
         apply(&mut e, &mut s, &format!("{CSV}{}", path.display()));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        // (the file's late marks are as of the real today: due 12-19 is late from 12-20)
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            csv(&shots(&s), 24, super::today())
+        );
         assert_eq!(s.shots.said, "Saved shots.csv.");
         let _ = std::fs::remove_dir_all(&dir);
         // shared: the due date and the log go to everyone drawing together
