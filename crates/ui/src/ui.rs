@@ -1951,7 +1951,8 @@ impl Frame<'_> {
         self.put(Quad::rect(sx, ty, tw, th, track).radius(th / 2.0));
         let knob = th - 6.0;
         let kx = if *on { sx + tw - knob - 3.0 } else { sx + 3.0 };
-        self.put(Quad::rect(kx, ty + 3.0, knob, knob, t.card).radius(knob / 2.0));
+        // (a white knob, as the design's, on either theme's track)
+        self.put(Quad::rect(kx, ty + 3.0, knob, knob, hex(0xFFFFFF)).radius(knob / 2.0));
         let lx = if row { rect.x } else { rect.x + tw + 10.0 };
         let ly = rect.y + (rect.h - text_h) / 2.0;
         self.put_text(&laid, lx, ly);

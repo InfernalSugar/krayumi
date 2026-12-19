@@ -15,7 +15,7 @@ use crate::shell::kit;
 use crate::state::{Action, State};
 
 const W: f32 = 460.0;
-const H: f32 = 700.0;
+const H: f32 = 740.0;
 const ROW: f32 = 36.0;
 
 pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
@@ -292,7 +292,8 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             &ui.note
         };
         let by = r.bottom() - 16.0 - 34.0;
-        if y < by - 8.0 {
+        // (only with room for both its lines above the buttons)
+        if y + 34.0 < by - 8.0 {
             put(f, note, 11.0, kit::subtle(), 500, x, y);
         }
         if kit::pill(
