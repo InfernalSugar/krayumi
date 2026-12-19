@@ -1042,6 +1042,12 @@ impl Frame<'_> {
         self.in_overlay = was;
     }
 
+    /// Whether what's drawn now goes over everything (a pop-up, a card, a menu): pop-ups
+    /// have their own look (squarer buttons, full-width choices).
+    pub fn in_overlay(&self) -> bool {
+        self.in_overlay
+    }
+
     /// The card being drawn moves itself (it slides its own way): [`Frame::overlay`]
     /// leaves it be.
     pub fn own_motion(&mut self) {
@@ -1478,7 +1484,36 @@ impl Frame<'_> {
         } else {
             base
         };
-        self.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, fill).radius(t.control_height / 2.0));
+        // (in a pop-up: squarer, as the design's; a button that takes something away is
+        // outlined in red)
+        let radius = if self.in_overlay {
+            12.0
+        } else {
+            t.control_height / 2.0
+        };
+        let danger = self.in_overlay && kind != Kind::Primary && is_danger(text);
+        let q = Quad::rect(
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            if danger { alpha(fill, 0.0) } else { fill },
+        )
+        .radius(radius);
+        self.put(if danger {
+            q.border(1.5, danger_colour(&t))
+        } else {
+            q
+        });
+        let laid = if danger {
+            self.lay_out(
+                text,
+                &Style::body(t.text, danger_colour(&t)).weight(600),
+                None,
+            )
+        } else {
+            laid
+        };
         self.put_text(
             &laid,
             rect.x + (rect.w - laid.width) / 2.0,
@@ -2096,7 +2131,9 @@ impl Frame<'_> {
         };
         let mut laid = lay(self, t.text);
         let sum = |l: &[Laid]| l.iter().map(|x| x.width).sum::<f32>();
-        let mut pad = ((max_w - 8.0 - sum(&laid)) / n).clamp(12.0, 32.0);
+        // (in a pop-up, as wide as its room, as the design's: the names spread out)
+        let pop = self.in_overlay && max_w < f32::MAX / 2.0;
+        let mut pad = ((max_w - 8.0 - sum(&laid)) / n).clamp(12.0, if pop { 400.0 } else { 32.0 });
         if sum(&laid) + pad * n + 8.0 > max_w {
             let size = (t.text * (max_w - 8.0 - 12.0 * n) / sum(&laid)).clamp(10.0, t.text);
             laid = lay(self, size);
@@ -2105,7 +2142,18 @@ impl Frame<'_> {
         let widths: Vec<f32> = laid.iter().map(|l| l.width + pad).collect();
         let total: f32 = widths.iter().sum::<f32>() + 8.0;
         let rect = self.alloc(total, t.control_height);
-        self.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.line).radius(rect.h / 2.0));
+        // (a pop-up's: a squarer well, the picked tile set into it, as the design's)
+        let (well, picked_bg, outer_r, inner_r) = if pop {
+            (
+                t.tablist,
+                if t.dark_mode { t.paper } else { t.card },
+                12.0,
+                9.0,
+            )
+        } else {
+            (t.line, t.card, rect.h / 2.0, (rect.h - 8.0) / 2.0)
+        };
+        self.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, well).radius(outer_r));
         let mut res = Response::default();
         let mut x = rect.x + 4.0;
         for (i, (l, w)) in laid.iter().zip(&widths).enumerate() {
@@ -2123,10 +2171,10 @@ impl Frame<'_> {
                 res.clicked = true;
             }
             if *picked == i {
-                self.put(Quad::rect(tab.x, tab.y, tab.w, tab.h, t.card).radius(tab.h / 2.0));
+                self.put(Quad::rect(tab.x, tab.y, tab.w, tab.h, picked_bg).radius(inner_r));
             } else if r.hovered {
                 self.put(
-                    Quad::rect(tab.x, tab.y, tab.w, tab.h, alpha(t.card, 0.5)).radius(tab.h / 2.0),
+                    Quad::rect(tab.x, tab.y, tab.w, tab.h, alpha(picked_bg, 0.5)).radius(inner_r),
                 );
             }
             self.put_text(
@@ -3388,6 +3436,33 @@ fn raster_icon(path: &str, px: u32, stroke: f32) -> Option<Vec<u8>> {
             .flat_map(|p| [p[3]; 4])
             .collect(),
     )
+}
+
+/// Whether a button's words take something away (Delete, Remove, Leave…): outlined in red.
+pub fn is_danger(text: &str) -> bool {
+    let t = text.trim_start_matches(['✕', ' ']);
+    [
+        "Delete",
+        "Remove",
+        "Take it down",
+        "Leave",
+        "Don’t save",
+        "Don't save",
+        "Clear moves",
+        "Clear shake",
+        "Remove mask",
+    ]
+    .iter()
+    .any(|d| t.starts_with(d))
+}
+
+/// The red of a button that takes something away, readable on either theme's cards.
+pub fn danger_colour(t: &Theme) -> [f32; 4] {
+    if t.dark_mode {
+        hex(0xFF8A78)
+    } else {
+        hex(0xC0391F)
+    }
 }
 
 /// A menu's colours: dark in the dark theme (the design's menus), the theme's own light
