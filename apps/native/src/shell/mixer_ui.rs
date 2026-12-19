@@ -279,14 +279,33 @@ const BELOW_PAD: f32 = 10.0
     + 44.0
     + 24.0;
 
+/// The saved mixes' part (a rule, the caption, the tiles, the gap after).
+const SAVED_H: f32 = 22.0 + 1.0 + 22.0 + 16.0 + 14.0 + 72.0;
+
+/// Whether the window is too short for the saved mixes (they step aside; the pad and its
+/// controls stay).
+fn compact(card: Rect) -> bool {
+    card.h - 32.0 < ABOVE_PAD + PAD_H as f32 * 0.8 + BELOW_PAD
+}
+
+/// What's under the pad: all of it, or without the saved mixes when the window is short.
+fn below_pad(card: Rect) -> f32 {
+    if compact(card) {
+        BELOW_PAD - SAVED_H
+    } else {
+        BELOW_PAD
+    }
+}
+
 /// Where the card goes over the canvas card (bottom left) and its pad: the pad as big as
 /// the room lets it be (the pad's own pixels are scaled to it).
 pub fn place(card: Rect) -> (Rect, Rect) {
     let pad_w = CARD_W2 - 2.0 * PADDING;
     let tall = pad_w * PAD_H as f32 / PAD_W as f32;
-    let room = card.h - 32.0 - ABOVE_PAD - BELOW_PAD;
-    let pad_h = tall.min(room).max(PAD_H as f32 * 0.8);
-    let h = ABOVE_PAD + pad_h + BELOW_PAD;
+    let below = below_pad(card);
+    let room = card.h - 32.0 - ABOVE_PAD - below;
+    let pad_h = tall.min(room).max(PAD_H as f32 * 0.5);
+    let h = ABOVE_PAD + pad_h + below;
     let w = CARD_W2.min(card.w - 32.0);
     let rect = Rect::new(card.x + 16.0, card.bottom() - h - 16.0, w, h);
     let pad = Rect::new(
@@ -442,93 +461,98 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 .radius(9.0)
                 .border(2.0, t.ink),
         );
-        y += 52.0 + 22.0;
-        f.put(Quad::rect(x, y, iw, 1.0, t.line));
-        y += 1.0 + 22.0;
-        // the saved mixes: big tiles, the next empty one saves this mix
-        let cap = f.lay_out(
-            "SAVED MIXES",
-            &Style::body(11.0, kit::subtle()).weight(700),
-            None,
-        );
-        f.put_text(&cap, x, y);
-        let count = f.lay_out(
-            &format!("{} of {SLOTS}", m.slots.len()),
-            &Style::body(13.0, kit::subtle()).weight(600),
-            None,
-        );
-        f.put_text(&count, x + iw - count.width, y);
-        y += 16.0 + 14.0;
-        let sw = (iw - 3.0 * 12.0) / SLOTS as f32;
-        let mut load = None;
-        let mut save = false;
-        for i in 0..SLOTS {
-            let r = Rect::new(x + i as f32 * (sw + 12.0), y, sw, 72.0);
-            if let Some(slot) = m.slots.get(i) {
-                let res = f.interact(id(&format!("mixer/slot/{i}")), r);
-                let small = shown(slot, t.paper);
-                f.picture(&format!("mixer/slot/{i}"), PAD_W, PAD_H, &small, r);
-                f.put(
-                    Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
+        let short = compact(card);
+        y += 52.0;
+        if !short {
+            y += 22.0;
+            f.put(Quad::rect(x, y, iw, 1.0, t.line));
+            y += 1.0 + 22.0;
+            // the saved mixes: big tiles, the next empty one saves this mix
+            let cap = f.lay_out(
+                "SAVED MIXES",
+                &Style::body(11.0, kit::subtle()).weight(700),
+                None,
+            );
+            f.put_text(&cap, x, y);
+            let count = f.lay_out(
+                &format!("{} of {SLOTS}", m.slots.len()),
+                &Style::body(13.0, kit::subtle()).weight(600),
+                None,
+            );
+            f.put_text(&count, x + iw - count.width, y);
+            y += 16.0 + 14.0;
+            let sw = (iw - 3.0 * 12.0) / SLOTS as f32;
+            let mut load = None;
+            let mut save = false;
+            for i in 0..SLOTS {
+                let r = Rect::new(x + i as f32 * (sw + 12.0), y, sw, 72.0);
+                if let Some(slot) = m.slots.get(i) {
+                    let res = f.interact(id(&format!("mixer/slot/{i}")), r);
+                    let small = shown(slot, t.paper);
+                    f.picture(&format!("mixer/slot/{i}"), PAD_W, PAD_H, &small, r);
+                    f.put(
+                        Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
+                            .radius(14.0)
+                            .border(
+                                if res.hovered { 2.0 } else { 1.0 },
+                                if res.hovered { t.ink } else { t.line },
+                            ),
+                    );
+                    if res.hovered {
+                        f.tooltip(id(&format!("mixer/slot/{i}")), "Bring this mix back", r);
+                    }
+                    if res.clicked {
+                        load = Some(i);
+                    }
+                } else if i == m.slots.len() {
+                    let on = !m.is_empty();
+                    let res = f.interact(id("mixer/save"), r);
+                    f.describe("mixer/save", krayumi_ui::a11y::Role::Button, "Save mix");
+                    f.put(
+                        Quad::rect(
+                            r.x,
+                            r.y,
+                            r.w,
+                            r.h,
+                            if res.hovered && on {
+                                alpha(t.ink, 0.06)
+                            } else {
+                                [0.0; 4]
+                            },
+                        )
                         .radius(14.0)
-                        .border(
-                            if res.hovered { 2.0 } else { 1.0 },
-                            if res.hovered { t.ink } else { t.line },
-                        ),
-                );
-                if res.hovered {
-                    f.tooltip(id(&format!("mixer/slot/{i}")), "Bring this mix back", r);
+                        .border(1.0, if on { t.subtle } else { t.line }),
+                    );
+                    let l = f.lay_out(
+                        "+ Save",
+                        &Style::body(13.0, if on { t.label } else { t.disabled }).weight(600),
+                        None,
+                    );
+                    f.put_text(
+                        &l,
+                        r.x + (r.w - l.width) / 2.0,
+                        r.y + (r.h - l.height) / 2.0,
+                    );
+                    if res.clicked && on {
+                        save = true;
+                    }
+                } else {
+                    f.put(
+                        Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
+                            .radius(14.0)
+                            .border(1.0, t.line),
+                    );
                 }
-                if res.clicked {
-                    load = Some(i);
-                }
-            } else if i == m.slots.len() {
-                let on = !m.is_empty();
-                let res = f.interact(id("mixer/save"), r);
-                f.describe("mixer/save", krayumi_ui::a11y::Role::Button, "Save mix");
-                f.put(
-                    Quad::rect(
-                        r.x,
-                        r.y,
-                        r.w,
-                        r.h,
-                        if res.hovered && on {
-                            alpha(t.ink, 0.06)
-                        } else {
-                            [0.0; 4]
-                        },
-                    )
-                    .radius(14.0)
-                    .border(1.0, if on { t.subtle } else { t.line }),
-                );
-                let l = f.lay_out(
-                    "+ Save",
-                    &Style::body(13.0, if on { t.label } else { t.disabled }).weight(600),
-                    None,
-                );
-                f.put_text(
-                    &l,
-                    r.x + (r.w - l.width) / 2.0,
-                    r.y + (r.h - l.height) / 2.0,
-                );
-                if res.clicked && on {
-                    save = true;
-                }
-            } else {
-                f.put(
-                    Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
-                        .radius(14.0)
-                        .border(1.0, t.line),
-                );
             }
+            if let Some(i) = load {
+                m.load_slot(i);
+            }
+            if save {
+                m.save_slot();
+            }
+            y += 72.0;
         }
-        if let Some(i) = load {
-            m.load_slot(i);
-        }
-        if save {
-            m.save_slot();
-        }
-        y += 72.0 + 24.0;
+        y += 24.0;
         // the foot: Clear the pad, Keep with the project
         f.put(Quad::rect(rect.x, y, rect.w, 1.0, t.line));
         y += 1.0 + 18.0;

@@ -176,7 +176,13 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let base = PAD + 44.0 + 20.0 + 44.0 + 20.0 /* page */ + 20.0 + 44.0 + 12.0 + 40.0
         + 24.0 + 1.0 + 18.0 + 44.0 + 24.0;
     let compact = card.h - 32.0 < base + sliders + 200.0;
-    let fixed = base + if compact { 0.0 } else { sliders };
+    // (compact: the margin and the gutter side by side, nothing else)
+    let fixed = base
+        + if compact {
+            20.0 + 1.0 + 20.0 + 52.0
+        } else {
+            sliders
+        };
     let room = (card.h - 32.0 - fixed).max(80.0);
     let ph = (iw * aspect).min(440.0).min(room);
     let pw = (ph / aspect).min(iw);
@@ -304,12 +310,13 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         for (i, b) in ui.boxes.iter().enumerate() {
             let br = rect_of(b);
             let on = ui.box_picked == Some(i);
-            f.describe_area(
-                &format!("panels/box/{i}"),
-                Role::Button,
-                &format!("Panel {}", i + 1),
-                br,
-            );
+            // (each box its own control too: the keyboard and screen readers pick it)
+            let bname = format!("panels/box/{i}");
+            if f.interact(id(&bname), br).clicked && ui.box_drag.is_none() {
+                ui.box_picked = Some(i);
+                ui.picked = i;
+            }
+            f.describe(&bname, Role::Button, &format!("Panel {}", i + 1));
             f.put(
                 Quad::rect(
                     br.x,
@@ -390,6 +397,44 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let hl = f.lay_out(hint, &Style::body(13.0, kit::subtle()), Some(iw));
         f.put_text(&hl, x, y);
         y += 40.0;
+        if compact {
+            // the margin and the gutter, side by side
+            y += 20.0;
+            f.put(Quad::rect(x, y, iw, 1.0, t.line));
+            y += 1.0 + 20.0;
+            let hw = (iw - 20.0) / 2.0;
+            let mut mg = ui.margin;
+            if slider_at(
+                f,
+                "panels/margin",
+                "Margin",
+                &format!("{} px", mg.round()),
+                &mut mg,
+                (0.0, 200.0),
+                Rect::new(x, y, hw, 52.0),
+            ) {
+                ui.margin = mg.round();
+                if cut_page {
+                    acts.push(format!("{MARGIN}{}", ui.margin));
+                }
+            }
+            let mut gt = ui.gutter;
+            if slider_at(
+                f,
+                "panels/gutter",
+                "Gutter",
+                &format!("{} px", gt.round()),
+                &mut gt,
+                (0.0, 80.0),
+                Rect::new(x + hw + 20.0, y, hw, 52.0),
+            ) {
+                ui.gutter = gt.round();
+                if cut_page {
+                    acts.push(format!("{GUTTER}{}", ui.gutter));
+                }
+            }
+            y += 52.0;
+        }
         if !compact {
         y += 20.0;
         f.put(Quad::rect(x, y, iw, 1.0, t.line));
