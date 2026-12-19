@@ -1639,7 +1639,7 @@ fn practice_files() -> Vec<Step> {
         ),
         task(
             "Interface",
-            "Open Settings › Features and find Interface: Canvas first or Classic.",
+            "Open Settings › Features: the extras you can switch on or off.",
             Wait::SettingsAt(9),
             "settings.interface",
             "Project menu (or File) › Settings… › Features.",

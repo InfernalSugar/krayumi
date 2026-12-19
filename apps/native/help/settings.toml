@@ -941,7 +941,7 @@ keywords = [
 id = "settings.interface"
 title = "Canvas first: the four corners"
 area = "settings"
-summary = "The canvas fills the whole window and the controls sit quietly in its corners: the project and Adjust, Select and Transform top left, the mode top centre, tools, brushes, layers and colour top right, size and opacity on the left edge, zoom and Help bottom right. Settings › Features switches back to the classic header, tool rail and panel."
+summary = "The canvas fills the whole window and the controls sit quietly in its corners: the project and Adjust, Select and Transform top left, the mode top centre, tools, brushes, layers and colour top right, size and opacity on the left edge, zoom and Help bottom right."
 where = [
   "settings:Features",
 ]
@@ -954,20 +954,19 @@ about = [
   "In Animate the timeline floats over the foot of the canvas; in Review the player does. Every shortcut works as before, and touch-and-hold or right-click on the canvas still opens its menus.",
 ]
 how = [
-  "Open File › Settings… › Features (in the project menu).",
-  "Under Interface, pick Canvas first or Classic.",
+  "Open Krayumi: the canvas fills the window, with the controls in its corners.",
+  "Tap a corner's button (Tools, Brushes, Layers, the colour swatch) to open its card; tap again or anywhere else to put it away.",
 ]
 uses = [
   "Giving the drawing the whole screen.",
-  "Going back to the classic layout while you learn where things moved.",
 ]
 notes = [
-  "Installs from before this change open canvas first; Settings › Features › Interface › Classic brings the old layout back.",
+  "Canvas first is the only layout: installs that used the classic header, tool rail and panel open canvas first too.",
 ]
 tips = [
   "Cards you open from the corners remember where you dragged them, per mode.",
 ]
-practice = "Open Settings › Features and find Interface."
+practice = "Open the Brushes card from the top right corner, pick a brush, then put the card away."
 related = [
   "settings.features",
   "settings.simple-mode",
