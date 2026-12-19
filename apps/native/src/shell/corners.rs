@@ -733,9 +733,19 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     });
     let gw = grey_text.as_ref().map_or(0.0, |l| l.width + 24.0);
     let gr = Rect::new(xr.x - if gw > 0.0 { 12.0 + gw } else { 0.0 }, M, gw, B);
+    // drawing together: who's here, while in a session (a click opens Draw together)
+    let together_text = s.together.info.as_ref().map(|i| {
+        f.lay_out(
+            &format!("Together · {}", i.members.len()),
+            &Style::body(12.0, t.ink).weight(700),
+            None,
+        )
+    });
+    let tw = together_text.as_ref().map_or(0.0, |l| l.width + 24.0);
+    let gr_tog = Rect::new(gr.x - if tw > 0.0 { 12.0 + tw } else { 0.0 }, M, tw, B);
     // (the projects' tabs, once two are open: between the workspace and what's at the
     // top right of the middle, never under either)
-    let right_of_tabs = gr.x;
+    let right_of_tabs = gr_tog.x;
     let gap_x = chip.right() + 12.0;
     let tab_h = crate::shell::tabs_ui::STRIP_H - 8.0;
     TABS_ROOM.with(|c| {
@@ -808,6 +818,24 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             f.put_text(l, gr.x + 12.0, gr.y + (B - l.height) / 2.0);
             if res.clicked {
                 crate::shell::dialogs::open_project_settings(s);
+            }
+        }
+        if let Some(l) = &together_text {
+            let r = gr_tog;
+            cluster(f, r, B / 2.0);
+            let res = f.interact(id("corners/together"), r);
+            f.describe(
+                "corners/together",
+                krayumi_ui::a11y::Role::Button,
+                "Drawing together: open Draw together",
+            );
+            f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.lilac, 0.5)).radius(B / 2.0));
+            if res.hovered {
+                f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.ink, 0.08)).radius(B / 2.0));
+            }
+            f.put_text(l, r.x + 12.0, r.y + (B - l.height) / 2.0);
+            if res.clicked {
+                s.actions.push(Action::Other("Draw together".into()));
             }
         }
     });
@@ -1254,7 +1282,10 @@ pub fn stand_in(s: &State, name: &str) -> Option<String> {
     }
     let to = match name {
         "header/file" | "header/file/button" | "header/view" | "header/view/button"
-        | "header/export" | "header/together" | "bug/button" => "corners/project",
+        | "header/export" | "bug/button" => "corners/project",
+        // (in a session: its own chip at the top; else the project menu)
+        "header/together" if s.together.info.is_some() => "corners/together",
+        "header/together" => "corners/project",
         "header/greyscale" => "corners/greyscale",
         "header/help" | "header/help/button" => "corners/help",
         "header/mark" => "corners/start",
