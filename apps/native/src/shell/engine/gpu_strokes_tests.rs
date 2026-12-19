@@ -4857,7 +4857,10 @@ fn quick_strokes_all_land_in_their_layer() {
     }
     frame(&mut e, &s);
     e.gpu_late_now();
-    eprintln!("{late} of {} strokes ended with their tiles to come", rows.len());
+    eprintln!(
+        "{late} of {} strokes ended with their tiles to come",
+        rows.len()
+    );
     for &y in &rows {
         let y = y as i32;
         let ink = ink_rows(&e, y - 6, y + 6);

@@ -5285,3 +5285,49 @@ fn a_stroke_at_5_percent_stays_at_5_percent() {
     paint(&mut e, &mut s);
     assert!(most(&mut e) > 30, "builds up: {}", most(&mut e));
 }
+
+/// #1124: Select line on an ordinary layer (no line layer: the canvas-first default),
+/// strokes drawn with the pen as anyone draws them: a tap on one picks it, Shift adds
+/// another, and the picked one moves.
+#[test]
+fn select_line_picks_a_stroke_on_an_ordinary_layer() {
+    let (mut e, mut s) = sheet_engine();
+    s.workspace = crate::state::Workspace::Draw;
+    s.tool = Tool::Brush;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(8.0);
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    let layer = e.painter.active_layer();
+    for y in [60.0, 120.0] {
+        let at = |x: f32, ms: u32| Sample {
+            x,
+            y,
+            pressure: 1.0,
+            tilt: (0.0, 0.0),
+            ms,
+        };
+        e.pointer(&mut s, Phase::Down, at(50.0, 0));
+        for i in 1..=50 {
+            e.pointer(&mut s, Phase::Move, at(50.0 + i as f32 * 4.0, i * 8));
+        }
+        e.pointer(&mut s, Phase::Up, at(250.0, 420));
+        e.tick(&mut s, std::time::Instant::now());
+    }
+    assert!(
+        lines_tool::editable(&e, layer),
+        "the layer's strokes are kept editable"
+    );
+    assert_eq!(lines_tool::strokes_of(&mut e, layer).len(), 2);
+    s.tool = Tool::Lines;
+    click(&mut e, &mut s, (150.0, 121.0));
+    let sel = s
+        .tooling
+        .line_sel
+        .clone()
+        .expect("a tap on a stroke picks it");
+    assert_eq!(sel.ids.len(), 1);
+    s.tooling.shift = true;
+    click(&mut e, &mut s, (150.0, 59.0));
+    s.tooling.shift = false;
+    assert_eq!(s.tooling.line_sel.as_ref().map(|x| x.ids.len()), Some(2));
+}

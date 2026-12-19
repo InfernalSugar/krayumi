@@ -7035,7 +7035,10 @@ mod tests {
         h.click_at(m.x + 30.0, color - off.max(0.0));
         assert_eq!(h.s.panel.paint_blend, brush::Blend::Color);
         // every brush glazes unless Build up is picked (#1142); the brush keeps either
-        assert!(crate::shell::engine::brushes::glazes(&h.s), "glazes at first");
+        assert!(
+            crate::shell::engine::brushes::glazes(&h.s),
+            "glazes at first"
+        );
         h.click("paint-blend");
         let m = h.s.panel.menu_at;
         let top = m.y.clamp(8.0, H - 300.0 - 8.0);
