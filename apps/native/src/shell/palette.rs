@@ -126,7 +126,8 @@ pub fn commands(s: &State) -> Vec<Command> {
     }
     let menu = |out: &mut Vec<Command>, kind: &str, group: &str, name, items: &[(&str, &str)]| {
         for (item, key) in items {
-            if item.is_empty() {
+            // (Suggest a feature is the subscribers' only)
+            if item.is_empty() || (*item == header::SUGGEST && !crate::looks::subscriber()) {
                 continue;
             }
             out.push(cmd(

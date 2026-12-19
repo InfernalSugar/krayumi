@@ -336,21 +336,29 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
 fn feed_tab(f: &mut Frame, body: Rect, s: &mut State, narrow: bool) {
     let t = f.theme();
     let tab = s.hub.community.tab;
-    let Some(posts) = s.hub.community.feeds[tab].clone() else {
-        kit::put_line(
+    let failed = s.hub.community.feeds[tab]
+        .as_ref()
+        .is_some_and(|p| p.is_empty())
+        && !s.hub.community.note.is_empty();
+    if s.hub.community.feeds[tab].is_none() || failed || !s.account.linked {
+        let busy = s.hub.net.busy(feed_key(tab));
+        let note = s.hub.community.note.clone();
+        if widgets::waiting(
             f,
-            if s.account.linked {
-                "Loading…"
-            } else {
-                "Sign in to see Community (Settings › Account)."
-            },
+            "hub/community/wait",
             body.x,
             body.y,
-            14.0,
-            kit::subtle(),
-            500,
-            None,
-        );
+            body.w,
+            s,
+            busy,
+            &note,
+        ) {
+            s.hub.community.note.clear();
+            s.hub.community.feeds[tab] = None;
+        }
+        return;
+    }
+    let Some(posts) = s.hub.community.feeds[tab].clone() else {
         return;
     };
     let fd = s.hub.community.finder.clone();
@@ -1032,21 +1040,27 @@ fn hub_tab(f: &mut Frame, body: Rect, s: &mut State) {
     let mut y = body.y + ch + 14.0;
     kit::put_line(f, line, body.x, y, 13.0, kit::subtle(), 500, Some(body.w));
     y += 36.0;
-    let Some(items) = s.hub.community.hub.clone() else {
-        kit::put_line(
+    let failed = s.hub.community.hub.as_ref().is_some_and(|h| h.is_empty())
+        && !s.hub.community.note.is_empty();
+    if s.hub.community.hub.is_none() || failed || !s.account.linked {
+        let busy = s.hub.net.busy("community/hub");
+        let note = s.hub.community.note.clone();
+        if widgets::waiting(
             f,
-            if s.account.linked {
-                "Loading…"
-            } else {
-                "Sign in to see the Hub (Settings › Account)."
-            },
+            "hub/community/hub-wait",
             body.x,
             y,
-            14.0,
-            kit::subtle(),
-            500,
-            None,
-        );
+            body.w,
+            s,
+            busy,
+            &note,
+        ) {
+            s.hub.community.note.clear();
+            s.hub.community.hub = None;
+        }
+        return;
+    }
+    let Some(items) = s.hub.community.hub.clone() else {
         return;
     };
     let fd = s.hub.community.finder.clone();

@@ -1943,6 +1943,19 @@ impl Frame<'_> {
         placeholder: &str,
         w: f32,
     ) -> Response {
+        self.text_field_led(name, value, placeholder, w, 0.0)
+    }
+
+    /// A [`Frame::text_field`] whose text starts `lead` further in, for an icon drawn at its
+    /// left (a search box's magnifier).
+    pub fn text_field_led(
+        &mut self,
+        name: &str,
+        value: &mut String,
+        placeholder: &str,
+        w: f32,
+        lead: f32,
+    ) -> Response {
         let t = self.ui.theme;
         let me = id(name);
         let rect = self.alloc(w, t.control_height);
@@ -2060,7 +2073,7 @@ impl Frame<'_> {
                 .radius(t.control_radius)
                 .border(if focused { 2.0 } else { 1.5 }, border),
         );
-        let pad = 14.0;
+        let pad = 14.0 + lead;
         let (shown, color) = if value.is_empty() {
             (placeholder, t.muted)
         } else {
@@ -2090,7 +2103,7 @@ impl Frame<'_> {
         self.put_text(&laid, rect.x + pad, ty);
         let sc = self.s();
         let clip = [
-            (rect.x + pad / 2.0) * sc,
+            (rect.x + lead + pad.min(14.0) / 2.0) * sc,
             rect.y * sc,
             (rect.right() - pad / 2.0) * sc,
             rect.bottom() * sc,

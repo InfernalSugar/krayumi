@@ -89,6 +89,26 @@ pub fn refresh(s: &mut State, force: bool) {
 /// Everything in the library now.
 pub fn items(s: &State) -> Vec<Item> {
     let mut out = Vec::new();
+    // (krayumi.com not heard from: Krayumi's packs already on this computer)
+    if s.hub.resources.list.is_none() {
+        for p in crate::packs::library()
+            .packs
+            .iter()
+            .filter(|p| p.tier == packs::Tier::Subscription)
+        {
+            out.push(Item {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                kind: p.kind.id().to_string(),
+                count: p.items.names().len() as u32,
+                origin: Origin::Krayumi {
+                    shelf: "content".to_string(),
+                },
+                by: String::new(),
+                by_id: String::new(),
+            });
+        }
+    }
     if let Some(l) = &s.hub.resources.list {
         for p in l.packs.iter().filter(|p| p.got) {
             out.push(Item {
@@ -254,13 +274,36 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
     if fd.sort == 2 {
         list.sort_by_key(|a| a.name.to_lowercase());
     }
-    if list.is_empty() {
-        let msg = if s.hub.resources.list.is_none() && s.hub.library.hub.is_none() {
-            "Loading…".to_string()
+    // (not heard from krayumi.com: what's on this computer is shown, and why the rest isn't)
+    let unheard = s.hub.resources.list.is_none() && s.hub.library.hub.is_none();
+    if unheard {
+        let busy = s.hub.net.busy("library/hub") || s.hub.net.busy("resources");
+        let note = if s.hub.library.note.is_empty() {
+            s.hub.resources.note.clone()
         } else {
-            "Nothing here yet. Get something from Resources or the Hub.".to_string()
+            s.hub.library.note.clone()
         };
-        kit::put_line(f, &msg, m.x, y, 14.0, kit::subtle(), 500, Some(m.w));
+        if busy && !list.is_empty() {
+            // (the list shows; it fills in when the answer comes)
+        } else if busy || list.is_empty() || !note.is_empty() || !s.account.linked {
+            if widgets::waiting(f, "hub/library/wait", m.x, y, m.w, s, busy, &note) {
+                s.hub.library.note.clear();
+                s.hub.resources.note.clear();
+                refresh(s, true);
+            }
+            y += if busy { 34.0 } else { 96.0 };
+        }
+    } else if list.is_empty() {
+        kit::put_line(
+            f,
+            "Nothing here yet. Get something from Resources or the Hub.",
+            m.x,
+            y,
+            14.0,
+            kit::subtle(),
+            500,
+            Some(m.w),
+        );
     }
     let cols = widgets::columns(m.w);
     let gap = 28.0;
