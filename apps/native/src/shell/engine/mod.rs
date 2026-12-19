@@ -1859,6 +1859,16 @@ impl Engine {
     /// Returns whether the picture changed.
     pub fn tick(&mut self, s: &mut State, now: std::time::Instant) -> bool {
         let _probe = krayumi_probe::span("engine.tick");
+        // the start page over a drawing never saved: its picture, for Recent (#1108)
+        if s.home.current_due {
+            s.home.current_due = false;
+            if s.project.path.is_none() && !self.painter.is_blank() {
+                self.gpu_late_now();
+                frames::picture(self, s);
+                let (w, h, px) = files::save::thumbnail(self);
+                s.home.current = Some(std::sync::Arc::new((w, h, px)));
+            }
+        }
         // (a stroke that ended without waiting: its last tiles in if a frame has read them;
         // a shape about to be made from it needs them now)
         if self.shape_due.is_some() {
