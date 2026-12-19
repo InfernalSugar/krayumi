@@ -59,6 +59,15 @@ pub(crate) fn typed_angle(text: &str) -> Option<f32> {
 
 pub const SELECTION_MENU: &str = "canvas/selection";
 pub const SETTINGS: &str = "canvas/brush-settings";
+/// The Text settings' tab picked (kept between openings), and the tabs.
+const TEXT_TAB: &str = "canvas/settings/text-tab";
+const TEXT_TABS: [(&str, &str); 4] = [
+    ("M5 5h14 M12 5v14 M9 19h6", "Type"),
+    ("M4 5h16 M4 10h11 M4 15h16 M4 20h9", "Layout"),
+    ("M3 16c4-9 14-9 18 0", "Shape"),
+    ("M6 4h12v16l-6-4-6 4z", "Styles"),
+];
+
 /// Clone, Spot heal and Patch's icons.
 const CLONE_ICONS: [&str; 3] = [
     "M8 3h13v13H8z M4 8v13h13",
@@ -1961,6 +1970,12 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 f.put_text(&l, r.x, r.y);
                 f.put_text(&vl, r.right() - vl.width, r.y);
             };
+            // one part at a time: Type, Layout, Shape, Styles
+            let mut ttab = f.value(TEXT_TAB, 0.0) as usize;
+            if f.icon_tabs("canvas/settings/text-tabs", &TEXT_TABS, &mut ttab, &[]).changed {
+                f.set_value(TEXT_TAB, ttab as f32);
+            }
+            if ttab == 0 {
             // the font: a click, the next one offered
             let at = fonts.iter().position(|x| *x == st.font).unwrap_or(0);
             if f.button("canvas/settings/text-font", &format!("Font: {} ›", st.font), Kind::Secondary)
@@ -1980,6 +1995,8 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 f.toggle("canvas/settings/text-bold", "Bold", &mut st.bold);
                 f.toggle("canvas/settings/text-italic", "Italic", &mut st.italic);
             });
+            }
+            if ttab == 1 {
             // manga's vertical text: top to bottom, columns right to left (S19-T17)
             f.toggle(
                 "canvas/settings/text-vertical",
@@ -2030,6 +2047,8 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                     }
                 }
             }
+            }
+            if ttab == 2 {
             // warped into an arc, or along a shape's outline (#403)
             if !st.vertical {
                 label(f, "Arc", &format!("{}°", st.arc.round()));
@@ -2075,6 +2094,8 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                     }
                 });
             }
+            }
+            if ttab == 0 {
             // underlined, outlined (in the colour picked)
             f.toggle("canvas/settings/text-underline", "Underline", &mut st.underline);
             label(f, "Outline", &format!("{} px", st.outline.round()));
@@ -2112,6 +2133,8 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             {
                 s.actions.push(Action::Other("Text: import font".into()));
             }
+            }
+            if ttab == 3 {
             // text styles (#403): saved looks, one click each (× forgets one)
             f.heading("Styles");
             let styles: Vec<String> = s.settings.text_styles.iter().map(|x| x.name.clone()).collect();
@@ -2141,6 +2164,7 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                     s.actions.push(Action::Other(text::SAVE_PARAGRAPH.into()));
                 }
             });
+            }
             let mut ran = false;
             if st != was {
                 if st.flag != was.flag || st.bulge != was.bulge {
