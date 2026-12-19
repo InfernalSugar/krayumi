@@ -471,10 +471,21 @@ pub fn light_at(l: &Lighting, p: [f32; 3], n: [f32; 3], w: f32, h: f32) -> ([f32
     let shiny = l.gloss.clamp(0.0, 1.0);
     let power = 6.0 + 58.0 * shiny;
     // (less round: the facing turned towards you, flatter forms)
-    let round = l.round.clamp(0.0, 1.0);
+    // (a value from a file that isn't a number: as if unset)
+    let round = if l.round.is_finite() {
+        l.round.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
     let n = unit([n[0] * round, n[1] * round, n[2] * round + (1.0 - round)]);
     // (cel shading: where light turns to shadow, as a share of facing the light)
-    let edge = 0.05 + 0.85 * l.edge.clamp(0.0, 1.0);
+    let edge = 0.05
+        + 0.85
+            * if l.edge.is_finite() {
+                l.edge.clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
     for lamp in l.lit() {
         let c = rgb(&lamp.colour);
         let k = lamp.strength.clamp(0.0, 4.0);

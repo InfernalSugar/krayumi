@@ -25,7 +25,12 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let l = s.tooling.guides.lighting.clone();
     let picked = ui.picked.min(l.lamps.len().saturating_sub(1));
     let colour = lg::hex([s.colour[0], s.colour[1], s.colour[2]]);
-    let h = H.min(canvas.h - 16.0).max(420.0);
+    // (as tall as what it holds, as the last pass measured it; on a short canvas the rows
+    // close up a little so Build and Close stay in reach)
+    let need = f.value("lights/need", H);
+    let h = need.min(canvas.h - 16.0).max(420.0f32.min(canvas.h - 16.0));
+    let squeeze = (h / need).clamp(0.72, 1.0);
+    let row = ROW * squeeze;
     // (on the canvas's right, so the drawing and the lights' suns stay in view; on its left
     // while the pose mannequin's card is open there)
     let w = W.min(canvas.w - 32.0);
@@ -88,7 +93,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             let bw = kit::pill_width(f, &text) + 14.0;
             if lx + bw > x + iw {
                 lx = x;
-                y += ROW;
+                y += row;
             }
             let pr = Rect::new(lx, y, bw, 30.0);
             if kit::pill(
@@ -118,7 +123,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         let bw = kit::pill_width(f, add);
         if lx + bw > x + iw {
             lx = x;
-            y += ROW;
+            y += row;
         }
         if kit::pill(
             f,
@@ -130,7 +135,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         ) {
             acts.push(lg::ADD.into());
         }
-        y += ROW + 6.0;
+        y += row + 6.0;
         f.put(Quad::rect(x, y, iw, 1.0, t.line));
         y += 10.0;
         // the light picked
@@ -167,14 +172,14 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             ) {
                 acts.push(format!("{PREFIX}remove {picked}"));
             }
-            y += ROW;
+            y += row;
             // a lamp or sunlight
             let mut kind = lamp.sun as usize;
-            label(f, "Kind", Rect::new(x, y, iw, ROW));
+            label(f, "Kind", Rect::new(x, y, iw, row));
             if kit::choices(
                 f,
                 "lights/kind",
-                Rect::new(x + 96.0, y + 2.0, iw - 96.0, ROW - 4.0),
+                Rect::new(x + 96.0, y + 2.0, iw - 96.0, row - 4.0),
                 &["Lamp", "Sunlight"],
                 &mut kind,
             ) {
@@ -183,9 +188,9 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                     if kind == 1 { "on" } else { "off" }
                 ));
             }
-            y += ROW;
+            y += row;
             // its colour: ready-made, or the one you're painting with
-            label(f, "Colour", Rect::new(x, y, iw, ROW));
+            label(f, "Colour", Rect::new(x, y, iw, row));
             let mut cx = x + 96.0;
             for (name, c) in COLOURS {
                 let cr = Rect::new(cx, y + 6.0, 24.0, 24.0);
@@ -203,7 +208,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 }
                 cx += 30.0;
             }
-            y += ROW;
+            y += row;
             let text = "Use the colour picked";
             let bw = kit::pill_width(f, text);
             if kit::pill(
@@ -216,27 +221,27 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             ) {
                 acts.push(format!("{PREFIX}colour {picked} {colour}"));
             }
-            y += ROW;
+            y += row;
             let mut v = lamp.strength * 100.0;
-            if slide(f, "lights/strength", "Strength", Rect::new(x, y, iw, ROW), &mut v, 0.0, 200.0, "%") {
+            if slide(f, "lights/strength", "Strength", Rect::new(x, y, iw, row), &mut v, 0.0, 200.0, "%") {
                 acts.push(format!("{PREFIX}strength {picked} {}", v / 100.0));
             }
-            y += ROW;
+            y += row;
             let mut v = lamp.height * 100.0;
-            if slide(f, "lights/height", "Height", Rect::new(x, y, iw, ROW), &mut v, 2.0, 200.0, "%") {
+            if slide(f, "lights/height", "Height", Rect::new(x, y, iw, row), &mut v, 2.0, 200.0, "%") {
                 acts.push(format!("{PREFIX}height {picked} {}", v / 100.0));
             }
-            y += ROW;
+            y += row;
         }
         f.put(Quad::rect(x, y + 4.0, iw, 1.0, t.line));
         y += 12.0;
         // the style: soft and round, or cel shading's hard-edged bands
-        label(f, "Style", Rect::new(x, y, iw, ROW));
+        label(f, "Style", Rect::new(x, y, iw, row));
         let mut style = usize::from(l.cel);
         if kit::choices(
             f,
             "lights/style",
-            Rect::new(x + 96.0, y, iw - 96.0, ROW),
+            Rect::new(x + 96.0, y, iw - 96.0, row),
             &["Soft", "Cel shading"],
             &mut style,
         ) {
@@ -245,52 +250,54 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 if style == 1 { "cel" } else { "soft" }
             ));
         }
-        y += ROW + 4.0;
+        y += row + 4.0;
         if l.cel {
-            label(f, "Tones", Rect::new(x, y, iw, ROW));
+            label(f, "Tones", Rect::new(x, y, iw, row));
             let mut tones = usize::from(l.tones >= 3);
             if kit::choices(
                 f,
                 "lights/tones",
-                Rect::new(x + 96.0, y, iw - 96.0, ROW),
+                Rect::new(x + 96.0, y, iw - 96.0, row),
                 &["Light and shadow", "And a half-tone"],
                 &mut tones,
             ) {
                 acts.push(format!("{PREFIX}tones {}", if tones == 1 { 3 } else { 2 }));
             }
-            y += ROW + 4.0;
+            y += row + 4.0;
             let mut v = l.edge * 100.0;
-            if slide(f, "lights/edge", "Shadow line", Rect::new(x, y, iw, ROW), &mut v, 0.0, 100.0, "%") {
+            if slide(f, "lights/edge", "Shadow line", Rect::new(x, y, iw, row), &mut v, 0.0, 100.0, "%") {
                 acts.push(format!("{PREFIX}edge {}", v / 100.0));
             }
-            y += ROW;
+            y += row;
         }
         let mut v = l.round * 100.0;
-        if slide(f, "lights/round", "Roundness", Rect::new(x, y, iw, ROW), &mut v, 0.0, 100.0, "%") {
+        if slide(f, "lights/round", "Roundness", Rect::new(x, y, iw, row), &mut v, 0.0, 100.0, "%") {
             acts.push(format!("{PREFIX}round {}", v / 100.0));
         }
-        y += ROW;
+        y += row;
         // all the lights
         let mut v = l.ambient * 100.0;
-        if slide(f, "lights/ambient", "In shadow", Rect::new(x, y, iw, ROW), &mut v, 0.0, 100.0, "%") {
+        if slide(f, "lights/ambient", "In shadow", Rect::new(x, y, iw, row), &mut v, 0.0, 100.0, "%") {
             acts.push(format!("{PREFIX}ambient {}", v / 100.0));
         }
-        y += ROW;
+        y += row;
         let mut v = l.gloss * 100.0;
-        if slide(f, "lights/gloss", "Shine", Rect::new(x, y, iw, ROW), &mut v, 0.0, 100.0, "%") {
+        if slide(f, "lights/gloss", "Shine", Rect::new(x, y, iw, row), &mut v, 0.0, 100.0, "%") {
             acts.push(format!("{PREFIX}gloss {}", v / 100.0));
         }
-        y += ROW;
+        y += row;
         let mut v = l.preview * 100.0;
-        if slide(f, "lights/preview", "Preview", Rect::new(x, y, iw, ROW), &mut v, 0.0, 100.0, "%") {
+        if slide(f, "lights/preview", "Preview", Rect::new(x, y, iw, row), &mut v, 0.0, 100.0, "%") {
             acts.push(format!("{PREFIX}preview {}", v / 100.0));
         }
-        y += ROW + 4.0;
+        y += row + 4.0;
         let note = if ui.note.is_empty() {
             "Build paints the light in as two layers on top (Shading and Highlights) for this frame. The pose mannequin is lit by these lights too."
         } else {
             &ui.note
         };
+        // (what it needs, unsqueezed: the rows, the note and the buttons)
+        f.set_value("lights/need", (y - r.y) / squeeze + 34.0 + 34.0 + 24.0);
         let by = r.bottom() - 16.0 - 34.0;
         // (only with room for both its lines above the buttons)
         if y + 34.0 < by - 8.0 {

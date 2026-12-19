@@ -226,7 +226,14 @@ impl Default for Lighting {
 impl Lighting {
     /// Nothing to keep in a file (no lights, nothing shown).
     pub fn unused(&self) -> bool {
-        !self.show && self.lamps.is_empty()
+        // (a style set, cel shading or roundness, is kept even with no lights yet)
+        let d = Lighting::default();
+        !self.show
+            && self.lamps.is_empty()
+            && self.cel == d.cel
+            && self.tones == d.tones
+            && self.edge == d.edge
+            && self.round == d.round
     }
 
     /// The lights that light (shown and switched on).
