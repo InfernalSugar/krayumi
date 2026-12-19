@@ -389,11 +389,8 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
             pr,
             "New brush, import, texture, image hose",
         ) {
-            f.open(
-                NEW_BRUSH_MENU,
-                (pr.right() - 250.0).max(win.x),
-                pr.bottom() + 6.0,
-            );
+            let (x, y) = beside(r, pr, 250.0, win);
+            f.open(NEW_BRUSH_MENU, x, y);
         }
         let sw = 200.0f32.min(r.w - hl.width - 80.0);
         let sr = Rect::new(pr.x - 8.0 - sw, r.y + 10.0, sw, 36.0);
@@ -774,6 +771,19 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
             x.min(sc.right() - 250.0),
             y.min(sc.bottom() - 300.0),
         );
+    }
+}
+
+/// Where a menu `w` wide opened from button `b` on card `card` goes: beside the card, to
+/// its left (or right, when there's no room on the left), level with the button; under
+/// the button only when there's room on neither side (#1115).
+fn beside(card: Rect, b: Rect, w: f32, win: Rect) -> (f32, f32) {
+    if card.x - 8.0 - w >= win.x + 8.0 {
+        (card.x - 8.0 - w, b.y)
+    } else if card.right() + 8.0 + w <= win.right() - 8.0 {
+        (card.right() + 8.0, b.y)
+    } else {
+        ((b.right() - w).max(win.x + 8.0), b.bottom() + 6.0)
     }
 }
 
@@ -1596,11 +1606,9 @@ fn layers(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
         }
         let pr = Rect::new(r.right() - PAD - 32.0, r.y + PAD, 32.0, 32.0);
         if plus(f, "panel/new-layer", pr, "New layer…") {
-            f.open(
-                NEW_LAYER_MENU,
-                (pr.right() - 244.0).max(win.x + 8.0),
-                pr.bottom() + 6.0,
-            );
+            // (beside the card, never over it: its list and colours stay in sight, #1115)
+            let (x, y) = beside(r, pr, 244.0, win);
+            f.open(NEW_LAYER_MENU, x, y);
         }
         let mut ly = r.y + PAD + 32.0 + 8.0;
         if simple {
@@ -1656,7 +1664,7 @@ fn layers(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
     }
 }
 
-const NEW_LAYER: &str = "New layer";
+pub(crate) const NEW_LAYER: &str = "New layer";
 const NEW_LINE: &str = "New line layer";
 const NEW_ADJUST: &str = "New adjustment layer";
 const NEW_GROUP: &str = "New group";

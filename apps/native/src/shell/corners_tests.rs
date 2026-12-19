@@ -524,3 +524,28 @@ fn the_colour_cards_mixer_is_a_page_of_the_card() {
     sh.click("corners/colour-tab/Square");
     assert!(sh.rect("mixer/pad").is_none(), "the square's page");
 }
+
+/// #1115: the Layers card's + opens New layer beside the card, never over its list.
+#[test]
+fn the_new_layer_menu_opens_beside_its_card() {
+    use crate::shell::corner_cards as cards;
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    sh.click("corners/layers");
+    let card = sh.rect("window/Layer card").expect("the card");
+    sh.click("panel/new-layer");
+    assert!(sh.ui.overlay_open(), "the menu opened");
+    let item = sh
+        .rect(&format!(
+            "{}/text/{}",
+            cards::NEW_LAYER_MENU,
+            cards::NEW_LAYER
+        ))
+        .expect("its first item");
+    assert!(
+        !overlap(item, card),
+        "the menu {item:?} is beside the card {card:?}"
+    );
+    // pressing + again closes it (#1110)
+    sh.click("panel/new-layer");
+    assert!(!sh.ui.overlay_open(), "+ again closes it");
+}

@@ -1928,6 +1928,11 @@ impl Frame<'_> {
         if !self.ui.tooltips {
             return;
         }
+        // (a menu open: a tooltip under it, its button's, was left half hidden, #1115; the
+        // menu's own tooltips, drawn in it, still show)
+        if self.ui.open.is_some() && self.depth == 0 {
+            return;
+        }
         let Some((h, since)) = self.ui.hover else {
             // the hover starts this pass: the tooltip is due after the delay
             self.ui.next_at = Some(self.ui.now + TOOLTIP_DELAY);
