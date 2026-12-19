@@ -275,6 +275,9 @@ pub struct Ui {
     /// whether the open menu or pop-up was drawn (or asked after) this pass: one nothing
     /// drew any more, its owner gone, closes (#1156)
     open_seen: std::cell::Cell<bool>,
+    /// each overlay drawn at the last pass (a card, a window): where its blocked areas
+    /// start and end in `blocking`
+    overlay_calls: Vec<(usize, usize)>,
     /// the menu a press just closed (outside it: on the button that opened it, say), until
     /// that press is let go: the button's click then doesn't open it again (#1110)
     closed_by_press: Option<Id>,
@@ -383,6 +386,7 @@ impl Ui {
             leaving: Vec::new(),
             open: None,
             open_seen: std::cell::Cell::new(false),
+            overlay_calls: Vec::new(),
             closed_by_press: None,
             blocking: Vec::new(),
             tops: Vec::new(),
@@ -716,6 +720,8 @@ impl Ui {
             tops: Vec::new(),
             depth: 0,
             blocking: Vec::new(),
+            overlay_calls: Vec::new(),
+            overlay_k: None,
             areas: vec![Area {
                 rect: Rect::new(0.0, 0.0, w, h),
                 dir: Dir::Column,
@@ -736,9 +742,11 @@ impl Ui {
             top,
             tops,
             blocking,
+            overlay_calls,
             hovered_any,
             ..
         } = f;
+        self.overlay_calls = overlay_calls;
         // (menus and pop-ups over the rest of the overlay, the deeper last)
         for layer in top {
             overlay.extend(layer);
@@ -893,6 +901,10 @@ pub struct Frame<'a> {
     /// How deep in menus and pop-ups what's being drawn is (0: neither).
     depth: u32,
     blocking: Vec<Rect>,
+    /// each overlay drawn this pass: where its blocked areas start and end
+    overlay_calls: Vec<(usize, usize)>,
+    /// the overlay being drawn now (its place in `overlay_calls`)
+    overlay_k: Option<usize>,
     areas: Vec<Area>,
     in_overlay: bool,
     hovered_any: Option<Id>,
@@ -1060,7 +1072,13 @@ impl Frame<'_> {
         self.in_overlay = true;
         let start = self.overlay.len();
         let outer = self.window_name.take();
+        let k = self.overlay_calls.len();
+        self.overlay_calls
+            .push((self.blocking.len(), self.blocking.len()));
+        let outer_k = self.overlay_k.replace(k);
         build(self);
+        self.overlay_calls[k].1 = self.blocking.len();
+        self.overlay_k = outer_k;
         // (a card named in it, `window/…`: it slides in, and out when it's put away)
         if let Some(name) = self.window_name.take() {
             self.card_motion(&name, start);
@@ -1321,7 +1339,19 @@ impl Frame<'_> {
             return false;
         }
         let n = self.blocking.len();
-        self.ui.blocking.iter().skip(n).any(|b| b.contains(x, y))
+        // (its own card's area doesn't cover it, blocked before or after it's drawn: only
+        // what later overlays drew, #1106)
+        let own = self
+            .overlay_k
+            .and_then(|k| self.ui.overlay_calls.get(k))
+            .copied()
+            .unwrap_or((0, 0));
+        self.ui
+            .blocking
+            .iter()
+            .enumerate()
+            .skip(n)
+            .any(|(i, b)| !(own.0..own.1).contains(&i) && b.contains(x, y))
     }
 
     /// Whether (`x`, `y`) is under a menu or pop-up drawn over what's being drawn now (at the
