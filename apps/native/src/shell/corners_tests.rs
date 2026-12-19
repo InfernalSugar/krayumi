@@ -288,8 +288,7 @@ fn one_card_at_a_time_and_its_button_puts_it_away() {
     let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
     sh.click("corners/layers");
     assert_eq!(cards::open(), Some(Card::Layers));
-    // (the Layers card open: a tap on Colour puts it away first)
-    sh.click("corners/colour");
+    // (the Layers card open: one tap on Colour puts it away and opens Colour)
     sh.click("corners/colour");
     assert_eq!(cards::open(), Some(Card::Colour));
     assert!(sh.rect("window/Layer card").is_none(), "two cards open");
