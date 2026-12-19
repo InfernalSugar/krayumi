@@ -1689,6 +1689,13 @@ fn practice_files() -> Vec<Step> {
             "Ctrl+Space anywhere in the studio.",
         ),
         task(
+            "Swipe to find",
+            "Open Quick find, bring up its on-screen keyboard and swipe a word across the letters.",
+            Wait::Did(&["palette:swiped"]),
+            "start.quick-find-keyboard",
+            "Ctrl+Space, then the keyboard button at the right of the pill.",
+        ),
+        task(
             "Help",
             "Open Help from the Help menu and search for a tool.",
             Wait::Did(&["help:Help…"]),
@@ -4295,6 +4302,8 @@ mod tests {
                         ]
                         .contains(&what),
                         "prompts" => what == "start",
+                        // (Quick find's on-screen keyboard: brought up, a word swiped)
+                        "palette" => ["keyboard", "swiped"].contains(&what),
                         // (a course started, a certificate saved, S17-T13/T28)
                         "courses" => ["start", "pdf"].contains(&what),
                         // (the monthly report fetched, S17-T14)

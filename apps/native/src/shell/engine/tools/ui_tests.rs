@@ -3421,6 +3421,67 @@ fn the_pictures_tab_and_a_daily_challenge() {
 /// The command palette (S19-T11): Ctrl+Space opens it, typing finds, Enter runs what's
 /// picked through the app's own code (a filter opens in Adjust; a View menu item and a layer
 /// menu item go through their menus), and what was used last comes first next time.
+/// Quick find's on-screen keyboard: its button in the pill brings it up; a tap types a
+/// letter; a stroke across a word's letters types the word; Done puts it away.
+#[test]
+fn the_quick_find_keyboard_types_taps_and_swiped_words() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.key("space", None, true, false);
+    assert!(sh.s.command_palette.open);
+    sh.pass();
+    let centre = |r: krayumi_ui::ui::Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let b = sh
+        .ui
+        .rect_of(crate::shell::palette::KEYBOARD_BUTTON)
+        .expect("the keyboard button");
+    sh.click(centre(b));
+    sh.pass();
+    assert!(sh.s.command_palette.keyboard, "the keyboard is up");
+    let key = |sh: &Shell, k: &str| {
+        sh.ui
+            .rect_of(&format!("palette/key/{k}"))
+            .unwrap_or_else(|| panic!("the {k} key"))
+    };
+    // a tap: the letter
+    let g = key(&sh, "g");
+    sh.click(centre(g));
+    assert_eq!(sh.s.command_palette.query, "g");
+    let back = key(&sh, "backspace");
+    sh.click(centre(back));
+    assert_eq!(sh.s.command_palette.query, "");
+    // a stroke across o-n-i-o-n: the word
+    let pts: Vec<(f32, f32)> = "onion"
+        .chars()
+        .map(|c| centre(key(&sh, &c.to_string())))
+        .collect();
+    sh.ui.pointer_moved(pts[0].0, pts[0].1);
+    sh.pass();
+    sh.ui.pointer_button(true);
+    sh.pass();
+    for w in pts.windows(2) {
+        for i in 1..=8 {
+            let t = i as f32 / 8.0;
+            sh.ui.pointer_moved(
+                w[0].0 + (w[1].0 - w[0].0) * t,
+                w[0].1 + (w[1].1 - w[0].1) * t,
+            );
+            sh.pass();
+        }
+    }
+    sh.ui.pointer_button(false);
+    sh.pass();
+    sh.pass();
+    assert_eq!(sh.s.command_palette.query, "onion", "the word swiped");
+    assert!(sh.s.command_palette.open, "Quick find stays open");
+    // Done: the keyboard goes, the search stays
+    let done = key(&sh, "done");
+    sh.click(centre(done));
+    assert!(!sh.s.command_palette.keyboard);
+    assert_eq!(sh.s.command_palette.query, "onion");
+}
+
 #[test]
 fn the_command_palette_runs_what_it_finds() {
     use crate::shell::engine::adjust;
@@ -3462,18 +3523,14 @@ fn the_command_palette_runs_what_it_finds() {
     assert_eq!(list[0].id, "layer:Duplicate");
     assert_eq!(list[1].id, "view:Flip view");
     let n = sh.s.layers.len();
-    // a menu that isn't showing (the panel hidden): its item is forgotten, and said
+    // the layer's menu with the panel hidden (as canvas first has it): it still runs, for
+    // the active layer
     run(&mut sh, "view panel");
     run(&mut sh, "layer dup");
     for _ in 0..4 {
         sh.pass();
     }
-    assert_eq!(sh.s.layers.len(), n, "nothing ran");
-    assert!(
-        sh.s.project.note.contains("isn't showing"),
-        "{}",
-        sh.s.project.note
-    );
+    assert_eq!(sh.s.layers.len(), n + 1, "the layer was duplicated");
     assert!(!sh.ui.overlay_open(), "no menu left open");
     run(&mut sh, "view panel");
     // Escape closes it, running nothing
