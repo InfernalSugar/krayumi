@@ -4557,9 +4557,16 @@ fn strokes_drawn_again_paint_on_the_gpu() {
 /// Their settings: curves snap, editable strokes on, hold to move on. Nothing of the hand-drawn
 /// wobble may stay: every painted pixel is near the curve it snapped to.
 fn a_curve_snapped_leaves_no_copy(gpu: Option<&Rc<Gpu>>, way: u8) {
+    // (the reporter's was the drills' pen, 4 px)
+    for brush in ["deevad-2b-pencil", "ramon-thin-pen"] {
+        a_curve_snapped_with(gpu, way, brush);
+    }
+}
+
+fn a_curve_snapped_with(gpu: Option<&Rc<Gpu>>, way: u8, brush: &str) {
     use crate::shell::engine::tools::lines_tool;
     let (mut e, mut s) = engine(gpu);
-    brushes::pick(&mut s, "deevad-2b-pencil");
+    brushes::pick(&mut s, brush);
     s.set_brush_px(4.0);
     s.settings.quick_shape = true;
     s.settings.shape_curve = true;
@@ -4635,7 +4642,10 @@ fn a_curve_snapped_leaves_no_copy(gpu: Option<&Rc<Gpu>>, way: u8) {
         frame(&mut e, &s);
     }
     let list = lines_tool::strokes_of(&mut e, layer);
-    let what = format!("{} way {way}", if gpu.is_some() { "GPU" } else { "CPU" });
+    let what = format!(
+        "{} way {way} {brush}",
+        if gpu.is_some() { "GPU" } else { "CPU" }
+    );
     eprintln!(
         "{what}: {} strokes, shapes {:?}",
         list.len(),
