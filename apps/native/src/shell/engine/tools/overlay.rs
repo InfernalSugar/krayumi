@@ -59,6 +59,26 @@ pub(crate) fn typed_angle(text: &str) -> Option<f32> {
 
 pub const SELECTION_MENU: &str = "canvas/selection";
 pub const SETTINGS: &str = "canvas/brush-settings";
+/// The Fill settings' tab picked (kept between openings), and the tabs.
+const FILL_TAB: &str = "canvas/settings/fill-tab";
+const FILL_TABS: [(&str, &str); 2] = [
+    (
+        "M5 11l6-6 7 7-6 6z M20 16c0 2 1 3 1 4a1 1 0 0 1-2 0c0-1 1-2 1-4z",
+        "Fill",
+    ),
+    (
+        "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+        "Flats",
+    ),
+];
+
+/// A quiet line of words in a pop-up, `w` wide.
+fn kit_note(f: &mut Frame, text: &str, w: f32) {
+    let l = f.lay_out(text, &Style::body(13.0, subtle()), Some(w));
+    let r = f.alloc(0.0, l.height);
+    f.put_text(&l, r.x, r.y);
+}
+
 /// The Guides pop-up's tab picked (kept between openings).
 pub const GUIDES_TAB: &str = "canvas/guides/tab";
 /// The Guides pop-up's tabs: an icon (24 × 24) and a name each.
@@ -1583,143 +1603,159 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             s.panel.opacity = op.round();
         }
         if fill {
-            gap_choice(f, s, iw);
-            let mut under = s.panel.fill_under;
-            f.toggle_hint(
-                "canvas/settings/under",
-                "Fill under the lines",
-                "The colour slips under the line edges, no gaps.",
-                &mut under,
-            );
-            s.panel.fill_under = under;
-            let tl = &mut s.tooling;
-            label(
-                f,
-                "Tolerance",
-                &format!("{}%", (tl.fill_tolerance * 100.0).round()),
-            );
-            let mut v = tl.fill_tolerance;
-            if f.slider("canvas/settings/fill-tolerance", &mut v, 0.0, 0.6, iw)
+            // two tabs: the fill itself, and colouring the flats at once
+            let mut ftab = f.value(FILL_TAB, 0.0) as usize;
+            if f.icon_tabs("canvas/settings/fill-tabs", &FILL_TABS, &mut ftab, &[])
                 .changed
             {
-                tl.fill_tolerance = (v / 0.02).round() * 0.02;
+                f.set_value(FILL_TAB, ftab as f32);
             }
-            let mut all = tl.fill_all_layers;
-            if f.toggle("canvas/settings/fill-all", "Sample all layers", &mut all)
-                .changed
-            {
-                tl.fill_all_layers = all;
-            }
-            // lines from: what you see (this layer), or a line-art layer's lines (a click:
-            // the next one, top layer first)
-            let first = if tl.fill_all_layers {
-                "What you see"
-            } else {
-                "This layer"
-            };
-            let choices: Vec<(u32, String)> = std::iter::once((0, first.to_string()))
-                .chain(
-                    s.layers
-                        .iter()
-                        .zip(&s.sheet.tracks)
-                        .map(|(l, t)| (t.layer, format!("Reference: {}", l.name))),
-                )
-                .collect();
-            let at = choices.iter().position(|c| c.0 == tl.fill_ref).unwrap_or(0);
-            label(f, "Lines from", "");
-            if f.button(
-                "canvas/settings/fill-ref",
-                &format!("{} ›", choices[at].1),
-                if at == 0 {
-                    Kind::Secondary
-                } else {
-                    Kind::Primary
-                },
-            )
-            .clicked
-            {
-                tl.fill_ref = choices[(at + 1) % choices.len()].0;
-                if tl.fill_ref == 0 {
-                    tl.fill_across = false;
-                }
-            }
-            if tl.fill_ref != 0 {
-                let mut across = tl.fill_across;
-                if f.toggle(
-                    "canvas/settings/fill-across",
-                    "Carry to next frames",
-                    &mut across,
-                )
-                .changed
+            if ftab == 0 {
+                gap_choice(f, s, iw);
+                let mut under = s.panel.fill_under;
+                f.toggle_hint(
+                    "canvas/settings/under",
+                    "Fill under the lines",
+                    "The colour slips under the line edges, no gaps.",
+                    &mut under,
+                );
+                s.panel.fill_under = under;
+                let tl = &mut s.tooling;
+                label(
+                    f,
+                    "Tolerance",
+                    &format!("{}%", (tl.fill_tolerance * 100.0).round()),
+                );
+                let mut v = tl.fill_tolerance;
+                if f.slider("canvas/settings/fill-tolerance", &mut v, 0.0, 0.6, iw)
+                    .changed
                 {
-                    tl.fill_across = across;
+                    tl.fill_tolerance = (v / 0.02).round() * 0.02;
                 }
-                // (fill once, colour the cut: every shape coloured here, carried on, S9-T01)
+                let mut all = tl.fill_all_layers;
+                if f.toggle("canvas/settings/fill-all", "Sample all layers", &mut all)
+                    .changed
+                {
+                    tl.fill_all_layers = all;
+                }
+                // lines from: what you see (this layer), or a line-art layer's lines (a click:
+                // the next one, top layer first)
+                let first = if tl.fill_all_layers {
+                    "What you see"
+                } else {
+                    "This layer"
+                };
+                let choices: Vec<(u32, String)> = std::iter::once((0, first.to_string()))
+                    .chain(
+                        s.layers
+                            .iter()
+                            .zip(&s.sheet.tracks)
+                            .map(|(l, t)| (t.layer, format!("Reference: {}", l.name))),
+                    )
+                    .collect();
+                let at = choices.iter().position(|c| c.0 == tl.fill_ref).unwrap_or(0);
+                label(f, "Lines from", "");
                 if f.button(
-                    "canvas/settings/colour-cut",
-                    crate::shell::engine::tools::colour::COLOUR_CUT,
+                    "canvas/settings/fill-ref",
+                    &format!("{} ›", choices[at].1),
+                    if at == 0 {
+                        Kind::Secondary
+                    } else {
+                        Kind::Primary
+                    },
+                )
+                .clicked
+                {
+                    tl.fill_ref = choices[(at + 1) % choices.len()].0;
+                    if tl.fill_ref == 0 {
+                        tl.fill_across = false;
+                    }
+                }
+                if tl.fill_ref != 0 {
+                    let mut across = tl.fill_across;
+                    if f.toggle(
+                        "canvas/settings/fill-across",
+                        "Carry to next frames",
+                        &mut across,
+                    )
+                    .changed
+                    {
+                        tl.fill_across = across;
+                    }
+                    // (fill once, colour the cut: every shape coloured here, carried on, S9-T01)
+                    if f.button(
+                        "canvas/settings/colour-cut",
+                        crate::shell::engine::tools::colour::COLOUR_CUT,
+                        Kind::Secondary,
+                    )
+                    .clicked
+                    {
+                        s.actions.push(Action::Other(
+                            crate::shell::engine::tools::colour::COLOUR_CUT.into(),
+                        ));
+                    }
+                }
+            }
+            if ftab == 1 {
+                kit_note(
+                    f,
+                    "Colour every closed area at once, then tidy the lines to match.",
+                    iw,
+                );
+                if f.button(
+                    "canvas/settings/fill-all-regions",
+                    "Fill all regions",
+                    Kind::Primary,
+                )
+                .clicked
+                {
+                    s.actions.push(Action::Other("Fill all regions".into()));
+                }
+                // the lines take a darker version of the flat colour they border
+                let k = s.tooling.line_colour_strength;
+                label(
+                    f,
+                    "Line colour strength",
+                    &format!("{}%", (k * 100.0).round()),
+                );
+                let mut v = k * 100.0;
+                if f.slider("canvas/settings/line-colour", &mut v, 0.0, 100.0, iw)
+                    .changed
+                {
+                    s.tooling.line_colour_strength = (v.round() / 100.0).clamp(0.0, 1.0);
+                }
+                if f.button(
+                    "canvas/settings/line-colour-go",
+                    "Colour lines from flats",
                     Kind::Secondary,
                 )
                 .clicked
                 {
-                    s.actions.push(Action::Other(
-                        crate::shell::engine::tools::colour::COLOUR_CUT.into(),
-                    ));
+                    s.actions
+                        .push(Action::Other(crate::shell::engine::line_colour::OP.into()));
                 }
-            }
-            if f.button(
-                "canvas/settings/fill-all",
-                "Fill all regions",
-                Kind::Secondary,
-            )
-            .clicked
-            {
-                s.actions.push(Action::Other("Fill all regions".into()));
-            }
-            // the lines take a darker version of the flat colour they border
-            let k = s.tooling.line_colour_strength;
-            label(
-                f,
-                "Line colour strength",
-                &format!("{}%", (k * 100.0).round()),
-            );
-            let mut v = k * 100.0;
-            if f.slider("canvas/settings/line-colour", &mut v, 0.0, 100.0, iw)
-                .changed
-            {
-                s.tooling.line_colour_strength = (v.round() / 100.0).clamp(0.0, 1.0);
-            }
-            if f.button(
-                "canvas/settings/line-colour-go",
-                "Colour lines from flats",
-                Kind::Secondary,
-            )
-            .clicked
-            {
-                s.actions
-                    .push(Action::Other(crate::shell::engine::line_colour::OP.into()));
-            }
-            // the tones Set up colour layers gives Shadow and Highlight
-            tone_choice(f, s, false);
-            tone_choice(f, s, true);
-            if f.button(
-                "canvas/settings/setup-colour",
-                "Set up colour layers",
-                Kind::Secondary,
-            )
-            .clicked
-            {
-                s.actions.push(Action::Other("Set up colour layers".into()));
-            }
-            if f.button(
-                "canvas/settings/colorize",
-                "Colorize mask (flats from hints)",
-                Kind::Secondary,
-            )
-            .clicked
-            {
-                s.actions
-                    .push(Action::Other(crate::shell::engine::colorize::MAKE.into()));
+                // the tones Set up colour layers gives Shadow and Highlight
+                tone_choice(f, s, false);
+                tone_choice(f, s, true);
+                if f.button(
+                    "canvas/settings/setup-colour",
+                    "Set up colour layers",
+                    Kind::Secondary,
+                )
+                .clicked
+                {
+                    s.actions.push(Action::Other("Set up colour layers".into()));
+                }
+                if f.button(
+                    "canvas/settings/colorize",
+                    "Colorize mask (flats from hints)",
+                    Kind::Secondary,
+                )
+                .clicked
+                {
+                    s.actions
+                        .push(Action::Other(crate::shell::engine::colorize::MAKE.into()));
+                }
             }
             measure(f);
             return;
