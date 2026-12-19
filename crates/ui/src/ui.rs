@@ -1999,6 +1999,19 @@ impl Frame<'_> {
         picked: &mut usize,
         dots: &[bool],
     ) -> Response {
+        self.icon_tabs_h(name, items, picked, dots, 74.0)
+    }
+
+    /// [`Frame::icon_tabs`] `h` tall: 60 or more, the icon over its name; less, the icon
+    /// beside it (a tight card's).
+    pub fn icon_tabs_h(
+        &mut self,
+        name: &str,
+        items: &[(&str, &str)],
+        picked: &mut usize,
+        dots: &[bool],
+        h: f32,
+    ) -> Response {
         let t = self.ui.theme;
         let n = items.len().max(1);
         let well = if t.dark_mode {
@@ -2006,7 +2019,8 @@ impl Frame<'_> {
         } else {
             t.tablist
         };
-        let rect = self.alloc(0.0, 74.0);
+        let side = h < 60.0;
+        let rect = self.alloc(0.0, h);
         self.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, well).radius(16.0));
         let gap = 6.0;
         let inner = rect.inset(5.0);
@@ -2040,13 +2054,26 @@ impl Frame<'_> {
             // (the name shrinks to fit a narrow tile)
             let mut size = 12.0;
             let mut laid = self.lay_out(label, &Style::body(size, fg).weight(600), None);
-            while laid.width > tile.w - 8.0 && size > 9.0 {
+            let room = if side { tile.w - 32.0 } else { tile.w - 8.0 };
+            while laid.width > room && size > 9.0 {
                 size -= 0.5;
                 laid = self.lay_out(label, &Style::body(size, fg).weight(600), None);
             }
-            let top = tile.y + (tile.h - (22.0 + 6.0 + laid.height)) / 2.0;
-            self.icon(icon, tile.x + (tile.w - 22.0) / 2.0, top, 22.0, fg);
-            self.put_text(&laid, tile.x + (tile.w - laid.width) / 2.0, top + 28.0);
+            if side {
+                // (the icon beside the name, both centred in the tile)
+                let iw = 18.0;
+                let left = tile.x + (tile.w - iw - 6.0 - laid.width).max(0.0) / 2.0;
+                self.icon(icon, left, tile.y + (tile.h - iw) / 2.0, iw, fg);
+                self.put_text(
+                    &laid,
+                    left + iw + 6.0,
+                    tile.y + (tile.h - laid.height) / 2.0,
+                );
+            } else {
+                let top = tile.y + (tile.h - (22.0 + 6.0 + laid.height)) / 2.0;
+                self.icon(icon, tile.x + (tile.w - 22.0) / 2.0, top, 22.0, fg);
+                self.put_text(&laid, tile.x + (tile.w - laid.width) / 2.0, top + 28.0);
+            }
             if dots.get(i).copied().unwrap_or(false) {
                 self.put(
                     Quad::rect(tile.right() - 14.0, tile.y + 8.0, 7.0, 7.0, t.coral).radius(3.5),

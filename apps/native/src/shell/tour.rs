@@ -4072,6 +4072,17 @@ pub fn list(f: &mut Frame, win: Rect, s: &mut State) {
             let _ = f.alloc(0.0, inner.h);
             let mut y = inner.y;
             for tour in TOURS {
+                // (each in its own tile, as the approved lists)
+                f.put(
+                    krayumi_gpu::Quad::rect(
+                        inner.x - 12.0,
+                        y - 4.0,
+                        inner.w + 24.0,
+                        68.0,
+                        crate::shell::kit::well(),
+                    )
+                    .radius(14.0),
+                );
                 let tick = if done.iter().any(|d| d == tour.id) {
                     "✓ "
                 } else {
@@ -4145,6 +4156,17 @@ pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
                     .filter(|i| done.contains(&task_id(set.id, *i)))
                     .count();
                 let tick = if did == n { "✓ " } else { "" };
+                // (each in its own tile, as the approved lists)
+                f.put(
+                    krayumi_gpu::Quad::rect(
+                        inner.x - 12.0,
+                        y - 4.0,
+                        inner.w + 24.0,
+                        ROW - 6.0,
+                        crate::shell::kit::well(),
+                    )
+                    .radius(14.0),
+                );
                 let l = f.lay_out(
                     &format!("{tick}{}", set.title),
                     &krayumi_ui::text::Style::body(16.0, t.ink).weight(700),
