@@ -311,7 +311,8 @@ pub fn modal(
         f.icon("M6 6l12 12M18 6 6 18", x.x + 8.0, x.y + 8.0, 20.0, t.ink);
         close = res.clicked;
         let room = f.remaining();
-        let gap = t.gap * 1.5;
+        // (roomy: the windows' rows well apart)
+        let gap = t.gap * 2.25;
         let mut used = 0.0;
         if content > room.h + 0.5 {
             // taller than the window: it scrolls, clipped to the card
