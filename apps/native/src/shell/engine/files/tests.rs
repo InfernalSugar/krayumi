@@ -4016,11 +4016,12 @@ fn two_layers_sharing_an_id_open_with_both_drawings() {
     assert!(open_path(&mut e, &mut s, &path), "{}", s.project.note);
     assert_eq!(e.painter.layers().len(), 2, "both layers open");
     let seen = seen(&mut e, &s);
+    // (within a level, as every drawing that opens: the painter keeps them premultiplied,
+    // so a soft edge's pixels may round by one)
     let shows = |want: &[u8]| {
         seen.drawings.values().any(|got| {
-            got.chunks(4)
-                .zip(want.chunks(4))
-                .all(|(a, b)| b[3] == 0 || a == b)
+            let (colour, alpha) = drawing_diff(want, got);
+            colour <= 1 && alpha <= 1
         })
     };
     assert!(
