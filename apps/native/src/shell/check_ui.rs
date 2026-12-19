@@ -275,9 +275,10 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
                 .radius(22.0)
                 .border(1.0, t.line),
         );
-        let inner = rect.inset(18.0);
-        let l = f.lay_out(ITEM, &Style::display(18.0, t.ink).weight(800), None);
-        f.put_text(&l, inner.x, inner.y + 4.0);
+        f.name_rect("window/Check my drawing", rect);
+        let inner = rect.inset(22.0);
+        let l = f.lay_out(ITEM, &Style::display(24.0, t.ink).weight(800), None);
+        f.put_text(&l, inner.x, inner.y);
         // close
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
         if kit::pill(f, "check/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {
@@ -323,6 +324,18 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
             acts.push(Action::Other("Check: marks".into()));
         }
         y += 48.0;
+        // two tabs: the app's own rules, and the AI's eye
+        let mut ctab = f.value("check/tab", 0.0) as usize;
+        if kit::icon_choices(
+            f,
+            "check/tabs",
+            Rect::new(inner.x, y, inner.w, 74.0),
+            &CHECK_TABS,
+            &mut ctab,
+        ) {
+            f.set_value("check/tab", ctab as f32);
+        }
+        y += 84.0;
         // the results scroll
         let body = Rect::new(inner.x, y, inner.w, (inner.bottom() - y).max(40.0));
         let key = "check/body/height";
@@ -334,6 +347,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
                 let mut y = top;
                 let x = body.x;
                 let w = body.w - 12.0;
+                if ctab == 0 {
                 y += proportions(f, x, y, w, &c, &mut acts);
                 if let Some(m) = &c.maths {
                     y += para(f, x, y, w, "With maths", 15.0, t.ink, 800) + 6.0;
@@ -350,6 +364,20 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
                 }
                 if c.maths_busy {
                     y += para(f, x, y, w, "Checking…", 14.0, kit::subtle(), 600) + 8.0;
+                }
+                }
+                if ctab == 1 {
+                if c.ai.is_none() && !c.ai_busy {
+                    y += para(
+                        f,
+                        x,
+                        y,
+                        w,
+                        "A teacher's eye on the whole drawing, using your own ChatGPT subscription or API key: turn it on in Settings › Drawing checks.",
+                        13.0,
+                        kit::subtle(),
+                        500,
+                    ) + 6.0;
                 }
                 if c.ai_busy {
                     y += para(f, x, y, w, &format!("Asking {}… (it can take a minute)", c.ai_name), 14.0, kit::subtle(), 600) + 8.0;
@@ -371,6 +399,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
                     }
                     None => {}
                 }
+                }
                 let _ = f.alloc(0.0, (y - top).max(0.0));
                 measured = y - top + 12.0;
             });
@@ -383,6 +412,15 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
     }
     s.actions.extend(acts);
 }
+
+/// The results' tabs: the app's own rules, and the AI's eye.
+const CHECK_TABS: [(&str, &str); 2] = [
+    ("M4 6h16 M4 11h16 M4 16h10", "With maths"),
+    (
+        "M12 3l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z",
+        "With AI",
+    ),
+];
 
 /// A numbered finding: its number in a dot of `c`, its title, its tip. Its height.
 #[allow(clippy::too_many_arguments)]
