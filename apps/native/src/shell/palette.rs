@@ -655,8 +655,10 @@ pub fn run(f: &mut Frame, s: &mut State, c: &Command) {
         Run::Workspace(w) => crate::shell::workspaces::switch(s, w),
         Run::Help(h) => s.help.show(Some(h)),
         Run::Brush(b) => {
-            crate::shell::engine::brushes::pick(s, b);
+            // (the Brush tool first: picked with the eraser in hand, it would be the
+            // eraser's brush)
             s.tool = Tool::Brush;
+            crate::shell::engine::brushes::pick(s, b);
         }
         Run::Lesson(l) => s.actions.push(Action::Other(format!(
             "{}{l}",
