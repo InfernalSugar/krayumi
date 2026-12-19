@@ -448,7 +448,7 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         let shown = if eraser {
             "Erases".to_string()
         } else {
-            let glaze = if br::glazes(s) { " · Glaze" } else { "" };
+            let glaze = if br::glazes(s) { "" } else { " · Builds up" };
             format!("{}{glaze} ▾", s.panel.paint_blend.label())
         };
         let ml = f.lay_out(&shown, &Style::body(12.5, t.on_ink).weight(600), None);

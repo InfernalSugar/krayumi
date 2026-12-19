@@ -2012,9 +2012,9 @@ fn paint_blend_row(f: &mut Frame, s: &mut State, r: Rect) {
         "Erases (no mode)".to_string()
     } else {
         let glaze = if crate::shell::engine::brushes::glazes(s) {
-            " · Glaze"
-        } else {
             ""
+        } else {
+            " · Builds up"
         };
         format!("{}{glaze} ▾", s.panel.paint_blend.label())
     };
@@ -7034,7 +7034,13 @@ mod tests {
         let off = (last + 16.0 + 6.0) - (top + 300.0);
         h.click_at(m.x + 30.0, color - off.max(0.0));
         assert_eq!(h.s.panel.paint_blend, brush::Blend::Color);
-        // Glaze: the brush keeps it, and the button says so
+        // every brush glazes unless Build up is picked (#1142); the brush keeps either
+        assert!(crate::shell::engine::brushes::glazes(&h.s), "glazes at first");
+        h.click("paint-blend");
+        let m = h.s.panel.menu_at;
+        let top = m.y.clamp(8.0, H - 300.0 - 8.0);
+        h.click_at(m.x + 30.0, entry_y(top, &all, BUILD_UP));
+        assert!(!crate::shell::engine::brushes::glazes(&h.s), "builds up");
         h.click("paint-blend");
         let m = h.s.panel.menu_at;
         let top = m.y.clamp(8.0, H - 300.0 - 8.0);

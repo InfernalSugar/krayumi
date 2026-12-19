@@ -432,6 +432,7 @@ fn drop_sets(s: &mut State, gone: &[(String, Vec<String>)]) {
         for id in ids {
             s.settings.brush_tapers.remove(id);
             s.settings.brush_glazes.remove(id);
+            s.settings.brush_builds.remove(id);
         }
     }
 }

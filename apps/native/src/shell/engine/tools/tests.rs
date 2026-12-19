@@ -5227,3 +5227,61 @@ fn stamps_stand_along_their_drag_and_snap_to_15_degrees_with_shift() {
         "Shift: 32° goes to 30° ({snapped})"
     );
 }
+
+/// #1142: the opacity set caps a stroke, as Procreate's does: a big brush at 5 %, a tap
+/// held still (its dabs all in one place) and a drag that crosses itself, never come out
+/// stronger than about 5 %; Build up picked for the brush, the drag builds up past it.
+#[test]
+fn a_stroke_at_5_percent_stays_at_5_percent() {
+    let most = |e: &mut Engine| -> u8 {
+        let id = e.painter.active_layer();
+        e.painter
+            .layer_rgba(id)
+            .chunks(4)
+            .map(|p| p[3])
+            .max()
+            .unwrap_or(0)
+    };
+    let paint = |e: &mut Engine, s: &mut State| {
+        let at = |x: f32, y: f32, ms: u32| Sample {
+            x,
+            y,
+            pressure: 1.0,
+            tilt: (0.0, 0.0),
+            ms,
+        };
+        // a tap held for half a second
+        e.pointer(s, Phase::Down, at(100.0, 150.0, 0));
+        for i in 1..60 {
+            e.pointer(s, Phase::Move, at(100.0, 150.0, i * 8));
+        }
+        e.pointer(s, Phase::Up, at(100.0, 150.0, 480));
+        // a drag there and back over itself
+        e.pointer(s, Phase::Down, at(220.0, 100.0, 1000));
+        for i in 1..80u32 {
+            let t = i as f32 / 79.0;
+            let x = 220.0 + (t * std::f32::consts::TAU).sin() * 120.0;
+            e.pointer(s, Phase::Move, at(x, 100.0 + t * 100.0, 1000 + i * 8));
+        }
+        e.pointer(s, Phase::Up, at(220.0, 200.0, 1700));
+    };
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Brush;
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    s.panel.opacity = 5.0;
+    s.brush_scale = 6.0;
+    paint(&mut e, &mut s);
+    let a = most(&mut e);
+    assert!(a > 0, "it painted");
+    // (5 % of 255 is 13; a little over for rounding)
+    assert!(a <= 16, "at most about 5 %: {a} of 255");
+    // Build up: the dabs of one stroke build up past the opacity
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Brush;
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    s.panel.opacity = 5.0;
+    s.brush_scale = 6.0;
+    crate::shell::engine::brushes::set_glaze(&mut s, false);
+    paint(&mut e, &mut s);
+    assert!(most(&mut e) > 30, "builds up: {}", most(&mut e));
+}
