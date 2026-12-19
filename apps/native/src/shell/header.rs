@@ -695,8 +695,13 @@ pub(crate) fn menus(f: &mut Frame, s: &mut State) {
     if let Some(item) = picked {
         view_item(s, &item);
     }
+    // (Suggest a feature is the subscribers': shown only to them)
+    let subscriber = crate::looks::subscriber();
     let picked = f.menu(HELP_MENU, |m| {
         for (text, hint) in HELP_ITEMS {
+            if *text == SUGGEST && !subscriber {
+                continue;
+            }
             if text.is_empty() {
                 m.separator();
             } else {
@@ -787,6 +792,7 @@ pub(crate) fn help_item(s: &mut State, item: &str) {
             s.dialogs.settings.section = 3;
         }
         ABOUT => s.dialogs.about.open = true,
+        SUGGEST if !crate::looks::subscriber() => {}
         SUGGEST => crate::shell::account_ui::open_in_browser(&format!(
             "{}/ideas",
             crate::community::site()

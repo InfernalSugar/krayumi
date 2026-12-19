@@ -117,7 +117,76 @@ pub fn peek(path: &Path, name: String) -> Listed {
         item.layers = m.layers.len();
         item.thumb = thumb.as_deref().and_then(decode_thumb);
     }
+    // (a file saved before projects kept a picture: one made from its drawing, kept)
+    if item.thumb.is_none() && item.size.is_some() {
+        item.thumb = made_thumb(path, item.modified);
+    }
     item
+}
+
+/// A picture of a project that has none in its file: its first frame's visible layers over
+/// white, made once and kept in the cache (by the file and when it was written).
+fn made_thumb(path: &Path, modified: Option<SystemTime>) -> Option<Thumb> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    path.hash(&mut h);
+    modified.hash(&mut h);
+    let dir = crate::paths::cache_dir().join("project-thumbs");
+    let file = dir.join(format!("{:016x}.png", h.finish()));
+    if let Ok(bytes) = std::fs::read(&file) {
+        return decode_thumb(&bytes);
+    }
+    let png = render_first_frame(path)?;
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(&file, &png);
+    decode_thumb(&png)
+}
+
+/// The first frame of `path`, small, as a PNG (none: it couldn't be read).
+fn render_first_frame(path: &Path) -> Option<Vec<u8>> {
+    let p = ppstudio::Project::open(path).ok()?;
+    let m = &p.manifest;
+    let (w, h) = (m.canvas.width, m.canvas.height);
+    if w == 0 || h == 0 {
+        return None;
+    }
+    // (drawn straight at a small size: every k-th pixel of each layer)
+    let k = w.max(h).div_ceil(THUMB_MAX * 2).max(1);
+    let (tw, th) = (w.div_ceil(k), h.div_ceil(k));
+    let mut px = vec![255f32; (tw * th * 3) as usize];
+    let frame = m.timeline.frames.first();
+    for l in m.layers.iter().filter(|l| l.visible && l.adjust.is_none()) {
+        let Some(d) = frame.and_then(|f| f.cels.get(&l.id)) else {
+            continue;
+        };
+        let Ok((rgba, _)) = p.drawing(d) else {
+            continue;
+        };
+        if rgba.len() < (w * h * 4) as usize {
+            continue;
+        }
+        for ty in 0..th {
+            for tx in 0..tw {
+                let i = (((ty * k).min(h - 1) * w + (tx * k).min(w - 1)) * 4) as usize;
+                let a = rgba[i + 3] as f32 / 255.0 * l.opacity;
+                if a <= 0.0 {
+                    continue;
+                }
+                let o = ((ty * tw + tx) * 3) as usize;
+                for c in 0..3 {
+                    px[o + c] = rgba[i + c] as f32 * a + px[o + c] * (1.0 - a);
+                }
+            }
+        }
+    }
+    let bytes: Vec<u8> = px
+        .iter()
+        .map(|v| v.round().clamp(0.0, 255.0) as u8)
+        .collect();
+    let img = image::RgbImage::from_raw(tw, th, bytes)?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
 }
 
 /// A PNG thumbnail as straight RGBA8, made at most [`THUMB_MAX`] wide or tall.

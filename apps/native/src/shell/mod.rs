@@ -300,6 +300,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
             Rect::new(0.0, page.y - 8.0, width, height - page.y + 8.0)
         };
         hub::build(f, page, s);
+        // (Drills and lessons opens over the start page too: Practice's Pick a drill)
+        drills_ui::build(f, win, win, s);
         tabs_ui::confirm(f, win, s);
         dialogs::build(f, win, s);
         // (the first time: the tour offered over the start page)
@@ -641,6 +643,14 @@ pub fn screen_state(name: &str) -> Option<State> {
     let settings = crate::settings::load();
     let mut s = match name {
         "home" | "splash" => State::start(settings),
+        // a start page section: hub-practice, hub-library, hub-progress…
+        n if n.starts_with("hub-") => {
+            let page = hub::Page::from_key(&n[4..])?;
+            let mut s = State::start(settings);
+            s.hub.page = page;
+            s.hub.enter = hub::Ease::at_rest(1.0);
+            s
+        }
         // a sketchbook with sketches far apart (made on the engine in `render_png`)
         "sketchbook" | "sketchbook-frame" => {
             let mut s = State::demo();

@@ -79,6 +79,15 @@ fn today() -> String {
     crate::shell::engine::pictures::today()
 }
 
+/// Today's idea as the next press of Draw it would give it (the first of the day without
+/// the subscription; with it, the next one).
+pub fn todays(s: &mut State) -> Prompt {
+    let day = today();
+    let n = s.prompts.history().next_n(&day);
+    let n = if crate::looks::subscriber() { n } else { 0 };
+    prompts::generate(&day, n)
+}
+
 /// The prompts' actions; whether `name` was one.
 pub fn act(s: &mut State, name: &str) -> bool {
     match name {

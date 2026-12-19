@@ -861,8 +861,12 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         }
         cx = left;
     }
-    f.put(Quad::rect(cx, ui.y + 14.0, cw, ch, paper()).radius(ch / 2.0));
-    f.put_text(&cl, cx + 14.0, ui.y + 22.0);
+    // (only when it says something: onion skin off isn't news, so nothing shows)
+    let said = corner(s);
+    if said != "Onion skin off" {
+        f.put(Quad::rect(cx, ui.y + 14.0, cw, ch, paper()).radius(ch / 2.0));
+        f.put_text(&cl, cx + 14.0, ui.y + 22.0);
+    }
     // review: the Comment button (as a review tool's: on, a click on the drawing leaves
     // a note right there), and pins for the notes on this frame where they were left
     // (every workspace: the pins while View › Note pins is on, and a note being left)

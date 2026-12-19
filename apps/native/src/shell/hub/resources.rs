@@ -205,12 +205,12 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
     y += widgets::chips(f, "hub/resources/kind", m.x, y, m.w, &words, &mut kind) + 28.0;
     s.hub.resources.kind = kind;
     let Some(list) = s.hub.resources.list.clone() else {
-        let msg = if s.hub.resources.note.is_empty() {
-            "Loading…".to_string()
-        } else {
-            s.hub.resources.note.clone()
-        };
-        kit::put_line(f, &msg, m.x, y, 14.0, kit::subtle(), 500, Some(m.w));
+        let busy = s.hub.net.busy("resources");
+        let note = s.hub.resources.note.clone();
+        if widgets::waiting(f, "hub/resources/wait", m.x, y, m.w, s, busy, &note) {
+            s.hub.resources.note.clear();
+            refresh(s, true);
+        }
         return;
     };
     let fd = s.hub.resources.finder.clone();

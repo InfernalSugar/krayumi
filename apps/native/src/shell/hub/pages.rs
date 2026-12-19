@@ -160,7 +160,7 @@ pub fn practice(f: &mut Frame, area: Rect, s: &mut State) {
     );
     let today_rows = 3usize.div_ceil(cols);
     let any_rows = 3usize.div_ceil(cols);
-    let card_h = 196.0;
+    let card_h = 224.0;
     let total = 30.0 + today_rows as f32 * (card_h + gap) + 30.0 + any_rows as f32 * (card_h + gap);
     let mins = s.settings.warmup_minutes;
     scrolled(f, "hub/practice/scroll", view, total, |f, y0| {
@@ -192,19 +192,35 @@ pub fn practice(f: &mut Frame, area: Rect, s: &mut State) {
             "Draw it",
             false,
         ) {
-            open_drills(s, 3);
+            s.actions.push(Action::Other(dr::DAILY.into()));
         }
+        // today's idea itself (made here, offline, the same for everyone that day)
+        let idea = crate::shell::prompts_ui::todays(s);
         if offer(
             f,
             "hub/practice/idea",
             r[2],
             "Today's idea",
-            "Something new to draw",
-            "A different idea every day.",
-            "See it",
+            &idea.what(),
+            &idea.rules(),
+            "Draw it",
             false,
         ) {
-            open_drills(s, 3);
+            s.actions
+                .push(Action::Other(crate::shell::prompts_ui::START.into()));
+        }
+        if !s.prompts.note.is_empty() {
+            let note = s.prompts.note.clone();
+            kit::put_line(
+                f,
+                &note,
+                r[2].x,
+                r[2].bottom() + 8.0,
+                12.5,
+                kit::subtle(),
+                500,
+                Some(r[2].w),
+            );
         }
         y += today_rows as f32 * (card_h + gap);
         let l = f.lay_out("Any time", &Style::display(20.0, t.ink).weight(800), None);
@@ -221,7 +237,7 @@ pub fn practice(f: &mut Frame, area: Rect, s: &mut State) {
             "Start a session",
             false,
         ) {
-            open_drills(s, 3);
+            s.actions.push(Action::Other(dr::GESTURE.into()));
         }
         if offer(
             f,
@@ -378,8 +394,9 @@ pub fn progress(f: &mut Frame, area: Rect, s: &mut State) {
     scrolled(f, "hub/progress/scroll", view, content_h, |f, y0| {
         let t = f.theme();
         let mut y = y0;
-        // the level, and today's challenges
-        let lr = Rect::new(m.x, y, cw, 200.0);
+        // the level, and today's challenges (as tall as the list needs)
+        let top_h = (60.0 + crate::shell::xp_ui::list_h(s) + 28.0).max(200.0);
+        let lr = Rect::new(m.x, y, cw, top_h);
         card(f, lr);
         let level = s.xp.ledger().level();
         let x = lr.x + 28.0;
@@ -422,9 +439,9 @@ pub fn progress(f: &mut Frame, area: Rect, s: &mut State) {
             s.xp.badges_open = true;
         }
         let cr = if two {
-            Rect::new(m.x + cw + 28.0, y, cw, 200.0)
+            Rect::new(m.x + cw + 28.0, y, cw, top_h)
         } else {
-            Rect::new(m.x, y + 228.0, cw, 200.0)
+            Rect::new(m.x, y + top_h + 28.0, cw, top_h)
         };
         card(f, cr);
         let cx = cr.x + 28.0;
@@ -435,7 +452,11 @@ pub fn progress(f: &mut Frame, area: Rect, s: &mut State) {
         );
         f.put_text(&hl, cx, cr.y + 24.0);
         crate::shell::xp_ui::list(f, Rect::new(cx, cr.y + 60.0, cr.w - 56.0, cr.h - 72.0), s);
-        y += if two { 228.0 } else { 456.0 };
+        y += if two {
+            top_h + 28.0
+        } else {
+            2.0 * (top_h + 28.0)
+        };
         // drawing time
         let dh = crate::shell::home::drawtime_h(s);
         if dh > 0.0 {
