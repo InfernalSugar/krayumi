@@ -2869,6 +2869,25 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
                 margin: 0.0,
                 gutter: 0.0,
                 cuts: Vec::new(),
+                boxes: Vec::new(),
+                panels: vec![
+                    crate::shell::engine::panels::PanelLayers {
+                        group: 0,
+                        frame: 1,
+                        drawing: 1,
+                        border: 1,
+                        width: 1.0,
+                    };
+                    3
+                ],
+            })
+        }
+        Wait::PanelBoxes => {
+            s.page = Some(crate::shell::engine::panels::Page {
+                margin: 0.0,
+                gutter: 0.0,
+                cuts: Vec::new(),
+                boxes: vec![[0.0, 0.0, 10.0, 10.0]; 3],
                 panels: vec![
                     crate::shell::engine::panels::PanelLayers {
                         group: 0,
