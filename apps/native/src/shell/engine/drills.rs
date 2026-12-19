@@ -667,13 +667,31 @@ fn setup_round(e: &mut Engine, s: &mut State) {
     s.tooling.shape_moving = false;
     e.painter.flush();
     put(e, gl, &guide);
-    put(e, dl, &vec![0; n]);
+    // (each round on a drawing of its own: a fresh layer, the last one dropped, so no
+    // stroke of an earlier round or drill comes back, kept editable or on the GPU)
+    let dl = fresh_draw_layer(e, s, dl, n);
     // (each round's undo is its own: undo never reaches back into the last round)
     e.painter.clear_history();
     // a blind drill: the ink stays hidden until the round ends
     set_hidden(e, dl, blind);
     colour::activate(e, s, dl);
     s.tool = Tool::Brush;
+}
+
+/// A new, empty drawing layer in place of `old` (the session told so); `old` cleared
+/// instead if there's no room for one more layer.
+fn fresh_draw_layer(e: &mut Engine, s: &mut State, old: u32, n: usize) -> u32 {
+    let id = e.painter.add_layer(DRAW_NAME);
+    if id == 0 {
+        put(e, old, &vec![0; n]);
+        return old;
+    }
+    e.painter.delete_layer(old);
+    super::frames::sync(e, s);
+    if let Some(ss) = s.drills.session.as_mut() {
+        ss.draw_layer = id;
+    }
+    id
 }
 
 /// This round's strokes on the drawing layer, as the grader takes them.
@@ -1414,8 +1432,11 @@ mod tests {
     fn a_new_round_starts_clear_and_undo_stays_in_it() {
         let id = warmup::encode(&["ghosted-lines".into(), "ellipse-pages".into()]);
         let (mut e, mut s) = drill(&id, 5);
-        let dl = s.drills.session.as_ref().unwrap().draw_layer;
-        let ink = |e: &Engine| {
+        let first = s.drills.session.as_ref().unwrap().draw_layer;
+        let layers = e.painter.layers().len();
+        // (the drawing layer of the round under way)
+        let ink = |e: &Engine, s: &State| {
+            let dl = s.drills.session.as_ref().unwrap().draw_layer;
             e.painter
                 .layer_rgba(dl)
                 .chunks(4)
@@ -1423,7 +1444,7 @@ mod tests {
                 .count()
         };
         draw(&mut e, &mut s, &line((100.0, 100.0), (400.0, 250.0)));
-        assert!(ink(&e) > 0, "drawn in the first round");
+        assert!(ink(&e, &s) > 0, "drawn in the first round");
         done(&mut e, &mut s);
         next(&mut e, &mut s);
         e.tick(&mut s, Instant::now());
@@ -1432,10 +1453,35 @@ mod tests {
             "no shape to edit"
         );
         assert_eq!(s.drills.session.as_ref().unwrap().round, 1);
-        assert_eq!(ink(&e), 0, "the new round starts clear");
+        // a canvas of its own: a new drawing layer, the last round's gone
+        let now = s.drills.session.as_ref().unwrap().draw_layer;
+        assert_ne!(now, first, "a fresh drawing layer");
+        assert!(
+            e.painter.layers().iter().all(|l| l.id != first),
+            "the last round's layer dropped"
+        );
+        assert_eq!(e.painter.layers().len(), layers, "no layers pile up");
+        assert_eq!(
+            e.painter.active_layer(),
+            now,
+            "the pen draws on the new one"
+        );
+        assert_eq!(ink(&e, &s), 0, "the new round starts clear");
+        assert!(
+            e.painter.layers().iter().all(|l| e
+                .painter
+                .layer_rgba(l.id)
+                .chunks(4)
+                .all(|p| p[3] == 0 || l.props.name != DRAW_NAME)),
+            "nothing of the last round on any drawing layer"
+        );
         e.apply(&mut s, &Action::Undo);
         e.tick(&mut s, Instant::now());
-        assert_eq!(ink(&e), 0, "undo doesn't bring the last round back");
+        assert_eq!(ink(&e, &s), 0, "undo doesn't bring the last round back");
+        assert!(
+            e.painter.layers().iter().all(|l| l.id != first),
+            "nor its layer"
+        );
     }
 
     /// Opening or making another document ends the drill: its card doesn't follow.
