@@ -642,7 +642,12 @@ fn track_ref(i: usize) -> u32 {
 pub fn screen_state(name: &str) -> Option<State> {
     let settings = crate::settings::load();
     let mut s = match name {
-        "home" | "splash" => State::start(settings),
+        "home" | "splash" => {
+            // (one frame: the page as it shows once it's in)
+            let mut s = State::start(settings);
+            s.hub.enter = hub::Ease::at_rest(1.0);
+            s
+        }
         // a start page section: hub-practice, hub-library, hub-progress…
         n if n.starts_with("hub-") => {
             let page = hub::Page::from_key(&n[4..])?;

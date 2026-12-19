@@ -199,6 +199,16 @@ pub struct HubUi {
 }
 
 impl HubUi {
+    /// The first page shown (the app just opened): it eases in as any page does. (Never
+    /// sent anywhere yet, its fade stood at nothing, so the first page showed empty until
+    /// another was picked.)
+    pub fn first_in(&mut self, now: Instant) {
+        if self.enter.target() < 1.0 && !self.enter.moving(now) {
+            self.enter = Ease::at_rest(0.0).with_ms(320.0);
+            self.enter.go(1.0, now);
+        }
+    }
+
     /// Goes to a page (it eases in).
     pub fn go(&mut self, page: Page) {
         if self.page == page {
@@ -243,6 +253,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     }
     // the page comes in: a short fade and a small rise
     let now = Instant::now();
+    s.hub.first_in(now);
     let k = s.hub.enter.value(now, still(s));
     if s.hub.enter.moving(now) && !still(s) {
         f.again_at(now + Duration::from_millis(16));
@@ -376,4 +387,32 @@ pub fn hit(
     let res = f.interact(id(name), r);
     f.describe(name, role, label);
     res
+}
+
+#[cfg(test)]
+mod first_launch_tests {
+    use super::*;
+
+    /// The user's report (beta.4): the app's first launch showed Home empty until another
+    /// page was picked and Home picked again.
+    #[test]
+    fn the_first_page_fades_in_on_its_own() {
+        let mut hub = HubUi::default();
+        let t0 = Instant::now();
+        hub.first_in(t0);
+        assert!(hub.enter.moving(t0), "it eases in");
+        let later = t0 + Duration::from_millis(400);
+        assert!(
+            (hub.enter.value(later, false) - 1.0).abs() < 1e-4,
+            "fully shown after a moment"
+        );
+        assert_eq!(
+            hub.enter.value(t0, true),
+            1.0,
+            "Reduce motion: shown at once"
+        );
+        // (and later passes leave it be)
+        hub.first_in(later);
+        assert_eq!(hub.enter.value(later, false), 1.0);
+    }
 }
