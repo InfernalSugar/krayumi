@@ -33,6 +33,71 @@ pub struct OpenTimes {
 }
 
 /// A drawing's name in the file for a painter drawing id.
+/// A file whose layers share an id (beta.3 and beta.4 could write one: a layer's id in the
+/// file given out twice, see `save`): every layer after the first with an id gets a new one,
+/// and a drawing no frame shows any more goes to it, in order (the drawing the shared id
+/// lost). Whether anything was put right.
+pub(crate) fn repair_layer_ids(m: &mut Manifest) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let mut next = m.layers.iter().map(|l| l.id).max().unwrap_or(0) + 1;
+    let mut moved = Vec::new();
+    for l in &mut m.layers {
+        if !seen.insert(l.id) {
+            l.id = next;
+            next += 1;
+            moved.push(l.id);
+        }
+    }
+    if moved.is_empty() {
+        return false;
+    }
+    // (the drawings some frame shows, in the timeline and in every scene's cuts)
+    let mut shown = std::collections::HashSet::new();
+    for f in &m.timeline.frames {
+        shown.extend(f.cels.values().cloned());
+    }
+    for sc in &m.timeline.scenes {
+        for c in &sc.cuts {
+            for ex in c.tracks.values().flatten() {
+                shown.extend(ex.drawing.clone());
+            }
+        }
+    }
+    let mut lost: Vec<String> = m
+        .drawings
+        .keys()
+        .filter(|d| !shown.contains(*d))
+        .cloned()
+        .collect();
+    lost.sort_by_key(|d| id_of(d).unwrap_or(u32::MAX));
+    let mut lost = lost.into_iter();
+    for id in moved {
+        let Some(d) = lost.next() else {
+            break;
+        };
+        for f in &mut m.timeline.frames {
+            f.cels.insert(id, d.clone());
+        }
+        // (in each cut: as long as its other layers' track, the one drawing all through)
+        for sc in &mut m.timeline.scenes {
+            for c in &mut sc.cuts {
+                let Some(like) = c.tracks.values().next().cloned() else {
+                    continue;
+                };
+                let track = like
+                    .into_iter()
+                    .map(|mut ex| {
+                        ex.drawing = Some(d.clone());
+                        ex
+                    })
+                    .collect();
+                c.tracks.insert(id, track);
+            }
+        }
+    }
+    true
+}
+
 pub fn name_of(d: u32) -> String {
     format!("D{d}")
 }
@@ -153,8 +218,10 @@ pub fn open_bytes(
 ) -> Result<(Doc, OpenTimes), String> {
     let mut times = OpenTimes::default();
     let t_all = t;
-    let o = Opened::read(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+    let mut o = Opened::read(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
     times.read_ms = t.elapsed().as_secs_f64() * 1e3;
+    // (a file an older build wrote with two layers sharing an id: put right first)
+    repair_layer_ids(&mut o.manifest);
     let m = o.manifest.clone();
     // (bigger than this graphics card's pictures: it can't be shown here)
     let most = super::super::canvas_size::most();
