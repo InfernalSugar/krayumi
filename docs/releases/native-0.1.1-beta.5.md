@@ -46,7 +46,6 @@ The pop-up redesign: every pop-up, card and menu now slides in and out, the busi
 
 ## Fixes
 - A drawing could be lost when reopening a project whose file had two layers with the same id. Such files now open with both drawings, and new files never share an id.
-- Snapping a thick stroke to a shape no longer leaves a square-cut copy of the hand-drawn stroke.
 - Cards no longer flash after a pause, and a tap with the pen on the canvas puts a card away and draws at once.
 - The start page fades in on the app's first launch (it could stay invisible until you picked another page).
 - In Fill settings, Fill all regions and Sample all layers no longer share one control name.
