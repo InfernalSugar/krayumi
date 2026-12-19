@@ -1533,7 +1533,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     let key = format!("{CONTENT}/{}", fill as u8);
     let win = f.window();
     let h = (f.value(&key, h - 32.0) + 32.0).min(win.bottom() - y - 8.0);
-    let w = 300.0;
+    let w = 420.0f32.min(win.w - 16.0);
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
         let top = f.alloc(0.0, 0.0).y;
         let measure = |f: &mut Frame| {
@@ -1585,7 +1585,12 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         if fill {
             gap_choice(f, s, iw);
             let mut under = s.panel.fill_under;
-            f.toggle("canvas/settings/under", "Fill under the lines", &mut under);
+            f.toggle_hint(
+                "canvas/settings/under",
+                "Fill under the lines",
+                "The colour slips under the line edges, no gaps.",
+                &mut under,
+            );
             s.panel.fill_under = under;
             let tl = &mut s.tooling;
             label(
@@ -1734,6 +1739,9 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
                 s.tooling.line_erase = LineErase::ALL[k];
             }
         }
+        // (then the steady lines, in their own section)
+        f.rule();
+        f.caption("Steady lines", "");
         // the Brush's steady-lines presets: one click sets Steady lines, the motion
         // filter, Snap to ink and the taper; the brush keeps the one picked
         if s.tool == Tool::Brush {
@@ -1813,6 +1821,9 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         {
             br::set_smoothing(s, st / 100.0);
         }
+        // (then the pen and ink, in their own section)
+        f.rule();
+        f.caption("Pen and ink", "");
         let flip = |list: &mut Vec<Tool>, on: bool| {
             list.retain(|t| *t != pressure_tool);
             if on {
@@ -1820,15 +1831,21 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             }
         };
         let mut ps = s.tools.pressure_size.contains(&pressure_tool);
-        if f.toggle("canvas/settings/psize", "Pressure changes size", &mut ps)
-            .changed
+        if f.toggle_hint(
+            "canvas/settings/psize",
+            "Pressure changes size",
+            "Press harder for thicker lines.",
+            &mut ps,
+        )
+        .changed
         {
             flip(&mut s.tools.pressure_size, ps);
         }
         let mut po = s.tools.pressure_opacity.contains(&pressure_tool);
-        if f.toggle(
+        if f.toggle_hint(
             "canvas/settings/popacity",
             "Pressure changes opacity",
+            "Press harder for stronger colour.",
             &mut po,
         )
         .changed
@@ -1839,14 +1856,24 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         // end on lines close by
         if s.tool == Tool::Brush {
             let mut close = s.settings.close_fill;
-            if f.toggle("canvas/settings/close-fill", "Close & fill", &mut close)
-                .changed
+            if f.toggle_hint(
+                "canvas/settings/close-fill",
+                "Close & fill",
+                "A loop you draw is filled in.",
+                &mut close,
+            )
+            .changed
             {
                 s.settings.close_fill = close;
             }
             let mut ink = s.settings.ink_snap;
-            if f.toggle("canvas/settings/ink-snap", "Snap to ink", &mut ink)
-                .changed
+            if f.toggle_hint(
+                "canvas/settings/ink-snap",
+                "Snap to ink",
+                "Lines join up with the ink near them.",
+                &mut ink,
+            )
+            .changed
             {
                 s.settings.ink_snap = ink;
             }

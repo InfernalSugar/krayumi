@@ -30,7 +30,6 @@ pub const PAD_W: u32 = 260;
 pub const PAD_H: u32 = 150;
 /// Saved mixes kept.
 pub const SLOTS: usize = 4;
-const CARD_W: f32 = PAD_W as f32 + 24.0;
 const MODES: [&str; 3] = ["Paint", "Blend", "Pick"];
 
 /// The pad: its paint (straight RGBA8, clear where there's none), the tool, slots.
@@ -247,16 +246,54 @@ pub fn toggle(s: &mut State) {
     s.mixer.open = !s.mixer.open;
 }
 
-/// Where the card goes over the canvas card (bottom left) and its pad.
+/// The card's width and padding.
+const CARD_W2: f32 = 480.0;
+const PADDING: f32 = 28.0;
+/// The modes' icons (24 × 24 paths), as [`MODES`] names them.
+const MODE_ICONS: [&str; 3] = [
+    "M15 3l6 6-9 9H6v-6z M13 5l6 6",
+    "M4 15c3-6 6 2 9-4s4 0 7-3 M4 19c3-4 6 1 9-2s4 0 7-1",
+    "M16 3l5 5-10 10-5 1 1-5z M6 18l-3 3",
+];
+/// What each mode does, under the pad.
+const MODE_HINTS: [&str; 3] = [
+    "Dab colour from your brush onto the pad.",
+    "Push the paint around to mix it, like wet paint.",
+    "Click the pad to take its colour. Hold Alt to pick in any mode.",
+];
+/// The parts above and below the pad: title, tabs, hint, size, the saved mixes, the foot.
+const ABOVE_PAD: f32 = PADDING + 44.0 + 20.0 + 74.0 + 20.0;
+const BELOW_PAD: f32 = 10.0
+    + 20.0
+    + 22.0
+    + 52.0
+    + 22.0
+    + 1.0
+    + 22.0
+    + 16.0
+    + 14.0
+    + 72.0
+    + 24.0
+    + 1.0
+    + 18.0
+    + 44.0
+    + 24.0;
+
+/// Where the card goes over the canvas card (bottom left) and its pad: the pad as big as
+/// the room lets it be (the pad's own pixels are scaled to it).
 pub fn place(card: Rect) -> (Rect, Rect) {
-    let h =
-        12.0 + 30.0 + 8.0 + 34.0 + 8.0 + PAD_H as f32 + 8.0 + 36.0 + 8.0 + 30.0 + 4.0 + 30.0 + 12.0;
-    let rect = Rect::new(card.x + 16.0, card.bottom() - h - 16.0, CARD_W, h);
+    let pad_w = CARD_W2 - 2.0 * PADDING;
+    let tall = pad_w * PAD_H as f32 / PAD_W as f32;
+    let room = card.h - 32.0 - ABOVE_PAD - BELOW_PAD;
+    let pad_h = tall.min(room).max(PAD_H as f32 * 0.8);
+    let h = ABOVE_PAD + pad_h + BELOW_PAD;
+    let w = CARD_W2.min(card.w - 32.0);
+    let rect = Rect::new(card.x + 16.0, card.bottom() - h - 16.0, w, h);
     let pad = Rect::new(
-        rect.x + 12.0,
-        rect.y + 12.0 + 30.0 + 8.0 + 34.0 + 8.0,
-        PAD_W as f32,
-        PAD_H as f32,
+        rect.x + PADDING,
+        rect.y + ABOVE_PAD,
+        w - 2.0 * PADDING,
+        pad_h,
     );
     (rect, pad)
 }
@@ -266,7 +303,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         return;
     }
     let (rect, pad) = place(card);
-    if rect.y < card.y + 40.0 {
+    if rect.y < card.y + 8.0 {
         return;
     }
     let colour = [s.colour[0], s.colour[1], s.colour[2]];
@@ -279,33 +316,36 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         f.put(
             Quad::rect(
                 rect.x + 2.0,
-                rect.y + 6.0,
+                rect.y + 8.0,
                 rect.w,
                 rect.h,
-                alpha(t.ink, 0.12),
+                alpha(t.ink, 0.14),
             )
-            .radius(20.0)
-            .shadow(14.0),
+            .radius(28.0)
+            .shadow(18.0),
         );
         f.put(
             Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(20.0)
+                .radius(28.0)
                 .border(1.0, t.line),
         );
         f.name_rect("mixer", rect);
-        let head = f.lay_out(ITEM, &Style::body(14.0, t.ink).weight(700), None);
-        f.put_text(
-            &head,
-            rect.x + 14.0,
-            rect.y + 12.0 + (30.0 - head.height) / 2.0,
-        );
-        let xr = Rect::new(rect.right() - 12.0 - 30.0, rect.y + 12.0, 30.0, 30.0);
+        f.name_rect("window/Colour mixer", rect);
+        let x = rect.x + PADDING;
+        let iw = rect.w - 2.0 * PADDING;
+        // the title and Close
+        let head = f.lay_out(ITEM, &Style::display(26.0, t.ink).weight(800), None);
+        f.put_text(&head, x, rect.y + PADDING + (44.0 - head.height) / 2.0);
+        let xr = Rect::new(rect.right() - PADDING - 44.0, rect.y + PADDING, 44.0, 44.0);
         if kit::pill(f, "mixer/close", xr, "✕", Kind::Ghost, true) {
             close = true;
         }
-        // the tool
-        let mr = Rect::new(rect.x + 12.0, rect.y + 50.0, rect.w - 24.0, 34.0);
-        kit::choices(f, "mixer/mode", mr, &MODES, &mut m.mode);
+        // the mode: Paint, Blend, Pick as icon tiles
+        let tabs = Rect::new(x, rect.y + PADDING + 44.0 + 20.0, iw, 74.0);
+        let items: Vec<(&str, &str)> = MODE_ICONS.iter().copied().zip(MODES).collect();
+        f.column_in(tabs, 0.0, |f| {
+            f.icon_tabs("mixer/mode", &items, &mut m.mode, &[]);
+        });
         // the pad
         let res = f.interact(id("mixer/pad"), pad);
         let p = f.pointer();
@@ -341,9 +381,25 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         );
         f.put(
             Quad::rect(pad.x, pad.y, pad.w, pad.h, [0.0; 4])
-                .radius(10.0)
+                .radius(18.0)
                 .border(1.0, t.line),
         );
+        // the colour picked, at the pad's corner
+        let chip = Rect::new(pad.x + 12.0, pad.bottom() - 12.0 - 40.0, 112.0, 40.0);
+        f.put(Quad::rect(chip.x, chip.y, chip.w, chip.h, alpha(t.card, 0.9)).radius(12.0));
+        f.put(
+            Quad::rect(
+                chip.x + 6.0,
+                chip.y + 6.0,
+                28.0,
+                28.0,
+                [colour[0], colour[1], colour[2], 1.0],
+            )
+            .radius(8.0)
+            .border(1.0, t.line),
+        );
+        let pl = f.lay_out("Picked", &Style::body(13.0, t.ink).weight(600), None);
+        f.put_text(&pl, chip.x + 44.0, chip.y + (40.0 - pl.height) / 2.0);
         // the blob's size under the pointer
         if res.hovered && m.mode != 2 && !alt {
             let r = m.size * pad.w / PAD_W as f32;
@@ -353,59 +409,24 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     .border(1.0, alpha(t.ink, 0.5)),
             );
         }
-        // Clear, Save mix, the slots
-        let y = pad.bottom() + 8.0;
-        let cw = kit::pill_width(f, "Clear");
-        if kit::pill(
-            f,
-            "mixer/clear",
-            Rect::new(rect.x + 12.0, y, cw, 36.0),
-            "Clear",
-            Kind::Ghost,
-            !m.is_empty(),
-        ) {
-            m.clear();
-        }
-        let sw = kit::pill_width(f, "Save mix");
-        let sx = rect.x + 12.0 + cw + 6.0;
-        if kit::pill(
-            f,
-            "mixer/save",
-            Rect::new(sx, y, sw, 36.0),
-            "Save mix",
-            Kind::Secondary,
-            !m.is_empty(),
-        ) {
-            m.save_slot();
-        }
-        let mut x = sx + sw + 8.0;
-        let mut load = None;
-        for (i, slot) in m.slots.iter().enumerate() {
-            let r = Rect::new(x, y + 2.0, 32.0, 32.0);
-            let res = f.interact(id(&format!("mixer/slot/{i}")), r);
-            let small = shown(slot, t.paper);
-            f.picture(&format!("mixer/slot/{i}"), PAD_W, PAD_H, &small, r);
-            f.put(
-                Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
-                    .radius(8.0)
-                    .border(if res.hovered { 2.0 } else { 1.0 }, alpha(t.ink, 0.3)),
-            );
-            if res.hovered {
-                f.tooltip(id(&format!("mixer/slot/{i}")), "Bring this mix back", r);
-            }
-            if res.clicked {
-                load = Some(i);
-            }
-            x += 36.0;
-        }
-        if let Some(i) = load {
-            m.load_slot(i);
-        }
+        // what the mode does
+        let mut y = pad.bottom() + 10.0;
+        let hint = f.lay_out(
+            MODE_HINTS[m.mode.min(2)],
+            &Style::body(13.0, kit::subtle()),
+            Some(iw),
+        );
+        f.put_text(&hint, x, y);
+        y += 20.0 + 22.0;
         // the blob's size
-        let y = y + 44.0;
-        let row = Rect::new(rect.x + 12.0, y, rect.w - 24.0, 30.0);
-        kit::put_line(f, "Blob size", row.x, row.y + 7.0, 12.0, t.ink, 600, None);
-        let size_r = Rect::new(row.x + 90.0, row.y + 4.0, row.w - 90.0 - 44.0, 22.0);
+        kit::put_line(f, "Blob size", x, y, 14.0, t.label, 600, None);
+        let v = f.lay_out(
+            &format!("{} px", (m.size * 2.0).round()),
+            &Style::body(14.0, kit::subtle()).weight(600),
+            None,
+        );
+        f.put_text(&v, x + iw - v.width, y);
+        let size_r = Rect::new(x, y + 20.0 + 12.0 - 8.0, iw, 20.0);
         let sres = f.interact(id("mixer/size"), size_r);
         if sres.held {
             let u = ((p.x - size_r.x) / size_r.w).clamp(0.0, 1.0);
@@ -415,30 +436,128 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let cy = size_r.y + size_r.h / 2.0;
         let kx = size_r.x + u * size_r.w;
         f.put(Quad::rect(size_r.x, cy - 2.0, size_r.w, 4.0, t.line).radius(2.0));
-        f.put(Quad::rect(size_r.x, cy - 2.0, kx - size_r.x, 4.0, t.coral).radius(2.0));
-        f.put(Quad::rect(kx - 7.0, cy - 7.0, 14.0, 14.0, t.coral).radius(7.0));
-        let v = f.lay_out(
-            &format!("{} px", (m.size * 2.0).round()),
-            &Style::body(12.0, kit::subtle()).weight(600),
+        f.put(Quad::rect(size_r.x, cy - 2.0, kx - size_r.x, 4.0, t.ink).radius(2.0));
+        f.put(
+            Quad::rect(kx - 9.0, cy - 9.0, 18.0, 18.0, t.card)
+                .radius(9.0)
+                .border(2.0, t.ink),
+        );
+        y += 52.0 + 22.0;
+        f.put(Quad::rect(x, y, iw, 1.0, t.line));
+        y += 1.0 + 22.0;
+        // the saved mixes: big tiles, the next empty one saves this mix
+        let cap = f.lay_out(
+            "SAVED MIXES",
+            &Style::body(11.0, kit::subtle()).weight(700),
             None,
         );
-        f.put_text(&v, row.right() - v.width, row.y + (30.0 - v.height) / 2.0);
-        // Keep with the project
-        let row = Rect::new(rect.x + 12.0, y + 34.0, rect.w - 24.0, 30.0);
-        kit::put_line(
-            f,
-            "Keep with the project",
-            row.x,
-            row.y + 7.0,
-            12.0,
-            t.ink,
-            600,
+        f.put_text(&cap, x, y);
+        let count = f.lay_out(
+            &format!("{} of {SLOTS}", m.slots.len()),
+            &Style::body(13.0, kit::subtle()).weight(600),
             None,
+        );
+        f.put_text(&count, x + iw - count.width, y);
+        y += 16.0 + 14.0;
+        let sw = (iw - 3.0 * 12.0) / SLOTS as f32;
+        let mut load = None;
+        let mut save = false;
+        for i in 0..SLOTS {
+            let r = Rect::new(x + i as f32 * (sw + 12.0), y, sw, 72.0);
+            if let Some(slot) = m.slots.get(i) {
+                let res = f.interact(id(&format!("mixer/slot/{i}")), r);
+                let small = shown(slot, t.paper);
+                f.picture(&format!("mixer/slot/{i}"), PAD_W, PAD_H, &small, r);
+                f.put(
+                    Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
+                        .radius(14.0)
+                        .border(
+                            if res.hovered { 2.0 } else { 1.0 },
+                            if res.hovered { t.ink } else { t.line },
+                        ),
+                );
+                if res.hovered {
+                    f.tooltip(id(&format!("mixer/slot/{i}")), "Bring this mix back", r);
+                }
+                if res.clicked {
+                    load = Some(i);
+                }
+            } else if i == m.slots.len() {
+                let on = !m.is_empty();
+                let res = f.interact(id("mixer/save"), r);
+                f.describe("mixer/save", krayumi_ui::a11y::Role::Button, "Save mix");
+                f.put(
+                    Quad::rect(
+                        r.x,
+                        r.y,
+                        r.w,
+                        r.h,
+                        if res.hovered && on {
+                            alpha(t.ink, 0.06)
+                        } else {
+                            [0.0; 4]
+                        },
+                    )
+                    .radius(14.0)
+                    .border(1.0, if on { t.subtle } else { t.line }),
+                );
+                let l = f.lay_out(
+                    "+ Save",
+                    &Style::body(13.0, if on { t.label } else { t.disabled }).weight(600),
+                    None,
+                );
+                f.put_text(
+                    &l,
+                    r.x + (r.w - l.width) / 2.0,
+                    r.y + (r.h - l.height) / 2.0,
+                );
+                if res.clicked && on {
+                    save = true;
+                }
+            } else {
+                f.put(
+                    Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
+                        .radius(14.0)
+                        .border(1.0, t.line),
+                );
+            }
+        }
+        if let Some(i) = load {
+            m.load_slot(i);
+        }
+        if save {
+            m.save_slot();
+        }
+        y += 72.0 + 24.0;
+        // the foot: Clear the pad, Keep with the project
+        f.put(Quad::rect(rect.x, y, rect.w, 1.0, t.line));
+        y += 1.0 + 18.0;
+        let cw = kit::pill_width(f, "Clear the pad");
+        if kit::pill(
+            f,
+            "mixer/clear",
+            Rect::new(x, y, cw, 44.0),
+            "Clear the pad",
+            Kind::Secondary,
+            !m.is_empty(),
+        ) {
+            m.clear();
+        }
+        let keep = f.lay_out(
+            "Keep with the project",
+            &Style::body(14.0, t.label).weight(600),
+            None,
+        );
+        let sx = x + iw - 48.0;
+        f.put_text(
+            &keep,
+            sx - 12.0 - keep.width,
+            y + (44.0 - keep.height) / 2.0,
         );
         kit::switch(
             f,
             "mixer/keep",
-            Rect::new(row.right() - 48.0, row.y, 48.0, 30.0),
+            Rect::new(sx, y + 7.0, 48.0, 30.0),
             &mut m.keep,
         );
     });
