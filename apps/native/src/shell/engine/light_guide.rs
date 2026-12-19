@@ -138,7 +138,8 @@ pub fn map_size(w: u32, h: u32) -> (usize, usize) {
 }
 
 /// The picture (straight RGBA, `w` × `h`) made `sw` × `sh` by averaging (colour weighted
-/// by how opaque it is).
+/// by how opaque it is); a block with dark line art in it keeps that ink, whole, so thin
+/// lines still close off the shapes they draw.
 pub fn shrink(rgba: &[u8], w: usize, h: usize, sw: usize, sh: usize) -> Vec<u8> {
     let mut out = vec![0u8; sw * sh * 4];
     out.par_chunks_mut(sw * 4).enumerate().for_each(|(y, row)| {
@@ -148,9 +149,14 @@ pub fn shrink(rgba: &[u8], w: usize, h: usize, sw: usize, sh: usize) -> Vec<u8> 
             let x0 = x * w / sw;
             let x1 = ((x + 1) * w / sw).max(x0 + 1).min(w);
             let mut acc = [0f32; 4];
+            // (the darkest ink in the block, if any)
+            let mut inked: Option<[u8; 4]> = None;
             for yy in y0..y1 {
                 for xx in x0..x1 {
                     let p = &rgba[(yy * w + xx) * 4..(yy * w + xx) * 4 + 4];
+                    if ink(p) && inked.is_none_or(|q| luma(p) < luma(&q)) {
+                        inked = Some([p[0], p[1], p[2], 255]);
+                    }
                     let a = p[3] as f32;
                     for c in 0..3 {
                         acc[c] += p[c] as f32 * a;
@@ -160,7 +166,9 @@ pub fn shrink(rgba: &[u8], w: usize, h: usize, sw: usize, sh: usize) -> Vec<u8> 
             }
             let n = ((y1 - y0) * (x1 - x0)) as f32;
             let o = &mut row[x * 4..x * 4 + 4];
-            if acc[3] > 0.0 {
+            if let Some(q) = inked {
+                o.copy_from_slice(&q);
+            } else if acc[3] > 0.0 {
                 for c in 0..3 {
                     o[c] = (acc[c] / acc[3]).round() as u8;
                 }
@@ -178,7 +186,12 @@ fn painted(p: &[u8]) -> bool {
 
 /// Whether a pixel is line art (dark ink).
 fn ink(p: &[u8]) -> bool {
-    p[3] > 128 && (p[0] as u32 * 54 + p[1] as u32 * 183 + p[2] as u32 * 19) / 256 < 80
+    p[3] > 128 && luma(p) < 80
+}
+
+/// A pixel's lightness (0–255).
+fn luma(p: &[u8]) -> u32 {
+    (p[0] as u32 * 54 + p[1] as u32 * 183 + p[2] as u32 * 19) / 256
 }
 
 /// The parts of a picture (`w` wide, straight RGBA): each 4-connected run of pixels that
@@ -979,6 +992,23 @@ pub fn build_pixels(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Shrunk for the light, a thin line of ink stays whole (not averaged away to grey):
+    /// line art still closes off its shapes.
+    #[test]
+    fn a_thin_ink_line_survives_the_shrink() {
+        let (w, h) = (30usize, 30usize);
+        let mut px = vec![0u8; w * h * 4];
+        for y in 0..h {
+            let i = (y * w + 13) * 4;
+            px[i..i + 4].copy_from_slice(&[20, 20, 24, 255]);
+        }
+        let small = shrink(&px, w, h, 10, 10);
+        for y in 0..10 {
+            let p = &small[(y * 10 + 4) * 4..(y * 10 + 4) * 4 + 4];
+            assert!(ink(p), "row {y}: {p:?}");
+        }
+    }
 
     /// Cel shading: a ball lit from one side falls into flat bands (two tones: lit or in
     /// shadow; three: and a half-light), not a smooth fade; Roundness 0 reads it flat.
