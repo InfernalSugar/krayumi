@@ -5331,3 +5331,63 @@ fn select_line_picks_a_stroke_on_an_ordinary_layer() {
     s.tooling.shift = false;
     assert_eq!(s.tooling.line_sel.as_ref().map(|x| x.ids.len()), Some(2));
 }
+
+/// #1125: a fill inside lines drawn with tapered ends (thin, soft tips, a stroke ending
+/// inside the shape) leaves no white slivers: every pixel inside is either the line's or
+/// the fill's, the soft edges and tips filled under.
+#[test]
+fn a_fill_leaves_no_slivers_at_tapered_tips() {
+    let (mut e, mut s) = sheet_engine();
+    s.workspace = crate::state::Workspace::Draw;
+    // (no shape made of a stroke held at its end)
+    s.settings.quick_shape = false;
+    ring(&mut e, &mut s, [100.0, 80.0, 260.0, 220.0]);
+    // a tapered stroke inside: pressure falls to nothing at both ends
+    s.tool = Tool::Brush;
+    // (a G-pen: as wide as the pen presses, so its ends taper to a point)
+    s.brush_id = "aotz-007-ink-gpen".into();
+    s.set_brush_px(10.0);
+    e.down(&s, 120.0, 150.0, 0.05, (0.0, 0.0), 0);
+    for i in 1..=60 {
+        let t = i as f32 / 60.0;
+        let p = (t * std::f32::consts::PI).sin().max(0.02);
+        e.moved(
+            120.0 + t * 110.0,
+            150.0 - (t * 3.0).sin() * 30.0,
+            p,
+            (0.0, 0.0),
+            i * 8,
+        );
+    }
+    e.up();
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Fill;
+    // (the lines on this layer only: the fill's own)
+    s.tooling.fill_all_layers = false;
+    s.colour = [0.2, 0.4, 1.0, 1.0];
+    click(&mut e, &mut s, (180.0, 200.0));
+    // inside the ring (clear of its own line): nothing left unfilled
+    let w = e.painter.width();
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    let mut holes = Vec::new();
+    for y in 90..210u32 {
+        for x in 110..250u32 {
+            let a = l[((y * w + x) * 4 + 3) as usize];
+            if a < 230 {
+                holes.push((x, y, a));
+            }
+        }
+    }
+    if let Ok(dir) = std::env::var("PP_SAVE") {
+        let file = std::fs::File::create(format!("{dir}/fill-slivers.png")).unwrap();
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, e.painter.height());
+        enc.set_color(png::ColorType::Rgba);
+        enc.write_header().unwrap().write_image_data(&l).unwrap();
+    }
+    assert!(
+        holes.is_empty(),
+        "{} pixels inside not filled, e.g. {:?}",
+        holes.len(),
+        &holes[..holes.len().min(8)]
+    );
+}

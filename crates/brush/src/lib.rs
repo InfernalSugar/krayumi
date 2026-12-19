@@ -4904,6 +4904,12 @@ impl Painter {
             self.wrap,
         );
         let mut mask = grow_mask(&flood, w, h, grow as usize);
+        // (filling under the lines: on under their soft edges and tapered tips too, so no
+        // light halo or sliver is left between the fill and a line, #1125)
+        if grow > 0 {
+            let seed = source[y as usize * w + x as usize];
+            soak_edges(&mut mask, &source, w, h, seed, tol, SOAK_REACH);
+        }
         if let Some(sel) = &self.selection {
             for (m, &s) in mask.iter_mut().zip(sel) {
                 *m &= s > 0;
@@ -10709,6 +10715,65 @@ fn scaled_keys(t: &TileMap, sx: f32, sy: f32, w: u32, h: u32) -> HashSet<TileKey
 
 /// Pixels connected to (x, y) whose colour is within `tol` (per channel, 0–255)
 /// of the seed pixel (scanline flood fill).
+/// How far a fill under the lines reaches into their soft edges ([`soak_edges`]), px.
+const SOAK_REACH: usize = 8;
+/// A line pixel this far from the fill's seed colour (a channel, 0–255) is its solid core:
+/// the fill stops there.
+const SOAK_SOLID: i32 = 240;
+
+/// The fill `mask` carried on under the lines' soft edges: into pixels that aren't the
+/// filled area's colour (they're a line's) but aren't a line's solid core either, up to
+/// `reach` px, never into another area's open pixels (so it can't go past a line).
+fn soak_edges(
+    mask: &mut [bool],
+    src: &[[u8; 4]],
+    w: usize,
+    h: usize,
+    seed: [u8; 4],
+    tol: i32,
+    reach: usize,
+) {
+    let far = |p: [u8; 4]| {
+        (0..4)
+            .map(|k| (p[k] as i32 - seed[k] as i32).abs())
+            .max()
+            .unwrap_or(0)
+    };
+    let soft = |i: usize| {
+        let d = far(src[i]);
+        d > tol && d < SOAK_SOLID
+    };
+    let mut front: Vec<usize> = (0..w * h).filter(|&i| mask[i]).collect();
+    for _ in 0..reach {
+        let mut next = Vec::new();
+        for &i in &front {
+            let (x, y) = (i % w, i / w);
+            let mut go = |j: usize| {
+                if !mask[j] && soft(j) {
+                    mask[j] = true;
+                    next.push(j);
+                }
+            };
+            if x > 0 {
+                go(i - 1);
+            }
+            if x + 1 < w {
+                go(i + 1);
+            }
+            if y > 0 {
+                go(i - w);
+            }
+            if y + 1 < h {
+                go(i + w);
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        front = next;
+    }
+}
+
 fn flood(src: &[[u8; 4]], w: usize, h: usize, x: usize, y: usize, tol: i32) -> Vec<bool> {
     let seed = src[y * w + x];
     let near = |p: [u8; 4]| (0..4).all(|k| (p[k] as i32 - seed[k] as i32).abs() <= tol);
