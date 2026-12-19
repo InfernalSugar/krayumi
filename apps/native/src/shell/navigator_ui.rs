@@ -153,6 +153,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);
+        f.name_rect("window/Navigator", rect);
         f.put(
             Quad::rect(
                 rect.x + 2.0,

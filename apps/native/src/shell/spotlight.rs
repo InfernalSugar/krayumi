@@ -53,7 +53,8 @@ pub fn plan(f: &Feature, s: &State) -> Option<Spot> {
         open,
         element,
         title: f.title.clone(),
-        note,
+        // (in the canvas-first interface's words: its corners and cards)
+        note: crate::shell::help::words(&note),
         passes: 0,
         started: None,
         try_it: false,

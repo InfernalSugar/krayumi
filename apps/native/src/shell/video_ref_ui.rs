@@ -71,7 +71,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             f.put_text(&l, x, y);
             l.height
         };
-        put(f, "Reference video", 18.0, t.ink, 800, x, y);
+        put(f, "Reference video", 22.0, t.ink, 800, x, y);
         y += 30.0;
         put(f, &v.name(), 13.0, t.ink, 700, x, y);
         y += 20.0;

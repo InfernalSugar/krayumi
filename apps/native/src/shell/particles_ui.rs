@@ -17,13 +17,25 @@ const W: f32 = 800.0;
 /// Its height: the sliders (and the point's two when it comes from a point), the colours,
 /// the frames and the buttons.
 fn height(point: bool) -> f32 {
-    16.0 + (SLIDERS.len() + if point { 2 } else { 0 }) as f32 * 31.0
-        + 4.0
-        + 42.0
-        + 42.0
-        + 22.0
-        + 50.0
+    // (the tabs, then the longer tab's sliders two a row: how they move)
+    let moving = SLIDERS.len() - LOOK_KEYS.len() + if point { 2 } else { 0 };
+    16.0 + 80.0 + moving.div_ceil(2) as f32 * ROW + 4.0 + 42.0 + 42.0 + 22.0 + 50.0
 }
+
+/// A slider's room: its name and value over it, and the gap under it.
+const ROW: f32 = 66.0;
+
+/// The sliders on the Look tab (the rest are on Movement).
+const LOOK_KEYS: [&str; 4] = ["size-start", "size-end", "opacity-start", "opacity-end"];
+
+/// The tabs: how they move, how they look.
+const PARTICLE_TABS: [(&str, &str); 2] = [
+    ("M4 16c4-6 8 2 14-8 M15 5h4v4", "Movement"),
+    (
+        "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M9 10h.01 M15 14h.01",
+        "Look",
+    ),
+];
 
 /// The sliders: setting key, label, range, and how the value shows.
 type Shown = fn(f32) -> String;
@@ -118,7 +130,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(mw));
             f.put_text(&l, x, y);
         };
-        put(f, "Particles", 18.0, t.ink, 800, x, y, col);
+        put(f, "Particles", 22.0, t.ink, 800, x, y, col);
         put(
             f,
             "Made on a new layer, a drawing a frame from the playhead",
@@ -238,68 +250,65 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         ) {
             acts.push(format!("{PREFIX}collide {}", Collide::ALL[ci].1));
         }
-        // ---- the right: the sliders ----
+        // ---- the right: how they move, or how they look (tabs), sliders two a row ----
         let mut y = r.y + 16.0;
-        let label_w = 128.0;
-        let value_w = 92.0;
-        for (key, label, lo, hi, shown) in SLIDERS {
-            let v0 = value(&set, key);
-            put(f, label, 13.0, t.ink, 700, x2, y + 6.0, label_w);
-            let mut v = v0;
-            let sw = col - label_w - value_w;
+        let mut ptab = f.value("particles/tab", 0.0) as usize;
+        if kit::icon_choices(
+            f,
+            "particles/tabs",
+            Rect::new(x2, y, col, 64.0),
+            &PARTICLE_TABS,
+            &mut ptab,
+        ) {
+            f.set_value("particles/tab", ptab as f32);
+        }
+        y += 64.0 + 16.0;
+        let mut items: Vec<(String, String, f32, f32, f32, String)> = SLIDERS
+            .iter()
+            .filter(|(key, ..)| LOOK_KEYS.contains(key) == (ptab == 1))
+            .map(|(key, label, lo, hi, shown)| {
+                let v = value(&set, key);
+                (key.to_string(), label.to_string(), *lo, *hi, v, shown(v))
+            })
+            .collect();
+        // (where the point is, for A point: with how they move)
+        if ptab == 0 && set.from == From::Point {
+            items.push((
+                "x".into(),
+                "Point across".into(),
+                0.0,
+                1.0,
+                set.point.0,
+                format!("{:.0}%", set.point.0 * 100.0),
+            ));
+            items.push((
+                "y".into(),
+                "Point down".into(),
+                0.0,
+                1.0,
+                set.point.1,
+                format!("{:.0}%", set.point.1 * 100.0),
+            ));
+        }
+        let cw = (col - 24.0) / 2.0;
+        for (k, (key, label, lo, hi, v0, shown)) in items.iter().enumerate() {
+            let cx = x2 + (k % 2) as f32 * (cw + 24.0);
+            let cy = y + (k / 2) as f32 * ROW;
+            put(f, label, 13.0, t.label, 600, cx, cy, cw - 70.0);
+            let vl = f.lay_out(shown, &Style::body(13.0, kit::subtle()).weight(600), None);
+            f.put_text(&vl, cx + cw - vl.width, cy);
+            let mut v = *v0;
             let mut changed = false;
-            f.row_in(Rect::new(x2 + label_w, y, sw, 28.0), 0.0, |f| {
+            f.row_in(Rect::new(cx, cy + 22.0, cw, 28.0), 0.0, |f| {
                 changed = f
-                    .slider(&format!("particles/{key}"), &mut v, lo, hi, sw)
+                    .slider(&format!("particles/{key}"), &mut v, *lo, *hi, cw)
                     .changed;
             });
             if changed && (v - v0).abs() > 1e-4 {
                 acts.push(format!("{PREFIX}set {key} {v}"));
             }
-            put(
-                f,
-                &shown(v0),
-                12.0,
-                t.ink,
-                600,
-                x2 + col - value_w + 8.0,
-                y + 7.0,
-                value_w,
-            );
-            y += 31.0;
         }
-        // where the point is (for A point)
-        if set.from == From::Point {
-            for (key, label, v0) in [
-                ("x", "Point across", set.point.0),
-                ("y", "Point down", set.point.1),
-            ] {
-                put(f, label, 13.0, t.ink, 700, x2, y + 6.0, label_w);
-                let mut v = v0;
-                let sw = col - label_w - value_w;
-                let mut changed = false;
-                f.row_in(Rect::new(x2 + label_w, y, sw, 28.0), 0.0, |f| {
-                    changed = f
-                        .slider(&format!("particles/{key}"), &mut v, 0.0, 1.0, sw)
-                        .changed;
-                });
-                if changed && (v - v0).abs() > 1e-4 {
-                    acts.push(format!("{PREFIX}set {key} {v}"));
-                }
-                put(
-                    f,
-                    &format!("{:.0}%", v0 * 100.0),
-                    12.0,
-                    t.ink,
-                    600,
-                    x2 + col - value_w + 8.0,
-                    y + 7.0,
-                    value_w,
-                );
-                y += 31.0;
-            }
-        }
-        y += 4.0;
+        y += items.len().div_ceil(2) as f32 * ROW + 4.0;
         // the colours: birth and end, each from the colour you paint with
         let swatch = |f: &mut Frame, c: [f32; 3], x: f32, y: f32| {
             f.put(
@@ -308,28 +317,30 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                     .border(1.0, t.line),
             );
         };
-        swatch(f, set.colour.0, x2, y + 4.0);
-        if kit::pill(
-            f,
-            "particles/colour-start",
-            Rect::new(x2 + 32.0, y, (col - 76.0) / 2.0, 34.0),
-            "Birth: my colour",
-            Kind::Ghost,
-            true,
-        ) {
-            acts.push(format!("{PREFIX}colour start"));
-        }
-        let ex = x2 + 38.0 + (col - 76.0) / 2.0;
-        swatch(f, set.colour.1, ex, y + 4.0);
-        if kit::pill(
-            f,
-            "particles/colour-end",
-            Rect::new(ex + 32.0, y, (col - 76.0) / 2.0, 34.0),
-            "End: my colour",
-            Kind::Ghost,
-            true,
-        ) {
-            acts.push(format!("{PREFIX}colour end"));
+        if ptab == 1 {
+            swatch(f, set.colour.0, x2, y + 4.0);
+            if kit::pill(
+                f,
+                "particles/colour-start",
+                Rect::new(x2 + 32.0, y, (col - 76.0) / 2.0, 34.0),
+                "Birth: my colour",
+                Kind::Ghost,
+                true,
+            ) {
+                acts.push(format!("{PREFIX}colour start"));
+            }
+            let ex = x2 + 38.0 + (col - 76.0) / 2.0;
+            swatch(f, set.colour.1, ex, y + 4.0);
+            if kit::pill(
+                f,
+                "particles/colour-end",
+                Rect::new(ex + 32.0, y, (col - 76.0) / 2.0, 34.0),
+                "End: my colour",
+                Kind::Ghost,
+                true,
+            ) {
+                acts.push(format!("{PREFIX}colour end"));
+            }
         }
         y += 42.0;
         // how many frames, a warm start

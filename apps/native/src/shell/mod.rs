@@ -160,6 +160,7 @@ pub mod update_ui;
 pub mod video_ref_ui;
 pub mod view;
 pub mod views_ui;
+pub mod vkeys;
 pub mod voice_ui;
 pub mod walk_ui;
 pub mod webtoon_ui;

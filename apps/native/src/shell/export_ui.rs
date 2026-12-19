@@ -173,7 +173,7 @@ fn height(f: &mut Frame, s: &State) -> f32 {
         }
         _ if x.format == Format::Psd && x.files == Files::Usual => {
             let sm = small_height(f);
-            let mut v = vec![28.0, sm, 44.0, 44.0, sm, sm];
+            let mut v = vec![28.0, sm, 74.0, 44.0, sm, sm];
             if note(x).is_some() {
                 v.push(sm);
             }
@@ -182,7 +182,7 @@ fn height(f: &mut Frame, s: &State) -> f32 {
         }
         _ => {
             let sm = small_height(f);
-            let mut v = vec![28.0, sm, 44.0];
+            let mut v = vec![28.0, sm, 74.0];
             if kinds(x).len() > 1 {
                 v.push(44.0);
             }
@@ -279,8 +279,14 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         .iter()
         .position(|g| g.1.contains(&s.export.format))
         .unwrap_or(0);
-    let names: Vec<&str> = GROUPS.iter().map(|g| g.0).collect();
-    if f.tabs("export/format", &names, &mut group).changed {
+    let items: Vec<(&str, &str)> = GROUP_ICONS
+        .iter()
+        .copied()
+        .zip(GROUPS.iter().map(|g| g.0))
+        .collect();
+    if f.icon_tabs("export/format", &items, &mut group, &[])
+        .changed
+    {
         let x = &mut s.export;
         // (a video: one this FFmpeg can write, MP4 first)
         x.format = GROUPS[group]
@@ -788,6 +794,16 @@ fn failed(f: &mut Frame, m: &str, actions: &mut Vec<Action>) {
 }
 
 /// The dialog's kinds of format, and the formats of each.
+/// Each format kind's icon (24 × 24), in [`GROUPS`]' order.
+const GROUP_ICONS: [&str; 7] = [
+    "M3 6h14v12H3z M17 10l4-3v10l-4-3",
+    "M4 5h16v14H4z M8 10h2 M8 14h2 M13 10v4 M16 10h-1v4",
+    "M4 5h16v14H4z M9 9l6 3-6 3z",
+    "M4 4h16v16H4z M4 15l5-5 5 5 3-3 3 3",
+    "M3 6h12v12H3z M9 3h12v12",
+    "M6 3h9l4 4v14H6z M15 3v4h4",
+    "M4 4h16v16H4z M4 9h16 M9 9v11",
+];
 const GROUPS: [(&str, &[Format]); 7] = [
     ("Video", &[Format::Mp4, Format::Prores, Format::Webm]),
     ("GIF", &[Format::Gif]),

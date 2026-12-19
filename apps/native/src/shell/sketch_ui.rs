@@ -66,6 +66,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let bar = Rect::new(card.x + 12.0, card.y + 12.0, bar_w, h + 8.0);
     f.overlay(|f| {
         f.block(bar);
+        f.name_rect("window/Sketch", bar);
         f.put(
             Quad::rect(bar.x + 1.0, bar.y + 4.0, bar.w, bar.h, alpha(t.ink, 0.10))
                 .radius(16.0)

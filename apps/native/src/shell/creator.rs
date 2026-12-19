@@ -351,7 +351,7 @@ fn groups() -> &'static [(&'static str, Vec<Row>)] {
                         0.0,
                         1.0,
                         pct,
-                        "Blends to the second colour (the small swatch by the colour in the Colour tab).",
+                        "Blends to the second colour (the small swatch by the colour in the Colour card).",
                     )),
                     Row::S(sl(
                         "tiltColour",

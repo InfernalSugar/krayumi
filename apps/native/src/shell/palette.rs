@@ -57,6 +57,10 @@ pub struct PaletteUi {
     closed: Option<Instant>,
     /// the list's height easing: from, to, since when
     grow: (f32, f32, Option<Instant>),
+    /// the on-screen keyboard is up (its button in the pill)
+    pub keyboard: bool,
+    /// a stroke across the keyboard's letters, while the pen is down (a word swiped)
+    trace: Vec<(f32, f32)>,
 }
 
 /// How a command runs.
@@ -638,9 +642,10 @@ pub fn run(f: &mut Frame, s: &mut State, c: &Command) {
             f.again_at(Instant::now());
         }
         Run::Layer(item) => {
-            crate::shell::panel::pick_layer_item(f, s, item);
-            s.command_palette.waiting = Some((3, c.label.clone()));
-            f.again_at(Instant::now());
+            // (run for the active layer straight away, as its menu would: that menu is
+            // only on screen in the Layers card, so picking it there could find nothing)
+            let at = s.active_layer;
+            crate::shell::panel::layer_menu_picked(f, s, crate::shell::panel::LAYER_MENU, at, item);
         }
         Run::Timeline(item) => {
             let at = s.active_layer;
@@ -834,9 +839,16 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     }
     p.top = p.top.min(list.len().saturating_sub(ROWS));
     let lr = Rect::new(cx - w / 2.0, pill.bottom() + 10.0, w, list_h);
-    // a click outside both puts it away (and goes on to what's there)
+    // the on-screen keyboard, at the foot of the window
+    let kb_on = s.command_palette.keyboard;
+    let kb = keyboard_rect(win);
+    // a click outside them puts it away (and goes on to what's there)
     let pt = f.pointer();
-    if pt.pressed && !pill.contains(pt.x, pt.y) && !(list_h > 1.0 && lr.contains(pt.x, pt.y)) {
+    if pt.pressed
+        && !pill.contains(pt.x, pt.y)
+        && !(list_h > 1.0 && lr.contains(pt.x, pt.y))
+        && !(kb_on && kb.contains(pt.x, pt.y))
+    {
         put_away(s);
         f.unfocus();
         return;
@@ -855,6 +867,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     let mut q = query.clone();
     let (at, row_top) = (s.command_palette.at, s.command_palette.top);
     let mut clicked = None;
+    let mut toggle_keyboard = false;
     let note = s.command_palette.note.clone();
     f.overlay(|f| {
         f.block(pill);
@@ -874,7 +887,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             18.0,
             subtle(),
         );
-        let fw = (pill.w - 18.0 - 28.0 - 60.0).max(40.0);
+        let fw = (pill.w - 18.0 - 28.0 - 60.0 - 48.0).max(40.0);
         let fr = Rect::new(
             pill.x + 40.0,
             pill.y + (PILL_H - t.control_height) / 2.0,
@@ -907,6 +920,40 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 .border(1.0, t.line),
         );
         f.put_text(&el, er.x + 8.0, er.y + (24.0 - el.height) / 2.0);
+        // the keyboard's button: an on-screen keyboard to tap or swipe with the pen
+        let kr = Rect::new(
+            er.x - 8.0 - 40.0,
+            pill.y + (PILL_H - 40.0) / 2.0,
+            40.0,
+            40.0,
+        );
+        let kres = f.interact(id(KEYBOARD_BUTTON), kr);
+        f.describe(KEYBOARD_BUTTON, Role::Button, "On-screen keyboard");
+        if let Some(n) = f.node(id(KEYBOARD_BUTTON)) {
+            n.toggled = Some(kb_on);
+        }
+        if kb_on {
+            f.put(Quad::rect(kr.x, kr.y, kr.w, kr.h, t.ink).radius(12.0));
+        } else if kres.hovered {
+            f.put(Quad::rect(kr.x, kr.y, kr.w, kr.h, alpha(t.ink, 0.08)).radius(12.0));
+        }
+        f.icon(
+            KEYBOARD_ICON,
+            kr.x + 9.0,
+            kr.y + 9.0,
+            22.0,
+            if kb_on { t.on_ink } else { subtle() },
+        );
+        if kres.hovered {
+            f.tooltip(
+                id(KEYBOARD_BUTTON),
+                "On-screen keyboard: tap or swipe the letters",
+                kr,
+            );
+        }
+        if kres.clicked {
+            toggle_keyboard = true;
+        }
         // (while it's still narrow, its words fade in after it)
         if widen < 1.0 {
             f.fade_from(start, widen);
@@ -1076,6 +1123,27 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         // (what doesn't fit while it grows is cut at its edge)
         f.clip_from(body, lr);
     });
+    // the on-screen keyboard: taps type a key, a stroke across letters types a word
+    if kb_on {
+        let typed = keyboard(f, s, kb, &q);
+        if let Some((nq, done)) = typed {
+            if nq != q {
+                q = nq;
+                f.focus(FIELD, q.len());
+            }
+            if done {
+                s.command_palette.keyboard = false;
+            }
+        }
+    }
+    if toggle_keyboard {
+        let p = &mut s.command_palette;
+        p.keyboard = !p.keyboard;
+        p.trace.clear();
+        if p.keyboard {
+            crate::shell::tour::did(s, "palette:keyboard");
+        }
+    }
     let p = &mut s.command_palette;
     if q != p.query {
         p.query = q;
@@ -1093,6 +1161,143 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
 
 /// A row's height in the list.
 const ROW_H: f32 = 48.0;
+
+/// The keyboard's button in the pill, and its icon.
+pub const KEYBOARD_BUTTON: &str = "palette/keyboard";
+const KEYBOARD_ICON: &str = "M3 6h18v12H3z M7 10h.01 M11 10h.01 M15 10h.01 M7 14h10";
+
+/// Where the on-screen keyboard goes: along the foot of the window, centred.
+fn keyboard_rect(win: Rect) -> Rect {
+    let w = 720.0f32.min(win.w - 32.0);
+    let h = 300.0f32.min(win.h * 0.45);
+    Rect::new(win.x + (win.w - w) / 2.0, win.bottom() - h - 20.0, w, h)
+}
+
+/// The on-screen keyboard in `kb`: each key tapped types it; a stroke across letters is
+/// read as a word (one Quick find knows) and typed. The search as it is after, and whether
+/// Done was pressed; none when nothing changed.
+fn keyboard(f: &mut Frame, s: &mut State, kb: Rect, query: &str) -> Option<(String, bool)> {
+    use crate::shell::vkeys::{self, Key};
+    let t = f.theme();
+    let area = Rect::new(kb.x + 20.0, kb.y + 48.0, kb.w - 40.0, kb.h - 68.0);
+    let keys = vkeys::layout(area);
+    let pt = f.pointer();
+    let mut out: Option<(String, bool)> = None;
+    // a stroke: from a press on a letter, while the pen's down
+    let p = &mut s.command_palette;
+    if pt.pressed && area.contains(pt.x, pt.y) {
+        p.trace = vec![(pt.x, pt.y)];
+    } else if pt.down && !p.trace.is_empty() {
+        let last = *p.trace.last().unwrap_or(&(pt.x, pt.y));
+        if (pt.x - last.0).hypot(pt.y - last.1) >= 2.0 {
+            p.trace.push((pt.x, pt.y));
+        }
+        f.again_at(Instant::now());
+    }
+    let trail = vkeys::passed(&keys, &p.trace);
+    let swiping = trail.chars().count() >= 2;
+    let lifted = !pt.down && !p.trace.is_empty();
+    let mut swiped = None;
+    if lifted {
+        if swiping {
+            let names: Vec<String> = commands(s).into_iter().map(|c| c.label).collect();
+            let words = vkeys::vocabulary(names.iter().map(String::as_str));
+            swiped = Some(vkeys::swipe_word(&trail, &words));
+        }
+        s.command_palette.trace.clear();
+    }
+    let trace = s.command_palette.trace.clone();
+    f.overlay(|f| {
+        f.block(kb);
+        f.name_rect("window/Quick find keyboard", kb);
+        f.put(
+            Quad::rect(
+                kb.x,
+                kb.y + 8.0,
+                kb.w,
+                kb.h,
+                alpha([0.0, 0.0, 0.0, 1.0], 0.3),
+            )
+            .radius(24.0)
+            .shadow(26.0),
+        );
+        f.put(
+            Quad::rect(kb.x, kb.y, kb.w, kb.h, t.card)
+                .radius(24.0)
+                .border(1.0, t.line),
+        );
+        crate::shell::kit::put_line(
+            f,
+            "Tap the letters, or draw across a word's letters in one stroke",
+            kb.x + 22.0,
+            kb.y + 16.0,
+            13.0,
+            subtle(),
+            500,
+            Some(kb.w - 44.0),
+        );
+        // the keys under the stroke light up
+        let under: Vec<Key> = trace
+            .iter()
+            .filter_map(|q| vkeys::key_at(&keys, q.0, q.1))
+            .collect();
+        for (k, r) in &keys {
+            let name = format!("palette/key/{}", k.name());
+            let res = f.interact(id(&name), *r);
+            f.describe(&name, Role::Button, &k.label());
+            let lit = under.contains(k) || (res.held && trace.len() <= 1);
+            let bg = match (lit, k) {
+                (true, _) => t.coral,
+                (false, Key::Done) => t.ink,
+                (false, _) if res.hovered => alpha(t.ink, 0.12),
+                (false, _) => alpha(t.ink, 0.06),
+            };
+            f.put(Quad::rect(r.x, r.y, r.w, r.h, bg).radius(10.0));
+            let fg = match (lit, k) {
+                (true, _) => t.on_coral,
+                (false, Key::Done) => t.on_ink,
+                _ => t.ink,
+            };
+            let size = if matches!(k, Key::Letter(_)) {
+                18.0
+            } else {
+                14.0
+            };
+            let l = f.lay_out(&k.label(), &Style::body(size, fg).weight(600), None);
+            f.put_text(
+                &l,
+                r.x + (r.w - l.width) / 2.0,
+                r.y + (r.h - l.height) / 2.0,
+            );
+            // a tap (not the end of a stroke across letters)
+            if res.clicked && !swiping {
+                out = Some(vkeys::press(query, *k));
+            }
+        }
+        // the stroke, drawn as it goes
+        for w in trace.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let n = ((b.0 - a.0).hypot(b.1 - a.1) / 3.0).ceil().max(1.0) as usize;
+            for i in 0..n {
+                let k = i as f32 / n as f32;
+                let (x, y) = (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k);
+                f.put(Quad::rect(x - 3.0, y - 3.0, 6.0, 6.0, alpha(t.coral, 0.7)).radius(3.0));
+            }
+        }
+    });
+    match swiped {
+        Some(Some(word)) => {
+            crate::shell::tour::did(s, "palette:swiped");
+            Some((vkeys::add_word(query, &word), false))
+        }
+        Some(None) => {
+            s.command_palette.note =
+                Some("No word fits that stroke: try again, or tap the letters.".into());
+            out
+        }
+        None => out,
+    }
+}
 
 /// The list's height now, of its easing (from, to, since).
 fn grow_now(g: (f32, f32, Option<Instant>), now: Instant, still: bool) -> f32 {

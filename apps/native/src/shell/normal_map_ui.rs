@@ -17,6 +17,15 @@ const SIZE: (f32, f32) = (640.0, 820.0);
 const ROW: f32 = 56.0;
 
 /// The lit preview's box, at most this tall.
+/// The tabs on a normal-map layer.
+const TABS: [(&str, &str); 3] = [
+    ("M15 3l6 6-9 9H6v-6z", "Paint"),
+    ("M4 4h16v16H4z M4 15l5-5 5 5 3-3 3 3", "From the picture"),
+    (
+        "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v3 M12 19v3 M2 12h3 M19 12h3",
+        "Preview",
+    ),
+];
 const PREVIEW_H: f32 = 300.0;
 
 pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
@@ -47,6 +56,8 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 subtle(),
                 500,
             );
+            // (a normal-map layer: one part at a time, on tabs)
+            let mut tab = f.value("normal-map/tab", 0.0) as usize;
             if !on {
                 kit::setting(f, "This layer", "Not a normal map", ROW, |f, r| {
                     let y = r.y + (r.h - 40.0) / 2.0;
@@ -72,6 +83,12 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                     }
                 });
             } else {
+                let r = f.alloc(0.0, 74.0);
+                if kit::icon_choices(f, "normal-map/tabs", r, &TABS, &mut tab) {
+                    f.set_value("normal-map/tab", tab as f32);
+                }
+            }
+            if on && tab == 0 {
                 kit::setting(
                     f,
                     "The Brush paints",
@@ -115,6 +132,8 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                         );
                     },
                 );
+            }
+            if on && tab == 1 {
                 kit::setting(
                     f,
                     "Make it from the picture",
@@ -161,6 +180,8 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                         );
                     },
                 );
+            }
+            if on && tab == 2 {
                 kit::setting(
                     f,
                     "Tidy up",
@@ -191,51 +212,53 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                     },
                 );
             }
-            // the lit preview: the pointer moves the light
-            let lead = "Lit preview: move the pointer over it to move the light";
-            kit::text(f, lead, 13.0, t.ink, 700);
-            let row = f.alloc(0.0, PREVIEW_H);
-            if ui.w > 0 && ui.h > 0 && !ui.colour.is_empty() {
-                let k = (row.w / ui.w as f32).min(PREVIEW_H / ui.h as f32);
-                let (pw, ph) = (ui.w as f32 * k, ui.h as f32 * k);
-                let r = Rect::new(row.x + (row.w - pw) / 2.0, row.y, pw, ph);
-                let res = f.interact(id("normal-map/preview"), r);
-                if res.hovered || res.held {
-                    let p = f.pointer();
-                    n.light[0] = ((p.x - r.x) / r.w).clamp(-0.5, 1.5);
-                    n.light[1] = ((p.y - r.y) / r.h).clamp(-0.5, 1.5);
+            // the lit preview: the pointer moves the light (its own tab on a normal-map layer)
+            if !on || tab == 2 {
+                let lead = "Lit preview: move the pointer over it to move the light";
+                kit::text(f, lead, 13.0, t.ink, 700);
+                let row = f.alloc(0.0, PREVIEW_H);
+                if ui.w > 0 && ui.h > 0 && !ui.colour.is_empty() {
+                    let k = (row.w / ui.w as f32).min(PREVIEW_H / ui.h as f32);
+                    let (pw, ph) = (ui.w as f32 * k, ui.h as f32 * k);
+                    let r = Rect::new(row.x + (row.w - pw) / 2.0, row.y, pw, ph);
+                    let res = f.interact(id("normal-map/preview"), r);
+                    if res.hovered || res.held {
+                        let p = f.pointer();
+                        n.light[0] = ((p.x - r.x) / r.w).clamp(-0.5, 1.5);
+                        n.light[1] = ((p.y - r.y) / r.h).clamp(-0.5, 1.5);
+                    }
+                    // (paper behind see-through parts, as the canvas shows it)
+                    f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).border(1.0, alpha(t.ink, 0.15)));
+                    let lit = nm::lit(&ui.colour, &ui.normal, ui.w, ui.h, n.light);
+                    f.picture("normal-map/lit", ui.w, ui.h, &lit, r);
+                    // the light
+                    let (lx, ly) = (r.x + n.light[0] * r.w, r.y + n.light[1] * r.h);
+                    if r.contains(lx, ly) {
+                        f.put(
+                            Quad::rect(lx - 7.0, ly - 7.0, 14.0, 14.0, [1.0, 0.9, 0.5, 1.0])
+                                .radius(7.0)
+                                .border(2.0, t.ink),
+                        );
+                    }
                 }
-                // (paper behind see-through parts, as the canvas shows it)
-                f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).border(1.0, alpha(t.ink, 0.15)));
-                let lit = nm::lit(&ui.colour, &ui.normal, ui.w, ui.h, n.light);
-                f.picture("normal-map/lit", ui.w, ui.h, &lit, r);
-                // the light
-                let (lx, ly) = (r.x + n.light[0] * r.w, r.y + n.light[1] * r.h);
-                if r.contains(lx, ly) {
-                    f.put(
-                        Quad::rect(lx - 7.0, ly - 7.0, 14.0, 14.0, [1.0, 0.9, 0.5, 1.0])
-                            .radius(7.0)
-                            .border(2.0, t.ink),
-                    );
-                }
+                kit::setting(
+                    f,
+                    "Light height",
+                    "Low lights skim the bumps",
+                    ROW,
+                    |f, r| {
+                        steps(
+                            f,
+                            "normal-map/light-height",
+                            r,
+                            &[0.1, 0.35, 0.8],
+                            &mut n.light[2],
+                            "",
+                            0.0,
+                        );
+                    },
+                );
             }
-            kit::setting(
-                f,
-                "Light height",
-                "Low lights skim the bumps",
-                ROW,
-                |f, r| {
-                    steps(
-                        f,
-                        "normal-map/light-height",
-                        r,
-                        &[0.1, 0.35, 0.8],
-                        &mut n.light[2],
-                        "",
-                        0.0,
-                    );
-                },
-            );
             if on {
                 kit::setting(
                     f,

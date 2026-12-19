@@ -54,7 +54,41 @@ pub fn pill(f: &mut Frame, name: &str, rect: Rect, text: &str, kind: Kind, enabl
     } else {
         base
     };
-    f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, fill).radius(rect.h / 2.0));
+    // (in a pop-up: squarer, as the design's; a button that takes something away is
+    // outlined in red)
+    let radius = if f.in_overlay() {
+        12.0f32.min(rect.h / 2.0)
+    } else {
+        rect.h / 2.0
+    };
+    let danger =
+        f.in_overlay() && enabled && kind != Kind::Primary && krayumi_ui::ui::is_danger(text);
+    if danger {
+        let red = krayumi_ui::ui::danger_colour(&t);
+        let hover = if res.hovered {
+            alpha(red, 0.1)
+        } else {
+            [0.0; 4]
+        };
+        f.put(
+            Quad::rect(rect.x, rect.y, rect.w, rect.h, hover)
+                .radius(radius)
+                .border(1.5, red),
+        );
+        let l = crate::shell::header::fit(
+            f,
+            text,
+            &Style::body(t.text, red).weight(600),
+            (rect.w - 12.0).max(8.0),
+        );
+        f.put_text(
+            &l,
+            rect.x + (rect.w - l.width) / 2.0,
+            rect.y + (rect.h - l.height) / 2.0,
+        );
+        return res.clicked;
+    }
+    f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, fill).radius(radius));
     f.put_text(
         &laid,
         rect.x + (rect.w - laid.width) / 2.0,
@@ -147,6 +181,23 @@ pub fn setting(
 }
 
 /// Segmented choices at `r` (left-aligned, vertically centred): true when one was picked.
+/// Icon tabs (each an icon over its name, the approved pop-up design) in `r` (74 tall;
+/// under 60, the icon beside its name):
+/// whether one was picked. `items`: (icon path in a 24 × 24 box, name).
+pub fn icon_choices(
+    f: &mut Frame,
+    name: &str,
+    r: Rect,
+    items: &[(&str, &str)],
+    picked: &mut usize,
+) -> bool {
+    let mut changed = false;
+    f.column_in(r, 0.0, |f| {
+        changed = f.icon_tabs_h(name, items, picked, &[], r.h).changed;
+    });
+    changed
+}
+
 pub fn choices(f: &mut Frame, name: &str, r: Rect, items: &[&str], picked: &mut usize) -> bool {
     let mut changed = false;
     let h = f.theme().control_height;
@@ -296,7 +347,7 @@ pub fn modal(
     let mut close = false;
     f.popup_at(name, card, t.card_radius, 28.0, 0.0, |f| {
         let row = f.alloc(0.0, 36.0);
-        let l = f.lay_out(heading, &Style::display(24.0, t.ink).weight(800), None);
+        let l = f.lay_out(heading, &Style::display(28.0, t.ink).weight(800), None);
         f.put_text(&l, row.x, row.y + (row.h - l.height) / 2.0);
         let x = Rect::new(row.right() - 36.0, row.y, 36.0, 36.0);
         let res = f.interact(id(&format!("{name}/close")), x);

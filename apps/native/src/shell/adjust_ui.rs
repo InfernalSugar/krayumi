@@ -14,7 +14,16 @@ use crate::shell::engine::adjust::{
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 460.0;
+const W: f32 = 580.0;
+/// The kinds' icons (as [`KINDS`] names them).
+const KIND_ICONS: [&str; 6] = [
+    "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
+    "M3 19C8 19 10 5 21 5",
+    "M4 19v-9 M9 19V5 M14 19v-6 M19 19V8",
+    "M4 4h16v16H4z M4 20L20 4",
+    "M12 4v16 M5 9h4 M15 15h4 M5 9a2 2 0 1 0 4 0 M15 15a2 2 0 1 0 4 0",
+    "M4 6h16 M7 12h10 M10 18h4",
+];
 const PAD: f32 = 18.0;
 const CURVE: f32 = 220.0;
 
@@ -71,6 +80,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);
+        f.name_rect("window/Adjust", rect);
         f.put(
             Quad::rect(
                 rect.x + 2.0,
@@ -190,7 +200,12 @@ fn body(
     } else {
         &KINDS
     };
-    if f.tabs("adjust/kind", kinds, &mut k).changed {
+    let tiles: Vec<(&str, &str)> = KIND_ICONS
+        .iter()
+        .copied()
+        .zip(kinds.iter().copied())
+        .collect();
+    if f.icon_tabs("adjust/kind", &tiles, &mut k, &[]).changed {
         ui.kind = k;
     }
     match ui.kind {

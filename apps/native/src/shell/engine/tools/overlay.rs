@@ -59,6 +59,40 @@ pub(crate) fn typed_angle(text: &str) -> Option<f32> {
 
 pub const SELECTION_MENU: &str = "canvas/selection";
 pub const SETTINGS: &str = "canvas/brush-settings";
+/// The Transform pop-up's tab picked, and its tabs.
+const XF_TAB: &str = "canvas/settings/xf-tab";
+const XF_TABS: [(&str, &str); 2] = [
+    ("M4 4h16v16H4z M4 12h8v8", "Size"),
+    (
+        "M3 7c5-3 13 3 18 0 M3 12c5-3 13 3 18 0 M3 17c5-3 13 3 18 0",
+        "Warp",
+    ),
+];
+
+/// The gradient's shapes as icon tiles (in `Shape::ALL`'s order).
+const GRADIENT_TILES: [(&str, &str); 5] = [
+    ("M4 12h14 M14 8l4 4-4 4", "Linear"),
+    (
+        "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+        "Radial",
+    ),
+    ("M12 4v16 M4 12h4 M16 12h4", "Reflected"),
+    ("M12 3l9 9-9 9-9-9z", "Diamond"),
+    ("M12 12l7-7 M12 12h8 M12 4a8 8 0 1 0 8 8", "Angle"),
+];
+
+/// Liquify's modes' icons (in `LIQUIFY_MODES`' order).
+const LIQUIFY_ICONS: [&str; 8] = [
+    "M4 12h12 M12 8l4 4-4 4",
+    "M12 4a8 8 0 1 0 8 8 M20 4v4h-4",
+    "M12 4a8 8 0 1 1-8 8 M4 4v4h4",
+    "M4 4l6 6 M20 4l-6 6 M4 20l6-6 M20 20l-6-6",
+    "M10 10L4 4 M14 10l6-6 M10 14l-6 6 M14 14l6 6",
+    "M12 3l3 6 6 3-6 3-3 6-3-6-6-3 6-3z",
+    "M4 20L20 4 M8 20l12-12",
+    "M5 12a7 7 0 1 0 14 0 M5 12V7 M5 12h5",
+];
+
 /// The Text settings' tab picked (kept between openings), and the tabs.
 const TEXT_TAB: &str = "canvas/settings/text-tab";
 const TEXT_TABS: [(&str, &str); 4] = [
@@ -2378,16 +2412,12 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 .iter()
                 .position(|x| *x == tl.gradient_shape)
                 .unwrap_or(0);
-            for (row, (from, names)) in [(0, &["Linear", "Radial", "Reflected"][..]), (3, &["Diamond", "Angle"][..])]
-                .into_iter()
-                .enumerate()
+            // the five shapes as icon tiles
+            let mut k = at;
+            if f.icon_tabs("canvas/settings/gradient-shape", &GRADIENT_TILES, &mut k, &[])
+                .changed
             {
-                let mut k = at.wrapping_sub(from);
-                if f.tabs(&format!("canvas/settings/gradient-shape-{row}"), names, &mut k)
-                    .changed
-                {
-                    tl.gradient_shape = Shape::ALL[from + k];
-                }
+                tl.gradient_shape = Shape::ALL[k.min(Shape::ALL.len() - 1)];
             }
             if let Some(r) = tl.gradient_ramp {
                 let b = f.alloc(0.0, 24.0);
@@ -3151,7 +3181,7 @@ fn liquify_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         {
             tl.liquify_strength = (v / 0.05).round() * 0.05;
         }
-        // the mode, in rows of four tabs
+        // the mode: icon tiles, two rows of four
         let names: Vec<&str> = super::LIQUIFY_MODES.iter().map(|(_, n)| *n).collect();
         for (row, names) in names.chunks(4).enumerate() {
             let at = row * 4;
@@ -3160,10 +3190,16 @@ fn liquify_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             } else {
                 usize::MAX
             };
-            if f.tabs(
+            let tiles: Vec<(&str, &str)> = names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (LIQUIFY_ICONS[(at + i).min(LIQUIFY_ICONS.len() - 1)], *n))
+                .collect();
+            if f.icon_tabs(
                 &format!("canvas/settings/liquify-mode-{row}"),
-                names,
+                &tiles,
                 &mut picked,
+                &[],
             )
             .changed
             {
@@ -3208,7 +3244,7 @@ fn liquify_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
 /// flips, Distort and Warp, Reset, and keep or let go.
 fn transform_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     use crate::shell::view::MoveShape;
-    let w = 300.0;
+    let w = 420.0;
     let shape = s.tooling.transform.map(|b| b.shape);
     f.popup_fit(SETTINGS, x, y, w, 690.0, 22.0, 16.0, 1.0, |f| {
         f.heading("Transform");
@@ -3218,134 +3254,145 @@ fn transform_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             warp_settings(f, s);
             return;
         }
-        // its size and angle, typed (several layers picked: they all go)
-        if let Some(b) = s.tooling.transform {
-            let t = f.theme();
-            let (sx, sy, ang) = super::decompose(b.m);
-            let [x0, y0, x1, y1] = b.rect;
-            let now = [
-                format!("{}", ((x1 - x0) * sx.abs()).round()),
-                format!("{}", ((y1 - y0) * sy.abs()).round()),
-                format!("{:.1}", ang.to_degrees()),
-            ];
-            let n = s.tooling.transform_layers.len().max(1);
-            if n > 1 {
-                let l = f.lay_out(
-                    &format!("{n} layers together"),
-                    &Style::body(12.0, subtle()).weight(600),
-                    None,
-                );
-                let r = f.alloc(0.0, l.height);
-                f.put_text(&l, r.x, r.y);
-            }
-            for (k, label) in ["Width (px)", "Height (px)", "Angle (°)"]
-                .into_iter()
-                .enumerate()
-            {
-                let name = format!("canvas/settings/xf-typed/{k}");
-                let mut v = std::mem::take(&mut s.tooling.xf_typed[k]);
-                if !f.has_focus(&name) {
-                    v = now[k].clone();
-                }
-                let row = f.alloc(0.0, t.control_height);
-                let l = f.lay_out(label, &Style::body(13.0, t.ink).weight(600), None);
-                f.put_text(&l, row.x, row.y + (row.h - l.height) / 2.0);
-                let fw = 110.0;
-                let mut typed = false;
-                f.row_in(Rect::new(row.right() - fw, row.y, fw, row.h), 0.0, |f| {
-                    typed = f.text_field(&name, &mut v, "", fw).changed;
-                });
-                let enter = f.has_focus(&name)
-                    && (f.take_key("Return", false) || f.take_key("KP_Enter", false));
-                if (typed || enter) && v.trim().parse::<f32>().is_ok() {
-                    // (a side typed: the other as it is now)
-                    let act = match k {
-                        0 => format!("{}{} {}", super::XF_SIZE, v.trim(), now[1]),
-                        1 => format!("{}{} {}", super::XF_SIZE, now[0], v.trim()),
-                        _ => format!("{}{}", super::XF_ANGLE, v.trim()),
-                    };
-                    if enter {
-                        f.unfocus();
-                    }
-                    push(s, &act);
-                }
-                s.tooling.xf_typed[k] = v;
-            }
-            let mut sharp = s.tooling.xf_nearest;
-            if f.toggle(
-                "canvas/settings/xf-sharp",
-                "Sharp edges (no smoothing)",
-                &mut sharp,
-            )
+        // two tabs: its size, angle and flips; and the warps that bend it
+        let mut xtab = f.value(XF_TAB, 0.0) as usize;
+        if f.icon_tabs("canvas/settings/xf-tabs", &XF_TABS, &mut xtab, &[])
             .changed
+        {
+            f.set_value(XF_TAB, xtab as f32);
+        }
+        if xtab == 0 {
+            // its size and angle, typed (several layers picked: they all go)
+            if let Some(b) = s.tooling.transform {
+                let t = f.theme();
+                let (sx, sy, ang) = super::decompose(b.m);
+                let [x0, y0, x1, y1] = b.rect;
+                let now = [
+                    format!("{}", ((x1 - x0) * sx.abs()).round()),
+                    format!("{}", ((y1 - y0) * sy.abs()).round()),
+                    format!("{:.1}", ang.to_degrees()),
+                ];
+                let n = s.tooling.transform_layers.len().max(1);
+                if n > 1 {
+                    let l = f.lay_out(
+                        &format!("{n} layers together"),
+                        &Style::body(12.0, subtle()).weight(600),
+                        None,
+                    );
+                    let r = f.alloc(0.0, l.height);
+                    f.put_text(&l, r.x, r.y);
+                }
+                for (k, label) in ["Width (px)", "Height (px)", "Angle (°)"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let name = format!("canvas/settings/xf-typed/{k}");
+                    let mut v = std::mem::take(&mut s.tooling.xf_typed[k]);
+                    if !f.has_focus(&name) {
+                        v = now[k].clone();
+                    }
+                    let row = f.alloc(0.0, t.control_height);
+                    let l = f.lay_out(label, &Style::body(13.0, t.ink).weight(600), None);
+                    f.put_text(&l, row.x, row.y + (row.h - l.height) / 2.0);
+                    let fw = 110.0;
+                    let mut typed = false;
+                    f.row_in(Rect::new(row.right() - fw, row.y, fw, row.h), 0.0, |f| {
+                        typed = f.text_field(&name, &mut v, "", fw).changed;
+                    });
+                    let enter = f.has_focus(&name)
+                        && (f.take_key("Return", false) || f.take_key("KP_Enter", false));
+                    if (typed || enter) && v.trim().parse::<f32>().is_ok() {
+                        // (a side typed: the other as it is now)
+                        let act = match k {
+                            0 => format!("{}{} {}", super::XF_SIZE, v.trim(), now[1]),
+                            1 => format!("{}{} {}", super::XF_SIZE, now[0], v.trim()),
+                            _ => format!("{}{}", super::XF_ANGLE, v.trim()),
+                        };
+                        if enter {
+                            f.unfocus();
+                        }
+                        push(s, &act);
+                    }
+                    s.tooling.xf_typed[k] = v;
+                }
+                let mut sharp = s.tooling.xf_nearest;
+                if f.toggle(
+                    "canvas/settings/xf-sharp",
+                    "Sharp edges (no smoothing)",
+                    &mut sharp,
+                )
+                .changed
+                {
+                    push(s, super::XF_SHARP);
+                }
+            }
+            if f.button("canvas/settings/xf-fit", "Fit to canvas", Kind::Secondary)
+                .clicked
             {
-                push(s, super::XF_SHARP);
+                push(s, super::XF_FIT);
             }
         }
-        if f.button("canvas/settings/xf-fit", "Fit to canvas", Kind::Secondary)
-            .clicked
-        {
-            push(s, super::XF_FIT);
-        }
-        // the warps that bend it on a grid of their own (one row: the card is full)
-        // distort and the 4×4 warp, then the warps with grids of their own (in rows of
-        // small buttons: the card is full)
-        let row = f.alloc(0.0, 34.0);
-        let half = (row.w - 6.0) / 2.0;
-        for (k, (name, label, act, on)) in [
-            (
-                "distort",
-                "Distort",
-                "Transform: distort",
-                matches!(shape, Some(MoveShape::Distort(_))),
-            ),
-            (
-                "warp",
-                "Warp (4×4)",
-                "Transform: warp",
-                matches!(shape, Some(MoveShape::Warp(_))),
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let pr = Rect::new(row.x + k as f32 * (half + 6.0), row.y, half, row.h);
-            let kind = if on { Kind::Primary } else { Kind::Secondary };
-            if crate::shell::kit::pill(
-                f,
-                &format!("canvas/settings/xf-{name}"),
-                pr,
-                label,
-                kind,
-                true,
-            ) {
-                push(s, act);
+        if xtab == 1 {
+            // the warps that bend it on a grid of their own (one row: the card is full)
+            // distort and the 4×4 warp, then the warps with grids of their own (in rows of
+            // small buttons: the card is full)
+            let row = f.alloc(0.0, 34.0);
+            let half = (row.w - 6.0) / 2.0;
+            for (k, (name, label, act, on)) in [
+                (
+                    "distort",
+                    "Distort",
+                    "Transform: distort",
+                    matches!(shape, Some(MoveShape::Distort(_))),
+                ),
+                (
+                    "warp",
+                    "Warp (4×4)",
+                    "Transform: warp",
+                    matches!(shape, Some(MoveShape::Warp(_))),
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let pr = Rect::new(row.x + k as f32 * (half + 6.0), row.y, half, row.h);
+                let kind = if on { Kind::Primary } else { Kind::Secondary };
+                if crate::shell::kit::pill(
+                    f,
+                    &format!("canvas/settings/xf-{name}"),
+                    pr,
+                    label,
+                    kind,
+                    true,
+                ) {
+                    push(s, act);
+                }
             }
-        }
-        let row = f.alloc(0.0, 34.0);
-        let bw = (row.w - 12.0) / 3.0;
-        for (k, (name, label, act)) in [
-            ("mesh", "Mesh", super::warps::MESH),
-            ("puppet", "Puppet", super::warps::PUPPET),
-            ("perspective", "Perspective", super::warps::PERSPECTIVE),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let pr = Rect::new(row.x + k as f32 * (bw + 6.0), row.y, bw, row.h);
-            let wid = format!("canvas/settings/xf-{name}");
-            if crate::shell::kit::pill(f, &wid, pr, label, Kind::Secondary, true) {
-                push(s, act);
+            let row = f.alloc(0.0, 34.0);
+            let bw = (row.w - 12.0) / 3.0;
+            for (k, (name, label, act)) in [
+                ("mesh", "Mesh", super::warps::MESH),
+                ("puppet", "Puppet", super::warps::PUPPET),
+                ("perspective", "Perspective", super::warps::PERSPECTIVE),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let pr = Rect::new(row.x + k as f32 * (bw + 6.0), row.y, bw, row.h);
+                let wid = format!("canvas/settings/xf-{name}");
+                if crate::shell::kit::pill(f, &wid, pr, label, Kind::Secondary, true) {
+                    push(s, act);
+                }
+                f.tooltip(
+                    krayumi_ui::ui::id(&wid),
+                    match name {
+                        "mesh" => "Mesh warp: a grid you choose, with handles",
+                        "puppet" => "Puppet warp: pins that bend it",
+                        _ => "Perspective warp: planes pulled to a new perspective",
+                    },
+                    pr,
+                );
             }
-            f.tooltip(
-                krayumi_ui::ui::id(&wid),
-                match name {
-                    "mesh" => "Mesh warp: a grid you choose, with handles",
-                    "puppet" => "Puppet warp: pins that bend it",
-                    _ => "Perspective warp: planes pulled to a new perspective",
-                },
-                pr,
-            );
         }
         for (name, label, kind) in [
             ("turn", "Turn 90°", Kind::Secondary),
@@ -3355,6 +3402,10 @@ fn transform_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             ("done", "Done", Kind::Primary),
             ("cancel", "Cancel", Kind::Ghost),
         ] {
+            // (the turn and flips on the Size tab; Reset, Done, Cancel on both)
+            if xtab != 0 && matches!(name, "turn" | "flip-h" | "flip-v") {
+                continue;
+            }
             if f.button(&format!("canvas/settings/xf-{name}"), label, kind)
                 .clicked
             {

@@ -3661,12 +3661,6 @@ pub(crate) fn layer_menu_items(s: &State) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-/// Picks the layer menu's `item` for the active layer, as a click in its menu would.
-pub(crate) fn pick_layer_item(f: &mut Frame, s: &mut State, item: &str) {
-    s.panel.menu_for = s.active_layer;
-    f.pick(LAYER_MENU, item);
-}
-
 fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, String)>)> {
     // (an optional extra that's off: its items don't show)
     menu_items_all(s, name, i)

@@ -56,7 +56,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
             f.put_text(&l, x, y);
         };
-        put(f, "In-betweens", 18.0, t.ink, 800, x, y);
+        put(f, "In-betweens", 22.0, t.ink, 800, x, y);
         y += 28.0;
         put(f, &ui.note, 12.0, kit::subtle(), 600, x, y);
         y += 26.0;

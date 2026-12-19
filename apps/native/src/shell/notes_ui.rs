@@ -369,6 +369,7 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);
+        f.name_rect("window/Notes", rect);
         f.name_rect("notes-window", rect);
         f.put(
             Quad::rect(
@@ -388,7 +389,7 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
         );
         let inner = rect.inset(16.0);
         let open = notes.iter().filter(|n| !n.resolved).count();
-        let head = f.lay_out("Notes", &Style::display(18.0, t.ink).weight(800), None);
+        let head = f.lay_out("Notes", &Style::display(22.0, t.ink).weight(800), None);
         f.put_text(&head, inner.x, inner.y);
         let sub = f.lay_out(
             &format!("{open} open · {} in all", notes.len()),

@@ -71,10 +71,12 @@ pub fn way(f: &Feature, s: &State) -> Option<Way> {
         let target = label.trim().to_string();
         let found = match kind {
             "file" | "view" | "help" => {
+                // (canvas first: the project menu, top left, has them; View and Help one
+                // level in)
                 let (opener, list) = match kind {
-                    "file" => ("File", crate::shell::header::FILE_ITEMS),
-                    "view" => ("View", crate::shell::header::VIEW_ITEMS),
-                    _ => ("Help", crate::shell::header::HELP_ITEMS),
+                    "file" => ("Project menu", crate::shell::header::FILE_ITEMS),
+                    "view" => ("Project menu › View", crate::shell::header::VIEW_ITEMS),
+                    _ => ("Project menu › Help", crate::shell::header::HELP_ITEMS),
                 };
                 let items: Vec<String> = list
                     .iter()
@@ -131,10 +133,10 @@ pub fn way(f: &Feature, s: &State) -> Option<Way> {
             }),
             "layer" | "group" | "colour" | "palette" | "note" | "stage" => {
                 let (list, rows): (&str, Vec<String>) = match kind {
-                    "layer" | "stage" => ("Layer tab", strs(&["Ink", "Colour", "Background"])),
-                    "group" => ("Layer tab", strs(&["▾ Character", "Ink", "Colour"])),
-                    "colour" => ("Colour tab", strs(&["Coral", "Ink", "Sun"])),
-                    "palette" => ("Colour tab", strs(&["Palette ▾"])),
+                    "layer" | "stage" => ("Layer card", strs(&["Ink", "Colour", "Background"])),
+                    "group" => ("Layer card", strs(&["▾ Character", "Ink", "Colour"])),
+                    "colour" => ("Colour card", strs(&["Coral", "Ink", "Sun"])),
+                    "palette" => ("Colour card", strs(&["Palette ▾"])),
                     _ => ("Review", strs(&["Note 1", "Note 2"])),
                 };
                 Some(Way::Context {
@@ -492,41 +494,63 @@ pub fn draw(f: &mut Frame, r: Rect, way: &Way, t: f32, still: bool) {
             lit = true;
         }
         Way::Rail { tools, target } => {
-            let (shown, ti) = window(tools, target, 7);
-            let x = r.x + 24.0;
-            let y0 = r.y + (r.h - shown.len() as f32 * 34.0) / 2.0;
-            f.put(
-                Quad::rect(
-                    x - 8.0,
-                    y0 - 8.0,
-                    52.0,
-                    shown.len() as f32 * 34.0 + 16.0,
-                    dark,
-                )
-                .radius(18.0),
+            // the Tools card (the Tools button, top right): the tools four a row, the one
+            // wanted lit
+            let (shown, ti) = window(tools, target, 8);
+            let cols = 4usize;
+            let cell = 40.0;
+            let rows = shown.len().div_ceil(cols).max(1);
+            let card = Rect::new(
+                r.x + 20.0,
+                r.y + (r.h - (rows as f32 * cell + 40.0)) / 2.0,
+                cols as f32 * cell + 16.0,
+                rows as f32 * cell + 40.0,
             );
+            f.put(
+                Quad::rect(card.x, card.y, card.w, card.h, th.card)
+                    .radius(16.0)
+                    .border(1.0, th.line),
+            );
+            let l = f.lay_out("Tools", &small(alpha(th.ink, 0.6)), None);
+            f.put_text(&l, card.x + 12.0, card.y + 8.0);
+            let cell_at = |i: usize| {
+                Rect::new(
+                    card.x + 8.0 + (i % cols) as f32 * cell,
+                    card.y + 30.0 + (i / cols) as f32 * cell,
+                    cell - 4.0,
+                    cell - 4.0,
+                )
+            };
             for (i, name) in shown.iter().enumerate() {
                 let tool = crate::shell::tools::ALL_TOOLS
                     .into_iter()
                     .find(|t| crate::shell::tools::tool_info(*t).0 == name.as_str());
-                let b = Rect::new(x, y0 + i as f32 * 34.0, 36.0, 30.0);
-                if i == ti && t > 1.0 {
+                let b = cell_at(i);
+                let on = i == ti && t > 1.0;
+                if on {
                     f.put(Quad::rect(b.x, b.y, b.w, b.h, th.coral).radius(10.0));
                 }
                 if let Some(tool) = tool {
                     let (_, _, icon) = crate::shell::tools::tool_info(tool);
-                    f.icon_stroked(icon, b.x + 9.0, b.y + 6.0, 18.0, th.on_dark, 2.0);
+                    f.icon_stroked(
+                        icon,
+                        b.x + (b.w - 18.0) / 2.0,
+                        b.y + (b.h - 18.0) / 2.0,
+                        18.0,
+                        if on { th.on_coral } else { th.ink },
+                        2.0,
+                    );
                 }
             }
-            let b = Rect::new(x, y0 + ti as f32 * 34.0, 36.0, 30.0);
+            let b = cell_at(ti);
             let l = f.lay_out(target, &Style::body(14.0, th.ink).weight(700), None);
-            f.put_text(&l, x + 60.0, b.y + (30.0 - l.height) / 2.0);
-            pointer = go(start, (b.x + 18.0, b.y + 15.0), t / 0.9);
+            f.put_text(&l, card.right() + 16.0, b.y + (b.h - l.height) / 2.0);
+            pointer = go(start, (b.x + b.w / 2.0, b.y + b.h / 2.0), t / 0.9);
             pressed = (0.9..1.05).contains(&t);
             if t > 1.0 {
                 lit = true;
                 f.put(
-                    Quad::rect(b.x - 4.0, b.y - 3.0, b.w + 8.0, b.h + 6.0, [0.0; 4])
+                    Quad::rect(b.x - 3.0, b.y - 3.0, b.w + 6.0, b.h + 6.0, [0.0; 4])
                         .radius(12.0)
                         .border(2.5, th.coral),
                 );
@@ -667,7 +691,7 @@ mod tests {
                 items,
                 target,
             } => {
-                assert_eq!(opener, "File");
+                assert_eq!(opener, "Project menu");
                 assert!(items.contains(&target), "{target} in {items:?}");
             }
             x => panic!("{x:?}"),

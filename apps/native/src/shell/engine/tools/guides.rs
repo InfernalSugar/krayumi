@@ -184,6 +184,27 @@ pub struct Lighting {
     /// how strongly the preview shows over the drawing (0–1)
     #[serde(default = "one")]
     pub preview: f32,
+    /// cel shading: hard-edged bands of light and shadow, as anime is painted (off: soft
+    /// and round)
+    #[serde(default)]
+    pub cel: bool,
+    /// cel shading's tones: 2 (light and shadow) or 3 (and a half-light band)
+    #[serde(default = "two")]
+    pub tones: u8,
+    /// where light turns to shadow (0: almost all lit; 1: almost all in shadow)
+    #[serde(default = "half")]
+    pub edge: f32,
+    /// how round the shapes are read (0: flat, facing you; 1: puffed up like a pillow)
+    #[serde(default = "one")]
+    pub round: f32,
+}
+
+fn two() -> u8 {
+    2
+}
+
+fn half() -> f32 {
+    0.5
 }
 
 impl Default for Lighting {
@@ -194,6 +215,10 @@ impl Default for Lighting {
             ambient: 0.35,
             gloss: 0.35,
             preview: 1.0,
+            cel: false,
+            tones: 2,
+            edge: 0.5,
+            round: 1.0,
         }
     }
 }
@@ -201,7 +226,14 @@ impl Default for Lighting {
 impl Lighting {
     /// Nothing to keep in a file (no lights, nothing shown).
     pub fn unused(&self) -> bool {
-        !self.show && self.lamps.is_empty()
+        // (a style set, cel shading or roundness, is kept even with no lights yet)
+        let d = Lighting::default();
+        !self.show
+            && self.lamps.is_empty()
+            && self.cel == d.cel
+            && self.tones == d.tones
+            && self.edge == d.edge
+            && self.round == d.round
     }
 
     /// The lights that light (shown and switched on).

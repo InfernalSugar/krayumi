@@ -820,7 +820,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     kit::setting(
         f,
         "Show XP and levels",
-        "Your level in the header, and a small card when you level up; XP still counts when they're hidden",
+        "Your level at the top, by Simple | Studio, and a small card when you level up; XP still counts when they’re hidden",
         ROW,
         |f, r| {
             kit::switch(f, "settings/show-xp", r, &mut st.show_xp);

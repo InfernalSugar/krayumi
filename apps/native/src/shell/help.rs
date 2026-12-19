@@ -715,6 +715,38 @@ const CORNERS_WORDS: &[(&str, &str)] = &[
         "Keeping the tool rail and menus short",
         "Keeping the tools and menus short",
     ),
+    // (the tours' and practice tasks' words)
+    (
+        "Your tools are down this side. Pick the Brush (or press B).",
+        "Your tools are in the Tools card: the Tools button, top right. Pick the Brush (or press B).",
+    ),
+    ("The tool rail", "The Tools button"),
+    (
+        "The Brush is the first tool on the rail (B).",
+        "The Brush is the first tool in the Tools card (B).",
+    ),
+    (
+        "Click the colour circle at the bottom of the tool rail",
+        "Click the colour swatch at the top right",
+    ),
+    (
+        "at the bottom of the tool rail",
+        "at the top right (the colour swatch)",
+    ),
+    (
+        "The Sheet tab is in the panel on the right.",
+        "The Sheet card is in the Mode menu › Cards.",
+    ),
+    ("left of Undo in the header", "at the top middle"),
+    ("the header's switch", "the switch at the top middle"),
+    (
+        "Your level in the header",
+        "Your level at the top, by Simple | Studio",
+    ),
+    ("in the panel on the right", "in its card"),
+    ("+ at the top of the tab", "+ at the top of the card"),
+    ("is on the tool rail", "is in the Tools card (top right)"),
+    ("the tool rail", "the Tools card"),
     // (last: what's left of the panel's tabs, their lists and bars: the cards)
     ("Layer tab", "Layer card"),
     ("Brushes tab", "Brushes card"),

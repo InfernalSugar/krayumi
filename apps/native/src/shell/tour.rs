@@ -1689,6 +1689,13 @@ fn practice_files() -> Vec<Step> {
             "Ctrl+Space anywhere in the studio.",
         ),
         task(
+            "Swipe to find",
+            "Open Quick find, bring up its on-screen keyboard and swipe a word across the letters.",
+            Wait::Did(&["palette:swiped"]),
+            "start.quick-find-keyboard",
+            "Ctrl+Space, then the keyboard button at the right of the pill.",
+        ),
+        task(
             "Help",
             "Open Help from the Help menu and search for a tool.",
             Wait::Did(&["help:Help…"]),
@@ -3868,8 +3875,8 @@ fn tour_card(f: &mut Frame, win: Rect, s: &State, run: &Run, st: &Step) -> Optio
         target,
         beside,
         &clear,
-        st.title,
-        st.note,
+        &crate::shell::help::words(st.title),
+        &crate::shell::help::words(st.note),
         Some(&count),
         &buttons,
     )
@@ -3908,11 +3915,12 @@ fn practice_card(
             );
         }
         let w = 380.0f32.min(win.w - 32.0);
-        let mut note = st.note.to_string();
+        // (in the canvas-first interface's words: its corners and cards)
+        let mut note = crate::shell::help::words(st.note);
         if run.hint
             && let Some(h) = st.hint
         {
-            note = format!("{note}\n\nHint: {h}");
+            note = format!("{note}\n\nHint: {}", crate::shell::help::words(h));
         }
         let body = f.lay_out(&note, &Style::body(14.0, t.ink), Some(w - 32.0));
         let h = 16.0 + 20.0 + 8.0 + 24.0 + 6.0 + body.height + 12.0 + 40.0 + 16.0;
@@ -3954,7 +3962,11 @@ fn practice_card(
             None,
         );
         f.put_text(&hl, card.x + 16.0, card.y + 16.0);
-        let tl = f.lay_out(st.title, &Style::display(17.0, t.ink).weight(800), None);
+        let tl = f.lay_out(
+            &crate::shell::help::words(st.title),
+            &Style::display(17.0, t.ink).weight(800),
+            None,
+        );
         f.put_text(&tl, card.x + 16.0, card.y + 16.0 + 20.0 + 8.0);
         f.put_text(
             &body,
@@ -4060,6 +4072,17 @@ pub fn list(f: &mut Frame, win: Rect, s: &mut State) {
             let _ = f.alloc(0.0, inner.h);
             let mut y = inner.y;
             for tour in TOURS {
+                // (each in its own tile, as the approved lists)
+                f.put(
+                    krayumi_gpu::Quad::rect(
+                        inner.x - 12.0,
+                        y - 4.0,
+                        inner.w + 24.0,
+                        68.0,
+                        crate::shell::kit::well(),
+                    )
+                    .radius(14.0),
+                );
                 let tick = if done.iter().any(|d| d == tour.id) {
                     "✓ "
                 } else {
@@ -4133,6 +4156,17 @@ pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
                     .filter(|i| done.contains(&task_id(set.id, *i)))
                     .count();
                 let tick = if did == n { "✓ " } else { "" };
+                // (each in its own tile, as the approved lists)
+                f.put(
+                    krayumi_gpu::Quad::rect(
+                        inner.x - 12.0,
+                        y - 4.0,
+                        inner.w + 24.0,
+                        ROW - 6.0,
+                        crate::shell::kit::well(),
+                    )
+                    .radius(14.0),
+                );
                 let l = f.lay_out(
                     &format!("{tick}{}", set.title),
                     &krayumi_ui::text::Style::body(16.0, t.ink).weight(700),
@@ -4295,6 +4329,8 @@ mod tests {
                         ]
                         .contains(&what),
                         "prompts" => what == "start",
+                        // (Quick find's on-screen keyboard: brought up, a word swiped)
+                        "palette" => ["keyboard", "swiped"].contains(&what),
                         // (a course started, a certificate saved, S17-T13/T28)
                         "courses" => ["start", "pdf"].contains(&what),
                         // (the monthly report fetched, S17-T14)

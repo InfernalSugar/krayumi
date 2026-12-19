@@ -23,7 +23,19 @@ use crate::shell::engine::bones::{
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 380.0;
+const W: f32 = 540.0;
+/// The modes: an icon (24 × 24) and a name each.
+const MODE_TABS: [(&str, &str); 6] = [
+    (
+        "M5 19L19 5 M5 19a2 2 0 1 0 0 .01 M19 5a2 2 0 1 0 0 .01",
+        "Draw",
+    ),
+    ("M12 4a2 2 0 1 0 0 4 M12 8v6 M8 21l4-7 4 7 M6 11h12", "Pose"),
+    ("M4 17c4-9 12-9 16 0", "Weights"),
+    ("M7 3c7 2-7 5 0 7s-7 5 0 7 7 4 0 4", "Springs"),
+    ("M4 7h16 M4 17h16 M9 5v4 M15 15v4", "Sliders"),
+    ("M4 18C8 4 16 4 20 18", "Bend"),
+];
 const BONE: [f32; 4] = [0.95, 0.55, 0.12, 1.0];
 /// a springy bone's colour
 const SPRINGY: [f32; 4] = [0.16, 0.66, 0.78, 1.0];
@@ -409,7 +421,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         f.put(Quad::rect(card.x, card.y, card.w, card.h, t.card).radius(20.0).border(1.0, t.line).shadow(16.0));
         f.column_in(card.inset(16.0), 8.0, |f| {
             f.heading("Bones");
-            f.tabs("bones/mode", &["Draw", "Pose", "Weights", "Springs", "Sliders", "Bend"], &mut mode);
+            f.icon_tabs("bones/mode", &MODE_TABS, &mut mode, &[]);
             let help = match mode {
                 0 => "Drag on the drawing to draw a bone. Start on a bone's end to join it (it turns with that bone).",
                 1 => "Go to a frame and drag a bone's end to pose it: a key is set there. Drag the first bone's start to move the whole character. Pose at least two frames.",

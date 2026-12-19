@@ -359,6 +359,54 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.quick-find-keyboard"
+title = "Quick find: the on-screen keyboard"
+area = "start"
+summary = "The keyboard button in Quick find's search pill brings up a keyboard along the foot of the window, made for the pen: tap the letters to type, or draw across a word's letters in one stroke and the whole word is typed."
+where = [
+  "key:command-palette",
+]
+show = "palette/keyboard"
+way = [
+  "Ctrl+Space",
+  "The keyboard button in the pill",
+]
+about = [
+  "Drawing with a pen, the real keyboard is often out of reach. Press the keyboard button at the right of Quick find's pill and a keyboard slides up at the foot of the window, with large keys you can hit with the pen, a finger or the mouse.",
+  "Tap a key to type it. Space, ⌫ (take back a letter) and Clear (start again) are along the bottom; Done puts the keyboard away, and the button in the pill brings it back.",
+  "Or draw across the letters of a word without lifting the pen, from its first letter to its last: the keys you pass light up, and when you lift, the word is typed. The stroke is read against the words Quick find knows (its tools, brushes, menus, settings and lessons), so what it types is always something there is to find.",
+]
+how = [
+  "Press Ctrl+Space (or open Quick find another way).",
+  "Click the keyboard button at the right of the search pill.",
+  "Tap the letters, or draw across a word's letters in one stroke, such as o-n-i-o-n.",
+  "Pick a result as usual, or tap Done to put the keyboard away.",
+]
+uses = [
+  "Finding a brush, tool or feature with the pen, without reaching for the keyboard.",
+  "Tablets and touch screens.",
+]
+notes = [
+  "A stroke that fits no word Quick find knows types nothing, and says so: try again, or tap the letters.",
+  "The physical keyboard still types into the search as before.",
+]
+tips = [
+  "Swipe one word, then another: a space goes between them.",
+]
+practice = "Open Quick find, bring up the on-screen keyboard, and swipe a word (onion, blur or brush)."
+related = [
+  "start.command-palette",
+]
+keywords = [
+  "keyboard",
+  "on-screen",
+  "virtual",
+  "swipe",
+  "pen",
+  "typing",
+]
+
+[[feature]]
 id = "start.command-palette"
 title = "Quick find"
 area = "start"

@@ -138,7 +138,8 @@ pub fn map_size(w: u32, h: u32) -> (usize, usize) {
 }
 
 /// The picture (straight RGBA, `w` × `h`) made `sw` × `sh` by averaging (colour weighted
-/// by how opaque it is).
+/// by how opaque it is); a block with dark line art in it keeps that ink, whole, so thin
+/// lines still close off the shapes they draw.
 pub fn shrink(rgba: &[u8], w: usize, h: usize, sw: usize, sh: usize) -> Vec<u8> {
     let mut out = vec![0u8; sw * sh * 4];
     out.par_chunks_mut(sw * 4).enumerate().for_each(|(y, row)| {
@@ -148,9 +149,14 @@ pub fn shrink(rgba: &[u8], w: usize, h: usize, sw: usize, sh: usize) -> Vec<u8> 
             let x0 = x * w / sw;
             let x1 = ((x + 1) * w / sw).max(x0 + 1).min(w);
             let mut acc = [0f32; 4];
+            // (the darkest ink in the block, if any)
+            let mut inked: Option<[u8; 4]> = None;
             for yy in y0..y1 {
                 for xx in x0..x1 {
                     let p = &rgba[(yy * w + xx) * 4..(yy * w + xx) * 4 + 4];
+                    if ink(p) && inked.is_none_or(|q| luma(p) < luma(&q)) {
+                        inked = Some([p[0], p[1], p[2], 255]);
+                    }
                     let a = p[3] as f32;
                     for c in 0..3 {
                         acc[c] += p[c] as f32 * a;
@@ -160,7 +166,9 @@ pub fn shrink(rgba: &[u8], w: usize, h: usize, sw: usize, sh: usize) -> Vec<u8> 
             }
             let n = ((y1 - y0) * (x1 - x0)) as f32;
             let o = &mut row[x * 4..x * 4 + 4];
-            if acc[3] > 0.0 {
+            if let Some(q) = inked {
+                o.copy_from_slice(&q);
+            } else if acc[3] > 0.0 {
                 for c in 0..3 {
                     o[c] = (acc[c] / acc[3]).round() as u8;
                 }
@@ -178,7 +186,12 @@ fn painted(p: &[u8]) -> bool {
 
 /// Whether a pixel is line art (dark ink).
 fn ink(p: &[u8]) -> bool {
-    p[3] > 128 && (p[0] as u32 * 54 + p[1] as u32 * 183 + p[2] as u32 * 19) / 256 < 80
+    p[3] > 128 && luma(p) < 80
+}
+
+/// A pixel's lightness (0–255).
+fn luma(p: &[u8]) -> u32 {
+    (p[0] as u32 * 54 + p[1] as u32 * 183 + p[2] as u32 * 19) / 256
 }
 
 /// The parts of a picture (`w` wide, straight RGBA): each 4-connected run of pixels that
@@ -457,6 +470,22 @@ pub fn light_at(l: &Lighting, p: [f32; 3], n: [f32; 3], w: f32, h: f32) -> ([f32
     let mut spec = [0f32; 3];
     let shiny = l.gloss.clamp(0.0, 1.0);
     let power = 6.0 + 58.0 * shiny;
+    // (less round: the facing turned towards you, flatter forms)
+    // (a value from a file that isn't a number: as if unset)
+    let round = if l.round.is_finite() {
+        l.round.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    let n = unit([n[0] * round, n[1] * round, n[2] * round + (1.0 - round)]);
+    // (cel shading: where light turns to shadow, as a share of facing the light)
+    let edge = 0.05
+        + 0.85
+            * if l.edge.is_finite() {
+                l.edge.clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
     for lamp in l.lit() {
         let c = rgb(&lamp.colour);
         let k = lamp.strength.clamp(0.0, 4.0);
@@ -470,10 +499,21 @@ pub fn light_at(l: &Lighting, p: [f32; 3], n: [f32; 3], w: f32, h: f32) -> ([f32
             let t = d / long;
             (unit(v), 1.0 / (1.0 + 1.6 * t * t))
         };
-        let lit = dot(n, dir).max(0.0);
+        let raw = dot(n, dir).max(0.0);
+        let lit = if l.cel {
+            cel_band(raw, edge, l.tones)
+        } else {
+            raw
+        };
         let half = unit([dir[0], dir[1], dir[2] + 1.0]);
-        let s = if lit > 0.0 && shiny > 0.0 {
-            dot(n, half).max(0.0).powf(power) * shiny * 1.4
+        let s = if raw > 0.0 && shiny > 0.0 {
+            let glint = dot(n, half).max(0.0).powf(power);
+            if l.cel {
+                // (a hard-edged shine where the soft one would be strong)
+                if glint > 0.5 { shiny } else { 0.0 }
+            } else {
+                glint * shiny * 1.4
+            }
         } else {
             0.0
         };
@@ -483,6 +523,18 @@ pub fn light_at(l: &Lighting, p: [f32; 3], n: [f32; 3], w: f32, h: f32) -> ([f32
         }
     }
     (diff, spec)
+}
+
+/// Cel shading's band for a surface facing the light `raw` (0–1): fully lit past `edge`;
+/// with three tones, half-lit for the band before it; else in shadow.
+pub fn cel_band(raw: f32, edge: f32, tones: u8) -> f32 {
+    if raw >= edge {
+        1.0
+    } else if tones >= 3 && raw >= edge * 0.45 {
+        0.5
+    } else {
+        0.0
+    }
 }
 
 /// The light map for the shapes `g` lit by `l` (a canvas `w` × `h`): see [`LightMap`].
@@ -774,6 +826,23 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 l.preview = v.clamp(0.0, 1.0);
             }
         }
+        // cel shading or soft; its tones and where light turns to shadow; how round
+        "style" => l.cel = args.first().is_some_and(|a| *a == "cel"),
+        "tones" => {
+            if let Some(v) = num(0) {
+                l.tones = if v >= 3.0 { 3 } else { 2 };
+            }
+        }
+        "edge" => {
+            if let Some(v) = num(0) {
+                l.edge = v.clamp(0.0, 1.0);
+            }
+        }
+        "round" => {
+            if let Some(v) = num(0) {
+                l.round = v.clamp(0.0, 1.0);
+            }
+        }
         "build" => build(e, s),
         _ => return false,
     }
@@ -934,6 +1003,64 @@ pub fn build_pixels(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Shrunk for the light, a thin line of ink stays whole (not averaged away to grey):
+    /// line art still closes off its shapes.
+    #[test]
+    fn a_thin_ink_line_survives_the_shrink() {
+        let (w, h) = (30usize, 30usize);
+        let mut px = vec![0u8; w * h * 4];
+        for y in 0..h {
+            let i = (y * w + 13) * 4;
+            px[i..i + 4].copy_from_slice(&[20, 20, 24, 255]);
+        }
+        let small = shrink(&px, w, h, 10, 10);
+        for y in 0..10 {
+            let p = &small[(y * 10 + 4) * 4..(y * 10 + 4) * 4 + 4];
+            assert!(ink(p), "row {y}: {p:?}");
+        }
+    }
+
+    /// Cel shading: a ball lit from one side falls into flat bands (two tones: lit or in
+    /// shadow; three: and a half-light), not a smooth fade; Roundness 0 reads it flat.
+    #[test]
+    fn cel_shading_paints_flat_bands_and_roundness_flattens() {
+        let mut l = Lighting::default();
+        l.lamps.push(Lamp {
+            at: [0.0, 50.0],
+            height: 0.6,
+            colour: "#ffffff".into(),
+            strength: 1.0,
+            sun: true,
+            off: false,
+        });
+        l.gloss = 0.0;
+        let ball = |l: &Lighting| -> Vec<i32> {
+            let mut seen: Vec<i32> = Vec::new();
+            for k in 0..=40 {
+                let a = k as f32 / 40.0 * std::f32::consts::PI;
+                let n = [-a.cos(), 0.0, a.sin()];
+                let (d, _) = light_at(l, [50.0, 50.0, 0.0], n, 100.0, 100.0);
+                let v = (d[0] * 1000.0).round() as i32;
+                if !seen.contains(&v) {
+                    seen.push(v);
+                }
+            }
+            seen
+        };
+        assert!(ball(&l).len() > 10, "soft: a smooth fade");
+        l.cel = true;
+        assert_eq!(ball(&l).len(), 2, "cel, two tones: lit or in shadow");
+        l.tones = 3;
+        assert_eq!(ball(&l).len(), 3, "and a half-light");
+        // roundness 0: every point faces you, one light all over
+        l.cel = false;
+        l.round = 0.0;
+        assert_eq!(ball(&l).len(), 1);
+        assert_eq!(cel_band(0.9, 0.5, 2), 1.0);
+        assert_eq!(cel_band(0.3, 0.5, 3), 0.5);
+        assert_eq!(cel_band(0.1, 0.5, 3), 0.0);
+    }
     use crate::shell::engine::tools::guides::Lamp;
 
     /// A white canvas with a black ring (a ball drawn as an outline), `n` × `n`.

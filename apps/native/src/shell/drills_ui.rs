@@ -166,6 +166,15 @@ const TABS: [(usize, &str); 5] = [
     (2, "Progress"),
 ];
 
+/// The tabs' icons, in [`TABS`]'s order.
+const TAB_ICONS: [&str; 5] = [
+    "M4 12h14 M12 5l7 7-7 7",
+    "M4 4h16v16H4z M4 15l5-5 5 5 3-3 3 3",
+    "M6 4h12v16H6z M9 8h6 M9 12h6",
+    "M3 7l9-4 9 4-9 4z M7 9v5c3 3 7 3 10 0V9",
+    "M4 19v-9 M9 19V5 M14 19v-6 M19 19V8",
+];
+
 /// A result's name in lists.
 fn result_name(id: &str) -> String {
     if id == warmup::ID {
@@ -246,25 +255,35 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
             acts.push(Action::Other(CLOSE.into()));
         }
         f.describe("drills/close", krayumi_ui::a11y::Role::Button, "Close the drills");
-        // the tabs
-        let mut tx = inner.x;
-        let ty = inner.y + 40.0;
-        for &(i, name) in TABS.iter() {
-            let bw = kit::pill_width(f, name);
-            if kit::pill(
-                f,
-                &format!("drills/tab/{i}"),
-                Rect::new(tx, ty, bw, 34.0),
-                name,
-                if i == tab { Kind::Primary } else { Kind::Ghost },
-                true,
-            ) {
+        // the tabs: icon tiles in a well (the approved pop-up design)
+        let ty = inner.y + 48.0;
+        let well = Rect::new(inner.x, ty, inner.w, 74.0);
+        f.put(
+            Quad::rect(well.x, well.y, well.w, well.h, kit::well()).radius(16.0),
+        );
+        let tw = (well.w - 10.0 - 6.0 * (TABS.len() as f32 - 1.0)) / TABS.len() as f32;
+        for (k, &(i, name)) in TABS.iter().enumerate() {
+            let tr = Rect::new(well.x + 5.0 + k as f32 * (tw + 6.0), well.y + 5.0, tw, 64.0);
+            let id_name = format!("drills/tab/{i}");
+            let res = f.interact(krayumi_ui::ui::id(&id_name), tr);
+            f.describe(&id_name, krayumi_ui::a11y::Role::Tab, name);
+            let on = i == tab;
+            let fg = if on { t.on_ink } else { t.label };
+            if on {
+                f.put(Quad::rect(tr.x, tr.y, tr.w, tr.h, t.ink).radius(12.0));
+            } else if res.hovered {
+                f.put(Quad::rect(tr.x, tr.y, tr.w, tr.h, alpha(t.ink, 0.06)).radius(12.0));
+            }
+            let l = f.lay_out(name, &Style::body(12.0, fg).weight(600), None);
+            let top = tr.y + (tr.h - 28.0 - l.height) / 2.0;
+            f.icon(TAB_ICONS[k], tr.x + (tr.w - 22.0) / 2.0, top, 22.0, fg);
+            f.put_text(&l, tr.x + (tr.w - l.width) / 2.0, top + 28.0);
+            if res.clicked {
                 acts.push(Action::Other(format!("{}{i}", dr::TAB)));
                 acts.push(Action::Other(dr::LESSONS_BACK.into()));
             }
-            tx += bw + 6.0;
         }
-        let y0 = ty + 48.0;
+        let y0 = ty + 74.0 + 14.0;
         let body_r = Rect::new(inner.x, y0, inner.w, inner.bottom() - y0);
         let key = format!("drills/body/{tab}/{}", matches!(body, Body::Reader(..)));
         let content = f.value(&key, body_r.h).max(body_r.h);

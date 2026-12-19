@@ -79,7 +79,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             f.put_text(&l, x, y);
             l.height
         };
-        put(f, "Webtoon strips", 18.0, t.ink, 800, x, y);
+        put(f, "Webtoon strips", 22.0, t.ink, 800, x, y);
         y += 28.0;
         let n = ui.cuts.len().saturating_sub(1);
         let said = format!(

@@ -83,7 +83,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             f.put_text(&l, x, y);
             l.height
         };
-        put(f, "Print", 18.0, t.ink, 800, x, y);
+        put(f, "Print", 22.0, t.ink, 800, x, y);
         y += 34.0;
         let job = ui.job;
         // one row: its label and its choices

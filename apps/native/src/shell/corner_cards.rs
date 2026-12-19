@@ -143,7 +143,7 @@ pub fn of_tab(tab: &str) -> Option<Card> {
 
 /// The cards' widths (the design's).
 pub const BRUSHES_W: f32 = 660.0;
-pub const COLOUR_W: f32 = 334.0;
+pub const COLOUR_W: f32 = 360.0;
 pub const LAYERS_W: f32 = 320.0;
 
 /// The menus the cards open.
@@ -832,6 +832,14 @@ fn set_menu(f: &mut Frame, s: &mut State) {
 const PAD: f32 = 12.0;
 const GAP: f32 = 10.0;
 const TABS: [&str; 5] = ["Square", "Wheel", "Sliders", "Mixer", "Palettes"];
+/// Their icons, as the approved Colour card's.
+const COLOUR_TAB_ICONS: [&str; 5] = [
+    "M4 4h16v16H4z",
+    "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+    "M4 7h16 M4 12h16 M4 17h16",
+    "M4 15c3-6 6 2 9-4s4 0 7-3",
+    "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z",
+];
 
 fn colour(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut State) {
     let w = COLOUR_W.min(win.w - 32.0);
@@ -890,8 +898,9 @@ fn colour(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
 /// Square | Wheel | Sliders | Mixer | Palettes. Returns its height.
 fn tabs(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     let t = f.theme();
-    let h = 34.0;
-    f.put(Quad::rect(x, y, w, h, t.tablist).radius(10.0));
+    // (icon tiles, as the approved pop-ups' tabs)
+    let h = 64.0;
+    f.put(Quad::rect(x, y, w, h, t.tablist).radius(14.0));
     let palettes = PALETTES.with(|p| p.get());
     let picked = if palettes {
         4
@@ -907,22 +916,16 @@ fn tabs(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
         let res = f.interact(id(&wname), r);
         f.describe(&wname, krayumi_ui::a11y::Role::Tab, name);
         let on = k == picked || (k == 3 && s.mixer.open);
+        let fg = if on { t.on_ink } else { t.label };
         if on {
-            f.put(
-                Quad::rect(r.x, r.y + 1.0, r.w, r.h, alpha(t.ink, 0.12))
-                    .radius(8.0)
-                    .shadow(2.0),
-            );
-            f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(8.0));
+            f.put(Quad::rect(r.x, r.y, r.w, r.h, t.ink).radius(11.0));
         } else if res.hovered {
-            f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.ink, 0.05)).radius(8.0));
+            f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.ink, 0.06)).radius(11.0));
         }
-        let l = f.lay_out(name, &Style::body(12.5, t.ink).weight(600), Some(tw));
-        f.put_text(
-            &l,
-            r.x + (r.w - l.width) / 2.0,
-            r.y + (r.h - l.height) / 2.0,
-        );
+        let l = f.lay_out(name, &Style::body(11.5, fg).weight(600), None);
+        let top = r.y + (r.h - 24.0 - l.height) / 2.0;
+        f.icon(COLOUR_TAB_ICONS[k], r.x + (r.w - 20.0) / 2.0, top, 20.0, fg);
+        f.put_text(&l, r.x + (r.w - l.width) / 2.0, top + 24.0);
         if res.clicked {
             match k {
                 3 => crate::shell::mixer_ui::toggle(s),

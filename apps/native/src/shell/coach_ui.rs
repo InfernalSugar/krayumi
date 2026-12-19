@@ -88,6 +88,13 @@ fn marks(f: &mut Frame, card: Rect, s: &State) {
     }
 }
 
+/// The coach's tabs: Spacing, Volume, Notes.
+const COACH_TABS: [(&str, &str); 3] = [
+    ("M4 12h.01 M8 12h.01 M13 12h.01 M19 12h.01", "Spacing"),
+    ("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "Volume"),
+    ("M6 4h12v16H6z M9 8h6 M9 12h6", "Notes"),
+];
+
 #[allow(clippy::too_many_arguments)]
 fn para(
     f: &mut Frame,
@@ -197,6 +204,18 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
             learn = true;
         }
         y += 48.0;
+        // what the coach found, one part at a time: Spacing, Volume, Notes
+        let mut ctab = f.value("coach/tab", 0.0) as usize;
+        if kit::icon_choices(
+            f,
+            "coach/tabs",
+            Rect::new(inner.x, y, inner.w, 74.0),
+            &COACH_TABS,
+            &mut ctab,
+        ) {
+            f.set_value("coach/tab", ctab as f32);
+        }
+        y += 84.0;
         let body = Rect::new(inner.x, y, inner.w, (inner.bottom() - y).max(40.0));
         let key = "coach/body/height";
         let content = f.value(key, body.h).max(body.h);
@@ -227,123 +246,137 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
                             500,
                         ) + 4.0;
                     }
-                    // the spacing charts: each part's drawings as ticks along a line, as an
-                    // animator's timing chart
-                    if !r.parts.is_empty() {
-                        y += para(f, x, y, w, "Spacing", 15.0, t.ink, 800) + 6.0;
-                    }
-                    for (a, b, ease) in &r.parts {
-                        let (a, b) = (*a, *b);
-                        let pa = r.poses[a];
-                        let pb = r.poses[b];
-                        y += para(
-                            f,
-                            x,
-                            y,
-                            w,
-                            &format!("Frames {}–{}: {ease}", pa.frame + 1, pb.frame + 1),
-                            12.0,
-                            t.ink,
-                            600,
-                        ) + 6.0;
-                        let mut along = vec![0f32];
-                        for k in a..b {
-                            let d = (r.poses[k + 1].x - r.poses[k].x)
-                                .hypot(r.poses[k + 1].y - r.poses[k].y);
-                            along.push(along.last().copied().unwrap_or(0.0) + d);
+                    if ctab == 0 {
+                        // the spacing charts: each part's drawings as ticks along a line, as an
+                        // animator's timing chart
+                        if !r.parts.is_empty() {
+                            y += para(f, x, y, w, "Spacing", 15.0, t.ink, 800) + 6.0;
                         }
-                        let total = along.last().copied().unwrap_or(1.0).max(1e-3);
-                        let ly = y + 12.0;
-                        f.put(Quad::rect(x, ly, w, 2.0, alpha(t.ink, 0.4)));
-                        for (k, d) in along.iter().enumerate() {
-                            let p = r.poses[a + k];
-                            let flagged = r.notes.iter().any(|n| {
-                                n.frame == p.frame && n.kind == critique::motion::Kind::Spacing
-                            });
-                            let tx = x + w * d / total;
-                            let c = if flagged { t.coral } else { t.ink };
-                            f.put(Quad::rect(tx - 1.0, ly - 8.0, 2.0, 18.0, c));
+                        for (a, b, ease) in &r.parts {
+                            let (a, b) = (*a, *b);
+                            let pa = r.poses[a];
+                            let pb = r.poses[b];
+                            y += para(
+                                f,
+                                x,
+                                y,
+                                w,
+                                &format!("Frames {}–{}: {ease}", pa.frame + 1, pb.frame + 1),
+                                12.0,
+                                t.ink,
+                                600,
+                            ) + 6.0;
+                            let mut along = vec![0f32];
+                            for k in a..b {
+                                let d = (r.poses[k + 1].x - r.poses[k].x)
+                                    .hypot(r.poses[k + 1].y - r.poses[k].y);
+                                along.push(along.last().copied().unwrap_or(0.0) + d);
+                            }
+                            let total = along.last().copied().unwrap_or(1.0).max(1e-3);
+                            let ly = y + 12.0;
+                            f.put(Quad::rect(x, ly, w, 2.0, alpha(t.ink, 0.4)));
+                            for (k, d) in along.iter().enumerate() {
+                                let p = r.poses[a + k];
+                                let flagged = r.notes.iter().any(|n| {
+                                    n.frame == p.frame && n.kind == critique::motion::Kind::Spacing
+                                });
+                                let tx = x + w * d / total;
+                                let c = if flagged { t.coral } else { t.ink };
+                                f.put(Quad::rect(tx - 1.0, ly - 8.0, 2.0, 18.0, c));
+                            }
+                            y += 30.0;
                         }
-                        y += 30.0;
                     }
-                    // the volume: a bar each drawing, against the middle one
-                    if r.poses.len() >= 3 {
-                        y += 4.0;
-                        y += para(f, x, y, w, "Volume", 15.0, t.ink, 800) + 6.0;
-                        let mut areas: Vec<f32> = r.poses.iter().map(|p| p.area).collect();
-                        areas.sort_by(f32::total_cmp);
-                        let mid = areas[areas.len() / 2].max(1.0);
-                        let bw = (w / r.poses.len() as f32).min(16.0);
-                        let bh = 36.0;
-                        for (k, p) in r.poses.iter().enumerate() {
-                            let v = (p.area / mid).clamp(0.0, 1.6) / 1.6;
-                            let flagged = r.notes.iter().any(|n| {
-                                n.frame == p.frame && n.kind == critique::motion::Kind::Volume
-                            });
-                            let c = if flagged { t.coral } else { alpha(t.ink, 0.45) };
-                            let hh = bh * v;
-                            f.put(
-                                Quad::rect(
-                                    x + k as f32 * bw + 1.0,
-                                    y + bh - hh,
-                                    (bw - 2.0).max(1.0),
-                                    hh,
-                                    c,
-                                )
-                                .radius(2.0),
+                    if ctab == 1 {
+                        // the volume: a bar each drawing, against the middle one
+                        if r.poses.len() >= 3 {
+                            y += 4.0;
+                            y += para(f, x, y, w, "Volume", 15.0, t.ink, 800) + 6.0;
+                            let mut areas: Vec<f32> = r.poses.iter().map(|p| p.area).collect();
+                            areas.sort_by(f32::total_cmp);
+                            let mid = areas[areas.len() / 2].max(1.0);
+                            let bw = (w / r.poses.len() as f32).min(16.0);
+                            let bh = 36.0;
+                            for (k, p) in r.poses.iter().enumerate() {
+                                let v = (p.area / mid).clamp(0.0, 1.6) / 1.6;
+                                let flagged = r.notes.iter().any(|n| {
+                                    n.frame == p.frame && n.kind == critique::motion::Kind::Volume
+                                });
+                                let c = if flagged { t.coral } else { alpha(t.ink, 0.45) };
+                                let hh = bh * v;
+                                f.put(
+                                    Quad::rect(
+                                        x + k as f32 * bw + 1.0,
+                                        y + bh - hh,
+                                        (bw - 2.0).max(1.0),
+                                        hh,
+                                        c,
+                                    )
+                                    .radius(2.0),
+                                );
+                            }
+                            // the middle drawing's size
+                            let my = y + bh - bh / 1.6;
+                            f.put(Quad::rect(
+                                x,
+                                my,
+                                bw * r.poses.len() as f32,
+                                1.0,
+                                alpha(ARC, 0.9),
+                            ));
+                            y += bh + 12.0;
+                        }
+                    }
+                    if ctab == 2 {
+                        // the notes
+                        if r.notes.is_empty() {
+                            y += para(
+                                f,
+                                x,
+                                y,
+                                w,
+                                "Nothing to fix that the coach can find.",
+                                13.0,
+                                kit::subtle(),
+                                500,
+                            ) + 6.0;
+                        } else {
+                            y += para(f, x, y, w, "Notes", 15.0, t.ink, 800) + 6.0;
+                        }
+                        for (i, n) in r.notes.iter().enumerate() {
+                            let hgt = item(f, x, y, w, i + 1, n.kind.name(), &n.title, &n.tip);
+                            let name = format!("coach/note/{i}");
+                            let res = f.interact(id(&name), Rect::new(x, y, w, hgt - 8.0));
+                            f.describe(
+                                &name,
+                                Role::Button,
+                                &format!("Go to frame {}", n.frame + 1),
                             );
+                            if res.hovered {
+                                f.put(
+                                    Quad::rect(
+                                        x - 4.0,
+                                        y - 4.0,
+                                        w + 8.0,
+                                        hgt - 4.0,
+                                        alpha(t.ink, 0.05),
+                                    )
+                                    .radius(10.0),
+                                );
+                                f.tooltip(
+                                    id(&name),
+                                    "Go to this frame",
+                                    Rect::new(x, y, w, hgt - 8.0),
+                                );
+                            }
+                            if res.clicked {
+                                acts.push(Action::Other(format!("{GO}{}", n.frame)));
+                            }
+                            y += hgt;
                         }
-                        // the middle drawing's size
-                        let my = y + bh - bh / 1.6;
-                        f.put(Quad::rect(
-                            x,
-                            my,
-                            bw * r.poses.len() as f32,
-                            1.0,
-                            alpha(ARC, 0.9),
-                        ));
-                        y += bh + 12.0;
-                    }
-                    // the notes
-                    if r.notes.is_empty() {
-                        y += para(
-                            f,
-                            x,
-                            y,
-                            w,
-                            "Nothing to fix that the coach can find.",
-                            13.0,
-                            kit::subtle(),
-                            500,
-                        ) + 6.0;
-                    } else {
-                        y += para(f, x, y, w, "Notes", 15.0, t.ink, 800) + 6.0;
-                    }
-                    for (i, n) in r.notes.iter().enumerate() {
-                        let hgt = item(f, x, y, w, i + 1, n.kind.name(), &n.title, &n.tip);
-                        let name = format!("coach/note/{i}");
-                        let res = f.interact(id(&name), Rect::new(x, y, w, hgt - 8.0));
-                        f.describe(&name, Role::Button, &format!("Go to frame {}", n.frame + 1));
-                        if res.hovered {
-                            f.put(
-                                Quad::rect(
-                                    x - 4.0,
-                                    y - 4.0,
-                                    w + 8.0,
-                                    hgt - 4.0,
-                                    alpha(t.ink, 0.05),
-                                )
-                                .radius(10.0),
-                            );
-                            f.tooltip(id(&name), "Go to this frame", Rect::new(x, y, w, hgt - 8.0));
+                        for p in &r.praise {
+                            y += para(f, x, y, w, &format!("✓ {p}"), 13.0, t.ink, 600) + 6.0;
                         }
-                        if res.clicked {
-                            acts.push(Action::Other(format!("{GO}{}", n.frame)));
-                        }
-                        y += hgt;
-                    }
-                    for p in &r.praise {
-                        y += para(f, x, y, w, &format!("✓ {p}"), 13.0, t.ink, 600) + 6.0;
                     }
                 }
                 let _ = f.alloc(0.0, (y - top).max(0.0));

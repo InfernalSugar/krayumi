@@ -26,6 +26,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let card = Rect::new(room.x + 16.0, room.bottom() - H - 16.0, W, H);
     f.overlay(|f| {
         f.block(card);
+        f.name_rect("window/Shift", card);
         f.put(
             Quad::rect(card.x, card.y, card.w, card.h, t.card)
                 .radius(18.0)
