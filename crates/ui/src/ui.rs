@@ -1872,12 +1872,35 @@ impl Frame<'_> {
         self.in_overlay = was;
     }
 
-    /// A switch with its label; clicking anywhere on it flips `on`.
+    /// A switch with its label; clicking anywhere on it flips `on`. In a pop-up or card's
+    /// column it's a whole row: the label on the left, the switch on the right.
     pub fn toggle(&mut self, name: &str, text: &str, on: &mut bool) -> Response {
+        self.toggle_hint(name, text, "", on)
+    }
+
+    /// [`Frame::toggle`] with a line under its label saying what it does (`hint`; empty:
+    /// none).
+    pub fn toggle_hint(&mut self, name: &str, text: &str, hint: &str, on: &mut bool) -> Response {
         let t = self.ui.theme;
-        let laid = self.lay_out(text, &Style::body(t.text, t.ink), None);
-        let (tw, th) = (44.0f32, 26.0f32);
-        let rect = self.alloc(tw + 10.0 + laid.width, th.max(laid.height));
+        let (tw, th) = (46.0f32, 28.0f32);
+        let room = self.remaining();
+        let column = matches!(self.areas.last().map(|a| a.dir), Some(Dir::Column));
+        // (a pop-up or card's column, room for it: a row, the switch on its right)
+        let row = self.in_overlay && column && room.w >= 220.0;
+        let text_w = if row { room.w - tw - 16.0 } else { f32::MAX };
+        let laid = self.lay_out(
+            text,
+            &Style::body(t.text, t.ink).weight(if row { 600 } else { 400 }),
+            row.then_some(text_w),
+        );
+        let hint_laid = (!hint.is_empty())
+            .then(|| self.lay_out(hint, &Style::body(t.small + 1.0, t.subtle), Some(text_w)));
+        let text_h = laid.height + hint_laid.as_ref().map_or(0.0, |h| h.height + 3.0);
+        let rect = if row {
+            self.alloc(room.w, th.max(text_h))
+        } else {
+            self.alloc(tw + 10.0 + laid.width, th.max(text_h))
+        };
         let mut res = self.interact(id(name), rect);
         if res.clicked {
             *on = !*on;
@@ -1889,19 +1912,112 @@ impl Frame<'_> {
         }
         let track = if *on { t.coral } else { t.line };
         let ty = rect.y + (rect.h - th) / 2.0;
-        self.put(Quad::rect(rect.x, ty, tw, th, track).radius(th / 2.0));
+        let sx = if row { rect.right() - tw } else { rect.x };
+        self.put(Quad::rect(sx, ty, tw, th, track).radius(th / 2.0));
         let knob = th - 6.0;
-        let kx = if *on {
-            rect.x + tw - knob - 3.0
-        } else {
-            rect.x + 3.0
-        };
+        let kx = if *on { sx + tw - knob - 3.0 } else { sx + 3.0 };
         self.put(Quad::rect(kx, ty + 3.0, knob, knob, t.card).radius(knob / 2.0));
-        self.put_text(
-            &laid,
-            rect.x + tw + 10.0,
-            rect.y + (rect.h - laid.height) / 2.0,
-        );
+        let lx = if row { rect.x } else { rect.x + tw + 10.0 };
+        let ly = rect.y + (rect.h - text_h) / 2.0;
+        self.put_text(&laid, lx, ly);
+        if let Some(h) = &hint_laid {
+            self.put_text(h, lx, ly + laid.height + 3.0);
+        }
+        res
+    }
+
+    /// A section's caption in a pop-up or card: small capitals in the quiet colour, and
+    /// `right` (if any) at its end.
+    pub fn caption(&mut self, text: &str, right: &str) {
+        let t = self.ui.theme;
+        let upper = text.to_uppercase();
+        let laid = self.lay_out(&upper, &Style::body(11.0, t.subtle).weight(700), None);
+        let rl = (!right.is_empty()).then(|| {
+            self.lay_out(
+                right,
+                &Style::body(t.small + 1.0, t.subtle).weight(600),
+                None,
+            )
+        });
+        let h = laid.height.max(rl.as_ref().map_or(0.0, |l| l.height));
+        let r = self.alloc(0.0, h);
+        self.put_text(&laid, r.x, r.y + (h - laid.height) / 2.0);
+        if let Some(l) = &rl {
+            self.put_text(l, r.right() - l.width, r.y + (h - l.height) / 2.0);
+        }
+    }
+
+    /// A thin line across the area: between a pop-up's sections.
+    pub fn rule(&mut self) {
+        let t = self.ui.theme;
+        let r = self.alloc(0.0, 1.0);
+        self.put(Quad::rect(r.x, r.y, r.w, 1.0, t.line));
+    }
+
+    /// Tabs as tiles, each an icon (a path in a 24 × 24 box) over its name, in one row across
+    /// the area, in a well; the picked one is solid. `dots`: a small coral dot in a tile's
+    /// corner (what's switched on), one per item or none.
+    pub fn icon_tabs(
+        &mut self,
+        name: &str,
+        items: &[(&str, &str)],
+        picked: &mut usize,
+        dots: &[bool],
+    ) -> Response {
+        let t = self.ui.theme;
+        let n = items.len().max(1);
+        let well = if t.dark_mode {
+            mix(t.card, t.paper, 0.6)
+        } else {
+            t.tablist
+        };
+        let rect = self.alloc(0.0, 74.0);
+        self.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, well).radius(16.0));
+        let gap = 6.0;
+        let inner = rect.inset(5.0);
+        let tw = (inner.w - gap * (n as f32 - 1.0)) / n as f32;
+        let mut res = Response::default();
+        for (i, (icon, label)) in items.iter().enumerate() {
+            let tile = Rect::new(inner.x + i as f32 * (tw + gap), inner.y, tw, inner.h);
+            let tab_name = format!("{name}/{i}");
+            let r = self.interact(id(&tab_name), tile);
+            self.describe(&tab_name, Role::Tab, label);
+            if let Some(nd) = self.node(id(&tab_name)) {
+                nd.selected = Some(*picked == i || (r.clicked && *picked != i));
+            }
+            res.hovered |= r.hovered;
+            if r.clicked && *picked != i {
+                *picked = i;
+                res.changed = true;
+                res.clicked = true;
+            }
+            let on = *picked == i;
+            let (bg, fg) = if on {
+                (Some(t.ink), t.on_ink)
+            } else if r.hovered {
+                (Some(alpha(t.ink, 0.06)), t.ink)
+            } else {
+                (None, t.label)
+            };
+            if let Some(bg) = bg {
+                self.put(Quad::rect(tile.x, tile.y, tile.w, tile.h, bg).radius(12.0));
+            }
+            // (the name shrinks to fit a narrow tile)
+            let mut size = 12.0;
+            let mut laid = self.lay_out(label, &Style::body(size, fg).weight(600), None);
+            while laid.width > tile.w - 8.0 && size > 9.0 {
+                size -= 0.5;
+                laid = self.lay_out(label, &Style::body(size, fg).weight(600), None);
+            }
+            let top = tile.y + (tile.h - (22.0 + 6.0 + laid.height)) / 2.0;
+            self.icon(icon, tile.x + (tile.w - 22.0) / 2.0, top, 22.0, fg);
+            self.put_text(&laid, tile.x + (tile.w - laid.width) / 2.0, top + 28.0);
+            if dots.get(i).copied().unwrap_or(false) {
+                self.put(
+                    Quad::rect(tile.right() - 14.0, tile.y + 8.0, 7.0, 7.0, t.coral).radius(3.5),
+                );
+            }
+        }
         res
     }
 

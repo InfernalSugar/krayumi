@@ -827,7 +827,7 @@ about = [
   "The pose mannequin is lit by the same lights while they show, in their colours, in the pose room and in the guide or reference you place from it.",
 ]
 how = [
-  "Right-click the canvas › More › Guides, then Light sources… (or switch on Show the lights). The first light appears up and to the left.",
+  "Right-click the canvas › More › Guides, pick the Light tab, then Light sources… (or switch on Show the lights). The first light appears up and to the left.",
   "Drag the sun on the canvas to move the light round your drawing, and watch the shading follow.",
   "On the card, pick a colour for it (or Use the colour picked), and set its Strength and Height. Choose Lamp or Sunlight.",
   "Click + Add a light for another one (a rim light, a coloured bounce). Each has its own colour and settings: click Light 1, Light 2… to pick one.",
@@ -850,7 +850,7 @@ tips = [
   "After Build, set the Shading layer to a lower opacity, or paint over it with the Eraser for softer shadows.",
 ]
 demo = "light-sources"
-practice = "Open Guides › Light sources…, add a second light in another colour, drag both round the drawing, then Build."
+practice = "Open Guides › Light › Light sources…, add a second light in another colour, drag both round the drawing, then Build."
 related = [
   "colour.light-shadow",
   "colour.cel-shading",
