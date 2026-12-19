@@ -1734,6 +1734,8 @@ pub fn screen_state(name: &str) -> Option<State> {
         }
         // the Adjust panel, on Curves
         "palette" => {
+            // (one frame: Quick find as it shows once it's down, its list grown)
+            s.settings.reduce_motion = true;
             crate::shell::palette::toggle(&mut s);
             s.command_palette.query = "blur".into();
             s.settings.palette_used.insert(

@@ -1972,6 +1972,20 @@ impl Frame<'_> {
         w: f32,
         lead: f32,
     ) -> Response {
+        self.text_field_in(name, value, placeholder, w, lead, true)
+    }
+
+    /// A [`Frame::text_field_led`] drawn bare (`boxed` false): no box of its own, the text and
+    /// caret only, for a field inside something drawn round it (a search pill).
+    pub fn text_field_in(
+        &mut self,
+        name: &str,
+        value: &mut String,
+        placeholder: &str,
+        w: f32,
+        lead: f32,
+        boxed: bool,
+    ) -> Response {
         let t = self.ui.theme;
         let me = id(name);
         let rect = self.alloc(w, t.control_height);
@@ -2084,11 +2098,13 @@ impl Frame<'_> {
         } else {
             t.line
         };
-        self.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(t.control_radius)
-                .border(if focused { 2.0 } else { 1.5 }, border),
-        );
+        if boxed {
+            self.put(
+                Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
+                    .radius(t.control_radius)
+                    .border(if focused { 2.0 } else { 1.5 }, border),
+            );
+        }
         let pad = 14.0 + lead;
         let (shown, color) = if value.is_empty() {
             (placeholder, t.muted)
