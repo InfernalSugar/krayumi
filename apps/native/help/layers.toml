@@ -25,6 +25,7 @@ how = [
   "Click the eye on a row to hide or show the layer. Hidden layers aren't drawn or exported, but nothing is lost.",
   "Drag a row up or down to move the layer in the stack, or use the arrows under the list.",
   "Use the buttons under the list to duplicate, delete, merge down, add a mask or add an adjustment layer.",
+  "The picked layer has a trash button on its row: tap it to delete the layer (with a pen, no right-click needed). Someone else's shared layer has none.",
   "Right-click a layer for everything else: Rename (F2), Duplicate, Merge down, Delete layer, blend mode, clipping, alpha lock, styles, masks, groups and the special kinds of layer.",
 ]
 uses = [
