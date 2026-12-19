@@ -1233,9 +1233,11 @@ fn menus(f: &mut Frame, s: &mut State) {
         .filter(|(t, _)| strip || *t != header::TIMELINE_SHOWN)
         .copied()
         .collect();
+    let subscriber = crate::looks::subscriber();
     let help: Vec<(&str, &str)> = header::HELP_ITEMS
         .iter()
         .filter(|(t, _)| !t.is_empty())
+        .filter(|(t, _)| subscriber || *t != header::SUGGEST)
         .copied()
         .collect();
     let mut recent_picked = Vec::new();

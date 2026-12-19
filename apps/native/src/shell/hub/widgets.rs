@@ -106,21 +106,20 @@ pub fn finder(
     if res.clicked {
         fd.open = !fd.open;
     }
+    // (one field, its magnifier inside it)
     let sw = 260.0;
-    let sr = Rect::new(fr.x - 10.0 - sw, y, sw, 44.0);
-    f.put(
-        Quad::rect(sr.x, sr.y, sr.w, sr.h, t.card)
-            .radius(12.0)
-            .border(1.0, t.line),
-    );
-    f.icon(icons::SEARCH, sr.x + 12.0, sr.y + 13.0, 18.0, kit::subtle());
+    let fh = t.control_height;
+    let sr = Rect::new(fr.x - 10.0 - sw, y + (44.0 - fh) / 2.0, sw, fh);
     let mut q = fd.q.clone();
-    f.column_in(
-        Rect::new(sr.x + 36.0, sr.y + 2.0, sr.w - 44.0, 40.0),
-        0.0,
-        |f| {
-            f.text_field(&format!("{name}/search"), &mut q, search_hint, sw - 44.0);
-        },
+    f.column_in(sr, 0.0, |f| {
+        f.text_field_led(&format!("{name}/search"), &mut q, search_hint, sw, 26.0);
+    });
+    f.icon(
+        icons::SEARCH,
+        sr.x + 13.0,
+        sr.y + (fh - 18.0) / 2.0,
+        18.0,
+        kit::subtle(),
     );
     fd.q = q;
     if fd.open {
@@ -493,4 +492,60 @@ pub fn columns(w: f32) -> usize {
     } else {
         2
     }
+}
+
+/// What a page shows while its list isn't there: "Loading…" while it's asked for; signed
+/// out, why and a Sign in button; otherwise what went wrong and Try again. Whether Try again
+/// was pressed (the page asks again).
+#[allow(clippy::too_many_arguments)]
+pub fn waiting(
+    f: &mut Frame,
+    name: &str,
+    x: f32,
+    y: f32,
+    w: f32,
+    s: &mut crate::state::State,
+    busy: bool,
+    note: &str,
+) -> bool {
+    if busy {
+        kit::put_line(f, "Loading…", x, y, 14.0, kit::subtle(), 500, Some(w));
+        return false;
+    }
+    let (said, button) = if !s.account.linked {
+        (
+            "Sign in to your Krayumi account to see this.",
+            if s.account.busy {
+                "Signing in…"
+            } else {
+                "Sign in"
+            },
+        )
+    } else if note.is_empty() {
+        (
+            "Couldn’t reach krayumi.com. Check your connection.",
+            "Try again",
+        )
+    } else {
+        (note, "Try again")
+    };
+    kit::put_line(f, said, x, y, 14.0, kit::subtle(), 500, Some(w));
+    let bw = kit::pill_width(f, button) + 20.0;
+    let pressed = kit::pill(
+        f,
+        &format!("{name}/again"),
+        Rect::new(x, y + 34.0, bw, 40.0),
+        button,
+        if s.account.linked {
+            Kind::Secondary
+        } else {
+            Kind::Primary
+        },
+        !s.account.busy,
+    );
+    if pressed && !s.account.linked {
+        crate::shell::account_ui::sign_in(s);
+        return false;
+    }
+    pressed
 }
