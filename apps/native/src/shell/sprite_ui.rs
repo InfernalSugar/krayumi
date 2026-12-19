@@ -90,7 +90,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let th = f.theme();
     let ch = th.control_height;
     let win = f.window();
-    let h = (560.0f32).min(win.h - 16.0);
+    let h = (600.0f32).min(win.h - 16.0);
     // (the canvas-first interface: in the room its corners leave)
     let card = crate::shell::corners::clear_of(card);
     let h = h.min(card.h - 16.0).max(300.0);
@@ -126,13 +126,17 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let iw = W - 2.0 * PAD;
         f.column_in(rect.inset(PAD), 8.0, |f| {
             f.heading("Game sprite");
-            let r = f.alloc(0.0, 34.0);
+            let r = f.alloc(0.0, 74.0);
             let mut tab = sp.tab.min(2);
-            if kit::choices(
+            if kit::icon_choices(
                 f,
                 "sprite/tab",
-                Rect::new(r.x, r.y, iw, 34.0),
-                &["Tags", "Slices", "Tiles"],
+                Rect::new(r.x, r.y, iw, 74.0),
+                &[
+                    ("M4 4h8l6 6-8 8-6-6z", "Tags"),
+                    ("M4 4h16v16H4z M12 4v16 M4 12h16", "Slices"),
+                    ("M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z", "Tiles"),
+                ],
                 &mut tab,
             ) {
                 sp.tab = tab;
