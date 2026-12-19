@@ -85,6 +85,14 @@ pub struct Page {
     pub boxes: Vec<[f32; 4]>,
 }
 
+impl Page {
+    /// The margin and gutter the pop-up set (what its boxes snapped to), kept with the page.
+    fn page_margin_gutter(&mut self, margin: f32, gutter: f32) {
+        self.margin = margin.clamp(0.0, 1000.0);
+        self.gutter = gutter.clamp(0.0, 200.0);
+    }
+}
+
 /// A drag on the canvas while cutting.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Drag {
@@ -112,6 +120,9 @@ pub struct PanelsUi {
     pub shown: Vec<Vec<P>>,
     /// the pop-up's own layout of boxes, as fractions of the page (x, y, w, h)
     pub boxes: Vec<[f32; 4]>,
+    /// which of the page's panels each box is (none: a new one), so a box keeps its
+    /// panel's drawing when others are added or deleted
+    pub box_from: Vec<Option<usize>>,
     /// boxes snap to the margins and to each other, a gutter apart (off: free hand)
     pub snap: bool,
     /// the box picked in the pop-up
@@ -148,6 +159,7 @@ impl Default for PanelsUi {
             made: 0,
             shown: Vec::new(),
             boxes: first_boxes(),
+            box_from: vec![None; 4],
             snap: true,
             box_picked: None,
             box_drag: None,
@@ -500,8 +512,14 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
         s.panels_ui.cutting = s.page.as_ref().is_some_and(|p| p.boxes.is_empty());
         // (the pop-up's layout: the page's panels, when there's a page)
         let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
-        if s.page.is_some() && w > 0.0 && h > 0.0 {
+        if let Some(p) = &s.page
+            && w > 0.0
+            && h > 0.0
+        {
+            s.panels_ui.margin = p.margin;
+            s.panels_ui.gutter = p.gutter;
             s.panels_ui.boxes = as_fractions(&polygons(e, s), w, h);
+            s.panels_ui.box_from = (0..s.panels_ui.boxes.len()).map(Some).collect();
         }
         s.panels_ui.box_picked = None;
         s.panels_ui.box_drag = None;
@@ -528,18 +546,53 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
     } else if let Some(rest) = name.strip_prefix(BOXES) {
         // the page laid out as boxes (made, or changed), from the pop-up
         let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
-        let boxes: Vec<[f32; 4]> = rest
+        // (each "x y w h", and after it the panel it was, if it was one: its drawing kept)
+        let given: Vec<([f32; 4], Option<usize>)> = rest
             .split(';')
             .filter_map(|b| {
                 let v = nums(b);
-                (v.len() == 4).then(|| {
+                (v.len() == 4 || v.len() == 5).then(|| {
                     let x = v[0].clamp(0.0, w);
                     let y = v[1].clamp(0.0, h);
-                    [x, y, v[2].clamp(0.0, w - x), v[3].clamp(0.0, h - y)]
+                    let from = v.get(4).filter(|k| **k >= 0.0).map(|k| *k as usize);
+                    ([x, y, v[2].clamp(0.0, w - x), v[3].clamp(0.0, h - y)], from)
                 })
             })
-            .filter(|b| b[2] >= 8.0 && b[3] >= 8.0)
+            .filter(|(b, _)| b[2] >= 8.0 && b[3] >= 8.0)
             .collect();
+        let boxes: Vec<[f32; 4]> = given.iter().map(|(b, _)| *b).collect();
+        if !boxes.is_empty() {
+            // the panels in the boxes' order: each box its own panel (a box's panel used
+            // once); the panels no box is any more go, with their layers
+            if let Some(p) = s.page.as_mut() {
+                let old = std::mem::take(&mut p.panels);
+                let mut used = vec![false; old.len()];
+                let mut kept = Vec::new();
+                for (_, from) in &given {
+                    match from.filter(|k| *k < old.len() && !used[*k]) {
+                        Some(k) => {
+                            used[k] = true;
+                            kept.push(Some(old[k]));
+                        }
+                        None => kept.push(None),
+                    }
+                }
+                for (k, pl) in old.iter().enumerate() {
+                    if !used[k] {
+                        e.painter.delete_group(pl.group);
+                    }
+                }
+                // (new boxes come after the kept ones: relayout makes their panels)
+                let mut order: Vec<usize> = (0..given.len()).collect();
+                order.sort_by_key(|i| kept[*i].is_none());
+                p.panels = order.iter().filter_map(|i| kept[*i]).collect();
+                p.boxes = order.iter().map(|i| boxes[*i]).collect();
+            }
+        }
+        let boxes: Vec<[f32; 4]> = match &s.page {
+            Some(p) if !p.boxes.is_empty() => p.boxes.clone(),
+            _ => boxes,
+        };
         if !boxes.is_empty() {
             let made = s.page.is_none();
             let (margin, gutter) = (s.panels_ui.margin, s.panels_ui.gutter);
@@ -551,6 +604,7 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 boxes: Vec::new(),
             });
             page.boxes = boxes;
+            page.page_margin_gutter(margin, gutter);
             page.cuts.clear();
             if !relayout(e, s) || s.page.as_ref().is_some_and(|p| p.panels.is_empty()) {
                 if made {
@@ -560,6 +614,15 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 s.panels_ui.cutting = false;
                 s.panels_ui.made += 1;
                 s.project.note = "The page's panels are made: draw in each one.".into();
+                // (the pop-up's boxes as the page has them now, each its panel)
+                if let Some(p) = &s.page {
+                    s.panels_ui.boxes = p
+                        .boxes
+                        .iter()
+                        .map(|b| [b[0] / w, b[1] / h, b[2] / w, b[3] / h])
+                        .collect();
+                    s.panels_ui.box_from = (0..p.boxes.len()).map(Some).collect();
+                }
             }
         }
     } else if let Some(rest) = name.strip_prefix(CUT) {

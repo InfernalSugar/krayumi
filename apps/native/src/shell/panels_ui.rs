@@ -82,15 +82,17 @@ fn snap_box(
     b
 }
 
-/// The box `b` cut in two a gutter apart: across its longer side.
-fn split(b: [f32; 4], g: (f32, f32)) -> ([f32; 4], [f32; 4]) {
-    if b[2] >= b[3] * 0.75 {
+/// The box `b` cut in two a gutter apart, across its longer side; none when the halves
+/// would be smaller than the smallest box.
+fn split(b: [f32; 4], g: (f32, f32)) -> Option<([f32; 4], [f32; 4])> {
+    let (a, c) = if b[2] >= b[3] * 0.75 {
         let w = (b[2] - g.0) / 2.0;
         ([b[0], b[1], w, b[3]], [b[0] + w + g.0, b[1], w, b[3]])
     } else {
         let h = (b[3] - g.1) / 2.0;
         ([b[0], b[1], b[2], h], [b[0], b[1] + h + g.1, b[2], h])
-    }
+    };
+    (a[2] >= MIN && a[3] >= MIN && c[2] >= MIN && c[3] >= MIN).then_some((a, c))
 }
 
 /// The boxes as the page's action wants them (document px).
@@ -99,9 +101,17 @@ fn boxes_action(ui: &PanelsUi) -> String {
     let parts: Vec<String> = ui
         .boxes
         .iter()
-        .map(|b| {
+        .enumerate()
+        .map(|(i, b)| {
+            // (and the panel it is, -1 for a new one: its drawing stays with it)
+            let from = ui
+                .box_from
+                .get(i)
+                .copied()
+                .flatten()
+                .map_or(-1, |k| k as i64);
             format!(
-                "{} {} {} {}",
+                "{} {} {} {} {from}",
                 (b[0] * w).round(),
                 (b[1] * h).round(),
                 (b[2] * w).round(),
@@ -144,6 +154,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     if ui.boxes.is_empty() && page.is_none() {
         ui.boxes = first_boxes();
     }
+    ui.box_from.resize(ui.boxes.len(), None);
     let (dw, dh) = (ui.size.0.max(1) as f32, ui.size.1.max(1) as f32);
     let aspect = if ui.size.0 > 0 && ui.size.1 > 0 {
         dh / dw
@@ -153,12 +164,20 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let w = W.min(card.w - 32.0);
     let iw = w - 2.0 * PAD;
     // what's above and below the page picture
-    let fixed = PAD + 44.0 + 20.0 + 44.0 + 20.0 /* page */ + 20.0 + 44.0 + 12.0 + 40.0
-        + 20.0 + 1.0 + 20.0 + 52.0 + 20.0 + 52.0
+    // (the sliders: when the window is short, they step aside so the buttons always fit)
+    let sliders = 20.0
+        + 1.0
+        + 20.0
+        + 52.0
+        + 20.0
+        + 52.0
         + if page.is_some() { 20.0 + 52.0 } else { 0.0 }
-        + if cut_page { 20.0 + 28.0 } else { 0.0 }
+        + if cut_page { 20.0 + 28.0 } else { 0.0 };
+    let base = PAD + 44.0 + 20.0 + 44.0 + 20.0 /* page */ + 20.0 + 44.0 + 12.0 + 40.0
         + 24.0 + 1.0 + 18.0 + 44.0 + 24.0;
-    let room = (card.h - 32.0 - fixed).max(160.0);
+    let compact = card.h - 32.0 < base + sliders + 200.0;
+    let fixed = base + if compact { 0.0 } else { sliders };
+    let room = (card.h - 32.0 - fixed).max(80.0);
     let ph = (iw * aspect).min(440.0).min(room);
     let pw = (ph / aspect).min(iw);
     let h = (fixed + ph).min(card.h - 32.0);
@@ -329,6 +348,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let picked = ui.box_picked.filter(|i| *i < ui.boxes.len());
         if kit::pill(f, "panels/add", Rect::new(x, y, bw, 44.0), "+ Add a panel", Kind::Secondary, true) {
             ui.boxes.push([0.3, 0.38, 0.4, 0.24]);
+            ui.box_from.push(None);
             ui.box_picked = Some(ui.boxes.len() - 1);
         }
         if kit::pill(
@@ -337,12 +357,13 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             Rect::new(x + bw + 10.0, y, bw, 44.0),
             "Split it",
             Kind::Secondary,
-            picked.is_some(),
+            picked.is_some_and(|i| split(ui.boxes[i], g).is_some()),
         ) && let Some(i) = picked
+            && let Some((a, b)) = split(ui.boxes[i], g)
         {
-            let (a, b) = split(ui.boxes[i], g);
             ui.boxes[i] = a;
             ui.boxes.push(b);
+            ui.box_from.push(None);
         }
         if kit::pill(
             f,
@@ -355,6 +376,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             && ui.boxes.len() > 1
         {
             ui.boxes.remove(i);
+            if i < ui.box_from.len() {
+                ui.box_from.remove(i);
+            }
             ui.box_picked = None;
         }
         y += 44.0 + 12.0;
@@ -365,7 +389,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         };
         let hl = f.lay_out(hint, &Style::body(13.0, kit::subtle()), Some(iw));
         f.put_text(&hl, x, y);
-        y += 40.0 + 20.0;
+        y += 40.0;
+        if !compact {
+        y += 20.0;
         f.put(Quad::rect(x, y, iw, 1.0, t.line));
         y += 1.0 + 20.0;
         // the margin and the gutter (what boxes snap to; a page cut on the canvas, too)
@@ -429,13 +455,21 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             });
             y += 28.0;
         }
+        }
         // the foot: start again, make (or update) the page, done
         y += 24.0;
         f.put(Quad::rect(r.x, y, r.w, 1.0, t.line));
         y += 1.0 + 18.0;
         let fw = (iw - 20.0) / 3.0;
         if kit::pill(f, "panels/reset", Rect::new(x, y, fw, 44.0), "Start again", Kind::Secondary, true) {
-            ui.boxes = first_boxes();
+            // (a page made: back to its panels as they are; else the first layout)
+            if page.is_some() && !ui.shown.is_empty() {
+                ui.boxes = crate::shell::engine::panels::as_fractions(&ui.shown, dw, dh);
+                ui.box_from = (0..ui.boxes.len()).map(Some).collect();
+            } else {
+                ui.boxes = first_boxes();
+                ui.box_from = vec![None; ui.boxes.len()];
+            }
             ui.box_picked = None;
         }
         let make = if page.is_some() {
@@ -471,6 +505,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     s.panels_ui.picked = ui.picked;
     s.panels_ui.snap = ui.snap;
     s.panels_ui.boxes = ui.boxes;
+    s.panels_ui.box_from = ui.box_from;
     s.panels_ui.box_picked = ui.box_picked;
     s.panels_ui.box_drag = ui.box_drag;
     s.panels_ui.box_lines = ui.box_lines;
@@ -506,10 +541,12 @@ mod tests {
 
     #[test]
     fn a_split_leaves_a_gutter_between_the_halves() {
-        let (a, b) = split([0.0, 0.0, 0.5, 0.2], (0.02, 0.02));
+        let (a, b) = split([0.0, 0.0, 0.5, 0.2], (0.02, 0.02)).unwrap();
         assert!((a[2] - 0.24).abs() < 1e-5 && (b[0] - 0.26).abs() < 1e-5);
-        let (a, b) = split([0.0, 0.0, 0.2, 0.6], (0.02, 0.02));
+        let (a, b) = split([0.0, 0.0, 0.2, 0.6], (0.02, 0.02)).unwrap();
         assert!((a[3] - 0.29).abs() < 1e-5 && (b[1] - 0.31).abs() < 1e-5);
+        // too small to cut (the gutter wider than the halves): no split
+        assert!(split([0.0, 0.0, 0.08, 0.08], (0.05, 0.05)).is_none());
     }
 
     #[test]
@@ -519,6 +556,11 @@ mod tests {
             boxes: vec![[0.1, 0.2, 0.3, 0.4]],
             ..PanelsUi::default()
         };
-        assert_eq!(boxes_action(&ui), format!("{BOXES}100 400 300 800"));
+        assert_eq!(boxes_action(&ui), format!("{BOXES}100 400 300 800 -1"));
+        let ui = PanelsUi {
+            box_from: vec![Some(2)],
+            ..ui
+        };
+        assert_eq!(boxes_action(&ui), format!("{BOXES}100 400 300 800 2"));
     }
 }
