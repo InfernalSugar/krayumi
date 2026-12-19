@@ -40,6 +40,8 @@ thread_local! {
     static OPEN: Cell<Option<Card>> = const { Cell::new(None) };
     /// The Colour card shows every palette (its Palettes tab).
     static PALETTES: Cell<bool> = const { Cell::new(false) };
+    /// The Colour card shows the colour mixer (its Mixer tab, #1157).
+    static MIXER: Cell<bool> = const { Cell::new(false) };
     /// The Colour card shows the harmonies and shades under its buttons.
     static HARMONY: Cell<bool> = const { Cell::new(false) };
 }
@@ -869,6 +871,13 @@ fn colour(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
             y += crate::shell::colour_values::grey_view(f, x, y, cw, s) + GAP;
         } else {
             y += tabs(f, x, y, cw, s) + GAP;
+            // the mixer, in the card (no window of its own, far away)
+            if MIXER.with(|m| m.get()) {
+                y += crate::shell::mixer_ui::page(f, x, y, cw, s);
+                used = y + PAD - r.y;
+                close = put_away(f, r);
+                return;
+            }
             if PALETTES.with(|p| p.get()) {
                 all_palettes(f, Rect::new(x, y, cw, (r.bottom() - PAD - y).max(0.0)), s);
                 used = h.max(420.0);
@@ -902,7 +911,10 @@ fn tabs(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     let h = 64.0;
     f.put(Quad::rect(x, y, w, h, t.tablist).radius(14.0));
     let palettes = PALETTES.with(|p| p.get());
-    let picked = if palettes {
+    let mixer = MIXER.with(|m| m.get());
+    let picked = if mixer {
+        3
+    } else if palettes {
         4
     } else if s.settings.colour_values {
         2
@@ -915,7 +927,8 @@ fn tabs(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
         let wname = format!("corners/colour-tab/{name}");
         let res = f.interact(id(&wname), r);
         f.describe(&wname, krayumi_ui::a11y::Role::Tab, name);
-        let on = k == picked || (k == 3 && s.mixer.open);
+        // (one highlight: the page shown)
+        let on = k == picked;
         let fg = if on { t.on_ink } else { t.label };
         if on {
             f.put(Quad::rect(r.x, r.y, r.w, r.h, t.ink).radius(11.0));
@@ -927,8 +940,13 @@ fn tabs(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
         f.icon(COLOUR_TAB_ICONS[k], r.x + (r.w - 20.0) / 2.0, top, 20.0, fg);
         f.put_text(&l, r.x + (r.w - l.width) / 2.0, top + 24.0);
         if res.clicked {
+            MIXER.with(|m| m.set(k == 3));
             match k {
-                3 => crate::shell::mixer_ui::toggle(s),
+                3 => {
+                    PALETTES.with(|p| p.set(false));
+                    // (the mixer's window, if it was open: the card's page is it now)
+                    s.mixer.open = false;
+                }
                 4 => PALETTES.with(|p| p.set(true)),
                 _ => {
                     PALETTES.with(|p| p.set(false));

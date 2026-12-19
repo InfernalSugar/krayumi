@@ -487,3 +487,40 @@ fn a_tap_off_a_cards_menu_closes_the_menu() {
     press_at(&mut sh, 300.0, 600.0);
     assert!(!sh.ui.overlay_open(), "the menu stayed open");
 }
+
+/// #1157: the Colour card's Mixer tab shows the mixer in the card (no window of its own),
+/// one tab highlighted; the pad and the foot fit the card, Clear clear of Keep.
+#[test]
+fn the_colour_cards_mixer_is_a_page_of_the_card() {
+    use crate::shell::corner_cards::{self as cards, Card};
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    sh.click("corners/colour");
+    assert_eq!(cards::open(), Some(Card::Colour));
+    sh.click("corners/colour-tab/Mixer");
+    let card = sh.rect("window/Colour card").expect("the card");
+    assert!(sh.rect("window/Colour mixer").is_none(), "no mixer window");
+    assert!(!sh.s.mixer.open);
+    for part in ["mixer/pad", "mixer/clear", "mixer/keep", "mixer/keep-label"] {
+        let r = sh.rect(part).unwrap_or_else(|| panic!("{part} shows"));
+        assert!(
+            r.x >= card.x && r.right() <= card.right() + 0.5 && r.bottom() <= card.bottom() + 0.5,
+            "{part} {r:?} inside the card {card:?}"
+        );
+    }
+    let (clear, keep) = (
+        sh.rect("mixer/clear").unwrap(),
+        sh.rect("mixer/keep").unwrap(),
+    );
+    assert!(
+        !overlap(clear, keep),
+        "Clear {clear:?} clear of Keep {keep:?}"
+    );
+    let label = sh.rect("mixer/keep-label").unwrap();
+    assert!(
+        !overlap(clear, label),
+        "Clear {clear:?} clear of its label {label:?}"
+    );
+    // back to the square: the mixer goes
+    sh.click("corners/colour-tab/Square");
+    assert!(sh.rect("mixer/pad").is_none(), "the square's page");
+}
