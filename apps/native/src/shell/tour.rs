@@ -3875,8 +3875,8 @@ fn tour_card(f: &mut Frame, win: Rect, s: &State, run: &Run, st: &Step) -> Optio
         target,
         beside,
         &clear,
-        st.title,
-        st.note,
+        &crate::shell::help::words(st.title),
+        &crate::shell::help::words(st.note),
         Some(&count),
         &buttons,
     )
@@ -3915,11 +3915,12 @@ fn practice_card(
             );
         }
         let w = 380.0f32.min(win.w - 32.0);
-        let mut note = st.note.to_string();
+        // (in the canvas-first interface's words: its corners and cards)
+        let mut note = crate::shell::help::words(st.note);
         if run.hint
             && let Some(h) = st.hint
         {
-            note = format!("{note}\n\nHint: {h}");
+            note = format!("{note}\n\nHint: {}", crate::shell::help::words(h));
         }
         let body = f.lay_out(&note, &Style::body(14.0, t.ink), Some(w - 32.0));
         let h = 16.0 + 20.0 + 8.0 + 24.0 + 6.0 + body.height + 12.0 + 40.0 + 16.0;
@@ -3961,7 +3962,11 @@ fn practice_card(
             None,
         );
         f.put_text(&hl, card.x + 16.0, card.y + 16.0);
-        let tl = f.lay_out(st.title, &Style::display(17.0, t.ink).weight(800), None);
+        let tl = f.lay_out(
+            &crate::shell::help::words(st.title),
+            &Style::display(17.0, t.ink).weight(800),
+            None,
+        );
         f.put_text(&tl, card.x + 16.0, card.y + 16.0 + 20.0 + 8.0);
         f.put_text(
             &body,

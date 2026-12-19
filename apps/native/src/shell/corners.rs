@@ -711,15 +711,38 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         PAD * 2.0 + 5.0 * B + 12.0
     };
     let sr = Rect::new(win.right() - M - tools_w - sw, M, sw, B);
-    // (the projects' tabs, once two are open: between the workspace and the mode switch,
-    // never under either)
+    // your level (XP, S17-T22) left of Simple | Studio, and a greyscale project's badge
+    // left of that (the classic header had both; canvas first shows them here)
+    let xp_w = if s.settings.show_xp {
+        crate::shell::xp_ui::BAR_W + 8.0
+    } else {
+        0.0
+    };
+    let xr = Rect::new(
+        sr.x - if xp_w > 0.0 { 12.0 + xp_w } else { 0.0 },
+        M,
+        xp_w,
+        B,
+    );
+    let grey_text = s.grey.on.then(|| {
+        f.lay_out(
+            header::GREY_BADGE,
+            &Style::body(12.0, t.ink).weight(700),
+            None,
+        )
+    });
+    let gw = grey_text.as_ref().map_or(0.0, |l| l.width + 24.0);
+    let gr = Rect::new(xr.x - if gw > 0.0 { 12.0 + gw } else { 0.0 }, M, gw, B);
+    // (the projects' tabs, once two are open: between the workspace and what's at the
+    // top right of the middle, never under either)
+    let right_of_tabs = gr.x;
     let gap_x = chip.right() + 12.0;
     let tab_h = crate::shell::tabs_ui::STRIP_H - 8.0;
     TABS_ROOM.with(|c| {
         c.set(Rect::new(
             gap_x,
             tl.y + (tl.h - tab_h) / 2.0,
-            (sr.x - 12.0 - gap_x).max(0.0),
+            (right_of_tabs - 12.0 - gap_x).max(0.0),
             win.h,
         ))
     });
@@ -756,6 +779,37 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         }
         cluster(f, sr, B / 2.0);
         crate::shell::mode::icon_switch(f, sr, s);
+        if xr.w > 0.0 {
+            cluster(f, xr, B / 2.0);
+            crate::shell::xp_ui::bar(
+                f,
+                Rect::new(xr.x + 4.0, xr.y, crate::shell::xp_ui::BAR_W, B),
+                s,
+            );
+        }
+        if let Some(l) = &grey_text {
+            // a greyscale project: you paint in values; a click opens Project settings
+            // (Start colouring)
+            cluster(f, gr, B / 2.0);
+            let res = f.interact(id("corners/greyscale"), gr);
+            f.describe(
+                "corners/greyscale",
+                krayumi_ui::a11y::Role::Button,
+                "Greyscale project: open Project settings",
+            );
+            if res.hovered {
+                f.put(Quad::rect(gr.x, gr.y, gr.w, gr.h, alpha(t.ink, 0.08)).radius(B / 2.0));
+                f.tooltip(
+                    id("corners/greyscale"),
+                    "Greyscale project: you paint in values. Click for Project settings (Start colouring).",
+                    gr,
+                );
+            }
+            f.put_text(l, gr.x + 12.0, gr.y + (B - l.height) / 2.0);
+            if res.clicked {
+                crate::shell::dialogs::open_project_settings(s);
+            }
+        }
     });
     if let Some((x, y)) = open_mode {
         f.open(MODE_MENU, x, y);
@@ -1044,9 +1098,12 @@ const CELL_H: f32 = 70.0;
 
 /// The tools this interface offers (Simple mode's, and none of an extra that's off).
 fn tools_shown(s: &State) -> Vec<Tool> {
+    // (a workspace with its own tools, Customise workspaces › Tools in the Tools card: those)
+    let own = s.tools.rail.clone();
     ALL_TOOLS
         .iter()
         .copied()
+        .filter(|t| own.as_ref().is_none_or(|o| o.contains(t)))
         .filter(|t| crate::shell::features::tool_on(&s.settings, *t))
         .filter(|t| crate::shell::mode::on_rail(&s.settings, *t))
         .filter(|t| !s.tools.hidden.contains(t))
@@ -1197,9 +1254,8 @@ pub fn stand_in(s: &State, name: &str) -> Option<String> {
     }
     let to = match name {
         "header/file" | "header/file/button" | "header/view" | "header/view/button"
-        | "header/export" | "header/together" | "header/greyscale" | "bug/button" => {
-            "corners/project"
-        }
+        | "header/export" | "header/together" | "bug/button" => "corners/project",
+        "header/greyscale" => "corners/greyscale",
         "header/help" | "header/help/button" => "corners/help",
         "header/mark" => "corners/start",
         "header/undo" => "corners/undo",
