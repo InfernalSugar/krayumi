@@ -4556,7 +4556,7 @@ fn strokes_drawn_again_paint_on_the_gpu() {
 /// stroke stayed beside it ("why did this happen when the image snapped?"; undo kept it).
 /// Their settings: curves snap, editable strokes on, hold to move on. Nothing of the hand-drawn
 /// wobble may stay: every painted pixel is near the curve it snapped to.
-fn a_curve_snapped_leaves_no_copy(gpu: Option<&Rc<Gpu>>) {
+fn a_curve_snapped_leaves_no_copy(gpu: Option<&Rc<Gpu>>, way: u8) {
     use crate::shell::engine::tools::lines_tool;
     let (mut e, mut s) = engine(gpu);
     brushes::pick(&mut s, "deevad-2b-pencil");
@@ -4586,18 +4586,56 @@ fn a_curve_snapped_leaves_no_copy(gpu: Option<&Rc<Gpu>>) {
             frame(&mut e, &s);
         }
     }
-    e.tick(
-        &mut s,
-        Instant::now() + std::time::Duration::from_millis(900),
-    );
+    let t0 = Instant::now();
+    e.tick(&mut s, t0 + std::time::Duration::from_millis(900));
     frame(&mut e, &s);
-    e.pointer(&mut s, Phase::Up, at(100));
+    let end = at(100);
+    let mv = |x: f32, y: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    match way {
+        // the pen trembles a little after it snapped
+        1 => {
+            for k in 1..=12u32 {
+                let j = if k % 2 == 0 { 1.0 } else { -1.0 };
+                e.pointer(&mut s, Phase::Move, mv(end.x + j, end.y - j, 600 + k * 8));
+                if k % 3 == 0 {
+                    frame(&mut e, &s);
+                }
+            }
+        }
+        // the pen stays down long after it snapped (hold to move picks the shape up),
+        // then moves it a little
+        2 => {
+            e.tick(&mut s, t0 + std::time::Duration::from_millis(2600));
+            frame(&mut e, &s);
+            for k in 1..=10u32 {
+                e.pointer(
+                    &mut s,
+                    Phase::Move,
+                    mv(end.x, end.y + k as f32 * 4.0, 2600 + k * 10),
+                );
+                frame(&mut e, &s);
+            }
+        }
+        _ => {}
+    }
+    let lift = if way == 2 {
+        mv(end.x, end.y + 40.0, 2800)
+    } else {
+        end
+    };
+    e.pointer(&mut s, Phase::Up, lift);
     for _ in 0..3 {
         e.tick(&mut s, Instant::now());
         frame(&mut e, &s);
     }
     let list = lines_tool::strokes_of(&mut e, layer);
-    let what = if gpu.is_some() { "GPU" } else { "CPU" };
+    let what = format!("{} way {way}", if gpu.is_some() { "GPU" } else { "CPU" });
     eprintln!(
         "{what}: {} strokes, shapes {:?}",
         list.len(),
@@ -4649,11 +4687,15 @@ fn a_curve_snapped_leaves_no_copy(gpu: Option<&Rc<Gpu>>) {
 
 #[test]
 fn a_curve_snapped_leaves_no_copy_on_the_cpu() {
-    a_curve_snapped_leaves_no_copy(None);
+    for way in 0..3 {
+        a_curve_snapped_leaves_no_copy(None, way);
+    }
 }
 
 #[test]
 fn a_curve_snapped_leaves_no_copy_on_the_gpu() {
     let Some(g) = gpu() else { return };
-    a_curve_snapped_leaves_no_copy(Some(&g));
+    for way in 0..3 {
+        a_curve_snapped_leaves_no_copy(Some(&g), way);
+    }
 }
