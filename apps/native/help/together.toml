@@ -11,7 +11,7 @@ where = [
   "settings:Drawing together",
 ]
 about = [
-  "Draw together shares a project in real time. The host starts a session and shares its code or QR code; others join with it. Everyone sees each other's cursors and strokes as they're drawn. To draw on a shared layer you ask for it, and there's a chat beside the canvas. Leaving ends it for you; the drawing stays.",
+  "Draw together shares a project in real time. The host starts a session and shares its code or QR code; others join with it. Everyone sees each other's cursors and strokes as they're drawn. To draw on a shared layer you ask for it, and there's a chat beside the canvas. Leaving ends it for you; the drawing stays. Opening another project, starting a new one or going to the start page asks first, then leaves the session.",
 ]
 how = [
   "Press Draw together at the top.",

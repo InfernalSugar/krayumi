@@ -958,6 +958,8 @@ pub fn serve(e: &mut Engine, s: &mut State, r: Req) -> Resp {
         Req::NewDrawing => Resp::U32(e.painter.new_drawing()),
         Req::LayerOfDrawing(d) => Resp::OptU32(layer_of_drawing(e, s, d)),
         Req::Packed(d) => {
+            // (the drawing whole: a GPU stroke's last tiles in)
+            e.gpu_late_now();
             let exact: Vec<((i32, i32), Arc<_>)> = e
                 .frames
                 .store

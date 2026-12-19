@@ -734,6 +734,8 @@ pub(crate) fn file_item(s: &mut State, item: String) {
         crate::shell::engine::colours::TO_P3
         | crate::shell::engine::colours::TO_SRGB
         | crate::shell::engine::colours::READ_AS_OTHER => s.actions.push(Action::Other(item)),
+        // (drawing together: asked first, as going to another project is)
+        START_PAGE if s.together.info.is_some() => s.actions.push(Action::File(item)),
         START_PAGE => s.home.show_from_studio(),
         "Actions…" => s.actions_ui = true,
         _ => s.actions.push(Action::File(item)),
