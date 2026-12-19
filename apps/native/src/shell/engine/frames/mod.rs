@@ -2564,9 +2564,12 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         }
         // one thumbnail a tick (a frame), none while playing, and none until the pen rests (a
         // 4K drawing's takes milliseconds of the window's thread: not between strokes)
+        // (and not before a GPU stroke's last tiles are in: made without them, the
+        // thumbnail stayed empty, #1114)
         if !s.playing
             && e.frames.thumb_going.is_none()
             && gpu::pen_quiet(e)
+            && e.gpu_late.is_none()
             && let Some(d) = e.frames.stale.pop_first()
         {
             load_drawings(e, &[d]);
