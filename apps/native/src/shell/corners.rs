@@ -277,6 +277,53 @@ thread_local! {
         const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
 }
 
+thread_local! {
+    /// Each card's slide: when it opened, and the last pass it was drawn.
+    static SLIDES: std::cell::RefCell<std::collections::HashMap<&'static str, (std::time::Instant, std::time::Instant)>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// How long a card takes to slide in.
+const SLIDE_MS: f32 = 200.0;
+
+/// Where a card's drawing starts in the overlay (for [`slide_in`]).
+pub(crate) fn slide_start(f: &mut Frame) -> usize {
+    let mut at = 0;
+    f.overlay(|f| at = f.here());
+    at
+}
+
+/// The card `name` drawn since `start` slides in: down a little from where it opens and
+/// fading in, over a fifth of a second from the pass it first showed (Reduce motion: at
+/// once).
+pub(crate) fn slide_in(f: &mut Frame, name: &'static str, start: usize, reduce: bool) {
+    let now = std::time::Instant::now();
+    let opened = SLIDES.with(|m| {
+        let mut m = m.borrow_mut();
+        let e = m.entry(name).or_insert((now, now));
+        // (not drawn a moment ago: it's just opened)
+        if now.duration_since(e.1).as_millis() > 120 {
+            e.0 = now;
+        }
+        e.1 = now;
+        e.0
+    });
+    if reduce {
+        return;
+    }
+    let t = (now.duration_since(opened).as_secs_f32() * 1000.0 / SLIDE_MS).clamp(0.0, 1.0);
+    if t >= 1.0 {
+        return;
+    }
+    // (ease out: quick at first, settling)
+    let k = 1.0 - (1.0 - t).powi(3);
+    f.overlay(|f| {
+        f.shift_from(start, 0.0, -(1.0 - k) * 14.0);
+        f.fade_from(start, k);
+    });
+    f.again_at(now + std::time::Duration::from_millis(16));
+}
+
 /// `r` is the corners': the pointer there is theirs (blocked, and kept as their own).
 pub(crate) fn own(f: &mut Frame, r: Rect) {
     f.block(r);
@@ -1003,13 +1050,10 @@ fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
         16.0 + 30.0 + rows * (CELL_H + 6.0) + 10.0 + foot,
     );
     let mut close = false;
-    let win = f.window();
+    let slide = slide_start(f);
     f.overlay(|f| {
-        // (while it's open a tap anywhere is its: it closes it, never draws a dot; not while
-        // a tool's menu is open, which a tap off closes)
-        if !f.any_open() {
-            own(f, win);
-        }
+        // (a tap outside it puts it away and goes on to what's there: a tool picked, the
+        // canvas takes that same tap)
         own(f, r);
         f.name_rect("window/Tools", r);
         f.put(
@@ -1114,6 +1158,7 @@ fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
             close = true;
         }
     });
+    slide_in(f, "card/tools", slide, s.settings.reduce_motion);
     crate::shell::tools::tool_menu(f, s);
     if close || (f.escape_pressed() && !f.any_open()) {
         cards::close();

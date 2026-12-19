@@ -236,8 +236,20 @@ fn press_at(sh: &mut Shot, x: f32, y: f32) {
     sh.pass();
 }
 
+/// Nothing over the canvas at (x, y) on the last pass: a press there reaches it.
+fn canvas_free_at(sh: &mut Shot, x: f32, y: f32) -> bool {
+    let mut atlas = NoAtlas;
+    let mut free = false;
+    sh.ui.pass(&mut atlas, 1440.0, 900.0, |f| {
+        free = !f.blocks_last_pass().iter().any(|b| b.contains(x, y));
+    });
+    free
+}
+
+/// The user's ask (12-19): pick a brush (or anything) in a card, then press on the canvas:
+/// the card goes away and that same press draws, no second tap.
 #[test]
-fn a_tap_outside_a_card_puts_it_away_and_draws_nothing() {
+fn a_tap_outside_a_card_puts_it_away_and_reaches_the_canvas() {
     use crate::shell::corner_cards::{self as cards, Card};
     for (button, card, name) in [
         ("corners/layers", Card::Layers, "window/Layer card"),
@@ -247,17 +259,25 @@ fn a_tap_outside_a_card_puts_it_away_and_draws_nothing() {
         sh.click(button);
         assert_eq!(cards::open(), Some(card), "{button}");
         assert!(sh.rect(name).is_some(), "{name} isn't drawn");
-        let before = sh.s.actions.len();
-        // on the canvas, away from every card and corner
+        // on the canvas, away from every card and corner: nothing of the card over it
+        sh.pass();
+        assert!(
+            canvas_free_at(&mut sh, 500.0, 500.0),
+            "{name} keeps the canvas"
+        );
         press_at(&mut sh, 500.0, 500.0);
         assert_eq!(cards::open(), None, "{name} stayed open");
-        assert_eq!(sh.s.actions.len(), before, "the tap did something");
     }
     // the brushes' too (the brush button: a first tap picks the brush)
     let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
     sh.s.tool = Tool::Brush;
     sh.click("corners/brushes");
     assert_eq!(cards::open(), Some(Card::Brushes));
+    sh.pass();
+    assert!(
+        canvas_free_at(&mut sh, 300.0, 600.0),
+        "the Brushes card keeps the canvas"
+    );
     press_at(&mut sh, 300.0, 600.0);
     assert_eq!(cards::open(), None, "the Brushes card stayed open");
 }
