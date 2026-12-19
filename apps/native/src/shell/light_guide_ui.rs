@@ -59,7 +59,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             f.put_text(&lay, x, y);
             lay.height
         };
-        put(f, "Light sources", 18.0, t.ink, 800, x, y);
+        put(f, "Light sources", 22.0, t.ink, 800, x, y);
         // the preview on or off
         let mut show = l.show;
         put(f, "Show", 12.0, kit::subtle(), 700, x + iw - 100.0, y + 6.0);

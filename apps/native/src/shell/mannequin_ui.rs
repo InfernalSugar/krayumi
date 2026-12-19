@@ -75,6 +75,7 @@ fn in_window_note(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);
+        f.name_rect("window/Pose mannequin", rect);
         f.put(
             Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
                 .radius(18.0)

@@ -450,6 +450,7 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         let t = f.theme();
         f.block(title);
+        f.name_rect("window/New view", title);
         if worked_in {
             // (its canvas is the one worked in, drawn under this: only the bar over it)
             f.put(

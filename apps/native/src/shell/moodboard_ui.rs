@@ -611,6 +611,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);
+        f.name_rect("window/Moodboard", rect);
         f.name_rect("moodboard", rect);
         let desk = krayumi_ui::theme::current().desk;
         f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(24.0).shadow(16.0));
@@ -620,7 +621,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             Rect::new(rect.x + 16.0, rect.y + 8.0, rect.w - 32.0, BAR_H - 12.0),
             8.0,
             |f| {
-                let h = f.lay_out(ITEM, &Style::display(18.0, t.ink).weight(800), None);
+                let h = f.lay_out(ITEM, &Style::display(22.0, t.ink).weight(800), None);
                 let r = f.alloc(h.width + 8.0, BAR_H - 12.0);
                 f.put_text(&h, r.x, r.y + (r.h - h.height) / 2.0);
                 if f.button("board/add", "Add pictures…", Kind::Secondary).clicked {

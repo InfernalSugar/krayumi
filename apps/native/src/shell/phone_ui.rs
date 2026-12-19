@@ -262,7 +262,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             f.put_text(&l, x, *y);
             *y += l.height + 8.0;
         };
-        put(f, "Phone helper", 18.0, t.ink, 800, &mut y);
+        put(f, "Phone helper", 22.0, t.ink, 800, &mut y);
         put(
             f,
             "Scan the code with your phone's camera (on the same Wi-Fi): it becomes a shortcut pad, a colour picker, a reference screen and a player for the cut. Nothing to install.",

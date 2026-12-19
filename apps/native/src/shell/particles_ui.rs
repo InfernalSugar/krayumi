@@ -118,7 +118,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(mw));
             f.put_text(&l, x, y);
         };
-        put(f, "Particles", 18.0, t.ink, 800, x, y, col);
+        put(f, "Particles", 22.0, t.ink, 800, x, y, col);
         put(
             f,
             "Made on a new layer, a drawing a frame from the playhead",

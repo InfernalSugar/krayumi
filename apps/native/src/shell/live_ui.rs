@@ -36,6 +36,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     f.overlay(|f| {
         let t = f.theme();
         f.block(r);
+        f.name_rect("window/Live", r);
         f.name_rect("canvas/wet-bar", r);
         f.put(
             Quad::rect(r.x, r.y, r.w, r.h, t.card)

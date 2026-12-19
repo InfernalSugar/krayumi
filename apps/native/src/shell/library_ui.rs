@@ -38,7 +38,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         f.put(Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14)).radius(22.0).shadow(18.0));
         f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(22.0).border(1.0, t.line));
         let inner = r.inset(18.0);
-        let l = f.lay_out("Drawing library", &Style::display(18.0, t.ink).weight(800), None);
+        let l = f.lay_out("Drawing library", &Style::display(22.0, t.ink).weight(800), None);
         f.put_text(&l, inner.x, inner.y + 4.0);
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
         if kit::pill(f, "library/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {

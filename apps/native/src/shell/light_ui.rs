@@ -48,7 +48,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
             f.put_text(&l, x, y);
         };
-        put(f, "Light and shadow", 18.0, t.ink, 800, x, y);
+        put(f, "Light and shadow", 22.0, t.ink, 800, x, y);
         y += 30.0;
         put(
             f,
