@@ -6272,6 +6272,10 @@ impl Painter {
 
     /// `transform_preview_h` on a session `t` (a transform's, or lifted strokes').
     pub(crate) fn preview_float(&mut self, t: &mut TransformSession, hm: [f32; 9]) -> bool {
+        // a move alone (no scale, turn or distortion) goes by whole pixels: resampled at a
+        // fraction of a pixel each frame, thin lines shimmered and changed width as they
+        // moved, and the move put them down softened (#1134)
+        let hm = whole_pixel_move(hm);
         let Some(inv) = h_invert(hm) else {
             return false;
         };
@@ -10715,6 +10719,25 @@ fn scaled_keys(t: &TileMap, sx: f32, sy: f32, w: u32, h: u32) -> HashSet<TileKey
 
 /// Pixels connected to (x, y) whose colour is within `tol` (per channel, 0–255)
 /// of the seed pixel (scanline flood fill).
+/// A projective map that only moves (its linear part the identity, no perspective) with
+/// its move rounded to whole pixels; any other map as it is.
+fn whole_pixel_move(hm: [f32; 9]) -> [f32; 9] {
+    let near = |v: f32, to: f32| (v - to).abs() < 1e-4;
+    let [a, b, e, c, d, f, g, h, i] = hm;
+    if near(a, 1.0)
+        && near(b, 0.0)
+        && near(c, 0.0)
+        && near(d, 1.0)
+        && near(g, 0.0)
+        && near(h, 0.0)
+        && near(i, 1.0)
+    {
+        [1.0, 0.0, e.round(), 0.0, 1.0, f.round(), 0.0, 0.0, 1.0]
+    } else {
+        hm
+    }
+}
+
 /// How far a fill under the lines reaches into their soft edges ([`soak_edges`]), px.
 const SOAK_REACH: usize = 8;
 /// A line pixel this far from the fill's seed colour (a channel, 0–255) is its solid core:
@@ -14603,6 +14626,44 @@ mod tests {
         assert!(p.redo());
         p.flush();
         assert!(px(&p, 100, 80)[0] < 100);
+    }
+
+    /// #1134: a move by a fraction of a pixel shows (and puts down) the lifted pixels
+    /// exactly as they were, a whole pixel on: never resampled, so thin lines don't
+    /// shimmer as they move.
+    #[test]
+    fn a_move_goes_by_whole_pixels() {
+        let mut p = Painter::new(256, 128);
+        let b = pen();
+        line(&mut p, &b, 30.0);
+        p.flush();
+        let before = p.rgba().to_vec();
+        p.transform_begin();
+        let row = |p: &Painter, y: u32| -> Vec<[u8; 3]> { (0..256).map(|x| px(p, x, y)).collect() };
+        for (dy, at) in [(10.4f32, 10u32), (10.6, 11), (20.5, 21)] {
+            assert!(p.transform_preview([1.0, 0.0, 0.0, 1.0, 0.0, dy]));
+            p.flush();
+            for y in 20..40u32 {
+                let was: Vec<[u8; 3]> = (0..256)
+                    .map(|x| {
+                        let i = ((y * 256 + x) * 4) as usize;
+                        [before[i], before[i + 1], before[i + 2]]
+                    })
+                    .collect();
+                assert_eq!(
+                    row(&p, y + at),
+                    was,
+                    "moved {dy}: row {y} as it was, {at} px on"
+                );
+            }
+        }
+        assert!(p.transform_commit());
+        p.flush();
+        let i = |x: u32, y: u32| ((y * 256 + x) * 4) as usize;
+        assert_eq!(
+            p.rgba()[i(100, 51)..i(100, 51) + 4],
+            before[i(100, 30)..i(100, 30) + 4]
+        );
     }
 
     #[test]
