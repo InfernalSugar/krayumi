@@ -27,6 +27,36 @@ fn subtle() -> [f32; 4] {
     krayumi_ui::theme::current().subtle
 }
 
+thread_local! {
+    /// The symmetry axis's angle as it's being typed.
+    static AXIS_TYPED: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// An angle as the field shows it: whole degrees bare, else to a tenth ("-26", "12.5").
+fn trim_angle(a: f32) -> String {
+    let r = (a * 10.0).round() / 10.0;
+    if (r - r.round()).abs() < 1e-4 {
+        format!("{}", r.round() as i32)
+    } else {
+        format!("{r:.1}")
+    }
+}
+
+/// An angle typed ("-26", "12.5°", " 90 "), turned into −180° to 180° (400 is 40); none if it
+/// isn't a number.
+pub(crate) fn typed_angle(text: &str) -> Option<f32> {
+    let a = text
+        .trim()
+        .trim_end_matches('°')
+        .trim()
+        .replace('−', "-")
+        .parse::<f32>()
+        .ok()
+        .filter(|a| a.is_finite())?;
+    let a = (a + 180.0).rem_euclid(360.0) - 180.0;
+    Some((a * 10.0).round() / 10.0)
+}
+
 pub const SELECTION_MENU: &str = "canvas/selection";
 pub const SETTINGS: &str = "canvas/brush-settings";
 
@@ -2570,6 +2600,17 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
                 {
                     tl.guides.symmetry.angle = v.round();
                 }
+                // (or typed: any angle, to a tenth of a degree; −180° to 180°)
+                let name = "canvas/guides/axis-typed";
+                let mut typed = AXIS_TYPED.with(|t| t.borrow().clone());
+                if !f.has_focus(name) {
+                    typed = format!("{}°", trim_angle(tl.guides.symmetry.angle));
+                }
+                let changed = f.text_field(name, &mut typed, "Type an angle", iw).changed;
+                if changed && let Some(a) = typed_angle(&typed) {
+                    tl.guides.symmetry.angle = a;
+                }
+                AXIS_TYPED.with(|t| *t.borrow_mut() = typed);
             }
             // composition: the next preset each press, flipped either way
             let names = [
@@ -3977,6 +4018,22 @@ fn pivot_mark(f: &mut Frame, card: Rect, s: &State) {
 
 #[cfg(test)]
 mod tests {
+    /// The user's ask (12-19): the symmetry axis's angle typed, not only slid.
+    #[test]
+    fn an_axis_angle_is_read_as_typed() {
+        use super::typed_angle;
+        assert_eq!(typed_angle("-26"), Some(-26.0));
+        assert_eq!(typed_angle(" 12.5° "), Some(12.5));
+        assert_eq!(typed_angle("−45"), Some(-45.0), "a typographic minus");
+        assert_eq!(typed_angle("400"), Some(40.0), "round the circle");
+        assert_eq!(typed_angle("-190"), Some(170.0));
+        assert_eq!(typed_angle("33.333"), Some(33.3), "to a tenth");
+        assert_eq!(typed_angle("abc"), None);
+        assert_eq!(typed_angle(""), None);
+        assert_eq!(super::trim_angle(-26.0), "-26");
+        assert_eq!(super::trim_angle(12.5), "12.5");
+    }
+
     #[test]
     fn the_shade_covers_the_page_outside_the_selection() {
         // a 100 × 100 page with a 20 × 20 hole at (40, 40)
