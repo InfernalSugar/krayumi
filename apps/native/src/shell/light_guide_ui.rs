@@ -15,7 +15,7 @@ use crate::shell::kit;
 use crate::state::{Action, State};
 
 const W: f32 = 460.0;
-const H: f32 = 560.0;
+const H: f32 = 700.0;
 const ROW: f32 = 36.0;
 
 pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
@@ -230,6 +230,46 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         }
         f.put(Quad::rect(x, y + 4.0, iw, 1.0, t.line));
         y += 12.0;
+        // the style: soft and round, or cel shading's hard-edged bands
+        label(f, "Style", Rect::new(x, y, iw, ROW));
+        let mut style = usize::from(l.cel);
+        if kit::choices(
+            f,
+            "lights/style",
+            Rect::new(x + 96.0, y, iw - 96.0, ROW),
+            &["Soft", "Cel shading"],
+            &mut style,
+        ) {
+            acts.push(format!(
+                "{PREFIX}style {}",
+                if style == 1 { "cel" } else { "soft" }
+            ));
+        }
+        y += ROW + 4.0;
+        if l.cel {
+            label(f, "Tones", Rect::new(x, y, iw, ROW));
+            let mut tones = usize::from(l.tones >= 3);
+            if kit::choices(
+                f,
+                "lights/tones",
+                Rect::new(x + 96.0, y, iw - 96.0, ROW),
+                &["Light and shadow", "And a half-tone"],
+                &mut tones,
+            ) {
+                acts.push(format!("{PREFIX}tones {}", if tones == 1 { 3 } else { 2 }));
+            }
+            y += ROW + 4.0;
+            let mut v = l.edge * 100.0;
+            if slide(f, "lights/edge", "Shadow line", Rect::new(x, y, iw, ROW), &mut v, 0.0, 100.0, "%") {
+                acts.push(format!("{PREFIX}edge {}", v / 100.0));
+            }
+            y += ROW;
+        }
+        let mut v = l.round * 100.0;
+        if slide(f, "lights/round", "Roundness", Rect::new(x, y, iw, ROW), &mut v, 0.0, 100.0, "%") {
+            acts.push(format!("{PREFIX}round {}", v / 100.0));
+        }
+        y += ROW;
         // all the lights
         let mut v = l.ambient * 100.0;
         if slide(f, "lights/ambient", "In shadow", Rect::new(x, y, iw, ROW), &mut v, 0.0, 100.0, "%") {

@@ -457,6 +457,11 @@ pub fn light_at(l: &Lighting, p: [f32; 3], n: [f32; 3], w: f32, h: f32) -> ([f32
     let mut spec = [0f32; 3];
     let shiny = l.gloss.clamp(0.0, 1.0);
     let power = 6.0 + 58.0 * shiny;
+    // (less round: the facing turned towards you, flatter forms)
+    let round = l.round.clamp(0.0, 1.0);
+    let n = unit([n[0] * round, n[1] * round, n[2] * round + (1.0 - round)]);
+    // (cel shading: where light turns to shadow, as a share of facing the light)
+    let edge = 0.05 + 0.85 * l.edge.clamp(0.0, 1.0);
     for lamp in l.lit() {
         let c = rgb(&lamp.colour);
         let k = lamp.strength.clamp(0.0, 4.0);
@@ -470,10 +475,21 @@ pub fn light_at(l: &Lighting, p: [f32; 3], n: [f32; 3], w: f32, h: f32) -> ([f32
             let t = d / long;
             (unit(v), 1.0 / (1.0 + 1.6 * t * t))
         };
-        let lit = dot(n, dir).max(0.0);
+        let raw = dot(n, dir).max(0.0);
+        let lit = if l.cel {
+            cel_band(raw, edge, l.tones)
+        } else {
+            raw
+        };
         let half = unit([dir[0], dir[1], dir[2] + 1.0]);
-        let s = if lit > 0.0 && shiny > 0.0 {
-            dot(n, half).max(0.0).powf(power) * shiny * 1.4
+        let s = if raw > 0.0 && shiny > 0.0 {
+            let glint = dot(n, half).max(0.0).powf(power);
+            if l.cel {
+                // (a hard-edged shine where the soft one would be strong)
+                if glint > 0.5 { shiny } else { 0.0 }
+            } else {
+                glint * shiny * 1.4
+            }
         } else {
             0.0
         };
@@ -483,6 +499,18 @@ pub fn light_at(l: &Lighting, p: [f32; 3], n: [f32; 3], w: f32, h: f32) -> ([f32
         }
     }
     (diff, spec)
+}
+
+/// Cel shading's band for a surface facing the light `raw` (0–1): fully lit past `edge`;
+/// with three tones, half-lit for the band before it; else in shadow.
+pub fn cel_band(raw: f32, edge: f32, tones: u8) -> f32 {
+    if raw >= edge {
+        1.0
+    } else if tones >= 3 && raw >= edge * 0.45 {
+        0.5
+    } else {
+        0.0
+    }
 }
 
 /// The light map for the shapes `g` lit by `l` (a canvas `w` × `h`): see [`LightMap`].
@@ -774,6 +802,23 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 l.preview = v.clamp(0.0, 1.0);
             }
         }
+        // cel shading or soft; its tones and where light turns to shadow; how round
+        "style" => l.cel = args.first().is_some_and(|a| *a == "cel"),
+        "tones" => {
+            if let Some(v) = num(0) {
+                l.tones = if v >= 3.0 { 3 } else { 2 };
+            }
+        }
+        "edge" => {
+            if let Some(v) = num(0) {
+                l.edge = v.clamp(0.0, 1.0);
+            }
+        }
+        "round" => {
+            if let Some(v) = num(0) {
+                l.round = v.clamp(0.0, 1.0);
+            }
+        }
         "build" => build(e, s),
         _ => return false,
     }
@@ -934,6 +979,47 @@ pub fn build_pixels(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Cel shading: a ball lit from one side falls into flat bands (two tones: lit or in
+    /// shadow; three: and a half-light), not a smooth fade; Roundness 0 reads it flat.
+    #[test]
+    fn cel_shading_paints_flat_bands_and_roundness_flattens() {
+        let mut l = Lighting::default();
+        l.lamps.push(Lamp {
+            at: [0.0, 50.0],
+            height: 0.6,
+            colour: "#ffffff".into(),
+            strength: 1.0,
+            sun: true,
+            off: false,
+        });
+        l.gloss = 0.0;
+        let ball = |l: &Lighting| -> Vec<i32> {
+            let mut seen: Vec<i32> = Vec::new();
+            for k in 0..=40 {
+                let a = k as f32 / 40.0 * std::f32::consts::PI;
+                let n = [-a.cos(), 0.0, a.sin()];
+                let (d, _) = light_at(l, [50.0, 50.0, 0.0], n, 100.0, 100.0);
+                let v = (d[0] * 1000.0).round() as i32;
+                if !seen.contains(&v) {
+                    seen.push(v);
+                }
+            }
+            seen
+        };
+        assert!(ball(&l).len() > 10, "soft: a smooth fade");
+        l.cel = true;
+        assert_eq!(ball(&l).len(), 2, "cel, two tones: lit or in shadow");
+        l.tones = 3;
+        assert_eq!(ball(&l).len(), 3, "and a half-light");
+        // roundness 0: every point faces you, one light all over
+        l.cel = false;
+        l.round = 0.0;
+        assert_eq!(ball(&l).len(), 1);
+        assert_eq!(cel_band(0.9, 0.5, 2), 1.0);
+        assert_eq!(cel_band(0.3, 0.5, 3), 0.5);
+        assert_eq!(cel_band(0.1, 0.5, 3), 0.0);
+    }
     use crate::shell::engine::tools::guides::Lamp;
 
     /// A white canvas with a black ring (a ball drawn as an outline), `n` × `n`.
