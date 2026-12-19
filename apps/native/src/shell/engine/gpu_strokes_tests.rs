@@ -4551,3 +4551,109 @@ fn strokes_drawn_again_paint_on_the_gpu() {
         );
     }
 }
+
+/// The user's report (12-19): a wavy stroke held still snapped to a curve, and the hand-drawn
+/// stroke stayed beside it ("why did this happen when the image snapped?"; undo kept it).
+/// Their settings: curves snap, editable strokes on, hold to move on. Nothing of the hand-drawn
+/// wobble may stay: every painted pixel is near the curve it snapped to.
+fn a_curve_snapped_leaves_no_copy(gpu: Option<&Rc<Gpu>>) {
+    use crate::shell::engine::tools::lines_tool;
+    let (mut e, mut s) = engine(gpu);
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.set_brush_px(4.0);
+    s.settings.quick_shape = true;
+    s.settings.shape_curve = true;
+    s.settings.hold_to_move = true;
+    s.settings.editable_strokes = 200;
+    s.view.zoom = 1.0;
+    let layer = e.painter.active_layer();
+    let at = |i: u32| {
+        let t = i as f32 / 100.0;
+        let x = 300.0 + t * 400.0;
+        let y = 300.0 + (t * std::f32::consts::TAU).sin() * 90.0 + (t * 70.0).sin() * 5.0;
+        Sample {
+            x,
+            y,
+            pressure: 0.8,
+            tilt: (0.0, 0.0),
+            ms: i * 6,
+        }
+    };
+    e.pointer(&mut s, Phase::Down, at(0));
+    for i in 1..=100u32 {
+        e.pointer(&mut s, Phase::Move, at(i));
+        if i % 4 == 0 {
+            frame(&mut e, &s);
+        }
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(900),
+    );
+    frame(&mut e, &s);
+    e.pointer(&mut s, Phase::Up, at(100));
+    for _ in 0..3 {
+        e.tick(&mut s, Instant::now());
+        frame(&mut e, &s);
+    }
+    let list = lines_tool::strokes_of(&mut e, layer);
+    let what = if gpu.is_some() { "GPU" } else { "CPU" };
+    eprintln!(
+        "{what}: {} strokes, shapes {:?}",
+        list.len(),
+        list.iter().map(|l| l.shape.is_some()).collect::<Vec<_>>()
+    );
+    let shape = list
+        .iter()
+        .find_map(|l| l.shape.clone())
+        .expect("it snapped");
+    let path = crate::shell::engine::quickshape::shape_path(&shape);
+    let near = |x: f32, y: f32| {
+        path.windows(2).any(|w| {
+            let (a, b) = (w[0], w[1]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let l2 = (dx * dx + dy * dy).max(1e-6);
+            let t = (((x - a.0) * dx + (y - a.1) * dy) / l2).clamp(0.0, 1.0);
+            (a.0 + t * dx - x).hypot(a.1 + t * dy - y) < 8.0
+        })
+    };
+    let rgba = e.painter.layer_rgba(layer);
+    let mut off = 0;
+    let mut on = 0;
+    for y in 150..450u32 {
+        for x in 250..750u32 {
+            if rgba[((y * W + x) * 4 + 3) as usize] > 60 {
+                if near(x as f32, y as f32) {
+                    on += 1;
+                } else {
+                    off += 1;
+                }
+            }
+        }
+    }
+    eprintln!("{what}: on the curve {on}, off it {off}");
+    assert_eq!(list.len(), 1, "{what}: one stroke");
+    assert!(on > 500, "{what}: the curve is painted: {on}");
+    assert_eq!(off, 0, "{what}: nothing of the hand-drawn stroke");
+    // one undo: the hand-drawn stroke back, alone
+    e.apply(&mut s, &crate::state::Action::Undo);
+    e.tick(&mut s, Instant::now());
+    frame(&mut e, &s);
+    let after = lines_tool::strokes_of(&mut e, layer);
+    eprintln!("{what}: after undo {} strokes", after.len());
+    assert!(
+        after.len() <= 1,
+        "{what}: undo leaves at most the drawn stroke"
+    );
+}
+
+#[test]
+fn a_curve_snapped_leaves_no_copy_on_the_cpu() {
+    a_curve_snapped_leaves_no_copy(None);
+}
+
+#[test]
+fn a_curve_snapped_leaves_no_copy_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    a_curve_snapped_leaves_no_copy(Some(&g));
+}
