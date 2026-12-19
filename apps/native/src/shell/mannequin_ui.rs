@@ -35,7 +35,15 @@ use crate::state::{Action, State};
 /// The canvas menu's item.
 pub const ITEM: &str = "Pose mannequin…";
 const PAD: f32 = 16.0;
-const TABS: [&str; 4] = ["Pose", "Figure", "Camera", "Face"];
+const TABS: [(&str, &str); 4] = [
+    ("M12 4a2 2 0 1 0 0 4 M12 8v6 M8 21l4-7 4 7 M6 11h12", "Pose"),
+    ("M12 3a3 3 0 1 0 0 6 M7 21v-9h10v9", "Figure"),
+    ("M3 7h13v10H3z M16 10l5-3v10l-5-3", "Camera"),
+    (
+        "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M9 10h.01 M15 10h.01 M9 15c2 2 4 2 6 0",
+        "Face",
+    ),
+];
 /// A tab's height, and its rows'.
 const TAB_H: f32 = 270.0;
 const ROW: f32 = 36.0;
@@ -122,7 +130,7 @@ fn in_window_note(f: &mut Frame, card: Rect, s: &mut State) {
 
 /// The tabs, their rows, the buttons and the gesture row, top to bottom: their height less
 /// the tab's rows.
-const BELOW_ROWS: f32 = 48.0 + 8.0 + 48.0 + 40.0;
+const BELOW_ROWS: f32 = 82.0 + 8.0 + 48.0 + 40.0;
 
 /// Where things go: the card (or the pose room), the picture, and the tabs and buttons.
 fn layout(f: &Frame, card: Rect, popped: bool) -> (Rect, Rect, Rect) {
@@ -463,14 +471,14 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         if tab >= shown {
             tab = 0;
         }
-        kit::choices(
+        kit::icon_choices(
             f,
             "mannequin/tab",
-            Rect::new(inner.x, y, inner.w, 40.0),
+            Rect::new(inner.x, y, inner.w, 74.0),
             &TABS[..shown],
             &mut tab,
         );
-        y += 48.0;
+        y += 82.0;
         let rows = Rect::new(inner.x, y, inner.w, side.h - BELOW_ROWS);
         match tab {
             0 => pose_tab(

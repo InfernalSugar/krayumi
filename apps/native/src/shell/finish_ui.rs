@@ -14,13 +14,18 @@ use crate::shell::kit;
 use crate::state::{Action, State};
 
 const W: f32 = 520.0;
-const H: f32 = 640.0;
+const H: f32 = 680.0;
 /// The colours offered for the gradient and the light.
 pub const SWATCHES: [&str; 10] = [
     "#ffffff", "#fff1c9", "#ffc58a", "#ff9a4d", "#ff5c7a", "#c9b8ff", "#8fa8ff", "#5a2d82",
     "#3b4f8f", "#1b2a5e",
 ];
-const TABS: [&str; 4] = ["Look", "Colour", "Grade", "Layers"];
+const TABS: [(&str, &str); 4] = [
+    ("M12 3l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z", "Look"),
+    ("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "Colour"),
+    ("M4 19v-9 M9 19V5 M14 19v-6 M19 19V8", "Grade"),
+    ("M12 4l9 4-9 4-9-4z M3 13l9 4 9-4", "Layers"),
+];
 
 fn rgba(hex: &str) -> [f32; 4] {
     let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0);
@@ -81,10 +86,10 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         );
         y += 22.0;
         let mut tab = ui.tab.min(3);
-        if kit::choices(f, "finish/tab", Rect::new(x, y, iw, 34.0), &TABS, &mut tab) {
+        if kit::icon_choices(f, "finish/tab", Rect::new(x, y, iw, 74.0), &TABS, &mut tab) {
             acts.push(format!("{PREFIX}tab {tab}"));
         }
-        y += 42.0;
+        y += 82.0;
         // the preview (the frame on show, finished)
         // (smaller on the Grade tab: its sliders need the room)
         let pic_h = if tab == 2 { 110.0 } else { 190.0 };

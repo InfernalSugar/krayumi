@@ -147,6 +147,22 @@ pub fn setting(
 }
 
 /// Segmented choices at `r` (left-aligned, vertically centred): true when one was picked.
+/// Icon tabs (each an icon over its name, the approved pop-up design) in `r` (74 tall):
+/// whether one was picked. `items`: (icon path in a 24 × 24 box, name).
+pub fn icon_choices(
+    f: &mut Frame,
+    name: &str,
+    r: Rect,
+    items: &[(&str, &str)],
+    picked: &mut usize,
+) -> bool {
+    let mut changed = false;
+    f.column_in(r, 0.0, |f| {
+        changed = f.icon_tabs(name, items, picked, &[]).changed;
+    });
+    changed
+}
+
 pub fn choices(f: &mut Frame, name: &str, r: Rect, items: &[&str], picked: &mut usize) -> bool {
     let mut changed = false;
     let h = f.theme().control_height;

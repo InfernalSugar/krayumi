@@ -15,11 +15,18 @@ use crate::shell::kit;
 use crate::state::{Action, State};
 
 pub const W: f32 = 470.0;
-pub const H: f32 = 650.0;
+pub const H: f32 = 690.0;
 /// The preview's size.
 pub const PREVIEW: (u32, u32) = (434, 200);
 
-const TABS: [&str; 3] = ["Props", "Camera", "Look"];
+const TABS: [(&str, &str); 3] = [
+    ("M4 8l8-4 8 4v8l-8 4-8-4z", "Props"),
+    ("M3 7h13v10H3z M16 10l5-3v10l-5-3", "Camera"),
+    (
+        "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 1v3 M12 20v3 M1 12h3 M20 12h3",
+        "Look",
+    ),
+];
 
 pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     if !s.scene3d.open {
@@ -71,10 +78,10 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         }
         y += ph as f32 + 10.0;
         let mut tab = f.value("scene3d/tab", 0.0) as usize;
-        if kit::choices(f, "scene3d/tabs", Rect::new(x, y, iw, 30.0), &TABS, &mut tab) {
+        if kit::icon_choices(f, "scene3d/tabs", Rect::new(x, y, iw, 74.0), &TABS, &mut tab) {
             f.set_value("scene3d/tab", tab as f32);
         }
-        y += 40.0;
+        y += 84.0;
         // a stepper in column 0 or 1: its name, − value +
         let stepper = |f: &mut Frame, col: usize, y: f32, key: &str, label: &str, value: String, less: Option<String>, more: Option<String>| -> Option<String> {
             let mut out = None;

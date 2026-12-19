@@ -24,7 +24,13 @@ use crate::shell::engine::motion::{
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 340.0;
+const W: f32 = 380.0;
+/// The tabs: Keys, Timing curve, Parent.
+const MOTION_TABS: [(&str, &str); 3] = [
+    ("M12 3l8 9-8 9-8-9z", "Keys"),
+    ("M3 19C11 19 13 5 21 5", "Timing curve"),
+    ("M12 4v6 M6 18l6-8 6 8", "Parent"),
+];
 const PAD: f32 = 16.0;
 const H: f32 = 640.0;
 /// The curve box's height, and how far below 0 and above 1 it shows.
@@ -90,7 +96,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let left = rect.inset(PAD);
         f.column_in(left, 8.0, |f| {
             f.heading(&format!("Motion: {name}"));
-            f.tabs("motion/tab", &["Keys", "Timing curve", "Parent"], &mut tab);
+            f.icon_tabs("motion/tab", &MOTION_TABS, &mut tab, &[]);
             if tab != 0 {
                 return;
             }
