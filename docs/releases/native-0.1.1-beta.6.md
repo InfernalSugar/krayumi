@@ -29,6 +29,3 @@ More of the pop-up redesign, cel shading for light sources, an on-screen keyboar
 - Icon tabs: Gradient's five shapes, Liquify's eight modes, the Colour card's modes, Adjust's kinds, Export's formats, Bones, Motion, Finishing, 3D scene, Share link, Drills and lessons, Game sprite and Pose mannequin.
 - New tabs: Transform (Size, Warp), Check my drawing (With maths, With AI), Particles (Movement, Look, with full-size sliders), Normal map (Paint, From the picture, Preview), Animation coach (Spacing, Volume, Notes) and Image hose (Pictures, Painting).
 - Tours and Practice list each item in its own tile.
-
-## Fixes
-- Picking a brush in Quick find while erasing makes it the Brush tool's brush.
