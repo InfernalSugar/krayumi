@@ -691,7 +691,7 @@ mod tests {
                 items,
                 target,
             } => {
-                assert_eq!(opener, "File");
+                assert_eq!(opener, "Project menu");
                 assert!(items.contains(&target), "{target} in {items:?}");
             }
             x => panic!("{x:?}"),
