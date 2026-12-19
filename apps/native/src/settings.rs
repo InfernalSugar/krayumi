@@ -1552,7 +1552,14 @@ mod tests {
         crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = Some(d.clone()));
         std::fs::create_dir_all(crate::paths::config_dir()).unwrap();
         std::fs::write(file(), b"{\"theme\": \"dark\", \"vers").unwrap();
-        assert_eq!(load(), Settings::default());
+        // (the defaults, canvas first: the only layout)
+        assert_eq!(
+            load(),
+            Settings {
+                interface: CORNERS.into(),
+                ..Settings::default()
+            }
+        );
         let aside: Vec<_> = std::fs::read_dir(crate::paths::config_dir())
             .unwrap()
             .flatten()
