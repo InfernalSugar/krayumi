@@ -3797,6 +3797,9 @@ fn run_window_once(
                                         (shift, alt, ctrl);
                                     s.tooling.pen_input = false;
                                     s.tooling.twist = 0.0;
+                                    // (a card open over the canvas goes away as the stroke
+                                    // starts: the same tap draws)
+                                    corner_cards::close();
                                     e.pointer(&mut s, engine::Phase::Down, p);
                                     drew = true;
                                     drag = Drag::Engine;
@@ -4050,6 +4053,9 @@ fn run_window_once(
                                         };
                                         let smp = sample(&s, x, y, pressure, tilt, p.time_ms);
                                         if phase == engine::Phase::Down {
+                                            // (the pen on the canvas: a card open goes away
+                                            // and the stroke starts, as a click's does)
+                                            corner_cards::close();
                                             (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
                                                 (shift, alt, ctrl);
                                             s.tooling.pen_input = true;

@@ -277,14 +277,11 @@ thread_local! {
         const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
 }
 
-thread_local! {
-    /// Each card's slide: when it opened, and the last pass it was drawn.
-    static SLIDES: std::cell::RefCell<std::collections::HashMap<&'static str, (std::time::Instant, std::time::Instant)>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
-}
-
-/// How long a card takes to slide in.
-const SLIDE_MS: f32 = 200.0;
+/// How long a card takes to slide in, and out.
+const SLIDE_IN_MS: f32 = 280.0;
+const SLIDE_OUT_MS: f32 = 200.0;
+/// How far it comes from: in from the right, past the window's edge.
+const SLIDE_DX: f32 = 520.0;
 
 /// Where a card's drawing starts in the overlay (for [`slide_in`]).
 pub(crate) fn slide_start(f: &mut Frame) -> usize {
@@ -293,33 +290,50 @@ pub(crate) fn slide_start(f: &mut Frame) -> usize {
     at
 }
 
-/// The card `name` drawn since `start` slides in: down a little from where it opens and
-/// fading in, over a fifth of a second from the pass it first showed (Reduce motion: at
-/// once).
-pub(crate) fn slide_in(f: &mut Frame, name: &'static str, start: usize, reduce: bool) {
+/// The card drawn since `start` slides in from the right and fades in, eased (quick, then
+/// settling), from the pass it opened (Reduce motion: at once).
+pub(crate) fn slide_in(f: &mut Frame, start: usize, reduce: bool) {
     let now = std::time::Instant::now();
-    let opened = SLIDES.with(|m| {
-        let mut m = m.borrow_mut();
-        let e = m.entry(name).or_insert((now, now));
-        // (not drawn a moment ago: it's just opened)
-        if now.duration_since(e.1).as_millis() > 120 {
-            e.0 = now;
-        }
-        e.1 = now;
-        e.0
-    });
-    if reduce {
+    // (when the card opened, as the cards keep it: not when it was last drawn, since the
+    // app draws only when something changes)
+    let Some(opened) = cards::opened_at() else {
+        return;
+    };
+    // (the interface's own checks look at the card where it rests)
+    if reduce || cfg!(test) {
         return;
     }
-    let t = (now.duration_since(opened).as_secs_f32() * 1000.0 / SLIDE_MS).clamp(0.0, 1.0);
+    let t = (now.duration_since(opened).as_secs_f32() * 1000.0 / SLIDE_IN_MS).clamp(0.0, 1.0);
     if t >= 1.0 {
         return;
     }
-    // (ease out: quick at first, settling)
     let k = 1.0 - (1.0 - t).powi(3);
     f.overlay(|f| {
-        f.shift_from(start, 0.0, -(1.0 - k) * 14.0);
-        f.fade_from(start, k);
+        f.shift_from(start, (1.0 - k) * SLIDE_DX, 0.0);
+        f.fade_from(start, k.min(1.0));
+    });
+    f.again_at(now + std::time::Duration::from_millis(16));
+}
+
+/// A card put away is still sliding out (Reduce motion: never).
+pub(crate) fn sliding_out(reduce: bool) -> bool {
+    !reduce
+        && !cfg!(test)
+        && cards::closing()
+            .is_some_and(|(_, at)| at.elapsed().as_secs_f32() * 1000.0 < SLIDE_OUT_MS)
+}
+
+/// The card drawn since `start`, put away, slides out to the right and fades.
+pub(crate) fn slide_out(f: &mut Frame, start: usize) {
+    let Some((_, at)) = cards::closing() else {
+        return;
+    };
+    let now = std::time::Instant::now();
+    let t = (now.duration_since(at).as_secs_f32() * 1000.0 / SLIDE_OUT_MS).clamp(0.0, 1.0);
+    let k = t * t * t;
+    f.overlay(|f| {
+        f.shift_from(start, k * SLIDE_DX, 0.0);
+        f.fade_from(start, 1.0 - k);
     });
     f.again_at(now + std::time::Duration::from_millis(16));
 }
@@ -874,14 +888,21 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         // the Brushes, Colour and Layers cards
         let room_bottom = room(win, s).bottom();
         cards::build(f, win, tr.right(), tr.bottom() + 16.0, room_bottom, s);
+        let at = Rect::new(
+            tr.right() - TOOLS_CARD_W,
+            tr.bottom() + 16.0,
+            TOOLS_CARD_W,
+            0.0,
+        );
         if cards::open() == Some(Card::Tools) {
-            let at = Rect::new(
-                tr.right() - TOOLS_CARD_W,
-                tr.bottom() + 16.0,
-                TOOLS_CARD_W,
-                0.0,
-            );
             tools_card(f, at, s);
+        } else if cards::closing().is_some_and(|(c, _)| c == Card::Tools)
+            && sliding_out(s.settings.reduce_motion)
+        {
+            // (put away a moment ago: it slides out, out of the pointer's reach)
+            let start = slide_start(f);
+            f.reach_only_in(Rect::default(), |f| tools_card(f, at, s));
+            slide_out(f, start);
         }
 
         // ---- left edge: size, eyedropper, opacity, undo, redo ----
@@ -1156,7 +1177,7 @@ fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
             cards::tapped_away();
         }
     });
-    slide_in(f, "card/tools", slide, s.settings.reduce_motion);
+    slide_in(f, slide, s.settings.reduce_motion);
     crate::shell::tools::tool_menu(f, s);
     if close || (f.escape_pressed() && !f.any_open()) {
         cards::close();
