@@ -867,12 +867,9 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 }
             }
         });
-        if let Some(o) = open_tools {
-            if o {
-                cards::show(Card::Tools);
-            } else {
-                cards::close();
-            }
+        if open_tools.is_some() {
+            // (as the other cards': a tap on its button that just put it away only closes it)
+            cards::toggle(Card::Tools);
         }
         // the Brushes, Colour and Layers cards
         let room_bottom = room(win, s).bottom();
@@ -1156,6 +1153,7 @@ fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
         let p = f.pointer();
         if p.pressed && !r.contains(p.x, p.y) && !f.any_open() {
             close = true;
+            cards::tapped_away();
         }
     });
     slide_in(f, "card/tools", slide, s.settings.reduce_motion);

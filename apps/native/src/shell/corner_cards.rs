@@ -54,8 +54,28 @@ pub fn show(card: Card) {
     OPEN.with(|o| o.set(Some(card)));
 }
 
+thread_local! {
+    /// The card a tap outside it just put away, and when: that tap goes on to what's under
+    /// it, and when that's the card's own button it mustn't open it again.
+    static TAPPED_AWAY: Cell<Option<(Card, std::time::Instant)>> = const { Cell::new(None) };
+}
+
+/// A tap outside the card open put it away (see [`TAPPED_AWAY`]).
+pub(crate) fn tapped_away() {
+    if let Some(c) = open() {
+        TAPPED_AWAY.with(|t| t.set(Some((c, std::time::Instant::now()))));
+    }
+}
+
 /// Opens `card`, or puts it away if it's the one open.
 pub fn toggle(card: Card) {
+    // (its own button's tap just put it away: that tap only closes it)
+    let just = TAPPED_AWAY
+        .with(|t| t.take())
+        .is_some_and(|(c, at)| c == card && at.elapsed() < std::time::Duration::from_millis(500));
+    if just && open().is_none() {
+        return;
+    }
     OPEN.with(|o| {
         o.set(if o.get() == Some(card) {
             None
@@ -124,6 +144,9 @@ fn card_back(f: &mut Frame, r: Rect) {
 fn put_away(f: &mut Frame, r: Rect) -> bool {
     let p = f.pointer();
     let outside = p.pressed && !r.contains(p.x, p.y) && !f.any_open();
+    if outside {
+        tapped_away();
+    }
     outside || (!f.any_open() && f.escape_pressed())
 }
 
