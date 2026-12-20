@@ -2311,6 +2311,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
 
 fn together(f: &mut Frame, st: &mut Settings) {
     let t = f.theme();
+    kit::group(f, "Drawing together");
     kit::setting(
         f,
         "Your name",

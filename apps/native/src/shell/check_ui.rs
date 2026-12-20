@@ -523,6 +523,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, c: &mut CheckUi, acts: &mut Vec
         kit::subtle(),
         400,
     );
+    kit::group(f, "Maths");
     kit::setting(
         f,
         "Check with maths",
@@ -557,6 +558,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, c: &mut CheckUi, acts: &mut Vec
         );
         return;
     }
+    kit::group(f, "AI");
     kit::setting(
         f,
         "Check with AI",

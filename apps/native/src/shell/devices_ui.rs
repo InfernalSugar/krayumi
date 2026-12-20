@@ -179,6 +179,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, d: &mut Devices) {
         kit::subtle(),
         400,
     );
+    kit::group(f, "Controllers and pads");
     kit::setting(
         f,
         "Show what the buttons do",
@@ -221,6 +222,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, d: &mut Devices) {
         );
         kit::text(f, tablet_advice(brand), 12.5, kit::subtle(), 400);
     }
+    kit::group(f, "Pen");
     kit::setting(
         f,
         "The pen's eraser end",
