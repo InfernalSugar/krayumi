@@ -1830,3 +1830,49 @@ fn line_art_preset_on_the_g_nib_gives_a_steady_tapered_joined_line() {
         ys.iter().cloned().fold(f32::MIN, f32::max) - ys.iter().cloned().fold(f32::MAX, f32::min);
     assert!(spread < 2.0, "steadied: {spread}");
 }
+
+/// The user's report: a line at low opacity stays low, but held still till it snapped to a
+/// line it came out at full strength. The stroke begun again for the shape keeps the
+/// stroke's glaze (its opacity) and dual brush.
+#[test]
+fn a_snapped_shape_keeps_the_brushs_opacity() {
+    let darkest = |e: &Engine| {
+        e.painter
+            .rgba()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| p[0])
+            .min()
+            .unwrap_or(255)
+    };
+    let pts = run((60.0, 40.0), (80.0, 260.0));
+    // drawn and lifted: faint
+    let (mut e, mut s) = sheet();
+    s.panel.opacity = 20.0;
+    stroke(&mut e, &mut s, &pts);
+    let drawn = darkest(&e);
+    assert!(drawn > 150, "faint as drawn: {drawn}");
+    // held still at the end till it snaps, then lifted: as faint
+    let (mut e, mut s) = sheet();
+    s.panel.opacity = 20.0;
+    s.settings.quick_shape = true;
+    at(&mut e, &mut s, Phase::Down, pts[0], 0);
+    for (i, p) in pts.iter().enumerate().skip(1) {
+        at(&mut e, &mut s, Phase::Move, *p, i as u32 * 8);
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    assert!(e.shape.snapped, "it snapped");
+    let last = *pts.last().unwrap();
+    at(&mut e, &mut s, Phase::Up, last, pts.len() as u32 * 8 + 700);
+    e.tick(&mut s, Instant::now());
+    e.painter.flush();
+    let snapped = darkest(&e);
+    assert!(
+        snapped > 150 && snapped.abs_diff(drawn) < 30,
+        "as faint snapped: {snapped} (drawn: {drawn})"
+    );
+}

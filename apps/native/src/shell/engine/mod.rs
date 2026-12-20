@@ -666,6 +666,11 @@ pub struct Engine {
     /// a snapped stroke kept as drawn, to be made its shape at the next tick: its layer,
     /// id, shape
     shape_due: Option<(u32, String, quickshape::EditShape)>,
+    /// The stroke's glaze and dual brush as it began ([`Engine::down`]): the painter lets go
+    /// of both when a stroke is dropped, so a stroke begun again in its place (a snapped
+    /// shape) is given them back, its opacity with them ([`Engine::stroke_setup_again`]).
+    stroke_glaze: Option<f32>,
+    stroke_dual: Option<(hokusai::Brush, brush::DualMode)>,
     shape: ShapeHold,
     /// the stroke's tapers: its start eased in, its last stretch held back to be eased out
     /// when the pen lifts
@@ -964,6 +969,8 @@ impl Engine {
             taper: Taper::default(),
             filter: Filter::default(),
             shape_due: None,
+            stroke_glaze: None,
+            stroke_dual: None,
             shape_edit: None,
             painter: Painter::new(width, height),
             slide_after: SLIDE_AFTER,
@@ -2328,6 +2335,14 @@ impl Engine {
 
     /// A plain stroke begun: held inside the reference's lines (the shape where it began,
     /// the colour tucked 2 px under the lines) when `inside_at` says.
+    /// The stroke's glaze and dual brush given back to a stroke begun again in its place
+    /// (the painter let go of them with the stroke dropped): a snapped shape keeps the
+    /// brush's opacity.
+    fn stroke_setup_again(&mut self) {
+        self.painter.set_glaze(self.stroke_glaze);
+        self.painter.set_dual_brush(self.stroke_dual.clone());
+    }
+
     fn begin_plain(&mut self) -> bool {
         match self.inside_at {
             Some((x, y, r, gap)) => self.painter.begin_stroke_inside(x, y, &[r], gap, 2),
@@ -2437,8 +2452,8 @@ impl Engine {
             brush::Blend::Normal
         });
         // a glazing brush: painted whole at full strength, laid over at its opacity
-        self.painter
-            .set_glaze(brushes::glazes_now(s).then(|| tools::stroke_opacity(s)));
+        self.stroke_glaze = brushes::glazes_now(s).then(|| tools::stroke_opacity(s));
+        self.painter.set_glaze(self.stroke_glaze);
         // a dual brush: its second brush along the same stroke, combined as it says
         let dual = (s.tool == Tool::Brush)
             .then(|| brushes::texture(s.paint_brush()).dual_brush)
@@ -2450,6 +2465,7 @@ impl Engine {
                     brushes::setup(&src, tools::paint_scale(s) * d.size, 1.0, [r, g, bl], false);
                 Some((b2, d.engine_mode()))
             });
+        self.stroke_dual = dual.clone();
         self.painter.set_dual_brush(dual);
         // (the GPU paints the stroke where it can; a stroke drawn again (to end on ink,
         // straight) too, the one it replaces put back at once, `abandon_stroke`; if that
@@ -3344,6 +3360,7 @@ impl Engine {
             self.together.live_out.on = false;
             return true;
         }
+        self.stroke_setup_again();
         // Draw together: the hand-drawn stroke dropped there too, the shape drawn instead
         self.together.live_out.restart();
         self.gpu_stroke_failed = false;
@@ -5018,6 +5035,7 @@ impl Engine {
             self.stroking = Some(b);
             return;
         }
+        self.stroke_setup_again();
         if let Some(c) = &mut self.strokelog.current {
             c.points.clear();
         }
