@@ -1097,43 +1097,42 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         m.item(crate::shell::engine::tools::overlay::QUICK_MASK, "Q");
         crate::shell::engine::tools::overlay::load_menu(m, &kept);
         m.separator();
-        m.item("Guides", &hint("Guides", "Grid · Perspective · Rulers ›"));
+        // (one level, #1109: sections with headings, a few short choices as chips in a row,
+        // longer lists (radial copies) in the Guides settings)
+        m.head("Guides");
+        m.item("Guides", &hint("Guides", "Grid · Perspective · Rulers"));
         m.item(crate::shell::artboards_ui::ITEM, "");
         m.item(crate::shell::paint3d_ui::ITEM, "");
         m.item(crate::shell::mannequin_ui::ITEM, "");
-        // (its choices beside the menu: the kind, and how many copies for radial)
-        let tick = |on: bool| if on { "✓" } else { "" };
-        let radial: Vec<String> = RADIAL_COPIES
-            .iter()
-            .map(|n| format!("Radial ×{n}"))
-            .collect();
-        let mut choices: Vec<(&str, &str)> = [
-            crate::shell::engine::tools::Sym::Off,
-            crate::shell::engine::tools::Sym::Vertical,
-            crate::shell::engine::tools::Sym::Horizontal,
-            crate::shell::engine::tools::Sym::Both,
-        ]
-        .iter()
-        .map(|x| (x.name(), tick(*x == sym)))
-        .collect();
-        for (r, n) in radial.iter().zip(RADIAL_COPIES) {
-            choices.push((
-                r.as_str(),
-                tick(sym == crate::shell::engine::tools::Sym::Radial && copies == n),
-            ));
+        {
+            use crate::shell::engine::tools::Sym;
+            m.head("Symmetry");
+            let names: Vec<(String, String, bool)> =
+                [Sym::Off, Sym::Vertical, Sym::Horizontal, Sym::Both]
+                    .iter()
+                    .map(|x| {
+                        (
+                            x.name().to_string(),
+                            format!("Symmetry › {}", x.name()),
+                            *x == sym,
+                        )
+                    })
+                    .chain(std::iter::once((
+                        if sym == Sym::Radial {
+                            format!("Radial ×{copies}…")
+                        } else {
+                            "Radial…".to_string()
+                        },
+                        format!("Symmetry › {RADIAL_CUSTOM}"),
+                        sym == Sym::Radial,
+                    )))
+                    .collect();
+            let chips: Vec<(&str, &str, bool)> = names
+                .iter()
+                .map(|(l, v, on)| (l.as_str(), v.as_str(), *on))
+                .collect();
+            m.chips(&chips);
         }
-        // (any count from 2 to 32: Guides settings' Parts slider)
-        choices.push((
-            RADIAL_CUSTOM,
-            tick(
-                sym == crate::shell::engine::tools::Sym::Radial && !RADIAL_COPIES.contains(&copies),
-            ),
-        ));
-        let now = match sym {
-            crate::shell::engine::tools::Sym::Radial => format!("Radial ×{copies}"),
-            x => x.name().to_string(),
-        };
-        m.sub("Symmetry", &now, &choices);
         m.item("Snap to guides", &hint("Snap to guides", "✓"));
         m.item(
             crate::shell::engine::tools::WRAP,
@@ -1143,31 +1142,47 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             m.item(crate::shell::engine::files::TILE_PREVIEW, "");
         }
         m.separator();
-        m.sub(
-            "Rotate view",
-            "",
-            &ROTATIONS.iter().map(|(t, _)| (*t, "")).collect::<Vec<_>>(),
-        );
+        m.head("View");
+        {
+            let rot: Vec<(String, String)> = ROTATIONS
+                .iter()
+                .map(|(t, _)| (t.to_string(), format!("Rotate view › {t}")))
+                .collect();
+            let chips: Vec<(&str, &str, bool)> = rot
+                .iter()
+                .map(|(l, v)| (l.as_str(), v.as_str(), false))
+                .collect();
+            m.chips(&chips);
+        }
         m.item("Flip view", "H");
         m.item("Reset view", "0");
         m.separator();
-        m.item("Grayscale view", if look.grey { "✓" } else { "" });
-        m.sub(
-            "Notan view",
-            match look.notan {
-                2 => "2 tones",
-                3 => "3 tones",
-                _ => "Off",
-            },
-            &[
-                ("Off", tick(look.notan == 0)),
-                ("2 tones", tick(look.notan == 2)),
-                ("3 tones", tick(look.notan == 3)),
-            ],
-        );
-        m.item("Squint view", if look.squint { "✓" } else { "" });
+        m.head("Check the picture");
+        m.chips(&[
+            ("Greyscale", "Grayscale view", look.grey),
+            ("Squint", "Squint view", look.squint),
+            (
+                "Notan 2",
+                if look.notan == 2 {
+                    "Notan view › Off"
+                } else {
+                    "Notan view › 2 tones"
+                },
+                look.notan == 2,
+            ),
+            (
+                "Notan 3",
+                if look.notan == 3 {
+                    "Notan view › Off"
+                } else {
+                    "Notan view › 3 tones"
+                },
+                look.notan == 3,
+            ),
+        ]);
         {
             use colour::vision::Vision;
+            let tick = |on: bool| if on { "✓" } else { "" };
             let choices: Vec<(&str, &str)> = Vision::ALL
                 .iter()
                 .map(|v| (v.label(), tick(*v == look.vision)))

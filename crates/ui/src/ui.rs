@@ -3121,6 +3121,10 @@ impl Frame<'_> {
             max_h: None,
         };
         build(&mut m);
+        // (no line at its foot)
+        while matches!(m.items.last(), Some(Item::Sep)) {
+            m.items.pop();
+        }
         let t = self.ui.theme;
         // (dark in the dark theme, as the design's menus; light cards in the light one)
         let mp = MenuLook::of(&t);
@@ -3158,7 +3162,25 @@ impl Frame<'_> {
                     self.lay_out(text, &Style::body(13.0, mp.ink).weight(500), None),
                     Some(self.lay_out(&format!("{hint} ›"), &Style::body(12.0, mp.muted), None)),
                 ),
-                Item::Sep => (Laid::default(), None),
+                Item::Sep | Item::Chips(_) => (Laid::default(), None),
+            })
+            .collect();
+        // a chips row's chips
+        let chip_laid: Vec<Vec<Laid>> = m
+            .items
+            .iter()
+            .map(|it| match it {
+                Item::Chips(c) => c
+                    .iter()
+                    .map(|(l, _, on)| {
+                        self.lay_out(
+                            l,
+                            &Style::body(12.0, if *on { t.on_coral } else { mp.ink }).weight(600),
+                            None,
+                        )
+                    })
+                    .collect(),
+                _ => Vec::new(),
             })
             .collect();
         let w = laid
@@ -3167,12 +3189,15 @@ impl Frame<'_> {
             .fold(160.0f32, f32::max)
             + 20.0
             + 2.0 * pad;
+        let chips_w = w - 2.0 * pad - 16.0;
         let heights: Vec<f32> = m
             .items
             .iter()
-            .map(|it| match it {
+            .enumerate()
+            .map(|(i, it)| match it {
                 Item::Head(_) => 26.0,
                 Item::Entry { .. } | Item::Sub { .. } => 32.0,
+                Item::Chips(_) => chip_rows(&chip_laid[i], chips_w) as f32 * CHIP_ROW + 6.0,
                 Item::Sep => 9.0,
             })
             .collect();
@@ -3240,10 +3265,47 @@ impl Frame<'_> {
                     1.0,
                     mp.line,
                 )),
-                Item::Entry { text, .. } => {
+                Item::Chips(c) => {
+                    let mut x = row.x + 8.0;
+                    let mut cy = row.y + 3.0;
+                    for (k, ((label, value, on), l)) in c.iter().zip(&chip_laid[i]).enumerate() {
+                        let cw = l.width + 2.0 * CHIP_PAD;
+                        if x + cw > row.x + 8.0 + chips_w && x > row.x + 8.0 {
+                            x = row.x + 8.0;
+                            cy += CHIP_ROW;
+                        }
+                        let cr = Rect::new(x, cy, cw, CHIP_ROW - 4.0);
+                        self.ui
+                            .rects_now
+                            .insert(id(&format!("{name}/text/{value}")), cr);
+                        let cname = format!("{name}/chip/{i}/{k}");
+                        let r = self.interact(id(&cname), cr);
+                        self.describe(&cname, Role::MenuItem, label);
+                        if let Some(n) = self.node(id(&cname)) {
+                            n.selected = Some(*on);
+                        }
+                        let bg = if *on {
+                            t.coral
+                        } else if r.hovered {
+                            alpha(mp.ink, 0.16)
+                        } else {
+                            mp.hover
+                        };
+                        self.put(Quad::rect(cr.x, cr.y, cr.w, cr.h, bg).radius(8.0));
+                        self.put_text(l, cr.x + CHIP_PAD, cr.y + (cr.h - l.height) / 2.0);
+                        if r.clicked {
+                            sub_chosen = Some(value.clone());
+                        }
+                        x += cw + 4.0;
+                    }
+                }
+                Item::Entry { text, value, .. } => {
+                    // (a flattened submenu's choice is named by what it returns: two
+                    // sections may both have an "Off")
+                    let key = value.as_ref().unwrap_or(text);
                     self.ui
                         .rects_now
-                        .insert(id(&format!("{name}/text/{text}")), row);
+                        .insert(id(&format!("{name}/text/{key}")), row);
                     let r = self.interact(id(&format!("{name}/item/{i}")), row);
                     self.describe(&format!("{name}/item/{i}"), Role::MenuItem, text);
                     if r.hovered {
@@ -3391,10 +3453,16 @@ impl Frame<'_> {
         let i = chosen?;
         self.close();
         match &m.items[i] {
-            Item::Entry { text, picked, .. } => {
+            Item::Entry {
+                text,
+                picked,
+                value,
+                ..
+            } => {
                 picked.set(true);
-                self.ui.picks.push((name.to_string(), text.clone()));
-                Some(text.clone())
+                let v = value.clone().unwrap_or_else(|| text.clone());
+                self.ui.picks.push((name.to_string(), v.clone()));
+                Some(v)
             }
             _ => None,
         }
@@ -3669,6 +3737,9 @@ enum Item {
         hint: String,
         danger: bool,
         picked: std::rc::Rc<std::cell::Cell<bool>>,
+        /// what picking it returns, when not its text (a flattened submenu's choice:
+        /// "Item › Choice", #1109)
+        value: Option<String>,
     },
     /// an item that opens its own list beside the menu (hovered or clicked): its choices
     /// (text, hint); one picked returns "Item › Choice"
@@ -3677,6 +3748,8 @@ enum Item {
         hint: String,
         choices: Vec<(String, String)>,
     },
+    /// a few short choices in one row (#1109): (label, what picking it returns, lit)
+    Chips(Vec<(String, String, bool)>),
     Sep,
 }
 
@@ -3699,7 +3772,10 @@ impl Menu {
         self.items.push(Item::Head(text.into()));
     }
     pub fn separator(&mut self) {
-        self.items.push(Item::Sep);
+        // (never two in a row, nor one first: a flattened submenu brings its own)
+        if !self.items.is_empty() && !matches!(self.items.last(), Some(Item::Sep)) {
+            self.items.push(Item::Sep);
+        }
     }
     /// An item (with a hint on its right: a shortcut, a ✓, a current value). `Picked`
     /// says whether it was clicked, once `menu` has returned (not while building it).
@@ -3710,13 +3786,51 @@ impl Menu {
             hint: hint.into(),
             danger: false,
             picked: p.clone(),
+            value: None,
         });
         Picked(p)
     }
 
-    /// An item whose choices open beside the menu (as a submenu); a choice picked returns
-    /// "`text` › choice". `hint`: the choice now, shown on the item.
+    /// An item's choices, one level (#1109: no menu inside a menu): a section under its
+    /// heading, each choice a row; picked, a choice returns "`text` › choice". `hint`: the
+    /// choice now, ticked.
     pub fn sub(&mut self, text: &str, hint: &str, choices: &[(&str, &str)]) {
+        if !self.items.is_empty() && !matches!(self.items.last(), Some(Item::Sep)) {
+            self.items.push(Item::Sep);
+        }
+        self.items.push(Item::Head(text.into()));
+        for (c, h) in choices {
+            // (the choice now ticked, unless its own hint says so already)
+            let shown = if !hint.is_empty() && *c == hint && h.is_empty() {
+                "✓".to_string()
+            } else {
+                h.to_string()
+            };
+            self.items.push(Item::Entry {
+                text: c.to_string(),
+                hint: shown,
+                danger: false,
+                picked: std::rc::Rc::new(std::cell::Cell::new(false)),
+                value: Some(format!("{text} › {c}")),
+            });
+        }
+        self.items.push(Item::Sep);
+    }
+
+    /// A few short choices in one row, the one now lit (#1109: in place of a submenu of
+    /// them): (label, what picking it returns, lit).
+    pub fn chips(&mut self, chips: &[(&str, &str, bool)]) {
+        self.items.push(Item::Chips(
+            chips
+                .iter()
+                .map(|(l, v, on)| (l.to_string(), v.to_string(), *on))
+                .collect(),
+        ));
+    }
+
+    /// An item whose choices open beside the menu, a menu inside it: only where one level
+    /// can't hold them (#1109 asks for none); a choice picked returns "`text` › choice".
+    pub fn sub_beside(&mut self, text: &str, hint: &str, choices: &[(&str, &str)]) {
         self.items.push(Item::Sub {
             text: text.into(),
             hint: hint.into(),
@@ -3735,6 +3849,7 @@ impl Menu {
             hint: hint.into(),
             danger: true,
             picked: p.clone(),
+            value: None,
         });
         Picked(p)
     }
@@ -3870,6 +3985,25 @@ fn next_word_end(value: &str, i: usize, end: usize) -> usize {
         .find(|c: char| !c.is_whitespace())
         .unwrap_or(s.len() - word);
     i + word + spaces
+}
+
+/// A menu's chips: a row's height, and a chip's padding either side of its label.
+const CHIP_ROW: f32 = 34.0;
+const CHIP_PAD: f32 = 10.0;
+
+/// How many rows `chips` take, `w` wide.
+fn chip_rows(chips: &[Laid], w: f32) -> usize {
+    let mut rows = 1;
+    let mut x = 0.0;
+    for l in chips {
+        let cw = l.width + 2.0 * CHIP_PAD;
+        if x + cw > w && x > 0.0 {
+            rows += 1;
+            x = 0.0;
+        }
+        x += cw + 4.0;
+    }
+    rows
 }
 
 /// A popover's arrow: how far it stands out from the card (#1139).

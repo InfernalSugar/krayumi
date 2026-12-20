@@ -184,14 +184,28 @@ impl Shell {
 
     /// Choice `k` of the submenu of `item` in the menu open at `at`: the item clicked (its
     /// choices open beside it), then the choice.
-    fn sub_choice(&mut self, at: (f32, f32), items: &[&str], item: &str, k: usize) {
-        self.click(Shell::menu_item(at, items, item));
-        assert!(
-            self.ui.overlay_open(),
-            "{item}'s choices open, the menu stays"
-        );
-        let sr = self.ui.submenu_shown().expect("its choices shown");
-        self.click((sr.x + 30.0, sr.y + 6.0 + k as f32 * 32.0 + 16.0));
+    fn sub_choice(&mut self, _at: (f32, f32), _items: &[&str], item: &str, k: usize) {
+        // (one level, #1109: the choices are in the menu itself, as chips or rows, each
+        // named by what it picks)
+        use crate::shell::engine::tools::Sym;
+        let choice = match item {
+            "Symmetry" if k == 12 => crate::shell::canvas::RADIAL_CUSTOM.to_string(),
+            "Symmetry" => [Sym::Off, Sym::Vertical, Sym::Horizontal, Sym::Both][k]
+                .name()
+                .to_string(),
+            "Notan view" => ["Off", "2 tones", "3 tones"][k].to_string(),
+            _ => ::colour::vision::Vision::ALL[k].label().to_string(),
+        };
+        self.menu_named(&format!("{item} › {choice}"));
+    }
+
+    /// The canvas menu's item (or choice) that picks `value`, clicked.
+    fn menu_named(&mut self, value: &str) {
+        let r = self
+            .ui
+            .rect_of(&format!("{}/text/{value}", crate::shell::canvas::MENU))
+            .unwrap_or_else(|| panic!("no {value} in the canvas menu"));
+        self.click((r.x + r.w / 2.0, r.y + r.h / 2.0));
     }
 
     /// What's on screen, with the drawing (and pixels being moved), as PNG in `PP_SAVE`.
@@ -358,10 +372,6 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
     sh.sub_choice(outside, &canvas_items, "Symmetry", 1);
     assert_eq!(sh.s.tooling.symmetry(), Sym::Vertical);
     sh.canvas_menu(outside);
-    sh.sub_choice(outside, &canvas_items, "Symmetry", 7);
-    assert_eq!(sh.s.tooling.symmetry(), Sym::Radial);
-    assert_eq!(sh.s.tooling.guides.symmetry.n, 6.0, "radial with 6 copies");
-    sh.canvas_menu(outside);
     sh.sub_choice(outside, &canvas_items, "Symmetry", 0);
     assert_eq!(sh.s.tooling.symmetry(), Sym::Off);
     // the last choice, Radial: custom count…: radial on, and the settings with its
@@ -399,7 +409,7 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
     sh.sub_choice(outside, &canvas_items, "Symmetry", 0);
     assert_eq!(sh.s.tooling.symmetry(), Sym::Off);
     sh.canvas_menu(outside);
-    sh.click(Shell::menu_item(outside, &canvas_items, "Guides"));
+    sh.menu_named("Guides");
     // (the guides' settings open: the grid switched on there)
     sh.pass();
     assert!(sh.ui.overlay_open(), "the guides' settings");
@@ -472,7 +482,7 @@ fn the_canvas_menu_s_views_change_how_it_shows() {
     let pick = |sh: &mut Shell, item: &str| {
         sh.canvas_menu(menu_at);
         assert!(sh.ui.overlay_open(), "the canvas menu");
-        sh.click(Shell::menu_item(menu_at, &items, item));
+        sh.menu_named(item);
         assert!(!sh.ui.overlay_open(), "{item} closes the menu");
     };
     // grey: equal channels where the paint is
@@ -1439,36 +1449,14 @@ fn everything_shows_the_whole_suite() {
     sh.save("everything");
 }
 
-/// Submenus: by the window's right edge the choices open on the menu's other side, inside
-/// the window and not over the item; hovering another submenu's item switches to its
-/// choices, a plain item's closes them; Escape closes the menu and its choices.
+/// #1109: the canvas menu is one level: wherever it opens (by the window's edges too) it
+/// stays inside the window, hovering down it never opens a menu beside it, its choices are
+/// in it (Symmetry's as chips, the one now lit), and Escape closes it.
 #[test]
-fn submenus_stay_in_the_window_switch_on_hover_and_close_with_escape() {
+fn the_canvas_menu_is_one_level_and_stays_in_the_window() {
     let Some(mut sh) = Shell::new(Workspace::Draw) else {
         return;
     };
-    let items = [
-        "Paste",
-        "Select all",
-        "Quick mask",
-        "-",
-        "Guides",
-        "Artboards…",
-        "3D model…",
-        "Pose mannequin…",
-        "Symmetry",
-        "Snap to guides",
-        "Wrap around (seamless tile)",
-        "-",
-        "Rotate view",
-        "Flip view",
-        "Reset view",
-        "-",
-        "Grayscale view",
-        "Notan view",
-        "Squint view",
-        "Colour-blind view",
-    ];
     let c = sh.canvas;
     for at in [
         (c.right() - 4.0, c.y + 40.0),
@@ -1476,60 +1464,38 @@ fn submenus_stay_in_the_window_switch_on_hover_and_close_with_escape() {
         (c.right() - 4.0, c.bottom() - 4.0),
     ] {
         sh.canvas_menu(at);
-        // (the menu may have moved to stay inside: find Symmetry's row by hovering down
-        // its right part, where the menu is wherever it went)
-        let sym = Shell::menu_item(at, &items, "Symmetry");
-        let mx = (W - 40.0).min(at.0 + 40.0);
-        let mut found = None;
-        for dy in (-600..600).step_by(8) {
-            let p = (mx, sym.1 + dy as f32);
-            if p.1 < 0.0 || p.1 > H {
-                continue;
-            }
-            sh.ui.pointer_moved(p.0, p.1);
-            sh.pass();
-            if let Some(sr) = sh.ui.submenu_shown()
-                && sr.h > 12.0 * 32.0
-            {
-                found = Some((p, sr));
-                break;
-            }
-        }
-        let (p, sr) = found.expect("Symmetry's twelve choices open on hover");
+        let m = sh
+            .ui
+            .rect_of(&format!("{}/menu", crate::shell::canvas::MENU))
+            .expect("the canvas menu");
         assert!(
-            sr.x >= 0.0 && sr.right() <= W && sr.y >= 0.0 && sr.bottom() <= H,
-            "inside the window: {sr:?} (menu at {at:?})"
+            m.x >= 0.0 && m.right() <= W && m.y >= 0.0 && m.bottom() <= H,
+            "inside the window: {m:?} (opened at {at:?})"
         );
-        assert!(
-            !(sr.x <= p.0 && p.0 <= sr.right()),
-            "not over the item: {sr:?}, item at {p:?}"
-        );
-        // down to Notan view: its three choices instead (via the plain items: none)
-        let mut saw_none = false;
-        let mut notan = None;
-        for dy in (8..520).step_by(8) {
-            let q = (p.0, p.1 + dy as f32);
-            if q.1 > H {
-                break;
-            }
-            sh.ui.pointer_moved(q.0, q.1);
-            sh.pass();
-            match sh.ui.submenu_shown() {
-                None => saw_none = true,
-                Some(r) if r.h < 4.0 * 32.0 + 12.0 => {
-                    notan = Some(r);
-                    break;
-                }
-                _ => {}
-            }
+        for k in ["Off", "Vertical", "Horizontal", "Both"] {
+            assert!(
+                sh.ui
+                    .rect_of(&format!(
+                        "{}/text/Symmetry › {k}",
+                        crate::shell::canvas::MENU
+                    ))
+                    .is_some(),
+                "Symmetry's {k} in the menu"
+            );
         }
-        assert!(saw_none, "a plain item hovered closes the choices");
-        let nr = notan.expect("Notan view's choices on hover");
-        assert!(nr.x >= 0.0 && nr.right() <= W && nr.bottom() <= H, "{nr:?}");
+        let mut y = m.y + 4.0;
+        while y < m.bottom() - 4.0 {
+            sh.ui.pointer_moved(m.x + m.w / 2.0, y);
+            sh.pass();
+            assert!(
+                sh.ui.submenu_shown().is_none(),
+                "a menu opened beside it at y {y}"
+            );
+            y += 12.0;
+        }
         sh.key("Escape", None, false, false);
         sh.pass();
         assert!(!sh.ui.overlay_open(), "Escape closes it");
-        assert!(sh.ui.submenu_shown().is_none(), "and its choices");
     }
 }
 
