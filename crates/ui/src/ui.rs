@@ -68,7 +68,7 @@ pub fn name_of(k: Id) -> Option<String> {
 }
 
 /// How long the pointer rests on a widget before its tooltip shows.
-pub const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
+pub const TOOLTIP_DELAY: Duration = Duration::from_millis(700);
 /// How long input must have stopped before the system's fonts join (see [`Ui::pass`]).
 pub const FONTS_JOIN_WHEN_CALM: Duration = Duration::from_millis(400);
 
@@ -289,6 +289,9 @@ pub struct Ui {
     /// the menu it opened).
     tops: Vec<(Rect, u32)>,
     hover: Option<(Id, Instant)>,
+    /// a control pressed while hovered: its tooltip stays away until the pointer leaves it
+    /// (it was left up over what the press opened, #1147)
+    tip_pressed: Option<Id>,
     icons: HashMap<(String, u32), Option<[f32; 4]>>,
     /// pictures in the atlas by key: their pixels' hash, size and place
     pictures: HashMap<String, Picture>,
@@ -391,6 +394,7 @@ impl Ui {
             blocking: Vec::new(),
             tops: Vec::new(),
             hover: None,
+            tip_pressed: None,
             icons: HashMap::new(),
             pictures: HashMap::new(),
             shown: Vec::new(),
@@ -717,6 +721,7 @@ impl Ui {
             quads: Vec::new(),
             overlay: Vec::new(),
             top: Vec::new(),
+            tips: Vec::new(),
             tops: Vec::new(),
             depth: 0,
             blocking: Vec::new(),
@@ -740,6 +745,7 @@ impl Ui {
             mut quads,
             mut overlay,
             top,
+            tips,
             tops,
             blocking,
             overlay_calls,
@@ -812,6 +818,7 @@ impl Ui {
             }
         }
         quads.extend(overlay);
+        quads.extend(tips);
         // a press outside every overlay closes what was open (and that press reaches nothing)
         let p = self.pointer;
         if (p.pressed || p.context)
@@ -835,6 +842,14 @@ impl Ui {
             (Some(id), Some((h, _))) if h == id => {}
             (Some(id), _) => self.hover = Some((id, self.now)),
             (None, _) => self.hover = None,
+        }
+        // (pressed: no tooltip for it till the pointer leaves it)
+        if self.pointer.pressed
+            && let Some((h, _)) = self.hover
+        {
+            self.tip_pressed = Some(h);
+        } else if self.tip_pressed != self.hover.map(|h| h.0) {
+            self.tip_pressed = None;
         }
         let p = &mut self.pointer;
         if p.released {
@@ -896,6 +911,8 @@ pub struct Frame<'a> {
     /// deeper over the shallower, so a menu opened from a card shows over the rest of that
     /// card, whatever the card draws after it.
     top: Vec<Vec<Quad>>,
+    /// tooltips: drawn over everything, after the overlay's last card and menu (#1147)
+    tips: Vec<Quad>,
     /// The menus and pop-ups this pass, with their depth.
     tops: Vec<(Rect, u32)>,
     /// How deep in menus and pop-ups what's being drawn is (0: neither).
@@ -1941,15 +1958,18 @@ impl Frame<'_> {
             self.ui.next_at = Some(due);
             return;
         }
+        // (pressed: it's away till the pointer leaves it, #1147)
+        if self.ui.tip_pressed == Some(owner) || self.ui.pointer.down {
+            return;
+        }
         let t = self.ui.theme;
-        let was = self.in_overlay;
-        self.in_overlay = true;
         // (on the ink: its own text colour, so it reads in the dark theme too, where the
         // ink is light)
         let laid = self.lay_out(text, &Style::body(t.small, t.on_ink).weight(500), None);
         let (w, hh) = (laid.width + 16.0, laid.height + 10.0);
         let x = anchor.x + (anchor.w - w) / 2.0;
-        // under its anchor, or above it where there's no room below
+        // under its anchor, or above it where there's no room below; always inside the
+        // window
         let root = self.areas[0].rect;
         let below = anchor.bottom() + 6.0;
         let y = if below + hh > root.bottom() - 4.0 {
@@ -1958,9 +1978,19 @@ impl Frame<'_> {
             below
         };
         let x = x.clamp(root.x + 4.0, (root.right() - w - 4.0).max(root.x + 4.0));
-        self.put(Quad::rect(x, y, w, hh, t.ink).radius(8.0));
-        self.put_text(&laid, x + 8.0, y + 5.0);
-        self.in_overlay = was;
+        let y = y.clamp(root.y + 4.0, (root.bottom() - hh - 4.0).max(root.y + 4.0));
+        // (in its own layer over everything: a card's later rows, a menu, never cover it)
+        let sc = self.s();
+        self.tips
+            .push(Quad::rect(x, y, w, hh, t.ink).radius(8.0).scaled(sc));
+        let (dx, dy) = (((x + 8.0) * sc).round(), ((y + 5.0) * sc).round());
+        self.tips.extend(laid.quads.iter().map(|q| q.moved(dx, dy)));
+        if self.ui.a11y_wanted {
+            self.ui.texts_now.push((
+                Rect::new(x + 8.0, y + 5.0, laid.width, laid.height),
+                laid.text.clone(),
+            ));
+        }
     }
 
     /// A switch with its label; clicking anywhere on it flips `on`. In a pop-up or card's
