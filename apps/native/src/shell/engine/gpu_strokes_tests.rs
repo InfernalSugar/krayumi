@@ -4971,6 +4971,7 @@ fn snapped_beside(gpu: Option<&Rc<Gpu>>) -> (usize, usize, usize) {
         e.tick(&mut s, Instant::now());
         frame(&mut e, &s);
     }
+    brushes::pick(&mut s, "studio-pointed-nib");
     s.set_brush_px(8.0);
     // an arc beside it, bulging right, from (630, 110) to (630, 490), held at its end
     let at = |i: u32| {
@@ -4990,11 +4991,14 @@ fn snapped_beside(gpu: Option<&Rc<Gpu>>) -> (usize, usize, usize) {
             frame(&mut e, &s);
         }
     }
-    e.tick(
-        &mut s,
-        Instant::now() + std::time::Duration::from_millis(700),
-    );
-    frame(&mut e, &s);
+    // the pen resting: frames go on, as the window makes them, before and after it snaps
+    for k in 0..50u64 {
+        e.tick(
+            &mut s,
+            Instant::now() + std::time::Duration::from_millis(16 * k),
+        );
+        frame(&mut e, &s);
+    }
     assert!(e.shape.snapped, "it snapped");
     frame(&mut e, &s);
     e.pointer(&mut s, Phase::Up, at(120));
@@ -5118,4 +5122,102 @@ fn a_strokes_last_tiles_lost_with_the_frame_are_read_again() {
         })
         .count();
     assert_eq!(inked, 46, "the whole stroke in the layer");
+}
+
+/// The user's recording: a stroke snapped to a shape, undone once, came back as drawn with
+/// the shape still there too (double lines); a second undo took both. With the pen's lift
+/// the snapped stroke is painted again as drawn (that's the step undo gives back): the
+/// shape's paint on the GPU went with it, so the drawn step kept the shape. Undone once
+/// now: the stroke as drawn only, in the painter and on the screen.
+fn undo_after_snap(gpu: Option<&Rc<Gpu>>) -> (usize, usize, usize) {
+    let (mut e, mut s) = engine(gpu);
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.set_brush_px(3.0);
+    s.settings.quick_shape = true;
+    s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
+    s.view.zoom = 1.0;
+    // a line from (200, 300) to (800, 300), wobbling 14 px either way
+    let at = |i: u32| Sample {
+        x: 200.0 + i as f32 * 5.0,
+        y: 300.0 + (i as f32 * std::f32::consts::PI / 12.0).sin() * 14.0,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms: i * 5,
+    };
+    e.pointer(&mut s, Phase::Down, at(0));
+    for i in 1..=120u32 {
+        e.pointer(&mut s, Phase::Move, at(i));
+        if i % 4 == 0 {
+            frame(&mut e, &s);
+        }
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    frame(&mut e, &s);
+    assert!(e.shape.snapped, "it snapped");
+    e.pointer(&mut s, Phase::Up, at(120));
+    e.tick(&mut s, Instant::now());
+    for _ in 0..4 {
+        frame(&mut e, &s);
+    }
+    e.apply(&mut s, &crate::state::Action::Undo);
+    e.tick(&mut s, Instant::now());
+    for _ in 0..4 {
+        frame(&mut e, &s);
+    }
+    e.painter.flush();
+    let l = e.painter.active_layer();
+    // where the wobble is furthest off the straight line (the shape's), x = 200 + 5·(6 + 12k)
+    let far: Vec<i32> = (0..10).map(|k| 200 + 5 * (6 + 12 * k)).collect();
+    let shape_left = far
+        .iter()
+        .filter(|&&x| {
+            e.painter
+                .alpha_before_stroke(l, x - 1, 298, x + 2, 303)
+                .iter()
+                .any(|&a| a > 40)
+        })
+        .count();
+    let drawn = far
+        .iter()
+        .enumerate()
+        .filter(|(k, x)| {
+            let y = if k % 2 == 0 { 314 } else { 286 };
+            e.painter
+                .alpha_before_stroke(l, **x - 2, y - 3, **x + 3, y + 4)
+                .iter()
+                .any(|&a| a > 40)
+        })
+        .count();
+    let screen = match e.gpu_link.clone() {
+        Some(link) => {
+            let gp = link
+                .comp
+                .borrow_mut()
+                .as_mut()
+                .unwrap()
+                .read_back(&link.gpu)
+                .unwrap();
+            far.iter()
+                .filter(|&&x| (298..=302u32).any(|y| gp[(y * W + x as u32) as usize * 4] < 200))
+                .count()
+        }
+        None => 0,
+    };
+    (shape_left, drawn, screen)
+}
+
+#[test]
+fn undoing_a_snap_gives_the_stroke_back_without_the_shape() {
+    let (shape, drawn, _) = undo_after_snap(None);
+    assert_eq!((shape, drawn), (0, 10), "on the CPU");
+    let Some(g) = gpu() else { return };
+    let (shape, drawn, screen) = undo_after_snap(Some(&g));
+    assert_eq!(drawn, 10, "the stroke as drawn, back");
+    assert_eq!(shape, 0, "none of the shape left in the painter");
+    assert_eq!(screen, 0, "nor on the GPU's picture");
 }

@@ -5059,13 +5059,28 @@ impl Engine {
             return;
         };
         let drawn = std::mem::take(&mut self.shape.drawn);
+        // (as for the shape, `paint_shape`: the shape's tiles put back on the GPU as the
+        // painter has them before the drawn stroke's dabs land there, and its reads still
+        // coming dropped. Without that the shape's paint stayed on the GPU under the
+        // stroke as drawn, and undo gave back both (double lines); and its tiles marked to
+        // go up again could land over what the GPU painted there since, wiping lines
+        // beside the shape)
+        let gpu = self.gpu_paints() && !self.ink_replay_why();
+        let dropped = self.painter.gpu_stroke_keys();
+        let layer = self.painter.active_layer();
         self.painter.cancel_stroke();
+        self.gpu_reads_drop();
         if let Some(link) = self.stroke_link()
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
         {
             c.drop_dabs();
         }
+        let gpu = gpu && self.gpu_put_back(layer, &dropped);
+        self.painter.set_gpu_strokes(gpu);
+        self.gpu_stroke_failed = false;
+        self.gpu_clip_sent = None;
+        self.gpu_sent_any = false;
         let again = match &mut self.lines.recording {
             Some(r) => {
                 r.stroke.pts.clear();
