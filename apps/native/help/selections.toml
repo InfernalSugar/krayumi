@@ -188,7 +188,7 @@ keywords = [
 id = "sel.all"
 title = "Select all and deselect"
 area = "selections"
-summary = "Ctrl+A selects the whole canvas; Ctrl+D lets the selection go."
+summary = "Ctrl+A selects the whole canvas; Deselect (the selection bar, Ctrl+D, or Select pressed again) lets it go."
 where = [
   "canvas:Select all",
   "key:select-all",
@@ -200,7 +200,8 @@ about = [
 ]
 how = [
   "Press Ctrl+A to select everything, or right-click the canvas › Select all.",
-  "Press Ctrl+D to let the selection go, or right-click the canvas › Deselect.",
+  "While there is a selection, a bar under the Select button shows Deselect, Invert, Copy, Cut, Fill, Clear, Feather and Transform.",
+  "Press Deselect on that bar, press the Select button again, or press Ctrl+D to let the selection go. Undo brings it back.",
 ]
 uses = [
   "Copying a whole layer (Ctrl+A, Ctrl+C).",

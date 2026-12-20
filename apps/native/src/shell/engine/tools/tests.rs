@@ -5332,6 +5332,34 @@ fn select_line_picks_a_stroke_on_an_ordinary_layer() {
     assert_eq!(s.tooling.line_sel.as_ref().map(|x| x.ids.len()), Some(2));
 }
 
+/// #1137: every pill of the selection bar is an action the engine knows, and Deselect
+/// (the bar's first, Ctrl+D, or the Select button again) can be undone.
+#[test]
+fn the_selection_bar_acts_and_deselect_undoes() {
+    let (mut e, mut s) = engine();
+    other(&mut e, &mut s, "Select all");
+    assert!(!s.tooling.outline.is_empty(), "a selection");
+    assert_eq!(crate::shell::corners::SELECTION_BAR[0].1, "Deselect");
+    other(&mut e, &mut s, "Deselect");
+    assert!(s.tooling.outline.is_empty(), "deselected");
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert!(
+        !s.tooling.outline.is_empty(),
+        "Undo brings the selection back"
+    );
+    for (label, action) in crate::shell::corners::SELECTION_BAR {
+        if action == "Transform" {
+            continue;
+        }
+        let (mut e, mut s) = engine();
+        other(&mut e, &mut s, "Select all");
+        assert!(
+            other(&mut e, &mut s, action),
+            "the bar's {label} is an action the engine does ({action})"
+        );
+    }
+}
+
 /// #1124: a pen display's tip lands a little off the line: a tap 10 px from a stroke's
 /// edge still picks it, and a tap that picks nothing says why instead of doing nothing.
 #[test]

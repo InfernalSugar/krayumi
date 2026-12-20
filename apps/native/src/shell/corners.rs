@@ -439,6 +439,62 @@ fn note_pill(f: &mut Frame, win: Rect, s: &State) {
 }
 
 /// A cluster's frosted card.
+/// What a selection bar's pills do (#1137): its label, and the action (or the tool).
+pub const SELECTION_BAR: [(&str, &str); 8] = [
+    ("Deselect", "Deselect"),
+    ("Invert", "Invert selection"),
+    ("Copy", "Copy"),
+    ("Cut", "Cut"),
+    ("Fill", "Fill selection"),
+    ("Clear", "Clear"),
+    ("Feather", "Feather selection"),
+    ("Transform", "Transform"),
+];
+
+/// While there is a selection, a small bar under the Select button with what's done to
+/// it: Deselect first (Ctrl+D), Invert, Copy, Cut, Fill, Clear, Feather, Transform (#1137).
+fn selection_bar(f: &mut Frame, s: &mut State, on_top: bool, x: f32, y: f32) {
+    if s.tooling.outline.is_empty() || s.tool == Tool::Transform || s.tooling.transform.is_some() {
+        return;
+    }
+    let widths: Vec<f32> = SELECTION_BAR
+        .iter()
+        .map(|(label, _)| crate::shell::kit::pill_width(f, label) - 12.0)
+        .collect();
+    let h = 36.0;
+    let w = widths.iter().sum::<f32>() + PAD * 2.0 + 2.0 * (widths.len() - 1) as f32;
+    let bar = Rect::new(x - PAD, y, w, h + PAD * 2.0);
+    let mut picked = None;
+    layer(f, on_top, |f| {
+        cluster(f, bar, 16.0);
+        f.name_rect("corners/selection-bar", bar);
+        let mut px = bar.x + PAD;
+        for (k, (label, _)) in SELECTION_BAR.iter().enumerate() {
+            let r = Rect::new(px, bar.y + PAD, widths[k], h);
+            let kind = if k == 0 {
+                krayumi_ui::ui::Kind::Secondary
+            } else {
+                krayumi_ui::ui::Kind::Ghost
+            };
+            if crate::shell::kit::pill(f, &format!("corners/sel/{label}"), r, label, kind, true) {
+                picked = Some(k);
+            }
+            if k == 0 {
+                f.tooltip(id("corners/sel/Deselect"), "Deselect (Ctrl+D)", r);
+            }
+            px += widths[k] + 2.0;
+        }
+    });
+    if let Some(k) = picked {
+        let action = SELECTION_BAR[k].1;
+        if action == "Transform" {
+            s.tool = Tool::Transform;
+            s.tooling.memo.transform_asked = true;
+        }
+        s.actions.push(Action::Other(action.into()));
+    }
+}
+
 fn cluster(f: &mut Frame, r: Rect, radius: f32) {
     let t = f.theme();
     own(f, r);
@@ -570,6 +626,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     let tools_w = if review { 0.0 } else { 1.0 + 8.0 + 3.0 * B };
     let tl = Rect::new(M, M, PAD * 2.0 + B + 4.0 + pw + tools_w, B + PAD * 2.0);
     let mut open_project = None;
+    let mut sel_at = None;
     layer(f, on_top, |f| {
         cluster(f, tl, 16.0);
         let mut x = tl.x + PAD;
@@ -658,16 +715,27 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             }
             x += B;
             let sel = s.tool == Tool::Select;
+            let selected = !s.tooling.outline.is_empty();
+            sel_at = Some(x);
             if icon(
                 f,
                 "corners/select",
                 Rect::new(x, y, B, B),
                 tool_info(Tool::Select).2,
-                "Select (M)",
+                if sel && selected {
+                    "Select (M) · press again to deselect"
+                } else {
+                    "Select (M)"
+                },
                 sel,
                 true,
             ) {
-                s.tool = Tool::Select;
+                // (pressed again with a selection: it's let go of, #1137)
+                if sel && selected {
+                    s.actions.push(Action::Other("Deselect".into()));
+                } else {
+                    s.tool = Tool::Select;
+                }
             }
             x += B;
             let tr = s.tool == Tool::Transform;
@@ -686,6 +754,9 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     });
     if let Some((x, y)) = open_project {
         f.open(PROJECT_MENU, x, y);
+    }
+    if let Some(x) = sel_at {
+        selection_bar(f, s, on_top, x, tl.bottom() + 8.0);
     }
 
     // ---- top centre: the mode chip, Simple | Studio ----
