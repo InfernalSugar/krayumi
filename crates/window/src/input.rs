@@ -248,6 +248,26 @@ pub enum PointerEvent {
         y: f64,
         time_ms: u32,
     },
+    /// a touchpad pinch (two fingers or more, #1107): moved by (dx, dy) since the last,
+    /// `scale` since it began (1: as it was), turned `rotation` degrees (clockwise) since
+    /// the last; the pointer at (x, y)
+    Pinch {
+        phase: PinchPhase,
+        dx: f64,
+        dy: f64,
+        scale: f64,
+        rotation: f64,
+        x: f64,
+        y: f64,
+    },
+}
+
+/// Where a touchpad pinch is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PinchPhase {
+    Begin,
+    Update,
+    End,
 }
 
 /// One piece of a pointer moment.
@@ -277,6 +297,11 @@ pub struct PointerGatherer {
 }
 
 impl PointerGatherer {
+    /// Where the pointer is now (surface px).
+    pub fn pos(&self) -> (f64, f64) {
+        (self.x, self.y)
+    }
+
     pub fn take(&mut self, p: PointerPiece) -> Vec<PointerEvent> {
         match p {
             PointerPiece::Enter(x, y) => {

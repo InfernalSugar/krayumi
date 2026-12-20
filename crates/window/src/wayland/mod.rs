@@ -28,6 +28,9 @@ use wayland_protocols::wp::fractional_scale::v1::client::{
 use wayland_protocols::wp::linux_dmabuf::zv1::client::{
     zwp_linux_buffer_params_v1, zwp_linux_dmabuf_v1,
 };
+use wayland_protocols::wp::pointer_gestures::zv1::client::{
+    zwp_pointer_gesture_pinch_v1, zwp_pointer_gestures_v1,
+};
 use wayland_protocols::wp::presentation_time::client::{wp_presentation, wp_presentation_feedback};
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::decoration::zv1::client::{
@@ -168,6 +171,9 @@ pub(crate) struct State {
     pad_ring_at: HashMap<u32, f64>,
     pad_strip_at: HashMap<u32, f64>,
     pointer: Option<wl_pointer::WlPointer>,
+    /// touchpad pinches (#1107): the protocol, and the pinch got for the pointer
+    gestures: Option<zwp_pointer_gestures_v1::ZwpPointerGesturesV1>,
+    pinch: Option<zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1>,
     pointer_gatherer: PointerGatherer,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     /// a touch screen's fingers, and where each is (surface px)
@@ -316,6 +322,9 @@ impl Window {
         if let (Some(seat), Some(t)) = (&seat, &tablets) {
             t.get_tablet_seat(seat, &qh, ());
         }
+        // touchpad pinches and turns (#1107)
+        let gestures: Option<zwp_pointer_gestures_v1::ZwpPointerGesturesV1> =
+            globals.bind(&qh, 1..=3, ()).ok();
         // the pointer's arrow back after hiding it (where the compositor offers shapes)
         let shapes: Option<wp_cursor_shape_manager_v1::WpCursorShapeManagerV1> =
             globals.bind(&qh, 1..=1, ()).ok();
@@ -331,6 +340,7 @@ impl Window {
             scale120: 120,
             own_size: (opts.size.0.max(1), opts.size.1.max(1)),
             shapes,
+            gestures,
             ..Default::default()
         };
         for g in globals.contents().clone_list() {
@@ -1268,7 +1278,11 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
         } = e
         {
             if c.contains(wl_seat::Capability::Pointer) && s.pointer.is_none() {
-                s.pointer = Some(seat.get_pointer(qh, ()));
+                let p = seat.get_pointer(qh, ());
+                if let Some(g) = &s.gestures {
+                    s.pinch = Some(g.get_pinch_gesture(&p, qh, ()));
+                }
+                s.pointer = Some(p);
             }
             if c.contains(wl_seat::Capability::Keyboard) && s.keyboard.is_none() {
                 s.keyboard = Some(seat.get_keyboard(qh, ()));
@@ -1407,6 +1421,43 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
             out.extend(s.pointer_gatherer.take(PointerPiece::Frame));
         }
         s.input.extend(out.into_iter().map(InputEvent::Pointer));
+    }
+}
+
+delegate_noop!(State: ignore zwp_pointer_gestures_v1::ZwpPointerGesturesV1);
+
+impl Dispatch<zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1, ()> for State {
+    fn event(
+        s: &mut Self,
+        _: &zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1,
+        e: zwp_pointer_gesture_pinch_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use zwp_pointer_gesture_pinch_v1::Event as E;
+        let (x, y) = s.pointer_gatherer.pos();
+        let (phase, dx, dy, scale, rotation) = match e {
+            E::Begin { .. } => (PinchPhase::Begin, 0.0, 0.0, 1.0, 0.0),
+            E::Update {
+                dx,
+                dy,
+                scale,
+                rotation,
+                ..
+            } => (PinchPhase::Update, dx, dy, scale, rotation),
+            E::End { .. } => (PinchPhase::End, 0.0, 0.0, 1.0, 0.0),
+            _ => return,
+        };
+        s.input.push(InputEvent::Pointer(PointerEvent::Pinch {
+            phase,
+            dx,
+            dy,
+            scale,
+            rotation,
+            x,
+            y,
+        }));
     }
 }
 

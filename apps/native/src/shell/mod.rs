@@ -2863,6 +2863,23 @@ fn to_shell(ev: krayumi_window::InputEvent, k: f64) -> krayumi_window::InputEven
             y: y / k,
             time_ms,
         }),
+        InputEvent::Pointer(PointerEvent::Pinch {
+            phase,
+            dx,
+            dy,
+            scale,
+            rotation,
+            x,
+            y,
+        }) => InputEvent::Pointer(PointerEvent::Pinch {
+            phase,
+            dx: dx / k,
+            dy: dy / k,
+            scale,
+            rotation,
+            x: x / k,
+            y: y / k,
+        }),
         InputEvent::Pen(mut p) => {
             p.sample.x /= k;
             p.sample.y /= k;
@@ -3222,6 +3239,8 @@ fn run_window_once(
     let mut turn_key = false;
     // Z held: a drag zooms the view (#1112)
     let mut zoom_key = false;
+    // a touchpad pinch: its scale at the last update (#1107)
+    let mut pinch_scale = 1.0f64;
     // Ctrl+Z held: when it went down and the last undo (after a moment it keeps undoing)
     let mut undo_hold: Option<(std::time::Instant, std::time::Instant)> = None;
     // game controllers (their own thread, waking the window) and what their controls do
@@ -3881,6 +3900,41 @@ fn run_window_once(
                             } else if pressed {
                                 ui.pointer_moved(x as f32, y as f32);
                                 ui.pointer_context();
+                            }
+                        }
+                        // a touchpad pinch (#1107): zooms by its fingers, turns as they turn
+                        // and moves as they move, about the pointer, over the drawing
+                        InputEvent::Pointer(PointerEvent::Pinch {
+                            phase,
+                            dx,
+                            dy,
+                            scale,
+                            rotation,
+                            x,
+                            y,
+                        }) => {
+                            use krayumi_window::PinchPhase;
+                            match phase {
+                                PinchPhase::Begin => pinch_scale = 1.0,
+                                PinchPhase::End => pinch_scale = 1.0,
+                                PinchPhase::Update
+                                    if view_here(x, y, &s, &ui) && !on_canvas_ui(&s, x, y) =>
+                                {
+                                    let at = (x as f32, y as f32);
+                                    let factor = (scale / pinch_scale.max(1e-3)) as f32;
+                                    pinch_scale = scale;
+                                    s.view.glide = None;
+                                    if (factor - 1.0).abs() > 1e-4 {
+                                        s.view.zoom_at(cr, at, factor);
+                                    }
+                                    if rotation.abs() > 1e-4 {
+                                        s.view.rotate_about(cr, at, (rotation as f32).to_radians());
+                                    }
+                                    s.view.pan_by(dx as f32, dy as f32);
+                                    view_moved = true;
+                                    tour::did(&mut s, "gesture:touchpad-pinch".into());
+                                }
+                                PinchPhase::Update => pinch_scale = scale,
                             }
                         }
                         InputEvent::Pointer(PointerEvent::Scroll {
