@@ -206,13 +206,48 @@ pub fn setting(
     // (as tall as its words need, with room above and below: rows never run into each
     // other)
     let r = f.alloc(0.0, h.max(total + 22.0));
-    let y = r.y + (r.h - total) / 2.0;
-    f.put_text(&label_l, r.x, y);
-    if let Some(n) = &note_l {
-        f.put_text(n, r.x, y + label_l.height + 3.0);
+    // (under a group's heading, #1126's grouped rows: each row a quiet rounded tile, its
+    // words and control in from its edges)
+    let grouped = GROUPED.with(std::cell::Cell::get);
+    let inset = if grouped { 16.0 } else { 0.0 };
+    if grouped {
+        f.put(Quad::rect(r.x, r.y + 1.0, r.w, r.h - 2.0, alpha(t.ink, 0.04)).radius(12.0));
     }
-    let cr = Rect::new(r.x + lw + 20.0, r.y, r.w - lw - 20.0, r.h);
+    let y = r.y + (r.h - total) / 2.0;
+    f.put_text(&label_l, r.x + inset, y);
+    if let Some(n) = &note_l {
+        f.put_text(n, r.x + inset, y + label_l.height + 3.0);
+    }
+    let cr = Rect::new(
+        r.x + inset + lw + 20.0,
+        r.y,
+        r.w - lw - 20.0 - 2.0 * inset,
+        r.h,
+    );
     control(f, cr);
+}
+
+thread_local! {
+    /// The settings' rows are in groups (a heading over them): drawn as tiles.
+    static GROUPED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A group of settings' heading (#1126: grouped rows, a heading over each group); the rows
+/// after it, up to the page's end, are drawn as its tiles.
+pub fn group(f: &mut Frame, head: &str) {
+    GROUPED.with(|g| g.set(true));
+    let r = f.alloc(0.0, 34.0);
+    let l = f.lay_out(
+        &head.to_uppercase(),
+        &Style::body(11.0, subtle()).weight(700),
+        None,
+    );
+    f.put_text(&l, r.x + 6.0, r.bottom() - 6.0 - l.height);
+}
+
+/// The page's groups end: the rows after it are plain again.
+pub fn groups_end() {
+    GROUPED.with(|g| g.set(false));
 }
 
 /// Segmented choices at `r` (left-aligned, vertically centred): true when one was picked.

@@ -592,6 +592,7 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                 f.column_in(body, 0.0, |f| {
                     f.scroll_area("settings/section", body.h, content, |f| {
                         let top = f.alloc(0.0, 0.0).y;
+                        kit::groups_end();
                         match sw.section {
                             0 => general(f, st, &now),
                             1 => pen(f, st, &now, sw),
@@ -604,6 +605,7 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                             10 => crate::shell::plugins_ui::section(f, st),
                             _ => together(f, st),
                         }
+                        kit::groups_end();
                         measured = f.alloc(0.0, 0.0).y - top + 12.0;
                     });
                 });
@@ -677,6 +679,7 @@ fn own_colour(f: &mut Frame, name: &str, r: Rect, value: &mut String, presets: &
 }
 
 fn general(f: &mut Frame, st: &mut Settings, now: &str) {
+    kit::group(f, "Look");
     kit::setting(
         f,
         "Theme",
@@ -756,6 +759,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
             kit::switch(f, "settings/high-contrast", r, &mut st.high_contrast);
         },
     );
+    kit::group(f, "Saving");
     kit::setting(
         f,
         "Save by hand",
@@ -776,6 +780,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
             kit::switch(f, "settings/ask", r, &mut st.ask_to_save);
         },
     );
+    kit::group(f, "Animation");
     kit::setting(
         f,
         "Ask before deleting a frame",
@@ -803,6 +808,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
             kit::switch(f, "settings/scrub", r, &mut st.scrub_sound);
         },
     );
+    kit::group(f, "Practice");
     kit::setting(
         f,
         "Offer a warm-up when I start",
@@ -836,6 +842,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
             },
         );
     }
+    kit::group(f, "Voice");
     kit::setting(
         f,
         "Voice commands",
@@ -848,6 +855,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     if st.voice_commands {
         crate::shell::voice_ui::settings_part(f, st);
     }
+    kit::group(f, "Progress");
     kit::setting(
         f,
         "Count my drawing time",
@@ -886,6 +894,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
             kit::switch(f, "settings/show-xp", r, &mut st.show_xp);
         },
     );
+    kit::group(f, "Start page");
     kit::setting(f, "Open the last project at start", "", ROW, |f, r| {
         kit::switch(f, "settings/reopen", r, &mut st.reopen_last);
     });
@@ -934,6 +943,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
             }
         },
     );
+    kit::group(f, "Colours and the canvas");
     kit::setting(
         f,
         "Accent colour",
