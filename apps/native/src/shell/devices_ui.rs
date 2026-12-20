@@ -130,7 +130,7 @@ pub fn seen(s: &mut State, device: &str, gamepad: bool, control: &Control) -> bo
     let list = s
         .settings
         .device_maps
-        .entry(name)
+        .entry(name.clone())
         .or_insert_with(|| map::usual_for(&name, gamepad));
     let i = match list.iter().position(|m| m.control == *control) {
         Some(i) => i,

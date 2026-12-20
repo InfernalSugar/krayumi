@@ -266,12 +266,7 @@ impl Mapper {
                     // (the dial's mode button: the next mode, said on the card)
                     Some(a) if a == DIAL_MODE => {
                         if *pressed {
-                            let k = self.modes.entry(ev.device.clone()).or_insert(0);
-                            *k = (*k + 1) % DIAL_MODES.len();
-                            out.push(Out::Mode {
-                                device: ev.device.clone(),
-                                mode: DIAL_MODES[*k].0,
-                            });
+                            out.push(self.next_mode(&ev.device));
                         }
                     }
                     Some(a) => out.push(Out::Key {
@@ -303,7 +298,10 @@ impl Mapper {
                     if dir != 0 {
                         let c = format!("axis:{n}{}", if dir > 0 { '+' } else { '-' });
                         out.push(seen(c.clone()));
-                        if let Some(a) = action_of(&c) {
+                        if action_of(&c).as_deref() == Some(DIAL_MODE) {
+                            // (a stick pushed given the dial's mode: the next mode, once)
+                            out.push(self.next_mode(&ev.device));
+                        } else if let Some(a) = action_of(&c) {
                             out.push(Out::Tap { action: a.clone() });
                             self.held.insert(
                                 (ev.device.clone(), c),
@@ -325,6 +323,7 @@ impl Mapper {
             }
             Kind::Step { name, delta } => {
                 let key = (ev.device.clone(), name.clone());
+                let mut bump = 0;
                 let acc = self.steps.entry(key).or_insert(0.0);
                 *acc += delta;
                 while acc.abs() >= 1.0 {
@@ -333,6 +332,12 @@ impl Mapper {
                     let c = format!("{name}{}", if pos { '+' } else { '-' });
                     out.push(seen(c.clone()));
                     // (a dial or ring on a device with a mode button: its mode's step)
+                    let own = action_of(&c);
+                    // (a step given the dial's mode itself: the next mode)
+                    if own.as_deref() == Some(DIAL_MODE) {
+                        bump += 1;
+                        continue;
+                    }
                     let moded = (name.starts_with("dial") || name.starts_with("ring"))
                         && list.iter().any(|m| m.action == DIAL_MODE);
                     let a = if moded {
@@ -340,11 +345,14 @@ impl Mapper {
                         let (_, up, down) = DIAL_MODES[k % DIAL_MODES.len()];
                         Some(if pos { up } else { down }.to_string())
                     } else {
-                        action_of(&c)
+                        own
                     };
                     if let Some(a) = a {
                         out.push(Out::Tap { action: a });
                     }
+                }
+                for _ in 0..bump {
+                    out.push(self.next_mode(&ev.device));
                 }
             }
         }
@@ -363,6 +371,16 @@ impl Mapper {
             }
         }
         out
+    }
+
+    /// The device's dial to its next mode (#1133): what to say.
+    fn next_mode(&mut self, device: &str) -> Out {
+        let k = self.modes.entry(device.to_string()).or_insert(0);
+        *k = (*k + 1) % DIAL_MODES.len();
+        Out::Mode {
+            device: device.to_string(),
+            mode: DIAL_MODES[*k].0,
+        }
     }
 
     /// The device's dial mode now (#1133), if it has a mode button.
