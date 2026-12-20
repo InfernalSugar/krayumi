@@ -1433,6 +1433,12 @@ pub fn stand_in(s: &State, name: &str) -> Option<String> {
         "panel/opacity" => "corners/opacity",
         "tools/swatch" => "corners/colour",
         n if n.starts_with("header/tab/") => "corners/mode",
+        // (the tools that have a button of their own: that button, never the Tools slot
+        // showing them, #1135)
+        "tools/Brush" => "corners/brushes",
+        "tools/Eraser" => "corners/eraser",
+        "tools/Select" => "corners/select",
+        "tools/Transform" => "corners/transform",
         n if n.starts_with("tools/") => "corners/tools",
         n if n.starts_with("panel/tab/") => {
             let i: usize = n["panel/tab/".len()..].parse().ok()?;

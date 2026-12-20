@@ -2390,7 +2390,7 @@ fn the_first_steps_tour_runs_start_to_end() {
     assert_eq!(at(&sh), 0);
     sh.save("tour-welcome");
     press(&mut sh, "tour/next");
-    assert_eq!(at(&sh), 1, "on to the tool rail");
+    assert_eq!(at(&sh), 1, "on to the brush");
     sh.s.tool = Tool::Eraser;
     sh.pass();
     sh.pass();

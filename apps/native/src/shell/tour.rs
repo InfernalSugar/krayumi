@@ -343,8 +343,8 @@ fn first_steps() -> Vec<Step> {
         ),
         step(
             Element("tools/Brush"),
-            "The tool rail",
-            "Your tools are down this side. Pick the Brush (or press B).",
+            "Your brush",
+            "Tap the Brush at the top right to draw with it (or press B).",
             Wait::Tool(Tool::Brush),
         ),
         step(
@@ -1871,7 +1871,7 @@ fn practice_drawing() -> Vec<Step> {
             "Pick another colour and draw with it.",
             Wait::Colour,
             "colour.palettes",
-            "Click the colour circle at the bottom of the tool rail, or a colour in the Colour tab.",
+            "Tap the colour circle at the top right, then a colour in its card.",
         ),
         task(
             "Leaves in one stroke",
@@ -1969,7 +1969,7 @@ fn practice_drawing() -> Vec<Step> {
             "Pick a colour from your drawing with the Eyedropper, then paint with it.",
             Wait::Tool(Tool::Eyedropper),
             "tool.eyedropper",
-            "Eyedropper is on the tool rail (I); click on a colour you painted.",
+            "Tap Tools at the top right, then the Eyedropper, and tap a colour you painted (or press I).",
         ),
         task(
             "Snap a box",
@@ -2018,21 +2018,21 @@ fn practice_drawing() -> Vec<Step> {
             "Pick Smudge and push the edge of a stroke.",
             Wait::Tool(Tool::Smudge),
             "tool.smudge",
-            "Smudge is on the tool rail (S).",
+            "Tap Tools at the top right, then Smudge (or press S).",
         ),
         task(
             "Clone a part",
             "Pick Clone / heal, Alt+click a part of your drawing, then paint somewhere else to copy it there.",
             Wait::Tool(Tool::Clone),
             "tool.clone",
-            "Clone / heal is on the tool rail (J).",
+            "Tap Tools at the top right, then Clone / heal (or press J).",
         ),
         task(
             "Heal a spot",
             "Pick Clone / heal, choose Spot heal in its settings, and brush over a speck or a stray line.",
             Wait::Healed(0),
             "tool.spot-heal",
-            "Clone / heal is on the tool rail (J); Spot heal is in its settings.",
+            "Tap Tools at the top right, then Clone / heal (or press J); Spot heal is in its settings.",
         ),
         task(
             "Patch a mark",
@@ -2053,14 +2053,14 @@ fn practice_drawing() -> Vec<Step> {
             "Pick the Pen, click a few corners, close the path on its first point, and fill it.",
             Wait::Tool(Tool::Pen),
             "tool.pen",
-            "Pen path is on the tool rail (P).",
+            "Tap Tools at the top right, then Pen path (or press P).",
         ),
         task(
             "Push a line",
             "Pick Liquify and push part of a line sideways.",
             Wait::Tool(Tool::Liquify),
             "tool.liquify",
-            "Liquify is on the tool rail (K).",
+            "Tap Tools at the top right, then Liquify (or press K).",
         ),
         task(
             "Brush size",
@@ -2234,7 +2234,7 @@ fn practice_layers() -> Vec<Step> {
             "Pick Select line and drag one of the two strokes somewhere else.",
             Wait::Tool(Tool::Lines),
             "tool.select-line",
-            "Select line is on the tool rail (Shift+V).",
+            "Tap Tools at the top right, then Select line (or press Shift+V).",
         ),
         task(
             "A smart layer",
@@ -2389,7 +2389,7 @@ fn practice_selections() -> Vec<Step> {
             "Pick Lasso select and draw round an odd shape.",
             Wait::Tool(Tool::Lasso),
             "tool.lasso-select",
-            "Press L, or pick Lasso select on the tool rail.",
+            "Tap Tools at the top right, then Lasso select (or press L).",
         )
         .in_ws(Workspace::Draw),
         task(
@@ -2647,7 +2647,7 @@ fn practice_symmetry() -> Vec<Step> {
             "Measure the width of something you drew.",
             Wait::Tool(Tool::Measure),
             "tool.measure",
-            "Measure is on the tool rail (Shift+U); drag across.",
+            "Tap Tools at the top right, then Measure (or press Shift+U), and drag across.",
         ),
         task(
             "Rulers",
@@ -2690,7 +2690,7 @@ fn practice_colour() -> Vec<Step> {
             "Pick a colour you like and paint with it.",
             Wait::Colour,
             "colour.palettes",
-            "The colour circle at the foot of the tool rail opens the colour picker.",
+            "Tap the colour circle at the top right to open the colour picker.",
         )
         .in_ws(Workspace::Draw),
         task(
@@ -2768,7 +2768,7 @@ fn practice_colour() -> Vec<Step> {
             "Pick Lasso fill and draw round an area to fill it.",
             Wait::Tool(Tool::Lasso),
             "tool.lasso-fill",
-            "In the Colour workspace, Lasso fill is on the tool rail (F).",
+            "In the Colour workspace, tap Tools at the top right, then Lasso fill (or press F).",
         )
         .in_ws(Workspace::Colour),
         task(
@@ -3119,7 +3119,7 @@ fn practice_around() -> Vec<Step> {
             "Move the view: hold Space and drag the canvas.",
             Wait::Panned,
             "tool.hand",
-            "Or pick the Hand on the tool rail.",
+            "Or tap Tools at the top right, then the Hand.",
         ),
         task(
             "Zoom",
@@ -3165,7 +3165,7 @@ fn practice_around() -> Vec<Step> {
         ),
         task(
             "A floating panel",
-            "Drag a side panel tab (Layer, say) down off the tab bar to float it, then dock it back.",
+            "Drag a card (Layers, say) by its top to float it somewhere else, then put it back.",
             Wait::Did(&["panel:float"]),
             "view.floating-panels",
             "Press on the Layer tab, drag it down onto the canvas and let go; ⇥ docks it.",
@@ -4382,6 +4382,41 @@ pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1135: no tour or practice step names places the canvas-first look doesn't have
+    /// (the tool rail, the side panel), and none points at the Tools slot for a tool that
+    /// has a button of its own.
+    #[test]
+    fn steps_name_places_as_they_are() {
+        let all: Vec<Step> = TOURS
+            .iter()
+            .flat_map(|t| (t.steps)())
+            .chain(SETS.iter().flat_map(|set| (set.tasks)()))
+            .collect();
+        for st in &all {
+            for text in [st.title, st.note, st.hint.unwrap_or("")] {
+                let low = text.to_lowercase();
+                assert!(
+                    !low.contains("tool rail") && !low.contains("side panel"),
+                    "{:?}: names a place that isn't there: {text}",
+                    st.title
+                );
+            }
+        }
+        for (tool, own) in [
+            ("tools/Brush", "corners/brushes"),
+            ("tools/Eraser", "corners/eraser"),
+            ("tools/Select", "corners/select"),
+            ("tools/Transform", "corners/transform"),
+        ] {
+            let s = State::demo();
+            assert_eq!(
+                crate::shell::corners::stand_in(&s, tool).as_deref(),
+                Some(own),
+                "{tool} lights its own button"
+            );
+        }
+    }
 
     /// #1141: someone only here to draw sees the drawing sets (animation's behind More
     /// practice), in the groups' order, with one Start here: the first not done.
