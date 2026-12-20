@@ -1064,6 +1064,9 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             // (Simple mode: the colour opens the Layers card, whose own button shows it's
             // open: one highlight, #1118)
             let on = !crate::shell::mode::simple(&s.settings) && card_open(s, "Colour");
+            if let Some(n) = f.node(id("corners/colour")) {
+                n.selected = Some(on);
+            }
             // (a ring, round as the swatch, never a box, #1119)
             if on {
                 f.put(
