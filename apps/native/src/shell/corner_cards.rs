@@ -419,7 +419,14 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
     bu::poll_export(s);
     let w = BRUSHES_W.min(win.w - 32.0);
     // the foot: the image hoses and Mode, Smoothing, Taper
-    let foot_h = 10.0 + crate::shell::hose_ui::ROW_H + 6.0 + 24.0 + 4.0 + 24.0 + 10.0;
+    // (the Eraser's: Smoothing and Taper only, #1169: an eraser sprays no pictures and
+    // has no mode to choose, it erases)
+    let hoses_h = if s.tool == Tool::Eraser {
+        0.0
+    } else {
+        crate::shell::hose_ui::ROW_H + 6.0
+    };
+    let foot_h = 10.0 + hoses_h + 24.0 + 4.0 + 24.0 + 10.0;
     let room = (bottom - top).max(260.0);
     let body_h = (room - HEAD_H - foot_h - 2.0).clamp(120.0, 560.0);
     let h = HEAD_H + 1.0 + body_h + 1.0 + foot_h;
@@ -522,60 +529,56 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         let mut y = fy + 10.0;
         let x = r.x + 12.0;
         let fw = r.w - 24.0;
-        // Mode, on the right of the hoses
-        let shown = if eraser {
-            "Erases".to_string()
-        } else {
-            let glaze = if br::glazes(s) { "" } else { " · Builds up" };
-            format!("{}{glaze} ▾", s.panel.paint_blend.label())
-        };
-        let ml = f.lay_out(&shown, &Style::body(12.5, t.on_ink).weight(600), None);
-        let row_h = crate::shell::hose_ui::ROW_H;
-        let mb = Rect::new(
-            x + fw - ml.width - 20.0,
-            y + (row_h - 30.0) / 2.0,
-            ml.width + 20.0,
-            30.0,
-        );
-        let mlab = f.lay_out("Mode", &Style::body(12.5, t.label).weight(600), None);
-        let mlx = mb.x - 12.0 - mlab.width;
-        f.put_text(&mlab, mlx, y + (row_h - mlab.height) / 2.0);
-        let mres = f.interact(id("panel/paint-blend"), mb);
-        f.describe(
-            "panel/paint-blend",
-            krayumi_ui::a11y::Role::Button,
-            &format!("Mode: {shown}"),
-        );
-        let bg = if eraser {
-            alpha(t.ink, 0.35)
-        } else if mres.hovered {
-            alpha(t.ink, 0.85)
-        } else {
-            t.ink
-        };
-        f.put(Quad::rect(mb.x, mb.y, mb.w, mb.h, bg).radius(8.0));
-        f.put_text(&ml, mb.x + 10.0, mb.y + (mb.h - ml.height) / 2.0);
-        if mres.clicked && !eraser {
-            let full = 12.0 + 26.0 + 32.0 * (brush::Blend::ALL.len() + 2) as f32 + 9.0 * 6.0;
-            let (mw, mh) = (244.0, full.min(300.0).min(win.h - 16.0));
-            let mx = (mb.right() - mw).max(win.x + 8.0);
-            let my = if mb.bottom() + 6.0 + mh <= win.bottom() - 8.0 {
-                mb.bottom() + 6.0
-            } else {
-                (mb.y - 6.0 - mh).max(win.y + 8.0)
+        // Mode, on the right of the hoses (the Brush's only, #1169)
+        if !eraser {
+            // Mode, on the right of the hoses
+            let shown = {
+                let glaze = if br::glazes(s) { "" } else { " · Builds up" };
+                format!("{}{glaze} ▾", s.panel.paint_blend.label())
             };
-            f.open(panel::PAINT_BLEND_MENU, mx, my);
+            let ml = f.lay_out(&shown, &Style::body(12.5, t.on_ink).weight(600), None);
+            let row_h = crate::shell::hose_ui::ROW_H;
+            let mb = Rect::new(
+                x + fw - ml.width - 20.0,
+                y + (row_h - 30.0) / 2.0,
+                ml.width + 20.0,
+                30.0,
+            );
+            let mlab = f.lay_out("Mode", &Style::body(12.5, t.label).weight(600), None);
+            let mlx = mb.x - 12.0 - mlab.width;
+            f.put_text(&mlab, mlx, y + (row_h - mlab.height) / 2.0);
+            let mres = f.interact(id("panel/paint-blend"), mb);
+            f.describe(
+                "panel/paint-blend",
+                krayumi_ui::a11y::Role::Button,
+                &format!("Mode: {shown}"),
+            );
+            let bg = if mres.hovered {
+                alpha(t.ink, 0.85)
+            } else {
+                t.ink
+            };
+            f.put(Quad::rect(mb.x, mb.y, mb.w, mb.h, bg).radius(8.0));
+            f.put_text(&ml, mb.x + 10.0, mb.y + (mb.h - ml.height) / 2.0);
+            if mres.clicked {
+                let full = 12.0 + 26.0 + 32.0 * (brush::Blend::ALL.len() + 2) as f32 + 9.0 * 6.0;
+                let (mw, mh) = (244.0, full.min(300.0).min(win.h - 16.0));
+                let mx = (mb.right() - mw).max(win.x + 8.0);
+                let my = if mb.bottom() + 6.0 + mh <= win.bottom() - 8.0 {
+                    mb.bottom() + 6.0
+                } else {
+                    (mb.y - 6.0 - mh).max(win.y + 8.0)
+                };
+                f.open(panel::PAINT_BLEND_MENU, mx, my);
+            }
+            // the image hoses
+            crate::shell::hose_ui::row(f, x, y, (mlx - 16.0 - x).max(120.0), s);
+            y += row_h + 6.0;
         }
-        // the image hoses
-        crate::shell::hose_ui::row(f, x, y, (mlx - 16.0 - x).max(120.0), s);
-        y += row_h + 6.0;
         // Smoothing
         let st = br::smoothing_of(s);
-        let label = if eraser {
-            "Smoothing (eraser)"
-        } else {
-            "Smoothing"
-        };
+        // (the card says whose it is: just Smoothing, #1169)
+        let label = "Smoothing";
         if let Some(u) = hslider(
             f,
             "panel/steady",
@@ -868,6 +871,17 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
                 let kind = br::bundled(bid).map_or_else(
                     || "My brushes".to_string(),
                     |b| {
+                        // (an eraser: its feel, the set it's in under All erasers; the
+                        // card says they're erasers and the credit is in its details,
+                        // #1169)
+                        if b.category == "erasers" {
+                            let feel = bu::eraser_feel(&name);
+                            return bu::ERASER_KINDS
+                                .iter()
+                                .find(|k| k.0.strip_prefix("eraser:") == Some(feel))
+                                .map_or("", |k| k.1)
+                                .to_string();
+                        }
                         let c = br::categories()
                             .iter()
                             .find(|c| c.0 == b.category)

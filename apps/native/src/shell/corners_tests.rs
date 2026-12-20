@@ -1072,3 +1072,35 @@ fn escape_closes_quick_find() {
     sh.pass();
     assert!(!sh.s.command_palette.open, "Escape closed it");
 }
+
+/// #1169: the Erasers card keeps the eraser's own settings: no Mode ("Erases" read like a
+/// state) and no image hoses (an eraser sprays no pictures); the Brush library keeps both.
+#[test]
+fn the_erasers_card_keeps_to_the_erasers_settings() {
+    let mut sh = Shot::new(State::demo(), 1600.0, 1000.0);
+    sh.s.tool = Tool::Eraser;
+    sh.pass();
+    sh.click("corners/eraser");
+    for _ in 0..4 {
+        sh.pass();
+    }
+    assert!(sh.rect("window/Erasers card").is_some(), "the Erasers card");
+    assert!(
+        sh.rect("panel/paint-blend").is_none(),
+        "no Mode for the eraser"
+    );
+    assert!(sh.rect("panel/hose/Leaves").is_none(), "no image hoses");
+    assert!(sh.rect("panel/steady").is_some(), "its Smoothing");
+    sh.click("corners/eraser");
+    sh.s.tool = Tool::Brush;
+    sh.pass();
+    sh.click("corners/brushes");
+    for _ in 0..4 {
+        sh.pass();
+    }
+    assert!(sh.rect("panel/paint-blend").is_some(), "the Brush's Mode");
+    assert!(
+        sh.rect("panel/hose/Leaves").is_some(),
+        "the Brush's image hoses"
+    );
+}
