@@ -75,6 +75,12 @@ pub const SOUND: [&str; 6] = [
 const M: f32 = 16.0;
 const B: f32 = 40.0;
 const PAD: f32 = 4.0;
+/// The gap between the Tools button's own place and the quick tools (#1120).
+const TOOLS_GAP: f32 = 10.0;
+/// The top right toolbar's whole width: Tools alone, then Brush, Eraser, Layers, colour.
+const TOOLBAR_W: f32 = (PAD * 2.0 + B) + TOOLS_GAP + (PAD * 2.0 + 4.0 * B);
+/// The Tools button's icon: four squares, every tool, never one of the quick tools' (#1120).
+pub(crate) const TOOLS_ICON: &str = "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z";
 /// Where the Adjust button is (its left, and the strip's foot), for the panel it opens.
 pub const ADJUST_AT_X: &str = "corners/adjust-at-x";
 pub const ADJUST_AT_Y: &str = "corners/adjust-at-y";
@@ -850,11 +856,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     // right, before the tools)
     let chip = Rect::new(tl.right() + 12.0, M, B, B);
     let sw = crate::shell::mode::icon_switch_width();
-    let tools_w = if review {
-        0.0
-    } else {
-        PAD * 2.0 + 5.0 * B + 12.0
-    };
+    let tools_w = if review { 0.0 } else { TOOLBAR_W + 12.0 };
     let sr = Rect::new(win.right() - M - tools_w - sw, M, sw, B);
     // your level (XP, S17-T22) left of Simple | Studio, and a greyscale project's badge
     // left of that (the classic header had both; canvas first shows them here)
@@ -990,34 +992,36 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
 
     // ---- top right: Tools, Brushes, Eraser, Layers, the colour ----
     if !review {
-        let n = 5.0;
-        let tr = Rect::new(
-            win.right() - M - (PAD * 2.0 + n * B),
-            M,
-            PAD * 2.0 + n * B,
-            B + PAD * 2.0,
+        let tr = Rect::new(win.right() - M - TOOLBAR_W, M, TOOLBAR_W, B + PAD * 2.0);
+        // (Tools in a place of its own, apart from the quick tools: its own icon, lit only
+        // while its card is open, so a tool never shows twice, #1120)
+        let tools_r = Rect::new(tr.x, tr.y, PAD * 2.0 + B, tr.h);
+        let quick = Rect::new(
+            tools_r.right() + TOOLS_GAP,
+            tr.y,
+            tr.right() - tools_r.right() - TOOLS_GAP,
+            tr.h,
         );
         let mut open_tools = None;
         layer(f, on_top, |f| {
-            cluster(f, tr, 16.0);
-            let mut x = tr.x + PAD;
-            let y = tr.y + PAD;
+            cluster(f, tools_r, 16.0);
+            cluster(f, quick, 16.0);
             let open = cards::open() == Some(Card::Tools);
             // (one highlight in the group, #1118: the open card's button, else the tool's)
             let card_shown = cards::open().is_some();
-            let (_, _, path) = tool_info(s.tool);
             if icon(
                 f,
                 "corners/tools",
-                Rect::new(x, y, B, B),
-                path,
+                Rect::new(tools_r.x + PAD, tools_r.y + PAD, B, B),
+                TOOLS_ICON,
                 "Tools: every tool",
                 open,
                 true,
             ) {
                 open_tools = Some(!open);
             }
-            x += B;
+            let mut x = quick.x + PAD;
+            let y = quick.y + PAD;
             // (the brush: a tap picks it, a tap while it's picked shows its card)
             // (one card for both: the Brushes with the Brush in hand, the Erasers with the
             // Eraser; the button of the tool in hand is the one lit)
@@ -1037,6 +1041,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                     cards::toggle(Card::Brushes);
                 } else {
                     s.tool = Tool::Brush;
+                    cards::forget_tapped_away();
                 }
             }
             x += B;
@@ -1054,6 +1059,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                     cards::toggle(Card::Brushes);
                 } else {
                     s.tool = Tool::Eraser;
+                    cards::forget_tapped_away();
                 }
             }
             x += B;

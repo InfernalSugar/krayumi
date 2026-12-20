@@ -640,3 +640,49 @@ fn the_toolbar_lights_one_button_at_most() {
     sh.pass();
     assert_eq!(lit(&sh), ["corners/layers"], "the open card's alone");
 }
+
+/// #1120: Tools has a place of its own, apart from the quick tools, with its own icon: a
+/// tool never shows twice, the two never touch, and Tools lights only while its card is
+/// open.
+#[test]
+fn the_tools_button_has_its_own_place() {
+    use crate::shell::corner_cards as cards;
+    let mut st = State::demo();
+    st.tool = Tool::Eraser;
+    let mut sh = Shot::new(st, 1600.0, 1000.0);
+    sh.ui.a11y_wanted = true;
+    sh.pass();
+    sh.pass();
+    let tools = sh.rect("corners/tools").expect("the Tools button");
+    let brush = sh.rect("corners/brushes").expect("the Brush button");
+    assert!(
+        brush.x - tools.right() >= 10.0,
+        "Tools {tools:?} apart from the quick tools {brush:?}"
+    );
+    let lit = |sh: &Shot, k: &str| {
+        sh.ui
+            .nodes()
+            .iter()
+            .any(|n| n.id == krayumi_ui::ui::id(k) && n.selected == Some(true))
+    };
+    assert!(!lit(&sh, "corners/tools"), "Tools lit with its card shut");
+    assert!(lit(&sh, "corners/eraser"));
+    sh.click("corners/tools");
+    sh.pass();
+    assert_eq!(cards::open(), Some(cards::Card::Tools));
+    assert!(sh.rect("window/Tools").is_some(), "the Tools card");
+    assert!(lit(&sh, "corners/tools"));
+    assert!(!lit(&sh, "corners/eraser"), "one highlight");
+    // its card under the toolbar, never over it
+    let card = sh.rect("window/Tools").unwrap();
+    assert!(card.y > tools.bottom(), "{card:?} over the toolbar");
+    // a tool picked in it; Tools again puts it away and goes dark
+    sh.click("corners/tool/Select");
+    assert_eq!(sh.s.tool, Tool::Select);
+    if cards::open().is_some() {
+        sh.click("corners/tools");
+    }
+    sh.pass();
+    assert_eq!(cards::open(), None);
+    assert!(!lit(&sh, "corners/tools"));
+}

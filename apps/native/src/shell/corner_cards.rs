@@ -89,6 +89,12 @@ pub(crate) fn tapped_away() {
     }
 }
 
+/// A button's tap that put a card away but didn't open one (it picked a tool): the next
+/// tap on a card's button is its own, not that one's.
+pub(crate) fn forget_tapped_away() {
+    TAPPED_AWAY.with(|t| t.set(None));
+}
+
 /// Opens `card`, or puts it away if it's the one open.
 pub fn toggle(card: Card) {
     // (its own button's tap just put it away: that tap only closes it)
@@ -331,10 +337,16 @@ fn kinds(s: &State) -> Vec<(String, String, String)> {
     let n = |k: usize| if k > 0 { k.to_string() } else { String::new() };
     // (the Eraser has its own menu: its erasers by feel, nothing else)
     if s.tool == Tool::Eraser {
-        return bu::ERASER_KINDS
+        let mut out: Vec<_> = bu::ERASER_KINDS
             .iter()
             .map(|(k, name)| (k.to_string(), name.to_string(), n(bu::in_kind(s, k).len())))
             .collect();
+        // (your own brushes too, so one made from an eraser can be picked again)
+        let yours = mine::list().len();
+        if yours > 0 || br::is_custom(s.paint_brush()) {
+            out.push(("mine".into(), "My brushes".into(), n(yours)));
+        }
+        return out;
     }
     let mut out = vec![
         (

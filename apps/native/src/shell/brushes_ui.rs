@@ -99,7 +99,7 @@ pub(crate) fn shown(s: &State) -> Vec<String> {
         );
         // (the Eraser's card searches erasers; the Brush's, everything else)
         let eraser = s.brush_slot() == "eraser";
-        out.retain(|id| is_eraser_brush(id) == eraser);
+        out.retain(|id| br::is_custom(id) || is_eraser_brush(id) == eraser);
         return out;
     }
     in_kind(s, &p.category)
@@ -135,6 +135,16 @@ pub(crate) fn eraser_feel(name: &str) -> &'static str {
 
 /// The brushes of one kind ("favourites", "recent", "mine", or a library category).
 pub(crate) fn in_kind(s: &State, kind: &str) -> Vec<String> {
+    let mut out = kind_brushes(s, kind);
+    // (the Brush's lists keep no erasers: they live in the Eraser's own menu)
+    let kept = matches!(kind, "favourites" | "recent") || kind.starts_with("set:");
+    if kept && s.brush_slot() != "eraser" {
+        out.retain(|id| !is_eraser_brush(id));
+    }
+    out
+}
+
+fn kind_brushes(s: &State, kind: &str) -> Vec<String> {
     match kind {
         "favourites" => s
             .settings
@@ -208,6 +218,7 @@ pub(crate) fn open_for_slot(s: &mut State) {
 pub(crate) fn first_category(s: &State) -> String {
     let id = s.paint_brush();
     if br::is_custom(id) {
+        // (the Erasers card lists My brushes too when there are any)
         return "mine".into();
     }
     if s.brush_slot() == "eraser" {
@@ -1207,8 +1218,12 @@ fn the_eraser_opens_on_eraser_brushes_and_keeps_its_own() {
     assert!(shown(&s).iter().all(|id| is_eraser_brush(id)));
     s.tool = Tool::Brush;
     assert!(shown(&s).iter().all(|id| !is_eraser_brush(id)));
+    // an eraser kept in Favourites shows in the Eraser's, not the Brush's
+    s.settings.favourite_brushes = vec![all[0].clone()];
+    assert!(in_kind(&s, "favourites").is_empty());
     s.tool = Tool::Eraser;
     s.panel.picker.query.clear();
+    assert_eq!(in_kind(&s, "favourites"), vec![all[0].clone()]);
     let eraser = s.eraser_id.clone();
     s.tool = Tool::Brush;
     open_for_slot(&mut s);
