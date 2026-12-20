@@ -696,7 +696,6 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     let pw = nl.width.min(260.0) + 8.0 + 16.0 + 18.0;
     let tools_w = if review { 0.0 } else { 1.0 + 8.0 + 3.0 * B };
     let tl = Rect::new(M, M, PAD * 2.0 + B + 4.0 + pw + tools_w, B + PAD * 2.0);
-    let mut open_project = None;
     let mut sel_at = None;
     layer(f, on_top, |f| {
         cluster(f, tl, 16.0);
@@ -763,8 +762,9 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         if res.hovered {
             f.tooltip(id("corners/project"), &s.header.subtitle.clone(), pr);
         }
-        if res.clicked && !open {
-            open_project = Some((pr.x, pr.bottom() + 6.0));
+        // (pressed again: put away, #1110)
+        if res.clicked {
+            f.toggle_popover(PROJECT_MENU, pr);
         }
         x += pw;
         if !review {
@@ -837,9 +837,6 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             }
         }
     });
-    if let Some((x, y)) = open_project {
-        f.open(PROJECT_MENU, x, y);
-    }
     if let Some(x) = sel_at {
         selection_bar(f, s, win, on_top, x, tl.bottom() + 8.0);
         transform_bar(f, s, win, on_top, x, tl.bottom() + 8.0);

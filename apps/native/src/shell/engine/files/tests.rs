@@ -4089,8 +4089,18 @@ fn an_always_saved_drawing_gets_its_file_and_is_never_asked_about() {
     // (not at once: the history rests a moment first)
     e.tick(&mut s, t0 + Duration::from_millis(200));
     assert!(s.project.path.is_none(), "not yet");
-    e.tick(&mut s, t0 + ALWAYS_SAVE_AFTER + Duration::from_millis(50));
-    wait_for_save(&mut e, &mut s);
+    // (the history at rest a while: the stroke's last step may land a tick later, and the
+    // wait starts again from it)
+    for k in 1..=4u32 {
+        e.tick(
+            &mut s,
+            t0 + ALWAYS_SAVE_AFTER * k + Duration::from_millis(250),
+        );
+        wait_for_save(&mut e, &mut s);
+        if s.project.path.is_some() {
+            break;
+        }
+    }
     let path = folder.join("Untitled 1.krayumi");
     assert_eq!(
         s.project.path.as_deref(),

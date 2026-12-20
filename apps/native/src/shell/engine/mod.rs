@@ -3376,7 +3376,14 @@ impl Engine {
         // held still off any stroke: the stroke's first dab dropped, the colour there
         // picked (it goes on picking where the pen moves, and is kept on lift)
         let Some(id) = h.id else {
-            self.abandon_stroke();
+            // (the dab ended as a step and that step undone: undo puts the paint under it
+            // back exactly as it was; only if it made one)
+            let steps = self.painter.undo_depth();
+            self.up();
+            self.painter.flush();
+            if self.painter.undo_depth() > steps {
+                self.apply(s, &crate::state::Action::Undo);
+            }
             tools::start_pick(self, s, h.at);
             return true;
         };

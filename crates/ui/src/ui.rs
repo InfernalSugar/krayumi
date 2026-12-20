@@ -2101,7 +2101,13 @@ impl Frame<'_> {
         let rect = if row {
             self.alloc(room.w, th.max(text_h))
         } else {
-            self.alloc(tw + 10.0 + laid.width, th.max(text_h))
+            // (a switch alone, no words: just its own width)
+            let gap = if text.is_empty() {
+                0.0
+            } else {
+                10.0 + laid.width
+            };
+            self.alloc(tw + gap, th.max(text_h))
         };
         let mut res = self.interact(id(name), rect);
         if res.clicked {

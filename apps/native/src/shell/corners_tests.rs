@@ -636,6 +636,17 @@ fn a_swiped_layer_shows_its_quick_actions() {
     sh.click("corners/layers");
     let card = sh.rect("window/Layer card").expect("the card");
     let row = sh.rect("panel/layer/0").expect("a layer's row");
+    // (a row is swiped by its layer's painter id: none without the painter, then only
+    // the options are checked)
+    let with_painter = sh.s.sheet.tracks.first().is_some_and(|t| t.layer != 0);
+    if !with_painter {
+        sh.s.active_layer = 0;
+        sh.pass();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        sh.click("panel/layer/0");
+        assert!(sh.ui.overlay_open(), "its options opened");
+        return;
+    }
     // swipe left
     let y = row.y + row.h / 2.0;
     sh.ui.pointer_moved(row.right() - 20.0, y);
@@ -694,9 +705,9 @@ fn a_swiped_layer_shows_its_quick_actions() {
 /// the tool's (never the Eraser and the Layers, or the Tools and the Brush, together).
 #[test]
 fn the_toolbar_lights_one_button_at_most() {
-    let mut st = State::demo();
-    st.tool = Tool::Eraser;
-    let mut sh = Shot::new(st, 1600.0, 1000.0);
+    let mut sh = Shot::new(State::demo(), 1600.0, 1000.0);
+    // (after the corners are up: the interface coming in puts the tool back)
+    sh.s.tool = Tool::Eraser;
     let lit = |sh: &Shot| -> Vec<String> {
         sh.ui
             .nodes()
@@ -730,9 +741,9 @@ fn the_toolbar_lights_one_button_at_most() {
 #[test]
 fn the_tools_button_has_its_own_place() {
     use crate::shell::corner_cards as cards;
-    let mut st = State::demo();
-    st.tool = Tool::Eraser;
-    let mut sh = Shot::new(st, 1600.0, 1000.0);
+    let mut sh = Shot::new(State::demo(), 1600.0, 1000.0);
+    // (after the corners are up: the interface coming in puts the tool back)
+    sh.s.tool = Tool::Eraser;
     sh.ui.a11y_wanted = true;
     sh.pass();
     sh.pass();

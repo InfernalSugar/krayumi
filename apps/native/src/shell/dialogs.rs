@@ -1954,9 +1954,13 @@ fn keys_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin, area: Re
                 let kx = r.x + r.w * 0.5;
                 let kr = Rect::new(kx, r.y + 5.0, kl.width + 20.0, row_h - 10.0);
                 // (a click on the key changes it too, as Change does)
-                let key_clicked = f
-                    .interact(id(&format!("settings/keys/{}/key", a.id)), kr)
-                    .clicked;
+                let key_name = format!("settings/keys/{}/key", a.id);
+                let key_clicked = f.interact(id(&key_name), kr).clicked;
+                f.describe(
+                    &key_name,
+                    krayumi_ui::a11y::Role::Button,
+                    &format!("{}: {} (click to change)", a.label, text),
+                );
                 f.put(
                     Quad::rect(
                         kr.x,
