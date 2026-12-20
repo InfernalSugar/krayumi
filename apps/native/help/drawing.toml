@@ -909,6 +909,7 @@ about = [
   "Anime faces follow ranges: the younger the look, the lower the eyes sit on the head, the farther apart and the bigger they are. Proportions measures where yours are. The head's height is from the top of the skull to the chin, along the head's own tilt, so a turned or tilted head is measured fairly.",
   "Face: tap the top of the head, the chin, one eye's outer then inner corner, the other eye's inner then outer corner, the tip of the nose and the middle of the mouth. It measures the eye line, the spacing between the eyes, their size, and where the nose and mouth sit, each as a share of the head's height.",
   "Figure: tap the top of the head, the chin and the soles of the feet. It measures how many heads tall the figure is: chibi 2–3, young 4–5.5, teen 6–7, adult 7–8.5.",
+  "Heads tall is a straight-on, standing measure. Pick how the figure is seen (Straight on, From above, From below; Auto reads it from your perspective guide's horizon) and switch on Sitting, crouching or bending for a posed figure: then it tells you it can't judge heads tall from that view, instead of giving a wrong number. Fixes are given in heads.",
   "Each finding quotes what was measured and what the style expects (for example: measured 40%, Teen faces have 50%–60%, move the eye line down about 20 px) and names the lesson and drill that teach it. Pick another style and the same marks are measured again. It works without Check with maths or AI: it only measures your marks.",
 ]
 how = [

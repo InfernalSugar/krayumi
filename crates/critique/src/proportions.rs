@@ -396,13 +396,71 @@ pub fn heads_tall(top: P, chin: P, feet: P) -> Option<f32> {
     (head >= 4.0).then(|| dist(top, feet) / head)
 }
 
-/// The figure checked against `style`.
+/// How the figure is seen (#1140): heads tall is a straight-on, standing measure; seen
+/// from above or below the body is foreshortened, so its height on the page isn't its
+/// height.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum View {
+    #[default]
+    Straight,
+    Above,
+    Below,
+}
+
+impl View {
+    pub const ALL: [View; 3] = [View::Straight, View::Above, View::Below];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            View::Straight => "Straight on",
+            View::Above => "From above",
+            View::Below => "From below",
+        }
+    }
+}
+
+/// The view a perspective guide's horizon gives (document y, down the page): the eye more
+/// than a head above the figure's top looks down on it, more than a head below its feet
+/// looks up at it; between, it's about straight on.
+pub fn view_from_horizon(horizon_y: f32, top: P, chin: P, feet: P) -> View {
+    let head = dist(top, chin).max(1.0);
+    let (hi, lo) = (top.1.min(feet.1), top.1.max(feet.1));
+    if horizon_y < hi - head {
+        View::Above
+    } else if horizon_y > lo + head {
+        View::Below
+    } else {
+        View::Straight
+    }
+}
+
+/// The figure checked against `style`, seen straight on and standing.
 pub fn body(
     top: P,
     chin: P,
     feet: P,
     style: Style,
     size: (f32, f32),
+) -> (Vec<Finding>, Vec<String>) {
+    body_seen(top, chin, feet, style, size, View::Straight, true)
+}
+
+/// A measure this far under the style's range (a share of its low end) is no standing
+/// figure seen straight on (foreshortened, crouched): heads tall can't judge it.
+const NOT_STANDING_BELOW: f32 = 0.3;
+
+/// The figure checked against `style` as it's seen (`view`) and posed (`standing`)
+/// (#1140): heads tall judged only for a standing figure seen straight on; otherwise, or
+/// when the number is far off for one, it says it can't judge rather than give a wrong fix.
+/// A fix is in heads, and in pixels only when that fits the canvas.
+pub fn body_seen(
+    top: P,
+    chin: P,
+    feet: P,
+    style: Style,
+    size: (f32, f32),
+    view: View,
+    standing: bool,
 ) -> (Vec<Finding>, Vec<String>) {
     let Some(h) = heads_tall(top, chin, feet) else {
         return (Vec::new(), Vec::new());
@@ -416,14 +474,66 @@ pub fn body(
     }
     let short = h < lo;
     let head = dist(top, chin);
-    let target = if short { lo } else { hi };
-    let by = ((target - h).abs() * head).round();
-    let (lesson, drill) = learn("proportions-heads").unwrap_or(("", ""));
     let side = size.0.max(size.1).max(1.0);
+    let (lesson, drill) = learn("proportions-heads").unwrap_or(("", ""));
+    let mark = Mark {
+        x: mid(top, feet).0 / size.0.max(1.0),
+        y: mid(top, feet).1 / size.1.max(1.0),
+        r: dist(top, feet) / 2.0 / side,
+    };
+    // can't judge: foreshortened, not standing, or far too short to be a standing figure
+    // seen straight on
+    let why = if view != View::Straight {
+        Some(format!(
+            "Seen {}, the figure is foreshortened: its height on the page isn't its height.",
+            if view == View::Above {
+                "from above"
+            } else {
+                "from below"
+            }
+        ))
+    } else if !standing {
+        Some("A sitting, crouching or bending figure isn't its standing height.".to_string())
+    } else if short && h < lo * NOT_STANDING_BELOW {
+        Some(format!(
+            "{:.1} heads is far under any standing {} figure: this looks foreshortened or posed.",
+            h,
+            style.name()
+        ))
+    } else {
+        None
+    };
+    if let Some(why) = why {
+        return (
+            vec![Finding {
+                check: "proportions-heads",
+                weight: 0.2,
+                title: "Heads tall can't be judged from this view".into(),
+                tip: format!(
+                    "Measured {:.1} heads on the page. {why} Compare each part with the head instead (torso about 3 heads for {}, legs about half the height), or check a straight-on, standing sketch. Lesson: {}; drill: {}.",
+                    h,
+                    style.name(),
+                    title_of(lesson),
+                    title_of(drill)
+                ),
+                marks: vec![mark],
+            }],
+            Vec::new(),
+        );
+    };
+    let target = if short { lo } else { hi };
+    let heads = (target - h).abs();
+    let by = (heads * head).round();
+    // (in pixels only when that fits the canvas: a fix bigger than the page is no fix)
+    let px = if by <= size.1.max(size.0) {
+        format!(" (about {by} px)")
+    } else {
+        String::new()
+    };
     (
         vec![Finding {
             check: "proportions-heads",
-            weight: ((target - h).abs() / (hi - lo).max(0.1)).clamp(0.2, 1.0),
+            weight: (heads / (hi - lo).max(0.1)).clamp(0.2, 1.0),
             title: format!(
                 "{} for {}",
                 if short {
@@ -434,21 +544,18 @@ pub fn body(
                 style.name()
             ),
             tip: format!(
-                "Measured {:.1} heads tall; {} figures are {:.1}–{:.1}. {} the body by about {by} px, or {} the head. Lesson: {}; drill: {}.",
+                "Measured {:.1} heads tall; {} figures are {:.1}–{:.1}. {} the body by about {:.1} heads{px}, or {} the head. Lesson: {}; drill: {}.",
                 h,
                 style.name(),
                 lo,
                 hi,
                 if short { "Lengthen" } else { "Shorten" },
+                heads,
                 if short { "shrink" } else { "enlarge" },
                 title_of(lesson),
                 title_of(drill)
             ),
-            marks: vec![Mark {
-                x: mid(top, feet).0 / size.0.max(1.0),
-                y: mid(top, feet).1 / size.1.max(1.0),
-                r: dist(top, feet) / 2.0 / side,
-            }],
+            marks: vec![mark],
         }],
         Vec::new(),
     )
@@ -549,6 +656,56 @@ mod tests {
             fixes[0].tip
         );
         assert!(fixes[0].tip.contains("7.0–8.6"));
+    }
+
+    /// #1140: the owner's figure, 1.5 heads on the page checked as an Adult, gets no
+    /// "lengthen by 1782 px": far under any standing adult, it can't be judged.
+    #[test]
+    fn a_figure_far_too_short_to_be_standing_is_not_judged() {
+        let (top, chin, feet) = ((500.0, 100.0), (500.0, 900.0), (500.0, 1300.0));
+        let (fixes, _) = body(top, chin, feet, Style::Adult, (2000.0, 1500.0));
+        assert_eq!(fixes[0].title, "Heads tall can't be judged from this view");
+        assert!(
+            !fixes[0].tip.contains("px"),
+            "no pixel fix: {}",
+            fixes[0].tip
+        );
+    }
+
+    /// A figure seen from above, from below, or posed: heads tall isn't judged; on a
+    /// two-point grid the horizon tells the view.
+    #[test]
+    fn foreshortened_or_posed_figures_are_not_judged_by_heads_tall() {
+        // 5 heads: too few for an Adult seen straight on and standing
+        let (top, chin, feet) = ((300.0, 200.0), (300.0, 280.0), (300.0, 600.0));
+        let size = (800.0, 800.0);
+        let (straight, _) = body_seen(top, chin, feet, Style::Adult, size, View::Straight, true);
+        assert!(straight[0].title.starts_with("Too few heads tall"));
+        for view in [View::Above, View::Below] {
+            let (f, _) = body_seen(top, chin, feet, Style::Adult, size, view, true);
+            assert_eq!(
+                f[0].title, "Heads tall can't be judged from this view",
+                "{view:?}"
+            );
+            assert!(f[0].tip.contains("foreshortened"));
+        }
+        let (sitting, _) = body_seen(top, chin, feet, Style::Adult, size, View::Straight, false);
+        assert!(sitting[0].tip.contains("sitting"));
+        // a two-point grid: its horizon well above the head, at it, well under the feet
+        assert_eq!(view_from_horizon(40.0, top, chin, feet), View::Above);
+        assert_eq!(view_from_horizon(260.0, top, chin, feet), View::Straight);
+        assert_eq!(view_from_horizon(760.0, top, chin, feet), View::Below);
+    }
+
+    /// A fix is given in heads; in pixels only when that fits the canvas.
+    #[test]
+    fn a_heads_fix_bigger_than_the_canvas_has_no_pixel_count() {
+        let (top, chin, feet) = ((100.0, 10.0), (100.0, 90.0), (100.0, 410.0));
+        let (fit, _) = body(top, chin, feet, Style::Adult, (2000.0, 2000.0));
+        assert!(fit[0].tip.contains("heads (about"), "{}", fit[0].tip);
+        let (small, _) = body(top, chin, feet, Style::Adult, (150.0, 150.0));
+        assert!(!small[0].tip.contains(" px)"), "{}", small[0].tip);
+        assert!(small[0].tip.contains("2.0 heads"), "{}", small[0].tip);
     }
 
     #[test]
