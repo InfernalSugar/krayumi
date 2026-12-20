@@ -341,7 +341,14 @@ fn kinds(s: &State) -> Vec<(String, String, String)> {
             .iter()
             .map(|(k, name)| (k.to_string(), name.to_string(), n(bu::in_kind(s, k).len())))
             .collect();
-        // (your own brushes too, so one made from an eraser can be picked again)
+        // (the erasers you keep, and your own brushes, so one made from an eraser can be
+        // picked again)
+        for (k, name) in [("favourites", "Favourites"), ("recent", "Recent")] {
+            let kept = bu::in_kind(s, k).len();
+            if kept > 0 {
+                out.push((k.into(), name.into(), n(kept)));
+            }
+        }
         let yours = mine::list().len();
         if yours > 0 || br::is_custom(s.paint_brush()) {
             out.push(("mine".into(), "My brushes".into(), n(yours)));

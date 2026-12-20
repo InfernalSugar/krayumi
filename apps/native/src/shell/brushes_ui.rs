@@ -137,9 +137,12 @@ pub(crate) fn eraser_feel(name: &str) -> &'static str {
 pub(crate) fn in_kind(s: &State, kind: &str) -> Vec<String> {
     let mut out = kind_brushes(s, kind);
     // (the Brush's lists keep no erasers: they live in the Eraser's own menu)
+    // (kept lists show each tool its own: the Brush's no erasers, the Eraser's erasers;
+    // your own brushes in both)
     let kept = matches!(kind, "favourites" | "recent") || kind.starts_with("set:");
-    if kept && s.brush_slot() != "eraser" {
-        out.retain(|id| !is_eraser_brush(id));
+    if kept {
+        let eraser = s.brush_slot() == "eraser";
+        out.retain(|id| br::is_custom(id) || is_eraser_brush(id) == eraser);
     }
     out
 }
@@ -225,7 +228,7 @@ pub(crate) fn first_category(s: &State) -> String {
         // (the Eraser's own menu: every eraser first, #1121)
         return ERASER_KINDS[0].0.into();
     }
-    if !s.settings.favourite_brushes.is_empty() {
+    if !in_kind(s, "favourites").is_empty() {
         return "favourites".into();
     }
     br::bundled(id)
@@ -1221,6 +1224,11 @@ fn the_eraser_opens_on_eraser_brushes_and_keeps_its_own() {
     // an eraser kept in Favourites shows in the Eraser's, not the Brush's
     s.settings.favourite_brushes = vec![all[0].clone()];
     assert!(in_kind(&s, "favourites").is_empty());
+    assert_ne!(
+        first_category(&s),
+        "favourites",
+        "no empty Favourites to open on"
+    );
     s.tool = Tool::Eraser;
     s.panel.picker.query.clear();
     assert_eq!(in_kind(&s, "favourites"), vec![all[0].clone()]);
