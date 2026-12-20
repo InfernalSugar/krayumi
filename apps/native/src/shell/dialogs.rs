@@ -2056,6 +2056,7 @@ fn keys_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin, area: Re
 
 fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
     let t = f.theme();
+    kit::group(f, "Saving");
     kit::setting(
         f,
         "Recovery copy",
@@ -2108,6 +2109,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
             st.new_fps.to_string(),
         ]
     });
+    kit::group(f, "New projects");
     kit::setting(
         f,
         "New projects",
@@ -2143,6 +2145,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
         );
     }
     // memory for frames: the drawings kept out of the painter, the rest on disk
+    kit::group(f, "Memory");
     kit::setting(
         f,
         "Memory for frames, at most",
@@ -2182,6 +2185,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
         },
     );
     // where the file dialogs start
+    kit::group(f, "Folders");
     kit::setting(
         f,
         "Projects folder",
@@ -2214,6 +2218,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
         );
     }
     // exports: the format the dialog starts on, videos' quality, the credits
+    kit::group(f, "Export");
     kit::setting(
         f,
         "Export starts on",
