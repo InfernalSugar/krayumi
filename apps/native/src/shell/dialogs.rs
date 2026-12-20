@@ -747,6 +747,17 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     );
     kit::setting(
         f,
+        "Save by hand",
+        "Off: every drawing is saved all the time, as you draw",
+        ROW,
+        |f, r| {
+            let mut by_hand = !st.always_save;
+            kit::switch(f, "settings/save-by-hand", r, &mut by_hand);
+            st.always_save = !by_hand;
+        },
+    );
+    kit::setting(
+        f,
         "Ask “Save first?”",
         "Off: unsaved work is kept in a recovery copy",
         ROW,

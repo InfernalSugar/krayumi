@@ -458,6 +458,11 @@ pub struct Settings {
     pub scrub_sound: bool,
     /// ask "Save first?" when unsaved work would be left (off: a recovery copy is kept)
     pub ask_to_save: bool,
+    /// every project saved all the time, as Procreate (#1144): a new drawing gets its file
+    /// in the projects folder, each change is written soon after a stroke, and nothing
+    /// asks "Save first?". Off: save by hand. (On for every install and every settings
+    /// file from before it; the plain defaults keep it off, as the checks expect.)
+    pub always_save: bool,
     /// ask “Are you sure you want to delete frame?” before a frame goes (its “Don’t ask
     /// me again” turns this off)
     pub ask_delete_frame: bool,
@@ -694,6 +699,7 @@ impl Default for Settings {
             share_name: String::new(),
             scrub_sound: true,
             ask_to_save: true,
+            always_save: false,
             ask_delete_frame: true,
             new_follows_hold: false,
             fill_gap: 1,
@@ -1007,6 +1013,7 @@ impl Settings {
                 .collect(),
             setup_pending: true,
             interface: CORNERS.into(),
+            always_save: true,
             ..Settings::default()
         }
     }
@@ -1203,6 +1210,8 @@ impl Settings {
         // (settings from before the warm-up's own drills: they're added to the choice once,
         // and corner marks, a placement test, leave it)
         let had_pool = map.contains_key("warmupPool");
+        // (settings from before always saving: it's on for them, #1144)
+        let had_always = map.contains_key("alwaysSave");
         let mut v = serde_json::to_value(Settings::default()).unwrap_or_default();
         if let serde_json::Value::Object(base) = &mut v {
             for (k, mut x) in map {
@@ -1233,6 +1242,9 @@ impl Settings {
         }
         if !had_interface {
             s.interface = CORNERS.into();
+        }
+        if !had_always {
+            s.always_save = true;
         }
         if !had_pool {
             let pool = crate::shell::engine::warmup::POOL;
