@@ -3469,6 +3469,58 @@ impl Frame<'_> {
         border: f32,
         build: impl FnOnce(&mut Self),
     ) {
+        self.popup_arrowed(name, rect, radius, pad, border, None, build);
+    }
+
+    /// The popover `name`, if open (#1139): `w` × `h`, anchored to its button `anchor`
+    /// with an arrow pointing at it; below the button, or above it when there's no room
+    /// below; kept inside the window. Open it with [`Frame::toggle_popover`]. Returns where
+    /// it is.
+    pub fn popover_at(
+        &mut self,
+        name: &str,
+        anchor: Rect,
+        w: f32,
+        h: f32,
+        build: impl FnOnce(&mut Self),
+    ) -> Option<Rect> {
+        if !self.is_open(name) {
+            return None;
+        }
+        let p = popover_place(self.window(), anchor, w, h);
+        self.popup_arrowed(
+            name,
+            p.rect,
+            POPOVER_RADIUS,
+            POPOVER_PAD,
+            1.0,
+            Some((p.arrow_x, p.below)),
+            build,
+        );
+        Some(p.rect)
+    }
+
+    /// Opens the popover `name` from its button, or puts it away if it's open: a press on
+    /// its button again closes it (#1110, #1139).
+    pub fn toggle_popover(&mut self, name: &str, anchor: Rect) {
+        if self.is_open(name) {
+            self.close();
+        } else {
+            self.open(name, anchor.x, anchor.bottom());
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn popup_arrowed(
+        &mut self,
+        name: &str,
+        rect: Rect,
+        radius: f32,
+        pad: f32,
+        border: f32,
+        arrow: Option<(f32, bool)>,
+        build: impl FnOnce(&mut Self),
+    ) {
         if !self.is_open(name) {
             return;
         }
@@ -3490,6 +3542,39 @@ impl Frame<'_> {
         } else {
             card
         });
+        // (its arrow: rows narrowing to the tip at the button, over the card's edge, so the
+        // edge's line stops under it; the line drawn round it first)
+        let mut arrow_rect = None;
+        if let Some((ax, below)) = arrow {
+            let n = ARROW_H as usize;
+            for (inset, colour) in [(0.0, t.line), (1.0, bg)] {
+                for i in 0..n {
+                    // row i from the card's edge outwards: half-width ARROW_H - i
+                    let half = ARROW_H - i as f32 - inset;
+                    if half <= 0.0 {
+                        continue;
+                    }
+                    let y = if below {
+                        rect.y - 1.0 - i as f32 + inset
+                    } else {
+                        rect.bottom() + i as f32 - inset
+                    };
+                    self.put(Quad::rect(ax - half, y, half * 2.0, 1.0 + inset, colour));
+                }
+            }
+            let ar = Rect::new(
+                ax - ARROW_H,
+                if below {
+                    rect.y - ARROW_H
+                } else {
+                    rect.bottom()
+                },
+                ARROW_H * 2.0,
+                ARROW_H,
+            );
+            self.blocking.push(ar);
+            arrow_rect = Some(ar);
+        }
         let inner = rect.inset(pad);
         let (from, blocks_from) = (self.overlay.len(), self.blocking.len());
         self.within(inner, Dir::Column, t.gap * 1.5, build);
@@ -3502,7 +3587,10 @@ impl Frame<'_> {
             }
         }
         self.card_motion(name, top_from);
-        self.end_top(top_from, &[rect]);
+        match arrow_rect {
+            Some(ar) => self.end_top(top_from, &[rect, ar]),
+            None => self.end_top(top_from, &[rect]),
+        }
         self.in_overlay = was;
     }
 
@@ -3782,6 +3870,60 @@ fn next_word_end(value: &str, i: usize, end: usize) -> usize {
         .find(|c: char| !c.is_whitespace())
         .unwrap_or(s.len() - word);
     i + word + spaces
+}
+
+/// A popover's arrow: how far it stands out from the card (#1139).
+pub const ARROW_H: f32 = 8.0;
+/// The room between a popover's arrow tip and its button.
+pub const POPOVER_GAP: f32 = 4.0;
+/// A popover's corners and inside padding, as the guidelines' (#1126).
+pub const POPOVER_RADIUS: f32 = 18.0;
+pub const POPOVER_PAD: f32 = 14.0;
+/// How far a popover keeps from the window's edges.
+const POPOVER_EDGE: f32 = 8.0;
+
+/// Where a popover sits against its button (see [`Frame::popover_at`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PopoverPlace {
+    pub rect: Rect,
+    /// the arrow tip's x (on the card's top edge when below, its bottom edge when above)
+    pub arrow_x: f32,
+    /// below the button (arrow up), else above it (arrow down)
+    pub below: bool,
+}
+
+/// A popover `w` × `h` for the button `anchor` in `win`: centred under the button, its
+/// arrow at the button's middle; above the button when it doesn't fit below and fits
+/// better above; slid sideways to stay `POPOVER_EDGE` inside the window, the arrow still
+/// at the button (but never off the card's rounded corners).
+pub fn popover_place(win: Rect, anchor: Rect, w: f32, h: f32) -> PopoverPlace {
+    let off = ARROW_H + POPOVER_GAP;
+    let w = w.min(win.w - 2.0 * POPOVER_EDGE).max(0.0);
+    let room_below = win.bottom() - POPOVER_EDGE - (anchor.bottom() + off);
+    let room_above = anchor.y - off - (win.y + POPOVER_EDGE);
+    let below = room_below >= h || room_below >= room_above;
+    let h = h.min(if below { room_below } else { room_above }).max(0.0);
+    let cx = anchor.x + anchor.w / 2.0;
+    let x = (cx - w / 2.0)
+        .min(win.right() - POPOVER_EDGE - w)
+        .max(win.x + POPOVER_EDGE);
+    let y = if below {
+        anchor.bottom() + off
+    } else {
+        anchor.y - off - h
+    };
+    let lo = x + POPOVER_RADIUS + ARROW_H;
+    let hi = x + w - POPOVER_RADIUS - ARROW_H;
+    let arrow_x = if lo <= hi {
+        cx.clamp(lo, hi)
+    } else {
+        x + w / 2.0
+    };
+    PopoverPlace {
+        rect: Rect::new(x, y, w, h),
+        arrow_x,
+        below,
+    }
 }
 
 #[cfg(test)]
