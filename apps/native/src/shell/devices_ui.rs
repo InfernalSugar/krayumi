@@ -261,6 +261,60 @@ pub fn section(f: &mut Frame, st: &mut Settings, d: &mut Devices) {
                 }
             },
         );
+        // a screenless tablet's area (#1130): Wintab's to set; Windows Ink follows the
+        // driver's control panel
+        if d.wintab_on {
+            kit::setting(
+                f,
+                "Tablet covers",
+                "For a tablet without a screen: the part of the screen it draws on",
+                52.0,
+                |f, r| {
+                    let ids = ["desktop", "monitor", "window"];
+                    let mut i = ids.iter().position(|x| *x == st.tablet_area).unwrap_or(0);
+                    if kit::choices(
+                        f,
+                        "dialog/settings/tablet-area",
+                        r,
+                        &["All screens", "This screen", "Krayumi's window"],
+                        &mut i,
+                    ) {
+                        st.tablet_area = ids[i].into();
+                    }
+                },
+            );
+            kit::setting(
+                f,
+                "Keep the tablet's shape",
+                "No squashed lines: only the part of the tablet with the screen's shape is used",
+                52.0,
+                |f, r| {
+                    kit::switch(
+                        f,
+                        "dialog/settings/tablet-shape",
+                        r,
+                        &mut st.tablet_keep_shape,
+                    );
+                },
+            );
+            kit::setting(
+                f,
+                "Turned for the left hand",
+                "The tablet upside down, its keys on the right",
+                52.0,
+                |f, r| {
+                    kit::switch(f, "dialog/settings/tablet-turned", r, &mut st.tablet_turned);
+                },
+            );
+        }
+    } else if !d.tablets.is_empty() {
+        kit::text(
+            f,
+            "What a tablet without a screen covers, and turning it for the left hand, are set in your desktop's tablet settings (GNOME and KDE: Settings › Tablet; Hyprland: input:tablet:output and transform).",
+            12.0,
+            kit::subtle(),
+            500,
+        );
     }
     let _ = f.alloc(0.0, 8.0);
     if d.seen.is_empty() {
@@ -527,6 +581,20 @@ pub fn card(f: &mut Frame, canvas: Rect, s: &mut State) {
         }
     });
     let _ = id("devices/card");
+}
+
+/// The tablet's mapping as Settings has it (#1130).
+pub fn tablet_mapping(st: &crate::settings::Settings) -> krayumi_window::TabletMapping {
+    use krayumi_window::{TabletArea, TabletMapping};
+    TabletMapping {
+        area: match st.tablet_area.as_str() {
+            "monitor" => TabletArea::Monitor,
+            "window" => TabletArea::Window,
+            _ => TabletArea::Desktop,
+        },
+        keep_aspect: st.tablet_keep_shape,
+        turned: st.tablet_turned,
+    }
 }
 
 #[cfg(test)]

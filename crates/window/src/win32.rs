@@ -657,6 +657,18 @@ impl Window {
         self.st.wintab.is_some()
     }
 
+    /// What a pen tablet's surface covers, through Wintab (#1130): true when it's in use
+    /// (Windows Ink maps the tablet as the driver's control panel says).
+    pub fn set_tablet_mapping(&mut self, m: TabletMapping) -> bool {
+        match self.st.wintab.as_mut() {
+            Some(w) => {
+                w.mapping = m;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// The pen tablets known (Wintab's, while it's in use; Windows Ink names none).
     pub fn tablets(&self) -> Vec<TabletInfo> {
         self.st

@@ -660,3 +660,93 @@ mod tests {
         );
     }
 }
+
+/// What a screenless pen tablet's surface covers (#1130): the whole desktop, the app's
+/// monitor, or the app's window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TabletArea {
+    #[default]
+    Desktop,
+    Monitor,
+    Window,
+}
+
+/// How a pen tablet maps onto the screen (#1130; Windows' Wintab: on Wayland the
+/// compositor maps it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TabletMapping {
+    pub area: TabletArea,
+    /// the tablet's shape kept (no squashed lines): only the part of it that has the
+    /// area's shape is used
+    pub keep_aspect: bool,
+    /// turned 180° (left-handed, its buttons on the other side)
+    pub turned: bool,
+}
+
+/// A point on the tablet (`fx`, `fy`: 0–1 across it, y down) as a point across the area it
+/// maps to (0–1 each way), for a tablet `tablet_aspect` (width / height) and an area
+/// `area_aspect`; with the shape kept, the middle part of the tablet with the area's shape
+/// is used (outside it: clamped to the edge).
+pub fn map_tablet(
+    fx: f64,
+    fy: f64,
+    tablet_aspect: f64,
+    area_aspect: f64,
+    m: TabletMapping,
+) -> (f64, f64) {
+    let (mut x, mut y) = if m.turned {
+        (1.0 - fx, 1.0 - fy)
+    } else {
+        (fx, fy)
+    };
+    if m.keep_aspect && tablet_aspect > 0.0 && area_aspect > 0.0 {
+        if tablet_aspect > area_aspect {
+            // a wider tablet: its middle width used
+            let used = area_aspect / tablet_aspect;
+            x = (x - (1.0 - used) / 2.0) / used;
+        } else {
+            let used = tablet_aspect / area_aspect;
+            y = (y - (1.0 - used) / 2.0) / used;
+        }
+    }
+    (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0))
+}
+
+#[cfg(test)]
+mod tablet_mapping_tests {
+    use super::*;
+
+    #[test]
+    fn the_whole_tablet_covers_the_area() {
+        let m = TabletMapping::default();
+        assert_eq!(map_tablet(0.0, 0.0, 1.6, 1.78, m), (0.0, 0.0));
+        assert_eq!(map_tablet(1.0, 1.0, 1.6, 1.78, m), (1.0, 1.0));
+    }
+
+    #[test]
+    fn turned_it_maps_upside_down() {
+        let m = TabletMapping {
+            turned: true,
+            ..Default::default()
+        };
+        assert_eq!(map_tablet(0.25, 0.1, 1.6, 1.6, m), (0.75, 0.9));
+    }
+
+    #[test]
+    fn its_shape_kept_a_circle_stays_round() {
+        // a 16:10 tablet on a 16:9 screen: its middle height is used
+        let m = TabletMapping {
+            keep_aspect: true,
+            ..Default::default()
+        };
+        let (t, a) = (1.6, 16.0 / 9.0);
+        // a square on the tablet (0.1 wide in x is 0.16 in y units… as its aspect)
+        let (x0, y0) = map_tablet(0.4, 0.4, t, a, m);
+        let (x1, y1) = map_tablet(0.5, 0.4 + 0.1 * t, t, a, m);
+        // on the area, in area units: width (x1-x0)*a, height (y1-y0)
+        let (w, h) = ((x1 - x0) * a, y1 - y0);
+        assert!((w - h).abs() < 1e-9, "{w} vs {h}");
+        // the middle stays the middle
+        assert_eq!(map_tablet(0.5, 0.5, t, a, m), (0.5, 0.5));
+    }
+}

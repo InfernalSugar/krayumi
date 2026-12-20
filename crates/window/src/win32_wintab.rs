@@ -9,9 +9,13 @@
 
 use std::ffi::c_void;
 
-use windows_sys::Win32::Foundation::{HWND, POINT};
-use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
+use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
+use windows_sys::Win32::Graphics::Gdi::{
+    ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    ScreenToClient,
+};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
 
 use crate::input::*;
 
@@ -134,6 +138,8 @@ pub struct Wintab {
     /// the pen is near the tablet: the mouse messages it makes are left out
     pub near: bool,
     touching: bool,
+    /// what the tablet's surface covers (#1130)
+    pub mapping: TabletMapping,
 }
 
 impl Drop for Wintab {
@@ -214,7 +220,58 @@ impl Wintab {
                 name: String::from_utf16_lossy(&name[..end]),
                 near: false,
                 touching: false,
+                mapping: TabletMapping::default(),
             })
+        }
+    }
+
+    /// The area the tablet covers, in screen pixels (x, y, width, height): the desktop,
+    /// the window's monitor or the window's own client area.
+    fn area(&self, hwnd: HWND) -> (f64, f64, f64, f64) {
+        let lc = self.lc;
+        let desktop = (
+            lc.sys_org_x as f64,
+            lc.sys_org_y as f64,
+            lc.sys_ext_x as f64,
+            lc.sys_ext_y as f64,
+        );
+        match self.mapping.area {
+            TabletArea::Desktop => desktop,
+            TabletArea::Monitor => {
+                // SAFETY: the window's own handle; a zeroed MONITORINFO with its size set
+                unsafe {
+                    let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                    let mut mi: MONITORINFO = std::mem::zeroed();
+                    mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+                    if GetMonitorInfoW(mon, &mut mi) == 0 {
+                        return desktop;
+                    }
+                    let r = mi.rcMonitor;
+                    (
+                        r.left as f64,
+                        r.top as f64,
+                        (r.right - r.left) as f64,
+                        (r.bottom - r.top) as f64,
+                    )
+                }
+            }
+            TabletArea::Window => {
+                // SAFETY: the window's own handle
+                unsafe {
+                    let mut r: RECT = std::mem::zeroed();
+                    if GetClientRect(hwnd, &mut r) == 0 {
+                        return desktop;
+                    }
+                    let mut o = POINT { x: 0, y: 0 };
+                    ClientToScreen(hwnd, &mut o);
+                    (
+                        o.x as f64,
+                        o.y as f64,
+                        (r.right - r.left) as f64,
+                        (r.bottom - r.top) as f64,
+                    )
+                }
+            }
         }
     }
 
@@ -248,17 +305,26 @@ impl Wintab {
         // SAFETY: room for 128 packets of the asked layout
         let n = unsafe { (self.packets_get)(self.ctx, buf.len() as i32, buf.as_mut_ptr().cast()) };
         let lc = self.lc;
+        let tablet_aspect = lc.in_ext_x.max(1) as f64 / lc.in_ext_y.max(1) as f64;
+        let area = self.area(hwnd);
         for p in &buf[..n.clamp(0, buf.len() as i32) as usize] {
             // (out of the context: the pen has gone; its leaving is the proximity message's)
             if p.status & TPS_PROXIMITY != 0 {
                 continue;
             }
-            // the context's output units (y up from the bottom) to the virtual desktop (y
-            // down), then to the window
+            // the context's output units (y up from the bottom) across the tablet (y down),
+            // onto the area it covers (#1130), then to the window
             let fx = (p.x - lc.out_org_x) as f64 / lc.out_ext_x.max(1) as f64;
             let fy = 1.0 - (p.y - lc.out_org_y) as f64 / lc.out_ext_y.max(1) as f64;
-            let sx = lc.sys_org_x as f64 + fx * lc.sys_ext_x as f64;
-            let sy = lc.sys_org_y as f64 + fy * lc.sys_ext_y as f64;
+            let (ax, ay) = map_tablet(
+                fx,
+                fy,
+                tablet_aspect,
+                area.2 / area.3.max(1.0),
+                self.mapping,
+            );
+            let sx = area.0 + ax * area.2;
+            let sy = area.1 + ay * area.3;
             let mut pt = POINT {
                 x: sx.floor() as i32,
                 y: sy.floor() as i32,

@@ -413,6 +413,11 @@ pub struct Settings {
     pub pen_eraser_end: String,
     /// Windows: the pen read through Wintab, the driver's own interface, not Windows Ink
     pub pen_wintab: bool,
+    /// a screenless pen tablet (#1130, through Wintab): what it covers ("desktop",
+    /// "monitor" or "window"), its shape kept, turned 180° for the left hand
+    pub tablet_area: String,
+    pub tablet_keep_shape: bool,
+    pub tablet_turned: bool,
     /// the keyboard shortcuts, by action (the current app's `keys`: `shell/shortcuts.rs`)
     pub keys: std::collections::BTreeMap<String, String>,
     pub brush_sizes: std::collections::BTreeMap<String, BrushSize>,
@@ -690,6 +695,9 @@ impl Default for Settings {
             pen_offset: [0.0, 0.0],
             pen_eraser_end: "auto".into(),
             pen_wintab: false,
+            tablet_area: "desktop".into(),
+            tablet_keep_shape: true,
+            tablet_turned: false,
             pen_buttons: crate::shell::gestures::PEN_USUAL
                 .iter()
                 .map(|x| x.to_string())

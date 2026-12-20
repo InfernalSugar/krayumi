@@ -599,6 +599,12 @@ impl Window {
         false
     }
 
+    /// What a pen tablet covers is the compositor's to say on Wayland (Hyprland's
+    /// `input:tablet:output`, GNOME's and KDE's tablet settings): false, nothing changed.
+    pub fn set_tablet_mapping(&mut self, _m: TabletMapping) -> bool {
+        false
+    }
+
     /// The pen tablets the compositor told of (name and USB ids).
     pub fn tablets(&self) -> Vec<TabletInfo> {
         let mut v: Vec<TabletInfo> = self.st.tablets.values().cloned().collect();

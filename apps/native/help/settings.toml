@@ -160,6 +160,7 @@ about = [
   "Keypads whose own app sends keys (TourBox Console, Xencelabs Quick Keys, a Wacom driver set to keystrokes) need nothing here: give those keys actions in Keyboard shortcuts.",
   "Pen tablets: Settings › Input devices lists the tablets the system sees, with their maker (Wacom, XP-Pen, Huion) and what helps when pressure, tilt or the buttons don't come through: on Linux the maker's own driver, OpenTabletDriver or the system's udev-hid-bpf fixes; on Windows, Wintab instead of Windows Ink (Pen input).",
   "The pen's eraser end: many XP-Pen pens send their second side button as an eraser. On Auto, an XP-Pen's eraser is taken as that side button (Settings › Gestures and pen buttons says what it does); choose The Eraser if your pen has a real eraser end.",
+  "A tablet without a screen (Intuos, Deco, Inspiroy): on Windows with Wintab, Tablet covers picks what it draws on (all screens, this screen or Krayumi's window), Keep the tablet's shape stops lines being squashed on a screen of another shape, and Turned for the left hand turns it 180°. On Linux these are your desktop's tablet settings (GNOME and KDE: Settings › Tablet; Hyprland: input:tablet).",
 ]
 how = [
   "Plug the device in and press any button on it, so Krayumi sees it.",

@@ -3267,6 +3267,8 @@ fn run_window_once(
     let mut pen_left_ms = 0u32;
     // Wintab as last asked of the window, and when the tablets were last looked at
     let mut wintab_asked = false;
+    // (the tablet's mapping as last given to the window, #1130)
+    let mut mapping_given: Option<krayumi_window::TabletMapping> = None;
     let mut tablets_at = std::time::Instant::now() - std::time::Duration::from_secs(10);
     // Ctrl+Z held: when it went down and the last undo (after a moment it keeps undoing)
     let mut undo_hold: Option<(std::time::Instant, std::time::Instant)> = None;
@@ -4785,6 +4787,14 @@ fn run_window_once(
         if s.settings.pen_wintab != wintab_asked {
             wintab_asked = s.settings.pen_wintab;
             s.devices.wintab_on = win.set_wintab(wintab_asked);
+        }
+        // what a screenless tablet covers (Wintab's; on Wayland the compositor's)
+        let mapping = crate::shell::devices_ui::tablet_mapping(&s.settings);
+        if s.devices.wintab_on && mapping_given != Some(mapping) && win.set_tablet_mapping(mapping)
+        {
+            mapping_given = Some(mapping);
+        } else if !s.devices.wintab_on {
+            mapping_given = None;
         }
         if tablets_at.elapsed() >= std::time::Duration::from_secs(2) {
             tablets_at = std::time::Instant::now();
