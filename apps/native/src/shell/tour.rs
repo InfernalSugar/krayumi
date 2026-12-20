@@ -3265,6 +3265,13 @@ fn practice_around() -> Vec<Step> {
             "Mode is above Size in the Brushes tab: Glaze: one even opacity.",
         ),
         task(
+            "Sketching brushes",
+            "Open the Brushes card, pick Sketching, choose the soft 6B, and sketch a few loose shapes.",
+            Wait::Drew,
+            "brush.sketching",
+            "Sketching is first of the library's sets in the Brushes card, after My brushes.",
+        ),
+        task(
             "Shade to a second colour",
             "In the brush creator, set Press harder → second colour, then draw light and hard strokes.",
             Wait::Drew,

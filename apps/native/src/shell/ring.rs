@@ -974,6 +974,7 @@ pub fn brushes(f: &mut Frame, s: &mut State) {
         ("favourites".into(), "Favourites".into()),
         ("recent".into(), "Recent".into()),
         ("mine".into(), "My brushes".into()),
+        (br::SKETCHING.into(), br::SKETCHING_NAME.into()),
     ];
     kinds.extend(
         br::categories()
