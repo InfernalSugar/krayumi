@@ -359,6 +359,13 @@ fn first_steps() -> Vec<Step> {
             "Open the Brushes tab and pick another brush, then try it on the canvas.",
             Wait::Brush,
         ),
+        // (Simple mode has no brush pill: its size and opacity are taught here, #1113)
+        step(
+            Element("panel/size"),
+            "Size and opacity",
+            "Slide the bars on the left edge: the top one makes the brush bigger or smaller, the one under it lighter or stronger. Then draw a stroke.",
+            Wait::Drew,
+        ),
         step(
             Element("tools/swatch"),
             "Colour",

@@ -2411,29 +2411,35 @@ fn the_first_steps_tour_runs_start_to_end() {
     sh.pass();
     sh.pass();
     assert_eq!(at(&sh), 4, "another brush");
+    // size and opacity (#1113): a stroke moves on
+    sh.canvas_drag(&[a, b]);
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.pass();
+    assert_eq!(at(&sh), 5, "size and opacity, then drawn");
     sh.s.colour = [0.2, 0.4, 0.9, 1.0];
     sh.pass();
     sh.pass();
-    assert_eq!(at(&sh), 5, "another colour");
+    assert_eq!(at(&sh), 6, "another colour");
     sh.save("tour-layer-tab");
     let i = crate::shell::panel::tabs_for(Workspace::Draw)
         .iter()
         .position(|t| t.0 == "Layer")
         .unwrap();
     press(&mut sh, &format!("panel/tab/{i}"));
-    assert_eq!(at(&sh), 6, "the Layer tab");
+    assert_eq!(at(&sh), 7, "the Layer tab");
     press(&mut sh, "panel/new-layer");
     sh.e.tick(&mut sh.s, std::time::Instant::now());
     sh.pass();
     sh.pass();
-    assert_eq!(at(&sh), 7, "a layer added");
+    assert_eq!(at(&sh), 8, "a layer added");
     // (the window says whether there's anything to undo)
     sh.s.can_undo = sh.e.painter.can_undo();
     press(&mut sh, "header/undo");
     sh.e.tick(&mut sh.s, std::time::Instant::now());
     sh.pass();
     sh.pass();
-    assert_eq!(at(&sh), 8, "undone");
+    assert_eq!(at(&sh), 9, "undone");
     press(&mut sh, "tour/next");
     sh.save("tour-help");
     press(&mut sh, "tour/next");

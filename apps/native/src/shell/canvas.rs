@@ -872,43 +872,47 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     // where the pill and the chip go: the card's top corners, or in the canvas-first
     // interface the room under its corners' controls
     let ui = labels_room(card);
-    // the pill
-    let (title, line, button) = pill(s);
-    let tl = f.lay_out(&title, &Style::display(15.0, t.ink).weight(600), None);
-    let ll = f.lay_out(&line, &Style::body(13.0, subtle()).weight(600), None);
-    let h = 44.0;
-    let has_button = !button.is_empty();
-    let w = 14.0 + tl.width + 8.0 + ll.width + if has_button { 8.0 + 32.0 + 8.0 } else { 14.0 };
+    // the pill (Studio; Simple mode has none: the brush is changed in its card, and the
+    // first-run tour shows how, #1113)
     let (x, y) = (ui.x + 16.0, ui.y + 14.0);
-    f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
-    // (a press on the pill is its own: its button, never a dot under it)
-    s.canvas_ui.push(Rect::new(x, y, w, h));
-    f.put_text(&tl, x + 14.0, y + (h - tl.height) / 2.0);
-    f.put_text(&ll, x + 14.0 + tl.width + 8.0, y + (h - ll.height) / 2.0);
-    let b = Rect::new(x + w - 8.0 - 32.0, y + 6.0, 32.0, 32.0);
-    let res = if has_button {
-        f.interact(id("canvas/pill"), b)
-    } else {
-        Default::default()
-    };
-    if has_button {
-        f.put(
-            Quad::rect(
-                b.x,
-                b.y,
-                b.w,
-                b.h,
-                if res.hovered { tablist() } else { t.card },
-            )
-            .radius(16.0),
-        );
-        f.icon_stroked(SETTINGS, b.x + 7.0, b.y + 7.0, 18.0, t.ink, 2.2);
-    }
-    if res.clicked {
-        s.actions.push(Action::Other(button.into()));
-    }
-    if res.hovered {
-        f.tooltip(id("canvas/pill"), button, b);
+    let h = 44.0;
+    if !crate::shell::mode::simple(&s.settings) {
+        // the pill
+        let (title, line, button) = pill(s);
+        let tl = f.lay_out(&title, &Style::display(15.0, t.ink).weight(600), None);
+        let ll = f.lay_out(&line, &Style::body(13.0, subtle()).weight(600), None);
+        let has_button = !button.is_empty();
+        let w = 14.0 + tl.width + 8.0 + ll.width + if has_button { 8.0 + 32.0 + 8.0 } else { 14.0 };
+        f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
+        // (a press on the pill is its own: its button, never a dot under it)
+        s.canvas_ui.push(Rect::new(x, y, w, h));
+        f.put_text(&tl, x + 14.0, y + (h - tl.height) / 2.0);
+        f.put_text(&ll, x + 14.0 + tl.width + 8.0, y + (h - ll.height) / 2.0);
+        let b = Rect::new(x + w - 8.0 - 32.0, y + 6.0, 32.0, 32.0);
+        let res = if has_button {
+            f.interact(id("canvas/pill"), b)
+        } else {
+            Default::default()
+        };
+        if has_button {
+            f.put(
+                Quad::rect(
+                    b.x,
+                    b.y,
+                    b.w,
+                    b.h,
+                    if res.hovered { tablist() } else { t.card },
+                )
+                .radius(16.0),
+            );
+            f.icon_stroked(SETTINGS, b.x + 7.0, b.y + 7.0, 18.0, t.ink, 2.2);
+        }
+        if res.clicked {
+            s.actions.push(Action::Other(button.into()));
+        }
+        if res.hovered {
+            f.tooltip(id("canvas/pill"), button, b);
+        }
     }
     pixel_bar(f, x, y + h + 8.0, s);
     thick_bar(f, x, y + h + 8.0, s);
