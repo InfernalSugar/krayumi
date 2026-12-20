@@ -661,7 +661,11 @@ mod tests {
         assert_eq!(s.palette.len(), n + 1);
         // (again, the same colour: no copy, #1118)
         assert!(apply(&mut s, "Palette: add"));
-        assert_eq!(s.palette.len(), n + 1, "a colour already there isn't copied");
+        assert_eq!(
+            s.palette.len(),
+            n + 1,
+            "a colour already there isn't copied"
+        );
         assert_eq!(s.palette[n].0, format!("Colour {}", n + 1));
         assert!(apply(&mut s, &format!("Palette: rename {n} Skin shadow")));
         assert_eq!(s.palette[n].0, "Skin shadow");

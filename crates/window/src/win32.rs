@@ -193,6 +193,8 @@ struct State {
     buttons: u32,
     /// the pen's last state, per pointer id: (touching, in range)
     pens: std::collections::HashMap<u32, (bool, bool)>,
+    /// Wintab, when chosen over Windows Ink ([`Window::set_wintab`]) and there
+    wintab: Option<crate::win32_wintab::Wintab>,
     mods: Mods,
 }
 
@@ -282,6 +284,7 @@ impl Window {
                 mouse_in: false,
                 buttons: 0,
                 pens: Default::default(),
+                wintab: None,
                 mods: Mods::default(),
             });
             let title = wide(&opts.title);
@@ -638,6 +641,33 @@ impl Window {
 
     pub fn is_open(&self) -> bool {
         self.st.open
+    }
+
+    /// Reads the pen through Wintab (the tablet driver's own interface) instead of Windows
+    /// Ink, or back. True when Wintab is in use (false: asked off, or no driver offers it).
+    pub fn set_wintab(&mut self, on: bool) -> bool {
+        if on && self.st.wintab.is_none() {
+            self.st.wintab = crate::win32_wintab::Wintab::open(self.hwnd);
+            if let Some(w) = &self.st.wintab {
+                w.activate(true);
+            }
+        } else if !on {
+            self.st.wintab = None;
+        }
+        self.st.wintab.is_some()
+    }
+
+    /// The pen tablets known (Wintab's, while it's in use; Windows Ink names none).
+    pub fn tablets(&self) -> Vec<TabletInfo> {
+        self.st
+            .wintab
+            .as_ref()
+            .map(|w| TabletInfo {
+                name: w.name.clone(),
+                ..Default::default()
+            })
+            .into_iter()
+            .collect()
     }
 
     /// Hides the arrow over the window (the app draws its own), or brings it back.
@@ -1092,6 +1122,24 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
                 );
                 0
             }
+            m if m == crate::win32_wintab::WT_PACKET => {
+                if let Some(wt) = st.wintab.as_mut() {
+                    wt.packets(hwnd, k, &mut st.input);
+                }
+                0
+            }
+            m if m == crate::win32_wintab::WT_PROXIMITY => {
+                if let Some(wt) = st.wintab.as_mut() {
+                    wt.proximity(l, &mut st.input, now_ms());
+                }
+                0
+            }
+            WM_ACTIVATE => {
+                if let Some(wt) = &st.wintab {
+                    wt.activate((w & 0xffff) != 0);
+                }
+                DefWindowProcW(hwnd, msg, w, l)
+            }
             WM_SETFOCUS => {
                 st.mods = mods_now();
                 st.input.push(InputEvent::Focus(true));
@@ -1105,6 +1153,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
             WM_SETCURSOR if (l & 0xffff) as u32 == HTCLIENT => {
                 SetCursor(cursor_for(st));
                 1
+            }
+            // (the pen near, read through Wintab: the mouse messages it moves the arrow with
+            // are its, and left out)
+            WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP
+                if st.wintab.as_ref().is_some_and(|w| w.near) =>
+            {
+                0
             }
             WM_MOUSEMOVE => {
                 let (x, y) = at(l);
@@ -1289,6 +1344,10 @@ unsafe fn pointer(hwnd: HWND, st: &mut State, msg: u32, w: WPARAM, k: f64) -> bo
             ScreenToClient(hwnd, &mut q);
             (q.x as f64 / k, q.y as f64 / k)
         };
+        // (Wintab in use: it reads the pen; Windows Ink's copy of it is left out)
+        if kind == windows_sys::Win32::UI::WindowsAndMessaging::PT_PEN && st.wintab.is_some() {
+            return true;
+        }
         if kind == windows_sys::Win32::UI::WindowsAndMessaging::PT_PEN {
             let mut info: POINTER_PEN_INFO = std::mem::zeroed();
             if GetPointerPenInfo(id, &mut info) == 0 {

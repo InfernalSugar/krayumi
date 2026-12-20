@@ -20,6 +20,35 @@ pub enum PenTool {
     Lens,
 }
 
+/// A pen tablet the system knows (Wayland: the compositor's; Windows: Wintab's): its
+/// name and USB ids (0 where not known).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TabletInfo {
+    pub name: String,
+    pub vid: u16,
+    pub pid: u16,
+}
+
+impl TabletInfo {
+    /// The maker, from the USB vendor id (or the name): Wacom, XP-Pen, Huion or None.
+    pub fn brand(&self) -> Option<&'static str> {
+        let n = self.name.to_lowercase();
+        match self.vid {
+            0x056a => Some("Wacom"),
+            0x28bd => Some("XP-Pen"),
+            0x256c => Some("Huion"),
+            _ if n.contains("wacom") => Some("Wacom"),
+            _ if n.contains("xp-pen") || n.contains("xppen") || n.contains("ugee") => {
+                Some("XP-Pen")
+            }
+            _ if n.contains("huion") || n.contains("kamvas") || n.contains("gaomon") => {
+                Some("Huion")
+            }
+            _ => None,
+        }
+    }
+}
+
 /// Where a pen is and how it's held.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct PenSample {

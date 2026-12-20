@@ -3252,6 +3252,9 @@ fn run_window_once(
     // the pen near the screen, and when it last went (palm rejection, #1132)
     let mut pen_near = false;
     let mut pen_left_ms = 0u32;
+    // Wintab as last asked of the window, and when the tablets were last looked at
+    let mut wintab_asked = false;
+    let mut tablets_at = std::time::Instant::now() - std::time::Duration::from_secs(10);
     // Ctrl+Z held: when it went down and the last undo (after a moment it keeps undoing)
     let mut undo_hold: Option<(std::time::Instant, std::time::Instant)> = None;
     // game controllers (their own thread, waking the window) and what their controls do
@@ -3547,7 +3550,16 @@ fn run_window_once(
                                 pad_logged = true;
                                 crate::applog::info(format!("tablet pad: first use {p:?}"));
                             }
-                            devs.push(crate::devices::from_pad(*p));
+                            // (named after the tablet when there's one, unless its pad
+                            // was set up under the old name)
+                            let mut d = crate::devices::from_pad(*p);
+                            if let [one] = s.devices.tablets.as_slice()
+                                && !one.name.is_empty()
+                                && !s.settings.device_maps.contains_key(crate::devices::TABLET_PAD)
+                            {
+                                d.device = format!("{} pad", one.name);
+                            }
+                            devs.push(d);
                             false
                         }
                         _ => true,
@@ -4009,6 +4021,17 @@ fn run_window_once(
                             }
                         }
                         InputEvent::Pen(p) => {
+                            // the eraser end as Settings says: an XP-Pen's second side
+                            // button often comes as an eraser (Auto: a side button there)
+                            let mut p = p;
+                            let as_button = devices_ui::eraser_is_button(
+                                &s.settings.pen_eraser_end,
+                                &s.devices.tablets,
+                            );
+                            if as_button && p.tool == krayumi_window::PenTool::Eraser {
+                                p.tool = krayumi_window::PenTool::Pen;
+                                p.buttons |= 2;
+                            }
                             // (the Pen test, while it's up, reads every reading)
                             if let Some(t) = &mut s.pen_test {
                                 let now = (krayumi_window::clock::now_ns() / 1_000_000) as u32;
@@ -4730,6 +4753,28 @@ fn run_window_once(
             _ => woke,
         };
         slept_for = None;
+        // the pen tablets the system knows, looked at every couple of seconds, and Wintab as
+        // Settings asks (Windows; #1105, #1130)
+        if s.settings.pen_wintab != wintab_asked {
+            wintab_asked = s.settings.pen_wintab;
+            s.devices.wintab_on = win.set_wintab(wintab_asked);
+        }
+        if tablets_at.elapsed() >= std::time::Duration::from_secs(2) {
+            tablets_at = std::time::Instant::now();
+            let now = win.tablets();
+            if now != s.devices.tablets {
+                for t in now.iter().filter(|t| !s.devices.tablets.contains(t)) {
+                    crate::applog::info(format!(
+                        "tablet: {} ({:04x}:{:04x}, {})",
+                        t.name,
+                        t.vid,
+                        t.pid,
+                        t.brand().unwrap_or("maker not known")
+                    ));
+                }
+                s.devices.tablets = now;
+            }
+        }
         let (lw, lh) = win.logical_size();
         // (Settings' size of everything: laid out smaller, drawn bigger)
         let k = s.settings.ui_scale;

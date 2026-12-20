@@ -171,6 +171,8 @@ pub(crate) struct State {
     pad_ring_at: HashMap<u32, f64>,
     pad_strip_at: HashMap<u32, f64>,
     pointer: Option<wl_pointer::WlPointer>,
+    /// the pen tablets the compositor told of
+    tablets: std::collections::HashMap<ObjectId, TabletInfo>,
     /// touchpad pinches (#1107): the protocol, and the pinch got for the pointer
     gestures: Option<zwp_pointer_gestures_v1::ZwpPointerGesturesV1>,
     pinch: Option<zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1>,
@@ -592,6 +594,18 @@ impl Window {
     /// Hides the pointer's arrow (and the pens') over the window, or brings it back: the app
     /// draws its own (the brush's outline). Bringing it back needs the compositor's cursor
     /// shapes; without them it stays as it is (shown).
+    /// Wintab is Windows' own: the pen here always comes through the tablet protocol.
+    pub fn set_wintab(&mut self, _on: bool) -> bool {
+        false
+    }
+
+    /// The pen tablets the compositor told of (name and USB ids).
+    pub fn tablets(&self) -> Vec<TabletInfo> {
+        let mut v: Vec<TabletInfo> = self.st.tablets.values().cloned().collect();
+        v.sort_by(|a, b| a.name.cmp(&b.name));
+        v
+    }
+
     pub fn set_cursor_hidden(&mut self, hidden: bool) {
         let st = &mut self.st;
         if st.cursor_hidden == hidden || (hidden && st.shapes.is_none()) {
@@ -1544,7 +1558,32 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
 }
 
 delegate_noop!(State: ignore zwp_tablet_manager_v2::ZwpTabletManagerV2);
-delegate_noop!(State: ignore zwp_tablet_v2::ZwpTabletV2);
+// the tablets: their names and USB ids, for the app to know the maker (Wacom, XP-Pen,
+// Huion) and name the pad after the tablet
+impl Dispatch<zwp_tablet_v2::ZwpTabletV2, ()> for State {
+    fn event(
+        s: &mut Self,
+        tablet: &zwp_tablet_v2::ZwpTabletV2,
+        e: zwp_tablet_v2::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use zwp_tablet_v2::Event as E;
+        match e {
+            E::Name { name } => s.tablets.entry(tablet.id()).or_default().name = name,
+            E::Id { vid, pid } => {
+                let t = s.tablets.entry(tablet.id()).or_default();
+                t.vid = vid as u16;
+                t.pid = pid as u16;
+            }
+            E::Removed => {
+                s.tablets.remove(&tablet.id());
+            }
+            _ => {}
+        }
+    }
+}
 
 /// A pad control's number among those of its kind (in the order they arrived).
 fn pad_index(list: &mut Vec<ObjectId>, id: ObjectId) -> u32 {

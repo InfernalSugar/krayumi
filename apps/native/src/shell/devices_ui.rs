@@ -39,6 +39,62 @@ pub struct Devices {
     pub card_until: Option<Instant>,
     /// the card shown by its button: stays until that's pressed again
     pub card_pinned: bool,
+    /// the pen tablets the window knows (name, USB ids), as it last said
+    pub tablets: Vec<krayumi_window::TabletInfo>,
+    /// Windows: Wintab asked for, and in use (false: the driver doesn't offer it)
+    pub wintab_on: bool,
+}
+
+/// Whether the pen's eraser end is taken as its second side button: Settings says so, or on
+/// Auto an XP-Pen is plugged in (its second button often comes as an eraser, #1105).
+pub fn eraser_is_button(setting: &str, tablets: &[krayumi_window::TabletInfo]) -> bool {
+    match setting {
+        "button" => true,
+        "eraser" => false,
+        _ => tablets.iter().any(|t| t.brand() == Some("XP-Pen")),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn tablets_are_known_by_maker_and_an_xp_pen_eraser_is_a_button() {
+    use krayumi_window::TabletInfo;
+    let t = |name: &str, vid: u16| TabletInfo {
+        name: name.into(),
+        vid,
+        pid: 0,
+    };
+    assert_eq!(t("Artist Pro 16 (Gen2)", 0x28bd).brand(), Some("XP-Pen"));
+    assert_eq!(t("Kamvas 16", 0).brand(), Some("Huion"));
+    assert_eq!(t("Wacom Intuos Pro M", 0).brand(), Some("Wacom"));
+    assert_eq!(t("HID 256c:006d", 0x256c).brand(), Some("Huion"));
+    assert_eq!(t("Some tablet", 0x1234).brand(), None);
+    assert!(eraser_is_button("auto", &[t("Artist Pro 16", 0x28bd)]));
+    assert!(!eraser_is_button("auto", &[t("Intuos", 0x056a)]));
+    assert!(!eraser_is_button("eraser", &[t("Artist Pro 16", 0x28bd)]));
+    assert!(eraser_is_button("button", &[]));
+    for b in [Some("Wacom"), Some("XP-Pen"), Some("Huion"), None] {
+        assert!(!tablet_advice(b).is_empty());
+    }
+}
+
+/// What to try with each maker's tablet when pressure, tilt or the buttons don't come
+/// through (#1105, #1130–#1133).
+pub fn tablet_advice(brand: Option<&str>) -> &'static str {
+    match brand {
+        Some("Wacom") => {
+            "Works with the system's own driver. On Windows, install Wacom's driver for the ExpressKeys and the pen's buttons; Wintab or Windows Ink both work."
+        }
+        Some("XP-Pen") => {
+            "On Linux, if pressure or the keys are missing, install XP-Pen's own driver, or OpenTabletDriver, or your system's udev-hid-bpf fixes. On Windows, try Wintab below if pressure is missing."
+        }
+        Some("Huion") => {
+            "On Linux, if pressure or the keys are missing, install Huion's own driver or OpenTabletDriver. On Windows, Huion suggests Wintab for drawing apps: switch below if pressure is missing."
+        }
+        _ => {
+            "If pressure or the buttons are missing, install the maker's own driver, or OpenTabletDriver; on Windows, try Wintab below."
+        }
+    }
 }
 
 impl Devices {
@@ -127,6 +183,86 @@ pub fn section(f: &mut Frame, st: &mut Settings, d: &mut Devices) {
             kit::switch(f, "dialog/settings/device-card", r, &mut st.device_card);
         },
     );
+    // the pen tablets: what the system says is plugged in, and what helps each maker's
+    let _ = f.alloc(0.0, 8.0);
+    kit::text(f, "Pen tablets", 15.0, t.ink, 700);
+    if d.tablets.is_empty() {
+        kit::text(
+            f,
+            "None seen yet: plug one in and bring its pen near it. (On Windows with Windows Ink the tablet's name isn't told; the pen still works.)",
+            13.0,
+            kit::subtle(),
+            400,
+        );
+    }
+    for tb in d.tablets.clone() {
+        let brand = tb.brand();
+        let ids = if tb.vid != 0 {
+            format!(" · {:04x}:{:04x}", tb.vid, tb.pid)
+        } else {
+            String::new()
+        };
+        kit::text(
+            f,
+            &format!(
+                "{}{}{}",
+                tb.name,
+                brand.map_or(String::new(), |b| format!(" ({b})")),
+                ids
+            ),
+            13.0,
+            t.ink,
+            600,
+        );
+        kit::text(f, tablet_advice(brand), 12.5, kit::subtle(), 400);
+    }
+    kit::setting(
+        f,
+        "The pen's eraser end",
+        "Auto: an XP-Pen's second button often comes as an eraser; it's a side button there",
+        52.0,
+        |f, r| {
+            let ids = ["auto", "eraser", "button"];
+            let mut i = ids
+                .iter()
+                .position(|x| *x == st.pen_eraser_end)
+                .unwrap_or(0);
+            if kit::choices(
+                f,
+                "dialog/settings/eraser-end",
+                r,
+                &["Auto", "The Eraser", "A side button"],
+                &mut i,
+            ) {
+                st.pen_eraser_end = ids[i].into();
+            }
+        },
+    );
+    if cfg!(windows) {
+        kit::setting(
+            f,
+            "Pen input",
+            if st.pen_wintab && !d.wintab_on {
+                "Wintab isn't offered by the driver here: Windows Ink is used"
+            } else {
+                "Windows Ink, or Wintab (the driver's own: try it if pressure is missing)"
+            },
+            52.0,
+            |f, r| {
+                let mut i = usize::from(st.pen_wintab);
+                if kit::choices(
+                    f,
+                    "dialog/settings/pen-api",
+                    r,
+                    &["Windows Ink", "Wintab"],
+                    &mut i,
+                ) {
+                    st.pen_wintab = i == 1;
+                }
+            },
+        );
+    }
+    let _ = f.alloc(0.0, 8.0);
     if d.seen.is_empty() {
         let _ = f.alloc(0.0, 8.0);
         kit::text(

@@ -405,6 +405,11 @@ pub struct Settings {
     pub pen_buttons: Vec<String>,
     /// the pen's calibration (#1131): window px every pen reading is moved by
     pub pen_offset: [f32; 2],
+    /// what the pen's eraser end is: "auto" (an XP-Pen's second button often comes as an
+    /// eraser: a side button there), "eraser" or "button" (#1105)
+    pub pen_eraser_end: String,
+    /// Windows: the pen read through Wintab, the driver's own interface, not Windows Ink
+    pub pen_wintab: bool,
     /// the keyboard shortcuts, by action (the current app's `keys`: `shell/shortcuts.rs`)
     pub keys: std::collections::BTreeMap<String, String>,
     pub brush_sizes: std::collections::BTreeMap<String, BrushSize>,
@@ -679,6 +684,8 @@ impl Default for Settings {
             hold_ms: 500,
             held_undo: true,
             pen_offset: [0.0, 0.0],
+            pen_eraser_end: "auto".into(),
+            pen_wintab: false,
             pen_buttons: crate::shell::gestures::PEN_USUAL
                 .iter()
                 .map(|x| x.to_string())
