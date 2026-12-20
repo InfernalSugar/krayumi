@@ -1855,6 +1855,25 @@ fn outline_clip(s: &State, card: Rect) -> [f32; 4] {
     ]
 }
 
+/// `clip` cut back from the controls drawn over the paper (`ui`: the brush's name, the
+/// chips…), for a ring of radius `r` at `at`: a control above the pointer that the ring
+/// reaches under cuts its top there; one to its left, its left. The ring never shows over
+/// them (#1169).
+fn clear_of_controls(mut clip: [f32; 4], ui: &[Rect], at: (f32, f32), r: f32) -> [f32; 4] {
+    let (cx, cy) = at;
+    for u in ui {
+        let across = u.x < cx + r && u.right() > cx - r;
+        let down = u.y < cy + r && u.bottom() > cy - r;
+        // (only one the ring reaches)
+        if u.bottom() <= cy && u.bottom() > cy - r && across {
+            clip[1] = clip[1].max(u.bottom());
+        } else if u.right() <= cx && u.right() > cx - r && down {
+            clip[0] = clip[0].max(u.right());
+        }
+    }
+    clip
+}
+
 /// The brush's outline at `at` (logical): its size on screen and shape (a ring, dark
 /// outside and light in, with a dot at its middle), a crosshair or a dot as Settings says,
 /// kept inside the card; none while a stroke is drawn unless Settings keeps it. In device
@@ -1901,7 +1920,7 @@ pub fn cursor_quads(
         }
         c => c,
     };
-    let clip = outline_clip(s, card);
+    let clip = clear_of_controls(outline_clip(s, card), &s.canvas_ui, (cx, cy), r);
     let dark = [0.09, 0.09, 0.1, 0.7];
     let light = [1.0, 1.0, 1.0, 0.9];
     let mut out = Vec::new();
@@ -2753,6 +2772,22 @@ mod cursor_tests {
         // nothing known of the paper yet: the card
         s.tooling.guides_for = (0, 0);
         assert_eq!(outline_clip(&s, card), [0.0, 0.0, 1600.0, 1000.0]);
+        // the brush's name over the paper's top left: a big ring held under it is cut at
+        // its foot; one far off to the right isn't
+        let pill = Rect::new(110.0, 90.0, 200.0, 44.0);
+        let paper = [100.0, 100.0, 1500.0, 900.0];
+        let c = clear_of_controls(paper, &[pill], (260.0, 160.0), 70.0);
+        assert_eq!(c[1], 134.0, "cut at the name's foot: {c:?}");
+        let c = clear_of_controls(paper, &[pill], (900.0, 160.0), 70.0);
+        assert_eq!(c, paper, "far from it: as the paper");
+        // a control to the left of the pointer, beside it: its right edge
+        let c = clear_of_controls(
+            paper,
+            &[Rect::new(100.0, 400.0, 60.0, 200.0)],
+            (190.0, 500.0),
+            70.0,
+        );
+        assert_eq!(c[0], 160.0);
     }
 
     /// Every tool shows something of its own over the canvas: an outline (the painting
