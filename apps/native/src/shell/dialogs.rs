@@ -1931,7 +1931,11 @@ fn keys_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin, area: Re
             let l = f.lay_out(g, &Style::display(16.0, t.ink).weight(800), None);
             f.put_text(&l, top.x, y + head_h - l.height - 6.0);
             y += head_h;
-            for a in ACTIONS.iter().filter(|a| a.group == g && shows(st, a)) {
+            let in_group: Vec<_> = ACTIONS
+                .iter()
+                .filter(|a| a.group == g && shows(st, a))
+                .collect();
+            for a in in_group {
                 let r = Rect::new(top.x, y, top.w, row_h);
                 let l = f.lay_out(
                     a.label,

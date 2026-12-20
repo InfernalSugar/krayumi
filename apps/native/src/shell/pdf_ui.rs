@@ -2,7 +2,6 @@
 //! as a new layer or as a new project.
 
 use krayumi_gpu::Quad;
-use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::pdf_in::{AS_LAYER, AS_PROJECT, CANCEL, DPIS};

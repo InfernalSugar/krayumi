@@ -4005,7 +4005,7 @@ fn run_window_once(
                                     }
                                     s.view.pan_by(dx as f32, dy as f32);
                                     view_moved = true;
-                                    tour::did(&mut s, "gesture:touchpad-pinch".into());
+                                    tour::did(&mut s, "gesture:touchpad-pinch");
                                 }
                                 PinchPhase::Update => pinch_scale = scale,
                             }

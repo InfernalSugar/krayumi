@@ -2,7 +2,6 @@
 //! Lottie), the size, what it writes, Export…, and what the last export did.
 
 use krayumi_gpu::Quad;
-use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::game_export::{CLOSE, DO, TARGETS};

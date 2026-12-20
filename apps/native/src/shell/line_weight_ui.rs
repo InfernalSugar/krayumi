@@ -3,7 +3,6 @@
 //! slider, Before (the lines as they were, held to compare), Apply and Cancel.
 
 use krayumi_gpu::Quad;
-use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::line_weight::{APPLY, CANCEL, LIGHTS, UPDATE};

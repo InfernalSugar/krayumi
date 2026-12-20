@@ -5,7 +5,6 @@
 
 use krayumi_gpu::Quad;
 use krayumi_ui::text::Style;
-use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::colorize::{BACKGROUND, CARRY, CARRY_ALL, DONE, EDIT, REMOVE, UPDATE};

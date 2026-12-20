@@ -3968,7 +3968,6 @@ fn practice_card(
 ) -> Option<&'static str> {
     use krayumi_gpu::Quad;
     use krayumi_ui::text::Style;
-    use krayumi_ui::theme::alpha;
     let set = SETS
         .iter()
         .find(|x| x.id == run.id)
@@ -4335,7 +4334,7 @@ pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
                         nd.selected = Some(is_open);
                     }
                     let bg = if res.hovered {
-                        alpha(t.ink, 0.08)
+                        krayumi_ui::theme::alpha(t.ink, 0.08)
                     } else {
                         crate::shell::kit::well()
                     };

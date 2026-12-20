@@ -4,7 +4,6 @@
 //! minutes); Remind me later puts it off ten minutes of drawing.
 
 use krayumi_gpu::Quad;
-use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::kit;

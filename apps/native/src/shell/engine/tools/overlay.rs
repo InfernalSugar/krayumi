@@ -182,7 +182,7 @@ pub struct Memo {
     /// the point-by-point lasso's op (as the press that started it had it)
     pub poly_op: u8,
     /// a transform was asked for since the Transform tool was picked
-    pub(super) transform_asked: bool,
+    pub(crate) transform_asked: bool,
     /// the rest of a press of Ctrl+Shift+V (the toolkit's Ctrl keys don't tell Shift)
     paste_in_place: bool,
     /// the layer picked as of the last pass (another picked: its tone, if it has one, is

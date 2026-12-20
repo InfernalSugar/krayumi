@@ -3,7 +3,6 @@
 //! stretched as a picture and why, drawn again by itself), Redraw and Cancel.
 
 use krayumi_gpu::Quad;
-use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::redraw::{Fate, REDRAW};

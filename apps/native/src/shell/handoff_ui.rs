@@ -2,7 +2,6 @@
 //! edit lists, into a folder beside the project; progress while it runs, and where it went.
 
 use krayumi_gpu::Quad;
-use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::handoff::{CLOSE, PICTURES, PREFIX, folder_for};

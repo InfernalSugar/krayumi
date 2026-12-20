@@ -2677,7 +2677,7 @@ pub(crate) fn mode_pop(f: &mut Frame, s: &mut State) {
                         &format!("panel/mode-pop/{}", b.label()),
                         Rect::new(top.x, yy, top.w, row - 2.0),
                         &text,
-                        Kind::Ghost,
+                        krayumi_ui::ui::Kind::Ghost,
                         true,
                     ) {
                         picked = Some(*b);

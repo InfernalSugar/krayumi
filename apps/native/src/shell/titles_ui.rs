@@ -5,7 +5,6 @@
 //! step); Remove takes the title off (its frames stay as drawn).
 
 use krayumi_gpu::Quad;
-use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::titles::{CLOSE, INS, In, MOST, OUTS, Out, PREFIX, PRESETS};

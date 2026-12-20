@@ -2,7 +2,6 @@
 //! Remove white, Threshold, Remove specks, Compare (the picture alone), Convert and Cancel.
 
 use krayumi_gpu::Quad;
-use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::scan_lines::{APPLY, CANCEL, UPDATE};

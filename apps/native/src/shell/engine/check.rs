@@ -86,7 +86,7 @@ impl CheckUi {
 pub fn horizon(s: &State) -> Option<f32> {
     let g = &s.tooling.guides.perspective;
     let vps: Vec<_> = g.vps.iter().take((g.points as usize).min(2)).collect();
-    (!vps.is_empty()).then(|| vps.iter().map(|p| p.1).sum::<f32>() / vps.len() as f32)
+    (!vps.is_empty()).then(|| vps.iter().map(|p| p[1]).sum::<f32>() / vps.len() as f32)
 }
 
 /// Measured again (the style, the view or the pose changed), when all its marks are in.
