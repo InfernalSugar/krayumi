@@ -113,7 +113,8 @@ pub fn tap(e: &Engine, s: &mut State, at: (f32, f32)) {
     let size = (e.painter.width() as f32, e.painter.height() as f32);
     let style = c.style();
     let (top, chin, feet) = (c.taps[0], c.taps[1], c.taps[2]);
-    let view = match c.prop_view {
+    let picked_view = c.prop_view;
+    let view = match picked_view {
         Some(i) => critique::proportions::View::ALL[i.min(2)],
         None => horizon(s)
             .map(|y| critique::proportions::view_from_horizon(y, top, chin, feet))
