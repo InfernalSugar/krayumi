@@ -541,11 +541,11 @@ impl Filter {
     }
 }
 
-/// The pen pressed on a stroke that can be picked up: if it stays put, it picks it up.
-#[derive(Debug, Clone)]
 /// A rest this long at a stroke's end shows the hold's ring (shorter rests are pauses).
 pub const HOLD_RING_LEAD: std::time::Duration = std::time::Duration::from_millis(120);
 
+/// The pen pressed on a stroke that can be picked up: if it stays put, it picks it up.
+#[derive(Debug, Clone)]
 struct Hold {
     at: (f32, f32),
     since: std::time::Instant,

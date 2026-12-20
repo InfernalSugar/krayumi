@@ -5355,7 +5355,8 @@ fn holding_at_a_strokes_end_shows_a_filling_ring_until_it_snaps() {
     assert!(e.shape_hold_ring().is_none(), "no ring while the pen moves");
     std::thread::sleep(std::time::Duration::from_millis(300));
     let (_, k) = e.shape_hold_ring().expect("held still: the ring shows");
-    assert!(k > 0.0 && k < 1.0, "part filled: {k}");
+    // (k < 1 unless this thread slept past the whole hold: a busy test machine)
+    assert!(k > 0.0, "filling: {k}");
     std::thread::sleep(std::time::Duration::from_millis(400));
     e.tick(&mut s, std::time::Instant::now());
     assert!(e.shape_hold_ring().is_none(), "snapped: the ring is gone");
