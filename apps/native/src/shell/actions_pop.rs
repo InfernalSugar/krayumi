@@ -713,6 +713,14 @@ pub(crate) fn point_at(s: &State, item: &str) -> Option<String> {
                     PAGE.with(|c| c.set(None));
                     return Some(format!("actions/row/{}", r.label));
                 }
+                // (one on a page inside it: that page opened)
+                if let Do::Page(p) = r.does
+                    && let Some((label, _)) = page_rows(s, p).1.into_iter().find(|(_, k)| k == item)
+                {
+                    TAB.with(|c| c.set(tb.name));
+                    PAGE.with(|c| c.set(Some(p)));
+                    return Some(format!("actions/row/{label}"));
+                }
             }
         }
     }
@@ -787,6 +795,13 @@ mod tests {
         }
         // View's, through its page
         assert!(p.contains(&format!("{VIEW_SUB} › Rulers")));
+        // Show me finds a page's row too, and opens that page
+        assert_eq!(
+            point_at(&s, "Convert colours to sRGB").as_deref(),
+            Some("actions/row/Convert colours to sRGB")
+        );
+        assert_eq!(PAGE.with(Cell::get), Some(Page::Colours));
+        PAGE.with(|c| c.set(None));
     }
 
     #[test]
