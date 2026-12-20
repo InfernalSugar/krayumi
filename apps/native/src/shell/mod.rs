@@ -3249,6 +3249,9 @@ fn run_window_once(
     let mut pen_stroke = (0.0f32, 0u32);
     let mut pen_logged = (false, false);
     let mut pad_logged = false;
+    // the pen near the screen, and when it last went (palm rejection, #1132)
+    let mut pen_near = false;
+    let mut pen_left_ms = 0u32;
     // Ctrl+Z held: when it went down and the last undo (after a moment it keeps undoing)
     let mut undo_hold: Option<(std::time::Instant, std::time::Instant)> = None;
     // game controllers (their own thread, waking the window) and what their controls do
@@ -3463,6 +3466,12 @@ fn run_window_once(
                 for ev in win.take_input() {
                     match to_shell(ev, s.settings.ui_scale as f64) {
                         InputEvent::Touch(t) => {
+                            // (palm rejection, and touch Off: #1132)
+                            let now_ms = (krayumi_window::clock::now_ns() / 1_000_000) as u32;
+                            let since = now_ms.wrapping_sub(pen_left_ms);
+                            if !touch::takes(&t, &s.settings.fingers, pen_near, since) {
+                                continue;
+                            }
                             let fingers = touch::Fingers::of(&s.settings.fingers);
                             for o in touches.feed(t, fingers, s.settings.tap_gestures) {
                                 items.push(match o {
@@ -3472,8 +3481,16 @@ fn run_window_once(
                             }
                         }
                         ev => {
-                            if matches!(ev, InputEvent::Pen(_)) {
+                            if let InputEvent::Pen(p) = &ev {
                                 touches.pen_seen = true;
+                                // (the pen near the screen: palms rejected)
+                                if p.phase == krayumi_window::PenPhase::Leave {
+                                    pen_near = false;
+                                    pen_left_ms =
+                                        (krayumi_window::clock::now_ns() / 1_000_000) as u32;
+                                } else {
+                                    pen_near = true;
+                                }
                             }
                             items.push(Ok(ev));
                         }

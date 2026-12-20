@@ -1161,13 +1161,14 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
         },
     );
     kit::setting(f, "One finger", "Auto: until a pen is used", ROW, |f, r| {
-        let ids = ["auto", "draw", "move"];
+        // (Off: touch does nothing at all, #1132)
+        let ids = ["auto", "draw", "move", "off"];
         let mut i = ids.iter().position(|x| *x == st.fingers).unwrap_or(0);
         if kit::choices(
             f,
             "settings/fingers",
             r,
-            &["Auto", "Draws", "Moves the view"],
+            &["Auto", "Draws", "Moves the view", "Off"],
             &mut i,
         ) {
             st.fingers = ids[i].into();

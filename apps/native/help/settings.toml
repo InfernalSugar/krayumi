@@ -669,6 +669,7 @@ way = [
 about = [
   "On a touch screen, these gestures can each be switched on and given an action: holding one finger still on the canvas (the eyedropper to start with, picking the colour under it), tapping with four fingers (full screen), scrubbing with three fingers, rubbing back and forth (clear the layer; off to start with) and pinching in quickly (fit the canvas). Hold for sets how long a finger is held.",
   "Two fingers tapped undo and three redo, as before. Hold two fingers still instead and Krayumi keeps undoing, a step at a time, until you lift them.",
+  "Palm rejection: while the pen is near the screen, and for a moment after it goes, a hand coming down on the screen is ignored, so a resting palm never draws or presses a button. One finger (Pen and canvas) sets what a finger does: Auto draws until a pen is used, Draws, Moves the view, or Off for no touch at all.",
   "On a touchpad, pinch two fingers to zoom, turn them to rotate the canvas and move them together to move it, about the pointer; on a touch screen, two fingers pinch, turn and move the canvas, a two-finger tap undoes and a three-finger tap redoes.",
   "To start with, the side button nearest the tip moves the canvas while you hold it (as holding Space does: hold it and drag with the pen), and the other picks a colour while you hold it and touch the canvas, as most tablet drivers set them up. Each can instead open the quick ring, work as the eraser while held, or run any action that has a keyboard shortcut, such as Undo, Fit, Mirror or New drawing.",
 ]
