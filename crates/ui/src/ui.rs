@@ -74,9 +74,30 @@ pub const FONTS_JOIN_WHEN_CALM: Duration = Duration::from_millis(400);
 
 /// How long a card, pop-up or menu takes to slide in (s), and out, and how far it travels
 /// (logical px): it rises into place, and sinks away.
-const CARD_IN: f32 = 0.24;
-const CARD_OUT: f32 = 0.18;
-const CARD_RISE: f32 = 16.0;
+/// The shared motion (#1136, docs/design/GUIDELINES.md): in, 200 ms growing from 92 % and
+/// fading, from the top middle of what opens (where its button is); out, 150 ms to 96 %.
+const CARD_IN: f32 = 0.20;
+const CARD_OUT: f32 = 0.15;
+const CARD_FROM: f32 = 0.92;
+const CARD_TO: f32 = 0.96;
+
+/// Quads grown or shrunk by `s` about (`ax`, `ay`) (device pixels): what's opening or
+/// closing, from its anchor.
+fn scaled_about(q: &[Quad], ax: f32, ay: f32, s: f32) -> Vec<Quad> {
+    q.iter()
+        .map(|q| q.moved(-ax, -ay).scaled(s).moved(ax, ay))
+        .collect()
+}
+
+/// The top middle of what's drawn (its first quad: a card's back), device pixels.
+fn anchor_of(q: &[Quad]) -> (f32, f32) {
+    q.first()
+        .map(|q| {
+            let r = q.rect_xywh();
+            (r[0] + r[2] / 2.0, r[1])
+        })
+        .unwrap_or((0.0, 0.0))
+}
 
 /// The pointer, in logical pixels.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -775,15 +796,17 @@ impl Ui {
             }
         }
         self.cards_last = std::mem::take(&mut self.cards_now);
-        let (now, sc) = (self.now, self.scale);
+        let now = self.now;
         self.leaving
             .retain(|(_, at)| now.duration_since(*at).as_secs_f32() < CARD_OUT);
         for (q, at) in &self.leaving {
             let t = now.duration_since(*at).as_secs_f32() / CARD_OUT;
             let k = t * t;
+            let (ax, ay) = anchor_of(q);
             overlay.extend(
-                q.iter()
-                    .map(|q| q.moved(0.0, k * CARD_RISE * sc).faded(1.0 - k)),
+                scaled_about(q, ax, ay, 1.0 - (1.0 - CARD_TO) * k)
+                    .into_iter()
+                    .map(|q| q.faded(1.0 - k)),
             );
         }
         if !self.leaving.is_empty() {
@@ -1143,7 +1166,15 @@ impl Frame<'_> {
         let t = now.duration_since(at).as_secs_f32() / CARD_IN;
         if t < 1.0 {
             let k = 1.0 - (1.0 - t).powi(3);
-            self.shift_from(start, 0.0, (1.0 - k) * CARD_RISE);
+            let list = if self.in_overlay {
+                &mut self.overlay
+            } else {
+                &mut self.quads
+            };
+            let (ax, ay) = anchor_of(&list[start..]);
+            let grown = scaled_about(&list[start..], ax, ay, CARD_FROM + (1.0 - CARD_FROM) * k);
+            list.truncate(start);
+            list.extend(grown);
             self.fade_from(start, k);
             self.again_at(now + Duration::from_millis(16));
         }
