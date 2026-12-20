@@ -10,6 +10,7 @@ mod a11y_tests;
 pub mod account_ui;
 pub mod actions_pop;
 pub mod actions_ui;
+pub mod adjust_list;
 pub mod adjust_ui;
 pub mod align_ui;
 pub mod artboards_ui;

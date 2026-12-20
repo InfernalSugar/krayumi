@@ -730,7 +730,7 @@ how = [
   "Open File › Settings… › Plugins.",
   "Click Add a plugin… and pick a .krayumi-plugin file, or click Add the sample.",
   "Switch it On, read what it asks for, and click Allow and switch on.",
-  "Open Adjust (Ctrl+U) › Filters, pick it under Your plugins, move its sliders, then Apply.",
+  "Press Adjust and pick it under Your plugins (or Ctrl+U › Filters › Your plugins), move its sliders, then Apply.",
 ]
 uses = [
   "Looks and effects other artists share: colour grades, textures, stylised filters.",
@@ -993,7 +993,7 @@ where = [
   "settings:Features",
 ]
 about = [
-  "Top left: the coral mark goes to the start page. The project's name opens Actions, a pop-over with tabs along its top: Add (bring in a picture, a linked picture, a photo from your phone), Canvas (canvas size, crop, colour space, reference pictures, onion skin and rulers as switches, the View options, and the project's New, Open, Save as and Versions), Share (export, print, share link, post, cloud projects, Draw together), Video (time-lapse, film of the drawing, Film tools, Sound and video, image sequences; hidden if you're only here to draw), Prefs (dark interface, left-handed, recorded actions, shortcuts, all settings) and Help. Long lists such as View or Film tools open as a page inside it, with Actions at its top to go back. Then Adjust (Ctrl+U), Select (M) and Transform (V).",
+  "Top left: the coral mark goes to the start page. The project's name opens Actions, a pop-over with tabs along its top: Add (bring in a picture, a linked picture, a photo from your phone), Canvas (canvas size, crop, colour space, reference pictures, onion skin and rulers as switches, the View options, and the project's New, Open, Save as and Versions), Share (export, print, share link, post, cloud projects, Draw together), Video (time-lapse, film of the drawing, Film tools, Sound and video, image sequences; hidden if you're only here to draw), Prefs (dark interface, left-handed, recorded actions, shortcuts, all settings) and Help. Long lists such as View or Film tools open as a page inside it, with Actions at its top to go back. Then Adjust (its list of every adjustment and filter; Ctrl+U opens the full card), Select (M) and Transform (V).",
   "Top centre: the mode chip switches between Draw, Animate, Colour, Review and your own modes, and opens the Sheet and History cards. Simple | Studio sits beside it.",
   "Top right: Tools, the four squares on their own, opens a card of every tool with its key; tap one, or anywhere else, to put it away. Then Brush, Eraser, Layers and the colour swatch: tap Brush or Eraser to pick it, and again to open its card (Brushes, or the Eraser's own Erasers); Layers and the swatch open their cards, floating under the corner. Tap again to put a card away, or drag it anywhere.",
   "Left edge: drag the top slider for the brush size and the bottom one for its opacity; the eyedropper between them, then Undo and Redo.",

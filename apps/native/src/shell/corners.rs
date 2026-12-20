@@ -781,16 +781,17 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 } else {
                     "Adjust (Ctrl+U)"
                 },
-                adjusting,
+                adjusting || f.is_open(crate::shell::adjust_list::LIST),
                 true,
             ) {
-                // (open: pressed again, it's applied and closes, as a tap on the canvas)
-                let what = if adjusting {
-                    crate::shell::engine::adjust::APPLY
+                // (open: pressed again, it's applied and closes, as a tap on the canvas; else
+                // the Adjustments list, #1149)
+                if adjusting {
+                    s.actions
+                        .push(Action::Other(crate::shell::engine::adjust::APPLY.into()));
                 } else {
-                    crate::shell::engine::adjust::OPEN
-                };
-                s.actions.push(Action::Other(what.into()));
+                    crate::shell::adjust_list::toggle(f, Rect::new(x, y, B, B));
+                }
             }
             x += B;
             let sel = s.tool == Tool::Select;
@@ -1549,6 +1550,7 @@ fn menus(f: &mut Frame, s: &mut State) {
                 .map(|(x, y)| Rect::new(x, y - B - 6.0, 160.0, B))
         })
         .unwrap_or_default();
+    crate::shell::adjust_list::draw(f, s);
     if let Some(item) = crate::shell::actions_pop::draw(f, s, PROJECT_MENU, anchor) {
         // (one that opens a window: the windows open now are put away first, so they never
         // pile up on one another)

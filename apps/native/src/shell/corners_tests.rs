@@ -15,6 +15,8 @@ struct Shot {
     s: State,
     w: f32,
     h: f32,
+    /// the shell's own asks (windows), as they were taken away
+    others: Vec<String>,
 }
 
 impl Shot {
@@ -23,7 +25,13 @@ impl Shot {
         let mut ui = Ui::new(1.0);
         ui.text.wait_for_fonts();
         ui.tooltips = false;
-        let mut sh = Shot { ui, s, w, h };
+        let mut sh = Shot {
+            ui,
+            s,
+            w,
+            h,
+            others: Vec::new(),
+        };
         sh.pass();
         sh.pass();
         sh
@@ -36,6 +44,11 @@ impl Shot {
             build(f, s, w, h);
         });
         // (what the shell asked for stays asked: these are windows, not the engine)
+        for a in &self.s.actions {
+            if let Action::Other(x) = a {
+                self.others.push(x.clone());
+            }
+        }
         self.s.actions.retain(|a| !matches!(a, Action::Other(_)));
     }
 
@@ -766,6 +779,63 @@ fn the_actions_popover_works_from_its_button() {
     sh.click("corners/project");
     assert!(
         sh.rect("window/Actions").is_none(),
+        "its button put it away"
+    );
+}
+
+/// #1149: the Adjust button opens the Adjustments list under it; picking one asks for the
+/// panel on it alone and puts the list away; a tool row picks the tool; the button again
+/// puts the list away.
+#[test]
+fn the_adjust_button_opens_the_adjustments_list() {
+    use crate::shell::engine::adjust;
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    sh.ui.a11y_wanted = true;
+    sh.click("corners/adjust");
+    let list = sh.rect("window/Adjustments").expect("the Adjustments list");
+    let button = sh.rect("corners/adjust").unwrap();
+    assert!(list.y > button.bottom(), "{list:?} under {button:?}");
+    assert!(
+        sh.ui
+            .nodes()
+            .iter()
+            .any(|n| n.id == krayumi_ui::ui::id("corners/adjust") && n.selected == Some(true)),
+        "Adjust lit while its list is open"
+    );
+    // every row there, inside it
+    for g in crate::shell::adjust_list::columns(&sh.s)
+        .into_iter()
+        .flatten()
+    {
+        for (name, _) in g.rows {
+            let r = sh
+                .rect(&format!("adjust-list/{name}"))
+                .unwrap_or_else(|| panic!("{name} isn't in the list"));
+            assert!(
+                r.bottom() <= list.bottom() + 0.5 && r.right() <= list.right() + 0.5,
+                "{name} {r:?}"
+            );
+        }
+    }
+    sh.click("adjust-list/Motion blur");
+    assert!(
+        sh.others
+            .iter()
+            .any(|x| *x == format!("{}: motion", adjust::OPEN)),
+        "{:?}",
+        sh.others
+    );
+    assert!(sh.rect("window/Adjustments").is_none(), "picked: put away");
+    // a tool
+    sh.click("corners/adjust");
+    sh.click("adjust-list/Liquify");
+    assert_eq!(sh.s.tool, Tool::Liquify);
+    // the button again puts it away
+    sh.click("corners/adjust");
+    assert!(sh.rect("window/Adjustments").is_some());
+    sh.click("corners/adjust");
+    assert!(
+        sh.rect("window/Adjustments").is_none(),
         "its button put it away"
     );
 }
