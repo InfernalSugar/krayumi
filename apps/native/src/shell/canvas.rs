@@ -296,8 +296,8 @@ pub fn play_view(s: &State, inner: Rect) -> Option<(View, Camera)> {
 
 /// The desk's grid (#1123): faint dots on a square grid in document pixels, so it pans,
 /// zooms and turns with the canvas; its spacing doubles or halves with the zoom to stay
-/// 24–48 screen px apart. Inside `card` (rounded corners left clear); the page covers
-/// those over it.
+/// 24–48 screen px apart. Inside `card` (rounded corners left clear), and none on the
+/// page itself.
 pub fn desk_grid_quads(v: &crate::shell::view::View, inner: Rect, card: Rect) -> Vec<Quad> {
     let zoom = v.zoom.max(1e-4);
     let mut step = 64.0f32;
@@ -332,13 +332,19 @@ pub fn desk_grid_quads(v: &crate::shell::view::View, inner: Rect, card: Rect) ->
     let (j0, j1) = ((y0 / step).floor() as i64, (y1 / step).ceil() as i64);
     let mut out = Vec::new();
     // (a cap: a turned view's span is wider than the card)
-    if (i1 - i0) * (j1 - j0) > 20_000 {
+    if (i1 - i0) * (j1 - j0) > 400_000 {
         return out;
     }
+    let (dw, dh) = (v.doc_w as f32, v.doc_h as f32);
     let d = 2.0;
     for j in j0..=j1 {
         for i in i0..=i1 {
-            let (sx, sy) = v.to_screen(inner, i as f32 * step, j as f32 * step);
+            let (gx, gy) = (i as f32 * step, j as f32 * step);
+            // (on the desk only: the page's see-through parts don't show the grid)
+            if gx >= 0.0 && gy >= 0.0 && gx <= dw && gy <= dh {
+                continue;
+            }
+            let (sx, sy) = v.to_screen(inner, gx, gy);
             if sx < clip[0] || sy < clip[1] || sx > clip[2] || sy > clip[3] {
                 continue;
             }
