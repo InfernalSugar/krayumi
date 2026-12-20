@@ -614,7 +614,7 @@ keywords = [
 id = "settings.gestures"
 title = "Gestures and pen buttons"
 area = "settings"
-summary = "Give finger gestures and the pen's two side buttons any action: the quick ring, the eyedropper, the eraser while held, or anything with a keyboard shortcut. Two fingers held still keep undoing."
+summary = "Give finger gestures and the pen's two side buttons any action: moving the canvas while held, the eyedropper, the quick ring, the eraser while held, or anything with a keyboard shortcut. Two fingers held still keep undoing."
 where = [
   "settings:Pen and canvas",
 ]
@@ -626,12 +626,12 @@ way = [
 about = [
   "On a touch screen, these gestures can each be switched on and given an action: holding one finger still on the canvas (the eyedropper to start with, picking the colour under it), tapping with four fingers (full screen), scrubbing with three fingers, rubbing back and forth (clear the layer; off to start with) and pinching in quickly (fit the canvas). Hold for sets how long a finger is held.",
   "Two fingers tapped undo and three redo, as before. Hold two fingers still instead and Krayumi keeps undoing, a step at a time, until you lift them.",
-  "Each of the pen's side buttons can open the quick ring (as they do to start with), work as the eraser or the eyedropper while you hold it, or run any action that has a keyboard shortcut, such as Undo, Fit, Mirror or New drawing.",
+  "To start with, the side button nearest the tip moves the canvas while you hold it (as holding Space does: hold it and drag with the pen), and the other picks a colour while you hold it and touch the canvas, as most tablet drivers set them up. Each can instead open the quick ring, work as the eraser while held, or run any action that has a keyboard shortcut, such as Undo, Fit, Mirror or New drawing.",
 ]
 how = [
   "Open File › Settings… › Pen and canvas and scroll to Gestures and pen buttons.",
   "Switch a gesture on or off, and press its action to pick another from the list.",
-  "For Pen button 1 or 2, pick Eraser while held, the eyedropper, the quick ring or any action.",
+  "For Pen button 1 or 2, pick Move the canvas while held, Eraser while held, the eyedropper, the quick ring or any action.",
   "With Eraser while held: hold the button and draw to erase; let go and you're back to your brush.",
 ]
 uses = [

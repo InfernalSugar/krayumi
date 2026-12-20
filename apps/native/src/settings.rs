@@ -676,7 +676,10 @@ impl Default for Settings {
             gesture_do: Default::default(),
             hold_ms: 500,
             held_undo: true,
-            pen_buttons: vec!["ring".into(), "ring".into()],
+            pen_buttons: crate::shell::gestures::PEN_USUAL
+                .iter()
+                .map(|x| x.to_string())
+                .collect(),
             keys: crate::shell::shortcuts::defaults(),
             brush_sizes: Default::default(),
             brush_tapers: Default::default(),
@@ -1249,6 +1252,14 @@ impl Settings {
         }
         if !had_always {
             s.always_save = true;
+        }
+        // (the pen's buttons as they used to start, both the quick ring: the usual ones now,
+        // the canvas moved and a colour picked while held, #1162)
+        if s.pen_buttons == ["ring", "ring"] {
+            s.pen_buttons = crate::shell::gestures::PEN_USUAL
+                .iter()
+                .map(|x| x.to_string())
+                .collect();
         }
         if !had_pool {
             let pool = crate::shell::engine::warmup::POOL;

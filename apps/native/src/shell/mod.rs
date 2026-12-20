@@ -3988,6 +3988,9 @@ fn run_window_once(
                             let ring_bits = mask_of(&|r| matches!(r, gestures::Run::Ring));
                             let held_bits =
                                 mask_of(&|r| matches!(r, gestures::Run::EraserHeld | gestures::Run::Pick));
+                            // (held: the pen moves the canvas, as Space held, #1162)
+                            let pan_bits = mask_of(&|r| matches!(r, gestures::Run::PanHeld));
+                            let pen_pans = p.buttons & pan_bits != 0;
                             // held: the eraser or the eyedropper while it's down
                             if newly & held_bits != 0 && held_tool.is_none() {
                                 let k = (newly & held_bits).trailing_zeros() as usize;
@@ -4040,7 +4043,8 @@ fn run_window_once(
                                 ring_by_button = None;
                             }
                             // (a button held for the eraser or eyedropper still draws)
-                            let down = p.phase == PenPhase::Down && p.buttons & !held_bits == 0;
+                            let down = p.phase == PenPhase::Down
+                                && p.buttons & !(held_bits | pan_bits) == 0;
                             let up = matches!(p.phase, PenPhase::Up | PenPhase::Leave);
                             if (down || up)
                                 && drag == Drag::None
@@ -4065,7 +4069,7 @@ fn run_window_once(
                                 drag = Drag::Zoom(x as f32, y as f32, s.view.zoom);
                             } else if down
                                 && view_here(x, y, &s, &ui)
-                                && (moves_view(&s, space) || turn_key)
+                                && (moves_view(&s, space) || turn_key || pen_pans)
                                 && !on_canvas_ui(&s, x, y)
                             {
                                 // (the turn key held, or Space and Shift: the view turns)

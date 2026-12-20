@@ -4867,3 +4867,54 @@ fn quick_strokes_all_land_in_their_layer() {
         assert!(ink > 300, "the stroke at y {y} is in its layer ({ink} px)");
     }
 }
+
+/// #1105: pen pressure shapes the stroke, on the CPU and on the GPU: with a brush whose
+/// size follows the pressure, a hard line puts down clearly more ink than a light one.
+fn pressure_shapes_the_stroke(gpu: Option<&Rc<Gpu>>) {
+    let (mut e, mut s) = engine(gpu);
+    let id = ["deevad-liner", brushes::DEFAULT_BRUSH]
+        .into_iter()
+        .find(|id| {
+            brushes::exists(id)
+                && brushes::pressure_size(id, 1.0) > brushes::pressure_size(id, 0.15) * 1.3
+        });
+    let Some(id) = id else {
+        panic!("a bundled brush whose size follows the pressure");
+    };
+    brushes::pick(&mut s, id);
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    s.brush_scale = 8.0;
+    let line = |e: &mut Engine, s: &State, y: f32, p: f32| {
+        e.down(s, 100.0, y, p, (0.0, 0.0), 0);
+        for i in 1..80u32 {
+            e.moved(100.0 + i as f32 * 8.0, y, p, (0.0, 0.0), i * 8);
+            if i % 8 == 0 {
+                frame(e, s);
+            }
+        }
+        e.up();
+        frame(e, s);
+    };
+    line(&mut e, &s, 150.0, 0.15);
+    line(&mut e, &s, 420.0, 1.0);
+    e.tick(&mut s, Instant::now());
+    frame(&mut e, &s);
+    let light = ink_rows(&e, 100, 200);
+    let hard = ink_rows(&e, 370, 470);
+    assert!(light > 0, "the light line painted");
+    assert!(
+        hard as f32 > light as f32 * 1.3,
+        "pressure makes it bigger: light {light}, hard {hard}"
+    );
+}
+
+#[test]
+fn pressure_shapes_the_stroke_on_the_cpu() {
+    pressure_shapes_the_stroke(None);
+}
+
+#[test]
+fn pressure_shapes_the_stroke_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    pressure_shapes_the_stroke(Some(&g));
+}

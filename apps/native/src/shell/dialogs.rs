@@ -3821,7 +3821,8 @@ fn gesture_rows(f: &mut Frame, st: &mut Settings) {
         );
         if let Some(c) = chosen {
             while st.pen_buttons.len() < 2 {
-                st.pen_buttons.push(gestures::RING.into());
+                let k = st.pen_buttons.len().min(1);
+                st.pen_buttons.push(gestures::PEN_USUAL[k].into());
             }
             st.pen_buttons[k] = c;
         }
