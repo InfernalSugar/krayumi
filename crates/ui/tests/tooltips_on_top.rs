@@ -46,7 +46,18 @@ fn hover_till_due(ui: &mut Ui) -> Vec<Quad> {
     pass(ui);
     pass(ui);
     std::thread::sleep(krayumi_ui::ui::TOOLTIP_DELAY + std::time::Duration::from_millis(30));
-    pass(ui)
+    // (what's on screen, a few passes on: a slow machine's clock or a pass with nothing
+    // new to draw mustn't miss it)
+    let ink = Theme::default().ink;
+    for _ in 0..10 {
+        pass(ui);
+        let shown = ui.shown().to_vec();
+        if tooltip_at(&shown, ink).is_some() {
+            return shown;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    ui.shown().to_vec()
 }
 
 fn tooltip_at(quads: &[Quad], ink: [f32; 4]) -> Option<usize> {
