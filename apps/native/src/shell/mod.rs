@@ -3249,6 +3249,8 @@ fn run_window_once(
     let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
     // (the on-screen Shift's hold put on the keys' Shift, #1163)
     let mut touch_shift_applied = false;
+    // (Shift as the keys have it, apart from the on-screen one)
+    let mut key_shift = false;
     // the turn key held (D, Settings › Keyboard shortcuts can change it): a drag turns the view
     let mut turn_key = false;
     // Z held: a drag zooms the view (#1112)
@@ -3665,7 +3667,7 @@ fn run_window_once(
                 for item in items {
                     // the on-screen Shift (#1163): as if the key were held while it's on
                     if s.tooling.touch_shift != touch_shift_applied {
-                        shift = s.tooling.touch_shift;
+                        shift = key_shift || s.tooling.touch_shift;
                         touch_shift_applied = s.tooling.touch_shift;
                         s.tooling.shift = shift;
                     }
@@ -4374,6 +4376,8 @@ fn run_window_once(
                             // held: every stroke a straight line from the last one)
                             (shift, alt, ctrl) =
                                 held_after_key((shift, alt, ctrl), &k.name, k.pressed, k.mods);
+                            key_shift = shift;
+                            shift = shift || s.tooling.touch_shift;
                             // (a selection tool's +/− badge follows the keys: a frame for it)
                             if canvas::selecting(&s) {
                                 cursor_moved = true;
@@ -4586,6 +4590,8 @@ fn run_window_once(
                         // and on getting the keyboard back): the word that counts
                         InputEvent::Mods(m) => {
                             (shift, alt, ctrl) = (m.shift, m.alt, m.ctrl);
+                            key_shift = shift;
+                            shift = shift || s.tooling.touch_shift;
                             if !ctrl {
                                 undo_hold = None;
                             }
@@ -4608,6 +4614,8 @@ fn run_window_once(
                             a11y.focused(false);
                             mapper.release();
                             (shift, alt, ctrl, space) = (false, false, false, false);
+                            key_shift = shift;
+                            shift = shift || s.tooling.touch_shift;
                             turn_key = false;
                             zoom_key = false;
                             undo_hold = None;

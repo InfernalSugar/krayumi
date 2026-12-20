@@ -2612,14 +2612,11 @@ impl Frame<'_> {
                 let (x0, v0) = (self.value(&kx, p.x), self.value(&kv, 0.0));
                 let dx = p.x - x0;
                 if dx.abs() > 6.0 {
-                    let decimals = value.contains('.');
-                    let step = if decimals { 0.1 } else { 1.0 };
+                    // (in steps of its last digit: 12 by 1, 1.25 by 0.01)
+                    let places = value.trim().split_once('.').map_or(0, |(_, d)| d.len());
+                    let step = 10f32.powi(-(places as i32));
                     let v = v0 + (dx / 6.0).round() * step;
-                    let shown = if decimals {
-                        format!("{v:.1}")
-                    } else {
-                        format!("{}", v.round() as i64)
-                    };
+                    let shown = format!("{v:.places$}");
                     if shown != *value {
                         *value = shown;
                         res.changed = true;
@@ -2633,7 +2630,7 @@ impl Frame<'_> {
         let pad_key = format!("{name}/pad-on");
         let pad_was = self.value(&pad_key, 0.0) > 0.5;
         let pad_on =
-            focused && self.ui.no_keys && (is_number(value) || (value.is_empty() && pad_was));
+            focused && self.ui.no_keys && (is_number(value) || (pad_was && is_number_typed(value)));
         self.set_value(&pad_key, if pad_on { 1.0 } else { 0.0 });
         if pad_on {
             if self.number_pad(name, rect, value) {
@@ -4118,6 +4115,13 @@ fn next_word_end(value: &str, i: usize, end: usize) -> usize {
         .find(|c: char| !c.is_whitespace())
         .unwrap_or(s.len() - word);
     i + word + spaces
+}
+
+/// Whether a field's text is a number being typed (empty, "-", "3.", "."): the pad stays.
+fn is_number_typed(text: &str) -> bool {
+    text.chars()
+        .enumerate()
+        .all(|(i, c)| c.is_ascii_digit() || c == '.' || (c == '-' && i == 0))
 }
 
 /// Whether a field's text is a number (#1163: dragged or typed on a number pad).
