@@ -63,7 +63,8 @@ fn hover_till_due(ui: &mut Ui) -> Vec<Quad> {
 fn tooltip_at(quads: &[Quad], ink: [f32; 4]) -> Option<usize> {
     quads.iter().position(|q| {
         let c = q.fill_rgba();
-        (c[0] - ink[0]).abs() < 0.01 && (c[1] - ink[1]).abs() < 0.01 && q.rect_xywh()[1] > 70.0
+        // (its back, in the ink: under the button, or beside the card it's in, #1147)
+        (c[0] - ink[0]).abs() < 0.01 && (c[1] - ink[1]).abs() < 0.01 && q.rect_xywh()[3] > 10.0
     })
 }
 
