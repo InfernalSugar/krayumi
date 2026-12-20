@@ -1164,7 +1164,7 @@ impl Settings {
         if !self.workspaces.iter().any(|w| w.id == self.workspace) {
             self.workspace = "draw".into();
         }
-        if !["auto", "draw", "move"].contains(&self.fingers.as_str()) {
+        if !["auto", "draw", "move", "off"].contains(&self.fingers.as_str()) {
             self.fingers = "auto".into();
         }
         self.recent_colours.retain(|c| parse_hex(c).is_some());
