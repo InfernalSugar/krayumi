@@ -172,13 +172,11 @@ const HOSE_GIH: &str = "Image hose: import a .gih…";
 /// A card's arrow up at the button that opened it (#1127, as the shared popover's, #1139):
 /// rows narrowing to its tip over the card's top edge, at the button's middle (kept off the
 /// card's rounded corners). Nothing when the button isn't above the card.
-fn card_arrow(f: &mut Frame, r: Rect, button: &str) {
+fn card_arrow(f: &mut Frame, r: Rect, button: &str) -> Option<Rect> {
     use krayumi_ui::ui::ARROW_H;
-    let Some(b) = f.rect_of(button) else {
-        return;
-    };
+    let b = f.rect_of(button)?;
     if b.bottom() > r.y {
-        return;
+        return None;
     }
     let t = f.theme();
     let ax = (b.x + b.w / 2.0).clamp(r.x + 14.0 + ARROW_H, r.right() - 14.0 - ARROW_H);
@@ -192,12 +190,9 @@ fn card_arrow(f: &mut Frame, r: Rect, button: &str) {
             f.put(Quad::rect(ax - half, y, half * 2.0, 1.0 + inset, colour));
         }
     }
-    f.block(Rect::new(
-        ax - ARROW_H,
-        r.y - ARROW_H,
-        ARROW_H * 2.0,
-        ARROW_H,
-    ));
+    let ar = Rect::new(ax - ARROW_H, r.y - ARROW_H, ARROW_H * 2.0, ARROW_H);
+    crate::shell::corners::own(f, ar);
+    Some(ar)
 }
 
 fn card_back(f: &mut Frame, r: Rect) {
@@ -450,7 +445,7 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         // (it slides its own way)
         f.own_motion();
         card_back(f, r);
-        card_arrow(
+        let arrow = card_arrow(
             f,
             r,
             if eraser {
@@ -614,7 +609,9 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         ) {
             br::set_taper(s, (u * 40.0).round() * 5.0);
         }
-        close = put_away(f, r);
+        // (a tap on its arrow is the card's own)
+        let p = f.pointer();
+        close = put_away(f, r) && !arrow.is_some_and(|a| a.contains(p.x, p.y));
     });
     if close {
         OPEN.with(|o| o.set(None));
