@@ -1,4 +1,4 @@
-//! Check my drawing (S15-T01): a button (Help › Check my drawing, Ctrl+Shift+K) that critiques the
+//! Drawing review (S15-T01): a button (Help › Drawing review, Ctrl+Shift+K) that critiques the
 //! drawing you made, with no reference to compare against. Two ways, each switched on in
 //! Settings › Drawing checks (both off at first):
 //!

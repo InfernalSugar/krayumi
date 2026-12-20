@@ -101,7 +101,7 @@ pub enum Wait {
     Hosed,
     /// a sketchbook with drawings far apart, fitted
     Sketched,
-    /// Check my drawing run
+    /// Drawing review run
     Checked,
     /// a stroke changed in History › Strokes
     PastChanged,
@@ -177,13 +177,13 @@ pub enum Wait {
     SteadyPreset,
     /// Ink over the rough used, a stroke inked, and the rough put back
     InkedOver,
-    /// a picture converted to a line layer
+    /// a picture converted to a vector layer
     ScanConverted,
     /// Fill all regions filled some areas
     Flatted,
     /// an area selected with the wand's Lines from reference
     WandLines,
-    /// Draw together open
+    /// Live collaboration open
     Together,
     /// Settings open at this section (`dialogs::SECTIONS`)
     SettingsAt(usize),
@@ -308,7 +308,7 @@ pub const TOURS: &[Tour] = &[
     },
     Tour {
         id: "review",
-        title: "Review & Draw together",
+        title: "Review & Live collaboration",
         about: "Leaving notes on frames, and drawing with others live.",
         steps: review,
     },
@@ -327,7 +327,7 @@ pub const TOURS: &[Tour] = &[
     Tour {
         id: "whats-new",
         title: "What's new",
-        about: "The latest additions: sketchbooks, branches, project tabs, changing the past, the colour mixer, thick paint, Check my drawing, and practice for everything.",
+        about: "The latest additions: sketchbooks, branches, project tabs, changing the past, the colour mixer, thick paint, Drawing review, and practice for everything.",
         steps: whats_new,
     },
 ];
@@ -464,7 +464,7 @@ fn drawing() -> Vec<Step> {
         step(
             Nothing,
             "More to draw with",
-            "Smudge, Clone, Gradient, the Pen path, Liquify, Guides and reference pictures are all in Help (F1). Enjoy!",
+            "Smudge, Clone, Gradient, the Pen tool, Liquify, Guides and reference pictures are all in Help (F1). Enjoy!",
             Wait::Next,
         ),
     ]
@@ -480,7 +480,7 @@ fn colour() -> Vec<Step> {
             .about("colour.palettes"),
         step(PanelTab("Layer"), "Blend modes", "Draw on two layers, then right-click the top one › Blend mode… › Multiply.", Wait::Blend)
             .about("layers.blend"),
-        step(Element("region/canvas"), "Adjust", "Press Ctrl+U: turn the hue, brightness, curves, or a filter, watching the canvas.", Wait::Adjust)
+        step(Element("region/canvas"), "Adjustments", "Press Ctrl+U: turn the hue, brightness, curves, or a filter, watching the canvas.", Wait::Adjust)
             .about("colour.adjustments"),
         step(Element("tools/Fill"), "Colorize", "With line art, the Fill's settings have Colorize mask: scribble hints and the areas fill themselves.", Wait::Next)
             .about("colour.colorize"),
@@ -593,7 +593,7 @@ fn review() -> Vec<Step> {
         .about("review.workspace"),
         step(
             Element("header/together"),
-            "Draw together",
+            "Live collaboration",
             "Start a session and share its code: others draw with you, live.",
             Wait::Next,
         )
@@ -646,7 +646,7 @@ fn whats_new() -> Vec<Step> {
             .about("layers.thick-paint"),
         step(Element("region/canvas"), "On the canvas", "Right-click › More › Pose mannequin… gives a figure to draw over. The View menu has the Navigator, a second view and the moodboard; File › Project settings… turns on pixel art.", Wait::Next)
             .about("guides.mannequin"),
-        step(Element("header/help/button"), "Check my drawing", "Ctrl+Shift+K checks your drawing with maths: off until you turn it on in Settings › Drawing checks. An AI critique is there too, only with your own account or key.", Wait::Next)
+        step(Element("header/help/button"), "Drawing review", "Ctrl+Shift+K checks your drawing with maths: off until you turn it on in Settings › Drawing checks. An AI critique is there too, only with your own account or key.", Wait::Next)
             .about("drawing.check"),
         step(Element("header/help/button"), "Help for everything", "Every feature now has a practice task: Help › Practice… has twelve sets. Updates come by themselves (Help › About Krayumi › Check now).", Wait::Next)
             .about("start.practice"),
@@ -1744,7 +1744,7 @@ fn practice_files() -> Vec<Step> {
         task(
             "Command palette",
             "Press Ctrl+Space, type gaus and press Enter: Gaussian blur opens on your layer.",
-            Wait::Did(&["act:Adjust the layer: gaussian"]),
+            Wait::Did(&["act:Adjustments: gaussian"]),
             "start.command-palette",
             "Ctrl+Space anywhere in the studio.",
         ),
@@ -1847,10 +1847,10 @@ fn practice_drawing() -> Vec<Step> {
         ),
         task(
             "Anime proportions",
-            "Draw a face, open Check my drawing, pick Teen and mark the face: fix what it finds.",
+            "Draw a face, open Drawing review, pick Teen and mark the face: fix what it finds.",
             Wait::Proportions,
             "drawing.proportions",
-            "Help › Check my drawing › Proportions › Mark the face, then tap the points it asks for.",
+            "Help › Drawing review › Proportions › Mark the face, then tap the points it asks for.",
         ),
         task(
             "Check your drawing",
@@ -2053,7 +2053,7 @@ fn practice_drawing() -> Vec<Step> {
             "Pick the Pen, click a few corners, close the path on its first point, and fill it.",
             Wait::Tool(Tool::Pen),
             "tool.pen",
-            "Tap Tools at the top right, then Pen path (or press P).",
+            "Tap Tools at the top right, then Pen tool (or press P).",
         ),
         task(
             "Push a line",
@@ -2175,10 +2175,10 @@ fn practice_layers() -> Vec<Step> {
         ),
         task(
             "Pixels to lines",
-            "Draw something in pixels (or import a scan), then convert its layer to a line layer.",
+            "Draw something in pixels (or import a scan), then convert its layer to a vector layer.",
             Wait::ScanConverted,
             "layers.convert-to-lines",
-            "Right-click the layer in the Layer tab › Convert to line layer….",
+            "Right-click the layer in the Layer tab › Convert to vector layer….",
         ),
         task(
             "Focus lines",
@@ -2202,39 +2202,39 @@ fn practice_layers() -> Vec<Step> {
             "Right-click a layer in the Layer tab › New group.",
         ),
         task(
-            "A line layer",
-            "Make a line layer and draw two strokes on it.",
+            "A vector layer",
+            "Make a vector layer and draw two strokes on it.",
             Wait::LineLayer,
             "layers.line",
-            "Right-click a layer › New line layer.",
+            "Right-click a layer › New vector layer.",
         ),
         task(
             "Cut and bend",
-            "On a line layer, cut a line with the Eraser's Cut, or bend one with Smudge's Bend the lines.",
+            "On a vector layer, cut a line with the Eraser's Cut, or bend one with Smudge's Bend the lines.",
             Wait::Did(&["lines:cut", "lines:bent"]),
             "layers.line-cut-bend",
             "Pick the Eraser, open its settings (the button by its size) and choose Cut.",
         ),
         task(
             "Correct a line",
-            "With Select line, pick a line and drag Smooth, Simplify or Taper ends; or choose Thicker and drag over a line.",
+            "With Vector select, pick a line and drag Smooth, Simplify or Taper ends; or choose Thicker and drag over a line.",
             Wait::Did(&["lines:fixed", "lines:width"]),
             "tool.line-correction",
-            "Pick Select line, tap a line, then open its settings (the button by its size).",
+            "Pick Vector select, tap a line, then open its settings (the button by its size).",
         ),
         task(
             "Line weight",
             "Open Line weight on a layer with lines.",
             Wait::Did(&["act:Line weight…"]),
             "layers.line-weight",
-            "Right-click the line layer in the Layer tab › Line weight….",
+            "Right-click the vector layer in the Layer tab › Line weight….",
         ),
         task(
             "Move one line",
-            "Pick Select line and drag one of the two strokes somewhere else.",
+            "Pick Vector select and drag one of the two strokes somewhere else.",
             Wait::Tool(Tool::Lines),
             "tool.select-line",
-            "Tap Tools at the top right, then Select line (or press Shift+V).",
+            "Tap Tools at the top right, then Vector select (or press Shift+V).",
         ),
         task(
             "A smart layer",
@@ -2259,10 +2259,10 @@ fn practice_layers() -> Vec<Step> {
         ),
         task(
             "Your lines as the reference",
-            "Make your line layer the reference, then fill an area on another layer.",
+            "Make your vector layer the reference, then fill an area on another layer.",
             Wait::Did(&["layer:Reference*"]),
             "layers.reference",
-            "Right-click the line layer › Reference.",
+            "Right-click the vector layer › Reference.",
         ),
         task(
             "A drop shadow",
@@ -2375,7 +2375,7 @@ fn practice_selections() -> Vec<Step> {
             "Mark your line art as the reference, then select one of its areas with the wand's Lines from reference.",
             Wait::WandLines,
             "sel.wand-lines",
-            "Right-click the line layer › Reference. Then Magic wand › settings ⚙ › Lines from reference, and click inside an area.",
+            "Right-click the vector layer › Reference. Then Magic wand › settings ⚙ › Lines from reference, and click inside an area.",
         ),
         task(
             "Outline it",
@@ -2736,25 +2736,25 @@ fn practice_colour() -> Vec<Step> {
             "The palette button beside the hex code opens the mixer; Pick (or Alt) takes a colour.",
         ),
         task(
-            "Adjust",
-            "Open Adjust (Ctrl+U) and turn the hue of your layer.",
+            "Adjustments",
+            "Open Adjustments (Ctrl+U) and turn the hue of your layer.",
             Wait::Adjust,
             "colour.adjustments",
             "Ctrl+U opens it beside the canvas; Apply keeps the change.",
         ),
         task(
             "Warm and cool",
-            "Open Adjust (Ctrl+U), pick Colour balance, and warm the shadows towards red.",
+            "Open Adjustments (Ctrl+U), pick Colour balance, and warm the shadows towards red.",
             Wait::Balance,
             "colour.balance",
             "Colour balance is a tab in Adjust; Shadows, then drag Cyan – Red to the right.",
         ),
         task(
-            "Paint it on",
-            "Open Adjust (Ctrl+U), turn the hue, switch on Paint it on and paint it onto part of the layer.",
+            "Brush mode",
+            "Open Adjustments (Ctrl+U), turn the hue, switch on Brush mode and paint it onto part of the layer.",
             Wait::Did(&["adjust:painted"]),
             "colour.paint-adjust",
-            "Paint it on is at the foot of the Adjust panel; then paint on the canvas.",
+            "Brush mode is at the foot of the Adjust panel; then paint on the canvas.",
         ),
         task(
             "A colour behind",
@@ -2827,7 +2827,7 @@ fn practice_colour() -> Vec<Step> {
             "Set up colour layers on a line drawing, then paint a shadow on the Shadow layer in its tone.",
             Wait::ShadeToned,
             "colour.cel-shading",
-            "On your line layer: Fill tool › settings ⚙ › Set up colour layers. Then pick Shadow in the Layer tab and paint with the Brush.",
+            "On your vector layer: Fill tool › settings ⚙ › Set up colour layers. Then pick Shadow in the Layer tab and paint with the Brush.",
         ),
         task(
             "Shading tints",
@@ -2867,7 +2867,7 @@ fn practice_cel() -> Vec<Step> {
     vec![
         task(
             "A drawing to colour",
-            "Click Give me a drawing for a character's head and shoulders in clean lines on a new line layer. (Using your own line art instead? Pick its layer and click Skip.)",
+            "Click Give me a drawing for a character's head and shoulders in clean lines on a new vector layer. (Using your own line art instead? Pick its layer and click Skip.)",
             Wait::Did(&["act:Practice: cel-shading drawing"]),
             "colour.cel-practice",
             "Give me a drawing is the button on this card.",
@@ -2875,7 +2875,7 @@ fn practice_cel() -> Vec<Step> {
         .act("Give me a drawing", crate::shell::engine::practice_art::OPEN),
         task(
             "The colour layers",
-            "With the line layer picked: Fill tool › settings ⚙ › Set up colour layers. It makes Colour under the lines and Shadow and Highlight over it.",
+            "With the vector layer picked: Fill tool › settings ⚙ › Set up colour layers. It makes Colour under the lines and Shadow and Highlight over it.",
             Wait::Did(&["act:Set up colour layers"]),
             "colour.cel-shading",
             "Pick the Fill tool, then its settings: the gear on the pill at the canvas's top left.",
@@ -2913,11 +2913,11 @@ fn practice_cel() -> Vec<Step> {
             "Right-click the cut in the timeline's Cut tray › Check fills…. It lists holes, specks and colours that change for a frame; Fix all mends the clear ones.",
             Wait::Did(&["act:Check fills…"]),
             "anim.fill-check",
-            "Pick the line layer (or its Colour layer) first: the check reads that pair.",
+            "Pick the vector layer (or its Colour layer) first: the check reads that pair.",
         ),
         task(
             "Light and shadow",
-            "Right-click the line layer's frames › Light and shadow…, drag the sun round the dial and Apply: every frame gets its shadow side.",
+            "Right-click the vector layer's frames › Light and shadow…, drag the sun round the dial and Apply: every frame gets its shadow side.",
             Wait::Did(&["act:Light: apply"]),
             "colour.light-shadow",
             "Pick the frames first (click the first, Shift+click the last), or it shades the whole cut.",
@@ -2963,11 +2963,11 @@ fn practice_review() -> Vec<Step> {
             "Right-click a note in the Review panel.",
         ),
         task(
-            "Draw together",
-            "Open Draw together to see how to invite someone.",
+            "Live collaboration",
+            "Open Live collaboration to see how to invite someone.",
             Wait::Together,
             "together",
-            "The Draw together button is at the top right of the window.",
+            "The Live collaboration button is at the top right of the window.",
         ),
         task(
             "Phone helper",
@@ -4644,7 +4644,7 @@ mod tests {
                         "text" => ["run", "warped", "warp", "style"].contains(&what),
                         // (a speech balloon put round a text, #403)
                         "balloon" => what == "added",
-                        // (a line layer's strokes cut, bent, corrected or rebrushed in width)
+                        // (a vector layer's strokes cut, bent, corrected or rebrushed in width)
                         "lines" => ["cut", "bent", "fixed", "width"].contains(&what),
                         // (a PDF's page or a GIF's frames brought in)
                         // (and brushes from Clip Studio or ibisPaint)
@@ -4742,7 +4742,7 @@ mod tests {
         did(&mut s, "layer:New group");
         assert!(did_since(&s, since, &["file:Save", "layer:New group"]));
         assert!(did_since(&s, since, &["layer:*"]));
-        assert!(!did_since(&s, since, &["layer:New line layer"]));
+        assert!(!did_since(&s, since, &["layer:New vector layer"]));
         for i in 0..400 {
             did(&mut s, format!("act:{i}"));
         }

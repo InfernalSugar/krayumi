@@ -1,8 +1,8 @@
-//! Editing a line layer's strokes, as the current app's (`line-layers.svelte.ts`): the
-//! Select line tool (Shift+V) picks strokes by a tap (Shift adds or takes away) or a box;
+//! Editing a vector layer's strokes, as the current app's (`line-layers.svelte.ts`): the
+//! Vector select tool (Shift+V) picks strokes by a tap (Shift adds or takes away) or a box;
 //! picked strokes move, scale (corners), turn (the handle above), have a point dragged (one
 //! stroke), go with the arrow keys, are deleted, take the colour, size, opacity or brush
-//! chosen, and copy and paste as strokes; the eraser on a line layer takes whole lines or
+//! chosen, and copy and paste as strokes; the eraser on a vector layer takes whole lines or
 //! stays as an erase mark over them. Each one undo step; the layer drawn again from its
 //! strokes where they changed. A slow drag (heavy brushes) lifts the strokes and slides them
 //! as pixels until it's let go.
@@ -84,7 +84,7 @@ pub fn publish(e: &mut Engine, s: &mut State) {
     });
 }
 
-/// A press of the Select line tool in progress.
+/// A press of the Vector select tool in progress.
 #[derive(Debug, Clone)]
 pub enum LineDrag {
     Box {
@@ -204,7 +204,7 @@ pub fn strokes_of(e: &mut Engine, layer: u32) -> Vec<LineStroke> {
     v
 }
 
-/// Whether the strokes of the drawing `layer` shows can be picked up: a line layer's, or a
+/// Whether the strokes of the drawing `layer` shows can be picked up: a vector layer's, or a
 /// plain layer's kept editable (and no other paint has landed on them since).
 pub fn editable(e: &Engine, layer: u32) -> bool {
     if is_line_layer(e, layer) {
@@ -257,7 +257,7 @@ pub fn grab(e: &mut Engine, s: &mut State, layer: u32, id: String, at: g::Pt) ->
     true
 }
 
-/// What a Select line tap that picked nothing says (#1124): paint there that isn't a line
+/// What a Vector select tap that picked nothing says (#1124): paint there that isn't a line
 /// any more (covered by other paint, or drawn with a brush that keeps no line), or no line
 /// there at all.
 fn missed_note(e: &mut Engine, layer: u32, at: g::Pt) -> String {
@@ -266,7 +266,7 @@ fn missed_note(e: &mut Engine, layer: u32, at: g::Pt) -> String {
     let px = e.painter.layer_rgba_box(layer, x - 3, y - 3, x + 4, y + 4);
     let paint = px.as_chunks::<4>().0.iter().any(|p| p[3] > 24);
     if paint {
-        "Select line can't pick that: it's plain paint now (a brush that keeps no line, or \
+        "Vector select can't pick that: it's plain paint now (a brush that keeps no line, or \
          other paint over it). Select (M) or the Magic wand (W) can take it."
             .into()
     } else {
@@ -275,7 +275,7 @@ fn missed_note(e: &mut Engine, layer: u32, at: g::Pt) -> String {
     }
 }
 
-/// Whether `layer` is a line layer (its strokes editable here).
+/// Whether `layer` is a vector layer (its strokes editable here).
 pub fn is_line_layer(e: &Engine, layer: u32) -> bool {
     e.painter
         .layers()
@@ -708,7 +708,7 @@ fn bake_some(
 
 /// The editable strokes a move, scale, turn or flip of `layer` takes along (their ids):
 /// every one, or with a selection those wholly inside it. None: the layer's strokes
-/// aren't kept editable (a line layer's go their own way), or there are none.
+/// aren't kept editable (a vector layer's go their own way), or there are none.
 pub fn strokes_following(e: &mut Engine, layer: u32) -> Option<HashSet<String>> {
     if is_line_layer(e, layer) {
         return None;
@@ -1319,9 +1319,9 @@ fn select(s: &mut State, layer: u32, drawing: u32, ids: Vec<String>) {
     });
 }
 
-// ---- the Select line tool ----
+// ---- the Vector select tool ----
 
-/// A press of the Select line tool at (x, y) (document px). Shift adds or takes away.
+/// A press of the Vector select tool at (x, y) (document px). Shift adds or takes away.
 pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, at: g::Pt) {
     let _probe = krayumi_probe::span("lines.pointer");
     // the line width brush: drags thicken or thin the strokes instead of picking
@@ -1337,9 +1337,9 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, at: g::Pt) {
             if e.tools.lines.live.is_some() {
                 cancel(e, s);
             }
-            // (a line layer's strokes, or a layer's newest ones kept editable)
+            // (a vector layer's strokes, or a layer's newest ones kept editable)
             if !editable(e, layer) {
-                s.project.note = "Select line picks editable strokes: a line layer's, or a \
+                s.project.note = "Vector select picks editable strokes: a vector layer's, or a \
                                   layer's newest (Settings › Editable strokes)."
                     .into();
                 return;
@@ -1709,7 +1709,7 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
     let Some(rest) = name.strip_prefix("Lines: ") else {
         return false;
     };
-    // the eraser's mode on a line layer ("Lines: eraser cut"), Smudge's bend on or off
+    // the eraser's mode on a vector layer ("Lines: eraser cut"), Smudge's bend on or off
     if let Some(m) = rest.strip_prefix("eraser ") {
         if let Some(k) = LineErase::ALL
             .iter()
@@ -1802,7 +1802,7 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
     true
 }
 
-/// The strokes copied, pasted onto the active line layer where they came from (a little
+/// The strokes copied, pasted onto the active vector layer where they came from (a little
 /// further on each time copies are there), one step, then picked.
 fn paste(e: &mut Engine, s: &mut State) {
     let layer = e.painter.active_layer();
@@ -1822,7 +1822,7 @@ fn paste(e: &mut Engine, s: &mut State) {
 }
 
 /// Each frame: the colour, size, opacity or brush chosen changed while strokes are picked
-/// with the Select line tool: they take it (a slider dragged: one step); picked strokes
+/// with the Vector select tool: they take it (a slider dragged: one step); picked strokes
 /// that went (undo, another frame) drop out.
 pub fn tick(e: &mut Engine, s: &mut State) {
     if let Some(d) = e.tools.lines.did.take() {
@@ -1841,7 +1841,7 @@ pub fn tick(e: &mut Engine, s: &mut State) {
             s.tooling.line_view = None;
         }
     }
-    // another tool picked (not Select line): the strokes picked are let go, as the current
+    // another tool picked (not Vector select): the strokes picked are let go, as the current
     // app's (a stroke picked with the Brush would otherwise be dragged by the Eraser's press)
     let was = e.tools.lines.tool_was.replace(s.tool);
     if was.is_some_and(|t| t != s.tool)
@@ -1940,7 +1940,7 @@ fn restyle_brush_with(n: &mut LineStroke, id: &str, brush: Option<&hokusai::Brus
     }
 }
 
-// ---- Smudge bending a line layer's strokes ----
+// ---- Smudge bending a vector layer's strokes ----
 
 /// Points no farther apart than this (canvas px) where a bend reaches: a long straight
 /// piece bends smoothly, not as one hinge.
@@ -1974,7 +1974,7 @@ fn resampled(s: &LineStroke, most: f32) -> LineStroke {
     r
 }
 
-/// Smudge on a line layer with Bend on: the pen pushes the strokes' points near it the way
+/// Smudge on a vector layer with Bend on: the pen pushes the strokes' points near it the way
 /// it moves (the nearer, the more), as Liquify pushes pixels. While it moves, only the bent
 /// strokes' paths show (thin, as picked strokes do: a heavy brush never repaints at every
 /// move); let go, the layer is drawn again once, one undo step. Whether it took the pen.
@@ -2090,9 +2090,9 @@ fn show_bend(e: &Engine, s: &mut State) {
     });
 }
 
-// ---- the eraser on a line layer ----
+// ---- the eraser on a vector layer ----
 
-/// What the eraser does on a line layer.
+/// What the eraser does on a vector layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LineErase {
     /// kept as an erase mark over the strokes it reached (they stay whole underneath)
@@ -2254,7 +2254,7 @@ fn cut(e: &mut Engine, layer: u32, mark: LineStroke, list: Vec<LineStroke>) -> b
     }
 }
 
-/// The eraser's stroke just ended on a line layer (`mark`: it, as a stroke with `erase`
+/// The eraser's stroke just ended on a vector layer (`mark`: it, as a stroke with `erase`
 /// set; the painter's step has its pixels): Whole lines takes every stroke it touched out
 /// (drawn again without them); Normal keeps it as an erase mark over them (redrawn, they
 /// give exactly the pixels it left). One undo step with the stroke's.

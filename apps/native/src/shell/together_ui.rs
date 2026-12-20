@@ -1,4 +1,4 @@
-//! Drawing together's interface: the dialog under the header's Draw together button (host,
+//! Live collaboration's interface: the dialog under the header's Live collaboration button (host,
 //! join with a code, who's here, the shared layers and asking to draw on them), the chat
 //! card, others' cursors on the canvas, and a short note when something needs saying.
 //! The content is the current app's ShareDialog and TogetherChat; the look is the native
@@ -92,8 +92,7 @@ fn lines_h(f: &mut Frame, text: &str, w: f32) -> f32 {
         .height
 }
 
-const START_NOTE: &str =
-    "Solo projects never connect to anything. Drawing together starts only when you host or join.";
+const START_NOTE: &str = "Solo projects never connect to anything. Live collaboration starts only when you host or join.";
 const LIVE_NOTE: &str = "The code is like a house key: anyone who has it can join. Drawings travel straight between your computers, encrypted. Everyone keeps a full copy: save it any time.";
 
 /// The dialog's height for what it shows.
@@ -193,7 +192,7 @@ fn layers_h(rows: &[Row], gap: f32) -> f32 {
 fn start(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     let t = f.theme();
     let w = f.remaining().w;
-    title(f, "Draw together");
+    title(f, "Live collaboration");
     small(f, "Your name", subtle(), 16.0);
     let mut name = s.together.name.clone();
     if f.text_field("together/name", &mut name, "What others see", w)
@@ -246,7 +245,7 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     let Some(info) = s.together.info.clone() else {
         return;
     };
-    title(f, "Draw together");
+    title(f, "Live collaboration");
     small(
         f,
         if info.host {
@@ -705,7 +704,7 @@ mod tests {
         let mut s = live(false);
         s.together.unread = 3;
         s.together.note = Some((
-            "Sam asks to draw on “Clean”: see Draw together.".into(),
+            "Sam asks to draw on “Clean”: see Live collaboration.".into(),
             std::time::Instant::now() + std::time::Duration::from_secs(60),
         ));
         shots.push(("note-unread", s));

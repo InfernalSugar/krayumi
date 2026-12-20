@@ -1592,7 +1592,7 @@ pub fn trace_item(stage: &str) -> String {
 }
 
 /// A stage for a layer from its name and kind (the current app's `guessStage`: name
-/// patterns in order — a "Shadow (Lines)" layer is shading —, then a line layer: clean-up,
+/// patterns in order — a "Shadow (Lines)" layer is shading —, then a vector layer: clean-up,
 /// an adjustment or static layer: compositing). None: no good guess.
 pub fn guess_stage(name: &str, lines: bool, adjust: bool, is_static: bool) -> Option<&'static str> {
     // each of the current app's patterns spelled out (they're finite), tried as its regexes

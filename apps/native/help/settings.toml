@@ -5,7 +5,7 @@
 id = "settings"
 title = "Settings"
 area = "settings"
-summary = "Settings: the app's look, your pen and canvas, brushes, keyboard shortcuts, files and drawing together."
+summary = "Settings: the app's look, your pen and canvas, brushes, keyboard shortcuts, files and live collaboration."
 where = [
   "file:Settings…",
   "key:settings",
@@ -16,7 +16,7 @@ where = [
   "settings:Files",
 ]
 about = [
-  "Settings are yours, not the project's: they apply to every project. General has the theme, the size of everything, left-handed mode, tooltips, reduce motion, high contrast and saving. Pen and canvas has pressure and tilt, how the pen feels, the touch screen and zoom. Brushes has the largest brush size and related options. Keyboard shortcuts lists every key. Files has versions and recovery. Drawing together has your name.",
+  "Settings are yours, not the project's: they apply to every project. General has the theme, the size of everything, left-handed mode, tooltips, reduce motion, high contrast and saving. Pen and canvas has pressure and tilt, how the pen feels, the touch screen and zoom. Brushes has the largest brush size and related options. Keyboard shortcuts lists every key. Files has versions and recovery. Live collaboration has your name.",
 ]
 how = [
   "Open File › Settings…, or press Ctrl+,.",
@@ -159,12 +159,12 @@ about = [
   "A game controller starts with: A brush, B eraser, X undo, Y redo, the bumpers a frame back and on, Start to play, the D-pad for brush size and turning the view, the left stick to scrub the timeline, the right stick to zoom, and Back to show this card. A tablet pad starts with undo, redo, eraser and brush on its first four buttons and brush size on its ring or dial.",
   "Keypads whose own app sends keys (TourBox Console, Xencelabs Quick Keys, a Wacom driver set to keystrokes) need nothing here: give those keys actions in Keyboard shortcuts.",
   "Shortcut remotes (Wacom's ExpressKey Remote, XP-Pen's ACK05, Huion's Keydial) start with a layout of their own: undo, redo, brush, eraser, eyedropper, transform, select and more on the keys, and the dial or ring for brush size. One key (the ring's middle, or the dial's) turns the dial to its next mode: brush size, zoom, turning the view, undo and redo, frames; the card says which. Any key can be given any action, The dial's next mode included.",
-  "Pen tablets: Settings › Input devices lists the tablets the system sees, with their maker (Wacom, XP-Pen, Huion) and what helps when pressure, tilt or the buttons don't come through: on Linux the maker's own driver, OpenTabletDriver or the system's udev-hid-bpf fixes; on Windows, Wintab instead of Windows Ink (Pen input).",
+  "Pen tablets: Settings › Input devices lists the tablets the system sees, with their maker (Wacom, XP-Pen, Huion) and what helps when pressure, tilt or the buttons don't come through: on Linux the maker's own driver, OpenTabletDriver or the system's udev-hid-bpf fixes; on Windows, Wintab instead of Windows Ink (Pen input). Under each tablet, Driver says what it runs on: the maker's own driver or OpenTabletDriver when one is running, or on Linux the kernel's driver holding it (its tablet driver, hid-uclogic or wacom, or the plain HID one, which leaves the keys, rings and dials unread). A tablet's pad is listed for its keys as soon as the tablet is seen, before any key is pressed.",
   "The pen's eraser end: many XP-Pen pens send their second side button as an eraser. On Auto, an XP-Pen's eraser is taken as that side button (Settings › Gestures and pen buttons says what it does); choose The Eraser if your pen has a real eraser end.",
   "A tablet without a screen (Intuos, Deco, Inspiroy): on Windows with Wintab, Tablet covers picks what it draws on (all screens, this screen or Krayumi's window), Keep the tablet's shape stops lines being squashed on a screen of another shape, and Turned for the left hand turns it 180°. On Linux these are your desktop's tablet settings (GNOME and KDE: Settings › Tablet; Hyprland: input:tablet).",
 ]
 how = [
-  "Plug the device in and press any button on it, so Krayumi sees it.",
+  "Plug the device in. A pen tablet's pad is listed once its pen has been near it; a controller, once any button on it is pressed.",
   "Open Settings › Input devices and pick the device.",
   "Click what a control does to choose another action, or ✕ to take it off.",
   "Add a control…, then press the button, push the stick or turn the ring on the device, and choose what it does.",
@@ -180,7 +180,7 @@ notes = [
   "A tablet's own buttons reach Krayumi on Linux when your desktop passes them on; if your desktop or tablet driver gives them its own job, set that there.",
 ]
 tips = [
-  "Turn on Show what the buttons do: a card with each control's action appears for a moment whenever you use the device.",
+  "Want a reminder of the layout? Turn on Show what the buttons do (off to start with): a card with each control's action appears for a moment whenever you press one.",
 ]
 demo = "input-devices"
 practice = "Open Settings › Input devices and look at what your device's buttons do."
@@ -198,6 +198,8 @@ keywords = [
   "keypad",
   "macro keys",
   "tablet buttons",
+  "tablet driver",
+  "hotkeys",
 ]
 
 [[feature]]
@@ -262,7 +264,7 @@ keywords = [
 id = "settings.drawing-checks"
 title = "Drawing checks"
 area = "settings"
-summary = "Settings › Drawing checks switches Check my drawing's two kinds of check on and off: with maths (the app's own rules) and with AI (your own ChatGPT or API key). Both start off."
+summary = "Settings › Drawing checks switches Drawing review's two kinds of check on and off: with maths (the app's own rules) and with AI (your own ChatGPT or API key). Both start off."
 where = [
   "settings:Drawing checks",
 ]
@@ -282,7 +284,7 @@ uses = [
   "Keeping checks offline and free by using maths only.",
 ]
 notes = [
-  "Only the picture (made smaller) and its size go to the AI, and only when you press Check my drawing.",
+  "Only the picture (made smaller) and its size go to the AI, and only when you press Drawing review.",
   "API keys cost a little per check on your own account.",
 ]
 tips = []
@@ -625,7 +627,7 @@ about = [
   "The pressure curve (Settings › Pen and canvas) maps how hard you press, across, to how hard the brush paints, up. Drag a point to bend it; click on the graph to add one; drag one off the graph to take it away. A flat start makes light touches draw nothing, a steep start makes a light hand draw strong lines. The red dot shows your pen's pressure right now, so you can see where you are on the curve. Light touch, Normal and Heavy hand start you off with a curve to bend.",
   "Motion filtering takes the tremor out of your lines without them trailing behind the pen or cutting corners: each point is evened out with the points either side of it. Pressure smoothing evens out a pen whose pressure jitters, letting real changes through.",
   "Smoothing, beside them, is different: it pulls the line along behind the pen on a string, for long smooth curves.",
-  "Draw ahead of the pen (on unless you turn it off) shows a short guess of where your line goes next, worked out from how the pen is moving, so the line keeps up with the pen instead of trailing a frame behind. The guess is only shown: the real stroke replaces it at once, and it never ends up in your drawing. It's for the Brush, and is off while steady lines are on.",
+  "Draw ahead of the pen (on unless you turn it off) shows a short guess of where your line goes next, worked out from how the pen is moving, so the line keeps up with the pen instead of trailing a frame behind. The guess is only shown: the real stroke replaces it at once, and it never ends up in your drawing. It's for the Brush, and is off while Smoothing is on.",
 ]
 how = [
   "Open Settings › Pen and canvas.",
@@ -904,12 +906,12 @@ keywords = [
 id = "settings.features"
 title = "Features: optional extras"
 area = "settings"
-summary = "Settings › Features turns Krayumi's specialist extras on and off: line layers, screentone, pixel art, the AI critique and drawing together. A new install asks which you want the first time it opens."
+summary = "Settings › Features turns Krayumi's specialist extras on and off: vector layers, screentone, pixel art, the AI critique and live collaboration. A new install asks which you want the first time it opens."
 where = [
   "settings:Features",
 ]
 about = [
-  "Some parts of Krayumi are for particular kinds of work: line layers (Select line and lines kept editable), screentone, pixel art, Check my drawing with AI, and drawing together. When one is off, its tools, menu items, buttons and help entries don't show, so the app stays simple.",
+  "Some parts of Krayumi are for particular kinds of work: vector layers (Vector select and lines kept editable), screentone, pixel art, Drawing review with AI, and live collaboration. When one is off, its tools, menu items, buttons and help entries don't show, so the app stays simple.",
   "The first time Krayumi opens on a new computer, a short setup lists the extras with a line about each. Tick the ones you want, or press Turn on everything or Just the basics, then Done. The tour is offered after it. Updating Krayumi never changes your extras.",
   "Turning an extra off never deletes anything. A project that uses one that's off still opens with all its layers, and Krayumi offers to turn the extra on so you can edit them.",
   "Changes take effect at once: no restart.",
@@ -922,8 +924,8 @@ how = [
 ]
 uses = [
   "Keeping the tool rail and menus short while you learn.",
-  "Turning on line layers when you want to edit lines after drawing them.",
-  "Bringing back drawing together for a session with friends.",
+  "Turning on vector layers when you want to edit lines after drawing them.",
+  "Bringing back live collaboration for a session with friends.",
 ]
 notes = [
   "Existing installs keep every extra on after an update.",
@@ -1002,7 +1004,7 @@ where = [
   "settings:Features",
 ]
 about = [
-  "Top left: the coral mark goes to the start page. The project's name opens Actions, a pop-over with tabs along its top: Add (bring in a picture, a linked picture, a photo from your phone), Canvas (canvas size, crop, colour space, reference pictures, onion skin and rulers as switches, the View options, and the project's New, Open, Save as and Versions), Share (export, print, share link, post, cloud projects, Draw together), Video (time-lapse, film of the drawing, Film tools, Sound and video, image sequences; hidden if you're only here to draw), Prefs (dark interface, left-handed, recorded actions, shortcuts, all settings) and Help. Long lists such as View or Film tools open as a page inside it, with Actions at its top to go back. Then Adjust (its list of every adjustment and filter; Ctrl+U opens the full card), Select (M) and Transform (V).",
+  "Top left: the coral mark goes to the start page. The project's name opens Actions, a pop-over with tabs along its top: Add (bring in a picture, a linked picture, a photo from your phone), Canvas (canvas size, crop, colour space, reference pictures, onion skin and rulers as switches, the View options, and the project's New, Open, Save as and Versions), Share (export, print, share link, post, cloud projects, Live collaboration), Video (time-lapse, film of the drawing, Film tools, Sound and video, image sequences; hidden if you're only here to draw), Prefs (dark interface, left-handed, recorded actions, shortcuts, all settings) and Help. Long lists such as View or Film tools open as a page inside it, with Actions at its top to go back. Then Adjust (its list of every adjustment and filter; Ctrl+U opens the full card), Select (M) and Transform (V).",
   "Top centre: the mode chip switches between Draw, Animate, Colour, Review and your own modes, and opens the Sheet and History cards. Simple | Studio sits beside it.",
   "Top right: Tools, the four squares on their own, opens a card of every tool with its key; tap one, or anywhere else, to put it away. Then Brush, Eraser, Layers and the colour swatch: tap Brush or Eraser to pick it, and again to open its card (Brushes, or the Eraser's own Erasers); Layers and the swatch open their cards, floating under the corner. Tap again to put a card away, or drag it anywhere.",
   "Left edge: drag the top slider for the brush size and the bottom one for its opacity; the eyedropper between them, then Undo and Redo.",
@@ -1048,7 +1050,7 @@ where = [
 ]
 demo = "tool-cursors"
 about = [
-  "You can always tell which tool you're holding without looking away from the drawing. The painting tools show the outline of the brush at its real size and shape. Every other tool (Fill, the selections, the magic wand, Transform, Liquify, Gradient, the pen path, Measure, Select line, the Eyedropper, Text and Shape) shows a fine crosshair exactly where it acts, with the tool's icon up and to the right of it.",
+  "You can always tell which tool you're holding without looking away from the drawing. The painting tools show the outline of the brush at its real size and shape. Every other tool (Fill, the selections, the magic wand, Transform, Liquify, Gradient, the Pen tool, Measure, Vector select, the Eyedropper, Text and Shape) shows a fine crosshair exactly where it acts, with the tool's icon up and to the right of it.",
   "Holding Space for the hand shows an open hand, whatever tool is picked.",
   "Settings › Brushes › Pointer over the canvas sets how the brush and the eraser look: their outline, a crosshair or a dot.",
 ]
@@ -1232,7 +1234,7 @@ where = [
 about = [
   "Colour scheme changes the colours of the whole interface: Warm paper and Pastel are light, Night ink and Deep sea are dark. Each one keeps text as easy to read as Light and Dark do. High contrast still works over any of them.",
   "Behind the page puts something round the canvas instead of a plain colour: a wooden desk, a cutting mat with its grid, slate, or a Dusk or Sea gradient. It stays put while you move and zoom the page.",
-  "Paper look shows the page as cold-press watercolour paper, toned grey, brown kraft, or white manga paper with a light blue grid. Your paint sits on it as ink would. It's only on the screen: the drawing, its exports, its thumbnails and what others see in Draw together keep their own colours.",
+  "Paper look shows the page as cold-press watercolour paper, toned grey, brown kraft, or white manga paper with a light blue grid. Your paint sits on it as ink would. It's only on the screen: the drawing, its exports, its thumbnails and what others see in Live collaboration keep their own colours.",
   "They need the subscription (Settings › Account). If it ends, the free look comes back by itself and nothing in your projects changes; your picks are kept and come back if you subscribe again.",
 ]
 how = [

@@ -1813,7 +1813,7 @@ fn a_fill_on_a_line_layer_goes_under_it_and_colour_layers_set_up() {
     p.name = "Ink".into();
     e.painter.set_layer_props(line, p, false);
     assert!(e.painter.set_lines_silent(line, true));
-    // (the ring painted on the line layer as pixels: the fill reads them)
+    // (the ring painted on the vector layer as pixels: the fill reads them)
     ring(&mut e, &mut s, [100.0, 100.0, 200.0, 200.0]);
     e.tick(&mut s, std::time::Instant::now());
     let n = e.painter.layers().len();
@@ -2329,9 +2329,9 @@ fn a_dropped_colour_fills_spreads_and_carries_on() {
     assert!(s.tooling.drop_continue.is_none());
 }
 
-// ---- line layers: Select line, the line eraser ----
+// ---- vector layers: Vector select, the line eraser ----
 
-/// A line layer with three horizontal strokes (y = 60, 120, 180) painted on it.
+/// A vector layer with three horizontal strokes (y = 60, 120, 180) painted on it.
 fn line_layer() -> (Engine, State, u32) {
     let (mut e, mut s) = sheet_engine();
     s.workspace = crate::state::Workspace::Draw;
@@ -2535,7 +2535,7 @@ fn the_eraser_cuts_line_strokes_into_pieces() {
     assert_eq!(layer_alpha(&e, line, 65, 90), 0);
 }
 
-/// S18-T47: Smudge with Bend on a line layer pushes the strokes' points (smoothly, the
+/// S18-T47: Smudge with Bend on a vector layer pushes the strokes' points (smoothly, the
 /// nearer the more); they stay editable strokes; one undo step.
 #[test]
 fn smudge_bends_line_strokes() {
@@ -2871,9 +2871,9 @@ fn painting_on_a_text_layer_asks_first_and_line_layers_convert() {
     assert!(l(&e).text.is_empty(), "plain pixels now");
     drag(&mut e, &mut s, (50.0, 200.0), (150.0, 200.0));
     assert_ne!(e.painter.layer_rgba(id), before, "painted");
-    // a new line layer; Convert to pixels
+    // a new vector layer; Convert to pixels
     let n = e.painter.layers().len();
-    other(&mut e, &mut s, "Layer: new line layer");
+    other(&mut e, &mut s, "Layer: new vector layer");
     let line = e.painter.active_layer();
     assert_eq!(e.painter.layers().len(), n + 1);
     assert!(l_lines(&e, line));
@@ -2890,7 +2890,7 @@ fn l_lines(e: &Engine, id: u32) -> bool {
         .any(|l| l.id == id && l.props.lines)
 }
 
-/// A line layer's redraw on every core lays the same pixels as one pass (the default
+/// A vector layer's redraw on every core lays the same pixels as one pass (the default
 /// pencil, the liner and erase marks mixed, many tiles).
 #[test]
 fn many_lines_redrawn_on_every_core_paint_what_one_pass_paints() {
@@ -3597,7 +3597,7 @@ fn align_and_distribute_move_picked_layers_in_one_step() {
     assert_eq!(bx(&e, c)[2], 400);
 }
 
-/// A text layer lined up stays text, its box moved with it; a line layer's strokes move
+/// A text layer lined up stays text, its box moved with it; a vector layer's strokes move
 /// with its pixels and stay editable.
 #[test]
 fn aligned_text_and_line_layers_keep_what_they_are() {
@@ -3633,8 +3633,8 @@ fn aligned_text_and_line_layers_keep_what_they_are() {
             .any(|l| l.id == t && !l.props.text.is_empty()),
         "still text"
     );
-    // a line layer
-    other(&mut e, &mut s, "Layer: new line layer");
+    // a vector layer
+    other(&mut e, &mut s, "Layer: new vector layer");
     let l = e.painter.active_layer();
     e.tick(&mut s, std::time::Instant::now());
     block(&mut e, &mut s, [200.0, 100.0, 240.0, 130.0]);
@@ -3659,7 +3659,7 @@ fn aligned_text_and_line_layers_keep_what_they_are() {
         (xs(&mut e) - (sx + dx)).abs() < 0.01,
         "the strokes moved along"
     );
-    assert!(l_lines(&e, l), "still a line layer");
+    assert!(l_lines(&e, l), "still a vector layer");
 }
 
 /// Stroke…: the line shows live, a change replaces it, Cancel takes it back (nothing to
@@ -4891,7 +4891,7 @@ fn warps_keep_pastes_undo_whole_and_leave_no_empty_steps() {
     );
 }
 
-/// S20-T08: Select line's corrections on a picked stroke: Smooth takes a wobble out with
+/// S20-T08: Vector select's corrections on a picked stroke: Smooth takes a wobble out with
 /// the ends kept, Taper thins the ends; shown live, one undo step when kept.
 #[test]
 fn line_correction_smooths_and_tapers_the_picked_stroke() {
@@ -5002,7 +5002,7 @@ fn the_line_width_brush_thickens_only_where_it_passes() {
     assert_eq!(lines_tool::redraw_diff(&mut e, line), 0);
     assert!(e.apply(&mut s, &Action::Undo));
     assert_eq!(lines_tool::strokes_of(&mut e, line), before);
-    // Pick again: Select line picks
+    // Pick again: Vector select picks
     assert!(other(&mut e, &mut s, "Lines: width pick"));
     click(&mut e, &mut s, (150.0, 120.0));
     assert!(s.tooling.line_sel.is_some());
@@ -5286,7 +5286,7 @@ fn a_stroke_at_5_percent_stays_at_5_percent() {
     assert!(most(&mut e) > 30, "builds up: {}", most(&mut e));
 }
 
-/// #1124: Select line on an ordinary layer (no line layer: the canvas-first default),
+/// #1124: Vector select on an ordinary layer (no vector layer: the canvas-first default),
 /// strokes drawn with the pen as anyone draws them: a tap on one picks it, Shift adds
 /// another, and the picked one moves.
 #[test]

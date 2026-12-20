@@ -1,5 +1,5 @@
 //! Line correction on editable strokes (S20-T08, #656), the way inkers clean anime line art
-//! in Clip Studio: the strokes picked with Select line are **smoothed** (a wobble taken out,
+//! in Clip Studio: the strokes picked with Vector select are **smoothed** (a wobble taken out,
 //! the ends where they were), **simplified** (fewer, smoother turns: the points that matter
 //! kept, a curve drawn through them) and their **ends tapered**; and a **line width brush**
 //! thickens or thins strokes only where it's dragged over them.
@@ -40,10 +40,10 @@ impl Fix {
     }
 }
 
-/// What the width brush does with Select line.
+/// What the width brush does with Vector select.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Width {
-    /// no brush: Select line picks
+    /// no brush: Vector select picks
     #[default]
     Pick,
     Thicker,
@@ -330,7 +330,7 @@ pub fn keep(e: &mut Engine, s: &mut State) {
 
 // ---- the width brush ----
 
-/// Select line with the width brush on: a drag over strokes makes them thicker (or
+/// Vector select with the width brush on: a drag over strokes makes them thicker (or
 /// thinner) where it passes, most at the pen, nothing at the brush's edge. Live while
 /// dragged, one undo step when let go.
 pub fn width(e: &mut Engine, s: &mut State, phase: Phase, at: g::Pt) {

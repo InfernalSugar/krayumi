@@ -595,10 +595,11 @@ fn the_colour_cards_mixer_is_a_page_of_the_card() {
     assert!(sh.rect("mixer/pad").is_none(), "the square's page");
 }
 
-/// #1115, #1116: the Layers card's + adds a layer at once; ▾ beside it opens the other
-/// kinds beside the card, never over its list.
+/// #1115, #1116, #1167: the Layers card's + adds a layer at once; ▾ beside it opens the
+/// other kinds from the button, as a popover comes: under it, its right edge on the
+/// button's (the owner's choice, 2026-12-20, over #1115's beside-the-card).
 #[test]
-fn the_new_layer_menu_opens_beside_its_card() {
+fn the_new_layer_menu_opens_under_its_button() {
     use crate::shell::corner_cards as cards;
     let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
     sh.click("corners/layers");
@@ -611,16 +612,21 @@ fn the_new_layer_menu_opens_beside_its_card() {
     assert!(!sh.ui.overlay_open(), "+ opened a menu");
     sh.click(cards::NEW_LAYER_KINDS);
     assert!(sh.ui.overlay_open(), "the menu opened");
-    let item = sh
-        .rect(&format!(
-            "{}/text/{}",
-            cards::NEW_LAYER_MENU,
-            cards::NEW_LAYER
-        ))
-        .expect("its first item");
+    let b = sh.rect(cards::NEW_LAYER_KINDS).expect("the ▾ button");
+    let m = sh
+        .rect(&format!("{}/menu", cards::NEW_LAYER_MENU))
+        .expect("the menu");
     assert!(
-        !overlap(item, card),
-        "the menu {item:?} is beside the card {card:?}"
+        (m.y - b.bottom()).abs() < 12.0,
+        "under the button: menu {m:?}, button {b:?}"
+    );
+    assert!(
+        m.x < b.x && (m.right() - b.right()).abs() < 24.0,
+        "its right edge by the button's: menu {m:?}, button {b:?}"
+    );
+    assert!(
+        m.x >= card.x - 1.0,
+        "not off across the drawing: {m:?}, card {card:?}"
     );
     // pressing ▾ again closes it (#1110)
     sh.click(cards::NEW_LAYER_KINDS);
@@ -719,6 +725,9 @@ fn the_toolbar_lights_one_button_at_most() {
                     "corners/brushes",
                     "corners/eraser",
                     "corners/layers",
+                    "corners/adjust",
+                    "corners/select",
+                    "corners/transform",
                 ]
                 .into_iter()
                 .find(|k| krayumi_ui::ui::id(k) == n.id)
@@ -733,6 +742,35 @@ fn the_toolbar_lights_one_button_at_most() {
     sh.click("corners/layers");
     sh.pass();
     assert_eq!(lit(&sh), ["corners/layers"], "the open card's alone");
+    // #1168: each card open in turn, and after a while (the panels coming in), one lit
+    // across both groups, Adjust among them
+    for card in [
+        "corners/brushes",
+        "corners/eraser",
+        "corners/layers",
+        "corners/tools",
+    ] {
+        sh.click(card);
+        for _ in 0..8 {
+            sh.pass();
+        }
+        assert_eq!(lit(&sh), [card], "{card} open: it alone is lit");
+    }
+    // the Layers card open and an adjustment layer's settings with it (one added from the
+    // card's ▾): Layers stays the one lit, not Adjust too
+    sh.click("corners/layers");
+    for _ in 0..4 {
+        sh.pass();
+    }
+    assert_eq!(lit(&sh), ["corners/layers"]);
+    sh.s.adjust = Some(crate::shell::engine::adjust::AdjustUi::default());
+    sh.pass();
+    sh.pass();
+    assert_eq!(
+        lit(&sh),
+        ["corners/layers"],
+        "Adjust not lit beside the open card"
+    );
 }
 
 /// #1120: Tools has a place of its own, apart from the quick tools, with its own icon: a
@@ -1011,4 +1049,64 @@ fn the_main_tasks_need_no_keyboard() {
     sh.pass();
     sh.pass();
     assert!(sh.s.dialogs.settings.open, "Settings opened");
+}
+
+/// Quick find says "Esc" by its search: Escape with something typed closes it (the toolkit
+/// took that Escape to let go of the field, and Quick find didn't hear it).
+#[test]
+fn escape_closes_quick_find() {
+    use krayumi_ui::ui::Key;
+    let key = |name: &str, text: Option<&str>, ctrl: bool| Key {
+        name: name.into(),
+        text: text.map(str::to_string),
+        ctrl,
+        shift: false,
+        alt: false,
+    };
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    sh.ui.key(key("space", None, true));
+    sh.pass();
+    sh.pass();
+    assert!(sh.s.command_palette.open, "Ctrl+Space opened Quick find");
+    for c in ["h", "i", "l"] {
+        sh.ui.key(key(c, Some(c), false));
+        sh.pass();
+    }
+    assert_eq!(sh.s.command_palette.query, "hil");
+    sh.ui.key(key("Escape", None, false));
+    sh.pass();
+    sh.pass();
+    assert!(!sh.s.command_palette.open, "Escape closed it");
+}
+
+/// #1169: the Erasers card keeps the eraser's own settings: no Mode ("Erases" read like a
+/// state) and no image hoses (an eraser sprays no pictures); the Brush library keeps both.
+#[test]
+fn the_erasers_card_keeps_to_the_erasers_settings() {
+    let mut sh = Shot::new(State::demo(), 1600.0, 1000.0);
+    sh.s.tool = Tool::Eraser;
+    sh.pass();
+    sh.click("corners/eraser");
+    for _ in 0..4 {
+        sh.pass();
+    }
+    assert!(sh.rect("window/Erasers card").is_some(), "the Erasers card");
+    assert!(
+        sh.rect("panel/paint-blend").is_none(),
+        "no Mode for the eraser"
+    );
+    assert!(sh.rect("panel/hose/Leaves").is_none(), "no image hoses");
+    assert!(sh.rect("panel/steady").is_some(), "its Smoothing");
+    sh.click("corners/eraser");
+    sh.s.tool = Tool::Brush;
+    sh.pass();
+    sh.click("corners/brushes");
+    for _ in 0..4 {
+        sh.pass();
+    }
+    assert!(sh.rect("panel/paint-blend").is_some(), "the Brush's Mode");
+    assert!(
+        sh.rect("panel/hose/Leaves").is_some(),
+        "the Brush's image hoses"
+    );
 }

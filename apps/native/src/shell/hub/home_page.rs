@@ -1,8 +1,9 @@
 //! Home: where you left off, and today's few things (the "9A" design).
 //!
 //! The last project, large, with Open; three cards (today's challenge, the warm-up, your
-//! course); a quiet line for the monthly report and the latest badges. Nothing else: the
-//! rest has its own page in the menu.
+//! course); a quiet line for the monthly report and the latest badges; then two rows of
+//! projects: drawn with friends (Live collaboration) and in the cloud. The rest has its own page
+//! in the menu.
 
 use krayumi_gpu::Quad;
 use krayumi_ui::a11y::Role;
@@ -121,7 +122,11 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
     } else {
         168.0
     };
-    let total = cont_h + gap + three_h + gap + 40.0;
+    // drawn with friends, and in the cloud (their rows of tiles, under the line)
+    let friends = friends_list(s);
+    let cloud = crate::shell::cloud_ui::home_projects(s);
+    let rows_h = 2.0 * (SECTION_HEAD + TILE_H) + gap;
+    let total = cont_h + gap + three_h + gap + 40.0 + gap + rows_h + gap;
     super::pages::scrolled(f, "hub/home/scroll", view, total, |f, y0| {
         let mut y = y0;
         continue_card(f, Rect::new(m.x, y, m.w, cont_h), s, narrow);
@@ -143,6 +148,22 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         y += three_h + gap;
         // the quiet line: the monthly report and the newest badges
         report_line(f, Rect::new(m.x, y, m.w, 40.0), s);
+        y += 40.0 + gap;
+        friends_row(
+            f,
+            Rect::new(m.x, y, m.w, SECTION_HEAD + TILE_H),
+            s,
+            &friends,
+            narrow,
+        );
+        y += SECTION_HEAD + TILE_H + gap;
+        cloud_row(
+            f,
+            Rect::new(m.x, y, m.w, SECTION_HEAD + TILE_H),
+            s,
+            cloud.as_deref(),
+            narrow,
+        );
     });
     let _ = t;
 }
@@ -475,5 +496,344 @@ fn report_line(f: &mut Frame, r: Rect, s: &mut State) {
             None,
         );
         f.put_text(&bl, x - bl.width - 6.0, r.y + (r.h - bl.height) / 2.0);
+    }
+}
+
+// ── Drawn with friends, In the cloud ──
+
+/// A row's heading's height, and a tile's.
+const SECTION_HEAD: f32 = 44.0;
+const TILE_H: f32 = 196.0;
+/// The most tiles in a row.
+const TILES: usize = 4;
+
+/// The projects drawn with friends whose files are still here.
+fn friends_list(_s: &State) -> Vec<crate::drawn_together::Entry> {
+    crate::drawn_together::load()
+        .into_iter()
+        .filter(|e| e.path.exists())
+        .take(TILES)
+        .collect()
+}
+
+/// A row's heading, and a quiet line beside it (empty: none).
+fn row_head(f: &mut Frame, r: Rect, title: &str, sub: &str) {
+    let t = f.theme();
+    let l = f.lay_out(title, &Style::display(20.0, t.ink).weight(800), None);
+    f.put_text(&l, r.x, r.y + (32.0 - l.height) / 2.0);
+    if !sub.is_empty() {
+        kit::put_line(
+            f,
+            sub,
+            r.x + l.width + 14.0,
+            r.y + (32.0 - 18.0) / 2.0 + 2.0,
+            13.0,
+            kit::subtle(),
+            500,
+            None,
+        );
+    }
+}
+
+/// Where tile `i` of a row goes (`narrow`: two to a row's width).
+fn tile_rect(r: Rect, i: usize, narrow: bool) -> Rect {
+    let n = if narrow { 2 } else { TILES };
+    let gap = 20.0;
+    let w = (r.w - gap * (n - 1) as f32) / n as f32;
+    Rect::new(r.x + i as f32 * (w + gap), r.y + SECTION_HEAD, w, TILE_H)
+}
+
+/// A project's tile: its picture (a placeholder without one), its name and a line under it.
+/// Whether it was clicked.
+fn project_tile(
+    f: &mut Frame,
+    name: &str,
+    tr: Rect,
+    title: &str,
+    line: &str,
+    thumb: Option<&listing::Thumb>,
+    icon: Option<&str>,
+) -> bool {
+    let t = f.theme();
+    card(f, tr);
+    let res = hit(f, name, tr, &format!("Open {title}"), Role::Button);
+    if res.hovered {
+        f.put(
+            Quad::rect(
+                tr.x,
+                tr.y,
+                tr.w,
+                tr.h,
+                crate::shell::header::mix(t.card, t.ink, 0.04),
+            )
+            .radius(20.0),
+        );
+    }
+    let pic = Rect::new(tr.x + 12.0, tr.y + 12.0, tr.w - 24.0, tr.h - 24.0 - 52.0);
+    match (thumb, icon) {
+        (Some(_), _) => kit::thumb(f, name, pic, thumb, 12.0),
+        (None, icon) => {
+            f.put(
+                Quad::rect(
+                    pic.x,
+                    pic.y,
+                    pic.w,
+                    pic.h,
+                    crate::shell::header::mix(t.paper, t.ink, 0.05),
+                )
+                .radius(12.0),
+            );
+            if let Some(icon) = icon {
+                f.icon(
+                    icon,
+                    pic.x + (pic.w - 36.0) / 2.0,
+                    pic.y + (pic.h - 36.0) / 2.0,
+                    36.0,
+                    kit::subtle(),
+                );
+            }
+        }
+    }
+    let l = f.lay_out(
+        title,
+        &Style::body(15.0, t.ink).weight(700),
+        Some(tr.w - 28.0),
+    );
+    f.put_text(&l, tr.x + 14.0, pic.bottom() + 10.0);
+    kit::put_line(
+        f,
+        line,
+        tr.x + 14.0,
+        pic.bottom() + 12.0 + l.height,
+        12.5,
+        kit::subtle(),
+        500,
+        Some(tr.w - 28.0),
+    );
+    res.clicked
+}
+
+/// The row's quiet card when it has nothing yet: what it's for, and a way in.
+fn empty_tile(f: &mut Frame, name: &str, tr: Rect, title: &str, text: &str, button: &str) -> bool {
+    let t = f.theme();
+    f.put(
+        Quad::rect(tr.x, tr.y, tr.w, tr.h, [0.0; 4])
+            .radius(20.0)
+            .border(1.5, crate::shell::header::mix(t.paper, t.ink, 0.12)),
+    );
+    let x = tr.x + 22.0;
+    let mut y = tr.y + 22.0;
+    let l = f.lay_out(
+        title,
+        &Style::body(16.0, t.ink).weight(700),
+        Some(tr.w - 44.0),
+    );
+    f.put_text(&l, x, y);
+    y += l.height + 6.0;
+    let tl = f.lay_out(
+        text,
+        &Style::body(13.0, kit::subtle()).weight(500),
+        Some(tr.w - 44.0),
+    );
+    f.put_text(&tl, x, y);
+    let bw = kit::pill_width(f, button);
+    kit::pill(
+        f,
+        name,
+        Rect::new(x, tr.bottom() - 22.0 - 44.0, bw, 44.0),
+        button,
+        Kind::Secondary,
+        true,
+    )
+}
+
+const FRIENDS_ICON: &str = "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M2 21c0-4 3-6 7-6s7 2 7 6 M17 11a3 3 0 1 0 0-6 M19 15c2 .6 3 2.4 3 6";
+const CLOUD_ICON: &str = "M7 18a5 5 0 0 1-.5-10A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z";
+
+/// "Drawn with friends": the projects worked on in Live collaboration, who with; else a way to
+/// start drawing together.
+fn friends_row(
+    f: &mut Frame,
+    r: Rect,
+    s: &mut State,
+    list: &[crate::drawn_together::Entry],
+    narrow: bool,
+) {
+    row_head(f, r, "Drawn with friends", "");
+    if list.is_empty() {
+        let tr = tile_rect(r, 0, narrow);
+        let tr = Rect::new(
+            tr.x,
+            tr.y,
+            if narrow { r.w } else { tr.w * 2.0 + 20.0 },
+            tr.h,
+        );
+        if empty_tile(
+            f,
+            "hub/home/together-start",
+            tr,
+            "Draw with friends",
+            "Start a session and send its invite: you draw on one canvas at once, each on your own layers. The projects you draw together show here.",
+            "Live collaboration",
+        ) {
+            s.together.open = true;
+        }
+        return;
+    }
+    let recent = s.home.data.clone().unwrap_or_default().recent;
+    let now = std::time::SystemTime::now();
+    let n = if narrow { 2 } else { TILES };
+    for (i, e) in list.iter().take(n).enumerate() {
+        let tr = tile_rect(r, i, narrow);
+        let thumb = recent
+            .iter()
+            .find(|p| p.path == e.path)
+            .and_then(|p| p.thumb.clone());
+        let when = listing::ago(
+            std::time::UNIX_EPOCH + std::time::Duration::from_secs(e.at),
+            now,
+        );
+        let with = match e.with.len() {
+            0 => String::new(),
+            1 => format!("with {} · ", e.with[0]),
+            2 => format!("with {} and {} · ", e.with[0], e.with[1]),
+            k => format!("with {} and {} more · ", e.with[0], k - 1),
+        };
+        if project_tile(
+            f,
+            &format!("hub/home/together/{i}"),
+            tr,
+            &e.name,
+            &format!("{with}{when}"),
+            thumb.as_ref(),
+            Some(FRIENDS_ICON),
+        ) {
+            s.actions.push(Action::File(format!(
+                "{}{}",
+                files::OPEN_RECENT,
+                e.path.to_string_lossy()
+            )));
+        }
+    }
+}
+
+/// "In the cloud": the account's projects in the cloud (one already on this computer opens
+/// from its file, else the Cloud projects window brings it down); signed out, a way in.
+fn cloud_row(
+    f: &mut Frame,
+    r: Rect,
+    s: &mut State,
+    list: Option<&[crate::cloud_saves::Project]>,
+    narrow: bool,
+) {
+    let linked = s.account.linked;
+    let sub = match list {
+        Some(l) if !l.is_empty() => format!("{} saved there", l.len()),
+        _ => String::new(),
+    };
+    row_head(f, r, "In the cloud", &sub);
+    let empty =
+        |f: &mut Frame, s: &mut State, title: &str, text: &str, button: &str, signed: bool| {
+            let tr = tile_rect(r, 0, narrow);
+            let tr = Rect::new(
+                tr.x,
+                tr.y,
+                if narrow { r.w } else { tr.w * 2.0 + 20.0 },
+                tr.h,
+            );
+            if empty_tile(f, "hub/home/cloud-empty", tr, title, text, button) {
+                if signed {
+                    crate::shell::cloud_ui::open_window(s);
+                } else {
+                    s.dialogs.settings.open = true;
+                    s.dialogs.settings.section = crate::shell::dialogs::SECTIONS
+                        .iter()
+                        .position(|x| *x == crate::shell::account_ui::SECTION)
+                        .unwrap_or(0);
+                }
+            }
+        };
+    if !linked {
+        empty(
+            f,
+            s,
+            "Your projects, on any computer",
+            "Sign in and your saved projects are kept in the cloud, with their versions, ready to open wherever you draw.",
+            "Sign in",
+            false,
+        );
+        return;
+    }
+    let Some(list) = list else {
+        kit::put_line(
+            f,
+            "Getting your projects…",
+            r.x,
+            r.y + SECTION_HEAD + 8.0,
+            13.0,
+            kit::subtle(),
+            500,
+            None,
+        );
+        return;
+    };
+    if list.is_empty() {
+        empty(
+            f,
+            s,
+            "Nothing in the cloud yet",
+            "Projects you save are backed up here with their versions, so you can open them on another computer.",
+            "Cloud projects",
+            true,
+        );
+        return;
+    }
+    let mut by_time: Vec<&crate::cloud_saves::Project> = list.iter().collect();
+    by_time.sort_by_key(|p| std::cmp::Reverse(p.latest.as_ref().map_or(0, |v| v.created_at)));
+    let now = std::time::SystemTime::now();
+    let n = if narrow { 2 } else { TILES };
+    for (i, p) in by_time.into_iter().take(n).enumerate() {
+        let tr = tile_rect(r, i, narrow);
+        let here = crate::shell::cloud_ui::local_file(&p.id);
+        let when = p.latest.as_ref().map_or_else(String::new, |v| {
+            listing::ago(
+                std::time::UNIX_EPOCH + std::time::Duration::from_millis(v.created_at),
+                now,
+            )
+        });
+        let device = p
+            .latest
+            .as_ref()
+            .map(|v| v.device.clone())
+            .filter(|d| !d.is_empty())
+            .map_or_else(String::new, |d| format!(" on {d}"));
+        let line = if here.is_some() {
+            format!("Saved {when}{device} · on this computer")
+        } else {
+            format!("Saved {when}{device}")
+        };
+        let recent = s.home.data.clone().unwrap_or_default().recent;
+        let thumb = here
+            .as_ref()
+            .and_then(|h| recent.iter().find(|x| &x.path == h))
+            .and_then(|x| x.thumb.clone());
+        if project_tile(
+            f,
+            &format!("hub/home/cloud/{i}"),
+            tr,
+            &p.name,
+            &line,
+            thumb.as_ref(),
+            Some(CLOUD_ICON),
+        ) {
+            match here {
+                Some(path) => s.actions.push(Action::File(format!(
+                    "{}{}",
+                    files::OPEN_RECENT,
+                    path.to_string_lossy()
+                ))),
+                None => crate::shell::cloud_ui::open_window(s),
+            }
+        }
     }
 }

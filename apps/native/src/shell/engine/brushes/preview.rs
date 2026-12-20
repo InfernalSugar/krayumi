@@ -17,7 +17,7 @@ pub const SIDE: u32 = 112;
 pub const WIDE_W: u32 = 300;
 pub const WIDE_H: u32 = 68;
 /// Changes when the picture is drawn differently (pictures kept on disk are drawn again).
-const VERSION: &str = "1";
+const VERSION: &str = "2";
 
 struct Job {
     key: String,
@@ -178,6 +178,17 @@ fn png_of(px: &[u8], w: u32, h: u32) -> Vec<u8> {
 /// The picture of brush file `myb` with `texture`, `w` × `h` (straight RGBA8): the current
 /// app's `BrushPreview` with `fit` (a big brush shrunk to show all of it).
 pub fn draw(myb: &str, texture: &Texture, w: u32, h: u32) -> Vec<u8> {
+    // an eraser takes paint away: drawn as it is, on white, there'd be nothing to see. Its
+    // stroke is drawn as ink instead, then rubbed out of a band of graphite (#1121's
+    // Erasers menu: each eraser's own mark, hard, soft or textured)
+    if let Some(ink) = as_ink(myb) {
+        let stroke = draw_ink(&ink, texture, w, h);
+        return rubbed_out(&stroke);
+    }
+    draw_ink(myb, texture, w, h)
+}
+
+fn draw_ink(myb: &str, texture: &Texture, w: u32, h: u32) -> Vec<u8> {
     krayumi_brush_look::preview::draw(myb, texture, w, h, &mut |id| {
         super::picture(id).map(|pic| krayumi_brush_look::Grey {
             w: pic.w,
@@ -185,6 +196,46 @@ pub fn draw(myb: &str, texture: &Texture, w: u32, h: u32) -> Vec<u8> {
             px: pic.px.clone(),
         })
     })
+}
+
+/// An eraser's brush file as the same brush painting (its `eraser` setting off), or None
+/// for a brush that doesn't erase (a pressure or stroke input on `eraser` counts: the
+/// smear erasers).
+fn as_ink(myb: &str) -> Option<String> {
+    let mut v: serde_json::Value = serde_json::from_str(myb).ok()?;
+    let e = v.get_mut("settings")?.get_mut("eraser")?;
+    let base = e
+        .get("base_value")
+        .and_then(serde_json::Value::as_f64)
+        .unwrap_or(0.0);
+    let inputs = e
+        .get("inputs")
+        .and_then(serde_json::Value::as_object)
+        .is_some_and(|i| !i.is_empty());
+    if base < 0.5 && !inputs {
+        return None;
+    }
+    *e = serde_json::json!({ "base_value": 0.0, "inputs": {} });
+    serde_json::to_string(&v).ok()
+}
+
+/// The band an eraser's picture rubs its mark out of: graphite, so the paper shows through.
+const GRAPHITE: [f32; 3] = [110.0, 107.0, 102.0];
+
+/// `stroke` (ink on white, straight RGBA8) as rubbed out of a graphite band: where the ink
+/// was, the paper shows; as faintly as the ink was faint.
+fn rubbed_out(stroke: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(stroke.len());
+    for p in stroke.as_chunks::<4>().0 {
+        // how much the eraser took there: the ink's darkness, times its alpha
+        let lum = (0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32) / 255.0;
+        let took = ((1.0 - lum) * p[3] as f32 / 255.0).clamp(0.0, 1.0);
+        for c in GRAPHITE {
+            out.push((c + (255.0 - c) * took).round() as u8);
+        }
+        out.push(255);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -200,6 +251,34 @@ mod tests {
         assert!(inked > 200, "{inked}");
         // the same each time (the engine is seeded)
         assert_eq!(px, draw(b.myb, &Texture::default(), SIDE, SIDE));
+    }
+
+    /// An eraser's picture shows its mark: paper rubbed out of a graphite band (on white
+    /// it would show nothing); a hard eraser's edge is sharper than a soft one's.
+    #[test]
+    fn an_erasers_picture_shows_what_it_rubs_out() {
+        let pic = |id: &str| {
+            let b = super::super::bundled(id).unwrap();
+            draw(b.myb, &Texture::default(), WIDE_W, WIDE_H)
+        };
+        let hard = pic("deevad-large-hard-eraser");
+        let rubbed = hard.chunks(4).filter(|p| p[0] > 200).count();
+        let band = hard.chunks(4).filter(|p| p[0] < 120).count();
+        assert!(rubbed > 200, "the mark shows: {rubbed} px");
+        assert!(band > 2000, "the graphite band: {band} px");
+        // a soft eraser has more in between (half rubbed) than a hard one
+        let between = |px: &[u8]| px.chunks(4).filter(|p| (130..=200).contains(&p[0])).count();
+        let soft = pic("ramon-soft-eraser");
+        assert!(
+            between(&soft) as f32 / (rubbed.max(1) as f32)
+                > between(&hard) as f32 / (rubbed.max(1) as f32),
+            "soft {} vs hard {}",
+            between(&soft),
+            between(&hard)
+        );
+        // a brush that paints is drawn as it was
+        assert!(as_ink(super::super::bundled("deevad-liner").unwrap().myb).is_none());
+        assert!(as_ink(super::super::bundled("dirty-smearaser").unwrap().myb).is_some());
     }
 
     #[test]

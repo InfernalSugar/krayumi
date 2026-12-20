@@ -1,5 +1,5 @@
 //! The header: the mark and the project's title, the File and View menus, the workspace
-//! tabs, Undo and Redo, Draw together and Export (the design's FullApp header), and the bug
+//! tabs, Undo and Redo, Live collaboration and Export (the design's FullApp header), and the bug
 //! button in the top-right corner (Report a bug, `shell/bug_ui.rs`).
 
 use krayumi_gpu::Quad;
@@ -305,7 +305,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             + 8.0;
         let together = match &s.together.info {
             Some(i) => format!("Together · {}", i.members.len()),
-            None => "Draw together".to_string(),
+            None => "Live collaboration".to_string(),
         };
         let right = 2.0 * (44.0 + 8.0)
             + w(f, &together)
@@ -393,12 +393,12 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     menu_button(f, s, VIEW_MENU, l.view, &view_text);
     menu_button(f, s, HELP_MENU, l.help, &help_text);
 
-    // ---- right: Undo, Redo, Draw together, Export, and the bug in the corner ----
+    // ---- right: Undo, Redo, Live collaboration, Export, and the bug in the corner ----
     let export_text = f.lay_out("Export", &label(t.on_coral), None);
     // (in a session: how many are here)
     let together = match &s.together.info {
         Some(i) => format!("Together · {}", i.members.len()),
-        None => "Draw together".to_string(),
+        None => "Live collaboration".to_string(),
     };
     let together_text = f.lay_out(&together, &label(t.ink), None);
     l.bug = Rect::new(r.right() - 44.0, cy - 22.0, 44.0, 44.0);
@@ -449,7 +449,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         s.actions.push(Action::Redo);
     }
     if show_together && text_button(f, "header/together", l.together, &together_text, lilac()) {
-        s.actions.push(Action::Other("Draw together".into()));
+        s.actions.push(Action::Other("Live collaboration".into()));
     }
     if text_button(f, "header/export", l.export, &export_text, t.coral) {
         s.actions.push(Action::File("Export…".into()));
@@ -858,7 +858,7 @@ fn icon_button(
     enabled && res.clicked
 }
 
-/// A 44-tall filled button with text (Draw together, Export): true when clicked.
+/// A 44-tall filled button with text (Live collaboration, Export): true when clicked.
 fn text_button(f: &mut Frame, name: &str, rect: Rect, text: &Laid, fill: [f32; 4]) -> bool {
     let t = f.theme();
     let res = f.interact(id(name), rect);

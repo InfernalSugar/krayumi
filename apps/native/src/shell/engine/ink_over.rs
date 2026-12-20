@@ -1,5 +1,5 @@
 //! Ink over the rough (S20-T10): one action sets up a rough for inking. The rough fades,
-//! turns blue (an inner colour overlay, so its pixels never change) and locks; a line layer
+//! turns blue (an inner colour overlay, so its pixels never change) and locks; a vector layer
 //! comes above it in the Clean-up stage; the Brush picks the Clean-up pen with the Line art
 //! steady preset. One undo step. Put the rough back gives the rough its opacity, colour,
 //! lock and stage as they were, keeping the ink.
@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(e.painter.layers().len(), layers + 1);
         let ink = e.painter.active_layer();
         assert_ne!(ink, rough);
-        assert!(props(&e, ink).lines, "a line layer");
+        assert!(props(&e, ink).lines, "a vector layer");
         // above the rough
         let at = |id: u32| e.painter.layers().iter().position(|l| l.id == id).unwrap();
         assert_eq!(at(ink), at(rough) + 1);

@@ -52,7 +52,14 @@ pub struct InkStroke {
     pub pen: Option<(f32, f32)>,
     /// it's being drawn again to end on the ink (as given: no snapping)
     pub replaying: bool,
+    /// a Shift+press line's: where the pen landed and how far (canvas px) it may wobble
+    /// there without painting (a pen's landing and lift, not a stroke on from the line)
+    pub line_slop: Option<(f32, f32, f32)>,
 }
+
+/// How far (screen px) a pen may wobble where it pressed for a Shift line before the stroke
+/// carries on from the line's end.
+pub const LINE_SLOP_PX: f32 = 10.0;
 
 /// The ends of the editable lines on a layer's drawing, kept while nothing changes there
 /// (the layer, its drawing, the painter's count of history changes: the history's length
@@ -229,7 +236,7 @@ impl Engine {
         self.ink.line = true;
     }
 
-    /// The ink near `p` to join: a line's end (or the Pen path's points) first, else the
+    /// The ink near `p` to join: a line's end (or the Pen tool's points) first, else the
     /// nearest inked pixel of the layer as it was before this stroke.
     pub fn ink_target(&mut self, s: &State, p: (f32, f32)) -> Option<(f32, f32)> {
         let r = INK_SNAP_PX / s.view.zoom.max(0.01);

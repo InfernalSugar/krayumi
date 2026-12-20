@@ -1,4 +1,4 @@
-//! Check my drawing (S15-T01) through the engine: off by default, the maths checks on a
+//! Drawing review (S15-T01) through the engine: off by default, the maths checks on a
 //! drawing made with the pen, the AI asked for without a key.
 
 use std::time::Instant;

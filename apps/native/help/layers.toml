@@ -260,16 +260,16 @@ keywords = [
 id = "layers.line-cut-bend"
 title = "Cut and bend line strokes"
 area = "layers"
-summary = "On a line layer the Eraser can cut strokes where it passes, keeping every piece an editable stroke, and Smudge can bend strokes like soft wire."
+summary = "On a vector layer the Eraser can cut strokes where it passes, keeping every piece an editable stroke, and Smudge can bend strokes like soft wire."
 where = [
-  "layer:New line layer",
+  "layer:New vector layer",
 ]
 about = [
-  "The Eraser on a line layer does one of three things, picked in its settings: Erase keeps what it rubs out as an erase mark over the strokes; Cut splits every stroke it crosses where it passes, and each piece becomes a stroke of its own (the same brush, points and pressure, so it looks exactly as before); Whole lines takes away every stroke it touches.",
-  "Smudge on a line layer, with Bend the lines on in its settings, pushes the strokes' points the way the pen moves: most at the pen, easing off to nothing at the edge of the brush, like Liquify for lines. While you drag, the bent strokes show as thin paths; when you let go they're painted again with their brushes. The strokes stay strokes, editable as ever.",
+  "The Eraser on a vector layer does one of three things, picked in its settings: Erase keeps what it rubs out as an erase mark over the strokes; Cut splits every stroke it crosses where it passes, and each piece becomes a stroke of its own (the same brush, points and pressure, so it looks exactly as before); Whole lines takes away every stroke it touches.",
+  "Smudge on a vector layer, with Bend the lines on in its settings, pushes the strokes' points the way the pen moves: most at the pen, easing off to nothing at the edge of the brush, like Liquify for lines. While you drag, the bent strokes show as thin paths; when you let go they're painted again with their brushes. The strokes stay strokes, editable as ever.",
 ]
 how = [
-  "Make or pick a line layer.",
+  "Make or pick a vector layer.",
   "To cut: pick the Eraser, open its settings and choose Cut, then rub across the lines where they should part.",
   "To bend: pick Smudge, open its settings and switch on Bend the lines, then drag from a line the way it should bend. The brush size sets how far the bend reaches.",
   "Each cut or bend is one undo step.",
@@ -281,13 +281,13 @@ uses = [
 ]
 notes = [
   "A smudge stroke can't be cut this way: the eraser stays as a mark over it.",
-  "In Draw together a line layer is its owner's to edit; cuts and bends show for the others as the layer's pixels.",
+  "In Live collaboration a vector layer is its owner's to edit; cuts and bends show for the others as the layer's pixels.",
 ]
 tips = [
   "A big brush bends a long stretch gently; a small one makes a sharp kink.",
 ]
 demo = "line-cut-bend"
-practice = "Cut a line on a line layer with the Eraser's Cut, then bend a line with Smudge."
+practice = "Cut a line on a vector layer with the Eraser's Cut, then bend a line with Smudge."
 related = [
   "layers.line",
   "tool.select-line",
@@ -407,7 +407,7 @@ keywords = [
 id = "layers.ink-over"
 title = "Ink over the rough"
 area = "layers"
-summary = "One click sets up a rough for inking: the rough turns faint, blue and locked, a line layer comes above it in the Clean-up stage, and the Brush picks the Clean-up pen with the Line art steady preset. Put the rough back undoes the set-up and keeps your ink."
+summary = "One click sets up a rough for inking: the rough turns faint, blue and locked, a vector layer comes above it in the Clean-up stage, and the Brush picks the Clean-up pen with the Line art steady preset. Put the rough back undoes the set-up and keeps your ink."
 where = [
   "layer:Ink over the rough",
   "layer:Put the rough back",
@@ -415,7 +415,7 @@ where = [
 about = [
   "Inking a rough by hand takes six steps: lower the rough's opacity, tint it, lock it, add a layer for the ink, set its stage, and pick a pen with the right settings. Ink over the rough does all of them at once, as one undo step.",
   "The rough shows at 35% in blue, like a non-photo blue pencil, so your black ink stands out against it. The blue is a colour overlay in the layer's style: its paint never changes. It's locked, so a stroke can't land on it by mistake.",
-  "The ink goes on a new line layer right above the rough, named after it and set to the Clean-up stage, so every stroke stays editable. The Brush picks the Clean-up pen with the Line art steady preset: steady, tapered, and snapping to the lines it meets.",
+  "The ink goes on a new vector layer right above the rough, named after it and set to the Clean-up stage, so every stroke stays editable. The Brush picks the Clean-up pen with the Line art steady preset: steady, tapered, and snapping to the lines it meets.",
   "Put the rough back (on the rough or its ink) gives the rough its opacity, colour, lock and stage as they were. The ink stays. Turning it off works after the project is closed and opened again too.",
 ]
 how = [
@@ -430,7 +430,7 @@ uses = [
 ]
 notes = [
   "Undo straight after takes back the whole set-up in one step.",
-  "Line layers, text, fills and adjustment layers aren't roughs, so the menu doesn't offer it there.",
+  "Vector layers, text, fills and adjustment layers aren't roughs, so the menu doesn't offer it there.",
 ]
 tips = [
   "Turn the rough's opacity down further in the Layer tab if it distracts you while inking.",
@@ -454,21 +454,21 @@ keywords = [
 
 [[feature]]
 id = "layers.convert-to-lines"
-title = "Convert to line layer"
+title = "Convert to vector layer"
 area = "layers"
-summary = "Turns a scanned drawing or a rough drawn in pixels into a line layer of editable strokes: the paper taken out, the ink traced into lines as wide as they were, dust left out. A live preview shows the result before you convert."
+summary = "Turns a scanned drawing or a rough drawn in pixels into a vector layer of editable strokes: the paper taken out, the ink traced into lines as wide as they were, dust left out. A live preview shows the result before you convert."
 where = [
-  "layer:Convert to line layer…",
-  "window:Convert to line layer",
+  "layer:Convert to vector layer…",
+  "window:Convert to vector layer",
 ]
 about = [
-  "If you ink on paper, or sketched a rough in pixels, its lines can't be picked, bent or recoloured like strokes. Convert to line layer traces the ink into strokes of the Clean-up pen on a new line layer above the picture. Each stroke's pressure is set from how wide the ink was at that point, so thick and thin lines stay thick and thin.",
+  "If you ink on paper, or sketched a rough in pixels, its lines can't be picked, bent or recoloured like strokes. Convert to vector layer traces the ink into strokes of the Clean-up pen on a new vector layer above the picture. Each stroke's pressure is set from how wide the ink was at that point, so thick and thin lines stay thick and thin.",
   "It works in steps, each a setting in the window. Remove white takes the paper out: with it on, ink is how dark a pixel is (a scan); off, it's how opaque (a drawing on a clear layer). Threshold sets how dark counts as ink: raise it to drop faint pencil marks. Remove specks leaves out dust smaller than that many pixels.",
   "While the window is open the strokes show live on the new layer. Compare with the picture hides them to check. Convert keeps them and hides the picture under them, as one undo step; Cancel takes the new layer away.",
 ]
 how = [
   "Put the scan on a layer (File › Import, or drag it in), or pick the layer with your rough.",
-  "Right-click the layer in the Layer tab › Convert to line layer….",
+  "Right-click the layer in the Layer tab › Convert to vector layer….",
   "Adjust Threshold and Remove specks until the lines are clean, using Compare with the picture to check.",
   "Click Convert. Pick the new strokes with the Lines tool to move, bend or recolour them.",
 ]
@@ -485,7 +485,7 @@ tips = [
   "Remove specks around 10–30 px clears paper dust without losing dots in the drawing.",
 ]
 demo = "convert-to-lines"
-practice = "Convert a drawing in pixels to a line layer."
+practice = "Convert a drawing in pixels to a vector layer."
 related = [
   "layers.line",
   "layers.line-weight",
@@ -501,21 +501,21 @@ keywords = [
 
 [[feature]]
 id = "layers.line"
-title = "Line layers"
+title = "Vector layers"
 area = "layers"
-summary = "On a line layer every stroke is kept as a stroke, not just as paint: you can pick any stroke later and move, scale, turn, reshape, recolour or delete it."
+summary = "On a vector layer every stroke is kept as a stroke, not just as paint: you can pick any stroke later and move, scale, turn, reshape, recolour or delete it."
 where = [
-  "layer:New line layer",
+  "layer:New vector layer",
 ]
 about = [
-  "Normally a stroke becomes pixels the moment you lift the pen: you can paint over it or erase it, but not pick it up again. A line layer keeps each stroke as a stroke, with its path, brush, size and colour. Any stroke can be picked later with the Select line tool and changed, and Krayumi draws it again with the same brush.",
-  "That works like a vector drawing app, but the strokes still look painted, with your brush's texture. The Eraser on a line layer keeps the strokes editable too: what it rubs out is kept as an erase mark on the strokes rather than as lost pixels, and in the Eraser's settings it can instead Cut the strokes where it passes (each piece a stroke of its own) or take Whole lines away.",
-  "Plain layers can keep strokes editable too, without being line layers: Settings › Editable strokes keeps the newest strokes on every layer editable (up to the number set). The difference is that a line layer keeps all its strokes, always, and anything other than strokes (a fill, a pasted picture) doesn't belong on it.",
+  "Normally a stroke becomes pixels the moment you lift the pen: you can paint over it or erase it, but not pick it up again. A vector layer keeps each stroke as a stroke, with its path, brush, size and colour. Any stroke can be picked later with the Vector select tool and changed, and Krayumi draws it again with the same brush.",
+  "That works like a vector drawing app, but the strokes still look painted, with your brush's texture. The Eraser on a vector layer keeps the strokes editable too: what it rubs out is kept as an erase mark on the strokes rather than as lost pixels, and in the Eraser's settings it can instead Cut the strokes where it passes (each piece a stroke of its own) or take Whole lines away.",
+  "Plain layers can keep strokes editable too, without being vector layers: Settings › Editable strokes keeps the newest strokes on every layer editable (up to the number set). The difference is that a vector layer keeps all its strokes, always, and anything other than strokes (a fill, a pasted picture) doesn't belong on it.",
 ]
 how = [
-  "Right-click a layer › New line layer. A line layer is added above it.",
+  "Right-click a layer › New vector layer. A vector layer is added above it.",
   "Draw on it with the Brush as usual: each stroke is kept on its own.",
-  "Pick Select line (Shift+V) and tap a stroke, or drag a box round several, to pick them.",
+  "Pick Vector select (Shift+V) and tap a stroke, or drag a box round several, to pick them.",
   "Drag the picked strokes to move them; drag the box's corners to scale, the round handle to turn. Drag a stroke's own points to reshape it.",
   "Press Delete to remove the picked strokes, or pick a colour to recolour them.",
   "Hold the pen still on a stroke (with Hold to move on in Settings) to pick it up and drag it straight away, without changing tool.",
@@ -531,11 +531,11 @@ notes = [
   "Very many strokes make moving them slower, as each is drawn again.",
 ]
 tips = [
-  "Keep the sketch on a plain layer and the clean lines on a line layer above it.",
+  "Keep the sketch on a plain layer and the clean lines on a vector layer above it.",
   "Undo and redo work on stroke edits too: a move or a recolour is one step.",
 ]
 demo = "select-line"
-practice = "Make a line layer and draw two strokes on it."
+practice = "Make a vector layer and draw two strokes on it."
 related = [
   "tool.select-line",
   "layers.basics",
@@ -715,7 +715,7 @@ tips = [
   "Use a layer per kind of colour (flats, shadows, highlights), all with the same reference.",
   "Alpha lock and Clip to below keep paint inside what's already painted; the reference keeps it inside the lines. They work well together: flats with the reference, then shading clipped to the flats.",
 ]
-practice = "Make your line layer the reference, then fill an area on another layer."
+practice = "Make your vector layer the reference, then fill an area on another layer."
 related = [
   "tool.fill",
   "colour.colorize",
@@ -1020,14 +1020,14 @@ keywords = [
 id = "layers.align"
 title = "Align and distribute"
 area = "layers"
-summary = "Line layers up by their edges or middles, against each other, the selection, the canvas or the camera, or spread them out evenly, in one step."
+summary = "Vector layers up by their edges or middles, against each other, the selection, the canvas or the camera, or spread them out evenly, in one step."
 where = [
   "layer:Align and distribute…",
   "window:Align and distribute",
 ]
 about = [
   "Lining things up by eye is slow and never quite exact. Align moves layers so that their left edges, right edges, top or bottom edges, or middles all sit on the same line. Spread out places three or more layers evenly: either with their middles the same distance apart, or with the same gap between each one, which suits things of different sizes.",
-  "It works on what's painted on each layer on the frame you're looking at, measured from its painted pixels. Text and shape layers stay editable and line layers keep their editable strokes. A smart layer stays smart. Fill layers, live copies and linked pictures can't be moved this way, and locked layers stay where they are.",
+  "It works on what's painted on each layer on the frame you're looking at, measured from its painted pixels. Text and shape layers stay editable and vector layers keep their editable strokes. A smart layer stays smart. Fill layers, live copies and linked pictures can't be moved this way, and locked layers stay where they are.",
   "Against decides what they line up with. Each other uses the box around all the picked layers. Selection uses the box around what's selected. Canvas uses the whole canvas, and Camera uses the cut's camera frame. With only one layer, Align lines it up with the selection, the canvas or the camera.",
 ]
 how = [
@@ -1176,13 +1176,13 @@ where = [
   "window:Line weight",
 ]
 about = [
-  "Inkers vary the thickness of their lines: thicker round the outside of a shape so it reads clearly, thicker on the side away from the light, thicker where one line passes in front of another, and thin at the ends. Doing that by hand line by line is slow. Line weight does it to a whole layer, or to the lines you picked with Select line.",
+  "Inkers vary the thickness of their lines: thicker round the outside of a shape so it reads clearly, thicker on the side away from the light, thicker where one line passes in front of another, and thin at the ends. Doing that by hand line by line is slow. Line weight does it to a whole layer, or to the lines you picked with Vector select.",
   "It only changes how wide each line is, never its pixels: every line stays a line you can still move, reshape or change, and you can run it again. With a brush that gets wider with pressure, the width changes along each line; with one that doesn't, each line gets one new width.",
   "The changes show on the canvas as you pick them. Compare with before shows the lines as they were; Apply keeps the change as one undo step, Cancel puts everything back.",
 ]
 how = [
-  "Draw your line art on a line layer (or with editable strokes kept on).",
-  "Optionally pick some lines with Select line to change only those.",
+  "Draw your line art on a vector layer (or with editable strokes kept on).",
+  "Optionally pick some lines with Vector select to change only those.",
   "Right-click the layer in the Layer panel › Line weight….",
   "Turn on what you want: outer contour, shadow side (and where the light comes from), overlaps, tapered ends.",
   "Drag Weight for how strong it is; click Compare with before to check.",
@@ -1335,7 +1335,7 @@ uses = [
 ]
 notes = [
   "A group with its own blend mode is put together by the processor rather than the graphics card, which can be a little slower on very big canvases.",
-  "In Draw together, everyone sees groups inside groups just as you made them, and each group's blend mode.",
+  "In Live collaboration, everyone sees groups inside groups just as you made them, and each group's blend mode.",
 ]
 tips = [
   "Merge group keeps how it looks: the merged layer takes the group's blend mode.",
@@ -1387,7 +1387,7 @@ uses = [
 notes = [
   "Filtering only changes which rows show; playback, exports and the canvas show every layer.",
   "The active layer moves to one that shows when the rows are filtered.",
-  "Drawing together, labels and their names are shared: a label set or taken off by someone who may draw on the layer shows for everyone. Show only is each person's own view.",
+  "In live collaboration, labels and their names are shared: a label set or taken off by someone who may draw on the layer shows for everyone. Show only is each person's own view.",
 ]
 tips = [
   "Label whole groups: their layers take the group's colour, and a layer can still have its own.",

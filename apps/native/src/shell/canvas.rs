@@ -737,7 +737,7 @@ fn pill(s: &State) -> (String, String, &'static str) {
                     if n == 1 { "" } else { "s" }
                 )
             };
-            return ("Select line".into(), how, "Select line settings");
+            return ("Vector select".into(), how, "Vector select settings");
         }
         Tool::Measure => {
             let how = t
@@ -754,7 +754,7 @@ fn pill(s: &State) -> (String, String, &'static str) {
                 _ if t.pen.closed => format!("{n} points, closed · Enter: stroke"),
                 _ => format!("{n} point{} · Enter: stroke", if n == 1 { "" } else { "s" }),
             };
-            return ("Pen path".into(), how, "Pen path settings");
+            return ("Pen tool".into(), how, "Pen tool settings");
         }
         Tool::Gradient => {
             return (
@@ -856,6 +856,10 @@ fn corner(s: &State) -> String {
     }
 }
 
+/// The pill's right-click menu, and its one item.
+const PILL_MENU: &str = "canvas/pill-menu";
+const HIDE_PILL: &str = "Hide the brush name";
+
 /// Over the drawing: the pill (top left), the corner chip (top right), the review pins,
 /// and the right-click menu.
 pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
@@ -881,7 +885,8 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         .spotlight
         .as_ref()
         .is_some_and(|sp| sp.element.as_deref() == Some("canvas/pill"));
-    if !crate::shell::mode::simple(&s.settings) || pointed {
+    // (Settings › Brushes › Brush name over the canvas can hide it: a right-click on it too)
+    if (!crate::shell::mode::simple(&s.settings) && s.settings.brush_pill) || pointed {
         // the pill
         let (title, line, button) = pill(s);
         let tl = f.lay_out(&title, &Style::display(15.0, t.ink).weight(600), None);
@@ -891,6 +896,8 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
         // (a press on the pill is its own: its button, never a dot under it)
         s.canvas_ui.push(Rect::new(x, y, w, h));
+        // (a right-click on it: hide it)
+        f.context_area(PILL_MENU, Rect::new(x, y, w, h));
         f.put_text(&tl, x + 14.0, y + (h - tl.height) / 2.0);
         f.put_text(&ll, x + 14.0 + tl.width + 8.0, y + (h - ll.height) / 2.0);
         let b = Rect::new(x + w - 8.0 - 32.0, y + 6.0, 32.0, 32.0);
@@ -918,6 +925,14 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         if res.hovered {
             f.tooltip(id("canvas/pill"), button, b);
         }
+    }
+    if f.menu(PILL_MENU, |m| {
+        m.item(HIDE_PILL, "");
+    })
+    .is_some_and(|i| i == HIDE_PILL)
+    {
+        s.settings.brush_pill = false;
+        s.project.note = "The brush's name is hidden: Settings › Brushes › Brush name over the canvas brings it back.".into();
     }
     pixel_bar(f, x, y + h + 8.0, s);
     thick_bar(f, x, y + h + 8.0, s);
@@ -1091,6 +1106,8 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             m.item("Reset view", "0");
             return;
         }
+        // (wide enough for its rows of choices to stay short: the menu fits the screen)
+        m.min_width(340.0);
         m.head("Canvas");
         m.item("Paste", "Ctrl+V");
         m.item("Select all", "Ctrl+A");
@@ -1144,8 +1161,10 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         m.separator();
         m.head("View");
         {
+            // (the usual turns; 45° and the rest in Quick find and the keys)
             let rot: Vec<(String, String)> = ROTATIONS
                 .iter()
+                .filter(|(t, _)| !t.starts_with("45"))
                 .map(|(t, _)| (t.to_string(), format!("Rotate view › {t}")))
                 .collect();
             let chips: Vec<(&str, &str, bool)> = rot
@@ -1181,17 +1200,32 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             ),
         ]);
         {
+            // colour-blind views, as short chips ("No green" for Deuteranopia's)
             use colour::vision::Vision;
-            let tick = |on: bool| if on { "✓" } else { "" };
-            let choices: Vec<(&str, &str)> = Vision::ALL
+            m.head(COLOUR_BLIND);
+            let chips: Vec<(String, String, bool)> = Vision::ALL
                 .iter()
-                .map(|v| (v.label(), tick(*v == look.vision)))
+                .map(|v| {
+                    let label = v.label();
+                    let short = label
+                        .split_once('(')
+                        .map_or(label, |(_, r)| r.trim_end_matches(')'));
+                    let mut c = short.chars();
+                    let short = c
+                        .next()
+                        .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect());
+                    (
+                        short,
+                        format!("{COLOUR_BLIND} › {label}"),
+                        *v == look.vision,
+                    )
+                })
                 .collect();
-            let now = match look.vision {
-                Vision::Normal => "Off",
-                v => v.id(),
-            };
-            m.sub(COLOUR_BLIND, now, &choices);
+            let chips: Vec<(&str, &str, bool)> = chips
+                .iter()
+                .map(|(l, v, on)| (l.as_str(), v.as_str(), *on))
+                .collect();
+            m.chips(&chips);
         }
         m.separator();
         m.item("Record timelapse", &hint("Record timelapse", "●"));
@@ -1790,6 +1824,56 @@ pub fn wants_cursor(s: &State, card: Rect, at: Option<(f32, f32)>) -> bool {
         && !s.home.shown
 }
 
+/// Where the brush's outline may show: the paper as it is on screen (its corners' box,
+/// turned or not), inside the canvas's card. A big brush's ring held near the paper's edge
+/// no longer spreads over the interface round it (#1169: an eraser's ring over the brush
+/// name and the toolbar at the top left).
+fn outline_clip(s: &State, card: Rect) -> [f32; 4] {
+    let (w, h) = s.tooling.guides_for;
+    if w == 0 || h == 0 {
+        return [card.x, card.y, card.right(), card.bottom()];
+    }
+    let pts = [
+        (0.0, 0.0),
+        (w as f32, 0.0),
+        (0.0, h as f32),
+        (w as f32, h as f32),
+    ]
+    .map(|(x, y)| s.view.to_screen(card, x, y));
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for (x, y) in pts {
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x);
+        y1 = y1.max(y);
+    }
+    [
+        x0.max(card.x),
+        y0.max(card.y),
+        x1.min(card.right()),
+        y1.min(card.bottom()),
+    ]
+}
+
+/// `clip` cut back from the controls drawn over the paper (`ui`: the brush's name, the
+/// chips…), for a ring of radius `r` at `at`: a control above the pointer that the ring
+/// reaches under cuts its top there; one to its left, its left. The ring never shows over
+/// them (#1169).
+fn clear_of_controls(mut clip: [f32; 4], ui: &[Rect], at: (f32, f32), r: f32) -> [f32; 4] {
+    let (cx, cy) = at;
+    for u in ui {
+        let across = u.x < cx + r && u.right() > cx - r;
+        let down = u.y < cy + r && u.bottom() > cy - r;
+        // (only one the ring reaches)
+        if u.bottom() <= cy && u.bottom() > cy - r && across {
+            clip[1] = clip[1].max(u.bottom());
+        } else if u.right() <= cx && u.right() > cx - r && down {
+            clip[0] = clip[0].max(u.right());
+        }
+    }
+    clip
+}
+
 /// The brush's outline at `at` (logical): its size on screen and shape (a ring, dark
 /// outside and light in, with a dot at its middle), a crosshair or a dot as Settings says,
 /// kept inside the card; none while a stroke is drawn unless Settings keeps it. In device
@@ -1836,7 +1920,7 @@ pub fn cursor_quads(
         }
         c => c,
     };
-    let clip = [card.x, card.y, card.right(), card.bottom()];
+    let clip = clear_of_controls(outline_clip(s, card), &s.canvas_ui, (cx, cy), r);
     let dark = [0.09, 0.09, 0.1, 0.7];
     let light = [1.0, 1.0, 1.0, 0.9];
     let mut out = Vec::new();
@@ -2497,7 +2581,7 @@ fn rasterize_card(f: &mut Frame, card: Rect, s: &mut State) {
     let (w, h) = (420.0, 150.0);
     let r = Rect::new(card.x + (card.w - w) / 2.0, card.y + 80.0, w, h);
     let text = if lines {
-        "This is a line layer. Painting on it with this tool turns it into pixels: its lines can't be picked and changed any more."
+        "This is a vector layer. Painting on it with this tool turns it into pixels: its lines can't be picked and changed any more."
     } else {
         "This is a text layer. Painting on it turns it into pixels: its text can't be changed any more."
     };
@@ -2665,6 +2749,46 @@ mod cursor_tests {
     }
 
     use super::*;
+
+    /// #1169: a big brush's outline is kept to the paper on screen: held near the paper's
+    /// top left, its ring doesn't spread over the interface round the paper (the brush's
+    /// name, the toolbar).
+    #[test]
+    fn the_brush_outline_keeps_to_the_paper() {
+        let mut s = State::demo();
+        s.tooling.guides_for = (1000, 800);
+        let card = Rect::new(0.0, 0.0, 1600.0, 1000.0);
+        s.view.reset(card);
+        s.view.set_zoom(card, 0.5);
+        let (px, py) = s.view.to_screen(card, 0.0, 0.0);
+        let (qx, qy) = s.view.to_screen(card, 1000.0, 800.0);
+        assert!(
+            px > 100.0 && py > 100.0,
+            "the paper inset in the card: {px},{py}"
+        );
+        let c = outline_clip(&s, card);
+        assert!((c[0] - px).abs() < 0.5 && (c[1] - py).abs() < 0.5, "{c:?}");
+        assert!((c[2] - qx).abs() < 0.5 && (c[3] - qy).abs() < 0.5, "{c:?}");
+        // nothing known of the paper yet: the card
+        s.tooling.guides_for = (0, 0);
+        assert_eq!(outline_clip(&s, card), [0.0, 0.0, 1600.0, 1000.0]);
+        // the brush's name over the paper's top left: a big ring held under it is cut at
+        // its foot; one far off to the right isn't
+        let pill = Rect::new(110.0, 90.0, 200.0, 44.0);
+        let paper = [100.0, 100.0, 1500.0, 900.0];
+        let c = clear_of_controls(paper, &[pill], (260.0, 160.0), 70.0);
+        assert_eq!(c[1], 134.0, "cut at the name's foot: {c:?}");
+        let c = clear_of_controls(paper, &[pill], (900.0, 160.0), 70.0);
+        assert_eq!(c, paper, "far from it: as the paper");
+        // a control to the left of the pointer, beside it: its right edge
+        let c = clear_of_controls(
+            paper,
+            &[Rect::new(100.0, 400.0, 60.0, 200.0)],
+            (190.0, 500.0),
+            70.0,
+        );
+        assert_eq!(c[0], 160.0);
+    }
 
     /// Every tool shows something of its own over the canvas: an outline (the painting
     /// tools), or a crosshair with its icon, or the hand; nothing over the Review workspace

@@ -1739,7 +1739,7 @@ fn the_edit_shape_bar_makes_a_snapped_rectangle_a_square() {
         return;
     };
     sh.s.settings.quick_shape = true;
-    // (strokes kept editable: a line layer, as the engine's own checks have it)
+    // (strokes kept editable: a vector layer, as the engine's own checks have it)
     sh.e.apply(&mut sh.s, &crate::state::Action::NewLayer);
     let line = sh.e.painter.active_layer();
     assert!(sh.e.painter.set_lines_silent(line, true));

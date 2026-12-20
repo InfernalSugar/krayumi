@@ -16,6 +16,7 @@ pub mod devices;
 /// The debugging tool: local builds only (`--features devtools`)
 #[cfg(feature = "devtools")]
 pub mod devtools;
+pub mod drawn_together;
 pub mod hub_packs;
 pub mod looks;
 pub mod packs;

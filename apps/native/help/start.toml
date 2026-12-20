@@ -127,7 +127,7 @@ where = [
 demo = "change-the-past"
 about = [
   "In most apps, changing a stroke you drew a while ago means undoing everything since. Here every stroke is kept with its points and brush, so the layer can be drawn again with one stroke changed and every later stroke exactly as you drew it.",
-  "The Strokes side of the History tab lists the active layer's strokes, newest at the top, each with a small picture, its brush, size and opacity. Click one to pick it: the canvas marks it, and its card opens. A stroke picked on the canvas with Select line (Shift+V) opens the same card.",
+  "The Strokes side of the History tab lists the active layer's strokes, newest at the top, each with a small picture, its brush, size and opacity. Click one to pick it: the canvas marks it, and its card opens. A stroke picked on the canvas with Vector select (Shift+V) opens the same card.",
   "Each change is one undo step; dragging a slider is one step too. Pressure makes the whole stroke lighter or firmer, always from the pressure it was drawn with, so you can go back to As drawn.",
   "When other paint goes over strokes (a filter, a distort or warp, liquify…), those strokes become plain pixels: they can't be drawn again exactly any more. The tab says how many. The rest stay editable, and undoing that paint makes them editable again.",
 ]
@@ -209,6 +209,7 @@ where = [
 ]
 about = [
   "The start page is where Krayumi opens. It shows your recent projects, so you can pick up where you left off, and ways to start a new project: common sizes and templates, or Custom for any size, frame rate, colour space (sRGB or Display P3) and colour depth (8 or 16 bits a channel). Pen test checks your pen's pressure and tilt.",
+  "Below your projects are two more rows. Drawn with friends lists the projects you drew in together with other people; if there are none yet, its card starts Live collaboration. In the cloud lists the projects you saved to your Krayumi account: click one to open it (from this computer if it's here, or from the Cloud window). Signed out, the row has a card to sign in.",
 ]
 how = [
   "Click the coral pencil at the top left, or File › Start page.",
@@ -227,6 +228,8 @@ related = [
 keywords = [
   "home",
   "recent",
+  "cloud",
+  "friends",
 ]
 
 [[feature]]
@@ -848,7 +851,7 @@ uses = [
 ]
 notes = [
   "Turning off Count my drawing time also stops XP from drawing time; resting on the bar says so.",
-  "Drawing together, you earn from your own drawing only.",
+  "In live collaboration, you earn from your own drawing only.",
   "A practice task earns XP once, even if you do it again or on another computer.",
   "XP is free with an account: it doesn't need the subscription.",
 ]
@@ -883,7 +886,7 @@ where = [
   "settings:General",
 ]
 about = [
-  "A new set comes at midnight, your computer's own. The app picks them from what you haven't done lately, so they move you around: drawing, drills, practice tasks, Check my drawing, timed pictures, a new brush.",
+  "A new set comes at midnight, your computer's own. The app picks them from what you haven't done lately, so they move you around: drawing, drills, practice tasks, Drawing review, timed pictures, a new brush.",
   "They tick off as you go: drawing minutes fill up, drills and tasks count one by one. A finished one shows a small card for a moment and its XP is added: 20 for easy, 35 for medium, 50 for hard, and 50 more when all three are done.",
   "Days in a row with all three done make your streak. One missed day a week is a free rest day and keeps the streak going.",
   "A challenge that can't be done, such as drawing time when Count my drawing time is off, or practice tasks when you've done them all, isn't picked, and one already picked is swapped for another.",
@@ -925,7 +928,7 @@ keywords = [
 id = "start.prompts"
 title = "Drawing prompts"
 area = "start"
-summary = "A drawing prompt each day: something to draw from your imagination, a time limit and a style, such as \"a fox in the rain, 15 minutes, ink only\". Draw it on a page of its own, press I'm done, and Check my drawing scores it. Your streak and results are kept. With the subscription, more prompts after the day's one, as many as you like, and your whole history."
+summary = "A drawing prompt each day: something to draw from your imagination, a time limit and a style, such as \"a fox in the rain, 15 minutes, ink only\". Draw it on a page of its own, press I'm done, and Drawing review scores it. Your streak and results are kept. With the subscription, more prompts after the day's one, as many as you like, and your whole history."
 where = [
   "help:Drills and lessons…",
   "window:Drills",
@@ -933,7 +936,7 @@ where = [
 about = [
   "Everyone gets the same prompt on the same day (a new one at midnight UTC, like the daily picture). It's made from the date, so it works without a connection.",
   "Starting it opens a new tab with a blank page, and a card in the corner shows the prompt and the time left. The style is a goal to practise, not a rule the app enforces.",
-  "Press I'm done when you're happy, or keep going until the time runs out. Check my drawing then looks at the page, and what it asks you to fix, weighed by how much it matters, makes your score out of 10. Its panel stays open so you can see why.",
+  "Press I'm done when you're happy, or keep going until the time runs out. Drawing review then looks at the page, and what it asks you to fix, weighed by how much it matters, makes your score out of 10. Its panel stays open so you can see why.",
   "Drawing a prompt earns 30 XP, and days in a row with a prompt drawn make a streak. Drawing the same prompt again keeps the better score.",
   "Free for everyone: the day's prompt, your streak, and your last few results. The subscription adds more prompts after the day's one, as many as you like, your whole history, and the stats: how many you've drawn, your average and your best streak.",
   "The daily picture in the same tab stays free and works as before.",
@@ -1107,7 +1110,7 @@ keywords = [
 id = "start.courses"
 title = "Courses"
 area = "start"
-summary = "A course is a path from start to finish over a few weeks, such as perspective or anime faces: the lessons and drills in order, a checkpoint at the end of each week, and a final project scored by Check my drawing. Finish one for a certificate. Courses come with the subscription; the lessons and drills stay free."
+summary = "A course is a path from start to finish over a few weeks, such as perspective or anime faces: the lessons and drills in order, a checkpoint at the end of each week, and a final project scored by Drawing review. Finish one for a certificate. Courses come with the subscription; the lessons and drills stay free."
 where = [
   "help:Drills and lessons…",
   "window:Drills",
@@ -1115,7 +1118,7 @@ where = [
 about = [
   "Open Help › Drills and lessons… and pick the Courses tab. Each course says how many weeks it has; Start begins it, and Open shows where you are.",
   "Inside a course, each week lists its steps: lessons to read and drills to finish. The next step has its own button (Read or Start); steps count in order, so a drill you do early is simply practice. The week ends with a checkpoint: a drill to finish at a score, as many tries as you like.",
-  "After the last week comes the final project: a drawing from the course's prompt, in a page of its own with a timer, like a drawing prompt. Press I'm done and Check my drawing scores it; reach the course's bar to finish. You can try again as often as you need.",
+  "After the last week comes the final project: a drawing from the course's prompt, in a page of its own with a timer, like a drawing prompt. Press I'm done and Drawing review scores it; reach the course's bar to finish. You can try again as often as you need.",
   "Each step earns XP, and each checkpoint more. Finishing a course gives a certificate (see Certificates), a badge and a title.",
   "If a course is updated after you start it, you keep the version you started: what you need doesn't change under you. Your progress is kept with your account, so you can carry on on another computer.",
 ]
@@ -1197,16 +1200,16 @@ keywords = [
 id = "start.reports"
 title = "Monthly progress report"
 area = "start"
-summary = "Your month summed up: how long you drew, your drill scores against last month, what Check my drawing finds more or less often, and three drills to focus on next. It's made only from what your app synced with your account. With the subscription."
+summary = "Your month summed up: how long you drew, your drill scores against last month, what Drawing review finds more or less often, and three drills to focus on next. It's made only from what your app synced with your account. With the subscription."
 where = [
   "help:Drills and lessons…",
   "window:Drills",
 ]
 about = [
   "Open Help › Drills and lessons…, pick Progress, and press This month (or The month before) under Monthly report.",
-  "Drawing time and drills come from your XP, which the app already keeps with your account. When Check my drawing looks at a drawing, the app also sends which checks found something and how much it mattered: never the drawing itself.",
+  "Drawing time and drills come from your XP, which the app already keeps with your account. When Drawing review looks at a drawing, the app also sends which checks found something and how much it mattered: never the drawing itself.",
   "The report compares the month with the one before: more or less drawing, each drill's average, and each check (wobbly lines, values, tangents…) coming up more often, less often, or new.",
-  "Focus on next suggests three drills, each with its Start button: the drill for what Check my drawing keeps finding, then your weakest drills.",
+  "Focus on next suggests three drills, each with its Start button: the drill for what Drawing review keeps finding, then your weakest drills.",
   "The same report is on your account page on krayumi.com.",
 ]
 how = [
@@ -1221,7 +1224,7 @@ notes = [
   "Nothing is sent without a linked account.",
 ]
 tips = [
-  "Use Check my drawing on your own drawings as you go: the report learns most from it.",
+  "Use Drawing review on your own drawings as you go: the report learns most from it.",
 ]
 demo = "drawing-time"
 practice = "Open your monthly report from Drills and lessons › Progress."

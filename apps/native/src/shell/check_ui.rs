@@ -1,4 +1,4 @@
-//! Check my drawing on screen (S15-T01): the card beside the canvas with what the checks
+//! Drawing review on screen (S15-T01): the card beside the canvas with what the checks
 //! found, their marks over the canvas (never on the picture), the key (Ctrl+Shift+K), and
 //! Settings › Drawing checks. The engine runs the checks ([`crate::shell::engine::check`]).
 
@@ -14,7 +14,7 @@ use crate::shell::engine::check::CheckUi;
 use crate::state::{Action, State};
 
 /// The Help menu's item.
-pub const ITEM: &str = "Check my drawing";
+pub const ITEM: &str = "Drawing review";
 /// Settings' section.
 pub const SECTION: &str = "Drawing checks";
 
@@ -328,7 +328,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
                 .radius(22.0)
                 .border(1.0, t.line),
         );
-        f.name_rect("window/Check my drawing", rect);
+        f.name_rect("window/Drawing review", rect);
         let inner = rect.inset(22.0);
         let l = f.lay_out(ITEM, &Style::display(24.0, t.ink).weight(800), None);
         f.put_text(&l, inner.x, inner.y);
@@ -518,7 +518,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, c: &mut CheckUi, acts: &mut Vec
     let w = f.remaining().w.max(300.0);
     kit::text(
         f,
-        "Check my drawing (Help › Check my drawing, or Ctrl+Shift+K) looks at a drawing you made yourself, with no reference, and says what to fix next. Both kinds of check are off until you turn them on.",
+        "Drawing review (Help › Drawing review, or Ctrl+Shift+K) looks at a drawing you made yourself, with no reference, and says what to fix next. Both kinds of check are off until you turn them on.",
         13.0,
         kit::subtle(),
         400,
@@ -732,7 +732,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, c: &mut CheckUi, acts: &mut Vec
     );
     kit::text(
         f,
-        "Only the picture of your drawing (shrunk) and its size go to the service you chose, and only when you press Check my drawing.",
+        "Only the picture of your drawing (shrunk) and its size go to the service you chose, and only when you press Drawing review.",
         12.0,
         kit::subtle(),
         400,

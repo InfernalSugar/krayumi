@@ -1,5 +1,5 @@
 //! Snap to ink, Shift+click lines and Close and fill where they meet the rest: editable
-//! strokes and line layers, symmetry, the grid, undo, a full history, a new document.
+//! strokes and vector layers, symmetry, the grid, undo, a full history, a new document.
 
 use std::time::Instant;
 
@@ -29,7 +29,7 @@ fn sheet() -> (Engine, State) {
     (e, s)
 }
 
-/// The same with a line layer made and active.
+/// The same with a vector layer made and active.
 fn line_layer() -> (Engine, State, u32) {
     let (mut e, mut s) = sheet();
     e.apply(&mut s, &Action::NewLayer);
@@ -158,7 +158,7 @@ fn close_and_fill_on_a_line_layer() {
         .layers()
         .iter()
         .any(|x| x.id == line && x.props.lines);
-    assert!(is_line, "after undo it's a line layer again");
+    assert!(is_line, "after undo it's a vector layer again");
 }
 
 #[test]
@@ -507,7 +507,7 @@ fn wobble_ink(e: &Engine, l: u32, from: (f32, f32)) -> u32 {
         .sum()
 }
 
-/// Shift pressed during a stroke on a line layer: one line stroke, straight across from where
+/// Shift pressed during a stroke on a vector layer: one line stroke, straight across from where
 /// it began (every point of it on that row), one step; undo takes it.
 #[test]
 fn shift_during_a_stroke_on_a_line_layer_is_one_straight_line() {
@@ -941,7 +941,7 @@ fn a_snapped_shape_picked_again_gets_its_edit_shape_bar_back() {
 /// is an ellipse with both radii equal), and Circle then Ellipse brings the ellipse back.
 #[test]
 fn the_edit_shape_bars_ellipse_works_on_a_circle() {
-    // (on a painting layer, and on a line layer)
+    // (on a painting layer, and on a vector layer)
     for lines in [false, true] {
         ellipse_on_a_circle(lines);
     }
@@ -1829,4 +1829,95 @@ fn line_art_preset_on_the_g_nib_gives_a_steady_tapered_joined_line() {
     let spread =
         ys.iter().cloned().fold(f32::MIN, f32::max) - ys.iter().cloned().fold(f32::MAX, f32::min);
     assert!(spread < 2.0, "steadied: {spread}");
+}
+
+/// The user's report: a line at low opacity stays low, but held still till it snapped to a
+/// line it came out at full strength. The stroke begun again for the shape keeps the
+/// stroke's glaze (its opacity) and dual brush.
+#[test]
+fn a_snapped_shape_keeps_the_brushs_opacity() {
+    let darkest = |e: &Engine| {
+        e.painter
+            .rgba()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| p[0])
+            .min()
+            .unwrap_or(255)
+    };
+    let pts = run((60.0, 40.0), (80.0, 260.0));
+    // drawn and lifted: faint
+    let (mut e, mut s) = sheet();
+    s.panel.opacity = 20.0;
+    stroke(&mut e, &mut s, &pts);
+    let drawn = darkest(&e);
+    assert!(drawn > 150, "faint as drawn: {drawn}");
+    // held still at the end till it snaps, then lifted: as faint
+    let (mut e, mut s) = sheet();
+    s.panel.opacity = 20.0;
+    s.settings.quick_shape = true;
+    at(&mut e, &mut s, Phase::Down, pts[0], 0);
+    for (i, p) in pts.iter().enumerate().skip(1) {
+        at(&mut e, &mut s, Phase::Move, *p, i as u32 * 8);
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    assert!(e.shape.snapped, "it snapped");
+    let last = *pts.last().unwrap();
+    at(&mut e, &mut s, Phase::Up, last, pts.len() as u32 * 8 + 700);
+    e.tick(&mut s, Instant::now());
+    e.painter.flush();
+    let snapped = darkest(&e);
+    assert!(
+        snapped > 150 && snapped.abs_diff(drawn) < 30,
+        "as faint snapped: {snapped} (drawn: {drawn})"
+    );
+}
+
+/// The user's report: Shift+click with the mouse draws one straight line from the last
+/// stroke's end, but with the pen each line came out with a little hook at its end (the
+/// pen's wobble as it lands and lifts, drawn on from the line's end held to 15°). The
+/// wobble where the pen pressed paints nothing now; a real move on still carries on.
+#[test]
+fn a_shift_line_by_pen_has_no_hook_from_the_pens_wobble() {
+    let (mut e, mut s) = sheet();
+    stroke(&mut e, &mut s, &run((50.0, 150.0), (100.0, 150.0)));
+    // pressed 10 px off the straight-across step: the line's end goes onto it, at y 150
+    s.tooling.shift = true;
+    let ink_below = |e: &Engine| {
+        let l = e.painter.active_layer();
+        e.painter
+            .alpha_before_stroke(l, 240, 156, 262, 172)
+            .iter()
+            .filter(|&&a| a > 40)
+            .count()
+    };
+    stroke(
+        &mut e,
+        &mut s,
+        &[
+            (250.0, 160.0),
+            (251.0, 161.0),
+            (249.0, 159.0),
+            (250.0, 162.0),
+            (250.0, 161.0),
+        ],
+    );
+    let l = e.painter.active_layer();
+    let line = e
+        .painter
+        .alpha_before_stroke(l, 150, 146, 200, 154)
+        .iter()
+        .filter(|&&a| a > 40)
+        .count();
+    assert!(line > 50, "the line from the last end: {line}");
+    assert_eq!(ink_below(&e), 0, "no hook down to where the pen wobbled");
+    // pressed and then drawn on, further than a wobble: the stroke carries on
+    let mut on = vec![(250.0, 150.0)];
+    on.extend(run((250.0, 150.0), (250.0, 200.0)).into_iter().skip(1));
+    stroke(&mut e, &mut s, &on);
+    assert!(ink_below(&e) > 0, "a real move on still draws");
 }

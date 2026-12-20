@@ -188,6 +188,11 @@ pub struct Lighting {
     /// and round)
     #[serde(default)]
     pub cel: bool,
+    /// cast shadows: a hard line where light turns to shadow, the shadow fading darker
+    /// the further it turns away, and the shapes casting hard shadows on each other and
+    /// on the paper (off: as `cel` says)
+    #[serde(default)]
+    pub cast: bool,
     /// cel shading's tones: 2 (light and shadow) or 3 (and a half-light band)
     #[serde(default = "two")]
     pub tones: u8,
@@ -216,6 +221,7 @@ impl Default for Lighting {
             gloss: 0.35,
             preview: 1.0,
             cel: false,
+            cast: false,
             tones: 2,
             edge: 0.5,
             round: 1.0,

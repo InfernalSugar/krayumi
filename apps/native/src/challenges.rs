@@ -6,7 +6,7 @@
 //!   picked, and is swapped for another if it stops being possible during the day.
 //! - **Progress** comes from what happens in the app ([`crate::xp::note`]): drawing minutes
 //!   (S17-T23's active time), drills finished and their scores, practice tasks, a brush never
-//!   used before, Check my drawing, timed pictures.
+//!   used before, Drawing review, timed pictures.
 //! - **XP** goes in the ledger with an id per day and tier (`challenges:2026-12-18:easy`,
 //!   `…:all`), so a challenge counts once whichever computer finishes it. The website keeps
 //!   the days in order: a day already passed can't be started again by changing time zone.
@@ -63,7 +63,7 @@ pub enum Need {
     Practice,
     /// strokes with a brush never used before
     NewBrush,
-    /// drawings checked with Check my drawing
+    /// drawings checked with Drawing review
     Check,
     /// timed pictures drawn (Drills › Pictures: timed drawing, gesture sessions)
     Pictures,
@@ -144,7 +144,7 @@ pub const POOL: &[Kind] = &[
     k(
         "check-1",
         Tier::Medium,
-        "Look at a drawing with Check my drawing",
+        "Look at a drawing with Drawing review",
         Need::Check,
         1,
     ),

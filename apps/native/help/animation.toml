@@ -1781,7 +1781,7 @@ uses = [
 ]
 notes = [
   "It works on lines: clear line art with gaps between lines in-betweens best. Filled shapes are traced to their middle lines.",
-  "On a line layer the in-betweens stay guides (its drawings are kept as strokes): draw over them.",
+  "On a vector layer the in-betweens stay guides (its drawings are kept as strokes): draw over them.",
   "Big changes between the keys (a line that moves further than most of the frame) aren't matched: add a breakdown drawing between them first.",
 ]
 tips = [
@@ -1905,7 +1905,7 @@ uses = [
 notes = [
   "With camera keys, the keys set the camera; the cut's own camera (Cut settings) is where the first preset starts.",
   "Distances move a layer on the canvas as the camera moves, so a far layer needs to be drawn wider than the frame to never show its edge.",
-  "Camera keys and distances are saved in the project. Drawing together doesn't share them yet: each computer keeps its own.",
+  "Camera keys and distances are saved in the project. Live collaboration doesn't share them yet: each computer keeps its own.",
 ]
 tips = [
   "Draw backgrounds for a pan about twice as wide as the frame, then use Pan across the canvas.",
@@ -1973,7 +1973,7 @@ notes = [
   "Softening the background or lighting the cels composites the roles apart: background, then cels, then effects. A blend mode on a cel layer then mixes with the other cels, not with the background.",
   "Finishing shows on the frames playback shows and in exports; the canvas you draw on stays as you drew it.",
   "A 16-bit picture export leaves the finishing out.",
-  "Finishing and roles are saved in the project. Drawing together doesn't share them yet.",
+  "Finishing and roles are saved in the project. Live collaboration doesn't share them yet.",
 ]
 tips = [
   "Keep glows on their own effect layer: they stay bright where the cels are dark.",
@@ -2089,7 +2089,7 @@ about = [
   "The bar along the top is the film's progress: each status's share of the cuts, done first. Beside the title it says how many cuts are done and how far along the film is: each cut counts by its step (storyboard none of the way, done all of it, the others between) and by its length, so a long cut counts for more.",
   "The filter shows only the cuts at one status, with how many there are: Rough shows what still needs cleaning up, Done what's finished.",
   "Click a card to pick it. Underneath, set its status, write a note (a dot on its card says it has one) and who's on it. Open this cut goes to it on the timeline and closes the board.",
-  "Drawing together, everyone sees the same board: a status, a note or an assignee changed on one board shows on all of them. They're saved in the project too, and each change is one undo step.",
+  "In live collaboration, everyone sees the same board: a status, a note or an assignee changed on one board shows on all of them. They're saved in the project too, and each change is one undo step.",
 ]
 how = [
   "Right-click a cut or a scene › Shot board….",
@@ -2285,7 +2285,7 @@ notes = [
   "Every frame is drawn the same way, so the text doesn't jump when it's whole.",
   "A title belongs to the cut it was made in; it's laid out again when its text changes there.",
   "Titles are kept with the project, and re-timed with the rest when the frame rate changes keeping the timing.",
-  "Drawing together, everyone gets the title, its frames and its keys. Whoever changes the text lays it out again; the others get the new frames from the session.",
+  "In live collaboration, everyone gets the title, its frames and its keys. Whoever changes the text lays it out again; the others get the new frames from the session.",
 ]
 tips = [
   "Two frames a letter reads well at 24 fps; one feels quick, four feels deliberate.",
@@ -2397,7 +2397,7 @@ about = [
   "Each mistake in the list has Go, which takes you to its frame, and Fix where the fix is clear: a hole is filled with the colour the area has next door (tucked under the lines), a speck is wiped, a wrong colour takes its neighbours' colour. Fix all mends every one it can, as one undo step.",
 ]
 how = [
-  "Pick the line layer, or its Colour layer.",
+  "Pick the vector layer, or its Colour layer.",
   "Right-click the cut in the timeline's Cut tray › Check fills…. To check only some frames, pick them first (click the first, Shift+click the last).",
   "Wait for the scan, then read the list: Go shows each mistake's frame.",
   "Click Fix on a mistake, or Fix all, then Check again.",
@@ -2539,7 +2539,7 @@ uses = [
 ]
 notes = [
   "Due dates, the log and everything else on the board are saved in the project and shared with everyone drawing together.",
-  "My shots uses your name from Settings › Drawing together.",
+  "My shots uses your name from Settings › Live collaboration.",
   "Each cut keeps its last 40 status changes.",
   "A date that isn't a real one (31 February) isn't taken: the field goes back to the old date.",
 ]

@@ -190,7 +190,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             }
         });
         let said = if ui.mine && me.is_empty() {
-            "My shots needs your name: set it in Settings › Drawing together.".to_string()
+            "My shots needs your name: set it in Settings › Live collaboration.".to_string()
         } else if !ui.said.is_empty() {
             ui.said.clone()
         } else {

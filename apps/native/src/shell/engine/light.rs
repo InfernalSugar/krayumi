@@ -44,7 +44,7 @@ pub const LIGHT_SHARE: f32 = 0.4;
 /// The card's state ([`State::light`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct LightUi {
-    /// the line layer and the colour layer (the painter's ids)
+    /// the vector layer and the colour layer (the painter's ids)
     pub lines: u32,
     pub colour: u32,
     /// the frames shaded (cut frames, both in)
@@ -244,7 +244,7 @@ pub fn shading_layers(e: &Engine, s: &State, colour: u32) -> (Option<u32>, Optio
 /// and colour (as the fill check picks them).
 pub fn open(e: &mut Engine, s: &mut State) {
     let Some((lines, colour)) = super::fill_check::layers_for(e, s) else {
-        s.project.note = "Pick the line layer (with its colour layer under it) to shade.".into();
+        s.project.note = "Pick the vector layer (with its colour layer under it) to shade.".into();
         return;
     };
     let (from, to) = s

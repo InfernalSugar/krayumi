@@ -2901,7 +2901,7 @@ const TABLE_OPACITIES: [f32; 4] = [0.25, 0.5, 0.75, 1.0];
 /// A stage in the custom half of the stage menu ("Rough layers").
 fn stage_layers(n: &str) -> String {
     match n {
-        "Tone lines" => "Tone-line layers".into(),
+        "Tone lines" => "Tone-vector layers".into(),
         n => format!("{n} layers"),
     }
 }

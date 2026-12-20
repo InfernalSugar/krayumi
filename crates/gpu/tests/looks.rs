@@ -357,3 +357,38 @@ fn a_frosted_panel_blurs_and_tints_what_is_behind() {
     let s2 = Shot(gpu.read_back(&frame2).unwrap(), W);
     near(s2.at(30, 30), [51, 102, 204], 2, "solid tint");
 }
+
+/// #1167: a dark menu frosted over white paper stays dark (its words, light grey, stay
+/// readable): the drawing is a hint in what shows through, not the paper at full strength;
+/// and drawn for a screen at twice the scale it's the same (its fade isn't a length).
+#[test]
+fn a_dark_frosted_menu_over_white_paper_stays_dark() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer2d::new(&gpu).unwrap();
+    let mut canvas = Canvas::new(&gpu, W, H).unwrap();
+    canvas.upload_all(&vec![255u8; (W * H * 4) as usize]);
+    let dark = [0.11, 0.11, 0.13, 1.0];
+    let tint = [dark[0], dark[1], dark[2], 0.8];
+    for scale in [1.0f32, 2.0] {
+        let frame = FrameImage::offscreen(&gpu, W, H).unwrap();
+        let menu = Quad::frosted(
+            40.0 / scale,
+            20.0 / scale,
+            120.0 / scale,
+            60.0 / scale,
+            tint,
+            12.0,
+        )
+        .radius(10.0)
+        .scaled(scale);
+        r.draw_layered(&gpu, &frame, PAPER, &[plain(), menu], Some(&mut canvas))
+            .unwrap();
+        let s = Shot(gpu.read_back(&frame).unwrap(), W);
+        let c = s.at(100, 50);
+        assert!(
+            c.iter().all(|&v| v < 60),
+            "dark over white paper at scale {scale}: {c:?}"
+        );
+        assert_eq!(s.at(10, 10), [255, 255, 255], "the paper outside it");
+    }
+}

@@ -615,7 +615,7 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             let pts: Vec<(f32, f32)> = s.tooling.lasso.iter().map(|p| to(*p)).collect();
             pen.path(&pts, false, 1.5, DARK, true);
         }
-        // Select line: the box being dragged out; the picked strokes' paths, their box
+        // Vector select: the box being dragged out; the picked strokes' paths, their box
         // with its corners and turn handle, the one stroke's points
         if let Some([x0, y0, x1, y1]) = s.tooling.line_marquee {
             let pts = [to((x0, y0)), to((x1, y0)), to((x1, y1)), to((x0, y1))];
@@ -1500,9 +1500,9 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             if n == "Smudge settings"
                 || n == "Clone settings"
                 || n == "Gradient settings"
-                || n == "Pen path settings"
+                || n == "Pen tool settings"
                 || n == "Lasso fill settings"
-                || n == "Select line settings"
+                || n == "Vector select settings"
                 || n == "Text settings" =>
         {
             asked = Some(false);
@@ -1584,7 +1584,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     } else {
         Tool::Brush
     };
-    // (the eraser on a line layer: whole lines or not)
+    // (the eraser on a vector layer: whole lines or not)
     let on_lines = s.tool == Tool::Eraser && s.layers.get(s.active_layer).is_some_and(|l| l.lines);
     let h = if fill {
         228.0 + 170.0 + 40.0 + 200.0 + 90.0 + if s.tooling.fill_ref != 0 { 40.0 } else { 0.0 }
@@ -1811,7 +1811,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             return;
         }
         if on_lines {
-            // on a line layer: an erase mark over the strokes, a cut through them, or
+            // on a vector layer: an erase mark over the strokes, a cut through them, or
             // whole lines taken out
             use super::lines_tool::LineErase;
             let names: Vec<&str> = LineErase::ALL.iter().map(|m| m.name()).collect();
@@ -1973,7 +1973,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
 fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     let w = 300.0;
     let smudge = s.tool == Tool::Smudge;
-    // (on a line layer, Smudge can bend the strokes: a switch more)
+    // (on a vector layer, Smudge can bend the strokes: a switch more)
     let lines_here = s.layers.get(s.active_layer).is_some_and(|l| l.lines);
     let h = match s.tool {
         Tool::Smudge if lines_here => 175.0,
@@ -2249,9 +2249,9 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             let _ = editing;
             return;
         }
-        // Select line: the picked strokes deleted, copied, pasted, let go
+        // Vector select: the picked strokes deleted, copied, pasted, let go
         if s.tool == Tool::Lines {
-            f.heading("Select line");
+            f.heading("Vector select");
             for (name, label, act) in [
                 ("lines-delete", "Delete", "Lines: delete"),
                 ("lines-copy", "Copy", "Lines: copy"),
@@ -2375,7 +2375,7 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         // the Pen's path: stroked with the brush (tapered or even), filled, a point taken
         // back, or let go (the current app's buttons)
         if s.tool == Tool::Pen {
-            f.heading("Pen path");
+            f.heading("Pen tool");
             let mut taper = tl.pen_taper;
             if f.toggle_hint(
 "canvas/settings/pen-taper",

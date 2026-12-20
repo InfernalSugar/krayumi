@@ -2,7 +2,7 @@
 //! a darker version of the flat colour it borders (dark brown next to skin, dark blue next
 //! to blue hair), which softens the line art.
 //!
-//! - **Line layer:** each stroke's own colour changes, so it stays editable (the colour
+//! - **Vector layer:** each stroke's own colour changes, so it stays editable (the colour
 //!   the most of its points border).
 //! - **Any other layer:** the colours go on a new "Line colour" layer above the lines,
 //!   clipped to them; the lines' pixels never change.
@@ -154,7 +154,7 @@ pub fn run(e: &mut Engine, s: &mut State) -> bool {
     done
 }
 
-/// On a line layer: each stroke's colour, from the flat most of its points border.
+/// On a vector layer: each stroke's colour, from the flat most of its points border.
 fn strokes(
     e: &mut Engine,
     line: u32,
@@ -284,7 +284,7 @@ mod tests {
         assert_eq!(n[5], None, "out of reach of both");
     }
 
-    /// A sheet: a flats layer (skin on the left, hair on the right) and a line layer over
+    /// A sheet: a flats layer (skin on the left, hair on the right) and a vector layer over
     /// it with one stroke along each.
     fn sheet(line_layer: bool) -> (Engine, State, u32, u32) {
         let mut s = State::demo();
@@ -305,7 +305,7 @@ mod tests {
         assert!(e.painter.put_area(flats, 0, 0, w as u32, h as u32, &px));
         s.stages.insert(flats, "flats".into());
         let line = if line_layer {
-            e.apply(&mut s, &Action::Other("Layer: new line layer".into()));
+            e.apply(&mut s, &Action::Other("Layer: new vector layer".into()));
             e.painter.active_layer()
         } else {
             e.apply(&mut s, &Action::NewLayer);

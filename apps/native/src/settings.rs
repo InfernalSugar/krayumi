@@ -248,7 +248,7 @@ pub struct Settings {
     pub reduce_motion: bool,
     /// high contrast: quiet text, lines and wells drawn strong, pure white (or black) cards
     pub high_contrast: bool,
-    /// Check my drawing (Settings › Drawing checks): with maths (the app's own rules), with
+    /// Drawing review (Settings › Drawing checks): with maths (the app's own rules), with
     /// AI (the person's own ChatGPT or API key: `ai.json`); both off unless turned on
     pub check_maths: bool,
     pub check_ai: bool,
@@ -310,7 +310,10 @@ pub struct Settings {
     pub navigator: bool,
     /// what game controllers' and tablet pads' controls do, per device (`devices::map`)
     pub device_maps: crate::devices::map::Maps,
-    /// a card of what a device's buttons do shows for a moment when it's used
+    /// a card of what a device's buttons do shows for a moment when it's used (off unless
+    /// asked for: it popped up at every press of a tablet's key; kept under a new name so
+    /// the old "on" everyone had saved doesn't carry over)
+    #[serde(rename = "deviceCardOn")]
     pub device_card: bool,
     /// the Colour tab shows the colour wheel (not the square)
     pub colour_wheel: bool,
@@ -375,6 +378,8 @@ pub struct Settings {
     pub hold_to_move: bool,
     /// the pen held still on the canvas off any stroke picks the colour there (#1162)
     pub hold_to_pick: bool,
+    /// the brush's name, size and opacity in a pill over the canvas (Studio)
+    pub brush_pill: bool,
     /// a faint grid of dots on the desk round the canvas (#1123); off: the plain colour
     pub desk_grid: bool,
     /// holding the pen still at the end of a stroke snaps it to the shape it was trying to
@@ -539,7 +544,7 @@ pub struct Settings {
     /// choice; kept as the current app keeps none: null)
     #[serde(serialize_with = "none_if_empty", deserialize_with = "empty_if_none")]
     pub project_folder: String,
-    /// Draw together through a relay of the person's own ("https://…"; empty: the public
+    /// Live collaboration through a relay of the person's own ("https://…"; empty: the public
     /// ones), the current app's `shareRelay`
     pub share_relay: String,
     /// ask before deleting one of My brushes (the current app's `askToDelete`)
@@ -653,7 +658,7 @@ impl Default for Settings {
             rulers: false,
             navigator: false,
             device_maps: Default::default(),
-            device_card: true,
+            device_card: false,
             colour_wheel: false,
             colour_values: false,
             colour_values_rgb: false,
@@ -684,6 +689,7 @@ impl Default for Settings {
             editable_strokes: 200,
             hold_to_move: true,
             hold_to_pick: true,
+            brush_pill: true,
             desk_grid: true,
             quick_shape: true,
             shape_hold_ms: 550,

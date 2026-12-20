@@ -3264,6 +3264,7 @@ impl Frame<'_> {
         let mut m = Menu {
             items: Vec::new(),
             max_h: None,
+            min_w: None,
         };
         build(&mut m);
         // (no line at its foot)
@@ -3332,6 +3333,7 @@ impl Frame<'_> {
             .iter()
             .map(|(a, b)| a.width + b.as_ref().map_or(0.0, |b| b.width + 24.0))
             .fold(160.0f32, f32::max)
+            .max(m.min_w.unwrap_or(0.0) - 20.0 - 2.0 * pad)
             + 20.0
             + 2.0 * pad;
         let chips_w = w - 2.0 * pad - 16.0;
@@ -3895,6 +3897,8 @@ pub struct Menu {
     items: Vec<Item>,
     /// at most this tall (logical); the rest scrolls, with a bar
     max_h: Option<f32>,
+    /// at least this wide (logical): room for its chips in fewer rows
+    min_w: Option<f32>,
 }
 
 enum Item {
@@ -3934,6 +3938,10 @@ impl Menu {
     /// At most `h` tall: a longer menu scrolls (the wheel over it), with a bar.
     pub fn max_height(&mut self, h: f32) {
         self.max_h = Some(h);
+    }
+    /// At least `w` wide: its chips sit in fewer, longer rows.
+    pub fn min_width(&mut self, w: f32) {
+        self.min_w = Some(w);
     }
     pub fn head(&mut self, text: &str) {
         self.items.push(Item::Head(text.into()));

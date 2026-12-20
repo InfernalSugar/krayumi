@@ -213,7 +213,7 @@ fn deleting_an_old_stroke_leaves_the_others() {
     assert_eq!(s.tooling.past.picked, None);
 }
 
-/// The layer made lighter (Adjust the layer › Colour, applied): a filter over its strokes.
+/// The layer made lighter (Adjustments › Colour, applied): a filter over its strokes.
 fn filtered(e: &mut Engine, s: &mut State) {
     act(e, s, super::adjust::OPEN);
     if let Some(a) = s.adjust.as_mut() {
@@ -307,7 +307,7 @@ fn pressure_keeps_a_move_made_since_the_pick() {
     let (mut e, mut s) = three();
     let first = s.tooling.past.rows[0].id.clone();
     act(&mut e, &mut s, &format!("Past: pick {first}"));
-    // moved with Select line's arrow-key nudge after it was picked
+    // moved with Vector select's arrow-key nudge after it was picked
     act(&mut e, &mut s, "Lines: nudge 0 20");
     let l = e.painter.active_layer();
     let y0 = lines_tool::strokes_of(&mut e, l)

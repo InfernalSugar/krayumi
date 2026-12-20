@@ -1050,7 +1050,7 @@ fn a_new_project_asks_then_leaves_the_session() {
     guest.s.actions.push(Action::File(files::NEW.into()));
     guest.tick();
     let q = guest.s.project.asking.clone().expect("asked first");
-    assert_eq!(q.title, "Leave Draw together?");
+    assert_eq!(q.title, "Leave Live collaboration?");
     // Stay: still drawing together
     guest
         .s

@@ -601,6 +601,9 @@ pub fn brush_by_id(id: &str) -> Option<hokusai::Brush> {
     brushes::parsed(id)
 }
 
+/// A GPU stroke that ended without waiting: its source, its layer, its tiles.
+type LateStroke = (u64, u32, Vec<(i32, i32)>);
+
 pub struct Engine {
     pub painter: Painter,
     /// where strokes are painted on the GPU (none: the painter paints them)
@@ -619,8 +622,9 @@ pub struct Engine {
     /// decided it (the painter has its own reasons: [`brush::Painter::cpu_why`]), #960
     cpu_why: Option<&'static str>,
     /// a GPU stroke that ended without waiting for its last tiles (#959): they're read with
-    /// the next frame, then put in its layer (its source, its layer)
-    gpu_late: Option<(u64, u32)>,
+    /// the next frame, then put in its layer (its source, its layer, its tiles: read from
+    /// the GPU there and then if the read with the frame is lost, #1145)
+    gpu_late: Option<LateStroke>,
     /// the GPU stroke has dabs made since they last went to the GPU: they go together with
     /// the next frame ([`Engine::pen_flush`]), not one hand-off per pen sample
     gpu_due: bool,
@@ -666,6 +670,11 @@ pub struct Engine {
     /// a snapped stroke kept as drawn, to be made its shape at the next tick: its layer,
     /// id, shape
     shape_due: Option<(u32, String, quickshape::EditShape)>,
+    /// The stroke's glaze and dual brush as it began ([`Engine::down`]): the painter lets go
+    /// of both when a stroke is dropped, so a stroke begun again in its place (a snapped
+    /// shape) is given them back, its opacity with them ([`Engine::stroke_setup_again`]).
+    stroke_glaze: Option<f32>,
+    stroke_dual: Option<(hokusai::Brush, brush::DualMode)>,
     shape: ShapeHold,
     /// the stroke's tapers: its start eased in, its last stretch held back to be eased out
     /// when the pen lifts
@@ -693,7 +702,7 @@ pub struct Engine {
     pub float: Option<Float>,
     /// the open project on disk ([`files`])
     pub files: files::Files,
-    /// strokes on line layers kept as line data ([`lines`])
+    /// strokes on vector layers kept as line data ([`lines`])
     pub lines: lines::Lines,
     /// an export in progress ([`export`])
     pub exporter: export::Exporter,
@@ -751,7 +760,7 @@ pub struct Engine {
     pub wet: std::collections::HashMap<u32, Vec<u8>>,
     /// a path stroked (the Pen's): no steady lines, it's already the line
     no_steady: bool,
-    /// Adjust the layer: its preview being worked out
+    /// Adjustments: its preview being worked out
     pub adjusting: adjust::Adjusting,
     /// colorize masks: their flats made again as the hints change
     pub colorizing: colorize::Colorizing,
@@ -761,7 +770,7 @@ pub struct Engine {
     pub bones: bones::BonesCache,
     /// Line weight: the lines as they were while its window is open
     pub line_weight: Option<line_weight::WeightJob>,
-    /// Select line's corrections (smooth, simplify, taper) showing, and a drag of the line
+    /// Vector select's corrections (smooth, simplify, taper) showing, and a drag of the line
     /// width brush
     pub line_fix: Option<line_fix::FixJob>,
     pub line_width: Option<line_fix::WidthRun>,
@@ -771,7 +780,7 @@ pub struct Engine {
     pub batch: Option<batch::Runner>,
     /// a hand-off to editors under way (S23-T23)
     pub handoff: Option<handoff::Running>,
-    /// Convert to line layer… while its window is open
+    /// Convert to vector layer… while its window is open
     pub scan_lines: Option<scan_lines::ScanJob>,
     /// a replay open in the Replay window
     pub replay: Option<replay::Viewer>,
@@ -785,7 +794,7 @@ pub struct Engine {
     pub strokelog: strokelog::StrokeLog,
     /// a sketchbook's own picture and view (None: an ordinary project)
     pub sketch: Option<Box<sketch::Sketch>>,
-    /// Check my drawing: the AI being asked
+    /// Drawing review: the AI being asked
     pub check: check::Check,
     /// the History panel's Strokes tab (change the past)
     pub past: past::Past,
@@ -964,6 +973,8 @@ impl Engine {
             taper: Taper::default(),
             filter: Filter::default(),
             shape_due: None,
+            stroke_glaze: None,
+            stroke_dual: None,
             shape_edit: None,
             painter: Painter::new(width, height),
             slide_after: SLIDE_AFTER,
@@ -1230,7 +1241,7 @@ impl Engine {
             panels::pointer(self, s, phase, (p.x, p.y));
             return;
         }
-        // Check my drawing's proportions: taps mark the head, the eyes…
+        // Drawing review's proportions: taps mark the head, the eyes…
         if s.check.open && s.check.marking {
             if phase == Phase::Up {
                 check::tap(self, s, (p.x, p.y));
@@ -1277,7 +1288,7 @@ impl Engine {
         if adjust::paint(self, s, phase, p) {
             return;
         }
-        // Smudge bending a line layer's strokes
+        // Smudge bending a vector layer's strokes
         if s.tool == Tool::Smudge
             && s.tooling.line_bend
             && (phase != Phase::Down || !self.is_stroking())
@@ -1319,7 +1330,7 @@ impl Engine {
             }
             return;
         }
-        // a stroke picked from another tool: a press on it edits it (as Select line), one
+        // a stroke picked from another tool: a press on it edits it (as Vector select), one
         // elsewhere only lets it go (the next press draws)
         if phase == Phase::Down && self.tools.lines.picked && !self.is_stroking() {
             if s.tool != Tool::Lines && tools::lines_tool::on_selection(self, s, (p.x, p.y)) {
@@ -1984,7 +1995,7 @@ impl Engine {
         krayumi_probe::measure("tick.past.publish", || past::publish(self, s));
         // the project's branches, as File › Versions… lists them
         krayumi_probe::measure("tick.branches.publish", || branches::publish(self, s));
-        // Check my drawing: the AI's answer
+        // Drawing review: the AI's answer
         let checked = krayumi_probe::measure("tick.check.tick", || check::tick(self, s));
         // (first: layers and drawings from the session join before the frames part syncs)
         let t = krayumi_probe::measure("tick.together.tick", || together::tick(self, s, now));
@@ -2328,6 +2339,14 @@ impl Engine {
 
     /// A plain stroke begun: held inside the reference's lines (the shape where it began,
     /// the colour tucked 2 px under the lines) when `inside_at` says.
+    /// The stroke's glaze and dual brush given back to a stroke begun again in its place
+    /// (the painter let go of them with the stroke dropped): a snapped shape keeps the
+    /// brush's opacity.
+    fn stroke_setup_again(&mut self) {
+        self.painter.set_glaze(self.stroke_glaze);
+        self.painter.set_dual_brush(self.stroke_dual.clone());
+    }
+
     fn begin_plain(&mut self) -> bool {
         match self.inside_at {
             Some((x, y, r, gap)) => self.painter.begin_stroke_inside(x, y, &[r], gap, 2),
@@ -2382,6 +2401,8 @@ impl Engine {
         // Snap to ink: the stroke starts on ink close by; Shift: a line from the last end
         let (x, y) = self.ink_begin(s, x, y);
         let line_from = self.line_from(s);
+        // (where the pen landed, before Shift's line moves its end onto a 15° step)
+        let landed = (x, y);
         // (Shift's line from the last end goes in 15° steps, as every tool's Shift does)
         let (x, y) = match &line_from {
             Some(l) if !s.tooling.guides.grid.on => {
@@ -2437,8 +2458,8 @@ impl Engine {
             brush::Blend::Normal
         });
         // a glazing brush: painted whole at full strength, laid over at its opacity
-        self.painter
-            .set_glaze(brushes::glazes_now(s).then(|| tools::stroke_opacity(s)));
+        self.stroke_glaze = brushes::glazes_now(s).then(|| tools::stroke_opacity(s));
+        self.painter.set_glaze(self.stroke_glaze);
         // a dual brush: its second brush along the same stroke, combined as it says
         let dual = (s.tool == Tool::Brush)
             .then(|| brushes::texture(s.paint_brush()).dual_brush)
@@ -2450,6 +2471,7 @@ impl Engine {
                     brushes::setup(&src, tools::paint_scale(s) * d.size, 1.0, [r, g, bl], false);
                 Some((b2, d.engine_mode()))
             });
+        self.stroke_dual = dual.clone();
         self.painter.set_dual_brush(dual);
         // (the GPU paints the stroke where it can; a stroke drawn again (to end on ink,
         // straight) too, the one it replaces put back at once, `abandon_stroke`; if that
@@ -2469,7 +2491,7 @@ impl Engine {
         self.gpu_stroke_failed = false;
         self.gpu_sent_any = false;
         self.gpu_clip_sent = None;
-        // on a line layer, the Brush paints a line stroke (kept as the current app keeps it),
+        // on a vector layer, the Brush paints a line stroke (kept as the current app keeps it),
         // and the Eraser an erase mark (or takes whole lines)
         let b = match self
             .line_brush(s)
@@ -2507,7 +2529,16 @@ impl Engine {
             }
         };
         match line_from {
-            Some(from) => self.begin_with_line(s, b, from, (x, y), pressure, tilt, ms),
+            Some(from) => {
+                self.begin_with_line(s, b, from, (x, y), pressure, tilt, ms);
+                // (a pen wobbles as it lands and lifts: that isn't a stroke on from the
+                // line, only a move past a few pixels on screen is)
+                self.ink.line_slop = Some((
+                    landed.0,
+                    landed.1,
+                    ink::LINE_SLOP_PX / s.view.zoom.max(0.01),
+                ));
+            }
             None => self.start_stroke(s, b, x, y, pressure, tilt, ms),
         }
         // Snap shapes: the stroke's points kept, for a rest at its end
@@ -3344,7 +3375,8 @@ impl Engine {
             self.together.live_out.on = false;
             return true;
         }
-        // Draw together: the hand-drawn stroke dropped there too, the shape drawn instead
+        self.stroke_setup_again();
+        // Live collaboration: the hand-drawn stroke dropped there too, the shape drawn instead
         self.together.live_out.restart();
         self.gpu_stroke_failed = false;
         self.gpu_clip_sent = None;
@@ -3446,7 +3478,7 @@ impl Engine {
     }
 
     /// A stroke with the brush along `pts` (x, y, pressure: the Pen's path), one undo step,
-    /// as a stroke drawn is (on a line layer, a line).
+    /// as a stroke drawn is (on a vector layer, a line).
     pub fn path_stroke(&mut self, s: &State, pts: &[(f32, f32, f32)]) {
         let _probe = krayumi_probe::span("engine.path_stroke");
         let Some(&(x, y, p)) = pts.first() else {
@@ -3739,6 +3771,14 @@ impl Engine {
             .is_some_and(|h| (x - h.at.0).hypot(y - h.at.1) > h.tol)
         {
             self.hold = None;
+        }
+        // (a Shift+press line: the pen's wobble where it landed paints nothing; moved
+        // further, the stroke carries on from the line's end)
+        if let Some((lx, ly, r)) = self.ink.line_slop {
+            if (x - lx).hypot(y - ly) <= r {
+                return;
+            }
+            self.ink.line_slop = None;
         }
         // (still deciding which way: held back)
         if self.decide(x, y, pressure, tilt, ms) {
@@ -4236,8 +4276,27 @@ impl Engine {
             Some(tiles) => self.painter.gpu_land_late(tiles),
             // (still to go with a frame)
             None if comp.reads_waiting() && !flush => return,
-            // (lost: the GPU failed, or its tiles were let go: the painter's own, as they
-            // were, stand; the GPU's put back from them)
+            // (the read with the frame lost: the stroke is still on the GPU, as it shows,
+            // so its tiles are read from there now, waited for; without that the layer
+            // kept its pixels from before the stroke, and the next thing to put the
+            // layer's tiles back on the GPU (a stroke snapped to a shape beside it) wiped
+            // it off the screen too, #1145)
+            None if self.gpu_late.as_ref().is_some_and(|(src, _, keys)| {
+                !keys.is_empty()
+                    && match comp.read_tiles(gpu, *src, keys) {
+                        Ok(tiles) => {
+                            crate::applog::info(format!(
+                                "a GPU stroke's last tiles read again after their read was lost (flush {flush}, {} tiles, #1145)",
+                                tiles.len()
+                            ));
+                            self.painter.gpu_land_late(tiles);
+                            true
+                        }
+                        Err(_) => false,
+                    }
+            }) => {}
+            // (lost, and the GPU has them no more: the painter's own, as they were, stand;
+            // the GPU's put back from them)
             None => {
                 crate::applog::warn(format!(
                     "a GPU stroke's last tiles were lost (flush {flush}, reads waiting {}): \
@@ -4245,7 +4304,7 @@ impl Engine {
                     comp.reads_waiting()
                 ));
                 self.painter.gpu_late_lost();
-                if let Some((src, _)) = self.gpu_late {
+                if let Some((src, _, _)) = self.gpu_late {
                     comp.forget(src);
                 }
             }
@@ -4467,7 +4526,7 @@ impl Engine {
         }
     }
 
-    /// On a line layer with the Brush (no symmetry, not its mask): the brush set up as the
+    /// On a vector layer with the Brush (no symmetry, not its mask): the brush set up as the
     /// current app replays a line stroke, the stroke begun (seeded), and its record.
     fn line_brush(&mut self, s: &State) -> Option<(hokusai::Brush, lines::Recording)> {
         let eraser = s.tool == Tool::Eraser;
@@ -4476,11 +4535,11 @@ impl Engine {
         }
         let layer = self.painter.active_layer();
         let pl = self.painter.layers().iter().find(|l| l.id == layer)?;
-        // (the eraser makes marks on line layers only)
+        // (the eraser makes marks on vector layers only)
         if eraser && !pl.props.lines {
             return None;
         }
-        // (a line layer; or a plain layer's drawing whose strokes are editable, as the
+        // (a vector layer; or a plain layer's drawing whose strokes are editable, as the
         // current app keeps them there: Settings' "Keep strokes editable", or the file kept
         // them; not alpha-locked, no selection)
         // (an empty cel too: the stroke starts its drawing, which keeps it editable; see
@@ -4687,6 +4746,7 @@ impl Engine {
             self.painter.set_gpu_end_later(later);
             let mut asked_later = false;
             let asked = &mut asked_later;
+            let mut late_keys: Vec<(i32, i32)> = Vec::new();
             self.painter.end_stroke_gpu(&b, |rest, keys| {
                 let link = link?;
                 if let Some(put) = &put
@@ -4723,6 +4783,7 @@ impl Engine {
                         .read_later_kept(&link.gpu, src, &keys, GPU_LATE_TAG)
                         .ok()?;
                     *asked = true;
+                    late_keys.extend_from_slice(&keys);
                     return Some(Vec::new());
                 }
                 c.as_mut()?.read_tiles(&link.gpu, src, &keys).ok()
@@ -4733,7 +4794,7 @@ impl Engine {
                         "a GPU stroke ended with the last one's tiles still to come (#1145)",
                     );
                 }
-                self.gpu_late = Some((src, layer));
+                self.gpu_late = Some((src, layer, late_keys));
             }
             self.gpu_stroke_failed = false;
             self.gpu_clip_sent = None;
@@ -4998,13 +5059,28 @@ impl Engine {
             return;
         };
         let drawn = std::mem::take(&mut self.shape.drawn);
+        // (as for the shape, `paint_shape`: the shape's tiles put back on the GPU as the
+        // painter has them before the drawn stroke's dabs land there, and its reads still
+        // coming dropped. Without that the shape's paint stayed on the GPU under the
+        // stroke as drawn, and undo gave back both (double lines); and its tiles marked to
+        // go up again could land over what the GPU painted there since, wiping lines
+        // beside the shape)
+        let gpu = self.gpu_paints() && !self.ink_replay_why();
+        let dropped = self.painter.gpu_stroke_keys();
+        let layer = self.painter.active_layer();
         self.painter.cancel_stroke();
+        self.gpu_reads_drop();
         if let Some(link) = self.stroke_link()
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
         {
             c.drop_dabs();
         }
+        let gpu = gpu && self.gpu_put_back(layer, &dropped);
+        self.painter.set_gpu_strokes(gpu);
+        self.gpu_stroke_failed = false;
+        self.gpu_clip_sent = None;
+        self.gpu_sent_any = false;
         let again = match &mut self.lines.recording {
             Some(r) => {
                 r.stroke.pts.clear();
@@ -5018,6 +5094,7 @@ impl Engine {
             self.stroking = Some(b);
             return;
         }
+        self.stroke_setup_again();
         if let Some(c) = &mut self.strokelog.current {
             c.points.clear();
         }

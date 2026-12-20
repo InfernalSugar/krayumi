@@ -77,7 +77,7 @@ pub enum Tool {
     Pen,
     /// measure: a drag shows its length and angle
     Measure,
-    /// select line (Shift+V): a line layer's strokes picked, moved, scaled, turned
+    /// select line (Shift+V): a vector layer's strokes picked, moved, scaled, turned
     Lines,
     Eyedropper,
     Text,
@@ -111,7 +111,7 @@ pub struct Layer {
     pub styled: bool,
     /// a screentone shows its paint (see `brush::tone`)
     pub toned: bool,
-    /// a text layer, a line layer (kept editable in the current app)
+    /// a text layer, a vector layer (kept editable in the current app)
     pub text: bool,
     pub lines: bool,
     /// a fill layer (a colour, gradient or pattern, kept editable)
@@ -156,11 +156,11 @@ impl Default for Layer {
     }
 }
 
-/// A colorize mask (Krita's): flats for a line layer from rough colour hints painted on
+/// A colorize mask (Krita's): flats for a vector layer from rough colour hints painted on
 /// a layer of their own.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ColorizeMask {
-    /// the line layer (painter id)
+    /// the vector layer (painter id)
     pub lines: u32,
     /// the layer the flat colours go on (painter id)
     pub flats: u32,
@@ -399,7 +399,7 @@ pub struct State {
     pub sketch: crate::shell::engine::sketch::SketchUi,
     /// the project's branches (`engine::branches`): the Branches tab, Compare
     pub branches: crate::shell::engine::branches::BranchesUi,
-    /// Check my drawing (`engine::check`): its card, results, Settings › Drawing checks
+    /// Drawing review (`engine::check`): its card, results, Settings › Drawing checks
     pub check: crate::shell::engine::check::CheckUi,
     /// the animation coach (`engine::coach`): its card and notes
     pub coach: crate::shell::engine::coach::CoachUi,
@@ -633,12 +633,12 @@ pub struct State {
     pub chart: Option<crate::shell::engine::spacing::ChartUi>,
     /// the Timesheets window (S23-T09)
     pub timesheet: crate::shell::engine::timesheet::TimesheetUi,
-    /// the Convert to line layer window, and how often it converted (for practice)
+    /// the Convert to vector layer window, and how often it converted (for practice)
     pub scan_lines: Option<crate::shell::engine::scan_lines::ScanUi>,
     pub scans_converted: u32,
     /// the Find beats dialog, while it's open
     pub beats: Option<crate::shell::engine::beats::BeatsUi>,
-    /// Adjust the layer (Ctrl+U): the panel's settings while it's open
+    /// Adjustments (Ctrl+U): the panel's settings while it's open
     pub adjust: Option<crate::shell::engine::adjust::AdjustUi>,
     /// the update offered, its download (the corner card)
     pub update: crate::shell::update_ui::UpdateUi,

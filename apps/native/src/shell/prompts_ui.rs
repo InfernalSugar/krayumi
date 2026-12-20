@@ -32,7 +32,7 @@ const FREE_ROWS: usize = 3;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Phase {
     Drawing,
-    /// Check my drawing asked (its runs count when asked)
+    /// Drawing review asked (its runs count when asked)
     Checking(u32),
     Scored(f32),
 }
@@ -115,7 +115,7 @@ pub fn start_final(s: &mut State, course: &str, f: &packs::FinalProject) {
         setting: String::new(),
         style: "Final project".into(),
         how: if f.how.is_empty() {
-            format!("reach {:.1} with Check my drawing", f.bar)
+            format!("reach {:.1} with Drawing review", f.bar)
         } else {
             format!("{} (reach {:.1})", f.how, f.bar)
         },
@@ -199,7 +199,7 @@ pub fn tick(f: &mut Frame, s: &mut State) {
             let Some(report) = report else {
                 // (the check didn't run, or ended without a report: ask again)
                 run.phase = Phase::Drawing;
-                run.note = "Check my drawing couldn't look at it: press I'm done again.".into();
+                run.note = "Drawing review couldn't look at it: press I'm done again.".into();
                 return;
             };
             let score = prompts::score_of(&report);
@@ -211,7 +211,7 @@ pub fn tick(f: &mut Frame, s: &mut State) {
                     run.note = if passed {
                         "Passed: the course is finished. Your certificate is on its way.".into()
                     } else {
-                        "Not quite the course's bar yet: Check my drawing says what to work on. Try again when you're ready.".into()
+                        "Not quite the course's bar yet: Drawing review says what to work on. Try again when you're ready.".into()
                     };
                 }
                 return;
@@ -240,7 +240,7 @@ pub fn tick(f: &mut Frame, s: &mut State) {
     }
 }
 
-/// I'm done (or the time ran out): Check my drawing looks at it.
+/// I'm done (or the time ran out): Drawing review looks at it.
 fn finish(s: &mut State, timed_out: bool) {
     let runs = s.check.runs;
     let Some(run) = s.prompts.run.as_mut() else {
@@ -254,7 +254,7 @@ fn finish(s: &mut State, timed_out: bool) {
             run.note = "Time's up, and nothing was drawn: there's nothing to score.".into();
             run.phase = Phase::Scored(0.0);
         } else {
-            run.note = "Draw something first: the prompt is scored by Check my drawing.".into();
+            run.note = "Draw something first: the prompt is scored by Drawing review.".into();
         }
         return;
     }
@@ -412,8 +412,8 @@ pub fn block(f: &mut Frame, x: f32, y: f32, rw: f32, s: &mut State, acts: &mut V
             d.score,
             if streak > 1 { format!(" {streak} days in a row.") } else { String::new() }
         ),
-        None if streak > 0 => format!("The same prompt for everyone today, scored by Check my drawing. {streak} days in a row so far."),
-        None => "The same prompt for everyone today, drawn from your imagination and scored by Check my drawing.".into(),
+        None if streak > 0 => format!("The same prompt for everyone today, scored by Drawing review. {streak} days in a row so far."),
+        None => "The same prompt for everyone today, drawn from your imagination and scored by Drawing review.".into(),
     };
     text(f, &mut yy, &status, 12.0, kit::subtle(), 500);
     yy += 8.0;
@@ -500,7 +500,7 @@ pub fn sample_svg(w: u32, h: u32) -> String {
          <rect x='32' y='106' width='92' height='30' rx='15' fill='#F0715A'/>\
          <text x='78' y='126' font-family='sans-serif' font-size='13' font-weight='700' fill='#FFFFFF' text-anchor='middle'>I'm done</text>\
          <text x='32' y='{}' font-family='sans-serif' font-size='22' font-weight='800' fill='#F0715A'>8.5 / 10</text>\
-         <text x='32' y='{}' font-family='sans-serif' font-size='12.5' fill='#6B6670'>Scored by Check my drawing · 5 days in a row</text></svg>",
+         <text x='32' y='{}' font-family='sans-serif' font-size='12.5' fill='#6B6670'>Scored by Drawing review · 5 days in a row</text></svg>",
         w - 32.0,
         w - 32.0,
         p.what(),

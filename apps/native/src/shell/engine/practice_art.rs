@@ -1,6 +1,6 @@
 //! The line drawing the cel-shading practice gives (S20-T05, #652): a character's head and
 //! shoulders in clean, closed lines (face, hair, eyes, neck, top), made as strokes on a new
-//! line layer that fits the canvas, so Set up colour layers, Fill all regions, the shading
+//! vector layer that fits the canvas, so Set up colour layers, Fill all regions, the shading
 //! layers and Colour lines from flats all have something to work on. Undo takes the
 //! strokes away, then the layer.
 
@@ -161,7 +161,7 @@ pub fn strokes(w: f32, h: f32) -> Vec<LineStroke> {
         .collect()
 }
 
-/// A new line layer with the drawing, picked: the start of the cel-shading practice.
+/// A new vector layer with the drawing, picked: the start of the cel-shading practice.
 pub fn open(e: &mut Engine, s: &mut State) {
     super::frames::catch_up(e, s);
     e.painter.flush();

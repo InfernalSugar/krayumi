@@ -3,7 +3,7 @@
 //! a tiny stray speck, an area whose colour differs from the same area on the frames either
 //! side.
 //!
-//! - **What's read:** a line layer and the colour layer under it (the Fill's "Lines from"
+//! - **What's read:** a vector layer and the colour layer under it (the Fill's "Lines from"
 //!   pair when one is set up; both can be changed in the card), over the picked frames or the
 //!   whole cut. Each line drawing is read once (a held drawing isn't read again).
 //! - **The areas** are the shapes the line art closes off (the Fill's own: its lines thickened
@@ -107,7 +107,7 @@ impl Found {
 /// The card's state ([`State::fill_check`]).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct FillCheckUi {
-    /// the line layer and the colour layer (the painter's ids)
+    /// the vector layer and the colour layer (the painter's ids)
     pub lines: u32,
     pub colour: u32,
     /// the frames read (cut frames, both in)
@@ -449,7 +449,7 @@ pub fn layers_for(e: &Engine, s: &State) -> Option<(u32, u32)> {
 /// Opens the card for the picked frames (else the whole cut) and starts the scan.
 pub fn open(e: &mut Engine, s: &mut State) {
     let Some((lines, colour)) = layers_for(e, s) else {
-        s.project.note = "Pick the line layer (with its colour layer under it) to check.".into();
+        s.project.note = "Pick the vector layer (with its colour layer under it) to check.".into();
         return;
     };
     let (from, to) = s

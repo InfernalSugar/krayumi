@@ -104,7 +104,7 @@ impl Command {
             Run::Help(_) => "Feature",
             Run::Layer(_) | Run::Timeline(_) => "Layer",
             Run::Act(_) if self.id.starts_with("filter:") => "Filter",
-            Run::Act(_) => "Adjust",
+            Run::Act(_) => "Adjustment",
             Run::Key(_) => "Action",
             Run::Menu(..) => "Menu",
         }
@@ -206,7 +206,7 @@ pub fn commands(s: &State) -> Vec<Command> {
         let mut c = cmd(
             format!("adjust:{k}"),
             &format!("Adjust: {k}"),
-            "Adjust (Ctrl+U)",
+            "Adjustments (Ctrl+U)",
             "",
             Run::Act(format!("{OPEN}: {k}")),
         );
@@ -442,7 +442,8 @@ pub fn score(c: &Command, q: &str) -> Option<i32> {
     let label = c.label.to_lowercase();
     let more = format!("{} {}", c.group, c.words).to_lowercase();
     let mut total = 0;
-    for w in q.to_lowercase().split_whitespace() {
+    // (an old name finds what it's called now, #1146)
+    for w in crate::shell::help::standard_names(q).split_whitespace() {
         total += if let Some(i) = label.find(w) {
             let at_start = i == 0
                 || !label[..i]
@@ -710,7 +711,9 @@ pub fn keys(f: &mut Frame, s: &mut State) {
     // (nothing typed: no list shows, so Enter runs nothing)
     let typed = !s.command_palette.query.trim().is_empty();
     let (help, enter) = (help && typed, enter && typed);
-    if f.take_key("Escape", false) {
+    // (Escape leaving its search field counts too: the toolkit takes that Escape to let
+    // go of the field, and Quick find, whose field is always in use, goes with it)
+    if f.take_key("Escape", false) || f.escaped() {
         put_away(s);
         f.unfocus();
         return;
@@ -1342,7 +1345,7 @@ mod tests {
         let s = State::demo();
         let c = &found(&s, "gaus")[0];
         assert_eq!(c.label, "Gaussian blur");
-        assert_eq!(c.run, Run::Act("Adjust the layer: gaussian".into()));
+        assert_eq!(c.run, Run::Act("Adjustments: gaussian".into()));
     }
 
     #[test]

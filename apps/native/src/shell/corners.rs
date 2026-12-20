@@ -2,7 +2,7 @@
 //! window is the canvas, and the controls sit in small clusters at its edges.
 //!
 //! - **Top left:** the start page, the project menu (File, with View and Help one level in,
-//!   and Draw together and Report a bug), then Adjust, Select and Transform.
+//!   and Live collaboration and Report a bug), then Adjust, Select and Transform.
 //! - **Top centre:** the mode chip (the workspaces: Draw, Animate, Colour, Review and the
 //!   person's own) and the Simple | Studio switch.
 //! - **Top right:** Tools (a menu of every tool), Brushes, Eraser, Layers and the colour:
@@ -39,7 +39,7 @@ pub const MODE_MENU: &str = "corners/mode";
 /// The project menu's own items (beside the File menu's).
 pub const VIEW_SUB: &str = "View";
 pub const HELP_SUB: &str = "Help";
-pub const TOGETHER: &str = "Draw together…";
+pub const TOGETHER: &str = "Live collaboration…";
 pub const PHONE: &str = crate::shell::phone_ui::OPEN;
 pub const BUG: &str = "Report a bug…";
 pub const CUSTOMISE: &str = "Customise modes…";
@@ -679,7 +679,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     // press is that window's alone)
     let on_top = !under_something(f, win) && !crate::shell::update_ui::showing(s);
 
-    // (the pop-ups the classic header's buttons anchor, Export and Draw together: under
+    // (the pop-ups the classic header's buttons anchor, Export and Live collaboration: under
     // the top right corner, where Export was)
     let anchor = Rect::new(win.right() - M - 1.0, win.y + M, 1.0, TOP_H);
     s.header.layout.export = anchor;
@@ -772,7 +772,11 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             f.put(Quad::rect(x, y + 8.0, 1.0, B - 16.0, t.line));
             x += 5.0;
             let adjusting = s.adjust.is_some();
-            let adjust_on = adjusting || f.is_open(crate::shell::adjust_list::LIST);
+            // (one highlight at a time, #1118, #1168: an adjustment's settings open while a
+            // card of the top right is (an adjustment layer added from the Layers card)
+            // leave that card's button the lit one; its own list open, Adjust is lit)
+            let adjust_on = f.is_open(crate::shell::adjust_list::LIST)
+                || (adjusting && cards::open().is_none());
             // (the Adjust panel opens under this button, #1138)
             f.set_value(ADJUST_AT_X, x);
             f.set_value(ADJUST_AT_Y, tl.bottom());
@@ -782,9 +786,9 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 Rect::new(x, y, B, B),
                 ADJUST,
                 if adjusting {
-                    "Adjust: press again to apply (Esc cancels)"
+                    "Adjustments: press again to apply (Esc cancels)"
                 } else {
-                    "Adjust (Ctrl+U)"
+                    "Adjustments (Ctrl+U)"
                 },
                 adjust_on,
                 true,
@@ -883,7 +887,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     });
     let gw = grey_text.as_ref().map_or(0.0, |l| l.width + 24.0);
     let gr = Rect::new(xr.x - if gw > 0.0 { 12.0 + gw } else { 0.0 }, M, gw, B);
-    // drawing together: who's here, while in a session (a click opens Draw together)
+    // drawing together: who's here, while in a session (a click opens Live collaboration)
     let together_text = s.together.info.as_ref().map(|i| {
         f.lay_out(
             &format!("Together · {}", i.members.len()),
@@ -977,7 +981,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             f.describe(
                 "corners/together",
                 krayumi_ui::a11y::Role::Button,
-                "Drawing together: open Draw together",
+                "Live collaboration: open Live collaboration",
             );
             f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.lilac, 0.5)).radius(B / 2.0));
             if res.hovered {
@@ -985,7 +989,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             }
             f.put_text(l, r.x + 12.0, r.y + (B - l.height) / 2.0);
             if res.clicked {
-                s.actions.push(Action::Other("Draw together".into()));
+                s.actions.push(Action::Other("Live collaboration".into()));
             }
         }
     });
@@ -1628,7 +1632,7 @@ fn project_pick(s: &mut State, item: &str) {
         {
             s.actions.push(Action::Other(a.into()));
         } else if item == TOGETHER {
-            s.actions.push(Action::Other("Draw together".into()));
+            s.actions.push(Action::Other("Live collaboration".into()));
         } else if item == PHONE {
             s.actions.push(Action::Other(PHONE.into()));
         } else if item == BUG {

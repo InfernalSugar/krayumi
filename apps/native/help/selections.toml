@@ -148,7 +148,7 @@ about = [
   "Gaps in the lines are closed as the Fill's Gaps setting says, so a shape that isn't quite closed still gives one area. On a Shadow or Highlight layer from Set up colour layers, the tone lines cut the areas too.",
 ]
 how = [
-  "Mark your line layer as the reference (right-click it › Reference: colour inside its lines), or pick it in the Fill's Lines from.",
+  "Mark your vector layer as the reference (right-click it › Reference: colour inside its lines), or pick it in the Fill's Lines from.",
   "Pick the Magic wand (W) and open its settings (the gear on the pill at the canvas's top left).",
   "Turn on Lines from reference.",
   "Click inside an area of the drawing, on any layer: that area is selected.",

@@ -35,7 +35,7 @@ pub(crate) enum Do {
     File(&'static str),
     /// one of Help's
     Help(&'static str),
-    /// one the project menu carried out itself (Draw together, the phone, a bug)
+    /// one the project menu carried out itself (Live collaboration, the phone, a bug)
     Own(&'static str),
     /// a page of its own inside the popover
     Page(Page),
@@ -59,6 +59,7 @@ pub(crate) enum Switch {
     Rulers,
     Dark,
     LeftHanded,
+    BrushPill,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -104,7 +105,7 @@ const fn sw(label: &'static str, w: Switch) -> Row {
 }
 
 /// The tabs as they are for `s`: Video only where there's film to make (#1141, #1143);
-/// Save only when it isn't always saved (#1144); Versions with a file; Draw together when
+/// Save only when it isn't always saved (#1144); Versions with a file; Live collaboration when
 /// it's on; recent files when there are some.
 pub(crate) fn tabs(s: &State) -> Vec<Tab> {
     let has_file = s.project.path.is_some();
@@ -133,7 +134,7 @@ pub(crate) fn tabs(s: &State) -> Vec<Tab> {
     ];
     if together {
         share.push(Row {
-            label: "Draw together",
+            label: "Live collaboration",
             does: Do::Own(TOGETHER),
         });
     }
@@ -249,6 +250,7 @@ pub(crate) fn tabs(s: &State) -> Vec<Tab> {
                     head: "Look and hands",
                     rows: vec![
                         sw("Dark interface", Switch::Dark),
+                        sw("Brush name over the canvas", Switch::BrushPill),
                         sw("Left-handed", Switch::LeftHanded),
                     ],
                 },
@@ -283,7 +285,7 @@ pub(crate) fn tabs(s: &State) -> Vec<Tab> {
                 Group {
                     head: "Check",
                     rows: vec![
-                        help("Check my drawing", crate::shell::check_ui::ITEM),
+                        help("Drawing review", crate::shell::check_ui::ITEM),
                         help("Replays", crate::shell::engine::replay::ITEM),
                     ],
                 },
@@ -380,6 +382,7 @@ fn switch_on(s: &State, w: Switch) -> bool {
         Switch::Rulers => s.settings.rulers,
         Switch::Dark => crate::shell::dark_theme(&s.settings, None),
         Switch::LeftHanded => s.settings.left_handed,
+        Switch::BrushPill => s.settings.brush_pill,
     }
 }
 
@@ -397,6 +400,7 @@ fn flip(s: &mut State, w: Switch) {
             };
         }
         Switch::LeftHanded => s.settings.left_handed = !s.settings.left_handed,
+        Switch::BrushPill => s.settings.brush_pill = !s.settings.brush_pill,
     }
 }
 

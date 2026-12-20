@@ -76,10 +76,10 @@ pub fn tool_info(t: Tool) -> (&'static str, &'static str, &'static str) {
         Tool::Smudge => ("Smudge", "S", SMUDGE),
         Tool::Clone => ("Clone / heal", "J", CLONE),
         Tool::Gradient => ("Gradient", "Shift+G", GRADIENT),
-        Tool::Pen => ("Pen path", "P", PEN),
+        Tool::Pen => ("Pen tool", "P", PEN),
         // (the current app's U is Measure; here U is the Shape tool's, so Measure is Shift+U)
         Tool::Measure => ("Measure", "Shift+U", MEASURE),
-        Tool::Lines => ("Select line", "Shift+V", LINES),
+        Tool::Lines => ("Vector select", "Shift+V", LINES),
         Tool::Transform => ("Transform", "V", TRANSFORM),
         Tool::Eyedropper => ("Eyedropper", "I", EYEDROPPER),
         Tool::Text => ("Text", "T", TEXT),

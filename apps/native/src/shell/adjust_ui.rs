@@ -214,7 +214,7 @@ fn body(
         f.heading(if on_layer {
             "Adjustment layer"
         } else {
-            "Adjust the layer"
+            "Adjustments"
         });
     }
     let mut k = ui.kind;
@@ -276,13 +276,7 @@ fn body(
             } else {
                 slider(f, "blur", "Blur", &mut ui.blur, 0.0, 40.0, 1.0, " px");
                 let mut rc = ui.recolour;
-                if f.toggle(
-                    "adjust/recolour",
-                    "Recolour with the colour picked",
-                    &mut rc,
-                )
-                .changed
-                {
+                if f.toggle("adjust/recolour", "Colorize", &mut rc).changed {
                     ui.recolour = rc;
                 }
             }
@@ -539,7 +533,7 @@ fn body(
     // painted on with the brush instead of over the whole layer
     if !on_layer {
         let mut on = ui.paint;
-        if f.toggle("adjust/paint", "Paint it on", &mut on).changed {
+        if f.toggle("adjust/paint", "Brush mode", &mut on).changed {
             ui.paint = on;
         }
         if ui.paint {

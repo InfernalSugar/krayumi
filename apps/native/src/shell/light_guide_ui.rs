@@ -235,23 +235,23 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         }
         f.put(Quad::rect(x, y + 4.0, iw, 1.0, t.line));
         y += 12.0;
-        // the style: soft and round, or cel shading's hard-edged bands
+        // the style: soft and round, cel shading's hard-edged bands, or cast shadows
         label(f, "Style", Rect::new(x, y, iw, row));
-        let mut style = usize::from(l.cel);
+        let mut style = if l.cast { 2 } else { usize::from(l.cel) };
         if kit::choices(
             f,
             "lights/style",
             Rect::new(x + 96.0, y, iw - 96.0, row),
-            &["Soft", "Cel shading"],
+            &["Soft", "Cel shading", "Cast shadows"],
             &mut style,
         ) {
             acts.push(format!(
                 "{PREFIX}style {}",
-                if style == 1 { "cel" } else { "soft" }
+                ["soft", "cel", "cast"][style.min(2)]
             ));
         }
         y += row + 4.0;
-        if l.cel {
+        if l.cel && !l.cast {
             label(f, "Tones", Rect::new(x, y, iw, row));
             let mut tones = usize::from(l.tones >= 3);
             if kit::choices(
@@ -264,6 +264,8 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 acts.push(format!("{PREFIX}tones {}", if tones == 1 { 3 } else { 2 }));
             }
             y += row + 4.0;
+        }
+        if l.cel || l.cast {
             let mut v = l.edge * 100.0;
             if slide(f, "lights/edge", "Shadow line", Rect::new(x, y, iw, row), &mut v, 0.0, 100.0, "%") {
                 acts.push(format!("{PREFIX}edge {}", v / 100.0));

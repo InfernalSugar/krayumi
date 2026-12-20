@@ -1,8 +1,8 @@
 //! Change the past (S15-T05): every editable stroke of the active layer listed in the
 //! History panel's Strokes tab, oldest first, each with a small picture; pick one (there or
-//! on the canvas with Select line) and change its colour, size, opacity, pressure or brush,
+//! on the canvas with Vector select) and change its colour, size, opacity, pressure or brush,
 //! or delete it. The layer is drawn again from its strokes where that stroke was, so every
-//! later stroke stays exactly as it was drawn (the line layers' redraw: `lines_tool::edit`).
+//! later stroke stays exactly as it was drawn (the vector layers' redraw: `lines_tool::edit`).
 //! Each change is one undo step; a slider dragged is one step too.
 //!
 //! Strokes that other paint landed on (a filter, a distort or warp…) became plain pixels
@@ -90,7 +90,7 @@ pub fn publish(e: &mut Engine, s: &mut State) {
         baked_done,
         locked,
     );
-    // (a stroke picked on the canvas with Select line shows its card too)
+    // (a stroke picked on the canvas with Vector select shows its card too)
     let canvas_pick = s
         .tooling
         .line_sel

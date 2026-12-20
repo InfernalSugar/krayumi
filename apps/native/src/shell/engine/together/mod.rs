@@ -1,4 +1,4 @@
-//! Drawing together (ADR-0013): a live session with others, the native app's side of it,
+//! Live collaboration (ADR-0013): a live session with others, the native app's side of it,
 //! compatible with the current app's (`together.ts`, `share.rs`).
 //!
 //! - [`net`]: the session on its own thread, with `crates/together`'s `Together` there (the
@@ -30,7 +30,7 @@ use crate::state::{Action, State};
 /// The actions this part carries out ([`Action::Other`]).
 pub mod ops {
     /// the header's button: the dialog
-    pub const OPEN: &str = "Draw together";
+    pub const OPEN: &str = "Live collaboration";
     pub const CLOSE: &str = "Together: close";
     pub const HOST: &str = "Together: host";
     pub const JOIN: &str = "Together: join";
@@ -1211,7 +1211,7 @@ fn refresh_ui(e: &Engine, s: &mut State) {
                 other: if l.adjust.is_some() {
                     Some("Adjustment layer, made in another version: not shown here")
                 } else if l.lines {
-                    Some("Line layer, made in another version: shown, not editable here")
+                    Some("Vector layer, made in another version: shown, not editable here")
                 } else {
                     None
                 },

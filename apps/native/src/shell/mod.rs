@@ -280,6 +280,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // the colour before this one, for X (a drag settles when it's let go)
     colour_values::track_previous(s, f.pointer().down);
     let win = Rect::new(0.0, 0.0, width, height);
+    // the project drawn with friends now: kept for Home's "Drawn with friends"
+    note_drawn_together(s);
     // (no keyboard: help, tours and practice leave keys out, the start page's too, #1163)
     help::set_no_keys(s.settings.no_keyboard);
     // (community brushes: the account's network work finished here, S21-T12)
@@ -2664,7 +2666,7 @@ pub fn dark_theme(s: &crate::settings::Settings, system: Option<bool>) -> bool {
     }
 }
 
-/// Settings the interface keeps in its own places: the name others see (the Draw together
+/// Settings the interface keeps in its own places: the name others see (the Live collaboration
 /// dialog's field), both ways. (`kept`: the settings as last kept, to tell which side
 /// changed.)
 pub fn sync_settings(s: &mut State, kept: &crate::settings::Settings) {
@@ -2788,6 +2790,33 @@ fn held_after_key(
 fn touch_shift_done(s: &mut State) {
     if s.tooling.touch_shift && !s.tooling.touch_shift_locked {
         s.tooling.touch_shift = false;
+    }
+}
+
+/// In a Live collaboration session with a saved project: it's kept as drawn with the others
+/// (once each time who's there changes, not every pass).
+fn note_drawn_together(s: &State) {
+    thread_local! {
+        static LAST: std::cell::RefCell<Option<(std::path::PathBuf, Vec<String>)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    let (Some(info), Some(path)) = (&s.together.info, &s.project.path) else {
+        return;
+    };
+    let with: Vec<String> = info
+        .members
+        .iter()
+        .filter(|m| m.id != info.me.id)
+        .map(|m| m.name.clone())
+        .filter(|n| !n.trim().is_empty())
+        .collect();
+    let now = Some((path.clone(), with.clone()));
+    if LAST.with(|l| *l.borrow() == now) {
+        return;
+    }
+    LAST.with(|l| *l.borrow_mut() = now);
+    if !with.is_empty() {
+        crate::drawn_together::note(path, &s.project.name, &with);
     }
 }
 

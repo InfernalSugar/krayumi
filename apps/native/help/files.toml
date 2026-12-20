@@ -12,7 +12,7 @@ where = [
   "window:New project",
 ]
 about = [
-  "On the start page, New is in two parts. Drawing has high-resolution canvases with no frame rate: Square 4096 × 4096, Screen 4K and 5K, A4 and A3 at 300 and 600 dpi, a comic page, a photo size, Illustration, Value study, Custom size and Sketchbook; each shows how many layers it can have on this computer. Animation and video has HD, 4K, Square, Vertical and Storyboard with their frame rates, and Custom. Draw together has its own button by the heading.",
+  "On the start page, New is in two parts. Drawing has high-resolution canvases with no frame rate: Square 4096 × 4096, Screen 4K and 5K, A4 and A3 at 300 and 600 dpi, a comic page, a photo size, Illustration, Value study, Custom size and Sketchbook; each shows how many layers it can have on this computer. Animation and video has HD, 4K, Square, Vertical and Storyboard with their frame rates, and Custom. Live collaboration has its own button by the heading.",
   "A project is one file holding your drawing or animation with its layers, frames, palettes and settings. New… asks how big the canvas is (pick a size, or Custom for any width and height), its frame rate for animation, its colour space (sRGB, or Display P3 for wider colours) and its colour depth (8 bits a channel, or 16 for the smoothest gradients).",
 ]
 how = [
@@ -348,7 +348,7 @@ uses = [
   "Taking an animation to Procreate's Animation Assist, or a Procreate animation into Krayumi's timeline.",
 ]
 notes = [
-  "Adjustment layers, text, line layers and other kinds Procreate hasn't go as their pixels.",
+  "Adjustment layers, text, vector layers and other kinds Procreate hasn't go as their pixels.",
   "Layer styles are drawn into the layer's pixels.",
 ]
 tips = [
@@ -499,14 +499,14 @@ keywords = [
 id = "file.svg"
 title = "Export as SVG"
 area = "files"
-summary = "Save the picture as one SVG file for design apps and the web: shapes stay vectors, line layers become vector lines, and painted layers go in as pictures, each layer kept."
+summary = "Save the picture as one SVG file for design apps and the web: shapes stay vectors, vector layers become vector lines, and painted layers go in as pictures, each layer kept."
 where = [
   "file:Export as SVG…",
 ]
 demo = "svg"
 about = [
   "SVG is the format design apps (Illustrator, Inkscape, Figma, Affinity) and web pages draw at any size. File › Export as SVG… writes the frame on show as one SVG the canvas's size, every layer that shows in its own group, named after it, bottom first.",
-  "Each layer goes out as what it is: a shape layer as its vector shape, a line layer as its strokes (each a vector line, an even width), and any other layer as a picture of its paint, cropped to it. Opacity and blend modes come along (where SVG has the mode).",
+  "Each layer goes out as what it is: a shape layer as its vector shape, a vector layer as its strokes (each a vector line, an even width), and any other layer as a picture of its paint, cropped to it. Opacity and blend modes come along (where SVG has the mode).",
 ]
 how = [
   "Open File › Export as SVG….",
@@ -521,7 +521,7 @@ notes = [
   "Only shape layers: right-click a shape layer › Export shapes as SVG….",
 ]
 tips = [
-  "Draw lines on a line layer to get them as editable vector lines.",
+  "Draw lines on a vector layer to get them as editable vector lines.",
 ]
 practice = "Export the picture as an SVG with File › Export as SVG…."
 related = [
@@ -1104,8 +1104,8 @@ where = [
 about = [
   "Game makers and web designers often fight to get animations into their engine. This export does the setting up for you. Every frame of every cut in the scene becomes an animation named after its cut, at its frame rate. Frames are trimmed to their paint, each different picture is kept once, and they're all packed into one texture atlas.",
   "TexturePacker / Phaser writes the atlas PNG and the JSON most engines' importers read. Godot 4 writes a SpriteFrames resource: give it to an AnimatedSprite2D. Unity writes the atlas with its import settings (every sprite cut out and lined up) and an animation clip for each cut: drop the files into Assets and drag a clip onto a sprite. Pixel art stays sharp.",
-  "Rive writes a .riv file for the Rive runtimes (web, iOS, Android, games): line layers as vector shapes, each drawing on its frames, motion keys as movement, in one looping animation. Layers that aren't line layers are left out, and the export lists them.",
-  "Lottie is for web pages and apps: line layers become real vector shapes, and motion keys become movement. Anything that can't be a vector (paint, fills, pictures, erased marks) goes in as a picture, and the export tells you which layers those were.",
+  "Rive writes a .riv file for the Rive runtimes (web, iOS, Android, games): vector layers as vector shapes, each drawing on its frames, motion keys as movement, in one looping animation. Layers that aren't vector layers are left out, and the export lists them.",
+  "Lottie is for web pages and apps: vector layers become real vector shapes, and motion keys become movement. Anything that can't be a vector (paint, fills, pictures, erased marks) goes in as a picture, and the export tells you which layers those were.",
 ]
 how = [
   "Open Export (Ctrl+E) and click For games and the web….",
@@ -1122,7 +1122,7 @@ notes = [
   "Lottie keeps one width per stroke: a stroke whose width changes along it gets its average.",
 ]
 tips = [
-  "Draw with line layers if you want a small, sharp Lottie file.",
+  "Draw with vector layers if you want a small, sharp Lottie file.",
 ]
 show = "header/export"
 way = [
