@@ -89,14 +89,21 @@ fn scaled_about(q: &[Quad], ax: f32, ay: f32, s: f32) -> Vec<Quad> {
         .collect()
 }
 
-/// The top middle of what's drawn (its first quad: a card's back), device pixels.
+/// The top middle of what's drawn (all of it: a pop-up's shadow comes first and sits
+/// lower), device pixels.
 fn anchor_of(q: &[Quad]) -> (f32, f32) {
-    q.first()
-        .map(|q| {
-            let r = q.rect_xywh();
-            (r[0] + r[2] / 2.0, r[1])
-        })
-        .unwrap_or((0.0, 0.0))
+    let (mut x0, mut x1, mut y0) = (f32::MAX, f32::MIN, f32::MAX);
+    for q in q {
+        let r = q.rect_xywh();
+        x0 = x0.min(r[0]);
+        x1 = x1.max(r[0] + r[2]);
+        y0 = y0.min(r[1]);
+    }
+    if x0 > x1 {
+        (0.0, 0.0)
+    } else {
+        ((x0 + x1) / 2.0, y0)
+    }
 }
 
 /// The pointer, in logical pixels.

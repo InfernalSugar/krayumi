@@ -25,10 +25,13 @@ fn build(f: &mut Frame) {
     });
 }
 
+/// The card's back: the biggest quad drawn (faded at first, so found by its size).
 fn back_width(q: &[Quad]) -> f32 {
     q.iter()
-        .find(|q| (q.fill_rgba()[0] - 0.2).abs() < 0.05 && q.rect_xywh()[3] > 50.0)
-        .map_or(0.0, |q| q.rect_xywh()[2])
+        .map(|q| q.rect_xywh())
+        .filter(|r| r[3] > 50.0)
+        .map(|r| r[2])
+        .fold(0.0, f32::max)
 }
 
 #[test]
