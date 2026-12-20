@@ -1827,8 +1827,8 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         }
         // (then the steady lines, in their own section)
         f.rule();
-        f.caption("Steady lines", "");
-        // the Brush's steady-lines presets: one click sets Steady lines, the motion
+        f.caption("Smoothing", "");
+        // the Brush's steady-lines presets: one click sets Smoothing, the motion
         // filter, Snap to ink and the taper; the brush keeps the one picked
         if s.tool == Tool::Brush {
             use crate::shell::engine::brushes::steady;
@@ -1900,7 +1900,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             }
         }
         let st = br::smoothing_of(s);
-        label(f, "Steady lines", &format!("{}%", (st * 100.0).round()));
+        label(f, "Smoothing", &format!("{}%", (st * 100.0).round()));
         let mut st = st * 100.0;
         if f.slider("canvas/settings/steady", &mut st, 0.0, 100.0, iw)
             .changed

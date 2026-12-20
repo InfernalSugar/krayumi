@@ -229,13 +229,13 @@ where = [
   "settings:Brushes",
 ]
 about = [
-  "Taper, under Steady lines in the Brushes tab, sets how long each brush's pointed ends are, on screen. Each brush keeps its own: 0 is off. The start eases in as you draw; the end waits until you lift the pen (only then is it known to be the end), so the last bit of a stroke appears as you lift.",
+  "Taper, under Smoothing in the Brushes tab, sets how long each brush's pointed ends are, on screen. Each brush keeps its own: 0 is off. The start eases in as you draw; the end waits until you lift the pen (only then is it known to be the end), so the last bit of a stroke appears as you lift.",
   "A taper works through pressure: it presses lighter near each end. A brush whose size or opacity follows pressure tapers; one that doesn't (some textured brushes) stays the same.",
   "A mouse has no pressure, so its strokes come out blunt. Settings › Brushes › Mouse strokes taper gives every brush without a taper of its own one when you draw with a mouse.",
 ]
 how = [
   "Pick a brush in the Brushes tab.",
-  "Drag Taper (under Steady lines) to the length you want.",
+  "Drag Taper (under Smoothing) to the length you want.",
   "Draw a stroke: it starts and ends in a point.",
 ]
 uses = [

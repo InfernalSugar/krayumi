@@ -1967,7 +1967,7 @@ fn brushes_in(f: &mut Frame, body: Rect, s: &mut State) {
         if s.tool == crate::state::Tool::Eraser {
             "Steady (eraser)"
         } else {
-            "Steady lines"
+            "Smoothing"
         },
         &shown,
         &mut st,

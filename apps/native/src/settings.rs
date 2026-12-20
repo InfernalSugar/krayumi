@@ -27,7 +27,7 @@ pub enum Wheel {
     Zoom,
 }
 
-/// Steady lines: how much each painting tool's strokes are steadied, 0–1 (the current
+/// Smoothing: how much each painting tool's strokes are steadied, 0–1 (the current
 /// app's smoothing, one amount per tool: `pp.app.smoothing`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

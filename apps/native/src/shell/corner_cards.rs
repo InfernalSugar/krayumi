@@ -6,7 +6,7 @@
 //! - **Brushes:** the kinds as a list on the left (Favourites, Recent, My brushes, your
 //!   sets, then the library's), the brushes on the right, each a stroke drawn with it; a
 //!   search and + (a new brush, importing, a texture, an image hose) at the top; the image
-//!   hoses, the brush's Mode, Steady lines and Taper at the foot. Size and opacity live on
+//!   hoses, the brush's Mode, Smoothing and Taper at the foot. Size and opacity live on
 //!   the left edge, not here.
 //! - **Colour:** Square, Wheel, Sliders, Mixer and Palettes; the colour, the one before it,
 //!   its hex code and the gamut mask; the recent colours; the palette (8 a row, + adds the
@@ -366,7 +366,7 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
     bu::poll_import(s);
     bu::poll_export(s);
     let w = BRUSHES_W.min(win.w - 32.0);
-    // the foot: the image hoses and Mode, Steady lines, Taper
+    // the foot: the image hoses and Mode, Smoothing, Taper
     let foot_h = 10.0 + crate::shell::hose_ui::ROW_H + 6.0 + 24.0 + 4.0 + 24.0 + 10.0;
     let room = (bottom - top).max(260.0);
     let body_h = (room - HEAD_H - foot_h - 2.0).clamp(120.0, 560.0);
@@ -494,12 +494,12 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         // the image hoses
         crate::shell::hose_ui::row(f, x, y, (mlx - 16.0 - x).max(120.0), s);
         y += row_h + 6.0;
-        // Steady lines
+        // Smoothing
         let st = br::smoothing_of(s);
         let label = if eraser {
             "Steady (eraser)"
         } else {
-            "Steady lines"
+            "Smoothing"
         };
         if let Some(u) = hslider(
             f,

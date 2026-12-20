@@ -20,7 +20,7 @@ const NAMES: &[(&str, Role, &str)] = &[
         "Greyscale project: open Project settings",
     ),
     ("canvas/pill", Role::Button, "Brush settings"),
-    ("panel/steady", Role::Slider, "Steady lines"),
+    ("panel/steady", Role::Slider, "Smoothing"),
     ("panel/size", Role::Slider, "Brush size"),
     ("panel/opacity", Role::Slider, "Brush opacity"),
     (

@@ -3273,7 +3273,7 @@ fn practice_around() -> Vec<Step> {
             "Set the brush's Taper in the Brushes tab, then draw a stroke: it starts and ends in a point.",
             Wait::Drew,
             "brush.taper",
-            "Taper is under Steady lines in the Brushes tab; 0 is off.",
+            "Taper is under Smoothing in the Brushes tab; 0 is off.",
         ),
         task(
             "A set of your own",
@@ -3417,7 +3417,7 @@ fn practice_around() -> Vec<Step> {
         ),
         task(
             "See where it's heading",
-            "Turn Steady lines up high in the Brushes tab, then draw a slow curve and watch the thin stroke preview lead the way to your pen.",
+            "Turn Smoothing up high in the Brushes tab, then draw a slow curve and watch the thin stroke preview lead the way to your pen.",
             Wait::Drew,
             "drawing.stroke-preview",
             "The preview shows while the line trails the pen; Settings › Pen and canvas turns it off for each tool.",

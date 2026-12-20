@@ -229,7 +229,7 @@ struct ShapeHold {
     steps: bool,
     /// where the pen was last while held (a lift paints the shape there, past the 30 ms)
     last: Option<(f32, f32)>,
-    /// the stroke as steadied (what's painted: Steady lines' string pulled along), which a
+    /// the stroke as steadied (what's painted: Smoothing's string pulled along), which a
     /// shape is fitted to
     steady: Vec<(f32, f32)>,
     /// how far from its end a flick as the pen lifts is looked for (document px)
@@ -2733,7 +2733,7 @@ impl Engine {
     fn snap_shape(&mut self, perfect: bool, curved: bool) -> bool {
         let _probe = krayumi_probe::span("shape.snap");
         let rest = self.shape.rest.take();
-        // (the stroke as steadied, to where the pen rests: Steady lines' string still slack)
+        // (the stroke as steadied, to where the pen rests: Smoothing's string still slack)
         let mut pts = self.shape.steady.clone();
         if let (Some(&end), Some(&(x, y, _))) = (pts.last(), self.shape.pts.last())
             && (end.0 - x).hypot(end.1 - y) > 0.5

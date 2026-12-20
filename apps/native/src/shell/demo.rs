@@ -25,7 +25,7 @@
 //! saturation|brightness|contrast|blur <n>`, `adjust filter <id>`, `adjust a <n>` (the Adjust
 //! panel open: `act Adjust the layer`, then `act Adjust: apply`);
 //! `look grey|colour|<vision id>` (how the picture shows, as the canvas menu's views);
-//! `steady <percent>` (the tool's Steady lines); `preview on|off` (its stroke preview: a
+//! `steady <percent>` (the tool's Smoothing); `preview on|off` (its stroke preview: a
 //! thin line from the steadied stroke to the pen, drawn while it trails);
 //! `still` (the demo changes no pixels: Hand, Measure).
 
@@ -46,7 +46,7 @@ pub enum Step {
     Brush(String),
     Colour([f32; 3]),
     Size(f32),
-    /// the tool's Steady lines, 0–1
+    /// the tool's Smoothing, 0–1
     Steady(f32),
     /// the tool's stroke preview on or off (S19-T18)
     Preview(bool),

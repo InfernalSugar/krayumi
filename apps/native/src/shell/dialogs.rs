@@ -1299,7 +1299,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
     );
     slider_row(
         f,
-        "Steady lines: brush",
+        "Smoothing: brush",
         "Wobbles shorter than the string never reach the paper",
         "settings/steady-brush",
         &mut st.smoothing.brush,
@@ -1321,7 +1321,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
     );
     slider_row(
         f,
-        "Steady lines: eraser",
+        "Smoothing: eraser",
         "Each painting tool keeps its own",
         "settings/steady-eraser",
         &mut st.smoothing.eraser,
