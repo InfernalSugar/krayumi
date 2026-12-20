@@ -2459,6 +2459,89 @@ impl Frame<'_> {
     /// A one-line text field, `w` wide. Clicking it focuses it; typing edits `value`
     /// (Backspace, Delete, Left, Right, Home, End; Escape or a click elsewhere leaves it).
     /// The caret doesn't blink, so a focused field draws nothing while idle.
+    /// A number pad under the number field `name` at `field` (#1163, no keyboard): 1–9, 0,
+    /// a point, ⌫ and ✓ (done: the field let go). Whether the value changed.
+    fn number_pad(&mut self, name: &str, field: Rect, value: &mut String) -> bool {
+        const K: f32 = 44.0;
+        const GAP: f32 = 4.0;
+        let keys = [
+            "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫", "✓",
+        ];
+        let t = self.ui.theme;
+        let win = self.window();
+        let (w, h) = (3.0 * K + 4.0 * GAP, 5.0 * K + 6.0 * GAP);
+        let x = field.x.min(win.right() - w - 8.0).max(win.x + 8.0);
+        let y = if field.bottom() + 6.0 + h <= win.bottom() - 8.0 {
+            field.bottom() + 6.0
+        } else {
+            (field.y - 6.0 - h).max(win.y + 8.0)
+        };
+        let pad = Rect::new(x, y, w, h);
+        let mut changed = false;
+        let mut done = false;
+        self.overlay(|f| {
+            f.block(pad);
+            f.name_rect(&format!("{name}/pad"), pad);
+            f.put(
+                Quad::rect(pad.x, pad.y, pad.w, pad.h, t.surface(3))
+                    .radius(14.0)
+                    .border(1.0, t.line),
+            );
+            for (i, k) in keys.iter().enumerate() {
+                // (✓ the whole last row)
+                let (col, row) = (i % 3, i / 3);
+                let r = if *k == "✓" {
+                    Rect::new(
+                        pad.x + GAP,
+                        pad.y + GAP + 4.0 * (K + GAP),
+                        3.0 * K + 2.0 * GAP,
+                        K,
+                    )
+                } else {
+                    Rect::new(
+                        pad.x + GAP + col as f32 * (K + GAP),
+                        pad.y + GAP + row as f32 * (K + GAP),
+                        K,
+                        K,
+                    )
+                };
+                let kname = format!("{name}/pad/{k}");
+                let res = f.interact(id(&kname), r);
+                f.describe(&kname, Role::Button, k);
+                let bg = if *k == "✓" {
+                    t.coral
+                } else if res.hovered {
+                    alpha(t.ink, 0.12)
+                } else {
+                    alpha(t.ink, 0.06)
+                };
+                f.put(Quad::rect(r.x, r.y, r.w, r.h, bg).radius(10.0));
+                let fg = if *k == "✓" { t.on_coral } else { t.ink };
+                let l = f.lay_out(k, &Style::body(17.0, fg).weight(700), None);
+                f.put_text(
+                    &l,
+                    r.x + (r.w - l.width) / 2.0,
+                    r.y + (r.h - l.height) / 2.0,
+                );
+                if res.clicked {
+                    match *k {
+                        "⌫" => changed |= value.pop().is_some(),
+                        "✓" => done = true,
+                        "." if value.contains('.') => {}
+                        d => {
+                            value.push_str(d);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        });
+        if done {
+            self.ui.focus = None;
+        }
+        changed
+    }
+
     pub fn text_field(
         &mut self,
         name: &str,
@@ -2518,7 +2601,46 @@ impl Frame<'_> {
         {
             self.ui.focus = None;
         }
+        // no keyboard (#1163): a number is changed by dragging across its field, or typed on
+        // a number pad under it
+        if self.ui.no_keys && is_number(value) {
+            let (kx, kv) = (format!("{name}/drag-x"), format!("{name}/drag-v"));
+            if res.hovered && p.pressed {
+                self.set_value(&kx, p.x);
+                self.set_value(&kv, value.trim().parse::<f32>().unwrap_or(0.0));
+            } else if res.held && p.down {
+                let (x0, v0) = (self.value(&kx, p.x), self.value(&kv, 0.0));
+                let dx = p.x - x0;
+                if dx.abs() > 6.0 {
+                    let decimals = value.contains('.');
+                    let step = if decimals { 0.1 } else { 1.0 };
+                    let v = v0 + (dx / 6.0).round() * step;
+                    let shown = if decimals {
+                        format!("{v:.1}")
+                    } else {
+                        format!("{}", v.round() as i64)
+                    };
+                    if shown != *value {
+                        *value = shown;
+                        res.changed = true;
+                    }
+                }
+            }
+        }
         let focused = self.ui.focus == Some(me);
+        // (the pad stays while its number is wiped to type another; a text field never
+        // gets one)
+        let pad_key = format!("{name}/pad-on");
+        let pad_was = self.value(&pad_key, 0.0) > 0.5;
+        let pad_on =
+            focused && self.ui.no_keys && (is_number(value) || (value.is_empty() && pad_was));
+        self.set_value(&pad_key, if pad_on { 1.0 } else { 0.0 });
+        if pad_on {
+            if self.number_pad(name, rect, value) {
+                res.changed = true;
+            }
+            self.ui.editing.caret = value.len();
+        }
         if focused {
             let keys = std::mem::take(&mut self.ui.keys);
             let mut caret = self.ui.editing.caret.min(value.len());
@@ -3996,6 +4118,12 @@ fn next_word_end(value: &str, i: usize, end: usize) -> usize {
         .find(|c: char| !c.is_whitespace())
         .unwrap_or(s.len() - word);
     i + word + spaces
+}
+
+/// Whether a field's text is a number (#1163: dragged or typed on a number pad).
+fn is_number(text: &str) -> bool {
+    let t = text.trim();
+    !t.is_empty() && t.parse::<f64>().is_ok()
 }
 
 /// A tip without its keys (#1163, no keyboard): "Undo (Ctrl+Z)" → "Undo", "Brush (B) ·

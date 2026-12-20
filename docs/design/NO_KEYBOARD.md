@@ -83,8 +83,7 @@ layers, select, transform, undo, export, settings) with clicks alone.
 
 ## Still to do
 
-- Text fields: an on-screen keyboard or number pad on touch screens, and numbers changed
-  by dragging their value.
+- Text fields (words, not numbers): the system's on-screen keyboard (Wayland text-input) on touch screens.
 - Quick find works by typing; on a touch screen it needs the system's on-screen keyboard.
 - Tours on a device with no keyboard name only the button or gesture (tips already do,
   with No keyboard on).
