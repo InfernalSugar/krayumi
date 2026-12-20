@@ -1462,6 +1462,7 @@ fn menus(f: &mut Frame, s: &mut State) {
     // the project menu: File's items, the recent files, View and Help one level in
     let recent = s.project.recent.clone();
     let has_file = s.project.path.is_some();
+    let always_saved = s.settings.always_save;
     let together = crate::shell::features::on(&s.settings, crate::shell::features::TOGETHER)
         || s.together.info.is_some();
     // (the classic interface's Panel and Tools have nothing to show here, nor Timeline
@@ -1489,6 +1490,9 @@ fn menus(f: &mut Frame, s: &mut State) {
             if text.is_empty() {
                 m.separator();
             } else if *text == files::VERSIONS && !has_file {
+                continue;
+            } else if *text == files::SAVE && always_saved {
+                // (always saved, #1144: nothing to save by hand; Ctrl+S still saves now)
                 continue;
             } else {
                 m.item(text, hint);
