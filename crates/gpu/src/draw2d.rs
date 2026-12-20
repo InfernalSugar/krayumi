@@ -386,7 +386,10 @@ impl Quad {
         }
         self.params[0] *= s;
         self.params[1] *= s;
-        self.params[2] *= s;
+        // (a frosted panel's params.z is how much of it shows, not a length, #1167)
+        if !self.is_frosted() {
+            self.params[2] *= s;
+        }
         if self.clip != NO_CLIP {
             for v in &mut self.clip {
                 *v *= s;

@@ -42,6 +42,10 @@
 //           map as kind 4's (uv, border_color: the renderer copies it from the canvas quad)
 // Colours are premultiplied; blending is "over".
 
+// How much of the drawing a frosted panel lets through (the rest of what shows through is
+// the panel's own colour), #1167.
+const FROST_SHOW: f32 = 0.35;
+
 struct Push {
     screen: vec2<f32>,
     // pixel art's colour cycling: how many colours (0: none), how far round they've gone,
@@ -541,7 +545,11 @@ fn shade(i: Out) -> vec4<f32> {
         if (pc.out_p3 == 1u && pc.canvas_p3 == 1u) {
             tint = srgb_to_p3(tint);
         }
-        return (tint + under * max(i.params.z - i.fill.a, 0.0)) * cover;
+        // (#1167: what shows through is mostly the panel's own colour, the drawing a hint
+        // in it: over white paper a dark menu stays dark and readable)
+        let own = tint.rgb / max(tint.a, 0.0001);
+        let seen = vec4<f32>(mix(own * under.a, under.rgb, FROST_SHOW), under.a);
+        return (tint + seen * max(i.params.z - i.fill.a, 0.0)) * cover;
     }
     if (kind == 9.0) {
         let r = min(i.params.x, min(i.half_size.x, i.half_size.y));
