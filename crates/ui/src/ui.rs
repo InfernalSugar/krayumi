@@ -2025,7 +2025,8 @@ impl Frame<'_> {
     /// none).
     pub fn toggle_hint(&mut self, name: &str, text: &str, hint: &str, on: &mut bool) -> Response {
         let t = self.ui.theme;
-        let (tw, th) = (46.0f32, 28.0f32);
+        // (the standard proportions, #1160)
+        let (tw, th) = (51.0f32, 31.0f32);
         let room = self.remaining();
         let column = matches!(self.areas.last().map(|a| a.dir), Some(Dir::Column));
         // (a pop-up or card's column, room for it: a row, the switch on its right)
@@ -2053,14 +2054,33 @@ impl Frame<'_> {
         if let Some(n) = self.node(id(name)) {
             n.toggled = Some(*on);
         }
-        let track = if *on { t.coral } else { t.line };
+        // the knob slides there with a little spring (#1160); off, a visible grey track
+        let v = self.eased(&format!("{name}/knob"), if *on { 1.0 } else { 0.0 }, 0.25);
+        let s = if *on {
+            back_out(v)
+        } else {
+            1.0 - back_out(1.0 - v)
+        };
+        let off = if t.dark_mode {
+            hex(0x4A4A52)
+        } else {
+            hex(0xC9C5BB)
+        };
+        let track = mix(off, t.coral, v.clamp(0.0, 1.0));
         let ty = rect.y + (rect.h - th) / 2.0;
         let sx = if row { rect.right() - tw } else { rect.x };
         self.put(Quad::rect(sx, ty, tw, th, track).radius(th / 2.0));
-        let knob = th - 6.0;
-        let kx = if *on { sx + tw - knob - 3.0 } else { sx + 3.0 };
+        let knob = th - 4.0;
+        // (pressed: it stretches a little toward where it's going)
+        let kw = if res.held { knob + 5.0 } else { knob };
+        let kx = sx + 2.0 + s * (tw - kw - 4.0);
+        self.put(
+            Quad::rect(kx, ty + 3.0, kw, knob, t.shadow(0.18))
+                .radius(knob / 2.0)
+                .shadow(3.0),
+        );
         // (a white knob, as the design's, on either theme's track)
-        self.put(Quad::rect(kx, ty + 3.0, knob, knob, hex(0xFFFFFF)).radius(knob / 2.0));
+        self.put(Quad::rect(kx, ty + 2.0, kw, knob, hex(0xFFFFFF)).radius(knob / 2.0));
         let lx = if row { rect.x } else { rect.x + tw + 10.0 };
         let ly = rect.y + (rect.h - text_h) / 2.0;
         self.put_text(&laid, lx, ly);
@@ -2227,7 +2247,8 @@ impl Frame<'_> {
         let cy = rect.y + rect.h / 2.0;
         self.put(Quad::rect(rect.x, cy - 2.0, rect.w, 4.0, t.line).radius(2.0));
         self.put(Quad::rect(rect.x, cy - 2.0, rect.w * u, 4.0, t.ink).radius(2.0));
-        let k = if res.held { 20.0 } else { 18.0 };
+        // (pressed, the thumb grows: you see you've got it, #1160)
+        let k = if res.held { 24.0 } else { 18.0 };
         self.put(
             Quad::rect(rect.x + rect.w * u - k / 2.0, cy - k / 2.0, k, k, t.card)
                 .radius(k / 2.0)
@@ -2279,10 +2300,16 @@ impl Frame<'_> {
         let total: f32 = widths.iter().sum::<f32>() + 8.0;
         let rect = self.alloc(total, t.control_height);
         // (a pop-up's: a squarer well, the picked tile set into it, as the design's)
+        // (a track a step over its surface; the picked segment a raised, lighter pill that
+        // slides there, #1160)
         let (well, picked_bg, outer_r, inner_r) = if pop {
             (
                 t.tablist,
-                if t.dark_mode { t.paper } else { t.card },
+                if t.dark_mode {
+                    mix(t.tablist, t.ink, 0.14)
+                } else {
+                    t.card
+                },
                 12.0,
                 9.0,
             )
@@ -2290,6 +2317,28 @@ impl Frame<'_> {
             (t.line, t.card, rect.h / 2.0, (rect.h - 8.0) / 2.0)
         };
         self.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, well).radius(outer_r));
+        let starts: Vec<f32> = widths
+            .iter()
+            .scan(rect.x + 4.0, |x, w| {
+                let s = *x;
+                *x += w;
+                Some(s)
+            })
+            .collect();
+        let at = self.eased(&format!("{name}/pill"), *picked as f32, 0.12 * n);
+        let (i0, f0) = (at.floor() as usize, at.fract());
+        let i1 = (i0 + 1).min(widths.len().saturating_sub(1));
+        let i0 = i0.min(widths.len().saturating_sub(1));
+        if !widths.is_empty() {
+            let px = starts[i0] + (starts[i1] - starts[i0]) * f0;
+            let pw = widths[i0] + (widths[i1] - widths[i0]) * f0;
+            self.put(
+                Quad::rect(px, rect.y + 5.0, pw, rect.h - 8.0, t.shadow(0.16))
+                    .radius(inner_r)
+                    .shadow(4.0),
+            );
+            self.put(Quad::rect(px, rect.y + 4.0, pw, rect.h - 8.0, picked_bg).radius(inner_r));
+        }
         let mut res = Response::default();
         let mut x = rect.x + 4.0;
         for (i, (l, w)) in laid.iter().zip(&widths).enumerate() {
@@ -2307,7 +2356,7 @@ impl Frame<'_> {
                 res.clicked = true;
             }
             if *picked == i {
-                self.put(Quad::rect(tab.x, tab.y, tab.w, tab.h, picked_bg).radius(inner_r));
+                // (the pill, drawn above as it slides)
             } else if r.hovered {
                 self.put(
                     Quad::rect(tab.x, tab.y, tab.w, tab.h, alpha(picked_bg, 0.5)).radius(inner_r),
@@ -3653,6 +3702,13 @@ impl MenuLook {
             }
         }
     }
+}
+
+/// An ease with a little overshoot (a spring's feel), 0 to 1.
+fn back_out(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    let (c1, c3) = (1.4f32, 2.4f32);
+    1.0 + c3 * (x - 1.0).powi(3) + c1 * (x - 1.0).powi(2)
 }
 
 fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
