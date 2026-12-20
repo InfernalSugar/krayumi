@@ -601,6 +601,9 @@ pub fn brush_by_id(id: &str) -> Option<hokusai::Brush> {
     brushes::parsed(id)
 }
 
+/// A GPU stroke that ended without waiting: its source, its layer, its tiles.
+type LateStroke = (u64, u32, Vec<(i32, i32)>);
+
 pub struct Engine {
     pub painter: Painter,
     /// where strokes are painted on the GPU (none: the painter paints them)
@@ -619,8 +622,9 @@ pub struct Engine {
     /// decided it (the painter has its own reasons: [`brush::Painter::cpu_why`]), #960
     cpu_why: Option<&'static str>,
     /// a GPU stroke that ended without waiting for its last tiles (#959): they're read with
-    /// the next frame, then put in its layer (its source, its layer)
-    gpu_late: Option<(u64, u32)>,
+    /// the next frame, then put in its layer (its source, its layer, its tiles: read from
+    /// the GPU there and then if the read with the frame is lost, #1145)
+    gpu_late: Option<LateStroke>,
     /// the GPU stroke has dabs made since they last went to the GPU: they go together with
     /// the next frame ([`Engine::pen_flush`]), not one hand-off per pen sample
     gpu_due: bool,
@@ -4272,8 +4276,27 @@ impl Engine {
             Some(tiles) => self.painter.gpu_land_late(tiles),
             // (still to go with a frame)
             None if comp.reads_waiting() && !flush => return,
-            // (lost: the GPU failed, or its tiles were let go: the painter's own, as they
-            // were, stand; the GPU's put back from them)
+            // (the read with the frame lost: the stroke is still on the GPU, as it shows,
+            // so its tiles are read from there now, waited for; without that the layer
+            // kept its pixels from before the stroke, and the next thing to put the
+            // layer's tiles back on the GPU (a stroke snapped to a shape beside it) wiped
+            // it off the screen too, #1145)
+            None if self.gpu_late.as_ref().is_some_and(|(src, _, keys)| {
+                !keys.is_empty()
+                    && match comp.read_tiles(gpu, *src, keys) {
+                        Ok(tiles) => {
+                            crate::applog::info(format!(
+                                "a GPU stroke's last tiles read again after their read was lost (flush {flush}, {} tiles, #1145)",
+                                tiles.len()
+                            ));
+                            self.painter.gpu_land_late(tiles);
+                            true
+                        }
+                        Err(_) => false,
+                    }
+            }) => {}
+            // (lost, and the GPU has them no more: the painter's own, as they were, stand;
+            // the GPU's put back from them)
             None => {
                 crate::applog::warn(format!(
                     "a GPU stroke's last tiles were lost (flush {flush}, reads waiting {}): \
@@ -4281,7 +4304,7 @@ impl Engine {
                     comp.reads_waiting()
                 ));
                 self.painter.gpu_late_lost();
-                if let Some((src, _)) = self.gpu_late {
+                if let Some((src, _, _)) = self.gpu_late {
                     comp.forget(src);
                 }
             }
@@ -4723,6 +4746,7 @@ impl Engine {
             self.painter.set_gpu_end_later(later);
             let mut asked_later = false;
             let asked = &mut asked_later;
+            let mut late_keys: Vec<(i32, i32)> = Vec::new();
             self.painter.end_stroke_gpu(&b, |rest, keys| {
                 let link = link?;
                 if let Some(put) = &put
@@ -4759,6 +4783,7 @@ impl Engine {
                         .read_later_kept(&link.gpu, src, &keys, GPU_LATE_TAG)
                         .ok()?;
                     *asked = true;
+                    late_keys.extend_from_slice(&keys);
                     return Some(Vec::new());
                 }
                 c.as_mut()?.read_tiles(&link.gpu, src, &keys).ok()
@@ -4769,7 +4794,7 @@ impl Engine {
                         "a GPU stroke ended with the last one's tiles still to come (#1145)",
                     );
                 }
-                self.gpu_late = Some((src, layer));
+                self.gpu_late = Some((src, layer, late_keys));
             }
             self.gpu_stroke_failed = false;
             self.gpu_clip_sent = None;

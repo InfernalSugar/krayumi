@@ -5068,3 +5068,54 @@ fn a_shape_snapped_beside_a_drawing_on_its_layer_leaves_it_whole() {
     assert_eq!(arc, 61, "the arc in the painter");
     assert_eq!(screen, 100, "the line on the GPU's picture");
 }
+
+/// #1145, as the user met it: a stroke's last tiles, asked for with the next frame after
+/// the pen lifted, were lost; the layer kept its pixels from before the stroke while the
+/// screen still showed it, and a shape snapped beside it later put the layer's tiles back
+/// on the GPU, wiping that part of the drawing. Lost now, they're read from the GPU there
+/// and then: the layer has the stroke.
+#[test]
+fn a_strokes_last_tiles_lost_with_the_frame_are_read_again() {
+    let Some(g) = gpu() else { return };
+    let (mut e, mut s) = engine(Some(&g));
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.set_brush_px(4.0);
+    s.settings.quick_shape = false;
+    s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
+    s.view.zoom = 1.0;
+    e.down(&s, 200.0, 300.0, 0.8, (0.0, 0.0), 0);
+    for i in 1..60u32 {
+        e.moved(200.0 + i as f32 * 8.0, 300.0, 0.8, (0.0, 0.0), i * 5);
+        if i % 4 == 0 {
+            frame(&mut e, &s);
+        }
+    }
+    e.up();
+    assert!(
+        e.gpu_late.is_some(),
+        "the lift didn't wait: its last tiles come later"
+    );
+    // the read lost, as the user's log has it ("flush false, reads waiting false")
+    e.gpu_link
+        .clone()
+        .unwrap()
+        .comp
+        .borrow_mut()
+        .as_mut()
+        .unwrap()
+        .drop_reads();
+    e.gpu_late_now();
+    assert!(e.gpu_late.is_none());
+    let l = e.painter.active_layer();
+    let inked = (200..660)
+        .step_by(10)
+        .filter(|&x| {
+            e.painter
+                .alpha_before_stroke(l, x, 297, x + 1, 304)
+                .iter()
+                .any(|&a| a > 40)
+        })
+        .count();
+    assert_eq!(inked, 46, "the whole stroke in the layer");
+}
