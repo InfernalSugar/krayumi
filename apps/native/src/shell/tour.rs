@@ -4384,7 +4384,9 @@ pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
                     let clip_start = f.here();
                     let sliding = opened[g] < 0.99;
                     for set in in_group {
-                        if sliding && y >= fold.bottom() {
+                        // (while it slides, only the rows wholly in view: a cut-off one's
+                        // button can't be pressed through the next group's row)
+                        if sliding && y + ROW > fold.bottom() + 0.5 {
                             break;
                         }
                         let (n, did, left) = progress(set);

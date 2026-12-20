@@ -3039,13 +3039,28 @@ fn practice_starts_from_its_list_and_from_a_card() {
             .count()
     };
     assert_eq!(open_one(&sh), 1, "one group open at a time");
-    if sh.ui.rect_of("practice/start/layers").is_none() {
-        let h = sh.ui.rect_of(&format!("practice/group/{g}")).unwrap();
+    // another group opened: its sets show, the first folds away; then back
+    let other = (g + 1) % crate::shell::tour::GROUPS.len();
+    let other_set = crate::shell::tour::SETS
+        .iter()
+        .find(|x| x.group == other)
+        .unwrap()
+        .id;
+    for (to, shows, hides) in [(other, other_set, "layers"), (g, "layers", other_set)] {
+        let h = sh.ui.rect_of(&format!("practice/group/{to}")).unwrap();
         sh.click((h.x + h.w / 2.0, h.y + h.h / 2.0));
         std::thread::sleep(std::time::Duration::from_millis(260));
         sh.pass();
         sh.pass();
-        assert_eq!(open_one(&sh), 1, "the other folded away");
+        assert_eq!(open_one(&sh), 1, "one group open at a time");
+        assert!(
+            sh.ui.rect_of(&format!("practice/start/{shows}")).is_some(),
+            "{shows} shown"
+        );
+        assert!(
+            sh.ui.rect_of(&format!("practice/start/{hides}")).is_none(),
+            "{hides} folded"
+        );
     }
     let b = sh.ui.rect_of("practice/start/layers").unwrap();
     sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
