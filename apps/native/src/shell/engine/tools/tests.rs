@@ -5332,6 +5332,51 @@ fn select_line_picks_a_stroke_on_an_ordinary_layer() {
     assert_eq!(s.tooling.line_sel.as_ref().map(|x| x.ids.len()), Some(2));
 }
 
+/// #1124: a pen display's tip lands a little off the line: a tap 10 px from a stroke's
+/// edge still picks it, and a tap that picks nothing says why instead of doing nothing.
+#[test]
+fn select_line_forgives_a_near_miss_and_says_why_it_picked_nothing() {
+    let (mut e, mut s) = sheet_engine();
+    s.workspace = crate::state::Workspace::Draw;
+    s.tool = Tool::Brush;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(8.0);
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    let at = |x: f32, ms: u32| Sample {
+        x,
+        y: 100.0,
+        pressure: 1.0,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    e.pointer(&mut s, Phase::Down, at(50.0, 0));
+    for i in 1..=50 {
+        e.pointer(&mut s, Phase::Move, at(50.0 + i as f32 * 4.0, i * 8));
+    }
+    e.pointer(&mut s, Phase::Up, at(250.0, 420));
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Lines;
+    s.view.zoom = 1.0;
+    // well away from the line: nothing picked, and a note says so
+    s.project.note.clear();
+    click(&mut e, &mut s, (150.0, 300.0));
+    assert!(s.tooling.line_sel.is_none(), "nothing there to pick");
+    assert!(
+        s.project.note.starts_with("No line there"),
+        "a missed tap says why: {:?}",
+        s.project.note
+    );
+    // 10 px past the line's edge (it's about 8 px wide): still picks it
+    click(&mut e, &mut s, (150.0, 114.0));
+    assert!(
+        s.tooling
+            .line_sel
+            .as_ref()
+            .is_some_and(|x| x.ids.len() == 1),
+        "a near miss picks the line"
+    );
+}
+
 /// #1125: a fill inside lines drawn with tapered ends (thin, soft tips, a stroke ending
 /// inside the shape) leaves no white slivers: every pixel inside is either the line's or
 /// the fill's, the soft edges and tips filled under.

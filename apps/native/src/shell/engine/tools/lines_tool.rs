@@ -20,8 +20,9 @@ use super::super::quickshape as g_shape;
 use super::super::{Engine, Phase};
 use crate::state::State;
 
-/// How close a tap must come (screen px, past a stroke's half width).
-const SEL_TOL: f32 = 6.0;
+/// How close a tap must come (screen px, past a stroke's half width): a pen display's
+/// tip lands a few pixels off the line it aims at (#1124).
+const SEL_TOL: f32 = 14.0;
 /// A drag of this many strokes lifts them at once.
 const LIFT_COUNT: usize = 200;
 
@@ -254,6 +255,24 @@ pub fn grab(e: &mut Engine, s: &mut State, layer: u32, id: String, at: g::Pt) ->
     lift_strokes(e, layer, &ids, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &before);
     publish(e, s);
     true
+}
+
+/// What a Select line tap that picked nothing says (#1124): paint there that isn't a line
+/// any more (covered by other paint, or drawn with a brush that keeps no line), or no line
+/// there at all.
+fn missed_note(e: &mut Engine, layer: u32, at: g::Pt) -> String {
+    e.gpu_late_now();
+    let (x, y) = (at.0.round() as i32, at.1.round() as i32);
+    let px = e.painter.layer_rgba_box(layer, x - 3, y - 3, x + 4, y + 4);
+    let paint = px.chunks_exact(4).any(|p| p[3] > 24);
+    if paint {
+        "Select line can't pick that: it's plain paint now (a brush that keeps no line, or \
+         other paint over it). Select (M) or the Magic wand (W) can take it."
+            .into()
+    } else {
+        "No line there: tap right on a line (Shift+tap picks more, drag a box round several)."
+            .into()
+    }
 }
 
 /// Whether `layer` is a line layer (its strokes editable here).
@@ -1491,6 +1510,10 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, at: g::Pt) {
                     m[1].max(m[3]),
                 ];
                 if b[2] - b[0] < 1.0 && b[3] - b[1] < 1.0 {
+                    // (a tap that picked nothing says why, never nothing at all, #1124)
+                    if !add {
+                        s.project.note = missed_note(e, layer, (m[0], m[1]));
+                    }
                     return;
                 }
                 let list = strokes_of(e, layer);
