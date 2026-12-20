@@ -570,7 +570,8 @@ fn part_at(c: (f32, f32), p: (f32, f32), n: usize, m: usize) -> Option<Part> {
 pub fn recent_brushes(s: &State) -> Vec<String> {
     use crate::shell::engine::brushes as br;
     let mut v = vec![s.paint_brush().to_string()];
-    for b in &s.settings.recent_brushes {
+    // (the tool's own: the Brush's no erasers, the Eraser's erasers, as the picker's Recent)
+    for b in &crate::shell::brushes_ui::in_kind(s, "recent") {
         if v.len() >= RECENT {
             break;
         }

@@ -69,7 +69,8 @@ fn click(ui: &mut Ui, x: f32, y: f32) -> Vec<Quad> {
     ui.pass(&mut atlas, WIN.w, WIN.h, build);
     ui.pointer_button(false);
     ui.pass(&mut atlas, WIN.w, WIN.h, build);
-    ui.pass(&mut atlas, WIN.w, WIN.h, build).unwrap_or_default()
+    ui.pass(&mut atlas, WIN.w, WIN.h, build);
+    ui.shown().to_vec()
 }
 
 #[test]
