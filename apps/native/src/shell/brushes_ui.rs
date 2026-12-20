@@ -42,6 +42,55 @@ const TILE_GAP: f32 = 6.0;
 /// An import running off the window's thread: its answer once done.
 type Importing = Arc<Mutex<Option<br::import::Imports>>>;
 
+/// A brush being dragged (#1127): which, where the press was, whether it has moved.
+#[derive(Debug, Clone, Default)]
+pub struct BrushDrag {
+    pub id: String,
+    pub y0: f32,
+    pub moving: bool,
+}
+
+/// A brush dragged and let go over `target` (a kind of the library: a set or Favourites),
+/// or onto `at` in the set open (reordering it). Whether anything changed.
+pub(crate) fn drop_brush(s: &mut State, id: &str, target: Option<&str>, at: Option<usize>) -> bool {
+    if let Some(k) = target {
+        if k == "favourites" {
+            if br::is_favourite(s, id) {
+                return false;
+            }
+            br::toggle_favourite(s, id);
+            return true;
+        }
+        if let Some(set) = k
+            .strip_prefix("set:")
+            .and_then(|i| i.parse::<usize>().ok())
+            .and_then(|i| s.settings.brush_sets.get_mut(i))
+        {
+            if set.brushes.iter().any(|b| b == id) {
+                return false;
+            }
+            set.brushes.push(id.to_string());
+            return true;
+        }
+        return false;
+    }
+    // reordering the set open
+    let (Some(i), Some(to)) = (open_set(s), at) else {
+        return false;
+    };
+    let set = &mut s.settings.brush_sets[i];
+    let Some(from) = set.brushes.iter().position(|b| b == id) else {
+        return false;
+    };
+    let to = to.min(set.brushes.len() - 1);
+    if from == to {
+        return false;
+    }
+    let b = set.brushes.remove(from);
+    set.brushes.insert(to, b);
+    true
+}
+
 /// The picker's own state.
 #[derive(Debug, Clone, Default)]
 pub struct Picker {
@@ -76,6 +125,9 @@ pub struct Picker {
     /// where the brush menu last opened
     #[cfg(test)]
     pub menu_at: (f32, f32),
+    /// a brush being dragged in the Brush library (#1127): onto a set or Favourites to keep
+    /// it there, up or down a set to reorder it
+    pub drag: Option<BrushDrag>,
     /// one of My brushes to delete once the person says so (Settings asks first), and
     /// whether the question showed at the last pass
     pub confirm_delete: Option<String>,

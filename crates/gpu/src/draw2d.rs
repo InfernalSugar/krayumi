@@ -31,10 +31,13 @@ pub fn frost_from_canvas(quads: &mut [Quad]) {
                     q.border_color = map_t;
                 }
                 None => {
-                    // (a plain rounded rectangle, the tint at full strength)
+                    // (a plain rounded rectangle, the tint at full strength: as faded as
+                    // the panel is)
+                    let k = q.params[2].clamp(0.0, 1.0);
                     let a = q.fill[3].max(0.0001);
-                    q.fill = [q.fill[0] / a, q.fill[1] / a, q.fill[2] / a, 1.0];
+                    q.fill = [q.fill[0] / a * k, q.fill[1] / a * k, q.fill[2] / a * k, k];
                     q.params[1] = 0.0;
+                    q.params[2] = 0.0;
                     q.params[3] = 0.0;
                 }
             }
@@ -70,6 +73,10 @@ impl Quad {
         let k = k.clamp(0.0, 1.0);
         for c in self.fill.iter_mut().chain(self.border_color.iter_mut()) {
             *c *= k;
+        }
+        // (a frosted panel: the drawing behind fades with it, #1151)
+        if self.is_frosted() {
+            self.params[2] *= k;
         }
         self
     }
@@ -292,7 +299,8 @@ impl Quad {
             fill: premul(tint),
             border_color: [0.0; 4],
             uv: [0.0; 4],
-            params: [0.0, blur.max(0.0), 0.0, FROSTED],
+            // (params.z: how much of it shows, faded in and out with its card)
+            params: [0.0, blur.max(0.0), 1.0, FROSTED],
             clip: NO_CLIP,
         }
     }

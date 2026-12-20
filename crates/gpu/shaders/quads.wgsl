@@ -38,8 +38,8 @@
 //           (uv.x: 1 a wooden desk, 2 a cutting mat, 3 slate), in its own pixels
 //   kind 10: a frosted panel (#1151): a rounded rectangle (params.x its radius) showing the
 //           canvas behind it blurred over about params.y frame pixels, under `fill` (its
-//           tint, premultiplied); the canvas's map as kind 4's (uv, border_color: the
-//           renderer copies it from the canvas quad)
+//           tint, premultiplied); params.z how much of it shows (its fade); the canvas's
+//           map as kind 4's (uv, border_color: the renderer copies it from the canvas quad)
 // Colours are premultiplied; blending is "over".
 
 struct Push {
@@ -356,7 +356,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
     // a Display P3 screen: the interface's sRGB colours in P3 numbers (they look the
     // same); the canvas's own pictures (kinds 4, 5, 7) already are
     let kind = i.params.w;
-    let canvas = kind == 4.0 || kind == 5.0 || kind == 7.0 || kind == 8.0;
+    let canvas = kind == 4.0 || kind == 5.0 || kind == 7.0 || kind == 8.0 || kind == 10.0;
     if (pc.out_p3 == 1u && !(canvas && pc.canvas_p3 == 1u)) {
         return srgb_to_p3(c);
     }
@@ -535,7 +535,13 @@ fn shade(i: Out) -> vec4<f32> {
                 under = vec4<f32>(t.rgb * t.a, t.a);
             }
         }
-        return (i.fill + under * (1.0 - i.fill.a)) * cover;
+        // (params.z: how much of the panel shows, its fade; the tint is faded already. On
+        // a P3 screen showing a P3 canvas, the tint into P3 numbers as the canvas's are)
+        var tint = i.fill;
+        if (pc.out_p3 == 1u && pc.canvas_p3 == 1u) {
+            tint = srgb_to_p3(tint);
+        }
+        return (tint + under * max(i.params.z - i.fill.a, 0.0)) * cover;
     }
     if (kind == 9.0) {
         let r = min(i.params.x, min(i.half_size.x, i.half_size.y));

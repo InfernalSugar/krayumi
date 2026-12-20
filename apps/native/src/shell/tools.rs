@@ -640,10 +640,12 @@ fn popup(f: &mut Frame, rail: Rect, sw: Rect, s: &mut State) -> PopupLayout {
     let anchor = Rect::new(x, y - 8.0, 0.0, 0.0);
     f.popup(POPUP, anchor, POPUP_W, h, |f| {
         // the design's pop-up: 22 px corners and a hairline (over the toolkit's card)
-        f.put(
-            Quad::rect(x, y, POPUP_W, h, t.card)
-                .radius(22.0)
-                .border(1.0, pressed()),
+        // (frosted, as every floating panel, #1151)
+        f.panel(
+            Rect::new(x, y, POPUP_W, h),
+            22.0,
+            t.card,
+            Some((1.0, pressed())),
         );
         let ix = x + 16.0;
         let iw = POPUP_W - 32.0;

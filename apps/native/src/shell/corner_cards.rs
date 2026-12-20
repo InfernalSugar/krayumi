@@ -615,6 +615,74 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
     }
 }
 
+/// A brush row pressed (`pressed`), the pointer over row `over`: the drag (#1127) starts,
+/// moves (a label follows the pointer, the set or Favourites under it ringed) and, let go,
+/// keeps the brush where it's dropped.
+fn brush_drag(f: &mut Frame, s: &mut State, pressed: Option<String>, over: Option<usize>) {
+    let p = f.pointer();
+    if let Some(id) = pressed
+        && s.panel.picker.drag.is_none()
+    {
+        s.panel.picker.drag = Some(bu::BrushDrag {
+            id,
+            y0: p.y,
+            moving: false,
+        });
+    }
+    let Some(d) = s.panel.picker.drag.clone() else {
+        return;
+    };
+    // what's under the pointer: a set or Favourites on the left
+    let target = kinds(s).into_iter().map(|(k, ..)| k).find(|k| {
+        (k == "favourites" || k.starts_with("set:"))
+            && f.rect_of(&format!("corners/brush-kind/{k}"))
+                .is_some_and(|r| r.contains(p.x, p.y))
+    });
+    if !p.down {
+        s.panel.picker.drag = None;
+        if d.moving {
+            let at = if target.is_none() { over } else { None };
+            if bu::drop_brush(s, &d.id, target.as_deref(), at) {
+                s.panel.picker.note = match &target {
+                    Some(k) => format!("{} kept in {}", br::name(&d.id), bu::category_name(s, k)),
+                    None => String::new(),
+                };
+            }
+        }
+        return;
+    }
+    if !d.moving
+        && (p.y - d.y0).abs() > 8.0
+        && let Some(dr) = s.panel.picker.drag.as_mut()
+    {
+        dr.moving = true;
+    }
+    if s.panel.picker.drag.as_ref().is_some_and(|d| d.moving) {
+        let t = f.theme();
+        f.overlay(|f| {
+            if let Some(r) = target
+                .as_ref()
+                .and_then(|k| f.rect_of(&format!("corners/brush-kind/{k}")))
+            {
+                f.put(
+                    Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
+                        .radius(12.0)
+                        .border(2.5, t.coral),
+                );
+            }
+            let l = f.lay_out(
+                &br::name(&d.id),
+                &Style::body(13.0, t.on_ink).weight(700),
+                None,
+            );
+            let r = Rect::new(p.x + 12.0, p.y - 16.0, l.width + 20.0, 32.0);
+            f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.ink, 0.9)).radius(10.0));
+            f.put_text(&l, r.x + 10.0, r.y + (r.h - l.height) / 2.0);
+        });
+        f.again_at(std::time::Instant::now());
+    }
+}
+
 /// A brush kind's icon (24 × 24): kept, recent, yours, a set, or the category's.
 fn kind_icon(key: &str) -> &'static str {
     match key {
@@ -742,6 +810,10 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
     let mut pending = false;
     let mut pick: Option<String> = None;
     let mut menu: Option<(String, f32, f32)> = None;
+    let mut pressed: Option<String> = None;
+    let mut over: Option<usize> = None;
+    // (a drag that moved: its release isn't a click)
+    let dragged = s.panel.picker.drag.as_ref().is_some_and(|d| d.moving);
     panel::list(
         f,
         "corners/brush-rows",
@@ -825,7 +897,14 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
                 if br::is_favourite(s, bid) {
                     f.icon(STAR, rr.right() - 22.0, rr.y + 6.0, 12.0, t.coral);
                 }
-                if res.clicked {
+                // (a press starts a drag, once it moves, #1127; a click picks)
+                if res.held && f.pointer().pressed {
+                    pressed = Some(bid.clone());
+                }
+                if rr.contains(f.pointer().x, f.pointer().y) {
+                    over = Some(k);
+                }
+                if res.clicked && !dragged {
                     pick = Some(bid.clone());
                 }
                 if res.context {
@@ -835,6 +914,7 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
             }
         },
     );
+    brush_drag(f, s, pressed, over);
     let (_, drawing) = preview::take_new();
     if pending || drawing {
         // (pictures come off their thread: look again soon)
