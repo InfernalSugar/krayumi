@@ -2782,6 +2782,13 @@ fn held_after_key(
     }
 }
 
+/// A stroke or shape ended: the on-screen Shift, unless locked on, lets go (#1163).
+fn touch_shift_done(s: &mut State) {
+    if s.tooling.touch_shift && !s.tooling.touch_shift_locked {
+        s.tooling.touch_shift = false;
+    }
+}
+
 /// Whether a press on the canvas moves the view rather than using the tool.
 fn moves_view(s: &State, space: bool) -> bool {
     // (Review's comment mode: a click leaves a note, the interface takes it)
@@ -3240,6 +3247,8 @@ fn run_window_once(
     // the touch screen's fingers
     let mut touches = touch::Touches::default();
     let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
+    // (the on-screen Shift's hold put on the keys' Shift, #1163)
+    let mut touch_shift_applied = false;
     // the turn key held (D, Settings › Keyboard shortcuts can change it): a drag turns the view
     let mut turn_key = false;
     // Z held: a drag zooms the view (#1112)
@@ -3654,6 +3663,12 @@ fn run_window_once(
                     }
                 }
                 for item in items {
+                    // the on-screen Shift (#1163): as if the key were held while it's on
+                    if s.tooling.touch_shift != touch_shift_applied {
+                        shift = s.tooling.touch_shift;
+                        touch_shift_applied = s.tooling.touch_shift;
+                        s.tooling.shift = shift;
+                    }
                     let ev = match item {
                         Ok(ev) => ev,
                         Err(g) => {
@@ -3919,6 +3934,7 @@ fn run_window_once(
                                 {
                                     let p = sample(&s, x, y, 0.5, (0.0, 0.0), time_ms);
                                     e.pointer(&mut s, engine::Phase::Up, p);
+                                    touch_shift_done(&mut s);
                                 }
                                 drag = Drag::None;
                             } else if !middle {
@@ -4284,6 +4300,7 @@ fn run_window_once(
                                     }
                                     if matches!(p.phase, PenPhase::Up | PenPhase::Leave) {
                                         drag = Drag::None;
+                                        touch_shift_done(&mut s);
                                     }
                                 }
                                 (Drag::Pan(lx, ly), PenPhase::Move) => {
@@ -4782,6 +4799,7 @@ fn run_window_once(
         let k = s.settings.ui_scale;
         ui.scale = win.scale() as f32 * k;
         ui.tooltips = s.settings.tooltips;
+        ui.no_keys = s.settings.no_keyboard;
         if let Some(d) = system_dark.take() {
             system = d;
         }

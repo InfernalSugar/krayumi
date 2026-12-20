@@ -725,6 +725,15 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     );
     kit::setting(
         f,
+        "No keyboard",
+        "For a pen display or tablet without keys: a Shift button on the left edge, and tips name buttons, not keys",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/no-keyboard", r, &mut st.no_keyboard);
+        },
+    );
+    kit::setting(
+        f,
         "Tooltips",
         "Notes when the pointer rests on a button",
         ROW,

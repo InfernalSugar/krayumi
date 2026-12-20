@@ -909,3 +909,95 @@ fn the_adjust_button_opens_the_adjustments_list() {
         "its button put it away"
     );
 }
+
+/// #1163: with No keyboard on, the on-screen Shift under Undo and Redo holds Shift for the
+/// next stroke; tapped again it stays on; once more it lets go. Off, it isn't there.
+#[test]
+fn the_on_screen_shift_latches_then_locks() {
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    assert!(
+        sh.rect(corners::SHIFT_BUTTON).is_none(),
+        "shown with a keyboard"
+    );
+    sh.s.settings.no_keyboard = true;
+    sh.pass();
+    sh.pass();
+    let b = sh.rect(corners::SHIFT_BUTTON).expect("the Shift button");
+    let redo = sh.rect("corners/redo").unwrap();
+    assert!(b.y > redo.bottom(), "{b:?} under Redo {redo:?}");
+    sh.click(corners::SHIFT_BUTTON);
+    assert!(sh.s.tooling.touch_shift && !sh.s.tooling.touch_shift_locked);
+    sh.click(corners::SHIFT_BUTTON);
+    assert!(sh.s.tooling.touch_shift && sh.s.tooling.touch_shift_locked);
+    sh.click(corners::SHIFT_BUTTON);
+    assert!(!sh.s.tooling.touch_shift && !sh.s.tooling.touch_shift_locked);
+}
+
+/// #1163's test mode with no keyboard: the main tasks done with clicks alone (this
+/// harness never presses a key): new project, brush, layers, select, transform, undo,
+/// export and settings.
+#[test]
+fn the_main_tasks_need_no_keyboard() {
+    let mut st = demo(Workspace::Draw);
+    st.settings.no_keyboard = true;
+    st.settings.here_for.clear();
+    st.can_undo = true;
+    let mut sh = Shot::new(st, 1440.0, 900.0);
+    sh.ui.a11y_wanted = true;
+    // a new project: Actions › Canvas › New
+    sh.click("corners/project");
+    sh.click("actions/tab/Canvas");
+    sh.click("actions/row/New");
+    sh.pass();
+    sh.pass();
+    assert!(sh.s.dialogs.new_project.open, "New project opened");
+    sh.s.dialogs.new_project.open = false;
+    sh.pass();
+    // a brush from the library
+    sh.s.tool = Tool::Brush;
+    sh.pass();
+    sh.click("corners/brushes");
+    let ids = crate::shell::brushes_ui::shown(&sh.s);
+    let other = ids
+        .iter()
+        .find(|b| **b != sh.s.paint_brush())
+        .expect("another brush")
+        .clone();
+    sh.click(&format!("panel/brush/{other}"));
+    assert_eq!(sh.s.paint_brush(), other, "a brush picked");
+    sh.click("corners/brushes");
+    // a layer
+    sh.click("corners/layers");
+    sh.click("panel/new-layer");
+    assert!(sh.s.actions.iter().any(|a| matches!(a, Action::NewLayer)));
+    sh.s.actions.clear();
+    sh.click("corners/layers");
+    // select, transform, undo
+    sh.click("corners/select");
+    assert_eq!(sh.s.tool, Tool::Select);
+    sh.click("corners/transform");
+    assert_eq!(sh.s.tool, Tool::Transform);
+    sh.click("corners/undo");
+    assert!(sh.s.actions.iter().any(|a| matches!(a, Action::Undo)));
+    sh.s.actions.clear();
+    // export: Actions › Share › Export
+    sh.click("corners/project");
+    sh.click("actions/tab/Share");
+    sh.click("actions/row/Export");
+    sh.pass();
+    sh.pass();
+    assert!(
+        sh.s.actions
+            .iter()
+            .any(|a| matches!(a, Action::File(x) if x == "Export…")),
+        "Export asked"
+    );
+    sh.s.actions.clear();
+    // settings: Actions › Prefs › All settings
+    sh.click("corners/project");
+    sh.click("actions/tab/Prefs");
+    sh.click("actions/row/All settings");
+    sh.pass();
+    sh.pass();
+    assert!(sh.s.dialogs.settings.open, "Settings opened");
+}

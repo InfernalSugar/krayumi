@@ -332,6 +332,9 @@ pub struct Ui {
     pub fonts_joined: Option<Instant>,
     /// the little notes that show when the pointer rests on a button (off: none show)
     pub tooltips: bool,
+    /// no keyboard to hand (#1163): tooltips leave out the keys ("Undo (Ctrl+Z)" shows
+    /// "Undo")
+    pub no_keys: bool,
     /// checks (on: what a pop-up, a menu or an overlay draws outside itself is noted in
     /// `spills`)
     pub spill_check: bool,
@@ -431,6 +434,7 @@ impl Ui {
             now: Instant::now(),
             fonts_joined: None,
             tooltips: true,
+            no_keys: false,
             spill_check: false,
             spills: Vec::new(),
             nodes: Vec::new(),
@@ -2001,6 +2005,13 @@ impl Frame<'_> {
             return;
         }
         let t = self.ui.theme;
+        let shown;
+        let text = if self.ui.no_keys {
+            shown = without_keys(text);
+            shown.as_str()
+        } else {
+            text
+        };
         // (on the ink: its own text colour, so it reads in the dark theme too, where the
         // ink is light)
         let laid = self.lay_out(text, &Style::body(t.small, t.on_ink).weight(500), None);
@@ -3985,6 +3996,54 @@ fn next_word_end(value: &str, i: usize, end: usize) -> usize {
         .find(|c: char| !c.is_whitespace())
         .unwrap_or(s.len() - word);
     i + word + spaces
+}
+
+/// A tip without its keys (#1163, no keyboard): "Undo (Ctrl+Z)" → "Undo", "Brush (B) ·
+/// again: Brushes" → "Brush · again: Brushes"; words in brackets that aren't keys stay.
+pub fn without_keys(text: &str) -> String {
+    let is_key = |inner: &str| {
+        let inner = inner.trim();
+        !inner.is_empty()
+            && inner.split(['+', ',', '/']).map(str::trim).all(|part| {
+                let p = part.to_lowercase();
+                part.chars().count() == 1
+                    || [
+                        "ctrl",
+                        "shift",
+                        "alt",
+                        "cmd",
+                        "esc",
+                        "escape",
+                        "space",
+                        "enter",
+                        "tab",
+                        "delete",
+                        "backspace",
+                        "home",
+                        "end",
+                        "or",
+                    ]
+                    .iter()
+                    .any(|k| p == *k || p.starts_with(&format!("{k} ")))
+                    || (p.starts_with('f') && p[1..].parse::<u8>().is_ok())
+                    || p.starts_with("hold ")
+            })
+    };
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(open) = rest.find(" (") {
+        let Some(close) = rest[open..].find(')') else {
+            break;
+        };
+        let inner = &rest[open + 2..open + close];
+        out.push_str(&rest[..open]);
+        if !is_key(inner) {
+            out.push_str(&rest[open..open + close + 1]);
+        }
+        rest = &rest[open + close + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A menu's chips: a row's height, and a chip's padding either side of its label.

@@ -79,6 +79,9 @@ const PAD: f32 = 4.0;
 const TOOLS_GAP: f32 = 10.0;
 /// The top right toolbar's whole width: Tools alone, then Brush, Eraser, Layers, colour.
 const TOOLBAR_W: f32 = (PAD * 2.0 + B) + TOOLS_GAP + (PAD * 2.0 + 4.0 * B);
+/// The on-screen Shift (#1163) and its icon, an arrow up.
+pub(crate) const SHIFT_BUTTON: &str = "corners/shift";
+const SHIFT_ICON: &str = "M12 4l8 8h-5v8H9v-8H4z";
 /// The Tools button's icon: four squares, every tool, never one of the quick tools' (#1120).
 pub(crate) const TOOLS_ICON: &str = "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z";
 /// Where the Adjust button is (its left, and the strip's foot), for the panel it opens.
@@ -1221,6 +1224,40 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                     s.can_redo,
                 ) {
                     s.actions.push(Action::Redo);
+                }
+                // no keyboard (#1163): an on-screen Shift under them, for straight lines,
+                // even shapes and 15° turns
+                if s.settings.no_keyboard {
+                    let sr = Rect::new(er.x, er.bottom() + 10.0, EDGE_W, EDGE_W);
+                    cluster(f, sr, EDGE_W / 2.0);
+                    let b = Rect::new(cxe - 18.0, sr.y + (EDGE_W - 36.0) / 2.0, 36.0, 36.0);
+                    let (on, locked) = (s.tooling.touch_shift, s.tooling.touch_shift_locked);
+                    if icon(
+                        f,
+                        SHIFT_BUTTON,
+                        b,
+                        SHIFT_ICON,
+                        if locked {
+                            "Shift, kept on: tap to let go"
+                        } else if on {
+                            "Shift for the next stroke: tap again to keep it on"
+                        } else {
+                            "Shift: straight lines, even shapes, 15° turns"
+                        },
+                        on,
+                        true,
+                    ) {
+                        (s.tooling.touch_shift, s.tooling.touch_shift_locked) = match (on, locked) {
+                            (false, _) => (true, false),
+                            (true, false) => (true, true),
+                            (true, true) => (false, false),
+                        };
+                    }
+                    if locked {
+                        f.put(
+                            Quad::rect(b.right() - 9.0, b.y + 3.0, 6.0, 6.0, t.coral).radius(3.0),
+                        );
+                    }
                 }
             });
         }

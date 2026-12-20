@@ -237,6 +237,9 @@ pub struct Settings {
     pub ui_scale: f32,
     /// the tool column on the right, the panels on the left
     pub left_handed: bool,
+    /// no keyboard to hand (a pen display, a tablet on the couch, #1163): an on-screen
+    /// Shift on the left edge, and tips name buttons and gestures, not keys
+    pub no_keyboard: bool,
     /// the little notes that show when the pointer rests on a button
     pub tooltips: bool,
     /// Help's previews show a still picture (with ▶ to play one) instead of looping
@@ -605,6 +608,7 @@ impl Default for Settings {
             theme: Theme::Light,
             ui_scale: 1.0,
             left_handed: false,
+            no_keyboard: false,
             tooltips: true,
             reduce_motion: false,
             high_contrast: false,

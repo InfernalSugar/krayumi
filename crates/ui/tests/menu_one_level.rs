@@ -97,3 +97,21 @@ fn chips_sit_in_a_row_and_pick_their_value() {
         Some("Symmetry › Vertical")
     );
 }
+
+/// #1163: with no keyboard, tips leave out keys but keep other words in brackets.
+#[test]
+fn tips_without_keys() {
+    use krayumi_ui::ui::without_keys;
+    assert_eq!(without_keys("Undo (Ctrl+Z)"), "Undo");
+    assert_eq!(without_keys("Redo (Ctrl+Shift+Z)"), "Redo");
+    assert_eq!(
+        without_keys("Brush (B) · again: Brushes"),
+        "Brush · again: Brushes"
+    );
+    assert_eq!(without_keys("Help (F1)"), "Help");
+    assert_eq!(
+        without_keys("Adjust: press again to apply (Esc cancels)"),
+        "Adjust: press again to apply"
+    );
+    assert_eq!(without_keys("Size (of the brush)"), "Size (of the brush)");
+}
