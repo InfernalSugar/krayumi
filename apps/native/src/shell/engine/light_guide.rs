@@ -14,6 +14,10 @@
 //! - **The preview** ([`shade`]) is a light map multiplied into the canvas on screen
 //!   only: the side away from the lights darker, each light's colour on what it reaches,
 //!   a highlight where a shiny form faces it. Never in the drawing or its exports.
+//! - **Styles**: soft and round; cel shading's flat bands; or cast shadows, a hard line
+//!   where light turns to shadow, the shadow fading darker as it turns away, and every
+//!   shape casting a hard shadow on the others and on the paper ([`blocked_by`]: a ray
+//!   walked towards the light over the shapes' heights).
 //! - **Build** paints it in: a Shading layer (Multiply) and a Highlights layer (Screen) on
 //!   top, for the frame on show, as plain paint to paint over. One undo step. The preview
 //!   is hidden after it (over the layers it would light the drawing twice).
@@ -22,7 +26,7 @@
 //! Actions (`Action::Other`): [`OPEN`], `Light sources: close`, `… show on|off`,
 //! `… add`, `… remove <i>`, `… pick <i>`, `… move <i> <x> <y>`, `… colour <i> #rrggbb`,
 //! `… strength <i> <0–2>`, `… height <i> <0.02–2>`, `… sun <i> on|off`,
-//! `… switch <i> on|off`, `… ambient <0–1>`, `… gloss <0–1>`, `… preview <0–1>`, `… build`.
+//! `… switch <i> on|off`, `… style soft|cel|cast`, `… ambient <0–1>`, `… gloss <0–1>`, `… preview <0–1>`, `… build`.
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -464,6 +468,20 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 /// facing `n`, from the lights of `l` on a `w` × `h` canvas (1: as it is; below, darker;
 /// above, brighter), and the highlight's share of that.
 pub fn light_at(l: &Lighting, p: [f32; 3], n: [f32; 3], w: f32, h: f32) -> ([f32; 3], [f32; 3]) {
+    light_at_with(l, p, n, w, h, &|_, _| false)
+}
+
+/// [`light_at`], with `blocked(dir, reach)` saying whether something stands between the
+/// point and a light (towards `dir`, within `reach` canvas pixels across): what the Cast
+/// shadows style asks ([`blocked_by`]).
+pub fn light_at_with(
+    l: &Lighting,
+    p: [f32; 3],
+    n: [f32; 3],
+    w: f32,
+    h: f32,
+    blocked: &(dyn Fn([f32; 3], f32) -> bool + Sync),
+) -> ([f32; 3], [f32; 3]) {
     let long = w.max(h).max(1.0);
     let amb = l.ambient.clamp(0.0, 1.0);
     let mut diff = [amb; 3];
@@ -490,25 +508,38 @@ pub fn light_at(l: &Lighting, p: [f32; 3], n: [f32; 3], w: f32, h: f32) -> ([f32
         let c = rgb(&lamp.colour);
         let k = lamp.strength.clamp(0.0, 4.0);
         let z = lamp.height.max(0.01) * long;
-        let (dir, fall) = if lamp.sun {
-            (unit([lamp.at[0] - w / 2.0, lamp.at[1] - h / 2.0, z]), 1.0)
+        let (dir, fall, reach) = if lamp.sun {
+            (
+                unit([lamp.at[0] - w / 2.0, lamp.at[1] - h / 2.0, z]),
+                1.0,
+                f32::INFINITY,
+            )
         } else {
             let v = [lamp.at[0] - p[0], lamp.at[1] - p[1], z - p[2]];
             let d = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
             // (fading with distance, gently: still a little light across the canvas)
             let t = d / long;
-            (unit(v), 1.0 / (1.0 + 1.6 * t * t))
+            (unit(v), 1.0 / (1.0 + 1.6 * t * t), v[0].hypot(v[1]))
         };
         let raw = dot(n, dir).max(0.0);
-        let lit = if l.cel {
+        let lit = if l.cast {
+            // a hard line where it turns, then a fade into the dark; a lit part in
+            // another shape's shadow takes the shadow's tone
+            if raw >= edge && !blocked(dir, reach) {
+                1.0
+            } else {
+                cast_fade(raw.min(edge), edge)
+            }
+        } else if l.cel {
             cel_band(raw, edge, l.tones)
         } else {
             raw
         };
         let half = unit([dir[0], dir[1], dir[2] + 1.0]);
-        let s = if raw > 0.0 && shiny > 0.0 {
+        // (no shine in a cast shadow)
+        let s = if raw > 0.0 && shiny > 0.0 && (!l.cast || lit >= 1.0) {
             let glint = dot(n, half).max(0.0).powf(power);
-            if l.cel {
+            if l.cel || l.cast {
                 // (a hard-edged shine where the soft one would be strong)
                 if glint > 0.5 { shiny } else { 0.0 }
             } else {
@@ -537,25 +568,108 @@ pub fn cel_band(raw: f32, edge: f32, tones: u8) -> f32 {
     }
 }
 
+/// The Cast shadows style's shadow (0–1 of the light) for a surface facing the light
+/// `raw` (below `edge`): lightest by the line where it turns, darker as it turns away.
+pub fn cast_fade(raw: f32, edge: f32) -> f32 {
+    let t = (raw / edge.max(1e-4)).clamp(0.0, 1.0);
+    0.05 + 0.3 * t * t
+}
+
+/// Whether the shapes `g` stand between canvas point `p` (x, y, height) and a light
+/// towards `dir` (within `reach` canvas pixels across): a ray walked across the shapes'
+/// heights a map pixel at a time, until it's above the highest.
+pub fn blocked_by(g: &Geometry, top: f32, p: [f32; 3], dir: [f32; 3], reach: f32) -> bool {
+    let flat = dir[0].hypot(dir[1]);
+    if flat < 1e-4 || g.w == 0 {
+        return false;
+    }
+    let (sx, sy, rise) = (dir[0] / flat, dir[1] / flat, dir[2] / flat);
+    let step = g.scale.max(1e-3);
+    // (a little above the surface: a shape never shades itself where it faces the light)
+    let lift = 1.5 * step;
+    let mut t = 1.5 * step;
+    while t < reach {
+        let z = p[2] + lift + rise * t;
+        if z > top {
+            return false;
+        }
+        let (x, y) = ((p[0] + sx * t) / step, (p[1] + sy * t) / step);
+        if x < 0.0 || y < 0.0 || x >= g.w as f32 || y >= g.h as f32 {
+            return false;
+        }
+        let j = y as usize * g.w + x as usize;
+        if g.mask[j] != 0 && g.height[j] > z {
+            return true;
+        }
+        t += step;
+    }
+    false
+}
+
+/// The light at the map's pixel `i` (before halving: the true numbers), or None where
+/// there's no shape and, in the Cast shadows style, no shadow cast on the paper.
+pub fn map_light(
+    g: &Geometry,
+    l: &Lighting,
+    paper: &Lighting,
+    top: f32,
+    i: usize,
+    w: f32,
+    h: f32,
+) -> Option<[f32; 3]> {
+    let p = [
+        ((i % g.w) as f32 + 0.5) * g.scale,
+        ((i / g.w) as f32 + 0.5) * g.scale,
+        if g.mask[i] == 0 { 0.0 } else { g.height[i] },
+    ];
+    let block = |dir: [f32; 3], reach: f32| blocked_by(g, top, p, dir, reach);
+    if g.mask[i] != 0 {
+        let (d, s) = light_at_with(l, p, g.normal[i], w, h, &block);
+        return Some([d[0] + s[0], d[1] + s[1], d[2] + s[2]]);
+    }
+    if !l.cast {
+        return None;
+    }
+    // the paper: lying flat, as it is unless a shape's shadow falls on it
+    let open = light_at_with(paper, p, [0.0, 0.0, 1.0], w, h, &|_, _| false).0;
+    let shaded = light_at_with(paper, p, [0.0, 0.0, 1.0], w, h, &block).0;
+    if (0..3).all(|c| shaded[c] >= open[c] - 1e-4) {
+        return None;
+    }
+    Some(std::array::from_fn(|c| {
+        (shaded[c] / open[c].max(1e-4)).min(1.0)
+    }))
+}
+
+/// The lights as the paper takes them ([`map_light`]): lit wherever a light reaches it,
+/// however low (the shadow line is the shapes'), so only a cast shadow darkens it.
+pub fn paper_lighting(l: &Lighting) -> Lighting {
+    Lighting {
+        edge: 0.0,
+        ..l.clone()
+    }
+}
+
+/// The shapes' highest point (canvas pixels).
+fn tallest(g: &Geometry) -> f32 {
+    g.height.iter().copied().fold(0.0, f32::max)
+}
+
 /// The light map for the shapes `g` lit by `l` (a canvas `w` × `h`): see [`LightMap`].
 pub fn shade(g: &Geometry, l: &Lighting, w: f32, h: f32) -> Vec<u8> {
     let mut out = vec![0u8; g.w * g.h * 4];
     if g.mask.is_empty() {
         return out;
     }
+    let top = tallest(g);
+    let paper = paper_lighting(l);
     out.par_chunks_mut(4).enumerate().for_each(|(i, o)| {
-        if g.mask[i] == 0 {
+        let Some(v) = map_light(g, l, &paper, top, i, w, h) else {
             o.copy_from_slice(&[128, 128, 128, 0]);
             return;
-        }
-        let p = [
-            ((i % g.w) as f32 + 0.5) * g.scale,
-            ((i / g.w) as f32 + 0.5) * g.scale,
-            g.height[i],
-        ];
-        let (d, s) = light_at(l, p, g.normal[i], w, h);
+        };
         for c in 0..3 {
-            o[c] = ((d[c] + s[c]) / 2.0 * 255.0).round().clamp(0.0, 255.0) as u8;
+            o[c] = (v[c] / 2.0 * 255.0).round().clamp(0.0, 255.0) as u8;
         }
         o[3] = 255;
     });
@@ -827,7 +941,10 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             }
         }
         // cel shading or soft; its tones and where light turns to shadow; how round
-        "style" => l.cel = args.first().is_some_and(|a| *a == "cel"),
+        "style" => {
+            l.cel = args.first().is_some_and(|a| *a == "cel");
+            l.cast = args.first().is_some_and(|a| *a == "cast");
+        }
         "tones" => {
             if let Some(v) = num(0) {
                 l.tones = if v >= 3.0 { 3 } else { 2 };
@@ -932,22 +1049,15 @@ pub fn build_pixels(
 ) -> (Vec<u8>, Vec<u8>) {
     let (cw, ch) = (w as f32, h as f32);
     // the light at the map's pixels (before halving: the true numbers)
-    let lightv: Vec<[f32; 3]> = (0..g.w * g.h)
+    let top = tallest(g);
+    let paper = paper_lighting(l);
+    let lit: Vec<Option<[f32; 3]>> = (0..g.w * g.h)
         .into_par_iter()
-        .map(|i| {
-            if g.mask[i] == 0 {
-                return [1.0; 3];
-            }
-            let p = [
-                ((i % g.w) as f32 + 0.5) * g.scale,
-                ((i / g.w) as f32 + 0.5) * g.scale,
-                g.height[i],
-            ];
-            let (d, s) = light_at(l, p, g.normal[i], cw, ch);
-            [d[0] + s[0], d[1] + s[1], d[2] + s[2]]
-        })
+        .map(|i| map_light(g, l, &paper, top, i, cw, ch))
         .collect();
-    let maskf: Vec<f32> = g.mask.iter().map(|&m| m as f32).collect();
+    let lightv: Vec<[f32; 3]> = lit.iter().map(|v| v.unwrap_or([1.0; 3])).collect();
+    // (where there's a shape, or a shadow cast on the paper)
+    let maskf: Vec<f32> = lit.iter().map(|v| v.map_or(0.0, |_| 1.0)).collect();
     let sample = |x: f32, y: f32| -> ([f32; 3], f32) {
         let fx = (x / g.scale - 0.5).clamp(0.0, (g.w - 1) as f32);
         let fy = (y / g.scale - 0.5).clamp(0.0, (g.h - 1) as f32);
@@ -1019,6 +1129,59 @@ mod tests {
             let p = &small[(y * 10 + 4) * 4..(y * 10 + 4) * 4 + 4];
             assert!(ink(p), "row {y}: {p:?}");
         }
+    }
+
+    /// Cast shadows: with a low light from the left, the left square throws a hard shadow
+    /// across the paper and onto the right square's lit side; the paper towards the light
+    /// stays as it is; the other styles cast nothing.
+    #[test]
+    fn cast_shadows_fall_on_the_paper_and_the_next_shape() {
+        let (w, h) = (200usize, 100usize);
+        let mut px = vec![255u8; w * h * 4];
+        for y in 30..70 {
+            for x in (20..80).chain(120..180) {
+                px[(y * w + x) * 4..(y * w + x) * 4 + 3].copy_from_slice(&[90, 90, 90]);
+            }
+        }
+        let g = geometry(&px, w, h, 1.0);
+        let top = tallest(&g);
+        let mut l = Lighting::default();
+        l.lamps.push(Lamp {
+            at: [0.0, 50.0],
+            height: 0.05,
+            colour: "#ffffff".into(),
+            strength: 1.0,
+            sun: true,
+            off: false,
+        });
+        l.gloss = 0.0;
+        let at = |l: &Lighting, x: usize, y: usize| {
+            map_light(
+                &g,
+                l,
+                &paper_lighting(l),
+                top,
+                y * w + x,
+                w as f32,
+                h as f32,
+            )
+        };
+        // soft: the paper's left alone
+        assert_eq!(at(&l, 95, 50), None);
+        let soft_side = at(&l, 124, 50).expect("a shape")[0];
+        l.cast = true;
+        let shadow = at(&l, 95, 50).expect("a shadow cast on the paper");
+        assert!(shadow[0] < 0.9, "{shadow:?}");
+        assert_eq!(at(&l, 10, 50), None, "towards the light: no shadow");
+        assert_eq!(at(&l, 95, 10), None, "above the shapes: no shadow");
+        let cast_side = at(&l, 124, 50).expect("a shape")[0];
+        assert!(
+            cast_side < soft_side * 0.8,
+            "in the left square's shadow: {cast_side} vs {soft_side}"
+        );
+        // and the fade: lighter by the line where it turns, darker further round
+        assert!(cast_fade(0.45, 0.5) > cast_fade(0.1, 0.5));
+        assert!(cast_fade(0.5, 0.5) < 1.0);
     }
 
     /// Cel shading: a ball lit from one side falls into flat bands (two tones: lit or in

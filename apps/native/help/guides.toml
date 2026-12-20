@@ -825,14 +825,14 @@ about = [
   "Krayumi reads your drawing's shapes as rounded forms: every part your line art closes off, and every painted area, is puffed up from its outline like a pillow. The side facing a light gets its colour, the side away from all of them falls into shadow, and with Shine up a glossy highlight shows where a form faces a light. A painted background that fills the canvas is taken as flat, facing you.",
   "It's a guide: it only shows on screen, never in your drawing or its exports, until you press Build. Build paints the light in for the frame on show as two layers on top: Light: shading (Multiply, the shadows and the light's colour) and Light: highlights (Screen, the brightest light and the shine), plain paint you can paint over, rub out or lower the opacity of. One undo step. The preview hides itself after Build, so the drawing isn't lit twice: switch Show on to change the lights again.",
   "The pose mannequin is lit by the same lights while they show, in their colours, in the pose room and in the guide or reference you place from it.",
-  "Style picks how the light is painted. Soft fades smoothly from light to shadow round each form. Cel shading paints it as anime is coloured: flat light and a flat shadow with a hard edge between them (Tones: Light and shadow, or And a half-tone for a third band), and a hard-edged shine. Shadow line moves where light turns to shadow. Roundness says how puffed up the forms are read: lower it for flatter forms that don't look like balloons.",
+  "Style picks how the light is painted. Soft fades smoothly from light to shadow round each form. Cel shading paints it as anime is coloured: flat light and a flat shadow with a hard edge between them (Tones: Light and shadow, or And a half-tone for a third band), and a hard-edged shine. Cast shadows paints it as a graphic, inked look: a hard line where light turns to shadow, the shadow fading darker as the form turns away, and every shape throwing a hard-edged shadow onto the shapes behind it and onto the paper, as blocks on a table do. Shadow line moves where light turns to shadow. Roundness says how puffed up the forms are read: lower it for flatter forms that don't look like balloons.",
 ]
 how = [
   "Right-click the canvas › More › Guides, pick the Light tab, then Light sources… (or switch on Show the lights). The first light appears up and to the left.",
   "Drag the sun on the canvas to move the light round your drawing, and watch the shading follow.",
   "On the card, pick a colour for it (or Use the colour picked), and set its Strength and Height. Choose Lamp or Sunlight.",
   "Click + Add a light for another one (a rim light, a coloured bounce). Each has its own colour and settings: click Light 1, Light 2… to pick one.",
-  "Pick a Style: Soft, or Cel shading (then its Tones and Shadow line). Lower Roundness for flatter forms.",
+  "Pick a Style: Soft, Cel shading (then its Tones and Shadow line) or Cast shadows (then its Shadow line). Lower Roundness for flatter forms.",
   "Set In shadow (how dark the shadow side gets) and Shine (how glossy the forms are), and Preview for how strongly it shows over the drawing.",
   "Click Build to paint it in as Shading and Highlights layers, or switch Show off to hide the lights.",
 ]
@@ -843,13 +843,14 @@ uses = [
 ]
 notes = [
   "A flat drawing has no real depth, so the shapes are an estimate: right for simple forms (a head, an arm, a ball, a sleeve), not for small detail such as a nose or the folds of cloth. Close the line art round each part so it's read as its own form.",
-  "Shapes don't cast shadows on each other: each form is lit on its own.",
+  "In Soft and Cel shading, shapes don't cast shadows on each other: each form is lit on its own. Pick Cast shadows for that.",
   "Up to 16 lights. They're kept with the project and in guide sets.",
 ]
 tips = [
   "Put one strong warm light up on one side and a weaker cool one low on the other: the classic key and rim.",
   "Lower Preview to see your own colours through the light while you paint the shading by hand.",
   "After Build, set the Shading layer to a lower opacity, or paint over it with the Eraser for softer shadows.",
+  "For shapes that throw shadows on each other and on the ground (boxes, buildings, a figure standing on the paper): Cast shadows, with a light low and to one side so the shadows reach out long.",
   "For anime colouring: Cel shading, Light and shadow, Roundness about 40%, then Build and paint over the shadow layer's edge where it needs a cleaner shape.",
 ]
 demo = "light-sources"
@@ -869,6 +870,7 @@ keywords = [
   "highlight",
   "rim light",
   "cel shading",
+  "cast shadows",
   "anime shading",
   "lighting",
 ]
