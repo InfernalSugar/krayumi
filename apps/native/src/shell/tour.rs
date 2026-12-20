@@ -765,12 +765,19 @@ pub fn note_action(s: &mut State, a: &Action) {
     did(s, format!("act:{what}"));
 }
 
-/// A practice set: its id, title, and tasks (steps that check the project).
+/// A practice set: its id, title, and tasks (steps that check the project); its group in
+/// the list ([`GROUPS`]), what you can do after it, and whether it's animation's (#1141).
 pub struct Set {
     pub id: &'static str,
     pub title: &'static str,
     pub tasks: fn() -> Vec<Step>,
+    pub group: usize,
+    pub after: &'static str,
+    pub animation: bool,
 }
+
+/// Practice's groups, in the list's order.
+pub const GROUPS: [&str; 3] = ["Basics", "Your tools", "Going further"];
 
 /// The practice sets, in the list's order.
 pub const SETS: &[Set] = &[
@@ -778,66 +785,105 @@ pub const SETS: &[Set] = &[
         id: "drawing",
         title: "Drawing basics",
         tasks: practice_drawing,
+        group: 0,
+        after: "Draw, pick colours and brushes, and undo with confidence.",
+        animation: false,
     },
     Set {
         id: "layers",
         title: "Layers",
         tasks: practice_layers,
+        group: 0,
+        after: "Keep parts of a drawing apart, so each can change on its own.",
+        animation: false,
     },
     Set {
         id: "selections",
         title: "Selections",
         tasks: practice_selections,
+        group: 1,
+        after: "Pick part of a drawing to move, fill or change it.",
+        animation: false,
     },
     Set {
         id: "bounce",
         title: "Animate a bounce",
         tasks: practice_bounce,
+        group: 2,
+        after: "Make a ball bounce: your first animation.",
+        animation: true,
     },
     Set {
         id: "timing",
         title: "Timing and the timeline",
         tasks: practice_timing,
+        group: 2,
+        after: "Time an animation with the timeline and its frames.",
+        animation: true,
     },
     Set {
         id: "shapes-text",
         title: "Shapes and text",
         tasks: practice_shapes,
+        group: 1,
+        after: "Draw clean shapes and add lettering.",
+        animation: false,
     },
     Set {
         id: "symmetry",
         title: "Symmetry and guides",
         tasks: practice_symmetry,
+        group: 1,
+        after: "Draw both halves at once and keep things straight with guides.",
+        animation: false,
     },
     Set {
         id: "colour",
         title: "Colour",
         tasks: practice_colour,
+        group: 0,
+        after: "Mix, keep and swap colours as you paint.",
+        animation: false,
     },
     Set {
         id: "cel",
         title: "Cel-shade a character",
         tasks: practice_cel,
+        group: 2,
+        after: "Colour a character with flat colour and cel shading.",
+        animation: false,
     },
     Set {
         id: "review",
         title: "Review notes",
         tasks: practice_review,
+        group: 2,
+        after: "Leave and answer notes on a shared drawing.",
+        animation: true,
     },
     Set {
         id: "artboards-3d",
         title: "Artboards and 3D",
         tasks: practice_boards,
+        group: 2,
+        after: "Lay out boards and pose 3D models to draw from.",
+        animation: true,
     },
     Set {
         id: "getting-around",
         title: "Getting around",
         tasks: practice_around,
+        group: 0,
+        after: "Zoom, turn and move the canvas without thinking about it.",
+        animation: false,
     },
     Set {
         id: "files",
         title: "Files, settings and help",
         tasks: practice_files,
+        group: 2,
+        after: "Save, export, find settings and ask Help.",
+        animation: false,
     },
 ];
 
@@ -4132,19 +4178,61 @@ pub fn list(f: &mut Frame, win: Rect, s: &mut State) {
     }
 }
 
-/// The practice sets' list (Help › Practice…): each with its progress, Start or Continue.
+/// The practice sets shown (#1141): for someone only here to draw, the animation ones
+/// wait behind More practice (`more`); in the groups' order.
+pub fn shown_sets(st: &crate::settings::Settings, more: bool) -> Vec<&'static Set> {
+    let hide = crate::shell::features::drawing_only(st) && !more;
+    (0..GROUPS.len())
+        .flat_map(|g| SETS.iter().filter(move |x| x.group == g))
+        .filter(|x| !(hide && x.animation))
+        .collect()
+}
+
+/// The set to start with: the first shown that isn't finished.
+pub fn start_here<'a>(sets: &[&'a Set], done: &[String]) -> Option<&'a Set> {
+    sets.iter().copied().find(|set| {
+        let n = (set.tasks)().len();
+        (0..n).any(|i| !done.contains(&task_id(set.id, i)))
+    })
+}
+
+/// The practice sets' list (Help › Practice…), #1141: one Start here at the top (the next
+/// unfinished set), then the sets in groups (Basics, Your tools, Going further), each with
+/// what you can do after it, how long it takes and its progress, opened with a quiet
+/// button; animation's behind More practice for someone only here to draw.
 pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
     if !s.practice_ui {
         return;
     }
-    // (a row each: twelve sets fit the smallest window)
-    const ROW: f32 = 56.0;
+    const ROW: f32 = 64.0;
+    const HEAD: f32 = 34.0;
+    const TOP: f32 = 104.0;
+    let more = f.value("practice/more", 0.0) > 0.5;
+    let sets = shown_sets(&s.settings, more);
+    let hidden = shown_sets(&s.settings, true).len() - sets.len();
+    let groups = (0..GROUPS.len())
+        .filter(|g| sets.iter().any(|x| x.group == *g))
+        .count();
+    let done = s.settings.practice_done.clone();
+    let first = start_here(&sets, &done);
+    let content_h = TOP
+        + groups as f32 * HEAD
+        + sets.len() as f32 * ROW
+        + if hidden > 0 || more { 44.0 } else { 0.0 };
+    let size = (560.0, (90.0 + content_h).min(win.h - 40.0));
     let mut open = s.practice_ui;
     let mut was = s.practice_was;
-    let size = (520.0, 150.0 + SETS.len() as f32 * ROW);
     let inner = crate::shell::kit::modal_content(win, size);
-    let done = s.settings.practice_done.clone();
     let mut go: Option<(&str, usize)> = None;
+    let mut toggle_more = false;
+    let progress = |set: &Set| {
+        let n = (set.tasks)().len();
+        let first_left = (0..n).find(|i| !done.contains(&task_id(set.id, *i)));
+        let did = (0..n)
+            .filter(|i| done.contains(&task_id(set.id, *i)))
+            .count();
+        (n, did, first_left)
+    };
     crate::shell::kit::modal(
         f,
         "dialog/practice",
@@ -4155,58 +4243,119 @@ pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
         "Practice",
         |f| {
             let t = f.theme();
-            let _ = f.alloc(0.0, inner.h);
-            let mut y = inner.y;
-            for set in SETS {
-                let n = (set.tasks)().len();
-                let first_left = (0..n).find(|i| !done.contains(&task_id(set.id, *i)));
-                let did = (0..n)
-                    .filter(|i| done.contains(&task_id(set.id, *i)))
-                    .count();
-                let tick = if did == n { "✓ " } else { "" };
-                // (each in its own tile, as the approved lists)
-                f.put(
-                    krayumi_gpu::Quad::rect(
-                        inner.x - 12.0,
-                        y - 4.0,
-                        inner.w + 24.0,
-                        ROW - 6.0,
-                        crate::shell::kit::well(),
-                    )
-                    .radius(14.0),
-                );
-                let l = f.lay_out(
-                    &format!("{tick}{}", set.title),
-                    &krayumi_ui::text::Style::body(16.0, t.ink).weight(700),
-                    None,
-                );
-                f.put_text(&l, inner.x, y + 4.0);
-                let a = f.lay_out(
-                    &format!("{did} of {n} done"),
-                    &krayumi_ui::text::Style::body(13.0, crate::shell::kit::subtle()),
-                    None,
-                );
-                f.put_text(&a, inner.x, y + 8.0 + l.height);
-                let label = match (did, first_left) {
-                    (0, _) => "Start",
-                    (_, Some(_)) => "Continue",
-                    _ => "Again",
-                };
-                let bw = crate::shell::kit::pill_width(f, label);
-                if crate::shell::kit::pill(
-                    f,
-                    &format!("practice/start/{}", set.id),
-                    Rect::new(inner.right() - bw, y + 6.0, bw, 40.0),
-                    label,
-                    Kind::Primary,
-                    true,
-                ) {
-                    go = Some((set.id, first_left.unwrap_or(0)));
+            let body =
+                |size: f32, c: [f32; 4], w: u16| krayumi_ui::text::Style::body(size, c).weight(w);
+            f.scroll_area("practice/list", inner.h, content_h, |f| {
+                let top = f.alloc(0.0, content_h);
+                let mut y = top.y;
+                // Start here: the one highlight
+                if let Some(set) = first {
+                    let (n, did, left) = progress(set);
+                    let r = Rect::new(top.x, y, top.w, TOP - 16.0);
+                    f.put(
+                        krayumi_gpu::Quad::rect(r.x, r.y, r.w, r.h, crate::shell::kit::well())
+                            .radius(16.0),
+                    );
+                    let eyebrow = if did == 0 { "Start here" } else { "Continue" };
+                    let e = f.lay_out(eyebrow, &body(12.0, t.coral, 700), None);
+                    f.put_text(&e, r.x + 16.0, r.y + 12.0);
+                    let l = f.lay_out(set.title, &body(17.0, t.ink, 800), None);
+                    f.put_text(&l, r.x + 16.0, r.y + 16.0 + e.height);
+                    let a = f.lay_out(
+                        &format!("{} · about {n} min", set.after),
+                        &body(13.0, crate::shell::kit::subtle(), 500),
+                        Some(r.w - 160.0),
+                    );
+                    f.put_text(&a, r.x + 16.0, r.y + 20.0 + e.height + l.height);
+                    let label = if did == 0 { "Start" } else { "Continue" };
+                    let bw = crate::shell::kit::pill_width(f, label);
+                    if crate::shell::kit::pill(
+                        f,
+                        "practice/start-here",
+                        Rect::new(r.right() - bw - 16.0, r.y + (r.h - 40.0) / 2.0, bw, 40.0),
+                        label,
+                        Kind::Primary,
+                        true,
+                    ) {
+                        go = Some((set.id, left.unwrap_or(0)));
+                    }
                 }
-                y += ROW;
-            }
+                y += TOP;
+                // the groups: plain rows, a quiet button each
+                for (g, name) in GROUPS.iter().enumerate() {
+                    let in_group: Vec<&&Set> = sets.iter().filter(|x| x.group == g).collect();
+                    if in_group.is_empty() {
+                        continue;
+                    }
+                    let h = f.lay_out(name, &body(14.0, crate::shell::kit::subtle(), 700), None);
+                    f.put_text(&h, top.x, y + HEAD - h.height - 8.0);
+                    y += HEAD;
+                    for set in in_group {
+                        let (n, did, left) = progress(set);
+                        let tick = if did == n { "✓ " } else { "" };
+                        let l = f.lay_out(
+                            &format!("{tick}{}", set.title),
+                            &body(15.0, t.ink, 700),
+                            None,
+                        );
+                        f.put_text(&l, top.x, y + 6.0);
+                        let a = f.lay_out(
+                            &format!("{} · about {n} min · {did} of {n} done", set.after),
+                            &body(12.5, crate::shell::kit::subtle(), 400),
+                            Some(top.w - 130.0),
+                        );
+                        f.put_text(&a, top.x, y + 10.0 + l.height);
+                        let label = match (did, left) {
+                            (0, _) => "Start",
+                            (_, Some(_)) => "Continue",
+                            _ => "Again",
+                        };
+                        let bw = crate::shell::kit::pill_width(f, label);
+                        if crate::shell::kit::pill(
+                            f,
+                            &format!("practice/start/{}", set.id),
+                            Rect::new(top.right() - bw, y + 10.0, bw, 40.0),
+                            label,
+                            Kind::Ghost,
+                            true,
+                        ) {
+                            go = Some((set.id, left.unwrap_or(0)));
+                        }
+                        f.put(krayumi_gpu::Quad::rect(
+                            top.x,
+                            y + ROW - 1.0,
+                            top.w,
+                            1.0,
+                            t.line,
+                        ));
+                        y += ROW;
+                    }
+                }
+                // animation's sets, for someone only here to draw: a quiet link
+                if hidden > 0 || more {
+                    let label = if more {
+                        "Fewer: just drawing".to_string()
+                    } else {
+                        format!("More practice: animation and 3D ({hidden})")
+                    };
+                    let bw = crate::shell::kit::pill_width(f, &label);
+                    if crate::shell::kit::pill(
+                        f,
+                        "practice/more",
+                        Rect::new(top.x, y + 4.0, bw, 36.0),
+                        &label,
+                        Kind::Ghost,
+                        true,
+                    ) {
+                        toggle_more = true;
+                    }
+                }
+            });
         },
     );
+    if toggle_more {
+        f.set_value("practice/more", if more { 0.0 } else { 1.0 });
+    }
     s.practice_ui = open;
     s.practice_was = was;
     if let Some((id, at)) = go {
@@ -4219,6 +4368,52 @@ pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1141: someone only here to draw sees the drawing sets (animation's behind More
+    /// practice), in the groups' order, with one Start here: the first not done.
+    #[test]
+    fn practice_shows_what_fits_why_you_are_here() {
+        let mut st = crate::settings::Settings::default();
+        let all = shown_sets(&st, false);
+        assert_eq!(all.len(), SETS.len(), "nothing asked: everything");
+        st.here_for = vec!["draw".into()];
+        let draw = shown_sets(&st, false);
+        assert!(
+            draw.iter().all(|x| !x.animation),
+            "no animation sets for drawing"
+        );
+        for id in [
+            "drawing",
+            "layers",
+            "selections",
+            "colour",
+            "shapes-text",
+            "symmetry",
+            "getting-around",
+        ] {
+            assert!(draw.iter().any(|x| x.id == id), "{id} shown for drawing");
+        }
+        assert_eq!(
+            shown_sets(&st, true).len(),
+            SETS.len(),
+            "More practice: all"
+        );
+        assert!(
+            draw.windows(2).all(|w| w[0].group <= w[1].group),
+            "in the groups' order"
+        );
+        assert_eq!(start_here(&draw, &[]).map(|x| x.id), Some("drawing"));
+        let done: Vec<String> = (0..(SETS[0].tasks)().len())
+            .map(|i| task_id("drawing", i))
+            .collect();
+        assert_ne!(
+            start_here(&draw, &done).map(|x| x.id),
+            Some("drawing"),
+            "the next one"
+        );
+        st.here_for = vec!["draw".into(), "animate".into()];
+        assert_eq!(shown_sets(&st, false).len(), SETS.len());
+    }
 
     /// Every string in the app's own source, but this file's (the menu items, actions and
     /// constants a check can name).

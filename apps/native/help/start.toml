@@ -1348,10 +1348,11 @@ where = [
 about = [
   "Practice sets are short lists of tasks, like Clip a layer to the one below. A card in the corner gives you one task at a time; when you do it on the canvas, the app notices and ticks it off. Show me opens the task's Help card with its preview, Hint says more, and Skip and Stop are there too. Your progress is kept, so you can continue later.",
   "Practice runs in a new project of its own, so nothing of yours changes. Help cards with a Practice button start the set at their task.",
+  "The list starts with one set to do next (Start here), then the sets in groups: Basics, Your tools and Going further, each saying what you'll be able to do after it and about how long it takes. If you said you're here to draw (the first-run setup, or Settings › Features › I'm here to), the animation, timeline, review and 3D sets wait behind More practice.",
 ]
 how = [
   "Open Help › Practice… to see the sets and how many tasks you've done.",
-  "Press Start (or Continue).",
+  "Press Start on the Start here set, or Start (or Continue) on any other.",
   "Do the task on the canvas: it's ticked when done.",
   "Use Show me or Hint if you're stuck.",
 ]

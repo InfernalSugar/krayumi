@@ -183,6 +183,52 @@ pub fn basics(st: &mut Settings) {
     st.features_off = FEATURES.iter().map(|x| x.id.to_string()).collect();
 }
 
+/// What someone can be here for (#1141): the setting's id and the choice's words.
+pub const HERE_FOR: [(&str, &str); 3] = [
+    ("draw", "Draw"),
+    ("animate", "Animate"),
+    ("learn", "Learn to draw"),
+];
+
+/// Only here to draw (or learn to): animation's practice, sizes and tours step back.
+pub fn drawing_only(st: &Settings) -> bool {
+    !st.here_for.is_empty() && !st.here_for.iter().any(|x| x == "animate")
+}
+
+const HERE_ROW: f32 = 60.0;
+
+/// "I'm here to: Draw · Animate · Learn to draw" (#1141), more than one allowed; none
+/// picked is all of it.
+fn here_row(f: &mut Frame, st: &mut Settings, x: f32, y: f32, key: &str) {
+    let t = f.theme();
+    let l = f.lay_out(
+        "I'm here to",
+        &krayumi_ui::text::Style::body(15.0, t.ink).weight(700),
+        None,
+    );
+    f.put_text(&l, x, y + (44.0 - l.height) / 2.0);
+    let mut bx = x + l.width + 16.0;
+    for (id, text) in HERE_FOR {
+        let w = kit::pill_width(f, text);
+        let on = st.here_for.iter().any(|x| x == id);
+        if kit::pill(
+            f,
+            &format!("{key}/here/{id}"),
+            Rect::new(bx, y, w, 44.0),
+            text,
+            if on { Kind::Primary } else { Kind::Secondary },
+            true,
+        ) {
+            if on {
+                st.here_for.retain(|x| x != id);
+            } else {
+                st.here_for.push(id.to_string());
+            }
+        }
+        bx += w + 10.0;
+    }
+}
+
 /// The setup finished (Done, or its window closed): what's ticked is kept as it is, the
 /// tour is offered next.
 pub fn finish_setup(s: &mut State) {
@@ -225,7 +271,10 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) -> bool {
 pub fn setup(f: &mut Frame, win: Rect, s: &mut State) {
     let mut open = true;
     let mut was = s.features.was;
-    let size = (620.0, 214.0 + MODE_ROW + FEATURES.len() as f32 * ROW);
+    let size = (
+        620.0,
+        214.0 + HERE_ROW + MODE_ROW + FEATURES.len() as f32 * ROW,
+    );
     let inner = kit::modal_content(win, size);
     let st = &mut s.settings;
     let mut done = false;
@@ -249,6 +298,8 @@ pub fn setup(f: &mut Frame, win: Rect, s: &mut State) {
             );
             f.put_text(&l, inner.x, y);
             y += l.height + 16.0;
+            here_row(f, st, inner.x, y, "setup");
+            y += HERE_ROW;
             mode_row(f, st, inner.x, y, "setup");
             y += MODE_ROW;
             rows(f, st, inner.x, y, inner.w, "setup");
@@ -366,6 +417,9 @@ pub fn section(f: &mut Frame, st: &mut Settings) {
         400,
     );
     let _ = f.alloc(0.0, 8.0);
+    // what you're here for (Practice and the start page follow it), then Simple or Studio
+    let r = f.alloc(0.0, HERE_ROW);
+    here_row(f, st, r.x, r.y, "dialog/settings");
     // Simple or Studio mode (the header's switch too)
     let r = f.alloc(0.0, MODE_ROW);
     mode_row(f, st, r.x, r.y, "dialog/settings");

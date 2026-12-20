@@ -260,6 +260,9 @@ pub struct Settings {
     /// Simple mode (`shell::mode`): the core tools and one panel; off (Studio) unless
     /// chosen in the first-run setup, the header or Settings › Features
     pub simple_mode: bool,
+    /// what the person is here for (#1141): "draw", "animate", "learn" (empty: all of it,
+    /// as before it was asked); Practice and the start page follow it
+    pub here_for: Vec<String>,
     /// the interface: "corners" (canvas first: the whole window is the canvas, the controls
     /// in its four corners, S18-T51) or "classic" (the header, the tool rail and the side
     /// panel). A settings file without it (every install before the change) gets
@@ -606,6 +609,7 @@ impl Default for Settings {
             features_off: Vec::new(),
             setup_pending: false,
             simple_mode: false,
+            here_for: Vec::new(),
             interface: "classic".into(),
             practice_done: Vec::new(),
             warmup_offer: false,
