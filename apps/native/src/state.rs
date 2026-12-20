@@ -681,6 +681,8 @@ pub struct State {
     pub player: Option<crate::shell::player_ui::PlayerUi>,
     /// the Pen test, while it's up
     pub pen_test: Option<crate::shell::pentest_ui::PenTest>,
+    /// the pen being calibrated (#1131), while it is
+    pub pen_calibrate: Option<crate::shell::pen_calibrate::Calibration>,
     /// the composition creator (while it's up), its file dialogs
     pub composer: crate::shell::compose_ui::Composer,
     /// the Film dialog's length, asked for by the timelapse player (its speed)
@@ -1187,6 +1189,7 @@ impl State {
             copy_picture: None,
             player: None,
             pen_test: None,
+            pen_calibrate: None,
             composer: Default::default(),
             film_seconds: None,
             moving: None,

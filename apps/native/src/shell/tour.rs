@@ -3339,6 +3339,13 @@ fn practice_around() -> Vec<Step> {
             "The second colour is the small round swatch right of the colour you paint with.",
         ),
         task(
+            "Calibrate the pen",
+            "In Settings › Pen and canvas press Calibrate, then tap the five targets with the pen tip.",
+            Wait::Did(&["act:pen-calibrated"]),
+            "settings.pen-calibrate",
+            "Calibrate is under Pressure curve's neighbours in Pen and canvas.",
+        ),
+        task(
             "Your pen's feel",
             "In Settings › Pen and canvas, bend the pressure curve, then draw and watch the red dot follow your pen.",
             Wait::Drew,

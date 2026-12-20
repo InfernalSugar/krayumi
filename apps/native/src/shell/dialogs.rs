@@ -104,6 +104,8 @@ pub struct SettingsWin {
     pub section: usize,
     /// Keyboard shortcuts' search: an action's name or its key (#1150)
     pub keys_find: String,
+    /// Calibrate the pen pressed (#1131): Settings gives way to its screen
+    pub calibrate: bool,
     /// the new-project fields being typed
     fields: Option<[String; 3]>,
     /// the shortcut being changed (its action), and the key pressed for it (keysym, Ctrl,
@@ -637,6 +639,15 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
     }
     s.dialogs.settings.open = open;
     s.dialogs.settings.was = was;
+    // (Calibrate the pen: Settings gives way to its screen; the old offset off while it runs)
+    if std::mem::take(&mut s.dialogs.settings.calibrate) {
+        s.dialogs.settings.open = false;
+        s.settings.pen_offset = [0.0, 0.0];
+        s.pen_calibrate = Some(crate::shell::pen_calibrate::Calibration::default());
+        // (over the drawing, where the pen's taps are read)
+        s.home.hide();
+        f.close();
+    }
 }
 
 const ROW: f32 = 52.0;
@@ -1238,6 +1249,43 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
             if kit::choices(f, "settings/pen-feel", r, &names, &mut i) && i < PEN_FEELS.len() {
                 st.pressure_firmness = PEN_FEELS[i].1;
                 st.pressure_points = crate::shell::engine::brushes::firmness_points(PEN_FEELS[i].1);
+            }
+        },
+    );
+    kit::setting(
+        f,
+        "Calibrate the pen",
+        &if st.pen_offset == [0.0, 0.0] {
+            "On a pen display: tap five targets so strokes land under the tip".to_string()
+        } else {
+            format!(
+                "The pen's readings move {:.0}, {:.0} px",
+                st.pen_offset[0], st.pen_offset[1]
+            )
+        },
+        ROW,
+        |f, r| {
+            let cw = kit::pill_width(f, "Calibrate");
+            if kit::pill(
+                f,
+                "settings/pen-calibrate",
+                Rect::new(r.x, r.y + (r.h - 40.0) / 2.0, cw, 40.0),
+                "Calibrate",
+                Kind::Secondary,
+                true,
+            ) {
+                sw.calibrate = true;
+            }
+            let rw = kit::pill_width(f, "Reset");
+            if kit::pill(
+                f,
+                "settings/pen-calibrate-reset",
+                Rect::new(r.x + cw + 8.0, r.y + (r.h - 40.0) / 2.0, rw, 40.0),
+                "Reset",
+                Kind::Ghost,
+                st.pen_offset != [0.0, 0.0],
+            ) {
+                st.pen_offset = [0.0, 0.0];
             }
         },
     );

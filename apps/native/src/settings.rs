@@ -403,6 +403,8 @@ pub struct Settings {
     pub held_undo: bool,
     /// the pen's side buttons' actions (first, second)
     pub pen_buttons: Vec<String>,
+    /// the pen's calibration (#1131): window px every pen reading is moved by
+    pub pen_offset: [f32; 2],
     /// the keyboard shortcuts, by action (the current app's `keys`: `shell/shortcuts.rs`)
     pub keys: std::collections::BTreeMap<String, String>,
     pub brush_sizes: std::collections::BTreeMap<String, BrushSize>,
@@ -676,6 +678,7 @@ impl Default for Settings {
             gesture_do: Default::default(),
             hold_ms: 500,
             held_undo: true,
+            pen_offset: [0.0, 0.0],
             pen_buttons: crate::shell::gestures::PEN_USUAL
                 .iter()
                 .map(|x| x.to_string())

@@ -106,6 +106,7 @@ pub mod paper_ui;
 pub mod particles_ui;
 pub mod path_preview;
 pub mod pdf_ui;
+pub mod pen_calibrate;
 pub mod pencil_ui;
 pub mod pentest_ui;
 pub mod phone_ui;
@@ -603,6 +604,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     together_ui::build(f, s);
     tabs_ui::confirm(f, win, s);
     dialogs::build(f, win, s);
+    // (the pen's calibration over everything: its targets where the pen handler looks)
+    pen_calibrate::build(f, canvas, s);
     crash_ui::window(f, win, s);
     bug_ui::window(f, win, s);
     post_ui::window(f, win, s);
@@ -3995,7 +3998,23 @@ fn run_window_once(
                                 t.record(&p, now);
                                 dirty = true;
                             }
-                            let (x, y) = (p.sample.x, p.sample.y);
+                            // calibrating the pen (#1131): a press is a tap on a target
+                            if s.pen_calibrate.is_some() {
+                                if p.phase == PenPhase::Down {
+                                    // (the targets are over the canvas's whole area, as drawn)
+                                    pen_calibrate::tap(
+                                        &mut s,
+                                        cr,
+                                        p.sample.x as f32,
+                                        p.sample.y as f32,
+                                    );
+                                }
+                                dirty = true;
+                                continue;
+                            }
+                            // (the calibration's offset: where the pen's tip really is)
+                            let off = s.settings.pen_offset;
+                            let (x, y) = (p.sample.x + off[0] as f64, p.sample.y + off[1] as f64);
                             // (what the pen sends, for the log: a stroke with no pressure,
                             // and the first stroke's range, once a run)
                             match p.phase {

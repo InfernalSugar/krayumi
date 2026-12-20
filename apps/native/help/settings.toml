@@ -561,6 +561,49 @@ keywords = [
 ]
 
 [[feature]]
+id = "settings.pen-calibrate"
+title = "Calibrate the pen"
+area = "settings"
+summary = "On a pen display, tap five targets with the pen tip and strokes land right under it from then on."
+where = [
+  "settings:Pen and canvas",
+]
+about = [
+  "A pen display's glass sits a little above the picture, and a driver's mapping can be a few pixels off, so a line can land beside the tip. Calibrate shows five targets, one at a time; tap the middle of each with the pen. Where your taps landed against the targets, averaged, is how far every pen reading is moved from then on. A tap far off (a slip) is left out.",
+  "Settings › Pen and canvas shows how far the readings move; Reset puts it back to none. Calibrate again whenever you move the display or change its driver's settings.",
+]
+how = [
+  "Open File › Settings… › Pen and canvas and press Calibrate.",
+  "Tap the middle of each target with the pen tip, as you'd draw.",
+  "Draw: lines land under the tip.",
+]
+uses = [
+  "Pen displays whose strokes land a little beside the tip.",
+]
+notes = [
+  "Escape or Cancel stops it; the old calibration is left off until you calibrate again or set it.",
+]
+tips = [
+  "Hold the pen as you draw, not straight up: the parallax depends on how it leans.",
+]
+way = [
+  "Settings",
+  "Pen and canvas",
+  "Calibrate the pen",
+]
+practice = "Calibrate the pen: tap the five targets."
+related = [
+  "settings.pen-feel",
+]
+keywords = [
+  "calibrate",
+  "calibration",
+  "parallax",
+  "offset",
+  "pen display",
+]
+
+[[feature]]
 id = "settings.pen-feel"
 title = "Pen feel: pressure curve and smoothing"
 area = "settings"
