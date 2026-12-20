@@ -264,6 +264,44 @@ keywords = [
 ]
 
 [[feature]]
+id = "brush.sketching"
+title = "Sketching brushes"
+area = "brushes"
+summary = "The Sketching set gathers the brushes for rough sketches and construction lines in one place: the sketch pencils, a soft 6B, a hard F and 4H, chalk, a sketchy ink and a rough marker."
+where = [
+  "panel:Brushes",
+]
+about = [
+  "Most drawings start as a sketch, so Sketching is the first of the library's sets, right after My brushes. Its brushes stay in their own sets too (a set lists brushes, it doesn't move them), and searching for sketch finds them.",
+  "New drawings start with the 2B pencil, which is in the Sketching set.",
+]
+how = [
+  "Open the Brushes card and pick Sketching from its sets.",
+  "Try the soft 6B for loose shapes and the hard F or 4H for light construction lines.",
+]
+uses = [
+  "Gesture and construction sketches before inking.",
+  "Light guide lines you'll draw over on another layer.",
+]
+notes = []
+tips = [
+  "Sketch light and loose on one layer, then lower its opacity and ink on a new layer above.",
+]
+demo = "brush"
+practice = "Open Sketching, pick the soft 6B, and sketch a few loose shapes."
+related = [
+  "tool.brush",
+  "brush.glaze",
+]
+keywords = [
+  "sketch",
+  "sketching",
+  "pencil",
+  "construction lines",
+  "rough",
+]
+
+[[feature]]
 id = "brush.glaze"
 title = "Glazes"
 area = "brushes"

@@ -117,6 +117,7 @@ pub(crate) fn in_kind(s: &State, kind: &str) -> Vec<String> {
             .cloned()
             .collect(),
         "mine" => mine::list().into_iter().map(|b| b.id).collect(),
+        br::SKETCHING => br::sketching().map(|b| b.id.to_string()).collect(),
         c if c.starts_with("set:") => set_of(s, c)
             .map(|set| {
                 set.brushes
@@ -169,6 +170,7 @@ pub(crate) fn category_name(s: &State, c: &str) -> String {
         "favourites" => "Favourites".into(),
         "recent" => "Recent".into(),
         "mine" => "My brushes".into(),
+        br::SKETCHING => br::SKETCHING_NAME.into(),
         c if c.starts_with("set:") => set_of(s, c).map_or_else(|| "Set".into(), |x| x.name.clone()),
         c => br::categories()
             .iter()
@@ -367,6 +369,7 @@ fn category_menu(f: &mut Frame, s: &mut State) {
                 String::new()
             },
         );
+        m.item(br::SKETCHING_NAME, &br::sketching().count().to_string());
         // your own sets, a new one, and what can be done to the one open
         for set in &s.settings.brush_sets {
             m.item(&set_label(&set.name), &set.brushes.len().to_string());
@@ -390,6 +393,7 @@ fn category_menu(f: &mut Frame, s: &mut State) {
             "Favourites" => "favourites".into(),
             "Recent" => "recent".into(),
             "My brushes" => "mine".into(),
+            br::SKETCHING_NAME => br::SKETCHING.into(),
             name if name.starts_with("◆ ") => s
                 .settings
                 .brush_sets

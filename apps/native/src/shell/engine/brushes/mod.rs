@@ -806,6 +806,33 @@ pub fn style(p: &mut Painter, t: &Texture, ids: &mut HashMap<String, u32>) {
 }
 
 /// The brushes of a category, in the library's order.
+/// The Sketching set (#1159): the brushes most people reach for first, for rough sketches
+/// and construction lines, gathered from the material sets (a set lists brushes, it
+/// doesn't move them). Its id in the Brushes card.
+pub const SKETCHING: &str = "sketching";
+pub const SKETCHING_NAME: &str = "Sketching";
+pub const SKETCHING_BRUSHES: [&str; 14] = [
+    "aotz-001-sketch",
+    "deevad-2b-pencil",
+    "aotz-002-sketch-b",
+    "aotz-003-sketch-6b",
+    "aotz-004-sketch-f",
+    "deevad-4h-pencil",
+    "ramon-sketch-1",
+    "kaerhon-v1-sketcher2-sk",
+    "dirty-finesketch",
+    "dirty-rough-pencil",
+    "pencilpilot-rough-pencil",
+    "deevad-chalk",
+    "dirty-calligraphy-sketch",
+    "aotz-040-marker",
+];
+
+/// The Sketching set's brushes there are (in its order).
+pub fn sketching() -> impl Iterator<Item = &'static Bundled> {
+    SKETCHING_BRUSHES.iter().filter_map(|id| bundled(id))
+}
+
 pub fn in_category(cat: &str) -> impl Iterator<Item = &'static Bundled> + '_ {
     brushes().iter().filter(move |b| b.category == cat)
 }
@@ -1049,6 +1076,28 @@ pub fn check_override(s: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1159: the Sketching set's brushes are all in the library, the default brush is
+    /// one of them, and each stays in its own set too.
+    #[test]
+    fn the_sketching_set_is_whole_and_holds_the_default_brush() {
+        assert_eq!(
+            sketching().count(),
+            SKETCHING_BRUSHES.len(),
+            "every Sketching brush exists"
+        );
+        assert!(
+            SKETCHING_BRUSHES.contains(&DEFAULT_BRUSH),
+            "new drawings start on a sketching pencil"
+        );
+        for b in sketching() {
+            assert!(
+                in_category(b.category).any(|x| x.id == b.id),
+                "{} stays in its set",
+                b.id
+            );
+        }
+    }
 
     /// A brush engine goes with a line stroke and comes back (so it's redrawn, and drawn
     /// by peers, by the engine); Deform's strokes stay pixels; a live preview's engine is

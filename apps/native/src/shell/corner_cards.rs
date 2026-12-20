@@ -337,6 +337,12 @@ fn kinds(s: &State) -> Vec<(String, String, String)> {
         ),
         ("recent".into(), "Recent".into(), String::new()),
         ("mine".into(), "My brushes".into(), n(mine::list().len())),
+        // (Sketching first of the library's: what most reach for first, #1159)
+        (
+            br::SKETCHING.into(),
+            br::SKETCHING_NAME.into(),
+            br::sketching().count().to_string(),
+        ),
     ];
     for (i, set) in s.settings.brush_sets.iter().enumerate() {
         out.push((
