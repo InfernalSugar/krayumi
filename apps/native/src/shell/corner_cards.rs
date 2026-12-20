@@ -169,6 +169,37 @@ const HOSE_SHEET: &str = "Image hose: add a sheet…";
 const HOSE_GIH: &str = "Image hose: import a .gih…";
 
 /// The card's look: the design's menu card (white, round, a soft shadow).
+/// A card's arrow up at the button that opened it (#1127, as the shared popover's, #1139):
+/// rows narrowing to its tip over the card's top edge, at the button's middle (kept off the
+/// card's rounded corners). Nothing when the button isn't above the card.
+fn card_arrow(f: &mut Frame, r: Rect, button: &str) {
+    use krayumi_ui::ui::ARROW_H;
+    let Some(b) = f.rect_of(button) else {
+        return;
+    };
+    if b.bottom() > r.y {
+        return;
+    }
+    let t = f.theme();
+    let ax = (b.x + b.w / 2.0).clamp(r.x + 14.0 + ARROW_H, r.right() - 14.0 - ARROW_H);
+    for (inset, colour) in [(0.0, alpha(t.ink, 0.08)), (1.0, t.card)] {
+        for i in 0..ARROW_H as usize {
+            let half = ARROW_H - i as f32 - inset;
+            if half <= 0.0 {
+                continue;
+            }
+            let y = r.y - 1.0 - i as f32 + inset;
+            f.put(Quad::rect(ax - half, y, half * 2.0, 1.0 + inset, colour));
+        }
+    }
+    f.block(Rect::new(
+        ax - ARROW_H,
+        r.y - ARROW_H,
+        ARROW_H * 2.0,
+        ARROW_H,
+    ));
+}
+
 fn card_back(f: &mut Frame, r: Rect) {
     let t = f.theme();
     f.put(
@@ -329,7 +360,7 @@ pub fn build(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mu
 
 const HEAD_H: f32 = 52.0;
 const KIND_W: f32 = 206.0;
-const KIND_H: f32 = 38.0;
+const KIND_H: f32 = 46.0;
 /// A brush's row: its whole stroke across it, its name inside at the top left.
 const ROW_H: f32 = 92.0;
 const ROW_GAP: f32 = 8.0;
@@ -419,10 +450,20 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         // (it slides its own way)
         f.own_motion();
         card_back(f, r);
+        card_arrow(
+            f,
+            r,
+            if eraser {
+                "corners/eraser"
+            } else {
+                "corners/brushes"
+            },
+        );
         let t = f.theme();
         // the head: the name, the search, +
-        let title = if eraser { "Erasers" } else { "Brushes" };
-        let hl = f.lay_out(title, &Style::body(15.0, t.ink).weight(700), None);
+        // (the design's: a large bold title, #1127)
+        let title = if eraser { "Erasers" } else { "Brush library" };
+        let hl = f.lay_out(title, &Style::body(20.0, t.ink).weight(800), None);
         f.put_text(&hl, r.x + 12.0, r.y + 12.0 + (32.0 - hl.height) / 2.0);
         let pr = Rect::new(r.right() - 12.0 - 32.0, r.y + 12.0, 32.0, 32.0);
         if plus(
@@ -627,10 +668,10 @@ fn kind_list(f: &mut Frame, area: Rect, s: &mut State) {
                 let res = f.interact(id(&wname), rr);
                 f.describe(&wname, krayumi_ui::a11y::Role::Button, name);
                 let on = !searching && s.panel.picker.category == *key;
-                // (the one open: solid, as the design's picked tab)
-                let fg = if on { t.on_ink } else { t.label };
+                // (the one open: a solid accent fill, the design's, #1127)
+                let fg = if on { t.on_coral } else { t.label };
                 if on {
-                    f.put(Quad::rect(rr.x, rr.y, rr.w, rr.h, t.ink).radius(10.0));
+                    f.put(Quad::rect(rr.x, rr.y, rr.w, rr.h, t.coral).radius(12.0));
                 } else if res.hovered {
                     f.put(Quad::rect(rr.x, rr.y, rr.w, rr.h, alpha(t.ink, 0.06)).radius(10.0));
                 }
@@ -648,7 +689,7 @@ fn kind_list(f: &mut Frame, area: Rect, s: &mut State) {
                 if !count.is_empty() {
                     let cl = f.lay_out(
                         count,
-                        &Style::body(12.0, if on { alpha(t.on_ink, 0.7) } else { t.subtle }),
+                        &Style::body(12.0, if on { alpha(t.on_coral, 0.8) } else { t.subtle }),
                         None,
                     );
                     f.put_text(
@@ -728,8 +769,9 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
                 // stroke shows truly on it); the picked one ringed in coral
                 let paper = [1.0, 1.0, 1.0, 1.0];
                 let row = Quad::rect(rr.x, rr.y, rr.w, rr.h, paper).radius(14.0);
+                // (the chosen one: a solid accent fill round its paper, #1127)
                 f.put(if on {
-                    row.border(3.0, t.coral)
+                    row.border(5.0, t.coral)
                 } else if res.hovered {
                     row.border(2.0, alpha(t.ink, 0.35))
                 } else {

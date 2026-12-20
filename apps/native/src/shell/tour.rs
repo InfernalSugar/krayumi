@@ -3326,7 +3326,7 @@ fn practice_around() -> Vec<Step> {
         ),
         task(
             "Sketching brushes",
-            "Open the Brushes card, pick Sketching, choose the soft 6B, and sketch a few loose shapes.",
+            "Open the Brush library, pick Sketching, choose the soft 6B, and sketch a few loose shapes.",
             Wait::Drew,
             "brush.sketching",
             "Sketching is first of the library's sets in the Brushes card, after My brushes.",

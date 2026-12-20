@@ -1013,7 +1013,7 @@ notes = [
 tips = [
   "Cards you open from the corners remember where you dragged them, per mode.",
 ]
-practice = "Open the Brushes card from the top right corner, pick a brush, then put the card away."
+practice = "Open the Brush library from the top right corner, pick a brush, then put the card away."
 related = [
   "settings.features",
   "settings.simple-mode",

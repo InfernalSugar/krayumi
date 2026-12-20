@@ -170,7 +170,7 @@ where = [
   "key:eraser",
 ]
 about = [
-  "The Eraser works like the Brush in reverse: wherever it passes, the paint on the layer you're on becomes see-through. It has a brush of its own, separate from the Brush's. The Eraser has its own menu of erasers: press the eraser button at the top right to pick it, and press it again to open the Erasers card. The erasers are grouped as All erasers, Hard, Soft and Textured. The one you pick is the Eraser's, so switching back to the Brush keeps your painting brush. The Brushes card no longer lists erasers. Pen pressure works the same way as for painting.",
+  "The Eraser works like the Brush in reverse: wherever it passes, the paint on the layer you're on becomes see-through. It has a brush of its own, separate from the Brush's. The Eraser has its own menu of erasers: press the eraser button at the top right to pick it, and press it again to open the Erasers card. The erasers are grouped as All erasers, Hard, Soft and Textured. The one you pick is the Eraser's, so switching back to the Brush keeps your painting brush. The Brush library no longer lists erasers. Pen pressure works the same way as for painting.",
   "On a line layer, or on strokes kept editable, the Eraser keeps the strokes editable: what it rubs out is kept as an erase mark on them. In its settings it can instead Cut the strokes where it passes (each piece stays an editable stroke) or take Whole lines away, which is often quicker for cleaning up line art.",
   "Turn your pen over: its eraser end erases with the Eraser's own brush and size, and turning it back paints again with the tool you had.",
   "Erasing can't be taken back except with Undo. When you might want something back later, hide it with a layer mask instead.",
