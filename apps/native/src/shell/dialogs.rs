@@ -1100,6 +1100,7 @@ fn colour_options(presets: &[&str], now: &str) -> Vec<String> {
 
 fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
     // the guides: the grid's size on a new canvas, their colours
+    kit::group(f, "Grid and guides");
     kit::setting(
         f,
         "Grid on new canvases",
@@ -1125,6 +1126,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
         },
     );
     // the selection: the area outside it shaded, its outline marching
+    kit::group(f, "Selection");
     kit::setting(
         f,
         "Shade outside the selection",
@@ -1160,6 +1162,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
             kit::switch(f, "settings/ants", r, &mut st.marching_ants);
         },
     );
+    kit::group(f, "Guides");
     kit::setting(
         f,
         "Guide colour",
@@ -1170,6 +1173,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
             kit::colour_chips(f, "settings/guide-colour", r, &mut st.guide_colour, &o);
         },
     );
+    kit::group(f, "Touch");
     kit::setting(f, "One finger", "Auto: until a pen is used", ROW, |f, r| {
         // (Off: touch does nothing at all, #1132)
         let ids = ["auto", "draw", "move", "off"];
@@ -1194,6 +1198,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
         },
     );
     gesture_rows(f, st);
+    kit::group(f, "Pen");
     kit::setting(
         f,
         "Pen pressure and tilt",
@@ -1203,6 +1208,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
             kit::switch(f, "settings/pressure", r, &mut st.pen_pressure);
         },
     );
+    kit::group(f, "Scroll and zoom");
     kit::setting(f, "Scroll wheel", "Over the canvas", ROW, |f, r| {
         let mut i = (st.wheel == Wheel::Zoom) as usize;
         if kit::choices(f, "settings/wheel", r, &["Moves the view", "Zooms"], &mut i) {
@@ -1242,6 +1248,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
         }
     });
     use crate::shell::engine::brushes::PEN_FEELS;
+    kit::group(f, "Pressure");
     kit::setting(
         f,
         "Pen feel",
@@ -1307,6 +1314,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
         196.0,
         |f, r| pressure_editor(f, st, r),
     );
+    kit::group(f, "Smoothing");
     slider_row(
         f,
         "Smoothing: brush",
@@ -1569,6 +1577,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
     } else {
         st.default_brush.clone()
     };
+    kit::group(f, "New projects");
     kit::setting(
         f,
         "New projects start with",
@@ -1608,6 +1617,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
     );
     // a mouse's strokes taper (it has no pressure to make points with) with a brush that
     // has no taper of its own
+    kit::group(f, "Strokes");
     slider_row(
         f,
         "Mouse strokes taper",
@@ -1628,6 +1638,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
     });
     use crate::settings::Cursor;
     use crate::shell::engine::brushes::SIZE_TOPS;
+    kit::group(f, "Pointer");
     kit::setting(
         f,
         "Pointer over the canvas",
@@ -1672,6 +1683,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
             );
         },
     );
+    kit::group(f, "Size");
     kit::setting(
         f,
         "Largest brush size",
@@ -1710,6 +1722,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
             kit::switch(f, "settings/follows-zoom", r, &mut st.brush_follows_zoom);
         },
     );
+    kit::group(f, "Editing strokes");
     kit::setting(
         f,
         "Editable strokes per layer",
@@ -1736,6 +1749,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
             kit::switch(f, "settings/hold-to-move", r, &mut st.hold_to_move);
         },
     );
+    kit::group(f, "Undo");
     kit::setting(f, "Undo steps", "More takes more memory", ROW, |f, r| {
         const STEPS: [u32; 5] = [20, 60, 100, 200, 500];
         let names = ["20", "60", "100", "200", "500"];
@@ -1747,6 +1761,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
             st.undo_steps = STEPS[i];
         }
     });
+    kit::group(f, "Shapes");
     kit::setting(
         f,
         "Snap shapes",
