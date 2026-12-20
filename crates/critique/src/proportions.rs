@@ -466,12 +466,6 @@ pub fn body_seen(
         return (Vec::new(), Vec::new());
     };
     let (lo, hi) = style.ranges().heads;
-    if (lo..=hi).contains(&h) {
-        return (
-            Vec::new(),
-            vec![format!("{:.1} heads tall: right for {}.", h, style.name())],
-        );
-    }
     let short = h < lo;
     let head = dist(top, chin);
     let side = size.0.max(size.1).max(1.0);
@@ -481,8 +475,8 @@ pub fn body_seen(
         y: mid(top, feet).1 / size.1.max(1.0),
         r: dist(top, feet) / 2.0 / side,
     };
-    // can't judge: foreshortened, not standing, or far too short to be a standing figure
-    // seen straight on
+    // can't judge: foreshortened or not standing (even when the number happens to be in
+    // range), or far too short to be a standing figure seen straight on
     let why = if view != View::Straight {
         Some(format!(
             "Seen {}, the figure is foreshortened: its height on the page isn't its height.",
@@ -494,6 +488,11 @@ pub fn body_seen(
         ))
     } else if !standing {
         Some("A sitting, crouching or bending figure isn't its standing height.".to_string())
+    } else if (lo..=hi).contains(&h) {
+        return (
+            Vec::new(),
+            vec![format!("{:.1} heads tall: right for {}.", h, style.name())],
+        );
     } else if short && h < lo * NOT_STANDING_BELOW {
         Some(format!(
             "{:.1} heads is far under any standing {} figure: this looks foreshortened or posed.",
@@ -689,6 +688,10 @@ mod tests {
             );
             assert!(f[0].tip.contains("foreshortened"));
         }
+        // (in range, but seen from above: still not judged, no praise)
+        let (t2, c2, f2) = ((300.0, 100.0), (300.0, 160.0), (300.0, 580.0));
+        let (f, praise) = body_seen(t2, c2, f2, Style::Adult, size, View::Above, true);
+        assert!(praise.is_empty() && f[0].title.starts_with("Heads tall can't"));
         let (sitting, _) = body_seen(top, chin, feet, Style::Adult, size, View::Straight, false);
         assert!(sitting[0].tip.contains("sitting"));
         // a two-point grid: its horizon well above the head, at it, well under the feet
