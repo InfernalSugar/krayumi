@@ -1229,9 +1229,21 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 // no keyboard (#1163): an on-screen Shift under them, for straight lines,
                 // even shapes and 15° turns
                 if s.settings.no_keyboard {
-                    let sr = Rect::new(er.x, er.bottom() + 10.0, EDGE_W, EDGE_W);
+                    // (under the edge's controls; beside them where the room or a strip
+                    // below has no space for it)
+                    let foot = if strip.h > 0.0 { strip.y } else { win.bottom() } - M;
+                    let sr = if er.bottom() + 10.0 + EDGE_W <= foot {
+                        Rect::new(er.x, er.bottom() + 10.0, EDGE_W, EDGE_W)
+                    } else {
+                        Rect::new(er.right() + 10.0, er.bottom() - EDGE_W, EDGE_W, EDGE_W)
+                    };
                     cluster(f, sr, EDGE_W / 2.0);
-                    let b = Rect::new(cxe - 18.0, sr.y + (EDGE_W - 36.0) / 2.0, 36.0, 36.0);
+                    let b = Rect::new(
+                        sr.x + (EDGE_W - 36.0) / 2.0,
+                        sr.y + (EDGE_W - 36.0) / 2.0,
+                        36.0,
+                        36.0,
+                    );
                     let (on, locked) = (s.tooling.touch_shift, s.tooling.touch_shift_locked);
                     if icon(
                         f,
