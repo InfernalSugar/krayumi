@@ -3241,6 +3241,11 @@ fn run_window_once(
     let mut zoom_key = false;
     // a touchpad pinch: its scale at the last update (#1107)
     let mut pinch_scale = 1.0f64;
+    // the pen's readings this stroke, for the log (#1105: a tablet whose pressure is lost
+    // shows it there): the most pressure, and how many samples; said once a run each
+    let mut pen_stroke = (0.0f32, 0u32);
+    let mut pen_logged = (false, false);
+    let mut pad_logged = false;
     // Ctrl+Z held: when it went down and the last undo (after a moment it keeps undoing)
     let mut undo_hold: Option<(std::time::Instant, std::time::Instant)> = None;
     // game controllers (their own thread, waking the window) and what their controls do
@@ -3516,6 +3521,12 @@ fn run_window_once(
                         devices.rx.try_iter().collect();
                     items.retain(|it| match it {
                         Ok(InputEvent::Pad(p)) => {
+                            // (the tablet's own buttons reached the app: said once a run,
+                            // #1105)
+                            if !pad_logged {
+                                pad_logged = true;
+                                crate::applog::info(format!("tablet pad: first use {p:?}"));
+                            }
                             devs.push(crate::devices::from_pad(*p));
                             false
                         }
@@ -3985,6 +3996,34 @@ fn run_window_once(
                                 dirty = true;
                             }
                             let (x, y) = (p.sample.x, p.sample.y);
+                            // (what the pen sends, for the log: a stroke with no pressure,
+                            // and the first stroke's range, once a run)
+                            match p.phase {
+                                PenPhase::Down => pen_stroke = (p.sample.pressure, 1),
+                                PenPhase::Move => {
+                                    pen_stroke.0 = pen_stroke.0.max(p.sample.pressure);
+                                    pen_stroke.1 += 1;
+                                }
+                                PenPhase::Up if pen_stroke.1 > 8 => {
+                                    let (most, n) = pen_stroke;
+                                    if most <= 0.001 && !pen_logged.0 {
+                                        pen_logged.0 = true;
+                                        crate::applog::warn(format!(
+                                            "pen: a stroke of {n} samples came with no pressure \
+                                             ({:?}, pressure in Settings {})",
+                                            p.tool, s.settings.pen_pressure
+                                        ));
+                                    } else if !pen_logged.1 {
+                                        pen_logged.1 = true;
+                                        crate::applog::info(format!(
+                                            "pen: first stroke, {n} samples, pressure up to {most:.3} \
+                                             ({:?})",
+                                            p.tool
+                                        ));
+                                    }
+                                }
+                                _ => {}
+                            }
                             // the pen's twist (pens that read it turn a flat tip with it)
                             s.tooling.twist = if s.settings.pen_pressure {
                                 p.sample.rotation
