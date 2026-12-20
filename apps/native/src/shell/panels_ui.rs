@@ -212,7 +212,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let head = f.lay_out("Manga panels", &Style::display(26.0, t.ink).weight(800), None);
         f.put_text(&head, x, y + (44.0 - head.height) / 2.0);
         let xr = Rect::new(r.right() - PAD - 44.0, y, 44.0, 44.0);
-        if kit::pill(f, "panels/x", xr, "✕", Kind::Ghost, true) {
+        if kit::close_button(f, "panels/x", xr) {
             acts.push(CLOSE.into());
         }
         y += 44.0 + 20.0;

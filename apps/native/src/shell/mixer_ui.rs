@@ -350,7 +350,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let head = f.lay_out(ITEM, &Style::display(26.0, t.ink).weight(800), None);
         f.put_text(&head, x, rect.y + PADDING + (44.0 - head.height) / 2.0);
         let xr = Rect::new(rect.right() - PADDING - 44.0, rect.y + PADDING, 44.0, 44.0);
-        if kit::pill(f, "mixer/close", xr, "✕", Kind::Ghost, true) {
+        if kit::close_button(f, "mixer/close", xr) {
             close = true;
         }
         let short = compact(card);

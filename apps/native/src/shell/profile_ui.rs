@@ -270,7 +270,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         let head = f.lay_out("Your profile", &Style::display(22.0, t.ink).weight(800), None);
         f.put_text(&head, inner.x, inner.y);
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "profile/close", cr, "×", Kind::Ghost, true) || kit::esc(f) {
+        if kit::close_button(f, "profile/close", cr) || kit::esc(f) {
             close = true;
         }
         f.describe("profile/close", krayumi_ui::a11y::Role::Button, "Close your profile");

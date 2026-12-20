@@ -21,6 +21,41 @@ pub fn well() -> [f32; 4] {
     krayumi_ui::theme::current().tablist
 }
 
+/// The close button (#1158), the same on every window, card and pop-up: a drawn ×
+/// (the icons' stroke, not the text character) in a 32 px round button, centred in `r`,
+/// softly filled at rest and stronger hovered or pressed; at least 44 × 44 px to hit;
+/// *Close (Esc)* as its tooltip. True when pressed.
+pub fn close_button(f: &mut Frame, name: &str, r: Rect) -> bool {
+    let t = f.theme();
+    let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let hit = Rect::new(
+        cx - r.w.max(44.0) / 2.0,
+        cy - r.h.max(44.0) / 2.0,
+        r.w.max(44.0),
+        r.h.max(44.0),
+    );
+    let res = f.interact(id(name), hit);
+    f.describe(name, krayumi_ui::a11y::Role::Button, "Close");
+    let d = 32.0;
+    let fill = if res.held {
+        alpha(t.ink, 0.16)
+    } else if res.hovered {
+        alpha(t.ink, 0.11)
+    } else {
+        alpha(t.ink, 0.06)
+    };
+    f.put(Quad::rect(cx - d / 2.0, cy - d / 2.0, d, d, fill).radius(d / 2.0));
+    let k = 16.0;
+    f.icon(CLOSE_ICON, cx - k / 2.0, cy - k / 2.0, k, t.ink);
+    if res.hovered {
+        f.tooltip(id(name), "Close (Esc)", hit);
+    }
+    res.clicked
+}
+
+/// The close button's ×: two stroked lines, as the icon set draws.
+pub const CLOSE_ICON: &str = "M6 6l12 12M18 6 6 18";
+
 /// A pill button at `rect`: true when clicked (false while `enabled` is false; it greys).
 pub fn pill(f: &mut Frame, name: &str, rect: Rect, text: &str, kind: Kind, enabled: bool) -> bool {
     let t = f.theme();
@@ -349,18 +384,9 @@ pub fn modal(
         let row = f.alloc(0.0, 36.0);
         let l = f.lay_out(heading, &Style::display(28.0, t.ink).weight(800), None);
         f.put_text(&l, row.x, row.y + (row.h - l.height) / 2.0);
+        // (on the title's centre line, inside the window's padding: clear of its corner)
         let x = Rect::new(row.right() - 36.0, row.y, 36.0, 36.0);
-        let res = f.interact(id(&format!("{name}/close")), x);
-        f.describe(
-            &format!("{name}/close"),
-            krayumi_ui::a11y::Role::Button,
-            "Close",
-        );
-        if res.hovered {
-            f.put(Quad::rect(x.x, x.y, x.w, x.h, t.line).radius(18.0));
-        }
-        f.icon("M6 6l12 12M18 6 6 18", x.x + 8.0, x.y + 8.0, 20.0, t.ink);
-        close = res.clicked;
+        close = close_button(f, &format!("{name}/close"), x);
         let room = f.remaining();
         // (roomy: the windows' rows well apart)
         let gap = t.gap * 2.25;

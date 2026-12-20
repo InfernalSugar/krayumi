@@ -334,7 +334,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
         f.put_text(&l, inner.x, inner.y);
         // close
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "check/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {
+        if kit::close_button(f, "check/close", cr) || crate::shell::kit::esc(f) {
             acts.push(Action::Other("Check: close".into()));
         }
         f.describe("check/close", krayumi_ui::a11y::Role::Button, "Close the check");

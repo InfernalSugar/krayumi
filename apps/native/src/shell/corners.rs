@@ -423,17 +423,22 @@ fn note_pill(f: &mut Frame, win: Rect, s: &State) {
         f.put_text(&l, r.x + 14.0, r.y + 8.0);
         let x = Rect::new(r.right() - 26.0, r.y + (h - 20.0) / 2.0, 20.0, 20.0);
         let res = f.interact(id("corners/note/close"), x);
-        let xl = f.lay_out("×", &Style::body(15.0, t.muted).weight(700), None);
-        f.put_text(
-            &xl,
-            x.x + (x.w - xl.width) / 2.0,
-            x.y + (x.h - xl.height) / 2.0,
+        // (the icon set's ×, not the text character, #1158)
+        if res.hovered {
+            f.put(Quad::rect(x.x, x.y, x.w, x.h, alpha(t.ink, 0.1)).radius(x.w / 2.0));
+        }
+        f.icon(
+            crate::shell::kit::CLOSE_ICON,
+            x.x + 4.0,
+            x.y + 4.0,
+            12.0,
+            t.muted,
         );
         if res.clicked {
             close = true;
         }
         if res.hovered {
-            f.tooltip(id("corners/note/close"), "Put away", x);
+            f.tooltip(id("corners/note/close"), "Close", x);
         }
     });
     if close {
@@ -441,7 +446,6 @@ fn note_pill(f: &mut Frame, win: Rect, s: &State) {
     }
 }
 
-/// A cluster's frosted card.
 /// What a selection bar's pills do (#1137): its label, and the action (or the tool).
 pub const SELECTION_BAR: [(&str, &str); 8] = [
     ("Deselect", "Deselect"),
@@ -542,6 +546,7 @@ fn transform_bar(f: &mut Frame, s: &mut State, win: Rect, on_top: bool, x: f32, 
     }
 }
 
+/// A cluster's frosted card.
 fn cluster(f: &mut Frame, r: Rect, radius: f32) {
     let t = f.theme();
     own(f, r);

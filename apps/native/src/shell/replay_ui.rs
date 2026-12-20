@@ -45,7 +45,7 @@ pub fn build(f: &mut Frame, win: Rect, canvas: Rect, s: &mut State) {
         let by = f.lay_out(&format!("By {}", r.creator), &Style::body(13.0, kit::subtle()).weight(600), None);
         f.put_text(&by, inner.x, inner.y + title.height + 4.0);
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "replay/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {
+        if kit::close_button(f, "replay/close", cr) || crate::shell::kit::esc(f) {
             acts.push(CLOSE.into());
         }
         f.describe("replay/close", Role::Button, "Close the replay");

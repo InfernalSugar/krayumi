@@ -251,7 +251,7 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
         let l = f.lay_out("Drills and lessons", &Style::display(22.0, t.ink).weight(800), None);
         f.put_text(&l, inner.x, inner.y);
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "drills/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {
+        if kit::close_button(f, "drills/close", cr) || crate::shell::kit::esc(f) {
             acts.push(Action::Other(CLOSE.into()));
         }
         f.describe("drills/close", krayumi_ui::a11y::Role::Button, "Close the drills");
@@ -961,7 +961,7 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
         };
         y += para(f, x, y, iw - 40.0, &title, 18.0, t.ink, 800) + 2.0;
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "drill/stop", cr, "×", Kind::Ghost, true) {
+        if kit::close_button(f, "drill/stop", cr) {
             acts.push(Action::Other(STOP.into()));
         }
         f.describe(

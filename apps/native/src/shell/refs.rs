@@ -680,7 +680,7 @@ fn viewer(f: &mut Frame, body: Rect, s: &mut State, at: &str) {
     let hide_r = Rect::new(body.right() - hide_w, body.y, hide_w, 32.0);
     #[cfg(test)]
     s.panel.hits.push((id("hide"), hide_r));
-    if kit::pill(f, &id("hide"), hide_r, "×", Kind::Ghost, true) {
+    if kit::close_button(f, &id("hide"), hide_r) {
         hide = true;
     }
     if hide {
