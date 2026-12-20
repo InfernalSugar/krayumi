@@ -91,6 +91,78 @@ pub const TEMPLATES: [Template; 7] = [
     },
 ];
 
+/// The templates that are for animation and video ([`TEMPLATES`]' first five: HD, 4K,
+/// Square, Vertical, Storyboard); the rest are drawings (#1143).
+pub const VIDEO_TEMPLATES: usize = 5;
+
+/// New › Drawing's high-resolution canvases (#1143: print and screen quality, no frame
+/// rate), after [`TEMPLATES`]' drawing ones (Illustration, Value study).
+pub const DRAWING_TEMPLATES: [Template; 7] = [
+    Template {
+        name: "Square",
+        note: "4096 × 4096",
+        width: 4096,
+        height: 4096,
+        fps: 24,
+        grey: false,
+    },
+    Template {
+        name: "Screen 4K",
+        note: "3840 × 2160",
+        width: 3840,
+        height: 2160,
+        fps: 24,
+        grey: false,
+    },
+    Template {
+        name: "Screen 5K",
+        note: "5120 × 2880",
+        width: 5120,
+        height: 2880,
+        fps: 24,
+        grey: false,
+    },
+    Template {
+        name: "A4 at 600 dpi",
+        note: "4961 × 7016",
+        width: 4961,
+        height: 7016,
+        fps: 24,
+        grey: false,
+    },
+    Template {
+        name: "A3 at 300 dpi",
+        note: "3508 × 4961",
+        width: 3508,
+        height: 4961,
+        fps: 24,
+        grey: false,
+    },
+    Template {
+        name: "Comic page",
+        note: "6625 × 10175 · 600 dpi",
+        width: 6625,
+        height: 10175,
+        fps: 24,
+        grey: false,
+    },
+    Template {
+        name: "Photo",
+        note: "6000 × 4000",
+        width: 6000,
+        height: 4000,
+        fps: 24,
+        grey: false,
+    },
+];
+
+/// How many layers a canvas `w` × `h` can have on this computer (as Procreate shows it).
+pub fn layers_allowed(w: u32, h: u32) -> usize {
+    static BUDGET: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let budget = *BUDGET.get_or_init(crate::sysmem::layer_budget);
+    brush::layer_cap_for(w, h, budget)
+}
+
 impl Template {
     /// The action that makes it.
     pub fn action(&self) -> Action {
@@ -425,10 +497,14 @@ pub fn cards(f: &mut Frame, area: Rect, win: Rect, s: &mut State, projects_only:
     } else {
         0.0
     };
-    let tiles_new = new_count();
     let (new_cols, _) = new_grid(w - 2.0 * PAD);
-    let new_h =
-        PAD * 2.0 + 36.0 + 16.0 + tiles_new.div_ceil(new_cols) as f32 * (TILE_H + 12.0) - 12.0;
+    let (draw_n, video_n) = new_sections();
+    let new_h = PAD * 2.0
+        + 36.0
+        + 16.0
+        + 2.0 * SECTION_H
+        + (draw_n.div_ceil(new_cols) + video_n.div_ceil(new_cols)) as f32 * (TILE_H + 12.0)
+        - 12.0;
     let shown_recent: Vec<&listing::Listed> = data
         .recent
         .iter()
@@ -865,39 +941,97 @@ fn tile(
     res.clicked
 }
 
+/// A section heading's height in New (Drawing, Animation and video).
+const SECTION_H: f32 = 34.0;
+
+/// New's tiles in each section (#1143): Drawing (its templates, Illustration, Value study,
+/// Custom size, Sketchbook), and Animation and video (HD … Storyboard, Custom).
+fn new_sections() -> (usize, usize) {
+    (
+        DRAWING_TEMPLATES.len() + (TEMPLATES.len() - VIDEO_TEMPLATES) + 2,
+        VIDEO_TEMPLATES + 1,
+    )
+}
+
+fn section(f: &mut Frame, x: f32, y: f32, text: &str) {
+    let l = f.lay_out(text, &Style::body(15.0, subtle()).weight(700), None);
+    f.put_text(&l, x, y + (SECTION_H - l.height) / 2.0);
+}
+
 fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
     let t = f.theme();
     heading(f, r, "New");
-    let y0 = r.y + 36.0 + 16.0;
+    // (Draw together: a canvas size it isn't; its own button by the heading, #1143)
+    let together = crate::shell::features::on(&s.settings, crate::shell::features::TOGETHER);
+    if together {
+        let label = "Draw together";
+        let bw = kit::pill_width(f, label);
+        if kit::pill(
+            f,
+            "home/new/together",
+            Rect::new(r.right() - bw, r.y, bw, 36.0),
+            label,
+            Kind::Ghost,
+            true,
+        ) {
+            // (a new HD canvas, then the session's dialog: Host, or Join with a code)
+            s.actions.push(TEMPLATES[0].action());
+            s.actions.push(Action::Other(
+                crate::shell::engine::together::ops::OPEN.into(),
+            ));
+        }
+    }
     let (per_row, tw) = new_grid(r.w);
-    let at = |i: usize| {
+    let place = |top: f32, i: usize| {
         Rect::new(
             r.x + (i % per_row) as f32 * (tw + 12.0),
-            y0 + (i / per_row) as f32 * (TILE_H + 12.0),
+            top + (i / per_row) as f32 * (TILE_H + 12.0),
             tw,
             TILE_H,
         )
     };
-    for (i, tp) in TEMPLATES.iter().enumerate() {
+    // ---- Drawing: no frame rates; each size with the layers it allows ----
+    let mut y = r.y + 36.0 + 16.0;
+    section(f, r.x, y, "Drawing");
+    y += SECTION_H;
+    let mut k = 0;
+    let sized = |w: u32, h: u32, note: &str| -> String {
+        format!("{note} · {} layers", layers_allowed(w, h))
+    };
+    for (i, tp) in DRAWING_TEMPLATES.iter().enumerate() {
         let (w, h) = (tp.width, tp.height);
         if tile(
             f,
-            &format!("home/new/{i}"),
-            at(i),
+            &format!("home/new/draw/{i}"),
+            place(y, k),
             tp.name,
-            tp.note,
+            &sized(w, h, tp.note),
             |f, well| shape(f, well.x + well.w / 2.0, well.y + well.h / 2.0, w, h, 44.0),
         ) {
             s.actions.push(tp.action());
         }
+        k += 1;
     }
-    let n = TEMPLATES.len();
+    for (i, tp) in TEMPLATES.iter().enumerate().skip(VIDEO_TEMPLATES) {
+        let (w, h) = (tp.width, tp.height);
+        if tile(
+            f,
+            &format!("home/new/{i}"),
+            place(y, k),
+            tp.name,
+            &sized(w, h, tp.note),
+            |f, well| shape(f, well.x + well.w / 2.0, well.y + well.h / 2.0, w, h, 44.0),
+        ) {
+            s.actions.push(tp.action());
+        }
+        k += 1;
+    }
     if tile(
         f,
-        "home/new/custom",
-        at(n),
-        "Custom",
-        "Any size and frame rate",
+        "home/new/custom-drawing",
+        place(y, k),
+        "Custom size",
+        "Any size, in px or for print",
         |f, well| {
             let l = f.lay_out("+", &Style::display(32.0, t.ink).weight(700), None);
             f.put_text(
@@ -910,36 +1044,11 @@ fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
         s.dialogs.new_project.show(&s.settings);
         s.dialogs.new_project.custom = true;
     }
-    // (drawing together turned off: no tile, the sketchbook takes its place)
-    let together = crate::shell::features::on(&s.settings, crate::shell::features::TOGETHER);
-    if together
-        && tile(
-            f,
-            "home/new/together",
-            at(n + 1),
-            "Draw together",
-            "Host a session, or join one",
-            |f, well| {
-                f.icon(
-                "M9 11a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z M3.5 19a5.5 5.5 0 0 1 11 0 M17 8v6M14 11h6",
-                well.x + well.w / 2.0 - 16.0,
-                well.y + well.h / 2.0 - 16.0,
-                32.0,
-                t.ink,
-            )
-            },
-        )
-    {
-        // (a new HD canvas, then the session's dialog: Host, or Join with a code)
-        s.actions.push(TEMPLATES[0].action());
-        s.actions.push(Action::Other(
-            crate::shell::engine::together::ops::OPEN.into(),
-        ));
-    }
+    k += 1;
     if tile(
         f,
         "home/new/sketchbook",
-        at(n + if together { 2 } else { 1 }),
+        place(y, k),
         "Sketchbook",
         "An endless page for ideas",
         |f, well| {
@@ -961,6 +1070,42 @@ fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
     ) {
         s.actions
             .push(Action::File(crate::shell::sketch_ui::NEW.into()));
+    }
+    k += 1;
+    y += k.div_ceil(per_row) as f32 * (TILE_H + 12.0);
+    // ---- Animation and video: sizes with their frame rates ----
+    section(f, r.x, y, "Animation and video");
+    y += SECTION_H;
+    for (i, tp) in TEMPLATES.iter().enumerate().take(VIDEO_TEMPLATES) {
+        let (w, h) = (tp.width, tp.height);
+        if tile(
+            f,
+            &format!("home/new/{i}"),
+            place(y, i),
+            tp.name,
+            tp.note,
+            |f, well| shape(f, well.x + well.w / 2.0, well.y + well.h / 2.0, w, h, 44.0),
+        ) {
+            s.actions.push(tp.action());
+        }
+    }
+    if tile(
+        f,
+        "home/new/custom",
+        place(y, VIDEO_TEMPLATES),
+        "Custom",
+        "Any size and frame rate",
+        |f, well| {
+            let l = f.lay_out("+", &Style::display(32.0, t.ink).weight(700), None);
+            f.put_text(
+                &l,
+                well.x + (well.w - l.width) / 2.0,
+                well.y + (well.h - l.height) / 2.0,
+            );
+        },
+    ) {
+        s.dialogs.new_project.show(&s.settings);
+        s.dialogs.new_project.custom = true;
     }
 }
 
@@ -1412,4 +1557,39 @@ pub(crate) fn drawtime_card(f: &mut Frame, r: Rect, s: &mut State) {
     if !skills.is_empty() {
         list(f, r.x + col_w + 24.0, "Per drill", &skills, true);
     }
+}
+
+/// #1143: New's drawing canvases are high-resolution, with no frame rate in their notes;
+/// the animation ones keep theirs; each section's tile count matches what's drawn.
+#[cfg(test)]
+#[test]
+fn new_splits_drawing_from_animation_and_video() {
+    for t in DRAWING_TEMPLATES
+        .iter()
+        .chain(&TEMPLATES[VIDEO_TEMPLATES..])
+    {
+        assert!(
+            !t.note.contains("fps"),
+            "{}: a drawing shows no frame rate",
+            t.name
+        );
+    }
+    for t in &TEMPLATES[..VIDEO_TEMPLATES] {
+        assert!(
+            t.note.contains("fps"),
+            "{}: a video size keeps its frame rate",
+            t.name
+        );
+    }
+    assert!(
+        DRAWING_TEMPLATES
+            .iter()
+            .all(|t| t.width.max(t.height) >= 3840),
+        "drawing canvases are high-resolution"
+    );
+    assert_eq!(
+        new_sections(),
+        (DRAWING_TEMPLATES.len() + 2 + 2, VIDEO_TEMPLATES + 1)
+    );
+    assert!(layers_allowed(4096, 4096) >= 1);
 }

@@ -12,6 +12,7 @@ where = [
   "window:New project",
 ]
 about = [
+  "On the start page, New is in two parts. Drawing has high-resolution canvases with no frame rate: Square 4096 × 4096, Screen 4K and 5K, A4 and A3 at 300 and 600 dpi, a comic page, a photo size, Illustration, Value study, Custom size and Sketchbook; each shows how many layers it can have on this computer. Animation and video has HD, 4K, Square, Vertical and Storyboard with their frame rates, and Custom. Draw together has its own button by the heading.",
   "A project is one file holding your drawing or animation with its layers, frames, palettes and settings. New… asks how big the canvas is (pick a size, or Custom for any width and height), its frame rate for animation, its colour space (sRGB, or Display P3 for wider colours) and its colour depth (8 bits a channel, or 16 for the smoothest gradients).",
 ]
 how = [
