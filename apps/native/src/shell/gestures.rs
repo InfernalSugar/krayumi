@@ -192,4 +192,18 @@ mod tests {
         );
         assert_eq!(label("fit"), "Fit the canvas");
     }
+
+    /// #1162's live test: the buttons held, and the last one pressed.
+    #[test]
+    fn the_pen_buttons_pressed_are_seen() {
+        pen_seen(0, 0);
+        assert_eq!(pen_now().0, 0);
+        pen_seen(2, 2);
+        let (held, last) = pen_now();
+        assert_eq!(held, 2);
+        assert_eq!(last.map(|l| l.0), Some(1), "button 2 last pressed");
+        pen_seen(0, 0);
+        assert_eq!(pen_now().0, 0, "let go");
+        assert_eq!(pen_now().1.map(|l| l.0), Some(1), "still the last pressed");
+    }
 }
