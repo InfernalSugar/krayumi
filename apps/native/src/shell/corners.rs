@@ -768,6 +768,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             f.put(Quad::rect(x, y + 8.0, 1.0, B - 16.0, t.line));
             x += 5.0;
             let adjusting = s.adjust.is_some();
+            let adjust_on = adjusting || f.is_open(crate::shell::adjust_list::LIST);
             // (the Adjust panel opens under this button, #1138)
             f.set_value(ADJUST_AT_X, x);
             f.set_value(ADJUST_AT_Y, tl.bottom());
@@ -781,7 +782,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 } else {
                     "Adjust (Ctrl+U)"
                 },
-                adjusting || f.is_open(crate::shell::adjust_list::LIST),
+                adjust_on,
                 true,
             ) {
                 // (open: pressed again, it's applied and closes, as a tap on the canvas; else
