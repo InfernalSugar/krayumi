@@ -772,7 +772,11 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             f.put(Quad::rect(x, y + 8.0, 1.0, B - 16.0, t.line));
             x += 5.0;
             let adjusting = s.adjust.is_some();
-            let adjust_on = adjusting || f.is_open(crate::shell::adjust_list::LIST);
+            // (one highlight at a time, #1118, #1168: an adjustment's settings open while a
+            // card of the top right is (an adjustment layer added from the Layers card)
+            // leave that card's button the lit one; its own list open, Adjust is lit)
+            let adjust_on = f.is_open(crate::shell::adjust_list::LIST)
+                || (adjusting && cards::open().is_none());
             // (the Adjust panel opens under this button, #1138)
             f.set_value(ADJUST_AT_X, x);
             f.set_value(ADJUST_AT_Y, tl.bottom());

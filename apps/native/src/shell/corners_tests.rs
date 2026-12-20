@@ -719,6 +719,9 @@ fn the_toolbar_lights_one_button_at_most() {
                     "corners/brushes",
                     "corners/eraser",
                     "corners/layers",
+                    "corners/adjust",
+                    "corners/select",
+                    "corners/transform",
                 ]
                 .into_iter()
                 .find(|k| krayumi_ui::ui::id(k) == n.id)
@@ -733,6 +736,35 @@ fn the_toolbar_lights_one_button_at_most() {
     sh.click("corners/layers");
     sh.pass();
     assert_eq!(lit(&sh), ["corners/layers"], "the open card's alone");
+    // #1168: each card open in turn, and after a while (the panels coming in), one lit
+    // across both groups, Adjust among them
+    for card in [
+        "corners/brushes",
+        "corners/eraser",
+        "corners/layers",
+        "corners/tools",
+    ] {
+        sh.click(card);
+        for _ in 0..8 {
+            sh.pass();
+        }
+        assert_eq!(lit(&sh), [card], "{card} open: it alone is lit");
+    }
+    // the Layers card open and an adjustment layer's settings with it (one added from the
+    // card's ▾): Layers stays the one lit, not Adjust too
+    sh.click("corners/layers");
+    for _ in 0..4 {
+        sh.pass();
+    }
+    assert_eq!(lit(&sh), ["corners/layers"]);
+    sh.s.adjust = Some(crate::shell::engine::adjust::AdjustUi::default());
+    sh.pass();
+    sh.pass();
+    assert_eq!(
+        lit(&sh),
+        ["corners/layers"],
+        "Adjust not lit beside the open card"
+    );
 }
 
 /// #1120: Tools has a place of its own, apart from the quick tools, with its own icon: a
