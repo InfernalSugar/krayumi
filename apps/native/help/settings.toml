@@ -1125,6 +1125,47 @@ keywords = [
 ]
 
 [[feature]]
+id = "settings.desk-grid"
+title = "Grid round the canvas"
+area = "settings"
+summary = "The desk round the page shows a faint grid of dots that moves, zooms and turns with the canvas, so you can always tell how the view is moving. Switch it off for the plain colour."
+where = [
+  "settings:General",
+]
+about = [
+  "The dots sit on a square grid in the drawing's own pixels, so they slide as you pan, spread as you zoom and turn as you rotate the view. Their spacing doubles or halves as you zoom, so they never get too dense or too far apart.",
+  "They're faint on purpose: dark dots on a light desk, light ones on a dark one. They're only on the screen, never in the drawing or its exports.",
+]
+how = [
+  "Open File › Settings… › General.",
+  "Switch Grid round the canvas off for the plain colour, or on for the dots.",
+]
+uses = [
+  "Seeing the view move when the page fills most of the window.",
+  "A calmer, more structured desk than a flat colour.",
+]
+notes = [
+  "A backdrop picked in Behind the page (a desk, a mat, a gradient) shows instead of the grid.",
+]
+tips = []
+way = [
+  "Settings",
+  "General",
+  "Grid round the canvas",
+]
+practice = "Open Settings › General and switch Grid round the canvas off and on again."
+related = [
+  "settings.looks",
+]
+keywords = [
+  "grid",
+  "dots",
+  "desk",
+  "background",
+  "around the canvas",
+]
+
+[[feature]]
 id = "settings.looks"
 title = "Looks: colour schemes, behind the page and paper"
 area = "settings"

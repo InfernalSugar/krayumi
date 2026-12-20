@@ -946,6 +946,15 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     );
     kit::setting(
         f,
+        "Grid round the canvas",
+        "Faint dots that move with the canvas; off: the plain colour",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/desk-grid", r, &mut st.desk_grid);
+        },
+    );
+    kit::setting(
+        f,
         "See-through areas",
         "In the layers' pictures: a checkerboard",
         ROW,

@@ -65,6 +65,15 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
             backdrop(f, r, b);
             [0.0; 4]
         }
+        None if s.settings.desk_grid => {
+            // (the desk, its grid over it, then the page over both: the canvas quad shows
+            // nothing round the page, #1123)
+            f.put(Quad::rect(r.x, r.y, r.w, r.h, desk()).radius(24.0));
+            for q in desk_grid_quads(&v, inner, r) {
+                f.put(q);
+            }
+            [0.0; 4]
+        }
         None => desk(),
     };
     // the whole card shows the view (the desk round the document), its corners rounded
@@ -283,6 +292,60 @@ pub fn play_view(s: &State, inner: Rect) -> Option<(View, Camera)> {
         ..s.view
     };
     Some((v, cam))
+}
+
+/// The desk's grid (#1123): faint dots on a square grid in document pixels, so it pans,
+/// zooms and turns with the canvas; its spacing doubles or halves with the zoom to stay
+/// 24–48 screen px apart. Inside `card` (rounded corners left clear); the page covers
+/// those over it.
+pub fn desk_grid_quads(v: &crate::shell::view::View, inner: Rect, card: Rect) -> Vec<Quad> {
+    let zoom = v.zoom.max(1e-4);
+    let mut step = 64.0f32;
+    while step * zoom < 24.0 {
+        step *= 2.0;
+    }
+    while step * zoom > 48.0 {
+        step /= 2.0;
+    }
+    // the card's corners back in the document: the span of grid points that can show
+    let corners = [
+        (card.x, card.y),
+        (card.right(), card.y),
+        (card.x, card.bottom()),
+        (card.right(), card.bottom()),
+    ]
+    .map(|(x, y)| v.to_doc(inner, x, y));
+    let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+    for (x, y) in corners {
+        (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
+    }
+    let t = krayumi_ui::theme::current();
+    // (the ink faintly: dark dots on a light desk, light ones on a dark one)
+    let dot = krayumi_ui::theme::alpha(t.ink, if t.dark_mode { 0.10 } else { 0.12 });
+    let clip = [
+        card.x + 8.0,
+        card.y + 8.0,
+        card.right() - 8.0,
+        card.bottom() - 8.0,
+    ];
+    let (i0, i1) = ((x0 / step).floor() as i64, (x1 / step).ceil() as i64);
+    let (j0, j1) = ((y0 / step).floor() as i64, (y1 / step).ceil() as i64);
+    let mut out = Vec::new();
+    // (a cap: a turned view's span is wider than the card)
+    if (i1 - i0) * (j1 - j0) > 20_000 {
+        return out;
+    }
+    let d = 2.0;
+    for j in j0..=j1 {
+        for i in i0..=i1 {
+            let (sx, sy) = v.to_screen(inner, i as f32 * step, j as f32 * step);
+            if sx < clip[0] || sy < clip[1] || sx > clip[2] || sy > clip[3] {
+                continue;
+            }
+            out.push(Quad::rect(sx - d / 2.0, sy - d / 2.0, d, d, dot).radius(d / 2.0));
+        }
+    }
+    out
 }
 
 /// The frame playing through its camera: the desk round it, the camera's part of the canvas,
@@ -2492,6 +2555,55 @@ fn import_card(f: &mut Frame, card: Rect, s: &mut State) {
 
 #[cfg(test)]
 mod cursor_tests {
+    /// #1123: the desk's grid dots stay 24–48 screen px apart at any zoom, move with the
+    /// view, and none falls outside the card.
+    #[test]
+    fn the_desk_grid_keeps_its_spacing_and_moves_with_the_view() {
+        let card = Rect::new(0.0, 0.0, 1200.0, 800.0);
+        let inner = card.inset(12.0);
+        for zoom in [0.05, 0.3, 1.0, 3.7, 16.0] {
+            let v = crate::shell::view::View {
+                zoom,
+                ..Default::default()
+            };
+            let dots = desk_grid_quads(&v, inner, card);
+            assert!(!dots.is_empty(), "dots at zoom {zoom}");
+            let xs: Vec<f32> = dots.iter().map(|q| q.rect_xywh()[0]).collect();
+            let mut gaps: Vec<f32> = xs
+                .windows(2)
+                .map(|w| (w[1] - w[0]).abs())
+                .filter(|g| *g > 0.5 && *g < 200.0)
+                .collect();
+            gaps.sort_by(f32::total_cmp);
+            let gap = gaps[0];
+            assert!(
+                (23.9..=48.1).contains(&gap),
+                "zoom {zoom}: dots {gap} px apart"
+            );
+            for q in &dots {
+                let r = q.rect_xywh();
+                assert!(
+                    r[0] >= card.x
+                        && r[1] >= card.y
+                        && r[0] <= card.right()
+                        && r[1] <= card.bottom()
+                );
+            }
+        }
+        // panned: the dots move with it
+        let a = desk_grid_quads(&crate::shell::view::View::default(), inner, card);
+        let moved = crate::shell::view::View {
+            pan: (10.0, 0.0),
+            ..Default::default()
+        };
+        let b = desk_grid_quads(&moved, inner, card);
+        assert_ne!(
+            a[0].rect_xywh(),
+            b[0].rect_xywh(),
+            "the grid pans with the canvas"
+        );
+    }
+
     use super::*;
 
     /// Every tool shows something of its own over the canvas: an outline (the painting

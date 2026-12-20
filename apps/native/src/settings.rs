@@ -365,6 +365,8 @@ pub struct Settings {
     pub editable_strokes: u32,
     /// holding the pen still on a stroke picks it up, to move it
     pub hold_to_move: bool,
+    /// a faint grid of dots on the desk round the canvas (#1123); off: the plain colour
+    pub desk_grid: bool,
     /// holding the pen still at the end of a stroke snaps it to the shape it was trying to
     /// be (a line, a circle, a rectangle…: the current app's Snap shapes)
     pub quick_shape: bool,
@@ -651,6 +653,7 @@ impl Default for Settings {
             per_brush_size: false,
             editable_strokes: 200,
             hold_to_move: true,
+            desk_grid: true,
             quick_shape: true,
             shape_hold_ms: 550,
             shape_curve: false,

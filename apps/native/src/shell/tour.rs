@@ -1570,6 +1570,13 @@ fn practice_files() -> Vec<Step> {
             "File › Settings… › Account; then each kind where it belongs (Colour's Mask menu, Starters…).",
         ),
         task(
+            "Grid round the canvas",
+            "Open Settings › General and switch Grid round the canvas off and on again.",
+            Wait::SettingsAt(0),
+            "settings.desk-grid",
+            "File › Settings… › General, under Around the canvas.",
+        ),
+        task(
             "Looks",
             "Open Settings › General and find Colour scheme, Behind the page and Paper look.",
             Wait::SettingsAt(0),
