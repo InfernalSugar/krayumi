@@ -258,7 +258,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 rect.y + 8.0,
                 rect.w,
                 rect.h,
-                alpha(t.ink, 0.14),
+                t.shadow(0.14),
             )
             .radius(22.0)
             .shadow(18.0),

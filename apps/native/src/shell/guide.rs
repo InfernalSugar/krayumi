@@ -346,7 +346,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + 150.0, w, h);
         f.block(r);
         f.put(
-            Quad::rect(r.x, r.y + 4.0, r.w, r.h, alpha(t.ink, 0.2))
+            Quad::rect(r.x, r.y + 4.0, r.w, r.h, t.shadow(0.2))
                 .radius(20.0)
                 .shadow(10.0),
         );

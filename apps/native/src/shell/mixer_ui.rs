@@ -333,15 +333,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let m = &mut s.mixer;
         f.block(rect);
         f.put(
-            Quad::rect(
-                rect.x + 2.0,
-                rect.y + 8.0,
-                rect.w,
-                rect.h,
-                alpha(t.ink, 0.14),
-            )
-            .radius(28.0)
-            .shadow(18.0),
+            Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, t.shadow(0.14))
+                .radius(28.0)
+                .shadow(18.0),
         );
         f.put(
             Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)

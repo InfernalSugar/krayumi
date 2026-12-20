@@ -715,7 +715,7 @@ pub(crate) fn warm_card(f: &mut Frame, r: Rect, s: &mut State) {
 fn card(f: &mut Frame, r: Rect) {
     let t = f.theme();
     f.put(
-        Quad::rect(r.x + 2.0, r.y + 6.0, r.w, r.h, alpha(t.ink, 0.06))
+        Quad::rect(r.x + 2.0, r.y + 6.0, r.w, r.h, t.shadow(0.06))
             .radius(t.card_radius)
             .shadow(14.0),
     );

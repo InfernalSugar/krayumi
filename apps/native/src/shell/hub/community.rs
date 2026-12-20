@@ -429,15 +429,9 @@ fn feed_tab(f: &mut Frame, body: Rect, s: &mut State, narrow: bool) {
     let fade = 1.0 - (drag_y.abs() / 400.0).min(0.5);
     let start = f.here();
     f.put(
-        Quad::rect(
-            shown.x,
-            shown.y + 10.0,
-            shown.w,
-            shown.h,
-            alpha(t.ink, 0.14),
-        )
-        .radius(10.0)
-        .shadow(24.0),
+        Quad::rect(shown.x, shown.y + 10.0, shown.w, shown.h, t.shadow(0.14))
+            .radius(10.0)
+            .shadow(24.0),
     );
     let frame = current_frame(s, &p);
     let path = if p.frames > 1 {

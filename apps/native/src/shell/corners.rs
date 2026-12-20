@@ -408,7 +408,7 @@ fn note_pill(f: &mut Frame, win: Rect, s: &State) {
     f.overlay(|f| {
         own(f, r);
         f.put(
-            Quad::rect(r.x, r.y + 2.0, r.w, r.h, alpha(t.ink, 0.12))
+            Quad::rect(r.x, r.y + 2.0, r.w, r.h, t.shadow(0.12))
                 .radius(14.0)
                 .shadow(8.0),
         );
@@ -443,7 +443,7 @@ fn cluster(f: &mut Frame, r: Rect, radius: f32) {
     let t = f.theme();
     own(f, r);
     f.put(
-        Quad::rect(r.x, r.y + 1.0, r.w, r.h, alpha(t.ink, 0.10))
+        Quad::rect(r.x, r.y + 1.0, r.w, r.h, t.shadow(0.10))
             .radius(radius)
             .shadow(3.0),
     );
@@ -1162,7 +1162,7 @@ fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
         // (it slides its own way)
         f.own_motion();
         f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
+            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
                 .radius(18.0)
                 .shadow(18.0),
         );

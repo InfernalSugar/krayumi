@@ -36,7 +36,7 @@ pub fn build(f: &mut Frame, win: Rect, canvas: Rect, s: &mut State) {
         let t = f.theme();
         f.block(rect);
         f.name_rect("window/Replay", rect);
-        f.put(Quad::rect(rect.x, rect.y + 8.0, rect.w, rect.h, alpha(t.ink, 0.16)).radius(22.0).shadow(18.0));
+        f.put(Quad::rect(rect.x, rect.y + 8.0, rect.w, rect.h, t.shadow(0.16)).radius(22.0).shadow(18.0));
         f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(22.0).border(1.0, t.line));
         let inner = rect.inset(20.0);
         let side = 300.0;

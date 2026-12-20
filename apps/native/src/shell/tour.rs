@@ -3927,15 +3927,9 @@ fn practice_card(
         let card = Rect::new(win.x + 100.0, win.bottom() - h - 96.0, w, h);
         f.block(card);
         f.put(
-            Quad::rect(
-                card.x + 2.0,
-                card.y + 6.0,
-                card.w,
-                card.h,
-                alpha(t.ink, 0.18),
-            )
-            .radius(18.0)
-            .shadow(14.0),
+            Quad::rect(card.x + 2.0, card.y + 6.0, card.w, card.h, t.shadow(0.18))
+                .radius(18.0)
+                .shadow(14.0),
         );
         f.put(
             Quad::rect(card.x, card.y, card.w, card.h, t.card)

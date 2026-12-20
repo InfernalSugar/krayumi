@@ -57,7 +57,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         f.put(Quad::rect(win.x, win.y, win.w, win.h, alpha(t.ink, 0.28)));
         f.block(win);
         f.put(
-            Quad::rect(r.x, r.y + 10.0, r.w, r.h, alpha(t.ink, 0.2))
+            Quad::rect(r.x, r.y + 10.0, r.w, r.h, t.shadow(0.2))
                 .radius(26.0)
                 .shadow(30.0),
         );

@@ -231,7 +231,7 @@ pub fn bottom(f: &mut Frame, r: Rect, s: &mut State) {
         f.overlay(|f| {
             f.block(m);
             f.put(
-                Quad::rect(m.x, m.y + 6.0, m.w, m.h, alpha(t.ink, 0.14))
+                Quad::rect(m.x, m.y + 6.0, m.w, m.h, t.shadow(0.14))
                     .radius(16.0)
                     .shadow(16.0),
             );

@@ -623,7 +623,7 @@ pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, panel_shown: bool,
             f.block(r);
             f.name_rect(&format!("window/{name} card"), r);
             f.put(
-                Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
+                Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
                     .radius(22.0)
                     .shadow(18.0),
             );

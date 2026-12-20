@@ -266,7 +266,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
         let t = f.theme();
         f.block(rect);
         f.put(
-            Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, alpha(t.ink, 0.14))
+            Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, t.shadow(0.14))
                 .radius(22.0)
                 .shadow(18.0),
         );

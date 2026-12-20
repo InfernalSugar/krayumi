@@ -669,7 +669,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                             "board/{}/{}/{}/{}-{}-{}-{}",
                             it.file, it.grey as u8, it.flip as u8, q[0], q[1], q[2], q[3]
                         );
-                        f.put(Quad::rect(r.x + 2.0, r.y + 4.0, r.w, r.h, alpha(t.ink, 0.16)).radius(4.0).shadow(8.0));
+                        f.put(Quad::rect(r.x + 2.0, r.y + 4.0, r.w, r.h, t.shadow(0.16)).radius(4.0).shadow(8.0));
                         f.picture_kept(&key, w, h, &px, r);
                     }
                     None => {

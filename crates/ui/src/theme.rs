@@ -16,6 +16,9 @@ pub const fn alpha(c: [f32; 4], a: f32) -> [f32; 4] {
     [c[0], c[1], c[2], a]
 }
 
+/// Every drop shadow's colour, in every theme ([`Theme::shadow`]).
+pub const SHADOW: [f32; 4] = hex(0x0A0A0D);
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Theme {
     /// the dark theme (the canvas's page stays white either way)
@@ -108,6 +111,15 @@ impl Default for Theme {
 }
 
 impl Theme {
+    /// A drop shadow's colour at `a` opacity: always a near-black, never the ink (the dark
+    /// themes' ink is light, which made shadows a white glow, #1152). Dark themes get it a
+    /// little stronger, so a panel still lifts off a dark page.
+    pub fn shadow(&self, a: f32) -> [f32; 4] {
+        let dark_page = self.dark_mode || self.paper[0] + self.paper[1] + self.paper[2] < 0.6;
+        let a = if dark_page { (a * 2.2).min(0.6) } else { a };
+        alpha(SHADOW, a)
+    }
+
     /// The dark theme: the paper and the cards go dark, the ink light; coral, the timeline's
     /// dark card and the canvas's white page stay as they are.
     pub fn dark() -> Theme {
@@ -356,6 +368,30 @@ mod tests {
     fn contrast(a: [f32; 4], b: [f32; 4]) -> f32 {
         let (x, y) = (luminance(a), luminance(b));
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    /// A shadow is never lighter than the page or the cards it falls on, in any theme (the
+    /// dark ones used to get a white glow from the ink, #1152).
+    #[test]
+    fn shadows_are_darker_than_every_surface_in_every_theme() {
+        let mut themes = vec![
+            Theme::default(),
+            Theme::dark(),
+            Theme::default().contrasted(),
+            Theme::dark().contrasted(),
+        ];
+        themes.extend(SCHEMES.iter().map(|id| scheme(id).unwrap()));
+        for t in themes {
+            let sh = t.shadow(0.14);
+            for (name, under) in [("paper", t.paper), ("card", t.card), ("desk", t.desk)] {
+                assert!(
+                    luminance(sh) < luminance(under),
+                    "a shadow is lighter than the {name} in a theme ({:?})",
+                    t.paper
+                );
+            }
+            assert!(sh[3] > 0.0 && sh[3] <= 0.6, "a shadow keeps a soft opacity");
+        }
     }
 
     /// Every colour scheme keeps its text readable (WCAG): the ink 7:1 on the paper, the

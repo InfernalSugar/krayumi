@@ -132,6 +132,8 @@ pub mod scenes_ui;
 #[cfg(test)]
 mod screens_tests;
 pub mod screens_ui;
+#[cfg(test)]
+mod shadow_tests;
 pub mod shake_ui;
 pub mod shape_ui;
 pub mod share_ui;

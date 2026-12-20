@@ -168,7 +168,7 @@ pub fn card(f: &mut Frame, win: Rect, s: &mut State) {
     f.put(Quad::rect(win.x, win.y, win.w, win.h, alpha(t.ink, 0.40)));
     let _ = f.interact(krayumi_ui::ui::id("update/card"), r);
     f.put(
-        Quad::rect(r.x + 2.0, r.y + 10.0, r.w, r.h, alpha(t.ink, 0.18))
+        Quad::rect(r.x + 2.0, r.y + 10.0, r.w, r.h, t.shadow(0.18))
             .radius(28.0)
             .shadow(24.0),
     );

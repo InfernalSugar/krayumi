@@ -1307,15 +1307,9 @@ impl Frame<'_> {
     pub fn card(&mut self, rect: Rect, build: impl FnOnce(&mut Self)) {
         let t = self.ui.theme;
         self.put(
-            Quad::rect(
-                rect.x + 2.0,
-                rect.y + 6.0,
-                rect.w,
-                rect.h,
-                alpha(t.ink, 0.08),
-            )
-            .radius(t.card_radius)
-            .shadow(14.0),
+            Quad::rect(rect.x + 2.0, rect.y + 6.0, rect.w, rect.h, t.shadow(0.08))
+                .radius(t.card_radius)
+                .shadow(14.0),
         );
         self.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(t.card_radius));
         let inner = rect.inset(t.pad);
@@ -3060,7 +3054,7 @@ impl Frame<'_> {
         self.blocking.push(rect);
         top_rects.push(rect);
         self.put(
-            Quad::rect(rect.x, rect.y + 8.0, w, h, alpha(t.ink, 0.18))
+            Quad::rect(rect.x, rect.y + 8.0, w, h, t.shadow(0.18))
                 .radius(16.0)
                 .shadow(18.0),
         );
@@ -3212,7 +3206,7 @@ impl Frame<'_> {
             self.blocking.push(sr);
             top_rects.push(sr);
             self.put(
-                Quad::rect(sr.x, sr.y + 8.0, sw, sh, alpha(t.ink, 0.18))
+                Quad::rect(sr.x, sr.y + 8.0, sw, sh, t.shadow(0.18))
                     .radius(16.0)
                     .shadow(18.0),
             );
@@ -3345,15 +3339,9 @@ impl Frame<'_> {
         let top_from = self.begin_top();
         self.blocking.push(rect);
         self.put(
-            Quad::rect(
-                rect.x + 2.0,
-                rect.y + 8.0,
-                rect.w,
-                rect.h,
-                alpha(t.ink, 0.14),
-            )
-            .radius(radius)
-            .shadow(18.0),
+            Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, t.shadow(0.14))
+                .radius(radius)
+                .shadow(18.0),
         );
         let card = Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(radius);
         self.put(if border > 0.0 {
@@ -3415,7 +3403,7 @@ impl Frame<'_> {
         let top_from = self.begin_top();
         self.blocking.push(rect);
         self.put(
-            Quad::rect(rect.x + 2.0, rect.y + 8.0, w, h, alpha(t.ink, 0.14))
+            Quad::rect(rect.x + 2.0, rect.y + 8.0, w, h, t.shadow(0.14))
                 .radius(t.card_radius)
                 .shadow(18.0),
         );

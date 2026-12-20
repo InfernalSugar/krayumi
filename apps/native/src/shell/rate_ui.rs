@@ -26,7 +26,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         f.block(area);
         f.name_rect("window/Frame rate changed", area);
         f.put(
-            Quad::rect(area.x + 2.0, area.y + 8.0, area.w, area.h, alpha(t.ink, 0.14))
+            Quad::rect(area.x + 2.0, area.y + 8.0, area.w, area.h, t.shadow(0.14))
                 .radius(22.0)
                 .shadow(18.0),
         );
