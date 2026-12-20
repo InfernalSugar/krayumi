@@ -47,6 +47,42 @@ pub struct Devices {
     pub dial_mode: Option<(String, String)>,
 }
 
+/// What drives a tablet (`ids`: its USB ids), as Settings says it: the drivers' own apps
+/// running, else the kernel's driver holding it (Linux), else that none was seen.
+pub fn driver_words(found: &crate::devices::drivers::Found, ids: (u16, u16)) -> String {
+    use crate::devices::drivers::kernel_words;
+    let kernel = found
+        .kernel
+        .iter()
+        .find(|(i, _)| *i == ids)
+        .map(|(_, k)| kernel_words(k));
+    match (found.running.as_slice(), kernel) {
+        ([], Some(k)) => format!("Driver: {k}."),
+        ([], None) => {
+            "Driver: the system's own (no maker's driver or OpenTabletDriver running).".into()
+        }
+        (apps, _) => format!(
+            "Driver: {} (running). Keys it's told to send keys come here as those keys; keys left to apps can be set below.",
+            apps.join(", ")
+        ),
+    }
+}
+
+/// The pads of the tablets seen, as the pad's presses name them (`devices::from_pad`, in
+/// the window's loop): "<tablet> pad" for one tablet, unless its pad was set up under the
+/// old name.
+pub fn tablet_pads(tablets: &[krayumi_window::TabletInfo], st: &Settings) -> Vec<String> {
+    match tablets {
+        [one]
+            if !one.name.is_empty() && !st.device_maps.contains_key(crate::devices::TABLET_PAD) =>
+        {
+            vec![format!("{} pad", one.name)]
+        }
+        [] => Vec::new(),
+        _ => vec![crate::devices::TABLET_PAD.to_string()],
+    }
+}
+
 /// Whether the pen's eraser end is taken as its second side button: Settings says so, or on
 /// Auto an XP-Pen is plugged in (its second button often comes as an eraser, #1105).
 pub fn eraser_is_button(setting: &str, tablets: &[krayumi_window::TabletInfo]) -> bool {
@@ -183,7 +219,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, d: &mut Devices) {
     kit::setting(
         f,
         "Show what the buttons do",
-        "A card over the canvas for a moment when a device is used",
+        "A card over the canvas for a moment each time a device's button is pressed",
         44.0,
         |f, r| {
             kit::switch(f, "dialog/settings/device-card", r, &mut st.device_card);
@@ -201,6 +237,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, d: &mut Devices) {
             400,
         );
     }
+    let drivers = crate::devices::drivers::now();
     for tb in d.tablets.clone() {
         let brand = tb.brand();
         let ids = if tb.vid != 0 {
@@ -220,7 +257,21 @@ pub fn section(f: &mut Frame, st: &mut Settings, d: &mut Devices) {
             t.ink,
             600,
         );
+        kit::text(
+            f,
+            &driver_words(&drivers, (tb.vid, tb.pid)),
+            12.5,
+            t.ink,
+            500,
+        );
         kit::text(f, tablet_advice(brand), 12.5, kit::subtle(), 400);
+    }
+    // (a tablet's pad is listed below as soon as the tablet is seen, to set its keys up
+    // before they're first pressed)
+    for pad in tablet_pads(&d.tablets, st) {
+        if !d.seen.iter().any(|(n, _)| *n == pad) {
+            d.seen.push((pad, false));
+        }
     }
     kit::group(f, "Pen");
     kit::setting(
@@ -554,7 +605,8 @@ pub fn card(f: &mut Frame, canvas: Rect, s: &mut State) {
         .collect();
     let cols = 2usize;
     let per = rows.len().div_ceil(cols).max(1);
-    let (cw, rh) = (250.0, 22.0);
+    // (wide enough that an action's words, "Undo (hold: keeps undoing)", keep to a line)
+    let (cw, rh) = (320.0, 22.0);
     let w = cw * cols as f32 + 32.0;
     let h = 16.0 + 26.0 + per as f32 * rh + 16.0;
     let r = Rect::new(
@@ -612,6 +664,42 @@ pub fn tablet_mapping(st: &crate::settings::Settings) -> krayumi_window::TabletM
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Settings says what drives a tablet: the maker's app or OpenTabletDriver running,
+    /// else the kernel's driver holding it; and lists its pad before a key is pressed.
+    #[test]
+    fn settings_names_the_tablets_driver_and_lists_its_pad() {
+        use crate::devices::drivers::Found;
+        let ids = (0x256c, 0x006d);
+        let kernel = Found {
+            running: Vec::new(),
+            kernel: vec![(ids, "uclogic".into())],
+        };
+        assert!(driver_words(&kernel, ids).contains("hid-uclogic"));
+        let app = Found {
+            running: vec!["Huion's driver"],
+            ..kernel.clone()
+        };
+        assert!(driver_words(&app, ids).contains("Huion's driver (running)"));
+        assert!(driver_words(&Found::default(), ids).contains("system's own"));
+        let st = Settings::default();
+        let one = krayumi_window::TabletInfo {
+            name: "Huion Kamvas 13".into(),
+            vid: ids.0,
+            pid: ids.1,
+        };
+        assert_eq!(
+            tablet_pads(std::slice::from_ref(&one), &st),
+            vec!["Huion Kamvas 13 pad"]
+        );
+        assert_eq!(
+            tablet_pads(&[one.clone(), one], &st),
+            vec![crate::devices::TABLET_PAD]
+        );
+        assert!(tablet_pads(&[], &st).is_empty());
+        // the card no longer pops up unless asked for
+        assert!(!st.device_card);
+    }
 
     #[test]
     fn a_control_pressed_while_waiting_is_added_and_its_action_chosen() {
