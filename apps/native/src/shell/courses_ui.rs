@@ -331,7 +331,7 @@ pub fn tab(f: &mut Frame, x: f32, y0: f32, rw: f32, s: &mut State, acts: &mut Ve
         x,
         y,
         rw,
-        "Courses are paths from start to finish over a few weeks: lessons and drills in order, a checkpoint at the end of each week, and a final project scored by Check my drawing. Finish one for a certificate you can share. The drills and lessons themselves stay free.",
+        "Courses are paths from start to finish over a few weeks: lessons and drills in order, a checkpoint at the end of each week, and a final project scored by Drawing review. Finish one for a certificate you can share. The drills and lessons themselves stay free.",
         13.0,
         kit::subtle(),
         500,
@@ -520,7 +520,7 @@ fn course_view(
     y += para(f, x, y, rw, "Final project", 16.0, t.ink, 800) + 6.0;
     let fp = &c.final_project;
     let meta = format!(
-        "{} minutes, scored by Check my drawing: {:.1} or more to pass{}",
+        "{} minutes, scored by Drawing review: {:.1} or more to pass{}",
         fp.minutes,
         fp.bar,
         p.best

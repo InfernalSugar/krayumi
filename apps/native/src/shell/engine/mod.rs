@@ -702,7 +702,7 @@ pub struct Engine {
     pub float: Option<Float>,
     /// the open project on disk ([`files`])
     pub files: files::Files,
-    /// strokes on line layers kept as line data ([`lines`])
+    /// strokes on vector layers kept as line data ([`lines`])
     pub lines: lines::Lines,
     /// an export in progress ([`export`])
     pub exporter: export::Exporter,
@@ -760,7 +760,7 @@ pub struct Engine {
     pub wet: std::collections::HashMap<u32, Vec<u8>>,
     /// a path stroked (the Pen's): no steady lines, it's already the line
     no_steady: bool,
-    /// Adjust the layer: its preview being worked out
+    /// Adjustments: its preview being worked out
     pub adjusting: adjust::Adjusting,
     /// colorize masks: their flats made again as the hints change
     pub colorizing: colorize::Colorizing,
@@ -770,7 +770,7 @@ pub struct Engine {
     pub bones: bones::BonesCache,
     /// Line weight: the lines as they were while its window is open
     pub line_weight: Option<line_weight::WeightJob>,
-    /// Select line's corrections (smooth, simplify, taper) showing, and a drag of the line
+    /// Vector select's corrections (smooth, simplify, taper) showing, and a drag of the line
     /// width brush
     pub line_fix: Option<line_fix::FixJob>,
     pub line_width: Option<line_fix::WidthRun>,
@@ -780,7 +780,7 @@ pub struct Engine {
     pub batch: Option<batch::Runner>,
     /// a hand-off to editors under way (S23-T23)
     pub handoff: Option<handoff::Running>,
-    /// Convert to line layer… while its window is open
+    /// Convert to vector layer… while its window is open
     pub scan_lines: Option<scan_lines::ScanJob>,
     /// a replay open in the Replay window
     pub replay: Option<replay::Viewer>,
@@ -794,7 +794,7 @@ pub struct Engine {
     pub strokelog: strokelog::StrokeLog,
     /// a sketchbook's own picture and view (None: an ordinary project)
     pub sketch: Option<Box<sketch::Sketch>>,
-    /// Check my drawing: the AI being asked
+    /// Drawing review: the AI being asked
     pub check: check::Check,
     /// the History panel's Strokes tab (change the past)
     pub past: past::Past,
@@ -1241,7 +1241,7 @@ impl Engine {
             panels::pointer(self, s, phase, (p.x, p.y));
             return;
         }
-        // Check my drawing's proportions: taps mark the head, the eyes…
+        // Drawing review's proportions: taps mark the head, the eyes…
         if s.check.open && s.check.marking {
             if phase == Phase::Up {
                 check::tap(self, s, (p.x, p.y));
@@ -1288,7 +1288,7 @@ impl Engine {
         if adjust::paint(self, s, phase, p) {
             return;
         }
-        // Smudge bending a line layer's strokes
+        // Smudge bending a vector layer's strokes
         if s.tool == Tool::Smudge
             && s.tooling.line_bend
             && (phase != Phase::Down || !self.is_stroking())
@@ -1330,7 +1330,7 @@ impl Engine {
             }
             return;
         }
-        // a stroke picked from another tool: a press on it edits it (as Select line), one
+        // a stroke picked from another tool: a press on it edits it (as Vector select), one
         // elsewhere only lets it go (the next press draws)
         if phase == Phase::Down && self.tools.lines.picked && !self.is_stroking() {
             if s.tool != Tool::Lines && tools::lines_tool::on_selection(self, s, (p.x, p.y)) {
@@ -1995,7 +1995,7 @@ impl Engine {
         krayumi_probe::measure("tick.past.publish", || past::publish(self, s));
         // the project's branches, as File › Versions… lists them
         krayumi_probe::measure("tick.branches.publish", || branches::publish(self, s));
-        // Check my drawing: the AI's answer
+        // Drawing review: the AI's answer
         let checked = krayumi_probe::measure("tick.check.tick", || check::tick(self, s));
         // (first: layers and drawings from the session join before the frames part syncs)
         let t = krayumi_probe::measure("tick.together.tick", || together::tick(self, s, now));
@@ -2491,7 +2491,7 @@ impl Engine {
         self.gpu_stroke_failed = false;
         self.gpu_sent_any = false;
         self.gpu_clip_sent = None;
-        // on a line layer, the Brush paints a line stroke (kept as the current app keeps it),
+        // on a vector layer, the Brush paints a line stroke (kept as the current app keeps it),
         // and the Eraser an erase mark (or takes whole lines)
         let b = match self
             .line_brush(s)
@@ -3376,7 +3376,7 @@ impl Engine {
             return true;
         }
         self.stroke_setup_again();
-        // Draw together: the hand-drawn stroke dropped there too, the shape drawn instead
+        // Live collaboration: the hand-drawn stroke dropped there too, the shape drawn instead
         self.together.live_out.restart();
         self.gpu_stroke_failed = false;
         self.gpu_clip_sent = None;
@@ -3478,7 +3478,7 @@ impl Engine {
     }
 
     /// A stroke with the brush along `pts` (x, y, pressure: the Pen's path), one undo step,
-    /// as a stroke drawn is (on a line layer, a line).
+    /// as a stroke drawn is (on a vector layer, a line).
     pub fn path_stroke(&mut self, s: &State, pts: &[(f32, f32, f32)]) {
         let _probe = krayumi_probe::span("engine.path_stroke");
         let Some(&(x, y, p)) = pts.first() else {
@@ -4526,7 +4526,7 @@ impl Engine {
         }
     }
 
-    /// On a line layer with the Brush (no symmetry, not its mask): the brush set up as the
+    /// On a vector layer with the Brush (no symmetry, not its mask): the brush set up as the
     /// current app replays a line stroke, the stroke begun (seeded), and its record.
     fn line_brush(&mut self, s: &State) -> Option<(hokusai::Brush, lines::Recording)> {
         let eraser = s.tool == Tool::Eraser;
@@ -4535,11 +4535,11 @@ impl Engine {
         }
         let layer = self.painter.active_layer();
         let pl = self.painter.layers().iter().find(|l| l.id == layer)?;
-        // (the eraser makes marks on line layers only)
+        // (the eraser makes marks on vector layers only)
         if eraser && !pl.props.lines {
             return None;
         }
-        // (a line layer; or a plain layer's drawing whose strokes are editable, as the
+        // (a vector layer; or a plain layer's drawing whose strokes are editable, as the
         // current app keeps them there: Settings' "Keep strokes editable", or the file kept
         // them; not alpha-locked, no selection)
         // (an empty cel too: the stroke starts its drawing, which keeps it editable; see

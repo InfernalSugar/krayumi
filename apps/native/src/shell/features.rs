@@ -1,5 +1,5 @@
 //! Optional extras (S18-T50, #625): the specialist parts of the app a new person may never
-//! want (line layers, screentone, pixel art, the AI critique, drawing together). Each can be
+//! want (vector layers, screentone, pixel art, the AI critique, drawing together). Each can be
 //! turned off: its tools, menu items, buttons and help then don't show. Turning one off
 //! never deletes anything: a project that uses it still opens and shows its layers, and the
 //! app offers to turn it back on.
@@ -39,8 +39,8 @@ pub const TOGETHER: &str = "together";
 pub const FEATURES: [Feature; 5] = [
     Feature {
         id: LINES,
-        name: "Line layers",
-        about: "Strokes kept as editable lines: Select line, smoothing and tapering a line after it's drawn, a scan or a rough traced into lines.",
+        name: "Vector layers",
+        about: "Strokes kept as editable lines: Vector select, smoothing and tapering a line after it's drawn, a scan or a rough traced into lines.",
         help: &[
             "tool.select-line",
             "tool.line-correction",
@@ -50,7 +50,7 @@ pub const FEATURES: [Feature; 5] = [
             "colour.line-colour",
             "sel.wand-lines",
         ],
-        items: &["New line layer", crate::shell::engine::scan_lines::OPEN],
+        items: &["New vector layer", crate::shell::engine::scan_lines::OPEN],
     },
     Feature {
         id: TONE,
@@ -72,13 +72,13 @@ pub const FEATURES: [Feature; 5] = [
     Feature {
         id: AI,
         name: "AI critique",
-        about: "Check my drawing with AI: a teacher's critique from your own ChatGPT or API key. Check with maths stays either way.",
+        about: "Drawing review with AI: a teacher's critique from your own ChatGPT or API key. Check with maths stays either way.",
         help: &[],
         items: &[],
     },
     Feature {
         id: TOGETHER,
-        name: "Drawing together",
+        name: "Live collaboration",
         about: "Draw live with friends on one canvas: host a session or join one with a code.",
         help: &["together"],
         items: &[],
@@ -102,7 +102,7 @@ pub fn set(st: &mut Settings, id: &str, want: bool) {
     }
 }
 
-/// Is the tool shown (on the rail, by its key)? Select line is the line layers'.
+/// Is the tool shown (on the rail, by its key)? Vector select is the vector layers'.
 pub fn tool_on(st: &Settings, t: Tool) -> bool {
     t != Tool::Lines || on(st, LINES)
 }
@@ -520,7 +520,7 @@ mod tests {
         }
         assert!(!tool_on(&st, Tool::Lines));
         assert!(tool_on(&st, Tool::Brush));
-        assert!(hides_item(&st, "New line layer"));
+        assert!(hides_item(&st, "New vector layer"));
         assert!(hidden_help(&st).contains(&"tool.select-line"));
     }
 
@@ -547,7 +547,7 @@ mod tests {
         let mut st = Settings::fresh_install();
         set(&mut st, LINES, true);
         assert!(on(&st, LINES));
-        assert!(!hides_item(&st, "New line layer"));
+        assert!(!hides_item(&st, "New vector layer"));
         set(&mut st, LINES, false);
         set(&mut st, LINES, false);
         assert_eq!(st.features_off.iter().filter(|x| *x == LINES).count(), 1);
@@ -564,7 +564,7 @@ mod tests {
         let items = vec![
             it("Rename…"),
             it("-"),
-            it("New line layer"),
+            it("New vector layer"),
             it(crate::shell::panel::TONE_NEW),
             it("-"),
             it("Delete layer"),

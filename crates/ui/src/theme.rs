@@ -50,7 +50,7 @@ pub struct Theme {
     pub subtle: [f32; 4],
     pub label: [f32; 4],
     pub disabled: [f32; 4],
-    /// Draw together's button
+    /// Live collaboration's button
     pub lilac: [f32; 4],
     /// around the page in the canvas's card
     pub desk: [f32; 4],

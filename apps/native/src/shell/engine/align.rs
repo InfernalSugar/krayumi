@@ -3,7 +3,7 @@
 //! selection, the canvas or the cut's camera; or spread out evenly (by their middles, or
 //! by the gaps between them). Each layer moves by whole pixels, by the box of what's painted
 //! on the frame showing: text and shape layers keep what they are (their box goes along),
-//! a line layer's strokes stay editable, a smart layer stays smart. One undo step; shared
+//! a vector layer's strokes stay editable, a smart layer stays smart. One undo step; shared
 //! when drawing together (its tiles go as any change's do).
 //!
 //! The action: `Align: <how> <against>`, e.g. `Align: left canvas`, `Align: gaps-x each`;
@@ -331,7 +331,7 @@ fn align(
     if !e.painter.shift_layers(&shifts) {
         return Err("The layers couldn't move just now.".into());
     }
-    // a line layer's strokes go with its pixels (the same step)
+    // a vector layer's strokes go with its pixels (the same step)
     for (d, p) in lines {
         let before = super::tools::lines_tool::strokes_of_drawing(e, d);
         if before.is_empty() {

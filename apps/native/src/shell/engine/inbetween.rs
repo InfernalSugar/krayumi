@@ -473,7 +473,7 @@ pub struct InbetweenUi {
     pub plan: Option<Arc<Plan>>,
     pub ink: [f32; 3],
     pub items: Vec<Item>,
-    /// a line layer: its in-betweens stay guides (its drawings are kept as strokes)
+    /// a vector layer: its in-betweens stay guides (its drawings are kept as strokes)
     pub lines: bool,
     pub note: String,
     /// in-betweens made and accepted, and coach checks run (for the practice lessons)
@@ -727,7 +727,7 @@ fn accept(e: &mut Engine, s: &mut State, i: usize) -> bool {
     };
     if ui.lines {
         if let Some(u) = s.inbetween.as_mut() {
-            u.note = "A line layer keeps its drawings as strokes: ink over the guide to make this in-between.".into();
+            u.note = "A vector layer keeps its drawings as strokes: ink over the guide to make this in-between.".into();
         }
         return false;
     }

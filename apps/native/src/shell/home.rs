@@ -1,5 +1,5 @@
 //! The start page: what the app opens on (never a demo project). New (the current app's
-//! templates, Custom, Draw together), unsaved work found (every recovery copy: Recover or
+//! templates, Custom, Live collaboration), unsaved work found (every recovery copy: Recover or
 //! Discard), Recent (thumbnails, size, layers, when; moved or deleted ones say so; × takes
 //! one off the list), Open…, Settings. The header's mark brings it back from the studio
 //! (the project stays open behind it).
@@ -294,7 +294,7 @@ const PAD: f32 = 28.0;
 /// a template's tile, a recent project's tile
 const TILE_H: f32 = 148.0;
 
-/// New's tiles: the templates, Custom, Draw together and Sketchbook.
+/// New's tiles: the templates, Custom, Live collaboration and Sketchbook.
 fn new_count() -> usize {
     TEMPLATES.len() + 3
 }
@@ -992,10 +992,10 @@ fn section(f: &mut Frame, x: f32, y: f32, text: &str) {
 fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
     let t = f.theme();
     heading(f, r, "New");
-    // (Draw together: a canvas size it isn't; its own button by the heading, #1143)
+    // (Live collaboration: a canvas size it isn't; its own button by the heading, #1143)
     let together = crate::shell::features::on(&s.settings, crate::shell::features::TOGETHER);
     if together {
-        let label = "Draw together";
+        let label = "Live collaboration";
         let bw = kit::pill_width(f, label);
         if kit::pill(
             f,

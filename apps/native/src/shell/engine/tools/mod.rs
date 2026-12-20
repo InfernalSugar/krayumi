@@ -365,15 +365,15 @@ pub struct ToolsUi {
     pub drop_continue: Option<([f32; 4], Tool)>,
     /// the Spread slider's value while it's dragged
     pub drop_spread: Option<f32>,
-    /// Select line: the picked strokes, the box being dragged out; the eraser on a line
+    /// Vector select: the picked strokes, the box being dragged out; the eraser on a line
     /// layer takes whole lines (else it stays as an erase mark)
     pub line_sel: Option<lines_tool::LineSel>,
     pub line_marquee: Option<[f32; 4]>,
-    /// what the eraser does on a line layer (an erase mark, a cut, whole lines); Smudge
-    /// on a line layer bends the strokes instead of smudging
+    /// what the eraser does on a vector layer (an erase mark, a cut, whole lines); Smudge
+    /// on a vector layer bends the strokes instead of smudging
     pub line_erase: lines_tool::LineErase,
     pub line_bend: bool,
-    /// Select line: the correction sliders (smooth, simplify, taper) and the width brush
+    /// Vector select: the correction sliders (smooth, simplify, taper) and the width brush
     pub line_fix: super::line_fix::Fix,
     pub line_width: super::line_fix::Width,
     /// what the canvas draws for the picked strokes (the engine's)
@@ -706,7 +706,7 @@ pub struct Tools {
     pasting: bool,
     /// a press taken by "Continue filling" (its moves and letting go are too)
     pub drop_press: bool,
-    /// the Select line tool's press, a live change, the strokes copied
+    /// the Vector select tool's press, a live change, the strokes copied
     pub lines: lines_tool::LineTool,
     /// a fill being carried through the next frames
     pub carry: Option<colour::Carry>,
@@ -1549,11 +1549,11 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             text_commit(e, s);
             super::ink_over::act(e, s, n);
         }
-        // a new line layer above the active one, made the active one (one undo step)
-        "Layer: new line layer" => {
+        // a new vector layer above the active one, made the active one (one undo step)
+        "Layer: new vector layer" => {
             text_commit(e, s);
             let n = e.painter.layers().len() + 1;
-            let id = e.painter.add_line_layer(&format!("Line layer {n}"));
+            let id = e.painter.add_line_layer(&format!("Vector layer {n}"));
             if id != 0 {
                 colour::activate(e, s, id);
             }
@@ -1653,7 +1653,7 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 s.project.note = "This layer can't be made a smart layer.".into();
             }
         }
-        // the active text or line layer becomes plain pixels (one undo step)
+        // the active text or vector layer becomes plain pixels (one undo step)
         "Layer: to pixels" => {
             text_commit(e, s);
             let id = e.painter.active_layer();
@@ -1778,7 +1778,7 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 s.tooling.pen = path;
             }
         }
-        // strokes picked with Select line: copied (cut) as strokes
+        // strokes picked with Vector select: copied (cut) as strokes
         "Copy" | "Cut" if s.tooling.line_sel.is_some() => {
             lines_tool::apply(
                 e,
@@ -1790,7 +1790,7 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 },
             );
         }
-        // strokes copied, on a line layer with Select line: pasted as strokes
+        // strokes copied, on a vector layer with Vector select: pasted as strokes
         "Paste"
             if s.tool == Tool::Lines
                 && !e.tools.lines.copied.is_empty()
@@ -2387,7 +2387,7 @@ fn wand_lines(e: &Engine, s: &mut State) -> Option<Vec<u32>> {
         .into_iter()
         .find(|&r| there(r));
     let Some(r) = r else {
-        s.project.note = "Lines from reference needs a reference: right-click your line layer › Reference, or pick it in the Fill's Lines from.".into();
+        s.project.note = "Lines from reference needs a reference: right-click your vector layer › Reference, or pick it in the Fill's Lines from.".into();
         return None;
     };
     let mut refs = vec![r];

@@ -130,7 +130,7 @@ uses = [
 ]
 notes = [
   "The centre can be moved with Move guides in the Guides settings.",
-  "Symmetry is your own setting: in Draw together, others' strokes come in as they drew them.",
+  "Symmetry is your own setting: in Live collaboration, others' strokes come in as they drew them.",
 ]
 tips = [
   "Mirror with 8 to 12 parts gives classic kaleidoscope patterns; odd counts with Rotate give lively, spinning ones.",
@@ -220,7 +220,7 @@ uses = [
   "Symmetrical objects: vases, bottles, buildings.",
 ]
 notes = [
-  "Strokes on a line layer with symmetry on are painted as plain strokes, not kept as editable strokes.",
+  "Strokes on a vector layer with symmetry on are painted as plain strokes, not kept as editable strokes.",
 ]
 tips = [
   "Draw the overall shape with symmetry, then turn it off to add natural asymmetry.",

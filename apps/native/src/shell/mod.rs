@@ -2666,7 +2666,7 @@ pub fn dark_theme(s: &crate::settings::Settings, system: Option<bool>) -> bool {
     }
 }
 
-/// Settings the interface keeps in its own places: the name others see (the Draw together
+/// Settings the interface keeps in its own places: the name others see (the Live collaboration
 /// dialog's field), both ways. (`kept`: the settings as last kept, to tell which side
 /// changed.)
 pub fn sync_settings(s: &mut State, kept: &crate::settings::Settings) {
@@ -2793,7 +2793,7 @@ fn touch_shift_done(s: &mut State) {
     }
 }
 
-/// In a Draw together session with a saved project: it's kept as drawn with the others
+/// In a Live collaboration session with a saved project: it's kept as drawn with the others
 /// (once each time who's there changes, not every pass).
 fn note_drawn_together(s: &State) {
     thread_local! {

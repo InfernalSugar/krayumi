@@ -4003,7 +4003,7 @@ fn two_layers_sharing_an_id_open_with_both_drawings() {
     for px in colour.chunks_mut(4).skip(10).step_by(3) {
         px.copy_from_slice(&[120, 100, 200, 255]);
     }
-    p.manifest.layers = vec![layer(1, "Layer 1"), layer(1, "Line layer 2")];
+    p.manifest.layers = vec![layer(1, "Layer 1"), layer(1, "Vector layer 2")];
     p.put_drawing("D8", &outline, None).unwrap();
     p.put_drawing("D5", &colour, None).unwrap();
     p.manifest.timeline.frames = vec![ppstudio::Frame {

@@ -168,7 +168,7 @@ pub fn line_starts_after(line: &Track, frame: u32, last: u32) -> Vec<u32> {
         .collect()
 }
 
-/// The tone-line layers right above `reference` (their stage "tone"), for a fill on a
+/// The tone-vector layers right above `reference` (their stage "tone"), for a fill on a
 /// layer in the shade stage: its shapes are cut by them too.
 pub(super) fn tone_layers(e: &Engine, s: &State, layer: u32, reference: u32) -> Vec<u32> {
     if s.stages.get(&layer).map(String::as_str) != Some("shade") {
@@ -316,11 +316,12 @@ pub fn colour_cut(e: &mut Engine, s: &mut State) -> bool {
     let track = |s: &State, id: u32| s.sheet.tracks.iter().position(|t| t.layer == id);
     let (Some(ci), Some(li)) = (track(s, c), track(s, reference)) else {
         s.project.note =
-            "Pick the colour layer, and set the Fill's Lines from to the line layer, first.".into();
+            "Pick the colour layer, and set the Fill's Lines from to the vector layer, first."
+                .into();
         return false;
     };
     if c == reference || s.sheet.tracks[ci].kind != 'C' || s.sheet.tracks[li].kind != 'C' {
-        s.project.note = "Pick the colour layer (not the lines), with the Fill's Lines from set to the line layer.".into();
+        s.project.note = "Pick the colour layer (not the lines), with the Fill's Lines from set to the vector layer.".into();
         return false;
     }
     let f0 = s.frame;
@@ -652,9 +653,9 @@ fn colour_under(e: &mut Engine, s: &mut State, line: u32) -> Option<(u32, bool)>
     Some((id, true))
 }
 
-/// Fill on a line layer (as the current app's, Clip Studio's): the shape is found on the
-/// line layer, the colour goes on the plain layer right under it (a new "Colour" layer if
-/// there's none), and the line layer stays the one drawn on. One undo step.
+/// Fill on a vector layer (as the current app's, Clip Studio's): the shape is found on the
+/// vector layer, the colour goes on the plain layer right under it (a new "Colour" layer if
+/// there's none), and the vector layer stays the one drawn on. One undo step.
 pub fn fill_under_lines(e: &mut Engine, s: &mut State, at: (u32, u32)) -> bool {
     let line = e.painter.active_layer();
     let depth = e.painter.undo_depth();
@@ -930,7 +931,7 @@ pub fn fill_all(e: &mut Engine, s: &mut State) -> usize {
         s.flatted += 1;
     }
     s.project.note = match n {
-        0 => "No closed areas to fill: draw lines that close round areas (the Fill's Gaps setting closes small gaps), or pick the line layer.".into(),
+        0 => "No closed areas to fill: draw lines that close round areas (the Fill's Gaps setting closes small gaps), or pick the vector layer.".into(),
         1 => "Filled 1 area. Click it with the Fill to change its colour.".into(),
         n => format!("Filled {n} areas, each its own colour. Click one with the Fill to change its colour."),
     };

@@ -1,12 +1,12 @@
 //! The endless daily challenge (S17-T21): a drawing prompt each day (a subject, a time limit,
 //! a style), the same for everyone on the same day (UTC, as the daily picture), scored by
-//! Check my drawing, with a streak and the results kept.
+//! Drawing review, with a streak and the results kept.
 //!
 //! - **The day's prompt** ([`generate`] with `n = 0`) is free for everyone, as the daily
 //!   picture is (#626).
 //! - **More prompts** after it (`n = 1, 2, …`, endless), the full history and the streak's
 //!   stats come with the subscription.
-//! - **The score** ([`score_of`]): Check my drawing's report as a mark out of 10: what it
+//! - **The score** ([`score_of`]): Drawing review's report as a mark out of 10: what it
 //!   asks to fix takes off, by how much it matters.
 //!
 //! Prompts are made from the date alone, so they're the same on every computer and need no
@@ -185,7 +185,7 @@ pub fn generate(day: &str, n: u32) -> Prompt {
     }
 }
 
-/// Check my drawing's report as a mark out of 10 (halves): each thing to fix takes off by how
+/// Drawing review's report as a mark out of 10 (halves): each thing to fix takes off by how
 /// much it matters (0–1 → up to 2.5), praise gives a little back.
 pub fn score_of(r: &critique::Report) -> f32 {
     let off: f32 = r.fixes.iter().map(|f| f.weight.clamp(0.0, 1.0) * 2.5).sum();

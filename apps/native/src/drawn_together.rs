@@ -1,5 +1,5 @@
 //! The projects drawn with friends (Home's "Drawn with friends"): each project worked on in
-//! a Draw together session, who with and when, kept in the config folder's
+//! a Live collaboration session, who with and when, kept in the config folder's
 //! `drawn-together.json` (newest first, a few dozen at most).
 
 use std::path::{Path, PathBuf};

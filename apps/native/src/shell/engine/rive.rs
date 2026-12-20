@@ -7,7 +7,7 @@
 //! 0. The type and property keys are Rive's own (`rive-runtime`'s generated headers).
 //!
 //! - a **Backboard**, one **Artboard** the canvas's size;
-//! - each visible **line layer** a **Node** at the canvas's middle (motion keys turn and
+//! - each visible **vector layer** a **Node** at the canvas's middle (motion keys turn and
 //!   size it about there, as Krayumi's motion does), its drawings **Shapes** under it, each
 //!   stroke a **PointsPath** of **StraightVertex** points with a **Stroke** (its width,
 //!   round caps and joins) and a **SolidColor**;
@@ -294,7 +294,7 @@ pub fn encode(name: &str, (w, h): (u32, u32), fps: u32, frames: u32, layers: &[V
     r.bytes
 }
 
-/// The open cut's line layers as vectors (and the other visible layers' names: left out).
+/// The open cut's vector layers as vectors (and the other visible layers' names: left out).
 pub fn layers(e: &mut Engine, s: &State) -> (Vec<VLayer>, Vec<String>) {
     frames::catch_up(e, s);
     let len = s.frames.max(1);
@@ -367,7 +367,7 @@ pub fn write(
 ) -> Result<Vec<std::path::PathBuf>, String> {
     let (layers, left) = layers(e, s);
     if layers.is_empty() {
-        return Err("Rive takes line layers: this cut has none showing".into());
+        return Err("Rive takes vector layers: this cut has none showing".into());
     }
     let bytes = encode(
         &s.project.name,
@@ -381,7 +381,7 @@ pub fn write(
     s.game_export.note = if left.is_empty() {
         "Everything went in as vectors.".into()
     } else {
-        format!("Left out (not line layers): {}.", left.join(", "))
+        format!("Left out (not vector layers): {}.", left.join(", "))
     };
     Ok(vec![p])
 }
@@ -506,7 +506,7 @@ mod tests {
         s.settings.hold_to_pick = false;
         s.brush_id = "deevad-liner".into();
         s.set_brush_px(5.0);
-        e.apply(&mut s, &Action::Other("Layer: new line layer".into()));
+        e.apply(&mut s, &Action::Other("Layer: new vector layer".into()));
         e.tick(&mut s, Instant::now());
         for (i, x) in [20.0f32, 60.0, 100.0].iter().enumerate() {
             let phase = match i {

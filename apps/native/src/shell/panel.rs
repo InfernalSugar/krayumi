@@ -2017,7 +2017,7 @@ const GLAZE: &str = "Glaze: one even opacity";
 fn paint_blend_row(f: &mut Frame, s: &mut State, r: Rect) {
     let t = f.theme();
     let eraser = s.tool == crate::state::Tool::Eraser;
-    let l = f.lay_out("Mode", &Style::body(13.0, t.ink).weight(600), None);
+    let l = f.lay_out("Blend mode", &Style::body(13.0, t.ink).weight(600), None);
     f.put_text(&l, r.x, r.y + (r.h - l.height) / 2.0);
     let bx = r.x + l.width + 12.0;
     let b = Rect::new(bx, r.y, (r.right() - bx).max(60.0), r.h);
@@ -2305,11 +2305,12 @@ fn layer_note(s: &State, i: usize) -> String {
     } else if l.text {
         "Text layer"
     } else if l.lines {
-        "Line layer"
+        "Vector layer"
     } else if l.kind == 'S' {
         "Static layer"
     } else {
-        "Cel layer"
+        // (the standard name, #1146: "Cel layer" is the timeline's word for its kind)
+        "Layer"
     };
     // drawing together: whose it is
     let shared = s.together.access.get(i).cloned().flatten();
@@ -4137,7 +4138,7 @@ fn menu_items_all(s: &State, name: &str, i: usize) -> Option<(String, Vec<(Strin
             } else {
                 items.push(("Add mask".into(), String::new()));
             }
-            // a text or line layer made plain pixels (the current app's Rasterize /
+            // a text or vector layer made plain pixels (the current app's Rasterize /
             // Convert to pixels)
             if l.text {
                 // a title that animates (S23-T18)
@@ -4167,7 +4168,7 @@ fn menu_items_all(s: &State, name: &str, i: usize) -> Option<(String, Vec<(Strin
             if !(l.lines || l.text || l.adjust || l.fill || l.shape) {
                 items.push((crate::shell::engine::scan_lines::OPEN.into(), String::new()));
             }
-            items.push(("New line layer".into(), String::new()));
+            items.push(("New vector layer".into(), String::new()));
             items.push((crate::shell::engine::panels::OPEN.into(), String::new()));
             items.push((FILL_NEW.into(), String::new()));
             items.push((LINES_NEW.into(), String::new()));
@@ -4445,7 +4446,7 @@ pub(crate) fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usi
         "Delete mask" => op(s, ops::DELETE_MASK),
         "Add mask" => op(s, ops::ADD_MASK),
         "New group" => op(s, ops::NEW_GROUP),
-        "New line layer" => op(s, "Layer: new line layer"),
+        "New vector layer" => op(s, "Layer: new vector layer"),
         x if x == crate::shell::engine::panels::OPEN => op(s, x),
         crate::shell::engine::ink_over::ITEM => op(s, crate::shell::engine::ink_over::OP),
         crate::shell::engine::ink_over::OFF_ITEM => op(s, crate::shell::engine::ink_over::OFF_OP),
@@ -5352,7 +5353,7 @@ mod tests {
         assert!(h.s.branches.compare.is_some());
     }
 
-    /// Check my drawing's card with both kinds of results, and Settings › Drawing checks.
+    /// Drawing review's card with both kinds of results, and Settings › Drawing checks.
     #[test]
     fn the_check_card_and_its_settings_draw() {
         use crate::ai::{AiFix, AiReport, AiSettings, Provider};

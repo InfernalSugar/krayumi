@@ -56,8 +56,8 @@ pub const OPEN_RECENT: &str = "Open recent: ";
 pub const CONFIRM_SAVE: &str = "Save first: Save";
 pub const CONFIRM_DISCARD: &str = "Save first: Don't save";
 pub const CONFIRM_CANCEL: &str = "Save first: Cancel";
-/// Drawing together, another project asked for: leave the session, then go on.
-pub const LEAVE_TOGETHER: &str = "Drawing together: leave and go on";
+/// In live collaboration, another project asked for: leave the session, then go on.
+pub const LEAVE_TOGETHER: &str = "Live collaboration: leave and go on";
 /// The File menu's Quit (Ctrl+Q), and the window's close button.
 pub const QUIT: &str = "Quit";
 /// closing to start a new version (an update): "Save first?" as quitting asks
@@ -1631,7 +1631,7 @@ pub fn first(e: &mut Engine, s: &mut State, then: Then) {
     // leaves it anyway)
     if e.together.live() && !matches!(then, Then::Quit | Then::Restart) {
         s.project.asking = Some(Question {
-            title: "Leave Draw together?".into(),
+            title: "Leave Live collaboration?".into(),
             detail: "You're drawing with others on this canvas. Going to another one leaves \
                      the session: they keep drawing without you, and you can join again \
                      with the invite code."

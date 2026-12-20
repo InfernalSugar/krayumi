@@ -1,12 +1,12 @@
 //! Monthly progress reports in the app (S17-T14):
 //!
-//! - **What's sent** ([`note_check`], [`tick`]): each time Check my drawing looks at a
+//! - **What's sent** ([`note_check`], [`tick`]): each time Drawing review looks at a
 //!   drawing, which checks found something and how much it mattered (never the drawing), to
 //!   the account while it's linked, for the report. Drawing time and drills are already in the
 //!   XP ledger.
 //! - **The report** ([`block`]): Drills and lessons › Progress › Monthly report: this month
 //!   (or the one before) from krayumi.com, for subscribers: drawing time, drills against last
-//!   month, what Check my drawing finds more or less often, and three drills to focus on (each
+//!   month, what Drawing review finds more or less often, and three drills to focus on (each
 //!   with its Start button).
 
 use std::collections::BTreeMap;
@@ -33,7 +33,7 @@ pub struct Run {
 
 static PENDING: Mutex<Vec<Run>> = Mutex::new(Vec::new());
 
-/// Check my drawing looked at a drawing (its report): kept to send.
+/// Drawing review looked at a drawing (its report): kept to send.
 pub fn note_check(r: &critique::Report) {
     let mut fixes: BTreeMap<String, f32> = BTreeMap::new();
     for f in &r.fixes {
@@ -290,7 +290,7 @@ pub fn block(
         x,
         y,
         rw,
-        "Your month summed up from what your app synced with your account: drawing time, drills against last month, what Check my drawing finds more or less often, and three drills to focus on. With the subscription.",
+        "Your month summed up from what your app synced with your account: drawing time, drills against last month, what Drawing review finds more or less often, and three drills to focus on. With the subscription.",
         12.5,
         kit::subtle(),
         500,
@@ -337,7 +337,7 @@ pub fn block(
             x,
             y,
             rw,
-            "Nothing synced for this month yet: draw, do drills and use Check my drawing with your account linked.",
+            "Nothing synced for this month yet: draw, do drills and use Drawing review with your account linked.",
             13.0,
             kit::subtle(),
             500,
@@ -387,7 +387,7 @@ pub fn block(
             y,
             rw,
             &format!(
-                "Check my drawing ({} checks): {}",
+                "Drawing review ({} checks): {}",
                 r.check_runs,
                 list.join(" · ")
             ),

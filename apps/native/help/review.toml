@@ -50,7 +50,7 @@ where = [
 ]
 about = [
   "Notes are conversations about a spot on a frame, or about the whole project. Click a note's pin, or right-click it in Review's list, to see it. Reply opens the Notes window with a box to write your reply under it; replies show under the note with who wrote them. Resolve marks it done: it stays, its pin faded, and Open again brings it back. Jump to frame goes to its frame. Copy link copies the note as text (the project, its number and frame, who wrote it, the replies) to paste anywhere. Delete removes it.",
-  "Drawing together, notes go to everyone: a note, a reply, done or deleted shows for all, and someone joining gets them all.",
+  "In live collaboration, notes go to everyone: a note, a reply, done or deleted shows for all, and someone joining gets them all.",
 ]
 how = [
   "Click a note's pin, or right-click it in Review's list.",

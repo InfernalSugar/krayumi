@@ -737,7 +737,7 @@ fn pill(s: &State) -> (String, String, &'static str) {
                     if n == 1 { "" } else { "s" }
                 )
             };
-            return ("Select line".into(), how, "Select line settings");
+            return ("Vector select".into(), how, "Vector select settings");
         }
         Tool::Measure => {
             let how = t
@@ -754,7 +754,7 @@ fn pill(s: &State) -> (String, String, &'static str) {
                 _ if t.pen.closed => format!("{n} points, closed · Enter: stroke"),
                 _ => format!("{n} point{} · Enter: stroke", if n == 1 { "" } else { "s" }),
             };
-            return ("Pen path".into(), how, "Pen path settings");
+            return ("Pen tool".into(), how, "Pen tool settings");
         }
         Tool::Gradient => {
             return (
@@ -2531,7 +2531,7 @@ fn rasterize_card(f: &mut Frame, card: Rect, s: &mut State) {
     let (w, h) = (420.0, 150.0);
     let r = Rect::new(card.x + (card.w - w) / 2.0, card.y + 80.0, w, h);
     let text = if lines {
-        "This is a line layer. Painting on it with this tool turns it into pixels: its lines can't be picked and changed any more."
+        "This is a vector layer. Painting on it with this tool turns it into pixels: its lines can't be picked and changed any more."
     } else {
         "This is a text layer. Painting on it turns it into pixels: its text can't be changed any more."
     };

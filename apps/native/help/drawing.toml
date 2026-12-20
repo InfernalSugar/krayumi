@@ -12,7 +12,7 @@ where = [
 ]
 about = [
   "The Brush is the main painting tool. What it paints like depends on the brush you pick: a pencil, an ink pen, a marker, an airbrush, watercolour, textured and stamp brushes, over 1,800 in all, grouped in packs in the Brushes tab. Each brush decides how it reacts to your pen. On most, pressing harder makes the line thicker, darker or both, and tilting the pen changes the angle or the shape of the mark.",
-  "Every stroke paints on the layer you're on. If that layer keeps strokes editable (a line layer, or the newest strokes on any layer with Settings › Editable strokes), the stroke is kept as a stroke you can pick up, move and reshape later. Otherwise it becomes pixels as soon as you lift the pen.",
+  "Every stroke paints on the layer you're on. If that layer keeps strokes editable (a vector layer, or the newest strokes on any layer with Settings › Editable strokes), the stroke is kept as a stroke you can pick up, move and reshape later. Otherwise it becomes pixels as soon as you lift the pen.",
   "The Brush also has helpers that act on a stroke as you draw it. Smoothing smooths out wobbles by trailing the line a little behind the pen. QuickShape turns a stroke into a clean line, circle, ellipse or rectangle if you hold the pen still at its end. Snap to ink starts and ends a stroke on a line close by so lines meet with no gap. Close & fill fills a stroke that ends where it began with its colour. A Reference layer keeps the Brush inside the lines of your line art.",
 ]
 how = [
@@ -172,7 +172,7 @@ where = [
 ]
 about = [
   "The Eraser works like the Brush in reverse: wherever it passes, the paint on the layer you're on becomes see-through. It has a brush of its own, separate from the Brush's. The Eraser has its own menu of erasers: press the eraser button at the top right to pick it, and press it again to open the Erasers card. The erasers are grouped as All erasers, Hard, Soft and Textured. The one you pick is the Eraser's, so switching back to the Brush keeps your painting brush. The Brush library no longer lists erasers. Pen pressure works the same way as for painting.",
-  "On a line layer, or on strokes kept editable, the Eraser keeps the strokes editable: what it rubs out is kept as an erase mark on them. In its settings it can instead Cut the strokes where it passes (each piece stays an editable stroke) or take Whole lines away, which is often quicker for cleaning up line art.",
+  "On a vector layer, or on strokes kept editable, the Eraser keeps the strokes editable: what it rubs out is kept as an erase mark on them. In its settings it can instead Cut the strokes where it passes (each piece stays an editable stroke) or take Whole lines away, which is often quicker for cleaning up line art.",
   "Turn your pen over: its eraser end erases with the Eraser's own brush and size, and turning it back paints again with the tool you had.",
   "Erasing can't be taken back except with Undo. When you might want something back later, hide it with a layer mask instead.",
 ]
@@ -181,7 +181,7 @@ how = [
   "Press the eraser button again to open the Erasers card. Pick Hard, Soft or Textured on the left, then an eraser; it's remembered for the Eraser.",
   "Set its size with [ and ], or in its settings (the gear on the pill at the canvas's top left).",
   "Rub over the paint you want to remove on the layer you're on.",
-  "On a line layer, pick Whole lines in its settings to remove whole strokes with a touch, or Cut to split them where you rub.",
+  "On a vector layer, pick Whole lines in its settings to remove whole strokes with a touch, or Cut to split them where you rub.",
 ]
 uses = [
   "Cleaning up line art and sketches.",
@@ -263,7 +263,7 @@ about = [
   "Click inside an area and the Fill spreads your colour out from that point through every pixel of a similar colour, stopping where the colour changes, usually at a line. It's the quickest way to lay down flat colour.",
   "How similar counts as the same is the Tolerance: low only fills exactly the same colour, higher also fills shades close to it (useful on soft or textured backgrounds). Where it looks for lines is set by Sample all layers: with it on, it sees the picture as you see it, so you can draw lines on one layer and fill on another; off, it only looks at the layer you're on.",
   "Hand-drawn lines often have small gaps, and a fill would leak through them into the next area. The Fill closes gaps for you: the Gaps setting picks how big (Small about 2 px, Medium about 5 px, Large about 10 px, or your own size), or Don't close gaps. Fill under the lines tucks the colour about 2 px under the lines so no pale halo shows along their soft edges.",
-  "Lines from can take the lines from one particular layer (a Reference), ignoring everything else, which is how you fill flats on a colour layer under your line art. On a line layer, the Fill puts the colour on the plain layer right under it, making a Colour layer if there's none, so the lines stay lines. Click a filled area again with another colour to refill it.",
+  "Lines from can take the lines from one particular layer (a Reference), ignoring everything else, which is how you fill flats on a colour layer under your line art. On a vector layer, the Fill puts the colour on the plain layer right under it, making a Colour layer if there's none, so the lines stay lines. Click a filled area again with another colour to refill it.",
 ]
 how = [
   "Pick the Fill on the tool rail, or press G.",
@@ -464,7 +464,7 @@ uses = [
   "Removing a small object from a photo reference or a painted background.",
 ]
 notes = [
-  "It works on paint layers. On a line layer, erase or reshape the line instead.",
+  "It works on paint layers. On a vector layer, erase or reshape the line instead.",
   "A big area fills best when there's plenty of the same texture around it. For a large area, select it and use Content-aware fill, or Patch to choose exactly where the fill comes from.",
 ]
 tips = [
@@ -584,20 +584,20 @@ keywords = [
 
 [[feature]]
 id = "tool.pen"
-title = "Pen path"
+title = "Pen tool"
 area = "drawing"
 summary = "Build a precise path point by point: click for corners, drag for curves. Then stroke it with your brush, fill it, make it a selection or keep it as a shape layer."
 where = [
-  "tool:Pen path",
+  "tool:Pen tool",
   "key:pen",
 ]
 about = [
-  "The Pen path tool draws Bézier paths, the kind used in design apps, for smooth exact curves you couldn't draw steadily by hand. Each click places a point. Clicking makes a sharp corner; pressing and dragging makes a smooth point and pulls out handles that set how the curve bends through it. The path shows as a thin line you can keep adding to.",
+  "The Pen tool draws Bézier paths, the kind used in design apps, for smooth exact curves you couldn't draw steadily by hand. Each click places a point. Clicking makes a sharp corner; pressing and dragging makes a smooth point and pulls out handles that set how the curve bends through it. The path shows as a thin line you can keep adding to.",
   "A path is a guide, not paint. When it's right, you choose what to do with it. Stroke with the brush paints along it with your current brush, colour and size, like a perfectly steady hand. Fill fills inside it. Make a selection turns its inside into a selection. Make a shape layer keeps it as an editable shape layer.",
   "Taper the ends makes the stroked line thin out at both ends, like a pen line.",
 ]
 how = [
-  "Pick Pen path on the tool rail, or press P.",
+  "Pick Pen tool on the tool rail, or press P.",
   "Click to place a corner point. Press and drag to place a smooth point, dragging out its handles to shape the curve.",
   "Keep placing points along the shape. Click the first point to close the path, or leave it open.",
   "Press Enter to stroke it with your brush, or open its settings (the gear on the pill at the canvas's top left) for Stroke with the brush, Fill, Make a selection or Make a shape layer.",
@@ -666,7 +666,7 @@ uses = [
 ]
 notes = [
   "It's on in Settings › Brushes › Snap shapes; Hold to snap, beside it, sets how long you rest before it snaps. A small tremor while you rest doesn't start the wait again, and a tiny dab never snaps.",
-  "The 3D part is a stroke of its own on the same layer; Select line can still pick the front and change it, and the back follows.",
+  "The 3D part is a stroke of its own on the same layer; Vector select can still pick the front and change it, and the back follows.",
   "Lines, arcs and curves have no 3D form.",
 ]
 tips = [
@@ -704,20 +704,20 @@ keywords = [
 
 [[feature]]
 id = "tool.select-line"
-title = "Select line"
+title = "Vector select"
 area = "drawing"
-summary = "Select line picks editable strokes so you can move, scale, turn, recolour, copy or delete them, or drag their points to reshape them."
+summary = "Vector select picks editable strokes so you can move, scale, turn, recolour, copy or delete them, or drag their points to reshape them."
 where = [
-  "tool:Select line",
+  "tool:Vector select",
   "key:lines",
 ]
 about = [
-  "Strokes on a line layer, and the newest strokes on any layer when Settings › Editable strokes is on, are kept as strokes rather than pixels. Select line is the tool for working with them. Tap a stroke to pick it, or drag a box round several. The picked strokes show a box with handles: drag inside to move them, drag the corners to scale, drag the round handle above to turn them.",
+  "Strokes on a vector layer, and the newest strokes on any layer when Settings › Editable strokes is on, are kept as strokes rather than pixels. Vector select is the tool for working with them. Tap a stroke to pick it, or drag a box round several. The picked strokes show a box with handles: drag inside to move them, drag the corners to scale, drag the round handle above to turn them.",
   "A single picked stroke also shows its own points: drag one to reshape the stroke. A stroke that snapped to a shape (a line, a circle, a rectangle) shows its shape handles instead, and a bar to change it (Ellipse to Circle, Rectangle to Square). Whatever you change, Krayumi draws the strokes again with their own brush, so they keep their texture.",
   "With strokes picked, picking a colour, size, opacity or brush applies it to them. Arrow keys nudge them, and Delete takes them away. Its settings have Delete, Copy, Paste and Deselect buttons too.",
 ]
 how = [
-  "Pick Select line on the tool rail, or press Shift+V.",
+  "Pick Vector select on the tool rail, or press Shift+V.",
   "Tap a stroke to pick it, or drag a box round several. Shift adds to what's picked.",
   "Drag inside the box to move them, drag a corner to scale, drag the round handle to turn.",
   "Drag one of a stroke's points to reshape it.",
@@ -737,7 +737,7 @@ tips = [
   "Without changing tool: hold the pen still on a stroke with the Brush to pick it up and drag it (Settings › Hold to move).",
 ]
 demo = "select-line"
-practice = "Pick Select line and drag one of the two strokes somewhere else."
+practice = "Pick Vector select and drag one of the two strokes somewhere else."
 related = [
   "layers.line",
   "tool.line-correction",
@@ -755,16 +755,16 @@ title = "Line correction: smooth, simplify, taper, width"
 area = "drawing"
 summary = "Clean up line art without redrawing it: smooth a wobbly line, simplify it to fewer, smoother turns, taper its ends, or brush over a line to make it thicker or thinner just there."
 where = [
-  "tool:Select line",
+  "tool:Vector select",
 ]
 about = [
-  "Pick lines with Select line, then open its settings. Smooth takes the wobble out of a shaky line; Simplify keeps only the turns that matter and draws a smooth curve through them; Taper ends thins both ends of each line. The ends of a line never move. Drag a slider and the change shows on the canvas at once; let go and it's kept as one undo step, and the sliders go back to 0, so a second go starts from the lines as they are now.",
-  "Thicker and Thinner turn Select line into a line width brush: drag over lines and they get wider (or narrower) only where the brush passes, most under its middle and fading out to its edge. Go over a spot again for more. The brush's size sets how far it reaches. Each drag is one undo step.",
+  "Pick lines with Vector select, then open its settings. Smooth takes the wobble out of a shaky line; Simplify keeps only the turns that matter and draws a smooth curve through them; Taper ends thins both ends of each line. The ends of a line never move. Drag a slider and the change shows on the canvas at once; let go and it's kept as one undo step, and the sliders go back to 0, so a second go starts from the lines as they are now.",
+  "Thicker and Thinner turn Vector select into a line width brush: drag over lines and they get wider (or narrower) only where the brush passes, most under its middle and fading out to its edge. Go over a spot again for more. The brush's size sets how far it reaches. Each drag is one undo step.",
   "The lines stay lines: they're drawn again with their own brush and can still be moved, reshaped or changed. Width changes go into each point's pressure, the way the pen would have drawn it.",
 ]
 how = [
-  "Draw on a line layer (or with Settings › Editable strokes on).",
-  "Pick Select line (Shift+V) and tap a line, or drag a box round several.",
+  "Draw on a vector layer (or with Settings › Editable strokes on).",
+  "Pick Vector select (Shift+V) and tap a line, or drag a box round several.",
   "Open the tool's settings (the button by its size).",
   "Drag Smooth, Simplify or Taper ends until the lines look right, then let go.",
   "To change a line's width in one place: choose Thicker or Thinner, then drag over the line there. Choose Pick to pick lines again.",
@@ -777,14 +777,14 @@ uses = [
 notes = [
   "Width changes follow the line's brush: with a brush whose size follows pen pressure (most inking pens), a line gets wider just where you brush; with one that doesn't, the whole line changes width a little instead.",
   "A shape snapped with QuickShape becomes a plain line once it's smoothed or simplified (its shape handles go).",
-  "In Draw together, corrections are made on your own line layers and show for the others like any other change.",
+  "In Live collaboration, corrections are made on your own vector layers and show for the others like any other change.",
 ]
 tips = [
   "Smooth a little, then Simplify a little: two small steps usually look more natural than one big one.",
   "Taper ends at about 50% gives most anime line art a hand-inked look.",
 ]
 demo = "line-correction"
-practice = "With Select line, pick a line and drag Smooth, Simplify or Taper ends; or choose Thicker and drag over a line."
+practice = "With Vector select, pick a line and drag Smooth, Simplify or Taper ends; or choose Thicker and drag over a line."
 related = [
   "tool.select-line",
   "layers.line",
@@ -904,9 +904,9 @@ keywords = [
 id = "drawing.proportions"
 title = "Check anime proportions"
 area = "drawing"
-summary = "Tap the top of the head, the chin, the eyes' corners, the nose and the mouth on your drawing, and Check my drawing measures them against anime proportions for Chibi, Young, Teen or Adult faces, with the real numbers and how far to move things. For a figure, tap the head, the chin and the feet to check how many heads tall it is."
+summary = "Tap the top of the head, the chin, the eyes' corners, the nose and the mouth on your drawing, and Drawing review measures them against anime proportions for Chibi, Young, Teen or Adult faces, with the real numbers and how far to move things. For a figure, tap the head, the chin and the feet to check how many heads tall it is."
 where = [
-  "help:Check my drawing",
+  "help:Drawing review",
 ]
 about = [
   "Anime faces follow ranges: the younger the look, the lower the eyes sit on the head, the farther apart and the bigger they are. Proportions measures where yours are. The head's height is from the top of the skull to the chin, along the head's own tilt, so a turned or tilted head is measured fairly.",
@@ -916,7 +916,7 @@ about = [
   "Each finding quotes what was measured and what the style expects (for example: measured 40%, Teen faces have 50%–60%, move the eye line down about 20 px) and names the lesson and drill that teach it. Pick another style and the same marks are measured again. It works without Check with maths or AI: it only measures your marks.",
 ]
 how = [
-  "Open Check my drawing: Help › Check my drawing, or Ctrl+Shift+K.",
+  "Open Drawing review: Help › Drawing review, or Ctrl+Shift+K.",
   "Under Proportions, pick the style (Chibi, Young, Teen, Adult) and Face or Figure.",
   "Click Mark the face (or Mark the figure) and tap each point the card asks for, in order.",
   "Read the findings; the violet rings show where.",
@@ -951,16 +951,16 @@ keywords = [
 
 [[feature]]
 id = "drawing.check"
-title = "Check my drawing"
+title = "Drawing review"
 area = "drawing"
-summary = "Check my drawing looks at a drawing you made yourself, with no reference, and tells you what to fix next and what you did well. It checks with maths, with AI, or both; each is switched on in Settings › Drawing checks."
+summary = "Drawing review looks at a drawing you made yourself, with no reference, and tells you what to fix next and what you did well. It checks with maths, with AI, or both; each is switched on in Settings › Drawing checks."
 where = [
-  "help:Check my drawing",
+  "help:Drawing review",
   "key:check",
 ]
 demo = "check"
 about = [
-  "Most drawing feedback needs a reference to compare with. Check my drawing works on your own drawings: a sketch, a character, a scene. Pick Help › Check my drawing in the top bar (or press Ctrl+Shift+K) and a card opens beside the canvas with the fixes, most important first, each with a tip, and praise for what's working. Numbered rings over the canvas show where each fix is; they're never part of your picture.",
+  "Most drawing feedback needs a reference to compare with. Drawing review works on your own drawings: a sketch, a character, a scene. Pick Help › Drawing review in the top bar (or press Ctrl+Shift+K) and a card opens beside the canvas with the fixes, most important first, each with a tip, and praise for what's working. Numbered rings over the canvas show where each fix is; they're never part of your picture.",
   "With maths, Krayumi uses its own rules: tangents (two lines that only just touch), wobbly lines, feathered lines (many short strokes where one would do), values (the squint test: too many mid-greys), the strongest contrast pulling the eye to the edge, lines that miss your perspective guide's vanishing points, and colours outside the gamut mask you use. It's free, works offline and gives the same answer every time. Each check can be switched off.",
   "With AI, a picture of your drawing goes to the AI you chose: your own ChatGPT subscription (through OpenAI's Codex app), or your own OpenAI or Claude API key. It looks at the whole drawing like a teacher would: construction, proportion, composition, colour. Its advice is an opinion: trust your own eye too.",
   "Both are off until you turn them on. With both on you get both sets of advice in one card: coral rings for the maths checks, blue for the AI.",
@@ -968,7 +968,7 @@ about = [
 how = [
   "Open File › Settings… › Drawing checks and turn on Check with maths, Check with AI, or both.",
   "For AI: pick ChatGPT (Codex app) and sign in to the Codex app, or pick an API key and paste your key.",
-  "Press Ctrl+Shift+K, or pick Help › Check my drawing in the top bar.",
+  "Press Ctrl+Shift+K, or pick Help › Drawing review in the top bar.",
   "Read the fixes in the card; the numbered rings on the canvas show where each one is.",
   "Fix something, then press Check again.",
 ]
@@ -980,7 +980,7 @@ uses = [
 notes = [
   "The maths checks only judge lines they know were drawn here or kept editable; pictures imported as pixels are judged by their values and colours only.",
   "The AI needs the internet and your own account; each check uses a little of it.",
-  "Only the picture (made smaller) and its size are sent, and only when you press Check my drawing.",
+  "Only the picture (made smaller) and its size are sent, and only when you press Drawing review.",
 ]
 tips = [
   "Turn off a maths check you don't need for a piece (a loose sketch doesn't need the perspective check).",

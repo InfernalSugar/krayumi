@@ -38,7 +38,7 @@ the report goes with the link's token so the website can mark it priority; the t
 tells krayumi.com whose report it is, and nothing about your account goes in the public
 issue. Without a subscription no token is sent.
 
-### Check my drawing with AI (off unless you turn it on)
+### Drawing review with AI (off unless you turn it on)
 
 Only if you turn on Check with AI (File › Settings… › Drawing checks) and give it your
 own account. Then a copy of your drawing (at most 1568 pixels on its long side)
@@ -47,7 +47,7 @@ service at an address you give, or your ChatGPT account through OpenAI's own Cod
 Nothing else is sent. Your key is kept in a file only you can read, and only ever sent
 to that service. That service's own privacy policy applies to what it receives.
 
-### Drawing together (only in a session you start or join)
+### Live collaboration (only in a session you start or join)
 
 The layers you share travel to the other people in the session, directly between the
 apps where it can, otherwise through a relay server: iroh's public relays (run by n0,
@@ -101,7 +101,7 @@ touch your projects.
 
 ## Children
 
-The app collects nothing, so it's safe for any age. Drawing together and community
+The app collects nothing, so it's safe for any age. Live collaboration and community
 brushes are with people you choose; the website's rules cover community brushes.
 
 ## Questions

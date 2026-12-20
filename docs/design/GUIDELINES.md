@@ -54,7 +54,11 @@ screens built from them). A new or changed screen is checked against this page.
 - Simple mode shows only what you draw with; Studio shows everything.
 
 ## 9. Words
-- Names artists know (#1146): Smoothing, Blend mode, Adjustments.
+- Names artists know (#1146): use the industry-standard name wherever one exists
+  (Procreate, Photoshop, Clip Studio, Krita): Smoothing, Blend mode, Adjustments, Colorize,
+  Brush mode, Vector layer, Vector select, Pen tool, Drawing review, Live collaboration.
+  Plain words only where no standard exists. A retired name goes into
+  `help::RETIRED_NAMES`: searches still find it, and a test keeps it off every label.
 - Instructions start with the action: "Tap the Eraser to rub out lines". The key comes last,
   in brackets, or not at all on a tablet.
 - Places are named as they are in the canvas-first look: top right, the left edge, the

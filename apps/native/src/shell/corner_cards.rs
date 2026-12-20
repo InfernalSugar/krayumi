@@ -544,14 +544,14 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
                 ml.width + 20.0,
                 30.0,
             );
-            let mlab = f.lay_out("Mode", &Style::body(12.5, t.label).weight(600), None);
+            let mlab = f.lay_out("Blend mode", &Style::body(12.5, t.label).weight(600), None);
             let mlx = mb.x - 12.0 - mlab.width;
             f.put_text(&mlab, mlx, y + (row_h - mlab.height) / 2.0);
             let mres = f.interact(id("panel/paint-blend"), mb);
             f.describe(
                 "panel/paint-blend",
                 krayumi_ui::a11y::Role::Button,
-                &format!("Mode: {shown}"),
+                &format!("Blend mode: {shown}"),
             );
             let bg = if mres.hovered {
                 alpha(t.ink, 0.85)
@@ -1887,7 +1887,7 @@ fn layers(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
 }
 
 pub(crate) const NEW_LAYER: &str = "New layer";
-const NEW_LINE: &str = "New line layer";
+const NEW_LINE: &str = "New vector layer";
 const NEW_ADJUST: &str = "New adjustment layer";
 const NEW_GROUP: &str = "New group";
 

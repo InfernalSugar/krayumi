@@ -59,8 +59,8 @@ pub fn open_here(s: &mut State) {
 /// How well `f` answers `q` (0: not at all): its title first, then its keywords, summary
 /// and steps; each word of the question must be found (a word may be a letter off).
 pub fn score(f: &Feature, q: &str) -> u32 {
-    let words: Vec<String> = q
-        .to_lowercase()
+    // (an old name finds what it's called now, #1146)
+    let words: Vec<String> = crate::shell::help::standard_names(q)
         .split_whitespace()
         .map(str::to_string)
         .collect();

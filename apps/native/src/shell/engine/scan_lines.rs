@@ -1,11 +1,11 @@
-//! Turn a scan or a rough into a line layer (S20-T09): Layer › Convert to line layer….
+//! Turn a scan or a rough into a vector layer (S20-T09): Layer › Convert to vector layer….
 //! In steps, each a setting of the window: **Remove white** (the paper: ink is how dark a
 //! pixel is, not how opaque), **Threshold** (how dark counts as ink), **Remove specks**
 //! (dust under N px), then the ink is traced into centrelines (`brush::vectorise`) and
 //! made editable strokes of the Clean-up pen, each point's pressure set so the line is as
 //! wide there as the ink was (through the pen's pressure curve, `line_weight::reweight`).
 //!
-//! The strokes show live on a new line layer above the picture while the window is open;
+//! The strokes show live on a new vector layer above the picture while the window is open;
 //! Compare shows the picture alone. Convert keeps them and hides the picture (one undo
 //! step); Cancel takes the new layer away.
 
@@ -15,7 +15,7 @@ use super::Engine;
 use super::tools::{colour, lines_tool};
 use crate::state::State;
 
-pub const OPEN: &str = "Convert to line layer…";
+pub const OPEN: &str = "Convert to vector layer…";
 pub const UPDATE: &str = "Scan lines: update";
 pub const APPLY: &str = "Scan lines: convert";
 pub const CANCEL: &str = "Scan lines: cancel";
@@ -60,7 +60,7 @@ pub struct ScanJob {
     /// the picture's layer, and its pixels (straight RGBA8)
     pub source: u32,
     pub rgba: Vec<u8>,
-    /// the new line layer, and the undo depth before it was made
+    /// the new vector layer, and the undo depth before it was made
     pub layer: u32,
     pub depth: usize,
 }
@@ -187,7 +187,7 @@ pub fn strokes_of(
         .collect()
 }
 
-/// Opens the window on the active layer: its lines shown live on a new line layer.
+/// Opens the window on the active layer: its lines shown live on a new vector layer.
 pub fn open(e: &mut Engine, s: &mut State) {
     super::frames::catch_up(e, s);
     e.painter.flush();

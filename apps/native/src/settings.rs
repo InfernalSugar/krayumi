@@ -248,7 +248,7 @@ pub struct Settings {
     pub reduce_motion: bool,
     /// high contrast: quiet text, lines and wells drawn strong, pure white (or black) cards
     pub high_contrast: bool,
-    /// Check my drawing (Settings › Drawing checks): with maths (the app's own rules), with
+    /// Drawing review (Settings › Drawing checks): with maths (the app's own rules), with
     /// AI (the person's own ChatGPT or API key: `ai.json`); both off unless turned on
     pub check_maths: bool,
     pub check_ai: bool,
@@ -544,7 +544,7 @@ pub struct Settings {
     /// choice; kept as the current app keeps none: null)
     #[serde(serialize_with = "none_if_empty", deserialize_with = "empty_if_none")]
     pub project_folder: String,
-    /// Draw together through a relay of the person's own ("https://…"; empty: the public
+    /// Live collaboration through a relay of the person's own ("https://…"; empty: the public
     /// ones), the current app's `shareRelay`
     pub share_relay: String,
     /// ask before deleting one of My brushes (the current app's `askToDelete`)

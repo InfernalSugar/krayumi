@@ -1252,7 +1252,7 @@ fn a_stroke_snapped_to_ink_ends_on_it_on_the_gpu_as_on_the_cpu() {
     assert!(over * 1000 <= painted, "{over} of {painted} pixels differ");
 }
 
-/// A stroke picked stays picked when the pen lifts (Select line on a plain layer's
+/// A stroke picked stays picked when the pen lifts (Vector select on a plain layer's
 /// editable strokes, or one held on with the Brush): a press on one of its points drags that
 /// point; with the Brush, a press elsewhere lets it go and paints.
 #[test]
@@ -1271,7 +1271,7 @@ fn a_picked_stroke_stays_picked_and_its_points_drag() {
         tilt: (0.0, 0.0),
         ms,
     };
-    // Select line picks it (a plain layer: not only a line layer's)
+    // Vector select picks it (a plain layer: not only a vector layer's)
     s.tool = Tool::Lines;
     e.pointer(&mut s, Phase::Down, at(200.0, 100.0, 1000));
     e.pointer(&mut s, Phase::Up, at(200.0, 100.0, 1010));
@@ -1493,7 +1493,7 @@ fn a_loop_snapped_on_the_gpu_leaves_nothing_of_the_wobble() {
 
 /// The user's report: "if I let go and try to move points it stops working… on straight lines
 /// it doesn't even show me the points… tested with multiple brushes". A Shift-straight line
-/// (and a snapped one) on a plain layer kept editable, and on a line layer, with a few
+/// (and a snapped one) on a plain layer kept editable, and on a vector layer, with a few
 /// brushes: held on, it's picked; let go, its points show; its end drags (the other end
 /// stays); one undo step puts it back.
 #[test]
@@ -1505,7 +1505,7 @@ fn a_straight_line_held_on_shows_its_points_and_its_end_drags() {
         "pencilpilot-hair-strands",
     ] {
         for (line_layer, snapped) in [(false, false), (true, false), (false, true)] {
-            let what = format!("{brush}, line layer {line_layer}, snapped {snapped}");
+            let what = format!("{brush}, vector layer {line_layer}, snapped {snapped}");
             let (mut e, mut s) = engine(None);
             s.settings.editable_strokes = 200;
             s.settings.quick_shape = snapped;
@@ -1625,7 +1625,7 @@ fn a_straight_line_held_on_shows_its_points_and_its_end_drags() {
 
 /// A stroke picked with the Brush (held on), then another tool picked: it's let go (as the
 /// current app's), so the Eraser's press on it erases instead of dragging it; picked with
-/// Select line and then Shift+V again, it stays.
+/// Vector select and then Shift+V again, it stays.
 #[test]
 fn another_tool_lets_a_picked_stroke_go() {
     use crate::shell::engine::tools::lines_tool;
@@ -1661,7 +1661,7 @@ fn another_tool_lets_a_picked_stroke_go() {
         );
     }
     e.pointer(&mut s, Phase::Up, at(230.0, 9100));
-    // Select line keeps its pick across its own ticks
+    // Vector select keeps its pick across its own ticks
     s.tool = Tool::Lines;
     e.tick(&mut s, Instant::now());
     let layer = e.painter.active_layer();
@@ -1672,7 +1672,7 @@ fn another_tool_lets_a_picked_stroke_go() {
         e.pointer(&mut s, Phase::Up, at(p.0, 9210));
         e.tick(&mut s, Instant::now());
         e.tick(&mut s, Instant::now());
-        assert!(s.tooling.line_sel.is_some(), "Select line's pick stays");
+        assert!(s.tooling.line_sel.is_some(), "Vector select's pick stays");
     }
 }
 
@@ -3004,7 +3004,7 @@ fn every_smudging_brush_big_paints_the_same_on_the_gpu() {
 }
 
 /// Editable strokes of a smudging brush (Chalk chunks over a pencil line, one of them past
-/// the canvas's edge too) drawn again whole (a line layer's redraw, as after a snapped
+/// the canvas's edge too) drawn again whole (a vector layer's redraw, as after a snapped
 /// stroke lifts or Edit Shape): the GPU redraws them, and what it makes is the painter's
 /// own redraw of the same strokes. (In one engine: editable strokes are seeded afresh each
 /// time they're drawn, so two engines' strokes aren't the same.)

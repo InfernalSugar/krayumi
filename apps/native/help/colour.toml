@@ -62,7 +62,7 @@ about = [
   "Presets: the built-in ones, the gradient maps' (in the gradient map), and your own: Save keeps the gradient you made (right-click a saved one to forget it). Palette makes a gradient through your palette's colours, evenly spaced.",
 ]
 how = [
-  "Open it: the Gradient tool's settings › Edit gradient…, a fill layer's Gradient kind, or Adjust (Ctrl+U) › Gradient map.",
+  "Open it: the Gradient tool's settings › Edit gradient…, a fill layer's Gradient kind, or Adjustments (Ctrl+U) › Gradient map.",
   "Click under the bar to add a colour stop there; click over it to add an opacity stop.",
   "Drag a stop along the bar to move it; drag it well away from the bar and let go to take it away.",
   "Click a stop: Use the brush colour gives it the colour you paint with; the sliders set its opacity, where it is and its midpoint to the next stop.",
@@ -130,7 +130,7 @@ uses = [
   "Blur, sharpen and stylised effects with Filters.",
 ]
 notes = [
-  "Adjust the layer changes only the layer you're on. An adjustment layer changes everything under it.",
+  "Adjustments changes only the layer you're on. An adjustment layer changes everything under it.",
   "Applied adjustments change the pixels: Undo is the only way back. Adjustment layers can always be changed.",
   "Blur, hue, saturation, brightness, contrast, colour balance, curves, levels and gradient maps preview on the graphics card where there is one, so even a 4K layer follows the slider; filters preview on the processor.",
 ]
@@ -156,20 +156,20 @@ keywords = [
 
 [[feature]]
 id = "colour.paint-adjust"
-title = "Paint an adjustment on"
+title = "Brush mode: paint an adjustment on"
 area = "colour"
-summary = "Any adjustment or filter of Adjust the layer, painted on with a brush: it shows only where you paint, as much as the brush lays down, and the Eraser takes it back."
+summary = "Any adjustment or filter of Adjustments, painted on with a brush: it shows only where you paint, as much as the brush lays down, and the Eraser takes it back."
 where = [
   "window:Adjustments",
 ]
 about = [
-  "Paint it on, at the foot of the Adjust panel, turns the adjustment into something you paint. Set it up as usual (a hue turn, Curves, a blur, any filter), then paint on the canvas: the change shows where the brush goes, as strongly as the brush paints, with its size, pressure, softness and texture. Pick the Eraser to take it back where it shouldn't be.",
+  "Brush mode, at the foot of the Adjust panel, turns the adjustment into something you paint. Set it up as usual (a hue turn, Curves, a blur, any filter), then paint on the canvas: the change shows where the brush goes, as strongly as the brush paints, with its size, pressure, softness and texture. Pick the Eraser to take it back where it shouldn't be.",
   "Nothing is painted with colour: the brush only says where the adjustment shows. Changing the settings while you paint changes what shows where you've already painted. Apply keeps it all as one undo step; Cancel leaves the layer as it was.",
 ]
 how = [
   "Pick the layer and press Ctrl+U.",
   "Set the adjustment or filter.",
-  "Switch on Paint it on.",
+  "Switch on Brush mode.",
   "Paint on the canvas with any brush; pick the Eraser to take some back.",
   "Click Apply.",
 ]
@@ -187,13 +187,14 @@ tips = [
 ]
 show = "adjust/paint"
 demo = "paint-adjust"
-practice = "Turn on Paint it on in Adjust and paint a hue change onto part of a layer."
+practice = "Turn on Brush mode in Adjustments and paint a hue change onto part of a layer."
 related = [
   "colour.adjustments",
   "layers.masks",
 ]
 keywords = [
   "paint adjustment",
+  "paint it on",
   "local adjustment",
   "brush on",
   "mask",
@@ -419,7 +420,7 @@ tips = [
 ]
 show = "canvas/pill"
 way = [
-  "Your line layer",
+  "Your vector layer",
   "Fill tool",
   "Its settings ⚙",
   "Colorize mask",
@@ -509,7 +510,7 @@ uses = [
 notes = [
   "Turning greyscale on for a picture with colour asks first: convert it to greys (one undo step) or keep it and paint grey from now on.",
   "Turning it off lets new paint be coloured; what you painted stays grey, ready to colour over.",
-  "It's kept with the project, and in Draw together everyone paints in greys.",
+  "It's kept with the project, and in Live collaboration everyone paints in greys.",
   "Exports keep the greys.",
 ]
 tips = [
@@ -925,7 +926,7 @@ where = [
   "layer:Add highlight layer",
 ]
 about = [
-  "Cel shading (anime shading) is flat colour with hard-edged shadows and highlights on top. Set up colour layers, from the Fill's settings, makes the layers for it from your line layer, as one step you can undo: Colour under the lines, for the flats; Shadow, clipped to the colour, on Multiply; Highlight, clipped too, on Screen (or Add); and Tone lines above the lines, for the edges of shadow areas.",
+  "Cel shading (anime shading) is flat colour with hard-edged shadows and highlights on top. Set up colour layers, from the Fill's settings, makes the layers for it from your vector layer, as one step you can undo: Colour under the lines, for the flats; Shadow, clipped to the colour, on Multiply; Highlight, clipped too, on Screen (or Add); and Tone lines above the lines, for the edges of shadow areas.",
   "Each shading layer keeps a tone. Pick the Shadow layer and the brush takes its tone straight away, so painting there darkens the flats underneath with that colour, and the same for the Highlight. Because the layer is clipped, the shading never spills outside the flats. The tones are chosen in the Fill's settings before you set up: the shadow is a cool violet unless you choose another, the highlight a warm gold. The last choice in each list is the colour you're painting with.",
   "Add shadow layer and Add highlight layer, in any layer's menu, add one more shading layer clipped to that layer, with the same tones. The tones are saved with the project and shared when you draw together.",
 ]
@@ -952,7 +953,7 @@ tips = [
 demo = "cel-shading"
 show = "canvas/pill"
 way = [
-  "Your line layer",
+  "Your vector layer",
   "Fill tool",
   "Its settings ⚙",
   "Set up colour layers",
@@ -985,12 +986,12 @@ where = [
 ]
 about = [
   "Cel shading is how anime and most game art is coloured: flat colours under the lines, hard-edged shadows and highlights over them, and lines that take a darker shade of the colour beside them. This practice runs the whole flow, one task at a time, in a card at the bottom left of the window. The canvas stays yours: every task is done with the real tools.",
-  "Give me a drawing puts a character's head and shoulders, in clean closed lines, on a new line layer called Practice lines, sized to your canvas. You can use your own line art instead: pick its layer and skip the first task.",
+  "Give me a drawing puts a character's head and shoulders, in clean closed lines, on a new vector layer called Practice lines, sized to your canvas. You can use your own line art instead: pick its layer and skip the first task.",
   "Each task is ticked when Krayumi sees it done in your project: the colour layers set up, the areas flatted, a stroke painted on the Shadow layer in its tone, one on the Highlight layer, and the lines coloured from the flats. Hint gives a tip, Show me opens the Help for the tool, Skip moves on, Stop puts it away; Help › Practice… carries on where you were.",
 ]
 how = [
   "Open Help › Practice… and pick Cel-shade a character.",
-  "Click Give me a drawing on the card (or pick your own line layer and click Skip).",
+  "Click Give me a drawing on the card (or pick your own vector layer and click Skip).",
   "Fill tool › settings ⚙ › Set up colour layers.",
   "Fill all regions, then click areas with the Fill to give them their colours.",
   "Pick Shadow and paint shadows with the Brush; pick Highlight and paint highlights.",
@@ -1081,7 +1082,7 @@ where = [
 ]
 about = [
   "Black outlines look harsh against soft colours. In anime and game art the last colouring step colours the lines themselves: each takes a darker shade of the colour beside it. Colour lines from flats does that in one step you can undo.",
-  "On a line layer each stroke gets its own colour (the one most of its points border), so the strokes stay editable and you can still recolour one by hand. On a painted layer the colours go on a new Line colour layer above the lines, clipped to them: the lines' own pixels never change, and hiding that layer brings the black back.",
+  "On a vector layer each stroke gets its own colour (the one most of its points border), so the strokes stay editable and you can still recolour one by hand. On a painted layer the colours go on a new Line colour layer above the lines, clipped to them: the lines' own pixels never change, and hiding that layer brings the black back.",
   "The lines are the Fill's Lines from layer if one is set (as Set up colour layers leaves it), else the layer picked. The flats are the layer picked when it's under the lines, else the Flats-stage layer under them, else the layer right under them. A flat colour reaches 24 px into the lines.",
   "Line colour strength, beside the button, sets how far the lines go from their own colour to the darkened flat: 100% is all the way, 50% half way.",
 ]
@@ -1096,7 +1097,7 @@ uses = [
 ]
 notes = [
   "Lines that don't touch any flat colour keep their colour.",
-  "Do it once the flats are final: on a line layer it changes the strokes' colours, so changing a flat later doesn't change its lines again (run it again instead).",
+  "Do it once the flats are final: on a vector layer it changes the strokes' colours, so changing a flat later doesn't change its lines again (run it again instead).",
 ]
 tips = [
   "Keep the eyes' and mouth's lines black: undo, then run it on a layer without them, or recolour those strokes by hand.",
@@ -1134,7 +1135,7 @@ about = [
 how = [
   "Draw your line art with closed areas, or open a drawing.",
   "Pick the Fill tool and open its settings (the gear on the pill at the canvas's top left).",
-  "Set Gaps if your lines have small gaps, and Lines from to your line layer if you colour on another layer.",
+  "Set Gaps if your lines have small gaps, and Lines from to your vector layer if you colour on another layer.",
   "Click Fill all regions.",
   "Click each area with the Fill in the colour it should be: the flat changes colour.",
 ]
@@ -1152,7 +1153,7 @@ tips = [
 demo = "fill-all"
 show = "canvas/pill"
 way = [
-  "Your line layer",
+  "Your vector layer",
   "Fill tool",
   "Its settings ⚙",
   "Fill all regions",
@@ -1188,7 +1189,7 @@ about = [
   "Character palettes: Palette from a picture… makes a palette from a model sheet's flat colours, so the colours you fill with are the character's.",
 ]
 how = [
-  "Set up colour layers (or pick your colour layer and set the Fill's Lines from to your line layer).",
+  "Set up colour layers (or pick your colour layer and set the Fill's Lines from to your vector layer).",
   "On the first drawing, fill each shape with its colour (from the character's palette).",
   "Fill tool › its settings ⚙ › Colour the rest of the cut.",
   "Step through the cut and fill anything it couldn't find.",
@@ -1250,7 +1251,7 @@ about = [
 ]
 how = [
   "Line and colour a cut: Set up colour layers gives the Colour, Shadow and Highlight layers.",
-  "Pick the line layer's frames on the timeline (or none, for the whole cut), right-click › Light and shadow….",
+  "Pick the vector layer's frames on the timeline (or none, for the whole cut), right-click › Light and shadow….",
   "Drag the sun round the dial to where the light comes from. Key it on other frames to swing it round.",
   "Set Shadow depth, and switch Highlights off if you don't want them.",
   "Click Apply, then play the cut and paint over any shadow that needs it.",
@@ -1274,7 +1275,7 @@ tips = [
 show = "region/strip"
 way = [
   "Timeline",
-  "Right-click the line layer's frames",
+  "Right-click the vector layer's frames",
   "Light and shadow…",
 ]
 practice = "Open Light and shadow on a coloured cut and apply it."

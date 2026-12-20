@@ -3,18 +3,18 @@
 
 [[feature]]
 id = "together"
-title = "Draw together"
+title = "Live collaboration"
 area = "together"
-summary = "Draw together lets others join your project and draw in it with you, live."
+summary = "Live collaboration lets others join your project and draw in it with you, live."
 where = [
-  "window:Draw together",
-  "settings:Drawing together",
+  "window:Live collaboration",
+  "settings:Live collaboration",
 ]
 about = [
-  "Draw together shares a project in real time. The host starts a session and shares its code or QR code; others join with it. Everyone sees each other's cursors and strokes as they're drawn. To draw on a shared layer you ask for it, and there's a chat beside the canvas. Leaving ends it for you; the drawing stays. Opening another project, starting a new one or going to the start page asks first, then leaves the session.",
+  "Live collaboration shares a project in real time. The host starts a session and shares its code or QR code; others join with it. Everyone sees each other's cursors and strokes as they're drawn. To draw on a shared layer you ask for it, and there's a chat beside the canvas. Leaving ends it for you; the drawing stays. Opening another project, starting a new one or going to the start page asks first, then leaves the session.",
 ]
 how = [
-  "Press Draw together at the top.",
+  "Press Live collaboration at the top.",
   "To host, start a session and share its code or QR. To join, enter someone's code.",
   "Draw: everyone sees each other's work as it happens.",
   "Press Leave when you're done.",
@@ -24,9 +24,9 @@ uses = [
 ]
 notes = []
 tips = [
-  "Set your name in Settings › Drawing together.",
+  "Set your name in Settings › Live collaboration.",
 ]
-practice = "Open Draw together to see how to invite someone."
+practice = "Open Live collaboration to see how to invite someone."
 related = [
   "review.workspace",
 ]

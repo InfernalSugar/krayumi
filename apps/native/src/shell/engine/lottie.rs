@@ -1,7 +1,7 @@
 //! Lottie export (S15-T10's web half): the open cut as a Lottie JSON animation, for web
 //! pages (lottie-web) and apps.
 //!
-//! A line layer's drawings become shape layers, each shown on its frames: every stroke a
+//! A vector layer's drawings become shape layers, each shown on its frames: every stroke a
 //! path with its colour, width and opacity (round caps). A layer's motion keys become its
 //! transform's keyframes. What can't be a vector (paint on plain layers, fills, pictures,
 //! erased marks, widths that change along a stroke) goes in as a picture on its frames
@@ -225,7 +225,7 @@ pub fn write(
         "Everything went in as vectors.".into()
     } else {
         format!(
-            "Went in as pictures (not line layers, or with erased marks): {}.",
+            "Went in as pictures (not vector layers, or with erased marks): {}.",
             pictures.join(", ")
         )
     };
@@ -263,7 +263,7 @@ mod tests {
         s.brush_id = "deevad-liner".into();
         s.set_brush_px(5.0);
         s.colour = [1.0, 0.0, 0.0, 1.0];
-        e.apply(&mut s, &Action::Other("Layer: new line layer".into()));
+        e.apply(&mut s, &Action::Other("Layer: new vector layer".into()));
         e.tick(&mut s, Instant::now());
         for (i, x) in [20.0f32, 40.0, 60.0, 80.0].iter().enumerate() {
             let phase = match i {
@@ -284,7 +284,7 @@ mod tests {
             );
         }
         e.tick(&mut s, Instant::now());
-        // only the line layer shows
+        // only the vector layer shows
         let lines = e.painter.active_layer();
         for (i, t) in s.sheet.tracks.iter().enumerate() {
             if t.layer != lines {

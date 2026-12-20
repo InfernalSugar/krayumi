@@ -3,7 +3,7 @@
 //!   adjustment layers and layer styles, opened here, against the current app's (its
 //!   `restoreLayers` done on the same engine, composited by it: the reference picture);
 //! - the GPU's picture of the masks and groups against it too (where there's a GPU);
-//! - editable strokes (line layers, a plain layer's strokes kept over its pixels): after
+//! - editable strokes (vector layers, a plain layer's strokes kept over its pixels): after
 //!   painting here and saving, the current app never draws strokes over pixels they no
 //!   longer make (checked with the engine's own redraw, as the current app redraws);
 //! - every other kind of layer, untouched, comes back the same.
@@ -645,7 +645,7 @@ fn strokes_not_followed(p: &Project, b: &hokusai::Brush) -> Vec<String> {
     bad
 }
 
-/// The project: a paper; "Ink", a line layer (its pixels its strokes); "Ink 2", another,
+/// The project: a paper; "Ink", a vector layer (its pixels its strokes); "Ink 2", another,
 /// left alone; "Colour", a plain layer with two editable strokes over its paint (the
 /// pixels under them kept, as the current app keeps them).
 fn lines_project(b: &hokusai::Brush) -> Project {
@@ -657,7 +657,7 @@ fn lines_project(b: &hokusai::Brush) -> Project {
         px.copy_from_slice(&[250, 250, 245, 255]);
     }
     p.put_drawing("D1", &paper, None).unwrap();
-    // the line layers: drawn from their strokes
+    // the vector layers: drawn from their strokes
     let ink = [
         line("a1", 11, wave(50.0, 0.0)),
         line("a2", 12, wave(90.0, 1.0)),
@@ -755,7 +755,7 @@ fn painting_over_editable_strokes_never_leaves_strokes_the_pixels_dont_follow() 
     let made = Project::open(&path).unwrap();
     assert_eq!(strokes_not_followed(&made, &b), Vec::<String>::new());
 
-    // opened here, painted on the line layer and the plain layer's strokes, saved
+    // opened here, painted on the vector layer and the plain layer's strokes, saved
     let (mut e, mut s) = opened(&path);
     paint_on(&mut e, &mut s, "Ink", 60.0);
     paint_on(&mut e, &mut s, "Colour", 100.0);
@@ -771,10 +771,10 @@ fn painting_over_editable_strokes_never_leaves_strokes_the_pixels_dont_follow() 
     let back = Project::open(&out).unwrap();
     // read as the current app reads it: strokes it would draw from all make the pixels
     assert_eq!(strokes_not_followed(&back, &b), Vec::<String>::new());
-    // the line layer painted on is still one, the brush stroke its third editable stroke
+    // the vector layer painted on is still one, the brush stroke its third editable stroke
     // (as the current app's own painting there leaves it); on the plain layer the brush
     // stroke is its third editable stroke too, the pixels under it kept with the others'; the
-    // line layer left alone is as it was
+    // vector layer left alone is as it was
     let lay = |n: &str| back.manifest.layers.iter().find(|l| l.name == n).unwrap();
     assert!(lay("Ink").lines);
     assert!(lay("Ink 2").lines);
@@ -807,8 +807,8 @@ fn painting_over_editable_strokes_never_leaves_strokes_the_pixels_dont_follow() 
     old.lines.insert("D3".into(), made.lines["D3"].clone());
     assert_eq!(strokes_not_followed(&old, &b), vec!["D2", "D3"]);
 
-    // the Eraser on the line layer leaves an erase mark over the strokes it reached (the
-    // current app's line eraser): still a line layer, the strokes still editable and
+    // the Eraser on the vector layer leaves an erase mark over the strokes it reached (the
+    // current app's line eraser): still a vector layer, the strokes still editable and
     // drawing the pixels; on the plain layer, other paint makes its editable strokes plain
     // pixels
     let (mut e, mut s) = opened(&path);
@@ -880,7 +880,7 @@ fn painting_over_editable_strokes_never_leaves_strokes_the_pixels_dont_follow() 
     assert_eq!(strokes_not_followed(&back, &b), Vec::<String>::new());
 }
 
-/// A line layer whose pixels changed without the painter knowing it's one (from someone
+/// A vector layer whose pixels changed without the painter knowing it's one (from someone
 /// else, drawing together) is made a plain layer when saved; only drawings that changed lose
 /// their line data, every other drawing keeps it.
 #[test]
@@ -897,7 +897,7 @@ fn line_data_the_pixels_left_behind_is_left_out() {
     .into();
     let changed: HashSet<String> = ["D2".to_string(), "D5".to_string()].into();
     let out = super::save::stale_lines(&mut layers, &on, &changed);
-    assert!(!layers[0].lines, "changed: no longer a line layer");
+    assert!(!layers[0].lines, "changed: no longer a vector layer");
     assert!(layers[1].lines, "unchanged: still one");
     assert_eq!(
         out.into_iter().collect::<Vec<_>>(),
@@ -1023,7 +1023,7 @@ fn make_fx_4k() {
     eprintln!("wrote {to}");
 }
 
-/// A new line layer drawn with any bundled brush, textured or not, is still a line layer
+/// A new vector layer drawn with any bundled brush, textured or not, is still a vector layer
 /// with its strokes editable after saving and opening again (#666: a textured stroke
 /// couldn't be checked against its pixels, nor a wide smudging one whose paint went past
 /// the canvas's edge, so the layer was saved as plain pixels).
@@ -1060,10 +1060,10 @@ fn a_line_layer_drawn_with_any_bundled_brush_stays_one_through_save_and_reopen()
         for id in chunk {
             e.apply(
                 &mut s,
-                &crate::state::Action::Other("Layer: new line layer".into()),
+                &crate::state::Action::Other("Layer: new vector layer".into()),
             );
             let layer = e.painter.active_layer();
-            assert!(lines_tool::is_line_layer(&e, layer), "{id}: a line layer");
+            assert!(lines_tool::is_line_layer(&e, layer), "{id}: a vector layer");
             e.tick(&mut s, Instant::now());
             s.tool = crate::state::Tool::Brush;
             // (a plain line first: what an eraser, a blender or water works on)
@@ -1123,7 +1123,7 @@ fn a_line_layer_drawn_with_any_bundled_brush_stays_one_through_save_and_reopen()
             if !lines || editable != 2 {
                 let textured = brushes::texture(&id).for_line().is_some();
                 bad.push(format!(
-                    "{id} (textured: {textured}): line layer {lines}, {editable} editable strokes"
+                    "{id} (textured: {textured}): vector layer {lines}, {editable} editable strokes"
                 ));
             }
         }

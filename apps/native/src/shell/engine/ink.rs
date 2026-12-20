@@ -236,7 +236,7 @@ impl Engine {
         self.ink.line = true;
     }
 
-    /// The ink near `p` to join: a line's end (or the Pen path's points) first, else the
+    /// The ink near `p` to join: a line's end (or the Pen tool's points) first, else the
     /// nearest inked pixel of the layer as it was before this stroke.
     pub fn ink_target(&mut self, s: &State, p: (f32, f32)) -> Option<(f32, f32)> {
         let r = INK_SNAP_PX / s.view.zoom.max(0.01);

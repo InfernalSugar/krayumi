@@ -1,5 +1,5 @@
 //! Colorize mask (Krita's), as the current app's: rough colour hints on a layer of their
-//! own over a line layer flood each region of the lines with flat colour, on a flats
+//! own over a vector layer flood each region of the lines with flat colour, on a flats
 //! layer under them. The flats follow the hints and the lines live (a moment after they
 //! change); a background hint (`BACKGROUND`) keeps a part clear; hints carry to the next
 //! drawing of a cut so it colours with a few fixes.
@@ -24,7 +24,7 @@ pub const EDIT: &str = "Colorize: edit hints";
 pub const DONE: &str = "Colorize: done";
 /// The brush paints background hints (parts kept clear).
 pub const BACKGROUND: &str = "Colorize: background hint";
-/// The hints for the line layer's next drawing, from this one's flats.
+/// The hints for the vector layer's next drawing, from this one's flats.
 pub const CARRY: &str = "Colorize: carry to next drawing";
 /// The hints carried on from drawing to drawing to the cut's end (S9-T01: fill once,
 /// colour the cut), as Carry to next drawing again and again: it ends on the last one.
@@ -111,7 +111,7 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 n += 1;
             }
             s.project.note = match n {
-                0 => "There's no next drawing on the line layer.".into(),
+                0 => "There's no next drawing on the vector layer.".into(),
                 1 => "Coloured 1 more drawing from these hints.".into(),
                 n => format!("Coloured {n} more drawings from these hints."),
             };
@@ -283,7 +283,7 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
     })
 }
 
-/// The hints for the line layer's next drawing (in this cut), matched region by region
+/// The hints for the vector layer's next drawing (in this cut), matched region by region
 /// from this drawing's flats; the frame moves there and its flats are made.
 fn carry(e: &mut Engine, s: &mut State) {
     let Some((hints, c)) = mask_of_active(e, s) else {
@@ -294,7 +294,7 @@ fn carry(e: &mut Engine, s: &mut State) {
     };
     let last = s.frames.saturating_sub(1);
     let Some(&next) = super::tools::colour::line_starts_after(&track, s.frame, last).first() else {
-        s.project.note = "There's no next drawing on the line layer.".into();
+        s.project.note = "There's no next drawing on the vector layer.".into();
         return;
     };
     refresh(e, s, hints, c);
@@ -498,7 +498,7 @@ mod tests {
         dot(&mut e, &mut s, (90.0, 100.0), [0.9, 0.1, 0.1, 1.0]);
         dot(&mut e, &mut s, (220.0, 100.0), [0.1, 0.1, 0.9, 1.0]);
         settle(&mut e, &mut s);
-        // every later drawing on the line layer the same box (two more made if it has fewer)
+        // every later drawing on the vector layer the same box (two more made if it has fewer)
         super::super::tools::colour::activate(&mut e, &mut s, lines);
         let starts = |s: &State| {
             let track = s.sheet.tracks.iter().find(|t| t.layer == lines).unwrap();
@@ -555,7 +555,7 @@ mod tests {
         let bg = s.colour;
         dot(&mut e, &mut s, (10.0, 10.0), bg);
         settle(&mut e, &mut s);
-        // the line layer's next drawing (or a new one): the same box
+        // the vector layer's next drawing (or a new one): the same box
         super::super::tools::colour::activate(&mut e, &mut s, lines);
         let track = s
             .sheet

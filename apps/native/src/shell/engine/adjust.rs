@@ -1,4 +1,4 @@
-//! Adjust the layer (Ctrl+U), as the current app's Adjust panel: colour (hue, saturation,
+//! Adjustments (Ctrl+U), as the current app's Adjust panel: colour (hue, saturation,
 //! brightness, contrast, blur, recolour), curves, levels, a gradient map, or a filter
 //! (blurs, sharpening, effects, distortions and colour filters: the `FILTERS` below),
 //! previewed
@@ -715,7 +715,7 @@ fn gpu_job(a: &ColourAdjust) -> krayumi_gpu::AdjustJob<'_> {
     }
 }
 
-/// Paint it on: the pen on the canvas paints where the change shows (the brush, with its
+/// Brush mode: the pen on the canvas paints where the change shows (the brush, with its
 /// size, pressure and texture; the Eraser takes it back). True if the pointer was taken.
 pub fn paint(e: &mut Engine, s: &mut State, phase: super::Phase, p: super::Sample) -> bool {
     let Some(ui) = s.adjust.as_ref() else {
@@ -864,7 +864,7 @@ pub fn canvas_press(e: &mut Engine, s: &mut State, phase: super::Phase, at: (f32
     true
 }
 
-/// "Adjust the layer: plugin:<id>": the panel on one of the filter plugins.
+/// "Adjustments: plugin:<id>": the panel on one of the filter plugins.
 pub const PLUGIN: &str = "plugin:";
 
 /// A kind's name in the Adjustments list (#1149: the standard names).
@@ -876,7 +876,7 @@ pub fn kind_title(k: usize) -> &'static str {
 }
 
 /// Ctrl+U: the panel opens on the active layer (it's put back if the panel was open).
-pub const OPEN: &str = "Adjust the layer";
+pub const OPEN: &str = "Adjustments";
 /// A new adjustment layer above the active one, the panel open on it.
 pub const NEW_LAYER: &str = "New adjustment layer";
 /// The panel on the active layer, an adjustment layer.
@@ -886,7 +886,7 @@ pub const CANCEL: &str = "Adjust: cancel";
 
 /// The panel's actions. Whether `name` was one.
 pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
-    // "Adjust the layer: Curves" / "…: gaussian" (the command palette's): the panel opens on
+    // "Adjustments: Curves" / "…: gaussian" (the command palette's): the panel opens on
     // that kind, or on that filter
     if let Some(what) = name.strip_prefix(OPEN).and_then(|r| r.strip_prefix(": ")) {
         let kind = KINDS.iter().position(|k| *k == what);

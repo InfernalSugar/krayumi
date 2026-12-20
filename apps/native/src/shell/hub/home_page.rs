@@ -2,7 +2,7 @@
 //!
 //! The last project, large, with Open; three cards (today's challenge, the warm-up, your
 //! course); a quiet line for the monthly report and the latest badges; then two rows of
-//! projects: drawn with friends (Draw together) and in the cloud. The rest has its own page
+//! projects: drawn with friends (Live collaboration) and in the cloud. The rest has its own page
 //! in the menu.
 
 use krayumi_gpu::Quad;
@@ -650,7 +650,7 @@ fn empty_tile(f: &mut Frame, name: &str, tr: Rect, title: &str, text: &str, butt
 const FRIENDS_ICON: &str = "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M2 21c0-4 3-6 7-6s7 2 7 6 M17 11a3 3 0 1 0 0-6 M19 15c2 .6 3 2.4 3 6";
 const CLOUD_ICON: &str = "M7 18a5 5 0 0 1-.5-10A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z";
 
-/// "Drawn with friends": the projects worked on in Draw together, who with; else a way to
+/// "Drawn with friends": the projects worked on in Live collaboration, who with; else a way to
 /// start drawing together.
 fn friends_row(
     f: &mut Frame,
@@ -674,7 +674,7 @@ fn friends_row(
             tr,
             "Draw with friends",
             "Start a session and send its invite: you draw on one canvas at once, each on your own layers. The projects you draw together show here.",
-            "Draw together",
+            "Live collaboration",
         ) {
             s.together.open = true;
         }

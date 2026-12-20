@@ -10,7 +10,7 @@
 //!   RGB average, so a green comes out far lighter than a blue;
 //! - a **Greyscale** badge by the project's name says so.
 //!
-//! Kept with the project (`extra.greyscale` in `.ppstudio`) and in Draw together's timeline,
+//! Kept with the project (`extra.greyscale` in `.ppstudio`) and in Live collaboration's timeline,
 //! so everyone paints in greys. Pixels stay RGBA: no new pixel format.
 //!
 //! Turning it on for a project with colour asks first: convert the picture to greys (one

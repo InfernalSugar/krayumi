@@ -1,4 +1,4 @@
-//! The Convert to line layer window (beside the canvas, so the lines show as they change):
+//! The Convert to vector layer window (beside the canvas, so the lines show as they change):
 //! Remove white, Threshold, Remove specks, Compare (the picture alone), Convert and Cancel.
 
 use krayumi_gpu::Quad;
@@ -26,7 +26,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         let t = f.theme();
         f.block(r);
-        f.name_rect("window/Convert to line layer", r);
+        f.name_rect("window/Convert to vector layer", r);
         f.put(
             Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
                 .radius(22.0)
@@ -38,7 +38,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 .border(1.0, t.line),
         );
         f.column_in(r.inset(18.0), 10.0, |f| {
-            f.heading("Convert to line layer");
+            f.heading("Convert to vector layer");
             if !ui.error.is_empty() {
                 kit::text(f, &ui.error, 13.0, t.coral, 600);
                 if f.button("scan/close", "Close", Kind::Secondary).clicked

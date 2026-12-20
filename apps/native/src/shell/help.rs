@@ -13,6 +13,31 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
+/// Names the app used before it took the industry-standard ones (#1146), lower case:
+/// (old, new). Searches still find a feature by its old name ([`standard_names`]); no
+/// label, Help card or tour step may use one again (a test checks).
+pub const RETIRED_NAMES: &[(&str, &str)] = &[
+    ("steady lines", "smoothing"),
+    ("line layer", "vector layer"),
+    ("select line", "vector select"),
+    ("drawing together", "live collaboration"),
+    ("draw together", "live collaboration"),
+    ("check my drawing", "drawing review"),
+    ("pen path", "pen tool"),
+    ("recolour with the colour picked", "colorize"),
+    ("paint it on", "brush mode"),
+    ("adjust the layer", "adjustments"),
+];
+
+/// A search, lower case, its old names (#1146) put as they're called now.
+pub fn standard_names(q: &str) -> String {
+    let mut q = q.to_lowercase();
+    for (old, new) in RETIRED_NAMES {
+        q = q.replace(old, new);
+    }
+    q
+}
+
 /// The areas, in the window's order: (id, name).
 pub const AREAS: &[(&str, &str)] = &[
     ("start", "Getting started"),
@@ -30,7 +55,7 @@ pub const AREAS: &[(&str, &str)] = &[
     ("paint3d", "3D painting"),
     ("artboards", "Artboards"),
     ("review", "Review & notes"),
-    ("together", "Draw together"),
+    ("together", "Live collaboration"),
     ("files", "Files, import & export"),
     ("view", "View & workspaces"),
     ("settings", "Settings & shortcuts"),
@@ -320,8 +345,8 @@ pub const PANEL_MENU_ITEMS: &[(&str, &[&str])] = &[
             "Motion keys…",
             "Ink over the rough",
             "Put the rough back",
-            "Convert to line layer…",
-            "New line layer",
+            "Convert to vector layer…",
+            "New vector layer",
             "Manga panels…",
             "Add shadow layer",
             "Add highlight layer",
@@ -486,10 +511,10 @@ pub const WINDOWS: &[&str] = &[
     "Coach me",
     "Coach",
     "Manga panels",
-    "Convert to line layer",
+    "Convert to vector layer",
     "Find beats",
     "Animation coach",
-    "Draw together",
+    "Live collaboration",
     "Pen test",
     "Timelapse player",
     "Bug report",
@@ -842,6 +867,63 @@ pub fn where_chips(at: &[String], keys: &crate::shell::shortcuts::Keymap) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1146: the names the app used before the industry-standard ones are gone from every
+    /// label (what the app offers: tools, menus, windows, Settings…), every shortcut's name
+    /// and every Help card's title and steps; the prose may still say "drawing together" as
+    /// plain words, and the old names stay as keywords so searches find them.
+    #[test]
+    fn retired_names_are_gone_from_the_labels_and_still_found() {
+        let has = |t: &str| -> Option<&'static str> {
+            let t = t.to_lowercase();
+            RETIRED_NAMES
+                .iter()
+                .map(|(old, _)| *old)
+                .find(|old| t.contains(old))
+        };
+        let mut bad = Vec::new();
+        for o in offered() {
+            if let Some(old) = has(&o.key) {
+                bad.push(format!("offered {}: {old}", o.key));
+            }
+        }
+        for a in crate::shell::shortcuts::ACTIONS {
+            if let Some(old) = has(a.label) {
+                bad.push(format!("shortcut {}: {old}", a.label));
+            }
+        }
+        for f in &catalogue().features {
+            for t in std::iter::once(&f.title).chain(&f.how).chain(&f.at) {
+                if let Some(old) = has(t) {
+                    bad.push(format!("{}: {old} in {t:?}", f.id));
+                }
+            }
+        }
+        assert!(
+            bad.is_empty(),
+            "retired names still shown:\n{}",
+            bad.join("\n")
+        );
+        // searched by the old name: found under the new
+        for (old, new) in RETIRED_NAMES {
+            let hits = crate::shell::help_ui::search(old);
+            assert!(
+                hits.iter().take(5).any(|f| {
+                    let t = format!(
+                        "{} {} {} {}",
+                        f.title,
+                        f.summary,
+                        f.about.join(" "),
+                        f.how.join(" ")
+                    )
+                    .to_lowercase();
+                    t.contains(new)
+                }),
+                "Help searched for {old:?} finds {new:?}: {:?}",
+                hits.iter().take(5).map(|f| &f.title).collect::<Vec<_>>()
+            );
+        }
+    }
 
     /// In the canvas-first interface the help says where things are in it: no tool rail,
     /// side panel tab or header (but in the two entries about the classic one's bars).

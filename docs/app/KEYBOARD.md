@@ -17,7 +17,7 @@ On macOS, Ctrl is ⌘ (Command).
 | Lasso fill | `F` |
 | Smudge | `S` |
 | Clone / heal | `J` |
-| Pen path | `P` |
+| Pen tool | `P` |
 | Transform | `V` |
 | Liquify | `K` |
 | Rectangle select | `M` |
@@ -25,7 +25,7 @@ On macOS, Ctrl is ⌘ (Command).
 | Magic wand | `W` |
 | Gradient | `Shift+G` |
 | Text | `T` |
-| Select line | `Shift+V` |
+| Vector select | `Shift+V` |
 | Measure | `Shift+U` |
 | Shape | `U` |
 
@@ -78,7 +78,7 @@ On macOS, Ctrl is ⌘ (Command).
 | Reference pictures (show / hide) | `Alt+R` |
 | Full screen | `F11` |
 | Command palette: type any action | `Ctrl+Space` |
-| Check my drawing | `Ctrl+Shift+K` |
+| Drawing review | `Ctrl+Shift+K` |
 
 ## Animation
 

@@ -134,7 +134,7 @@ end
 
 demo pen
 say Click for corners; the path stays editable
-tool Pen path
+tool Pen tool
 click 50,170
 click 130,40
 click 230,170
@@ -168,7 +168,7 @@ wait 1200
 end
 
 demo select-line
-say On a line layer every stroke is kept
+say On a vector layer every stroke is kept
 linelayer
 tool Brush
 colour #16161A
@@ -176,14 +176,14 @@ size 6
 stroke 600 40,80 120,50 200,90 280,60
 stroke 600 40,160 120,130 200,170 280,140
 wait 200
-say Select line: drag a stroke to move it
-tool Select line
+say Vector select: drag a stroke to move it
+tool Vector select
 line 800 120,50 200,20
 wait 800
 end
 
 demo line-correction
-say Select line can clean up a wobbly line
+say Vector select can clean up a wobbly line
 linelayer
 tool Brush
 brush pencilpilot-mapping-pen
@@ -191,7 +191,7 @@ colour #16161A
 size 8
 stroke 700 40,120 70,110 100,130 130,108 160,132 190,110 220,130 250,112 280,128
 wait 300
-tool Select line
+tool Vector select
 click 160,132
 say Smooth, Simplify and Taper ends
 act Lines: fix 0.7 0.3 0.8
@@ -206,7 +206,7 @@ act Lines: width pick
 end
 
 demo line-cut-bend
-say On a line layer the Eraser can cut strokes
+say On a vector layer the Eraser can cut strokes
 linelayer
 tool Brush
 colour #16161A
@@ -471,7 +471,7 @@ colour #3D6BFF
 line 300 40,170 320,170
 wait 300
 say Ctrl+U: turn the hue, brighten, blur; the layer changes as you go
-act Adjust the layer
+act Adjustments
 adjust hue 120
 wait 600
 adjust hue -90
@@ -487,8 +487,8 @@ colour #3D6BFF
 line 300 40,90 320,90
 line 300 40,150 320,150
 wait 300
-say Paint it on: the change shows only where you paint
-act Adjust the layer
+say Brush mode: the change shows only where you paint
+act Adjustments
 adjust hue 120
 adjust paint 1
 wait 400
@@ -510,7 +510,7 @@ colour #E6E6EE
 line 300 40,180 320,180
 wait 300
 say Colour balance: warm the shadows, cool the highlights
-act Adjust the layer
+act Adjustments
 adjust kind 4
 adjust balance-range 0
 adjust balance 0.5
@@ -1825,8 +1825,8 @@ say A drawing in pixels, like a scan
 stroke 900 60,160 110,60 170,50 220,90 240,170
 stroke 700 90,120 210,120
 wait 300
-say Convert to line layer: traced into strokes
-act Convert to line layer…
+say Convert to vector layer: traced into strokes
+act Convert to vector layer…
 wait 900
 act Scan lines: convert
 wait 1600
@@ -1860,7 +1860,7 @@ stroke 900 60,160 110,60 170,50 220,90 240,170
 stroke 700 90,120 210,120
 stroke 600 70,170 250,165
 wait 300
-say Ink over the rough: faint, blue, locked, and a line layer above
+say Ink over the rough: faint, blue, locked, and a vector layer above
 act Layer: ink over the rough
 wait 900
 colour #16161A
@@ -2115,7 +2115,7 @@ stroke 900 60,130 70,95 95,70 130,60 165,70 190,95 200,130 190,165 165,190 130,2
 stroke 900 204,130 214,95 239,70 274,60 309,70 334,95 344,130 334,165 309,190 274,200 239,190 214,165 204,130
 wait 300
 act Check: run maths
-say Check my drawing: where two lines only just touch, it's a tangent
+say Drawing review: where two lines only just touch, it's a tangent
 wait 1500
 end
 
@@ -4403,7 +4403,7 @@ say A prompt a day: something to draw, a time limit and a style
 wait 2600
 say Draw it from your imagination, then press I'm done
 wait 2200
-say Check my drawing scores it; your streak and results are kept
+say Drawing review scores it; your streak and results are kept
 wait 2200
 end
 
@@ -4429,7 +4429,7 @@ stroke 900 40,150 110,60 190,120 300,50
 wait 500
 say Each week ends with a checkpoint drill to pass at a score
 wait 2400
-say Then a final project, scored by Check my drawing
+say Then a final project, scored by Drawing review
 prompt
 wait 2400
 say Pass it for a certificate anyone can check on krayumi.com
@@ -4611,7 +4611,7 @@ wait 300
 say Settings › Plugins: add one, then switch it on (it asks first)
 wait 900
 say Its filter shows under Adjust › Filters › Your plugins
-act Adjust the layer
+act Adjustments
 adjust filter vignette
 wait 900
 say Apply keeps it as one step: Undo takes it back

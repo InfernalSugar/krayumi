@@ -239,7 +239,7 @@ pub const SECTIONS: [&str; 11] = [
     "Brushes",
     "Keyboard shortcuts",
     "Files",
-    "Drawing together",
+    "Live collaboration",
     crate::shell::devices_ui::SECTION,
     crate::shell::check_ui::SECTION,
     crate::shell::account_ui::SECTION,
@@ -249,7 +249,7 @@ pub const SECTIONS: [&str; 11] = [
 
 /// Settings › Features (the optional extras: `shell::features`), before Plugins.
 pub const FEATURES_SECTION: &str = "Features";
-/// Settings › Drawing together, hidden while that extra is off.
+/// Settings › In live collaboration, hidden while that extra is off.
 const TOGETHER_SECTION: usize = 5;
 
 /// The windows that are up (drawn last, over everything), filling `win`.
@@ -2328,7 +2328,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
 
 fn together(f: &mut Frame, st: &mut Settings) {
     let t = f.theme();
-    kit::group(f, "Drawing together");
+    kit::group(f, "Live collaboration");
     kit::setting(
         f,
         "Your name",
@@ -3071,7 +3071,7 @@ fn project_settings(f: &mut Frame, win: Rect, s: &mut State) {
             if sharing {
                 kit::text(
                     f,
-                    "Drawing together: the others see the new rate as you change it.",
+                    "Live collaboration: the others see the new rate as you change it.",
                     12.0,
                     subtle(),
                     500,
@@ -4081,8 +4081,8 @@ mod tests {
         for what in [
             "Checking for updates",
             "Reporting a bug",
-            "Check my drawing with AI",
-            "Drawing together",
+            "Drawing review with AI",
+            "Live collaboration",
             "Community brushes",
             "Posting to the community",
             "Find references",

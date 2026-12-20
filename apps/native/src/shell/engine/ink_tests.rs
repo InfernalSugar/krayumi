@@ -1,5 +1,5 @@
 //! Snap to ink, Shift+click lines and Close and fill where they meet the rest: editable
-//! strokes and line layers, symmetry, the grid, undo, a full history, a new document.
+//! strokes and vector layers, symmetry, the grid, undo, a full history, a new document.
 
 use std::time::Instant;
 
@@ -29,7 +29,7 @@ fn sheet() -> (Engine, State) {
     (e, s)
 }
 
-/// The same with a line layer made and active.
+/// The same with a vector layer made and active.
 fn line_layer() -> (Engine, State, u32) {
     let (mut e, mut s) = sheet();
     e.apply(&mut s, &Action::NewLayer);
@@ -158,7 +158,7 @@ fn close_and_fill_on_a_line_layer() {
         .layers()
         .iter()
         .any(|x| x.id == line && x.props.lines);
-    assert!(is_line, "after undo it's a line layer again");
+    assert!(is_line, "after undo it's a vector layer again");
 }
 
 #[test]
@@ -507,7 +507,7 @@ fn wobble_ink(e: &Engine, l: u32, from: (f32, f32)) -> u32 {
         .sum()
 }
 
-/// Shift pressed during a stroke on a line layer: one line stroke, straight across from where
+/// Shift pressed during a stroke on a vector layer: one line stroke, straight across from where
 /// it began (every point of it on that row), one step; undo takes it.
 #[test]
 fn shift_during_a_stroke_on_a_line_layer_is_one_straight_line() {
@@ -941,7 +941,7 @@ fn a_snapped_shape_picked_again_gets_its_edit_shape_bar_back() {
 /// is an ellipse with both radii equal), and Circle then Ellipse brings the ellipse back.
 #[test]
 fn the_edit_shape_bars_ellipse_works_on_a_circle() {
-    // (on a painting layer, and on a line layer)
+    // (on a painting layer, and on a vector layer)
     for lines in [false, true] {
         ellipse_on_a_circle(lines);
     }

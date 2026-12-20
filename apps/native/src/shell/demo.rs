@@ -23,7 +23,7 @@
 //! `undo`; `frame <n>` (the playhead, from 1); `newlayer`; `linelayer`; `type <text>` (into the Text tool's box); `wait <ms>`;
 //! `layer blend <mode>|clip|alphalock|hide|active <i>`; `adjust hue|
 //! saturation|brightness|contrast|blur <n>`, `adjust filter <id>`, `adjust a <n>` (the Adjust
-//! panel open: `act Adjust the layer`, then `act Adjust: apply`);
+//! panel open: `act Adjustments`, then `act Adjust: apply`);
 //! `look grey|colour|<vision id>` (how the picture shows, as the canvas menu's views);
 //! `steady <percent>` (the tool's Smoothing); `preview on|off` (its stroke preview: a
 //! thin line from the steadied stroke to the pen, drawn while it trails);
