@@ -2155,6 +2155,8 @@ pub struct LayerDrag {
     x0: f32,
     y0: f32,
     moving: bool,
+    /// swiped sideways (the Layers card's quick actions): not a drag, nor a click
+    swiped: bool,
 }
 
 /// Whether a layer is being dragged in the list now.
@@ -2726,7 +2728,8 @@ pub(crate) fn layer_list(
         && !p.down
     {
         s.panel.drag = None;
-        s.panel.drag_ended = d.moving;
+        // (a swipe's release isn't a click on the row either)
+        s.panel.drag_ended = d.moving || d.swiped;
         let to_tab = crate::shell::tabs_ui::drop_target(s, p.x, p.y).filter(|_| d.moving);
         if let Some(t) = to_tab {
             s.tabs.send = Some((d.layer, t));
@@ -3005,28 +3008,31 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
             x0: p.x,
             y0: p.y,
             moving: false,
+            swiped: false,
         });
     }
     // (the Layers card: a swipe left shows its quick actions, one right puts them away,
     // #1129; it's not a drag)
+    let quick = quick_actions_allowed(s, i);
     if card_style()
-        && let Some(d) = s.panel.drag
+        && quick
+        && let Some(d) = &mut s.panel.drag
         && d.layer == lid
         && !d.moving
+        && !d.swiped
         && (p.y - d.y0).abs() < 14.0
     {
         if d.x0 - p.x > SWIPE {
+            d.swiped = true;
             s.panel.swiped = Some(lid);
-            s.panel.drag = None;
-            s.panel.drag_ended = true;
         } else if p.x - d.x0 > SWIPE && s.panel.swiped == Some(lid) {
+            d.swiped = true;
             s.panel.swiped = None;
-            s.panel.drag = None;
-            s.panel.drag_ended = true;
         }
     }
     if let Some(d) = &mut s.panel.drag
         && d.layer == lid
+        && !d.swiped
         && (p.y - d.y0).abs() > 6.0
     {
         d.moving = true;
@@ -3369,9 +3375,17 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
             }
         }
     }
-    if card && s.panel.swiped == Some(lid) {
+    if card && s.panel.swiped == Some(lid) && quick_actions_allowed(s, i) {
         swipe_actions(f, s, i, lr);
     }
+}
+
+/// Whether a layer's quick actions (Lock, Duplicate, Delete) are this app's to do: not on
+/// someone else's shared layer it can't draw on (that asks for access instead), as the
+/// row's own lock and trash.
+fn quick_actions_allowed(s: &State, i: usize) -> bool {
+    let shared = s.together.access.get(i).cloned().flatten();
+    shared.as_ref().is_none_or(|a| a.mine || a.can_draw)
 }
 
 /// How far a row is swiped before its quick actions show.
