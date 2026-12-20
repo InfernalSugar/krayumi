@@ -209,6 +209,7 @@ where = [
 ]
 about = [
   "The start page is where Krayumi opens. It shows your recent projects, so you can pick up where you left off, and ways to start a new project: common sizes and templates, or Custom for any size, frame rate, colour space (sRGB or Display P3) and colour depth (8 or 16 bits a channel). Pen test checks your pen's pressure and tilt.",
+  "Below your projects are two more rows. Drawn with friends lists the projects you drew in together with other people; if there are none yet, its card starts Draw together. In the cloud lists the projects you saved to your Krayumi account: click one to open it (from this computer if it's here, or from the Cloud window). Signed out, the row has a card to sign in.",
 ]
 how = [
   "Click the coral pencil at the top left, or File › Start page.",
@@ -227,6 +228,8 @@ related = [
 keywords = [
   "home",
   "recent",
+  "cloud",
+  "friends",
 ]
 
 [[feature]]
