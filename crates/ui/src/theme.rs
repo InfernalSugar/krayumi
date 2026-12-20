@@ -111,6 +111,42 @@ impl Default for Theme {
 }
 
 impl Theme {
+    /// A surface's colour by its level (#1153): 0 round the canvas (the desk), 1 toolbars,
+    /// corner clusters and pills, 2 cards and popovers, 3 a menu or popover opened from a
+    /// card. Each is a step lighter than the one under it in a dark theme; a light one is
+    /// the mirror (the top level white, greyer below).
+    pub fn surface(&self, level: u8) -> [f32; 4] {
+        let mix = |a: [f32; 4], b: [f32; 4], k: f32| {
+            [
+                a[0] + (b[0] - a[0]) * k,
+                a[1] + (b[1] - a[1]) * k,
+                a[2] + (b[2] - a[2]) * k,
+                1.0,
+            ]
+        };
+        let dark_page = self.dark_mode || self.paper[0] + self.paper[1] + self.paper[2] < 0.6;
+        match level {
+            0 => self.desk,
+            1 => mix(self.desk, self.card, if dark_page { 0.55 } else { 0.6 }),
+            2 => self.card,
+            _ if dark_page => mix(self.card, self.ink, 0.07),
+            _ => mix(self.card, hex(0xFFFFFF), 1.0),
+        }
+    }
+
+    /// Grouped rows inside a card (inset-grouped sections): a step from the card.
+    pub fn grouped(&self) -> [f32; 4] {
+        let dark_page = self.dark_mode || self.paper[0] + self.paper[1] + self.paper[2] < 0.6;
+        let k = if dark_page { 0.05 } else { 0.45 };
+        let to = if dark_page { self.ink } else { self.desk };
+        [
+            self.card[0] + (to[0] - self.card[0]) * k,
+            self.card[1] + (to[1] - self.card[1]) * k,
+            self.card[2] + (to[2] - self.card[2]) * k,
+            1.0,
+        ]
+    }
+
     /// A drop shadow's colour at `a` opacity: always a near-black, never the ink (the dark
     /// themes' ink is light, which made shadows a white glow, #1152). Dark themes get it a
     /// little stronger, so a panel still lifts off a dark page.
@@ -127,7 +163,7 @@ impl Theme {
             dark_mode: true,
             paper: hex(0x121215),
             ink: hex(0xF2F1EE),
-            card: hex(0x1E1E23),
+            card: hex(0x232329),
             line: hex(0x34343C),
             muted: hex(0xA9A8AE),
             on_ink: hex(0x16161A),
@@ -137,7 +173,7 @@ impl Theme {
             label: hex(0xC9C8CD),
             disabled: hex(0x5E5D63),
             lilac: hex(0x453C78),
-            desk: hex(0x17171B),
+            desk: hex(0x121215),
             note: hex(0x3A3420),
             dark: hex(0x0E0E11),
             focus: hex(0x8AB4F8),
@@ -368,6 +404,41 @@ mod tests {
     fn contrast(a: [f32; 4], b: [f32; 4]) -> f32 {
         let (x, y) = (luminance(a), luminance(b));
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    /// #1153: the surface levels step up in brightness in every theme (the dark ones at
+    /// least 1.05 : 1 a step, as approved), so a menu stands out from the card it came from,
+    /// a card from the toolbars, the toolbars from round the canvas.
+    #[test]
+    fn surfaces_step_up_a_level_at_a_time() {
+        let mut themes = vec![Theme::default(), Theme::dark()];
+        themes.extend(SCHEMES.iter().map(|id| scheme(id).unwrap()));
+        for t in themes {
+            let l: Vec<f32> = (0..4).map(|k| luminance(t.surface(k))).collect();
+            for k in 0..3 {
+                assert!(
+                    l[k + 1] >= l[k],
+                    "level {} isn't lighter than {} ({:?})",
+                    k + 1,
+                    k,
+                    t.paper
+                );
+            }
+        }
+        let d = Theme::dark();
+        for k in 0..3 {
+            let (a, b) = (luminance(d.surface(k)), luminance(d.surface(k + 1)));
+            assert!(
+                (b + 0.05) / (a + 0.05) >= 1.05,
+                "dark: level {} to {} too close",
+                k,
+                k + 1
+            );
+        }
+        assert!(
+            luminance(d.grouped()) > luminance(d.card),
+            "grouped rows lift off the card"
+        );
     }
 
     /// A shadow is never lighter than the page or the cards it falls on, in any theme (the

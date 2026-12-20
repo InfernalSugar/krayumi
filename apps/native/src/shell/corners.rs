@@ -555,7 +555,12 @@ fn cluster(f: &mut Frame, r: Rect, radius: f32) {
             .radius(radius)
             .shadow(3.0),
     );
-    f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.card, 0.94)).radius(radius));
+    // (level 1: under the cards, over round the canvas, #1153)
+    f.put(
+        Quad::rect(r.x, r.y, r.w, r.h, alpha(t.surface(1), 0.96))
+            .radius(radius)
+            .border(1.0, alpha(t.ink, 0.06)),
+    );
 }
 
 /// An icon button; `on`: drawn dark (its card or mode is open). Whether it was pressed.

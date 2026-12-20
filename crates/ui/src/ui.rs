@@ -3395,7 +3395,9 @@ impl Frame<'_> {
                 .radius(radius)
                 .shadow(18.0),
         );
-        let card = Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(radius);
+        // (a popover opened from another one: a level up, #1153)
+        let bg = if self.depth > 1 { t.surface(3) } else { t.card };
+        let card = Quad::rect(rect.x, rect.y, rect.w, rect.h, bg).radius(radius);
         self.put(if border > 0.0 {
             card.border(border, t.line)
         } else {
@@ -3631,17 +3633,18 @@ struct MenuLook {
 impl MenuLook {
     fn of(t: &Theme) -> MenuLook {
         if t.dark_mode {
+            // (level 3: a step over the card it came from, #1153)
             MenuLook {
-                bg: hex(0x1E1E24),
-                line: hex(0x34343C),
-                hover: hex(0x2E2E36),
+                bg: t.surface(3),
+                line: hex(0x45454E),
+                hover: hex(0x3B3B43),
                 ink: t.on_dark,
                 muted: t.on_dark_muted,
                 danger: hex(0xFF7A66),
             }
         } else {
             MenuLook {
-                bg: t.card,
+                bg: t.surface(3),
                 line: t.line,
                 hover: t.tablist,
                 ink: t.ink,
