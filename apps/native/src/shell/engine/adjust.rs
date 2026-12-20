@@ -622,6 +622,9 @@ pub struct Adjusting {
     layer_spec: Option<String>,
     /// drag to adjust: where the drag began (canvas x) and the filter's settings then
     drag: Option<(f32, [f32; 4])>,
+    /// a press on the canvas while the panel is open: where it began, and whether it moved
+    /// (a tap applies and closes the panel, #1138)
+    tap: Option<((f32, f32), bool)>,
     /// painted on: the change worked out for the whole layer, and where it's been painted
     /// (a painter of its own: its layer's coverage is how much shows)
     adjusted: Option<brush::AdjustTiles>,
@@ -820,6 +823,43 @@ pub fn drag(e: &mut Engine, s: &mut State, phase: super::Phase, x: f32) -> bool 
     true
 }
 
+/// A press on the canvas while the panel is open on the layer's pixels (#1138): a tap
+/// applies the adjustment and closes the panel; a drag with a filter open sets it (drag to
+/// adjust); nothing paints under the panel. True if the pointer was taken. (Painting it on
+/// is [`paint`]'s, before this.)
+pub fn canvas_press(e: &mut Engine, s: &mut State, phase: super::Phase, at: (f32, f32)) -> bool {
+    let Some(ui) = s.adjust.as_ref() else {
+        e.adjusting.tap = None;
+        return false;
+    };
+    if ui.layer.is_some() {
+        return drag(e, s, phase, at.0);
+    }
+    let far = 6.0 / s.view.zoom.max(1e-3);
+    match phase {
+        super::Phase::Down => e.adjusting.tap = Some((at, false)),
+        super::Phase::Move => {
+            if let Some((p0, moved)) = e.adjusting.tap.as_mut()
+                && (at.0 - p0.0).hypot(at.1 - p0.1) > far
+            {
+                *moved = true;
+            }
+        }
+        super::Phase::Up => {
+            if let Some((p0, moved)) = e.adjusting.tap.take()
+                && !moved
+                && (at.0 - p0.0).hypot(at.1 - p0.1) <= far
+            {
+                e.adjusting.drag = None;
+                s.actions.push(crate::state::Action::Other(APPLY.into()));
+                return true;
+            }
+        }
+    }
+    drag(e, s, phase, at.0);
+    true
+}
+
 /// Ctrl+U: the panel opens on the active layer (it's put back if the panel was open).
 pub const OPEN: &str = "Adjust the layer";
 /// A new adjustment layer above the active one, the panel open on it.
@@ -870,6 +910,9 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 s,
                 &crate::state::Action::Other("Transform: commit".into()),
             );
+            // (the layer's pixels whole first: a GPU stroke's last tiles still on their
+            // way would be missing from what the panel adjusts and shows, #1138)
+            e.gpu_late_now();
             if !e.painter.adjust_begin() {
                 s.project.note =
                     "This layer can't be adjusted (locked, hidden or an adjustment layer).".into();

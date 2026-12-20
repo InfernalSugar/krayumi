@@ -5332,6 +5332,60 @@ fn select_line_picks_a_stroke_on_an_ordinary_layer() {
     assert_eq!(s.tooling.line_sel.as_ref().map(|x| x.ids.len()), Some(2));
 }
 
+/// #1138: with the Adjust panel open on the layer, a tap on the canvas applies it and
+/// closes the panel, paints nothing, and the layer keeps its drawing.
+#[test]
+fn a_tap_on_the_canvas_applies_the_adjust_panel_and_closes_it() {
+    use crate::shell::engine::adjust;
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Brush;
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    let at = |x: f32, ms: u32| Sample {
+        x,
+        y: 120.0,
+        pressure: 1.0,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    e.pointer(&mut s, Phase::Down, at(60.0, 0));
+    for i in 1..=40 {
+        e.pointer(&mut s, Phase::Move, at(60.0 + i as f32 * 4.0, i * 8));
+    }
+    e.pointer(&mut s, Phase::Up, at(220.0, 330));
+    e.tick(&mut s, std::time::Instant::now());
+    let inked = |e: &mut Engine| {
+        e.gpu_late_now();
+        let layer = e.painter.active_layer();
+        e.painter
+            .layer_rgba(layer)
+            .chunks(4)
+            .filter(|p| p[3] > 0)
+            .count()
+    };
+    let before = inked(&mut e);
+    assert!(before > 0, "a stroke to adjust");
+    assert!(other(&mut e, &mut s, adjust::OPEN));
+    assert!(s.adjust.is_some(), "the panel is open");
+    s.actions.clear();
+    click(&mut e, &mut s, (40.0, 40.0));
+    let acts: Vec<_> = s.actions.drain(..).collect();
+    assert!(
+        acts.iter()
+            .any(|a| matches!(a, crate::state::Action::Other(n) if n == adjust::APPLY)),
+        "a tap applies: {acts:?}"
+    );
+    for a in &acts {
+        e.apply(&mut s, a);
+    }
+    assert!(s.adjust.is_none(), "and the panel closes");
+    assert!(!e.is_stroking(), "the tap painted nothing");
+    assert_eq!(
+        inked(&mut e),
+        before,
+        "the layer keeps its drawing, nothing added"
+    );
+}
+
 /// #1137: every pill of the selection bar is an action the engine knows, and Deselect
 /// (the bar's first, Ctrl+D, or the Select button again) can be undone.
 #[test]

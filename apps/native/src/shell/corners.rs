@@ -75,6 +75,9 @@ pub const SOUND: [&str; 6] = [
 const M: f32 = 16.0;
 const B: f32 = 40.0;
 const PAD: f32 = 4.0;
+/// Where the Adjust button is (its left, and the strip's foot), for the panel it opens.
+pub const ADJUST_AT_X: &str = "corners/adjust-at-x";
+pub const ADJUST_AT_Y: &str = "corners/adjust-at-y";
 /// The left edge's width and where it starts (under the top left corner).
 const EDGE_W: f32 = 52.0;
 const TOP_H: f32 = B + PAD * 2.0;
@@ -703,17 +706,29 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             f.put(Quad::rect(x, y + 8.0, 1.0, B - 16.0, t.line));
             x += 5.0;
             let adjusting = s.adjust.is_some();
+            // (the Adjust panel opens under this button, #1138)
+            f.set_value(ADJUST_AT_X, x);
+            f.set_value(ADJUST_AT_Y, tl.bottom());
             if icon(
                 f,
                 "corners/adjust",
                 Rect::new(x, y, B, B),
                 ADJUST,
-                "Adjust (Ctrl+U)",
+                if adjusting {
+                    "Adjust: press again to apply (Esc cancels)"
+                } else {
+                    "Adjust (Ctrl+U)"
+                },
                 adjusting,
                 true,
             ) {
-                s.actions
-                    .push(Action::Other(crate::shell::engine::adjust::OPEN.into()));
+                // (open: pressed again, it's applied and closes, as a tap on the canvas)
+                let what = if adjusting {
+                    crate::shell::engine::adjust::APPLY
+                } else {
+                    crate::shell::engine::adjust::OPEN
+                };
+                s.actions.push(Action::Other(what.into()));
             }
             x += B;
             let sel = s.tool == Tool::Select;

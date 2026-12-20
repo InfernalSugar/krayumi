@@ -1281,8 +1281,9 @@ impl Engine {
         {
             return;
         }
-        // a filter open: a drag sets it (drag to adjust), no paint
-        if adjust::drag(self, s, phase, p.x) {
+        // the Adjust panel open: a tap applies it, a drag with a filter sets it (drag to
+        // adjust), no paint
+        if adjust::canvas_press(self, s, phase, (p.x, p.y)) {
             return;
         }
         self.shape.steps = s.tooling.shift;

@@ -1,4 +1,5 @@
 //! The Adjust panel (Ctrl+U), as the current app's: a card over the canvas's right side
+//! (in the canvas-first interface, under the Adjust button)
 //! (not a pop-up: the canvas stays in view, its preview changing as the sliders move) with
 //! the kinds as tabs, each kind's settings, and Apply / Cancel.
 
@@ -63,7 +64,19 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         room.bottom().min(win.bottom() - 8.0)
     };
     let y = (room.y + 70.0).min(foot - h).max(win.y + 8.0);
-    let rect = Rect::new(room.right() - W - 16.0, y, W, h);
+    let mut rect = Rect::new(room.right() - W - 16.0, y, W, h);
+    // (in the canvas-first interface: under the Adjust button that opened it, #1138)
+    if room != card {
+        let (bx, by) = (
+            f.value(crate::shell::corners::ADJUST_AT_X, -1.0),
+            f.value(crate::shell::corners::ADJUST_AT_Y, -1.0),
+        );
+        if bx >= 0.0 && by >= 0.0 {
+            let x = (bx - 8.0).min(win.right() - W - 8.0).max(win.x + 8.0);
+            let y = (by + 8.0).min(foot - h).max(win.y + 8.0);
+            rect = Rect::new(x, y, W, h);
+        }
+    }
     let mut actions = Vec::new();
     let colour = s.colour;
     let palette: Vec<[f32; 4]> = s.palette.iter().map(|(_, c)| *c).collect();
