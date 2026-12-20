@@ -343,6 +343,8 @@ pub struct Files {
     /// the count a save failed at (no retry till it changes; leaving asks again then)
     quiet: Option<(u64, Instant)>,
     always_failed: Option<u64>,
+    /// the new project asked for is a drawing (New › Drawing): it opens in Draw (#1143)
+    new_draw: bool,
     dialog: Option<(Asking, Asked)>,
     /// what "Save first?" is asked for
     then: Option<Then>,
@@ -734,9 +736,8 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             let flags: Vec<&str> = parts.collect();
             // (a drawing canvas, New › Drawing: the Draw workspace, no timeline or frame
             // rate in the way, #1143; Animate brings them back)
-            if flags.contains(&"draw") {
-                s.workspace = crate::state::Workspace::Draw;
-            }
+            // (only once it's made: a "Save first?" cancelled leaves the workspace as it was)
+            e.files.new_draw = flags.contains(&"draw");
             first(
                 e,
                 s,
@@ -1733,6 +1734,9 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
             s.home.hide();
         }
         Then::NewSized(w, h, fps, p3, deep, grey) => {
+            if std::mem::take(&mut e.files.new_draw) {
+                s.workspace = crate::state::Workspace::Draw;
+            }
             new_sized(e, s, w, h);
             s.fps = fps;
             s.grey.on = grey;
