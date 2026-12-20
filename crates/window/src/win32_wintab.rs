@@ -3,8 +3,8 @@
 //! tilt and side buttons only through it. Loaded at run time; a computer without the DLL
 //! keeps Windows Ink.
 //!
-//! The context is the system one (`WTI_DEFSYSCTX`) with its output in tablet units, y down
-//! (as Qt sets it up); each packet is mapped to the virtual desktop, then to the window. The
+//! The context is the system one (`WTI_DEFSYSCTX`) with its output in tablet units, y up
+//! from the bottom as tablets count it; each packet is mapped to the virtual desktop, then to the window. The
 //! cursor's number modulo 3 says the eraser (2), as Qt reads it ("%3 for dual track").
 
 use std::ffi::c_void;
@@ -185,8 +185,9 @@ impl Wintab {
             lc.pkt_mode = 0;
             lc.out_org_x = 0;
             lc.out_ext_x = lc.in_ext_x;
+            // (y as the tablet gives it, up from the bottom: flipped when mapped, below)
             lc.out_org_y = 0;
-            lc.out_ext_y = -lc.in_ext_y;
+            lc.out_ext_y = lc.in_ext_y;
             let mut axis = Axis::default();
             info(
                 WTI_DEVICES + lc.device,
@@ -248,9 +249,14 @@ impl Wintab {
         let n = unsafe { (self.packets_get)(self.ctx, buf.len() as i32, buf.as_mut_ptr().cast()) };
         let lc = self.lc;
         for p in &buf[..n.clamp(0, buf.len() as i32) as usize] {
-            // tablet units (y down) to the virtual desktop, then to the window
-            let fx = (p.x - lc.in_org_x) as f64 / lc.in_ext_x.max(1) as f64;
-            let fy = (p.y - lc.in_org_y) as f64 / lc.in_ext_y.max(1) as f64;
+            // (out of the context: the pen has gone; its leaving is the proximity message's)
+            if p.status & TPS_PROXIMITY != 0 {
+                continue;
+            }
+            // the context's output units (y up from the bottom) to the virtual desktop (y
+            // down), then to the window
+            let fx = (p.x - lc.out_org_x) as f64 / lc.out_ext_x.max(1) as f64;
+            let fy = 1.0 - (p.y - lc.out_org_y) as f64 / lc.out_ext_y.max(1) as f64;
             let sx = lc.sys_org_x as f64 + fx * lc.sys_ext_x as f64;
             let sy = lc.sys_org_y as f64 + fy * lc.sys_ext_y as f64;
             let mut pt = POINT {
@@ -298,7 +304,7 @@ impl Wintab {
                     time_ms: p.time,
                 })
             };
-            if !self.near && p.status & TPS_PROXIMITY == 0 {
+            if !self.near {
                 self.near = true;
                 out.push(ev(PenPhase::Enter));
             }
