@@ -1977,6 +1977,28 @@ impl Frame<'_> {
         } else {
             below
         };
+        // (a control inside a card, #1147: beside the card, at the control's height, not
+        // over the card's other rows; the side with room)
+        let card = self.overlay_k.and_then(|k| {
+            let from = self.overlay_calls.get(k).map_or(0, |c| c.0);
+            self.blocking[from.min(self.blocking.len())..]
+                .iter()
+                .filter(|b| b.contains(anchor.x + anchor.w / 2.0, anchor.y + anchor.h / 2.0))
+                .min_by(|a, b| (a.w * a.h).total_cmp(&(b.w * b.h)))
+                .copied()
+        });
+        let (x, y) = match card {
+            Some(c) if c.w > anchor.w * 1.5 => {
+                let right = c.right() + 8.0;
+                let x = if right + w <= root.right() - 4.0 {
+                    right
+                } else {
+                    c.x - 8.0 - w
+                };
+                (x, anchor.y + (anchor.h - hh) / 2.0)
+            }
+            _ => (x, y),
+        };
         let x = x.clamp(root.x + 4.0, (root.right() - w - 4.0).max(root.x + 4.0));
         let y = y.clamp(root.y + 4.0, (root.bottom() - hh - 4.0).max(root.y + 4.0));
         // (in its own layer over everything: a card's later rows, a menu, never cover it)
