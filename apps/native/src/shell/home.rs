@@ -164,6 +164,15 @@ pub fn layers_allowed(w: u32, h: u32) -> usize {
 }
 
 impl Template {
+    /// The action that makes it as a drawing (New › Drawing): it opens in the Draw
+    /// workspace, with no timeline (#1143).
+    pub fn drawing_action(&self) -> Action {
+        match self.action() {
+            Action::File(a) => Action::File(format!("{a} draw")),
+            a => a,
+        }
+    }
+
     /// The action that makes it.
     pub fn action(&self) -> Action {
         new_action_in(self.width, self.height, self.fps, false, false, self.grey)
@@ -1031,7 +1040,7 @@ fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
             &sized(w, h, tp.note),
             |f, well| shape(f, well.x + well.w / 2.0, well.y + well.h / 2.0, w, h, 44.0),
         ) {
-            s.actions.push(tp.action());
+            s.actions.push(tp.drawing_action());
         }
         k += 1;
     }
@@ -1045,7 +1054,7 @@ fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
             &sized(w, h, tp.note),
             |f, well| shape(f, well.x + well.w / 2.0, well.y + well.h / 2.0, w, h, 44.0),
         ) {
-            s.actions.push(tp.action());
+            s.actions.push(tp.drawing_action());
         }
         k += 1;
     }
@@ -1649,4 +1658,10 @@ fn new_splits_drawing_from_animation_and_video() {
             .all(|t| t.width.max(t.height) <= most)
     );
     assert!(layers_allowed(4096, 4096) >= 1);
+    // a drawing canvas opens in the Draw workspace: no timeline in the way
+    let (mut e, mut st) = (crate::shell::engine::Engine::new(200, 200), State::demo());
+    st.workspace = crate::state::Workspace::Animate;
+    st.project.unsaved = false;
+    e.apply(&mut st, &DRAWING_TEMPLATES[0].drawing_action());
+    assert_eq!(st.workspace, crate::state::Workspace::Draw);
 }

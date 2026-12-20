@@ -732,6 +732,11 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 return true;
             };
             let flags: Vec<&str> = parts.collect();
+            // (a drawing canvas, New › Drawing: the Draw workspace, no timeline or frame
+            // rate in the way, #1143; Animate brings them back)
+            if flags.contains(&"draw") {
+                s.workspace = crate::state::Workspace::Draw;
+            }
             first(
                 e,
                 s,
