@@ -867,7 +867,7 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
                     }
                     None => pending = true,
                 }
-                // its name inside it, top left (coral when picked), and its kind beside
+                // its name inside it, top left, and its kind beside
                 let tx = rr.x + 14.0;
                 let tw = (rr.right() - 34.0 - tx).max(0.0);
                 let kind = br::bundled(bid).map_or_else(
@@ -892,11 +892,9 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
                     },
                 );
                 let ink = [0.086, 0.086, 0.102, 1.0];
-                let nl = f.lay_out(
-                    &name,
-                    &Style::body(13.5, if on { t.coral } else { ink }).weight(700),
-                    None,
-                );
+                // (one highlight, #1118, #1169: the ring marks the chosen one; its name
+                // stays ink)
+                let nl = f.lay_out(&name, &Style::body(13.5, ink).weight(700), None);
                 let kl = f.lay_out(
                     &kind,
                     &Style::body(11.5, [0.37, 0.365, 0.39, 1.0]).weight(500),
