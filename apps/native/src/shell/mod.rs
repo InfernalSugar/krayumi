@@ -3638,7 +3638,9 @@ fn run_window_once(
                                                 s.actions.push(Action::Other("Clear".into()))
                                             }
                                             gestures::Run::Key(k) => s.key_taps.push(k),
-                                            gestures::Run::EraserHeld | gestures::Run::Nothing => {}
+                                            gestures::Run::EraserHeld
+                                            | gestures::Run::PanHeld
+                                            | gestures::Run::Nothing => {}
                                         }
                                     }
                                 }

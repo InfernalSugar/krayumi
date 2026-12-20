@@ -1255,7 +1255,8 @@ impl Settings {
         }
         // (the pen's buttons as they used to start, both the quick ring: the usual ones now,
         // the canvas moved and a colour picked while held, #1162)
-        if s.pen_buttons == ["ring", "ring"] {
+        // (once: a file from before then, which has no alwaysSave either)
+        if !had_always && s.pen_buttons == ["ring", "ring"] {
             s.pen_buttons = crate::shell::gestures::PEN_USUAL
                 .iter()
                 .map(|x| x.to_string())
