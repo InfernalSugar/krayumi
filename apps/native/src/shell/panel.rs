@@ -3399,7 +3399,9 @@ fn swipe_actions(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     use crate::shell::engine::frames::ops;
     let t = f.theme();
     let locked = s.layers.get(i).is_some_and(|l| l.locked);
-    let acts: [(&str, &str, &str, [f32; 4], [f32; 4]); 3] = [
+    // (key, label, icon, its colour, its ink)
+    type Act<'a> = (&'a str, &'a str, &'a str, [f32; 4], [f32; 4]);
+    let acts: [Act; 3] = [
         (
             "lock",
             if locked { "Unlock" } else { "Lock" },

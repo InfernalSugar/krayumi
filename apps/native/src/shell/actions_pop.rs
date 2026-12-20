@@ -35,8 +35,6 @@ pub(crate) enum Do {
     File(&'static str),
     /// one of Help's
     Help(&'static str),
-    /// one of View's
-    View(&'static str),
     /// one the project menu carried out itself (Draw together, the phone, a bug)
     Own(&'static str),
     /// a page of its own inside the popover
@@ -371,7 +369,6 @@ pub(crate) fn pick_of(d: Do) -> Option<String> {
     match d {
         Do::File(x) | Do::Own(x) => Some(x.to_string()),
         Do::Help(x) => Some(format!("{HELP_SUB} › {x}")),
-        Do::View(x) => Some(format!("{VIEW_SUB} › {x}")),
         Do::Page(_) | Do::Switch(_) => None,
     }
 }
@@ -538,7 +535,10 @@ pub fn draw(f: &mut Frame, s: &mut State, name: &str, anchor: Rect) -> Option<St
         let body = Rect::new(x, y, w, (r.bottom() - PAD - y).max(0.0));
         let groups: &[Group] = match page {
             Some(_) => &[],
-            None => &all.iter().find(|t| t.name == tab).expect("a tab").groups,
+            None => all
+                .iter()
+                .find(|t| t.name == tab)
+                .map_or(&[][..], |t| &t.groups[..]),
         };
         let content = match page {
             Some(p) => HEAD_H + page_rows(s, p).1.len() as f32 * ROW_H,

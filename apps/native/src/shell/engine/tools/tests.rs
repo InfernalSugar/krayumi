@@ -5399,7 +5399,7 @@ fn a_tap_on_the_canvas_applies_the_adjust_panel_and_closes_it() {
     assert!(s.adjust.is_some(), "the panel is open");
     s.actions.clear();
     click(&mut e, &mut s, (40.0, 40.0));
-    let acts: Vec<_> = s.actions.drain(..).collect();
+    let acts: Vec<_> = std::mem::take(&mut s.actions);
     assert!(
         acts.iter()
             .any(|a| matches!(a, crate::state::Action::Other(n) if n == adjust::APPLY)),

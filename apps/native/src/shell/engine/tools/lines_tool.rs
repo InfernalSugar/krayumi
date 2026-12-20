@@ -264,7 +264,7 @@ fn missed_note(e: &mut Engine, layer: u32, at: g::Pt) -> String {
     e.gpu_late_now();
     let (x, y) = (at.0.round() as i32, at.1.round() as i32);
     let px = e.painter.layer_rgba_box(layer, x - 3, y - 3, x + 4, y + 4);
-    let paint = px.chunks_exact(4).any(|p| p[3] > 24);
+    let paint = px.as_chunks::<4>().0.iter().any(|p| p[3] > 24);
     if paint {
         "Select line can't pick that: it's plain paint now (a brush that keeps no line, or \
          other paint over it). Select (M) or the Magic wand (W) can take it."
