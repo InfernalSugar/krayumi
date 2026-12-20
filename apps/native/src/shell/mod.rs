@@ -336,6 +336,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         [0.0; 4]
     });
     corners::set_room(corners_ui.then(|| corners::room(win, s)));
+    help::set_no_keys(s.settings.no_keyboard);
     let r = if corners_ui {
         corners::regions(width, height, s.workspace, &s.settings.layout)
     } else {

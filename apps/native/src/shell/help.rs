@@ -764,22 +764,36 @@ const CORNERS_WORDS: &[(&str, &str)] = &[
 
 /// A help text in the words of the interface in use (see [`for_interface`]).
 pub fn words(t: &str) -> String {
-    if !crate::shell::corners::active() {
-        return t.to_string();
-    }
     let mut t = t.to_string();
-    for (from, to) in CORNERS_WORDS {
-        if t.contains(from) {
-            t = t.replace(from, to);
+    if crate::shell::corners::active() {
+        for (from, to) in CORNERS_WORDS {
+            if t.contains(from) {
+                t = t.replace(from, to);
+            }
         }
     }
+    // (no keyboard, #1163: the keys left out, the buttons and gestures said)
+    if NO_KEYS.with(std::cell::Cell::get) {
+        t = krayumi_ui::ui::without_keys(&t);
+    }
     t
+}
+
+thread_local! {
+    /// Settings › No keyboard is on (the shell's, each pass): help, tours and practice leave
+    /// keys out (#1163).
+    static NO_KEYS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// No keyboard on or off for help's words (the shell's, each pass).
+pub fn set_no_keys(on: bool) {
+    NO_KEYS.with(|c| c.set(on));
 }
 
 /// A help entry in the words of the interface in use (the canvas-first one: its corners'
 /// buttons and cards, not the classic rail and panel).
 pub fn for_interface(x: &Feature) -> std::borrow::Cow<'_, Feature> {
-    if !crate::shell::corners::active() {
+    if !crate::shell::corners::active() && !NO_KEYS.with(std::cell::Cell::get) {
         return std::borrow::Cow::Borrowed(x);
     }
     let say = words;
