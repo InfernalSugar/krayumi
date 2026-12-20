@@ -2705,6 +2705,9 @@ enum Drag {
     /// sizing the brush (Ctrl+Alt+drag, Alt+right-drag): where the pointer was pressed
     /// (screen, logical) and the size then
     Size(f32, f32, f32),
+    /// drag to zoom (Z held, #1112): where it was pressed (screen, logical), what zoom
+    /// then; the zoom is about that point
+    Zoom(f32, f32, f32),
 }
 
 /// Within this of upright, sideways or upside down (radians), a turn by hand snaps to it.
@@ -3217,6 +3220,8 @@ fn run_window_once(
     let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
     // the turn key held (D, Settings › Keyboard shortcuts can change it): a drag turns the view
     let mut turn_key = false;
+    // Z held: a drag zooms the view (#1112)
+    let mut zoom_key = false;
     // Ctrl+Z held: when it went down and the last undo (after a moment it keeps undoing)
     let mut undo_hold: Option<(std::time::Instant, std::time::Instant)> = None;
     // game controllers (their own thread, waking the window) and what their controls do
@@ -3725,6 +3730,15 @@ fn run_window_once(
                             cursor_at = Some((x as f32, y as f32));
                             cursor_moved = true;
                             match drag {
+                                Drag::Zoom(x0, y0, from) => {
+                                    let z = view::View::zoom_dragged(
+                                        from,
+                                        x as f32 - x0,
+                                        y as f32 - y0,
+                                    );
+                                    s.view.zoom_at(cr, (x0, y0), z / s.view.zoom.max(1e-6));
+                                    view_moved = true;
+                                }
                                 Drag::Size(x0, _, from) => {
                                     s.brush_scale = engine::brushes::size_dragged(
                                         from,
@@ -3792,6 +3806,13 @@ fn run_window_once(
                             {
                                 // Ctrl+Alt+drag: the brush's size, watching its outline
                                 drag = Drag::Size(x as f32, y as f32, s.brush_scale);
+                            } else if pressed
+                                && !middle
+                                && zoom_key
+                                && view_here(x, y, &s, &ui)
+                                && !on_canvas_ui(&s, x, y)
+                            {
+                                drag = Drag::Zoom(x as f32, y as f32, s.view.zoom);
                             } else if pressed
                                 && view_here(x, y, &s, &ui)
                                 && !on_canvas_ui(&s, x, y)
@@ -4037,6 +4058,12 @@ fn run_window_once(
                             {
                                 drag = Drag::Size(x as f32, y as f32, s.brush_scale);
                             } else if down
+                                && zoom_key
+                                && view_here(x, y, &s, &ui)
+                                && !on_canvas_ui(&s, x, y)
+                            {
+                                drag = Drag::Zoom(x as f32, y as f32, s.view.zoom);
+                            } else if down
                                 && view_here(x, y, &s, &ui)
                                 && (moves_view(&s, space) || turn_key)
                                 && !on_canvas_ui(&s, x, y)
@@ -4127,6 +4154,19 @@ fn run_window_once(
                                     drag = Drag::None
                                 }
                                 (Drag::Size(..), PenPhase::Down) => {}
+                                (Drag::Zoom(x0, y0, from), PenPhase::Move) => {
+                                    let z = view::View::zoom_dragged(
+                                        from,
+                                        x as f32 - x0,
+                                        y as f32 - y0,
+                                    );
+                                    s.view.zoom_at(cr, (x0, y0), z / s.view.zoom.max(1e-6));
+                                    view_moved = true;
+                                }
+                                (Drag::Zoom(..), PenPhase::Up | PenPhase::Leave) => {
+                                    drag = Drag::None
+                                }
+                                (Drag::Zoom(..), PenPhase::Down) => {}
                                 _ => {
                                     // the interface: the pen's side button right-clicks
                                     ui.pointer_moved(x as f32, y as f32);
@@ -4206,6 +4246,16 @@ fn run_window_once(
                                 && !k.mods.alt
                             {
                                 turn_key = k.pressed;
+                                cursor_moved = true;
+                            }
+                            // Z held: a drag with the mouse or the pen zooms (not while
+                            // typing, not with Ctrl or Alt: Ctrl+Z is Undo)
+                            if k.name.eq_ignore_ascii_case("z")
+                                && !ui.typing()
+                                && !k.mods.ctrl
+                                && !k.mods.alt
+                            {
+                                zoom_key = k.pressed;
                                 cursor_moved = true;
                             }
                             // flipping, as animators flip paper: R held (Shift+R: the keys and
@@ -4383,6 +4433,7 @@ fn run_window_once(
                             mapper.release();
                             (shift, alt, ctrl, space) = (false, false, false, false);
                             turn_key = false;
+                            zoom_key = false;
                             undo_hold = None;
                             size_hold = None;
                             (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
