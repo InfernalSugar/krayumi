@@ -335,6 +335,9 @@ pub struct Ui {
     /// no keyboard to hand (#1163): tooltips leave out the keys ("Undo (Ctrl+Z)" shows
     /// "Undo")
     pub no_keys: bool,
+    /// floating panels frosted (#1151): the drawing behind shows through them, blurred
+    /// (off: Reduce transparency, High contrast, and tests: solid)
+    pub frosted: bool,
     /// checks (on: what a pop-up, a menu or an overlay draws outside itself is noted in
     /// `spills`)
     pub spill_check: bool,
@@ -435,6 +438,7 @@ impl Ui {
             fonts_joined: None,
             tooltips: true,
             no_keys: false,
+            frosted: false,
             spill_check: false,
             spills: Vec::new(),
             nodes: Vec::new(),
@@ -3352,11 +3356,7 @@ impl Frame<'_> {
                 .radius(16.0)
                 .shadow(18.0),
         );
-        self.put(
-            Quad::rect(rect.x, rect.y, w, h, mp.bg)
-                .radius(16.0)
-                .border(1.0, mp.line),
-        );
+        self.panel(rect, 16.0, mp.bg, Some((1.0, mp.line)));
         let scroll_key = format!("{name}/scroll");
         let off = self.glide_scroll(&scroll_key, rect, scroll_max, true);
         let items_from = self.overlay.len();
@@ -3670,6 +3670,37 @@ impl Frame<'_> {
         self.popup_arrowed(name, rect, radius, pad, border, None, build);
     }
 
+    /// A floating panel's back at `r` (`radius` its corners, `colour` its own, `border` a
+    /// hairline round it): frosted when [`Ui::frosted`] is on (#1151), the drawing behind
+    /// showing through blurred under the colour, else solid.
+    pub fn panel(
+        &mut self,
+        r: Rect,
+        radius: f32,
+        colour: [f32; 4],
+        border: Option<(f32, [f32; 4])>,
+    ) {
+        if self.ui.frosted {
+            self.put(
+                Quad::frosted(r.x, r.y, r.w, r.h, alpha(colour, FROST_TINT), FROST_BLUR)
+                    .radius(radius),
+            );
+            if let Some((w, c)) = border {
+                self.put(
+                    Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
+                        .radius(radius)
+                        .border(w, c),
+                );
+            }
+        } else {
+            let q = Quad::rect(r.x, r.y, r.w, r.h, colour).radius(radius);
+            self.put(match border {
+                Some((w, c)) => q.border(w, c),
+                None => q,
+            });
+        }
+    }
+
     /// The popover `name`, if open (#1139): `w` × `h`, anchored to its button `anchor`
     /// with an arrow pointing at it; below the button, or above it when there's no room
     /// below; kept inside the window. Open it with [`Frame::toggle_popover`]. Returns where
@@ -3734,12 +3765,7 @@ impl Frame<'_> {
         );
         // (a popover opened from another one: a level up, #1153)
         let bg = if self.depth > 1 { t.surface(3) } else { t.card };
-        let card = Quad::rect(rect.x, rect.y, rect.w, rect.h, bg).radius(radius);
-        self.put(if border > 0.0 {
-            card.border(border, t.line)
-        } else {
-            card
-        });
+        self.panel(rect, radius, bg, (border > 0.0).then_some((border, t.line)));
         // (its arrow: rows narrowing to the tip at the button, over the card's edge, so the
         // edge's line stops under it; the line drawn round it first)
         let mut arrow_rect = None;
@@ -4196,6 +4222,11 @@ fn chip_rows(chips: &[Laid], w: f32) -> usize {
     }
     rows
 }
+
+/// A frosted panel's tint (how much of its own colour covers the blurred drawing: text on
+/// it stays readable over light and dark drawings) and its blur (frame pixels), #1151.
+pub const FROST_TINT: f32 = 0.8;
+pub const FROST_BLUR: f32 = 12.0;
 
 /// A popover's arrow: how far it stands out from the card (#1139).
 pub const ARROW_H: f32 = 8.0;

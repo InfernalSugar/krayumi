@@ -318,3 +318,42 @@ fn scaled_projective_pieces_and_lines_land_where_they_should() {
     assert_eq!(s.at(86, 20), BLUE, "moved piece: its right half");
     assert_eq!(s.at(50, 56), [0, 0, 0], "the line, scaled");
 }
+
+/// #1151: a frosted panel over the canvas shows it blurred (coral's sharp edge with blue
+/// turns into a blend under it) and tinted, and nothing changes outside it; with no canvas
+/// it's its tint, solid.
+#[test]
+fn a_frosted_panel_blurs_and_tints_what_is_behind() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer2d::new(&gpu).unwrap();
+    let mut canvas = Canvas::new(&gpu, W, H).unwrap();
+    canvas.upload_all(&picture());
+    let frame = FrameImage::offscreen(&gpu, W, H).unwrap();
+    // over the coral | blue edge at x 128, rows 40–90; a light tint at 30 %
+    let panel = Quad::frosted(96.0, 40.0, 64.0, 50.0, [1.0, 1.0, 1.0, 0.3], 10.0).radius(8.0);
+    r.draw_layered(&gpu, &frame, PAPER, &[plain(), panel], Some(&mut canvas))
+        .unwrap();
+    let s = Shot(gpu.read_back(&frame).unwrap(), W);
+    // outside: as it was
+    assert_eq!(s.at(40, 64), CORAL, "outside the panel");
+    assert_eq!(s.at(190, 64), BLUE);
+    // at the edge under it: neither coral nor blue, a mix of them (blurred), lightened
+    let e = s.at(128, 64);
+    assert!(e != CORAL && e != BLUE, "blurred at the edge: {e:?}");
+    assert!(
+        e[0] > BLUE[0] && e[2] > CORAL[2],
+        "both colours in it: {e:?}"
+    );
+    // well inside the coral part under it: coral, tinted lighter
+    let c = s.at(104, 64);
+    assert!(
+        c[1] > CORAL[1] + 20 && c[2] > CORAL[2] + 20,
+        "tinted: {c:?}"
+    );
+    // no canvas drawn: the tint, solid
+    let frame2 = FrameImage::offscreen(&gpu, W, H).unwrap();
+    let alone = Quad::frosted(10.0, 10.0, 40.0, 40.0, [0.2, 0.4, 0.8, 0.5], 10.0);
+    r.draw(&gpu, &frame2, PAPER, &[alone]).unwrap();
+    let s2 = Shot(gpu.read_back(&frame2).unwrap(), W);
+    near(s2.at(30, 30), [51, 102, 204], 2, "solid tint");
+}

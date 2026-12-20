@@ -208,11 +208,8 @@ fn card_back(f: &mut Frame, r: Rect) {
         .radius(14.0)
         .shadow(22.0),
     );
-    f.put(
-        Quad::rect(r.x, r.y, r.w, r.h, t.card)
-            .radius(14.0)
-            .border(1.0, alpha(t.ink, 0.08)),
-    );
+    // (frosted where it floats over the drawing, #1151)
+    f.panel(r, 14.0, t.card, Some((1.0, alpha(t.ink, 0.08))));
 }
 
 /// Whether the card at `r` goes away this pass: a press outside it (none of its menus

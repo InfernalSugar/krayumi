@@ -734,6 +734,20 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     );
     kit::setting(
         f,
+        "Reduce transparency",
+        "Cards, menus and toolbars solid, not frosted over the drawing",
+        ROW,
+        |f, r| {
+            kit::switch(
+                f,
+                "settings/reduce-transparency",
+                r,
+                &mut st.reduce_transparency,
+            );
+        },
+    );
+    kit::setting(
+        f,
         "Tooltips",
         "Notes when the pointer rests on a button",
         ROW,

@@ -97,3 +97,17 @@ fn its_button_opens_it_with_an_arrow_and_closes_it_again() {
     click(&mut ui, 400.0, 60.0);
     assert!(!ui.overlay_open(), "the button again closed it");
 }
+
+/// #1151: with frosting on, the popover's back is a frosted panel (the drawing behind
+/// shows through it); off (Reduce transparency), solid.
+#[test]
+fn its_back_is_frosted_unless_transparency_is_reduced() {
+    for frosted in [true, false] {
+        let mut ui = Ui::new(1.0);
+        ui.text.wait_for_fonts();
+        ui.frosted = frosted;
+        let q = click(&mut ui, 400.0, 60.0);
+        assert!(ui.overlay_open());
+        assert_eq!(q.iter().any(Quad::is_frosted), frosted, "frosted {frosted}");
+    }
+}

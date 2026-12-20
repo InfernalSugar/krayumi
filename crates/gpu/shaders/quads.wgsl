@@ -36,6 +36,10 @@
 //           grid), params.y the flags as kind 4's. Only the canvas's part is drawn.
 //   kind 9: a rounded rectangle filled with a pattern from `fill` to `border_color`
 //           (uv.x: 1 a wooden desk, 2 a cutting mat, 3 slate), in its own pixels
+//   kind 10: a frosted panel (#1151): a rounded rectangle (params.x its radius) showing the
+//           canvas behind it blurred over about params.y frame pixels, under `fill` (its
+//           tint, premultiplied); the canvas's map as kind 4's (uv, border_color: the
+//           renderer copies it from the canvas quad)
 // Colours are premultiplied; blending is "over".
 
 struct Push {
@@ -513,6 +517,25 @@ fn shade(i: Out) -> vec4<f32> {
         let under = t.rgb * t.a + vec3<f32>(1.0 - t.a);
         t = shown(vec4<f32>(under * paper, 1.0), flags);
         return vec4<f32>(t.rgb * t.a, t.a);
+    }
+    if (kind == 10.0) {
+        let r = min(i.params.x, min(i.half_size.x, i.half_size.y));
+        let cover = clamp(0.5 - round_box(i.local, i.half_size, r), 0.0, 1.0);
+        let size = i.map_t.zw;
+        var under = vec4<f32>(0.0);
+        if (size.x > 0.0 && size.y > 0.0) {
+            let c = vec2<f32>(
+                i.map.x * i.px.x + i.map.y * i.px.y + i.map_t.x,
+                i.map.z * i.px.x + i.map.w * i.px.y + i.map_t.y,
+            );
+            if (c.x >= 0.0 && c.y >= 0.0 && c.x < size.x && c.y < size.y) {
+                // (frame pixels to canvas pixels: the map's scale)
+                let k = length(vec2<f32>(i.map.x, i.map.z));
+                let t = squinted(canvas, c, size, max(i.params.y, 1.0) * k, 0u);
+                under = vec4<f32>(t.rgb * t.a, t.a);
+            }
+        }
+        return (i.fill + under * (1.0 - i.fill.a)) * cover;
     }
     if (kind == 9.0) {
         let r = min(i.params.x, min(i.half_size.x, i.half_size.y));

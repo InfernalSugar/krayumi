@@ -4818,6 +4818,7 @@ fn run_window_once(
         ui.scale = win.scale() as f32 * k;
         ui.tooltips = s.settings.tooltips;
         ui.no_keys = s.settings.no_keyboard;
+        ui.frosted = !s.settings.reduce_transparency && !s.settings.high_contrast;
         if let Some(d) = system_dark.take() {
             system = d;
         }
