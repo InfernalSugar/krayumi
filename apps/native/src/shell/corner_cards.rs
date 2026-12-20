@@ -329,6 +329,13 @@ const ROW_GAP: f32 = 8.0;
 /// The kinds on the left: what's kept ("favourites"…), its name and count.
 fn kinds(s: &State) -> Vec<(String, String, String)> {
     let n = |k: usize| if k > 0 { k.to_string() } else { String::new() };
+    // (the Eraser has its own menu: its erasers by feel, nothing else)
+    if s.tool == Tool::Eraser {
+        return bu::ERASER_KINDS
+            .iter()
+            .map(|(k, name)| (k.to_string(), name.to_string(), n(bu::in_kind(s, k).len())))
+            .collect();
+    }
     let mut out = vec![
         (
             "favourites".to_string(),
@@ -351,7 +358,8 @@ fn kinds(s: &State) -> Vec<(String, String, String)> {
             set.brushes.len().to_string(),
         ));
     }
-    for (c, name) in br::categories() {
+    // (erasers live in the Eraser's own menu)
+    for (c, name) in br::categories().iter().filter(|(c, _)| *c != "erasers") {
         out.push((
             c.to_string(),
             name.to_string(),
@@ -378,13 +386,22 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         // (a tap outside it puts it away and goes on to what's there: on the canvas it
         // starts the stroke or the tool at once, no second tap)
         crate::shell::corners::own(f, r);
-        f.name_rect("window/Brushes card", r);
+        let eraser = s.tool == Tool::Eraser;
+        f.name_rect(
+            if eraser {
+                "window/Erasers card"
+            } else {
+                "window/Brushes card"
+            },
+            r,
+        );
         // (it slides its own way)
         f.own_motion();
         card_back(f, r);
         let t = f.theme();
         // the head: the name, the search, +
-        let hl = f.lay_out("Brushes", &Style::body(15.0, t.ink).weight(700), None);
+        let title = if eraser { "Erasers" } else { "Brushes" };
+        let hl = f.lay_out(title, &Style::body(15.0, t.ink).weight(700), None);
         f.put_text(&hl, r.x + 12.0, r.y + 12.0 + (32.0 - hl.height) / 2.0);
         let pr = Rect::new(r.right() - 12.0 - 32.0, r.y + 12.0, 32.0, 32.0);
         if plus(
@@ -398,13 +415,18 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         }
         let sw = 200.0f32.min(r.w - hl.width - 80.0);
         let sr = Rect::new(pr.x - 8.0 - sw, r.y + 10.0, sw, 36.0);
-        let n = br::brushes().len() + mine::list().len();
+        let n = if eraser {
+            bu::in_kind(s, bu::ERASER_KINDS[0].0).len()
+        } else {
+            br::brushes().len() + mine::list().len()
+        };
+        let what = if eraser { "erasers" } else { "brushes" };
         let mut q = std::mem::take(&mut s.panel.picker.query);
         f.row_in(sr, 0.0, |f| {
             f.text_field(
                 "panel/brush-search",
                 &mut q,
-                &format!("Search {n} brushes"),
+                &format!("Search {n} {what}"),
                 sr.w,
             );
         });
@@ -447,7 +469,6 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         let x = r.x + 12.0;
         let fw = r.w - 24.0;
         // Mode, on the right of the hoses
-        let eraser = s.tool == Tool::Eraser;
         let shown = if eraser {
             "Erases".to_string()
         } else {
@@ -554,7 +575,10 @@ fn kind_icon(key: &str) -> &'static str {
         "paint" => "M6 3h12v6H6z M12 9v4 M10 13h4l-1 7h-2z",
         "watercolour" => "M12 3c3 5 7 8 7 12a7 7 0 0 1-14 0c0-4 4-7 7-12z",
         "blend" => "M4 15c3-6 6 2 9-4s4 0 7-3",
-        "erasers" => "M8 20l-5-5 10-10 7 7-8 8z M14 20h6",
+        "erasers" | "eraser:all" => "M8 20l-5-5 10-10 7 7-8 8z M14 20h6",
+        "eraser:hard" => "M5 5h14v14H5z",
+        "eraser:soft" => "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z",
+        "eraser:textured" => "M5 7h2 M11 5h2 M17 8h2 M7 12h2 M13 11h2 M5 17h2 M11 16h2 M17 15h2",
         _ => "M4 4h7v7H4z M13 13h7v7h-7z M15 4l5 5 M4 15l5 5",
     }
 }

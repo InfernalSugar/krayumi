@@ -97,9 +97,40 @@ pub(crate) fn shown(s: &State) -> Vec<String> {
                 .filter(|b| b.name.to_lowercase().contains(&q))
                 .map(|b| b.id),
         );
+        // (the Eraser's card searches erasers; the Brush's, everything else)
+        let eraser = s.brush_slot() == "eraser";
+        out.retain(|id| is_eraser_brush(id) == eraser);
         return out;
     }
     in_kind(s, &p.category)
+}
+
+/// The Eraser's own kinds, its menu's left side: every eraser, then by feel.
+pub(crate) const ERASER_KINDS: [(&str, &str); 4] = [
+    ("eraser:all", "All erasers"),
+    ("eraser:hard", "Hard"),
+    ("eraser:soft", "Soft"),
+    ("eraser:textured", "Textured"),
+];
+
+/// Whether a brush is one of the erasers (the bundled "erasers" category).
+pub(crate) fn is_eraser_brush(id: &str) -> bool {
+    br::bundled(id).is_some_and(|b| b.category == "erasers")
+}
+
+/// An eraser's feel, by its name: hard edges, soft ones, or a texture.
+pub(crate) fn eraser_feel(name: &str) -> &'static str {
+    let n = name.to_lowercase();
+    if ["hard", "solid", "blocky", "thin", "ink"]
+        .iter()
+        .any(|w| n.contains(w))
+    {
+        "hard"
+    } else if ["soft", "kneaded", "clean"].iter().any(|w| n.contains(w)) {
+        "soft"
+    } else {
+        "textured"
+    }
 }
 
 /// The brushes of one kind ("favourites", "recent", "mine", or a library category).
@@ -130,6 +161,13 @@ pub(crate) fn in_kind(s: &State, kind: &str) -> Vec<String> {
                     .collect()
             })
             .unwrap_or_default(),
+        c if c.starts_with("eraser:") => {
+            let feel = &c["eraser:".len()..];
+            br::in_category("erasers")
+                .filter(|b| feel == "all" || eraser_feel(b.name) == feel)
+                .map(|b| b.id.to_string())
+                .collect()
+        }
         c => br::in_category(c).map(|b| b.id.to_string()).collect(),
     }
 }
@@ -173,9 +211,8 @@ pub(crate) fn first_category(s: &State) -> String {
         return "mine".into();
     }
     if s.brush_slot() == "eraser" {
-        return br::bundled(id)
-            .map_or("erasers", |b| b.category)
-            .to_string();
+        // (the Eraser's own menu: every eraser first, #1121)
+        return ERASER_KINDS[0].0.into();
     }
     if !s.settings.favourite_brushes.is_empty() {
         return "favourites".into();
@@ -191,6 +228,11 @@ pub(crate) fn category_name(s: &State, c: &str) -> String {
         "recent" => "Recent".into(),
         "mine" => "My brushes".into(),
         br::SKETCHING => br::SKETCHING_NAME.into(),
+        c if c.starts_with("eraser:") => ERASER_KINDS
+            .iter()
+            .find(|x| x.0 == c)
+            .map_or("Erasers", |x| x.1)
+            .into(),
         c if c.starts_with("set:") => set_of(s, c).map_or_else(|| "Set".into(), |x| x.name.clone()),
         c => br::categories()
             .iter()
@@ -1140,17 +1182,33 @@ fn the_eraser_opens_on_eraser_brushes_and_keeps_its_own() {
     s.settings.favourite_brushes.clear();
     open_for_slot(&mut s);
     let brush_cat = s.panel.picker.category.clone();
-    assert_ne!(brush_cat, "erasers");
+    assert!(!brush_cat.starts_with("eraser"));
     s.tool = Tool::Eraser;
     open_for_slot(&mut s);
     assert_eq!(
-        s.panel.picker.category, "erasers",
-        "the Eraser shows eraser brushes"
+        s.panel.picker.category, "eraser:all",
+        "the Eraser shows its own menu, every eraser"
     );
-    assert!(
-        in_kind(&s, "erasers").len() >= 10,
-        "a list of eraser brushes"
-    );
+    let all = in_kind(&s, "eraser:all");
+    assert!(all.len() >= 10, "a list of eraser brushes");
+    assert!(all.iter().all(|id| is_eraser_brush(id)));
+    // every eraser has a feel, and the feels together are all of them
+    let felt: usize = ERASER_KINDS[1..]
+        .iter()
+        .map(|(k, _)| in_kind(&s, k).len())
+        .sum();
+    assert_eq!(felt, all.len());
+    for (k, _) in &ERASER_KINDS[1..] {
+        assert!(!in_kind(&s, k).is_empty(), "{k} has erasers");
+    }
+    // a search in the Eraser's menu finds erasers only, the Brush's none
+    s.panel.picker.query = "eraser".into();
+    assert!(!shown(&s).is_empty());
+    assert!(shown(&s).iter().all(|id| is_eraser_brush(id)));
+    s.tool = Tool::Brush;
+    assert!(shown(&s).iter().all(|id| !is_eraser_brush(id)));
+    s.tool = Tool::Eraser;
+    s.panel.picker.query.clear();
     let eraser = s.eraser_id.clone();
     s.tool = Tool::Brush;
     open_for_slot(&mut s);

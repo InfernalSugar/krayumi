@@ -1019,7 +1019,11 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             }
             x += B;
             // (the brush: a tap picks it, a tap while it's picked shows its card)
-            let on = card_open(s, "Brushes") || (!card_shown && s.tool == Tool::Brush);
+            // (one card for both: the Brushes with the Brush in hand, the Erasers with the
+            // Eraser; the button of the tool in hand is the one lit)
+            let er = s.tool == Tool::Eraser;
+            let brushes_open = card_open(s, "Brushes");
+            let on = (brushes_open && !er) || (!card_shown && s.tool == Tool::Brush);
             if icon(
                 f,
                 "corners/brushes",
@@ -1036,17 +1040,21 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 }
             }
             x += B;
-            let er = s.tool == Tool::Eraser;
             if icon(
                 f,
                 "corners/eraser",
                 Rect::new(x, y, B, B),
                 tool_info(Tool::Eraser).2,
-                "Eraser (E)",
-                er && !card_shown,
+                "Eraser (E) · again: Erasers",
+                er && (brushes_open || !card_shown),
                 true,
             ) {
-                s.tool = if er { Tool::Brush } else { Tool::Eraser };
+                // (a tap picks it; a tap while it's picked shows its own menu of erasers)
+                if er {
+                    cards::toggle(Card::Brushes);
+                } else {
+                    s.tool = Tool::Eraser;
+                }
             }
             x += B;
             let on = card_open(s, "Layer");

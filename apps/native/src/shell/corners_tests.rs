@@ -179,6 +179,63 @@ fn a_window_over_the_app_takes_the_corners_presses() {
     );
 }
 
+/// The Eraser has its own menu of erasers: its button picks it, then shows them, by feel;
+/// the Brushes card no longer lists them.
+#[test]
+fn the_eraser_button_picks_the_eraser_then_shows_its_erasers() {
+    use crate::shell::brushes_ui as bu;
+    use crate::shell::corner_cards::{self as cards, Card};
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    sh.s.tool = Tool::Brush;
+    sh.pass();
+    // the Brushes card: no erasers in it
+    sh.click("corners/brushes");
+    assert_eq!(cards::open(), Some(Card::Brushes));
+    assert!(sh.rect("window/Brushes card").is_some());
+    assert!(
+        sh.rect("corners/brush-kind/erasers").is_none(),
+        "erasers in the Brushes"
+    );
+    // the eraser button: a tap picks it, the card goes
+    sh.click("corners/eraser");
+    assert_eq!(sh.s.tool, Tool::Eraser);
+    sh.pass();
+    if cards::open().is_some() {
+        sh.click("corners/eraser");
+    }
+    assert_eq!(cards::open(), None);
+    // again: its own menu
+    sh.click("corners/eraser");
+    assert_eq!(cards::open(), Some(Card::Brushes));
+    assert!(sh.rect("window/Erasers card").is_some(), "the Erasers card");
+    assert!(sh.rect("window/Brushes card").is_none());
+    for (k, _) in bu::ERASER_KINDS {
+        assert!(
+            sh.rect(&format!("corners/brush-kind/{k}")).is_some(),
+            "{k} in the Erasers"
+        );
+    }
+    assert!(
+        sh.rect(&format!(
+            "corners/brush-kind/{}",
+            crate::shell::engine::brushes::SKETCHING
+        ))
+        .is_none()
+    );
+    // a feel, then an eraser of it
+    sh.click("corners/brush-kind/eraser:soft");
+    assert_eq!(sh.s.panel.picker.category, "eraser:soft");
+    let soft = bu::in_kind(&sh.s, "eraser:soft");
+    let pick = soft.last().expect("soft erasers").clone();
+    sh.click(&format!("panel/brush/{pick}"));
+    assert_eq!(sh.s.tool, Tool::Eraser);
+    assert_eq!(sh.s.paint_brush(), pick, "the eraser picked");
+    // the eraser button lit, the brush's not; again puts it away
+    sh.click("corners/eraser");
+    assert_eq!(cards::open(), None, "the Erasers stayed open");
+    assert_eq!(sh.s.tool, Tool::Eraser);
+}
+
 #[test]
 fn the_brush_button_picks_the_brush_then_shows_the_brushes() {
     use crate::shell::corner_cards::{self as cards, Card};
