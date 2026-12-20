@@ -281,7 +281,8 @@ pub fn choices(f: &mut Frame, name: &str, r: Rect, items: &[&str], picked: &mut 
 pub fn switch(f: &mut Frame, name: &str, r: Rect, on: &mut bool) -> bool {
     let mut changed = false;
     f.row_in(
-        Rect::new(r.x, r.y + (r.h - 26.0) / 2.0, 44.0, 26.0),
+        // (the switch's own size, #1160)
+        Rect::new(r.x, r.y + (r.h - 31.0) / 2.0, 51.0, 31.0),
         0.0,
         |f| {
             changed = f.toggle(name, "", on).changed;

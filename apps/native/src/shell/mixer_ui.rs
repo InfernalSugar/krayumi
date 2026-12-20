@@ -385,7 +385,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
 pub fn page(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     let colour = [s.colour[0], s.colour[1], s.colour[2]];
     let mut picked = None;
-    let pad_h = (w * PAD_H as f32 / PAD_W as f32).min(220.0);
+    // (the Colour card's room: the pad a little shorter there than in its window)
+    let pad_h = (w * PAD_H as f32 / PAD_W as f32).min(200.0);
     let pad = Rect::new(x, y + 74.0 + 20.0, w, pad_h);
     let end = contents(
         f,
