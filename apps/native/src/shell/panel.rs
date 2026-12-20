@@ -48,6 +48,8 @@ const NOTE_MENU: &str = "panel/note-menu";
 pub(crate) const LAYER_MENU: &str = "panel/layer-menu";
 pub(crate) const GROUP_MENU: &str = "panel/group-menu";
 const BLEND_MENU: &str = "panel/blend-menu";
+/// A layer's blend mode badge pressed (#1117): its blend modes and its opacity, right there.
+pub(crate) const MODE_POP: &str = "panel/layer-mode-pop";
 /// A group's own blend mode (its menu's item, the menu, pass-through's name).
 const GROUP_BLEND_MENU: &str = "panel/group-blend-menu";
 pub const GROUP_BLEND_ITEM: &str = "Blend mode…";
@@ -2595,6 +2597,95 @@ fn layers(f: &mut Frame, body: Rect, s: &mut State) {
     layer_list(f, s, area, 48.0, 36.0, 4.0);
 }
 
+/// The blend mode badge's pop-up (#1117): the layer's opacity, then every blend mode in
+/// Photoshop's groups, the one it has ticked; a pick sets it at once.
+pub(crate) fn mode_pop(f: &mut Frame, s: &mut State) {
+    if !f.is_open(MODE_POP) {
+        return;
+    }
+    let i = s.panel.menu_for;
+    let Some(layer) = s.layers.get(i).cloned() else {
+        return;
+    };
+    let (x, y, h) = (
+        f.value("panel/mode-pop/x", 0.0),
+        f.value("panel/mode-pop/y", 0.0),
+        f.value("panel/mode-pop/h", 520.0),
+    );
+    let rect = Rect::new(x, y, 260.0, h);
+    let mut picked = None;
+    let mut opacity = s.sheet.tracks.get(i).map(|t| t.opacity);
+    f.popup_at(MODE_POP, rect, 18.0, 14.0, 1.0, |f| {
+        let t = f.theme();
+        let l = f.lay_out(&layer.name, &Style::body(14.0, t.ink).weight(800), None);
+        let r = f.alloc(0.0, l.height);
+        f.put_text(&l, r.x, r.y);
+        if let Some(o) = opacity.as_mut() {
+            let sh = slider_height(f);
+            let sr = f.alloc(0.0, sh);
+            let mut v = (*o * 100.0).round();
+            let shown = format!("{v}%");
+            if slider(
+                f,
+                "panel/mode-pop/opacity",
+                sr,
+                "Opacity",
+                &shown,
+                &mut v,
+                0.0,
+                100.0,
+                1.0,
+            ) {
+                *o = v / 100.0;
+            }
+        }
+        let room = f.remaining();
+        let row = 30.0;
+        let groups = brush::Blend::GROUPS;
+        let content = groups
+            .iter()
+            .map(|g| g.len() as f32 * row + 9.0)
+            .sum::<f32>();
+        f.scroll_area("panel/mode-pop/list", room.h, content, |f| {
+            let top = f.alloc(0.0, content);
+            let mut yy = top.y;
+            for (gi, group) in groups.iter().enumerate() {
+                if gi > 0 {
+                    f.put(Quad::rect(top.x, yy + 4.0, top.w, 1.0, t.line));
+                    yy += 9.0;
+                }
+                for b in group.iter() {
+                    let on = *b == layer.blend;
+                    let text = if on {
+                        format!("✓  {}", b.label())
+                    } else {
+                        format!("    {}", b.label())
+                    };
+                    if crate::shell::kit::pill(
+                        f,
+                        &format!("panel/mode-pop/{}", b.label()),
+                        Rect::new(top.x, yy, top.w, row - 2.0),
+                        &text,
+                        Kind::Ghost,
+                        true,
+                    ) {
+                        picked = Some(*b);
+                    }
+                    yy += row;
+                }
+            }
+        });
+    });
+    if let (Some(o), Some(tr)) = (opacity, s.sheet.tracks.get_mut(i)) {
+        tr.opacity = o;
+    }
+    if let Some(b) = picked
+        && let Some(l) = s.layers.get_mut(i)
+    {
+        l.blend = b;
+    }
+}
+
 /// The layers and groups as rows in `area` (scrolling when they don't fit): a press and
 /// move drags a layer (let go between rows: it goes there, joining that group; on a
 /// project's tab: a copy goes to that project), a click picks, a right-click opens the
@@ -2704,6 +2795,8 @@ pub(crate) fn layer_list(
     );
     // (the click a drag ends with isn't a click on a row)
     s.panel.drag_ended = false;
+    // (a badge's pop-up, over the list it came from, #1117)
+    mode_pop(f, s);
 }
 
 /// A group's header: fold, name (double-click renames), its opacity, its eye. A click picks
@@ -3105,6 +3198,40 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     } else {
         eye.x
     };
+    // (the badge pressed: the layer's blend modes and opacity there, as Procreate's N, #1117)
+    if card {
+        let br = Rect::new(
+            badge_x - 4.0,
+            lr.y + lr.h / 2.0 - 14.0,
+            eye.x - badge_x + 2.0,
+            28.0,
+        );
+        let bname = format!("panel/layer/{i}/mode");
+        let bres = f.interact(id(&bname), br);
+        f.describe(
+            &bname,
+            krayumi_ui::a11y::Role::Button,
+            &format!("Blend mode and opacity: {}", blend_name(layer.blend)),
+        );
+        if bres.hovered {
+            f.tooltip(id(&bname), "Blend mode and opacity", br);
+        }
+        if bres.clicked {
+            s.active_layer = i;
+            s.panel.group = None;
+            s.panel.menu_for = i;
+            let sc = s.panel.screen;
+            let (w, h) = (260.0, 520.0f32.min(sc.h - 16.0));
+            let x = (br.right() - w).min(sc.right() - 8.0 - w).max(sc.x + 8.0);
+            let y = (br.bottom() + 6.0)
+                .min(sc.bottom() - 8.0 - h)
+                .max(sc.y + 8.0);
+            f.set_value("panel/mode-pop/x", x);
+            f.set_value("panel/mode-pop/y", y);
+            f.set_value("panel/mode-pop/h", h);
+            f.open(MODE_POP, x, y);
+        }
+    }
     let lock_shown = !card || layer.locked || shared.is_some();
     let lock = Rect::new(badge_x - 4.0 - 30.0, eye.y, 30.0, 30.0);
     // the picked layer's trash (a pen has no right-click): not on the last layer, nor on

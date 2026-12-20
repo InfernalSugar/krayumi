@@ -876,7 +876,12 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     // first-run tour shows how, #1113)
     let (x, y) = (ui.x + 16.0, ui.y + 14.0);
     let h = 44.0;
-    if !crate::shell::mode::simple(&s.settings) {
+    // (Simple mode shows it only while Help's Show me points at it)
+    let pointed = s
+        .spotlight
+        .as_ref()
+        .is_some_and(|sp| sp.element.as_deref() == Some("canvas/pill"));
+    if !crate::shell::mode::simple(&s.settings) || pointed {
         // the pill
         let (title, line, button) = pill(s);
         let tl = f.lay_out(&title, &Style::display(15.0, t.ink).weight(600), None);
