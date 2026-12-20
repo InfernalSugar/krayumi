@@ -497,7 +497,7 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         // Smoothing
         let st = br::smoothing_of(s);
         let label = if eraser {
-            "Steady (eraser)"
+            "Smoothing (eraser)"
         } else {
             "Smoothing"
         };

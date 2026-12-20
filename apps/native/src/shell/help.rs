@@ -624,7 +624,14 @@ fn corners_chip(kind: &str, label: &str) -> Option<String> {
         t => format!("Mode menu (top middle) › Cards › {t}"),
     };
     Some(match kind {
-        "tool" => format!("Tools button (top right) › {label}"),
+        // (the tools with a button of their own: that button, as Show me lights it)
+        "tool" => match label {
+            "Brush" => "the Brush button, top right".to_string(),
+            "Eraser" => "the Eraser button, top right".to_string(),
+            "Select" => "the Select button, top left".to_string(),
+            "Transform" => "the Transform button, top left".to_string(),
+            _ => format!("Tools button (top right) › {label}"),
+        },
         "file" => format!("Project menu (top left) › {label}"),
         "view" => format!("Project menu › View › {label}"),
         "help" => format!("Project menu › Help › {label}"),
@@ -830,7 +837,7 @@ mod tests {
         let keys = crate::shell::shortcuts::defaults();
         assert_eq!(
             where_chips(&["tool:Brush".to_string()], &keys),
-            ["Tools button (top right) › Brush"]
+            ["the Brush button, top right"]
         );
         assert_eq!(
             where_chips(&["file:Export…".to_string()], &keys),

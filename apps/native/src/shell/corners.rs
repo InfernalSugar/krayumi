@@ -1730,7 +1730,7 @@ mod tests {
         s.workspace = Workspace::Draw;
         assert_eq!(
             stand_in(&s, "tools/Brush").as_deref(),
-            Some("corners/tools")
+            Some("corners/brushes")
         );
         assert_eq!(
             stand_in(&s, "header/file/text/Print…").as_deref(),

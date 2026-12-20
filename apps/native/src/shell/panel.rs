@@ -1965,7 +1965,7 @@ fn brushes_in(f: &mut Frame, body: Rect, s: &mut State) {
         "panel/steady",
         steady_r,
         if s.tool == crate::state::Tool::Eraser {
-            "Steady (eraser)"
+            "Smoothing (eraser)"
         } else {
             "Smoothing"
         },

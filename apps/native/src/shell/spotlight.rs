@@ -95,7 +95,7 @@ pub fn plan(f: &Feature, s: &State) -> Option<Spot> {
                 Some(spot(
                     Open::Nothing,
                     Some(format!("tools/{label}")),
-                    format!("{said} is here, on the tool rail."),
+                    format!("Tap {said} to use it."),
                 ))
             }
             "file" | "view" | "help" => {
