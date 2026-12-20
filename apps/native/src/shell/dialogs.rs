@@ -3938,6 +3938,46 @@ fn gesture_rows(f: &mut Frame, st: &mut Settings) {
             st.pen_buttons[k] = c;
         }
     }
+    // a live test (#1162): press a pen button over Settings and see which, and what it does
+    let (held, last) = gestures::pen_now();
+    let fresh = |k: u32| {
+        held & (1 << k) != 0
+            || last.is_some_and(|(b, at)| {
+                b == k && at.elapsed() < std::time::Duration::from_millis(700)
+            })
+    };
+    kit::setting(
+        f,
+        "Try them",
+        "Press a pen button with the pen over this window: it lights up",
+        ROW,
+        |f, r| {
+            let mut x = r.x;
+            for k in 0..2u32 {
+                let text = format!(
+                    "Button {}: {}",
+                    k + 1,
+                    gestures::label(&gestures::pen_action(st, k as usize))
+                );
+                let on = fresh(k);
+                let fg = if on { t.on_coral } else { t.ink };
+                let l = f.lay_out(&text, &Style::body(12.5, fg).weight(600), None);
+                let c = Rect::new(x, r.y + (r.h - 32.0) / 2.0, l.width + 24.0, 32.0);
+                let name = format!("settings/pen-try/{k}");
+                f.name_rect(&name, c);
+                if let Some(n) = f.node(id(&name)) {
+                    n.selected = Some(on);
+                }
+                let bg = if on { t.coral } else { alpha(t.ink, 0.06) };
+                f.put(Quad::rect(c.x, c.y, c.w, c.h, bg).radius(16.0));
+                f.put_text(&l, c.x + 12.0, c.y + (c.h - l.height) / 2.0);
+                x = c.right() + 8.0;
+            }
+        },
+    );
+    if last.is_some_and(|(_, at)| at.elapsed() < std::time::Duration::from_millis(700)) {
+        f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(100));
+    }
 }
 
 #[cfg(test)]

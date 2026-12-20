@@ -4151,6 +4151,8 @@ fn run_window_once(
                             let newly = p.buttons & !pen_buttons;
                             let let_go = pen_buttons & !p.buttons;
                             pen_buttons = p.buttons;
+                            // (Settings' live test of the pen's buttons, #1162)
+                            gestures::pen_seen(p.buttons, newly);
                             // each button's action (Settings): the ring's buttons open it
                             // while hovering; the eraser and eyedropper are held; any other
                             // runs once when pressed

@@ -128,6 +128,32 @@ pub fn set_of(st: &Settings) -> GestureSet {
     }
 }
 
+thread_local! {
+    /// The pen's side buttons as last seen (bits: button 1, 2…), and the last one pressed
+    /// and when: Settings' live test (#1162).
+    static PEN_NOW: std::cell::Cell<(u32, Option<(u32, std::time::Instant)>)> =
+        const { std::cell::Cell::new((0, None)) };
+}
+
+/// The pen's side buttons now (the shell's, from each pen event): `newly` those just
+/// pressed.
+pub fn pen_seen(buttons: u32, newly: u32) {
+    PEN_NOW.with(|p| {
+        let (_, last) = p.get();
+        let last = if newly != 0 {
+            Some((newly.trailing_zeros(), std::time::Instant::now()))
+        } else {
+            last
+        };
+        p.set((buttons, last));
+    });
+}
+
+/// The pen's buttons held now, and the last one pressed and when (Settings' live test).
+pub fn pen_now() -> (u32, Option<(u32, std::time::Instant)>) {
+    PEN_NOW.with(std::cell::Cell::get)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
