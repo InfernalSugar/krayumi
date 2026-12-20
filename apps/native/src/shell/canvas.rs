@@ -2568,8 +2568,12 @@ mod cursor_tests {
         let card = Rect::new(0.0, 0.0, 1200.0, 800.0);
         let inner = card.inset(12.0);
         for zoom in [0.05, 0.3, 1.0, 3.7, 16.0] {
+            // (the page well off to the side: the dots are the desk's, not the page's)
             let v = crate::shell::view::View {
                 zoom,
+                doc_w: 100,
+                doc_h: 100,
+                pan: (100_000.0, 0.0),
                 ..Default::default()
             };
             let dots = desk_grid_quads(&v, inner, card);
@@ -2597,10 +2601,16 @@ mod cursor_tests {
             }
         }
         // panned: the dots move with it
-        let a = desk_grid_quads(&crate::shell::view::View::default(), inner, card);
-        let moved = crate::shell::view::View {
-            pan: (10.0, 0.0),
+        let base = crate::shell::view::View {
+            doc_w: 100,
+            doc_h: 100,
+            pan: (100_000.0, 0.0),
             ..Default::default()
+        };
+        let a = desk_grid_quads(&base, inner, card);
+        let moved = crate::shell::view::View {
+            pan: (100_010.0, 0.0),
+            ..base
         };
         let b = desk_grid_quads(&moved, inner, card);
         assert_ne!(
@@ -2608,6 +2618,26 @@ mod cursor_tests {
             b[0].rect_xywh(),
             "the grid pans with the canvas"
         );
+        // the page in the middle of the card: no dot over it
+        let centred = crate::shell::view::View {
+            doc_w: 400,
+            doc_h: 300,
+            ..Default::default()
+        };
+        let page = Rect::new(
+            inner.x + inner.w / 2.0 - 200.0,
+            inner.y + inner.h / 2.0 - 150.0,
+            400.0,
+            300.0,
+        );
+        for q in desk_grid_quads(&centred, inner, card) {
+            let r = q.rect_xywh();
+            let c = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+            assert!(
+                !page.inset(2.0).contains(c.0, c.1),
+                "a dot on the page at {c:?}"
+            );
+        }
     }
 
     use super::*;
