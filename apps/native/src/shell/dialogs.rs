@@ -102,6 +102,8 @@ pub struct SettingsWin {
     was: bool,
     /// the section showing (see [`SECTIONS`])
     pub section: usize,
+    /// Keyboard shortcuts' search: an action's name or its key (#1150)
+    pub keys_find: String,
     /// the new-project fields being typed
     fields: Option<[String; 3]>,
     /// the shortcut being changed (its action), and the key pressed for it (keysym, Ctrl,
@@ -467,6 +469,29 @@ fn new_project(f: &mut Frame, win: Rect, s: &mut State) {
 
 const SETTINGS_SIZE: (f32, f32) = (980.0, 640.0);
 
+/// The Settings sidebar's rows' spacing: `shown` of them fitting above About at its foot
+/// (44 px and a gap), at most 48 px apart (#1150: Plugins was drawn over About).
+fn section_pitch(nav_h: f32, shown: usize) -> f32 {
+    ((nav_h - 44.0 - 8.0) / shown.max(1) as f32).clamp(36.0, 48.0)
+}
+
+#[cfg(test)]
+#[test]
+fn the_settings_sections_never_overlap_about() {
+    // (the window's body under its title, at its usual size and a short one)
+    for nav_h in [SETTINGS_SIZE.1 - 100.0, 480.0, 560.0] {
+        for shown in [SECTIONS.len() - 1, SECTIONS.len()] {
+            let pitch = section_pitch(nav_h, shown);
+            let last_bottom = (shown - 1) as f32 * pitch + (pitch - 4.0);
+            assert!(
+                last_bottom <= nav_h - 44.0,
+                "{shown} rows at {pitch} px end at {last_bottom}, past About at {}",
+                nav_h - 44.0
+            );
+        }
+    }
+}
+
 fn settings(f: &mut Frame, win: Rect, s: &mut State) {
     let mut open = s.dialogs.settings.open;
     let mut was = s.dialogs.settings.was;
@@ -498,12 +523,16 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                 sw.section = 0;
             }
             let mut row = 0usize;
+            // (the rows spaced to fit above About at the foot: they overlapped it, #1150)
+            let shown = SECTIONS.len() - usize::from(!together_on);
+            let pitch = section_pitch(nav.h, shown);
+            let row_h = pitch - 4.0;
             for (i, name) in SECTIONS.iter().enumerate() {
                 // (an extra that's off: its section doesn't show)
                 if i == TOGETHER_SECTION && !together_on {
                     continue;
                 }
-                let r = Rect::new(nav.x, nav.y + row as f32 * 48.0, nav.w, 44.0);
+                let r = Rect::new(nav.x, nav.y + row as f32 * pitch, nav.w, row_h);
                 row += 1;
                 let res = f.interact(id(&format!("dialog/settings/section/{i}")), r);
                 let on = sw.section == i;
@@ -515,7 +544,16 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                     (alpha(t.card, 0.0), t.ink)
                 };
                 f.put(Quad::rect(r.x, r.y, r.w, r.h, bg).radius(14.0));
-                kit::put_line(f, name, r.x + 16.0, r.y + 12.0, 14.0, fg, 600, None);
+                kit::put_line(
+                    f,
+                    name,
+                    r.x + 16.0,
+                    r.y + (r.h - 20.0) / 2.0,
+                    14.0,
+                    fg,
+                    600,
+                    Some(r.w - 24.0),
+                );
                 if res.clicked {
                     sw.section = i;
                 }
@@ -1695,6 +1733,21 @@ fn keys_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin, area: Re
     }
     let label = |id: &'static str| -> &'static str { sc::action(id).map_or(id, |a| a.label) };
     let intro = "Change, then press the new key or combo (Shift + S, Ctrl + Alt + U…; Esc to stop). A key another action has is named, and you choose.";
+    // (found by an action's name or its key, #1150)
+    f.text_field(
+        "settings/keys/find",
+        &mut sw.keys_find,
+        "Find a shortcut: an action or a key",
+        area.w - 12.0,
+    );
+    let find = sw.keys_find.trim().to_lowercase();
+    let shows = |st: &Settings, a: &sc::Shortcut| {
+        find.is_empty()
+            || a.label.to_lowercase().contains(&find)
+            || a.group.to_lowercase().contains(&find)
+            || sc::key_of(&st.keys, a.id).to_lowercase().contains(&find)
+    };
+    let list_h = (area.bottom() - f.remaining().y).max(120.0);
     let il = f.lay_out(intro, &Style::body(13.0, subtle()), Some(area.w - 12.0));
     let row_h = 40.0;
     let head_h = 34.0;
@@ -1710,14 +1763,20 @@ fn keys_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin, area: Re
     };
     let mut content = il.height + 12.0 + if sw.swapped.is_empty() { 0.0 } else { 26.0 };
     for g in GROUPS {
+        if !ACTIONS.iter().any(|a| a.group == g && shows(st, a)) {
+            continue;
+        }
         content += head_h;
-        for a in ACTIONS.iter().filter(|a| a.group == g) {
+        for a in ACTIONS.iter().filter(|a| a.group == g && shows(st, a)) {
             content += row_h + extra(sw, a.id);
         }
     }
+    if content <= il.height + 40.0 {
+        content += 30.0;
+    }
     let mut take: Option<(&'static str, String, Vec<&'static str>)> = None;
     let mut keep_taken = true;
-    f.scroll_area("settings/keys", area.h, content, |f| {
+    f.scroll_area("settings/keys", list_h, content, |f| {
         let top = f.alloc(0.0, content);
         let mut y = top.y;
         f.put_text(&il, top.x, y);
@@ -1731,11 +1790,22 @@ fn keys_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin, area: Re
             f.put_text(&l, top.x, y);
             y += 26.0;
         }
+        if !find.is_empty() && !ACTIONS.iter().any(|a| shows(st, a)) {
+            let l = f.lay_out(
+                &format!("No shortcut has \"{}\".", sw.keys_find.trim()),
+                &Style::body(14.0, subtle()),
+                Some(top.w),
+            );
+            f.put_text(&l, top.x, y);
+        }
         for g in GROUPS {
+            if !ACTIONS.iter().any(|a| a.group == g && shows(st, a)) {
+                continue;
+            }
             let l = f.lay_out(g, &Style::display(16.0, t.ink).weight(800), None);
             f.put_text(&l, top.x, y + head_h - l.height - 6.0);
             y += head_h;
-            for a in ACTIONS.iter().filter(|a| a.group == g) {
+            for a in ACTIONS.iter().filter(|a| a.group == g && shows(st, a)) {
                 let r = Rect::new(top.x, y, top.w, row_h);
                 let l = f.lay_out(
                     a.label,
@@ -1753,6 +1823,10 @@ fn keys_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin, area: Re
                 let kl = f.lay_out(&text, &Style::body(13.0, t.ink).weight(700), None);
                 let kx = r.x + r.w * 0.5;
                 let kr = Rect::new(kx, r.y + 5.0, kl.width + 20.0, row_h - 10.0);
+                // (a click on the key changes it too, as Change does)
+                let key_clicked = f
+                    .interact(id(&format!("settings/keys/{}/key", a.id)), kr)
+                    .clicked;
                 f.put(
                     Quad::rect(
                         kr.x,
@@ -1778,7 +1852,8 @@ fn keys_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin, area: Re
                     change,
                     Kind::Ghost,
                     true,
-                ) {
+                ) || (key_clicked && !waiting)
+                {
                     sw.swapped.clear();
                     sw.refused.clear();
                     keep_taken = false;
