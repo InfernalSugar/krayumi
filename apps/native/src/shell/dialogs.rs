@@ -472,14 +472,14 @@ const SETTINGS_SIZE: (f32, f32) = (980.0, 640.0);
 /// The Settings sidebar's rows' spacing: `shown` of them fitting above About at its foot
 /// (44 px and a gap), at most 48 px apart (#1150: Plugins was drawn over About).
 fn section_pitch(nav_h: f32, shown: usize) -> f32 {
-    ((nav_h - 44.0 - 8.0) / shown.max(1) as f32).clamp(36.0, 48.0)
+    ((nav_h - 44.0 - 8.0) / shown.max(1) as f32).clamp(24.0, 48.0)
 }
 
 #[cfg(test)]
 #[test]
 fn the_settings_sections_never_overlap_about() {
     // (the window's body under its title, at its usual size and a short one)
-    for nav_h in [SETTINGS_SIZE.1 - 100.0, 480.0, 560.0] {
+    for nav_h in [SETTINGS_SIZE.1 - 100.0, 340.0, 400.0, 480.0, 560.0] {
         for shown in [SECTIONS.len() - 1, SECTIONS.len()] {
             let pitch = section_pitch(nav_h, shown);
             let last_bottom = (shown - 1) as f32 * pitch + (pitch - 4.0);
