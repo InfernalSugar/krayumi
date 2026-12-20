@@ -339,8 +339,10 @@ impl Snapshot {
 #[derive(Debug, Default)]
 pub struct Files {
     pub doc: Doc,
-    /// always saving (#1144): the history count last seen and since when it hasn't moved
+    /// always saving (#1144): the history count last seen and since when it hasn't moved;
+    /// the count a save failed at (no retry till it changes; leaving asks again then)
     quiet: Option<(u64, Instant)>,
+    always_failed: Option<u64>,
     dialog: Option<(Asking, Asked)>,
     /// what "Save first?" is asked for
     then: Option<Then>,
@@ -1645,6 +1647,7 @@ pub fn first(e: &mut Engine, s: &mut State, then: Then) {
     // always saved (#1144): written now, then on; never asked
     if s.project.unsaved
         && s.settings.always_save
+        && e.files.always_failed.is_none()
         && let Some(path) = always_path(e, s)
     {
         start_save(e, s, &path, Some(then));
@@ -3001,6 +3004,7 @@ fn finish_save(e: &mut Engine, s: &mut State, sv: Saving, w: Written) -> bool {
             e.files.saved = Some(sv.snapshot);
             e.files.unsaved_since = None;
             e.files.autosaved = None;
+            e.files.always_failed = None;
             s.project.unsaved = false;
             if let Some(t) = sv.then {
                 carry_out(e, s, t);
@@ -3009,6 +3013,9 @@ fn finish_save(e: &mut Engine, s: &mut State, sv: Saving, w: Written) -> bool {
         }
         Err(err) => {
             s.project.note = format!("Couldn’t save: {err}");
+            // (always saving: not tried again till the next change; leaving asks, as saving
+            // by hand does, so nobody is kept in a project that can't be written)
+            e.files.always_failed = Some(e.painter.history_changes());
             false
         }
     }
@@ -3615,11 +3622,19 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         }
         if let Some((_, since)) = e.files.quiet
             && now.duration_since(since) >= ALWAYS_SAVE_AFTER
-            && let Some(path) = always_path(e, s)
         {
-            start_save(e, s, &path, None);
             e.files.quiet = None;
             changed = true;
+            match always_path(e, s) {
+                Some(path) => start_save(e, s, &path, None),
+                None => {
+                    // (no folder to save in: said once, tried again after the next change)
+                    e.files.always_failed = Some(e.painter.history_changes());
+                    s.project.note =
+                        "Couldn’t save: the projects folder can’t be made (Settings › Files)."
+                            .into();
+                }
+            }
         }
     } else if !s.project.unsaved {
         e.files.quiet = None;
@@ -3733,6 +3748,7 @@ pub const ALWAYS_SAVE_AFTER: Duration = Duration::from_millis(1500);
 fn always_save_ready(e: &Engine, s: &State) -> bool {
     s.settings.always_save
         && s.project.unsaved
+        && e.files.always_failed != Some(e.painter.history_changes())
         && e.files.saving.is_none()
         && e.files.dialog.is_none()
         && s.project.asking.is_none()

@@ -150,7 +150,10 @@ pub fn default_projects_dir() -> PathBuf {
     if let Some(h) = override_home() {
         return h.join("Projects");
     }
-    home().join("Krayumi")
+    var("HOME")
+        .or_else(|| var("USERPROFILE"))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("Krayumi")
 }
 
 /// Settings and the recent projects.
