@@ -500,6 +500,48 @@ fn selection_bar(f: &mut Frame, s: &mut State, win: Rect, on_top: bool, x: f32, 
     }
 }
 
+/// While a transform is under way, Done and Cancel under the Select and Transform buttons:
+/// no Enter or Escape needed (#1163, by pen or touch alone).
+pub const TRANSFORM_BAR: [(&str, &str); 2] = [
+    ("Done", "Transform: commit"),
+    ("Cancel", "Transform: cancel"),
+];
+
+fn transform_bar(f: &mut Frame, s: &mut State, win: Rect, on_top: bool, x: f32, y: f32) {
+    if s.tooling.transform.is_none() {
+        return;
+    }
+    let widths: Vec<f32> = TRANSFORM_BAR
+        .iter()
+        .map(|(label, _)| crate::shell::kit::pill_width(f, label) - 4.0)
+        .collect();
+    let h = 36.0;
+    let w = widths.iter().sum::<f32>() + PAD * 2.0 + 4.0;
+    let bx = (x - PAD).min(win.right() - M - w).max(win.x + M);
+    let bar = Rect::new(bx, y, w, h + PAD * 2.0);
+    let mut picked = None;
+    layer(f, on_top, |f| {
+        cluster(f, bar, 16.0);
+        f.name_rect("corners/transform-bar", bar);
+        let mut px = bar.x + PAD;
+        for (k, (label, _)) in TRANSFORM_BAR.iter().enumerate() {
+            let r = Rect::new(px, bar.y + PAD, widths[k], h);
+            let kind = if k == 0 {
+                krayumi_ui::ui::Kind::Primary
+            } else {
+                krayumi_ui::ui::Kind::Ghost
+            };
+            if crate::shell::kit::pill(f, &format!("corners/xf/{label}"), r, label, kind, true) {
+                picked = Some(k);
+            }
+            px += widths[k] + 4.0;
+        }
+    });
+    if let Some(k) = picked {
+        s.actions.push(Action::Other(TRANSFORM_BAR[k].1.into()));
+    }
+}
+
 fn cluster(f: &mut Frame, r: Rect, radius: f32) {
     let t = f.theme();
     own(f, r);
@@ -774,6 +816,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     }
     if let Some(x) = sel_at {
         selection_bar(f, s, win, on_top, x, tl.bottom() + 8.0);
+        transform_bar(f, s, win, on_top, x, tl.bottom() + 8.0);
     }
 
     // ---- top centre: the mode chip, Simple | Studio ----

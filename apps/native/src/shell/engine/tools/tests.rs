@@ -5417,6 +5417,24 @@ fn a_tap_on_the_canvas_applies_the_adjust_panel_and_closes_it() {
     );
 }
 
+/// #1163: the transform bar's Done and Cancel are actions the engine does (no Enter or
+/// Escape needed).
+#[test]
+fn the_transform_bar_keeps_or_lets_go_without_keys() {
+    for (label, action) in crate::shell::corners::TRANSFORM_BAR {
+        let (mut e, mut s) = engine();
+        s.tool = Tool::Brush;
+        s.colour = [0.0, 0.0, 0.0, 1.0];
+        click(&mut e, &mut s, (60.0, 60.0));
+        assert!(other(&mut e, &mut s, "Transform"), "a transform begun");
+        assert!(other(&mut e, &mut s, action), "{label} is the engine's");
+        assert!(
+            s.tooling.transform.is_none(),
+            "{label}: the transform is over"
+        );
+    }
+}
+
 /// #1137: every pill of the selection bar is an action the engine knows, and Deselect
 /// (the bar's first, Ctrl+D, or the Select button again) can be undone.
 #[test]
