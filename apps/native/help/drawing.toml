@@ -175,7 +175,7 @@ about = [
 ]
 how = [
   "Pick the Eraser on the tool rail, or press E.",
-  "Open the Brushes tab and pick the brush to erase with. It's remembered for the Eraser.",
+  "Open the Brushes tab: with the Eraser picked it opens on the Erasers set (hard, soft, kneaded, textured…). Pick one, or any other brush to erase with; it's remembered for the Eraser.",
   "Set its size with [ and ], or in its settings (the gear on the pill at the canvas's top left).",
   "Rub over the paint you want to remove on the layer you're on.",
   "On a line layer, pick Whole lines in its settings to remove whole strokes with a touch, or Cut to split them where you rub.",

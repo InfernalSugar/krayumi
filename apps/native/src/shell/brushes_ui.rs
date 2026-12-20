@@ -47,6 +47,9 @@ type Importing = Arc<Mutex<Option<br::import::Imports>>>;
 pub struct Picker {
     /// "favourites", "recent", "mine" or a category's id ("": not chosen yet)
     pub category: String,
+    /// the tool's brush the category was chosen for ("brush", "eraser", "smudge"): a switch
+    /// to the Eraser opens on eraser brushes (#1121)
+    pub slot: &'static str,
     pub query: String,
     /// the brush the open menu is for
     pub menu_for: String,
@@ -151,11 +154,28 @@ pub(crate) fn set_label(name: &str) -> String {
     format!("◆ {name}")
 }
 
-/// The category to open on: Favourites if there are any, else the picked brush's.
+/// The picker opens on [`first_category`] when it hasn't one yet, or when the tool's
+/// brush changed slot (the Brush to the Eraser and back: #1121).
+pub(crate) fn open_for_slot(s: &mut State) {
+    let slot = s.brush_slot();
+    if s.panel.picker.category.is_empty() || s.panel.picker.slot != slot {
+        s.panel.picker.category = first_category(s);
+        s.panel.picker.slot = slot;
+    }
+}
+
+/// The category to open on, for the brush the tool paints with now: the Eraser's own
+/// category for the Eraser (#1121); else Favourites if there are any, else the picked
+/// brush's.
 pub(crate) fn first_category(s: &State) -> String {
     let id = s.paint_brush();
     if br::is_custom(id) {
         return "mine".into();
+    }
+    if s.brush_slot() == "eraser" {
+        return br::bundled(id)
+            .map_or("erasers", |b| b.category)
+            .to_string();
     }
     if !s.settings.favourite_brushes.is_empty() {
         return "favourites".into();
@@ -184,9 +204,7 @@ pub(crate) fn category_name(s: &State, c: &str) -> String {
 /// Import. Returns where the grid's part ends.
 pub fn library(f: &mut Frame, body: Rect, grid_bottom: f32, s: &mut State) {
     let t = f.theme();
-    if s.panel.picker.category.is_empty() {
-        s.panel.picker.category = first_category(s);
-    }
+    open_for_slot(s);
     poll_import(s);
     poll_export(s);
     let h = 36.0;
@@ -1110,4 +1128,32 @@ mod set_tests {
         assert!(s.settings.brush_sets.is_empty());
         crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
     }
+}
+
+/// #1121: picking the Eraser opens the brushes on eraser brushes, and back on the Brush
+/// on its own; each tool keeps its own brush.
+#[cfg(test)]
+#[test]
+fn the_eraser_opens_on_eraser_brushes_and_keeps_its_own() {
+    let mut s = State::demo();
+    s.tool = Tool::Brush;
+    s.settings.favourite_brushes.clear();
+    open_for_slot(&mut s);
+    let brush_cat = s.panel.picker.category.clone();
+    assert_ne!(brush_cat, "erasers");
+    s.tool = Tool::Eraser;
+    open_for_slot(&mut s);
+    assert_eq!(
+        s.panel.picker.category, "erasers",
+        "the Eraser shows eraser brushes"
+    );
+    assert!(
+        in_kind(&s, "erasers").len() >= 10,
+        "a list of eraser brushes"
+    );
+    let eraser = s.eraser_id.clone();
+    s.tool = Tool::Brush;
+    open_for_slot(&mut s);
+    assert_eq!(s.panel.picker.category, brush_cat, "back to the Brush's");
+    assert_ne!(s.brush_id, eraser, "each keeps its own brush");
 }

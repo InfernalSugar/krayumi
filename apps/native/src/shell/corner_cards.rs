@@ -362,9 +362,7 @@ fn kinds(s: &State) -> Vec<(String, String, String)> {
 }
 
 fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut State) {
-    if s.panel.picker.category.is_empty() {
-        s.panel.picker.category = bu::first_category(s);
-    }
+    bu::open_for_slot(s);
     bu::poll_import(s);
     bu::poll_export(s);
     let w = BRUSHES_W.min(win.w - 32.0);
