@@ -4921,3 +4921,150 @@ fn pressure_shapes_the_stroke_on_the_gpu() {
     let Some(g) = gpu() else { return };
     pressure_shapes_the_stroke(Some(&g));
 }
+
+/// The user's report: a curve drawn next to a square and held till it snapped wiped the
+/// square's lines out in the tiles the curve crossed, as soon as the shape's bar showed,
+/// and the curve broke at those tiles' edges too; only on the square's own layer. A line,
+/// then an arc beside it on the same layer, snapped: the line is all there after, in the
+/// painter and on the GPU's picture, and the arc is whole.
+fn snapped_beside(gpu: Option<&Rc<Gpu>>) -> (usize, usize, usize) {
+    let (mut e, mut s) = engine(gpu);
+    // (as the app starts: the newest strokes on any layer kept editable)
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.set_brush_px(3.0);
+    s.settings.quick_shape = true;
+    s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
+    s.view.zoom = 1.0;
+    // the square's sides, each drawn a little wobbly and held till it snapped to a line,
+    // as the user drew them: x 600, y 100–500 the one beside the arc
+    for (a, b) in [
+        ((600.0f32, 100.0f32), (600.0f32, 500.0f32)),
+        ((300.0, 100.0), (600.0, 100.0)),
+        ((300.0, 500.0), (600.0, 500.0)),
+    ] {
+        let p = |i: u32| {
+            let u = i as f32 / 59.0;
+            let w = (u * 11.0).sin() * 1.5;
+            Sample {
+                x: a.0 + (b.0 - a.0) * u + if a.0 == b.0 { w } else { 0.0 },
+                y: a.1 + (b.1 - a.1) * u + if a.1 == b.1 { w } else { 0.0 },
+                pressure: 0.8,
+                tilt: (0.0, 0.0),
+                ms: i * 5,
+            }
+        };
+        e.pointer(&mut s, Phase::Down, p(0));
+        for i in 1..60u32 {
+            e.pointer(&mut s, Phase::Move, p(i));
+            if i % 4 == 0 {
+                frame(&mut e, &s);
+            }
+        }
+        e.tick(
+            &mut s,
+            Instant::now() + std::time::Duration::from_millis(700),
+        );
+        frame(&mut e, &s);
+        e.pointer(&mut s, Phase::Up, p(59));
+        e.tick(&mut s, Instant::now());
+        frame(&mut e, &s);
+    }
+    s.set_brush_px(8.0);
+    // an arc beside it, bulging right, from (630, 110) to (630, 490), held at its end
+    let at = |i: u32| {
+        let t = i as f32 / 120.0 * std::f32::consts::PI;
+        Sample {
+            x: 630.0 + 110.0 * t.sin() + (t * 7.0).sin() * 3.0,
+            y: 300.0 - 190.0 * t.cos(),
+            pressure: 0.8,
+            tilt: (0.0, 0.0),
+            ms: i * 5,
+        }
+    };
+    e.pointer(&mut s, Phase::Down, at(0));
+    for i in 1..=120u32 {
+        e.pointer(&mut s, Phase::Move, at(i));
+        if i % 4 == 0 {
+            frame(&mut e, &s);
+        }
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    frame(&mut e, &s);
+    assert!(e.shape.snapped, "it snapped");
+    frame(&mut e, &s);
+    e.pointer(&mut s, Phase::Up, at(120));
+    e.tick(&mut s, Instant::now());
+    for _ in 0..4 {
+        frame(&mut e, &s);
+    }
+    // the shape's bar put away: a stroke somewhere else
+    let far = |i: u32| Sample {
+        x: 100.0 + i as f32,
+        y: 560.0,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms: 2000 + i * 5,
+    };
+    e.pointer(&mut s, Phase::Down, far(0));
+    for i in 1..30u32 {
+        e.pointer(&mut s, Phase::Move, far(i));
+    }
+    e.pointer(&mut s, Phase::Up, far(29));
+    e.tick(&mut s, Instant::now());
+    for _ in 0..4 {
+        frame(&mut e, &s);
+    }
+    e.painter.flush();
+    let l = e.painter.active_layer();
+    let inked = |x: i32, y: i32, r: i32| {
+        e.painter
+            .alpha_before_stroke(l, x - r, y - r, x + r + 1, y + r + 1)
+            .iter()
+            .any(|&a| a > 40)
+    };
+    // the line, every 4 px down; the arc, every few degrees
+    let line = (100..500).step_by(4).filter(|&y| inked(600, y, 1)).count();
+    let arc = (0..=60)
+        .filter(|k| {
+            let t = *k as f32 / 60.0 * std::f32::consts::PI;
+            inked(
+                (630.0 + 110.0 * t.sin()) as i32,
+                (300.0 - 190.0 * t.cos()) as i32,
+                6,
+            )
+        })
+        .count();
+    let screen = match e.gpu_link.clone() {
+        Some(link) => {
+            let gp = link
+                .comp
+                .borrow_mut()
+                .as_mut()
+                .unwrap()
+                .read_back(&link.gpu)
+                .unwrap();
+            (100..500u32)
+                .step_by(4)
+                .filter(|&y| (598..=602u32).any(|x| gp[(y * W + x) as usize * 4] < 200))
+                .count()
+        }
+        None => 100,
+    };
+    (line, arc, screen)
+}
+
+#[test]
+fn a_shape_snapped_beside_a_drawing_on_its_layer_leaves_it_whole() {
+    let (line, arc, _) = snapped_beside(None);
+    assert_eq!((line, arc), (100, 61), "on the CPU");
+    let Some(g) = gpu() else { return };
+    let (line, arc, screen) = snapped_beside(Some(&g));
+    assert_eq!(line, 100, "the line in the painter");
+    assert_eq!(arc, 61, "the arc in the painter");
+    assert_eq!(screen, 100, "the line on the GPU's picture");
+}
