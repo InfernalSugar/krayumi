@@ -1050,25 +1050,18 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             let cr = Rect::new(x, y, B, B);
             let res = f.interact(id("corners/colour"), cr);
             f.describe("corners/colour", krayumi_ui::a11y::Role::Button, "Colour");
-            let on = card_open(
-                s,
-                if crate::shell::mode::simple(&s.settings) {
-                    "Layer"
-                } else {
-                    "Colour"
-                },
-            );
-            if on || res.hovered {
+            // (Simple mode: the colour opens the Layers card, whose own button shows it's
+            // open: one highlight, #1118)
+            let on = !crate::shell::mode::simple(&s.settings) && card_open(s, "Colour");
+            // (a ring, round as the swatch, never a box, #1119)
+            if on {
                 f.put(
-                    Quad::rect(
-                        cr.x,
-                        cr.y,
-                        B,
-                        B,
-                        if on { t.ink } else { alpha(t.ink, 0.08) },
-                    )
-                    .radius(12.0),
+                    Quad::rect(cr.x + 1.0, cr.y + 1.0, B - 2.0, B - 2.0, [0.0; 4])
+                        .radius((B - 2.0) / 2.0)
+                        .border(2.5, t.ink),
                 );
+            } else if res.hovered {
+                f.put(Quad::rect(cr.x, cr.y, B, B, alpha(t.ink, 0.08)).radius(B / 2.0));
             }
             let c = s.colour;
             f.put(
