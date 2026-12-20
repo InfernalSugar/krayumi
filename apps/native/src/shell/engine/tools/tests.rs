@@ -5567,3 +5567,48 @@ fn a_fill_leaves_no_slivers_at_tapered_tips() {
         &holes[..holes.len().min(8)]
     );
 }
+
+/// #1162: the pen held still on the canvas off any stroke picks the colour there (its
+/// first dab dropped, nothing painted); a mouse held still paints as before; a pen moving
+/// slowly never picks.
+#[test]
+fn the_pen_held_still_picks_the_colour_there() {
+    let (mut e, mut s) = engine();
+    s.colour = krayumi_ui::theme::hex(0x3D6BFF);
+    block(&mut e, &mut s, [100.0, 100.0, 200.0, 200.0]);
+    let blue = px(&mut e, 150, 150);
+    s.tool = Tool::Brush;
+    s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = true;
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    let red = s.colour;
+    let hold = |e: &mut Engine, s: &mut State, moving: bool| {
+        e.pointer(s, Phase::Down, at(150.0, 150.0));
+        for k in 1..=7 {
+            std::thread::sleep(std::time::Duration::from_millis(90));
+            if moving {
+                e.pointer(s, Phase::Move, at(150.0 + k as f32 * 6.0, 150.0));
+            }
+            e.tick(s, std::time::Instant::now());
+        }
+        e.pointer(s, Phase::Up, at(150.0, 150.0));
+        e.painter.flush();
+    };
+    // the pen, still: the colour picked, nothing painted
+    s.tooling.pen_input = true;
+    hold(&mut e, &mut s, false);
+    let got = s.colour;
+    assert!(
+        (got[2] - blue[2] as f32 / 255.0).abs() < 0.05 && got[0] < 0.5,
+        "the blue picked: {got:?}"
+    );
+    assert_eq!(px(&mut e, 150, 150), blue, "no dab painted");
+    // the pen, moving slowly: a stroke, no pick
+    s.colour = red;
+    hold(&mut e, &mut s, true);
+    assert_eq!(s.colour, red, "a slow stroke picked a colour");
+    // the mouse, still: no pick
+    s.tooling.pen_input = false;
+    hold(&mut e, &mut s, false);
+    assert_eq!(s.colour, red, "the mouse picked a colour");
+}

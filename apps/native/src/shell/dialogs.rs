@@ -1772,6 +1772,15 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
             kit::switch(f, "settings/hold-to-move", r, &mut st.hold_to_move);
         },
     );
+    kit::setting(
+        f,
+        "Hold the pen still to pick a colour",
+        "Off a stroke: the colour there, as the eyedropper (it picks as you move, and on lift)",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/hold-to-pick", r, &mut st.hold_to_pick);
+        },
+    );
     kit::group(f, "Undo");
     kit::setting(f, "Undo steps", "More takes more memory", ROW, |f, r| {
         const STEPS: [u32; 5] = [20, 60, 100, 200, 500];

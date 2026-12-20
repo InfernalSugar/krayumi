@@ -544,7 +544,9 @@ impl Filter {
 /// A rest this long at a stroke's end shows the hold's ring (shorter rests are pauses).
 pub const HOLD_RING_LEAD: std::time::Duration = std::time::Duration::from_millis(120);
 
-/// The pen pressed on a stroke that can be picked up: if it stays put, it picks it up.
+/// The pen pressed and held still: on a stroke that can be picked up, it picks it up; on
+/// the canvas anywhere else (`id` None), it picks the colour there (#1162: the eyedropper,
+/// picking as it moves and on lift).
 #[derive(Debug, Clone)]
 struct Hold {
     at: (f32, f32),
@@ -552,7 +554,7 @@ struct Hold {
     /// how far it may wander (document px) and still be resting
     tol: f32,
     layer: u32,
-    id: String,
+    id: Option<String>,
 }
 
 /// The GPU strokes are painted on: the device, and the layers' compositor whose tiles they're
@@ -2545,15 +2547,22 @@ impl Engine {
         };
         // pressed on a stroke that can be picked up: held there, it is ([`Engine::tick`])
         self.hold = None;
-        if s.settings.hold_to_move && s.tool == Tool::Brush && !self.no_steady {
+        if s.tool == Tool::Brush && !self.no_steady {
             let layer = self.painter.active_layer();
-            if let Some(id) = tools::lines_tool::stroke_at(self, s, layer, (x, y)) {
+            let on_stroke = if s.settings.hold_to_move {
+                tools::lines_tool::stroke_at(self, s, layer, (x, y))
+            } else {
+                None
+            };
+            // (on a stroke: picked up; elsewhere, if asked: the colour picked, #1162)
+            // (the pick is the pen's: a mouse has Alt and the eyedropper)
+            if on_stroke.is_some() || (s.settings.hold_to_pick && s.tooling.pen_input) {
                 self.hold = Some(Hold {
                     at: (x, y),
                     since: std::time::Instant::now(),
                     tol: 4.0 / s.view.zoom.max(1e-3),
                     layer,
-                    id,
+                    id: on_stroke,
                 });
             }
         }
@@ -3364,6 +3373,13 @@ impl Engine {
         if self.stroking.is_none() {
             return false;
         }
+        // held still off any stroke: the stroke's first dab dropped, the colour there
+        // picked (it goes on picking where the pen moves, and is kept on lift)
+        let Some(id) = h.id else {
+            self.abandon_stroke();
+            tools::start_pick(self, s, h.at);
+            return true;
+        };
         self.slide_drop();
         self.painter.cancel_stroke();
         self.gpu_reads_drop();
@@ -3384,7 +3400,7 @@ impl Engine {
         self.strokelog.current = None;
         self.together.live_out.end(true);
         self.together.live_out.on = false;
-        self.grabbed = tools::lines_tool::grab(self, s, h.layer, h.id, h.at);
+        self.grabbed = tools::lines_tool::grab(self, s, h.layer, id, h.at);
         true
     }
 

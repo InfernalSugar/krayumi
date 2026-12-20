@@ -1150,6 +1150,7 @@ fn snapped_end(gpu: Option<&Rc<Gpu>>) -> (Tiles, usize, usize) {
     s.set_brush_px(4.0);
     s.settings.quick_shape = false;
     s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
     s.view.zoom = 1.0;
     let press = |e: &mut Engine, s: &mut State, phase: Phase, x: f32, y: f32, ms: u32| {
         let p = Sample {
@@ -1323,6 +1324,7 @@ fn straightened(gpu: Option<&Rc<Gpu>>) -> Tiles {
     s.set_brush_px(6.0);
     s.settings.quick_shape = false;
     s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
     s.view.zoom = 1.0;
     let steps = e.painter.history_steps().0.len();
     let press = |e: &mut Engine, s: &mut State, phase: Phase, x: f32, y: f32, ms: u32| {
@@ -1417,6 +1419,7 @@ fn a_loop_snapped_on_the_gpu_leaves_nothing_of_the_wobble() {
     s.set_brush_px(4.0);
     s.settings.quick_shape = true;
     s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
     s.view.zoom = 1.0;
     let (cx, cy, r) = (500.0f32, 300.0f32, 150.0f32);
     let at = |i: u32| {

@@ -2395,6 +2395,13 @@ fn wand_lines(e: &Engine, s: &mut State) -> Option<Vec<u32>> {
     Some(refs)
 }
 
+/// A pick begun as Alt+click's (#1162: the pen held still on the canvas): the loupe under
+/// `at`, on with the pen's moves ([`alt_pick`]), the colour kept on lift.
+pub(crate) fn start_pick(e: &mut Engine, s: &mut State, at: (f32, f32)) {
+    e.tools.drag = Drag::Pick;
+    pick(e, s, at);
+}
+
 /// The colour under `at` (document px) picked (as Alt+click: a finger held still, checks).
 pub(crate) fn pick_at(e: &mut Engine, s: &mut State, at: (f32, f32)) {
     pick(e, s, at);

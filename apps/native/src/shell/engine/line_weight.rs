@@ -675,6 +675,7 @@ mod tests {
         s.view.zoom = 1.0;
         s.settings.quick_shape = false;
         s.settings.hold_to_move = false;
+        s.settings.hold_to_pick = false;
         s.brush_id = "aotz-007-ink-gpen".into();
         s.set_brush_px(5.0);
         s.colour = [0.0, 0.0, 0.0, 1.0];
