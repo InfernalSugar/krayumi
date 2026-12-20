@@ -158,6 +158,8 @@ pub const LAYERS_W: f32 = 320.0;
 pub const NEW_BRUSH_MENU: &str = "corners/brush-new";
 pub const SET_MENU: &str = "corners/brush-sets";
 pub const NEW_LAYER_MENU: &str = "corners/layer-new";
+/// The new layer menu's width, about, before it has first shown.
+const NEW_LAYER_MENU_W: f32 = 196.0;
 /// The Layers card's ▾ by its +: the other kinds of layer.
 pub const NEW_LAYER_KINDS: &str = "panel/new-layer-kinds";
 
@@ -1820,9 +1822,21 @@ fn layers(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
             f.tooltip(id(NEW_LAYER_KINDS), "Add a layer of another kind", kr);
         }
         if kres.clicked {
-            // (beside the card, never over it: its list and colours stay in sight, #1115)
-            let (x, y) = beside(r, kr, 244.0, win);
-            f.open(NEW_LAYER_MENU, x, y);
+            // (from its button, as a popover comes, #1167, the owner's choice over #1115's
+            // beside-the-card: under ▾, its right edge on the button's, kept in the window;
+            // pressed again, put away)
+            if kinds_open {
+                f.close();
+            } else {
+                // (its width as it last showed, else about)
+                let mw = f
+                    .rect_of(&format!("{NEW_LAYER_MENU}/menu"))
+                    .map_or(NEW_LAYER_MENU_W, |m| m.w);
+                let x = (kr.right() - mw)
+                    .min(win.right() - mw - 8.0)
+                    .max(win.x + 8.0);
+                f.open(NEW_LAYER_MENU, x, kr.bottom() + 6.0);
+            }
         }
         let mut ly = r.y + PAD + 32.0 + 8.0;
         if simple {

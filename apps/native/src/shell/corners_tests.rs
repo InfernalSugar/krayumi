@@ -595,10 +595,11 @@ fn the_colour_cards_mixer_is_a_page_of_the_card() {
     assert!(sh.rect("mixer/pad").is_none(), "the square's page");
 }
 
-/// #1115, #1116: the Layers card's + adds a layer at once; ▾ beside it opens the other
-/// kinds beside the card, never over its list.
+/// #1115, #1116, #1167: the Layers card's + adds a layer at once; ▾ beside it opens the
+/// other kinds from the button, as a popover comes: under it, its right edge on the
+/// button's (the owner's choice, 2026-12-20, over #1115's beside-the-card).
 #[test]
-fn the_new_layer_menu_opens_beside_its_card() {
+fn the_new_layer_menu_opens_under_its_button() {
     use crate::shell::corner_cards as cards;
     let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
     sh.click("corners/layers");
@@ -611,16 +612,21 @@ fn the_new_layer_menu_opens_beside_its_card() {
     assert!(!sh.ui.overlay_open(), "+ opened a menu");
     sh.click(cards::NEW_LAYER_KINDS);
     assert!(sh.ui.overlay_open(), "the menu opened");
-    let item = sh
-        .rect(&format!(
-            "{}/text/{}",
-            cards::NEW_LAYER_MENU,
-            cards::NEW_LAYER
-        ))
-        .expect("its first item");
+    let b = sh.rect(cards::NEW_LAYER_KINDS).expect("the ▾ button");
+    let m = sh
+        .rect(&format!("{}/menu", cards::NEW_LAYER_MENU))
+        .expect("the menu");
     assert!(
-        !overlap(item, card),
-        "the menu {item:?} is beside the card {card:?}"
+        (m.y - b.bottom()).abs() < 12.0,
+        "under the button: menu {m:?}, button {b:?}"
+    );
+    assert!(
+        m.x < b.x && (m.right() - b.right()).abs() < 24.0,
+        "its right edge by the button's: menu {m:?}, button {b:?}"
+    );
+    assert!(
+        m.x >= card.x - 1.0,
+        "not off across the drawing: {m:?}, card {card:?}"
     );
     // pressing ▾ again closes it (#1110)
     sh.click(cards::NEW_LAYER_KINDS);
