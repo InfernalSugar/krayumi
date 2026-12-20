@@ -277,7 +277,6 @@ about = [
 ]
 how = [
   "Open the Brush library (press the Brush button again) and pick Sketching from its sets.",
-  "Drag a brush from the list onto one of your sets (or Favourites) on the left to keep it there; in a set of your own, drag a brush up or down to change its place.",
   "Try the soft 6B for loose shapes and the hard F or 4H for light construction lines.",
 ]
 uses = [
@@ -700,6 +699,7 @@ about = [
   "Reset to how it came lets go of everything you changed for a brush: its own size, taper and glaze, and (for one of My brushes) its setting changes.",
 ]
 how = [
+  "Drag a brush from the list onto one of your sets (or Favourites) on the left to keep it there; in a set of your own, drag a brush up or down to change its place.",
   "Open the category menu in the Brushes tab and pick New set.",
   "Right-click a brush and pick Add to ◆ My set.",
   "With the set open, pick Export this set… in the category menu to save it as a file.",

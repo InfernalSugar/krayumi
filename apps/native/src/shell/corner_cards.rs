@@ -901,7 +901,10 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
                 if res.held && f.pointer().pressed {
                     pressed = Some(bid.clone());
                 }
-                if rr.contains(f.pointer().x, f.pointer().y) {
+                // (only where the row shows: not over the card's head or foot)
+                if rr.contains(f.pointer().x, f.pointer().y)
+                    && area.contains(f.pointer().x, f.pointer().y)
+                {
                     over = Some(k);
                 }
                 if res.clicked && !dragged {
