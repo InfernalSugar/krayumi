@@ -32,7 +32,7 @@ fn no_shadow_is_drawn_in_the_ink_or_the_card_colour() {
             if quad.contains(';') {
                 continue;
             }
-            if quad.contains(".ink,") || quad.contains(".ink)") {
+            if quad.contains(".ink,") || quad.contains(".ink)") || quad.contains(".card)") {
                 let line = s[..i].matches('\n').count() + 1;
                 bad.push(format!("{}:{line}", p.display()));
             }
@@ -40,6 +40,6 @@ fn no_shadow_is_drawn_in_the_ink_or_the_card_colour() {
     }
     assert!(
         bad.is_empty(),
-        "shadows in the ink colour (use t.shadow(a)): {bad:#?}"
+        "shadows in the ink or card colour (use t.shadow(a)): {bad:#?}"
     );
 }

@@ -136,7 +136,8 @@ fn start(f: &mut Frame, win: Rect, s: &mut State) {
         let t = f.theme();
         f.block(rect);
         f.name_rect("window/Replay", rect);
-        f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(22.0).border(1.0, t.line).shadow(18.0));
+        f.put(Quad::rect(rect.x, rect.y + 4.0, rect.w, rect.h, t.shadow(0.16)).radius(22.0).shadow(18.0));
+        f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(22.0).border(1.0, t.line));
         f.column_in(rect.inset(20.0), 10.0, |f| {
             f.heading("Replays");
             kit::text(
@@ -188,10 +189,14 @@ fn along(f: &mut Frame, canvas: Rect, s: &mut State, r: &crate::shell::engine::r
         f.block(rect);
         f.name_rect("window/Replay", rect);
         f.put(
+            Quad::rect(rect.x, rect.y + 4.0, rect.w, rect.h, t.shadow(0.16))
+                .radius(18.0)
+                .shadow(14.0),
+        );
+        f.put(
             Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
                 .radius(18.0)
-                .border(1.0, t.line)
-                .shadow(14.0),
+                .border(1.0, t.line),
         );
         f.column_in(rect.inset(14.0), 8.0, |f| {
             kit::text(

@@ -2264,10 +2264,11 @@ fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
         f.overlay(|f| {
             f.block(r);
             f.put(
-                Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                Quad::rect(r.x, r.y + 4.0, r.w, r.h, t.shadow(0.16))
                     .radius(26.0)
                     .shadow(12.0),
             );
+            f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(26.0));
             f.put(Quad::rect(r.x + 12.0, r.y + 12.0, 28.0, 28.0, c).radius(14.0));
             let l = f.lay_out("Tap to fill", &Style::body(13.0, t.ink).weight(600), None);
             f.put_text(&l, r.x + 50.0, r.y + (r.h - l.height) / 2.0);
@@ -2304,10 +2305,14 @@ fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         f.block(r);
         f.put(
+            Quad::rect(r.x, r.y + 4.0, r.w, r.h, t.shadow(0.16))
+                .radius(18.0)
+                .shadow(14.0),
+        );
+        f.put(
             Quad::rect(r.x, r.y, r.w, r.h, t.card)
                 .radius(18.0)
-                .border(1.0, t.line)
-                .shadow(14.0),
+                .border(1.0, t.line),
         );
         f.column_in(r.inset(14.0), 8.0, |f| {
             let l = f.lay_out(
@@ -2372,10 +2377,14 @@ fn rasterize_card(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         f.block(r);
         f.put(
+            Quad::rect(r.x, r.y + 4.0, r.w, r.h, t.shadow(0.16))
+                .radius(18.0)
+                .shadow(14.0),
+        );
+        f.put(
             Quad::rect(r.x, r.y, r.w, r.h, t.card)
                 .radius(18.0)
-                .border(1.0, t.line)
-                .shadow(14.0),
+                .border(1.0, t.line),
         );
         f.column_in(r.inset(16.0), 10.0, |f| {
             crate::shell::kit::text(f, text, 13.0, t.ink, 500);
@@ -2418,10 +2427,11 @@ fn import_card(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         f.block(r);
         f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
+            Quad::rect(r.x, r.y + 4.0, r.w, r.h, t.shadow(0.16))
                 .radius(26.0)
                 .shadow(12.0),
         );
+        f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(26.0));
         let l = f.lay_out(
             &format!("Importing frame {}…", n.max(1)),
             &Style::body(13.0, t.ink).weight(600),

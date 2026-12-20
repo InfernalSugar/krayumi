@@ -1746,10 +1746,14 @@ fn swatch_dragged(f: &mut Frame, s: &mut State, i: usize, held: bool) {
                     f.overlay(|f| {
                         let t = f.theme();
                         f.put(
+                            Quad::rect(p.x - 14.0, p.y - 10.0, 28.0, 28.0, t.shadow(0.2))
+                                .radius(14.0)
+                                .shadow(8.0),
+                        );
+                        f.put(
                             Quad::rect(p.x - 14.0, p.y - 14.0, 28.0, 28.0, c)
                                 .radius(14.0)
-                                .border(2.0, t.card)
-                                .shadow(8.0),
+                                .border(2.0, t.card),
                         );
                     });
                 }

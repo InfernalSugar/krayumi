@@ -77,10 +77,14 @@ fn in_window_note(f: &mut Frame, card: Rect, s: &mut State) {
         f.block(rect);
         f.name_rect("window/Pose mannequin", rect);
         f.put(
+            Quad::rect(rect.x, rect.y + 4.0, rect.w, rect.h, t.shadow(0.16))
+                .radius(18.0)
+                .shadow(14.0),
+        );
+        f.put(
             Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
                 .radius(18.0)
-                .border(1.0, t.line)
-                .shadow(14.0),
+                .border(1.0, t.line),
         );
         let inner = rect.inset(PAD);
         kit::put_line(
