@@ -3021,6 +3021,32 @@ fn practice_starts_from_its_list_and_from_a_card() {
     sh.pass();
     sh.pass();
     sh.save("practice-list");
+    // (the groups fold, one open at a time: Layers' group opened from its row's arrow)
+    let g = crate::shell::tour::SETS
+        .iter()
+        .find(|x| x.id == "layers")
+        .unwrap()
+        .group;
+    let open_one = |sh: &Shell| -> usize {
+        (0..crate::shell::tour::GROUPS.len())
+            .filter(|k| {
+                sh.ui.rect_of(&format!("practice/group/{k}")).is_some()
+                    && crate::shell::tour::SETS
+                        .iter()
+                        .filter(|x| x.group == *k)
+                        .any(|x| sh.ui.rect_of(&format!("practice/start/{}", x.id)).is_some())
+            })
+            .count()
+    };
+    assert_eq!(open_one(&sh), 1, "one group open at a time");
+    if sh.ui.rect_of("practice/start/layers").is_none() {
+        let h = sh.ui.rect_of(&format!("practice/group/{g}")).unwrap();
+        sh.click((h.x + h.w / 2.0, h.y + h.h / 2.0));
+        std::thread::sleep(std::time::Duration::from_millis(260));
+        sh.pass();
+        sh.pass();
+        assert_eq!(open_one(&sh), 1, "the other folded away");
+    }
     let b = sh.ui.rect_of("practice/start/layers").unwrap();
     sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
     sh.pass();

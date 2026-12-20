@@ -4214,6 +4214,11 @@ pub fn start_here<'a>(sets: &[&'a Set], done: &[String]) -> Option<&'a Set> {
 /// unfinished set), then the sets in groups (Basics, Your tools, Going further), each with
 /// what you can do after it, how long it takes and its progress, opened with a quiet
 /// button; animation's behind More practice for someone only here to draw.
+/// Which of Practice's groups is open (its index; −1: none).
+pub const PRACTICE_OPEN: &str = "practice/open";
+/// A group's folding row.
+const FOLD_H: f32 = 52.0;
+
 pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
     if !s.practice_ui {
         return;
@@ -4229,10 +4234,29 @@ pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
         .count();
     let done = s.settings.practice_done.clone();
     let first = start_here(&sets, &done);
+    // (the groups fold: one open at a time, its arrow down, its sets sliding out; first the
+    // one Start here is in)
+    let open_default = first.map_or(0, |x| x.group) as f32;
+    let open_g = f.value(PRACTICE_OPEN, open_default);
+    let opened: Vec<f32> = (0..GROUPS.len())
+        .map(|g| {
+            let want = if (open_g - g as f32).abs() < 0.5 {
+                1.0
+            } else {
+                0.0
+            };
+            f.eased(&format!("practice/fold/{g}"), want, 0.2)
+        })
+        .collect();
+    let rows_shown: f32 = (0..GROUPS.len())
+        .map(|g| sets.iter().filter(|x| x.group == g).count() as f32 * opened[g])
+        .sum();
+    let _ = HEAD;
     let content_h = TOP
-        + groups as f32 * HEAD
-        + sets.len() as f32 * ROW
+        + groups as f32 * (FOLD_H + 8.0)
+        + rows_shown * ROW
         + if hidden > 0 || more { 44.0 } else { 0.0 };
+    let mut fold_to: Option<f32> = None;
     let size = (560.0, (90.0 + content_h).min(win.h - 40.0));
     let mut open = s.practice_ui;
     let mut was = s.practice_was;
@@ -4295,16 +4319,74 @@ pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
                     }
                 }
                 y += TOP;
-                // the groups: plain rows, a quiet button each
+                // the groups: each a row that folds open (an arrow), its sets under it, a
+                // quiet button each
                 for (g, name) in GROUPS.iter().enumerate() {
                     let in_group: Vec<&&Set> = sets.iter().filter(|x| x.group == g).collect();
                     if in_group.is_empty() {
                         continue;
                     }
-                    let h = f.lay_out(name, &body(14.0, crate::shell::kit::subtle(), 700), None);
-                    f.put_text(&h, top.x, y + HEAD - h.height - 8.0);
-                    y += HEAD;
+                    let hr = Rect::new(top.x, y, top.w, FOLD_H);
+                    let hname = format!("practice/group/{g}");
+                    let res = f.interact(krayumi_ui::ui::id(&hname), hr);
+                    f.describe(&hname, krayumi_ui::a11y::Role::Button, name);
+                    let is_open = opened[g] > 0.5;
+                    if let Some(nd) = f.node(krayumi_ui::ui::id(&hname)) {
+                        nd.selected = Some(is_open);
+                    }
+                    let bg = if res.hovered {
+                        alpha(t.ink, 0.08)
+                    } else {
+                        crate::shell::kit::well()
+                    };
+                    f.put(krayumi_gpu::Quad::rect(hr.x, hr.y, hr.w, hr.h, bg).radius(14.0));
+                    f.icon_stroked(
+                        if is_open {
+                            "M6 9l6 6 6-6"
+                        } else {
+                            "M9 6l6 6-6 6"
+                        },
+                        hr.x + 14.0,
+                        hr.y + (FOLD_H - 18.0) / 2.0,
+                        18.0,
+                        t.ink,
+                        2.4,
+                    );
+                    let h = f.lay_out(name, &body(15.0, t.ink, 800), None);
+                    f.put_text(&h, hr.x + 42.0, hr.y + (FOLD_H - h.height) / 2.0);
+                    let all_done = in_group
+                        .iter()
+                        .filter(|x| {
+                            let (n, did, _) = progress(x);
+                            did == n
+                        })
+                        .count();
+                    let c = f.lay_out(
+                        &format!("{} sets · {all_done} done", in_group.len()),
+                        &body(12.5, crate::shell::kit::subtle(), 600),
+                        None,
+                    );
+                    f.put_text(
+                        &c,
+                        hr.right() - 16.0 - c.width,
+                        hr.y + (FOLD_H - c.height) / 2.0,
+                    );
+                    if res.clicked {
+                        fold_to = Some(if is_open { -1.0 } else { g as f32 });
+                    }
+                    y += FOLD_H + 8.0;
+                    // its sets, as far as it's open (cut off below that while it slides)
+                    let shown_h = in_group.len() as f32 * ROW * opened[g];
+                    if shown_h < 1.0 {
+                        continue;
+                    }
+                    let fold = Rect::new(top.x, y, top.w, shown_h);
+                    let clip_start = f.here();
+                    let sliding = opened[g] < 0.99;
                     for set in in_group {
+                        if sliding && y >= fold.bottom() {
+                            break;
+                        }
                         let (n, did, left) = progress(set);
                         let tick = if did == n { "✓ " } else { "" };
                         let l = f.lay_out(
@@ -4344,6 +4426,8 @@ pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
                         ));
                         y += ROW;
                     }
+                    f.clip_from(clip_start, fold);
+                    y = fold.bottom();
                 }
                 // animation's sets, for someone only here to draw: a quiet link
                 if hidden > 0 || more {
@@ -4369,6 +4453,10 @@ pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
     );
     if toggle_more {
         f.set_value("practice/more", if more { 0.0 } else { 1.0 });
+    }
+    if let Some(g) = fold_to {
+        f.set_value(PRACTICE_OPEN, g);
+        f.again_at(std::time::Instant::now());
     }
     s.practice_ui = open;
     s.practice_was = was;
