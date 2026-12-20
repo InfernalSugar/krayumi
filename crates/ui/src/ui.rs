@@ -645,6 +645,11 @@ impl Ui {
         self.focus.is_some()
     }
 
+    /// The text field being typed in, if one is (its id: another field is another).
+    pub fn focused(&self) -> Option<Id> {
+        self.focus
+    }
+
     /// Is a menu or pop-up open?
     pub fn overlay_open(&self) -> bool {
         self.open.is_some()

@@ -280,6 +280,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // the colour before this one, for X (a drag settles when it's let go)
     colour_values::track_previous(s, f.pointer().down);
     let win = Rect::new(0.0, 0.0, width, height);
+    // (no keyboard: help, tours and practice leave keys out, the start page's too, #1163)
+    help::set_no_keys(s.settings.no_keyboard);
     // (community brushes: the account's network work finished here, S21-T12)
     account_ui::tick(f, s);
     cloud_ui::tick(f, s);
@@ -336,7 +338,6 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         [0.0; 4]
     });
     corners::set_room(corners_ui.then(|| corners::room(win, s)));
-    help::set_no_keys(s.settings.no_keyboard);
     let r = if corners_ui {
         corners::regions(width, height, s.workspace, &s.settings.layout)
     } else {
@@ -5255,7 +5256,7 @@ fn run_window_once(
         // (the left-right arrows over a timeline cel's edge)
         win.set_cursor_resize(ui.resize_cursor());
         // a text field being typed in: the system's on-screen keyboard (#1163)
-        win.set_text_input(ui.typing());
+        win.set_text_input(ui.focused());
         win.set_cursor_hidden(
             !badge_only
                 || (drag == Drag::Engine && canvas::wants_cursor(&s, canvas_rect, outline_at)),

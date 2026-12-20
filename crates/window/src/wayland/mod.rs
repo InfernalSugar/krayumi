@@ -184,10 +184,11 @@ pub(crate) struct State {
     text_input_mgr: Option<zwp_text_input_manager_v3::ZwpTextInputManagerV3>,
     text_input: Option<zwp_text_input_v3::ZwpTextInputV3>,
     ti_entered: bool,
-    ti_want: bool,
-    ti_on: bool,
+    /// the field the app has being typed in (another: the keyboard asked for again)
+    ti_want: Option<u64>,
+    ti_on: Option<u64>,
     ti_text: Option<String>,
-    ti_delete: u32,
+    ti_delete: (u32, u32),
     pointer_gatherer: PointerGatherer,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     /// a touch screen's fingers, and where each is (surface px)
@@ -621,10 +622,10 @@ impl Window {
         false
     }
 
-    /// Asks for the on-screen keyboard while `typing` (a text field is being typed in), and
-    /// lets it go after (#1163): the compositor's (Phosh, GNOME and KDE on touch screens).
-    pub fn set_text_input(&mut self, typing: bool) {
-        self.st.ti_want = typing;
+    /// Asks for the on-screen keyboard while `field` (the text field being typed in) is
+    /// some, again for another field, and lets it go after (#1163): the compositor's (Phosh, GNOME and KDE on touch screens).
+    pub fn set_text_input(&mut self, field: Option<u64>) {
+        self.st.ti_want = field;
         self.st.text_input_follow();
     }
 
@@ -1479,23 +1480,26 @@ impl State {
     /// The on-screen keyboard asked for, or let go, as the app wants it (#1163): only while
     /// the compositor has given the text input to this window.
     fn text_input_follow(&mut self) {
-        let want = self.ti_want && self.ti_entered;
+        let want = self.ti_want.filter(|_| self.ti_entered);
         if want == self.ti_on {
             return;
         }
         let Some(ti) = &self.text_input else {
             return;
         };
-        if want {
+        // (another field: let go of the last one's first, as the protocol asks)
+        if self.ti_on.is_some() {
+            ti.disable();
+            ti.commit();
+        }
+        if want.is_some() {
             ti.enable();
             ti.set_content_type(
                 zwp_text_input_v3::ContentHint::None,
                 zwp_text_input_v3::ContentPurpose::Normal,
             );
-        } else {
-            ti.disable();
+            ti.commit();
         }
-        ti.commit();
         self.ti_on = want;
     }
 }
@@ -1513,15 +1517,20 @@ impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for State {
         match e {
             E::Enter { .. } => {
                 s.ti_entered = true;
-                s.ti_on = false;
+                s.ti_on = None;
                 s.text_input_follow();
             }
             E::Leave { .. } => {
                 s.ti_entered = false;
-                s.ti_on = false;
+                s.ti_on = None;
             }
             E::CommitString { text } => s.ti_text = text,
-            E::DeleteSurroundingText { before_length, .. } => s.ti_delete = before_length,
+            // (byte counts; the app gives no surrounding text, so a keyboard rarely sends
+            // this: taken as that many letters, which is right for the usual ASCII)
+            E::DeleteSurroundingText {
+                before_length,
+                after_length,
+            } => s.ti_delete = (before_length, after_length),
             E::Done { .. } => {
                 // (what the keyboard typed, as keys: BackSpaces first, then each letter)
                 let key = |name: &str, keysym: u32, text: Option<String>, pressed: bool| {
@@ -1535,9 +1544,14 @@ impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for State {
                         time_ms: 0,
                     })
                 };
-                for _ in 0..std::mem::take(&mut s.ti_delete) {
+                let (before, after) = std::mem::take(&mut s.ti_delete);
+                for _ in 0..before {
                     s.input.push(key("BackSpace", 0xff08, None, true));
                     s.input.push(key("BackSpace", 0xff08, None, false));
+                }
+                for _ in 0..after {
+                    s.input.push(key("Delete", 0xffff, None, true));
+                    s.input.push(key("Delete", 0xffff, None, false));
                 }
                 if let Some(t) = s.ti_text.take() {
                     for c in t.chars() {
