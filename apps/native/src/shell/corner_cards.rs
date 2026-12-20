@@ -1096,7 +1096,7 @@ fn colour_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     if res.hovered {
         f.tooltip(
             id("corners/previous-colour"),
-            "The colour before: click to swap back (X)",
+            "The colour before: tap to swap back (X)",
             pr,
         );
     }

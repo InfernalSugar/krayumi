@@ -2659,7 +2659,7 @@ fn practice_colour() -> Vec<Step> {
             "Open Values in the Colour tab, set a colour by number, then press X to swap back to the one before.",
             Wait::Did(&["act:Previous colour", "key:previous-colour"]),
             "colour.values",
-            "Values is beside Square and Wheel above the colour square. X swaps back.",
+            "Values is beside Square and Wheel above the colour square. Tap the small colour beside yours (or press X) to swap back.",
         )
         .in_ws(Workspace::Draw),
         task(
