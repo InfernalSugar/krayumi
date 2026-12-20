@@ -288,14 +288,23 @@ pub fn setup(f: &mut Frame, win: Rect, s: &mut State) {
         "Welcome to Krayumi",
         |f| {
             let t = f.theme();
-            let _ = f.alloc(0.0, inner.h);
-            let mut y = inner.y;
             let intro = "Krayumi has a few specialist extras. Turn on the ones you want now; the rest stay out of the way until you ask for them (File › Settings… › Features).";
             let l = f.lay_out(
                 intro,
                 &krayumi_ui::text::Style::body(14.0, kit::subtle()),
                 Some(inner.w),
             );
+            // (all of it taken, Done included: a short window scrolls to it)
+            let needed = l.height
+                + 16.0
+                + HERE_ROW
+                + MODE_ROW
+                + FEATURES.len() as f32 * ROW
+                + 8.0
+                + 16.0
+                + 44.0;
+            let top = f.alloc(0.0, inner.h.max(needed));
+            let mut y = top.y;
             f.put_text(&l, inner.x, y);
             y += l.height + 16.0;
             here_row(f, st, inner.x, y, "setup");
