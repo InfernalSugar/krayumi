@@ -277,6 +277,7 @@ about = [
 ]
 how = [
   "Open the Brush library (press the Brush button again) and pick Sketching from its sets.",
+  "Drag a brush from the list onto one of your sets (or Favourites) on the left to keep it there; in a set of your own, drag a brush up or down to change its place.",
   "Try the soft 6B for loose shapes and the hard F or 4H for light construction lines.",
 ]
 uses = [

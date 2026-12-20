@@ -1290,3 +1290,35 @@ fn the_eraser_opens_on_eraser_brushes_and_keeps_its_own() {
     assert_eq!(s.panel.picker.category, brush_cat, "back to the Brush's");
     assert_ne!(s.brush_id, eraser, "each keeps its own brush");
 }
+
+/// #1127: a brush dropped on a set keeps it there (once), on Favourites makes it one, and
+/// dragged within the set open moves it.
+#[cfg(test)]
+#[test]
+fn a_dragged_brush_goes_where_it_is_dropped() {
+    let mut s = State::demo();
+    s.settings.favourite_brushes.clear();
+    s.settings.brush_sets = vec![br::sets::BrushSet {
+        name: "Mine".into(),
+        brushes: Vec::new(),
+    }];
+    let ids: Vec<String> = br::brushes()
+        .iter()
+        .take(3)
+        .map(|b| b.id.to_string())
+        .collect();
+    for id in &ids {
+        assert!(drop_brush(&mut s, id, Some("set:0"), None));
+    }
+    assert!(!drop_brush(&mut s, &ids[0], Some("set:0"), None), "once");
+    assert_eq!(s.settings.brush_sets[0].brushes, ids);
+    assert!(drop_brush(&mut s, &ids[1], Some("favourites"), None));
+    assert!(br::is_favourite(&s, &ids[1]));
+    // reordered in the set open: the last to the top
+    s.panel.picker.category = "set:0".into();
+    assert!(drop_brush(&mut s, &ids[2], None, Some(0)));
+    assert_eq!(
+        s.settings.brush_sets[0].brushes,
+        vec![ids[2].clone(), ids[0].clone(), ids[1].clone()]
+    );
+}
