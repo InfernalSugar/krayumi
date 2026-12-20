@@ -498,7 +498,8 @@ pub fn cards(f: &mut Frame, area: Rect, win: Rect, s: &mut State, projects_only:
         0.0
     };
     let (new_cols, _) = new_grid(w - 2.0 * PAD);
-    let (draw_n, video_n) = new_sections();
+    let video_open = f.value(VIDEO_OPEN, 0.0) > 0.5;
+    let (draw_n, video_n) = new_sections(s, video_open);
     let new_h = PAD * 2.0
         + 36.0
         + 16.0
@@ -946,12 +947,33 @@ const SECTION_H: f32 = 34.0;
 
 /// New's tiles in each section (#1143): Drawing (its templates, Illustration, Value study,
 /// Custom size, Sketchbook), and Animation and video (HD … Storyboard, Custom).
-fn new_sections() -> (usize, usize) {
+fn new_sections(s: &State, video_open: bool) -> (usize, usize) {
     (
-        DRAWING_TEMPLATES.len() + (TEMPLATES.len() - VIDEO_TEMPLATES) + 2,
-        VIDEO_TEMPLATES + 1,
+        drawing_shown().len() + (TEMPLATES.len() - VIDEO_TEMPLATES) + 2,
+        if video_folded(s) && !video_open {
+            0
+        } else {
+            VIDEO_TEMPLATES + 1
+        },
     )
 }
+
+/// The drawing canvases this computer's GPU can make (a bigger one would make nothing).
+fn drawing_shown() -> Vec<&'static Template> {
+    let most = crate::shell::engine::canvas_size::most();
+    DRAWING_TEMPLATES
+        .iter()
+        .filter(|t| t.width.max(t.height) <= most)
+        .collect()
+}
+
+/// Only here to draw: Animation and video is a quiet link until opened (#1143).
+fn video_folded(s: &State) -> bool {
+    crate::shell::features::drawing_only(&s.settings)
+}
+
+/// The start page's value keeping Animation and video open for someone only here to draw.
+const VIDEO_OPEN: &str = "home/new/video-open";
 
 fn section(f: &mut Frame, x: f32, y: f32, text: &str) {
     let l = f.lay_out(text, &Style::body(15.0, subtle()).weight(700), None);
@@ -998,7 +1020,8 @@ fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
     let sized = |w: u32, h: u32, note: &str| -> String {
         format!("{note} · {} layers", layers_allowed(w, h))
     };
-    for (i, tp) in DRAWING_TEMPLATES.iter().enumerate() {
+    for tp in drawing_shown() {
+        let i = DRAWING_TEMPLATES.iter().position(|x| x == tp).unwrap_or(0);
         let (w, h) = (tp.width, tp.height);
         if tile(
             f,
@@ -1075,6 +1098,29 @@ fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
     y += k.div_ceil(per_row) as f32 * (TILE_H + 12.0);
     // ---- Animation and video: sizes with their frame rates ----
     section(f, r.x, y, "Animation and video");
+    // (only here to draw: folded away behind a quiet link)
+    if video_folded(s) {
+        let open = f.value(VIDEO_OPEN, 0.0) > 0.5;
+        let label = if open {
+            "Hide"
+        } else {
+            "Show sizes for animation and video"
+        };
+        let lw = kit::pill_width(f, label);
+        if kit::pill(
+            f,
+            "home/new/video-toggle",
+            Rect::new(r.x + 220.0, y, lw, SECTION_H),
+            label,
+            Kind::Ghost,
+            true,
+        ) {
+            f.set_value(VIDEO_OPEN, if open { 0.0 } else { 1.0 });
+        }
+        if !open {
+            return;
+        }
+    }
     y += SECTION_H;
     for (i, tp) in TEMPLATES.iter().enumerate().take(VIDEO_TEMPLATES) {
         let (w, h) = (tp.width, tp.height);
@@ -1587,9 +1633,20 @@ fn new_splits_drawing_from_animation_and_video() {
             .all(|t| t.width.max(t.height) >= 3840),
         "drawing canvases are high-resolution"
     );
+    let mut s = State::demo();
     assert_eq!(
-        new_sections(),
-        (DRAWING_TEMPLATES.len() + 2 + 2, VIDEO_TEMPLATES + 1)
+        new_sections(&s, false),
+        (drawing_shown().len() + 2 + 2, VIDEO_TEMPLATES + 1)
+    );
+    // only here to draw: Animation and video folded until opened
+    s.settings.here_for = vec!["draw".into()];
+    assert_eq!(new_sections(&s, false).1, 0);
+    assert_eq!(new_sections(&s, true).1, VIDEO_TEMPLATES + 1);
+    let most = crate::shell::engine::canvas_size::most();
+    assert!(
+        drawing_shown()
+            .iter()
+            .all(|t| t.width.max(t.height) <= most)
     );
     assert!(layers_allowed(4096, 4096) >= 1);
 }
