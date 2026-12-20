@@ -1824,6 +1824,37 @@ pub fn wants_cursor(s: &State, card: Rect, at: Option<(f32, f32)>) -> bool {
         && !s.home.shown
 }
 
+/// Where the brush's outline may show: the paper as it is on screen (its corners' box,
+/// turned or not), inside the canvas's card. A big brush's ring held near the paper's edge
+/// no longer spreads over the interface round it (#1169: an eraser's ring over the brush
+/// name and the toolbar at the top left).
+fn outline_clip(s: &State, card: Rect) -> [f32; 4] {
+    let (w, h) = s.tooling.guides_for;
+    if w == 0 || h == 0 {
+        return [card.x, card.y, card.right(), card.bottom()];
+    }
+    let pts = [
+        (0.0, 0.0),
+        (w as f32, 0.0),
+        (0.0, h as f32),
+        (w as f32, h as f32),
+    ]
+    .map(|(x, y)| s.view.to_screen(card, x, y));
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for (x, y) in pts {
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x);
+        y1 = y1.max(y);
+    }
+    [
+        x0.max(card.x),
+        y0.max(card.y),
+        x1.min(card.right()),
+        y1.min(card.bottom()),
+    ]
+}
+
 /// The brush's outline at `at` (logical): its size on screen and shape (a ring, dark
 /// outside and light in, with a dot at its middle), a crosshair or a dot as Settings says,
 /// kept inside the card; none while a stroke is drawn unless Settings keeps it. In device
@@ -1870,7 +1901,7 @@ pub fn cursor_quads(
         }
         c => c,
     };
-    let clip = [card.x, card.y, card.right(), card.bottom()];
+    let clip = outline_clip(s, card);
     let dark = [0.09, 0.09, 0.1, 0.7];
     let light = [1.0, 1.0, 1.0, 0.9];
     let mut out = Vec::new();
@@ -2699,6 +2730,30 @@ mod cursor_tests {
     }
 
     use super::*;
+
+    /// #1169: a big brush's outline is kept to the paper on screen: held near the paper's
+    /// top left, its ring doesn't spread over the interface round the paper (the brush's
+    /// name, the toolbar).
+    #[test]
+    fn the_brush_outline_keeps_to_the_paper() {
+        let mut s = State::demo();
+        s.tooling.guides_for = (1000, 800);
+        let card = Rect::new(0.0, 0.0, 1600.0, 1000.0);
+        s.view.reset(card);
+        s.view.set_zoom(card, 0.5);
+        let (px, py) = s.view.to_screen(card, 0.0, 0.0);
+        let (qx, qy) = s.view.to_screen(card, 1000.0, 800.0);
+        assert!(
+            px > 100.0 && py > 100.0,
+            "the paper inset in the card: {px},{py}"
+        );
+        let c = outline_clip(&s, card);
+        assert!((c[0] - px).abs() < 0.5 && (c[1] - py).abs() < 0.5, "{c:?}");
+        assert!((c[2] - qx).abs() < 0.5 && (c[3] - qy).abs() < 0.5, "{c:?}");
+        // nothing known of the paper yet: the card
+        s.tooling.guides_for = (0, 0);
+        assert_eq!(outline_clip(&s, card), [0.0, 0.0, 1600.0, 1000.0]);
+    }
 
     /// Every tool shows something of its own over the canvas: an outline (the painting
     /// tools), or a crosshair with its icon, or the hand; nothing over the Review workspace
