@@ -710,7 +710,9 @@ pub fn keys(f: &mut Frame, s: &mut State) {
     // (nothing typed: no list shows, so Enter runs nothing)
     let typed = !s.command_palette.query.trim().is_empty();
     let (help, enter) = (help && typed, enter && typed);
-    if f.take_key("Escape", false) {
+    // (Escape leaving its search field counts too: the toolkit takes that Escape to let
+    // go of the field, and Quick find, whose field is always in use, goes with it)
+    if f.take_key("Escape", false) || f.escaped() {
         put_away(s);
         f.unfocus();
         return;

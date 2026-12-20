@@ -1012,3 +1012,31 @@ fn the_main_tasks_need_no_keyboard() {
     sh.pass();
     assert!(sh.s.dialogs.settings.open, "Settings opened");
 }
+
+/// Quick find says "Esc" by its search: Escape with something typed closes it (the toolkit
+/// took that Escape to let go of the field, and Quick find didn't hear it).
+#[test]
+fn escape_closes_quick_find() {
+    use krayumi_ui::ui::Key;
+    let key = |name: &str, text: Option<&str>, ctrl: bool| Key {
+        name: name.into(),
+        text: text.map(str::to_string),
+        ctrl,
+        shift: false,
+        alt: false,
+    };
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    sh.ui.key(key("space", None, true));
+    sh.pass();
+    sh.pass();
+    assert!(sh.s.command_palette.open, "Ctrl+Space opened Quick find");
+    for c in ["h", "i", "l"] {
+        sh.ui.key(key(c, Some(c), false));
+        sh.pass();
+    }
+    assert_eq!(sh.s.command_palette.query, "hil");
+    sh.ui.key(key("Escape", None, false));
+    sh.pass();
+    sh.pass();
+    assert!(!sh.s.command_palette.open, "Escape closed it");
+}
