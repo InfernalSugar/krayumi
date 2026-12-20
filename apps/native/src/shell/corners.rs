@@ -1431,11 +1431,17 @@ fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
 /// What stands in for one of the classic interface's controls here (Help's Show me, the
 /// tours): the corner that has it now.
 pub fn stand_in(s: &State, name: &str) -> Option<String> {
+    // (the old File and View menus' items: their rows in the Actions popover, #1148)
     if let Some(rest) = name.strip_prefix("header/file/text/") {
-        return Some(format!("{PROJECT_MENU}/text/{rest}"));
+        return Some(
+            crate::shell::actions_pop::point_at(s, rest)
+                .unwrap_or_else(|| "corners/project".into()),
+        );
     }
     if name.starts_with("header/view/") {
-        return Some(format!("{PROJECT_MENU}/text/{VIEW_SUB}"));
+        return Some(
+            crate::shell::actions_pop::point_at_view(s).unwrap_or_else(|| "corners/project".into()),
+        );
     }
     let to = match name {
         "header/file" | "header/file/button" | "header/view" | "header/view/button"
@@ -1534,81 +1540,24 @@ fn small(f: &mut Frame, text: &str, cx: f32, y: f32) {
 /// The corners' menus, and what's picked in them; the header's File, View and Help menus
 /// (Help opens from "?").
 fn menus(f: &mut Frame, s: &mut State) {
-    // the project menu: File's items, the recent files, View and Help one level in
-    let recent = s.project.recent.clone();
-    let has_file = s.project.path.is_some();
-    let always_saved = s.settings.always_save;
-    let together = crate::shell::features::on(&s.settings, crate::shell::features::TOGETHER)
-        || s.together.info.is_some();
-    // (the classic interface's Panel and Tools have nothing to show here, nor Timeline
-    // where the mode has none: they did nothing)
-    let strip = s.workspace != Workspace::Draw;
-    let view: Vec<(&str, &str)> = header::VIEW_ITEMS
-        .iter()
-        .filter(|(t, _)| !t.is_empty())
-        .filter(|(t, _)| *t != header::PANEL_SHOWN && *t != header::TOOLS_SHOWN)
-        .filter(|(t, _)| strip || *t != header::TIMELINE_SHOWN)
-        .copied()
-        .collect();
-    let subscriber = crate::looks::subscriber();
-    let help: Vec<(&str, &str)> = header::HELP_ITEMS
-        .iter()
-        .filter(|(t, _)| !t.is_empty())
-        .filter(|(t, _)| subscriber || *t != header::SUGGEST)
-        .copied()
-        .collect();
-    let mut recent_picked = Vec::new();
-    let picked = f.menu(PROJECT_MENU, |m| {
-        // (a long list: a sensible height, the rest scrolls)
-        m.max_height(MENU_MAX_H);
-        for (text, hint) in header::FILE_ITEMS {
-            if text.is_empty() {
-                m.separator();
-            } else if *text == files::VERSIONS && !has_file {
-                continue;
-            } else if *text == files::SAVE && always_saved {
-                // (always saved, #1144: nothing to save by hand; Ctrl+S still saves now)
-                continue;
-            } else {
-                m.item(text, hint);
-            }
-            if *text == "Open…" && !recent.is_empty() {
-                m.separator();
-                m.head("Recent");
-                for p in recent.iter().take(header::RECENT_IN_MENU) {
-                    let name = p
-                        .file_stem()
-                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-                    recent_picked.push((m.item(&name, ""), p.clone()));
-                }
-            }
-        }
-        m.separator();
-        let film: Vec<(&str, &str)> = FILM.iter().map(|x| (*x, "")).collect();
-        let sound: Vec<(&str, &str)> = SOUND.iter().map(|x| (*x, "")).collect();
-        m.sub(FILM_SUB, "", &film);
-        m.sub(SOUND_SUB, "", &sound);
-        m.separator();
-        m.sub(VIEW_SUB, "", &view);
-        m.sub(HELP_SUB, "", &help);
-        if together {
-            m.item(TOGETHER, "");
-        }
-        m.item(PHONE, "");
-        m.item(BUG, "");
-    });
-    if let Some((_, p)) = recent_picked.iter().find(|(k, _)| k.get()) {
-        s.actions.push(Action::File(format!(
-            "{}{}",
-            files::OPEN_RECENT,
-            p.to_string_lossy()
-        )));
-    } else if let Some(item) = picked {
+    // the project button's Actions popover (#1148), in place of the long project menu:
+    // File's items, the recent files, View, Film, Sound and Help, in tabs
+    let anchor = f
+        .rect_of("corners/project")
+        .or_else(|| {
+            f.open_at(PROJECT_MENU)
+                .map(|(x, y)| Rect::new(x, y - B - 6.0, 160.0, B))
+        })
+        .unwrap_or_default();
+    if let Some(item) = crate::shell::actions_pop::draw(f, s, PROJECT_MENU, anchor) {
         // (one that opens a window: the windows open now are put away first, so they never
         // pile up on one another)
         if item.ends_with('…') {
             LATER.with(|l| *l.borrow_mut() = Later::Armed(item));
             f.again_at(std::time::Instant::now());
+        } else if let Some(p) = item.strip_prefix(files::OPEN_RECENT) {
+            s.actions
+                .push(Action::File(format!("{}{p}", files::OPEN_RECENT)));
         } else {
             project_pick(s, &item);
         }
@@ -1753,7 +1702,7 @@ mod tests {
         );
         assert_eq!(
             stand_in(&s, "header/file/text/Print…").as_deref(),
-            Some("corners/project/text/Print…")
+            Some("actions/row/Print")
         );
         assert_eq!(
             stand_in(&s, "header/tab/2").as_deref(),

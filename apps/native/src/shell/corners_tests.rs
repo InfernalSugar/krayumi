@@ -686,3 +686,86 @@ fn the_tools_button_has_its_own_place() {
     assert_eq!(cards::open(), None);
     assert!(!lit(&sh, "corners/tools"));
 }
+
+/// #1148: the project button opens the Actions popover under it, with its arrow; its tabs
+/// switch what's shown, one lit; a row picks (Export opens it), a switch flips in place, a
+/// page opens inside it and goes back; the button again puts it away.
+#[test]
+fn the_actions_popover_works_from_its_button() {
+    use crate::shell::actions_pop;
+    let mut s = demo(Workspace::Draw);
+    s.settings.here_for.clear();
+    let mut sh = Shot::new(s, 1440.0, 900.0);
+    sh.ui.a11y_wanted = true;
+    sh.click("corners/project");
+    let pop = sh.rect("window/Actions").expect("the Actions popover");
+    let button = sh.rect("corners/project").unwrap();
+    assert!(
+        pop.y > button.bottom(),
+        "{pop:?} under its button {button:?}"
+    );
+    // every tab there, and each one's own rows shown when picked
+    for tb in actions_pop::tabs(&sh.s) {
+        sh.click(&format!("actions/tab/{}", tb.name));
+        assert_eq!(actions_pop::tab_open(), tb.name);
+        let lit: Vec<_> = actions_pop::tabs(&sh.s)
+            .iter()
+            .filter(|t| {
+                sh.ui.nodes().iter().any(|n| {
+                    n.id == krayumi_ui::ui::id(&format!("actions/tab/{}", t.name))
+                        && n.selected == Some(true)
+                })
+            })
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(lit, [tb.name], "one tab lit");
+        for g in &tb.groups {
+            for r in &g.rows {
+                let row = sh
+                    .rect(&format!("actions/row/{}", r.label))
+                    .unwrap_or_else(|| panic!("{} has no row on {}", r.label, tb.name));
+                assert!(
+                    row.bottom() <= pop.bottom() + 0.5,
+                    "{} {row:?} is below the popover {pop:?}",
+                    r.label
+                );
+            }
+        }
+    }
+    // a switch flips in place, and the popover stays
+    sh.click("actions/tab/Canvas");
+    let rulers = sh.s.settings.rulers;
+    sh.click("actions/row/Rulers");
+    assert_eq!(sh.s.settings.rulers, !rulers, "Rulers flipped");
+    assert!(sh.rect("window/Actions").is_some(), "a switch put it away");
+    // a page: View's items inside it, and back
+    sh.click("actions/row/View");
+    assert!(sh.rect("actions/back").is_some(), "View's page");
+    assert!(sh.rect("actions/row/Fit to window").is_some());
+    sh.click("actions/back");
+    assert!(
+        sh.rect("actions/row/Canvas size").is_some(),
+        "back on the tab"
+    );
+    // a row: Export picked (a window: the others put away first, then it opens)
+    sh.click("actions/tab/Share");
+    sh.click("actions/row/Export");
+    sh.pass();
+    sh.pass();
+    assert!(
+        sh.s.actions
+            .iter()
+            .any(|a| matches!(a, Action::File(x) if x == "Export…")),
+        "Export picked: {:?}",
+        sh.s.actions
+    );
+    assert!(sh.rect("window/Actions").is_none(), "picked: it's put away");
+    // the button opens it again and again puts it away
+    sh.click("corners/project");
+    assert!(sh.rect("window/Actions").is_some());
+    sh.click("corners/project");
+    assert!(
+        sh.rect("window/Actions").is_none(),
+        "its button put it away"
+    );
+}

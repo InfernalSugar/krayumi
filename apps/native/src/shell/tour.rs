@@ -1704,7 +1704,7 @@ fn practice_files() -> Vec<Step> {
             "Open Settings › Features: the extras you can switch on or off.",
             Wait::SettingsAt(9),
             "settings.interface",
-            "Project menu (or File) › Settings… › Features.",
+            "Actions (the project's name, top left) › Prefs › All settings › Features.",
         ),
         task(
             "Simple mode",
@@ -2974,7 +2974,7 @@ fn practice_review() -> Vec<Step> {
             "Turn on the phone helper (then scan its code with your phone, if it's handy).",
             Wait::Did(&["act:Phone helper…"]),
             "together.phone-helper",
-            "Open the project menu (top left) › Phone helper….",
+            "Open Actions (the project's name, top left) › Add › From your phone.",
         ),
     ]
 }

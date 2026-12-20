@@ -8,6 +8,7 @@ pub mod a11y_names;
 #[cfg(test)]
 mod a11y_tests;
 pub mod account_ui;
+pub mod actions_pop;
 pub mod actions_ui;
 pub mod adjust_ui;
 pub mod align_ui;
