@@ -56,7 +56,10 @@ pub fn apply(s: &mut State, name: &str) -> bool {
         // the colour painted with, added ("Colour n")
         "add" => {
             let p = &mut s.palettes[i].1;
-            if p.len() < MAX_COLOURS {
+            // (a colour that's already a swatch: that one picked, no copy, #1118)
+            if let Some((name, _)) = p.iter().find(|x| x.1 == opaque(s.colour)) {
+                s.colour_name = name.clone();
+            } else if p.len() < MAX_COLOURS {
                 let n = format!("Colour {}", p.len() + 1);
                 p.push((n.clone(), opaque(s.colour)));
                 s.colour_name = n;
@@ -656,6 +659,9 @@ mod tests {
         s.colour = [0.1, 0.2, 0.3, 1.0];
         assert!(apply(&mut s, "Palette: add"));
         assert_eq!(s.palette.len(), n + 1);
+        // (again, the same colour: no copy, #1118)
+        assert!(apply(&mut s, "Palette: add"));
+        assert_eq!(s.palette.len(), n + 1, "a colour already there isn't copied");
         assert_eq!(s.palette[n].0, format!("Colour {}", n + 1));
         assert!(apply(&mut s, &format!("Palette: rename {n} Skin shadow")));
         assert_eq!(s.palette[n].0, "Skin shadow");

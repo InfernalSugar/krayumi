@@ -549,3 +549,37 @@ fn the_new_layer_menu_opens_beside_its_card() {
     sh.click("panel/new-layer");
     assert!(!sh.ui.overlay_open(), "+ again closes it");
 }
+
+/// #1118: the toolbar at the top right lights one button at most: the open card's, else
+/// the tool's (never the Eraser and the Layers, or the Tools and the Brush, together).
+#[test]
+fn the_toolbar_lights_one_button_at_most() {
+    let mut st = State::demo();
+    st.tool = Tool::Eraser;
+    let mut sh = Shot::new(st, 1600.0, 1000.0);
+    let lit = |sh: &Shot| -> Vec<String> {
+        sh.ui
+            .nodes()
+            .iter()
+            .filter(|n| n.selected == Some(true))
+            .filter_map(|n| {
+                [
+                    "corners/tools",
+                    "corners/brushes",
+                    "corners/eraser",
+                    "corners/layers",
+                ]
+                .into_iter()
+                .find(|k| krayumi_ui::ui::id(k) == n.id)
+                .map(str::to_string)
+            })
+            .collect()
+    };
+    sh.ui.a11y_wanted = true;
+    sh.pass();
+    sh.pass();
+    assert_eq!(lit(&sh), ["corners/eraser"], "the tool's alone");
+    sh.click("corners/layers");
+    sh.pass();
+    assert_eq!(lit(&sh), ["corners/layers"], "the open card's alone");
+}

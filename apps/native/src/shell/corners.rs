@@ -567,6 +567,10 @@ fn icon(
     let wid = id(name);
     let res = f.interact(wid, r);
     f.describe(name, krayumi_ui::a11y::Role::Button, tip);
+    // (lit or not, for screen readers and the one-highlight check, #1118)
+    if let Some(n) = f.node(wid) {
+        n.selected = Some(on);
+    }
     let (bg, fg) = if on {
         (t.ink, t.on_ink)
     } else if res.hovered || res.held {
@@ -989,6 +993,8 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             let mut x = tr.x + PAD;
             let y = tr.y + PAD;
             let open = cards::open() == Some(Card::Tools);
+            // (one highlight in the group, #1118: the open card's button, else the tool's)
+            let card_shown = cards::open().is_some();
             let (_, _, path) = tool_info(s.tool);
             if icon(
                 f,
@@ -1003,7 +1009,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             }
             x += B;
             // (the brush: a tap picks it, a tap while it's picked shows its card)
-            let on = card_open(s, "Brushes") || s.tool == Tool::Brush;
+            let on = card_open(s, "Brushes") || (!card_shown && s.tool == Tool::Brush);
             if icon(
                 f,
                 "corners/brushes",
@@ -1027,7 +1033,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 Rect::new(x, y, B, B),
                 tool_info(Tool::Eraser).2,
                 "Eraser (E)",
-                er,
+                er && !card_shown,
                 true,
             ) {
                 s.tool = if er { Tool::Brush } else { Tool::Eraser };

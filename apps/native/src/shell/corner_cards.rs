@@ -1274,6 +1274,8 @@ fn palette(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     let cw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
     let ch = 30.0;
     let picked = hex_name(s.colour);
+    // (one swatch highlighted: the first of the colour, though others match it, #1118)
+    let first_on = s.palette.iter().position(|(_, c)| hex_name(*c) == picked);
     for i in 0..=n {
         let (c, row) = (i % cols, i / cols);
         let r = Rect::new(
@@ -1327,7 +1329,7 @@ fn palette(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
         let res = f.interact(id(&wname), r);
         f.describe(&wname, krayumi_ui::a11y::Role::Button, &cname);
         panel::context_menu(f, s, panel::COLOUR_MENU, r, i, res.context);
-        let on = hex_name(col) == picked;
+        let on = first_on == Some(i);
         f.put(
             Quad::rect(r.x, r.y, r.w, r.h, [col[0], col[1], col[2], 1.0])
                 .radius(8.0)
@@ -1482,6 +1484,8 @@ fn simple_colour(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     let per = (((w + gap) / (d + gap)).floor() as usize).max(1);
     let n = s.palette.len();
     let picked = hex_name(s.colour);
+    // (one swatch highlighted: the first of the colour, though others match it, #1118)
+    let first_on = s.palette.iter().position(|(_, c)| hex_name(*c) == picked);
     for i in 0..=n {
         let r = Rect::new(
             x + (i % per) as f32 * (d + gap),
@@ -1528,7 +1532,7 @@ fn simple_colour(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
         let res = f.interact(id(&wname), r);
         panel::context_menu(f, s, panel::COLOUR_MENU, r, i, res.context);
         f.put(Quad::rect(r.x, r.y, r.w, r.h, [col[0], col[1], col[2], 1.0]).radius(9.0));
-        let on = hex_name(col) == picked;
+        let on = first_on == Some(i);
         if on || res.hovered {
             f.put(
                 Quad::rect(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0, [0.0; 4])
