@@ -418,7 +418,8 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         let t = f.theme();
         f.block(card);
         f.name_rect("window/Bones", card);
-        f.put(Quad::rect(card.x, card.y, card.w, card.h, t.card).radius(20.0).border(1.0, t.line).shadow(16.0));
+        f.put(Quad::rect(card.x, card.y + 4.0, card.w, card.h, t.shadow(0.16)).radius(20.0).shadow(16.0));
+        f.put(Quad::rect(card.x, card.y, card.w, card.h, t.card).radius(20.0).border(1.0, t.line));
         f.column_in(card.inset(16.0), 8.0, |f| {
             f.heading("Bones");
             f.icon_tabs("bones/mode", &MODE_TABS, &mut mode, &[]);

@@ -11,6 +11,39 @@ use super::{COLOR_RANGE, Canvas, Compositor, Ctx, Error, FrameImage, Gpu, Result
 pub const ATLAS_SIZE: u32 = 2048;
 /// Kind 7's params.z for a light map (Quad::canvas_light) rather than a video's tint.
 const LIGHT_MAP: f32 = -2.0;
+/// The shader's kind for a frosted panel (#1151).
+const FROSTED: f32 = 10.0;
+/// The shader's kind for the canvas.
+const CANVAS: f32 = 4.0;
+
+/// Frosted panels (#1151) see the canvas through its map: each takes the map of the canvas
+/// drawn before it (kind 4, the canvas itself, not a second picture over it). One with no
+/// canvas under it is its tint, made solid.
+pub fn frost_from_canvas(quads: &mut [Quad]) {
+    let mut canvas: Option<([f32; 4], [f32; 4])> = None;
+    for q in quads.iter_mut() {
+        if q.params[3] == CANVAS && q.params[2] < 1.0 {
+            canvas = Some((q.uv, q.border_color));
+        } else if q.params[3] == FROSTED {
+            match canvas {
+                Some((uv, map_t)) => {
+                    q.uv = uv;
+                    q.border_color = map_t;
+                }
+                None => {
+                    // (a plain rounded rectangle, the tint at full strength: as faded as
+                    // the panel is)
+                    let k = q.params[2].clamp(0.0, 1.0);
+                    let a = q.fill[3].max(0.0001);
+                    q.fill = [q.fill[0] / a * k, q.fill[1] / a * k, q.fill[2] / a * k, k];
+                    q.params[1] = 0.0;
+                    q.params[2] = 0.0;
+                    q.params[3] = 0.0;
+                }
+            }
+        }
+    }
+}
 
 const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quads.spv"));
 
@@ -40,6 +73,10 @@ impl Quad {
         let k = k.clamp(0.0, 1.0);
         for c in self.fill.iter_mut().chain(self.border_color.iter_mut()) {
             *c *= k;
+        }
+        // (a frosted panel: the drawing behind fades with it, #1151)
+        if self.is_frosted() {
+            self.params[2] *= k;
         }
         self
     }
@@ -252,6 +289,27 @@ impl Quad {
             clip: NO_CLIP,
         }
     }
+    /// A frosted panel (#1151): the drawing behind it shows through blurred (about `blur`
+    /// screen pixels) under `tint` (its alpha how much of the tint covers it), with rounded
+    /// corners as [`Quad::radius`] gives. The renderer finds the canvas behind it
+    /// ([`frost_from_canvas`]); with no canvas drawn it's the tint, solid.
+    pub fn frosted(x: f32, y: f32, w: f32, h: f32, tint: [f32; 4], blur: f32) -> Quad {
+        Quad {
+            rect: [x, y, w, h],
+            fill: premul(tint),
+            border_color: [0.0; 4],
+            uv: [0.0; 4],
+            // (params.z: how much of it shows, faded in and out with its card)
+            params: [0.0, blur.max(0.0), 1.0, FROSTED],
+            clip: NO_CLIP,
+        }
+    }
+
+    /// Whether it's a frosted panel ([`Quad::frosted`]).
+    pub fn is_frosted(&self) -> bool {
+        self.params[3] == FROSTED
+    }
+
     /// Rounded corners.
     pub fn radius(mut self, r: f32) -> Quad {
         self.params[0] = r;
@@ -820,6 +878,12 @@ impl Renderer2d {
         }
         // SAFETY: the buffer holds `capacity` quads; the GPU isn't reading it (settled)
         unsafe { std::ptr::copy_nonoverlapping(quads.as_ptr(), self.instances_ptr, quads.len()) };
+        // (frosted panels look through the canvas's map, #1151)
+        if quads.iter().any(Quad::is_frosted) {
+            // SAFETY: the `quads.len()` quads just written, not read by the GPU yet
+            let up = unsafe { std::slice::from_raw_parts_mut(self.instances_ptr, quads.len()) };
+            frost_from_canvas(up);
+        }
         let d = &self.device;
         let view = unsafe {
             d.create_image_view(

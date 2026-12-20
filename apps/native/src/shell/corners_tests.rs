@@ -15,6 +15,8 @@ struct Shot {
     s: State,
     w: f32,
     h: f32,
+    /// the shell's own asks (windows), as they were taken away
+    others: Vec<String>,
 }
 
 impl Shot {
@@ -23,7 +25,13 @@ impl Shot {
         let mut ui = Ui::new(1.0);
         ui.text.wait_for_fonts();
         ui.tooltips = false;
-        let mut sh = Shot { ui, s, w, h };
+        let mut sh = Shot {
+            ui,
+            s,
+            w,
+            h,
+            others: Vec::new(),
+        };
         sh.pass();
         sh.pass();
         sh
@@ -36,6 +44,11 @@ impl Shot {
             build(f, s, w, h);
         });
         // (what the shell asked for stays asked: these are windows, not the engine)
+        for a in &self.s.actions {
+            if let Action::Other(x) = a {
+                self.others.push(x.clone());
+            }
+        }
         self.s.actions.retain(|a| !matches!(a, Action::Other(_)));
     }
 
@@ -177,6 +190,63 @@ fn a_window_over_the_app_takes_the_corners_presses() {
         Tool::Eraser,
         "the eraser works once About is put away"
     );
+}
+
+/// The Eraser has its own menu of erasers: its button picks it, then shows them, by feel;
+/// the Brushes card no longer lists them.
+#[test]
+fn the_eraser_button_picks_the_eraser_then_shows_its_erasers() {
+    use crate::shell::brushes_ui as bu;
+    use crate::shell::corner_cards::{self as cards, Card};
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    sh.s.tool = Tool::Brush;
+    sh.pass();
+    // the Brushes card: no erasers in it
+    sh.click("corners/brushes");
+    assert_eq!(cards::open(), Some(Card::Brushes));
+    assert!(sh.rect("window/Brushes card").is_some());
+    assert!(
+        sh.rect("corners/brush-kind/erasers").is_none(),
+        "erasers in the Brushes"
+    );
+    // the eraser button: a tap picks it, the card goes
+    sh.click("corners/eraser");
+    assert_eq!(sh.s.tool, Tool::Eraser);
+    sh.pass();
+    if cards::open().is_some() {
+        sh.click("corners/eraser");
+    }
+    assert_eq!(cards::open(), None);
+    // again: its own menu
+    sh.click("corners/eraser");
+    assert_eq!(cards::open(), Some(Card::Brushes));
+    assert!(sh.rect("window/Erasers card").is_some(), "the Erasers card");
+    assert!(sh.rect("window/Brushes card").is_none());
+    for (k, _) in bu::ERASER_KINDS {
+        assert!(
+            sh.rect(&format!("corners/brush-kind/{k}")).is_some(),
+            "{k} in the Erasers"
+        );
+    }
+    assert!(
+        sh.rect(&format!(
+            "corners/brush-kind/{}",
+            crate::shell::engine::brushes::SKETCHING
+        ))
+        .is_none()
+    );
+    // a feel, then an eraser of it
+    sh.click("corners/brush-kind/eraser:soft");
+    assert_eq!(sh.s.panel.picker.category, "eraser:soft");
+    let soft = bu::in_kind(&sh.s, "eraser:soft");
+    let pick = soft.last().expect("soft erasers").clone();
+    sh.click(&format!("panel/brush/{pick}"));
+    assert_eq!(sh.s.tool, Tool::Eraser);
+    assert_eq!(sh.s.paint_brush(), pick, "the eraser picked");
+    // the eraser button lit, the brush's not; again puts it away
+    sh.click("corners/eraser");
+    assert_eq!(cards::open(), None, "the Erasers stayed open");
+    assert_eq!(sh.s.tool, Tool::Eraser);
 }
 
 #[test]
@@ -525,7 +595,8 @@ fn the_colour_cards_mixer_is_a_page_of_the_card() {
     assert!(sh.rect("mixer/pad").is_none(), "the square's page");
 }
 
-/// #1115: the Layers card's + opens New layer beside the card, never over its list.
+/// #1115, #1116: the Layers card's + adds a layer at once; ▾ beside it opens the other
+/// kinds beside the card, never over its list.
 #[test]
 fn the_new_layer_menu_opens_beside_its_card() {
     use crate::shell::corner_cards as cards;
@@ -533,6 +604,12 @@ fn the_new_layer_menu_opens_beside_its_card() {
     sh.click("corners/layers");
     let card = sh.rect("window/Layer card").expect("the card");
     sh.click("panel/new-layer");
+    assert!(
+        sh.s.actions.iter().any(|a| matches!(a, Action::NewLayer)),
+        "+ added a layer"
+    );
+    assert!(!sh.ui.overlay_open(), "+ opened a menu");
+    sh.click(cards::NEW_LAYER_KINDS);
     assert!(sh.ui.overlay_open(), "the menu opened");
     let item = sh
         .rect(&format!(
@@ -545,7 +622,393 @@ fn the_new_layer_menu_opens_beside_its_card() {
         !overlap(item, card),
         "the menu {item:?} is beside the card {card:?}"
     );
-    // pressing + again closes it (#1110)
+    // pressing ▾ again closes it (#1110)
+    sh.click(cards::NEW_LAYER_KINDS);
+    assert!(!sh.ui.overlay_open(), "▾ again closes it");
+}
+
+/// #1129: a layer swiped left shows Lock, Duplicate and Delete, each doing it; the chosen
+/// layer pressed again opens its options beside the card.
+#[test]
+fn a_swiped_layer_shows_its_quick_actions() {
+    use crate::shell::engine::frames::ops;
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    sh.click("corners/layers");
+    let card = sh.rect("window/Layer card").expect("the card");
+    let row = sh.rect("panel/layer/0").expect("a layer's row");
+    // (a row is swiped by its layer's painter id: none without the painter, then only
+    // the options are checked)
+    let with_painter = sh.s.sheet.tracks.first().is_some_and(|t| t.layer != 0);
+    if !with_painter {
+        sh.s.active_layer = 0;
+        sh.pass();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        sh.click("panel/layer/0");
+        assert!(sh.ui.overlay_open(), "its options opened");
+        return;
+    }
+    // swipe left
+    let y = row.y + row.h / 2.0;
+    sh.ui.pointer_moved(row.right() - 20.0, y);
+    sh.pass();
+    sh.ui.pointer_button(true);
+    sh.pass();
+    for k in 1..=6 {
+        sh.ui.pointer_moved(row.right() - 20.0 - k as f32 * 15.0, y);
+        sh.pass();
+    }
+    sh.ui.pointer_button(false);
+    sh.pass();
+    sh.pass();
+    for key in ["lock", "duplicate", "delete"] {
+        let b = sh
+            .rect(&format!("panel/swipe/{key}/0"))
+            .unwrap_or_else(|| panic!("no {key} after the swipe"));
+        assert!(
+            b.right() <= row.right() + 0.5 && b.x >= row.x,
+            "{key} {b:?} on its row {row:?}"
+        );
+    }
+    let locked = sh.s.layers[0].locked;
+    sh.click("panel/swipe/lock/0");
+    assert_eq!(sh.s.layers[0].locked, !locked, "Lock locked it");
+    assert!(
+        sh.rect("panel/swipe/lock/0").is_none(),
+        "the actions put away"
+    );
+    // (again, for Delete)
+    sh.s.panel.swiped = sh.s.sheet.tracks.first().map(|t| t.layer);
+    sh.pass();
+    sh.pass();
+    sh.click("panel/swipe/delete/0");
+    assert!(
+        sh.others.iter().any(|x| x == ops::DELETE_LAYER),
+        "Delete asked: {:?}",
+        sh.others
+    );
+    // the chosen one pressed again: its options beside the card
+    sh.s.active_layer = 0;
+    sh.pass();
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    sh.click("panel/layer/0");
+    assert!(sh.ui.overlay_open(), "its options opened");
+    let menu = sh
+        .rect(&format!("{}/text/Rename…", crate::shell::panel::LAYER_MENU))
+        .expect("Rename in its options");
+    assert!(
+        !overlap(menu, card),
+        "the options {menu:?} beside the card {card:?}"
+    );
+}
+
+/// #1118: the toolbar at the top right lights one button at most: the open card's, else
+/// the tool's (never the Eraser and the Layers, or the Tools and the Brush, together).
+#[test]
+fn the_toolbar_lights_one_button_at_most() {
+    let mut sh = Shot::new(State::demo(), 1600.0, 1000.0);
+    // (after the corners are up: the interface coming in puts the tool back)
+    sh.s.tool = Tool::Eraser;
+    let lit = |sh: &Shot| -> Vec<String> {
+        sh.ui
+            .nodes()
+            .iter()
+            .filter(|n| n.selected == Some(true))
+            .filter_map(|n| {
+                [
+                    "corners/tools",
+                    "corners/brushes",
+                    "corners/eraser",
+                    "corners/layers",
+                ]
+                .into_iter()
+                .find(|k| krayumi_ui::ui::id(k) == n.id)
+                .map(str::to_string)
+            })
+            .collect()
+    };
+    sh.ui.a11y_wanted = true;
+    sh.pass();
+    sh.pass();
+    assert_eq!(lit(&sh), ["corners/eraser"], "the tool's alone");
+    sh.click("corners/layers");
+    sh.pass();
+    assert_eq!(lit(&sh), ["corners/layers"], "the open card's alone");
+}
+
+/// #1120: Tools has a place of its own, apart from the quick tools, with its own icon: a
+/// tool never shows twice, the two never touch, and Tools lights only while its card is
+/// open.
+#[test]
+fn the_tools_button_has_its_own_place() {
+    use crate::shell::corner_cards as cards;
+    let mut sh = Shot::new(State::demo(), 1600.0, 1000.0);
+    // (after the corners are up: the interface coming in puts the tool back)
+    sh.s.tool = Tool::Eraser;
+    sh.ui.a11y_wanted = true;
+    sh.pass();
+    sh.pass();
+    let tools = sh.rect("corners/tools").expect("the Tools button");
+    let brush = sh.rect("corners/brushes").expect("the Brush button");
+    assert!(
+        brush.x - tools.right() >= 10.0,
+        "Tools {tools:?} apart from the quick tools {brush:?}"
+    );
+    let lit = |sh: &Shot, k: &str| {
+        sh.ui
+            .nodes()
+            .iter()
+            .any(|n| n.id == krayumi_ui::ui::id(k) && n.selected == Some(true))
+    };
+    assert!(!lit(&sh, "corners/tools"), "Tools lit with its card shut");
+    assert!(lit(&sh, "corners/eraser"));
+    sh.click("corners/tools");
+    sh.pass();
+    assert_eq!(cards::open(), Some(cards::Card::Tools));
+    assert!(sh.rect("window/Tools").is_some(), "the Tools card");
+    assert!(lit(&sh, "corners/tools"));
+    assert!(!lit(&sh, "corners/eraser"), "one highlight");
+    // its card under the toolbar, never over it
+    let card = sh.rect("window/Tools").unwrap();
+    assert!(card.y > tools.bottom(), "{card:?} over the toolbar");
+    // a tool picked in it; Tools again puts it away and goes dark
+    sh.click("corners/tool/Select");
+    assert_eq!(sh.s.tool, Tool::Select);
+    if cards::open().is_some() {
+        sh.click("corners/tools");
+    }
+    sh.pass();
+    assert_eq!(cards::open(), None);
+    assert!(!lit(&sh, "corners/tools"));
+}
+
+/// #1148: the project button opens the Actions popover under it, with its arrow; its tabs
+/// switch what's shown, one lit; a row picks (Export opens it), a switch flips in place, a
+/// page opens inside it and goes back; the button again puts it away.
+#[test]
+fn the_actions_popover_works_from_its_button() {
+    use crate::shell::actions_pop;
+    let mut s = demo(Workspace::Draw);
+    s.settings.here_for.clear();
+    let mut sh = Shot::new(s, 1440.0, 900.0);
+    sh.ui.a11y_wanted = true;
+    sh.click("corners/project");
+    let pop = sh.rect("window/Actions").expect("the Actions popover");
+    let button = sh.rect("corners/project").unwrap();
+    assert!(
+        pop.y > button.bottom(),
+        "{pop:?} under its button {button:?}"
+    );
+    // every tab there, and each one's own rows shown when picked
+    for tb in actions_pop::tabs(&sh.s) {
+        sh.click(&format!("actions/tab/{}", tb.name));
+        assert_eq!(actions_pop::tab_open(), tb.name);
+        let lit: Vec<_> = actions_pop::tabs(&sh.s)
+            .iter()
+            .filter(|t| {
+                sh.ui.nodes().iter().any(|n| {
+                    n.id == krayumi_ui::ui::id(&format!("actions/tab/{}", t.name))
+                        && n.selected == Some(true)
+                })
+            })
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(lit, [tb.name], "one tab lit");
+        for g in &tb.groups {
+            for r in &g.rows {
+                let row = sh
+                    .rect(&format!("actions/row/{}", r.label))
+                    .unwrap_or_else(|| panic!("{} has no row on {}", r.label, tb.name));
+                assert!(
+                    row.bottom() <= pop.bottom() + 0.5,
+                    "{} {row:?} is below the popover {pop:?}",
+                    r.label
+                );
+            }
+        }
+    }
+    // a switch flips in place, and the popover stays
+    sh.click("actions/tab/Canvas");
+    let rulers = sh.s.settings.rulers;
+    sh.click("actions/row/Rulers");
+    assert_eq!(sh.s.settings.rulers, !rulers, "Rulers flipped");
+    assert!(sh.rect("window/Actions").is_some(), "a switch put it away");
+    // a page: View's items inside it, and back
+    sh.click("actions/row/View");
+    assert!(sh.rect("actions/back").is_some(), "View's page");
+    assert!(sh.rect("actions/row/Fit to window").is_some());
+    sh.click("actions/back");
+    assert!(
+        sh.rect("actions/row/Canvas size").is_some(),
+        "back on the tab"
+    );
+    // a row: Export picked (a window: the others put away first, then it opens)
+    sh.click("actions/tab/Share");
+    sh.click("actions/row/Export");
+    sh.pass();
+    sh.pass();
+    assert!(
+        sh.s.actions
+            .iter()
+            .any(|a| matches!(a, Action::File(x) if x == "Export…")),
+        "Export picked: {:?}",
+        sh.s.actions
+    );
+    assert!(sh.rect("window/Actions").is_none(), "picked: it's put away");
+    // the button opens it again and again puts it away
+    sh.click("corners/project");
+    assert!(sh.rect("window/Actions").is_some());
+    sh.click("corners/project");
+    assert!(
+        sh.rect("window/Actions").is_none(),
+        "its button put it away"
+    );
+}
+
+/// #1149: the Adjust button opens the Adjustments list under it; picking one asks for the
+/// panel on it alone and puts the list away; a tool row picks the tool; the button again
+/// puts the list away.
+#[test]
+fn the_adjust_button_opens_the_adjustments_list() {
+    use crate::shell::engine::adjust;
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    sh.ui.a11y_wanted = true;
+    sh.click("corners/adjust");
+    let list = sh.rect("window/Adjustments").expect("the Adjustments list");
+    let button = sh.rect("corners/adjust").unwrap();
+    assert!(list.y > button.bottom(), "{list:?} under {button:?}");
+    assert!(
+        sh.ui
+            .nodes()
+            .iter()
+            .any(|n| n.id == krayumi_ui::ui::id("corners/adjust") && n.selected == Some(true)),
+        "Adjust lit while its list is open"
+    );
+    // every row there, inside it
+    for g in crate::shell::adjust_list::columns(&sh.s)
+        .into_iter()
+        .flatten()
+    {
+        for (name, _) in g.rows {
+            let r = sh
+                .rect(&format!("adjust-list/{name}"))
+                .unwrap_or_else(|| panic!("{name} isn't in the list"));
+            assert!(
+                r.bottom() <= list.bottom() + 0.5 && r.right() <= list.right() + 0.5,
+                "{name} {r:?}"
+            );
+        }
+    }
+    sh.click("adjust-list/Motion blur");
+    assert!(
+        sh.others
+            .iter()
+            .any(|x| *x == format!("{}: motion", adjust::OPEN)),
+        "{:?}",
+        sh.others
+    );
+    assert!(sh.rect("window/Adjustments").is_none(), "picked: put away");
+    // a tool
+    sh.click("corners/adjust");
+    sh.click("adjust-list/Liquify");
+    assert_eq!(sh.s.tool, Tool::Liquify);
+    // the button again puts it away
+    sh.click("corners/adjust");
+    assert!(sh.rect("window/Adjustments").is_some());
+    sh.click("corners/adjust");
+    assert!(
+        sh.rect("window/Adjustments").is_none(),
+        "its button put it away"
+    );
+}
+
+/// #1163: with No keyboard on, the on-screen Shift under Undo and Redo holds Shift for the
+/// next stroke; tapped again it stays on; once more it lets go. Off, it isn't there.
+#[test]
+fn the_on_screen_shift_latches_then_locks() {
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    assert!(
+        sh.rect(corners::SHIFT_BUTTON).is_none(),
+        "shown with a keyboard"
+    );
+    sh.s.settings.no_keyboard = true;
+    sh.pass();
+    sh.pass();
+    let b = sh.rect(corners::SHIFT_BUTTON).expect("the Shift button");
+    let redo = sh.rect("corners/redo").unwrap();
+    assert!(b.y > redo.bottom(), "{b:?} under Redo {redo:?}");
+    sh.click(corners::SHIFT_BUTTON);
+    assert!(sh.s.tooling.touch_shift && !sh.s.tooling.touch_shift_locked);
+    sh.click(corners::SHIFT_BUTTON);
+    assert!(sh.s.tooling.touch_shift && sh.s.tooling.touch_shift_locked);
+    sh.click(corners::SHIFT_BUTTON);
+    assert!(!sh.s.tooling.touch_shift && !sh.s.tooling.touch_shift_locked);
+}
+
+/// #1163's test mode with no keyboard: the main tasks done with clicks alone (this
+/// harness never presses a key): new project, brush, layers, select, transform, undo,
+/// export and settings.
+#[test]
+fn the_main_tasks_need_no_keyboard() {
+    let mut st = demo(Workspace::Draw);
+    st.settings.no_keyboard = true;
+    st.settings.here_for.clear();
+    st.can_undo = true;
+    let mut sh = Shot::new(st, 1440.0, 900.0);
+    sh.ui.a11y_wanted = true;
+    // a new project: Actions › Canvas › New
+    sh.click("corners/project");
+    sh.click("actions/tab/Canvas");
+    sh.click("actions/row/New");
+    sh.pass();
+    sh.pass();
+    assert!(sh.s.dialogs.new_project.open, "New project opened");
+    sh.s.dialogs.new_project.open = false;
+    sh.pass();
+    // a brush from the library
+    sh.s.tool = Tool::Brush;
+    sh.pass();
+    sh.click("corners/brushes");
+    let ids = crate::shell::brushes_ui::shown(&sh.s);
+    let other = ids
+        .iter()
+        .find(|b| **b != sh.s.paint_brush())
+        .expect("another brush")
+        .clone();
+    sh.click(&format!("panel/brush/{other}"));
+    assert_eq!(sh.s.paint_brush(), other, "a brush picked");
+    sh.click("corners/brushes");
+    // a layer
+    sh.click("corners/layers");
     sh.click("panel/new-layer");
-    assert!(!sh.ui.overlay_open(), "+ again closes it");
+    assert!(sh.s.actions.iter().any(|a| matches!(a, Action::NewLayer)));
+    sh.s.actions.clear();
+    sh.click("corners/layers");
+    // select, transform, undo
+    sh.click("corners/select");
+    assert_eq!(sh.s.tool, Tool::Select);
+    sh.click("corners/transform");
+    assert_eq!(sh.s.tool, Tool::Transform);
+    sh.click("corners/undo");
+    assert!(sh.s.actions.iter().any(|a| matches!(a, Action::Undo)));
+    sh.s.actions.clear();
+    // export: Actions › Share › Export
+    sh.click("corners/project");
+    sh.click("actions/tab/Share");
+    sh.click("actions/row/Export");
+    sh.pass();
+    sh.pass();
+    assert!(
+        sh.s.actions
+            .iter()
+            .any(|a| matches!(a, Action::File(x) if x == "Export…")),
+        "Export asked"
+    );
+    sh.s.actions.clear();
+    // settings: Actions › Prefs › All settings
+    sh.click("corners/project");
+    sh.click("actions/tab/Prefs");
+    sh.click("actions/row/All settings");
+    sh.pass();
+    sh.pass();
+    assert!(sh.s.dialogs.settings.open, "Settings opened");
 }

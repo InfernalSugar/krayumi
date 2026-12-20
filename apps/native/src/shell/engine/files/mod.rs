@@ -339,6 +339,12 @@ impl Snapshot {
 #[derive(Debug, Default)]
 pub struct Files {
     pub doc: Doc,
+    /// always saving (#1144): the history count last seen and since when it hasn't moved;
+    /// the count a save failed at (no retry till it changes; leaving asks again then)
+    quiet: Option<(u64, Instant)>,
+    always_failed: Option<u64>,
+    /// the new project asked for is a drawing (New › Drawing): it opens in Draw (#1143)
+    new_draw: bool,
     dialog: Option<(Asking, Asked)>,
     /// what "Save first?" is asked for
     then: Option<Then>,
@@ -728,6 +734,10 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 return true;
             };
             let flags: Vec<&str> = parts.collect();
+            // (a drawing canvas, New › Drawing: the Draw workspace, no timeline or frame
+            // rate in the way, #1143; Animate brings them back)
+            // (only once it's made: a "Save first?" cancelled leaves the workspace as it was)
+            e.files.new_draw = flags.contains(&"draw");
             first(
                 e,
                 s,
@@ -1640,6 +1650,15 @@ pub fn first(e: &mut Engine, s: &mut State, then: Then) {
         carry_out(e, s, then);
         return;
     }
+    // always saved (#1144): written now, then on; never asked
+    if s.project.unsaved
+        && s.settings.always_save
+        && e.files.always_failed.is_none()
+        && let Some(path) = always_path(e, s)
+    {
+        start_save(e, s, &path, Some(then));
+        return;
+    }
     // (kept as a recovery copy; a sketchbook's copy that couldn't be written is asked about)
     if s.project.unsaved && !s.settings.ask_to_save && keep_unsaved(e, s) {
         carry_out(e, s, then);
@@ -1715,6 +1734,9 @@ fn carry_out(e: &mut Engine, s: &mut State, then: Then) {
             s.home.hide();
         }
         Then::NewSized(w, h, fps, p3, deep, grey) => {
+            if std::mem::take(&mut e.files.new_draw) {
+                s.workspace = crate::state::Workspace::Draw;
+            }
             new_sized(e, s, w, h);
             s.fps = fps;
             s.grey.on = grey;
@@ -2991,6 +3013,7 @@ fn finish_save(e: &mut Engine, s: &mut State, sv: Saving, w: Written) -> bool {
             e.files.saved = Some(sv.snapshot);
             e.files.unsaved_since = None;
             e.files.autosaved = None;
+            e.files.always_failed = None;
             s.project.unsaved = false;
             if let Some(t) = sv.then {
                 carry_out(e, s, t);
@@ -2999,6 +3022,9 @@ fn finish_save(e: &mut Engine, s: &mut State, sv: Saving, w: Written) -> bool {
         }
         Err(err) => {
             s.project.note = format!("Couldn’t save: {err}");
+            // (always saving: not tried again till the next change; leaving asks, as saving
+            // by hand does, so nobody is kept in a project that can't be written)
+            e.files.always_failed = Some(e.painter.history_changes());
             false
         }
     }
@@ -3596,6 +3622,32 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         e.files.unsaved_since = Some(Instant::now());
         changed = true;
     }
+    // always saved (#1144): the project written once its history has rested a moment after
+    // a change (a stroke's end, a new layer…), in the background
+    if always_save_ready(e, s) {
+        let key = e.painter.history_changes();
+        if e.files.quiet.is_none_or(|(k, _)| k != key) {
+            e.files.quiet = Some((key, now));
+        }
+        if let Some((_, since)) = e.files.quiet
+            && now.duration_since(since) >= ALWAYS_SAVE_AFTER
+        {
+            e.files.quiet = None;
+            changed = true;
+            match always_path(e, s) {
+                Some(path) => start_save(e, s, &path, None),
+                None => {
+                    // (no folder to save in: said once, tried again after the next change)
+                    e.files.always_failed = Some(e.painter.history_changes());
+                    s.project.note =
+                        "Couldn’t save: the projects folder can’t be made (Settings › Files)."
+                            .into();
+                }
+            }
+        }
+    } else if !s.project.unsaved {
+        e.files.quiet = None;
+    }
     // the recovery copy (not again when nothing changed since the last)
     if let Some(at) = autosave_at(e, s)
         && now >= at
@@ -3697,6 +3749,50 @@ fn autosave_at(e: &Engine, s: &State) -> Option<Instant> {
     Some(from + every)
 }
 
+/// Always saving (#1144): a change is written once the history has rested this long after
+/// it (never in a stroke: a stroke's end starts the wait).
+pub const ALWAYS_SAVE_AFTER: Duration = Duration::from_millis(1500);
+
+/// Whether the project can be written now to keep it always saved.
+fn always_save_ready(e: &Engine, s: &State) -> bool {
+    s.settings.always_save
+        && s.project.unsaved
+        && e.files.always_failed != Some(e.painter.history_changes())
+        && e.files.saving.is_none()
+        && e.files.dialog.is_none()
+        && s.project.asking.is_none()
+        && !e.is_stroking()
+        && e.float.is_none()
+        && !e.painter.transforming()
+        && !e.together.live()
+}
+
+/// The file a project always saved is written to: its own, else a new one in the projects
+/// folder (Settings › Files, else the home folder's Krayumi) named after it, or Untitled 1,
+/// Untitled 2… None if that folder can't be made.
+fn always_path(e: &Engine, s: &State) -> Option<PathBuf> {
+    if let Some(p) = &s.project.path {
+        return Some(p.clone());
+    }
+    let dir = crate::shell::gallery::root(s).unwrap_or_else(crate::paths::default_projects_dir);
+    std::fs::create_dir_all(&dir).ok()?;
+    let ext = if e.sketch.is_some() {
+        super::sketch::EXT
+    } else {
+        "krayumi"
+    };
+    let name = s.project.name.trim();
+    if !name.is_empty() && name != "Untitled" {
+        let p = dir.join(format!("{name}.{ext}"));
+        if !p.exists() {
+            return Some(p);
+        }
+    }
+    (1..10_000)
+        .map(|n| dir.join(format!("Untitled {n}.{ext}")))
+        .find(|p| !p.exists())
+}
+
 /// When [`tick`] next has something to do (a dialog's answer, autosave).
 pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
     let now = Instant::now();
@@ -3724,7 +3820,12 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
         && e.painter.since_save_count() > 0
         && e.files.settle_stamp != Some((e.painter.edits(), e.painter.since_save_count())))
     .then(|| (super::frames::gpu::quiet_at(e)).max(now + Duration::from_millis(8)));
-    [dialog, saving, autosave_at(e, s), loading, settle]
+    // (always saving: when the history will have rested long enough)
+    let always = always_save_ready(e, s)
+        .then(|| e.files.quiet.map(|(_, t)| t + ALWAYS_SAVE_AFTER))
+        .flatten()
+        .or_else(|| always_save_ready(e, s).then(|| now + Duration::from_millis(100)));
+    [dialog, saving, autosave_at(e, s), loading, settle, always]
         .into_iter()
         .flatten()
         .min()

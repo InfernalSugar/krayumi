@@ -28,10 +28,11 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         f.block(card);
         f.name_rect("window/Shift", card);
         f.put(
-            Quad::rect(card.x, card.y, card.w, card.h, t.card)
+            Quad::rect(card.x, card.y + 4.0, card.w, card.h, t.shadow(0.16))
                 .radius(18.0)
                 .shadow(14.0),
         );
+        f.put(Quad::rect(card.x, card.y, card.w, card.h, t.card).radius(18.0));
         let inner = card.inset(14.0);
         let l = f.lay_out(
             "Shift & trace",

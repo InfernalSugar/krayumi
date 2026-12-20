@@ -197,7 +197,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         f.block(r);
         f.name_rect("window/Manga panels", r);
         f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
+            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
                 .radius(28.0)
                 .shadow(18.0),
         );
@@ -212,7 +212,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let head = f.lay_out("Manga panels", &Style::display(26.0, t.ink).weight(800), None);
         f.put_text(&head, x, y + (44.0 - head.height) / 2.0);
         let xr = Rect::new(r.right() - PAD - 44.0, y, 44.0, 44.0);
-        if kit::pill(f, "panels/x", xr, "✕", Kind::Ghost, true) {
+        if kit::close_button(f, "panels/x", xr) {
             acts.push(CLOSE.into());
         }
         y += 44.0 + 20.0;

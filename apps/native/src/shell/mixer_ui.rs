@@ -333,15 +333,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let m = &mut s.mixer;
         f.block(rect);
         f.put(
-            Quad::rect(
-                rect.x + 2.0,
-                rect.y + 8.0,
-                rect.w,
-                rect.h,
-                alpha(t.ink, 0.14),
-            )
-            .radius(28.0)
-            .shadow(18.0),
+            Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, t.shadow(0.14))
+                .radius(28.0)
+                .shadow(18.0),
         );
         f.put(
             Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
@@ -356,7 +350,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let head = f.lay_out(ITEM, &Style::display(26.0, t.ink).weight(800), None);
         f.put_text(&head, x, rect.y + PADDING + (44.0 - head.height) / 2.0);
         let xr = Rect::new(rect.right() - PADDING - 44.0, rect.y + PADDING, 44.0, 44.0);
-        if kit::pill(f, "mixer/close", xr, "✕", Kind::Ghost, true) {
+        if kit::close_button(f, "mixer/close", xr) {
             close = true;
         }
         let short = compact(card);
@@ -391,7 +385,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
 pub fn page(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     let colour = [s.colour[0], s.colour[1], s.colour[2]];
     let mut picked = None;
-    let pad_h = (w * PAD_H as f32 / PAD_W as f32).min(220.0);
+    // (the Colour card's room: the pad a little shorter there than in its window)
+    let pad_h = (w * PAD_H as f32 / PAD_W as f32).min(200.0);
     let pad = Rect::new(x, y + 74.0 + 20.0, w, pad_h);
     let end = contents(
         f,
@@ -642,13 +637,16 @@ fn contents(
     ) {
         m.clear();
     }
-    let keep = f.lay_out(
+    let sx = x + iw - 51.0;
+    // (a narrow card, the Colour card's page: its short name beside Clear; else under it)
+    let mut keep = f.lay_out(
         "Keep with the project",
         &Style::body(14.0, t.label).weight(600),
         None,
     );
-    let sx = x + iw - 48.0;
-    // (a narrow card, the Colour card's page: Keep goes under Clear, not into it)
+    if sx - 12.0 - keep.width < x + cw + 12.0 {
+        keep = f.lay_out("Keep", &Style::body(14.0, t.label).weight(600), None);
+    }
     let lx = sx - 12.0 - keep.width;
     let y = if lx < x + cw + 12.0 {
         y + 44.0 + 12.0
@@ -660,11 +658,11 @@ fn contents(
         Rect::new(lx, y + (44.0 - keep.height) / 2.0, keep.width, keep.height),
     );
     f.put_text(&keep, lx, y + (44.0 - keep.height) / 2.0);
-    f.name_rect("mixer/keep", Rect::new(sx, y + 7.0, 48.0, 30.0));
+    f.name_rect("mixer/keep", Rect::new(sx, y + 6.5, 51.0, 31.0));
     kit::switch(
         f,
         "mixer/keep",
-        Rect::new(sx, y + 7.0, 48.0, 30.0),
+        Rect::new(sx, y + 6.5, 51.0, 31.0),
         &mut m.keep,
     );
     y + 44.0

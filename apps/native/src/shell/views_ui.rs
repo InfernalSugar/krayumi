@@ -460,7 +460,7 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
             );
         } else {
             f.put(
-                Quad::rect(fr.x + 2.0, fr.y + 8.0, fr.w, fr.h, alpha(t.ink, 0.16))
+                Quad::rect(fr.x + 2.0, fr.y + 8.0, fr.w, fr.h, t.shadow(0.16))
                     .radius(22.0)
                     .shadow(18.0),
             );

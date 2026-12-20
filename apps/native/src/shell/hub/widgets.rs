@@ -149,7 +149,7 @@ fn popover(
     f.overlay(|f| {
         f.block(r);
         f.put(
-            Quad::rect(r.x, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.16))
+            Quad::rect(r.x, r.y + 8.0, r.w, r.h, t.shadow(0.16))
                 .radius(16.0)
                 .shadow(20.0),
         );

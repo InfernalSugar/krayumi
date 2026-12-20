@@ -469,10 +469,11 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             let b = Rect::new(m.x + (m.w - w) / 2.0, area.bottom() - 28.0 - 48.0, w, 48.0);
             f.overlay(|f| {
                 f.put(
-                    Quad::rect(b.x, b.y, b.w, b.h, t.ink)
+                    Quad::rect(b.x, b.y + 4.0, b.w, b.h, t.shadow(0.2))
                         .radius(14.0)
                         .shadow(14.0),
                 );
+                f.put(Quad::rect(b.x, b.y, b.w, b.h, t.ink).radius(14.0));
                 f.put_text(&l, b.x + 18.0, b.y + (48.0 - l.height) / 2.0);
             });
             if kit::pill(

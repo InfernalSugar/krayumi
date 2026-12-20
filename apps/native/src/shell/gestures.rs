@@ -8,8 +8,9 @@ use crate::settings::Settings;
 use crate::shell::touch::{Gesture, GestureSet};
 
 /// The app's own actions: (id, name). The rest are shortcut ids.
-pub const SPECIALS: [(&str, &str); 5] = [
+pub const SPECIALS: [(&str, &str); 6] = [
     (NONE, "Nothing"),
+    (PAN_HELD, "Move the canvas while held"),
     (RING, "Open the quick ring"),
     (EYEDROPPER, "Eyedropper (pick the colour there)"),
     (ERASER, "Eraser while held"),
@@ -20,6 +21,11 @@ pub const RING: &str = "ring";
 pub const EYEDROPPER: &str = "eyedropper";
 pub const ERASER: &str = "eraser-held";
 pub const CLEAR_LAYER: &str = "clear-layer";
+/// the canvas moves with the pen while the button's held (as Space held), #1162
+pub const PAN_HELD: &str = "pan-held";
+/// The pen's buttons as they start (#1162, the tablet drivers' usual): the lower one moves
+/// the canvas while held, the upper one picks a colour while held.
+pub const PEN_USUAL: [&str; 2] = [PAN_HELD, EYEDROPPER];
 
 /// What a gesture or a pen button does, as the shell carries it out.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +37,8 @@ pub enum Run {
     Pick,
     /// the eraser while it's held (the tool before, back after)
     EraserHeld,
+    /// the canvas moved with the pen while it's held
+    PanHeld,
     /// the layer cleared
     ClearLayer,
     /// a shortcut action, pressed as its key
@@ -43,6 +51,7 @@ pub fn run(id: &str) -> Run {
         RING => Run::Ring,
         EYEDROPPER => Run::Pick,
         ERASER => Run::EraserHeld,
+        PAN_HELD => Run::PanHeld,
         CLEAR_LAYER => Run::ClearLayer,
         other => crate::shell::shortcuts::action(other).map_or(Run::Nothing, |a| Run::Key(a.id)),
     }
@@ -63,7 +72,7 @@ pub fn label(id: &str) -> String {
 pub fn choices(pen: bool) -> Vec<(String, String)> {
     let mut v: Vec<(String, String)> = SPECIALS
         .iter()
-        .filter(|(k, _)| pen || *k != ERASER)
+        .filter(|(k, _)| pen || (*k != ERASER && *k != PAN_HELD))
         .map(|(k, n)| (k.to_string(), n.to_string()))
         .collect();
     v.extend(
@@ -103,7 +112,7 @@ pub fn pen_action(st: &Settings, k: usize) -> String {
         .get(k)
         .cloned()
         .filter(|a| !a.is_empty())
-        .unwrap_or_else(|| RING.into())
+        .unwrap_or_else(|| PEN_USUAL[k.min(1)].into())
 }
 
 /// The gestures that are on, for the touches.
@@ -119,6 +128,32 @@ pub fn set_of(st: &Settings) -> GestureSet {
     }
 }
 
+thread_local! {
+    /// The pen's side buttons as last seen (bits: button 1, 2…), and the last one pressed
+    /// and when: Settings' live test (#1162).
+    static PEN_NOW: std::cell::Cell<(u32, Option<(u32, std::time::Instant)>)> =
+        const { std::cell::Cell::new((0, None)) };
+}
+
+/// The pen's side buttons now (the shell's, from each pen event): `newly` those just
+/// pressed.
+pub fn pen_seen(buttons: u32, newly: u32) {
+    PEN_NOW.with(|p| {
+        let (_, last) = p.get();
+        let last = if newly != 0 {
+            Some((newly.trailing_zeros(), std::time::Instant::now()))
+        } else {
+            last
+        };
+        p.set((buttons, last));
+    });
+}
+
+/// The pen's buttons held now, and the last one pressed and when (Settings' live test).
+pub fn pen_now() -> (u32, Option<(u32, std::time::Instant)>) {
+    PEN_NOW.with(std::cell::Cell::get)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,7 +163,17 @@ mod tests {
         let mut st = Settings::default();
         assert_eq!(action_of(&st, Gesture::Hold).as_deref(), Some(EYEDROPPER));
         assert_eq!(action_of(&st, Gesture::Scrub), None, "scrub starts off");
-        assert_eq!(pen_action(&st, 0), RING);
+        assert_eq!(
+            pen_action(&st, 0),
+            PAN_HELD,
+            "the lower button moves the canvas"
+        );
+        assert_eq!(
+            pen_action(&st, 1),
+            EYEDROPPER,
+            "the upper one picks a colour"
+        );
+        assert_eq!(run(PAN_HELD), Run::PanHeld);
         let g = set_of(&st);
         assert!(g.hold && g.four_tap && g.quick_pinch && g.held_undo && !g.scrub);
         st.gesture_on.insert("scrub".into(), true);
@@ -146,5 +191,19 @@ mod tests {
             "fingers: no eraser held"
         );
         assert_eq!(label("fit"), "Fit the canvas");
+    }
+
+    /// #1162's live test: the buttons held, and the last one pressed.
+    #[test]
+    fn the_pen_buttons_pressed_are_seen() {
+        pen_seen(0, 0);
+        assert_eq!(pen_now().0, 0);
+        pen_seen(2, 2);
+        let (held, last) = pen_now();
+        assert_eq!(held, 2);
+        assert_eq!(last.map(|l| l.0), Some(1), "button 2 last pressed");
+        pen_seen(0, 0);
+        assert_eq!(pen_now().0, 0, "let go");
+        assert_eq!(pen_now().1.map(|l| l.0), Some(1), "still the last pressed");
     }
 }

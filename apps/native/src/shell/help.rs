@@ -624,7 +624,14 @@ fn corners_chip(kind: &str, label: &str) -> Option<String> {
         t => format!("Mode menu (top middle) › Cards › {t}"),
     };
     Some(match kind {
-        "tool" => format!("Tools button (top right) › {label}"),
+        // (the tools with a button of their own: that button, as Show me lights it)
+        "tool" => match label {
+            "Brush" => "the Brush button, top right".to_string(),
+            "Eraser" => "the Eraser button, top right".to_string(),
+            "Select" => "the Select button, top left".to_string(),
+            "Transform" => "the Transform button, top left".to_string(),
+            _ => format!("Tools button (top right) › {label}"),
+        },
         "file" => format!("Project menu (top left) › {label}"),
         "view" => format!("Project menu › View › {label}"),
         "help" => format!("Project menu › Help › {label}"),
@@ -757,22 +764,36 @@ const CORNERS_WORDS: &[(&str, &str)] = &[
 
 /// A help text in the words of the interface in use (see [`for_interface`]).
 pub fn words(t: &str) -> String {
-    if !crate::shell::corners::active() {
-        return t.to_string();
-    }
     let mut t = t.to_string();
-    for (from, to) in CORNERS_WORDS {
-        if t.contains(from) {
-            t = t.replace(from, to);
+    if crate::shell::corners::active() {
+        for (from, to) in CORNERS_WORDS {
+            if t.contains(from) {
+                t = t.replace(from, to);
+            }
         }
     }
+    // (no keyboard, #1163: the keys left out, the buttons and gestures said)
+    if NO_KEYS.with(std::cell::Cell::get) {
+        t = krayumi_ui::ui::without_keys(&t);
+    }
     t
+}
+
+thread_local! {
+    /// Settings › No keyboard is on (the shell's, each pass): help, tours and practice leave
+    /// keys out (#1163).
+    static NO_KEYS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// No keyboard on or off for help's words (the shell's, each pass).
+pub fn set_no_keys(on: bool) {
+    NO_KEYS.with(|c| c.set(on));
 }
 
 /// A help entry in the words of the interface in use (the canvas-first one: its corners'
 /// buttons and cards, not the classic rail and panel).
 pub fn for_interface(x: &Feature) -> std::borrow::Cow<'_, Feature> {
-    if !crate::shell::corners::active() {
+    if !crate::shell::corners::active() && !NO_KEYS.with(std::cell::Cell::get) {
         return std::borrow::Cow::Borrowed(x);
     }
     let say = words;
@@ -830,7 +851,7 @@ mod tests {
         let keys = crate::shell::shortcuts::defaults();
         assert_eq!(
             where_chips(&["tool:Brush".to_string()], &keys),
-            ["Tools button (top right) › Brush"]
+            ["the Brush button, top right"]
         );
         assert_eq!(
             where_chips(&["file:Export…".to_string()], &keys),

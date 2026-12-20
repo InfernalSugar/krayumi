@@ -158,6 +158,10 @@ about = [
   "Many artists keep one hand on a shortcut pad: a tablet's express keys and touch ring, a game controller, or a keypad. In Krayumi each control is given one of the actions in Keyboard shortcuts, and using it is exactly like pressing that key: holding a button holds the key (Undo keeps undoing), and a stick pushed over keeps pressing, faster the further it's pushed.",
   "A game controller starts with: A brush, B eraser, X undo, Y redo, the bumpers a frame back and on, Start to play, the D-pad for brush size and turning the view, the left stick to scrub the timeline, the right stick to zoom, and Back to show this card. A tablet pad starts with undo, redo, eraser and brush on its first four buttons and brush size on its ring or dial.",
   "Keypads whose own app sends keys (TourBox Console, Xencelabs Quick Keys, a Wacom driver set to keystrokes) need nothing here: give those keys actions in Keyboard shortcuts.",
+  "Shortcut remotes (Wacom's ExpressKey Remote, XP-Pen's ACK05, Huion's Keydial) start with a layout of their own: undo, redo, brush, eraser, eyedropper, transform, select and more on the keys, and the dial or ring for brush size. One key (the ring's middle, or the dial's) turns the dial to its next mode: brush size, zoom, turning the view, undo and redo, frames; the card says which. Any key can be given any action, The dial's next mode included.",
+  "Pen tablets: Settings › Input devices lists the tablets the system sees, with their maker (Wacom, XP-Pen, Huion) and what helps when pressure, tilt or the buttons don't come through: on Linux the maker's own driver, OpenTabletDriver or the system's udev-hid-bpf fixes; on Windows, Wintab instead of Windows Ink (Pen input).",
+  "The pen's eraser end: many XP-Pen pens send their second side button as an eraser. On Auto, an XP-Pen's eraser is taken as that side button (Settings › Gestures and pen buttons says what it does); choose The Eraser if your pen has a real eraser end.",
+  "A tablet without a screen (Intuos, Deco, Inspiroy): on Windows with Wintab, Tablet covers picks what it draws on (all screens, this screen or Krayumi's window), Keep the tablet's shape stops lines being squashed on a screen of another shape, and Turned for the left hand turns it 180°. On Linux these are your desktop's tablet settings (GNOME and KDE: Settings › Tablet; Hyprland: input:tablet).",
 ]
 how = [
   "Plug the device in and press any button on it, so Krayumi sees it.",
@@ -207,10 +211,11 @@ where = [
 about = [
   "Screen readers and other assistive technology can see every button, switch, slider, tab and field in Krayumi, with its name, what it is and its state: Orca on Linux, NVDA and Narrator on Windows. They can press buttons, flip switches and set sliders too. Icon-only buttons have names as well (Undo, Play or pause, Show layer 2…).",
   "The keyboard reaches everything: Tab moves to the next control and Shift+Tab back, with a ring round the one you're on. Enter or Space presses it; the arrow keys step a slider or move along a row of tabs. Tab into a text field to type in it. A click with the mouse hides the ring until you press Tab again.",
-  "In Settings › General: Size makes the whole interface larger (up to 200%); High contrast makes quiet text and lines as strong as the rest and the cards pure white (or pure black in the dark theme); Reduce motion stops sliding and easing, and keeps Help's previews still until you play them; Wide colour shows Display P3 projects in their full colours on screens that can.",
+  "In Settings › General: Size makes the whole interface larger (up to 200%); High contrast makes quiet text and lines as strong as the rest and the cards pure white (or pure black in the dark theme); Reduce motion stops sliding and easing, and keeps Help's previews still until you play them; Wide colour shows Display P3 projects in their full colours on screens that can. Cards, menus, pop-ups and the toolbars are frosted glass over the drawing (it shows through them, blurred); Reduce transparency (and High contrast) makes them solid.",
   "Easier on your body (S15-T18): Steady hands (Settings › Pen and canvas) takes a tremor's wobbles out of every line; break reminders (Settings › General) ask you to rest after the drawing time you choose. Size in Settings › General makes every button, slider and tab bigger, and so easier to hit.",
   "Voice commands (Settings › General, off unless turned on): say “undo”, “new layer”, “bigger”, “next frame” and more; a small speech model runs on your computer and nothing you say is sent anywhere.",
-  "One hand: the Phone helper (project menu) turns a phone into a pad of big buttons (undo, redo, brush, eraser, size, frames) beside you, and every shortcut can be changed in Settings › Keyboard shortcuts so the ones you use sit under one hand.",
+  "One hand: the Phone helper (Actions › Add › From your phone) turns a phone into a pad of big buttons (undo, redo, brush, eraser, size, frames) beside you, and every shortcut can be changed in Settings › Keyboard shortcuts so the ones you use sit under one hand.",
+  "No keyboard (Settings › General): for a pen display or a tablet with no keys in reach. A Shift button sits under Undo and Redo on the left edge: tap it and the next stroke or shape is drawn as with Shift held (a straight line, an even shape, 15° turns); tap it again to keep it on, and once more to let go. Tips then name the buttons, not the keys. A number (a size, a frame rate) changes as you drag across its field, and a number pad opens under it to type one. A box for words brings up your system's on-screen keyboard on a touch screen. Everything else has a button or a gesture: the selection's bar (Deselect), the transform's Done and Cancel, the colour before on the colour card (a tap swaps back), two- and three-finger taps for undo and redo.",
   "Sticky keys: to press Shift, Ctrl or Alt one at a time instead of holding them, turn on your system's sticky keys (Windows: Settings › Accessibility › Keyboard; GNOME: Settings › Accessibility › Typing; KDE: System Settings › Accessibility › Modifier Keys; macOS: Accessibility › Keyboard). Krayumi follows them in shortcuts and while drawing.",
 ]
 how = [
@@ -246,6 +251,11 @@ keywords = [
   "reduce motion",
   "orca",
   "nvda",
+  "no keyboard",
+  "tablet mode",
+  "reduce transparency",
+  "frosted",
+  "shift button",
 ]
 
 [[feature]]
@@ -561,6 +571,49 @@ keywords = [
 ]
 
 [[feature]]
+id = "settings.pen-calibrate"
+title = "Calibrate the pen"
+area = "settings"
+summary = "On a pen display, tap five targets with the pen tip and strokes land right under it from then on."
+where = [
+  "settings:Pen and canvas",
+]
+about = [
+  "A pen display's glass sits a little above the picture, and a driver's mapping can be a few pixels off, so a line can land beside the tip. Calibrate shows five targets, one at a time; tap the middle of each with the pen. Where your taps landed against the targets, averaged, is how far every pen reading is moved from then on. A tap far off (a slip) is left out.",
+  "Settings › Pen and canvas shows how far the readings move; Reset puts it back to none. Calibrate again whenever you move the display or change its driver's settings.",
+]
+how = [
+  "Open File › Settings… › Pen and canvas and press Calibrate.",
+  "Tap the middle of each target with the pen tip, as you'd draw.",
+  "Draw: lines land under the tip.",
+]
+uses = [
+  "Pen displays whose strokes land a little beside the tip.",
+]
+notes = [
+  "Escape or Cancel stops it; the old calibration is left off until you calibrate again or set it.",
+]
+tips = [
+  "Hold the pen as you draw, not straight up: the parallax depends on how it leans.",
+]
+way = [
+  "Settings",
+  "Pen and canvas",
+  "Calibrate the pen",
+]
+practice = "Calibrate the pen: tap the five targets."
+related = [
+  "settings.pen-feel",
+]
+keywords = [
+  "calibrate",
+  "calibration",
+  "parallax",
+  "offset",
+  "pen display",
+]
+
+[[feature]]
 id = "settings.pen-feel"
 title = "Pen feel: pressure curve and smoothing"
 area = "settings"
@@ -571,7 +624,7 @@ where = [
 about = [
   "The pressure curve (Settings › Pen and canvas) maps how hard you press, across, to how hard the brush paints, up. Drag a point to bend it; click on the graph to add one; drag one off the graph to take it away. A flat start makes light touches draw nothing, a steep start makes a light hand draw strong lines. The red dot shows your pen's pressure right now, so you can see where you are on the curve. Light touch, Normal and Heavy hand start you off with a curve to bend.",
   "Motion filtering takes the tremor out of your lines without them trailing behind the pen or cutting corners: each point is evened out with the points either side of it. Pressure smoothing evens out a pen whose pressure jitters, letting real changes through.",
-  "Steady lines, beside them, is different: it pulls the line along behind the pen on a string, for long smooth curves.",
+  "Smoothing, beside them, is different: it pulls the line along behind the pen on a string, for long smooth curves.",
   "Draw ahead of the pen (on unless you turn it off) shows a short guess of where your line goes next, worked out from how the pen is moving, so the line keeps up with the pen instead of trailing a frame behind. The guess is only shown: the real stroke replaces it at once, and it never ends up in your drawing. It's for the Brush, and is off while steady lines are on.",
 ]
 how = [
@@ -614,7 +667,7 @@ keywords = [
 id = "settings.gestures"
 title = "Gestures and pen buttons"
 area = "settings"
-summary = "Give finger gestures and the pen's two side buttons any action: the quick ring, the eyedropper, the eraser while held, or anything with a keyboard shortcut. Two fingers held still keep undoing."
+summary = "Give finger gestures and the pen's two side buttons any action: moving the canvas while held, the eyedropper, the quick ring, the eraser while held, or anything with a keyboard shortcut. Two fingers held still keep undoing."
 where = [
   "settings:Pen and canvas",
 ]
@@ -625,13 +678,16 @@ way = [
 ]
 about = [
   "On a touch screen, these gestures can each be switched on and given an action: holding one finger still on the canvas (the eyedropper to start with, picking the colour under it), tapping with four fingers (full screen), scrubbing with three fingers, rubbing back and forth (clear the layer; off to start with) and pinching in quickly (fit the canvas). Hold for sets how long a finger is held.",
+  "The pen held still: on a stroke you can move, it picks the stroke up; anywhere else on the canvas it picks the colour there, as the eyedropper (it goes on picking as you move, and keeps the colour when you lift). Settings › Brushes › Hold the pen still to pick a colour turns that off. A slow stroke never picks: only a pen that stays put.",
   "Two fingers tapped undo and three redo, as before. Hold two fingers still instead and Krayumi keeps undoing, a step at a time, until you lift them.",
-  "Each of the pen's side buttons can open the quick ring (as they do to start with), work as the eraser or the eyedropper while you hold it, or run any action that has a keyboard shortcut, such as Undo, Fit, Mirror or New drawing.",
+  "Palm rejection: while the pen is near the screen, and for a moment after it goes, a hand coming down on the screen is ignored, so a resting palm never draws or presses a button. One finger (Pen and canvas) sets what a finger does: Auto draws until a pen is used, Draws, Moves the view, or Off for no touch at all.",
+  "On a touchpad, pinch two fingers to zoom, turn them to rotate the canvas and move them together to move it, about the pointer; on a touch screen, two fingers pinch, turn and move the canvas, a two-finger tap undoes and a three-finger tap redoes.",
+  "To start with, the side button nearest the tip moves the canvas while you hold it (as holding Space does: hold it and drag with the pen), and the other picks a colour while you hold it and touch the canvas, as most tablet drivers set them up. Each can instead open the quick ring, work as the eraser while held, or run any action that has a keyboard shortcut, such as Undo, Fit, Mirror or New drawing.",
 ]
 how = [
   "Open File › Settings… › Pen and canvas and scroll to Gestures and pen buttons.",
   "Switch a gesture on or off, and press its action to pick another from the list.",
-  "For Pen button 1 or 2, pick Eraser while held, the eyedropper, the quick ring or any action.",
+  "For Pen button 1 or 2, pick Move the canvas while held, Eraser while held, the eyedropper, the quick ring or any action.",
   "With Eraser while held: hold the button and draw to erase; let go and you're back to your brush.",
 ]
 uses = [
@@ -683,7 +739,7 @@ how = [
   "Open File › Settings… › Plugins.",
   "Click Add a plugin… and pick a .krayumi-plugin file, or click Add the sample.",
   "Switch it On, read what it asks for, and click Allow and switch on.",
-  "Open Adjust (Ctrl+U) › Filters, pick it under Your plugins, move its sliders, then Apply.",
+  "Press Adjust and pick it under Your plugins (or Ctrl+U › Filters › Your plugins), move its sliders, then Apply.",
 ]
 uses = [
   "Looks and effects other artists share: colour grades, textures, stylised filters.",
@@ -946,9 +1002,9 @@ where = [
   "settings:Features",
 ]
 about = [
-  "Top left: the coral mark goes to the start page. The project's name opens the project menu: everything the File menu had, the recent files, Film (storyboard, shot board, colour script, timesheets, fill check, titles, colour labels, camera shake, particles, batch export, hand-off) and Sound and video (mixer, recording, reference video, tracking, pencil test, paper animation) one level in, then View and Help, Draw together and Report a bug. Then Adjust (Ctrl+U), Select (M) and Transform (V).",
+  "Top left: the coral mark goes to the start page. The project's name opens Actions, a pop-over with tabs along its top: Add (bring in a picture, a linked picture, a photo from your phone), Canvas (canvas size, crop, colour space, reference pictures, onion skin and rulers as switches, the View options, and the project's New, Open, Save as and Versions), Share (export, print, share link, post, cloud projects, Draw together), Video (time-lapse, film of the drawing, Film tools, Sound and video, image sequences; hidden if you're only here to draw), Prefs (dark interface, left-handed, recorded actions, shortcuts, all settings) and Help. Long lists such as View or Film tools open as a page inside it, with Actions at its top to go back. Then Adjust (its list of every adjustment and filter; Ctrl+U opens the full card), Select (M) and Transform (V).",
   "Top centre: the mode chip switches between Draw, Animate, Colour, Review and your own modes, and opens the Sheet and History cards. Simple | Studio sits beside it.",
-  "Top right: Tools opens a card of every tool with its key (the button shows the one you're using); tap one, or anywhere else, to put it away. Brushes, Layers and the colour swatch open their cards, floating under the corner: tap again to put them away, or drag a card anywhere. The eraser button switches between Eraser and Brush.",
+  "Top right: Tools, the four squares on their own, opens a card of every tool with its key; tap one, or anywhere else, to put it away. Then Brush, Eraser, Layers and the colour swatch: tap Brush or Eraser to pick it, and again to open its card (Brushes, or the Eraser's own Erasers); Layers and the swatch open their cards, floating under the corner. Tap again to put a card away, or drag it anywhere.",
   "Left edge: drag the top slider for the brush size and the bottom one for its opacity; the eyedropper between them, then Undo and Redo.",
   "Bottom right: the zoom (click it to fit the canvas) and Help (?).",
   "In Animate the timeline floats over the foot of the canvas; in Review the player does. Every shortcut works as before, and touch-and-hold or right-click on the canvas still opens its menus.",
@@ -966,7 +1022,7 @@ notes = [
 tips = [
   "Cards you open from the corners remember where you dragged them, per mode.",
 ]
-practice = "Open the Brushes card from the top right corner, pick a brush, then put the card away."
+practice = "Open the Brush library from the top right corner, pick a brush, then put the card away."
 related = [
   "settings.features",
   "settings.simple-mode",
@@ -1056,7 +1112,7 @@ notes = [
 ]
 tips = [
   "Lifting between strokes gives the cleanest corners.",
-  "Pair it with a Steady lines preset (Line art) for ink.",
+  "Pair it with a Smoothing preset (Line art) for ink.",
 ]
 practice = "Turn on Steady hands and draw a slow, shaky line."
 related = [
@@ -1122,6 +1178,47 @@ keywords = [
   "eyes",
   "pomodoro",
   "health",
+]
+
+[[feature]]
+id = "settings.desk-grid"
+title = "Grid round the canvas"
+area = "settings"
+summary = "The desk round the page shows a faint grid of dots that moves, zooms and turns with the canvas, so you can always tell how the view is moving. Switch it off for the plain colour."
+where = [
+  "settings:General",
+]
+about = [
+  "The dots sit on a square grid in the drawing's own pixels, so they slide as you pan, spread as you zoom and turn as you rotate the view. Their spacing doubles or halves as you zoom, so they never get too dense or too far apart.",
+  "They're faint on purpose: dark dots on a light desk, light ones on a dark one. They're only on the screen, never in the drawing or its exports.",
+]
+how = [
+  "Open File › Settings… › General.",
+  "Switch Grid round the canvas off for the plain colour, or on for the dots.",
+]
+uses = [
+  "Seeing the view move when the page fills most of the window.",
+  "A calmer, more structured desk than a flat colour.",
+]
+notes = [
+  "A backdrop picked in Behind the page (a desk, a mat, a gradient) shows instead of the grid.",
+]
+tips = []
+way = [
+  "Settings",
+  "General",
+  "Grid round the canvas",
+]
+practice = "Open Settings › General and switch Grid round the canvas off and on again."
+related = [
+  "settings.looks",
+]
+keywords = [
+  "grid",
+  "dots",
+  "desk",
+  "background",
+  "around the canvas",
 ]
 
 [[feature]]

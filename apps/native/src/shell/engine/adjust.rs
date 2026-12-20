@@ -414,6 +414,9 @@ pub struct AdjustUi {
     pub fresh: bool,
     /// its settings as they were (Cancel puts them back)
     pub before: String,
+    /// opened on one adjustment from the Adjustments list (#1149): its name, and only its
+    /// controls shown (no kinds, no other filters)
+    pub single: Option<String>,
 }
 
 impl Default for AdjustUi {
@@ -446,6 +449,7 @@ impl Default for AdjustUi {
             layer: None,
             fresh: false,
             before: String::new(),
+            single: None,
         }
     }
 }
@@ -622,6 +626,9 @@ pub struct Adjusting {
     layer_spec: Option<String>,
     /// drag to adjust: where the drag began (canvas x) and the filter's settings then
     drag: Option<(f32, [f32; 4])>,
+    /// a press on the canvas while the panel is open: where it began, and whether it moved
+    /// (a tap applies and closes the panel, #1138)
+    tap: Option<((f32, f32), bool)>,
     /// painted on: the change worked out for the whole layer, and where it's been painted
     /// (a painter of its own: its layer's coverage is how much shows)
     adjusted: Option<brush::AdjustTiles>,
@@ -820,6 +827,54 @@ pub fn drag(e: &mut Engine, s: &mut State, phase: super::Phase, x: f32) -> bool 
     true
 }
 
+/// A press on the canvas while the panel is open on the layer's pixels (#1138): a tap
+/// applies the adjustment and closes the panel; a drag with a filter open sets it (drag to
+/// adjust); nothing paints under the panel. True if the pointer was taken. (Painting it on
+/// is [`paint`]'s, before this.)
+pub fn canvas_press(e: &mut Engine, s: &mut State, phase: super::Phase, at: (f32, f32)) -> bool {
+    let Some(ui) = s.adjust.as_ref() else {
+        e.adjusting.tap = None;
+        return false;
+    };
+    if ui.layer.is_some() {
+        return drag(e, s, phase, at.0);
+    }
+    let far = 6.0 / s.view.zoom.max(1e-3);
+    match phase {
+        super::Phase::Down => e.adjusting.tap = Some((at, false)),
+        super::Phase::Move => {
+            if let Some((p0, moved)) = e.adjusting.tap.as_mut()
+                && (at.0 - p0.0).hypot(at.1 - p0.1) > far
+            {
+                *moved = true;
+            }
+        }
+        super::Phase::Up => {
+            if let Some((p0, moved)) = e.adjusting.tap.take()
+                && !moved
+                && (at.0 - p0.0).hypot(at.1 - p0.1) <= far
+            {
+                e.adjusting.drag = None;
+                s.actions.push(crate::state::Action::Other(APPLY.into()));
+                return true;
+            }
+        }
+    }
+    drag(e, s, phase, at.0);
+    true
+}
+
+/// "Adjust the layer: plugin:<id>": the panel on one of the filter plugins.
+pub const PLUGIN: &str = "plugin:";
+
+/// A kind's name in the Adjustments list (#1149: the standard names).
+pub fn kind_title(k: usize) -> &'static str {
+    match k {
+        0 => "Hue, saturation, brightness",
+        k => KINDS.get(k).copied().unwrap_or("Adjust"),
+    }
+}
+
 /// Ctrl+U: the panel opens on the active layer (it's put back if the panel was open).
 pub const OPEN: &str = "Adjust the layer";
 /// A new adjustment layer above the active one, the panel open on it.
@@ -836,13 +891,20 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
     if let Some(what) = name.strip_prefix(OPEN).and_then(|r| r.strip_prefix(": ")) {
         let kind = KINDS.iter().position(|k| *k == what);
         let filter = FILTERS.iter().position(|(id, _)| *id == what);
-        if kind.is_none() && filter.is_none() {
+        // (a filter plugin, #970: "plugin:<its id>")
+        let plugin = what.strip_prefix(PLUGIN).and_then(|id| {
+            crate::plugins::filters_on(&s.settings)
+                .into_iter()
+                .find(|p| p.manifest.id == id)
+        });
+        if kind.is_none() && filter.is_none() && plugin.is_none() {
             return false;
         }
+        let filter_like = filter.is_some() || plugin.is_some();
         // (open already: it switches to it; on an adjustment layer, a filter needs the
         // pixels, so the panel opens again on the layer)
         let on_layer = s.adjust.as_ref().is_some_and(|u| u.layer.is_some());
-        if s.adjust.is_none() || (on_layer && filter.is_some()) {
+        if s.adjust.is_none() || (on_layer && filter_like) {
             if s.adjust.is_some() {
                 apply(e, s, OPEN);
             }
@@ -854,8 +916,20 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             } else if let Some(i) = filter {
                 ui.kind = FILTER_KIND;
                 ui.filter = i;
+                ui.plugin = None;
                 ui.fa = filter_info(FILTERS[i].0).1;
+            } else if let Some(p) = &plugin {
+                ui.kind = FILTER_KIND;
+                ui.plugin = Some(p.manifest.id.clone());
+                ui.fa = p.defaults();
             }
+            // (just this one's controls, under its own name)
+            ui.single = Some(match (kind, filter, &plugin) {
+                (Some(k), ..) => kind_title(k).to_string(),
+                (_, Some(i), _) => FILTERS[i].1.to_string(),
+                (.., Some(p)) => p.manifest.name.clone(),
+                _ => String::new(),
+            });
         }
         return true;
     }
@@ -870,6 +944,9 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 s,
                 &crate::state::Action::Other("Transform: commit".into()),
             );
+            // (the layer's pixels whole first: a GPU stroke's last tiles still on their
+            // way would be missing from what the panel adjusts and shows, #1138)
+            e.gpu_late_now();
             if !e.painter.adjust_begin() {
                 s.project.note =
                     "This layer can't be adjusted (locked, hidden or an adjustment layer).".into();

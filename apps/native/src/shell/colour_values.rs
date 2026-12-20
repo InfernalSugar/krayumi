@@ -227,7 +227,7 @@ pub fn view(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     let l = f.lay_out(&inks, &Style::body(12.0, t.ink).weight(600), Some(w));
     f.put_text(&l, x, yy + 2.0);
     yy += 2.0 + l.height;
-    let note = "X swaps back to the colour before this one";
+    let note = "Tap the small colour beside yours to swap back to the one before (or press X)";
     let l = f.lay_out(note, &Style::body(12.0, subtle()).weight(600), Some(w));
     f.put_text(&l, x, yy + 2.0);
     yy + 2.0 + l.height - y

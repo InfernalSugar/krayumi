@@ -1,5 +1,5 @@
 //! Steady-lines presets (S20-T07): one click sets everything that makes a line steady and
-//! clean: Steady lines (the pulled string), the motion filter, Snap to ink and the brush's
+//! clean: Smoothing (the pulled string), the motion filter, Snap to ink and the brush's
 //! taper. Three come with the app (Sketch, Line art, Lettering) and you can save your own.
 //! A brush remembers the preset last picked for it (Settings `brushSteady`): picking that
 //! brush again puts its preset back.
@@ -24,7 +24,7 @@ pub const MINE_MAX: usize = 12;
 #[serde(rename_all = "camelCase", default)]
 pub struct Preset {
     pub name: String,
-    /// Steady lines, 0–1
+    /// Smoothing, 0–1
     pub steady: f32,
     /// the motion filter, 0–1
     pub motion: f32,

@@ -39,6 +39,64 @@ pub struct Devices {
     pub card_until: Option<Instant>,
     /// the card shown by its button: stays until that's pressed again
     pub card_pinned: bool,
+    /// the pen tablets the window knows (name, USB ids), as it last said
+    pub tablets: Vec<krayumi_window::TabletInfo>,
+    /// Windows: Wintab asked for, and in use (false: the driver doesn't offer it)
+    pub wintab_on: bool,
+    /// a remote's dial mode, as last turned (#1133): the device, the mode's name
+    pub dial_mode: Option<(String, String)>,
+}
+
+/// Whether the pen's eraser end is taken as its second side button: Settings says so, or on
+/// Auto an XP-Pen is plugged in (its second button often comes as an eraser, #1105).
+pub fn eraser_is_button(setting: &str, tablets: &[krayumi_window::TabletInfo]) -> bool {
+    match setting {
+        "button" => true,
+        "eraser" => false,
+        _ => tablets.iter().any(|t| t.brand() == Some("XP-Pen")),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn tablets_are_known_by_maker_and_an_xp_pen_eraser_is_a_button() {
+    use krayumi_window::TabletInfo;
+    let t = |name: &str, vid: u16| TabletInfo {
+        name: name.into(),
+        vid,
+        pid: 0,
+    };
+    assert_eq!(t("Artist Pro 16 (Gen2)", 0x28bd).brand(), Some("XP-Pen"));
+    assert_eq!(t("Kamvas 16", 0).brand(), Some("Huion"));
+    assert_eq!(t("Wacom Intuos Pro M", 0).brand(), Some("Wacom"));
+    assert_eq!(t("HID 256c:006d", 0x256c).brand(), Some("Huion"));
+    assert_eq!(t("Some tablet", 0x1234).brand(), None);
+    assert!(eraser_is_button("auto", &[t("Artist Pro 16", 0x28bd)]));
+    assert!(!eraser_is_button("auto", &[t("Intuos", 0x056a)]));
+    assert!(!eraser_is_button("eraser", &[t("Artist Pro 16", 0x28bd)]));
+    assert!(eraser_is_button("button", &[]));
+    for b in [Some("Wacom"), Some("XP-Pen"), Some("Huion"), None] {
+        assert!(!tablet_advice(b).is_empty());
+    }
+}
+
+/// What to try with each maker's tablet when pressure, tilt or the buttons don't come
+/// through (#1105, #1130–#1133).
+pub fn tablet_advice(brand: Option<&str>) -> &'static str {
+    match brand {
+        Some("Wacom") => {
+            "Works with the system's own driver. On Windows, install Wacom's driver for the ExpressKeys and the pen's buttons; Wintab or Windows Ink both work."
+        }
+        Some("XP-Pen") => {
+            "On Linux, if pressure or the keys are missing, install XP-Pen's own driver, or OpenTabletDriver, or your system's udev-hid-bpf fixes. On Windows, try Wintab below if pressure is missing."
+        }
+        Some("Huion") => {
+            "On Linux, if pressure or the keys are missing, install Huion's own driver or OpenTabletDriver. On Windows, Huion suggests Wintab for drawing apps: switch below if pressure is missing."
+        }
+        _ => {
+            "If pressure or the buttons are missing, install the maker's own driver, or OpenTabletDriver; on Windows, try Wintab below."
+        }
+    }
 }
 
 impl Devices {
@@ -72,8 +130,8 @@ pub fn seen(s: &mut State, device: &str, gamepad: bool, control: &Control) -> bo
     let list = s
         .settings
         .device_maps
-        .entry(name)
-        .or_insert_with(|| map::usual(gamepad));
+        .entry(name.clone())
+        .or_insert_with(|| map::usual_for(&name, gamepad));
     let i = match list.iter().position(|m| m.control == *control) {
         Some(i) => i,
         None => {
@@ -98,7 +156,10 @@ pub fn seen(s: &mut State, device: &str, gamepad: bool, control: &Control) -> bo
 /// Every action a control can be given: (id, its words), by Keyboard shortcuts' groups.
 pub fn actions() -> Vec<(&'static str, String)> {
     use crate::shell::shortcuts::{ACTIONS, GROUPS};
-    let mut out = vec![(SHOW_MAP, map::action_label(SHOW_MAP))];
+    let mut out = vec![
+        (SHOW_MAP, map::action_label(SHOW_MAP)),
+        (map::DIAL_MODE, map::action_label(map::DIAL_MODE)),
+    ];
     for g in GROUPS {
         for a in ACTIONS.iter().filter(|a| a.group == g) {
             out.push((a.id, a.label.to_string()));
@@ -118,6 +179,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, d: &mut Devices) {
         kit::subtle(),
         400,
     );
+    kit::group(f, "Controllers and pads");
     kit::setting(
         f,
         "Show what the buttons do",
@@ -127,6 +189,141 @@ pub fn section(f: &mut Frame, st: &mut Settings, d: &mut Devices) {
             kit::switch(f, "dialog/settings/device-card", r, &mut st.device_card);
         },
     );
+    // the pen tablets: what the system says is plugged in, and what helps each maker's
+    let _ = f.alloc(0.0, 8.0);
+    kit::text(f, "Pen tablets", 15.0, t.ink, 700);
+    if d.tablets.is_empty() {
+        kit::text(
+            f,
+            "None seen yet: plug one in and bring its pen near it. (On Windows with Windows Ink the tablet's name isn't told; the pen still works.)",
+            13.0,
+            kit::subtle(),
+            400,
+        );
+    }
+    for tb in d.tablets.clone() {
+        let brand = tb.brand();
+        let ids = if tb.vid != 0 {
+            format!(" · {:04x}:{:04x}", tb.vid, tb.pid)
+        } else {
+            String::new()
+        };
+        kit::text(
+            f,
+            &format!(
+                "{}{}{}",
+                tb.name,
+                brand.map_or(String::new(), |b| format!(" ({b})")),
+                ids
+            ),
+            13.0,
+            t.ink,
+            600,
+        );
+        kit::text(f, tablet_advice(brand), 12.5, kit::subtle(), 400);
+    }
+    kit::group(f, "Pen");
+    kit::setting(
+        f,
+        "The pen's eraser end",
+        "Auto: an XP-Pen's second button often comes as an eraser; it's a side button there",
+        52.0,
+        |f, r| {
+            let ids = ["auto", "eraser", "button"];
+            let mut i = ids
+                .iter()
+                .position(|x| *x == st.pen_eraser_end)
+                .unwrap_or(0);
+            if kit::choices(
+                f,
+                "dialog/settings/eraser-end",
+                r,
+                &["Auto", "The Eraser", "A side button"],
+                &mut i,
+            ) {
+                st.pen_eraser_end = ids[i].into();
+            }
+        },
+    );
+    if cfg!(windows) {
+        kit::setting(
+            f,
+            "Pen input",
+            if st.pen_wintab && !d.wintab_on {
+                "Wintab isn't offered by the driver here: Windows Ink is used"
+            } else {
+                "Windows Ink, or Wintab (the driver's own: try it if pressure is missing)"
+            },
+            52.0,
+            |f, r| {
+                let mut i = usize::from(st.pen_wintab);
+                if kit::choices(
+                    f,
+                    "dialog/settings/pen-api",
+                    r,
+                    &["Windows Ink", "Wintab"],
+                    &mut i,
+                ) {
+                    st.pen_wintab = i == 1;
+                }
+            },
+        );
+        // a screenless tablet's area (#1130): Wintab's to set; Windows Ink follows the
+        // driver's control panel
+        if d.wintab_on {
+            kit::setting(
+                f,
+                "Tablet covers",
+                "For a tablet without a screen: the part of the screen it draws on",
+                52.0,
+                |f, r| {
+                    let ids = ["desktop", "monitor", "window"];
+                    let mut i = ids.iter().position(|x| *x == st.tablet_area).unwrap_or(0);
+                    if kit::choices(
+                        f,
+                        "dialog/settings/tablet-area",
+                        r,
+                        &["All screens", "This screen", "Krayumi's window"],
+                        &mut i,
+                    ) {
+                        st.tablet_area = ids[i].into();
+                    }
+                },
+            );
+            kit::setting(
+                f,
+                "Keep the tablet's shape",
+                "No squashed lines: only the part of the tablet with the screen's shape is used",
+                52.0,
+                |f, r| {
+                    kit::switch(
+                        f,
+                        "dialog/settings/tablet-shape",
+                        r,
+                        &mut st.tablet_keep_shape,
+                    );
+                },
+            );
+            kit::setting(
+                f,
+                "Turned for the left hand",
+                "The tablet upside down, its keys on the right",
+                52.0,
+                |f, r| {
+                    kit::switch(f, "dialog/settings/tablet-turned", r, &mut st.tablet_turned);
+                },
+            );
+        }
+    } else if !d.tablets.is_empty() {
+        kit::text(
+            f,
+            "What a tablet without a screen covers, and turning it for the left hand, are set in your desktop's tablet settings (GNOME and KDE: Settings › Tablet; Hyprland: input:tablet:output and transform).",
+            12.0,
+            kit::subtle(),
+            500,
+        );
+    }
+    let _ = f.alloc(0.0, 8.0);
     if d.seen.is_empty() {
         let _ = f.alloc(0.0, 8.0);
         kit::text(
@@ -154,7 +351,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, d: &mut Devices) {
         .device_maps
         .get(&dev)
         .cloned()
-        .unwrap_or_else(|| map::usual(gamepad));
+        .unwrap_or_else(|| map::usual_for(&dev, gamepad));
     kit::text(
         f,
         if own {
@@ -349,7 +546,7 @@ pub fn card(f: &mut Frame, canvas: Rect, s: &mut State) {
         .device_maps
         .get(&dev)
         .cloned()
-        .unwrap_or_else(|| map::usual(gamepad));
+        .unwrap_or_else(|| map::usual_for(&dev, gamepad));
     let rows: Vec<(String, String)> = list
         .iter()
         .filter(|m| !m.action.is_empty())
@@ -370,7 +567,12 @@ pub fn card(f: &mut Frame, canvas: Rect, s: &mut State) {
         let t = f.theme();
         f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.ink, 0.92)).radius(18.0));
         f.name_rect("devices/card", r);
-        let head = f.lay_out(&dev, &Style::body(14.0, t.on_ink).weight(700), None);
+        // (a remote's dial: its mode now, #1133)
+        let head_text = match &s.devices.dial_mode {
+            Some((d, mode)) if *d == dev => format!("{dev} · Dial: {mode}"),
+            _ => dev.clone(),
+        };
+        let head = f.lay_out(&head_text, &Style::body(14.0, t.on_ink).weight(700), None);
         f.put_text(&head, r.x + 16.0, r.y + 14.0);
         for (k, (c, a)) in rows.iter().enumerate() {
             let (col, row) = (k / per, k % per);
@@ -391,6 +593,20 @@ pub fn card(f: &mut Frame, canvas: Rect, s: &mut State) {
         }
     });
     let _ = id("devices/card");
+}
+
+/// The tablet's mapping as Settings has it (#1130).
+pub fn tablet_mapping(st: &crate::settings::Settings) -> krayumi_window::TabletMapping {
+    use krayumi_window::{TabletArea, TabletMapping};
+    TabletMapping {
+        area: match st.tablet_area.as_str() {
+            "monitor" => TabletArea::Monitor,
+            "window" => TabletArea::Window,
+            _ => TabletArea::Desktop,
+        },
+        keep_aspect: st.tablet_keep_shape,
+        turned: st.tablet_turned,
+    }
 }
 
 #[cfg(test)]

@@ -3,7 +3,6 @@
 //! stretched as a picture and why, drawn again by itself), Redraw and Cancel.
 
 use krayumi_gpu::Quad;
-use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::redraw::{Fate, REDRAW};
@@ -31,7 +30,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/Redraw at a higher resolution", r);
-        f.put(Quad::rect(r.x, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14)).radius(22.0).shadow(18.0));
+        f.put(Quad::rect(r.x, r.y + 8.0, r.w, r.h, t.shadow(0.14)).radius(22.0).shadow(18.0));
         f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(22.0).border(1.0, t.line));
         f.column_in(r.inset(20.0), 10.0, |f| {
             f.heading("Redraw at a higher resolution");

@@ -39,10 +39,14 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         f.name_rect("window/Live", r);
         f.name_rect("canvas/wet-bar", r);
         f.put(
+            Quad::rect(r.x, r.y + 4.0, r.w, r.h, t.shadow(0.16))
+                .radius(23.0)
+                .shadow(10.0),
+        );
+        f.put(
             Quad::rect(r.x, r.y, r.w, r.h, t.card)
                 .radius(23.0)
-                .border(1.0, t.line)
-                .shadow(10.0),
+                .border(1.0, t.line),
         );
         let l = f.lay_out("Wet paint", &Style::body(13.0, t.ink).weight(800), None);
         f.put_text(&l, r.x + 16.0, r.y + (r.h - l.height) / 2.0);

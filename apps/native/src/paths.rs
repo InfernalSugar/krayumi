@@ -143,6 +143,19 @@ fn home() -> PathBuf {
     var("HOME").unwrap_or_default()
 }
 
+/// Where a project that's always saved gets its file when it has none yet (#1144), when
+/// Settings › Files names no projects folder: the home folder's `Krayumi` (a test's own
+/// folder in the checks).
+pub fn default_projects_dir() -> PathBuf {
+    if let Some(h) = override_home() {
+        return h.join("Projects");
+    }
+    var("HOME")
+        .or_else(|| var("USERPROFILE"))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("Krayumi")
+}
+
 /// Settings and the recent projects.
 pub fn config_dir() -> PathBuf {
     if let Some(h) = override_home() {

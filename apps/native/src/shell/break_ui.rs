@@ -4,7 +4,6 @@
 //! minutes); Remind me later puts it off ten minutes of drawing.
 
 use krayumi_gpu::Quad;
-use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::kit;
@@ -30,7 +29,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         f.block(r);
         f.name_rect("window/Break reminder", r);
         f.put(
-            Quad::rect(r.x + 2.0, r.y + 6.0, r.w, r.h, alpha(t.ink, 0.12))
+            Quad::rect(r.x + 2.0, r.y + 6.0, r.w, r.h, t.shadow(0.12))
                 .radius(18.0)
                 .shadow(14.0),
         );

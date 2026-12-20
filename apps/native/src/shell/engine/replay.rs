@@ -595,6 +595,7 @@ mod tests {
         s.view.zoom = 1.0;
         s.settings.quick_shape = false;
         s.settings.hold_to_move = false;
+        s.settings.hold_to_pick = false;
         s.settings.share_name = "Ana".into();
         s.brush_id = "deevad-liner".into();
         s.set_brush_px(4.0);

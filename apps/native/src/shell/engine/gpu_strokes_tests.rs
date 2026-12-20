@@ -1150,6 +1150,7 @@ fn snapped_end(gpu: Option<&Rc<Gpu>>) -> (Tiles, usize, usize) {
     s.set_brush_px(4.0);
     s.settings.quick_shape = false;
     s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
     s.view.zoom = 1.0;
     let press = |e: &mut Engine, s: &mut State, phase: Phase, x: f32, y: f32, ms: u32| {
         let p = Sample {
@@ -1323,6 +1324,7 @@ fn straightened(gpu: Option<&Rc<Gpu>>) -> Tiles {
     s.set_brush_px(6.0);
     s.settings.quick_shape = false;
     s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
     s.view.zoom = 1.0;
     let steps = e.painter.history_steps().0.len();
     let press = |e: &mut Engine, s: &mut State, phase: Phase, x: f32, y: f32, ms: u32| {
@@ -1417,6 +1419,7 @@ fn a_loop_snapped_on_the_gpu_leaves_nothing_of_the_wobble() {
     s.set_brush_px(4.0);
     s.settings.quick_shape = true;
     s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
     s.view.zoom = 1.0;
     let (cx, cy, r) = (500.0f32, 300.0f32, 150.0f32);
     let at = |i: u32| {
@@ -4866,4 +4869,55 @@ fn quick_strokes_all_land_in_their_layer() {
         let ink = ink_rows(&e, y - 6, y + 6);
         assert!(ink > 300, "the stroke at y {y} is in its layer ({ink} px)");
     }
+}
+
+/// #1105: pen pressure shapes the stroke, on the CPU and on the GPU: with a brush whose
+/// size follows the pressure, a hard line puts down clearly more ink than a light one.
+fn pressure_shapes_the_stroke(gpu: Option<&Rc<Gpu>>) {
+    let (mut e, mut s) = engine(gpu);
+    let id = ["deevad-liner", brushes::DEFAULT_BRUSH]
+        .into_iter()
+        .find(|id| {
+            brushes::exists(id)
+                && brushes::pressure_size(id, 1.0) > brushes::pressure_size(id, 0.15) * 1.3
+        });
+    let Some(id) = id else {
+        panic!("a bundled brush whose size follows the pressure");
+    };
+    brushes::pick(&mut s, id);
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    s.brush_scale = 8.0;
+    let line = |e: &mut Engine, s: &State, y: f32, p: f32| {
+        e.down(s, 100.0, y, p, (0.0, 0.0), 0);
+        for i in 1..80u32 {
+            e.moved(100.0 + i as f32 * 8.0, y, p, (0.0, 0.0), i * 8);
+            if i % 8 == 0 {
+                frame(e, s);
+            }
+        }
+        e.up();
+        frame(e, s);
+    };
+    line(&mut e, &s, 150.0, 0.15);
+    line(&mut e, &s, 420.0, 1.0);
+    e.tick(&mut s, Instant::now());
+    frame(&mut e, &s);
+    let light = ink_rows(&e, 100, 200);
+    let hard = ink_rows(&e, 370, 470);
+    assert!(light > 0, "the light line painted");
+    assert!(
+        hard as f32 > light as f32 * 1.3,
+        "pressure makes it bigger: light {light}, hard {hard}"
+    );
+}
+
+#[test]
+fn pressure_shapes_the_stroke_on_the_cpu() {
+    pressure_shapes_the_stroke(None);
+}
+
+#[test]
+fn pressure_shapes_the_stroke_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    pressure_shapes_the_stroke(Some(&g));
 }

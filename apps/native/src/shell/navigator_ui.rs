@@ -155,15 +155,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         f.block(rect);
         f.name_rect("window/Navigator", rect);
         f.put(
-            Quad::rect(
-                rect.x + 2.0,
-                rect.y + 6.0,
-                rect.w,
-                rect.h,
-                alpha(t.ink, 0.12),
-            )
-            .radius(20.0)
-            .shadow(14.0),
+            Quad::rect(rect.x + 2.0, rect.y + 6.0, rect.w, rect.h, t.shadow(0.12))
+                .radius(20.0)
+                .shadow(14.0),
         );
         f.put(
             Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)

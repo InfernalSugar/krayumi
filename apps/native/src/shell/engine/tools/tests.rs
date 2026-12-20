@@ -5332,6 +5332,182 @@ fn select_line_picks_a_stroke_on_an_ordinary_layer() {
     assert_eq!(s.tooling.line_sel.as_ref().map(|x| x.ids.len()), Some(2));
 }
 
+/// #1128: holding the pen still at a stroke's end shows the hold's ring at once, filling
+/// as the hold goes on, and it's gone once the stroke has snapped.
+#[test]
+fn holding_at_a_strokes_end_shows_a_filling_ring_until_it_snaps() {
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Brush;
+    s.settings.quick_shape = true;
+    s.settings.shape_hold_ms = 550;
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    let at = |x: f32, ms: u32| Sample {
+        x,
+        y: 120.0,
+        pressure: 1.0,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    e.pointer(&mut s, Phase::Down, at(40.0, 0));
+    for i in 1..=40 {
+        e.pointer(&mut s, Phase::Move, at(40.0 + i as f32 * 5.0, i * 8));
+    }
+    assert!(e.shape_hold_ring().is_none(), "no ring while the pen moves");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let (_, k) = e.shape_hold_ring().expect("held still: the ring shows");
+    // (k < 1 unless this thread slept past the whole hold: a busy test machine)
+    assert!(k > 0.0, "filling: {k}");
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    e.tick(&mut s, std::time::Instant::now());
+    assert!(e.shape_hold_ring().is_none(), "snapped: the ring is gone");
+    e.pointer(&mut s, Phase::Up, at(240.0, 1200));
+}
+
+/// #1138: with the Adjust panel open on the layer, a tap on the canvas applies it and
+/// closes the panel, paints nothing, and the layer keeps its drawing.
+#[test]
+fn a_tap_on_the_canvas_applies_the_adjust_panel_and_closes_it() {
+    use crate::shell::engine::adjust;
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Brush;
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    let at = |x: f32, ms: u32| Sample {
+        x,
+        y: 120.0,
+        pressure: 1.0,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    e.pointer(&mut s, Phase::Down, at(60.0, 0));
+    for i in 1..=40 {
+        e.pointer(&mut s, Phase::Move, at(60.0 + i as f32 * 4.0, i * 8));
+    }
+    e.pointer(&mut s, Phase::Up, at(220.0, 330));
+    e.tick(&mut s, std::time::Instant::now());
+    let inked = |e: &mut Engine| {
+        e.gpu_late_now();
+        let layer = e.painter.active_layer();
+        e.painter
+            .layer_rgba(layer)
+            .chunks(4)
+            .filter(|p| p[3] > 0)
+            .count()
+    };
+    let before = inked(&mut e);
+    assert!(before > 0, "a stroke to adjust");
+    assert!(other(&mut e, &mut s, adjust::OPEN));
+    assert!(s.adjust.is_some(), "the panel is open");
+    s.actions.clear();
+    click(&mut e, &mut s, (40.0, 40.0));
+    let acts: Vec<_> = std::mem::take(&mut s.actions);
+    assert!(
+        acts.iter()
+            .any(|a| matches!(a, crate::state::Action::Other(n) if n == adjust::APPLY)),
+        "a tap applies: {acts:?}"
+    );
+    for a in &acts {
+        e.apply(&mut s, a);
+    }
+    assert!(s.adjust.is_none(), "and the panel closes");
+    assert!(!e.is_stroking(), "the tap painted nothing");
+    assert_eq!(
+        inked(&mut e),
+        before,
+        "the layer keeps its drawing, nothing added"
+    );
+}
+
+/// #1163: the transform bar's Done and Cancel are actions the engine does (no Enter or
+/// Escape needed).
+#[test]
+fn the_transform_bar_keeps_or_lets_go_without_keys() {
+    for (label, action) in crate::shell::corners::TRANSFORM_BAR {
+        let (mut e, mut s) = engine();
+        s.tool = Tool::Brush;
+        s.colour = [0.0, 0.0, 0.0, 1.0];
+        click(&mut e, &mut s, (60.0, 60.0));
+        assert!(other(&mut e, &mut s, "Transform"), "a transform begun");
+        assert!(other(&mut e, &mut s, action), "{label} is the engine's");
+        assert!(
+            s.tooling.transform.is_none(),
+            "{label}: the transform is over"
+        );
+    }
+}
+
+/// #1137: every pill of the selection bar is an action the engine knows, and Deselect
+/// (the bar's first, Ctrl+D, or the Select button again) can be undone.
+#[test]
+fn the_selection_bar_acts_and_deselect_undoes() {
+    let (mut e, mut s) = engine();
+    other(&mut e, &mut s, "Select all");
+    assert!(!s.tooling.outline.is_empty(), "a selection");
+    assert_eq!(crate::shell::corners::SELECTION_BAR[0].1, "Deselect");
+    other(&mut e, &mut s, "Deselect");
+    assert!(s.tooling.outline.is_empty(), "deselected");
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert!(
+        !s.tooling.outline.is_empty(),
+        "Undo brings the selection back"
+    );
+    for (label, action) in crate::shell::corners::SELECTION_BAR {
+        if action == "Transform" {
+            continue;
+        }
+        let (mut e, mut s) = engine();
+        other(&mut e, &mut s, "Select all");
+        assert!(
+            other(&mut e, &mut s, action),
+            "the bar's {label} is an action the engine does ({action})"
+        );
+    }
+}
+
+/// #1124: a pen display's tip lands a little off the line: a tap 10 px from a stroke's
+/// edge still picks it, and a tap that picks nothing says why instead of doing nothing.
+#[test]
+fn select_line_forgives_a_near_miss_and_says_why_it_picked_nothing() {
+    let (mut e, mut s) = sheet_engine();
+    s.workspace = crate::state::Workspace::Draw;
+    s.tool = Tool::Brush;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(8.0);
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    let at = |x: f32, ms: u32| Sample {
+        x,
+        y: 100.0,
+        pressure: 1.0,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    e.pointer(&mut s, Phase::Down, at(50.0, 0));
+    for i in 1..=50 {
+        e.pointer(&mut s, Phase::Move, at(50.0 + i as f32 * 4.0, i * 8));
+    }
+    e.pointer(&mut s, Phase::Up, at(250.0, 420));
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Lines;
+    s.view.zoom = 1.0;
+    // well away from the line: nothing picked, and a note says so
+    s.project.note.clear();
+    click(&mut e, &mut s, (150.0, 300.0));
+    assert!(s.tooling.line_sel.is_none(), "nothing there to pick");
+    assert!(
+        s.project.note.starts_with("No line there"),
+        "a missed tap says why: {:?}",
+        s.project.note
+    );
+    // 10 px past the line's edge (it's about 8 px wide): still picks it
+    click(&mut e, &mut s, (150.0, 114.0));
+    assert!(
+        s.tooling
+            .line_sel
+            .as_ref()
+            .is_some_and(|x| x.ids.len() == 1),
+        "a near miss picks the line"
+    );
+}
+
 /// #1125: a fill inside lines drawn with tapered ends (thin, soft tips, a stroke ending
 /// inside the shape) leaves no white slivers: every pixel inside is either the line's or
 /// the fill's, the soft edges and tips filled under.
@@ -5390,4 +5566,53 @@ fn a_fill_leaves_no_slivers_at_tapered_tips() {
         holes.len(),
         &holes[..holes.len().min(8)]
     );
+}
+
+/// #1162: the pen held still on the canvas off any stroke picks the colour there (its
+/// first dab dropped, nothing painted); a mouse held still paints as before; a pen moving
+/// slowly never picks.
+#[test]
+fn the_pen_held_still_picks_the_colour_there() {
+    let (mut e, mut s) = engine();
+    s.colour = krayumi_ui::theme::hex(0x3D6BFF);
+    // (a first tick before painting, as the app has had: the frame's drawing is set up then,
+    // and later ticks keep what's painted)
+    e.tick(&mut s, std::time::Instant::now());
+    block(&mut e, &mut s, [100.0, 100.0, 200.0, 200.0]);
+    e.tick(&mut s, std::time::Instant::now());
+    let blue = px(&mut e, 150, 150);
+    s.tool = Tool::Brush;
+    s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = true;
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    let red = s.colour;
+    let hold = |e: &mut Engine, s: &mut State, moving: bool| {
+        e.pointer(s, Phase::Down, at(150.0, 150.0));
+        for k in 1..=7 {
+            std::thread::sleep(std::time::Duration::from_millis(90));
+            if moving {
+                e.pointer(s, Phase::Move, at(150.0 + k as f32 * 6.0, 150.0));
+            }
+            e.tick(s, std::time::Instant::now());
+        }
+        e.pointer(s, Phase::Up, at(150.0, 150.0));
+        e.painter.flush();
+    };
+    // the pen, still: the colour picked, nothing painted
+    s.tooling.pen_input = true;
+    hold(&mut e, &mut s, false);
+    let got = s.colour;
+    assert!(
+        (got[2] - blue[2] as f32 / 255.0).abs() < 0.05 && got[0] < 0.5,
+        "the blue picked: {got:?}"
+    );
+    assert_eq!(px(&mut e, 150, 150), blue, "no dab painted");
+    // the pen, moving slowly: a stroke, no pick
+    s.colour = red;
+    hold(&mut e, &mut s, true);
+    assert_eq!(s.colour, red, "a slow stroke picked a colour");
+    // the mouse, still: no pick
+    s.tooling.pen_input = false;
+    hold(&mut e, &mut s, false);
+    assert_eq!(s.colour, red, "the mouse picked a colour");
 }

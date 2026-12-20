@@ -662,7 +662,7 @@ fn wobble(input: &Input, r: &mut Report) {
             title: "Wobbly lines".into(),
             tip: format!(
                 "{} of your {} longer strokes shake about their own path. Draw from the elbow \
-                 or shoulder, faster and in one go; turn on Steady lines (Settings › Pen) if \
+                 or shoulder, faster and in one go; turn on Smoothing (Settings › Pen) if \
                  you like a little help.",
                 shaky.len(),
                 ps.len()

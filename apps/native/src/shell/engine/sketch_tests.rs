@@ -23,6 +23,7 @@ fn sketchbook() -> (Engine, State) {
     s.tool = Tool::Brush;
     s.settings.quick_shape = false;
     s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
     s.settings.editable_strokes = 0;
     s.brush_id = "deevad-liner".into();
     s.set_brush_px(8.0);

@@ -55,7 +55,7 @@ about = [
   "Play: the open cut's frames, sent to the phone and played at the project's speed.",
 ]
 how = [
-  "Open the project menu (top left) › Phone helper….",
+  "Open Actions (the project's name, top left) › Add › From your phone.",
   "Scan the code with your phone's camera and open the page (the phone must be on the same Wi-Fi as the computer).",
   "Can't scan it? Type the short address shown under the code into the phone's browser, then the 6-digit code.",
   "Use the Pad, Colour, References and Play tabs on the phone.",
@@ -78,7 +78,7 @@ tips = [
 ]
 show = "corners/project"
 way = [
-  "Project menu (top left)",
+  "Actions (the project's name, top left)",
   "Phone helper…",
 ]
 practice = "Turn on the phone helper."

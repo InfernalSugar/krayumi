@@ -102,6 +102,10 @@ pub struct SettingsWin {
     was: bool,
     /// the section showing (see [`SECTIONS`])
     pub section: usize,
+    /// Keyboard shortcuts' search: an action's name or its key (#1150)
+    pub keys_find: String,
+    /// Calibrate the pen pressed (#1131): Settings gives way to its screen
+    pub calibrate: bool,
     /// the new-project fields being typed
     fields: Option<[String; 3]>,
     /// the shortcut being changed (its action), and the key pressed for it (keysym, Ctrl,
@@ -467,6 +471,29 @@ fn new_project(f: &mut Frame, win: Rect, s: &mut State) {
 
 const SETTINGS_SIZE: (f32, f32) = (980.0, 640.0);
 
+/// The Settings sidebar's rows' spacing: `shown` of them fitting above About at its foot
+/// (44 px and a gap), at most 48 px apart (#1150: Plugins was drawn over About).
+fn section_pitch(nav_h: f32, shown: usize) -> f32 {
+    ((nav_h - 44.0 - 8.0) / shown.max(1) as f32).clamp(24.0, 48.0)
+}
+
+#[cfg(test)]
+#[test]
+fn the_settings_sections_never_overlap_about() {
+    // (the window's body under its title, at its usual size and a short one)
+    for nav_h in [SETTINGS_SIZE.1 - 100.0, 340.0, 400.0, 480.0, 560.0] {
+        for shown in [SECTIONS.len() - 1, SECTIONS.len()] {
+            let pitch = section_pitch(nav_h, shown);
+            let last_bottom = (shown - 1) as f32 * pitch + (pitch - 4.0);
+            assert!(
+                last_bottom <= nav_h - 44.0,
+                "{shown} rows at {pitch} px end at {last_bottom}, past About at {}",
+                nav_h - 44.0
+            );
+        }
+    }
+}
+
 fn settings(f: &mut Frame, win: Rect, s: &mut State) {
     let mut open = s.dialogs.settings.open;
     let mut was = s.dialogs.settings.was;
@@ -498,12 +525,16 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                 sw.section = 0;
             }
             let mut row = 0usize;
+            // (the rows spaced to fit above About at the foot: they overlapped it, #1150)
+            let shown = SECTIONS.len() - usize::from(!together_on);
+            let pitch = section_pitch(nav.h, shown);
+            let row_h = pitch - 4.0;
             for (i, name) in SECTIONS.iter().enumerate() {
                 // (an extra that's off: its section doesn't show)
                 if i == TOGETHER_SECTION && !together_on {
                     continue;
                 }
-                let r = Rect::new(nav.x, nav.y + row as f32 * 48.0, nav.w, 44.0);
+                let r = Rect::new(nav.x, nav.y + row as f32 * pitch, nav.w, row_h);
                 row += 1;
                 let res = f.interact(id(&format!("dialog/settings/section/{i}")), r);
                 let on = sw.section == i;
@@ -515,7 +546,16 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                     (alpha(t.card, 0.0), t.ink)
                 };
                 f.put(Quad::rect(r.x, r.y, r.w, r.h, bg).radius(14.0));
-                kit::put_line(f, name, r.x + 16.0, r.y + 12.0, 14.0, fg, 600, None);
+                kit::put_line(
+                    f,
+                    name,
+                    r.x + 16.0,
+                    r.y + (r.h - 20.0) / 2.0,
+                    14.0,
+                    fg,
+                    600,
+                    Some(r.w - 24.0),
+                );
                 if res.clicked {
                     sw.section = i;
                 }
@@ -552,6 +592,7 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                 f.column_in(body, 0.0, |f| {
                     f.scroll_area("settings/section", body.h, content, |f| {
                         let top = f.alloc(0.0, 0.0).y;
+                        kit::groups_end();
                         match sw.section {
                             0 => general(f, st, &now),
                             1 => pen(f, st, &now, sw),
@@ -564,6 +605,7 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
                             10 => crate::shell::plugins_ui::section(f, st),
                             _ => together(f, st),
                         }
+                        kit::groups_end();
                         measured = f.alloc(0.0, 0.0).y - top + 12.0;
                     });
                 });
@@ -599,6 +641,15 @@ fn settings(f: &mut Frame, win: Rect, s: &mut State) {
     }
     s.dialogs.settings.open = open;
     s.dialogs.settings.was = was;
+    // (Calibrate the pen: Settings gives way to its screen; the old offset off while it runs)
+    if std::mem::take(&mut s.dialogs.settings.calibrate) {
+        s.dialogs.settings.open = false;
+        s.settings.pen_offset = [0.0, 0.0];
+        s.pen_calibrate = Some(crate::shell::pen_calibrate::Calibration::default());
+        // (over the drawing, where the pen's taps are read)
+        s.home.hide();
+        f.close();
+    }
 }
 
 const ROW: f32 = 52.0;
@@ -628,6 +679,7 @@ fn own_colour(f: &mut Frame, name: &str, r: Rect, value: &mut String, presets: &
 }
 
 fn general(f: &mut Frame, st: &mut Settings, now: &str) {
+    kit::group(f, "Look");
     kit::setting(
         f,
         "Theme",
@@ -673,6 +725,29 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     );
     kit::setting(
         f,
+        "No keyboard",
+        "For a pen display or tablet without keys: a Shift button on the left edge, and tips name buttons, not keys",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/no-keyboard", r, &mut st.no_keyboard);
+        },
+    );
+    kit::setting(
+        f,
+        "Reduce transparency",
+        "Cards, menus and toolbars solid, not frosted over the drawing",
+        ROW,
+        |f, r| {
+            kit::switch(
+                f,
+                "settings/reduce-transparency",
+                r,
+                &mut st.reduce_transparency,
+            );
+        },
+    );
+    kit::setting(
+        f,
         "Tooltips",
         "Notes when the pointer rests on a button",
         ROW,
@@ -707,6 +782,18 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
             kit::switch(f, "settings/high-contrast", r, &mut st.high_contrast);
         },
     );
+    kit::group(f, "Saving");
+    kit::setting(
+        f,
+        "Save by hand",
+        "Off: every drawing is saved all the time, as you draw",
+        ROW,
+        |f, r| {
+            let mut by_hand = !st.always_save;
+            kit::switch(f, "settings/save-by-hand", r, &mut by_hand);
+            st.always_save = !by_hand;
+        },
+    );
     kit::setting(
         f,
         "Ask “Save first?”",
@@ -716,6 +803,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
             kit::switch(f, "settings/ask", r, &mut st.ask_to_save);
         },
     );
+    kit::group(f, "Animation");
     kit::setting(
         f,
         "Ask before deleting a frame",
@@ -743,6 +831,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
             kit::switch(f, "settings/scrub", r, &mut st.scrub_sound);
         },
     );
+    kit::group(f, "Practice");
     kit::setting(
         f,
         "Offer a warm-up when I start",
@@ -776,6 +865,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
             },
         );
     }
+    kit::group(f, "Voice");
     kit::setting(
         f,
         "Voice commands",
@@ -788,6 +878,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     if st.voice_commands {
         crate::shell::voice_ui::settings_part(f, st);
     }
+    kit::group(f, "Progress");
     kit::setting(
         f,
         "Count my drawing time",
@@ -826,6 +917,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
             kit::switch(f, "settings/show-xp", r, &mut st.show_xp);
         },
     );
+    kit::group(f, "Start page");
     kit::setting(f, "Open the last project at start", "", ROW, |f, r| {
         kit::switch(f, "settings/reopen", r, &mut st.reopen_last);
     });
@@ -874,6 +966,7 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
             }
         },
     );
+    kit::group(f, "Colours and the canvas");
     kit::setting(
         f,
         "Accent colour",
@@ -904,6 +997,15 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
                 &["#d9d6ce", "#8a8a8a", "#333333", "#16161a"],
                 now,
             );
+        },
+    );
+    kit::setting(
+        f,
+        "Grid round the canvas",
+        "Faint dots that move with the canvas; off: the plain colour",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/desk-grid", r, &mut st.desk_grid);
         },
     );
     kit::setting(
@@ -1021,6 +1123,7 @@ fn colour_options(presets: &[&str], now: &str) -> Vec<String> {
 
 fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
     // the guides: the grid's size on a new canvas, their colours
+    kit::group(f, "Grid and guides");
     kit::setting(
         f,
         "Grid on new canvases",
@@ -1046,6 +1149,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
         },
     );
     // the selection: the area outside it shaded, its outline marching
+    kit::group(f, "Selection");
     kit::setting(
         f,
         "Shade outside the selection",
@@ -1081,6 +1185,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
             kit::switch(f, "settings/ants", r, &mut st.marching_ants);
         },
     );
+    kit::group(f, "Guides");
     kit::setting(
         f,
         "Guide colour",
@@ -1091,14 +1196,16 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
             kit::colour_chips(f, "settings/guide-colour", r, &mut st.guide_colour, &o);
         },
     );
+    kit::group(f, "Touch");
     kit::setting(f, "One finger", "Auto: until a pen is used", ROW, |f, r| {
-        let ids = ["auto", "draw", "move"];
+        // (Off: touch does nothing at all, #1132)
+        let ids = ["auto", "draw", "move", "off"];
         let mut i = ids.iter().position(|x| *x == st.fingers).unwrap_or(0);
         if kit::choices(
             f,
             "settings/fingers",
             r,
-            &["Auto", "Draws", "Moves the view"],
+            &["Auto", "Draws", "Moves the view", "Off"],
             &mut i,
         ) {
             st.fingers = ids[i].into();
@@ -1114,6 +1221,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
         },
     );
     gesture_rows(f, st);
+    kit::group(f, "Pen");
     kit::setting(
         f,
         "Pen pressure and tilt",
@@ -1123,6 +1231,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
             kit::switch(f, "settings/pressure", r, &mut st.pen_pressure);
         },
     );
+    kit::group(f, "Scroll and zoom");
     kit::setting(f, "Scroll wheel", "Over the canvas", ROW, |f, r| {
         let mut i = (st.wheel == Wheel::Zoom) as usize;
         if kit::choices(f, "settings/wheel", r, &["Moves the view", "Zooms"], &mut i) {
@@ -1162,6 +1271,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
         }
     });
     use crate::shell::engine::brushes::PEN_FEELS;
+    kit::group(f, "Pressure");
     kit::setting(
         f,
         "Pen feel",
@@ -1185,14 +1295,52 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
     );
     kit::setting(
         f,
+        "Calibrate the pen",
+        &if st.pen_offset == [0.0, 0.0] {
+            "On a pen display: tap five targets so strokes land under the tip".to_string()
+        } else {
+            format!(
+                "The pen's readings move {:.0}, {:.0} px",
+                st.pen_offset[0], st.pen_offset[1]
+            )
+        },
+        ROW,
+        |f, r| {
+            let cw = kit::pill_width(f, "Calibrate");
+            if kit::pill(
+                f,
+                "settings/pen-calibrate",
+                Rect::new(r.x, r.y + (r.h - 40.0) / 2.0, cw, 40.0),
+                "Calibrate",
+                Kind::Secondary,
+                true,
+            ) {
+                sw.calibrate = true;
+            }
+            let rw = kit::pill_width(f, "Reset");
+            if kit::pill(
+                f,
+                "settings/pen-calibrate-reset",
+                Rect::new(r.x + cw + 8.0, r.y + (r.h - 40.0) / 2.0, rw, 40.0),
+                "Reset",
+                Kind::Ghost,
+                st.pen_offset != [0.0, 0.0],
+            ) {
+                st.pen_offset = [0.0, 0.0];
+            }
+        },
+    );
+    kit::setting(
+        f,
         "Pressure curve",
         "Drag a point; click to add one, drag one off to take it away. The dot is your pen now.",
         196.0,
         |f, r| pressure_editor(f, st, r),
     );
+    kit::group(f, "Smoothing");
     slider_row(
         f,
-        "Steady lines: brush",
+        "Smoothing: brush",
         "Wobbles shorter than the string never reach the paper",
         "settings/steady-brush",
         &mut st.smoothing.brush,
@@ -1214,7 +1362,7 @@ fn pen(f: &mut Frame, st: &mut Settings, now: &str, sw: &mut SettingsWin) {
     );
     slider_row(
         f,
-        "Steady lines: eraser",
+        "Smoothing: eraser",
         "Each painting tool keeps its own",
         "settings/steady-eraser",
         &mut st.smoothing.eraser,
@@ -1452,6 +1600,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
     } else {
         st.default_brush.clone()
     };
+    kit::group(f, "New projects");
     kit::setting(
         f,
         "New projects start with",
@@ -1491,6 +1640,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
     );
     // a mouse's strokes taper (it has no pressure to make points with) with a brush that
     // has no taper of its own
+    kit::group(f, "Strokes");
     slider_row(
         f,
         "Mouse strokes taper",
@@ -1511,6 +1661,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
     });
     use crate::settings::Cursor;
     use crate::shell::engine::brushes::SIZE_TOPS;
+    kit::group(f, "Pointer");
     kit::setting(
         f,
         "Pointer over the canvas",
@@ -1555,6 +1706,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
             );
         },
     );
+    kit::group(f, "Size");
     kit::setting(
         f,
         "Largest brush size",
@@ -1593,6 +1745,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
             kit::switch(f, "settings/follows-zoom", r, &mut st.brush_follows_zoom);
         },
     );
+    kit::group(f, "Editing strokes");
     kit::setting(
         f,
         "Editable strokes per layer",
@@ -1619,6 +1772,16 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
             kit::switch(f, "settings/hold-to-move", r, &mut st.hold_to_move);
         },
     );
+    kit::setting(
+        f,
+        "Hold the pen still to pick a colour",
+        "Off a stroke: the colour there, as the eyedropper (it picks as you move, and on lift)",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/hold-to-pick", r, &mut st.hold_to_pick);
+        },
+    );
+    kit::group(f, "Undo");
     kit::setting(f, "Undo steps", "More takes more memory", ROW, |f, r| {
         const STEPS: [u32; 5] = [20, 60, 100, 200, 500];
         let names = ["20", "60", "100", "200", "500"];
@@ -1630,6 +1793,7 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
             st.undo_steps = STEPS[i];
         }
     });
+    kit::group(f, "Shapes");
     kit::setting(
         f,
         "Snap shapes",
@@ -1695,6 +1859,21 @@ fn keys_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin, area: Re
     }
     let label = |id: &'static str| -> &'static str { sc::action(id).map_or(id, |a| a.label) };
     let intro = "Change, then press the new key or combo (Shift + S, Ctrl + Alt + U…; Esc to stop). A key another action has is named, and you choose.";
+    // (found by an action's name or its key, #1150)
+    f.text_field(
+        "settings/keys/find",
+        &mut sw.keys_find,
+        "Find a shortcut: an action or a key",
+        area.w - 12.0,
+    );
+    let find = sw.keys_find.trim().to_lowercase();
+    let shows = |st: &Settings, a: &sc::Shortcut| {
+        find.is_empty()
+            || a.label.to_lowercase().contains(&find)
+            || a.group.to_lowercase().contains(&find)
+            || sc::key_of(&st.keys, a.id).to_lowercase().contains(&find)
+    };
+    let list_h = (area.bottom() - f.remaining().y).max(120.0);
     let il = f.lay_out(intro, &Style::body(13.0, subtle()), Some(area.w - 12.0));
     let row_h = 40.0;
     let head_h = 34.0;
@@ -1710,14 +1889,20 @@ fn keys_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin, area: Re
     };
     let mut content = il.height + 12.0 + if sw.swapped.is_empty() { 0.0 } else { 26.0 };
     for g in GROUPS {
+        if !ACTIONS.iter().any(|a| a.group == g && shows(st, a)) {
+            continue;
+        }
         content += head_h;
-        for a in ACTIONS.iter().filter(|a| a.group == g) {
+        for a in ACTIONS.iter().filter(|a| a.group == g && shows(st, a)) {
             content += row_h + extra(sw, a.id);
         }
     }
+    if content <= il.height + 40.0 {
+        content += 30.0;
+    }
     let mut take: Option<(&'static str, String, Vec<&'static str>)> = None;
     let mut keep_taken = true;
-    f.scroll_area("settings/keys", area.h, content, |f| {
+    f.scroll_area("settings/keys", list_h, content, |f| {
         let top = f.alloc(0.0, content);
         let mut y = top.y;
         f.put_text(&il, top.x, y);
@@ -1731,11 +1916,26 @@ fn keys_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin, area: Re
             f.put_text(&l, top.x, y);
             y += 26.0;
         }
+        if !find.is_empty() && !ACTIONS.iter().any(|a| shows(st, a)) {
+            let l = f.lay_out(
+                &format!("No shortcut has \"{}\".", sw.keys_find.trim()),
+                &Style::body(14.0, subtle()),
+                Some(top.w),
+            );
+            f.put_text(&l, top.x, y);
+        }
         for g in GROUPS {
+            if !ACTIONS.iter().any(|a| a.group == g && shows(st, a)) {
+                continue;
+            }
             let l = f.lay_out(g, &Style::display(16.0, t.ink).weight(800), None);
             f.put_text(&l, top.x, y + head_h - l.height - 6.0);
             y += head_h;
-            for a in ACTIONS.iter().filter(|a| a.group == g) {
+            let in_group: Vec<_> = ACTIONS
+                .iter()
+                .filter(|a| a.group == g && shows(st, a))
+                .collect();
+            for a in in_group {
                 let r = Rect::new(top.x, y, top.w, row_h);
                 let l = f.lay_out(
                     a.label,
@@ -1753,6 +1953,14 @@ fn keys_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin, area: Re
                 let kl = f.lay_out(&text, &Style::body(13.0, t.ink).weight(700), None);
                 let kx = r.x + r.w * 0.5;
                 let kr = Rect::new(kx, r.y + 5.0, kl.width + 20.0, row_h - 10.0);
+                // (a click on the key changes it too, as Change does)
+                let key_name = format!("settings/keys/{}/key", a.id);
+                let key_clicked = f.interact(id(&key_name), kr).clicked;
+                f.describe(
+                    &key_name,
+                    krayumi_ui::a11y::Role::Button,
+                    &format!("{}: {} (click to change)", a.label, text),
+                );
                 f.put(
                     Quad::rect(
                         kr.x,
@@ -1778,7 +1986,8 @@ fn keys_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin, area: Re
                     change,
                     Kind::Ghost,
                     true,
-                ) {
+                ) || (key_clicked && !waiting)
+                {
                     sw.swapped.clear();
                     sw.refused.clear();
                     keep_taken = false;
@@ -1878,6 +2087,7 @@ fn keys_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin, area: Re
 
 fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
     let t = f.theme();
+    kit::group(f, "Saving");
     kit::setting(
         f,
         "Recovery copy",
@@ -1930,6 +2140,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
             st.new_fps.to_string(),
         ]
     });
+    kit::group(f, "New projects");
     kit::setting(
         f,
         "New projects",
@@ -1965,6 +2176,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
         );
     }
     // memory for frames: the drawings kept out of the painter, the rest on disk
+    kit::group(f, "Memory");
     kit::setting(
         f,
         "Memory for frames, at most",
@@ -2004,6 +2216,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
         },
     );
     // where the file dialogs start
+    kit::group(f, "Folders");
     kit::setting(
         f,
         "Projects folder",
@@ -2036,6 +2249,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
         );
     }
     // exports: the format the dialog starts on, videos' quality, the credits
+    kit::group(f, "Export");
     kit::setting(
         f,
         "Export starts on",
@@ -2105,6 +2319,7 @@ fn files_section(f: &mut Frame, st: &mut Settings, sw: &mut SettingsWin) {
 
 fn together(f: &mut Frame, st: &mut Settings) {
     let t = f.theme();
+    kit::group(f, "Drawing together");
     kit::setting(
         f,
         "Your name",
@@ -3726,10 +3941,51 @@ fn gesture_rows(f: &mut Frame, st: &mut Settings) {
         );
         if let Some(c) = chosen {
             while st.pen_buttons.len() < 2 {
-                st.pen_buttons.push(gestures::RING.into());
+                let k = st.pen_buttons.len().min(1);
+                st.pen_buttons.push(gestures::PEN_USUAL[k].into());
             }
             st.pen_buttons[k] = c;
         }
+    }
+    // a live test (#1162): press a pen button over Settings and see which, and what it does
+    let (held, last) = gestures::pen_now();
+    let fresh = |k: u32| {
+        held & (1 << k) != 0
+            || last.is_some_and(|(b, at)| {
+                b == k && at.elapsed() < std::time::Duration::from_millis(700)
+            })
+    };
+    kit::setting(
+        f,
+        "Try them",
+        "Press a pen button with the pen over this window: it lights up",
+        ROW,
+        |f, r| {
+            let mut x = r.x;
+            for k in 0..2u32 {
+                let text = format!(
+                    "Button {}: {}",
+                    k + 1,
+                    gestures::label(&gestures::pen_action(st, k as usize))
+                );
+                let on = fresh(k);
+                let fg = if on { t.on_coral } else { t.ink };
+                let l = f.lay_out(&text, &Style::body(12.5, fg).weight(600), None);
+                let c = Rect::new(x, r.y + (r.h - 32.0) / 2.0, l.width + 24.0, 32.0);
+                let name = format!("settings/pen-try/{k}");
+                f.name_rect(&name, c);
+                if let Some(n) = f.node(id(&name)) {
+                    n.selected = Some(on);
+                }
+                let bg = if on { t.coral } else { alpha(t.ink, 0.06) };
+                f.put(Quad::rect(c.x, c.y, c.w, c.h, bg).radius(16.0));
+                f.put_text(&l, c.x + 12.0, c.y + (c.h - l.height) / 2.0);
+                x = c.right() + 8.0;
+            }
+        },
+    );
+    if last.is_some_and(|(_, at)| at.elapsed() < std::time::Duration::from_millis(700)) {
+        f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(100));
     }
 }
 

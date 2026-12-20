@@ -587,7 +587,7 @@ pub fn float_window(f: &mut Frame, win: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
+            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
                 .radius(22.0)
                 .shadow(18.0),
         );
@@ -680,7 +680,7 @@ fn viewer(f: &mut Frame, body: Rect, s: &mut State, at: &str) {
     let hide_r = Rect::new(body.right() - hide_w, body.y, hide_w, 32.0);
     #[cfg(test)]
     s.panel.hits.push((id("hide"), hide_r));
-    if kit::pill(f, &id("hide"), hide_r, "×", Kind::Ghost, true) {
+    if kit::close_button(f, &id("hide"), hide_r) {
         hide = true;
     }
     if hide {

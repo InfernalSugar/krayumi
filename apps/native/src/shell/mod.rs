@@ -8,7 +8,9 @@ pub mod a11y_names;
 #[cfg(test)]
 mod a11y_tests;
 pub mod account_ui;
+pub mod actions_pop;
 pub mod actions_ui;
+pub mod adjust_list;
 pub mod adjust_ui;
 pub mod align_ui;
 pub mod artboards_ui;
@@ -106,6 +108,7 @@ pub mod paper_ui;
 pub mod particles_ui;
 pub mod path_preview;
 pub mod pdf_ui;
+pub mod pen_calibrate;
 pub mod pencil_ui;
 pub mod pentest_ui;
 pub mod phone_ui;
@@ -132,6 +135,8 @@ pub mod scenes_ui;
 #[cfg(test)]
 mod screens_tests;
 pub mod screens_ui;
+#[cfg(test)]
+mod shadow_tests;
 pub mod shake_ui;
 pub mod shape_ui;
 pub mod share_ui;
@@ -275,6 +280,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // the colour before this one, for X (a drag settles when it's let go)
     colour_values::track_previous(s, f.pointer().down);
     let win = Rect::new(0.0, 0.0, width, height);
+    // (no keyboard: help, tours and practice leave keys out, the start page's too, #1163)
+    help::set_no_keys(s.settings.no_keyboard);
     // (community brushes: the account's network work finished here, S21-T12)
     account_ui::tick(f, s);
     cloud_ui::tick(f, s);
@@ -601,6 +608,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     together_ui::build(f, s);
     tabs_ui::confirm(f, win, s);
     dialogs::build(f, win, s);
+    // (the pen's calibration over everything: its targets where the pen handler looks)
+    pen_calibrate::build(f, canvas, s);
     crash_ui::window(f, win, s);
     bug_ui::window(f, win, s);
     post_ui::window(f, win, s);
@@ -2703,6 +2712,9 @@ enum Drag {
     /// sizing the brush (Ctrl+Alt+drag, Alt+right-drag): where the pointer was pressed
     /// (screen, logical) and the size then
     Size(f32, f32, f32),
+    /// drag to zoom (Z held, #1112): where it was pressed (screen, logical), what zoom
+    /// then; the zoom is about that point
+    Zoom(f32, f32, f32),
 }
 
 /// Within this of upright, sideways or upside down (radians), a turn by hand snaps to it.
@@ -2769,6 +2781,13 @@ fn held_after_key(
         (mods.shift, mods.alt, mods.ctrl)
     } else {
         held
+    }
+}
+
+/// A stroke or shape ended: the on-screen Shift, unless locked on, lets go (#1163).
+fn touch_shift_done(s: &mut State) {
+    if s.tooling.touch_shift && !s.tooling.touch_shift_locked {
+        s.tooling.touch_shift = false;
     }
 }
 
@@ -2857,6 +2876,23 @@ fn to_shell(ev: krayumi_window::InputEvent, k: f64) -> krayumi_window::InputEven
             x: x / k,
             y: y / k,
             time_ms,
+        }),
+        InputEvent::Pointer(PointerEvent::Pinch {
+            phase,
+            dx,
+            dy,
+            scale,
+            rotation,
+            x,
+            y,
+        }) => InputEvent::Pointer(PointerEvent::Pinch {
+            phase,
+            dx: dx / k,
+            dy: dy / k,
+            scale,
+            rotation,
+            x: x / k,
+            y: y / k,
         }),
         InputEvent::Pen(mut p) => {
             p.sample.x /= k;
@@ -3213,8 +3249,29 @@ fn run_window_once(
     // the touch screen's fingers
     let mut touches = touch::Touches::default();
     let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
+    // (the on-screen Shift's hold put on the keys' Shift, #1163)
+    let mut touch_shift_applied = false;
+    // (Shift as the keys have it, apart from the on-screen one)
+    let mut key_shift = false;
     // the turn key held (D, Settings › Keyboard shortcuts can change it): a drag turns the view
     let mut turn_key = false;
+    // Z held: a drag zooms the view (#1112)
+    let mut zoom_key = false;
+    // a touchpad pinch: its scale at the last update (#1107)
+    let mut pinch_scale = 1.0f64;
+    // the pen's readings this stroke, for the log (#1105: a tablet whose pressure is lost
+    // shows it there): the most pressure, and how many samples; said once a run each
+    let mut pen_stroke = (0.0f32, 0u32);
+    let mut pen_logged = (false, false);
+    let mut pad_logged = false;
+    // the pen near the screen, and when it last went (palm rejection, #1132)
+    let mut pen_near = false;
+    let mut pen_left_ms = 0u32;
+    // Wintab as last asked of the window, and when the tablets were last looked at
+    let mut wintab_asked = false;
+    // (the tablet's mapping as last given to the window, #1130)
+    let mut mapping_given: Option<krayumi_window::TabletMapping> = None;
+    let mut tablets_at = std::time::Instant::now() - std::time::Duration::from_secs(10);
     // Ctrl+Z held: when it went down and the last undo (after a moment it keeps undoing)
     let mut undo_hold: Option<(std::time::Instant, std::time::Instant)> = None;
     // game controllers (their own thread, waking the window) and what their controls do
@@ -3429,6 +3486,12 @@ fn run_window_once(
                 for ev in win.take_input() {
                     match to_shell(ev, s.settings.ui_scale as f64) {
                         InputEvent::Touch(t) => {
+                            // (palm rejection, and touch Off: #1132)
+                            let now_ms = (krayumi_window::clock::now_ns() / 1_000_000) as u32;
+                            let since = now_ms.wrapping_sub(pen_left_ms);
+                            if !touch::takes(&t, &s.settings.fingers, pen_near, since) {
+                                continue;
+                            }
                             let fingers = touch::Fingers::of(&s.settings.fingers);
                             for o in touches.feed(t, fingers, s.settings.tap_gestures) {
                                 items.push(match o {
@@ -3438,8 +3501,16 @@ fn run_window_once(
                             }
                         }
                         ev => {
-                            if matches!(ev, InputEvent::Pen(_)) {
+                            if let InputEvent::Pen(p) = &ev {
                                 touches.pen_seen = true;
+                                // (the pen near the screen: palms rejected)
+                                if p.phase == krayumi_window::PenPhase::Leave {
+                                    pen_near = false;
+                                    pen_left_ms =
+                                        (krayumi_window::clock::now_ns() / 1_000_000) as u32;
+                                } else {
+                                    pen_near = true;
+                                }
                             }
                             items.push(Ok(ev));
                         }
@@ -3490,7 +3561,22 @@ fn run_window_once(
                         devices.rx.try_iter().collect();
                     items.retain(|it| match it {
                         Ok(InputEvent::Pad(p)) => {
-                            devs.push(crate::devices::from_pad(*p));
+                            // (the tablet's own buttons reached the app: said once a run,
+                            // #1105)
+                            if !pad_logged {
+                                pad_logged = true;
+                                crate::applog::info(format!("tablet pad: first use {p:?}"));
+                            }
+                            // (named after the tablet when there's one, unless its pad
+                            // was set up under the old name)
+                            let mut d = crate::devices::from_pad(*p);
+                            if let [one] = s.devices.tablets.as_slice()
+                                && !one.name.is_empty()
+                                && !s.settings.device_maps.contains_key(crate::devices::TABLET_PAD)
+                            {
+                                d.device = format!("{} pad", one.name);
+                            }
+                            devs.push(d);
                             false
                         }
                         _ => true,
@@ -3570,6 +3656,12 @@ fn run_window_once(
                                 key(&mut items, &mut s, &action, true);
                                 key(&mut items, &mut s, &action, false);
                             }
+                            // a remote's dial turned to another mode: said on its card
+                            Out::Mode { device, mode } => {
+                                s.devices.dial_mode = Some((device, mode.to_string()));
+                                s.devices.card_until =
+                                    Some(now + std::time::Duration::from_secs(2));
+                            }
                         }
                     }
                     // the gallery's files dragged out of the window: the system's drag
@@ -3583,6 +3675,12 @@ fn run_window_once(
                     }
                 }
                 for item in items {
+                    // the on-screen Shift (#1163): as if the key were held while it's on
+                    if s.tooling.touch_shift != touch_shift_applied {
+                        shift = key_shift || s.tooling.touch_shift;
+                        touch_shift_applied = s.tooling.touch_shift;
+                        s.tooling.shift = shift;
+                    }
                     let ev = match item {
                         Ok(ev) => ev,
                         Err(g) => {
@@ -3631,7 +3729,9 @@ fn run_window_once(
                                                 s.actions.push(Action::Other("Clear".into()))
                                             }
                                             gestures::Run::Key(k) => s.key_taps.push(k),
-                                            gestures::Run::EraserHeld | gestures::Run::Nothing => {}
+                                            gestures::Run::EraserHeld
+                                            | gestures::Run::PanHeld
+                                            | gestures::Run::Nothing => {}
                                         }
                                     }
                                 }
@@ -3723,6 +3823,15 @@ fn run_window_once(
                             cursor_at = Some((x as f32, y as f32));
                             cursor_moved = true;
                             match drag {
+                                Drag::Zoom(x0, y0, from) => {
+                                    let z = view::View::zoom_dragged(
+                                        from,
+                                        x as f32 - x0,
+                                        y as f32 - y0,
+                                    );
+                                    s.view.zoom_at(cr, (x0, y0), z / s.view.zoom.max(1e-6));
+                                    view_moved = true;
+                                }
                                 Drag::Size(x0, _, from) => {
                                     s.brush_scale = engine::brushes::size_dragged(
                                         from,
@@ -3791,6 +3900,13 @@ fn run_window_once(
                                 // Ctrl+Alt+drag: the brush's size, watching its outline
                                 drag = Drag::Size(x as f32, y as f32, s.brush_scale);
                             } else if pressed
+                                && !middle
+                                && zoom_key
+                                && view_here(x, y, &s, &ui)
+                                && !on_canvas_ui(&s, x, y)
+                            {
+                                drag = Drag::Zoom(x as f32, y as f32, s.view.zoom);
+                            } else if pressed
                                 && view_here(x, y, &s, &ui)
                                 && !on_canvas_ui(&s, x, y)
                                 && (middle || moves_view(&s, space) || turn_key)
@@ -3830,6 +3946,7 @@ fn run_window_once(
                                 {
                                     let p = sample(&s, x, y, 0.5, (0.0, 0.0), time_ms);
                                     e.pointer(&mut s, engine::Phase::Up, p);
+                                    touch_shift_done(&mut s);
                                 }
                                 drag = Drag::None;
                             } else if !middle {
@@ -3856,6 +3973,41 @@ fn run_window_once(
                             } else if pressed {
                                 ui.pointer_moved(x as f32, y as f32);
                                 ui.pointer_context();
+                            }
+                        }
+                        // a touchpad pinch (#1107): zooms by its fingers, turns as they turn
+                        // and moves as they move, about the pointer, over the drawing
+                        InputEvent::Pointer(PointerEvent::Pinch {
+                            phase,
+                            dx,
+                            dy,
+                            scale,
+                            rotation,
+                            x,
+                            y,
+                        }) => {
+                            use krayumi_window::PinchPhase;
+                            match phase {
+                                PinchPhase::Begin => pinch_scale = 1.0,
+                                PinchPhase::End => pinch_scale = 1.0,
+                                PinchPhase::Update
+                                    if view_here(x, y, &s, &ui) && !on_canvas_ui(&s, x, y) =>
+                                {
+                                    let at = (x as f32, y as f32);
+                                    let factor = (scale / pinch_scale.max(1e-3)) as f32;
+                                    pinch_scale = scale;
+                                    s.view.glide = None;
+                                    if (factor - 1.0).abs() > 1e-4 {
+                                        s.view.zoom_at(cr, at, factor);
+                                    }
+                                    if rotation.abs() > 1e-4 {
+                                        s.view.rotate_about(cr, at, (rotation as f32).to_radians());
+                                    }
+                                    s.view.pan_by(dx as f32, dy as f32);
+                                    view_moved = true;
+                                    tour::did(&mut s, "gesture:touchpad-pinch");
+                                }
+                                PinchPhase::Update => pinch_scale = scale,
                             }
                         }
                         InputEvent::Pointer(PointerEvent::Scroll {
@@ -3899,13 +4051,68 @@ fn run_window_once(
                             }
                         }
                         InputEvent::Pen(p) => {
+                            // the eraser end as Settings says: an XP-Pen's second side
+                            // button often comes as an eraser (Auto: a side button there)
+                            let mut p = p;
+                            let as_button = devices_ui::eraser_is_button(
+                                &s.settings.pen_eraser_end,
+                                &s.devices.tablets,
+                            );
+                            if as_button && p.tool == krayumi_window::PenTool::Eraser {
+                                p.tool = krayumi_window::PenTool::Pen;
+                                p.buttons |= 2;
+                            }
                             // (the Pen test, while it's up, reads every reading)
                             if let Some(t) = &mut s.pen_test {
                                 let now = (krayumi_window::clock::now_ns() / 1_000_000) as u32;
                                 t.record(&p, now);
                                 dirty = true;
                             }
-                            let (x, y) = (p.sample.x, p.sample.y);
+                            // calibrating the pen (#1131): a press is a tap on a target
+                            if s.pen_calibrate.is_some() {
+                                if p.phase == PenPhase::Down {
+                                    // (the targets are over the canvas's whole area, as drawn)
+                                    pen_calibrate::tap(
+                                        &mut s,
+                                        cr,
+                                        p.sample.x as f32,
+                                        p.sample.y as f32,
+                                    );
+                                }
+                                dirty = true;
+                                continue;
+                            }
+                            // (the calibration's offset: where the pen's tip really is)
+                            let off = s.settings.pen_offset;
+                            let (x, y) = (p.sample.x + off[0] as f64, p.sample.y + off[1] as f64);
+                            // (what the pen sends, for the log: a stroke with no pressure,
+                            // and the first stroke's range, once a run)
+                            match p.phase {
+                                PenPhase::Down => pen_stroke = (p.sample.pressure, 1),
+                                PenPhase::Move => {
+                                    pen_stroke.0 = pen_stroke.0.max(p.sample.pressure);
+                                    pen_stroke.1 += 1;
+                                }
+                                PenPhase::Up if pen_stroke.1 > 8 => {
+                                    let (most, n) = pen_stroke;
+                                    if most <= 0.001 && !pen_logged.0 {
+                                        pen_logged.0 = true;
+                                        crate::applog::warn(format!(
+                                            "pen: a stroke of {n} samples came with no pressure \
+                                             ({:?}, pressure in Settings {})",
+                                            p.tool, s.settings.pen_pressure
+                                        ));
+                                    } else if !pen_logged.1 {
+                                        pen_logged.1 = true;
+                                        crate::applog::info(format!(
+                                            "pen: first stroke, {n} samples, pressure up to {most:.3} \
+                                             ({:?})",
+                                            p.tool
+                                        ));
+                                    }
+                                }
+                                _ => {}
+                            }
                             // the pen's twist (pens that read it turn a flat tip with it)
                             s.tooling.twist = if s.settings.pen_pressure {
                                 p.sample.rotation
@@ -3952,6 +4159,8 @@ fn run_window_once(
                             let newly = p.buttons & !pen_buttons;
                             let let_go = pen_buttons & !p.buttons;
                             pen_buttons = p.buttons;
+                            // (Settings' live test of the pen's buttons, #1162)
+                            gestures::pen_seen(p.buttons, newly);
                             // each button's action (Settings): the ring's buttons open it
                             // while hovering; the eraser and eyedropper are held; any other
                             // runs once when pressed
@@ -3965,6 +4174,9 @@ fn run_window_once(
                             let ring_bits = mask_of(&|r| matches!(r, gestures::Run::Ring));
                             let held_bits =
                                 mask_of(&|r| matches!(r, gestures::Run::EraserHeld | gestures::Run::Pick));
+                            // (held: the pen moves the canvas, as Space held, #1162)
+                            let pan_bits = mask_of(&|r| matches!(r, gestures::Run::PanHeld));
+                            let pen_pans = p.buttons & pan_bits != 0;
                             // held: the eraser or the eyedropper while it's down
                             if newly & held_bits != 0 && held_tool.is_none() {
                                 let k = (newly & held_bits).trailing_zeros() as usize;
@@ -4017,7 +4229,8 @@ fn run_window_once(
                                 ring_by_button = None;
                             }
                             // (a button held for the eraser or eyedropper still draws)
-                            let down = p.phase == PenPhase::Down && p.buttons & !held_bits == 0;
+                            let down = p.phase == PenPhase::Down
+                                && p.buttons & !(held_bits | pan_bits) == 0;
                             let up = matches!(p.phase, PenPhase::Up | PenPhase::Leave);
                             if (down || up)
                                 && drag == Drag::None
@@ -4035,8 +4248,14 @@ fn run_window_once(
                             {
                                 drag = Drag::Size(x as f32, y as f32, s.brush_scale);
                             } else if down
+                                && zoom_key
                                 && view_here(x, y, &s, &ui)
-                                && (moves_view(&s, space) || turn_key)
+                                && !on_canvas_ui(&s, x, y)
+                            {
+                                drag = Drag::Zoom(x as f32, y as f32, s.view.zoom);
+                            } else if down
+                                && view_here(x, y, &s, &ui)
+                                && (moves_view(&s, space) || turn_key || pen_pans)
                                 && !on_canvas_ui(&s, x, y)
                             {
                                 // (the turn key held, or Space and Shift: the view turns)
@@ -4095,6 +4314,7 @@ fn run_window_once(
                                     }
                                     if matches!(p.phase, PenPhase::Up | PenPhase::Leave) {
                                         drag = Drag::None;
+                                        touch_shift_done(&mut s);
                                     }
                                 }
                                 (Drag::Pan(lx, ly), PenPhase::Move) => {
@@ -4125,6 +4345,19 @@ fn run_window_once(
                                     drag = Drag::None
                                 }
                                 (Drag::Size(..), PenPhase::Down) => {}
+                                (Drag::Zoom(x0, y0, from), PenPhase::Move) => {
+                                    let z = view::View::zoom_dragged(
+                                        from,
+                                        x as f32 - x0,
+                                        y as f32 - y0,
+                                    );
+                                    s.view.zoom_at(cr, (x0, y0), z / s.view.zoom.max(1e-6));
+                                    view_moved = true;
+                                }
+                                (Drag::Zoom(..), PenPhase::Up | PenPhase::Leave) => {
+                                    drag = Drag::None
+                                }
+                                (Drag::Zoom(..), PenPhase::Down) => {}
                                 _ => {
                                     // the interface: the pen's side button right-clicks
                                     ui.pointer_moved(x as f32, y as f32);
@@ -4155,6 +4388,8 @@ fn run_window_once(
                             // held: every stroke a straight line from the last one)
                             (shift, alt, ctrl) =
                                 held_after_key((shift, alt, ctrl), &k.name, k.pressed, k.mods);
+                            key_shift = shift;
+                            shift = shift || s.tooling.touch_shift;
                             // (a selection tool's +/− badge follows the keys: a frame for it)
                             if canvas::selecting(&s) {
                                 cursor_moved = true;
@@ -4204,6 +4439,15 @@ fn run_window_once(
                                 && !k.mods.alt
                             {
                                 turn_key = k.pressed;
+                                cursor_moved = true;
+                            }
+                            // Z held: a drag with the mouse or the pen zooms (not while
+                            // typing, not with Ctrl or Alt: Ctrl+Z is Undo)
+                            // (let go of, it's off whatever else is held)
+                            if k.name.eq_ignore_ascii_case("z")
+                                && (!k.pressed || (!ui.typing() && !k.mods.ctrl && !k.mods.alt))
+                            {
+                                zoom_key = k.pressed;
                                 cursor_moved = true;
                             }
                             // flipping, as animators flip paper: R held (Shift+R: the keys and
@@ -4358,6 +4602,8 @@ fn run_window_once(
                         // and on getting the keyboard back): the word that counts
                         InputEvent::Mods(m) => {
                             (shift, alt, ctrl) = (m.shift, m.alt, m.ctrl);
+                            key_shift = shift;
+                            shift = shift || s.tooling.touch_shift;
                             if !ctrl {
                                 undo_hold = None;
                             }
@@ -4380,7 +4626,10 @@ fn run_window_once(
                             a11y.focused(false);
                             mapper.release();
                             (shift, alt, ctrl, space) = (false, false, false, false);
+                            key_shift = shift;
+                            shift = shift || s.tooling.touch_shift;
                             turn_key = false;
+                            zoom_key = false;
                             undo_hold = None;
                             size_hold = None;
                             (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
@@ -4543,11 +4792,43 @@ fn run_window_once(
             _ => woke,
         };
         slept_for = None;
+        // the pen tablets the system knows, looked at every couple of seconds, and Wintab as
+        // Settings asks (Windows; #1105, #1130)
+        if s.settings.pen_wintab != wintab_asked {
+            wintab_asked = s.settings.pen_wintab;
+            s.devices.wintab_on = win.set_wintab(wintab_asked);
+        }
+        // what a screenless tablet covers (Wintab's; on Wayland the compositor's)
+        let mapping = crate::shell::devices_ui::tablet_mapping(&s.settings);
+        if s.devices.wintab_on && mapping_given != Some(mapping) && win.set_tablet_mapping(mapping)
+        {
+            mapping_given = Some(mapping);
+        } else if !s.devices.wintab_on {
+            mapping_given = None;
+        }
+        if tablets_at.elapsed() >= std::time::Duration::from_secs(2) {
+            tablets_at = std::time::Instant::now();
+            let now = win.tablets();
+            if now != s.devices.tablets {
+                for t in now.iter().filter(|t| !s.devices.tablets.contains(t)) {
+                    crate::applog::info(format!(
+                        "tablet: {} ({:04x}:{:04x}, {})",
+                        t.name,
+                        t.vid,
+                        t.pid,
+                        t.brand().unwrap_or("maker not known")
+                    ));
+                }
+                s.devices.tablets = now;
+            }
+        }
         let (lw, lh) = win.logical_size();
         // (Settings' size of everything: laid out smaller, drawn bigger)
         let k = s.settings.ui_scale;
         ui.scale = win.scale() as f32 * k;
         ui.tooltips = s.settings.tooltips;
+        ui.no_keys = s.settings.no_keyboard;
+        ui.frosted = !s.settings.reduce_transparency && !s.settings.high_contrast;
         if let Some(d) = system_dark.take() {
             system = d;
         }
@@ -4922,7 +5203,7 @@ fn run_window_once(
             canvas_rect,
             outline_at,
             drag == Drag::Engine,
-            space || over_ui,
+            space || over_ui || zoom_key,
             ui.scale,
         );
         // (a steadied stroke: where its line is heading, under the outline)
@@ -4931,6 +5212,12 @@ fn run_window_once(
             _ => None,
         };
         let mut trail_quads = canvas::steady_preview_quads(&s, canvas_rect, trail, ui.scale);
+        // (the pen held at a stroke's end: the hold's ring filling round it, #1128)
+        let hold = match (&eng, drag) {
+            (Some(e), Drag::Engine) => e.shape_hold_ring(),
+            _ => None,
+        };
+        trail_quads.extend(canvas::hold_ring_quads(&s, canvas_rect, hold, ui.scale));
         // (the line drawn ahead of the pen, a refresh's worth: under the rest)
         let ahead_ms = (pacer.refresh_ns() as f32 / 1e6).min(16.7);
         let tail = match (&eng, drag) {
@@ -4956,7 +5243,7 @@ fn run_window_once(
                 &s,
                 canvas_rect,
                 outline_at,
-                space || turn_key,
+                space || turn_key || zoom_key,
                 ui.scale,
             ));
         }
@@ -4968,6 +5255,8 @@ fn run_window_once(
         outline_quads.extend(canvas::loupe_quads(&s, cursor_at, ui.scale));
         // (the left-right arrows over a timeline cel's edge)
         win.set_cursor_resize(ui.resize_cursor());
+        // a text field being typed in: the system's on-screen keyboard (#1163)
+        win.set_text_input(ui.focused());
         win.set_cursor_hidden(
             !badge_only
                 || (drag == Drag::Engine && canvas::wants_cursor(&s, canvas_rect, outline_at)),

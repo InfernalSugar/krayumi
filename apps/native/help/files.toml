@@ -12,6 +12,7 @@ where = [
   "window:New project",
 ]
 about = [
+  "On the start page, New is in two parts. Drawing has high-resolution canvases with no frame rate: Square 4096 × 4096, Screen 4K and 5K, A4 and A3 at 300 and 600 dpi, a comic page, a photo size, Illustration, Value study, Custom size and Sketchbook; each shows how many layers it can have on this computer. Animation and video has HD, 4K, Square, Vertical and Storyboard with their frame rates, and Custom. Draw together has its own button by the heading.",
   "A project is one file holding your drawing or animation with its layers, frames, palettes and settings. New… asks how big the canvas is (pick a size, or Custom for any width and height), its frame rate for animation, its colour space (sRGB, or Display P3 for wider colours) and its colour depth (8 bits a channel, or 16 for the smoothest gradients).",
 ]
 how = [
@@ -88,7 +89,7 @@ keywords = [
 id = "file.save"
 title = "Save and Save as"
 area = "files"
-summary = "Save keeps the project; Save as keeps a copy under another name."
+summary = "Every drawing is saved all the time, as you draw: there's no need to press Save. Save as keeps a copy under another name."
 where = [
   "file:Save",
   "file:Save as…",
@@ -96,6 +97,8 @@ where = [
   "key:save-as",
 ]
 about = [
+  "Krayumi saves every project all the time, as Procreate does. A new drawing gets its own file in your projects folder (Settings › Files; else a Krayumi folder in your home folder) as soon as you draw, named Untitled 1, Untitled 2… until you rename it, and each change is written a moment after your stroke ends, in the background. Going to another project, the start page or quitting never asks \"Save first?\": it's already kept. Each save keeps an earlier version, so you can always go back (see Versions).",
+  "Prefer to save by hand? Switch on Settings › General › Save by hand: then Ctrl+S saves and leaving unsaved work asks first, as before.",
   "Ctrl+S saves the project to its file; the first time, it asks where. Save as… saves a copy under another name and works on that from then on. Unsaved work is also kept in a recovery copy every so often (Settings › Files sets how often), so a crash loses little, and each save keeps an earlier version (see Versions).",
 ]
 how = [
@@ -105,7 +108,7 @@ how = [
 uses = []
 notes = []
 tips = [
-  "Save often: Ctrl+S after each session or big change.",
+  "Rename a drawing from its project menu to give its file a name of its own.",
 ]
 practice = "Save the project (Ctrl+S)."
 related = [
@@ -115,6 +118,8 @@ related = [
 keywords = [
   "save",
   "ctrl s",
+  "autosave",
+  "always save",
 ]
 
 [[feature]]

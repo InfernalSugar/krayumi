@@ -36,7 +36,7 @@ fn card(f: &mut Frame, r: Rect) {
     let t = f.theme();
     f.block(r);
     f.put(
-        Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
+        Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
             .radius(22.0)
             .shadow(18.0),
     );
@@ -125,7 +125,7 @@ fn setup(f: &mut Frame, win: Rect, s: &mut State) {
         let mut y = inner.y;
         y += para(f, x, y, rw - 40.0, "Coach me through a drawing", 22.0, t.ink, 800) + 6.0;
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "guided/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {
+        if kit::close_button(f, "guided/close", cr) || crate::shell::kit::esc(f) {
             acts.push(Action::Other(CLOSE.into()));
         }
         f.describe("guided/close", Role::Button, "Close");
@@ -300,7 +300,7 @@ fn coach_card(f: &mut Frame, canvas: Rect, s: &mut State) {
         let mut y = inner.y;
         y += para(f, x, y, iw - 40.0, "Coach", 18.0, t.ink, 800) + 2.0;
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "guided/stop", cr, "×", Kind::Ghost, true) {
+        if kit::close_button(f, "guided/stop", cr) {
             acts.push(Action::Other(STOP.into()));
         }
         f.describe("guided/stop", Role::Button, "Stop coaching");

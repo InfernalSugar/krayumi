@@ -4068,3 +4068,66 @@ fn saving_gives_every_layer_its_own_id() {
     let ids: std::collections::HashSet<u32> = m.layers.iter().map(|l| l.id).collect();
     assert_eq!(ids.len(), m.layers.len(), "an id each");
 }
+
+/// #1144: always saving, as Procreate: a new drawing gets a file in the projects folder a
+/// moment after its first stroke (Untitled 1), it's in Recent, and New after another
+/// change writes it again instead of asking "Save first?".
+#[test]
+fn an_always_saved_drawing_gets_its_file_and_is_never_asked_about() {
+    let (mut e, mut s) = engine();
+    let folder = dir("always-saved");
+    s.settings.project_folder = folder.to_string_lossy().into_owned();
+    s.settings.always_save = true;
+    assert!(e.apply(&mut s, &Action::File(NEW.into())));
+    e.tick(&mut s, Instant::now());
+    let _ = e.picture(&s);
+    s.tool = crate::state::Tool::Brush;
+    stroke(&mut e, &s, 50.0, 50.0);
+    let t0 = Instant::now();
+    e.tick(&mut s, t0);
+    assert!(s.project.unsaved, "changed");
+    // (not at once: the history rests a moment first)
+    e.tick(&mut s, t0 + Duration::from_millis(200));
+    assert!(s.project.path.is_none(), "not yet");
+    // (the history at rest a while: the stroke's last step may land a tick later, and the
+    // wait starts again from it)
+    for k in 1..=4u32 {
+        e.tick(
+            &mut s,
+            t0 + ALWAYS_SAVE_AFTER * k + Duration::from_millis(250),
+        );
+        wait_for_save(&mut e, &mut s);
+        if s.project.path.is_some() {
+            break;
+        }
+    }
+    let path = folder.join("Untitled 1.krayumi");
+    assert_eq!(
+        s.project.path.as_deref(),
+        Some(path.as_path()),
+        "its own file"
+    );
+    assert!(path.exists() && !s.project.unsaved);
+    let canon = std::fs::canonicalize(&path).unwrap();
+    assert!(
+        s.project.recent.iter().any(|r| *r == canon || *r == path),
+        "in Recent"
+    );
+    // another change, then New at once: written, not asked
+    stroke(&mut e, &s, 80.0, 80.0);
+    e.tick(&mut s, Instant::now());
+    assert!(s.project.unsaved);
+    e.apply(&mut s, &Action::File(NEW.into()));
+    assert!(s.project.asking.is_none(), "never asked");
+    wait_for_save(&mut e, &mut s);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.project.name, "Untitled", "the new one open");
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &path));
+    // (both strokes kept in the file)
+    let d = s2.sheet.tracks[0].drawing_at(0);
+    let px = e2.drawing_rgba(d);
+    let w = e2.painter.width() as usize;
+    let at = |x: usize, y: usize| px[(y * w + x) * 4 + 3];
+    assert!(at(60, 52) > 0 && at(90, 82) > 0, "both strokes saved");
+}

@@ -116,6 +116,59 @@ fn proportions(f: &mut Frame, x: f32, y: f32, w: f32, c: &CheckUi, acts: &mut Ve
         px += bw + 4.0;
     }
     y += 40.0;
+    // a figure: how it's seen and posed (heads tall is a straight-on, standing measure,
+    // #1140); Auto takes the perspective guide's horizon
+    if c.prop_body {
+        use crate::shell::engine::check::{PROP_POSED, PROP_VIEW};
+        let mut px = x;
+        let views = std::iter::once((None, "Auto view")).chain(
+            critique::proportions::View::ALL
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (Some(i), v.name())),
+        );
+        for (i, name) in views {
+            let bw = kit::pill_width(f, name) - 8.0;
+            if px + bw > x + w {
+                px = x;
+                y += 38.0;
+            }
+            let tag = i.map_or("auto".to_string(), |i| i.to_string());
+            if kit::pill(
+                f,
+                &format!("check/view-{tag}"),
+                Rect::new(px, y, bw, 32.0),
+                name,
+                if c.prop_view == i {
+                    Kind::Primary
+                } else {
+                    Kind::Ghost
+                },
+                true,
+            ) {
+                acts.push(Action::Other(format!("{PROP_VIEW}{tag}")));
+            }
+            px += bw + 4.0;
+        }
+        y += 38.0;
+        let name = "Sitting, crouching or bending";
+        let bw = (kit::pill_width(f, name) - 8.0).min(w);
+        if kit::pill(
+            f,
+            "check/posed",
+            Rect::new(x, y, bw, 32.0),
+            name,
+            if c.prop_posed {
+                Kind::Primary
+            } else {
+                Kind::Ghost
+            },
+            true,
+        ) {
+            acts.push(Action::Other(PROP_POSED.into()));
+        }
+        y += 40.0;
+    }
     if c.marking {
         let steps = c.steps();
         let i = c.taps.len().min(steps.len() - 1);
@@ -266,7 +319,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
         let t = f.theme();
         f.block(rect);
         f.put(
-            Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, alpha(t.ink, 0.14))
+            Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, t.shadow(0.14))
                 .radius(22.0)
                 .shadow(18.0),
         );
@@ -281,7 +334,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
         f.put_text(&l, inner.x, inner.y);
         // close
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "check/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {
+        if kit::close_button(f, "check/close", cr) || crate::shell::kit::esc(f) {
             acts.push(Action::Other("Check: close".into()));
         }
         f.describe("check/close", krayumi_ui::a11y::Role::Button, "Close the check");
@@ -470,6 +523,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, c: &mut CheckUi, acts: &mut Vec
         kit::subtle(),
         400,
     );
+    kit::group(f, "Maths");
     kit::setting(
         f,
         "Check with maths",
@@ -504,6 +558,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, c: &mut CheckUi, acts: &mut Vec
         );
         return;
     }
+    kit::group(f, "AI");
     kit::setting(
         f,
         "Check with AI",

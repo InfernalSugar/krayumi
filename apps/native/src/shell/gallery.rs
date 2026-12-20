@@ -647,10 +647,14 @@ fn drag(f: &mut Frame, s: &mut State, dir: &Path, data: &Listing, drop_on: Optio
         f.overlay(|f| {
             let r = Rect::new(p.x - 60.0, p.y - 44.0, 120.0, 88.0);
             f.put(
+                Quad::rect(r.x, r.y + 4.0, r.w, r.h, t.shadow(0.16))
+                    .radius(14.0)
+                    .shadow(12.0),
+            );
+            f.put(
                 Quad::rect(r.x, r.y, r.w, r.h, t.card)
                     .radius(14.0)
-                    .border(2.0, t.coral)
-                    .shadow(12.0),
+                    .border(2.0, t.coral),
             );
             kit::thumb(
                 f,

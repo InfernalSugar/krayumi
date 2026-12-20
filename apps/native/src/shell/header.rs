@@ -588,6 +588,7 @@ pub(crate) fn menus(f: &mut Frame, s: &mut State) {
     let mut recent_picked = Vec::new();
     // (Versions… only for a project with a file)
     let has_file = s.project.path.is_some();
+    let always_saved = s.settings.always_save;
     // the scripts (#404), after Actions… (none while every plugin is off)
     // (and the action plugins switched on)
     let scripts = if s.settings.plugins_all_off {
@@ -605,6 +606,9 @@ pub(crate) fn menus(f: &mut Frame, s: &mut State) {
             if text.is_empty() {
                 m.separator();
             } else if *text == files::VERSIONS && !has_file {
+                continue;
+            } else if *text == files::SAVE && always_saved {
+                // (always saved, #1144: nothing to save by hand; Ctrl+S still saves now)
                 continue;
             } else {
                 m.item(text, hint);

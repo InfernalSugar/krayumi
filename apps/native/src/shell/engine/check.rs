@@ -49,10 +49,17 @@ pub struct CheckUi {
     pub taps: Vec<(f32, f32)>,
     pub prop: Option<(Vec<critique::Finding>, Vec<String>)>,
     pub prop_runs: u32,
+    /// a figure's view (#1140): None works it out (the perspective guide's horizon, or
+    /// straight on), else `View::ALL`'s; and whether it's sitting, crouching or bending
+    pub prop_view: Option<usize>,
+    pub prop_posed: bool,
 }
 
 /// The Proportions actions.
 pub const PROP_STYLE: &str = "Check: proportions style ";
+/// A figure's view: "auto", or its index in `View::ALL`; and the pose switched.
+pub const PROP_VIEW: &str = "Check: proportions view ";
+pub const PROP_POSED: &str = "Check: proportions posed";
 pub const PROP_FACE: &str = "Check: proportions face";
 pub const PROP_BODY: &str = "Check: proportions body";
 pub const PROP_MARK: &str = "Check: proportions mark";
@@ -74,6 +81,24 @@ impl CheckUi {
     }
 }
 
+/// The perspective guide's horizon (document y), when one is on: through its first two
+/// vanishing points (one-point: its point's).
+pub fn horizon(s: &State) -> Option<f32> {
+    let g = &s.tooling.guides.perspective;
+    let vps: Vec<_> = g.vps.iter().take((g.points as usize).min(2)).collect();
+    (!vps.is_empty()).then(|| vps.iter().map(|p| p[1]).sum::<f32>() / vps.len() as f32)
+}
+
+/// Measured again (the style, the view or the pose changed), when all its marks are in.
+fn remeasure(e: &Engine, s: &mut State) {
+    if !s.check.marking && s.check.taps.len() == s.check.steps().len() {
+        s.check.marking = true;
+        if let Some(p) = s.check.taps.pop() {
+            tap(e, s, p);
+        }
+    }
+}
+
 /// A tap while marking: kept; with the last one, the proportions measured.
 pub fn tap(e: &Engine, s: &mut State, at: (f32, f32)) {
     let c = &mut s.check;
@@ -87,8 +112,17 @@ pub fn tap(e: &Engine, s: &mut State, at: (f32, f32)) {
     c.marking = false;
     let size = (e.painter.width() as f32, e.painter.height() as f32);
     let style = c.style();
+    let (top, chin, feet) = (c.taps[0], c.taps[1], c.taps[2]);
+    let picked_view = c.prop_view;
+    let view = match picked_view {
+        Some(i) => critique::proportions::View::ALL[i.min(2)],
+        None => horizon(s)
+            .map(|y| critique::proportions::view_from_horizon(y, top, chin, feet))
+            .unwrap_or_default(),
+    };
+    let c = &mut s.check;
     c.prop = Some(if c.prop_body {
-        critique::proportions::body(c.taps[0], c.taps[1], c.taps[2], style, size)
+        critique::proportions::body_seen(top, chin, feet, style, size, view, !c.prop_posed)
     } else {
         critique::proportions::FaceMarks::of(&c.taps)
             .map(|m| critique::proportions::face(&m, style, size))
@@ -242,6 +276,15 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         PROP_STOP => {
             s.check.marking = false;
             s.check.taps.clear();
+        }
+        PROP_POSED => {
+            s.check.prop_posed = !s.check.prop_posed;
+            remeasure(e, s);
+        }
+        n if n.starts_with(PROP_VIEW) => {
+            let v = n[PROP_VIEW.len()..].trim();
+            s.check.prop_view = v.parse::<usize>().ok().map(|i| i.min(2));
+            remeasure(e, s);
         }
         n if n.starts_with(PROP_STYLE) => {
             if let Ok(i) = n[PROP_STYLE.len()..].trim().parse::<usize>() {

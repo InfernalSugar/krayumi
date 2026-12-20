@@ -273,7 +273,8 @@ pub fn confirm(f: &mut Frame, win: Rect, s: &mut State) {
         let t = f.theme();
         f.block(win);
         f.put(Quad::rect(win.x, win.y, win.w, win.h, alpha(t.ink, 0.3)));
-        f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(22.0).shadow(18.0));
+        f.put(Quad::rect(rect.x, rect.y + 4.0, rect.w, rect.h, t.shadow(0.16)).radius(22.0).shadow(18.0));
+        f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(22.0));
         f.column_in(rect.inset(20.0), 10.0, |f| {
             f.heading("Close without saving?");
             let note = format!(

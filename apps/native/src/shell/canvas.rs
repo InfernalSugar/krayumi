@@ -65,6 +65,15 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
             backdrop(f, r, b);
             [0.0; 4]
         }
+        None if s.settings.desk_grid => {
+            // (the desk, its grid over it, then the page over both: the canvas quad shows
+            // nothing round the page, #1123)
+            f.put(Quad::rect(r.x, r.y, r.w, r.h, desk()).radius(24.0));
+            for q in desk_grid_quads(&v, inner, r) {
+                f.put(q);
+            }
+            [0.0; 4]
+        }
         None => desk(),
     };
     // the whole card shows the view (the desk round the document), its corners rounded
@@ -283,6 +292,66 @@ pub fn play_view(s: &State, inner: Rect) -> Option<(View, Camera)> {
         ..s.view
     };
     Some((v, cam))
+}
+
+/// The desk's grid (#1123): faint dots on a square grid in document pixels, so it pans,
+/// zooms and turns with the canvas; its spacing doubles or halves with the zoom to stay
+/// 24–48 screen px apart. Inside `card` (rounded corners left clear), and none on the
+/// page itself.
+pub fn desk_grid_quads(v: &crate::shell::view::View, inner: Rect, card: Rect) -> Vec<Quad> {
+    let zoom = v.zoom.max(1e-4);
+    let mut step = 64.0f32;
+    while step * zoom < 24.0 {
+        step *= 2.0;
+    }
+    while step * zoom > 48.0 {
+        step /= 2.0;
+    }
+    // the card's corners back in the document: the span of grid points that can show
+    let corners = [
+        (card.x, card.y),
+        (card.right(), card.y),
+        (card.x, card.bottom()),
+        (card.right(), card.bottom()),
+    ]
+    .map(|(x, y)| v.to_doc(inner, x, y));
+    let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+    for (x, y) in corners {
+        (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
+    }
+    let t = krayumi_ui::theme::current();
+    // (the ink faintly: dark dots on a light desk, light ones on a dark one)
+    let dot = krayumi_ui::theme::alpha(t.ink, if t.dark_mode { 0.10 } else { 0.12 });
+    let clip = [
+        card.x + 8.0,
+        card.y + 8.0,
+        card.right() - 8.0,
+        card.bottom() - 8.0,
+    ];
+    let (i0, i1) = ((x0 / step).floor() as i64, (x1 / step).ceil() as i64);
+    let (j0, j1) = ((y0 / step).floor() as i64, (y1 / step).ceil() as i64);
+    let mut out = Vec::new();
+    // (a cap: a turned view's span is wider than the card)
+    if (i1 - i0) * (j1 - j0) > 400_000 {
+        return out;
+    }
+    let (dw, dh) = (v.doc_w as f32, v.doc_h as f32);
+    let d = 2.0;
+    for j in j0..=j1 {
+        for i in i0..=i1 {
+            let (gx, gy) = (i as f32 * step, j as f32 * step);
+            // (on the desk only: the page's see-through parts don't show the grid)
+            if gx >= 0.0 && gy >= 0.0 && gx <= dw && gy <= dh {
+                continue;
+            }
+            let (sx, sy) = v.to_screen(inner, gx, gy);
+            if sx < clip[0] || sy < clip[1] || sx > clip[2] || sy > clip[3] {
+                continue;
+            }
+            out.push(Quad::rect(sx - d / 2.0, sy - d / 2.0, d, d, dot).radius(d / 2.0));
+        }
+    }
+    out
 }
 
 /// The frame playing through its camera: the desk round it, the camera's part of the canvas,
@@ -803,43 +872,52 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     // where the pill and the chip go: the card's top corners, or in the canvas-first
     // interface the room under its corners' controls
     let ui = labels_room(card);
-    // the pill
-    let (title, line, button) = pill(s);
-    let tl = f.lay_out(&title, &Style::display(15.0, t.ink).weight(600), None);
-    let ll = f.lay_out(&line, &Style::body(13.0, subtle()).weight(600), None);
-    let h = 44.0;
-    let has_button = !button.is_empty();
-    let w = 14.0 + tl.width + 8.0 + ll.width + if has_button { 8.0 + 32.0 + 8.0 } else { 14.0 };
+    // the pill (Studio; Simple mode has none: the brush is changed in its card, and the
+    // first-run tour shows how, #1113)
     let (x, y) = (ui.x + 16.0, ui.y + 14.0);
-    f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
-    // (a press on the pill is its own: its button, never a dot under it)
-    s.canvas_ui.push(Rect::new(x, y, w, h));
-    f.put_text(&tl, x + 14.0, y + (h - tl.height) / 2.0);
-    f.put_text(&ll, x + 14.0 + tl.width + 8.0, y + (h - ll.height) / 2.0);
-    let b = Rect::new(x + w - 8.0 - 32.0, y + 6.0, 32.0, 32.0);
-    let res = if has_button {
-        f.interact(id("canvas/pill"), b)
-    } else {
-        Default::default()
-    };
-    if has_button {
-        f.put(
-            Quad::rect(
-                b.x,
-                b.y,
-                b.w,
-                b.h,
-                if res.hovered { tablist() } else { t.card },
-            )
-            .radius(16.0),
-        );
-        f.icon_stroked(SETTINGS, b.x + 7.0, b.y + 7.0, 18.0, t.ink, 2.2);
-    }
-    if res.clicked {
-        s.actions.push(Action::Other(button.into()));
-    }
-    if res.hovered {
-        f.tooltip(id("canvas/pill"), button, b);
+    let h = 44.0;
+    // (Simple mode shows it only while Help's Show me points at it)
+    let pointed = s
+        .spotlight
+        .as_ref()
+        .is_some_and(|sp| sp.element.as_deref() == Some("canvas/pill"));
+    if !crate::shell::mode::simple(&s.settings) || pointed {
+        // the pill
+        let (title, line, button) = pill(s);
+        let tl = f.lay_out(&title, &Style::display(15.0, t.ink).weight(600), None);
+        let ll = f.lay_out(&line, &Style::body(13.0, subtle()).weight(600), None);
+        let has_button = !button.is_empty();
+        let w = 14.0 + tl.width + 8.0 + ll.width + if has_button { 8.0 + 32.0 + 8.0 } else { 14.0 };
+        f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
+        // (a press on the pill is its own: its button, never a dot under it)
+        s.canvas_ui.push(Rect::new(x, y, w, h));
+        f.put_text(&tl, x + 14.0, y + (h - tl.height) / 2.0);
+        f.put_text(&ll, x + 14.0 + tl.width + 8.0, y + (h - ll.height) / 2.0);
+        let b = Rect::new(x + w - 8.0 - 32.0, y + 6.0, 32.0, 32.0);
+        let res = if has_button {
+            f.interact(id("canvas/pill"), b)
+        } else {
+            Default::default()
+        };
+        if has_button {
+            f.put(
+                Quad::rect(
+                    b.x,
+                    b.y,
+                    b.w,
+                    b.h,
+                    if res.hovered { tablist() } else { t.card },
+                )
+                .radius(16.0),
+            );
+            f.icon_stroked(SETTINGS, b.x + 7.0, b.y + 7.0, 18.0, t.ink, 2.2);
+        }
+        if res.clicked {
+            s.actions.push(Action::Other(button.into()));
+        }
+        if res.hovered {
+            f.tooltip(id("canvas/pill"), button, b);
+        }
     }
     pixel_bar(f, x, y + h + 8.0, s);
     thick_bar(f, x, y + h + 8.0, s);
@@ -1019,43 +1097,42 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         m.item(crate::shell::engine::tools::overlay::QUICK_MASK, "Q");
         crate::shell::engine::tools::overlay::load_menu(m, &kept);
         m.separator();
-        m.item("Guides", &hint("Guides", "Grid · Perspective · Rulers ›"));
+        // (one level, #1109: sections with headings, a few short choices as chips in a row,
+        // longer lists (radial copies) in the Guides settings)
+        m.head("Guides");
+        m.item("Guides", &hint("Guides", "Grid · Perspective · Rulers"));
         m.item(crate::shell::artboards_ui::ITEM, "");
         m.item(crate::shell::paint3d_ui::ITEM, "");
         m.item(crate::shell::mannequin_ui::ITEM, "");
-        // (its choices beside the menu: the kind, and how many copies for radial)
-        let tick = |on: bool| if on { "✓" } else { "" };
-        let radial: Vec<String> = RADIAL_COPIES
-            .iter()
-            .map(|n| format!("Radial ×{n}"))
-            .collect();
-        let mut choices: Vec<(&str, &str)> = [
-            crate::shell::engine::tools::Sym::Off,
-            crate::shell::engine::tools::Sym::Vertical,
-            crate::shell::engine::tools::Sym::Horizontal,
-            crate::shell::engine::tools::Sym::Both,
-        ]
-        .iter()
-        .map(|x| (x.name(), tick(*x == sym)))
-        .collect();
-        for (r, n) in radial.iter().zip(RADIAL_COPIES) {
-            choices.push((
-                r.as_str(),
-                tick(sym == crate::shell::engine::tools::Sym::Radial && copies == n),
-            ));
+        {
+            use crate::shell::engine::tools::Sym;
+            m.head("Symmetry");
+            let names: Vec<(String, String, bool)> =
+                [Sym::Off, Sym::Vertical, Sym::Horizontal, Sym::Both]
+                    .iter()
+                    .map(|x| {
+                        (
+                            x.name().to_string(),
+                            format!("Symmetry › {}", x.name()),
+                            *x == sym,
+                        )
+                    })
+                    .chain(std::iter::once((
+                        if sym == Sym::Radial {
+                            format!("Radial ×{copies}…")
+                        } else {
+                            "Radial…".to_string()
+                        },
+                        format!("Symmetry › {RADIAL_CUSTOM}"),
+                        sym == Sym::Radial,
+                    )))
+                    .collect();
+            let chips: Vec<(&str, &str, bool)> = names
+                .iter()
+                .map(|(l, v, on)| (l.as_str(), v.as_str(), *on))
+                .collect();
+            m.chips(&chips);
         }
-        // (any count from 2 to 32: Guides settings' Parts slider)
-        choices.push((
-            RADIAL_CUSTOM,
-            tick(
-                sym == crate::shell::engine::tools::Sym::Radial && !RADIAL_COPIES.contains(&copies),
-            ),
-        ));
-        let now = match sym {
-            crate::shell::engine::tools::Sym::Radial => format!("Radial ×{copies}"),
-            x => x.name().to_string(),
-        };
-        m.sub("Symmetry", &now, &choices);
         m.item("Snap to guides", &hint("Snap to guides", "✓"));
         m.item(
             crate::shell::engine::tools::WRAP,
@@ -1065,31 +1142,47 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             m.item(crate::shell::engine::files::TILE_PREVIEW, "");
         }
         m.separator();
-        m.sub(
-            "Rotate view",
-            "",
-            &ROTATIONS.iter().map(|(t, _)| (*t, "")).collect::<Vec<_>>(),
-        );
+        m.head("View");
+        {
+            let rot: Vec<(String, String)> = ROTATIONS
+                .iter()
+                .map(|(t, _)| (t.to_string(), format!("Rotate view › {t}")))
+                .collect();
+            let chips: Vec<(&str, &str, bool)> = rot
+                .iter()
+                .map(|(l, v)| (l.as_str(), v.as_str(), false))
+                .collect();
+            m.chips(&chips);
+        }
         m.item("Flip view", "H");
         m.item("Reset view", "0");
         m.separator();
-        m.item("Grayscale view", if look.grey { "✓" } else { "" });
-        m.sub(
-            "Notan view",
-            match look.notan {
-                2 => "2 tones",
-                3 => "3 tones",
-                _ => "Off",
-            },
-            &[
-                ("Off", tick(look.notan == 0)),
-                ("2 tones", tick(look.notan == 2)),
-                ("3 tones", tick(look.notan == 3)),
-            ],
-        );
-        m.item("Squint view", if look.squint { "✓" } else { "" });
+        m.head("Check the picture");
+        m.chips(&[
+            ("Greyscale", "Grayscale view", look.grey),
+            ("Squint", "Squint view", look.squint),
+            (
+                "Notan 2",
+                if look.notan == 2 {
+                    "Notan view › Off"
+                } else {
+                    "Notan view › 2 tones"
+                },
+                look.notan == 2,
+            ),
+            (
+                "Notan 3",
+                if look.notan == 3 {
+                    "Notan view › Off"
+                } else {
+                    "Notan view › 3 tones"
+                },
+                look.notan == 3,
+            ),
+        ]);
         {
             use colour::vision::Vision;
+            let tick = |on: bool| if on { "✓" } else { "" };
             let choices: Vec<(&str, &str)> = Vision::ALL
                 .iter()
                 .map(|v| (v.label(), tick(*v == look.vision)))
@@ -1880,6 +1973,41 @@ pub fn steady_preview_quads(
         .collect()
 }
 
+/// The pen held still at a stroke's end (#1128): a ring of dots round the tip, filling in
+/// the accent colour as the hold goes on; it snaps to its shape when the ring is full.
+/// `hold`: where it rests (document px) and how far along (0–1), [`Engine::shape_hold_ring`].
+pub fn hold_ring_quads(
+    s: &State,
+    card: Rect,
+    hold: Option<((f32, f32), f32)>,
+    scale: f32,
+) -> Vec<Quad> {
+    let Some((at, k)) = hold else {
+        return Vec::new();
+    };
+    let (cx, cy) = s.view.to_screen(card, at.0, at.1);
+    let t = krayumi_ui::theme::current();
+    let clip = [card.x, card.y, card.right(), card.bottom()];
+    const DOTS: usize = 24;
+    let r = 20.0;
+    let lit = (k * DOTS as f32).round() as usize;
+    let mut out = Vec::new();
+    for i in 0..DOTS {
+        // (from the top, clockwise)
+        let a = i as f32 / DOTS as f32 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+        let (x, y) = (cx + r * a.cos(), cy + r * a.sin());
+        let (d, col) = if i < lit {
+            (4.0, t.coral)
+        } else {
+            (3.0, [0.09, 0.09, 0.1, 0.25])
+        };
+        out.push(Quad::rect(x - d / 2.0, y - d / 2.0, d, d, col).radius(d / 2.0));
+    }
+    out.into_iter()
+        .map(|q| q.clip(clip).scaled(scale))
+        .collect()
+}
+
 /// The line drawn ahead of the pen (#962): round dabs in the brush's colour from where the
 /// stroke has painted to where the pen will likely be (document px, with the last dab's
 /// radius), on screen at `scale`. Drawn with the newest input, under the brush's outline;
@@ -2264,10 +2392,11 @@ fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
         f.overlay(|f| {
             f.block(r);
             f.put(
-                Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                Quad::rect(r.x, r.y + 4.0, r.w, r.h, t.shadow(0.16))
                     .radius(26.0)
                     .shadow(12.0),
             );
+            f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(26.0));
             f.put(Quad::rect(r.x + 12.0, r.y + 12.0, 28.0, 28.0, c).radius(14.0));
             let l = f.lay_out("Tap to fill", &Style::body(13.0, t.ink).weight(600), None);
             f.put_text(&l, r.x + 50.0, r.y + (r.h - l.height) / 2.0);
@@ -2304,10 +2433,14 @@ fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         f.block(r);
         f.put(
+            Quad::rect(r.x, r.y + 4.0, r.w, r.h, t.shadow(0.16))
+                .radius(18.0)
+                .shadow(14.0),
+        );
+        f.put(
             Quad::rect(r.x, r.y, r.w, r.h, t.card)
                 .radius(18.0)
-                .border(1.0, t.line)
-                .shadow(14.0),
+                .border(1.0, t.line),
         );
         f.column_in(r.inset(14.0), 8.0, |f| {
             let l = f.lay_out(
@@ -2372,10 +2505,14 @@ fn rasterize_card(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         f.block(r);
         f.put(
+            Quad::rect(r.x, r.y + 4.0, r.w, r.h, t.shadow(0.16))
+                .radius(18.0)
+                .shadow(14.0),
+        );
+        f.put(
             Quad::rect(r.x, r.y, r.w, r.h, t.card)
                 .radius(18.0)
-                .border(1.0, t.line)
-                .shadow(14.0),
+                .border(1.0, t.line),
         );
         f.column_in(r.inset(16.0), 10.0, |f| {
             crate::shell::kit::text(f, text, 13.0, t.ink, 500);
@@ -2418,10 +2555,11 @@ fn import_card(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         f.block(r);
         f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
+            Quad::rect(r.x, r.y + 4.0, r.w, r.h, t.shadow(0.16))
                 .radius(26.0)
                 .shadow(12.0),
         );
+        f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(26.0));
         let l = f.lay_out(
             &format!("Importing frame {}…", n.max(1)),
             &Style::body(13.0, t.ink).weight(600),
@@ -2447,6 +2585,85 @@ fn import_card(f: &mut Frame, card: Rect, s: &mut State) {
 
 #[cfg(test)]
 mod cursor_tests {
+    /// #1123: the desk's grid dots stay 24–48 screen px apart at any zoom, move with the
+    /// view, and none falls outside the card.
+    #[test]
+    fn the_desk_grid_keeps_its_spacing_and_moves_with_the_view() {
+        let card = Rect::new(0.0, 0.0, 1200.0, 800.0);
+        let inner = card.inset(12.0);
+        for zoom in [0.05, 0.3, 1.0, 3.7, 16.0] {
+            // (the page well off to the side: the dots are the desk's, not the page's)
+            let v = crate::shell::view::View {
+                zoom,
+                doc_w: 100,
+                doc_h: 100,
+                pan: (100_000.0, 0.0),
+                ..Default::default()
+            };
+            let dots = desk_grid_quads(&v, inner, card);
+            assert!(!dots.is_empty(), "dots at zoom {zoom}");
+            let xs: Vec<f32> = dots.iter().map(|q| q.rect_xywh()[0]).collect();
+            let mut gaps: Vec<f32> = xs
+                .windows(2)
+                .map(|w| (w[1] - w[0]).abs())
+                .filter(|g| *g > 0.5 && *g < 200.0)
+                .collect();
+            gaps.sort_by(f32::total_cmp);
+            let gap = gaps[0];
+            assert!(
+                (23.9..=48.1).contains(&gap),
+                "zoom {zoom}: dots {gap} px apart"
+            );
+            for q in &dots {
+                let r = q.rect_xywh();
+                assert!(
+                    r[0] >= card.x
+                        && r[1] >= card.y
+                        && r[0] <= card.right()
+                        && r[1] <= card.bottom()
+                );
+            }
+        }
+        // panned: the dots move with it
+        let base = crate::shell::view::View {
+            doc_w: 100,
+            doc_h: 100,
+            pan: (100_000.0, 0.0),
+            ..Default::default()
+        };
+        let a = desk_grid_quads(&base, inner, card);
+        let moved = crate::shell::view::View {
+            pan: (100_010.0, 0.0),
+            ..base
+        };
+        let b = desk_grid_quads(&moved, inner, card);
+        assert_ne!(
+            a[0].rect_xywh(),
+            b[0].rect_xywh(),
+            "the grid pans with the canvas"
+        );
+        // the page in the middle of the card: no dot over it
+        let centred = crate::shell::view::View {
+            doc_w: 400,
+            doc_h: 300,
+            ..Default::default()
+        };
+        let page = Rect::new(
+            inner.x + inner.w / 2.0 - 200.0,
+            inner.y + inner.h / 2.0 - 150.0,
+            400.0,
+            300.0,
+        );
+        for q in desk_grid_quads(&centred, inner, card) {
+            let r = q.rect_xywh();
+            let c = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+            assert!(
+                !page.inset(2.0).contains(c.0, c.1),
+                "a dot on the page at {c:?}"
+            );
+        }
+    }
+
     use super::*;
 
     /// Every tool shows something of its own over the canvas: an outline (the painting

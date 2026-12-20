@@ -3946,7 +3946,7 @@ mod tests {
                 }
             }
         }
-        // and with its corners rounded off, as a quick hand or Steady lines draws them
+        // and with its corners rounded off, as a quick hand or Smoothing draws them
         let round = |p: Vec<Pt>, k: usize| {
             let mut p = p;
             for _ in 0..k {

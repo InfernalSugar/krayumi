@@ -1,4 +1,4 @@
-//! Steady lines, the current app's "pulled string" (`stabilizer.ts`): the brush's tip hangs
+//! Smoothing, the current app's "pulled string" (`stabilizer.ts`): the brush's tip hangs
 //! on a string behind the pen and only moves when the string is pulled tight, so wobbles
 //! shorter than the string never reach the paper. Pressure is smoothed the same way. At
 //! pen-up the tip catches up to where the pen lifted, so the stroke still ends there. A

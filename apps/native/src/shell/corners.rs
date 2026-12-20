@@ -75,6 +75,18 @@ pub const SOUND: [&str; 6] = [
 const M: f32 = 16.0;
 const B: f32 = 40.0;
 const PAD: f32 = 4.0;
+/// The gap between the Tools button's own place and the quick tools (#1120).
+const TOOLS_GAP: f32 = 10.0;
+/// The top right toolbar's whole width: Tools alone, then Brush, Eraser, Layers, colour.
+const TOOLBAR_W: f32 = (PAD * 2.0 + B) + TOOLS_GAP + (PAD * 2.0 + 4.0 * B);
+/// The on-screen Shift (#1163) and its icon, an arrow up.
+pub(crate) const SHIFT_BUTTON: &str = "corners/shift";
+const SHIFT_ICON: &str = "M12 4l8 8h-5v8H9v-8H4z";
+/// The Tools button's icon: four squares, every tool, never one of the quick tools' (#1120).
+pub(crate) const TOOLS_ICON: &str = "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z";
+/// Where the Adjust button is (its left, and the strip's foot), for the panel it opens.
+pub const ADJUST_AT_X: &str = "corners/adjust-at-x";
+pub const ADJUST_AT_Y: &str = "corners/adjust-at-y";
 /// The left edge's width and where it starts (under the top left corner).
 const EDGE_W: f32 = 52.0;
 const TOP_H: f32 = B + PAD * 2.0;
@@ -408,7 +420,7 @@ fn note_pill(f: &mut Frame, win: Rect, s: &State) {
     f.overlay(|f| {
         own(f, r);
         f.put(
-            Quad::rect(r.x, r.y + 2.0, r.w, r.h, alpha(t.ink, 0.12))
+            Quad::rect(r.x, r.y + 2.0, r.w, r.h, t.shadow(0.12))
                 .radius(14.0)
                 .shadow(8.0),
         );
@@ -420,21 +432,126 @@ fn note_pill(f: &mut Frame, win: Rect, s: &State) {
         f.put_text(&l, r.x + 14.0, r.y + 8.0);
         let x = Rect::new(r.right() - 26.0, r.y + (h - 20.0) / 2.0, 20.0, 20.0);
         let res = f.interact(id("corners/note/close"), x);
-        let xl = f.lay_out("×", &Style::body(15.0, t.muted).weight(700), None);
-        f.put_text(
-            &xl,
-            x.x + (x.w - xl.width) / 2.0,
-            x.y + (x.h - xl.height) / 2.0,
+        // (the icon set's ×, not the text character, #1158)
+        if res.hovered {
+            f.put(Quad::rect(x.x, x.y, x.w, x.h, alpha(t.ink, 0.1)).radius(x.w / 2.0));
+        }
+        f.icon(
+            crate::shell::kit::CLOSE_ICON,
+            x.x + 4.0,
+            x.y + 4.0,
+            12.0,
+            t.muted,
         );
         if res.clicked {
             close = true;
         }
         if res.hovered {
-            f.tooltip(id("corners/note/close"), "Put away", x);
+            f.tooltip(id("corners/note/close"), "Close", x);
         }
     });
     if close {
         NOTE.with(|n| n.borrow_mut().2 = true);
+    }
+}
+
+/// What a selection bar's pills do (#1137): its label, and the action (or the tool).
+pub const SELECTION_BAR: [(&str, &str); 8] = [
+    ("Deselect", "Deselect"),
+    ("Invert", "Invert selection"),
+    ("Copy", "Copy"),
+    ("Cut", "Cut"),
+    ("Fill", "Fill selection"),
+    ("Clear", "Clear"),
+    ("Feather", "Feather selection"),
+    ("Transform", "Transform"),
+];
+
+/// While there is a selection, a small bar under the Select button with what's done to
+/// it: Deselect first (Ctrl+D), Invert, Copy, Cut, Fill, Clear, Feather, Transform (#1137).
+fn selection_bar(f: &mut Frame, s: &mut State, win: Rect, on_top: bool, x: f32, y: f32) {
+    if s.tooling.outline.is_empty() || s.tool == Tool::Transform || s.tooling.transform.is_some() {
+        return;
+    }
+    let widths: Vec<f32> = SELECTION_BAR
+        .iter()
+        .map(|(label, _)| crate::shell::kit::pill_width(f, label) - 12.0)
+        .collect();
+    let h = 36.0;
+    let w = widths.iter().sum::<f32>() + PAD * 2.0 + 2.0 * (widths.len() - 1) as f32;
+    // (under the Select button; slid left to stay inside a narrow window)
+    let bx = (x - PAD).min(win.right() - M - w).max(win.x + M);
+    let bar = Rect::new(bx, y, w, h + PAD * 2.0);
+    let mut picked = None;
+    layer(f, on_top, |f| {
+        cluster(f, bar, 16.0);
+        f.name_rect("corners/selection-bar", bar);
+        let mut px = bar.x + PAD;
+        for (k, (label, _)) in SELECTION_BAR.iter().enumerate() {
+            let r = Rect::new(px, bar.y + PAD, widths[k], h);
+            let kind = if k == 0 {
+                krayumi_ui::ui::Kind::Secondary
+            } else {
+                krayumi_ui::ui::Kind::Ghost
+            };
+            if crate::shell::kit::pill(f, &format!("corners/sel/{label}"), r, label, kind, true) {
+                picked = Some(k);
+            }
+            if k == 0 {
+                f.tooltip(id("corners/sel/Deselect"), "Deselect (Ctrl+D)", r);
+            }
+            px += widths[k] + 2.0;
+        }
+    });
+    if let Some(k) = picked {
+        let action = SELECTION_BAR[k].1;
+        if action == "Transform" {
+            s.tool = Tool::Transform;
+            s.tooling.memo.transform_asked = true;
+        }
+        s.actions.push(Action::Other(action.into()));
+    }
+}
+
+/// While a transform is under way, Done and Cancel under the Select and Transform buttons:
+/// no Enter or Escape needed (#1163, by pen or touch alone).
+pub const TRANSFORM_BAR: [(&str, &str); 2] = [
+    ("Done", "Transform: commit"),
+    ("Cancel", "Transform: cancel"),
+];
+
+fn transform_bar(f: &mut Frame, s: &mut State, win: Rect, on_top: bool, x: f32, y: f32) {
+    if s.tooling.transform.is_none() {
+        return;
+    }
+    let widths: Vec<f32> = TRANSFORM_BAR
+        .iter()
+        .map(|(label, _)| crate::shell::kit::pill_width(f, label) - 4.0)
+        .collect();
+    let h = 36.0;
+    let w = widths.iter().sum::<f32>() + PAD * 2.0 + 4.0;
+    let bx = (x - PAD).min(win.right() - M - w).max(win.x + M);
+    let bar = Rect::new(bx, y, w, h + PAD * 2.0);
+    let mut picked = None;
+    layer(f, on_top, |f| {
+        cluster(f, bar, 16.0);
+        f.name_rect("corners/transform-bar", bar);
+        let mut px = bar.x + PAD;
+        for (k, (label, _)) in TRANSFORM_BAR.iter().enumerate() {
+            let r = Rect::new(px, bar.y + PAD, widths[k], h);
+            let kind = if k == 0 {
+                krayumi_ui::ui::Kind::Primary
+            } else {
+                krayumi_ui::ui::Kind::Ghost
+            };
+            if crate::shell::kit::pill(f, &format!("corners/xf/{label}"), r, label, kind, true) {
+                picked = Some(k);
+            }
+            px += widths[k] + 4.0;
+        }
+    });
+    if let Some(k) = picked {
+        s.actions.push(Action::Other(TRANSFORM_BAR[k].1.into()));
     }
 }
 
@@ -443,11 +560,17 @@ fn cluster(f: &mut Frame, r: Rect, radius: f32) {
     let t = f.theme();
     own(f, r);
     f.put(
-        Quad::rect(r.x, r.y + 1.0, r.w, r.h, alpha(t.ink, 0.10))
+        Quad::rect(r.x, r.y + 1.0, r.w, r.h, t.shadow(0.10))
             .radius(radius)
             .shadow(3.0),
     );
-    f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.card, 0.94)).radius(radius));
+    // (level 1: under the cards, over round the canvas, #1153)
+    f.panel(
+        r,
+        radius,
+        alpha(t.surface(1), 0.96),
+        Some((1.0, alpha(t.ink, 0.06))),
+    );
 }
 
 /// An icon button; `on`: drawn dark (its card or mode is open). Whether it was pressed.
@@ -464,6 +587,10 @@ fn icon(
     let wid = id(name);
     let res = f.interact(wid, r);
     f.describe(name, krayumi_ui::a11y::Role::Button, tip);
+    // (lit or not, for screen readers and the one-highlight check, #1118)
+    if let Some(n) = f.node(wid) {
+        n.selected = Some(on);
+    }
     let (bg, fg) = if on {
         (t.ink, t.on_ink)
     } else if res.hovered || res.held {
@@ -569,7 +696,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     let pw = nl.width.min(260.0) + 8.0 + 16.0 + 18.0;
     let tools_w = if review { 0.0 } else { 1.0 + 8.0 + 3.0 * B };
     let tl = Rect::new(M, M, PAD * 2.0 + B + 4.0 + pw + tools_w, B + PAD * 2.0);
-    let mut open_project = None;
+    let mut sel_at = None;
     layer(f, on_top, |f| {
         cluster(f, tl, 16.0);
         let mut x = tl.x + PAD;
@@ -635,8 +762,9 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         if res.hovered {
             f.tooltip(id("corners/project"), &s.header.subtitle.clone(), pr);
         }
-        if res.clicked && !open {
-            open_project = Some((pr.x, pr.bottom() + 6.0));
+        // (pressed again: put away, #1110)
+        if res.clicked {
+            f.toggle_popover(PROJECT_MENU, pr);
         }
         x += pw;
         if !review {
@@ -644,30 +772,55 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             f.put(Quad::rect(x, y + 8.0, 1.0, B - 16.0, t.line));
             x += 5.0;
             let adjusting = s.adjust.is_some();
+            let adjust_on = adjusting || f.is_open(crate::shell::adjust_list::LIST);
+            // (the Adjust panel opens under this button, #1138)
+            f.set_value(ADJUST_AT_X, x);
+            f.set_value(ADJUST_AT_Y, tl.bottom());
             if icon(
                 f,
                 "corners/adjust",
                 Rect::new(x, y, B, B),
                 ADJUST,
-                "Adjust (Ctrl+U)",
-                adjusting,
+                if adjusting {
+                    "Adjust: press again to apply (Esc cancels)"
+                } else {
+                    "Adjust (Ctrl+U)"
+                },
+                adjust_on,
                 true,
             ) {
-                s.actions
-                    .push(Action::Other(crate::shell::engine::adjust::OPEN.into()));
+                // (open: pressed again, it's applied and closes, as a tap on the canvas; else
+                // the Adjustments list, #1149)
+                if adjusting {
+                    s.actions
+                        .push(Action::Other(crate::shell::engine::adjust::APPLY.into()));
+                } else {
+                    crate::shell::adjust_list::toggle(f, Rect::new(x, y, B, B));
+                }
             }
             x += B;
             let sel = s.tool == Tool::Select;
+            let selected = !s.tooling.outline.is_empty();
+            sel_at = Some(x);
             if icon(
                 f,
                 "corners/select",
                 Rect::new(x, y, B, B),
                 tool_info(Tool::Select).2,
-                "Select (M)",
+                if sel && selected {
+                    "Select (M) · press again to deselect"
+                } else {
+                    "Select (M)"
+                },
                 sel,
                 true,
             ) {
-                s.tool = Tool::Select;
+                // (pressed again with a selection: it's let go of, #1137)
+                if sel && selected {
+                    s.actions.push(Action::Other("Deselect".into()));
+                } else {
+                    s.tool = Tool::Select;
+                }
             }
             x += B;
             let tr = s.tool == Tool::Transform;
@@ -684,8 +837,9 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             }
         }
     });
-    if let Some((x, y)) = open_project {
-        f.open(PROJECT_MENU, x, y);
+    if let Some(x) = sel_at {
+        selection_bar(f, s, win, on_top, x, tl.bottom() + 8.0);
+        transform_bar(f, s, win, on_top, x, tl.bottom() + 8.0);
     }
 
     // ---- top centre: the mode chip, Simple | Studio ----
@@ -705,11 +859,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     // right, before the tools)
     let chip = Rect::new(tl.right() + 12.0, M, B, B);
     let sw = crate::shell::mode::icon_switch_width();
-    let tools_w = if review {
-        0.0
-    } else {
-        PAD * 2.0 + 5.0 * B + 12.0
-    };
+    let tools_w = if review { 0.0 } else { TOOLBAR_W + 12.0 };
     let sr = Rect::new(win.right() - M - tools_w - sw, M, sw, B);
     // your level (XP, S17-T22) left of Simple | Studio, and a greyscale project's badge
     // left of that (the classic header had both; canvas first shows them here)
@@ -845,34 +995,42 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
 
     // ---- top right: Tools, Brushes, Eraser, Layers, the colour ----
     if !review {
-        let n = 5.0;
-        let tr = Rect::new(
-            win.right() - M - (PAD * 2.0 + n * B),
-            M,
-            PAD * 2.0 + n * B,
-            B + PAD * 2.0,
+        let tr = Rect::new(win.right() - M - TOOLBAR_W, M, TOOLBAR_W, B + PAD * 2.0);
+        // (Tools in a place of its own, apart from the quick tools: its own icon, lit only
+        // while its card is open, so a tool never shows twice, #1120)
+        let tools_r = Rect::new(tr.x, tr.y, PAD * 2.0 + B, tr.h);
+        let quick = Rect::new(
+            tools_r.right() + TOOLS_GAP,
+            tr.y,
+            tr.right() - tools_r.right() - TOOLS_GAP,
+            tr.h,
         );
         let mut open_tools = None;
         layer(f, on_top, |f| {
-            cluster(f, tr, 16.0);
-            let mut x = tr.x + PAD;
-            let y = tr.y + PAD;
+            cluster(f, tools_r, 16.0);
+            cluster(f, quick, 16.0);
             let open = cards::open() == Some(Card::Tools);
-            let (_, _, path) = tool_info(s.tool);
+            // (one highlight in the group, #1118: the open card's button, else the tool's)
+            let card_shown = cards::open().is_some();
             if icon(
                 f,
                 "corners/tools",
-                Rect::new(x, y, B, B),
-                path,
+                Rect::new(tools_r.x + PAD, tools_r.y + PAD, B, B),
+                TOOLS_ICON,
                 "Tools: every tool",
                 open,
                 true,
             ) {
                 open_tools = Some(!open);
             }
-            x += B;
+            let mut x = quick.x + PAD;
+            let y = quick.y + PAD;
             // (the brush: a tap picks it, a tap while it's picked shows its card)
-            let on = card_open(s, "Brushes") || s.tool == Tool::Brush;
+            // (one card for both: the Brushes with the Brush in hand, the Erasers with the
+            // Eraser; the button of the tool in hand is the one lit)
+            let er = s.tool == Tool::Eraser;
+            let brushes_open = card_open(s, "Brushes");
+            let on = (brushes_open && !er) || (!card_shown && s.tool == Tool::Brush);
             if icon(
                 f,
                 "corners/brushes",
@@ -886,20 +1044,26 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                     cards::toggle(Card::Brushes);
                 } else {
                     s.tool = Tool::Brush;
+                    cards::forget_tapped_away();
                 }
             }
             x += B;
-            let er = s.tool == Tool::Eraser;
             if icon(
                 f,
                 "corners/eraser",
                 Rect::new(x, y, B, B),
                 tool_info(Tool::Eraser).2,
-                "Eraser (E)",
-                er,
+                "Eraser (E) · again: Erasers",
+                er && (brushes_open || !card_shown),
                 true,
             ) {
-                s.tool = if er { Tool::Brush } else { Tool::Eraser };
+                // (a tap picks it; a tap while it's picked shows its own menu of erasers)
+                if er {
+                    cards::toggle(Card::Brushes);
+                } else {
+                    s.tool = Tool::Eraser;
+                    cards::forget_tapped_away();
+                }
             }
             x += B;
             let on = card_open(s, "Layer");
@@ -919,25 +1083,21 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             let cr = Rect::new(x, y, B, B);
             let res = f.interact(id("corners/colour"), cr);
             f.describe("corners/colour", krayumi_ui::a11y::Role::Button, "Colour");
-            let on = card_open(
-                s,
-                if crate::shell::mode::simple(&s.settings) {
-                    "Layer"
-                } else {
-                    "Colour"
-                },
-            );
-            if on || res.hovered {
+            // (Simple mode: the colour opens the Layers card, whose own button shows it's
+            // open: one highlight, #1118)
+            let on = !crate::shell::mode::simple(&s.settings) && card_open(s, "Colour");
+            if let Some(n) = f.node(id("corners/colour")) {
+                n.selected = Some(on);
+            }
+            // (a ring, round as the swatch, never a box, #1119)
+            if on {
                 f.put(
-                    Quad::rect(
-                        cr.x,
-                        cr.y,
-                        B,
-                        B,
-                        if on { t.ink } else { alpha(t.ink, 0.08) },
-                    )
-                    .radius(12.0),
+                    Quad::rect(cr.x + 1.0, cr.y + 1.0, B - 2.0, B - 2.0, [0.0; 4])
+                        .radius((B - 2.0) / 2.0)
+                        .border(2.5, t.ink),
                 );
+            } else if res.hovered {
+                f.put(Quad::rect(cr.x, cr.y, B, B, alpha(t.ink, 0.08)).radius(B / 2.0));
             }
             let c = s.colour;
             f.put(
@@ -1063,6 +1223,52 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 ) {
                     s.actions.push(Action::Redo);
                 }
+                // no keyboard (#1163): an on-screen Shift under them, for straight lines,
+                // even shapes and 15° turns
+                if s.settings.no_keyboard {
+                    // (under the edge's controls; beside them where the room or a strip
+                    // below has no space for it)
+                    let foot = if strip.h > 0.0 { strip.y } else { win.bottom() } - M;
+                    let sr = if er.bottom() + 10.0 + EDGE_W <= foot {
+                        Rect::new(er.x, er.bottom() + 10.0, EDGE_W, EDGE_W)
+                    } else {
+                        Rect::new(er.right() + 10.0, er.bottom() - EDGE_W, EDGE_W, EDGE_W)
+                    };
+                    cluster(f, sr, EDGE_W / 2.0);
+                    let b = Rect::new(
+                        sr.x + (EDGE_W - 36.0) / 2.0,
+                        sr.y + (EDGE_W - 36.0) / 2.0,
+                        36.0,
+                        36.0,
+                    );
+                    let (on, locked) = (s.tooling.touch_shift, s.tooling.touch_shift_locked);
+                    if icon(
+                        f,
+                        SHIFT_BUTTON,
+                        b,
+                        SHIFT_ICON,
+                        if locked {
+                            "Shift, kept on: tap to let go"
+                        } else if on {
+                            "Shift for the next stroke: tap again to keep it on"
+                        } else {
+                            "Shift: straight lines, even shapes, 15° turns"
+                        },
+                        on,
+                        true,
+                    ) {
+                        (s.tooling.touch_shift, s.tooling.touch_shift_locked) = match (on, locked) {
+                            (false, _) => (true, false),
+                            (true, false) => (true, true),
+                            (true, true) => (false, false),
+                        };
+                    }
+                    if locked {
+                        f.put(
+                            Quad::rect(b.right() - 9.0, b.y + 3.0, 6.0, 6.0, t.coral).radius(3.0),
+                        );
+                    }
+                }
             });
         }
     }
@@ -1162,7 +1368,7 @@ fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
         // (it slides its own way)
         f.own_motion();
         f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
+            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
                 .radius(18.0)
                 .shadow(18.0),
         );
@@ -1274,11 +1480,17 @@ fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
 /// What stands in for one of the classic interface's controls here (Help's Show me, the
 /// tours): the corner that has it now.
 pub fn stand_in(s: &State, name: &str) -> Option<String> {
+    // (the old File and View menus' items: their rows in the Actions popover, #1148)
     if let Some(rest) = name.strip_prefix("header/file/text/") {
-        return Some(format!("{PROJECT_MENU}/text/{rest}"));
+        return Some(
+            crate::shell::actions_pop::point_at(s, rest)
+                .unwrap_or_else(|| "corners/project".into()),
+        );
     }
     if name.starts_with("header/view/") {
-        return Some(format!("{PROJECT_MENU}/text/{VIEW_SUB}"));
+        return Some(
+            crate::shell::actions_pop::point_at_view(s).unwrap_or_else(|| "corners/project".into()),
+        );
     }
     let to = match name {
         "header/file" | "header/file/button" | "header/view" | "header/view/button"
@@ -1295,6 +1507,12 @@ pub fn stand_in(s: &State, name: &str) -> Option<String> {
         "panel/opacity" => "corners/opacity",
         "tools/swatch" => "corners/colour",
         n if n.starts_with("header/tab/") => "corners/mode",
+        // (the tools that have a button of their own: that button, never the Tools slot
+        // showing them, #1135)
+        "tools/Brush" => "corners/brushes",
+        "tools/Eraser" => "corners/eraser",
+        "tools/Select" => "corners/select",
+        "tools/Transform" => "corners/transform",
         n if n.starts_with("tools/") => "corners/tools",
         n if n.starts_with("panel/tab/") => {
             let i: usize = n["panel/tab/".len()..].parse().ok()?;
@@ -1371,77 +1589,25 @@ fn small(f: &mut Frame, text: &str, cx: f32, y: f32) {
 /// The corners' menus, and what's picked in them; the header's File, View and Help menus
 /// (Help opens from "?").
 fn menus(f: &mut Frame, s: &mut State) {
-    // the project menu: File's items, the recent files, View and Help one level in
-    let recent = s.project.recent.clone();
-    let has_file = s.project.path.is_some();
-    let together = crate::shell::features::on(&s.settings, crate::shell::features::TOGETHER)
-        || s.together.info.is_some();
-    // (the classic interface's Panel and Tools have nothing to show here, nor Timeline
-    // where the mode has none: they did nothing)
-    let strip = s.workspace != Workspace::Draw;
-    let view: Vec<(&str, &str)> = header::VIEW_ITEMS
-        .iter()
-        .filter(|(t, _)| !t.is_empty())
-        .filter(|(t, _)| *t != header::PANEL_SHOWN && *t != header::TOOLS_SHOWN)
-        .filter(|(t, _)| strip || *t != header::TIMELINE_SHOWN)
-        .copied()
-        .collect();
-    let subscriber = crate::looks::subscriber();
-    let help: Vec<(&str, &str)> = header::HELP_ITEMS
-        .iter()
-        .filter(|(t, _)| !t.is_empty())
-        .filter(|(t, _)| subscriber || *t != header::SUGGEST)
-        .copied()
-        .collect();
-    let mut recent_picked = Vec::new();
-    let picked = f.menu(PROJECT_MENU, |m| {
-        // (a long list: a sensible height, the rest scrolls)
-        m.max_height(MENU_MAX_H);
-        for (text, hint) in header::FILE_ITEMS {
-            if text.is_empty() {
-                m.separator();
-            } else if *text == files::VERSIONS && !has_file {
-                continue;
-            } else {
-                m.item(text, hint);
-            }
-            if *text == "Open…" && !recent.is_empty() {
-                m.separator();
-                m.head("Recent");
-                for p in recent.iter().take(header::RECENT_IN_MENU) {
-                    let name = p
-                        .file_stem()
-                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-                    recent_picked.push((m.item(&name, ""), p.clone()));
-                }
-            }
-        }
-        m.separator();
-        let film: Vec<(&str, &str)> = FILM.iter().map(|x| (*x, "")).collect();
-        let sound: Vec<(&str, &str)> = SOUND.iter().map(|x| (*x, "")).collect();
-        m.sub(FILM_SUB, "", &film);
-        m.sub(SOUND_SUB, "", &sound);
-        m.separator();
-        m.sub(VIEW_SUB, "", &view);
-        m.sub(HELP_SUB, "", &help);
-        if together {
-            m.item(TOGETHER, "");
-        }
-        m.item(PHONE, "");
-        m.item(BUG, "");
-    });
-    if let Some((_, p)) = recent_picked.iter().find(|(k, _)| k.get()) {
-        s.actions.push(Action::File(format!(
-            "{}{}",
-            files::OPEN_RECENT,
-            p.to_string_lossy()
-        )));
-    } else if let Some(item) = picked {
+    // the project button's Actions popover (#1148), in place of the long project menu:
+    // File's items, the recent files, View, Film, Sound and Help, in tabs
+    let anchor = f
+        .rect_of("corners/project")
+        .or_else(|| {
+            f.open_at(PROJECT_MENU)
+                .map(|(x, y)| Rect::new(x, y - B - 6.0, 160.0, B))
+        })
+        .unwrap_or_default();
+    crate::shell::adjust_list::draw(f, s);
+    if let Some(item) = crate::shell::actions_pop::draw(f, s, PROJECT_MENU, anchor) {
         // (one that opens a window: the windows open now are put away first, so they never
         // pile up on one another)
         if item.ends_with('…') {
             LATER.with(|l| *l.borrow_mut() = Later::Armed(item));
             f.again_at(std::time::Instant::now());
+        } else if let Some(p) = item.strip_prefix(files::OPEN_RECENT) {
+            s.actions
+                .push(Action::File(format!("{}{p}", files::OPEN_RECENT)));
         } else {
             project_pick(s, &item);
         }
@@ -1582,11 +1748,11 @@ mod tests {
         s.workspace = Workspace::Draw;
         assert_eq!(
             stand_in(&s, "tools/Brush").as_deref(),
-            Some("corners/tools")
+            Some("corners/brushes")
         );
         assert_eq!(
             stand_in(&s, "header/file/text/Print…").as_deref(),
-            Some("corners/project/text/Print…")
+            Some("actions/row/Print")
         );
         assert_eq!(
             stand_in(&s, "header/tab/2").as_deref(),

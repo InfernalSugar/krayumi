@@ -68,7 +68,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         f.block(bar);
         f.name_rect("window/Sketch", bar);
         f.put(
-            Quad::rect(bar.x + 1.0, bar.y + 4.0, bar.w, bar.h, alpha(t.ink, 0.10))
+            Quad::rect(bar.x + 1.0, bar.y + 4.0, bar.w, bar.h, t.shadow(0.10))
                 .radius(16.0)
                 .shadow(12.0),
         );
@@ -144,7 +144,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         f.overlay(|f| {
             f.block(r);
             f.put(
-                Quad::rect(r.x + 1.0, r.y + 4.0, r.w, r.h, alpha(t.ink, 0.10))
+                Quad::rect(r.x + 1.0, r.y + 4.0, r.w, r.h, t.shadow(0.10))
                     .radius(16.0)
                     .shadow(12.0),
             );
@@ -216,7 +216,7 @@ fn put_back_bar(f: &mut Frame, card: Rect, s: &mut State, name: &str) {
     f.overlay(|f| {
         f.block(bar);
         f.put(
-            Quad::rect(bar.x + 1.0, bar.y + 4.0, bar.w, bar.h, alpha(t.ink, 0.10))
+            Quad::rect(bar.x + 1.0, bar.y + 4.0, bar.w, bar.h, t.shadow(0.10))
                 .radius(16.0)
                 .shadow(12.0),
         );

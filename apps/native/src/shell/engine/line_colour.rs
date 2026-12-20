@@ -318,6 +318,7 @@ mod tests {
         s.colour = [0.0, 0.0, 0.0, 1.0];
         s.settings.quick_shape = false;
         s.settings.hold_to_move = false;
+        s.settings.hold_to_pick = false;
         for (a, b) in [((20.0, 50.0), (80.0, 50.0)), ((120.0, 50.0), (180.0, 50.0))] {
             let p = |x: f32, y: f32, ms| crate::shell::engine::Sample {
                 x,

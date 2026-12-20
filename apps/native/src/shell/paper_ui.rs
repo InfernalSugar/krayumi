@@ -7,7 +7,6 @@
 use std::cell::RefCell;
 
 use krayumi_gpu::Quad;
-use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::dialog::{self, Asked};
@@ -80,7 +79,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         f.block(r);
         f.name_rect("window/Paper animation", r);
         f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
+            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
                 .radius(22.0)
                 .shadow(18.0),
         );

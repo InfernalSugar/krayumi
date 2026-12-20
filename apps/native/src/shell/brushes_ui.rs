@@ -42,11 +42,63 @@ const TILE_GAP: f32 = 6.0;
 /// An import running off the window's thread: its answer once done.
 type Importing = Arc<Mutex<Option<br::import::Imports>>>;
 
+/// A brush being dragged (#1127): which, where the press was, whether it has moved.
+#[derive(Debug, Clone, Default)]
+pub struct BrushDrag {
+    pub id: String,
+    pub y0: f32,
+    pub moving: bool,
+}
+
+/// A brush dragged and let go over `target` (a kind of the library: a set or Favourites),
+/// or onto `at` in the set open (reordering it). Whether anything changed.
+pub(crate) fn drop_brush(s: &mut State, id: &str, target: Option<&str>, at: Option<usize>) -> bool {
+    if let Some(k) = target {
+        if k == "favourites" {
+            if br::is_favourite(s, id) {
+                return false;
+            }
+            br::toggle_favourite(s, id);
+            return true;
+        }
+        if let Some(set) = k
+            .strip_prefix("set:")
+            .and_then(|i| i.parse::<usize>().ok())
+            .and_then(|i| s.settings.brush_sets.get_mut(i))
+        {
+            if set.brushes.iter().any(|b| b == id) {
+                return false;
+            }
+            set.brushes.push(id.to_string());
+            return true;
+        }
+        return false;
+    }
+    // reordering the set open
+    let (Some(i), Some(to)) = (open_set(s), at) else {
+        return false;
+    };
+    let set = &mut s.settings.brush_sets[i];
+    let Some(from) = set.brushes.iter().position(|b| b == id) else {
+        return false;
+    };
+    let to = to.min(set.brushes.len() - 1);
+    if from == to {
+        return false;
+    }
+    let b = set.brushes.remove(from);
+    set.brushes.insert(to, b);
+    true
+}
+
 /// The picker's own state.
 #[derive(Debug, Clone, Default)]
 pub struct Picker {
     /// "favourites", "recent", "mine" or a category's id ("": not chosen yet)
     pub category: String,
+    /// the tool's brush the category was chosen for ("brush", "eraser", "smudge"): a switch
+    /// to the Eraser opens on eraser brushes (#1121)
+    pub slot: &'static str,
     pub query: String,
     /// the brush the open menu is for
     pub menu_for: String,
@@ -73,6 +125,9 @@ pub struct Picker {
     /// where the brush menu last opened
     #[cfg(test)]
     pub menu_at: (f32, f32),
+    /// a brush being dragged in the Brush library (#1127): onto a set or Favourites to keep
+    /// it there, up or down a set to reorder it
+    pub drag: Option<BrushDrag>,
     /// one of My brushes to delete once the person says so (Settings asks first), and
     /// whether the question showed at the last pass
     pub confirm_delete: Option<String>,
@@ -94,13 +149,57 @@ pub(crate) fn shown(s: &State) -> Vec<String> {
                 .filter(|b| b.name.to_lowercase().contains(&q))
                 .map(|b| b.id),
         );
+        // (the Eraser's card searches erasers; the Brush's, everything else)
+        let eraser = s.brush_slot() == "eraser";
+        out.retain(|id| br::is_custom(id) || is_eraser_brush(id) == eraser);
         return out;
     }
     in_kind(s, &p.category)
 }
 
+/// The Eraser's own kinds, its menu's left side: every eraser, then by feel.
+pub(crate) const ERASER_KINDS: [(&str, &str); 4] = [
+    ("eraser:all", "All erasers"),
+    ("eraser:hard", "Hard"),
+    ("eraser:soft", "Soft"),
+    ("eraser:textured", "Textured"),
+];
+
+/// Whether a brush is one of the erasers (the bundled "erasers" category).
+pub(crate) fn is_eraser_brush(id: &str) -> bool {
+    br::bundled(id).is_some_and(|b| b.category == "erasers")
+}
+
+/// An eraser's feel, by its name: hard edges, soft ones, or a texture.
+pub(crate) fn eraser_feel(name: &str) -> &'static str {
+    let n = name.to_lowercase();
+    if ["hard", "solid", "blocky", "thin", "ink"]
+        .iter()
+        .any(|w| n.contains(w))
+    {
+        "hard"
+    } else if ["soft", "kneaded", "clean"].iter().any(|w| n.contains(w)) {
+        "soft"
+    } else {
+        "textured"
+    }
+}
+
 /// The brushes of one kind ("favourites", "recent", "mine", or a library category).
 pub(crate) fn in_kind(s: &State, kind: &str) -> Vec<String> {
+    let mut out = kind_brushes(s, kind);
+    // (the Brush's lists keep no erasers: they live in the Eraser's own menu)
+    // (kept lists show each tool its own: the Brush's no erasers, the Eraser's erasers;
+    // your own brushes in both)
+    let kept = matches!(kind, "favourites" | "recent") || kind.starts_with("set:");
+    if kept {
+        let eraser = s.brush_slot() == "eraser";
+        out.retain(|id| br::is_custom(id) || is_eraser_brush(id) == eraser);
+    }
+    out
+}
+
+fn kind_brushes(s: &State, kind: &str) -> Vec<String> {
     match kind {
         "favourites" => s
             .settings
@@ -117,6 +216,7 @@ pub(crate) fn in_kind(s: &State, kind: &str) -> Vec<String> {
             .cloned()
             .collect(),
         "mine" => mine::list().into_iter().map(|b| b.id).collect(),
+        br::SKETCHING => br::sketching().map(|b| b.id.to_string()).collect(),
         c if c.starts_with("set:") => set_of(s, c)
             .map(|set| {
                 set.brushes
@@ -126,6 +226,13 @@ pub(crate) fn in_kind(s: &State, kind: &str) -> Vec<String> {
                     .collect()
             })
             .unwrap_or_default(),
+        c if c.starts_with("eraser:") => {
+            let feel = &c["eraser:".len()..];
+            br::in_category("erasers")
+                .filter(|b| feel == "all" || eraser_feel(b.name) == feel)
+                .map(|b| b.id.to_string())
+                .collect()
+        }
         c => br::in_category(c).map(|b| b.id.to_string()).collect(),
     }
 }
@@ -150,13 +257,30 @@ pub(crate) fn set_label(name: &str) -> String {
     format!("◆ {name}")
 }
 
-/// The category to open on: Favourites if there are any, else the picked brush's.
+/// The picker opens on [`first_category`] when it hasn't one yet, or when the tool's
+/// brush changed slot (the Brush to the Eraser and back: #1121).
+pub(crate) fn open_for_slot(s: &mut State) {
+    let slot = s.brush_slot();
+    if s.panel.picker.category.is_empty() || s.panel.picker.slot != slot {
+        s.panel.picker.category = first_category(s);
+        s.panel.picker.slot = slot;
+    }
+}
+
+/// The category to open on, for the brush the tool paints with now: the Eraser's own
+/// category for the Eraser (#1121); else Favourites if there are any, else the picked
+/// brush's.
 pub(crate) fn first_category(s: &State) -> String {
     let id = s.paint_brush();
     if br::is_custom(id) {
+        // (the Erasers card lists My brushes too when there are any)
         return "mine".into();
     }
-    if !s.settings.favourite_brushes.is_empty() {
+    if s.brush_slot() == "eraser" {
+        // (the Eraser's own menu: every eraser first, #1121)
+        return ERASER_KINDS[0].0.into();
+    }
+    if !in_kind(s, "favourites").is_empty() {
         return "favourites".into();
     }
     br::bundled(id)
@@ -169,6 +293,12 @@ pub(crate) fn category_name(s: &State, c: &str) -> String {
         "favourites" => "Favourites".into(),
         "recent" => "Recent".into(),
         "mine" => "My brushes".into(),
+        br::SKETCHING => br::SKETCHING_NAME.into(),
+        c if c.starts_with("eraser:") => ERASER_KINDS
+            .iter()
+            .find(|x| x.0 == c)
+            .map_or("Erasers", |x| x.1)
+            .into(),
         c if c.starts_with("set:") => set_of(s, c).map_or_else(|| "Set".into(), |x| x.name.clone()),
         c => br::categories()
             .iter()
@@ -182,9 +312,7 @@ pub(crate) fn category_name(s: &State, c: &str) -> String {
 /// Import. Returns where the grid's part ends.
 pub fn library(f: &mut Frame, body: Rect, grid_bottom: f32, s: &mut State) {
     let t = f.theme();
-    if s.panel.picker.category.is_empty() {
-        s.panel.picker.category = first_category(s);
-    }
+    open_for_slot(s);
     poll_import(s);
     poll_export(s);
     let h = 36.0;
@@ -367,6 +495,7 @@ fn category_menu(f: &mut Frame, s: &mut State) {
                 String::new()
             },
         );
+        m.item(br::SKETCHING_NAME, &br::sketching().count().to_string());
         // your own sets, a new one, and what can be done to the one open
         for set in &s.settings.brush_sets {
             m.item(&set_label(&set.name), &set.brushes.len().to_string());
@@ -390,6 +519,7 @@ fn category_menu(f: &mut Frame, s: &mut State) {
             "Favourites" => "favourites".into(),
             "Recent" => "recent".into(),
             "My brushes" => "mine".into(),
+            br::SKETCHING_NAME => br::SKETCHING.into(),
             name if name.starts_with("◆ ") => s
                 .settings
                 .brush_sets
@@ -1106,4 +1236,89 @@ mod set_tests {
         assert!(s.settings.brush_sets.is_empty());
         crate::paths::TEST_HOME.with(|h| *h.borrow_mut() = None);
     }
+}
+
+/// #1121: picking the Eraser opens the brushes on eraser brushes, and back on the Brush
+/// on its own; each tool keeps its own brush.
+#[cfg(test)]
+#[test]
+fn the_eraser_opens_on_eraser_brushes_and_keeps_its_own() {
+    let mut s = State::demo();
+    s.tool = Tool::Brush;
+    s.settings.favourite_brushes.clear();
+    open_for_slot(&mut s);
+    let brush_cat = s.panel.picker.category.clone();
+    assert!(!brush_cat.starts_with("eraser"));
+    s.tool = Tool::Eraser;
+    open_for_slot(&mut s);
+    assert_eq!(
+        s.panel.picker.category, "eraser:all",
+        "the Eraser shows its own menu, every eraser"
+    );
+    let all = in_kind(&s, "eraser:all");
+    assert!(all.len() >= 10, "a list of eraser brushes");
+    assert!(all.iter().all(|id| is_eraser_brush(id)));
+    // every eraser has a feel, and the feels together are all of them
+    let felt: usize = ERASER_KINDS[1..]
+        .iter()
+        .map(|(k, _)| in_kind(&s, k).len())
+        .sum();
+    assert_eq!(felt, all.len());
+    for (k, _) in &ERASER_KINDS[1..] {
+        assert!(!in_kind(&s, k).is_empty(), "{k} has erasers");
+    }
+    // a search in the Eraser's menu finds erasers only, the Brush's none
+    s.panel.picker.query = "eraser".into();
+    assert!(!shown(&s).is_empty());
+    assert!(shown(&s).iter().all(|id| is_eraser_brush(id)));
+    s.tool = Tool::Brush;
+    assert!(shown(&s).iter().all(|id| !is_eraser_brush(id)));
+    // an eraser kept in Favourites shows in the Eraser's, not the Brush's
+    s.settings.favourite_brushes = vec![all[0].clone()];
+    assert!(in_kind(&s, "favourites").is_empty());
+    assert_ne!(
+        first_category(&s),
+        "favourites",
+        "no empty Favourites to open on"
+    );
+    s.tool = Tool::Eraser;
+    s.panel.picker.query.clear();
+    assert_eq!(in_kind(&s, "favourites"), vec![all[0].clone()]);
+    let eraser = s.eraser_id.clone();
+    s.tool = Tool::Brush;
+    open_for_slot(&mut s);
+    assert_eq!(s.panel.picker.category, brush_cat, "back to the Brush's");
+    assert_ne!(s.brush_id, eraser, "each keeps its own brush");
+}
+
+/// #1127: a brush dropped on a set keeps it there (once), on Favourites makes it one, and
+/// dragged within the set open moves it.
+#[cfg(test)]
+#[test]
+fn a_dragged_brush_goes_where_it_is_dropped() {
+    let mut s = State::demo();
+    s.settings.favourite_brushes.clear();
+    s.settings.brush_sets = vec![br::sets::BrushSet {
+        name: "Mine".into(),
+        brushes: Vec::new(),
+    }];
+    let ids: Vec<String> = br::brushes()
+        .iter()
+        .take(3)
+        .map(|b| b.id.to_string())
+        .collect();
+    for id in &ids {
+        assert!(drop_brush(&mut s, id, Some("set:0"), None));
+    }
+    assert!(!drop_brush(&mut s, &ids[0], Some("set:0"), None), "once");
+    assert_eq!(s.settings.brush_sets[0].brushes, ids);
+    assert!(drop_brush(&mut s, &ids[1], Some("favourites"), None));
+    assert!(br::is_favourite(&s, &ids[1]));
+    // reordered in the set open: the last to the top
+    s.panel.picker.category = "set:0".into();
+    assert!(drop_brush(&mut s, &ids[2], None, Some(0)));
+    assert_eq!(
+        s.settings.brush_sets[0].brushes,
+        vec![ids[2].clone(), ids[0].clone(), ids[1].clone()]
+    );
 }

@@ -3,7 +3,6 @@
 //! slider, Before (the lines as they were, held to compare), Apply and Cancel.
 
 use krayumi_gpu::Quad;
-use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::line_weight::{APPLY, CANCEL, LIGHTS, UPDATE};
@@ -30,7 +29,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         f.block(r);
         f.name_rect("window/Line weight", r);
         f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
+            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
                 .radius(22.0)
                 .shadow(18.0),
         );

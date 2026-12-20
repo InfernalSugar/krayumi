@@ -27,7 +27,7 @@ pub enum Wheel {
     Zoom,
 }
 
-/// Steady lines: how much each painting tool's strokes are steadied, 0–1 (the current
+/// Smoothing: how much each painting tool's strokes are steadied, 0–1 (the current
 /// app's smoothing, one amount per tool: `pp.app.smoothing`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -237,6 +237,11 @@ pub struct Settings {
     pub ui_scale: f32,
     /// the tool column on the right, the panels on the left
     pub left_handed: bool,
+    /// no keyboard to hand (a pen display, a tablet on the couch, #1163): an on-screen
+    /// Shift on the left edge, and tips name buttons and gestures, not keys
+    pub no_keyboard: bool,
+    /// floating panels solid, not frosted over the drawing (#1151)
+    pub reduce_transparency: bool,
     /// the little notes that show when the pointer rests on a button
     pub tooltips: bool,
     /// Help's previews show a still picture (with ▶ to play one) instead of looping
@@ -260,6 +265,9 @@ pub struct Settings {
     /// Simple mode (`shell::mode`): the core tools and one panel; off (Studio) unless
     /// chosen in the first-run setup, the header or Settings › Features
     pub simple_mode: bool,
+    /// what the person is here for (#1141): "draw", "animate", "learn" (empty: all of it,
+    /// as before it was asked); Practice and the start page follow it
+    pub here_for: Vec<String>,
     /// the interface: "corners" (canvas first: the whole window is the canvas, the controls
     /// in its four corners, S18-T51) or "classic" (the header, the tool rail and the side
     /// panel). A settings file without it (every install before the change) gets
@@ -365,6 +373,10 @@ pub struct Settings {
     pub editable_strokes: u32,
     /// holding the pen still on a stroke picks it up, to move it
     pub hold_to_move: bool,
+    /// the pen held still on the canvas off any stroke picks the colour there (#1162)
+    pub hold_to_pick: bool,
+    /// a faint grid of dots on the desk round the canvas (#1123); off: the plain colour
+    pub desk_grid: bool,
     /// holding the pen still at the end of a stroke snaps it to the shape it was trying to
     /// be (a line, a circle, a rectangle…: the current app's Snap shapes)
     pub quick_shape: bool,
@@ -398,6 +410,18 @@ pub struct Settings {
     pub held_undo: bool,
     /// the pen's side buttons' actions (first, second)
     pub pen_buttons: Vec<String>,
+    /// the pen's calibration (#1131): window px every pen reading is moved by
+    pub pen_offset: [f32; 2],
+    /// what the pen's eraser end is: "auto" (an XP-Pen's second button often comes as an
+    /// eraser: a side button there), "eraser" or "button" (#1105)
+    pub pen_eraser_end: String,
+    /// Windows: the pen read through Wintab, the driver's own interface, not Windows Ink
+    pub pen_wintab: bool,
+    /// a screenless pen tablet (#1130, through Wintab): what it covers ("desktop",
+    /// "monitor" or "window"), its shape kept, turned 180° for the left hand
+    pub tablet_area: String,
+    pub tablet_keep_shape: bool,
+    pub tablet_turned: bool,
     /// the keyboard shortcuts, by action (the current app's `keys`: `shell/shortcuts.rs`)
     pub keys: std::collections::BTreeMap<String, String>,
     pub brush_sizes: std::collections::BTreeMap<String, BrushSize>,
@@ -456,6 +480,11 @@ pub struct Settings {
     pub scrub_sound: bool,
     /// ask "Save first?" when unsaved work would be left (off: a recovery copy is kept)
     pub ask_to_save: bool,
+    /// every project saved all the time, as Procreate (#1144): a new drawing gets its file
+    /// in the projects folder, each change is written soon after a stroke, and nothing
+    /// asks "Save first?". Off: save by hand. (On for every install and every settings
+    /// file from before it; the plain defaults keep it off, as the checks expect.)
+    pub always_save: bool,
     /// ask “Are you sure you want to delete frame?” before a frame goes (its “Don’t ask
     /// me again” turns this off)
     pub ask_delete_frame: bool,
@@ -588,6 +617,8 @@ impl Default for Settings {
             theme: Theme::Light,
             ui_scale: 1.0,
             left_handed: false,
+            no_keyboard: false,
+            reduce_transparency: false,
             tooltips: true,
             reduce_motion: false,
             high_contrast: false,
@@ -599,6 +630,7 @@ impl Default for Settings {
             features_off: Vec::new(),
             setup_pending: false,
             simple_mode: false,
+            here_for: Vec::new(),
             interface: "classic".into(),
             practice_done: Vec::new(),
             warmup_offer: false,
@@ -651,6 +683,8 @@ impl Default for Settings {
             per_brush_size: false,
             editable_strokes: 200,
             hold_to_move: true,
+            hold_to_pick: true,
+            desk_grid: true,
             quick_shape: true,
             shape_hold_ms: 550,
             shape_curve: false,
@@ -664,7 +698,16 @@ impl Default for Settings {
             gesture_do: Default::default(),
             hold_ms: 500,
             held_undo: true,
-            pen_buttons: vec!["ring".into(), "ring".into()],
+            pen_offset: [0.0, 0.0],
+            pen_eraser_end: "auto".into(),
+            pen_wintab: false,
+            tablet_area: "desktop".into(),
+            tablet_keep_shape: true,
+            tablet_turned: false,
+            pen_buttons: crate::shell::gestures::PEN_USUAL
+                .iter()
+                .map(|x| x.to_string())
+                .collect(),
             keys: crate::shell::shortcuts::defaults(),
             brush_sizes: Default::default(),
             brush_tapers: Default::default(),
@@ -691,6 +734,7 @@ impl Default for Settings {
             share_name: String::new(),
             scrub_sound: true,
             ask_to_save: true,
+            always_save: false,
             ask_delete_frame: true,
             new_follows_hold: false,
             fill_gap: 1,
@@ -1004,6 +1048,7 @@ impl Settings {
                 .collect(),
             setup_pending: true,
             interface: CORNERS.into(),
+            always_save: true,
             ..Settings::default()
         }
     }
@@ -1144,7 +1189,7 @@ impl Settings {
         if !self.workspaces.iter().any(|w| w.id == self.workspace) {
             self.workspace = "draw".into();
         }
-        if !["auto", "draw", "move"].contains(&self.fingers.as_str()) {
+        if !["auto", "draw", "move", "off"].contains(&self.fingers.as_str()) {
             self.fingers = "auto".into();
         }
         self.recent_colours.retain(|c| parse_hex(c).is_some());
@@ -1200,6 +1245,8 @@ impl Settings {
         // (settings from before the warm-up's own drills: they're added to the choice once,
         // and corner marks, a placement test, leave it)
         let had_pool = map.contains_key("warmupPool");
+        // (settings from before always saving: it's on for them, #1144)
+        let had_always = map.contains_key("alwaysSave");
         let mut v = serde_json::to_value(Settings::default()).unwrap_or_default();
         if let serde_json::Value::Object(base) = &mut v {
             for (k, mut x) in map {
@@ -1230,6 +1277,18 @@ impl Settings {
         }
         if !had_interface {
             s.interface = CORNERS.into();
+        }
+        if !had_always {
+            s.always_save = true;
+        }
+        // (the pen's buttons as they used to start, both the quick ring: the usual ones now,
+        // the canvas moved and a colour picked while held, #1162)
+        // (once: a file from before then, which has no alwaysSave either)
+        if !had_always && s.pen_buttons == ["ring", "ring"] {
+            s.pen_buttons = crate::shell::gestures::PEN_USUAL
+                .iter()
+                .map(|x| x.to_string())
+                .collect();
         }
         if !had_pool {
             let pool = crate::shell::engine::warmup::POOL;

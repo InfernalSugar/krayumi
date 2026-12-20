@@ -36,7 +36,7 @@ pub fn build(f: &mut Frame, win: Rect, canvas: Rect, s: &mut State) {
         let t = f.theme();
         f.block(rect);
         f.name_rect("window/Replay", rect);
-        f.put(Quad::rect(rect.x, rect.y + 8.0, rect.w, rect.h, alpha(t.ink, 0.16)).radius(22.0).shadow(18.0));
+        f.put(Quad::rect(rect.x, rect.y + 8.0, rect.w, rect.h, t.shadow(0.16)).radius(22.0).shadow(18.0));
         f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(22.0).border(1.0, t.line));
         let inner = rect.inset(20.0);
         let side = 300.0;
@@ -45,7 +45,7 @@ pub fn build(f: &mut Frame, win: Rect, canvas: Rect, s: &mut State) {
         let by = f.lay_out(&format!("By {}", r.creator), &Style::body(13.0, kit::subtle()).weight(600), None);
         f.put_text(&by, inner.x, inner.y + title.height + 4.0);
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "replay/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {
+        if kit::close_button(f, "replay/close", cr) || crate::shell::kit::esc(f) {
             acts.push(CLOSE.into());
         }
         f.describe("replay/close", Role::Button, "Close the replay");
@@ -136,7 +136,8 @@ fn start(f: &mut Frame, win: Rect, s: &mut State) {
         let t = f.theme();
         f.block(rect);
         f.name_rect("window/Replay", rect);
-        f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(22.0).border(1.0, t.line).shadow(18.0));
+        f.put(Quad::rect(rect.x, rect.y + 4.0, rect.w, rect.h, t.shadow(0.16)).radius(22.0).shadow(18.0));
+        f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(22.0).border(1.0, t.line));
         f.column_in(rect.inset(20.0), 10.0, |f| {
             f.heading("Replays");
             kit::text(
@@ -188,10 +189,14 @@ fn along(f: &mut Frame, canvas: Rect, s: &mut State, r: &crate::shell::engine::r
         f.block(rect);
         f.name_rect("window/Replay", rect);
         f.put(
+            Quad::rect(rect.x, rect.y + 4.0, rect.w, rect.h, t.shadow(0.16))
+                .radius(18.0)
+                .shadow(14.0),
+        );
+        f.put(
             Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
                 .radius(18.0)
-                .border(1.0, t.line)
-                .shadow(14.0),
+                .border(1.0, t.line),
         );
         f.column_in(rect.inset(14.0), 8.0, |f| {
             kit::text(

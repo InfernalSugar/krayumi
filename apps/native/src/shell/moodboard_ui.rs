@@ -614,7 +614,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         f.name_rect("window/Moodboard", rect);
         f.name_rect("moodboard", rect);
         let desk = krayumi_ui::theme::current().desk;
-        f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(24.0).shadow(16.0));
+        f.put(Quad::rect(rect.x, rect.y + 4.0, rect.w, rect.h, t.shadow(0.16)).radius(24.0).shadow(16.0));
+        f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(24.0));
         f.put(Quad::rect(area.x + 8.0, area.y, area.w - 16.0, area.h - 8.0, desk).radius(18.0));
         // the top bar
         f.row_in(
@@ -669,7 +670,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                             "board/{}/{}/{}/{}-{}-{}-{}",
                             it.file, it.grey as u8, it.flip as u8, q[0], q[1], q[2], q[3]
                         );
-                        f.put(Quad::rect(r.x + 2.0, r.y + 4.0, r.w, r.h, alpha(t.ink, 0.16)).radius(4.0).shadow(8.0));
+                        f.put(Quad::rect(r.x + 2.0, r.y + 4.0, r.w, r.h, t.shadow(0.16)).radius(4.0).shadow(8.0));
                         f.picture_kept(&key, w, h, &px, r);
                     }
                     None => {
@@ -853,7 +854,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         // several chosen: their bar
         if picked_now.len() > 1 {
             f.block(bar);
-            f.put(Quad::rect(bar.x, bar.y, bar.w, bar.h, t.card).radius(24.0).shadow(12.0));
+            f.put(Quad::rect(bar.x, bar.y + 4.0, bar.w, bar.h, t.shadow(0.16)).radius(24.0).shadow(12.0));
+            f.put(Quad::rect(bar.x, bar.y, bar.w, bar.h, t.card).radius(24.0));
             f.row_in(bar.inset(6.0), 6.0, |f| {
                 let l = f.lay_out(
                     &format!("{} chosen", picked_now.len()),
@@ -878,7 +880,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             });
         } else if let Some(i) = b.sel.filter(|&i| i < b.items.len()) {
             f.block(bar);
-            f.put(Quad::rect(bar.x, bar.y, bar.w, bar.h, t.card).radius(24.0).shadow(12.0));
+            f.put(Quad::rect(bar.x, bar.y + 4.0, bar.w, bar.h, t.shadow(0.16)).radius(24.0).shadow(12.0));
+            f.put(Quad::rect(bar.x, bar.y, bar.w, bar.h, t.card).radius(24.0));
             let cropping = b.cropping;
             f.row_in(bar.inset(6.0), 6.0, |f| {
                 let it = &mut b.items[i];

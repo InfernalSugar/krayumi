@@ -163,7 +163,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         let head = f.lay_out("Badges", &Style::display(22.0, t.ink).weight(800), None);
         f.put_text(&head, inner.x, inner.y);
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "badges/close", cr, "×", Kind::Ghost, true) || kit::esc(f) {
+        if kit::close_button(f, "badges/close", cr) || kit::esc(f) {
             close = true;
         }
         f.describe("badges/close", krayumi_ui::a11y::Role::Button, "Close the badges");

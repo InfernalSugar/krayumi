@@ -52,9 +52,11 @@ where = [
 about = [
   "Zooming changes how big the canvas looks on screen, never the drawing. + or = zooms in, − zooms out, and Ctrl with the mouse wheel zooms towards the pointer. 0 fits the whole canvas in the window and 1 shows it at actual size (one pixel of the drawing to one on screen). On a touch screen, pinch with two fingers.",
   "Settings › Pen and canvas sets whether the wheel zooms on its own (without Ctrl), how fast, whether zoom goes towards the pointer, and smooth zoom.",
+  "Drag to zoom: hold Z and drag on the canvas with the pen or the mouse. Right or up zooms in, left or down zooms out, about the place you pressed.",
 ]
 how = [
   "Press + or = to zoom in and − to zoom out, or hold Ctrl and scroll.",
+  "Or hold Z and drag on the canvas: right or up to zoom in, left or down to zoom out.",
   "Press 0 to fit the whole canvas in the window.",
   "Press 1 to see it at actual size.",
 ]
@@ -75,6 +77,8 @@ keywords = [
   "magnify",
   "fit",
   "100%",
+  "drag to zoom",
+  "scrubby zoom",
 ]
 
 [[feature]]

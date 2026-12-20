@@ -21,6 +21,7 @@ fn sheet(w: u32, h: u32) -> (Engine, State) {
     s.settings.editable_strokes = 2000;
     s.settings.quick_shape = false;
     s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
     s.brush_id = "deevad-liner".into();
     s.set_brush_px(8.0);
     s.colour = [0.0, 0.0, 0.0, 1.0];

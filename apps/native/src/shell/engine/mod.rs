@@ -229,7 +229,7 @@ struct ShapeHold {
     steps: bool,
     /// where the pen was last while held (a lift paints the shape there, past the 30 ms)
     last: Option<(f32, f32)>,
-    /// the stroke as steadied (what's painted: Steady lines' string pulled along), which a
+    /// the stroke as steadied (what's painted: Smoothing's string pulled along), which a
     /// shape is fitted to
     steady: Vec<(f32, f32)>,
     /// how far from its end a flick as the pen lifts is looked for (document px)
@@ -541,7 +541,12 @@ impl Filter {
     }
 }
 
-/// The pen pressed on a stroke that can be picked up: if it stays put, it picks it up.
+/// A rest this long at a stroke's end shows the hold's ring (shorter rests are pauses).
+pub const HOLD_RING_LEAD: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// The pen pressed and held still: on a stroke that can be picked up, it picks it up; on
+/// the canvas anywhere else (`id` None), it picks the colour there (#1162: the eyedropper,
+/// picking as it moves and on lift).
 #[derive(Debug, Clone)]
 struct Hold {
     at: (f32, f32),
@@ -549,7 +554,7 @@ struct Hold {
     /// how far it may wander (document px) and still be resting
     tol: f32,
     layer: u32,
-    id: String,
+    id: Option<String>,
 }
 
 /// The GPU strokes are painted on: the device, and the layers' compositor whose tiles they're
@@ -1281,8 +1286,9 @@ impl Engine {
         {
             return;
         }
-        // a filter open: a drag sets it (drag to adjust), no paint
-        if adjust::drag(self, s, phase, p.x) {
+        // the Adjust panel open: a tap applies it, a drag with a filter sets it (drag to
+        // adjust), no paint
+        if adjust::canvas_press(self, s, phase, (p.x, p.y)) {
             return;
         }
         self.shape.steps = s.tooling.shift;
@@ -2107,6 +2113,27 @@ impl Engine {
             | normals
     }
 
+    /// The pen held still at a stroke's end, about to snap to a shape (#1128): where it
+    /// rests (document px) and how far along the hold is (0–1), once it's clearly a hold
+    /// (past [`HOLD_RING_LEAD`]); None otherwise, or once it has snapped.
+    pub fn shape_hold_ring(&self) -> Option<((f32, f32), f32)> {
+        if !self.shape.on || self.shape.snapped || self.stroking.is_none() {
+            return None;
+        }
+        let (t, at) = self.shape.rest?;
+        let gone = t.elapsed();
+        if gone < HOLD_RING_LEAD {
+            return None;
+        }
+        let span = self
+            .shape
+            .wait
+            .saturating_sub(HOLD_RING_LEAD)
+            .as_secs_f32()
+            .max(0.01);
+        Some((at, ((gone - HOLD_RING_LEAD).as_secs_f32() / span).min(1.0)))
+    }
+
     /// When [`Engine::tick`] next has something to do (the shell sleeps until then).
     pub fn next_tick_at(&self, s: &State) -> Option<std::time::Instant> {
         [
@@ -2132,6 +2159,14 @@ impl Engine {
                 .rest
                 .filter(|_| self.stroking.is_some() && !self.shape.snapped)
                 .map(|(t, _)| t + self.shape.wait),
+            // (the hold's ring filling: drawn again each frame while it does, #1128)
+            self.shape
+                .rest
+                .filter(|_| self.shape.on && self.stroking.is_some() && !self.shape.snapped)
+                .map(|(t, _)| {
+                    (t + HOLD_RING_LEAD)
+                        .max(std::time::Instant::now() + std::time::Duration::from_millis(16))
+                }),
             tools::lines_tool::reshape_due(self),
             // (a held shape's latest place, when its time comes)
             self.shape
@@ -2512,15 +2547,22 @@ impl Engine {
         };
         // pressed on a stroke that can be picked up: held there, it is ([`Engine::tick`])
         self.hold = None;
-        if s.settings.hold_to_move && s.tool == Tool::Brush && !self.no_steady {
+        if s.tool == Tool::Brush && !self.no_steady {
             let layer = self.painter.active_layer();
-            if let Some(id) = tools::lines_tool::stroke_at(self, s, layer, (x, y)) {
+            let on_stroke = if s.settings.hold_to_move {
+                tools::lines_tool::stroke_at(self, s, layer, (x, y))
+            } else {
+                None
+            };
+            // (on a stroke: picked up; elsewhere, if asked: the colour picked, #1162)
+            // (the pick is the pen's: a mouse has Alt and the eyedropper)
+            if on_stroke.is_some() || (s.settings.hold_to_pick && s.tooling.pen_input) {
                 self.hold = Some(Hold {
                     at: (x, y),
                     since: std::time::Instant::now(),
                     tol: 4.0 / s.view.zoom.max(1e-3),
                     layer,
-                    id,
+                    id: on_stroke,
                 });
             }
         }
@@ -2700,7 +2742,7 @@ impl Engine {
     fn snap_shape(&mut self, perfect: bool, curved: bool) -> bool {
         let _probe = krayumi_probe::span("shape.snap");
         let rest = self.shape.rest.take();
-        // (the stroke as steadied, to where the pen rests: Steady lines' string still slack)
+        // (the stroke as steadied, to where the pen rests: Smoothing's string still slack)
         let mut pts = self.shape.steady.clone();
         if let (Some(&end), Some(&(x, y, _))) = (pts.last(), self.shape.pts.last())
             && (end.0 - x).hypot(end.1 - y) > 0.5
@@ -3331,6 +3373,20 @@ impl Engine {
         if self.stroking.is_none() {
             return false;
         }
+        // held still off any stroke: the stroke's first dab dropped, the colour there
+        // picked (it goes on picking where the pen moves, and is kept on lift)
+        let Some(id) = h.id else {
+            // (the dab ended as a step and that step undone: undo puts the paint under it
+            // back exactly as it was; only if it made one)
+            let steps = self.painter.undo_depth();
+            self.up();
+            self.painter.flush();
+            if self.painter.undo_depth() > steps {
+                self.apply(s, &crate::state::Action::Undo);
+            }
+            tools::start_pick(self, s, h.at);
+            return true;
+        };
         self.slide_drop();
         self.painter.cancel_stroke();
         self.gpu_reads_drop();
@@ -3351,7 +3407,7 @@ impl Engine {
         self.strokelog.current = None;
         self.together.live_out.end(true);
         self.together.live_out.on = false;
-        self.grabbed = tools::lines_tool::grab(self, s, h.layer, h.id, h.at);
+        self.grabbed = tools::lines_tool::grab(self, s, h.layer, id, h.at);
         true
     }
 

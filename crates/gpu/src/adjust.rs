@@ -361,6 +361,20 @@ impl Adjuster {
                     &[],
                 );
             };
+            // (the layer copied up by `set_source`, in an earlier submission: its transfer
+            // write made visible to the shaders that read it; a fence alone doesn't, and a
+            // driver that keeps it cached shows a blank preview, #1138)
+            d.cmd_pipeline_barrier(
+                cmd,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::DependencyFlags::empty(),
+                &[vk::MemoryBarrier::default()
+                    .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                    .dst_access_mask(vk::AccessFlags::SHADER_READ)],
+                &[],
+                &[],
+            );
             d.cmd_bind_descriptor_sets(cmd, vk::PipelineBindPoint::COMPUTE, layout, 0, &[set], &[]);
             if blur {
                 d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, pipes[0]);

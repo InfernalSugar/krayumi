@@ -250,6 +250,10 @@ pub struct ToolsUi {
     /// selection, keeps a shape square and a scale even, turns in 15° steps, moves along
     /// one axis; Alt takes away from the selection
     pub shift: bool,
+    /// the on-screen Shift (#1163, no keyboard): held as the key is, for the next stroke
+    /// or shape (`touch_shift_locked`: until it's tapped again)
+    pub touch_shift: bool,
+    pub touch_shift_locked: bool,
     /// the stroke's drawn with a pen (else a mouse or a finger: no pressure of its own)
     pub pen_input: bool,
     /// a colour being picked (S18-T28): the loupe the canvas shows under the pointer
@@ -463,6 +467,8 @@ impl Default for ToolsUi {
             timelapse: true,
             has_clip: false,
             shift: false,
+            touch_shift: false,
+            touch_shift_locked: false,
             pen_input: false,
             loupe: None,
             twist: 0.0,
@@ -2387,6 +2393,13 @@ fn wand_lines(e: &Engine, s: &mut State) -> Option<Vec<u32>> {
     let mut refs = vec![r];
     refs.extend(colour::tone_layers(e, s, e.painter.active_layer(), r));
     Some(refs)
+}
+
+/// A pick begun as Alt+click's (#1162: the pen held still on the canvas): the loupe under
+/// `at`, on with the pen's moves ([`alt_pick`]), the colour kept on lift.
+pub(crate) fn start_pick(e: &mut Engine, s: &mut State, at: (f32, f32)) {
+    e.tools.drag = Drag::Pick;
+    pick(e, s, at);
 }
 
 /// The colour under `at` (document px) picked (as Alt+click: a finger held still, checks).

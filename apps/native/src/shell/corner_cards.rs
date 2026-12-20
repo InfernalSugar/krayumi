@@ -6,7 +6,7 @@
 //! - **Brushes:** the kinds as a list on the left (Favourites, Recent, My brushes, your
 //!   sets, then the library's), the brushes on the right, each a stroke drawn with it; a
 //!   search and + (a new brush, importing, a texture, an image hose) at the top; the image
-//!   hoses, the brush's Mode, Steady lines and Taper at the foot. Size and opacity live on
+//!   hoses, the brush's Mode, Smoothing and Taper at the foot. Size and opacity live on
 //!   the left edge, not here.
 //! - **Colour:** Square, Wheel, Sliders, Mixer and Palettes; the colour, the one before it,
 //!   its hex code and the gamut mask; the recent colours; the palette (8 a row, + adds the
@@ -89,6 +89,12 @@ pub(crate) fn tapped_away() {
     }
 }
 
+/// A button's tap that put a card away but didn't open one (it picked a tool): the next
+/// tap on a card's button is its own, not that one's.
+pub(crate) fn forget_tapped_away() {
+    TAPPED_AWAY.with(|t| t.set(None));
+}
+
 /// Opens `card`, or puts it away if it's the one open.
 pub fn toggle(card: Card) {
     // (its own button's tap just put it away: that tap only closes it)
@@ -152,6 +158,8 @@ pub const LAYERS_W: f32 = 320.0;
 pub const NEW_BRUSH_MENU: &str = "corners/brush-new";
 pub const SET_MENU: &str = "corners/brush-sets";
 pub const NEW_LAYER_MENU: &str = "corners/layer-new";
+/// The Layers card's ▾ by its +: the other kinds of layer.
+pub const NEW_LAYER_KINDS: &str = "panel/new-layer-kinds";
 
 const NEW_BRUSH: &str = "New brush…";
 const IMPORT_BRUSHES: &str = "Import brushes…";
@@ -161,6 +169,32 @@ const HOSE_SHEET: &str = "Image hose: add a sheet…";
 const HOSE_GIH: &str = "Image hose: import a .gih…";
 
 /// The card's look: the design's menu card (white, round, a soft shadow).
+/// A card's arrow up at the button that opened it (#1127, as the shared popover's, #1139):
+/// rows narrowing to its tip over the card's top edge, at the button's middle (kept off the
+/// card's rounded corners). Nothing when the button isn't above the card.
+fn card_arrow(f: &mut Frame, r: Rect, button: &str) -> Option<Rect> {
+    use krayumi_ui::ui::ARROW_H;
+    let b = f.rect_of(button)?;
+    if b.bottom() > r.y {
+        return None;
+    }
+    let t = f.theme();
+    let ax = (b.x + b.w / 2.0).clamp(r.x + 14.0 + ARROW_H, r.right() - 14.0 - ARROW_H);
+    for (inset, colour) in [(0.0, alpha(t.ink, 0.08)), (1.0, t.card)] {
+        for i in 0..ARROW_H as usize {
+            let half = ARROW_H - i as f32 - inset;
+            if half <= 0.0 {
+                continue;
+            }
+            let y = r.y - 1.0 - i as f32 + inset;
+            f.put(Quad::rect(ax - half, y, half * 2.0, 1.0 + inset, colour));
+        }
+    }
+    let ar = Rect::new(ax - ARROW_H, r.y - ARROW_H, ARROW_H * 2.0, ARROW_H);
+    crate::shell::corners::own(f, ar);
+    Some(ar)
+}
+
 fn card_back(f: &mut Frame, r: Rect) {
     let t = f.theme();
     f.put(
@@ -174,11 +208,8 @@ fn card_back(f: &mut Frame, r: Rect) {
         .radius(14.0)
         .shadow(22.0),
     );
-    f.put(
-        Quad::rect(r.x, r.y, r.w, r.h, t.card)
-            .radius(14.0)
-            .border(1.0, alpha(t.ink, 0.08)),
-    );
+    // (frosted where it floats over the drawing, #1151)
+    f.panel(r, 14.0, t.card, Some((1.0, alpha(t.ink, 0.08))));
 }
 
 /// Whether the card at `r` goes away this pass: a press outside it (none of its menus
@@ -321,7 +352,7 @@ pub fn build(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mu
 
 const HEAD_H: f32 = 52.0;
 const KIND_W: f32 = 206.0;
-const KIND_H: f32 = 38.0;
+const KIND_H: f32 = 46.0;
 /// A brush's row: its whole stroke across it, its name inside at the top left.
 const ROW_H: f32 = 92.0;
 const ROW_GAP: f32 = 8.0;
@@ -329,6 +360,26 @@ const ROW_GAP: f32 = 8.0;
 /// The kinds on the left: what's kept ("favourites"…), its name and count.
 fn kinds(s: &State) -> Vec<(String, String, String)> {
     let n = |k: usize| if k > 0 { k.to_string() } else { String::new() };
+    // (the Eraser has its own menu: its erasers by feel, nothing else)
+    if s.tool == Tool::Eraser {
+        let mut out: Vec<_> = bu::ERASER_KINDS
+            .iter()
+            .map(|(k, name)| (k.to_string(), name.to_string(), n(bu::in_kind(s, k).len())))
+            .collect();
+        // (the erasers you keep, and your own brushes, so one made from an eraser can be
+        // picked again)
+        for (k, name) in [("favourites", "Favourites"), ("recent", "Recent")] {
+            let kept = bu::in_kind(s, k).len();
+            if kept > 0 {
+                out.push((k.into(), name.into(), n(kept)));
+            }
+        }
+        let yours = mine::list().len();
+        if yours > 0 || br::is_custom(s.paint_brush()) {
+            out.push(("mine".into(), "My brushes".into(), n(yours)));
+        }
+        return out;
+    }
     let mut out = vec![
         (
             "favourites".to_string(),
@@ -337,6 +388,12 @@ fn kinds(s: &State) -> Vec<(String, String, String)> {
         ),
         ("recent".into(), "Recent".into(), String::new()),
         ("mine".into(), "My brushes".into(), n(mine::list().len())),
+        // (Sketching first of the library's: what most reach for first, #1159)
+        (
+            br::SKETCHING.into(),
+            br::SKETCHING_NAME.into(),
+            br::sketching().count().to_string(),
+        ),
     ];
     for (i, set) in s.settings.brush_sets.iter().enumerate() {
         out.push((
@@ -345,7 +402,8 @@ fn kinds(s: &State) -> Vec<(String, String, String)> {
             set.brushes.len().to_string(),
         ));
     }
-    for (c, name) in br::categories() {
+    // (erasers live in the Eraser's own menu)
+    for (c, name) in br::categories().iter().filter(|(c, _)| *c != "erasers") {
         out.push((
             c.to_string(),
             name.to_string(),
@@ -356,13 +414,11 @@ fn kinds(s: &State) -> Vec<(String, String, String)> {
 }
 
 fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut State) {
-    if s.panel.picker.category.is_empty() {
-        s.panel.picker.category = bu::first_category(s);
-    }
+    bu::open_for_slot(s);
     bu::poll_import(s);
     bu::poll_export(s);
     let w = BRUSHES_W.min(win.w - 32.0);
-    // the foot: the image hoses and Mode, Steady lines, Taper
+    // the foot: the image hoses and Mode, Smoothing, Taper
     let foot_h = 10.0 + crate::shell::hose_ui::ROW_H + 6.0 + 24.0 + 4.0 + 24.0 + 10.0;
     let room = (bottom - top).max(260.0);
     let body_h = (room - HEAD_H - foot_h - 2.0).clamp(120.0, 560.0);
@@ -374,13 +430,32 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         // (a tap outside it puts it away and goes on to what's there: on the canvas it
         // starts the stroke or the tool at once, no second tap)
         crate::shell::corners::own(f, r);
-        f.name_rect("window/Brushes card", r);
+        let eraser = s.tool == Tool::Eraser;
+        f.name_rect(
+            if eraser {
+                "window/Erasers card"
+            } else {
+                "window/Brushes card"
+            },
+            r,
+        );
         // (it slides its own way)
         f.own_motion();
         card_back(f, r);
+        let arrow = card_arrow(
+            f,
+            r,
+            if eraser {
+                "corners/eraser"
+            } else {
+                "corners/brushes"
+            },
+        );
         let t = f.theme();
         // the head: the name, the search, +
-        let hl = f.lay_out("Brushes", &Style::body(15.0, t.ink).weight(700), None);
+        // (the design's: a large bold title, #1127)
+        let title = if eraser { "Erasers" } else { "Brush library" };
+        let hl = f.lay_out(title, &Style::body(20.0, t.ink).weight(800), None);
         f.put_text(&hl, r.x + 12.0, r.y + 12.0 + (32.0 - hl.height) / 2.0);
         let pr = Rect::new(r.right() - 12.0 - 32.0, r.y + 12.0, 32.0, 32.0);
         if plus(
@@ -394,13 +469,18 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         }
         let sw = 200.0f32.min(r.w - hl.width - 80.0);
         let sr = Rect::new(pr.x - 8.0 - sw, r.y + 10.0, sw, 36.0);
-        let n = br::brushes().len() + mine::list().len();
+        let n = if eraser {
+            bu::in_kind(s, bu::ERASER_KINDS[0].0).len()
+        } else {
+            br::brushes().len() + mine::list().len()
+        };
+        let what = if eraser { "erasers" } else { "brushes" };
         let mut q = std::mem::take(&mut s.panel.picker.query);
         f.row_in(sr, 0.0, |f| {
             f.text_field(
                 "panel/brush-search",
                 &mut q,
-                &format!("Search {n} brushes"),
+                &format!("Search {n} {what}"),
                 sr.w,
             );
         });
@@ -443,7 +523,6 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         let x = r.x + 12.0;
         let fw = r.w - 24.0;
         // Mode, on the right of the hoses
-        let eraser = s.tool == Tool::Eraser;
         let shown = if eraser {
             "Erases".to_string()
         } else {
@@ -490,12 +569,12 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         // the image hoses
         crate::shell::hose_ui::row(f, x, y, (mlx - 16.0 - x).max(120.0), s);
         y += row_h + 6.0;
-        // Steady lines
+        // Smoothing
         let st = br::smoothing_of(s);
         let label = if eraser {
-            "Steady (eraser)"
+            "Smoothing (eraser)"
         } else {
-            "Steady lines"
+            "Smoothing"
         };
         if let Some(u) = hslider(
             f,
@@ -527,10 +606,80 @@ fn brushes(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut 
         ) {
             br::set_taper(s, (u * 40.0).round() * 5.0);
         }
-        close = put_away(f, r);
+        // (a tap on its arrow is the card's own)
+        let p = f.pointer();
+        close = put_away(f, r) && !arrow.is_some_and(|a| a.contains(p.x, p.y));
     });
     if close {
         OPEN.with(|o| o.set(None));
+    }
+}
+
+/// A brush row pressed (`pressed`), the pointer over row `over`: the drag (#1127) starts,
+/// moves (a label follows the pointer, the set or Favourites under it ringed) and, let go,
+/// keeps the brush where it's dropped.
+fn brush_drag(f: &mut Frame, s: &mut State, pressed: Option<String>, over: Option<usize>) {
+    let p = f.pointer();
+    if let Some(id) = pressed
+        && s.panel.picker.drag.is_none()
+    {
+        s.panel.picker.drag = Some(bu::BrushDrag {
+            id,
+            y0: p.y,
+            moving: false,
+        });
+    }
+    let Some(d) = s.panel.picker.drag.clone() else {
+        return;
+    };
+    // what's under the pointer: a set or Favourites on the left
+    let target = kinds(s).into_iter().map(|(k, ..)| k).find(|k| {
+        (k == "favourites" || k.starts_with("set:"))
+            && f.rect_of(&format!("corners/brush-kind/{k}"))
+                .is_some_and(|r| r.contains(p.x, p.y))
+    });
+    if !p.down {
+        s.panel.picker.drag = None;
+        if d.moving {
+            let at = if target.is_none() { over } else { None };
+            if bu::drop_brush(s, &d.id, target.as_deref(), at) {
+                s.panel.picker.note = match &target {
+                    Some(k) => format!("{} kept in {}", br::name(&d.id), bu::category_name(s, k)),
+                    None => String::new(),
+                };
+            }
+        }
+        return;
+    }
+    if !d.moving
+        && (p.y - d.y0).abs() > 8.0
+        && let Some(dr) = s.panel.picker.drag.as_mut()
+    {
+        dr.moving = true;
+    }
+    if s.panel.picker.drag.as_ref().is_some_and(|d| d.moving) {
+        let t = f.theme();
+        f.overlay(|f| {
+            if let Some(r) = target
+                .as_ref()
+                .and_then(|k| f.rect_of(&format!("corners/brush-kind/{k}")))
+            {
+                f.put(
+                    Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
+                        .radius(12.0)
+                        .border(2.5, t.coral),
+                );
+            }
+            let l = f.lay_out(
+                &br::name(&d.id),
+                &Style::body(13.0, t.on_ink).weight(700),
+                None,
+            );
+            let r = Rect::new(p.x + 12.0, p.y - 16.0, l.width + 20.0, 32.0);
+            f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.ink, 0.9)).radius(10.0));
+            f.put_text(&l, r.x + 10.0, r.y + (r.h - l.height) / 2.0);
+        });
+        f.again_at(std::time::Instant::now());
     }
 }
 
@@ -550,7 +699,10 @@ fn kind_icon(key: &str) -> &'static str {
         "paint" => "M6 3h12v6H6z M12 9v4 M10 13h4l-1 7h-2z",
         "watercolour" => "M12 3c3 5 7 8 7 12a7 7 0 0 1-14 0c0-4 4-7 7-12z",
         "blend" => "M4 15c3-6 6 2 9-4s4 0 7-3",
-        "erasers" => "M8 20l-5-5 10-10 7 7-8 8z M14 20h6",
+        "erasers" | "eraser:all" => "M8 20l-5-5 10-10 7 7-8 8z M14 20h6",
+        "eraser:hard" => "M5 5h14v14H5z",
+        "eraser:soft" => "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z",
+        "eraser:textured" => "M5 7h2 M11 5h2 M17 8h2 M7 12h2 M13 11h2 M5 17h2 M11 16h2 M17 15h2",
         _ => "M4 4h7v7H4z M13 13h7v7h-7z M15 4l5 5 M4 15l5 5",
     }
 }
@@ -578,10 +730,10 @@ fn kind_list(f: &mut Frame, area: Rect, s: &mut State) {
                 let res = f.interact(id(&wname), rr);
                 f.describe(&wname, krayumi_ui::a11y::Role::Button, name);
                 let on = !searching && s.panel.picker.category == *key;
-                // (the one open: solid, as the design's picked tab)
-                let fg = if on { t.on_ink } else { t.label };
+                // (the one open: a solid accent fill, the design's, #1127)
+                let fg = if on { t.on_coral } else { t.label };
                 if on {
-                    f.put(Quad::rect(rr.x, rr.y, rr.w, rr.h, t.ink).radius(10.0));
+                    f.put(Quad::rect(rr.x, rr.y, rr.w, rr.h, t.coral).radius(12.0));
                 } else if res.hovered {
                     f.put(Quad::rect(rr.x, rr.y, rr.w, rr.h, alpha(t.ink, 0.06)).radius(10.0));
                 }
@@ -599,7 +751,7 @@ fn kind_list(f: &mut Frame, area: Rect, s: &mut State) {
                 if !count.is_empty() {
                     let cl = f.lay_out(
                         count,
-                        &Style::body(12.0, if on { alpha(t.on_ink, 0.7) } else { t.subtle }),
+                        &Style::body(12.0, if on { alpha(t.on_coral, 0.8) } else { t.subtle }),
                         None,
                     );
                     f.put_text(
@@ -658,6 +810,10 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
     let mut pending = false;
     let mut pick: Option<String> = None;
     let mut menu: Option<(String, f32, f32)> = None;
+    let mut pressed: Option<String> = None;
+    let mut over: Option<usize> = None;
+    // (a drag that moved: its release isn't a click)
+    let dragged = s.panel.picker.drag.as_ref().is_some_and(|d| d.moving);
     panel::list(
         f,
         "corners/brush-rows",
@@ -679,8 +835,9 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
                 // stroke shows truly on it); the picked one ringed in coral
                 let paper = [1.0, 1.0, 1.0, 1.0];
                 let row = Quad::rect(rr.x, rr.y, rr.w, rr.h, paper).radius(14.0);
+                // (the chosen one: a solid accent fill round its paper, #1127)
                 f.put(if on {
-                    row.border(3.0, t.coral)
+                    row.border(5.0, t.coral)
                 } else if res.hovered {
                     row.border(2.0, alpha(t.ink, 0.35))
                 } else {
@@ -740,7 +897,17 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
                 if br::is_favourite(s, bid) {
                     f.icon(STAR, rr.right() - 22.0, rr.y + 6.0, 12.0, t.coral);
                 }
-                if res.clicked {
+                // (a press starts a drag, once it moves, #1127; a click picks)
+                if res.held && f.pointer().pressed {
+                    pressed = Some(bid.clone());
+                }
+                // (only where the row shows: not over the card's head or foot)
+                if rr.contains(f.pointer().x, f.pointer().y)
+                    && area.contains(f.pointer().x, f.pointer().y)
+                {
+                    over = Some(k);
+                }
+                if res.clicked && !dragged {
                     pick = Some(bid.clone());
                 }
                 if res.context {
@@ -750,6 +917,7 @@ fn brush_rows(f: &mut Frame, area: Rect, s: &mut State) {
             }
         },
     );
+    brush_drag(f, s, pressed, over);
     let (_, drawing) = preview::take_new();
     if pending || drawing {
         // (pictures come off their thread: look again soon)
@@ -1092,7 +1260,7 @@ fn colour_row(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     if res.hovered {
         f.tooltip(
             id("corners/previous-colour"),
-            "The colour before: click to swap back (X)",
+            "The colour before: tap to swap back (X)",
             pr,
         );
     }
@@ -1270,6 +1438,8 @@ fn palette(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     let cw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
     let ch = 30.0;
     let picked = hex_name(s.colour);
+    // (one swatch highlighted: the first of the colour, though others match it, #1118)
+    let first_on = s.palette.iter().position(|(_, c)| hex_name(*c) == picked);
     for i in 0..=n {
         let (c, row) = (i % cols, i / cols);
         let r = Rect::new(
@@ -1323,7 +1493,7 @@ fn palette(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
         let res = f.interact(id(&wname), r);
         f.describe(&wname, krayumi_ui::a11y::Role::Button, &cname);
         panel::context_menu(f, s, panel::COLOUR_MENU, r, i, res.context);
-        let on = hex_name(col) == picked;
+        let on = first_on == Some(i);
         f.put(
             Quad::rect(r.x, r.y, r.w, r.h, [col[0], col[1], col[2], 1.0])
                 .radius(8.0)
@@ -1478,6 +1648,8 @@ fn simple_colour(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
     let per = (((w + gap) / (d + gap)).floor() as usize).max(1);
     let n = s.palette.len();
     let picked = hex_name(s.colour);
+    // (one swatch highlighted: the first of the colour, though others match it, #1118)
+    let first_on = s.palette.iter().position(|(_, c)| hex_name(*c) == picked);
     for i in 0..=n {
         let r = Rect::new(
             x + (i % per) as f32 * (d + gap),
@@ -1524,7 +1696,7 @@ fn simple_colour(f: &mut Frame, x: f32, y: f32, w: f32, s: &mut State) -> f32 {
         let res = f.interact(id(&wname), r);
         panel::context_menu(f, s, panel::COLOUR_MENU, r, i, res.context);
         f.put(Quad::rect(r.x, r.y, r.w, r.h, [col[0], col[1], col[2], 1.0]).radius(9.0));
-        let on = hex_name(col) == picked;
+        let on = first_on == Some(i);
         if on || res.hovered {
             f.put(
                 Quad::rect(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0, [0.0; 4])
@@ -1604,10 +1776,38 @@ fn layers(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
                 r.y + PAD + (32.0 - pl.height) / 2.0,
             );
         }
+        // + adds a layer at once; ▾ beside it, the other kinds (#1116)
         let pr = Rect::new(r.right() - PAD - 32.0, r.y + PAD, 32.0, 32.0);
-        if plus(f, "panel/new-layer", pr, "New layer…") {
+        if plus(f, "panel/new-layer", pr, "New layer (Ctrl+Shift+N)") {
+            s.actions.push(Action::NewLayer);
+        }
+        let kr = Rect::new(pr.x - 6.0 - 32.0, pr.y, 32.0, 32.0);
+        let kres = f.interact(id(NEW_LAYER_KINDS), kr);
+        f.describe(
+            NEW_LAYER_KINDS,
+            krayumi_ui::a11y::Role::Button,
+            "Add a layer of another kind",
+        );
+        let kinds_open = f.is_open(NEW_LAYER_MENU);
+        if kinds_open || kres.hovered {
+            f.put(
+                Quad::rect(
+                    kr.x,
+                    kr.y,
+                    kr.w,
+                    kr.h,
+                    alpha(t.ink, if kinds_open { 0.14 } else { 0.08 }),
+                )
+                .radius(10.0),
+            );
+        }
+        f.icon_stroked("M6 9l6 6 6-6", kr.x + 7.0, kr.y + 7.0, 18.0, t.ink, 2.4);
+        if kres.hovered {
+            f.tooltip(id(NEW_LAYER_KINDS), "Add a layer of another kind", kr);
+        }
+        if kres.clicked {
             // (beside the card, never over it: its list and colours stay in sight, #1115)
-            let (x, y) = beside(r, pr, 244.0, win);
+            let (x, y) = beside(r, kr, 244.0, win);
             f.open(NEW_LAYER_MENU, x, y);
         }
         let mut ly = r.y + PAD + 32.0 + 8.0;
@@ -1618,6 +1818,14 @@ fn layers(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
         }
         let la = Rect::new(x, ly, cw, list_h);
         panel::in_card_style(|| panel::layer_list(f, s, la, 46.0, 40.0, 4.0));
+        // the chosen layer pressed again: its options beside the card (#1129)
+        if let Some(i) = s.panel.options_for.take()
+            && let Some(row) = f.rect_of(&format!("panel/layer/{i}"))
+        {
+            let (mx, my) = beside(r, row, 250.0, win);
+            s.panel.menu_for = i;
+            f.open(panel::LAYER_MENU, mx, my);
+        }
         let fy = la.bottom() + GAP;
         if picks > 1 {
             panel::picked_bar(f, s, Rect::new(x, fy, cw, foot_h));

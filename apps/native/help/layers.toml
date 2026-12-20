@@ -27,6 +27,7 @@ how = [
   "Use the buttons under the list to duplicate, delete, merge down, add a mask or add an adjustment layer.",
   "The picked layer has a trash button on its row: tap it to delete the layer (with a pen, no right-click needed). Someone else's shared layer has none.",
   "Right-click a layer for everything else: Rename (F2), Duplicate, Merge down, Delete layer, blend mode, clipping, alpha lock, styles, masks, groups and the special kinds of layer.",
+  "In the Layers card (the canvas-first look), + adds a normal layer at once and the arrow beside it adds the other kinds (line, fill, tone, adjustment, group). Swipe a row left for Lock, Duplicate and Delete, or press the layer you're on again for all its options, beside the card.",
 ]
 uses = [
   "Keeping line art, colour, shading and background apart so each can be changed on its own.",

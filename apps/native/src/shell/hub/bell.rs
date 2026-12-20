@@ -302,7 +302,7 @@ pub fn panel(f: &mut Frame, win: Rect, s: &mut State) {
             close = true;
         }
         f.block(r);
-        f.put(Quad::rect(r.x - 30.0, r.y, 30.0, r.h, alpha(t.ink, 0.05 * k)).shadow(30.0));
+        f.put(Quad::rect(r.x - 30.0, r.y, 30.0, r.h, t.shadow(0.05 * k)).shadow(30.0));
         f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card));
         f.put(Quad::rect(r.x, r.y, 1.0, r.h, t.line));
         let px = r.x + 24.0;

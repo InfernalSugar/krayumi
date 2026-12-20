@@ -229,13 +229,13 @@ where = [
   "settings:Brushes",
 ]
 about = [
-  "Taper, under Steady lines in the Brushes tab, sets how long each brush's pointed ends are, on screen. Each brush keeps its own: 0 is off. The start eases in as you draw; the end waits until you lift the pen (only then is it known to be the end), so the last bit of a stroke appears as you lift.",
+  "Taper, under Smoothing in the Brushes tab, sets how long each brush's pointed ends are, on screen. Each brush keeps its own: 0 is off. The start eases in as you draw; the end waits until you lift the pen (only then is it known to be the end), so the last bit of a stroke appears as you lift.",
   "A taper works through pressure: it presses lighter near each end. A brush whose size or opacity follows pressure tapers; one that doesn't (some textured brushes) stays the same.",
   "A mouse has no pressure, so its strokes come out blunt. Settings › Brushes › Mouse strokes taper gives every brush without a taper of its own one when you draw with a mouse.",
 ]
 how = [
   "Pick a brush in the Brushes tab.",
-  "Drag Taper (under Steady lines) to the length you want.",
+  "Drag Taper (under Smoothing) to the length you want.",
   "Draw a stroke: it starts and ends in a point.",
 ]
 uses = [
@@ -261,6 +261,44 @@ keywords = [
   "pointed",
   "ends",
   "mouse",
+]
+
+[[feature]]
+id = "brush.sketching"
+title = "Sketching brushes"
+area = "brushes"
+summary = "The Sketching set gathers the brushes for rough sketches and construction lines in one place: the sketch pencils, a soft 6B, a hard F and 4H, chalk, a sketchy ink and a rough marker."
+where = [
+  "panel:Brushes",
+]
+about = [
+  "Most drawings start as a sketch, so Sketching is the first of the library's sets, right after My brushes. Its brushes stay in their own sets too (a set lists brushes, it doesn't move them), and searching for sketch finds them.",
+  "New drawings start with the 2B pencil, which is in the Sketching set.",
+]
+how = [
+  "Open the Brush library (press the Brush button again) and pick Sketching from its sets.",
+  "Try the soft 6B for loose shapes and the hard F or 4H for light construction lines.",
+]
+uses = [
+  "Gesture and construction sketches before inking.",
+  "Light guide lines you'll draw over on another layer.",
+]
+notes = []
+tips = [
+  "Sketch light and loose on one layer, then lower its opacity and ink on a new layer above.",
+]
+demo = "brush"
+practice = "Open Sketching, pick the soft 6B, and sketch a few loose shapes."
+related = [
+  "tool.brush",
+  "brush.glaze",
+]
+keywords = [
+  "sketch",
+  "sketching",
+  "pencil",
+  "construction lines",
+  "rough",
 ]
 
 [[feature]]
@@ -661,6 +699,7 @@ about = [
   "Reset to how it came lets go of everything you changed for a brush: its own size, taper and glaze, and (for one of My brushes) its setting changes.",
 ]
 how = [
+  "Drag a brush from the list onto one of your sets (or Favourites) on the left to keep it there; in a set of your own, drag a brush up or down to change its place.",
   "Open the category menu in the Brushes tab and pick New set.",
   "Right-click a brush and pick Add to ◆ My set.",
   "With the set open, pick Export this set… in the category menu to save it as a file.",

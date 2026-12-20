@@ -182,7 +182,7 @@ pub struct Memo {
     /// the point-by-point lasso's op (as the press that started it had it)
     pub poly_op: u8,
     /// a transform was asked for since the Transform tool was picked
-    pub(super) transform_asked: bool,
+    pub(crate) transform_asked: bool,
     /// the rest of a press of Ctrl+Shift+V (the toolkit's Ctrl keys don't tell Shift)
     paste_in_place: bool,
     /// the layer picked as of the last pass (another picked: its tone, if it has one, is
@@ -1827,8 +1827,8 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
         }
         // (then the steady lines, in their own section)
         f.rule();
-        f.caption("Steady lines", "");
-        // the Brush's steady-lines presets: one click sets Steady lines, the motion
+        f.caption("Smoothing", "");
+        // the Brush's steady-lines presets: one click sets Smoothing, the motion
         // filter, Snap to ink and the taper; the brush keeps the one picked
         if s.tool == Tool::Brush {
             use crate::shell::engine::brushes::steady;
@@ -1900,7 +1900,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
             }
         }
         let st = br::smoothing_of(s);
-        label(f, "Steady lines", &format!("{}%", (st * 100.0).round()));
+        label(f, "Smoothing", &format!("{}%", (st * 100.0).round()));
         let mut st = st * 100.0;
         if f.slider("canvas/settings/steady", &mut st, 0.0, 100.0, iw)
             .changed
@@ -3545,7 +3545,7 @@ fn selection_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     });
 }
 
-/// After a stroke snaps to a shape (Snap shapes), its other forms at the top of the canvas
+/// After a stroke snaps to a shape (Snap shapes), its other forms beside the shape
 /// The Edit shape bar's Edit: the shape moved and turned by dragging it, not drawn over.
 pub const EDIT_LABEL: &str = "Move";
 pub const EDIT_ACTION: &str = "Shape: edit";
@@ -3609,8 +3609,30 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
         + 13.0
         + 6.0;
     let ui = crate::shell::canvas::labels_room(card);
-    let x = ui.x + (ui.w - w) / 2.0;
-    let y = ui.y + 14.0;
+    // (beside the shape it edits, #1128: over it, or under it when there's no room above;
+    // kept inside the canvas)
+    let pts: Vec<(f32, f32)> = quickshape::handles(&sh)
+        .into_iter()
+        .map(|p| s.view.to_screen(card.inset(12.0), p.0, p.1))
+        .collect();
+    let (x, y) = if pts.is_empty() {
+        (ui.x + (ui.w - w) / 2.0, ui.y + 14.0)
+    } else {
+        let (x0, x1) = pts
+            .iter()
+            .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.0), a.1.max(p.0)));
+        let (y0, y1) = pts
+            .iter()
+            .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.1), a.1.max(p.1)));
+        let gap = 28.0;
+        let above = y0 - gap - h;
+        let y = if above >= ui.y + 8.0 { above } else { y1 + gap };
+        let x = (x0 + x1) / 2.0 - w / 2.0;
+        (
+            x.min(ui.right() - w - 8.0).max(ui.x + 8.0),
+            y.min(ui.bottom() - h - 8.0).max(ui.y + 8.0),
+        )
+    };
     let r = Rect::new(x, y, w, h);
     s.canvas_ui.push(r);
     f.put(

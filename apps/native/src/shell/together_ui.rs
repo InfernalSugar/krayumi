@@ -9,7 +9,6 @@
 
 use krayumi_gpu::Quad;
 use krayumi_ui::text::Style;
-use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::together::{Row, member_colour, ops};
@@ -502,7 +501,7 @@ fn chat(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         f.block(r);
         f.put(
-            Quad::rect(r.x + 2.0, r.y + 6.0, r.w, r.h, alpha(t.ink, 0.12))
+            Quad::rect(r.x + 2.0, r.y + 6.0, r.w, r.h, t.shadow(0.12))
                 .radius(18.0)
                 .shadow(12.0),
         );
