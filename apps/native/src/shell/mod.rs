@@ -4250,10 +4250,9 @@ fn run_window_once(
                             }
                             // Z held: a drag with the mouse or the pen zooms (not while
                             // typing, not with Ctrl or Alt: Ctrl+Z is Undo)
+                            // (let go of, it's off whatever else is held)
                             if k.name.eq_ignore_ascii_case("z")
-                                && !ui.typing()
-                                && !k.mods.ctrl
-                                && !k.mods.alt
+                                && (!k.pressed || (!ui.typing() && !k.mods.ctrl && !k.mods.alt))
                             {
                                 zoom_key = k.pressed;
                                 cursor_moved = true;
@@ -4975,7 +4974,7 @@ fn run_window_once(
             canvas_rect,
             outline_at,
             drag == Drag::Engine,
-            space || over_ui,
+            space || over_ui || zoom_key,
             ui.scale,
         );
         // (a steadied stroke: where its line is heading, under the outline)
@@ -5015,7 +5014,7 @@ fn run_window_once(
                 &s,
                 canvas_rect,
                 outline_at,
-                space || turn_key,
+                space || turn_key || zoom_key,
                 ui.scale,
             ));
         }
