@@ -77,14 +77,22 @@ fn a_press_puts_the_tooltip_away_till_the_pointer_leaves() {
     let mut ui = Ui::new(1.0);
     let ink = Theme::default().ink;
     assert!(tooltip_at(&hover_till_due(&mut ui), ink).is_some());
+    // (every pass checked, a redrawn one or not: a pass with nothing new returns None)
     ui.pointer_button(true);
-    pass(&mut ui);
+    let pressed = {
+        let mut atlas = NoAtlas;
+        ui.pass(&mut atlas, 600.0, 500.0, build)
+    };
+    let pressed = pressed.expect("the press takes the tooltip away: a new picture");
+    assert!(tooltip_at(&pressed, ink).is_none(), "pressed: no tooltip");
     ui.pointer_button(false);
-    pass(&mut ui);
+    let released = pass(&mut ui);
+    assert!(tooltip_at(&released, ink).is_none(), "let go: still none");
     std::thread::sleep(krayumi_ui::ui::TOOLTIP_DELAY + std::time::Duration::from_millis(30));
+    let later = pass(&mut ui);
     assert!(
-        tooltip_at(&pass(&mut ui), ink).is_none(),
-        "pressed: no tooltip"
+        tooltip_at(&later, ink).is_none(),
+        "still over it, later: none"
     );
     // away and back: it shows again
     ui.pointer_moved(400.0, 400.0);
