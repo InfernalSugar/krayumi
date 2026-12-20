@@ -81,9 +81,13 @@ layers, select, transform, undo, export, settings) with clicks alone.
 | Put a menu, card or pop-up away | Escape | A tap outside it (it lets the stroke through), or its button again |
 | A window | Escape | Its close button (the shared × , #1158) |
 
+## Typing
+
+- Numbers: dragged across their field, or typed on the number pad under it.
+- Words: a text field being typed in asks the system for its on-screen keyboard (Wayland's
+  text-input, as Phosh, GNOME and KDE show on touch screens; Windows shows its touch
+  keyboard by itself). What it types comes in as keys.
+
 ## Still to do
 
-- Text fields (words, not numbers): the system's on-screen keyboard (Wayland text-input) on touch screens.
-- Quick find works by typing; on a touch screen it needs the system's on-screen keyboard.
-- Tours on a device with no keyboard name only the button or gesture (tips already do,
-  with No keyboard on).
+- Quick find works by typing: with no keyboard it's the on-screen one.

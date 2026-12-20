@@ -32,6 +32,9 @@ use wayland_protocols::wp::pointer_gestures::zv1::client::{
     zwp_pointer_gesture_pinch_v1, zwp_pointer_gestures_v1,
 };
 use wayland_protocols::wp::presentation_time::client::{wp_presentation, wp_presentation_feedback};
+use wayland_protocols::wp::text_input::zv3::client::{
+    zwp_text_input_manager_v3, zwp_text_input_v3,
+};
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::decoration::zv1::client::{
     zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1,
@@ -176,6 +179,15 @@ pub(crate) struct State {
     /// touchpad pinches (#1107): the protocol, and the pinch got for the pointer
     gestures: Option<zwp_pointer_gestures_v1::ZwpPointerGesturesV1>,
     pinch: Option<zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1>,
+    /// the on-screen keyboard (#1163): text-input v3, asked for while a text field is
+    /// being typed in; what it typed, waiting for its `done`
+    text_input_mgr: Option<zwp_text_input_manager_v3::ZwpTextInputManagerV3>,
+    text_input: Option<zwp_text_input_v3::ZwpTextInputV3>,
+    ti_entered: bool,
+    ti_want: bool,
+    ti_on: bool,
+    ti_text: Option<String>,
+    ti_delete: u32,
     pointer_gatherer: PointerGatherer,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     /// a touch screen's fingers, and where each is (surface px)
@@ -327,6 +339,9 @@ impl Window {
         // touchpad pinches and turns (#1107)
         let gestures: Option<zwp_pointer_gestures_v1::ZwpPointerGesturesV1> =
             globals.bind(&qh, 1..=3, ()).ok();
+        // the on-screen keyboard's text (#1163)
+        let text_input_mgr: Option<zwp_text_input_manager_v3::ZwpTextInputManagerV3> =
+            globals.bind(&qh, 1..=1, ()).ok();
         // the pointer's arrow back after hiding it (where the compositor offers shapes)
         let shapes: Option<wp_cursor_shape_manager_v1::WpCursorShapeManagerV1> =
             globals.bind(&qh, 1..=1, ()).ok();
@@ -343,6 +358,7 @@ impl Window {
             own_size: (opts.size.0.max(1), opts.size.1.max(1)),
             shapes,
             gestures,
+            text_input_mgr,
             ..Default::default()
         };
         for g in globals.contents().clone_list() {
@@ -603,6 +619,13 @@ impl Window {
     /// `input:tablet:output`, GNOME's and KDE's tablet settings): false, nothing changed.
     pub fn set_tablet_mapping(&mut self, _m: TabletMapping) -> bool {
         false
+    }
+
+    /// Asks for the on-screen keyboard while `typing` (a text field is being typed in), and
+    /// lets it go after (#1163): the compositor's (Phosh, GNOME and KDE on touch screens).
+    pub fn set_text_input(&mut self, typing: bool) {
+        self.st.ti_want = typing;
+        self.st.text_input_follow();
     }
 
     /// The pen tablets the compositor told of (name and USB ids).
@@ -1307,6 +1330,11 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
             if c.contains(wl_seat::Capability::Keyboard) && s.keyboard.is_none() {
                 s.keyboard = Some(seat.get_keyboard(qh, ()));
             }
+            if s.text_input.is_none()
+                && let Some(m) = &s.text_input_mgr
+            {
+                s.text_input = Some(m.get_text_input(seat, qh, ()));
+            }
             if c.contains(wl_seat::Capability::Touch) && s.touch.is_none() {
                 s.touch = Some(seat.get_touch(qh, ()));
             }
@@ -1445,6 +1473,84 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
 }
 
 delegate_noop!(State: ignore zwp_pointer_gestures_v1::ZwpPointerGesturesV1);
+delegate_noop!(State: ignore zwp_text_input_manager_v3::ZwpTextInputManagerV3);
+
+impl State {
+    /// The on-screen keyboard asked for, or let go, as the app wants it (#1163): only while
+    /// the compositor has given the text input to this window.
+    fn text_input_follow(&mut self) {
+        let want = self.ti_want && self.ti_entered;
+        if want == self.ti_on {
+            return;
+        }
+        let Some(ti) = &self.text_input else {
+            return;
+        };
+        if want {
+            ti.enable();
+            ti.set_content_type(
+                zwp_text_input_v3::ContentHint::None,
+                zwp_text_input_v3::ContentPurpose::Normal,
+            );
+        } else {
+            ti.disable();
+        }
+        ti.commit();
+        self.ti_on = want;
+    }
+}
+
+impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for State {
+    fn event(
+        s: &mut Self,
+        _: &zwp_text_input_v3::ZwpTextInputV3,
+        e: zwp_text_input_v3::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use zwp_text_input_v3::Event as E;
+        match e {
+            E::Enter { .. } => {
+                s.ti_entered = true;
+                s.ti_on = false;
+                s.text_input_follow();
+            }
+            E::Leave { .. } => {
+                s.ti_entered = false;
+                s.ti_on = false;
+            }
+            E::CommitString { text } => s.ti_text = text,
+            E::DeleteSurroundingText { before_length, .. } => s.ti_delete = before_length,
+            E::Done { .. } => {
+                // (what the keyboard typed, as keys: BackSpaces first, then each letter)
+                let key = |name: &str, keysym: u32, text: Option<String>, pressed: bool| {
+                    InputEvent::Key(KeyEvent {
+                        keysym,
+                        name: name.to_string(),
+                        text,
+                        pressed,
+                        mods: Mods::default(),
+                        code: 0,
+                        time_ms: 0,
+                    })
+                };
+                for _ in 0..std::mem::take(&mut s.ti_delete) {
+                    s.input.push(key("BackSpace", 0xff08, None, true));
+                    s.input.push(key("BackSpace", 0xff08, None, false));
+                }
+                if let Some(t) = s.ti_text.take() {
+                    for c in t.chars() {
+                        let c = c.to_string();
+                        s.input.push(key(&c, 0, Some(c.clone()), true));
+                        s.input.push(key(&c, 0, None, false));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
 
 impl Dispatch<zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1, ()> for State {
     fn event(

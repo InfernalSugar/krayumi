@@ -5253,6 +5253,8 @@ fn run_window_once(
         outline_quads.extend(canvas::loupe_quads(&s, cursor_at, ui.scale));
         // (the left-right arrows over a timeline cel's edge)
         win.set_cursor_resize(ui.resize_cursor());
+        // a text field being typed in: the system's on-screen keyboard (#1163)
+        win.set_text_input(ui.typing());
         win.set_cursor_hidden(
             !badge_only
                 || (drag == Drag::Engine && canvas::wants_cursor(&s, canvas_rect, outline_at)),

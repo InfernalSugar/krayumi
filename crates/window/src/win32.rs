@@ -669,6 +669,10 @@ impl Window {
         }
     }
 
+    /// The on-screen keyboard while typing (#1163): Windows shows its touch keyboard by
+    /// itself for a touch tap; nothing to do here.
+    pub fn set_text_input(&mut self, _typing: bool) {}
+
     /// The pen tablets known (Wintab's, while it's in use; Windows Ink names none).
     pub fn tablets(&self) -> Vec<TabletInfo> {
         self.st
