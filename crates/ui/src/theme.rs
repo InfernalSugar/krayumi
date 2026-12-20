@@ -455,11 +455,14 @@ mod tests {
         for t in themes {
             let sh = t.shadow(0.14);
             for (name, under) in [("paper", t.paper), ("card", t.card), ("desk", t.desk)] {
+                // (a pure black page, high contrast's dark: nothing is darker; the shadow
+                // isn't lighter than it, near black itself)
                 assert!(
-                    luminance(sh) < luminance(under),
+                    luminance(sh) < luminance(under) || luminance(under) < 0.01,
                     "a shadow is lighter than the {name} in a theme ({:?})",
                     t.paper
                 );
+                assert!(luminance(sh) < 0.05, "a shadow is near black");
             }
             assert!(sh[3] > 0.0 && sh[3] <= 0.6, "a shadow keeps a soft opacity");
         }
