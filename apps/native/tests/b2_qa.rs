@@ -725,11 +725,14 @@ fn damaged_settings() -> Vec<&'static str> {
         let got = std::panic::catch_unwind(settings::load);
         assert!(got.is_ok(), "{name}: loading panicked");
         let got = got.unwrap();
-        // (every settings file opens canvas first: the only layout)
+        // (every settings file opens canvas first: the only layout; one that reads as an
+        // older file, made before always saving, is always saved, #1144: either is the
+        // defaults)
         assert_eq!(
             got,
             Settings {
                 interface: settings::CORNERS.into(),
+                always_save: got.always_save,
                 ..Settings::default()
             },
             "{name}"
