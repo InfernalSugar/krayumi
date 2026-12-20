@@ -637,13 +637,16 @@ fn contents(
     ) {
         m.clear();
     }
-    let keep = f.lay_out(
+    let sx = x + iw - 51.0;
+    // (a narrow card, the Colour card's page: its short name beside Clear; else under it)
+    let mut keep = f.lay_out(
         "Keep with the project",
         &Style::body(14.0, t.label).weight(600),
         None,
     );
-    let sx = x + iw - 48.0;
-    // (a narrow card, the Colour card's page: Keep goes under Clear, not into it)
+    if sx - 12.0 - keep.width < x + cw + 12.0 {
+        keep = f.lay_out("Keep", &Style::body(14.0, t.label).weight(600), None);
+    }
     let lx = sx - 12.0 - keep.width;
     let y = if lx < x + cw + 12.0 {
         y + 44.0 + 12.0
@@ -655,11 +658,11 @@ fn contents(
         Rect::new(lx, y + (44.0 - keep.height) / 2.0, keep.width, keep.height),
     );
     f.put_text(&keep, lx, y + (44.0 - keep.height) / 2.0);
-    f.name_rect("mixer/keep", Rect::new(sx, y + 7.0, 48.0, 30.0));
+    f.name_rect("mixer/keep", Rect::new(sx, y + 6.5, 51.0, 31.0));
     kit::switch(
         f,
         "mixer/keep",
-        Rect::new(sx, y + 7.0, 48.0, 30.0),
+        Rect::new(sx, y + 6.5, 51.0, 31.0),
         &mut m.keep,
     );
     y + 44.0

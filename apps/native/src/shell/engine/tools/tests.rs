@@ -5575,8 +5575,10 @@ fn a_fill_leaves_no_slivers_at_tapered_tips() {
 fn the_pen_held_still_picks_the_colour_there() {
     let (mut e, mut s) = engine();
     s.colour = krayumi_ui::theme::hex(0x3D6BFF);
+    // (a first tick before painting, as the app has had: the frame's drawing is set up then,
+    // and later ticks keep what's painted)
+    e.tick(&mut s, std::time::Instant::now());
     block(&mut e, &mut s, [100.0, 100.0, 200.0, 200.0]);
-    // (the frame's drawing kept as the app keeps it between its ticks)
     e.tick(&mut s, std::time::Instant::now());
     let blue = px(&mut e, 150, 150);
     s.tool = Tool::Brush;
