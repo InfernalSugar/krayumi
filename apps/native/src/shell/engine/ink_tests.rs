@@ -1876,3 +1876,48 @@ fn a_snapped_shape_keeps_the_brushs_opacity() {
         "as faint snapped: {snapped} (drawn: {drawn})"
     );
 }
+
+/// The user's report: Shift+click with the mouse draws one straight line from the last
+/// stroke's end, but with the pen each line came out with a little hook at its end (the
+/// pen's wobble as it lands and lifts, drawn on from the line's end held to 15°). The
+/// wobble where the pen pressed paints nothing now; a real move on still carries on.
+#[test]
+fn a_shift_line_by_pen_has_no_hook_from_the_pens_wobble() {
+    let (mut e, mut s) = sheet();
+    stroke(&mut e, &mut s, &run((50.0, 150.0), (100.0, 150.0)));
+    // pressed 10 px off the straight-across step: the line's end goes onto it, at y 150
+    s.tooling.shift = true;
+    let ink_below = |e: &Engine| {
+        let l = e.painter.active_layer();
+        e.painter
+            .alpha_before_stroke(l, 240, 156, 262, 172)
+            .iter()
+            .filter(|&&a| a > 40)
+            .count()
+    };
+    stroke(
+        &mut e,
+        &mut s,
+        &[
+            (250.0, 160.0),
+            (251.0, 161.0),
+            (249.0, 159.0),
+            (250.0, 162.0),
+            (250.0, 161.0),
+        ],
+    );
+    let l = e.painter.active_layer();
+    let line = e
+        .painter
+        .alpha_before_stroke(l, 150, 146, 200, 154)
+        .iter()
+        .filter(|&&a| a > 40)
+        .count();
+    assert!(line > 50, "the line from the last end: {line}");
+    assert_eq!(ink_below(&e), 0, "no hook down to where the pen wobbled");
+    // pressed and then drawn on, further than a wobble: the stroke carries on
+    let mut on = vec![(250.0, 150.0)];
+    on.extend(run((250.0, 150.0), (250.0, 200.0)).into_iter().skip(1));
+    stroke(&mut e, &mut s, &on);
+    assert!(ink_below(&e) > 0, "a real move on still draws");
+}

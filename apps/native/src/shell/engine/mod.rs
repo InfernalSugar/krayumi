@@ -2397,6 +2397,8 @@ impl Engine {
         // Snap to ink: the stroke starts on ink close by; Shift: a line from the last end
         let (x, y) = self.ink_begin(s, x, y);
         let line_from = self.line_from(s);
+        // (where the pen landed, before Shift's line moves its end onto a 15° step)
+        let landed = (x, y);
         // (Shift's line from the last end goes in 15° steps, as every tool's Shift does)
         let (x, y) = match &line_from {
             Some(l) if !s.tooling.guides.grid.on => {
@@ -2523,7 +2525,16 @@ impl Engine {
             }
         };
         match line_from {
-            Some(from) => self.begin_with_line(s, b, from, (x, y), pressure, tilt, ms),
+            Some(from) => {
+                self.begin_with_line(s, b, from, (x, y), pressure, tilt, ms);
+                // (a pen wobbles as it lands and lifts: that isn't a stroke on from the
+                // line, only a move past a few pixels on screen is)
+                self.ink.line_slop = Some((
+                    landed.0,
+                    landed.1,
+                    ink::LINE_SLOP_PX / s.view.zoom.max(0.01),
+                ));
+            }
             None => self.start_stroke(s, b, x, y, pressure, tilt, ms),
         }
         // Snap shapes: the stroke's points kept, for a rest at its end
@@ -3756,6 +3767,14 @@ impl Engine {
             .is_some_and(|h| (x - h.at.0).hypot(y - h.at.1) > h.tol)
         {
             self.hold = None;
+        }
+        // (a Shift+press line: the pen's wobble where it landed paints nothing; moved
+        // further, the stroke carries on from the line's end)
+        if let Some((lx, ly, r)) = self.ink.line_slop {
+            if (x - lx).hypot(y - ly) <= r {
+                return;
+            }
+            self.ink.line_slop = None;
         }
         // (still deciding which way: held back)
         if self.decide(x, y, pressure, tilt, ms) {

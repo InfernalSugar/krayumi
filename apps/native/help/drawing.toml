@@ -33,7 +33,7 @@ notes = [
   "A stroke only changes the layer you're on. If nothing appears, check that the layer is shown, not locked, and that you're not painting on its mask.",
 ]
 tips = [
-  "Shift+click draws a straight line from where your last stroke ended, in 15° steps.",
+  "Shift+click draws a straight line from where your last stroke ended, in 15° steps. With a pen, Shift+tap does the same: the pen's little wobble as it lands and lifts is left off, so each tap is one clean line. Drag on from there to carry the stroke on.",
   "Hold Shift and drag for a straight stroke: it keeps to the nearest 15° (across, down and 45° among them). Every tool that draws a line or turns something does the same with Shift.",
   "Alt+click picks a colour from the picture without leaving the Brush.",
   "Hold the pen still at the end of a stroke to snap it to a line, circle or rectangle (QuickShape), then drag its handles to adjust it.",

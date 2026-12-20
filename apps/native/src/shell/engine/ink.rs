@@ -52,7 +52,14 @@ pub struct InkStroke {
     pub pen: Option<(f32, f32)>,
     /// it's being drawn again to end on the ink (as given: no snapping)
     pub replaying: bool,
+    /// a Shift+press line's: where the pen landed and how far (canvas px) it may wobble
+    /// there without painting (a pen's landing and lift, not a stroke on from the line)
+    pub line_slop: Option<(f32, f32, f32)>,
 }
+
+/// How far (screen px) a pen may wobble where it pressed for a Shift line before the stroke
+/// carries on from the line's end.
+pub const LINE_SLOP_PX: f32 = 10.0;
 
 /// The ends of the editable lines on a layer's drawing, kept while nothing changes there
 /// (the layer, its drawing, the painter's count of history changes: the history's length
