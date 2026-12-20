@@ -145,7 +145,7 @@ pub struct PanelState {
     pub sheet: Sheet,
     /// what the open right-click menu is for (a brush, colour, note or layer index, a
     /// group's id)
-    menu_for: usize,
+    pub(crate) menu_for: usize,
     /// the group picked in the layer list (its opacity shows instead of the layer's)
     pub group: Option<u32>,
     /// groups folded in the layer list
@@ -162,6 +162,12 @@ pub struct PanelState {
     pub(crate) drag: Option<LayerDrag>,
     drop_slot: Option<usize>,
     drag_ended: bool,
+    /// the layer swiped left in the Layers card (its painter id): its Lock, Duplicate and
+    /// Delete showing (#1129)
+    pub(crate) swiped: Option<u32>,
+    /// the chosen layer pressed again in the Layers card: its options to open beside the
+    /// card (#1129)
+    pub(crate) options_for: Option<usize>,
     /// the window (logical), to keep menus inside it
     pub screen: Rect,
     /// where the last right-click menu opened (tests aim at its items)
@@ -213,6 +219,8 @@ impl Default for PanelState {
             drag: None,
             drop_slot: None,
             drag_ended: false,
+            swiped: None,
+            options_for: None,
             screen: Rect::default(),
             #[cfg(test)]
             menu_at: Rect::default(),
@@ -2144,6 +2152,7 @@ pub enum Renaming {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LayerDrag {
     layer: u32,
+    x0: f32,
     y0: f32,
     moving: bool,
 }
@@ -2993,9 +3002,28 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     if res.held && p.pressed && s.panel.drag.is_none() && lid != 0 {
         s.panel.drag = Some(LayerDrag {
             layer: lid,
+            x0: p.x,
             y0: p.y,
             moving: false,
         });
+    }
+    // (the Layers card: a swipe left shows its quick actions, one right puts them away,
+    // #1129; it's not a drag)
+    if card_style()
+        && let Some(d) = s.panel.drag
+        && d.layer == lid
+        && !d.moving
+        && (p.y - d.y0).abs() < 14.0
+    {
+        if d.x0 - p.x > SWIPE {
+            s.panel.swiped = Some(lid);
+            s.panel.drag = None;
+            s.panel.drag_ended = true;
+        } else if p.x - d.x0 > SWIPE && s.panel.swiped == Some(lid) {
+            s.panel.swiped = None;
+            s.panel.drag = None;
+            s.panel.drag_ended = true;
+        }
     }
     if let Some(d) = &mut s.panel.drag
         && d.layer == lid
@@ -3034,6 +3062,12 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
         s.panel.group = None;
     } else if res.clicked && !moved {
         s.panel.layer_picks.clear();
+        let was_chosen = s.active_layer == i && s.panel.group.is_none();
+        // (a click on another row puts a swiped one's actions away)
+        let swiped_here = s.panel.swiped == Some(lid);
+        if !swiped_here {
+            s.panel.swiped = None;
+        }
         let again = s
             .panel
             .last_click
@@ -3047,6 +3081,9 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
         s.active_layer = i;
         if again {
             start_rename(s, Renaming::Layer(lid));
+        } else if card_style() && was_chosen && !swiped_here {
+            // (the chosen one pressed again: its options, beside the card, #1129)
+            s.panel.options_for = Some(i);
         }
     }
     let on = s.active_layer == i && s.panel.group.is_none();
@@ -3331,6 +3368,78 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
                 s.layers[i].locked = !layer.locked;
             }
         }
+    }
+    if card && s.panel.swiped == Some(lid) {
+        swipe_actions(f, s, i, lr);
+    }
+}
+
+/// How far a row is swiped before its quick actions show.
+const SWIPE: f32 = 36.0;
+/// The quick actions' buttons' width.
+pub(crate) const SWIPE_W: f32 = 64.0;
+
+/// A swiped row's quick actions over its right end: Lock, Duplicate, Delete (#1129). Each
+/// is one step to undo.
+fn swipe_actions(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
+    use crate::shell::engine::frames::ops;
+    let t = f.theme();
+    let locked = s.layers.get(i).is_some_and(|l| l.locked);
+    let acts: [(&str, &str, &str, [f32; 4], [f32; 4]); 3] = [
+        (
+            "lock",
+            if locked { "Unlock" } else { "Lock" },
+            if locked { UNLOCKED } else { LOCK },
+            t.tablist,
+            t.ink,
+        ),
+        (
+            "duplicate",
+            "Duplicate",
+            "M8 8h12v12H8z M4 16V4h12",
+            t.tablist,
+            t.ink,
+        ),
+        ("delete", "Delete", TRASH, t.coral, t.on_coral),
+    ];
+    let w = SWIPE_W * acts.len() as f32;
+    let x0 = lr.right() - w;
+    // (over the row's right end: its own card behind them)
+    f.put(Quad::rect(x0, lr.y, w, lr.h, t.card).radius(10.0));
+    let mut picked = None;
+    for (k, (key, label, icon, bg, fg)) in acts.iter().enumerate() {
+        let b = Rect::new(
+            x0 + k as f32 * SWIPE_W + 2.0,
+            lr.y + 2.0,
+            SWIPE_W - 4.0,
+            lr.h - 4.0,
+        );
+        let name = format!("panel/swipe/{key}/{i}");
+        let res = f.interact(id(&name), b);
+        f.describe(&name, krayumi_ui::a11y::Role::Button, label);
+        let bg = if res.hovered { alpha(*bg, 0.85) } else { *bg };
+        f.put(Quad::rect(b.x, b.y, b.w, b.h, bg).radius(10.0));
+        f.icon(icon, b.x + (b.w - 18.0) / 2.0, b.y + 6.0, 18.0, *fg);
+        let l = f.lay_out(label, &Style::body(10.5, *fg).weight(700), None);
+        f.put_text(&l, b.x + (b.w - l.width) / 2.0, b.bottom() - 6.0 - l.height);
+        if res.clicked {
+            picked = Some(*key);
+        }
+    }
+    let Some(key) = picked else {
+        return;
+    };
+    s.panel.swiped = None;
+    // (what it does is done to this row's layer: it's made the chosen one first)
+    s.active_layer = i;
+    match key {
+        "lock" => {
+            if let Some(l) = s.layers.get_mut(i) {
+                l.locked = !l.locked;
+            }
+        }
+        "duplicate" => s.actions.push(Action::Other(ops::DUPLICATE_LAYER.into())),
+        _ => s.actions.push(Action::Other(ops::DELETE_LAYER.into())),
     }
 }
 

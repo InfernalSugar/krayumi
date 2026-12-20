@@ -158,6 +158,8 @@ pub const LAYERS_W: f32 = 320.0;
 pub const NEW_BRUSH_MENU: &str = "corners/brush-new";
 pub const SET_MENU: &str = "corners/brush-sets";
 pub const NEW_LAYER_MENU: &str = "corners/layer-new";
+/// The Layers card's ▾ by its +: the other kinds of layer.
+pub const NEW_LAYER_KINDS: &str = "panel/new-layer-kinds";
 
 const NEW_BRUSH: &str = "New brush…";
 const IMPORT_BRUSHES: &str = "Import brushes…";
@@ -1655,10 +1657,38 @@ fn layers(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
                 r.y + PAD + (32.0 - pl.height) / 2.0,
             );
         }
+        // + adds a layer at once; ▾ beside it, the other kinds (#1116)
         let pr = Rect::new(r.right() - PAD - 32.0, r.y + PAD, 32.0, 32.0);
-        if plus(f, "panel/new-layer", pr, "New layer…") {
+        if plus(f, "panel/new-layer", pr, "New layer (Ctrl+Shift+N)") {
+            s.actions.push(Action::NewLayer);
+        }
+        let kr = Rect::new(pr.x - 6.0 - 32.0, pr.y, 32.0, 32.0);
+        let kres = f.interact(id(NEW_LAYER_KINDS), kr);
+        f.describe(
+            NEW_LAYER_KINDS,
+            krayumi_ui::a11y::Role::Button,
+            "Add a layer of another kind",
+        );
+        let kinds_open = f.is_open(NEW_LAYER_MENU);
+        if kinds_open || kres.hovered {
+            f.put(
+                Quad::rect(
+                    kr.x,
+                    kr.y,
+                    kr.w,
+                    kr.h,
+                    alpha(t.ink, if kinds_open { 0.14 } else { 0.08 }),
+                )
+                .radius(10.0),
+            );
+        }
+        f.icon_stroked("M6 9l6 6 6-6", kr.x + 7.0, kr.y + 7.0, 18.0, t.ink, 2.4);
+        if kres.hovered {
+            f.tooltip(id(NEW_LAYER_KINDS), "Add a layer of another kind", kr);
+        }
+        if kres.clicked {
             // (beside the card, never over it: its list and colours stay in sight, #1115)
-            let (x, y) = beside(r, pr, 244.0, win);
+            let (x, y) = beside(r, kr, 244.0, win);
             f.open(NEW_LAYER_MENU, x, y);
         }
         let mut ly = r.y + PAD + 32.0 + 8.0;
@@ -1669,6 +1699,14 @@ fn layers(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
         }
         let la = Rect::new(x, ly, cw, list_h);
         panel::in_card_style(|| panel::layer_list(f, s, la, 46.0, 40.0, 4.0));
+        // the chosen layer pressed again: its options beside the card (#1129)
+        if let Some(i) = s.panel.options_for.take()
+            && let Some(row) = f.rect_of(&format!("panel/layer/{i}"))
+        {
+            let (mx, my) = beside(r, row, 250.0, win);
+            s.panel.menu_for = i;
+            f.open(panel::LAYER_MENU, mx, my);
+        }
         let fy = la.bottom() + GAP;
         if picks > 1 {
             panel::picked_bar(f, s, Rect::new(x, fy, cw, foot_h));

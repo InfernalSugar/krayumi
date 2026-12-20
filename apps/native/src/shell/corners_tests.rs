@@ -595,7 +595,8 @@ fn the_colour_cards_mixer_is_a_page_of_the_card() {
     assert!(sh.rect("mixer/pad").is_none(), "the square's page");
 }
 
-/// #1115: the Layers card's + opens New layer beside the card, never over its list.
+/// #1115, #1116: the Layers card's + adds a layer at once; ▾ beside it opens the other
+/// kinds beside the card, never over its list.
 #[test]
 fn the_new_layer_menu_opens_beside_its_card() {
     use crate::shell::corner_cards as cards;
@@ -603,6 +604,12 @@ fn the_new_layer_menu_opens_beside_its_card() {
     sh.click("corners/layers");
     let card = sh.rect("window/Layer card").expect("the card");
     sh.click("panel/new-layer");
+    assert!(
+        sh.s.actions.iter().any(|a| matches!(a, Action::NewLayer)),
+        "+ added a layer"
+    );
+    assert!(!sh.ui.overlay_open(), "+ opened a menu");
+    sh.click(cards::NEW_LAYER_KINDS);
     assert!(sh.ui.overlay_open(), "the menu opened");
     let item = sh
         .rect(&format!(
@@ -615,9 +622,72 @@ fn the_new_layer_menu_opens_beside_its_card() {
         !overlap(item, card),
         "the menu {item:?} is beside the card {card:?}"
     );
-    // pressing + again closes it (#1110)
-    sh.click("panel/new-layer");
-    assert!(!sh.ui.overlay_open(), "+ again closes it");
+    // pressing ▾ again closes it (#1110)
+    sh.click(cards::NEW_LAYER_KINDS);
+    assert!(!sh.ui.overlay_open(), "▾ again closes it");
+}
+
+/// #1129: a layer swiped left shows Lock, Duplicate and Delete, each doing it; the chosen
+/// layer pressed again opens its options beside the card.
+#[test]
+fn a_swiped_layer_shows_its_quick_actions() {
+    use crate::shell::engine::frames::ops;
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    sh.click("corners/layers");
+    let card = sh.rect("window/Layer card").expect("the card");
+    let row = sh.rect("panel/layer/0").expect("a layer's row");
+    // swipe left
+    let y = row.y + row.h / 2.0;
+    sh.ui.pointer_moved(row.right() - 20.0, y);
+    sh.pass();
+    sh.ui.pointer_button(true);
+    sh.pass();
+    for k in 1..=6 {
+        sh.ui.pointer_moved(row.right() - 20.0 - k as f32 * 15.0, y);
+        sh.pass();
+    }
+    sh.ui.pointer_button(false);
+    sh.pass();
+    sh.pass();
+    for key in ["lock", "duplicate", "delete"] {
+        let b = sh
+            .rect(&format!("panel/swipe/{key}/0"))
+            .unwrap_or_else(|| panic!("no {key} after the swipe"));
+        assert!(
+            b.right() <= row.right() + 0.5 && b.x >= row.x,
+            "{key} {b:?} on its row {row:?}"
+        );
+    }
+    let locked = sh.s.layers[0].locked;
+    sh.click("panel/swipe/lock/0");
+    assert_eq!(sh.s.layers[0].locked, !locked, "Lock locked it");
+    assert!(
+        sh.rect("panel/swipe/lock/0").is_none(),
+        "the actions put away"
+    );
+    // (again, for Delete)
+    sh.s.panel.swiped = sh.s.sheet.tracks.first().map(|t| t.layer);
+    sh.pass();
+    sh.pass();
+    sh.click("panel/swipe/delete/0");
+    assert!(
+        sh.others.iter().any(|x| x == ops::DELETE_LAYER),
+        "Delete asked: {:?}",
+        sh.others
+    );
+    // the chosen one pressed again: its options beside the card
+    sh.s.active_layer = 0;
+    sh.pass();
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    sh.click("panel/layer/0");
+    assert!(sh.ui.overlay_open(), "its options opened");
+    let menu = sh
+        .rect(&format!("{}/text/Rename…", crate::shell::panel::LAYER_MENU))
+        .expect("Rename in its options");
+    assert!(
+        !overlap(menu, card),
+        "the options {menu:?} beside the card {card:?}"
+    );
 }
 
 /// #1118: the toolbar at the top right lights one button at most: the open card's, else
