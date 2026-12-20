@@ -24,5 +24,9 @@
   it's drawn, or a line in `apps/native/src/shell/a11y_names.rs`. `shell::a11y_tests`
   (no GPU, so it runs on CI) fails on any widget left unnamed. Check with the keyboard:
   Tab reaches it and Enter or Space presses it.
+- **Every screen follows the design guidelines** (`docs/design/GUIDELINES.md`, #1126):
+  popovers from their button, one highlight per group, one menu level, the type, spacing
+  and colour steps, the motion, and pen-and-touch first. Build from the shared components
+  in `crates/ui`.
 - Commit messages and PRs: no tool or assistant attribution (the commit-msg hook and the
   generic-patching check refuse it).
