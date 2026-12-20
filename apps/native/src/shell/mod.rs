@@ -4933,6 +4933,12 @@ fn run_window_once(
             _ => None,
         };
         let mut trail_quads = canvas::steady_preview_quads(&s, canvas_rect, trail, ui.scale);
+        // (the pen held at a stroke's end: the hold's ring filling round it, #1128)
+        let hold = match (&eng, drag) {
+            (Some(e), Drag::Engine) => e.shape_hold_ring(),
+            _ => None,
+        };
+        trail_quads.extend(canvas::hold_ring_quads(&s, canvas_rect, hold, ui.scale));
         // (the line drawn ahead of the pen, a refresh's worth: under the rest)
         let ahead_ms = (pacer.refresh_ns() as f32 / 1e6).min(16.7);
         let tail = match (&eng, drag) {

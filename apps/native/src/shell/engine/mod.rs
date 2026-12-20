@@ -543,6 +543,9 @@ impl Filter {
 
 /// The pen pressed on a stroke that can be picked up: if it stays put, it picks it up.
 #[derive(Debug, Clone)]
+/// A rest this long at a stroke's end shows the hold's ring (shorter rests are pauses).
+pub const HOLD_RING_LEAD: std::time::Duration = std::time::Duration::from_millis(120);
+
 struct Hold {
     at: (f32, f32),
     since: std::time::Instant,
@@ -2108,6 +2111,27 @@ impl Engine {
             | normals
     }
 
+    /// The pen held still at a stroke's end, about to snap to a shape (#1128): where it
+    /// rests (document px) and how far along the hold is (0–1), once it's clearly a hold
+    /// (past [`HOLD_RING_LEAD`]); None otherwise, or once it has snapped.
+    pub fn shape_hold_ring(&self) -> Option<((f32, f32), f32)> {
+        if !self.shape.on || self.shape.snapped || self.stroking.is_none() {
+            return None;
+        }
+        let (t, at) = self.shape.rest?;
+        let gone = t.elapsed();
+        if gone < HOLD_RING_LEAD {
+            return None;
+        }
+        let span = self
+            .shape
+            .wait
+            .saturating_sub(HOLD_RING_LEAD)
+            .as_secs_f32()
+            .max(0.01);
+        Some((at, ((gone - HOLD_RING_LEAD).as_secs_f32() / span).min(1.0)))
+    }
+
     /// When [`Engine::tick`] next has something to do (the shell sleeps until then).
     pub fn next_tick_at(&self, s: &State) -> Option<std::time::Instant> {
         [
@@ -2133,6 +2157,14 @@ impl Engine {
                 .rest
                 .filter(|_| self.stroking.is_some() && !self.shape.snapped)
                 .map(|(t, _)| t + self.shape.wait),
+            // (the hold's ring filling: drawn again each frame while it does, #1128)
+            self.shape
+                .rest
+                .filter(|_| self.shape.on && self.stroking.is_some() && !self.shape.snapped)
+                .map(|(t, _)| {
+                    (t + HOLD_RING_LEAD)
+                        .max(std::time::Instant::now() + std::time::Duration::from_millis(16))
+                }),
             tools::lines_tool::reshape_due(self),
             // (a held shape's latest place, when its time comes)
             self.shape

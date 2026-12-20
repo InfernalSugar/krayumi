@@ -1764,7 +1764,7 @@ fn an_eased_value_slides_after_an_idle_and_rests() {
     );
 }
 
-/// A stroke snapped to a shape: the Edit shape bar at the top of the canvas offers its other
+/// A stroke snapped to a shape: the Edit shape bar beside the shape offers its other
 /// forms; Square makes the snapped rectangle a square (one step).
 #[test]
 fn the_edit_shape_bar_makes_a_snapped_rectangle_a_square() {

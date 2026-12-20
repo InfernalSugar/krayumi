@@ -1880,6 +1880,41 @@ pub fn steady_preview_quads(
         .collect()
 }
 
+/// The pen held still at a stroke's end (#1128): a ring of dots round the tip, filling in
+/// the accent colour as the hold goes on; it snaps to its shape when the ring is full.
+/// `hold`: where it rests (document px) and how far along (0–1), [`Engine::shape_hold_ring`].
+pub fn hold_ring_quads(
+    s: &State,
+    card: Rect,
+    hold: Option<((f32, f32), f32)>,
+    scale: f32,
+) -> Vec<Quad> {
+    let Some((at, k)) = hold else {
+        return Vec::new();
+    };
+    let (cx, cy) = s.view.to_screen(card, at.0, at.1);
+    let t = krayumi_ui::theme::current();
+    let clip = [card.x, card.y, card.right(), card.bottom()];
+    const DOTS: usize = 24;
+    let r = 20.0;
+    let lit = (k * DOTS as f32).round() as usize;
+    let mut out = Vec::new();
+    for i in 0..DOTS {
+        // (from the top, clockwise)
+        let a = i as f32 / DOTS as f32 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+        let (x, y) = (cx + r * a.cos(), cy + r * a.sin());
+        let (d, col) = if i < lit {
+            (4.0, t.coral)
+        } else {
+            (3.0, [0.09, 0.09, 0.1, 0.25])
+        };
+        out.push(Quad::rect(x - d / 2.0, y - d / 2.0, d, d, col).radius(d / 2.0));
+    }
+    out.into_iter()
+        .map(|q| q.clip(clip).scaled(scale))
+        .collect()
+}
+
 /// The line drawn ahead of the pen (#962): round dabs in the brush's colour from where the
 /// stroke has painted to where the pen will likely be (document px, with the last dab's
 /// radius), on screen at `scale`. Drawn with the newest input, under the brush's outline;

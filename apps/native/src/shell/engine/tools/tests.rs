@@ -5332,6 +5332,36 @@ fn select_line_picks_a_stroke_on_an_ordinary_layer() {
     assert_eq!(s.tooling.line_sel.as_ref().map(|x| x.ids.len()), Some(2));
 }
 
+/// #1128: holding the pen still at a stroke's end shows the hold's ring at once, filling
+/// as the hold goes on, and it's gone once the stroke has snapped.
+#[test]
+fn holding_at_a_strokes_end_shows_a_filling_ring_until_it_snaps() {
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Brush;
+    s.settings.quick_shape = true;
+    s.settings.shape_hold_ms = 550;
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    let at = |x: f32, ms: u32| Sample {
+        x,
+        y: 120.0,
+        pressure: 1.0,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    e.pointer(&mut s, Phase::Down, at(40.0, 0));
+    for i in 1..=40 {
+        e.pointer(&mut s, Phase::Move, at(40.0 + i as f32 * 5.0, i * 8));
+    }
+    assert!(e.shape_hold_ring().is_none(), "no ring while the pen moves");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let (_, k) = e.shape_hold_ring().expect("held still: the ring shows");
+    assert!(k > 0.0 && k < 1.0, "part filled: {k}");
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    e.tick(&mut s, std::time::Instant::now());
+    assert!(e.shape_hold_ring().is_none(), "snapped: the ring is gone");
+    e.pointer(&mut s, Phase::Up, at(240.0, 1200));
+}
+
 /// #1138: with the Adjust panel open on the layer, a tap on the canvas applies it and
 /// closes the panel, paints nothing, and the layer keeps its drawing.
 #[test]

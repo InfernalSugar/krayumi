@@ -1916,7 +1916,7 @@ fn practice_drawing() -> Vec<Step> {
             "Draw a rectangle and hold still until it snaps, make it a Square and back, then a Box.",
             Wait::Did(&["act:Shape: solid"]),
             "drawing.quickshape",
-            "Keep the pen on the canvas at the end of the stroke; the Edit shape bar shows at the top.",
+            "Keep the pen on the canvas at the end of the stroke until the ring round the tip fills; the Edit shape bar shows beside the shape.",
         ),
         task(
             "Turn a box in 3D",
