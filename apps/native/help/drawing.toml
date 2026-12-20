@@ -38,6 +38,7 @@ tips = [
   "Alt+click picks a colour from the picture without leaving the Brush.",
   "Hold the pen still at the end of a stroke to snap it to a line, circle or rectangle (QuickShape), then drag its handles to adjust it.",
   "Raise Smoothing for smooth inking, lower it for quick sketching where you want the line to follow the pen exactly.",
+  "Want the canvas clear? Right-click the brush name at the canvas's top left and pick Hide the brush name, or turn off Settings › Brushes › Brush name over the canvas. It comes back while you point at its corner.",
   "Stamp brushes (the Stamps and the Manga & anime sets: eye shines, stars, leaves…): tap for one at the brush's size, or drag: it grows to your drag and turns so its top points where the pen goes, along the guide line. Hold Shift for 15° steps.",
 ]
 demo = "brush"

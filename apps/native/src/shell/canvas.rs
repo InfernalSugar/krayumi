@@ -856,6 +856,10 @@ fn corner(s: &State) -> String {
     }
 }
 
+/// The pill's right-click menu, and its one item.
+const PILL_MENU: &str = "canvas/pill-menu";
+const HIDE_PILL: &str = "Hide the brush name";
+
 /// Over the drawing: the pill (top left), the corner chip (top right), the review pins,
 /// and the right-click menu.
 pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
@@ -881,7 +885,8 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         .spotlight
         .as_ref()
         .is_some_and(|sp| sp.element.as_deref() == Some("canvas/pill"));
-    if !crate::shell::mode::simple(&s.settings) || pointed {
+    // (Settings › Brushes › Brush name over the canvas can hide it: a right-click on it too)
+    if (!crate::shell::mode::simple(&s.settings) && s.settings.brush_pill) || pointed {
         // the pill
         let (title, line, button) = pill(s);
         let tl = f.lay_out(&title, &Style::display(15.0, t.ink).weight(600), None);
@@ -891,6 +896,8 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
         // (a press on the pill is its own: its button, never a dot under it)
         s.canvas_ui.push(Rect::new(x, y, w, h));
+        // (a right-click on it: hide it)
+        f.context_area(PILL_MENU, Rect::new(x, y, w, h));
         f.put_text(&tl, x + 14.0, y + (h - tl.height) / 2.0);
         f.put_text(&ll, x + 14.0 + tl.width + 8.0, y + (h - ll.height) / 2.0);
         let b = Rect::new(x + w - 8.0 - 32.0, y + 6.0, 32.0, 32.0);
@@ -918,6 +925,14 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         if res.hovered {
             f.tooltip(id("canvas/pill"), button, b);
         }
+    }
+    if f.menu(PILL_MENU, |m| {
+        m.item(HIDE_PILL, "");
+    })
+    .is_some_and(|i| i == HIDE_PILL)
+    {
+        s.settings.brush_pill = false;
+        s.project.note = "The brush's name is hidden: Settings › Brushes › Brush name over the canvas brings it back.".into();
     }
     pixel_bar(f, x, y + h + 8.0, s);
     thick_bar(f, x, y + h + 8.0, s);
@@ -1091,6 +1106,8 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             m.item("Reset view", "0");
             return;
         }
+        // (wide enough for its rows of choices to stay short: the menu fits the screen)
+        m.min_width(340.0);
         m.head("Canvas");
         m.item("Paste", "Ctrl+V");
         m.item("Select all", "Ctrl+A");
@@ -1144,8 +1161,10 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         m.separator();
         m.head("View");
         {
+            // (the usual turns; 45° and the rest in Quick find and the keys)
             let rot: Vec<(String, String)> = ROTATIONS
                 .iter()
+                .filter(|(t, _)| !t.starts_with("45"))
                 .map(|(t, _)| (t.to_string(), format!("Rotate view › {t}")))
                 .collect();
             let chips: Vec<(&str, &str, bool)> = rot
@@ -1181,17 +1200,32 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             ),
         ]);
         {
+            // colour-blind views, as short chips ("No green" for Deuteranopia's)
             use colour::vision::Vision;
-            let tick = |on: bool| if on { "✓" } else { "" };
-            let choices: Vec<(&str, &str)> = Vision::ALL
+            m.head(COLOUR_BLIND);
+            let chips: Vec<(String, String, bool)> = Vision::ALL
                 .iter()
-                .map(|v| (v.label(), tick(*v == look.vision)))
+                .map(|v| {
+                    let label = v.label();
+                    let short = label
+                        .split_once('(')
+                        .map_or(label, |(_, r)| r.trim_end_matches(')'));
+                    let mut c = short.chars();
+                    let short = c
+                        .next()
+                        .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect());
+                    (
+                        short,
+                        format!("{COLOUR_BLIND} › {label}"),
+                        *v == look.vision,
+                    )
+                })
                 .collect();
-            let now = match look.vision {
-                Vision::Normal => "Off",
-                v => v.id(),
-            };
-            m.sub(COLOUR_BLIND, now, &choices);
+            let chips: Vec<(&str, &str, bool)> = chips
+                .iter()
+                .map(|(l, v, on)| (l.as_str(), v.as_str(), *on))
+                .collect();
+            m.chips(&chips);
         }
         m.separator();
         m.item("Record timelapse", &hint("Record timelapse", "●"));

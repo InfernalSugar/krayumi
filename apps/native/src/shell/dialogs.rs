@@ -1781,6 +1781,15 @@ fn brushes_section(f: &mut Frame, st: &mut Settings, now_brush: &str) {
             kit::switch(f, "settings/hold-to-pick", r, &mut st.hold_to_pick);
         },
     );
+    kit::setting(
+        f,
+        "Brush name over the canvas",
+        "The pill at the top left with the brush, its size and opacity (Studio)",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/brush-pill", r, &mut st.brush_pill);
+        },
+    );
     kit::group(f, "Undo");
     kit::setting(f, "Undo steps", "More takes more memory", ROW, |f, r| {
         const STEPS: [u32; 5] = [20, 60, 100, 200, 500];

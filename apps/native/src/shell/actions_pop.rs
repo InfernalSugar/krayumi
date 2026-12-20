@@ -59,6 +59,7 @@ pub(crate) enum Switch {
     Rulers,
     Dark,
     LeftHanded,
+    BrushPill,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -249,6 +250,7 @@ pub(crate) fn tabs(s: &State) -> Vec<Tab> {
                     head: "Look and hands",
                     rows: vec![
                         sw("Dark interface", Switch::Dark),
+                        sw("Brush name over the canvas", Switch::BrushPill),
                         sw("Left-handed", Switch::LeftHanded),
                     ],
                 },
@@ -380,6 +382,7 @@ fn switch_on(s: &State, w: Switch) -> bool {
         Switch::Rulers => s.settings.rulers,
         Switch::Dark => crate::shell::dark_theme(&s.settings, None),
         Switch::LeftHanded => s.settings.left_handed,
+        Switch::BrushPill => s.settings.brush_pill,
     }
 }
 
@@ -397,6 +400,7 @@ fn flip(s: &mut State, w: Switch) {
             };
         }
         Switch::LeftHanded => s.settings.left_handed = !s.settings.left_handed,
+        Switch::BrushPill => s.settings.brush_pill = !s.settings.brush_pill,
     }
 }
 
