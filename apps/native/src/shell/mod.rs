@@ -3654,6 +3654,12 @@ fn run_window_once(
                                 key(&mut items, &mut s, &action, true);
                                 key(&mut items, &mut s, &action, false);
                             }
+                            // a remote's dial turned to another mode: said on its card
+                            Out::Mode { device, mode } => {
+                                s.devices.dial_mode = Some((device, mode.to_string()));
+                                s.devices.card_until =
+                                    Some(now + std::time::Duration::from_secs(2));
+                            }
                         }
                     }
                     // the gallery's files dragged out of the window: the system's drag

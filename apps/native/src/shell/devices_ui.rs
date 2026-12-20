@@ -43,6 +43,8 @@ pub struct Devices {
     pub tablets: Vec<krayumi_window::TabletInfo>,
     /// Windows: Wintab asked for, and in use (false: the driver doesn't offer it)
     pub wintab_on: bool,
+    /// a remote's dial mode, as last turned (#1133): the device, the mode's name
+    pub dial_mode: Option<(String, String)>,
 }
 
 /// Whether the pen's eraser end is taken as its second side button: Settings says so, or on
@@ -129,7 +131,7 @@ pub fn seen(s: &mut State, device: &str, gamepad: bool, control: &Control) -> bo
         .settings
         .device_maps
         .entry(name)
-        .or_insert_with(|| map::usual(gamepad));
+        .or_insert_with(|| map::usual_for(&name, gamepad));
     let i = match list.iter().position(|m| m.control == *control) {
         Some(i) => i,
         None => {
@@ -154,7 +156,10 @@ pub fn seen(s: &mut State, device: &str, gamepad: bool, control: &Control) -> bo
 /// Every action a control can be given: (id, its words), by Keyboard shortcuts' groups.
 pub fn actions() -> Vec<(&'static str, String)> {
     use crate::shell::shortcuts::{ACTIONS, GROUPS};
-    let mut out = vec![(SHOW_MAP, map::action_label(SHOW_MAP))];
+    let mut out = vec![
+        (SHOW_MAP, map::action_label(SHOW_MAP)),
+        (map::DIAL_MODE, map::action_label(map::DIAL_MODE)),
+    ];
     for g in GROUPS {
         for a in ACTIONS.iter().filter(|a| a.group == g) {
             out.push((a.id, a.label.to_string()));
@@ -344,7 +349,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, d: &mut Devices) {
         .device_maps
         .get(&dev)
         .cloned()
-        .unwrap_or_else(|| map::usual(gamepad));
+        .unwrap_or_else(|| map::usual_for(&dev, gamepad));
     kit::text(
         f,
         if own {
@@ -539,7 +544,7 @@ pub fn card(f: &mut Frame, canvas: Rect, s: &mut State) {
         .device_maps
         .get(&dev)
         .cloned()
-        .unwrap_or_else(|| map::usual(gamepad));
+        .unwrap_or_else(|| map::usual_for(&dev, gamepad));
     let rows: Vec<(String, String)> = list
         .iter()
         .filter(|m| !m.action.is_empty())
@@ -560,7 +565,12 @@ pub fn card(f: &mut Frame, canvas: Rect, s: &mut State) {
         let t = f.theme();
         f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.ink, 0.92)).radius(18.0));
         f.name_rect("devices/card", r);
-        let head = f.lay_out(&dev, &Style::body(14.0, t.on_ink).weight(700), None);
+        // (a remote's dial: its mode now, #1133)
+        let head_text = match &s.devices.dial_mode {
+            Some((d, mode)) if *d == dev => format!("{dev} · Dial: {mode}"),
+            _ => dev.clone(),
+        };
+        let head = f.lay_out(&head_text, &Style::body(14.0, t.on_ink).weight(700), None);
         f.put_text(&head, r.x + 16.0, r.y + 14.0);
         for (k, (c, a)) in rows.iter().enumerate() {
             let (col, row) = (k / per, k % per);

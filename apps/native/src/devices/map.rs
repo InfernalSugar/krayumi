@@ -27,6 +27,107 @@ pub type Maps = BTreeMap<String, Vec<Mapping>>;
 
 /// The action that shows (or hides) the card of what the buttons do.
 pub const SHOW_MAP: &str = "device-map";
+/// The action that turns a remote's dial or ring to its next mode (#1133).
+pub const DIAL_MODE: &str = "dial-mode";
+/// A dial's modes (#1133), switched by the button given [`DIAL_MODE`]: (name, a step one
+/// way, a step the other).
+pub const DIAL_MODES: [(&str, &str, &str); 5] = [
+    ("Brush size", "bigger", "smaller"),
+    ("Zoom", "zoom-in", "zoom-out"),
+    ("Turn the view", "rotate-right", "rotate-left"),
+    ("Undo and redo", "redo", "undo"),
+    ("Frames", "next-frame", "prev-frame"),
+];
+
+/// The usual layout for the device `name`: a shortcut remote's own (Wacom's ExpressKey
+/// Remote, XP-Pen's ACK05, Huion's Keydial: #1133), else its kind's ([`usual`]).
+pub fn usual_for(name: &str, gamepad: bool) -> Vec<Mapping> {
+    let n = name.to_lowercase();
+    let m = |c: String, a: &str| Mapping {
+        control: c,
+        action: a.into(),
+    };
+    let keys = |list: &[&str], dial: &str| -> Vec<Mapping> {
+        let mut v: Vec<Mapping> = list
+            .iter()
+            .enumerate()
+            .map(|(i, a)| m(format!("button:{i}"), a))
+            .collect();
+        v.push(m(format!("{dial}:0+"), "bigger"));
+        v.push(m(format!("{dial}:0-"), "smaller"));
+        v
+    };
+    if n.contains("expresskey remote") || n.contains("express key remote") {
+        // 17 keys and a ring (its middle button first: the ring's mode)
+        return keys(
+            &[
+                DIAL_MODE,
+                "undo",
+                "redo",
+                "brush",
+                "eraser",
+                "picker",
+                "transform",
+                "select-lasso",
+                "deselect",
+                "fit",
+                "mirror",
+                "zoom-in",
+                "zoom-out",
+                "prev-frame",
+                "next-frame",
+                "onion",
+                SHOW_MAP,
+            ],
+            "ring",
+        );
+    }
+    if n.contains("ack05") || n.contains("ack 05") {
+        // 10 keys and a dial with a button in it
+        return keys(
+            &[
+                "undo",
+                "redo",
+                "brush",
+                "eraser",
+                "picker",
+                "transform",
+                "select-lasso",
+                "fit",
+                SHOW_MAP,
+                DIAL_MODE,
+            ],
+            "dial",
+        );
+    }
+    if n.contains("keydial") {
+        // 18 keys and a dial with a button in it
+        return keys(
+            &[
+                "undo",
+                "redo",
+                "brush",
+                "eraser",
+                "picker",
+                "transform",
+                "select-lasso",
+                "deselect",
+                "fit",
+                "mirror",
+                "zoom-in",
+                "zoom-out",
+                "prev-frame",
+                "next-frame",
+                "onion",
+                "play",
+                SHOW_MAP,
+                DIAL_MODE,
+            ],
+            "dial",
+        );
+    }
+    usual(gamepad)
+}
 /// The most mappings a device keeps.
 pub const MAX: usize = 64;
 
@@ -77,6 +178,9 @@ pub fn action_label(id: &str) -> String {
     if id == SHOW_MAP {
         return "Show what the buttons do".into();
     }
+    if id == DIAL_MODE {
+        return "The dial's next mode".into();
+    }
     crate::shell::shortcuts::action(id).map_or_else(|| id.to_string(), |a| a.label.to_string())
 }
 
@@ -87,6 +191,8 @@ pub enum Out {
     Key { action: String, pressed: bool },
     /// pressed and let go at once
     Tap { action: String },
+    /// the device's dial turned to another mode (#1133): its name
+    Mode { device: String, mode: &'static str },
     /// a control used (Settings, waiting for one, takes it): the device, whether it's a
     /// game controller, the control
     Seen {
@@ -113,6 +219,8 @@ pub struct Mapper {
     steps: HashMap<(String, String), f32>,
     /// (device, axis n) → which way it's pushed now (for Settings: one Seen a push)
     axis_dir: HashMap<(String, u32), i8>,
+    /// device → its dial's mode (of [`DIAL_MODES`]), for a device with a mode button
+    modes: HashMap<String, usize>,
 }
 
 /// How far a stick goes before it presses, and back before it stops.
@@ -133,7 +241,7 @@ impl Mapper {
         let list: &[Mapping] = match maps.get(&ev.device) {
             Some(v) => v,
             None => {
-                usual_v = usual(ev.gamepad);
+                usual_v = usual_for(&ev.device, ev.gamepad);
                 &usual_v
             }
         };
@@ -154,11 +262,23 @@ impl Mapper {
                 if *pressed {
                     out.push(seen(c.clone()));
                 }
-                if let Some(a) = action_of(&c) {
-                    out.push(Out::Key {
+                match action_of(&c) {
+                    // (the dial's mode button: the next mode, said on the card)
+                    Some(a) if a == DIAL_MODE => {
+                        if *pressed {
+                            let k = self.modes.entry(ev.device.clone()).or_insert(0);
+                            *k = (*k + 1) % DIAL_MODES.len();
+                            out.push(Out::Mode {
+                                device: ev.device.clone(),
+                                mode: DIAL_MODES[*k].0,
+                            });
+                        }
+                    }
+                    Some(a) => out.push(Out::Key {
                         action: a,
                         pressed: *pressed,
-                    });
+                    }),
+                    None => {}
                 }
             }
             Kind::Axis { n, value } => {
@@ -212,7 +332,17 @@ impl Mapper {
                     *acc -= if pos { 1.0 } else { -1.0 };
                     let c = format!("{name}{}", if pos { '+' } else { '-' });
                     out.push(seen(c.clone()));
-                    if let Some(a) = action_of(&c) {
+                    // (a dial or ring on a device with a mode button: its mode's step)
+                    let moded = (name.starts_with("dial") || name.starts_with("ring"))
+                        && list.iter().any(|m| m.action == DIAL_MODE);
+                    let a = if moded {
+                        let k = self.modes.get(&ev.device).copied().unwrap_or(0);
+                        let (_, up, down) = DIAL_MODES[k % DIAL_MODES.len()];
+                        Some(if pos { up } else { down }.to_string())
+                    } else {
+                        action_of(&c)
+                    };
+                    if let Some(a) = a {
                         out.push(Out::Tap { action: a });
                     }
                 }
@@ -235,6 +365,11 @@ impl Mapper {
         out
     }
 
+    /// The device's dial mode now (#1133), if it has a mode button.
+    pub fn mode_of(&self, device: &str) -> &'static str {
+        DIAL_MODES[self.modes.get(device).copied().unwrap_or(0) % DIAL_MODES.len()].0
+    }
+
     /// When a held stick presses next.
     pub fn next_at(&self) -> Option<Instant> {
         self.held.values().map(|h| h.next).min()
@@ -245,6 +380,7 @@ impl Mapper {
         self.held.clear();
         self.axis_dir.clear();
         self.steps.clear();
+        // (the dial's mode stays: it's where the person left it)
     }
 }
 
@@ -470,5 +606,88 @@ mod tests {
                 m.action
             );
         }
+        // the remotes' too, and the dial modes' (#1133)
+        for name in [
+            "Wacom ExpressKey Remote Pad",
+            "XP-Pen ACK05 Wireless Shortcut Remote",
+            "Huion Keydial Mini",
+        ] {
+            let l = usual_for(name, false);
+            assert!(l.len() > 10, "{name} has its own layout");
+            assert!(
+                l.iter().any(|m| m.action == DIAL_MODE),
+                "{name}: a mode button"
+            );
+            for m in &l {
+                assert!(
+                    m.action == SHOW_MAP
+                        || m.action == DIAL_MODE
+                        || crate::shell::shortcuts::action(&m.action).is_some(),
+                    "{name}: {}",
+                    m.action
+                );
+            }
+        }
+        for (_, up, down) in DIAL_MODES {
+            assert!(crate::shell::shortcuts::action(up).is_some(), "{up}");
+            assert!(crate::shell::shortcuts::action(down).is_some(), "{down}");
+        }
+        assert_eq!(usual_for("Some pad", false), usual(false));
+    }
+
+    /// #1133: a remote's mode button turns its dial to the next mode, said on the card;
+    /// the dial's steps are that mode's.
+    #[test]
+    fn a_remotes_mode_button_changes_what_its_dial_does() {
+        let name = "XP-Pen ACK05 Wireless Shortcut Remote";
+        let mut m = Mapper::default();
+        let now = Instant::now();
+        let ev = |kind: Kind| DeviceEvent {
+            device: name.into(),
+            gamepad: false,
+            kind,
+        };
+        let taps = |out: &[Out]| -> Vec<String> {
+            out.iter()
+                .filter_map(|o| match o {
+                    Out::Tap { action } => Some(action.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let step = Kind::Step {
+            name: "dial:0".into(),
+            delta: 1.0,
+        };
+        let maps = Maps::new();
+        assert_eq!(taps(&m.feed(&ev(step.clone()), &maps, now)), ["bigger"]);
+        // the mode button (the ACK05's last key)
+        let out = m.feed(
+            &ev(Kind::Button {
+                n: 9,
+                pressed: true,
+            }),
+            &maps,
+            now,
+        );
+        assert!(
+            out.iter()
+                .any(|o| matches!(o, Out::Mode { mode: "Zoom", .. })),
+            "{out:?}"
+        );
+        assert!(
+            !out.iter().any(|o| matches!(o, Out::Key { .. })),
+            "no key for it"
+        );
+        m.feed(
+            &ev(Kind::Button {
+                n: 9,
+                pressed: false,
+            }),
+            &maps,
+            now,
+        );
+        assert_eq!(m.mode_of(name), "Zoom");
+        assert_eq!(taps(&m.feed(&ev(step), &maps, now)), ["zoom-in"]);
     }
 }
