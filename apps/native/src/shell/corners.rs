@@ -453,7 +453,7 @@ pub const SELECTION_BAR: [(&str, &str); 8] = [
 
 /// While there is a selection, a small bar under the Select button with what's done to
 /// it: Deselect first (Ctrl+D), Invert, Copy, Cut, Fill, Clear, Feather, Transform (#1137).
-fn selection_bar(f: &mut Frame, s: &mut State, on_top: bool, x: f32, y: f32) {
+fn selection_bar(f: &mut Frame, s: &mut State, win: Rect, on_top: bool, x: f32, y: f32) {
     if s.tooling.outline.is_empty() || s.tool == Tool::Transform || s.tooling.transform.is_some() {
         return;
     }
@@ -463,7 +463,9 @@ fn selection_bar(f: &mut Frame, s: &mut State, on_top: bool, x: f32, y: f32) {
         .collect();
     let h = 36.0;
     let w = widths.iter().sum::<f32>() + PAD * 2.0 + 2.0 * (widths.len() - 1) as f32;
-    let bar = Rect::new(x - PAD, y, w, h + PAD * 2.0);
+    // (under the Select button; slid left to stay inside a narrow window)
+    let bx = (x - PAD).min(win.right() - M - w).max(win.x + M);
+    let bar = Rect::new(bx, y, w, h + PAD * 2.0);
     let mut picked = None;
     layer(f, on_top, |f| {
         cluster(f, bar, 16.0);
@@ -756,7 +758,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         f.open(PROJECT_MENU, x, y);
     }
     if let Some(x) = sel_at {
-        selection_bar(f, s, on_top, x, tl.bottom() + 8.0);
+        selection_bar(f, s, win, on_top, x, tl.bottom() + 8.0);
     }
 
     // ---- top centre: the mode chip, Simple | Studio ----
