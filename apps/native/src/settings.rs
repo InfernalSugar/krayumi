@@ -382,6 +382,8 @@ pub struct Settings {
     pub brush_pill: bool,
     /// a faint grid of dots on the desk round the canvas (#1123); off: the plain colour
     pub desk_grid: bool,
+    /// the painter's own looks for Light sources (Save on its card)
+    pub light_presets: Vec<crate::shell::engine::tools::guides::LightPreset>,
     /// holding the pen still at the end of a stroke snaps it to the shape it was trying to
     /// be (a line, a circle, a rectangle…: the current app's Snap shapes)
     pub quick_shape: bool,
@@ -691,6 +693,7 @@ impl Default for Settings {
             hold_to_pick: true,
             brush_pill: true,
             desk_grid: true,
+            light_presets: Vec::new(),
             quick_shape: true,
             shape_hold_ms: 550,
             shape_curve: false,

@@ -4005,8 +4005,9 @@ fn colour_schemes_shots() {
 }
 
 /// Light sources (Guides › Light sources…): the card opens with a light, the drawing shows
-/// lit from its side on screen (the drawing itself unchanged), a second light in another
-/// colour adds to it, Build makes the two layers (one undo step), and the canvas menu has it.
+/// shaded from its side on screen (the drawing itself unchanged), a preset changes the
+/// look, Cel takes more tones, each tab shows its controls, Build makes a shadow and a
+/// highlight layer (one undo step), and the mannequin takes the light.
 #[test]
 fn light_sources_light_the_drawing_on_screen_and_build_layers() {
     use crate::shell::engine::light_guide;
@@ -4042,7 +4043,7 @@ fn light_sources_light_the_drawing_on_screen_and_build_layers() {
     assert!(sh.s.light_guide.is_some(), "the card's open");
     assert_eq!(sh.s.tooling.guides.lighting.lamps.len(), 1, "with a light");
     act(&mut sh, "Light sources: move 0 300 500");
-    act(&mut sh, "Light sources: height 0 0.15");
+    act(&mut sh, "Light sources: light sun");
     let wait_map = |sh: &mut Shell| {
         for _ in 0..400 {
             light_guide::tick(&mut sh.e, &mut sh.s);
@@ -4075,22 +4076,39 @@ fn light_sources_light_the_drawing_on_screen_and_build_layers() {
     );
     sh.e.painter.flush();
     assert_eq!(sh.e.painter.rgba(), &before_doc[..], "only on screen");
-    // a second light, pink, on the right
-    act(&mut sh, light_guide::ADD);
-    assert_eq!(sh.s.tooling.guides.lighting.lamps.len(), 2);
-    act(&mut sh, "Light sources: colour 1 #ff4fd2");
-    act(&mut sh, "Light sources: move 1 1100 500");
+    // a preset: Night tints everything bluer and darker
+    act(&mut sh, "Light sources: preset Night");
+    assert_eq!(sh.s.tooling.guides.lighting.preset, "Night");
     wait_map(&mut sh);
-    let two = sh.drawn();
-    sh.save("light-sources-two");
+    let night = sh.drawn();
+    sh.save("light-sources-night");
     let i = {
-        let (x, y) = sh.screen(right);
+        let (x, y) = sh.screen(left);
         (y as usize * W as usize + x as usize) * 4
     };
     assert!(
-        two[i] as i32 > lit[i] as i32 + 20 && two[i] as i32 > two[i + 1] as i32,
-        "the right side pink now"
+        (night[i] as i32) < lit[i] as i32,
+        "night: darker red where it was lit"
     );
+    // Cel with two tones: the tones nest, the look's own now (no preset named)
+    act(&mut sh, "Light sources: style cel");
+    act(&mut sh, "Light sources: tone add");
+    assert_eq!(sh.s.tooling.guides.lighting.tones.len(), 2);
+    assert!(sh.s.tooling.guides.lighting.preset.is_empty());
+    // the tabs show their own controls
+    for (tab, key) in [
+        (1, "lights/style/1"),
+        (2, "lights/tint-none"),
+        (0, "lights/kind/1"),
+    ] {
+        act(&mut sh, &format!("Light sources: tab {tab}"));
+        sh.pass();
+        assert!(sh.ui.rect_of(key).is_some(), "tab {tab}: {key}");
+        sh.save(&format!("light-sources-tab-{tab}"));
+    }
+    // back to the plain look for Build
+    act(&mut sh, "Light sources: preset Standard");
+    wait_map(&mut sh);
     // its handles: a press on a sun drags it
     let sun = sh.s.tooling.guides.lighting.lamps[0].at;
     sh.canvas_drag(&[(sun[0], sun[1]), (320.0, 420.0), (340.0, 400.0)]);
@@ -4119,7 +4137,7 @@ fn light_sources_light_the_drawing_on_screen_and_build_layers() {
     assert_eq!(sh.e.painter.layers().len(), n + 2, "{painter_names:?}");
     assert_eq!(
         painter_names[painter_names.len() - 2..],
-        [light_guide::SHADING_LAYER, light_guide::HIGHLIGHT_LAYER],
+        [light_guide::SHADOW_LAYER, light_guide::HIGHLIGHT_LAYER],
         "on top"
     );
     assert!(
@@ -4136,8 +4154,8 @@ fn light_sources_light_the_drawing_on_screen_and_build_layers() {
     crate::shell::engine::mannequin::tick(&mut sh.e, &mut sh.s, std::time::Instant::now());
     assert_eq!(
         sh.s.mannequin.lamps.as_ref().map(|l| l.list.len()),
-        Some(2),
-        "both lights on the mannequin"
+        Some(1),
+        "the light on the mannequin"
     );
     sh.pass();
     sh.pass();

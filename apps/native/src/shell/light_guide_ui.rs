@@ -1,38 +1,58 @@
-//! The Light sources card (Guides › Light sources…): the lights over the drawing, as many as
-//! wanted (each a sun on the canvas, dragged to move it), the picked light's kind (a lamp
-//! or sunlight), colour, strength and height, the light everywhere and the shine, how
-//! strongly the preview shows, and Build (the light painted in as layers). The engine does
-//! the work ([`crate::shell::engine::light_guide`]).
+//! The Light sources card (Guides › Light sources…): shading from one light, in three tabs.
+//! **Light**: the presets (ready looks and your own), the light (a ball or the sun), its
+//! strength and colour. **Shadows**: Smooth or Cel, the shadow tones (Cel: up to four,
+//! each its size, strength and colour; Smooth: one, and its softness) and the highlight.
+//! **More**: how the line art splits areas, a tint over everything, Reverse and the
+//! preview's strength. Build paints it in as layers. The engine does the work
+//! ([`crate::shell::engine::light_guide`]).
 
 use krayumi_gpu::Quad;
 use krayumi_ui::text::Style;
 use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
-use crate::shell::engine::light_guide::{self as lg, BUILD, CLOSE, COLOURS, PREFIX};
-use crate::shell::engine::tools::guides::MOST_LAMPS;
+use crate::shell::engine::light_guide::{
+    self as lg, BUILD, CLOSE, COLOURS, Editing, PREFIX, SAVE, SHADOW_COLOURS,
+};
+use crate::shell::engine::tools::guides::MOST_TONES;
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 460.0;
-const H: f32 = 740.0;
-const ROW: f32 = 36.0;
+const W: f32 = 480.0;
+const H: f32 = 700.0;
+const ROW: f32 = 40.0;
+/// Room for a row's name on its left.
+const NAME_W: f32 = 104.0;
+
+/// Ready-made tint colours: (name, colour).
+pub const TINTS: [(&str, &str); 8] = [
+    ("Morning", "#ffeccc"),
+    ("Sunset", "#ffb07a"),
+    ("Dusk", "#6a5a8c"),
+    ("Night", "#34468c"),
+    ("Neon", "#ff9be6"),
+    ("Stage", "#2a2140"),
+    ("Sea", "#3f6f78"),
+    ("Fog", "#b8bcc8"),
+];
 
 pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let Some(ui) = s.light_guide.clone() else {
         return;
     };
     let l = s.tooling.guides.lighting.clone();
-    let picked = ui.picked.min(l.lamps.len().saturating_sub(1));
-    let colour = lg::hex([s.colour[0], s.colour[1], s.colour[2]]);
-    // (as tall as what it holds, as the last pass measured it; on a short canvas the rows
-    // close up a little so Build and Close stay in reach)
+    let picked_colour = lg::hex([s.colour[0], s.colour[1], s.colour[2]]);
+    let mine: Vec<String> = s
+        .settings
+        .light_presets
+        .iter()
+        .map(|p| p.name.clone())
+        .collect();
+    // (as tall as what it holds, as the last pass measured it, within the canvas)
     let need = f.value("lights/need", H);
     let h = need.min(canvas.h - 16.0).max(420.0f32.min(canvas.h - 16.0));
-    let squeeze = (h / need).clamp(0.72, 1.0);
-    let row = ROW * squeeze;
-    // (on the canvas's right, so the drawing and the lights' suns stay in view; on its left
-    // while the pose mannequin's card is open there)
+    // (on the canvas's right, so the drawing and the light's handle stay in view; on its
+    // left while the pose mannequin's card is open there)
     let w = W.min(canvas.w - 32.0);
     let left = s.mannequin.open && !s.mannequin.in_window;
     let x = if left {
@@ -42,6 +62,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     };
     let r = Rect::new(x, canvas.y + 16.0, w, h);
     let mut acts: Vec<String> = Vec::new();
+    let act = |acts: &mut Vec<String>, a: String| acts.push(a);
     f.overlay(|f| {
         let t = f.theme();
         f.block(r);
@@ -56,274 +77,78 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 .radius(22.0)
                 .border(1.0, t.line),
         );
-        let x = r.x + 18.0;
-        let iw = r.w - 36.0;
-        let mut y = r.y + 16.0;
-        let put = |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16, x: f32, y: f32| {
-            let lay = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
-            f.put_text(&lay, x, y);
-            lay.height
-        };
-        put(f, "Light sources", 22.0, t.ink, 800, x, y);
+        let x = r.x + 22.0;
+        let iw = r.w - 44.0;
+        let mut y = r.y + 20.0;
+        put(f, "Light sources", 22.0, t.ink, 800, x, y, iw);
         // the preview on or off
         let mut show = l.show;
-        put(f, "Show", 12.0, kit::subtle(), 700, x + iw - 100.0, y + 6.0);
+        put(
+            f,
+            "Show",
+            12.0,
+            kit::subtle(),
+            700,
+            x + iw - 100.0,
+            y + 6.0,
+            60.0,
+        );
         if kit::switch(
             f,
             "lights/show",
             Rect::new(x + iw - 52.0, y, 52.0, 28.0),
             &mut show,
         ) {
-            acts.push(format!("{PREFIX}show {}", if show { "on" } else { "off" }));
+            act(&mut acts, format!("{PREFIX}show {}", on_off(show)));
         }
-        y += 32.0;
-        y += put(
-            f,
-            "Drag a sun on the canvas to move it. A guide: only on screen until you Build it.",
-            12.0,
-            kit::subtle(),
-            600,
-            x,
-            y,
-        ) + 10.0;
-        // the lights, and adding one
-        let mut lx = x;
-        for (i, lamp) in l.lamps.iter().enumerate() {
-            let text = format!("Light {}", i + 1);
-            let bw = kit::pill_width(f, &text) + 14.0;
-            if lx + bw > x + iw {
-                lx = x;
-                y += row;
-            }
-            let pr = Rect::new(lx, y, bw, 30.0);
-            if kit::pill(
-                f,
-                &format!("lights/pick/{i}"),
-                pr,
-                &text,
-                if i == picked {
-                    Kind::Primary
-                } else {
-                    Kind::Secondary
-                },
-                true,
-            ) {
-                acts.push(format!("{PREFIX}pick {i}"));
-            }
-            // its colour as a dot
-            let c = lg::rgb(&lamp.colour);
-            f.put(
-                Quad::rect(pr.right() - 16.0, pr.y + 10.0, 10.0, 10.0, [c[0], c[1], c[2], 1.0])
-                    .radius(5.0)
-                    .border(1.0, alpha(t.ink, 0.5)),
-            );
-            lx += bw + 6.0;
-        }
-        let add = "+ Add a light";
-        let bw = kit::pill_width(f, add);
-        if lx + bw > x + iw {
-            lx = x;
-            y += row;
-        }
-        if kit::pill(
-            f,
-            "lights/add",
-            Rect::new(lx, y, bw, 30.0),
-            add,
-            Kind::Secondary,
-            l.lamps.len() < MOST_LAMPS,
-        ) {
-            acts.push(lg::ADD.into());
-        }
-        y += row + 6.0;
-        f.put(Quad::rect(x, y, iw, 1.0, t.line));
-        y += 10.0;
-        // the light picked
-        if let Some(lamp) = l.lamps.get(picked) {
-            put(
-                f,
-                &format!("Light {}", picked + 1),
-                14.0,
-                t.ink,
-                800,
-                x,
-                y + 6.0,
-            );
-            let mut on = !lamp.off;
-            put(f, "On", 12.0, kit::subtle(), 700, x + 110.0, y + 8.0);
-            if kit::switch(
-                f,
-                "lights/on",
-                Rect::new(x + 136.0, y + 2.0, 52.0, 28.0),
-                &mut on,
-            ) {
-                acts.push(format!(
-                    "{PREFIX}switch {picked} {}",
-                    if on { "on" } else { "off" }
-                ));
-            }
-            if kit::pill(
-                f,
-                "lights/remove",
-                Rect::new(x + iw - 96.0, y, 96.0, 30.0),
-                "Remove",
-                Kind::Ghost,
-                true,
-            ) {
-                acts.push(format!("{PREFIX}remove {picked}"));
-            }
-            y += row;
-            // a lamp or sunlight
-            let mut kind = lamp.sun as usize;
-            label(f, "Kind", Rect::new(x, y, iw, row));
-            if kit::choices(
-                f,
-                "lights/kind",
-                Rect::new(x + 96.0, y + 2.0, iw - 96.0, row - 4.0),
-                &["Lamp", "Sunlight"],
-                &mut kind,
-            ) {
-                acts.push(format!(
-                    "{PREFIX}sun {picked} {}",
-                    if kind == 1 { "on" } else { "off" }
-                ));
-            }
-            y += row;
-            // its colour: ready-made, or the one you're painting with
-            label(f, "Colour", Rect::new(x, y, iw, row));
-            let mut cx = x + 96.0;
-            for (name, c) in COLOURS {
-                let cr = Rect::new(cx, y + 6.0, 24.0, 24.0);
-                let v = lg::rgb(c);
-                let on = lamp.colour.eq_ignore_ascii_case(c);
-                f.put(
-                    Quad::rect(cr.x, cr.y, cr.w, cr.h, [v[0], v[1], v[2], 1.0])
-                        .radius(12.0)
-                        .border(if on { 3.0 } else { 1.0 }, if on { t.ink } else { alpha(t.ink, 0.3) }),
-                );
-                let key = format!("lights/colour/{name}");
-                f.name_rect(&key, cr);
-                if f.interact(id(&key), cr).clicked {
-                    acts.push(format!("{PREFIX}colour {picked} {c}"));
-                }
-                cx += 30.0;
-            }
-            y += row;
-            let text = "Use the colour picked";
-            let bw = kit::pill_width(f, text);
-            if kit::pill(
-                f,
-                "lights/colour-picked",
-                Rect::new(x + 96.0, y, bw, 30.0),
-                text,
-                Kind::Secondary,
-                !lamp.colour.eq_ignore_ascii_case(&colour),
-            ) {
-                acts.push(format!("{PREFIX}colour {picked} {colour}"));
-            }
-            y += row;
-            let mut v = lamp.strength * 100.0;
-            if slide(f, "lights/strength", "Strength", Rect::new(x, y, iw, row), &mut v, 0.0, 200.0, "%") {
-                acts.push(format!("{PREFIX}strength {picked} {}", v / 100.0));
-            }
-            y += row;
-            let mut v = lamp.height * 100.0;
-            if slide(f, "lights/height", "Height", Rect::new(x, y, iw, row), &mut v, 2.0, 200.0, "%") {
-                acts.push(format!("{PREFIX}height {picked} {}", v / 100.0));
-            }
-            y += row;
-        }
-        f.put(Quad::rect(x, y + 4.0, iw, 1.0, t.line));
-        y += 12.0;
-        // the style: soft and round, cel shading's hard-edged bands, or cast shadows
-        label(f, "Style", Rect::new(x, y, iw, row));
-        let mut style = if l.cast { 2 } else { usize::from(l.cel) };
+        y += 44.0;
+        let mut tab = ui.tab.min(2);
         if kit::choices(
             f,
-            "lights/style",
-            Rect::new(x + 96.0, y, iw - 96.0, row),
-            &["Soft", "Cel shading", "Cast shadows"],
-            &mut style,
+            "lights/tab",
+            Rect::new(x, y, iw, 36.0),
+            &["Light", "Shadows", "More"],
+            &mut tab,
         ) {
-            acts.push(format!(
-                "{PREFIX}style {}",
-                ["soft", "cel", "cast"][style.min(2)]
-            ));
+            act(&mut acts, format!("{PREFIX}tab {tab}"));
         }
-        y += row + 4.0;
-        if l.cel && !l.cast {
-            label(f, "Tones", Rect::new(x, y, iw, row));
-            let mut tones = usize::from(l.tones >= 3);
-            if kit::choices(
-                f,
-                "lights/tones",
-                Rect::new(x + 96.0, y, iw - 96.0, row),
-                &["Light and shadow", "And a half-tone"],
-                &mut tones,
-            ) {
-                acts.push(format!("{PREFIX}tones {}", if tones == 1 { 3 } else { 2 }));
-            }
-            y += row + 4.0;
+        y += 36.0 + 18.0;
+        match tab {
+            0 => y = light_tab(f, &l, &ui, &mine, &picked_colour, x, y, iw, &mut acts),
+            1 => y = shadows_tab(f, &l, &ui, &picked_colour, x, y, iw, &mut acts),
+            _ => y = more_tab(f, &l, x, y, iw, &mut acts),
         }
-        if l.cel || l.cast {
-            let mut v = l.edge * 100.0;
-            if slide(f, "lights/edge", "Shadow line", Rect::new(x, y, iw, row), &mut v, 0.0, 100.0, "%") {
-                acts.push(format!("{PREFIX}edge {}", v / 100.0));
-            }
-            y += row;
-        }
-        let mut v = l.round * 100.0;
-        if slide(f, "lights/round", "Roundness", Rect::new(x, y, iw, row), &mut v, 0.0, 100.0, "%") {
-            acts.push(format!("{PREFIX}round {}", v / 100.0));
-        }
-        y += row;
-        // all the lights
-        let mut v = l.ambient * 100.0;
-        if slide(f, "lights/ambient", "In shadow", Rect::new(x, y, iw, row), &mut v, 0.0, 100.0, "%") {
-            acts.push(format!("{PREFIX}ambient {}", v / 100.0));
-        }
-        y += row;
-        let mut v = l.gloss * 100.0;
-        if slide(f, "lights/gloss", "Shine", Rect::new(x, y, iw, row), &mut v, 0.0, 100.0, "%") {
-            acts.push(format!("{PREFIX}gloss {}", v / 100.0));
-        }
-        y += row;
-        let mut v = l.preview * 100.0;
-        if slide(f, "lights/preview", "Preview", Rect::new(x, y, iw, row), &mut v, 0.0, 100.0, "%") {
-            acts.push(format!("{PREFIX}preview {}", v / 100.0));
-        }
-        y += row + 4.0;
+        y += 8.0;
         let note = if ui.note.is_empty() {
-            "Build paints the light in as two layers on top (Shading and Highlights) for this frame. The pose mannequin is lit by these lights too."
+            "A guide: only on screen until you Build it into layers to paint over."
         } else {
             &ui.note
         };
-        // (what it needs, unsqueezed: the rows, the note and the buttons)
-        f.set_value("lights/need", (y - r.y) / squeeze + 34.0 + 34.0 + 24.0);
-        let by = r.bottom() - 16.0 - 34.0;
-        // (only with room for both its lines above the buttons)
-        if y + 34.0 < by - 8.0 {
-            put(f, note, 11.0, kit::subtle(), 500, x, y);
+        let by = r.bottom() - 20.0 - 36.0;
+        // (what it needs: the rows, the note and the buttons)
+        f.set_value("lights/need", (y - r.y) + 44.0 + 36.0 + 24.0);
+        if y + 30.0 < by - 6.0 {
+            put(f, note, 11.5, kit::subtle(), 500, x, y, iw);
         }
         if kit::pill(
             f,
             "lights/build",
-            Rect::new(r.right() - 18.0 - 196.0, by, 100.0, 34.0),
+            Rect::new(r.right() - 22.0 - 206.0, by, 110.0, 36.0),
             "Build",
             Kind::Primary,
             l.lit().next().is_some(),
         ) {
-            acts.push(BUILD.into());
+            act(&mut acts, BUILD.into());
         }
         if kit::pill(
             f,
             "lights/close",
-            Rect::new(r.right() - 18.0 - 90.0, by, 90.0, 34.0),
+            Rect::new(r.right() - 22.0 - 90.0, by, 90.0, 36.0),
             "Close",
             Kind::Secondary,
             true,
         ) {
-            acts.push(CLOSE.into());
+            act(&mut acts, CLOSE.into());
         }
     });
     if f.escape_pressed() {
@@ -332,6 +157,584 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     for a in acts {
         s.actions.push(Action::Other(a));
     }
+}
+
+fn on_off(b: bool) -> &'static str {
+    if b { "on" } else { "off" }
+}
+
+/// Text at (`x`, `y`), wrapped to `w`. Its height.
+#[allow(clippy::too_many_arguments)]
+fn put(f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16, x: f32, y: f32, w: f32) -> f32 {
+    let lay = f.lay_out(text, &Style::body(size, c).weight(wt), Some(w));
+    f.put_text(&lay, x, y);
+    lay.height
+}
+
+/// A section's heading.
+fn heading(f: &mut Frame, text: &str, x: f32, y: f32) -> f32 {
+    let t = f.theme();
+    put(f, text, 12.0, alpha(t.ink, 0.6), 800, x, y, 300.0) + 10.0
+}
+
+/// Pills in rows, wrapping inside `iw`: (key, text, picked, dot colour). Which was
+/// pressed, and the y under them.
+fn pills(
+    f: &mut Frame,
+    items: &[(String, String, bool, Option<[f32; 3]>)],
+    x: f32,
+    mut y: f32,
+    iw: f32,
+) -> (Option<usize>, f32) {
+    let t = f.theme();
+    let mut lx = x;
+    let mut hit = None;
+    for (i, (key, text, on, dot)) in items.iter().enumerate() {
+        let bw = kit::pill_width(f, text) + if dot.is_some() { 18.0 } else { 0.0 };
+        if lx + bw > x + iw && lx > x {
+            lx = x;
+            y += 38.0;
+        }
+        let pr = Rect::new(lx, y, bw, 32.0);
+        if kit::pill(
+            f,
+            key,
+            pr,
+            text,
+            if *on { Kind::Primary } else { Kind::Secondary },
+            true,
+        ) {
+            hit = Some(i);
+        }
+        if let Some(c) = dot {
+            f.put(
+                Quad::rect(
+                    pr.right() - 18.0,
+                    pr.y + 11.0,
+                    10.0,
+                    10.0,
+                    [c[0], c[1], c[2], 1.0],
+                )
+                .radius(5.0)
+                .border(1.0, alpha(t.ink, 0.5)),
+            );
+        }
+        lx += bw + 8.0;
+    }
+    (hit, y + 38.0)
+}
+
+/// A row of colour dots (`chosen` ringed): the colour pressed, if one was.
+fn swatches(
+    f: &mut Frame,
+    key: &str,
+    colours: &[(&str, &str)],
+    chosen: &str,
+    x: f32,
+    y: f32,
+) -> Option<String> {
+    let t = f.theme();
+    let mut hit = None;
+    for (i, (name, c)) in colours.iter().enumerate() {
+        let cr = Rect::new(x + i as f32 * 34.0, y + 4.0, 26.0, 26.0);
+        let v = lg::rgb(c);
+        let on = chosen.eq_ignore_ascii_case(c);
+        f.put(
+            Quad::rect(cr.x, cr.y, cr.w, cr.h, [v[0], v[1], v[2], 1.0])
+                .radius(13.0)
+                .border(
+                    if on { 3.0 } else { 1.0 },
+                    if on { t.ink } else { alpha(t.ink, 0.3) },
+                ),
+        );
+        let k = format!("{key}/{name}");
+        f.name_rect(&k, cr);
+        if f.interact(id(&k), cr).clicked {
+            hit = Some((*c).to_string());
+        }
+    }
+    hit
+}
+
+/// The Light tab: presets, the light's kind, strength and colour. The y under it.
+#[allow(clippy::too_many_arguments)]
+fn light_tab(
+    f: &mut Frame,
+    l: &crate::shell::engine::tools::guides::Lighting,
+    _ui: &lg::LightGuideUi,
+    mine: &[String],
+    picked_colour: &str,
+    x: f32,
+    mut y: f32,
+    iw: f32,
+    acts: &mut Vec<String>,
+) -> f32 {
+    y += heading(f, "PRESETS", x, y);
+    let ready = lg::presets();
+    let mut items: Vec<(String, String, bool, Option<[f32; 3]>)> = ready
+        .iter()
+        .map(|p| {
+            (
+                format!("lights/preset/{}", p.name),
+                p.name.to_string(),
+                l.preset == p.name,
+                None,
+            )
+        })
+        .collect();
+    items.extend(mine.iter().map(|n| {
+        (
+            format!("lights/preset/{n}"),
+            n.clone(),
+            l.preset == *n,
+            None,
+        )
+    }));
+    let (hit, ny) = pills(f, &items, x, y, iw);
+    if let Some(i) = hit {
+        acts.push(format!("{PREFIX}preset {}", items[i].1));
+    }
+    y = ny;
+    if let Some(p) = ready.iter().find(|p| p.name == l.preset) {
+        y += put(f, p.about, 12.0, kit::subtle(), 600, x, y, iw) + 10.0;
+    }
+    let save = "Save this look";
+    let bw = kit::pill_width(f, save);
+    if kit::pill(
+        f,
+        "lights/save",
+        Rect::new(x, y, bw, 32.0),
+        save,
+        Kind::Secondary,
+        true,
+    ) {
+        acts.push(SAVE.into());
+    }
+    if mine.contains(&l.preset) {
+        let text = format!("Delete {}", l.preset);
+        let dw = kit::pill_width(f, &text);
+        if kit::pill(
+            f,
+            "lights/forget",
+            Rect::new(x + bw + 8.0, y, dw, 32.0),
+            &text,
+            Kind::Ghost,
+            true,
+        ) {
+            acts.push(format!("{PREFIX}forget {}", l.preset));
+        }
+    }
+    y += 32.0 + 22.0;
+    let Some(lamp) = l.lamps.first() else {
+        return y;
+    };
+    y += heading(f, "THE LIGHT", x, y);
+    let mut kind = lamp.sun as usize;
+    label(f, "Kind", Rect::new(x, y, iw, ROW));
+    if kit::choices(
+        f,
+        "lights/kind",
+        Rect::new(x + NAME_W, y + 2.0, iw - NAME_W, ROW - 4.0),
+        &["Ball light", "Sun"],
+        &mut kind,
+    ) {
+        acts.push(format!(
+            "{PREFIX}light {}",
+            if kind == 1 { "sun" } else { "ball" }
+        ));
+    }
+    y += ROW + 4.0;
+    y += put(
+        f,
+        if lamp.sun {
+            "Light from one direction everywhere: drag the handle round the drawing to turn it."
+        } else {
+            "Each place lit from where the light is, further places in more shadow: drag the handle on the canvas."
+        },
+        12.0,
+        kit::subtle(),
+        600,
+        x + NAME_W,
+        y,
+        iw - NAME_W,
+    ) + 10.0;
+    let mut v = lamp.strength * 100.0;
+    if slide(
+        f,
+        "lights/strength",
+        "Strength",
+        Rect::new(x, y, iw, ROW),
+        &mut v,
+        5.0,
+        200.0,
+        "%",
+    ) {
+        acts.push(format!("{PREFIX}strength {}", v / 100.0));
+    }
+    y += ROW;
+    y += put(
+        f,
+        "Stronger: smaller shadows, a bigger highlight.",
+        12.0,
+        kit::subtle(),
+        600,
+        x + NAME_W,
+        y,
+        iw - NAME_W,
+    ) + 12.0;
+    label(f, "Colour", Rect::new(x, y, iw, ROW));
+    if let Some(c) = swatches(f, "lights/colour", &COLOURS, &lamp.colour, x + NAME_W, y) {
+        acts.push(format!("{PREFIX}colour 0 {c}"));
+    }
+    y += ROW;
+    let text = "Use the colour picked";
+    let bw = kit::pill_width(f, text);
+    if kit::pill(
+        f,
+        "lights/colour-picked",
+        Rect::new(x + NAME_W, y, bw, 32.0),
+        text,
+        Kind::Secondary,
+        !lamp.colour.eq_ignore_ascii_case(picked_colour),
+    ) {
+        acts.push(format!("{PREFIX}colour 0 {picked_colour}"));
+    }
+    y + 32.0 + 12.0
+}
+
+/// The Shadows tab: Smooth or Cel, the tones, the highlight. The y under it.
+#[allow(clippy::too_many_arguments)]
+fn shadows_tab(
+    f: &mut Frame,
+    l: &crate::shell::engine::tools::guides::Lighting,
+    ui: &lg::LightGuideUi,
+    picked_colour: &str,
+    x: f32,
+    mut y: f32,
+    iw: f32,
+    acts: &mut Vec<String>,
+) -> f32 {
+    let mut style = usize::from(l.cel);
+    label(f, "Style", Rect::new(x, y, iw, ROW));
+    if kit::choices(
+        f,
+        "lights/style",
+        Rect::new(x + NAME_W, y + 2.0, iw - NAME_W, ROW - 4.0),
+        &["Smooth", "Cel"],
+        &mut style,
+    ) {
+        acts.push(format!("{PREFIX}style {}", ["smooth", "cel"][style.min(1)]));
+    }
+    y += ROW + 4.0;
+    y += put(
+        f,
+        if l.cel {
+            "Hard-edged tones, each its own layer: up to four, each inside the last."
+        } else {
+            "One shadow that fades softly into the light."
+        },
+        12.0,
+        kit::subtle(),
+        600,
+        x + NAME_W,
+        y,
+        iw - NAME_W,
+    ) + 18.0;
+    y += heading(f, "SHADOW", x, y);
+    // which tone the controls below are for
+    let k = match ui.editing {
+        Editing::Tone(k) if l.cel => k.min(l.tones.len().saturating_sub(1)),
+        _ => 0,
+    };
+    if l.cel {
+        let mut items: Vec<(String, String, bool, Option<[f32; 3]>)> = l
+            .tones
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                (
+                    format!("lights/tone/{i}"),
+                    format!("Tone {}", i + 1),
+                    i == k,
+                    Some(lg::rgb(&t.colour)),
+                )
+            })
+            .collect();
+        let adding = l.tones.len() < MOST_TONES;
+        if adding {
+            items.push(("lights/tone-add".into(), "+ Add a tone".into(), false, None));
+        }
+        let (hit, ny) = pills(f, &items, x, y, iw);
+        match hit {
+            Some(i) if i < l.tones.len() => acts.push(format!("{PREFIX}edit tone {i}")),
+            Some(_) => {
+                acts.push(format!("{PREFIX}tone add"));
+                acts.push(format!("{PREFIX}edit tone {}", l.tones.len()));
+            }
+            None => {}
+        }
+        y = ny + 4.0;
+    }
+    if let Some(t) = l.tones.get(k) {
+        let mut v = t.size * 100.0;
+        if slide(
+            f,
+            "lights/tone-size",
+            "Size",
+            Rect::new(x, y, iw, ROW),
+            &mut v,
+            0.0,
+            100.0,
+            "%",
+        ) {
+            acts.push(format!("{PREFIX}tone {k} size {}", v / 100.0));
+        }
+        y += ROW;
+        let mut v = t.opacity * 100.0;
+        if slide(
+            f,
+            "lights/tone-opacity",
+            "Strength",
+            Rect::new(x, y, iw, ROW),
+            &mut v,
+            0.0,
+            100.0,
+            "%",
+        ) {
+            acts.push(format!("{PREFIX}tone {k} opacity {}", v / 100.0));
+        }
+        y += ROW;
+        if !l.cel {
+            let mut v = l.blur * 100.0;
+            if slide(
+                f,
+                "lights/blur",
+                "Softness",
+                Rect::new(x, y, iw, ROW),
+                &mut v,
+                0.0,
+                100.0,
+                "%",
+            ) {
+                acts.push(format!("{PREFIX}blur {}", v / 100.0));
+            }
+            y += ROW;
+        }
+        label(f, "Colour", Rect::new(x, y, iw, ROW));
+        if let Some(c) = swatches(
+            f,
+            "lights/tone-colour",
+            &SHADOW_COLOURS,
+            &t.colour,
+            x + NAME_W,
+            y,
+        ) {
+            acts.push(format!("{PREFIX}tone {k} colour {c}"));
+        }
+        y += ROW;
+        let text = "Use the colour picked";
+        let bw = kit::pill_width(f, text);
+        if kit::pill(
+            f,
+            "lights/tone-picked",
+            Rect::new(x + NAME_W, y, bw, 32.0),
+            text,
+            Kind::Secondary,
+            !t.colour.eq_ignore_ascii_case(picked_colour),
+        ) {
+            acts.push(format!("{PREFIX}tone {k} colour {picked_colour}"));
+        }
+        if l.cel && l.tones.len() > 1 {
+            let text = "Remove";
+            let rw = kit::pill_width(f, text);
+            if kit::pill(
+                f,
+                "lights/tone-remove",
+                Rect::new(x + NAME_W + bw + 8.0, y, rw, 32.0),
+                text,
+                Kind::Ghost,
+                true,
+            ) {
+                acts.push(format!("{PREFIX}tone remove {k}"));
+            }
+        }
+        y += 32.0 + 22.0;
+    }
+    y += heading(f, "HIGHLIGHT", x, y);
+    let mut v = l.highlight * 100.0;
+    if slide(
+        f,
+        "lights/highlight",
+        "Size",
+        Rect::new(x, y, iw, ROW),
+        &mut v,
+        0.0,
+        100.0,
+        "%",
+    ) {
+        acts.push(format!("{PREFIX}highlight {}", v / 100.0));
+    }
+    y += ROW;
+    let mut v = l.highlight_opacity * 100.0;
+    if slide(
+        f,
+        "lights/highlight-opacity",
+        "Strength",
+        Rect::new(x, y, iw, ROW),
+        &mut v,
+        0.0,
+        100.0,
+        "%",
+    ) {
+        acts.push(format!("{PREFIX}highlight-opacity {}", v / 100.0));
+    }
+    y += ROW;
+    y + put(
+        f,
+        "In the light's colour (Light tab).",
+        12.0,
+        kit::subtle(),
+        600,
+        x + NAME_W,
+        y,
+        iw - NAME_W,
+    ) + 12.0
+}
+
+/// The More tab: the line art, the tint, Reverse, the preview. The y under it.
+fn more_tab(
+    f: &mut Frame,
+    l: &crate::shell::engine::tools::guides::Lighting,
+    x: f32,
+    mut y: f32,
+    iw: f32,
+    acts: &mut Vec<String>,
+) -> f32 {
+    y += heading(f, "LINE ART", x, y);
+    let mut lines = l.lines;
+    label(f, "Splits areas", Rect::new(x, y, iw, ROW));
+    if kit::switch(
+        f,
+        "lights/lines",
+        Rect::new(x + iw - 52.0, y + 6.0, 52.0, 28.0),
+        &mut lines,
+    ) {
+        acts.push(format!("{PREFIX}lines {}", on_off(lines)));
+    }
+    y += ROW;
+    y += put(
+        f,
+        if l.lines {
+            "Each part your lines close off is shaded as its own shape, even in one colour."
+        } else {
+            "Only the colours count: one colour across a line is one shape."
+        },
+        12.0,
+        kit::subtle(),
+        600,
+        x,
+        y,
+        iw,
+    ) + 10.0;
+    if l.lines {
+        let mut v = l.line_strength * 100.0;
+        if slide(
+            f,
+            "lights/line-strength",
+            "Which lines",
+            Rect::new(x, y, iw, ROW),
+            &mut v,
+            0.0,
+            100.0,
+            "%",
+        ) {
+            acts.push(format!("{PREFIX}line-strength {}", v / 100.0));
+        }
+        y += ROW;
+        y += put(
+            f,
+            "Low: only dark lines count. High: lighter lines too.",
+            12.0,
+            kit::subtle(),
+            600,
+            x + NAME_W,
+            y,
+            iw - NAME_W,
+        ) + 12.0;
+    }
+    y += 10.0;
+    y += heading(f, "TINT", x, y);
+    label(f, "Colour", Rect::new(x, y, iw, ROW));
+    if let Some(c) = swatches(f, "lights/tint", &TINTS, &l.tint, x + NAME_W, y) {
+        acts.push(format!("{PREFIX}tint {c}"));
+    }
+    y += ROW;
+    let none = "No tint";
+    let nw = kit::pill_width(f, none);
+    if kit::pill(
+        f,
+        "lights/tint-none",
+        Rect::new(x + NAME_W, y, nw, 32.0),
+        none,
+        Kind::Secondary,
+        !l.tint.is_empty(),
+    ) {
+        acts.push(format!("{PREFIX}tint none"));
+    }
+    y += 32.0 + 6.0;
+    if !l.tint.is_empty() {
+        let mut v = l.tint_amount * 100.0;
+        if slide(
+            f,
+            "lights/tint-amount",
+            "Amount",
+            Rect::new(x, y, iw, ROW),
+            &mut v,
+            0.0,
+            100.0,
+            "%",
+        ) {
+            acts.push(format!("{PREFIX}tint-amount {}", v / 100.0));
+        }
+        y += ROW;
+    }
+    y += 14.0;
+    y += heading(f, "MORE", x, y);
+    let mut rev = l.reverse;
+    label(f, "Reverse", Rect::new(x, y, iw, ROW));
+    if kit::switch(
+        f,
+        "lights/reverse",
+        Rect::new(x + iw - 52.0, y + 6.0, 52.0, 28.0),
+        &mut rev,
+    ) {
+        acts.push(format!("{PREFIX}reverse {}", on_off(rev)));
+    }
+    y += ROW;
+    y += put(
+        f,
+        "Shadow on the side towards the light: for light from behind.",
+        12.0,
+        kit::subtle(),
+        600,
+        x,
+        y,
+        iw,
+    ) + 10.0;
+    let mut v = l.preview * 100.0;
+    if slide(
+        f,
+        "lights/preview",
+        "Preview",
+        Rect::new(x, y, iw, ROW),
+        &mut v,
+        0.0,
+        100.0,
+        "%",
+    ) {
+        acts.push(format!("{PREFIX}preview {}", v / 100.0));
+    }
+    y + ROW
 }
 
 /// A row's name on its left.
@@ -357,11 +760,11 @@ fn slide(
     let shown = format!("{}{unit}", v.round());
     let lay = f.lay_out(&shown, &Style::body(13.0, kit::subtle()).weight(600), None);
     f.put_text(&lay, r.right() - lay.width, r.y + (r.h - lay.height) / 2.0);
-    let sw = r.w - 96.0 - 64.0;
+    let sw = r.w - NAME_W - 60.0;
     let mut x = *v;
     let mut moved = false;
     f.row_in(
-        Rect::new(r.x + 96.0, r.y + (r.h - 28.0) / 2.0, sw, 28.0),
+        Rect::new(r.x + NAME_W, r.y + (r.h - 28.0) / 2.0, sw, 28.0),
         0.0,
         |f| {
             if f.slider(key, &mut x, lo, hi, sw).changed {
