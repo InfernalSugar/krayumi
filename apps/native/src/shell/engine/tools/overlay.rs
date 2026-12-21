@@ -3045,20 +3045,24 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             }
             if tab == 5 {
                 let tl = &mut s.tooling;
-                // light sources: shown or not, and their card (as many lights as wanted)
+                // light sources: shown or not, and their card (the preset in use, if one)
                 label(f, "Light sources", &{
-                    let n = tl.guides.lighting.lamps.len();
-                    if n == 0 {
+                    let l = &tl.guides.lighting;
+                    if l.lamps.is_empty() {
                         "none".to_string()
+                    } else if !l.preset.is_empty() {
+                        l.preset.clone()
+                    } else if l.cel {
+                        "Cel".to_string()
                     } else {
-                        format!("{n} light{}", if n == 1 { "" } else { "s" })
+                        "Smooth".to_string()
                     }
                 });
                 let mut lit = tl.guides.lighting.show;
                 let mut open_lights = false;
                 if f.toggle(
                     "canvas/guides/lights",
-                    "Show the lights and how they fall",
+                    "Show the light and its shading",
                     &mut lit,
                 )
                 .changed
