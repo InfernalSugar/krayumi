@@ -692,7 +692,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "camera-shake" | "shot-board" | "pose-test" | "fast-playback" | "colour-labels"
         | "animate-title" | "frame-rate" | "burn-in" | "hand-off" | "confirm-close"
         | "delete-frame" | "delete-brush" | "break" | "stroke" | "refine" | "timelapse"
-        | "pen-test" | "badges" | "profile" | "profile-signed" | "new-view" => {
+        | "pen-test" | "badges" | "profile" | "profile-signed" | "new-view" | "gamut-use" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -981,6 +981,11 @@ pub fn screen_state(name: &str) -> Option<State> {
         "pen-test" => s.pen_test = Some(crate::shell::pentest_ui::PenTest::new()),
         "badges" => s.xp.badges_open = true,
         "profile" => s.profile.open = true,
+        "gamut-use" => {
+            crate::shell::gamut_ui::picked(&mut s, "Triad");
+            s.dialogs.gamut.show(None);
+            s.dialogs.gamut.tab = 0;
+        }
         "new-view" => {
             crate::shell::header::view_item(&mut s, crate::shell::views_ui::ITEM);
         }
