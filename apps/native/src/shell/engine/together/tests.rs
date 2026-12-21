@@ -1095,3 +1095,103 @@ fn a_new_project_asks_then_leaves_the_session() {
         |a| a[0].s.together.info.as_ref().unwrap().members.len() == 1,
     );
 }
+
+/// Pixels in a band across the picture (rows `y-4..=y+4`, x 300..900) that differ from
+/// `blank`: a stroke there shows.
+fn inked(pic: &[u8], blank: &[u8], w: usize, y: usize) -> usize {
+    let mut n = 0;
+    for row in y.saturating_sub(4)..=y + 4 {
+        for x in 300..900 {
+            let i = (row * w + x) * 4;
+            if pic[i..i + 4]
+                .iter()
+                .zip(&blank[i..i + 4])
+                .any(|(a, b)| a.abs_diff(*b) > 30)
+            {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+/// Both drawing at the same moment (each one's live stroke painting on the other's
+/// preview while their own goes), then one erasing: every stroke lands whole in BOTH apps,
+/// the drawer's own included, and the two pictures end the same.
+#[test]
+fn drawing_at_the_same_moment_lands_whole_in_both() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    let w = host.e.painter.width() as usize;
+    let blank = host.picture();
+    let pen = |a: &mut App, ph: Phase, x: f32, y: f32, ms: u32| {
+        a.e.pointer(
+            &mut a.s,
+            ph,
+            Sample {
+                x,
+                y,
+                pressure: 0.8,
+                tilt: (0.0, 0.0),
+                ms,
+            },
+        );
+    };
+    let rows: Vec<(f32, f32)> = (0..6)
+        .map(|r| (120.0 + r as f32 * 70.0, 150.0 + r as f32 * 70.0))
+        .collect();
+    for &(yh, yg) in &rows {
+        host.s.tool = Tool::Brush;
+        guest.s.tool = Tool::Brush;
+        pen(&mut host, Phase::Down, 300.0, yh, 0);
+        pen(&mut guest, Phase::Down, 300.0, yg, 0);
+        for i in 1..75u32 {
+            let x = 300.0 + i as f32 * 8.0;
+            pen(&mut host, Phase::Move, x, yh, i * 8);
+            pen(&mut guest, Phase::Move, x, yg, i * 8);
+            host.tick();
+            guest.tick();
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        pen(&mut host, Phase::Up, 900.0, yh, 600);
+        pen(&mut guest, Phase::Up, 900.0, yg, 600);
+        host.tick();
+        guest.tick();
+    }
+    settle(&mut [&mut host, &mut guest], 600);
+    same(&mut host, &mut guest, "both strokes everywhere");
+    let (ph, pg) = (host.picture(), guest.picture());
+    for &(yh, yg) in &rows {
+        for (who, pic) in [("host", &ph), ("guest", &pg)] {
+            for (whose, y) in [("host's", yh), ("guest's", yg)] {
+                assert!(
+                    inked(pic, &blank, w, y as usize) > 600 * 3,
+                    "{whose} stroke at y {y} shows whole on the {who}: {} pixels",
+                    inked(pic, &blank, w, y as usize)
+                );
+            }
+        }
+    }
+
+    // the guest erases its own strokes while the host draws: gone in both, the host's stay
+    for &(yh, yg) in &rows[..3] {
+        host.s.tool = Tool::Brush;
+        guest.s.tool = Tool::Eraser;
+        pen(&mut host, Phase::Down, 300.0, yh + 30.0, 0);
+        pen(&mut guest, Phase::Down, 300.0, yg, 0);
+        for i in 1..75u32 {
+            let x = 300.0 + i as f32 * 8.0;
+            pen(&mut host, Phase::Move, x, yh + 30.0, i * 8);
+            pen(&mut guest, Phase::Move, x, yg, i * 8);
+            host.tick();
+            guest.tick();
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        pen(&mut host, Phase::Up, 900.0, yh + 30.0, 600);
+        pen(&mut guest, Phase::Up, 900.0, yg, 600);
+        host.tick();
+        guest.tick();
+    }
+    settle(&mut [&mut host, &mut guest], 600);
+    same(&mut host, &mut guest, "after erasing");
+}
