@@ -94,9 +94,12 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 .border(1.0, t.line),
         );
         let left = rect.inset(PAD);
+        // (where the heading and the tabs end: the other tabs start there)
+        let mut below = left.y + 84.0;
         f.column_in(left, 8.0, |f| {
             f.heading(&format!("Motion: {name}"));
             f.icon_tabs("motion/tab", &MOTION_TABS, &mut tab, &[]);
+            below = f.alloc(0.0, 0.0).y;
             if tab != 0 {
                 return;
             }
@@ -235,7 +238,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         });
         // ---- the parent and the pivot (S23-T08) ----
         if tab == 2 {
-            let right = Rect::new(left.x, left.y + 84.0, left.w, left.h - 84.0);
+            let right = Rect::new(left.x, below, left.w, left.bottom() - below);
             f.column_in(right, 8.0, |f| {
                 parent_part(f, s, layer, &mut acts, &mut pick_pivot);
             });
@@ -246,7 +249,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             return;
         }
         // (under the heading and the tabs)
-        let right = Rect::new(left.x, left.y + 84.0, left.w, left.h - 84.0);
+        let right = Rect::new(left.x, below, left.w, left.bottom() - below);
         f.column_in(right, 8.0, |f| {
             let Some(si) = seg else {
                 let l = f.lay_out(

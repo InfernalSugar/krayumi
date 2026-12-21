@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 
 use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::dialog::{self, Ask, Asked};
@@ -14,7 +15,7 @@ use crate::shell::engine::board::{self, CLOSE, MOVES, PREFIX, THUMB};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-/// Panels shown at a time.
+/// Panels a page of the PDF holds at most (the window shows half at a time).
 const SHOWN: usize = 6;
 
 thread_local! {
@@ -91,16 +92,16 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
     let panels = board::panels(s);
     let fps = s.fps.max(1);
     let si = s.cuts.scene;
+    // (the window's height below the top clusters: never cut short, #1161)
     let w = (area.w - 32.0).min(1040.0);
-    let h = (area.h - 32.0).min(760.0);
-    let r = Rect::new(
-        area.x + (area.w - w) / 2.0,
-        area.y + (area.h - h) / 2.0,
-        w,
-        h,
-    );
+    let top = kit::card_top(f, area);
+    let h = (f.window().bottom() - 8.0 - top).min(760.0);
+    let r = Rect::new(area.x + (area.w - w) / 2.0, top, w, h);
+    // (one row of three at a time: a panel needs its picture, two notes and its camera, and
+    // two rows never had the room; "6 a page" is the PDF's)
+    let shown = SHOWN / 2;
     let mut ui = s.storyboard.clone();
-    ui.first = ui.first.min(panels.len().saturating_sub(1)) / SHOWN * SHOWN;
+    ui.first = ui.first.min(panels.len().saturating_sub(1)) / shown * shown;
     let mut acts: Vec<String> = Vec::new();
     let mut export = false;
     f.overlay(|f| {
@@ -117,45 +118,84 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                 .radius(22.0)
                 .border(1.0, t.line),
         );
-        let inner = r.inset(18.0);
-        // the header: title; the PDF's layout; export, play, close
-        f.column_in(Rect::new(inner.x, inner.y, inner.w, 92.0), 8.0, |f| {
-            f.row(40.0, |f| {
-                f.heading(&format!("Storyboard · {}", s.cuts.open_scene().name));
-            });
-            f.row(40.0, |f| {
-                let mut six = ui.six as usize;
-                if f.tabs("board/per-page", &["3 a page", "6 a page"], &mut six)
-                    .changed
-                {
-                    ui.six = six == 1;
+        let inner = Rect::new(r.x + 32.0, r.y + 28.0, r.w - 64.0, r.h - 52.0);
+        // the header (#1161): the title and ×; the PDF's page
+        let l = f.lay_out(
+            &format!("Storyboard · {}", s.cuts.open_scene().name),
+            &Style::display(28.0, t.ink).weight(800),
+            Some(inner.w - 50.0),
+        );
+        f.put_text(&l, inner.x, inner.y + (36.0 - l.height) / 2.0);
+        if kit::close_button(
+            f,
+            "board/x",
+            Rect::new(inner.right() - 36.0, inner.y, 36.0, 36.0),
+        ) {
+            acts.push(CLOSE.into());
+        }
+        let pr = Rect::new(inner.x, inner.y + 36.0 + 20.0, inner.w, 40.0);
+        let lw = kit::put_line(f, "Page", pr.x, pr.y + 11.0, 14.0, kit::subtle(), 600, None);
+        let sw = ((pr.w - lw - 16.0 - 12.0) / 2.0).min(260.0);
+        let mut six = ui.six as usize;
+        if kit::choices(
+            f,
+            "board/per-page",
+            Rect::new(pr.x + lw + 16.0, pr.y, sw, 40.0),
+            &["3 a page", "6 a page"],
+            &mut six,
+        ) {
+            ui.six = six == 1;
+        }
+        let mut po = ui.portrait as usize;
+        if kit::choices(
+            f,
+            "board/orientation",
+            Rect::new(pr.x + lw + 16.0 + sw + 12.0, pr.y, sw, 40.0),
+            &["Landscape", "Portrait"],
+            &mut po,
+        ) {
+            ui.portrait = po == 1;
+        }
+        // the footer: a hairline, then Close, Play as animatic, Export PDF…
+        let fy = inner.bottom() - 44.0;
+        f.put(Quad::rect(r.x, fy - 18.0, r.w, 1.0, t.line));
+        let bw = (inner.w - 20.0) / 3.0;
+        for (i, (name, words, kind)) in [
+            ("board/close", "Close", Kind::Secondary),
+            ("board/play", "Play as animatic", Kind::Secondary),
+            ("board/pdf", "Export PDF…", Kind::Primary),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if kit::pill(
+                f,
+                name,
+                Rect::new(inner.x + i as f32 * (bw + 10.0), fy, bw, 44.0),
+                words,
+                kind,
+                true,
+            ) {
+                match i {
+                    0 => acts.push(CLOSE.into()),
+                    1 => acts.push(format!("{PREFIX}play")),
+                    _ => export = true,
                 }
-                let mut po = ui.portrait as usize;
-                if f.tabs("board/orientation", &["Landscape", "Portrait"], &mut po)
-                    .changed
-                {
-                    ui.portrait = po == 1;
-                }
-                if f.button("board/pdf", "Export PDF…", Kind::Primary).clicked {
-                    export = true;
-                }
-                if f.button("board/play", "Play as animatic", Kind::Secondary)
-                    .clicked
-                {
-                    acts.push(format!("{PREFIX}play"));
-                }
-                if f.button("board/close", "Close", Kind::Ghost).clicked {
-                    acts.push(CLOSE.into());
-                }
-            });
-        });
+            }
+        }
+        let inner = Rect::new(
+            inner.x,
+            pr.bottom() + 22.0 - 100.0,
+            inner.w,
+            fy - 18.0 - 12.0 - (pr.bottom() + 22.0 - 100.0),
+        );
         // the panels: 3 × 2
         let grid = Rect::new(inner.x, inner.y + 100.0, inner.w, inner.h - 100.0 - 44.0);
-        let (cols, rows) = (3usize, 2usize);
+        let (cols, rows) = (3usize, shown / 3);
         let gap = 14.0;
         let pw = (grid.w - gap * (cols as f32 - 1.0)) / cols as f32;
         let ph = (grid.h - gap * (rows as f32 - 1.0)) / rows as f32;
-        for (k, p) in panels.iter().skip(ui.first).take(SHOWN).enumerate() {
+        for (k, p) in panels.iter().skip(ui.first).take(shown).enumerate() {
             let (c, rr) = (k % cols, k / cols);
             let cell = Rect::new(
                 grid.x + c as f32 * (pw + gap),
@@ -166,7 +206,8 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             f.put(Quad::rect(cell.x, cell.y, cell.w, cell.h, kit::well()).radius(14.0));
             let pic_h = (pw - 16.0) * THUMB.1 as f32 / THUMB.0 as f32;
             // (its own shape, as wide as fits)
-            let ph_ = pic_h.min(cell.h * 0.32);
+            // (what's under it needs its room: the name, two notes, a line, the camera)
+            let ph_ = pic_h.min(cell.h - 8.0 - 6.0 - 200.0).max(36.0);
             let pw_ = ph_ * THUMB.0 as f32 / THUMB.1 as f32;
             let pic = Rect::new(cell.x + (pw - pw_) / 2.0, cell.y + 8.0, pw_, ph_);
             if let Some(px) = s.storyboard.pics.get(p.cut) {
@@ -253,21 +294,21 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         // the pages, and what the last export did
         let foot = Rect::new(inner.x, inner.bottom() - 36.0, inner.w, 36.0);
         f.row_in(foot, 8.0, |f| {
-            let pages = panels.len().div_ceil(SHOWN).max(1);
-            if f.button("board/prev", "‹", Kind::Secondary).clicked && ui.first >= SHOWN {
-                ui.first -= SHOWN;
+            let pages = panels.len().div_ceil(shown).max(1);
+            if f.button("board/prev", "‹", Kind::Secondary).clicked && ui.first >= shown {
+                ui.first -= shown;
             }
             f.label(&format!(
                 "Panels {}–{} of {} · page {} of {pages}",
                 (ui.first + 1).min(panels.len()),
-                (ui.first + SHOWN).min(panels.len()),
+                (ui.first + shown).min(panels.len()),
                 panels.len(),
-                ui.first / SHOWN + 1
+                ui.first / shown + 1
             ));
             if f.button("board/next", "›", Kind::Secondary).clicked
-                && ui.first + SHOWN < panels.len()
+                && ui.first + shown < panels.len()
             {
-                ui.first += SHOWN;
+                ui.first += shown;
             }
             if !ui.note.is_empty() {
                 f.label(&ui.note);
