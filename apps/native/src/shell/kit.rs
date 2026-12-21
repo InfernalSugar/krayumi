@@ -627,6 +627,68 @@ pub fn card_top(f: &Frame, room: Rect) -> f32 {
     }
 }
 
+/// How tall the card `name` drawn with [`card`] needs to be (its content measured last
+/// pass; `guess` before it has been drawn).
+pub fn card_h(f: &Frame, name: &str, guess: f32) -> f32 {
+    f.value_of(&format!("{name}/h")).unwrap_or(guess)
+}
+
+/// A card over the canvas in the design's look (#1161): the 28 px card with its shadow,
+/// its title in the display face with a × on the right, and `build`'s content in a column
+/// under it (end it with [`footer`]). Measures what it drew so [`card_h`] fits it next
+/// pass. True when the × was pressed. `name` is its `window/…` name.
+pub fn card(
+    f: &mut Frame,
+    name: &str,
+    r: Rect,
+    title: &str,
+    build: impl FnOnce(&mut Frame),
+) -> bool {
+    let mut close = false;
+    f.overlay(|f| {
+        let t = f.theme();
+        f.block(r);
+        f.name_rect(name, r);
+        f.put(
+            Quad::rect(r.x, r.y + 10.0, r.w, r.h, t.shadow(0.3))
+                .radius(28.0)
+                .shadow(26.0),
+        );
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                .radius(28.0)
+                .border(1.0, t.line),
+        );
+        let inner = Rect::new(r.x + 28.0, r.y + 24.0, r.w - 56.0, r.h - 48.0);
+        let l = f.lay_out(
+            title,
+            &Style::display(24.0, t.ink).weight(800),
+            Some(inner.w - 48.0),
+        );
+        f.put_text(&l, inner.x, inner.y + (36.0 - l.height).max(0.0) / 2.0);
+        let title_h = l.height.max(36.0);
+        close = close_button(
+            f,
+            &format!("{name}/close"),
+            Rect::new(inner.right() - 36.0, inner.y, 36.0, 36.0),
+        );
+        let body = Rect::new(inner.x, inner.y + title_h + 16.0, inner.w, 4000.0);
+        let mut used = 0.0;
+        f.column_in(body, 14.0, |f| {
+            let y0 = f.remaining().y;
+            build(f);
+            used = (f.remaining().y - y0 - 14.0).max(0.0);
+        });
+        let need = 24.0 + title_h + 16.0 + used + 24.0;
+        let key = format!("{name}/h");
+        if f.value_of(&key).is_none_or(|v| (v - need).abs() > 0.5) {
+            f.set_value(&key, need);
+            f.again_at(std::time::Instant::now());
+        }
+    });
+    close
+}
+
 /// A window's footer, as the design's (#1161): a hairline across the whole card, then the
 /// buttons in one row of equal widths, 44 tall. Call it last inside [`modal`]'s build.
 /// `items` are (name, words, kind); a button that takes something away is outlined in red

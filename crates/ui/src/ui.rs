@@ -3909,6 +3909,10 @@ impl Frame<'_> {
     pub fn set_value(&mut self, name: &str, v: f32) {
         self.ui.values.insert(id(name), v);
     }
+    /// A value kept between passes, if one was set.
+    pub fn value_of(&self, name: &str) -> Option<f32> {
+        self.ui.values.get(&id(name)).copied()
+    }
 }
 
 /// A menu's items, added in order.
