@@ -738,6 +738,15 @@ pub enum Edit {
     Pixels {
         lid: String,
     },
+    /// A layer's drawer says what it has at this point in the session: a sum of its tiles
+    /// (every drawing, as sent) and how it shows. Every app checks its own copy against it
+    /// in the session's order, at the same point, and asks for the layer again if it
+    /// differs (`sync.req`). Older apps drop it as unknown.
+    Check {
+        lid: String,
+        sum: String,
+        look: Option<Look>,
+    },
     /// An adjustment layer's settings (the app's JSON).
     Adjust {
         lid: String,
@@ -984,6 +993,15 @@ pub fn parse_edit(body: &Value) -> Option<Edit> {
             lid,
             look: Look::read(b.get("look")?)?,
         },
+        "check" => Edit::Check {
+            lid,
+            sum: b
+                .get("sum")
+                .and_then(Value::as_str)
+                .filter(|s| s.len() == 32 && s.bytes().all(|c| c.is_ascii_hexdigit()))?
+                .to_string(),
+            look: b.get("look").and_then(Look::read),
+        },
         "remove" => Edit::Remove { lid },
         "move" => Edit::Move {
             lid,
@@ -1098,6 +1116,7 @@ impl Edit {
             Edit::Layer { lid, .. }
             | Edit::Lines { lid, .. }
             | Edit::Pixels { lid }
+            | Edit::Check { lid, .. }
             | Edit::Adjust { lid, .. }
             | Edit::Mask { lid, .. }
             | Edit::Rename { lid, .. }
@@ -1123,6 +1142,7 @@ impl Edit {
             Edit::Layer { .. } => "layer",
             Edit::Lines { .. } => "lines",
             Edit::Pixels { .. } => "pixels",
+            Edit::Check { .. } => "check",
             Edit::Adjust { .. } => "adjust",
             Edit::Mask { .. } => "mask",
             Edit::Rename { .. } => "rename",
@@ -1204,6 +1224,13 @@ impl Edit {
             }
             Edit::Rename { name, .. } => js::object(vec![k, lid, ("name", s(name))]),
             Edit::Look { look, .. } => js::object(vec![k, lid, ("look", look.to_json())]),
+            Edit::Check { sum, look, .. } => {
+                let mut v = js::object(vec![k, lid, ("sum", s(sum))]);
+                if let Some(l) = look {
+                    v["look"] = l.to_json();
+                }
+                v
+            }
             Edit::Move { to, .. } | Edit::Block { to, .. } => {
                 js::object(vec![k, lid, ("to", (*to).into())])
             }

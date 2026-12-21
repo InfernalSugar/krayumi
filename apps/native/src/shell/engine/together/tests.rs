@@ -1194,6 +1194,14 @@ fn drawing_at_the_same_moment_lands_whole_in_both() {
     }
     settle(&mut [&mut host, &mut guest], 600);
     same(&mut host, &mut guest, "after erasing");
+    // the checks, through all that and a quiet while after: never a difference
+    settle(&mut [&mut host, &mut guest], 6000);
+    for a in [&host, &guest] {
+        assert_eq!(
+            a.e.together.stats.differed, 0,
+            "a check found a difference where there was none"
+        );
+    }
 }
 
 /// Hiding, showing, undoing and redoing on one's own layer: the other app ends the same
@@ -1253,4 +1261,48 @@ fn hiding_showing_and_undo_stay_the_same_in_both() {
     guest.s.actions.push(Action::Undo);
     settle(&mut [&mut host, &mut guest], 400);
     same(&mut host, &mut guest, "hidden and undone");
+}
+
+/// A copy that went wrong is put right by itself: the guest loses its copy of the host's
+/// layer (as if tiles never came); the host's next check, while it's quiet, shows the
+/// difference and the guest gets the layer again. Then the same by the Resync button.
+#[test]
+fn a_copy_that_differs_is_put_right_by_the_checks() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    host.stroke(300.0);
+    host.stroke(360.0);
+    same(&mut host, &mut guest, "the host's strokes");
+    let lid = host
+        .e
+        .together
+        .lid_of(host.e.painter.active_layer())
+        .unwrap()
+        .clone();
+    guest.e.together.send(Cmd::LoseLayer(lid.clone()));
+    settle(&mut [&mut host, &mut guest], 300);
+    let w = host.e.painter.width() as usize;
+    let (a, b) = (host.picture(), guest.picture());
+    assert!(differ(&a, &b, w).0 > 0, "the guest's copy is lost");
+    until(
+        &mut [&mut host, &mut guest],
+        20,
+        "put right by a check",
+        |a| a[1].e.together.stats.mended > 0,
+    );
+    assert!(guest.e.together.stats.differed > 0);
+    same(&mut host, &mut guest, "the same again");
+
+    // the Resync button does it at once
+    guest.e.together.send(Cmd::LoseLayer(lid));
+    settle(&mut [&mut host, &mut guest], 200);
+    let before = guest.e.together.stats.mended;
+    guest.s.actions.push(Action::Other(ops::RESYNC.into()));
+    until(
+        &mut [&mut host, &mut guest],
+        20,
+        "put right by Resync",
+        |a| a[1].e.together.stats.mended > before,
+    );
+    same(&mut host, &mut guest, "the same after Resync");
 }

@@ -12,11 +12,13 @@ where = [
 ]
 about = [
   "Live collaboration shares a project in real time. The host starts a session and shares its code or QR code; others join with it. Everyone sees each other's cursors and strokes as they're drawn. To draw on a shared layer you ask for it, and there's a chat beside the canvas. Leaving ends it for you; the drawing stays. Opening another project, starting a new one or going to the start page asks first, then leaves the session.",
+  "Everyone's copy is checked as you go: every few seconds, while you're not drawing, each app compares its copy of your layers with yours, and one that differs asks for them again and is put right by itself. If something still looks different from someone else's screen, press Resync in the Live collaboration window: every layer the others draw on comes again from them.",
 ]
 how = [
   "Press Live collaboration at the top.",
   "To host, start a session and share its code or QR. To join, enter someone's code.",
   "Draw: everyone sees each other's work as it happens.",
+  "If a layer looks different from someone's screen, press Resync in the Live collaboration window.",
   "Press Leave when you're done.",
 ]
 uses = [
@@ -31,6 +33,8 @@ related = [
   "review.workspace",
 ]
 keywords = [
+  "resync",
+  "sync",
   "collaborate",
   "multiplayer",
   "share",

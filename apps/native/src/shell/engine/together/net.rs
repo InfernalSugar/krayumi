@@ -69,6 +69,13 @@ pub enum In {
     Note(String),
     /// someone's tiles came (their live preview can go)
     TilesCame(String),
+    /// a check: this app's copy of a layer differed from its drawer's (asked for again),
+    /// or the layer asked for again came whole (`done`)
+    Mend {
+        lid: String,
+        from: String,
+        done: bool,
+    },
     Presence {
         from: String,
         body: Value,
@@ -118,6 +125,12 @@ pub enum Cmd {
     Revoke(String, String),
     /// an edit as it is (checks: what another app would send)
     RawEdit(Value),
+    /// things are quiet here: the layers only this app draws on are checked by everyone
+    Check,
+    /// every layer others draw on asked for again (the Resync button)
+    Resync,
+    /// checks: this app's copy of a layer lost, as if its tiles never came
+    LoseLayer(String),
     Leave,
 }
 
@@ -475,6 +488,20 @@ impl Pump {
                     self.out.send(In::TilesCame(from));
                 }
                 Notice::Changed => changed = true,
+                Notice::Differed { lid, from } => {
+                    self.out.send(In::Mend {
+                        lid,
+                        from,
+                        done: false,
+                    });
+                }
+                Notice::Mended { lid, from } => {
+                    self.out.send(In::Mend {
+                        lid,
+                        from,
+                        done: true,
+                    });
+                }
             }
         }
         if changed {
@@ -685,6 +712,9 @@ async fn run(
                             Cmd::Grant(lid, to, h) => t.grant(&lid, &to, h),
                             Cmd::Deny(lid, to) => t.deny(&lid, &to),
                             Cmd::Revoke(lid, to) => t.revoke(&lid, &to),
+                            Cmd::Check => t.check(&mut port),
+                            Cmd::Resync => t.resync(),
+                            Cmd::LoseLayer(lid) => t.lose_layer_for_checks(&mut port, &lid),
                             _ => {}
                         }
                         if !pump.flush(&mut t, &s, &port) {
