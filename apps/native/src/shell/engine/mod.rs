@@ -4270,7 +4270,14 @@ impl Engine {
         }
         if flush && let Err(err) = comp.flush_reads(gpu) {
             crate::applog::warn(format!("reading a GPU stroke's last tiles failed: {err}"));
+            // (what was read already is kept: only the rest is given up)
+            let read = comp.take_reads(GPU_LATE_TAG);
             comp.drop_reads();
+            if let Some(tiles) = read {
+                self.painter.gpu_land_late(tiles);
+                self.gpu_late = None;
+                return;
+            }
         }
         match comp.take_reads(GPU_LATE_TAG) {
             Some(tiles) => self.painter.gpu_land_late(tiles),

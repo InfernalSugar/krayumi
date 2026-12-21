@@ -2475,12 +2475,11 @@ impl Compositor {
         if self.going.is_empty() {
             return;
         }
+        let going = std::mem::take(&mut self.going);
         if !ok {
-            // (not run: asked for again, never given up while the tiles are there)
-            self.reads_again();
+            self.free_retired();
             return;
         }
-        let going = std::mem::take(&mut self.going);
         let Some(host) = self.later.as_ref() else {
             return;
         };
@@ -2544,35 +2543,18 @@ impl Compositor {
         match self.sync.done() {
             Ok(true) => self.reads_done(true),
             Ok(false) => {}
-            Err(_) => self.reads_again(),
-        }
-    }
-
-    /// The frame that took reads wasn't submitted (or failed): its reads are asked for again,
-    /// to go with the next frame or [`Compositor::flush_reads`]. The tiles are still on the
-    /// GPU; given up, a stroke's last tiles were lost with them (#1145).
-    pub(crate) fn reads_lost(&mut self) {
-        self.reads_again();
-    }
-
-    fn reads_again(&mut self) {
-        for g in std::mem::take(&mut self.going) {
-            if !self.sources.contains_key(&g.id) {
-                continue;
+            Err(_) => {
+                self.going.clear();
+                self.free_retired();
             }
-            let keys: Vec<(i32, i32)> = g
-                .held
-                .iter()
-                .map(|h| h.0)
-                .chain(g.empty.iter().copied())
-                .collect();
-            self.asks.push(ReadAsk {
-                id: g.id,
-                tag: g.tag,
-                keys,
-                keep: g.keep,
-            });
         }
+    }
+
+    /// The frame that took reads wasn't submitted: they're lost (asked again, they could
+    /// read the tiles before that frame's paint, which never ran; the engine reads a lost
+    /// stroke's tiles again itself, after painting what's waiting).
+    pub(crate) fn reads_lost(&mut self) {
+        self.going.clear();
         self.free_retired();
     }
 

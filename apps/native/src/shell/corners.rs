@@ -1281,7 +1281,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     let strip = strip_of(win, s);
     // (a sketchbook's own zoom: its page has its own view)
     let zoom = if s.sketch.on {
-        s.sketch.zoom as f32
+        s.sketch.zoom
     } else {
         s.view.zoom
     };
