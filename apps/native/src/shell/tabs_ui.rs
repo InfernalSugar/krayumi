@@ -63,6 +63,10 @@ pub struct TabsUi {
     /// the recovery copies of the projects open in the other tabs (the start page doesn't
     /// offer them as left unsaved: they're open)
     pub kept_copies: Vec<std::path::PathBuf>,
+    /// "Close without saving?" was showing last pass (Escape put it away)
+    pub confirm_was: bool,
+    /// a tab to save once it shows ("Close without saving?" › Save)
+    pub save_after: Option<usize>,
 }
 
 /// The tab under (x, y), other than this one (where a dragged layer would go).
@@ -135,6 +139,11 @@ pub fn ask_close(s: &mut State, i: usize) {
 /// The strip over `area` (the canvas's), when two or more are open: returns what's left
 /// for the canvas.
 pub fn strip(f: &mut Frame, area: Rect, s: &mut State) -> Rect {
+    // a tab "Close without saving?" › Save showed: it saves now
+    if s.tabs.ask.is_none() && s.tabs.save_after == Some(s.tabs.at) {
+        s.tabs.save_after = None;
+        s.actions.push(crate::state::Action::File("Save".into()));
+    }
     if s.tabs.names.len() < 2 {
         return area;
     }
@@ -255,9 +264,11 @@ pub fn strip(f: &mut Frame, area: Rect, s: &mut State) -> Rect {
     )
 }
 
-/// "Close without saving?" over the window, for a tab with unsaved changes.
+/// "Close without saving?" over the window, for a tab with unsaved changes: Don't save
+/// (it closes), Cancel, or Save (it shows and saves; close it again once saved).
 pub fn confirm(f: &mut Frame, win: Rect, s: &mut State) {
     let Some(i) = s.tabs.confirm else {
+        s.tabs.confirm_was = false;
         return;
     };
     let name = s
@@ -266,49 +277,52 @@ pub fn confirm(f: &mut Frame, win: Rect, s: &mut State) {
         .get(i)
         .map(|t| t.name.clone())
         .unwrap_or_default();
-    let (w, h) = (420.0, 180.0);
-    let rect = Rect::new(win.x + (win.w - w) / 2.0, win.y + (win.h - h) / 2.0, w, h);
+    let mut open = true;
+    let mut was = s.tabs.confirm_was;
     let mut pick = None;
-    f.overlay(|f| {
-        let t = f.theme();
-        f.block(win);
-        f.put(Quad::rect(win.x, win.y, win.w, win.h, alpha(t.ink, 0.3)));
-        f.put(Quad::rect(rect.x, rect.y + 4.0, rect.w, rect.h, t.shadow(0.16)).radius(22.0).shadow(18.0));
-        f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(22.0));
-        f.column_in(rect.inset(20.0), 10.0, |f| {
-            f.heading("Close without saving?");
-            let note = format!(
-                "\u{201c}{name}\u{201d} has changes that aren't saved. Show it to save them, or close it and lose them."
+    kit::modal(
+        f,
+        "dialog/close-tab",
+        &mut open,
+        &mut was,
+        win,
+        (480.0, 0.0),
+        "Close without saving?",
+        |f| {
+            kit::text(
+                f,
+                &format!("\u{201c}{name}\u{201d} has changes that aren\u{2019}t saved."),
+                15.0,
+                kit::subtle(),
+                500,
             );
-            let l = f.lay_out(&note, &Style::body(13.0, kit::subtle()), Some(w - 40.0));
-            let r = f.alloc(0.0, l.height);
-            f.put_text(&l, r.x, r.y);
-            f.row(36.0, |f| {
-                if f.button("tabs/confirm/show", "Show it", Kind::Primary).clicked {
-                    pick = Some(0);
-                }
-                if f.button("tabs/confirm/close", "Close without saving", Kind::Ghost).clicked {
-                    pick = Some(1);
-                }
-                if f.button("tabs/confirm/cancel", "Cancel", Kind::Ghost).clicked {
-                    pick = Some(2);
-                }
-            });
-        });
-    });
-    if f.take_key("Escape", false) {
-        pick = Some(2);
+            pick = kit::footer(
+                f,
+                &[
+                    ("tabs/confirm/close", "Don\u{2019}t save", Kind::Secondary),
+                    ("tabs/confirm/cancel", "Cancel", Kind::Secondary),
+                    ("tabs/confirm/save", "Save", Kind::Primary),
+                ],
+            );
+        },
+    );
+    s.tabs.confirm_was = was;
+    if !open {
+        pick = Some(1);
     }
     match pick {
         Some(0) => {
             s.tabs.confirm = None;
-            if i != s.tabs.at {
+            s.tabs.ask = Some(TabAsk::Close(i));
+        }
+        Some(2) => {
+            s.tabs.confirm = None;
+            if i == s.tabs.at {
+                s.actions.push(crate::state::Action::File("Save".into()));
+            } else {
+                s.tabs.save_after = Some(i);
                 s.tabs.ask = Some(TabAsk::Show(i));
             }
-        }
-        Some(1) => {
-            s.tabs.confirm = None;
-            s.tabs.ask = Some(TabAsk::Close(i));
         }
         Some(_) => s.tabs.confirm = None,
         None => {}

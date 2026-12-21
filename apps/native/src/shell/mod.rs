@@ -532,8 +532,6 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         },
         s,
     );
-    // the break reminder (S15-T18), in the canvas's corner
-    break_ui::build(f, r.canvas, s);
     phone_ui::build(
         f,
         if corners_ui {
@@ -599,6 +597,9 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         edges(f, &r, s);
     }
     refs::float_window(f, win, s);
+    // the break reminder (S15-T18), in the canvas's corner: over the corner cards and the
+    // rail (it's taller than the rail's foot since the redesign)
+    break_ui::build(f, r.canvas, s);
     export_ui::build(f, s);
     lipsync_ui::build(f, win, s);
     game_ui::build(f, win, s);
@@ -688,7 +689,8 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "timesheets" | "storyboard" | "batch-export" | "greyscale" | "project-greyscale"
         | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents"
         | "camera-shake" | "shot-board" | "pose-test" | "fast-playback" | "colour-labels"
-        | "animate-title" | "frame-rate" | "burn-in" | "hand-off" => {
+        | "animate-title" | "frame-rate" | "burn-in" | "hand-off" | "confirm-close"
+        | "delete-frame" | "delete-brush" | "break" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -952,6 +954,26 @@ pub fn screen_state(name: &str) -> Option<State> {
                 had: false,
                 text: "THE END".into(),
             });
+        }
+        // the small asks, as the design's windows (#1161)
+        "confirm-close" => {
+            s.tabs.names = vec![
+                crate::shell::tabs_ui::TabName {
+                    name: "Chapter 1".into(),
+                    unsaved: true,
+                },
+                crate::shell::tabs_ui::TabName {
+                    name: "Sketches".into(),
+                    unsaved: false,
+                },
+            ];
+            s.tabs.confirm = Some(0);
+        }
+        "delete-frame" => s.strips.delete_ask = Some(1),
+        "delete-brush" => s.panel.picker.confirm_delete = Some("pencilpilot-clean-up-pen".into()),
+        "break" => {
+            s.breaks.drawn = 3600.0;
+            s.breaks.showing = true;
         }
         // the report after 24 → 30 fps keeping the timing (S23-T24)
         "frame-rate" => {

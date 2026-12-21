@@ -5200,7 +5200,7 @@ size 5
 stroke 800 40,60 120,40 200,70 300,50
 stroke 800 40,120 140,100 240,130 320,110
 act Break reminder
-say Taking a break starts the count again; a five-minute pause counts too
+say OK starts the count again; a five-minute pause counts too
 wait 1200
 end
 

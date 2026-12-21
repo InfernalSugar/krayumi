@@ -455,6 +455,35 @@ pub fn modal(
     }
 }
 
+/// A window's footer, as the design's (#1161): a hairline across the whole card, then the
+/// buttons in one row of equal widths, 44 tall. Call it last inside [`modal`]'s build.
+/// `items` are (name, words, kind); a button that takes something away is outlined in red
+/// on its own. Returns the index of the one pressed.
+pub fn footer(f: &mut Frame, items: &[(&str, &str, Kind)]) -> Option<usize> {
+    let t = f.theme();
+    // (the line runs out through the card's 28 px padding to both its edges)
+    let gap_above = f.alloc(0.0, 2.0);
+    f.put(Quad::rect(
+        gap_above.x - 28.0,
+        gap_above.y,
+        gap_above.w + 56.0,
+        1.0,
+        t.line,
+    ));
+    let row = f.alloc(0.0, 44.0);
+    let n = items.len().max(1) as f32;
+    let gap = 10.0;
+    let w = (row.w - gap * (n - 1.0)) / n;
+    let mut picked = None;
+    for (i, (name, words, kind)) in items.iter().enumerate() {
+        let r = Rect::new(row.x + i as f32 * (w + gap), row.y, w, 44.0);
+        if pill(f, name, r, words, *kind, true) {
+            picked = Some(i);
+        }
+    }
+    picked
+}
+
 /// Where a modal's content goes (inside its padding, under its title row), for laying
 /// things out by hand: the card at `size` in `win`.
 pub fn modal_content(win: Rect, size: (f32, f32)) -> Rect {

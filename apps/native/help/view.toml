@@ -478,7 +478,7 @@ about = [
   "Each tab is a whole project as the app holds it: its layers, frames, timeline, its own undo history, its file and its autosave. Switching never saves or loses anything; the project you leave waits exactly as it was, undo included.",
   "What belongs to you rather than a project goes with you from tab to tab: Settings, the tool, brush and colour you're using, the workspace, and what you copied. So you can copy a selection in one project (Ctrl+C) and paste it into another (Ctrl+V).",
   "To move a whole layer, drag it from the Layers list onto another project's tab: the tab lights up, and when you let go a copy of the layer (what it shows on this frame) goes into that project as a new layer, kept where it was on the canvas. The project you're in doesn't change.",
-  "Closing a tab with unsaved changes asks first: Show it (to save it), Close without saving, or Cancel. Quitting with another tab unsaved shows that tab first, so nothing is lost by accident.",
+  "Closing a tab with unsaved changes asks first: Save, Don’t save, or Cancel. Quitting with another tab unsaved shows that tab first, so nothing is lost by accident.",
 ]
 how = [
   "Press Ctrl+T (or + on the tab strip) and start or open a project.",

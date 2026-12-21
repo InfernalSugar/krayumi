@@ -3682,7 +3682,7 @@ fn delete_drawing(s: &mut State, d: u32) {
         .push(Action::Other(format!("{}{d}", ops::DELETE_DRAWING)));
 }
 
-/// "Are you sure you want to delete frame?", with "Don't ask me again" (Settings › General
+/// "Delete frame?", with "Don't ask again" (Settings › General
 /// › Ask before deleting a frame turns it back on).
 pub fn confirm_delete_frame(f: &mut Frame, win: Rect, s: &mut State) {
     let Some(d) = s.strips.delete_ask else {
@@ -3699,63 +3699,60 @@ pub fn confirm_delete_frame(f: &mut Frame, win: Rect, s: &mut State) {
         &mut open,
         &mut was,
         win,
-        (460.0, 250.0),
+        (480.0, 0.0),
         "Delete frame?",
         |f| {
             let t = f.theme();
             crate::shell::kit::text(
                 f,
-                "Are you sure you want to delete frame?",
-                14.0,
-                t.ink,
+                "This drawing goes from the layer, in every frame it shows in. Undo brings it back.",
+                15.0,
+                crate::shell::kit::subtle(),
                 500,
             );
-            f.alloc(0.0, 4.0);
-            // the tick: a box, ✓ in coral when on
-            let row = f.alloc(0.0, 28.0);
-            let l = f.lay_out(
-                "Don’t ask me again",
-                &krayumi_ui::text::Style::body(13.0, t.ink).weight(600),
+            // "Don't ask again" with its hint, the switch at the right (the design's row)
+            let row = f.alloc(0.0, 44.0);
+            crate::shell::kit::put_line(
+                f,
+                "Don’t ask again",
+                row.x,
+                row.y + 2.0,
+                14.0,
+                t.ink,
+                600,
                 None,
             );
-            let hit_r = Rect::new(row.x, row.y, 30.0 + l.width, row.h);
-            let res = f.interact(id("delete-frame/dont-ask"), hit_r);
-            let b = Rect::new(row.x, row.y + 4.0, 20.0, 20.0);
-            if dont {
-                f.put(Quad::rect(b.x, b.y, b.w, b.h, t.coral).radius(5.0));
-                f.icon_stroked(
-                    "M5 12l5 5 9-10",
-                    b.x + 2.0,
-                    b.y + 2.0,
-                    16.0,
-                    t.on_coral,
-                    2.6,
-                );
-            } else {
-                f.put(
-                    Quad::rect(b.x, b.y, b.w, b.h, alpha(t.coral, 0.0))
-                        .radius(5.0)
-                        .border(2.0, if res.hovered { t.ink } else { t.line }),
-                );
+            crate::shell::kit::put_line(
+                f,
+                "Settings › General turns it back on.",
+                row.x,
+                row.y + 23.0,
+                13.0,
+                crate::shell::kit::subtle(),
+                500,
+                Some(row.w - 64.0),
+            );
+            crate::shell::kit::switch(
+                f,
+                "delete-frame/dont-ask",
+                Rect::new(row.right() - 51.0, row.y, 51.0, row.h),
+                &mut dont,
+            );
+            match crate::shell::kit::footer(
+                f,
+                &[
+                    ("delete-frame/no", "Cancel", krayumi_ui::ui::Kind::Secondary),
+                    (
+                        "delete-frame/yes",
+                        "Delete",
+                        krayumi_ui::ui::Kind::Secondary,
+                    ),
+                ],
+            ) {
+                Some(0) => answer = Some(false),
+                Some(_) => answer = Some(true),
+                None => {}
             }
-            f.put_text(&l, row.x + 30.0, row.y + (row.h - l.height) / 2.0);
-            if res.clicked {
-                dont = !dont;
-            }
-            f.alloc(0.0, 8.0);
-            f.row(44.0, |f| {
-                f.then_right();
-                if f.button("delete-frame/yes", "Delete", krayumi_ui::ui::Kind::Primary)
-                    .clicked
-                {
-                    answer = Some(true);
-                }
-                if f.button("delete-frame/no", "Cancel", krayumi_ui::ui::Kind::Ghost)
-                    .clicked
-                {
-                    answer = Some(false);
-                }
-            });
         },
     );
     s.strips.delete_was = was;
