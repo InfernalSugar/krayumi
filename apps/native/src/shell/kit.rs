@@ -672,13 +672,35 @@ pub fn card(
             &format!("{name}/close"),
             Rect::new(inner.right() - 36.0, inner.y, 36.0, 36.0),
         );
-        let body = Rect::new(inner.x, inner.y + title_h + 16.0, inner.w, 4000.0);
+        let top = inner.y + title_h + 16.0;
+        let room = (r.bottom() - 24.0 - top).max(40.0);
+        let content_key = format!("{name}/content");
+        let content = f.value_of(&content_key).unwrap_or(0.0);
         let mut used = 0.0;
-        f.column_in(body, 14.0, |f| {
-            let y0 = f.remaining().y;
-            build(f);
-            used = (f.remaining().y - y0 - 14.0).max(0.0);
-        });
+        if content > room + 0.5 {
+            // taller than the window lets it be: its content scrolls, inside the card
+            f.column_in(Rect::new(inner.x, top, inner.w, room), 0.0, |f| {
+                f.scroll_area(&format!("{name}/scroll"), room, content, |f| {
+                    let rr = f.remaining();
+                    f.column_in(Rect::new(rr.x, rr.y, rr.w - 6.0, 4000.0), 14.0, |f| {
+                        let y0 = f.remaining().y;
+                        build(f);
+                        used = (f.remaining().y - y0 - 14.0).max(0.0);
+                    });
+                    let _ = f.alloc(0.0, content);
+                });
+            });
+        } else {
+            f.column_in(Rect::new(inner.x, top, inner.w, 4000.0), 14.0, |f| {
+                let y0 = f.remaining().y;
+                build(f);
+                used = (f.remaining().y - y0 - 14.0).max(0.0);
+            });
+        }
+        if (content - used).abs() > 0.5 {
+            f.set_value(&content_key, used);
+            f.again_at(std::time::Instant::now());
+        }
         let need = 24.0 + title_h + 16.0 + used + 24.0;
         let key = format!("{name}/h");
         if f.value_of(&key).is_none_or(|v| (v - need).abs() > 0.5) {

@@ -1292,39 +1292,49 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     );
     let hr = Rect::new(win.right() - M - 36.0, zr.y, 36.0, 36.0);
     let mut open_help = None;
-    layer(f, on_top, |f| {
-        cluster(f, zr, 18.0);
-        let res = f.interact(id("corners/zoom"), zr);
-        f.describe(
-            "corners/zoom",
-            krayumi_ui::a11y::Role::Button,
-            "Zoom: fit the canvas",
-        );
-        f.put_text(&zl, zr.x + 12.0, zr.y + (36.0 - zl.height) / 2.0);
-        if res.hovered {
-            f.tooltip(id("corners/zoom"), "Fit the canvas (0)", zr);
-        }
-        if res.clicked {
-            s.header.view_item = Some("Fit to window".into());
-        }
-        cluster(f, hr, 18.0);
-        let res = f.interact(id("corners/help"), hr);
-        f.describe("corners/help", krayumi_ui::a11y::Role::Button, "Help");
-        let ql = f.lay_out("?", &Style::body(15.0, t.ink).weight(700), None);
-        f.put_text(
-            &ql,
-            hr.x + (36.0 - ql.width) / 2.0,
-            hr.y + (36.0 - ql.height) / 2.0,
-        );
-        if res.hovered {
-            f.tooltip(id("corners/help"), "Help (F1)", hr);
-        }
-        if res.clicked {
-            // (the menu opens upwards, its foot over the button)
-            let n = header::HELP_ITEMS.len() as f32;
-            open_help = Some((hr.right() - 260.0, (hr.y - 8.0 - n * 32.0).max(M)));
-        }
-    });
+    // (a card over the canvas there, this pass or the last: the zoom and Help keep out of
+    // its way rather than sit on it, #1161; they come back once it's closed)
+    let both = zr.union(&hr);
+    let under_card = f
+        .overlays_now()
+        .iter()
+        .chain(f.blocks_last_pass())
+        .any(|b| b.overlaps(&both) && b.w < win.w * 0.9);
+    if !under_card {
+        layer(f, on_top, |f| {
+            cluster(f, zr, 18.0);
+            let res = f.interact(id("corners/zoom"), zr);
+            f.describe(
+                "corners/zoom",
+                krayumi_ui::a11y::Role::Button,
+                "Zoom: fit the canvas",
+            );
+            f.put_text(&zl, zr.x + 12.0, zr.y + (36.0 - zl.height) / 2.0);
+            if res.hovered {
+                f.tooltip(id("corners/zoom"), "Fit the canvas (0)", zr);
+            }
+            if res.clicked {
+                s.header.view_item = Some("Fit to window".into());
+            }
+            cluster(f, hr, 18.0);
+            let res = f.interact(id("corners/help"), hr);
+            f.describe("corners/help", krayumi_ui::a11y::Role::Button, "Help");
+            let ql = f.lay_out("?", &Style::body(15.0, t.ink).weight(700), None);
+            f.put_text(
+                &ql,
+                hr.x + (36.0 - ql.width) / 2.0,
+                hr.y + (36.0 - ql.height) / 2.0,
+            );
+            if res.hovered {
+                f.tooltip(id("corners/help"), "Help (F1)", hr);
+            }
+            if res.clicked {
+                // (the menu opens upwards, its foot over the button)
+                let n = header::HELP_ITEMS.len() as f32;
+                open_help = Some((hr.right() - 260.0, (hr.y - 8.0 - n * 32.0).max(M)));
+            }
+        });
+    }
     if let Some((x, y)) = open_help {
         f.open(header::HELP_MENU, x, y);
     }
