@@ -13,7 +13,8 @@ use krayumi_ui::ui::Kind;
 use crate::shell::kit::{self, subtle};
 use crate::state::{Action, State};
 
-const SIZE: (f32, f32) = (640.0, 820.0);
+/// The design's width; as tall as the tab needs (#1161).
+const SIZE: (f32, f32) = (600.0, 0.0);
 const ROW: f32 = 56.0;
 
 /// The lit preview's box, at most this tall.
@@ -38,6 +39,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     let on = s.normals.layers.contains(&lid);
     let mut n = s.normals.clone();
     let mut acts: Vec<String> = Vec::new();
+    let mut close = false;
     kit::modal(
         f,
         "dialog/normal-map",
@@ -283,8 +285,15 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             if !ui.note.is_empty() {
                 kit::text(f, &ui.note, 12.0, subtle(), 600);
             }
+            if kit::footer(f, &[("normal-map/close", "Close", Kind::Secondary)]).is_some() {
+                close = true;
+            }
         },
     );
+    if close {
+        open = false;
+        f.close();
+    }
     // settings changed: as actions (kept with the project)
     let old = &s.normals;
     if n.mode != old.mode {
