@@ -755,7 +755,11 @@ pub(crate) fn view_item(s: &mut State, item: &str) {
         crate::shell::mixer_ui::ITEM => crate::shell::mixer_ui::toggle(s),
         crate::shell::views_ui::ITEM => {
             s.facing = false;
-            crate::shell::views_ui::toggle(s)
+            crate::shell::views_ui::toggle(s);
+            // (made: its window, to say how it shows, #1161)
+            if let Some(sp) = s.split.as_mut() {
+                sp.panel = true;
+            }
         }
         crate::shell::views_ui::FACING => crate::shell::views_ui::toggle_facing(s),
         TRIM_SHOWN => s.settings.trim_guides = !s.settings.trim_guides,

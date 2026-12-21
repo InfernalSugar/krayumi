@@ -5627,6 +5627,49 @@ mod tests {
         assert!(h.ui.rect_of("refine/done").is_some(), "its Done");
     }
 
+    /// View › New view opens its window (#1161): Follow the frame off keeps this frame,
+    /// Remove view 2 goes back to one view.
+    #[test]
+    fn the_new_view_window_sets_the_second_view() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let win = Rect::new(0.0, 0.0, W, H);
+        let pass = |h: &mut Harness| {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| {
+                crate::shell::views_ui::settings(f, win, win, s)
+            });
+        };
+        let click = |h: &mut Harness, name: &str| {
+            let b = h.ui.rect_of(name).unwrap_or_else(|| panic!("{name} shows"));
+            h.ui.pointer_moved(b.x + b.w / 2.0, b.y + b.h / 2.0);
+            pass(h);
+            h.ui.pointer_button(true);
+            pass(h);
+            h.ui.pointer_button(false);
+            pass(h);
+        };
+        crate::shell::header::view_item(&mut h.s, crate::shell::views_ui::ITEM);
+        assert!(h.s.split.as_ref().is_some_and(|sp| sp.panel), "it opens");
+        pass(&mut h);
+        pass(&mut h);
+        h.save("new-view-window");
+        assert_eq!(
+            h.s.split.as_ref().unwrap().other_frame,
+            None,
+            "it follows at first"
+        );
+        click(&mut h, "new-view/follow");
+        assert_eq!(
+            h.s.split.as_ref().unwrap().other_frame,
+            Some(h.s.frame),
+            "this frame kept"
+        );
+        click(&mut h, "new-view/remove");
+        assert!(h.s.split.is_none(), "one view again");
+    }
+
     /// The Gamut mask window draws; clicks on its wheel add a shape's points, Finish shape
     /// closes it, and Save and use puts it on the wheel and in your masks.
     #[test]

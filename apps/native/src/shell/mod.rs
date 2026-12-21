@@ -447,6 +447,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     mixer_ui::build(f, room, s);
     devices_ui::card(f, r.canvas, s);
     views_ui::window(f, whole_card, s);
+    views_ui::settings(f, win, whole_card, s);
     // (the canvas-first interface: the board in the room the corners leave, its bar never
     // over their controls)
     moodboard_ui::build(f, if corners_ui { room } else { r.canvas }, s);
@@ -691,7 +692,7 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "camera-shake" | "shot-board" | "pose-test" | "fast-playback" | "colour-labels"
         | "animate-title" | "frame-rate" | "burn-in" | "hand-off" | "confirm-close"
         | "delete-frame" | "delete-brush" | "break" | "stroke" | "refine" | "timelapse"
-        | "pen-test" | "badges" | "profile" | "profile-signed" => {
+        | "pen-test" | "badges" | "profile" | "profile-signed" | "new-view" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -980,6 +981,9 @@ pub fn screen_state(name: &str) -> Option<State> {
         "pen-test" => s.pen_test = Some(crate::shell::pentest_ui::PenTest::new()),
         "badges" => s.xp.badges_open = true,
         "profile" => s.profile.open = true,
+        "new-view" => {
+            crate::shell::header::view_item(&mut s, crate::shell::views_ui::ITEM);
+        }
         "profile-signed" => {
             use crate::shell::profile_ui as pu;
             s.profile.open = true;
