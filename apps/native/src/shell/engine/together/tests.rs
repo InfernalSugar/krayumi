@@ -26,6 +26,8 @@ fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
 struct App {
     e: Engine,
     s: State,
+    /// a GPU making its pictures, as on screen (the stress test)
+    gpu: Option<crate::shell::engine::GpuLink>,
 }
 
 impl App {
@@ -38,7 +40,107 @@ impl App {
         e.together.stats_on = true;
         e.together.identity = Some(krayumi_share::Identity::generate());
         e.tick(&mut s, Instant::now());
-        App { e, s }
+        App { e, s, gpu: None }
+    }
+
+    /// An app whose pictures the GPU makes, frame by frame, as on screen.
+    fn with_gpu(name: &str, g: &std::rc::Rc<krayumi_gpu::Gpu>) -> App {
+        let mut a = App::new(name);
+        let (w, h) = (a.e.painter.width(), a.e.painter.height());
+        let comp = krayumi_gpu::Compositor::new(g, w, h, brush::srgb_table(), 256 << 20)
+            .expect("a compositor");
+        let link = crate::shell::engine::GpuLink {
+            gpu: g.clone(),
+            comp: std::rc::Rc::new(std::cell::RefCell::new(Some(comp))),
+        };
+        a.e.gpu_link = Some(link.clone());
+        a.gpu = Some(link);
+        a.frame();
+        a
+    }
+
+    /// A frame, as the window makes one: what's waiting painted, the picture composited,
+    /// a stroke's last tiles read back with it.
+    fn frame(&mut self) {
+        let Some(link) = self.gpu.clone() else {
+            return;
+        };
+        self.e.pen_flush();
+        let mut c = link.comp.borrow_mut();
+        let comp = c.as_mut().unwrap();
+        let _ = self.e.picture_gpu(&self.s, &link.gpu, comp);
+        let _ = comp.composite_pending(&link.gpu);
+    }
+
+    /// Where the GPU's copy of a layer (what shows) differs from the painter's (what's
+    /// kept, saved and sent): (layer name, tiles).
+    fn shown_vs_kept(&mut self) -> Vec<(String, usize)> {
+        let Some(link) = self.gpu.clone() else {
+            return Vec::new();
+        };
+        self.e.gpu_late_now();
+        let mut c = link.comp.borrow_mut();
+        let comp = c.as_mut().unwrap();
+        let (w, h) = (
+            self.e.painter.width() as i32,
+            self.e.painter.height() as i32,
+        );
+        let keys: Vec<(i32, i32)> = (0..(h + 63) / 64)
+            .flat_map(|y| (0..(w + 63) / 64).map(move |x| (x, y)))
+            .collect();
+        let blank = |px: &krayumi_gpu::TilePx| px.iter().flatten().all(|p| p[3] == 0);
+        let mut out = Vec::new();
+        let layers: Vec<(u32, String)> = self
+            .e
+            .painter
+            .layers()
+            .iter()
+            .map(|l| (l.id, l.props.name.clone()))
+            .collect();
+        for (id, name) in layers {
+            let src = crate::shell::engine::frames::gpu::stroke_source(&self.e.painter, id);
+            if !comp.has(src) || comp.is_parked(src) {
+                continue;
+            }
+            let Ok(tiles) = comp.read_tiles(&link.gpu, src, &keys) else {
+                continue;
+            };
+            let n = tiles
+                .iter()
+                .filter(|(k, g)| {
+                    let here = self.e.painter.layer_tile(id, *k).filter(|p| !blank(p));
+                    let there = g.as_deref().filter(|p| !blank(p));
+                    match (here, there) {
+                        (None, None) => false,
+                        (Some(a), Some(b)) => a != b,
+                        _ => true,
+                    }
+                })
+                .count();
+            if n > 0 {
+                let d = self.e.painter.layer_drawing(id);
+                let detail: Vec<String> = tiles
+                    .iter()
+                    .filter_map(|(k, g)| {
+                        let here = self.e.painter.layer_tile(id, *k).filter(|p| !blank(p));
+                        let there = g.as_deref().filter(|p| !blank(p));
+                        let what = match (here, there) {
+                            (None, Some(_)) => "only on the GPU",
+                            (Some(_), None) => "only kept",
+                            (Some(a), Some(b)) if a != b => "both, differing",
+                            _ => return None,
+                        };
+                        Some(format!("{k:?} {what}"))
+                    })
+                    .collect();
+                eprintln!(
+                    "{name}: drawing {d}, source {src:#x}, frame {}: {detail:?}",
+                    self.s.frame
+                );
+                out.push((name, n));
+            }
+        }
+        out
     }
 
     fn tick(&mut self) {
@@ -47,6 +149,7 @@ impl App {
             self.e.apply(&mut self.s, &a);
         }
         self.e.tick(&mut self.s, Instant::now());
+        self.frame();
     }
 
     fn picture(&mut self) -> Vec<u8> {
@@ -127,7 +230,10 @@ fn state_of(apps: &[&App]) -> String {
             .map(|e| format!("{}({} tiles)", e.kind, e.tiles))
             .collect();
         out.push_str(&format!(
-            "\n  app {k}: frame {}, synced {}, live sent {}, tiles sent {}, edits in [{}]",
+            "\n  app {k}: stroking {}, asks waiting {}, live {}; frame {}, synced {}, live sent {}, tiles sent {}, edits in [{}]",
+            a.e.is_stroking(),
+            a.e.together.asks.len(),
+            a.e.together.live(),
             a.s.frame,
             a.e.together.synced(),
             st.live_sent,
@@ -1305,4 +1411,187 @@ fn a_copy_that_differs_is_put_right_by_the_checks() {
         |a| a[1].e.together.stats.mended > before,
     );
     same(&mut host, &mut guest, "the same after Resync");
+}
+
+/// The stress test, on the machine's GPU (skipped without one, as on CI): two apps drawing
+/// together, each with its pictures made by the GPU as on screen, doing many things at the
+/// same moment (strokes with the brush and the eraser, hiding and showing, undo and redo).
+/// At the end both pictures are the same, and in each app what shows on the GPU is what's
+/// kept (saved and sent). `KRAYUMI_STRESS_ROUNDS` runs longer (default 40);
+/// `KRAYUMI_STRESS_OPS` picks the kinds (stroke, hide, undo, frame, layer).
+#[test]
+fn stress_two_apps_on_the_gpu_end_the_same() {
+    let _one = one_at_a_time();
+    let g = match krayumi_gpu::Gpu::new() {
+        Ok(g) => std::rc::Rc::new(g),
+        Err(err) => {
+            eprintln!("skipped: no GPU ({err})");
+            return;
+        }
+    };
+    let mut host = App::with_gpu("Ana", &g);
+    host.e.together.auto = Some(Start::Host);
+    until(&mut [&mut host], 20, "hosting", |a| {
+        a[0].s.together.info.is_some() && a[0].e.together.synced()
+    });
+    let code = host.s.together.info.as_ref().unwrap().invite.clone();
+    let mut guest = App::with_gpu("Ben", &g);
+    guest.e.together.auto = Some(Start::Join(code));
+    until(&mut [&mut host, &mut guest], 30, "joining", |a| {
+        a[1].e.together.synced() && a[0].shared() == 5 && a[1].shared() == 5
+    });
+    settle(&mut [&mut host, &mut guest], 200);
+
+    let rounds: u32 = std::env::var("KRAYUMI_STRESS_ROUNDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(40);
+    let (w, h) = (
+        host.e.painter.width() as f32,
+        host.e.painter.height() as f32,
+    );
+    // (a fixed seed: a failure comes back the same)
+    let mut seed: u64 = 0x5eed_1145;
+    let mut rnd = move |n: u32| {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((seed >> 33) % n as u64) as u32
+    };
+    let pen = |a: &mut App, ph: Phase, x: f32, y: f32, ms: u32| {
+        a.e.pointer(
+            &mut a.s,
+            ph,
+            Sample {
+                x,
+                y,
+                pressure: 0.8,
+                tilt: (0.0, 0.0),
+                ms,
+            },
+        );
+    };
+    let own_row = |a: &App| {
+        let own = a.e.painter.active_layer();
+        let name =
+            a.e.painter
+                .layers()
+                .iter()
+                .find(|l| l.id == own)
+                .map(|l| l.props.name.clone())
+                .unwrap_or_default();
+        a.s.layers.iter().position(|l| l.name == name)
+    };
+    #[derive(Clone, Copy, Debug)]
+    enum Do {
+        Stroke {
+            eraser: bool,
+            x: f32,
+            y: f32,
+            dx: f32,
+            dy: f32,
+        },
+        Hide,
+        Undo,
+        Redo,
+        Frame(u32),
+        NewLayer,
+    }
+    let mut log = Vec::new();
+    for round in 0..rounds {
+        let pick = |rnd: &mut dyn FnMut(u32) -> u32| match rnd(13) {
+            10 | 11 => Do::Frame(rnd(4)),
+            12 if rnd(3) == 0 => Do::NewLayer,
+            12 => Do::Undo,
+            0..=5 => Do::Stroke {
+                eraser: rnd(4) == 0,
+                x: 40.0 + rnd((w - 300.0) as u32) as f32,
+                y: 40.0 + rnd((h - 300.0) as u32) as f32,
+                dx: rnd(9) as f32 - 4.0,
+                dy: rnd(9) as f32 - 4.0,
+            },
+            6 => Do::Hide,
+            7 | 8 => Do::Undo,
+            _ => Do::Redo,
+        };
+        // (`KRAYUMI_STRESS_OPS`: only these kinds, e.g. "stroke,frame", to narrow one down.
+        // New layers are left out unless asked for: both people adding layers while drawing
+        // can still stall one app's session thread waiting on the window, 12-21; open)
+        let allowed = |d: &Do| {
+            std::env::var("KRAYUMI_STRESS_OPS").map_or(!matches!(d, Do::NewLayer), |o| {
+                let k = match d {
+                    Do::Stroke { .. } => "stroke",
+                    Do::Hide => "hide",
+                    Do::Undo | Do::Redo => "undo",
+                    Do::Frame(_) => "frame",
+                    Do::NewLayer => "layer",
+                };
+                o.split(',').any(|x| x == k)
+            })
+        };
+        let job = |rnd: &mut dyn FnMut(u32) -> u32| loop {
+            let d = pick(rnd);
+            if allowed(&d) {
+                return d;
+            }
+        };
+        let jobs = [job(&mut rnd), job(&mut rnd)];
+        log.push((round, jobs));
+        // the two at the same moment, point by point, frames between
+        let mut apps = [&mut host, &mut guest];
+        for (a, job) in apps.iter_mut().zip(jobs) {
+            match job {
+                Do::Stroke { eraser, x, y, .. } => {
+                    a.s.tool = if eraser { Tool::Eraser } else { Tool::Brush };
+                    pen(a, Phase::Down, x, y, 0);
+                }
+                Do::Hide => {
+                    if let Some(i) = own_row(a) {
+                        a.s.layers[i].visible = !a.s.layers[i].visible;
+                    }
+                }
+                Do::Undo => a.s.actions.push(Action::Undo),
+                Do::Redo => a.s.actions.push(Action::Redo),
+                Do::Frame(f) => a.s.actions.push(Action::GoToFrame(f)),
+                Do::NewLayer => a.s.actions.push(Action::NewLayer),
+            }
+        }
+        for i in 1..40u32 {
+            for (a, job) in apps.iter_mut().zip(jobs) {
+                if let Do::Stroke { x, y, dx, dy, .. } = job {
+                    let t = i as f32;
+                    pen(a, Phase::Move, x + t * (6.0 + dx), y + t * dy * 3.0, i * 8);
+                }
+                a.tick();
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        for (a, job) in apps.iter_mut().zip(jobs) {
+            if let Do::Stroke { x, y, dx, dy, .. } = job {
+                pen(
+                    a,
+                    Phase::Up,
+                    x + 40.0 * (6.0 + dx),
+                    y + 40.0 * dy * 3.0,
+                    330,
+                );
+            }
+            a.tick();
+        }
+    }
+    // quiet: the checks (both kinds) have their go, then everything has arrived
+    settle(&mut [&mut host, &mut guest], 6000);
+    same(&mut host, &mut guest, "after the stress");
+    for (who, a) in [("host", &mut host), ("guest", &mut guest)] {
+        let off = a.shown_vs_kept();
+        assert!(
+            off.is_empty(),
+            "{who}: what shows differs from what's kept: {off:?}; {} rounds: {log:?}",
+            rounds
+        );
+        eprintln!(
+            "{who}: {} tiles put right from the GPU, {} layers put right from their drawer",
+            a.e.gpu_mended, a.e.together.stats.mended
+        );
+    }
 }
