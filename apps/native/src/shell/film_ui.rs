@@ -20,7 +20,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     let h = kit::card_h(f, "window/A film of the drawing", 420.0);
     let r = Rect::new(
         win.x + (win.w - W) / 2.0,
-        win.y + ((win.h - h) / 2.0).max(16.0),
+        kit::card_centre_y(f, win, h),
         W,
         h,
     );

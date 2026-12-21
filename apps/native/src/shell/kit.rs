@@ -617,6 +617,17 @@ pub fn card_room(f: &Frame) -> f32 {
     (win.h - top - 8.0).max(120.0)
 }
 
+/// Where a card centred in `win` (`h` tall) starts: in the middle, clear of the top
+/// clusters.
+pub fn card_centre_y(_f: &Frame, win: Rect, h: f32) -> f32 {
+    let top = if crate::shell::corners::active() {
+        win.y + crate::shell::corners::TOP_CLEAR
+    } else {
+        win.y + 16.0
+    };
+    (win.y + (win.h - h) / 2.0).max(top)
+}
+
 /// Where a card pinned to the top of `room` starts: 16 px in, clear of the top clusters.
 pub fn card_top(f: &Frame, room: Rect) -> f32 {
     let win = f.window();
@@ -650,9 +661,12 @@ pub fn card_title(f: &mut Frame, text: &str, x: f32, y: f32) {
 }
 
 /// How tall the card `name` drawn with [`card`] needs to be (its content measured last
-/// pass; `guess` before it has been drawn).
+/// pass; `guess` before it has been drawn), at most the window's room ([`card_room`]).
 pub fn card_h(f: &Frame, name: &str, guess: f32) -> f32 {
-    f.value_of(&format!("{name}/h")).unwrap_or(guess)
+    // (never taller than the window lets it be: what doesn't fit scrolls inside it)
+    f.value_of(&format!("{name}/h"))
+        .unwrap_or(guess)
+        .min(card_room(f))
 }
 
 /// A card over the canvas in the design's look (#1161): the 28 px card with its shadow,
