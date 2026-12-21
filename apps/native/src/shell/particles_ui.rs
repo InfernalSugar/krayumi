@@ -107,12 +107,12 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         f.name_rect("window/Particles", r);
         f.put(
             Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
+                .radius(28.0)
                 .shadow(18.0),
         );
         f.put(
             Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
+                .radius(28.0)
                 .border(1.0, t.line),
         );
         let x = r.x + 18.0;
@@ -130,7 +130,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(mw));
             f.put_text(&l, x, y);
         };
-        put(f, "Particles", 22.0, t.ink, 800, x, y, col);
+        kit::card_title(f, "Particles", x, y);
         put(
             f,
             "Made on a new layer, a drawing a frame from the playhead",

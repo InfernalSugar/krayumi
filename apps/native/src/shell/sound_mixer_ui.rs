@@ -37,23 +37,18 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         f.name_rect("window/Sound mixer", r);
         f.put(
             Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
+                .radius(28.0)
                 .shadow(18.0),
         );
         f.put(
             Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
+                .radius(28.0)
                 .border(1.0, t.line),
         );
         let x = r.x + 18.0;
         let iw = r.w - 36.0;
         let mut y = r.y + 16.0;
-        let head = f.lay_out(
-            "Sound mixer",
-            &krayumi_ui::text::Style::body(18.0, t.ink).weight(800),
-            None,
-        );
-        f.put_text(&head, x, y);
+        kit::card_title(f, "Sound mixer", x, y);
         y += 32.0;
         // the master meter: what's played, its peak held
         let mr = Rect::new(x + 60.0, y + 4.0, iw - 60.0 - 70.0, 12.0);

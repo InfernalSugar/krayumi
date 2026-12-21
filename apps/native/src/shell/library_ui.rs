@@ -24,9 +24,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let sets = library::sets(s);
     let r = Rect::new(
         card.right() - W - 16.0,
-        card.y + 16.0,
+        kit::card_top(f, card),
         W,
-        (card.h - 32.0).clamp(300.0, 820.0),
+        kit::card_room(f).min(820.0),
     );
     let mut acts: Vec<String> = Vec::new();
     let mut name = s.library_ui.name.clone();
@@ -35,8 +35,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/Drawing library", r);
-        f.put(Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14)).radius(22.0).shadow(18.0));
-        f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(22.0).border(1.0, t.line));
+        f.put(Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14)).radius(28.0).shadow(18.0));
+        f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(28.0).border(1.0, t.line));
         let inner = r.inset(18.0);
         let l = f.lay_out("Drawing library", &Style::display(22.0, t.ink).weight(800), None);
         f.put_text(&l, inner.x, inner.y + 4.0);

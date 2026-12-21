@@ -66,12 +66,12 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         f.name_rect("window/Print", r);
         f.put(
             Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
+                .radius(28.0)
                 .shadow(18.0),
         );
         f.put(
             Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
+                .radius(28.0)
                 .border(1.0, t.line),
         );
         let x = r.x + 18.0;
@@ -83,7 +83,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             f.put_text(&l, x, y);
             l.height
         };
-        put(f, "Print", 22.0, t.ink, 800, x, y);
+        kit::card_title(f, "Print", x, y);
         y += 34.0;
         let job = ui.job;
         // one row: its label and its choices

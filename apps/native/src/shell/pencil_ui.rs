@@ -33,12 +33,12 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         f.name_rect("window/Pencil test", r);
         f.put(
             Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
+                .radius(28.0)
                 .shadow(18.0),
         );
         f.put(
             Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
+                .radius(28.0)
                 .border(1.0, t.line),
         );
         let x = r.x + 18.0;
@@ -48,7 +48,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
             f.put_text(&l, x, y);
         };
-        put(f, "Pencil test", 22.0, t.ink, 800, x, y);
+        kit::card_title(f, "Pencil test", x, y);
         put(
             f,
             &format!(

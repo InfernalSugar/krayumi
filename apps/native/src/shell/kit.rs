@@ -627,6 +627,13 @@ pub fn card_top(f: &Frame, room: Rect) -> f32 {
     }
 }
 
+/// A hand-laid card's title at (`x`, `y`): the design's display face (#1161).
+pub fn card_title(f: &mut Frame, text: &str, x: f32, y: f32) {
+    let t = f.theme();
+    let l = f.lay_out(text, &Style::display(24.0, t.ink).weight(800), None);
+    f.put_text(&l, x, y - 2.0);
+}
+
 /// How tall the card `name` drawn with [`card`] needs to be (its content measured last
 /// pass; `guess` before it has been drawn).
 pub fn card_h(f: &Frame, name: &str, guess: f32) -> f32 {
