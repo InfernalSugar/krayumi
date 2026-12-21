@@ -677,18 +677,76 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.sketch.framing = name == "sketchbook-frame";
             s
         }
-        "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
-        | "update" | "pdf" | "floating" | "adjust" | "adjust-balance" | "palettes"
-        | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
-        | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
-        | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
-        | "sound-mixer" | "video-ref" | "video-ref-turned" | "clips" | "walk-cycle"
-        | "fill-check" | "colour-script" | "light" | "track-point" | "pencil-test"
-        | "record-sound" | "particles" | "webtoon" | "print" | "transitions" | "cut-settings"
-        | "timesheets" | "storyboard" | "batch-export" | "greyscale" | "project-greyscale"
-        | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents"
-        | "camera-shake" | "shot-board" | "pose-test" | "fast-playback" | "colour-labels"
-        | "animate-title" | "frame-rate" | "burn-in" | "hand-off" => {
+        "new"
+        | "settings"
+        | "about"
+        | "licences"
+        | "settings-pen"
+        | "settings-brushes"
+        | "update"
+        | "pdf"
+        | "floating"
+        | "adjust"
+        | "adjust-balance"
+        | "palettes"
+        | "colour-flow"
+        | "guides"
+        | "guides-settings"
+        | "text"
+        | "film"
+        | "lipsync"
+        | "beats"
+        | "coach"
+        | "redraw"
+        | "line-weight"
+        | "library"
+        | "replay"
+        | "games"
+        | "palette"
+        | "motion"
+        | "gradient"
+        | "fill-gradient"
+        | "adjust-map"
+        | "springs"
+        | "retime"
+        | "sound-mixer"
+        | "video-ref"
+        | "video-ref-turned"
+        | "clips"
+        | "walk-cycle"
+        | "fill-check"
+        | "colour-script"
+        | "light"
+        | "track-point"
+        | "pencil-test"
+        | "record-sound"
+        | "particles"
+        | "webtoon"
+        | "print"
+        | "transitions"
+        | "cut-settings"
+        | "timesheets"
+        | "storyboard"
+        | "batch-export"
+        | "greyscale"
+        | "project-greyscale"
+        | "normal-map"
+        | "pose-sliders"
+        | "reuse"
+        | "breakdown"
+        | "bend"
+        | "parents"
+        | "camera-shake"
+        | "shot-board"
+        | "pose-test"
+        | "fast-playback"
+        | "colour-labels"
+        | "animate-title"
+        | "frame-rate"
+        | "burn-in"
+        | "hand-off"
+        | "find-references"
+        | "find-references-empty" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -979,6 +1037,31 @@ pub fn screen_state(name: &str) -> Option<State> {
             ]);
             s.export.burn.on = true;
             s.export.burn.watermark = "REVIEW".into();
+        }
+        // Find references (#643): with results (made-up thumbnails), or before a search
+        "find-references" | "find-references-empty" => {
+            s.workspace = crate::state::Workspace::Draw;
+            s.ref_find.open = true;
+            if name == "find-references" {
+                s.ref_find.query = "vintage car".into();
+                s.ref_find.results = (0..14u8)
+                    .map(|k| {
+                        let (w, h) = (if k % 3 == 0 { 120 } else { 160 }, 110u32);
+                        let px: Vec<u8> = (0..w * h)
+                            .flat_map(|i| {
+                                let v = (i % w * 255 / w) as u8;
+                                [v / 2 + k * 9, 90 + v / 3, 200 - v / 2, 255]
+                            })
+                            .collect();
+                        crate::shell::engine::ref_find::Found {
+                            id: format!("demo-{k}"),
+                            tier: 1 + k % 4,
+                            thumb: Some((w, h, std::sync::Arc::new(px))),
+                            ..Default::default()
+                        }
+                    })
+                    .collect();
+            }
         }
         // the Hand off to an editor window on a saved project (S23-T23)
         "hand-off" => {
