@@ -1009,8 +1009,20 @@ fn open(s: &mut State) {
     let (w, h) = s.tooling.guides_for;
     let l = &mut s.tooling.guides.lighting;
     l.show = true;
-    if l.lamps.is_empty() {
-        l.lamps.push(new_lamp(0, w as f32, h as f32));
+    // one light, switched on (a project from before may keep several, the first off: the
+    // first that was on is kept, or else the first, switched on)
+    let keep = l
+        .lamps
+        .iter()
+        .position(|x| !x.off)
+        .or((!l.lamps.is_empty()).then_some(0));
+    match keep {
+        Some(i) => {
+            let mut lamp = l.lamps.swap_remove(i);
+            lamp.off = false;
+            l.lamps = vec![lamp];
+        }
+        None => l.lamps.push(new_lamp(0, w as f32, h as f32)),
     }
     if l.tones.is_empty() {
         l.tones = Lighting::default().tones;
@@ -1829,6 +1841,23 @@ mod tests {
         let t = std::time::Instant::now();
         let _ = shade(&r, &l, w as f32, h as f32);
         eprintln!("preview shade {sw}x{sh}: {:?}", t.elapsed());
+    }
+
+    /// Opened on a project from before with several lights, the first off: one light is
+    /// kept, the first that was on.
+    #[test]
+    fn opening_keeps_one_light_that_is_on() {
+        let mut s = State::blank(Default::default());
+        s.tooling.guides_for = (100, 100);
+        let mut l = lit_from([1.0, 1.0], false);
+        l.lamps[0].off = true;
+        l.lamps.push(lit_from([7.0, 8.0], false).lamps[0].clone());
+        s.tooling.guides.lighting = l;
+        open(&mut s);
+        let l = &s.tooling.guides.lighting;
+        assert_eq!(l.lamps.len(), 1);
+        assert_eq!(l.lamps[0].at, [7.0, 8.0]);
+        assert!(!l.lamps[0].off);
     }
 
     /// A preset puts its look on and keeps the light where it is.
