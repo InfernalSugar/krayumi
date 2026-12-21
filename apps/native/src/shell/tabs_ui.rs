@@ -105,6 +105,12 @@ impl TabsUi {
 
 /// The keys: Ctrl+T, Ctrl+W, Ctrl+Tab, Ctrl+Shift+Tab (not while typing).
 pub fn keys(f: &mut Frame, s: &mut State) {
+    // a tab "Close without saving?" › Save showed: it saves now (here, as this runs every
+    // pass whatever the layout; the strip isn't always drawn)
+    if s.tabs.ask.is_none() && s.tabs.save_after == Some(s.tabs.at) {
+        s.tabs.save_after = None;
+        s.actions.push(crate::state::Action::File("Save".into()));
+    }
     if f.typing() {
         return;
     }
@@ -139,11 +145,6 @@ pub fn ask_close(s: &mut State, i: usize) {
 /// The strip over `area` (the canvas's), when two or more are open: returns what's left
 /// for the canvas.
 pub fn strip(f: &mut Frame, area: Rect, s: &mut State) -> Rect {
-    // a tab "Close without saving?" › Save showed: it saves now
-    if s.tabs.ask.is_none() && s.tabs.save_after == Some(s.tabs.at) {
-        s.tabs.save_after = None;
-        s.actions.push(crate::state::Action::File("Save".into()));
-    }
     if s.tabs.names.len() < 2 {
         return area;
     }

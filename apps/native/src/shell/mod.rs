@@ -690,7 +690,8 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents"
         | "camera-shake" | "shot-board" | "pose-test" | "fast-playback" | "colour-labels"
         | "animate-title" | "frame-rate" | "burn-in" | "hand-off" | "confirm-close"
-        | "delete-frame" | "delete-brush" | "break" => {
+        | "delete-frame" | "delete-brush" | "break" | "stroke" | "refine" | "timelapse"
+        | "pen-test" | "badges" | "profile" | "profile-signed" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -970,6 +971,47 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.tabs.confirm = Some(0);
         }
         "delete-frame" => s.strips.delete_ask = Some(1),
+        "stroke" => {
+            s.actions
+                .push(crate::state::Action::Other("Select all".into()));
+            s.dialogs.stroke.show();
+            s.dialogs.stroke.kind = 1;
+        }
+        "pen-test" => s.pen_test = Some(crate::shell::pentest_ui::PenTest::new()),
+        "badges" => s.xp.badges_open = true,
+        "profile" => s.profile.open = true,
+        "profile-signed" => {
+            use crate::shell::profile_ui as pu;
+            s.profile.open = true;
+            s.profile.profile = Some(pu::Profile {
+                name: "Ember".into(),
+                url: "https://krayumi.com/u/ember".into(),
+                privacy: Some(Default::default()),
+                level: Some(pu::Level {
+                    level: 3,
+                    total: 1140,
+                    ..Default::default()
+                }),
+                title: Some("Brush Maker".into()),
+                stats: Some(pu::Stats {
+                    minutes: 840,
+                    week: 95,
+                    streak: 4,
+                    best_streak: 9,
+                    drills: 31,
+                    ..Default::default()
+                }),
+                badges_in_all: 40,
+                badges: Some(Vec::new()),
+                ..Default::default()
+            });
+        }
+        "refine" => {
+            s.actions
+                .push(crate::state::Action::Other("Select all".into()));
+            s.dialogs.refine.show();
+        }
+        "timelapse" => s.player = Some(crate::shell::player_ui::PlayerUi::new(240)),
         "delete-brush" => s.panel.picker.confirm_delete = Some("pencilpilot-clean-up-pen".into()),
         "break" => {
             s.breaks.drawn = 3600.0;

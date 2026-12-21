@@ -455,6 +455,140 @@ pub fn modal(
     }
 }
 
+/// The design's label row over a control (#1161): `label` on the left, `value` (if any) on
+/// the right, 14 px semibold.
+fn label_row(f: &mut Frame, label: &str, value: &str) {
+    let t = f.theme();
+    let l = f.lay_out(
+        label,
+        &Style::body(14.0, mix(t.ink, subtle(), 0.35)).weight(600),
+        None,
+    );
+    let v = (!value.is_empty())
+        .then(|| f.lay_out(value, &Style::body(14.0, subtle()).weight(600), None));
+    // (room above it: the design's 22 px between a window's rows)
+    f.alloc(0.0, 6.0);
+    let r = f.alloc(0.0, l.height);
+    f.put_text(&l, r.x, r.y);
+    if let Some(v) = &v {
+        f.put_text(v, r.right() - v.width, r.y);
+    }
+}
+
+/// A slider the window's width, its label and value over it (the design's, #1161): true
+/// when it moved.
+#[allow(clippy::too_many_arguments)]
+pub fn labelled_slider(
+    f: &mut Frame,
+    name: &str,
+    label: &str,
+    value: &str,
+    v: &mut f32,
+    min: f32,
+    max: f32,
+) -> bool {
+    label_row(f, label, value);
+    let w = f.remaining().w;
+    f.slider(name, v, min, max, w).changed
+}
+
+/// Choices the window's width, their label over them (the design's, #1161): true when one
+/// was picked.
+pub fn labelled_choices(
+    f: &mut Frame,
+    name: &str,
+    label: &str,
+    items: &[&str],
+    picked: &mut usize,
+) -> bool {
+    label_row(f, label, "");
+    let w = f.remaining().w;
+    let h = f.theme().control_height;
+    let r = f.alloc(0.0, h);
+    choices(f, name, Rect::new(r.x, r.y, w, h), items, picked)
+}
+
+/// A pop-up button (the design's, for more than five choices, #1161): the choice now and a
+/// ▾ in a quiet well at `r`; pressed, its choices in a popover under it. Returns the index
+/// of the one picked.
+pub fn popup_button(
+    f: &mut Frame,
+    name: &str,
+    r: Rect,
+    now: &str,
+    items: &[&str],
+) -> Option<usize> {
+    let t = f.theme();
+    let res = f.interact(id(name), r);
+    f.describe(name, krayumi_ui::a11y::Role::Button, now);
+    let fill = if res.hovered || res.held {
+        alpha(t.ink, 0.09)
+    } else {
+        alpha(t.ink, 0.05)
+    };
+    f.put(
+        Quad::rect(r.x, r.y, r.w, r.h, fill)
+            .radius(12.0)
+            .border(1.0, t.line),
+    );
+    let l = crate::shell::header::fit(
+        f,
+        now,
+        &Style::body(14.0, t.ink).weight(600),
+        (r.w - 52.0).max(8.0),
+    );
+    f.put_text(&l, r.x + 16.0, r.y + (r.h - l.height) / 2.0);
+    f.icon_stroked(
+        "M6 9l6 6 6-6",
+        r.right() - 30.0,
+        r.y + (r.h - 16.0) / 2.0,
+        16.0,
+        subtle(),
+        2.0,
+    );
+    let list = format!("{name}/list");
+    if res.clicked {
+        f.toggle_popover(&list, r);
+    }
+    let row_h = 40.0;
+    let all = items.len() as f32 * row_h;
+    // (a long list scrolls in at most this much: the popover never runs off the window)
+    let h = 2.0 * krayumi_ui::ui::POPOVER_PAD + all.min(360.0);
+    let mut picked = None;
+    f.popover_at(&list, r, r.w.max(220.0), h, |f| {
+        let room = f.remaining();
+        f.scroll_area(&format!("{list}/scroll"), room.h, all, |f| {
+            let p = f.alloc(0.0, all);
+            for (i, it) in items.iter().enumerate() {
+                let rr = Rect::new(p.x, p.y + i as f32 * row_h, p.w, row_h);
+                let rn = format!("{list}/{i}");
+                let res = f.interact(id(&rn), rr);
+                f.describe(&rn, krayumi_ui::a11y::Role::Button, it);
+                if res.hovered {
+                    f.put(
+                        Quad::rect(rr.x + 6.0, rr.y, rr.w - 12.0, rr.h, alpha(t.ink, 0.06))
+                            .radius(10.0),
+                    );
+                }
+                let on = *it == now;
+                let l = f.lay_out(
+                    it,
+                    &Style::body(14.0, if on { t.coral } else { t.ink }).weight(600),
+                    Some(rr.w - 40.0),
+                );
+                f.put_text(&l, rr.x + 18.0, rr.y + (rr.h - l.height) / 2.0);
+                if res.clicked {
+                    picked = Some(i);
+                }
+            }
+        });
+    });
+    if picked.is_some() {
+        f.close();
+    }
+    picked
+}
+
 /// A window's footer, as the design's (#1161): a hairline across the whole card, then the
 /// buttons in one row of equal widths, 44 tall. Call it last inside [`modal`]'s build.
 /// `items` are (name, words, kind); a button that takes something away is outlined in red

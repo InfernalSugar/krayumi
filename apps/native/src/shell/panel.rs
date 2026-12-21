@@ -5617,6 +5617,14 @@ mod tests {
             h.ui.rect_of("stroke/taper").is_some(),
             "the brush's settings show"
         );
+        // Refine edge, in the design's window: its sliders and footer
+        h.s.dialogs.stroke = Default::default();
+        h.s.dialogs.refine.show();
+        pass(&mut h);
+        pass(&mut h);
+        h.save("refine-window");
+        assert!(h.s.dialogs.refine.open);
+        assert!(h.ui.rect_of("refine/done").is_some(), "its Done");
     }
 
     /// The Gamut mask window draws; clicks on its wheel add a shape's points, Finish shape

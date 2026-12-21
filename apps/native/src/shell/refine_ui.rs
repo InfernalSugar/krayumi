@@ -6,7 +6,6 @@
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use super::kit;
-use super::style_ui::{ROW, slide};
 use crate::state::State;
 
 /// The window's own state (in [`crate::shell::dialogs::DialogsUi`]).
@@ -44,7 +43,9 @@ impl RefineWin {
     }
 }
 
-const SIZE: (f32, f32) = (480.0, 360.0);
+/// The design's width; as tall as what it shows (#1161). (The edge shows live on the
+/// canvas, so the window has no picture of its own.)
+const SIZE: (f32, f32) = (520.0, 0.0);
 
 fn px(v: f32) -> String {
     format!("{} px", v.round())
@@ -59,7 +60,6 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     let mut was = s.dialogs.refine.was;
     let mut done: Option<bool> = None;
     let w = &mut s.dialogs.refine;
-    let inner = kit::modal_content(win, SIZE);
     kit::modal(
         f,
         "dialog/refine",
@@ -69,76 +69,48 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         SIZE,
         "Refine edge",
         |f| {
-            let _ = f.alloc(0.0, inner.h);
-            let top = Rect::new(inner.x, inner.y, inner.w, inner.h - 56.0);
-            let mut y = top.y;
-            slide(
+            let v = px(w.smooth);
+            kit::labelled_slider(f, "refine/smooth", "Smooth", &v, &mut w.smooth, 0.0, 40.0);
+            let v = px(w.feather);
+            kit::labelled_slider(
                 f,
-                &mut y,
-                top,
-                "refine/smooth",
-                "Smooth",
-                &mut w.smooth,
-                0.0,
-                40.0,
-                px,
-            );
-            slide(
-                f,
-                &mut y,
-                top,
-                "refine/shift",
-                "Shift edge",
-                &mut w.shift,
-                -40.0,
-                40.0,
-                px,
-            );
-            slide(
-                f,
-                &mut y,
-                top,
                 "refine/feather",
                 "Feather",
+                &v,
                 &mut w.feather,
                 0.0,
                 80.0,
-                px,
             );
-            slide(
+            let v = px(w.shift);
+            kit::labelled_slider(
                 f,
-                &mut y,
-                top,
+                "refine/shift",
+                "Shift edge",
+                &v,
+                &mut w.shift,
+                -40.0,
+                40.0,
+            );
+            let v = pct(w.contrast);
+            kit::labelled_slider(
+                f,
                 "refine/contrast",
                 "Contrast",
+                &v,
                 &mut w.contrast,
                 0.0,
                 1.0,
-                pct,
             );
-            let _ = (y, ROW);
-            let row = Rect::new(inner.x, inner.bottom() - 44.0, inner.w, 44.0);
-            let dw = kit::pill_width(f, "Done");
-            if kit::pill(
+            match kit::footer(
                 f,
-                "refine/done",
-                Rect::new(row.right() - dw, row.y, dw, 44.0),
-                "Done",
-                Kind::Primary,
-                true,
+                &[
+                    ("refine/cancel", "Cancel", Kind::Secondary),
+                    ("refine/done", "Done", Kind::Primary),
+                ],
             ) {
-                done = Some(true);
-            }
-            let cw = kit::pill_width(f, "Cancel");
-            if kit::pill(
-                f,
-                "refine/cancel",
-                Rect::new(row.right() - dw - 8.0 - cw, row.y, cw, 44.0),
-                "Cancel",
-                Kind::Ghost,
-                true,
-            ) {
-                done = Some(false);
+                Some(0) => done = Some(false),
+                Some(_) => done = Some(true),
+                None => {}
             }
         },
     );
