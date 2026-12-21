@@ -2389,11 +2389,17 @@ impl Frame<'_> {
                 Some(s)
             })
             .collect();
-        let at = self.eased(&format!("{name}/pill"), *picked as f32, 0.12 * n);
+        // (none picked, as when no preset matches: no pill, and nothing to slide from)
+        let shown = *picked < widths.len();
+        let at = if shown {
+            self.eased(&format!("{name}/pill"), *picked as f32, 0.12 * n)
+        } else {
+            0.0
+        };
         let (i0, f0) = (at.floor() as usize, at.fract());
         let i1 = (i0 + 1).min(widths.len().saturating_sub(1));
         let i0 = i0.min(widths.len().saturating_sub(1));
-        if !widths.is_empty() {
+        if shown {
             let px = starts[i0] + (starts[i1] - starts[i0]) * f0;
             let pw = widths[i0] + (widths[i1] - widths[i0]) * f0;
             self.put(
