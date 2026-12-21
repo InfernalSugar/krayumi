@@ -2432,7 +2432,7 @@ impl Together {
             .filter_map(|lid| {
                 let l = self.shared.layers.get(lid)?;
                 let drawer = l.writers.first()?;
-                (!l.writers.iter().any(|w| *w == self.me)).then(|| (lid.clone(), drawer.clone()))
+                (!l.writers.contains(&self.me)).then(|| (lid.clone(), drawer.clone()))
             })
             .collect();
         for (lid, to) in asks {

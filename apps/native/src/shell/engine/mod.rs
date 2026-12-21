@@ -604,6 +604,23 @@ pub fn brush_by_id(id: &str) -> Option<hokusai::Brush> {
 /// A GPU stroke that ended without waiting: its source, its layer, its tiles.
 type LateStroke = (u64, u32, Vec<(i32, i32)>);
 
+/// A check of strokes' tiles waiting ([`Engine::gpu_check`]).
+#[derive(Debug, Clone)]
+struct GpuCheck {
+    layer: u32,
+    src: u64,
+    keys: Vec<(i32, i32)>,
+    /// the painter's edits as the stroke was done with (its undo step made: the first tick
+    /// after it), anything else changed since: not checked
+    edits: Option<u64>,
+    at: std::time::Instant,
+}
+
+/// A stroke's tiles are checked this long after it ends (quiet by then).
+const GPU_CHECK_AFTER: std::time::Duration = std::time::Duration::from_millis(1000);
+/// The most tiles one check reads (a huge stroke: its first ones).
+const GPU_CHECK_MOST: usize = 1024;
+
 pub struct Engine {
     pub painter: Painter,
     /// where strokes are painted on the GPU (none: the painter paints them)
@@ -625,6 +642,11 @@ pub struct Engine {
     /// the next frame, then put in its layer (its source, its layer, its tiles: read from
     /// the GPU there and then if the read with the frame is lost, #1145)
     gpu_late: Option<LateStroke>,
+    /// strokes' tiles to check a moment after they end: the GPU's copy (what shows) against
+    /// the painter's (what's saved and sent), put right from the GPU where they differ
+    gpu_check: Option<GpuCheck>,
+    /// for checks: tiles a check put right
+    pub gpu_mended: u64,
     /// the GPU stroke has dabs made since they last went to the GPU: they go together with
     /// the next frame ([`Engine::pen_flush`]), not one hand-off per pen sample
     gpu_due: bool,
@@ -952,6 +974,8 @@ impl Engine {
             put_back_failed: false,
             cpu_why: None,
             gpu_late: None,
+            gpu_check: None,
+            gpu_mended: 0,
             gpu_due: false,
             gpu_handoffs: 0,
             gpu_reads: GpuReads::default(),
@@ -1893,6 +1917,7 @@ impl Engine {
         } else {
             self.gpu_late_ready();
         }
+        self.gpu_check_now(now);
         // a greyscale project: a colour picked since (the panel, the eyedropper, a palette,
         // the mixer) is its grey
         let greyed = greyscale::enforce(s);
@@ -2149,6 +2174,7 @@ impl Engine {
     pub fn next_tick_at(&self, s: &State) -> Option<std::time::Instant> {
         [
             frames::next_tick_at(self, s),
+            self.gpu_check.as_ref().map(|c| c.at + GPU_CHECK_AFTER),
             adjust::next_tick_at(self, s),
             lipsync::next_tick_at(self),
             replay::next_tick_at(self, s),
@@ -4306,22 +4332,114 @@ impl Engine {
                         ));
                         self.painter.gpu_land_late(tiles);
                     }
-                    // (lost, and the GPU has them no more: the painter's own, as they were,
-                    // stand; the GPU's put back from them)
+                    // (lost for now: the painter's own stand, and the check a moment later
+                    // puts them right from the GPU's copy, which still shows the stroke)
                     Err(why) => {
                         crate::applog::warn(format!(
                             "a GPU stroke's last tiles were lost (flush {flush}, reads waiting {}, \
-                             reading them again: {why}): its layer keeps the pixels from before \
-                             it (#1145)",
+                             reading them again: {why}): the check puts them right from what \
+                             shows (#1145)",
                             comp.reads_waiting()
                         ));
                         self.painter.gpu_late_lost();
-                        comp.forget(src);
+                        let layer = self.gpu_late.as_ref().map_or(0, |l| l.1);
+                        self.gpu_check_after(layer, src, keys);
                     }
                 }
             }
         }
         self.gpu_late = None;
+    }
+
+    /// A stroke's tiles to check ([`GpuCheck`]), with any still waiting on the same layer.
+    fn gpu_check_after(&mut self, layer: u32, src: u64, keys: Vec<(i32, i32)>) {
+        let mut all = match self.gpu_check.take() {
+            Some(c) if c.layer == layer && c.src == src => c.keys,
+            _ => Vec::new(),
+        };
+        all.extend(keys);
+        all.sort_unstable();
+        all.dedup();
+        self.gpu_check = Some(GpuCheck {
+            layer,
+            src,
+            keys: all,
+            edits: None,
+            at: std::time::Instant::now(),
+        });
+    }
+
+    /// The strokes' tiles waiting to be checked, once things are quiet: the GPU's copy
+    /// against the painter's. Where they differ the GPU's is what showed as drawn, so the
+    /// painter's is put right from it (and goes to the file and to anyone drawing
+    /// together): a stroke whose end the painter lost (#1145) is never kept half.
+    fn gpu_check_now(&mut self, now: std::time::Instant) {
+        let edits = self.painter.edits();
+        let Some(c) = &mut self.gpu_check else {
+            return;
+        };
+        if c.edits.is_none() && self.stroking.is_none() {
+            c.edits = Some(edits);
+        }
+        if now < c.at + GPU_CHECK_AFTER
+            || self.stroking.is_some()
+            || self.gpu_late.is_some()
+            || self.painter.off_canvas_pending()
+        {
+            return;
+        }
+        let Some(c) = self.gpu_check.take() else {
+            return;
+        };
+        // (anything else changed since, an undo, another drawing showing: not checked)
+        if Some(self.painter.edits()) != c.edits
+            || self.sketch.is_some()
+            || self.painter.is_editing_mask()
+            || frames::gpu::stroke_source(&self.painter, c.layer) != c.src
+        {
+            return;
+        }
+        let Some(link) = self.gpu_link.clone() else {
+            return;
+        };
+        let Ok(mut comp) = link.comp.try_borrow_mut() else {
+            // (busy: another go next tick)
+            self.gpu_check = Some(c);
+            return;
+        };
+        let Some(comp) = comp.as_mut() else {
+            return;
+        };
+        if !comp.has(c.src) || comp.is_parked(c.src) {
+            return;
+        }
+        let keys = &c.keys[..c.keys.len().min(GPU_CHECK_MOST)];
+        let Ok(gpu) = comp.read_tiles(&link.gpu, c.src, keys) else {
+            return;
+        };
+        let blank = |px: &krayumi_gpu::TilePx| px.iter().flatten().all(|p| p[3] == 0);
+        let differ: brush::GpuTiles = gpu
+            .into_iter()
+            .filter(|(k, g)| {
+                let here = self.painter.layer_tile(c.layer, *k).filter(|p| !blank(p));
+                let there = g.as_deref().filter(|p| !blank(p));
+                match (here, there) {
+                    (None, None) => false,
+                    (Some(a), Some(b)) => a != b,
+                    _ => true,
+                }
+            })
+            .collect();
+        if differ.is_empty() {
+            return;
+        }
+        let n = differ.len();
+        if self.painter.mend_from_gpu(c.layer, differ) {
+            self.gpu_mended += n as u64;
+            crate::applog::warn(format!(
+                "{n} of a stroke's tiles were kept differently from how they show: put right from the GPU (#1145)"
+            ));
+        }
     }
 
     /// A stroke that ended without waiting: its last tiles put in if a frame has read them
@@ -4759,6 +4877,8 @@ impl Engine {
             let mut asked_later = false;
             let asked = &mut asked_later;
             let mut late_keys: Vec<(i32, i32)> = Vec::new();
+            let mut check_keys: Vec<(i32, i32)> = Vec::new();
+            let plain = !whole && style.is_none() && !self.painter.is_editing_mask();
             self.painter.end_stroke_gpu(&b, |rest, keys| {
                 let link = link?;
                 if let Some(put) = &put
@@ -4790,6 +4910,7 @@ impl Engine {
                     styled.extend(around);
                 }
                 let mut c = link.comp.try_borrow_mut().ok()?;
+                check_keys.extend_from_slice(&keys);
                 if later {
                     c.as_mut()?
                         .read_later_kept(&link.gpu, src, &keys, GPU_LATE_TAG)
@@ -4807,6 +4928,10 @@ impl Engine {
                     );
                 }
                 self.gpu_late = Some((src, layer, late_keys));
+            }
+            // (a moment from now: what shows against what's kept)
+            if plain && self.sketch.is_none() && !check_keys.is_empty() {
+                self.gpu_check_after(layer, src, check_keys);
             }
             self.gpu_stroke_failed = false;
             self.gpu_clip_sent = None;

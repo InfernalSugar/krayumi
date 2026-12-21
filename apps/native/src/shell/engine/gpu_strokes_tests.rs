@@ -5172,6 +5172,77 @@ fn a_strokes_last_tiles_survive_its_layer_let_go_on_the_gpu() {
     assert_eq!(inked, 46, "the whole stroke in the layer");
 }
 
+/// The check a moment after a stroke: the painter lost the stroke's end (as #1145 left it,
+/// for whatever reason), the GPU still shows it; the painter's copy is put right from the
+/// GPU's, so what's saved and sent is what showed. A stroke kept whole is left alone.
+#[test]
+fn a_strokes_end_the_painter_lost_is_put_right_from_what_shows() {
+    let Some(g) = gpu() else { return };
+    let (mut e, mut s) = engine(Some(&g));
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.set_brush_px(4.0);
+    s.settings.quick_shape = false;
+    s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
+    s.view.zoom = 1.0;
+    let draw = |e: &mut Engine, s: &State, y: f32| {
+        e.down(s, 200.0, y, 0.8, (0.0, 0.0), 0);
+        for i in 1..60u32 {
+            e.moved(200.0 + i as f32 * 8.0, y, 0.8, (0.0, 0.0), i * 5);
+            if i % 4 == 0 {
+                frame(e, s);
+            }
+        }
+        e.up();
+    };
+    let inked = |e: &Engine, y: i32| {
+        let l = e.painter.active_layer();
+        (200..660)
+            .step_by(10)
+            .filter(|&x| {
+                e.painter
+                    .alpha_before_stroke(l, x, y - 3, x + 1, y + 4)
+                    .iter()
+                    .any(|&a| a > 40)
+            })
+            .count()
+    };
+    let later = |ms: u64| Instant::now() + std::time::Duration::from_millis(ms);
+
+    // a stroke kept whole: nothing to put right
+    draw(&mut e, &s, 200.0);
+    e.gpu_late_now();
+    frame(&mut e, &s);
+    e.tick(&mut s, later(1200));
+    assert_eq!(inked(&e, 200), 46);
+    assert_eq!(e.gpu_mended, 0, "nothing differed");
+
+    // the end lost: the painter keeps what it had, the GPU shows the stroke
+    draw(&mut e, &s, 300.0);
+    assert!(e.gpu_late.is_some());
+    e.painter.gpu_late_lost();
+    e.gpu_late = None;
+    assert!(inked(&e, 300) < 46, "the painter lost its end");
+    // (a frame and a tick as the app goes on)
+    frame(&mut e, &s);
+    e.tick(&mut s, Instant::now());
+    e.tick(&mut s, later(1200));
+    assert!(e.gpu_mended > 0, "the check put it right");
+    assert_eq!(inked(&e, 300), 46, "the whole stroke in the layer");
+
+    // a stroke undone before its check: the check stands down, nothing comes back
+    let mended = e.gpu_mended;
+    draw(&mut e, &s, 400.0);
+    frame(&mut e, &s);
+    e.tick(&mut s, Instant::now());
+    e.apply(&mut s, &crate::state::Action::Undo);
+    frame(&mut e, &s);
+    e.tick(&mut s, later(1200));
+    frame(&mut e, &s);
+    assert_eq!(e.gpu_mended, mended, "nothing put back");
+    assert_eq!(inked(&e, 400), 0, "the undone stroke stays gone");
+}
+
 /// The user's recording: a stroke snapped to a shape, undone once, came back as drawn with
 /// the shape still there too (double lines); a second undo took both. With the pen's lift
 /// the snapped stroke is painted again as drawn (that's the step undo gives back): the
