@@ -106,7 +106,12 @@ pub fn build(f: &mut Frame, s: &mut State) {
         // (the settings' height as drawn, for the next pass: rows change height with the
         // design, the fonts and the format, and a sum kept by hand falls behind)
         if asking {
-            f.set_value(NEED, below - inner.y + 2.0 - GAP + 2.0 * PAD);
+            let need = below - inner.y + 2.0 - GAP + 2.0 * PAD;
+            if (f.value(NEED, need) - need).abs() > 0.5 {
+                // (its height follows in the next frame, without waiting for input)
+                f.again_at(std::time::Instant::now());
+            }
+            f.set_value(NEED, need);
         }
         // (for checks: the room the card has left under what it drew; negative: too short)
         #[cfg(test)]

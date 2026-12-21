@@ -572,7 +572,9 @@ impl EnginePen {
                 // shifts show as ridges)
                 let sub = (reach * 0.012).clamp(0.75, 3.0);
                 if d >= sub && strength > 0.0 {
-                    let n = ((d / sub).ceil() as usize).clamp(1, 256);
+                    // (a long jump: never a step longer than half the brush, or it leaves gaps)
+                    let most = 256.max((d / (reach * 0.5).max(1.0)).ceil() as usize);
+                    let n = ((d / sub).ceil() as usize).clamp(1, most);
                     let step = d / n as f32;
                     let dir = [dx / d, dy / d];
                     for i in 1..=n {
