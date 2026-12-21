@@ -13,7 +13,7 @@ use crate::shell::engine::particles::{CLOSE, Collide, From, Look, MAKE, PREFIX, 
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 800.0;
+const W: f32 = 840.0;
 /// Its height: the sliders (and the point's two when it comes from a point), the colours,
 /// the frames and the buttons.
 fn height(point: bool) -> f32 {
@@ -94,32 +94,32 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let w = W.min(canvas.w - 16.0);
     let h = height(set.from == From::Point);
     // (over the canvas's bottom; on a short canvas, from its top down, over the timeline)
-    let r = Rect::new(
+    // (what the card's rows take, as laid out below: all but the old title and buttons)
+    let body_h = h - 94.0;
+    let h = kit::card_h(f, "window/Particles", h + 40.0);
+    let card_r = Rect::new(
         canvas.x + (canvas.w - w) / 2.0,
-        crate::shell::kit::card_y(f, canvas, h, 8.0),
+        kit::card_y(f, canvas, h, 8.0),
         w,
         h,
     );
     let mut acts: Vec<String> = Vec::new();
-    f.overlay(|f| {
+    let card_closed = kit::card(f, "window/Particles", card_r, "Particles", |f| {
         let t = f.theme();
-        f.block(r);
-        f.name_rect("window/Particles", r);
-        crate::shell::kit::card_seen(r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(28.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(28.0)
-                .border(1.0, t.line),
+        let iw = f.remaining().w;
+        let body = f.alloc(iw, body_h);
+        // (the layout's own frame, as it was before the card took its title and buttons: its
+        // sums from its edges stand; its first line lands at the body's top)
+        let mut y = body.y - 28.0;
+        let r = Rect::new(
+            body.x - 18.0,
+            y - 16.0,
+            iw + 36.0,
+            body.bottom() + 50.0 - (y - 16.0),
         );
         let x = r.x + 18.0;
         let col = (r.w - 54.0) / 2.0;
         let x2 = x + col + 18.0;
-        let mut y = r.y + 16.0;
         let put = |f: &mut Frame,
                    text: &str,
                    size: f32,
@@ -131,7 +131,6 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(mw));
             f.put_text(&l, x, y);
         };
-        kit::card_title(f, "Particles", x, y);
         put(
             f,
             "Made on a new layer, a drawing a frame from the playhead",
@@ -393,32 +392,32 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 col,
             );
         }
-        let by = r.bottom() - 16.0 - 34.0;
-        let mut bx = r.right() - 18.0;
-        for (name, label, kind, act) in [
-            (
-                "particles/close",
-                "Close",
-                Kind::Secondary,
-                CLOSE.to_string(),
-            ),
-            ("particles/make", "Make", Kind::Primary, MAKE.to_string()),
-            (
-                "particles/take",
-                "Another take",
-                Kind::Ghost,
-                format!("{PREFIX}take"),
-            ),
-        ] {
-            let bw = kit::pill_width(f, label);
-            bx -= bw;
-            let ok = act != MAKE || !ui.preview.is_empty();
-            if kit::pill(f, name, Rect::new(bx, by, bw, 34.0), label, kind, ok) {
-                acts.push(act);
-            }
-            bx -= 8.0;
+        let ready = !ui.preview.is_empty();
+        match kit::footer(
+            f,
+            &[
+                ("particles/close", "Close", Kind::Secondary),
+                ("particles/take", "Another take", Kind::Secondary),
+                (
+                    "particles/make",
+                    "Make",
+                    if ready {
+                        Kind::Primary
+                    } else {
+                        Kind::Secondary
+                    },
+                ),
+            ],
+        ) {
+            Some(0) => acts.push(CLOSE.into()),
+            Some(1) => acts.push(format!("{PREFIX}take")),
+            Some(_) if ready => acts.push(MAKE.into()),
+            _ => {}
         }
     });
+    if card_closed {
+        acts.push(CLOSE.into());
+    }
     if f.escape_pressed() {
         acts.push(CLOSE.into());
     }

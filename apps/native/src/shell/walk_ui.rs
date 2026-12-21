@@ -11,7 +11,7 @@ use crate::shell::engine::walk::{APPLY, CLOSE, MEASURE, PREFIX, STRIDE, WalkUi};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 460.0;
+const W: f32 = 480.0;
 const H: f32 = 500.0;
 
 /// The columns the foot picture shows: where any frame has paint on the ground, with room.
@@ -88,45 +88,33 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         .map(|l| (l, layer_name(l)))
         .collect();
     let character = layer_name(ui.layer);
-    let r = Rect::new(
-        canvas.x + 16.0,
-        crate::shell::kit::card_y(f, canvas, H, 16.0),
-        W,
-        H,
-    );
+    // (what the card's rows take, as laid out below: all but the old title and buttons)
+    let body_h = H - 90.0;
+    let h = kit::card_h(f, "window/Walk cycle", H + 40.0);
+    let r = Rect::new(canvas.x + 16.0, kit::card_y(f, canvas, h, 16.0), W, h);
     let mut acts: Vec<String> = Vec::new();
     let n = ui.frames();
-    f.overlay(|f| {
+    let card_closed = kit::card(f, "window/Walk cycle", r, "Walk cycle", |f| {
         let t = f.theme();
-        f.block(r);
-        f.name_rect("window/Walk cycle", r);
-        crate::shell::kit::card_seen(r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(28.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(28.0)
-                .border(1.0, t.line),
-        );
-        let x = r.x + 18.0;
-        let iw = r.w - 36.0;
-        let mut y = r.y + 16.0;
+        let iw = f.remaining().w;
+        let body = f.alloc(iw, body_h);
+        let x = body.x;
+        let mut y = body.y;
         let put = |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16, x: f32, y: f32| {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
             f.put_text(&l, x, y);
         };
-        kit::card_title(f, "Walk cycle", x, y);
-        y += 30.0;
         put(
             f,
             &format!(
                 "Frames {}–{} of {character}: a {n}-frame cycle{}.",
                 ui.from + 1,
                 ui.to + 1,
-                if ui.rigged { ", read from its bones" } else { "" }
+                if ui.rigged {
+                    ", read from its bones"
+                } else {
+                    ""
+                }
             ),
             12.0,
             kit::subtle(),
@@ -208,7 +196,13 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         y += 20.0;
         let pr = Rect::new(x, y, iw - 70.0, 90.0);
         f.put(Quad::rect(pr.x, pr.y, pr.w, pr.h, kit::well()).radius(10.0));
-        f.put(Quad::rect(pr.x + 6.0, pr.bottom() - 4.0, pr.w - 12.0, 1.0, alpha(t.ink, 0.3)));
+        f.put(Quad::rect(
+            pr.x + 6.0,
+            pr.bottom() - 4.0,
+            pr.w - 12.0,
+            1.0,
+            alpha(t.ink, 0.3),
+        ));
         let sp = span(&ui);
         let k = pr.w / (sp.1 - sp.0).max(1) as f32;
         if let (Some(a), Some(b)) = (
@@ -261,7 +255,11 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 f,
                 &format!("Foot check: {}", c.said()),
                 12.0,
-                if good { [0.18, 0.55, 0.32, 1.0] } else { t.coral },
+                if good {
+                    [0.18, 0.55, 0.32, 1.0]
+                } else {
+                    t.coral
+                },
                 700,
                 x,
                 y,
@@ -340,7 +338,10 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             Kind::Secondary,
             ui.len > n,
         ) {
-            acts.push(format!("{PREFIX}length {}", ui.len.saturating_sub(n).max(1)));
+            acts.push(format!(
+                "{PREFIX}length {}",
+                ui.len.saturating_sub(n).max(1)
+            ));
         }
         put(
             f,
@@ -371,27 +372,21 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             x,
             y,
         );
-        if kit::pill(
+        match kit::footer(
             f,
-            "walk/apply",
-            Rect::new(r.right() - 18.0 - 190.0, r.bottom() - 16.0 - 34.0, 96.0, 34.0),
-            "Apply",
-            Kind::Primary,
-            true,
+            &[
+                ("walk/close", "Close", Kind::Secondary),
+                ("walk/apply", "Apply", Kind::Primary),
+            ],
         ) {
-            acts.push(APPLY.into());
-        }
-        if kit::pill(
-            f,
-            "walk/close",
-            Rect::new(r.right() - 18.0 - 90.0, r.bottom() - 16.0 - 34.0, 90.0, 34.0),
-            "Close",
-            Kind::Secondary,
-            true,
-        ) {
-            acts.push(CLOSE.into());
+            Some(0) => acts.push(CLOSE.into()),
+            Some(_) => acts.push(APPLY.into()),
+            None => {}
         }
     });
+    if card_closed {
+        acts.push(CLOSE.into());
+    }
     if f.escape_pressed() {
         acts.push(CLOSE.into());
     }
