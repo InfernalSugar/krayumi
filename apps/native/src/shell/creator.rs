@@ -1121,7 +1121,7 @@ fn group_rows(f: &mut Frame, y: &mut f32, area: Rect, rows: &[Row], c: &mut Crea
                             f,
                             "creator/engine-deform",
                             Rect::new(area.x, *y, area.w, 28.0),
-                            &["Push", "Grow", "Shrink", "Swirl"],
+                            &Deform::ALL.map(|d| d.name()),
                             &mut m,
                         ) {
                             e = Engine::Deform {

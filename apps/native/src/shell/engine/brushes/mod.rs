@@ -789,8 +789,26 @@ pub fn texture_now(s: &crate::state::State) -> Texture {
     let mut t = texture(s.paint_brush());
     if let Some(e) = s.tooling.engine_try.as_deref() {
         t.engine = brush::engines::Engine::parse(e).map(|e| e.spec());
+    } else if s.tool == crate::state::Tool::Smudge && s.brush_px() >= SMEAR_FROM {
+        t.engine = Some(smudge_engine(s).spec());
     }
     t
+}
+
+/// From this size (px across) the Smudge tool smears (#1122): a smudging brush picks a
+/// colour up and lays it down, which at big sizes paints flat blobs of one muddy colour.
+/// Below it, the brush's own smudge, its tip and texture showing.
+pub const SMEAR_FROM: f32 = 60.0;
+
+/// The Smudge tool's way at big sizes: a smear, each step blending in the paint a step
+/// behind, so the colours are dragged along as they are. Its Strength: how far the paint is
+/// carried.
+pub fn smudge_engine(s: &crate::state::State) -> brush::engines::Engine {
+    let k = s.tooling.smudge_strength.clamp(0.0, 1.0);
+    brush::engines::Engine::Deform {
+        mode: brush::engines::Deform::Smear,
+        strength: 0.15 + 0.85 * k,
+    }
 }
 
 /// The painter's next strokes textured as `t` says (the current app's `styleStrokes`):

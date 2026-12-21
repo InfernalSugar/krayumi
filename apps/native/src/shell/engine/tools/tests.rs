@@ -1170,6 +1170,60 @@ fn smudge_pushes_the_paint_without_laying_colour() {
     assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), before);
 }
 
+/// #1122: a big smudge drags the colours along as they are, rather than painting one muddy
+/// colour over them; it keeps up with the pen.
+#[test]
+fn a_big_smudge_drags_the_colours_along() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
+    let cols = [[230u8, 60, 50], [250, 200, 40], [50, 90, 220]];
+    let mut px = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let c = cols[(x / 30) % 3];
+            px[(y * w + x) * 4..(y * w + x) * 4 + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+        }
+    }
+    crate::shell::engine::frames::take_layer(&mut e, &mut s, "Stripes", &px);
+    s.tool = Tool::Smudge;
+    s.set_brush_px(160.0);
+    assert!(s.brush_px() >= crate::shell::engine::brushes::SMEAR_FROM);
+    let t = std::time::Instant::now();
+    stroke_along(&mut e, &mut s, &[(40.0, 150.0), (360.0, 150.0)]);
+    assert!(t.elapsed().as_secs_f32() < 20.0, "it keeps up");
+    let after = e.painter.layer_rgba(e.painter.active_layer());
+    // along the stroke, the stripes' colours are still there, pulled into each other (a
+    // muddy blob is one colour all the way)
+    let row: Vec<[u8; 3]> = (120..330)
+        .map(|x| {
+            let i = (150 * w + x) * 4;
+            [after[i], after[i + 1], after[i + 2]]
+        })
+        .collect();
+    let spread = |c: usize| {
+        let v: Vec<u8> = row.iter().map(|p| p[c]).collect();
+        v.iter().max().unwrap() - v.iter().min().unwrap()
+    };
+    assert!(
+        spread(0) > 60 && spread(2) > 60,
+        "colours kept: red {} blue {}",
+        spread(0),
+        spread(2)
+    );
+    // and moved: the row is no longer the stripes as they were
+    let moved = (120..330)
+        .filter(|&x| {
+            let i = (150 * w + x) * 4;
+            after[i..i + 3] != px[i..i + 3]
+        })
+        .count();
+    assert!(moved > 100, "the paint moved ({moved} px)");
+    // nothing laid in the picked colour, and one undo puts it back
+    assert!(e.painter.undo());
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), px);
+}
+
 #[test]
 fn clone_copies_from_its_source_aligned_or_not() {
     let (mut e, mut s) = engine();
