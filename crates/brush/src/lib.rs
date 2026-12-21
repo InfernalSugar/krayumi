@@ -7786,7 +7786,12 @@ impl Painter {
         if let Some(idx) = self.index_of(id) {
             self.mark_layer(idx);
             self.unstyle(idx);
-            self.layers[idx].colour_mut().tiles.clear();
+            // (the tiles emptied are changes too: the GPU's copy is told, or it went on
+            // showing them, someone's live stroke left on screen after its preview went)
+            let c = self.layers[idx].colour_mut();
+            let gone: Vec<TileKey> = c.tiles.keys().copied().collect();
+            c.dirty.extend(gone);
+            c.tiles.clear();
         }
     }
 
