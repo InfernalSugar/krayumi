@@ -4254,19 +4254,33 @@ mod tests {
         }
         /// Click item `index` (counting heads and separators) of a menu opened above
         /// (`x`, `y`) with `items`.
-        fn pick(&mut self, items: &[M], x: f32, y: f32, index: usize) {
-            let strip = self.strip();
-            let x = x.min(strip.right() - 280.0).max(strip.x);
-            let mut iy = y - 6.0 - menu_height(items) + 6.0;
-            for it in &items[..index] {
-                iy += match it {
-                    M::Head(_) => 26.0,
-                    M::Item(..) => 32.0,
-                    M::Sep => 9.0,
-                };
+        /// Item `index` of the open menu `items` clicked, where the menu shows it once it
+        /// has finished growing in.
+        fn pick(&mut self, items: &[M], _x: f32, _y: f32, index: usize) {
+            let M::Item(text, _) = &items[index] else {
+                panic!("an item to pick");
+            };
+            let end = format!("/text/{text}");
+            krayumi_ui::ui::keep_names(true);
+            let find = |h: &mut Self| {
+                h.pass();
+                h.ui.named_rects()
+                    .into_iter()
+                    .find(|(n, _)| n.ends_with(&end))
+                    .map(|(_, r)| r)
+            };
+            let mut at = find(self);
+            for _ in 0..40 {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                let now = find(self);
+                if now == at {
+                    break;
+                }
+                at = now;
             }
-            assert!(matches!(items[index], M::Item(..)), "an item to pick");
-            self.click_at(x + 30.0, iy + 16.0);
+            krayumi_ui::ui::keep_names(false);
+            let r = at.unwrap_or_else(|| panic!("{text} in the open menu"));
+            self.click_at(r.x + 30.0, r.y + r.h / 2.0);
         }
         /// With `PP_SAVE` set (a folder), what's on screen as a PPM there.
         fn save(&mut self, name: &str) {

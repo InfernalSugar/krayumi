@@ -333,7 +333,7 @@ fn recent_projects_open_and_leave_the_list_from_the_start_page() {
     assert_eq!(data.recent.len(), 1);
     assert!(data.recent[0].thumb.is_some(), "with its thumbnail");
     assert_eq!(data.recent[0].size, Some((1920, 1080)));
-    let (path, tile) = a.s.home.tiles[0].clone();
+    let path = a.s.home.tiles[0].0.clone();
     assert_eq!(path, std::fs::canonicalize(&p).unwrap());
     // × takes it off the list (the file stays)
     // (scrolled into view: the start page's rows above it push it below the window)

@@ -921,12 +921,12 @@ pub(crate) mod harness {
             let r = Renderer2d::new(&gpu).unwrap();
             let mut ui = Ui::new(1.0);
             ui.text.wait_for_fonts();
-            Some(Harness {
-                r,
-                ui,
-                s: State::demo(),
-                gpu,
-            })
+            let mut s = State::demo();
+            // (no motion: a menu is where it ends up at once, whatever the time between
+            // passes)
+            s.settings.reduce_motion = true;
+            ui.reduce_motion = true;
+            Some(Harness { r, ui, s, gpu })
         }
 
         /// One pass of the header and the tool column (where the workspace has one).
@@ -993,10 +993,16 @@ pub(crate) mod harness {
             });
         }
 
-        /// Settled: a pass with no input draws nothing.
+        /// Settled: once what's moving (a menu fading away) has finished, a pass with no
+        /// input draws nothing (never redrawing for ever).
         pub fn idle(&mut self) -> bool {
-            self.pass();
-            self.pass().is_none()
+            for _ in 0..60 {
+                if self.pass().is_none() {
+                    return true;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            false
         }
 
         /// What's on screen, as PNG in the `PP_SAVE` folder (if set).
@@ -1351,10 +1357,10 @@ mod tests {
         let onion = h.s.onion;
         h.click_in(view);
         h.pass();
-        h.click(
-            view.x + 60.0,
-            item_y(view.bottom() + 6.0, VIEW_ITEMS, "Onion skin"),
-        );
+        let item =
+            h.ui.rect_of(&format!("{VIEW_MENU}/text/Onion skin"))
+                .expect("Onion skin in the View menu");
+        h.click(item.x + 40.0, item.y + item.h / 2.0);
         assert_eq!(h.s.onion, !onion);
         assert!(h.idle());
     }

@@ -4976,7 +4976,10 @@ mod tests {
         let r = Renderer2d::new(&gpu).unwrap();
         let mut ui = Ui::new(1.0);
         ui.text.wait_for_fonts();
+        // (no motion: a card is where it ends up at once, whatever the time between passes)
+        ui.reduce_motion = true;
         let mut s = State::demo();
+        s.settings.reduce_motion = true;
         s.workspace = w;
         let mut h = Harness {
             r,
@@ -5693,10 +5696,33 @@ mod tests {
             h.s.settings.device_maps.is_empty(),
             "the usual layout, not saved"
         );
+        // (scrolled into view: the page's rows above put the device's below the fold)
+        let reveal = |h: &mut Harness, name: &str| {
+            for _ in 0..40 {
+                let r = h.ui.rect_of(name).expect(name);
+                let v =
+                    h.ui.rect_of("settings/section/scroll/bar")
+                        .expect("the page's scroll bar");
+                let mid = r.y + r.h / 2.0;
+                if mid > v.y + 4.0 && mid < v.bottom() - 4.0 {
+                    return r;
+                }
+                h.ui.pointer_moved(v.x - 200.0, v.y + v.h / 2.0);
+                pass(h);
+                h.ui.scrolled(if mid >= v.bottom() - 4.0 {
+                    160.0
+                } else {
+                    -160.0
+                });
+                for _ in 0..30 {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    pass(h);
+                }
+            }
+            panic!("{name} never came into view");
+        };
         // A (the first row) → Eyedropper
-        let b =
-            h.ui.rect_of("dialog/settings/device-map/0")
-                .expect("A's action");
+        let b = reveal(&mut h, "dialog/settings/device-map/0");
         click(&mut h, b);
         let item =
             h.ui.rect_of("dialog/settings/device-action/picker")

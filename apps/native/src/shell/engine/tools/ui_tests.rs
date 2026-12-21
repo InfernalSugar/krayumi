@@ -1204,8 +1204,9 @@ fn the_quick_rings_brush_type_picks_a_brush() {
     sh.click((px + 140.0, top + 14.0 + 16.0));
     assert!(sh.s.panel.ring_kinds_open, "the kinds listed");
     sh.save("tools-quick-ring-kinds");
-    // (Favourites, Recent, My brushes, then the library's: its first, the fourth row)
-    sh.click((px + 140.0, top + 14.0 + 32.0 + 8.0 + 3.0 * 32.0 + 16.0));
+    // (Favourites, Recent, My brushes, Sketching, then the library's: its first, the
+    // fifth row)
+    sh.click((px + 140.0, top + 14.0 + 32.0 + 8.0 + 4.0 * 32.0 + 16.0));
     assert!(!sh.s.panel.ring_kinds_open, "back to the brushes");
     assert_eq!(
         sh.s.panel.ring_kind,
@@ -3546,7 +3547,8 @@ fn the_command_palette_runs_what_it_finds() {
     assert_eq!(sh.s.layers.len(), n + 1, "the layer was duplicated");
     assert!(!sh.ui.overlay_open(), "no menu left open");
     run(&mut sh, "view panel");
-    // Escape closes it, running nothing
+    // Escape closes it, running nothing (no layer added)
+    let n = sh.s.layers.len();
     sh.key("space", None, true, false);
     sh.typed("new lay");
     sh.key("Escape", None, false, false);
