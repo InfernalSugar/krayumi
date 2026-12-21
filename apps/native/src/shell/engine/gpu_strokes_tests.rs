@@ -5124,6 +5124,54 @@ fn a_strokes_last_tiles_lost_with_the_frame_are_read_again() {
     assert_eq!(inked, 46, "the whole stroke in the layer");
 }
 
+/// #1145 in Draw together (the owner's log, 12-21: "lost (flush true, reads waiting
+/// false)" eight times in one session): a stroke's last tiles were read by the GPU, but
+/// its layer's copy there was let go before they were taken (a frame showing another
+/// drawing, the layer moved off the GPU and back), and the finished read went with it.
+/// The drawer's lines vanished from their own screen, and the others got them with
+/// holes. A finished read stays now: the whole stroke lands.
+#[test]
+fn a_strokes_last_tiles_survive_its_layer_let_go_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    let (mut e, mut s) = engine(Some(&g));
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.set_brush_px(4.0);
+    s.settings.quick_shape = false;
+    s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
+    s.view.zoom = 1.0;
+    e.down(&s, 200.0, 300.0, 0.8, (0.0, 0.0), 0);
+    for i in 1..60u32 {
+        e.moved(200.0 + i as f32 * 8.0, 300.0, 0.8, (0.0, 0.0), i * 5);
+        if i % 4 == 0 {
+            frame(&mut e, &s);
+        }
+    }
+    e.up();
+    let (src, _, _) = e.gpu_late.clone().expect("its last tiles come later");
+    {
+        let link = e.gpu_link.clone().unwrap();
+        let mut c = link.comp.borrow_mut();
+        let c = c.as_mut().unwrap();
+        // the GPU reads them (done, not taken yet), then the layer's copy is let go
+        c.flush_reads(&link.gpu).unwrap();
+        c.forget(src);
+    }
+    e.gpu_late_now();
+    assert!(e.gpu_late.is_none());
+    let l = e.painter.active_layer();
+    let inked = (200..660)
+        .step_by(10)
+        .filter(|&x| {
+            e.painter
+                .alpha_before_stroke(l, x, 297, x + 1, 304)
+                .iter()
+                .any(|&a| a > 40)
+        })
+        .count();
+    assert_eq!(inked, 46, "the whole stroke in the layer");
+}
+
 /// The user's recording: a stroke snapped to a shape, undone once, came back as drawn with
 /// the shape still there too (double lines); a second undo took both. With the pen's lift
 /// the snapped stroke is painted again as drawn (that's the step undo gives back): the

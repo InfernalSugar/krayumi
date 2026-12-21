@@ -4276,36 +4276,41 @@ impl Engine {
             Some(tiles) => self.painter.gpu_land_late(tiles),
             // (still to go with a frame)
             None if comp.reads_waiting() && !flush => return,
-            // (the read with the frame lost: the stroke is still on the GPU, as it shows,
-            // so its tiles are read from there now, waited for; without that the layer
-            // kept its pixels from before the stroke, and the next thing to put the
-            // layer's tiles back on the GPU (a stroke snapped to a shape beside it) wiped
-            // it off the screen too, #1145)
-            None if self.gpu_late.as_ref().is_some_and(|(src, _, keys)| {
-                !keys.is_empty()
-                    && match comp.read_tiles(gpu, *src, keys) {
-                        Ok(tiles) => {
-                            crate::applog::info(format!(
-                                "a GPU stroke's last tiles read again after their read was lost (flush {flush}, {} tiles, #1145)",
-                                tiles.len()
-                            ));
-                            self.painter.gpu_land_late(tiles);
-                            true
-                        }
-                        Err(_) => false,
-                    }
-            }) => {}
-            // (lost, and the GPU has them no more: the painter's own, as they were, stand;
-            // the GPU's put back from them)
             None => {
-                crate::applog::warn(format!(
-                    "a GPU stroke's last tiles were lost (flush {flush}, reads waiting {}): \
-                     its layer keeps the pixels from before it (#1145)",
-                    comp.reads_waiting()
-                ));
-                self.painter.gpu_late_lost();
-                if let Some((src, _, _)) = self.gpu_late {
-                    comp.forget(src);
+                let Some((src, _, keys)) = self.gpu_late.clone() else {
+                    return;
+                };
+                // (nothing was left to read: every tile of the stroke landed as it was drawn)
+                if keys.is_empty() {
+                    self.painter.gpu_land_late(Vec::new());
+                    self.gpu_late = None;
+                    return;
+                }
+                // (the read with the frame lost: the stroke is still on the GPU, as it shows,
+                // so its tiles are read from there now, waited for; without that the layer
+                // kept its pixels from before the stroke, and the next thing to put the
+                // layer's tiles back on the GPU (a stroke snapped to a shape beside it) wiped
+                // it off the screen too, #1145)
+                match comp.read_tiles(gpu, src, &keys) {
+                    Ok(tiles) => {
+                        crate::applog::info(format!(
+                            "a GPU stroke's last tiles read again after their read was lost (flush {flush}, {} tiles, #1145)",
+                            tiles.len()
+                        ));
+                        self.painter.gpu_land_late(tiles);
+                    }
+                    // (lost, and the GPU has them no more: the painter's own, as they were,
+                    // stand; the GPU's put back from them)
+                    Err(why) => {
+                        crate::applog::warn(format!(
+                            "a GPU stroke's last tiles were lost (flush {flush}, reads waiting {}, \
+                             reading them again: {why}): its layer keeps the pixels from before \
+                             it (#1145)",
+                            comp.reads_waiting()
+                        ));
+                        self.painter.gpu_late_lost();
+                        comp.forget(src);
+                    }
                 }
             }
         }
