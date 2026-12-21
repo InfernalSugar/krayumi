@@ -128,6 +128,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/Shot board", r);
+        crate::shell::kit::card_seen(r);
         f.put(
             Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
                 .radius(28.0)

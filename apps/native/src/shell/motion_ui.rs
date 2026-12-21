@@ -77,6 +77,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let t = f.theme();
         f.block(rect);
         f.name_rect("window/Motion", rect);
+        crate::shell::kit::card_seen(rect);
         f.put(
             Quad::rect(
                 rect.x + 2.0,

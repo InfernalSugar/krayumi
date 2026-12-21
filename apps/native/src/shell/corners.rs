@@ -1295,11 +1295,9 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     // (a card over the canvas there, this pass or the last: the zoom and Help keep out of
     // its way rather than sit on it, #1161; they come back once it's closed)
     let both = zr.union(&hr);
-    let under_card = f
-        .overlays_now()
+    let under_card = crate::shell::kit::cards_seen_take()
         .iter()
-        .chain(f.blocks_last_pass())
-        .any(|b| b.overlaps(&both) && b.w < win.w * 0.9);
+        .any(|b| b.overlaps(&both));
     if !under_card {
         layer(f, on_top, |f| {
             cluster(f, zr, 18.0);

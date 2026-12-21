@@ -234,10 +234,8 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             }
         },
     );
-    if card_closed {
-        if !busy {
-            act = Some("Lip-sync: close");
-        }
+    if card_closed && !busy {
+        act = Some("Lip-sync: close");
     }
     if chart != s.mouths.get(&ls.layer).cloned().unwrap_or_default() {
         s.mouths.insert(ls.layer, chart);

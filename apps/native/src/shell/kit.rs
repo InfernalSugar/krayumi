@@ -627,6 +627,21 @@ pub fn card_top(f: &Frame, room: Rect) -> f32 {
     }
 }
 
+thread_local! {
+    /// Where cards over the canvas were drawn since the corners last looked (#1161).
+    static CARDS_SEEN: std::cell::RefCell<Vec<Rect>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A card over the canvas was drawn at `r` (the zoom and Help keep out from under it).
+pub fn card_seen(r: Rect) {
+    CARDS_SEEN.with(|c| c.borrow_mut().push(r));
+}
+
+/// The cards drawn since the last call (a whole pass's worth: the corners ask once a pass).
+pub fn cards_seen_take() -> Vec<Rect> {
+    CARDS_SEEN.with(|c| std::mem::take(&mut *c.borrow_mut()))
+}
+
 /// A hand-laid card's title at (`x`, `y`): the design's display face (#1161).
 pub fn card_title(f: &mut Frame, text: &str, x: f32, y: f32) {
     let t = f.theme();
@@ -656,6 +671,7 @@ pub fn card(
         let t = f.theme();
         f.block(r);
         f.name_rect(name, r);
+        card_seen(r);
         f.put(
             Quad::rect(r.x, r.y + 10.0, r.w, r.h, t.shadow(0.3))
                 .radius(28.0)

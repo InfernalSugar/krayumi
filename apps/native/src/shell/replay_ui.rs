@@ -36,6 +36,7 @@ pub fn build(f: &mut Frame, win: Rect, canvas: Rect, s: &mut State) {
         let t = f.theme();
         f.block(rect);
         f.name_rect("window/Replay", rect);
+        crate::shell::kit::card_seen(rect);
         f.put(Quad::rect(rect.x, rect.y + 8.0, rect.w, rect.h, t.shadow(0.16)).radius(28.0).shadow(18.0));
         f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(28.0).border(1.0, t.line));
         let inner = rect.inset(20.0);
@@ -136,6 +137,7 @@ fn start(f: &mut Frame, win: Rect, s: &mut State) {
         let t = f.theme();
         f.block(rect);
         f.name_rect("window/Replay", rect);
+        crate::shell::kit::card_seen(rect);
         f.put(Quad::rect(rect.x, rect.y + 4.0, rect.w, rect.h, t.shadow(0.16)).radius(28.0).shadow(18.0));
         f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(28.0).border(1.0, t.line));
         f.column_in(rect.inset(20.0), 10.0, |f| {
@@ -188,6 +190,7 @@ fn along(f: &mut Frame, canvas: Rect, s: &mut State, r: &crate::shell::engine::r
         let t = f.theme();
         f.block(rect);
         f.name_rect("window/Replay", rect);
+        crate::shell::kit::card_seen(rect);
         f.put(
             Quad::rect(rect.x, rect.y + 4.0, rect.w, rect.h, t.shadow(0.16))
                 .radius(18.0)
