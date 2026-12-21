@@ -1175,6 +1175,13 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         }
         m.item("Flip view", "H");
         m.item("Reset view", "0");
+        // (a sketchbook's own: no bar over the page any more, its view is the canvas's)
+        if s.sketch.on {
+            m.separator();
+            m.head("Sketchbook");
+            m.item(SKETCH_FIT, "0");
+            m.item(SKETCH_FRAME, "");
+        }
         m.separator();
         m.head("Check the picture");
         m.chips(&[
@@ -1591,8 +1598,34 @@ pub(crate) const ROTATIONS: [(&str, Option<f32>); 8] = [
     ("Straighten", None),
 ];
 
+/// The canvas menu's sketchbook items (the bar over the page is gone: the view's own
+/// controls work it).
+pub const SKETCH_FIT: &str = "Fit all";
+pub const SKETCH_FRAME: &str = "Frame part of the page…";
+
+/// In a sketchbook, the view's items work its endless page: Fit fits everything drawn,
+/// Actual size is 100 %, zoom in and out about the middle. The engine's `Sketch: …`.
+fn sketch_view_item(s: &mut State, item: &str) -> bool {
+    if !s.sketch.on {
+        return false;
+    }
+    let act = match item {
+        "Reset view" | "Fit to window" | SKETCH_FIT => "Sketch: fit",
+        "Actual size" => "Sketch: 100",
+        "Zoom in" => "Sketch: in",
+        "Zoom out" => "Sketch: out",
+        SKETCH_FRAME => "Sketch: frame",
+        _ => return false,
+    };
+    s.actions.push(crate::state::Action::Other(act.into()));
+    true
+}
+
 /// The view's menu items and keys. Returns whether `item` was one.
 pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
+    if sketch_view_item(s, item) {
+        return true;
+    }
     let c = (card.x + card.w / 2.0, card.y + card.h / 2.0);
     let card = card.inset(12.0);
     match item {

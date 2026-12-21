@@ -3027,10 +3027,10 @@ fn practice_around() -> Vec<Step> {
         .in_ws(Workspace::Draw),
         task(
             "An endless page",
-            "Start a sketchbook (start page › New › Sketchbook), draw two small sketches far apart, then press Fit all.",
+            "Start a sketchbook (start page › New › Sketchbook), draw two small sketches far apart, then press 0 to fit them all.",
             Wait::Sketched,
             "file.sketchbook",
-            "Zoom out with the mouse wheel to find room, and Fit all in the bar shows both.",
+            "Zoom out with the mouse wheel to find room; 0, or the zoom in the bottom-right corner, shows both.",
         )
         .in_ws(Workspace::Draw),
         task(
