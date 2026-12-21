@@ -94,17 +94,23 @@ pub fn build(f: &mut Frame, s: &mut State) {
     let mut actions = Vec::new();
     // (the card lays its content out in a column, GAP apart)
     f.popup_at(NAME, rect, 22.0, PAD, 1.0, |f| {
-        #[cfg(test)]
         let inner = f.remaining();
+        let asking = matches!(s.export.status, Status::Idle | Status::Asking);
         match s.export.status.clone() {
             Status::Running { done, total } => running(f, done, total, &mut actions),
             Status::Done(p) => done(f, &p, &mut actions),
             Status::Failed(m) => failed(f, &m, &mut actions),
             Status::Idle | Status::Asking => settings(f, s, &mut actions),
         }
+        let below = f.alloc(0.0, 0.0).y;
+        // (the settings' height as drawn, for the next pass: rows change height with the
+        // design, the fonts and the format, and a sum kept by hand falls behind)
+        if asking {
+            f.set_value(NEED, below - inner.y + 2.0 - GAP + 2.0 * PAD);
+        }
         // (for checks: the room the card has left under what it drew; negative: too short)
         #[cfg(test)]
-        LEFT.set(inner.bottom() - f.alloc(0.0, 0.0).y);
+        LEFT.set(inner.bottom() - below);
     });
     s.actions.extend(actions);
 }
@@ -140,8 +146,21 @@ fn card(f: &mut Frame, s: &mut State) {
     s.actions.extend(actions);
 }
 
-/// The card's height for what it shows.
+/// The settings' height as last drawn ([`build`] measures it each pass).
+const NEED: &str = "export/need";
+
+/// The card's height for what it shows: the settings as last drawn, else worked out.
 fn height(f: &mut Frame, s: &State) -> f32 {
+    let guess = worked_out_height(f, s);
+    if matches!(s.export.status, Status::Idle | Status::Asking) {
+        f.value(NEED, guess)
+    } else {
+        guess
+    }
+}
+
+/// The card's height for what it shows, from its rows' usual heights (the first pass's).
+fn worked_out_height(f: &mut Frame, s: &State) -> f32 {
     let x = &s.export;
     let rows: Vec<f32> = match &x.status {
         Status::Running { .. } => vec![28.0, 18.0, 8.0, 44.0],

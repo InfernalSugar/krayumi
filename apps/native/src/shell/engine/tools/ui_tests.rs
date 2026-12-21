@@ -121,6 +121,50 @@ impl Shell {
         }
     }
 
+    /// Where `name` is drawn once it has stopped moving (a pop-up grows in over a few
+    /// passes: a press read from a pass mid-way can miss it).
+    fn settled(&mut self, name: &str) -> Rect {
+        let mut last = self.ui.rect_of(name);
+        for _ in 0..60 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            self.pass();
+            let now = self.ui.rect_of(name);
+            if now.is_some() && now == last {
+                break;
+            }
+            last = now;
+        }
+        last.unwrap_or_else(|| panic!("{name} never drawn"))
+    }
+
+    /// Scrolls the list (`list`: its scroll bar, as tall as what shows) until `name` is
+    /// drawn inside its visible part, once it has stopped gliding. Where it is then.
+    fn reveal(&mut self, name: &str, list: &str) -> Rect {
+        for _ in 0..60 {
+            self.pass();
+            let v = self.ui.rect_of(list).expect(list);
+            let r = self.ui.rect_of(name);
+            match r {
+                Some(r) if r.y + r.h / 2.0 > v.y + 4.0 && r.y + r.h / 2.0 < v.bottom() - 4.0 => {
+                    // (still gliding? wait for it to stop)
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                    self.pass();
+                    if self.ui.rect_of(name) == Some(r) {
+                        return r;
+                    }
+                }
+                _ => {
+                    let up = r.is_some_and(|r| r.y < v.y);
+                    self.ui.pointer_moved(v.x - 60.0, v.y + v.h / 2.0);
+                    self.pass();
+                    self.ui.scrolled(if up { -96.0 } else { 96.0 });
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                }
+            }
+        }
+        panic!("{name} never came into view in {list}");
+    }
+
     fn click(&mut self, p: (f32, f32)) {
         self.ui.pointer_moved(p.0, p.1);
         self.pass();
@@ -3181,10 +3225,8 @@ fn practice_notes_menus_items_windows_and_keys() {
         "{:?}",
         sh.s.did
     );
-    let it = sh
-        .ui
-        .rect_of("header/file/text/Canvas size…")
-        .expect("Canvas size… in the File menu");
+    // (the File menu is longer than the window: scrolled to it)
+    let it = sh.reveal("header/file/text/Canvas size…", "header/file/scroll/bar");
     sh.click((it.x + it.w / 2.0, it.y + it.h / 2.0));
     for _ in 0..3 {
         sh.pass();
@@ -3446,10 +3488,7 @@ fn the_quick_find_keyboard_types_taps_and_swiped_words() {
     assert!(sh.s.command_palette.open);
     sh.pass();
     let centre = |r: krayumi_ui::ui::Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
-    let b = sh
-        .ui
-        .rect_of(crate::shell::palette::KEYBOARD_BUTTON)
-        .expect("the keyboard button");
+    let b = sh.settled(crate::shell::palette::KEYBOARD_BUTTON);
     sh.click(centre(b));
     sh.pass();
     assert!(sh.s.command_palette.keyboard, "the keyboard is up");
@@ -3458,6 +3497,8 @@ fn the_quick_find_keyboard_types_taps_and_swiped_words() {
             .rect_of(&format!("palette/key/{k}"))
             .unwrap_or_else(|| panic!("the {k} key"))
     };
+    // (the keyboard in place before a key's looked for)
+    sh.settled("palette/key/g");
     // a tap: the letter
     let g = key(&sh, "g");
     sh.click(centre(g));
