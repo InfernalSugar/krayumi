@@ -2266,13 +2266,20 @@ pub fn texture_window(f: &mut Frame, win: Rect, s: &mut State) {
     if changed {
         mine::set_texture_of(&bid, Some(tex));
     }
+    // (closed with the × or Escape: as Cancel)
+    if done.is_none() && w.open && !open {
+        done = Some(false);
+    }
     if let Some(keep) = done {
         if !keep && let Some(b) = w.before.take() {
             mine::set_texture_of(&bid, Some(b));
         }
+        // (the × or Escape already put it away)
+        if open {
+            f.close();
+        }
         open = false;
         was = false;
-        f.close();
     }
     if !open {
         w.before = None;
