@@ -1195,3 +1195,62 @@ fn drawing_at_the_same_moment_lands_whole_in_both() {
     settle(&mut [&mut host, &mut guest], 600);
     same(&mut host, &mut guest, "after erasing");
 }
+
+/// Hiding, showing, undoing and redoing on one's own layer: the other app ends the same
+/// after each (the owner's report 12-21: a friend hid his layer and the other screen showed
+/// it in tile-sized pieces).
+#[test]
+fn hiding_showing_and_undo_stay_the_same_in_both() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    let w = host.e.painter.width() as usize;
+    let blank = host.picture();
+    for y in [200.0, 260.0, 320.0, 380.0] {
+        guest.stroke(y);
+        host.stroke(y + 30.0);
+    }
+    same(&mut host, &mut guest, "the strokes");
+    let own = guest.e.painter.active_layer();
+    let name = guest
+        .e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == own)
+        .unwrap()
+        .props
+        .name
+        .clone();
+    let row = |a: &App| a.s.layers.iter().position(|l| l.name == name).unwrap();
+    // the guest hides its layer: gone from both pictures
+    let i = row(&guest);
+    guest.s.layers[i].visible = false;
+    settle(&mut [&mut host, &mut guest], 400);
+    same(&mut host, &mut guest, "hidden");
+    assert_eq!(
+        inked(&host.picture(), &blank, w, 200),
+        0,
+        "the hidden layer shows nowhere on the host"
+    );
+    // the host draws while it's hidden; then the guest shows it again
+    host.stroke(500.0);
+    let i = row(&guest);
+    guest.s.layers[i].visible = true;
+    settle(&mut [&mut host, &mut guest], 400);
+    same(&mut host, &mut guest, "shown again");
+    assert!(inked(&host.picture(), &blank, w, 200) > 600 * 3);
+    // undo and redo on each side
+    guest.s.actions.push(Action::Undo);
+    host.s.actions.push(Action::Undo);
+    settle(&mut [&mut host, &mut guest], 400);
+    same(&mut host, &mut guest, "after undo");
+    guest.s.actions.push(Action::Redo);
+    settle(&mut [&mut host, &mut guest], 400);
+    same(&mut host, &mut guest, "after redo");
+    // hidden while drawing on it is refused here; hidden then undone: the same
+    let i = row(&guest);
+    guest.s.layers[i].visible = false;
+    guest.s.actions.push(Action::Undo);
+    settle(&mut [&mut host, &mut guest], 400);
+    same(&mut host, &mut guest, "hidden and undone");
+}
