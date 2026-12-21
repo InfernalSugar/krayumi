@@ -1206,12 +1206,12 @@ impl Compositor {
             }
             return;
         }
-        // (reads of it asked for, or done and not taken, are dropped with it; a retired one's
-        // done reads are what it was kept for: they stay to be taken)
+        // (reads of it asked for and not run are dropped with it; reads already done stay to
+        // be taken: they're pixels read off the GPU, nothing of the source's, and a stroke's
+        // last tiles among them are the only copy of its end. Dropped here, the painter kept
+        // the layer as it was before the stroke: the lines vanished for whoever drew them,
+        // and Draw together sent them with holes, #1145)
         self.asks.retain(|a| a.id != id);
-        if id & RETIRED == 0 {
-            self.ready.retain(|r| r.1 != id);
-        }
         if let Some(s) = self.sources.remove(&id) {
             for (t, &slot) in s.slots.iter().enumerate() {
                 if slot != EMPTY {
@@ -1273,7 +1273,7 @@ impl Compositor {
         for g in self.going.iter_mut().filter(|g| g.id == id) {
             g.id = new;
         }
-        self.ready.retain(|r| r.1 != id);
+        // (reads of it already done stay to be taken, as in [`Compositor::forget`])
         if let Some(p) = self.dabs.as_mut().map(|d| &mut d.pending) {
             if p.source == Some(id) {
                 p.source = Some(new);
@@ -2475,11 +2475,12 @@ impl Compositor {
         if self.going.is_empty() {
             return;
         }
-        let going = std::mem::take(&mut self.going);
         if !ok {
-            self.free_retired();
+            // (not run: asked for again, never given up while the tiles are there)
+            self.reads_again();
             return;
         }
+        let going = std::mem::take(&mut self.going);
         let Some(host) = self.later.as_ref() else {
             return;
         };
@@ -2543,16 +2544,35 @@ impl Compositor {
         match self.sync.done() {
             Ok(true) => self.reads_done(true),
             Ok(false) => {}
-            Err(_) => {
-                self.going.clear();
-                self.free_retired();
-            }
+            Err(_) => self.reads_again(),
         }
     }
 
-    /// The frame that took reads wasn't submitted: they're lost.
+    /// The frame that took reads wasn't submitted (or failed): its reads are asked for again,
+    /// to go with the next frame or [`Compositor::flush_reads`]. The tiles are still on the
+    /// GPU; given up, a stroke's last tiles were lost with them (#1145).
     pub(crate) fn reads_lost(&mut self) {
-        self.going.clear();
+        self.reads_again();
+    }
+
+    fn reads_again(&mut self) {
+        for g in std::mem::take(&mut self.going) {
+            if !self.sources.contains_key(&g.id) {
+                continue;
+            }
+            let keys: Vec<(i32, i32)> = g
+                .held
+                .iter()
+                .map(|h| h.0)
+                .chain(g.empty.iter().copied())
+                .collect();
+            self.asks.push(ReadAsk {
+                id: g.id,
+                tag: g.tag,
+                keys,
+                keep: g.keep,
+            });
+        }
         self.free_retired();
     }
 
