@@ -4564,6 +4564,40 @@ impl Painter {
         }
     }
 
+    /// A check found these tiles of `layer`'s colour different on the GPU, where they show
+    /// as drawn: the painter's put right from there (the drawing it shows), and noted as
+    /// changed (they go to others drawing together, and to the file). Not an undo step:
+    /// undoing the stroke still takes it all back. Whether any changed.
+    pub fn mend_from_gpu(&mut self, layer: u32, tiles: GpuTiles) -> bool {
+        let on = self.on_canvas();
+        let Some(i) = self.index_of(layer) else {
+            return false;
+        };
+        let drawing = self.layers[i].drawing;
+        let s = self.layers[i].colour_mut();
+        let mut keys = Vec::new();
+        for (k, px) in tiles.into_iter().filter(|t| on(&t.0)) {
+            s.dirty.insert(k);
+            match px {
+                Some(px) => {
+                    s.tiles.insert(k, px);
+                }
+                None => {
+                    s.tiles.remove(&k);
+                }
+            }
+            keys.push(k);
+        }
+        if keys.is_empty() {
+            return false;
+        }
+        self.mark_layer(i);
+        if let Some(m) = &mut self.edited {
+            m.entry(drawing).or_default().extend(keys);
+        }
+        true
+    }
+
     /// The tiles a GPU stroke left to come ([`Painter::set_gpu_end_later`]) won't: the
     /// painter's own stand.
     pub fn gpu_late_lost(&mut self) {
@@ -7752,7 +7786,12 @@ impl Painter {
         if let Some(idx) = self.index_of(id) {
             self.mark_layer(idx);
             self.unstyle(idx);
-            self.layers[idx].colour_mut().tiles.clear();
+            // (the tiles emptied are changes too: the GPU's copy is told, or it went on
+            // showing them, someone's live stroke left on screen after its preview went)
+            let c = self.layers[idx].colour_mut();
+            let gone: Vec<TileKey> = c.tiles.keys().copied().collect();
+            c.dirty.extend(gone);
+            c.tiles.clear();
         }
     }
 

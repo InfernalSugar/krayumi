@@ -50,6 +50,8 @@ pub mod ops {
     pub const ASK_ACTIVE: &str = "Together: ask for this layer";
     /// back to the session after a break
     pub const REJOIN: &str = "Together: rejoin";
+    /// every layer others draw on asked for again from them (whatever differs is put right)
+    pub const RESYNC: &str = "Together: resync";
 }
 
 /// Chat lines kept (the newest), and the longest message.
@@ -72,6 +74,10 @@ const LIVE_EVERY: Duration = Duration::from_millis(16);
 /// A live stroke's start is said again this often while it goes (one that was lost, or
 /// came before someone was ready, still shows).
 const LIVE_BEGIN_AGAIN: Duration = Duration::from_millis(500);
+/// The layers only this app draws on are checked by everyone this often, while it's quiet
+/// here: no stroke going, and none ended for [`CHECK_QUIET`].
+const CHECK_EVERY: Duration = Duration::from_secs(4);
+const CHECK_QUIET: Duration = Duration::from_millis(1500);
 
 /// A member's colour: picked from their id, the same in every app (share.ts's).
 pub fn member_colour(id: &str) -> [f32; 4] {
@@ -245,6 +251,9 @@ pub struct Stats {
     /// joining: the project's tiles, and when the last came
     pub snapshot_tiles: u64,
     pub snapshot_last_ns: Option<u64>,
+    /// checks: layers whose copy here differed from their drawer's, and came again whole
+    pub differed: u64,
+    pub mended: u64,
 }
 
 /// The engine's share of drawing together.
@@ -292,6 +301,9 @@ pub struct Together {
     ui_dirty: bool,
     /// when this app's last stroke ended (for the tiles it sends), ns
     stroke_end_ns: Option<u64>,
+    /// when the layers only this app draws on were last checked, and its last stroke went
+    check_at: Option<Instant>,
+    last_stroke_at: Option<Instant>,
     pub stats: Stats,
 }
 
@@ -461,6 +473,13 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             }
         }
         ops::LEAVE => leave(e, s, None),
+        ops::RESYNC => {
+            e.together.send(net::Cmd::Resync);
+            s.together.note = Some((
+                "Asked everyone for their layers again: anything different is put right.".into(),
+                Instant::now() + Duration::from_secs(4),
+            ));
+        }
         ops::COPY => {
             if let Some(i) = &s.together.info {
                 s.together.copy_out = Some(i.invite.clone());
@@ -772,6 +791,11 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         e.together.ui_dirty = true;
     }
     changed |= e.together.live_in.prune(&mut e.painter);
+    // quiet here: everyone checks their copy of this app's layers against it
+    if check_due(e, now) {
+        e.together.check_at = Some(now);
+        e.together.send(net::Cmd::Check);
+    }
     if let Some((_, until)) = &s.together.note
         && Instant::now() >= *until
     {
@@ -825,7 +849,22 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
     if let Some(a) = t.alone_since {
         at.push(a + ALONE_GRACE);
     }
+    if t.synced() {
+        at.push(check_next(e, now));
+    }
     at.into_iter().min()
+}
+
+/// When the next check of this app's layers may go.
+fn check_next(e: &Engine, now: Instant) -> Instant {
+    let t = &e.together;
+    let every = t.check_at.map_or(now, |c| c + CHECK_EVERY);
+    let quiet = t.last_stroke_at.map_or(every, |l| l + CHECK_QUIET);
+    every.max(quiet)
+}
+
+fn check_due(e: &Engine, now: Instant) -> bool {
+    e.together.synced() && !e.is_stroking() && check_next(e, now) <= now
 }
 
 /// One message from the session's thread. Whether the picture changed.
@@ -886,6 +925,21 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             true
         }
         In::TilesCame(from) => e.together.live_in.tiles_came(&mut e.painter, &from),
+        In::Mend { lid, from, done } => {
+            let who = s.together.member_name(&from);
+            if done {
+                e.together.stats.mended += 1;
+                crate::applog::info(format!(
+                    "live collaboration: {who}'s layer {lid} came again whole"
+                ));
+            } else {
+                e.together.stats.differed += 1;
+                crate::applog::warn(format!(
+                    "live collaboration: this app's copy of {who}'s layer {lid} differed from theirs: asked for it again"
+                ));
+            }
+            false
+        }
         In::Notes(v) => match crate::shell::notes_ui::from_wire(&v) {
             Some((notes, gone)) => crate::shell::notes_ui::merge(s, notes, gone),
             None => false,
@@ -1132,6 +1186,7 @@ fn local_changes(e: &mut Engine, s: &mut State) {
     let tiles: usize = edited.iter().map(|(_, k)| k.len()).sum();
     e.together.stats.tiles_sent += tiles as u64;
     let t_ns = e.together.stroke_end_ns.take();
+    e.together.last_stroke_at = Some(Instant::now());
     e.together.send(net::Cmd::Changed {
         timeline,
         touched,
@@ -1143,6 +1198,7 @@ fn local_changes(e: &mut Engine, s: &mut State) {
 /// layer this app may draw on.
 pub fn stroke_begins(e: &mut Engine, s: &State) {
     let t = &mut e.together;
+    t.last_stroke_at = Some(Instant::now());
     let active = e.painter.active_layer();
     // (a hidden or locked layer takes no paint: nothing to show the others)
     let paints = e

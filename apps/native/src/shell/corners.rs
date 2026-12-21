@@ -1279,7 +1279,13 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
 
     // ---- bottom right: the zoom and Help (above the mode's strip) ----
     let strip = strip_of(win, s);
-    let zt = format!("{}%", (s.view.zoom * 100.0).round());
+    // (a sketchbook's own zoom: its page has its own view)
+    let zoom = if s.sketch.on {
+        s.sketch.zoom
+    } else {
+        s.view.zoom
+    };
+    let zt = format!("{}%", (zoom * 100.0).round());
     let zl = f.lay_out(&zt, &Style::body(13.0, t.ink).weight(600), None);
     let zr = Rect::new(
         win.right() - M - 36.0 - 6.0 - (zl.width + 24.0),
@@ -1299,7 +1305,12 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         );
         f.put_text(&zl, zr.x + 12.0, zr.y + (36.0 - zl.height) / 2.0);
         if res.hovered {
-            f.tooltip(id("corners/zoom"), "Fit the canvas (0)", zr);
+            let tip = if s.sketch.on {
+                "Fit all (0)"
+            } else {
+                "Fit the canvas (0)"
+            };
+            f.tooltip(id("corners/zoom"), tip, zr);
         }
         if res.clicked {
             s.header.view_item = Some("Fit to window".into());

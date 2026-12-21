@@ -198,6 +198,11 @@ pub enum Notice {
     Tiles { from: String },
     /// the shared state changed (the layers panel, the Together dialog)
     Changed,
+    /// this app's copy of `lid` differed from its drawer's (a check), and was asked for
+    /// again from `from`
+    Differed { lid: String, from: String },
+    /// a layer asked for again arrived whole from `from`
+    Mended { lid: String, from: String },
 }
 
 /// A change to a group on the canvas (its settings), made once it's allowed.
@@ -301,6 +306,9 @@ fn tile_sets(d: &Changes, wire: &[Arc<[u8]>]) -> Vec<TileSet> {
         .collect()
 }
 
+/// Checks of a layer seen, after asking for it again, before asking again.
+const MEND_AGAIN_AFTER: u32 = 3;
+
 fn key(lid: &str, did: &str) -> String {
     format!("{lid}|{did}")
 }
@@ -348,6 +356,9 @@ pub struct Together {
     pub gids: IndexMap<String, u32>,
     /// each shared drawing's tiles as last synced ("lid|did" → tiles; "lid|mask": its mask)
     cache: IndexMap<String, Tiles>,
+    /// layers asked for again after a check differed (lid → checks of it seen since: asked
+    /// again only after a few, so a slow answer isn't asked for twice)
+    mending: HashMap<String, u32>,
     dids: IndexMap<String, u32>,
     did_of: HashMap<u32, String>,
     pending: IndexSet<String>,
@@ -399,6 +410,7 @@ impl Together {
             ids: IndexMap::new(),
             gids: IndexMap::new(),
             cache: IndexMap::new(),
+            mending: HashMap::new(),
             dids: IndexMap::new(),
             did_of: HashMap::new(),
             pending: IndexSet::new(),
@@ -1443,6 +1455,11 @@ impl Together {
                     );
                 }
             }
+            Edit::Check { lid, sum, look } => {
+                if !mine {
+                    self.take_check(c, from, &lid, &sum, look.as_ref());
+                }
+            }
             Edit::Look { lid, look } => {
                 // (as if sent from here too, so it isn't sent back)
                 self.look_sent.insert(lid.clone(), look.clone());
@@ -1752,6 +1769,16 @@ impl Together {
         };
         let empty = Vec::new();
         match k {
+            "sync.req" => {
+                if let Some(lid) = body
+                    .get("lid")
+                    .and_then(Value::as_str)
+                    .filter(|l| is_lid(l))
+                {
+                    self.send_layer(c, from, lid);
+                }
+            }
+            "sync.tiles" | "sync.end" => self.take_layer(c, from, k, body),
             "snap.req" => {
                 // (asked before this app has the project: answered once it has)
                 if !self.askers.iter().any(|a| a == from) {
@@ -2269,6 +2296,308 @@ impl Together {
                 .to_json(),
             );
         }
+    }
+
+    // ── checks: every app's copy of each layer the same as its drawer's ─────────────
+
+    /// A sum of what this app has of layer `lid`: every drawing's synced tiles (their
+    /// places and pixels' hashes), in a fixed order. 32 hex digits.
+    fn layer_sum(&mut self, lid: &str) -> String {
+        let mut keys: Vec<String> = self
+            .cache
+            .keys()
+            .filter(|k| split_key(k).0 == lid)
+            .cloned()
+            .collect();
+        keys.sort();
+        let mut h = blake3::Hasher::new();
+        for k in keys {
+            let Some(t) = self.cache.get_mut(&k) else {
+                continue;
+            };
+            let mut tiles: Vec<((i32, i32), [u8; 16])> =
+                t.0.iter_mut()
+                    .filter_map(|(at, tile)| Some((*at, tile.hash()?)))
+                    .collect();
+            if tiles.is_empty() {
+                continue;
+            }
+            tiles.sort_by_key(|(at, _)| (at.1, at.0));
+            h.update(k.as_bytes());
+            h.update(b"\n");
+            for ((x, y), hash) in tiles {
+                h.update(&x.to_le_bytes());
+                h.update(&y.to_le_bytes());
+                h.update(&hash);
+            }
+        }
+        h.finalize().to_hex()[..32].to_string()
+    }
+
+    /// The layers only this app draws on, checked: a [`Edit::Check`] each, so every app
+    /// compares its copy with this one at the same point in the session. Call it when
+    /// things are quiet here (every few seconds): nothing of this app's still to go.
+    pub fn check(&mut self, c: &mut dyn CanvasPort) {
+        if !self.synced || self.unseen > 0 || self.waiting() {
+            return;
+        }
+        let looks: HashMap<u32, Option<Look>> =
+            c.layers().into_iter().map(|l| (l.id, l.look)).collect();
+        let lids: Vec<String> = self
+            .shared
+            .order
+            .iter()
+            .filter(|lid| {
+                self.shared
+                    .layers
+                    .get(*lid)
+                    .is_some_and(|l| l.writers.len() == 1 && l.writers[0] == self.me)
+            })
+            .cloned()
+            .collect();
+        for lid in lids {
+            let sum = self.layer_sum(&lid);
+            // (how it shows as sent: the look this app last said)
+            let look = self.look_sent.get(&lid).cloned().or_else(|| {
+                self.ids
+                    .get(&lid)
+                    .and_then(|id| looks.get(id).cloned().flatten())
+            });
+            self.edit(Edit::Check { lid, sum, look }.to_json());
+        }
+    }
+
+    /// Someone's check of their layer: this app's copy the same, or asked for again.
+    fn take_check(
+        &mut self,
+        c: &mut dyn CanvasPort,
+        from: &str,
+        lid: &str,
+        sum: &str,
+        look: Option<&Look>,
+    ) {
+        if !self.synced || !self.cache_ready(lid) {
+            return;
+        }
+        let here_look = self
+            .ids
+            .get(lid)
+            .and_then(|id| c.layers().into_iter().find(|l| l.id == *id))
+            .and_then(|l| l.look);
+        let tiles_same = self.layer_sum(lid) == sum;
+        let look_same = look.is_none() || same_look(look, here_look.as_ref());
+        if tiles_same && look_same {
+            self.mending.remove(lid);
+            return;
+        }
+        // how it shows: put right here at once (it's only settings)
+        if !look_same && let (Some(l), Some(id)) = (look, self.ids.get(lid).copied()) {
+            c.set_layer(
+                id,
+                LayerPatch {
+                    look: Some(l.clone()),
+                    ..Default::default()
+                },
+            );
+        }
+        if tiles_same {
+            return;
+        }
+        // (asked already: a few checks' time for the answer before asking again)
+        let n = self.mending.entry(lid.into()).or_insert(0);
+        *n += 1;
+        if *n == 1 || *n > MEND_AGAIN_AFTER {
+            *n = 1;
+            self.direct(
+                from,
+                js::object(vec![("k", "sync.req".into()), ("lid", lid.into())]),
+            );
+            self.notices.push(Notice::Differed {
+                lid: lid.into(),
+                from: from.into(),
+            });
+        }
+    }
+
+    /// Every layer someone else draws on, asked for again from its drawer (the Resync
+    /// button: whatever differs is put right).
+    pub fn resync(&mut self) {
+        if !self.synced {
+            return;
+        }
+        let asks: Vec<(String, String)> = self
+            .shared
+            .order
+            .iter()
+            .filter_map(|lid| {
+                let l = self.shared.layers.get(lid)?;
+                let drawer = l.writers.first()?;
+                (!l.writers.contains(&self.me)).then(|| (lid.clone(), drawer.clone()))
+            })
+            .collect();
+        for (lid, to) in asks {
+            self.mending.insert(lid.clone(), 1);
+            self.direct(
+                &to,
+                js::object(vec![("k", "sync.req".into()), ("lid", lid.into())]),
+            );
+        }
+    }
+
+    /// Checks only: this app's copy of layer `lid` lost (as if its tiles never came), the
+    /// canvas too; a check from its drawer then puts it right.
+    #[doc(hidden)]
+    pub fn lose_layer_for_checks(&mut self, c: &mut dyn CanvasPort, lid: &str) {
+        let keys: Vec<String> = self
+            .cache
+            .keys()
+            .filter(|k| split_key(k).0 == lid)
+            .cloned()
+            .collect();
+        for k in keys {
+            self.cache.insert(k.clone(), Tiles::default());
+            self.put_key(c, &k);
+        }
+    }
+
+    /// Whether this app has put in every tile of `lid` it has (none still waiting).
+    fn cache_ready(&self, lid: &str) -> bool {
+        !self.pending.iter().any(|k| split_key(k).0 == lid)
+    }
+
+    /// Layer `lid` whole, to `to` who asked for it again (only its drawer answers).
+    fn send_layer(&mut self, c: &mut dyn CanvasPort, to: &str, lid: &str) {
+        if !self.shared.can_draw(lid, &self.me) {
+            return;
+        }
+        let keys: Vec<String> = self
+            .cache
+            .keys()
+            .filter(|k| split_key(k).0 == lid)
+            .cloned()
+            .collect();
+        let mut dids = Vec::new();
+        for k in keys {
+            let (_, did) = split_key(&k);
+            let did = did.to_string();
+            let mut t = std::mem::take(self.cache.get_mut(&k).unwrap());
+            let tiles = {
+                let mut here = || self.canvas_tiles(c, lid, &did);
+                t.for_wire(&mut here)
+            };
+            *self.cache.get_mut(&k).unwrap() = t;
+            let mut i = 0;
+            while i < tiles.len().max(1) {
+                let set: Vec<Value> = tiles
+                    [i.min(tiles.len())..(i + TILES_PER_EDIT).min(tiles.len())]
+                    .iter()
+                    .map(|((x, y), z)| {
+                        Value::from(vec![Value::from(*x), Value::from(*y), wire_text(z).into()])
+                    })
+                    .collect();
+                self.direct(
+                    to,
+                    js::object(vec![
+                        ("k", "sync.tiles".into()),
+                        ("lid", lid.into()),
+                        ("did", did.clone().into()),
+                        ("first", (i == 0).into()),
+                        ("set", set.into()),
+                    ]),
+                );
+                i += TILES_PER_EDIT;
+            }
+            dids.push(Value::from(did));
+        }
+        self.direct(
+            to,
+            js::object(vec![
+                ("k", "sync.end".into()),
+                ("lid", lid.into()),
+                ("dids", dids.into()),
+            ]),
+        );
+    }
+
+    /// A layer asked for again, arriving from its drawer: its tiles replace this app's
+    /// copy, drawing by drawing; at the end, drawings its drawer hasn't are emptied.
+    fn take_layer(&mut self, c: &mut dyn CanvasPort, from: &str, k: &str, body: &Value) {
+        let Some(lid) = body
+            .get("lid")
+            .and_then(Value::as_str)
+            .filter(|l| is_lid(l))
+        else {
+            return;
+        };
+        if !self.synced
+            || !self
+                .shared
+                .layers
+                .get(lid)
+                .is_some_and(|l| l.writers.iter().any(|w| w == from))
+        {
+            return;
+        }
+        let lid = lid.to_string();
+        if k == "sync.tiles" {
+            let Some(did) = body
+                .get("did")
+                .and_then(Value::as_str)
+                .filter(|d| is_lid(d) || *d == "mask")
+            else {
+                return;
+            };
+            let Some(set) = body.get("set").and_then(Value::as_array) else {
+                return;
+            };
+            let key = key(&lid, did);
+            if body.get("first") == Some(&Value::Bool(true)) {
+                self.cache.insert(key.clone(), Tiles::default());
+            }
+            let t = self.cache.entry(key.clone()).or_default();
+            for s in set {
+                let (Some(x), Some(y), Some(s)) = (
+                    js::int6(s.get(0)),
+                    js::int6(s.get(1)),
+                    s.get(2).and_then(Value::as_str),
+                ) else {
+                    continue;
+                };
+                if let Some(tile) = Tile::wire(s) {
+                    t.put((x as i32, y as i32), tile);
+                }
+            }
+            return;
+        }
+        // sync.end: what came goes in; drawings its drawer has none of are emptied
+        let theirs: HashSet<String> = body
+            .get("dids")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(|d| key(&lid, d))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let keys: Vec<String> = self
+            .cache
+            .keys()
+            .filter(|k| split_key(k).0 == lid)
+            .cloned()
+            .collect();
+        for k in keys {
+            if !theirs.contains(&k) {
+                self.cache.insert(k.clone(), Tiles::default());
+            }
+            self.put_key(c, &k);
+        }
+        self.mending.remove(&lid);
+        self.notices.push(Notice::Tiles { from: from.into() });
+        self.notices.push(Notice::Mended {
+            lid,
+            from: from.into(),
+        });
     }
 
     fn send_snapshot(&mut self, c: &mut dyn CanvasPort, to: &str) {

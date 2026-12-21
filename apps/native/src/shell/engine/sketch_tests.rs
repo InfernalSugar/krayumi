@@ -652,3 +652,31 @@ fn branch_ids_from_a_file_are_made_safe() {
     assert_eq!(ids, ["b1", "b2"]);
     assert_eq!(dropped, 2);
 }
+
+/// No bar over the page: the view's own controls work the sketchbook (0 and the corner's
+/// zoom fit everything drawn, 1 is 100 %, the canvas menu frames a part).
+#[test]
+fn the_views_own_controls_work_the_page() {
+    let (mut e, mut s) = sketchbook();
+    stroke(&mut e, &mut s, (200.0, 250.0), (210.0, 250.0));
+    let card = krayumi_ui::ui::Rect::new(0.0, 0.0, 1280.0, 800.0);
+    let run = |e: &mut Engine, s: &mut State, item: &str| {
+        assert!(crate::shell::canvas::view_item(s, card, item), "{item}");
+        for a in std::mem::take(&mut s.actions) {
+            e.apply(s, &a);
+        }
+        let _ = pic(e, s);
+    };
+    run(&mut e, &mut s, "Reset view");
+    assert!(
+        s.sketch.zoom > 1.0,
+        "fitted to the small stroke: {}",
+        s.sketch.zoom
+    );
+    run(&mut e, &mut s, "Actual size");
+    assert!((s.sketch.zoom - 1.0).abs() < 1e-4);
+    run(&mut e, &mut s, "Zoom out");
+    assert!(s.sketch.zoom < 1.0);
+    run(&mut e, &mut s, crate::shell::canvas::SKETCH_FRAME);
+    assert!(s.sketch.framing, "framing from the canvas menu");
+}

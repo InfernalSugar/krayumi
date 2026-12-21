@@ -1206,12 +1206,12 @@ impl Compositor {
             }
             return;
         }
-        // (reads of it asked for, or done and not taken, are dropped with it; a retired one's
-        // done reads are what it was kept for: they stay to be taken)
+        // (reads of it asked for and not run are dropped with it; reads already done stay to
+        // be taken: they're pixels read off the GPU, nothing of the source's, and a stroke's
+        // last tiles among them are the only copy of its end. Dropped here, the painter kept
+        // the layer as it was before the stroke: the lines vanished for whoever drew them,
+        // and Draw together sent them with holes, #1145)
         self.asks.retain(|a| a.id != id);
-        if id & RETIRED == 0 {
-            self.ready.retain(|r| r.1 != id);
-        }
         if let Some(s) = self.sources.remove(&id) {
             for (t, &slot) in s.slots.iter().enumerate() {
                 if slot != EMPTY {
@@ -1273,7 +1273,7 @@ impl Compositor {
         for g in self.going.iter_mut().filter(|g| g.id == id) {
             g.id = new;
         }
-        self.ready.retain(|r| r.1 != id);
+        // (reads of it already done stay to be taken, as in [`Compositor::forget`])
         if let Some(p) = self.dabs.as_mut().map(|d| &mut d.pending) {
             if p.source == Some(id) {
                 p.source = Some(new);
@@ -2550,7 +2550,9 @@ impl Compositor {
         }
     }
 
-    /// The frame that took reads wasn't submitted: they're lost.
+    /// The frame that took reads wasn't submitted: they're lost (asked again, they could
+    /// read the tiles before that frame's paint, which never ran; the engine reads a lost
+    /// stroke's tiles again itself, after painting what's waiting).
     pub(crate) fn reads_lost(&mut self) {
         self.going.clear();
         self.free_retired();

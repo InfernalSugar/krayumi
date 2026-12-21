@@ -348,6 +348,12 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         if f.button("together/leave", "Leave", Kind::Secondary).clicked {
             actions.push(Action::Other(ops::LEAVE.into()));
         }
+        // (something looks different from someone's screen: their layers asked for again)
+        if f.button("together/resync", "Resync", Kind::Secondary)
+            .clicked
+        {
+            actions.push(Action::Other(ops::RESYNC.into()));
+        }
     });
 }
 
