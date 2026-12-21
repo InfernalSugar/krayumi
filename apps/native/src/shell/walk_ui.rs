@@ -88,7 +88,12 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         .map(|l| (l, layer_name(l)))
         .collect();
     let character = layer_name(ui.layer);
-    let r = Rect::new(canvas.x + 16.0, canvas.bottom() - H - 16.0, W, H);
+    let r = Rect::new(
+        canvas.x + 16.0,
+        crate::shell::kit::card_y(f, canvas, H, 16.0),
+        W,
+        H,
+    );
     let mut acts: Vec<String> = Vec::new();
     let n = ui.frames();
     f.overlay(|f| {

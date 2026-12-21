@@ -72,7 +72,12 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         } else {
             0.0
         };
-    let r = Rect::new(canvas.x + 16.0, canvas.bottom() - h - 16.0, W, h);
+    let r = Rect::new(
+        canvas.x + 16.0,
+        crate::shell::kit::card_y(f, canvas, h, 16.0),
+        W,
+        h,
+    );
     let frame_now = s.frame;
     let mut acts: Vec<String> = Vec::new();
     f.overlay(|f| {

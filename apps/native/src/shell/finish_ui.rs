@@ -46,7 +46,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     // (bottom right of the canvas; on a short canvas, from its top down)
     let r = Rect::new(
         (canvas.right() - W - 16.0).max(canvas.x + 8.0),
-        (canvas.bottom() - H - 16.0).max(canvas.y + 8.0),
+        crate::shell::kit::card_y(f, canvas, H, 16.0),
         W,
         H,
     );

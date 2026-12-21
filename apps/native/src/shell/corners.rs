@@ -91,6 +91,9 @@ pub const ADJUST_AT_Y: &str = "corners/adjust-at-y";
 const EDGE_W: f32 = 52.0;
 const TOP_H: f32 = B + PAD * 2.0;
 const EDGE_TOP: f32 = M + TOP_H + 16.0;
+/// How far down the window a card over the canvas starts at the most: clear of the top
+/// clusters.
+pub const TOP_CLEAR: f32 = M + TOP_H + 8.0;
 const SLIDER_H: f32 = 150.0;
 /// The shortest the left edge's sliders get in a short window.
 const SLIDER_MIN: f32 = 56.0;

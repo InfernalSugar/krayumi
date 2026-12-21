@@ -37,7 +37,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let h = height(ui.inputs.len());
     let r = Rect::new(
         canvas.x + 16.0,
-        (canvas.bottom() - h - 16.0).max(canvas.y + 8.0),
+        crate::shell::kit::card_y(f, canvas, h, 16.0),
         W.min(canvas.w - 32.0),
         h,
     );

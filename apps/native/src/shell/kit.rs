@@ -589,6 +589,22 @@ pub fn popup_button(
     picked
 }
 
+/// Where a card over the canvas goes down the window (its top), `h` tall: over the bottom
+/// of `room` (`gap` above it) when there's room, never up under the top clusters or out
+/// of the window; a card too tall for the room comes down over what's below it instead.
+pub fn card_y(f: &Frame, room: Rect, h: f32, gap: f32) -> f32 {
+    let win = f.window();
+    let top = if crate::shell::corners::active() {
+        (win.y + crate::shell::corners::TOP_CLEAR).max(room.y + 8.0)
+    } else {
+        room.y + 8.0
+    };
+    (room.bottom() - h - gap)
+        .max(top)
+        .min(win.bottom() - 8.0 - h)
+        .max(win.y + 8.0)
+}
+
 /// A window's footer, as the design's (#1161): a hairline across the whole card, then the
 /// buttons in one row of equal widths, 44 tall. Call it last inside [`modal`]'s build.
 /// `items` are (name, words, kind); a button that takes something away is outlined in red

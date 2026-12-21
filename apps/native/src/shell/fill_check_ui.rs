@@ -50,7 +50,12 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     // (the list takes what's left of the card's height)
     let rows = (((h - 290.0) / 40.0).floor() as usize).clamp(2, MOST_ROWS);
     let h = (290.0 + rows as f32 * 40.0).min(h.max(370.0));
-    let r = Rect::new(canvas.x + 16.0, canvas.bottom() - h - 8.0, W, h);
+    let r = Rect::new(
+        canvas.x + 16.0,
+        crate::shell::kit::card_y(f, canvas, h, 8.0),
+        W,
+        h,
+    );
     let mut acts: Vec<String> = Vec::new();
     let mut go: Option<u32> = None;
     f.overlay(|f| {

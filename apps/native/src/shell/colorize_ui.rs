@@ -41,8 +41,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let Some((_, mask, shown)) = picked(s) else {
         return;
     };
-    let win = f.window();
-    let y = (card.bottom() - H - 16.0).max(win.y + 8.0);
+    let y = crate::shell::kit::card_y(f, card, H, 16.0);
     let rect = Rect::new(card.right() - W - 16.0, y, W, H);
     let mut actions: Vec<Action> = Vec::new();
     f.overlay(|f| {

@@ -22,7 +22,12 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let n = clips.len().min(ROWS);
     let picked = clips.get(ui.pick).cloned();
     let h = 150.0 + n.max(1) as f32 * 40.0 + if picked.is_some() { 214.0 } else { 0.0 };
-    let r = Rect::new(canvas.x + 16.0, canvas.bottom() - h - 16.0, W, h);
+    let r = Rect::new(
+        canvas.x + 16.0,
+        crate::shell::kit::card_y(f, canvas, h, 16.0),
+        W,
+        h,
+    );
     let mut acts: Vec<String> = Vec::new();
     let playhead = s.sound.cut_start + s.frame as i64;
     let mut held = false;

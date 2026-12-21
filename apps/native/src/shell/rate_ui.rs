@@ -18,7 +18,12 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     };
     let shown = r.lines.len().min(LISTED);
     let h = 190.0 + shown as f32 * 20.0 + if r.lines.len() > LISTED { 20.0 } else { 0.0 };
-    let area = Rect::new(canvas.x + 16.0, canvas.bottom() - h - 16.0, W, h);
+    let area = Rect::new(
+        canvas.x + 16.0,
+        crate::shell::kit::card_y(f, canvas, h, 16.0),
+        W,
+        h,
+    );
     let mut close = false;
     f.overlay(|f| {
         let t = f.theme();

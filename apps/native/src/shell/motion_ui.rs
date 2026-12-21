@@ -57,8 +57,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         .rposition(|k| k.frame <= frame)
         .filter(|i| i + 1 < keys.len())
         .or_else(|| (keys.len() >= 2 && frame < keys[0].frame).then_some(0));
-    let win = f.window();
-    let y = (card.bottom() - H - 16.0).max(win.y + 8.0);
+    let y = crate::shell::kit::card_y(f, card, H, 16.0);
     let rect = Rect::new(card.x + 16.0, y, W, H);
     let mut tab = s.motion_tab.min(2);
     let mut acts: Vec<String> = Vec::new();

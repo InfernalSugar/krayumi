@@ -44,7 +44,12 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         s.video_card = None;
         return;
     };
-    let r = Rect::new(canvas.x + 16.0, canvas.bottom() - H - 16.0, W, H);
+    let r = Rect::new(
+        canvas.x + 16.0,
+        crate::shell::kit::card_y(f, canvas, H, 16.0),
+        W,
+        H,
+    );
     let mut acts: Vec<String> = Vec::new();
     let said = status(s);
     let failed = s.video_status.error.is_some();
