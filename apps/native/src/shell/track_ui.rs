@@ -126,7 +126,8 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         }
         names.extend(layers.iter().map(|(_, n)| n.as_str()));
         let now = match ui.source {
-            Source::Video => 0,
+            Source::Video if has_video => 0,
+            Source::Video => usize::MAX,
             Source::Layer(l) => layers
                 .iter()
                 .position(|(x, _)| *x == l)

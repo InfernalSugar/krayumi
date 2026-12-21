@@ -95,7 +95,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let h = height(set.from == From::Point);
     // (over the canvas's bottom; on a short canvas, from its top down, over the timeline)
     // (what the card's rows take, as laid out below: all but the old title and buttons)
-    let body_h = h - 94.0;
+    let body_h = h - 74.0;
     let h = kit::card_h(f, "window/Particles", h + 40.0);
     let card_r = Rect::new(
         canvas.x + (canvas.w - w) / 2.0,
@@ -108,15 +108,10 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         let t = f.theme();
         let iw = f.remaining().w;
         let body = f.alloc(iw, body_h);
-        // (the layout's own frame, as it was before the card took its title and buttons: its
-        // sums from its edges stand; its first line lands at the body's top)
-        let mut y = body.y - 28.0;
-        let r = Rect::new(
-            body.x - 18.0,
-            y - 16.0,
-            iw + 36.0,
-            body.bottom() + 50.0 - (y - 16.0),
-        );
+        // (its old frame: its top 16 above the body, its height the old card's, so what it
+        // laid out above its old buttons lands inside the body)
+        let r = Rect::new(body.x - 18.0, body.y - 16.0, iw + 36.0, body_h + 74.0);
+        let mut y = r.y + 16.0;
         let x = r.x + 18.0;
         let col = (r.w - 54.0) / 2.0;
         let x2 = x + col + 18.0;
