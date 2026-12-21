@@ -24,7 +24,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let angle = ui.angle_at(frame);
     let shadow_tone = s.tooling.shade_tone;
     let light_tone = s.tooling.light_tone;
-    let h = H.min(canvas.h - 16.0).max(360.0);
+    let h = H.min(crate::shell::kit::card_room(f)).max(360.0);
     let r = Rect::new(
         canvas.x + 16.0,
         crate::shell::kit::card_y(f, canvas, h, 8.0),

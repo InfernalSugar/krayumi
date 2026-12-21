@@ -91,9 +91,9 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     }
     let r = Rect::new(
         canvas.right() - W - 16.0,
-        canvas.y + 16.0,
+        crate::shell::kit::card_top(f, canvas),
         W,
-        H.min(canvas.h - 32.0),
+        H.min(crate::shell::kit::card_room(f)),
     );
     let mut act: Option<&'static str> = None;
     let mut close = false;

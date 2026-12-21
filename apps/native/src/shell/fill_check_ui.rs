@@ -46,7 +46,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         .take(4)
         .map(|l| (l, layer_name(l)))
         .collect();
-    let h = H.min(canvas.h - 16.0).max(300.0);
+    let h = H.min(crate::shell::kit::card_room(f)).max(300.0);
     // (the list takes what's left of the card's height)
     let rows = (((h - 290.0) / 40.0).floor() as usize).clamp(2, MOST_ROWS);
     let h = (290.0 + rows as f32 * 40.0).min(h.max(370.0));

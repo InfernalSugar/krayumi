@@ -38,7 +38,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let frame = s.frame;
     // (the canvas-first interface: in the room its corners leave, never over the timeline)
     let canvas = crate::shell::corners::clear_of(canvas);
-    let h = H.min(canvas.h - 16.0).max(400.0);
+    let h = H.min(crate::shell::kit::card_room(f)).max(400.0);
     let r = Rect::new(
         canvas.x + 16.0,
         crate::shell::kit::card_y(f, canvas, h, 8.0),

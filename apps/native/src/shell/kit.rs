@@ -605,6 +605,28 @@ pub fn card_y(f: &Frame, room: Rect, h: f32, gap: f32) -> f32 {
         .max(win.y + 8.0)
 }
 
+/// How tall a card over the canvas may be: the window below the top clusters (it may come
+/// down over the timeline: never cut short with its rows spilling out, #1161).
+pub fn card_room(f: &Frame) -> f32 {
+    let win = f.window();
+    let top = if crate::shell::corners::active() {
+        crate::shell::corners::TOP_CLEAR
+    } else {
+        8.0
+    };
+    (win.h - top - 8.0).max(120.0)
+}
+
+/// Where a card pinned to the top of `room` starts: 16 px in, clear of the top clusters.
+pub fn card_top(f: &Frame, room: Rect) -> f32 {
+    let win = f.window();
+    if crate::shell::corners::active() {
+        (room.y + 16.0).max(win.y + crate::shell::corners::TOP_CLEAR)
+    } else {
+        room.y + 16.0
+    }
+}
+
 /// A window's footer, as the design's (#1161): a hairline across the whole card, then the
 /// buttons in one row of equal widths, 44 tall. Call it last inside [`modal`]'s build.
 /// `items` are (name, words, kind); a button that takes something away is outlined in red
