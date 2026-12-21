@@ -48,40 +48,19 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
     let Some(ui) = s.webtoon.clone() else {
         return;
     };
-    let h = H.min(area.h - 16.0);
+    let w = W.min(area.w - 32.0);
+    let h = kit::card_h(f, "window/Webtoon strips", H);
     let r = Rect::new(
-        area.x + (area.w - W.min(area.w - 32.0)) / 2.0,
-        area.y + (area.h - h) / 2.0,
-        W.min(area.w - 32.0),
+        area.x + (area.w - w) / 2.0,
+        kit::card_centre_y(f, area, h),
+        w,
         h,
     );
     let mut acts: Vec<String> = Vec::new();
     let mut ask = false;
-    f.overlay(|f| {
+    let closed = kit::card(f, "window/Webtoon strips", r, "Webtoon strips", |f| {
         let t = f.theme();
-        f.block(r);
-        f.name_rect("window/Webtoon strips", r);
-        crate::shell::kit::card_seen(r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(28.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(28.0)
-                .border(1.0, t.line),
-        );
-        let x = r.x + 18.0;
-        let iw = r.w - 36.0;
-        let mut y = r.y + 16.0;
-        let put = |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16, x: f32, y: f32| {
-            let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
-            f.put_text(&l, x, y);
-            l.height
-        };
-        kit::card_title(f, "Webtoon strips", x, y);
-        y += 28.0;
+        let iw = f.remaining().w;
         let n = ui.cuts.len().saturating_sub(1);
         let said = format!(
             "{} × {} px, the frame shown: {n} strip{}{}",
@@ -94,63 +73,40 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                 k => format!(" · {k} cuts go through panels (no gutter fitted)"),
             }
         );
-        y += put(f, &said, 12.0, kit::subtle(), 600, x, y) + 10.0;
+        kit::text(f, &said, 14.0, kit::subtle(), 500);
         // the height
-        put(f, "Each strip at most", 13.0, t.ink, 700, x, y + 8.0);
         let names: Vec<String> = HEIGHTS.iter().map(|h| format!("{h} px")).collect();
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
         let mut hi = HEIGHTS.iter().position(|h| *h == ui.height).unwrap_or(1);
-        if kit::choices(
-            f,
-            "webtoon/height",
-            Rect::new(x + 150.0, y, iw - 150.0, 34.0),
-            &refs,
-            &mut hi,
-        ) {
+        if kit::labelled_choices(f, "webtoon/height", "Each strip at most", &refs, &mut hi) {
             acts.push(format!("{PREFIX}height {}", HEIGHTS[hi]));
         }
-        y += 42.0;
         let mut g = ui.gutters;
-        put(
-            f,
-            "Cut in the gutters between panels",
-            13.0,
-            t.ink,
-            700,
-            x,
-            y + 8.0,
-        );
-        if kit::switch(
-            f,
+        if f.toggle_hint(
             "webtoon/gutters",
-            Rect::new(x + iw - 60.0, y, 60.0, 32.0),
+            "Cut in the gutters between panels",
+            "",
             &mut g,
-        ) {
+        )
+        .changed
+        {
             acts.push(format!("{PREFIX}gutters {}", if g { "on" } else { "off" }));
         }
-        y += 40.0;
         let mut j = ui.jpeg;
-        put(
-            f,
-            "JPEG (smaller files) instead of PNG",
-            13.0,
-            t.ink,
-            700,
-            x,
-            y + 8.0,
-        );
-        if kit::switch(
-            f,
+        if f.toggle_hint(
             "webtoon/jpeg",
-            Rect::new(x + iw - 60.0, y, 60.0, 32.0),
+            "JPEG instead of PNG",
+            "Smaller files.",
             &mut j,
-        ) {
+        )
+        .changed
+        {
             acts.push(format!("{PREFIX}jpeg {}", if j { "on" } else { "off" }));
         }
-        y += 46.0;
         // the strips, side by side, as they'll be cut
-        let well = Rect::new(x, y, iw, r.bottom() - 16.0 - 34.0 - 30.0 - y);
-        f.put(Quad::rect(well.x, well.y, well.w, well.h, alpha(t.ink, 0.06)).radius(12.0));
+        let well = f.alloc(iw, 280.0);
+        let well = Rect::new(well.x, well.y, iw, 280.0);
+        f.put(Quad::rect(well.x, well.y, well.w, well.h, alpha(t.ink, 0.06)).radius(16.0));
         f.name_rect("webtoon/strips", well);
         let (pw, ph) = ui.preview_size;
         if pw > 0 && ph > 0 && n > 0 && ui.canvas.1 > 0 {
@@ -180,57 +136,46 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                     }
                     f.put(Quad::rect(pr.x, pr.y, pr.w, pr.h, [0.0; 4]).border(1.0, t.line));
                     let num = format!("{:03}", i + 1);
-                    let l = f.lay_out(&num, &Style::body(11.0, kit::subtle()).weight(700), None);
+                    let l = f.lay_out(&num, &Style::body(12.0, kit::subtle()).weight(700), None);
                     f.put_text(&l, sx + (tw - l.width) / 2.0, well.bottom() - 20.0);
                 }
                 sx += tw + gap;
             }
             if n > fit {
-                put(
-                    f,
+                let l = f.lay_out(
                     &format!("+{} more", n - fit),
-                    12.0,
-                    kit::subtle(),
-                    700,
-                    well.right() - 80.0,
-                    well.bottom() - 20.0,
+                    &Style::body(13.0, kit::subtle()).weight(700),
+                    None,
                 );
+                f.put_text(&l, well.right() - 12.0 - l.width, well.bottom() - 20.0);
             }
         }
         if !ui.note.is_empty() {
-            put(
-                f,
-                &ui.note,
-                12.0,
-                kit::subtle(),
-                600,
-                x,
-                r.bottom() - 16.0 - 34.0 - 22.0,
-            );
+            kit::text(f, &ui.note, 13.0, kit::subtle(), 600);
         }
-        let by = r.bottom() - 16.0 - 34.0;
-        if kit::pill(
+        match kit::footer(
             f,
-            "webtoon/close",
-            Rect::new(r.right() - 18.0 - 90.0, by, 90.0, 34.0),
-            "Close",
-            Kind::Secondary,
-            true,
+            &[
+                ("webtoon/close", "Close", Kind::Secondary),
+                (
+                    "webtoon/export",
+                    "Export…",
+                    if n > 0 {
+                        Kind::Primary
+                    } else {
+                        Kind::Secondary
+                    },
+                ),
+            ],
         ) {
-            acts.push(CLOSE.into());
-        }
-        let ew = kit::pill_width(f, "Export…");
-        if kit::pill(
-            f,
-            "webtoon/export",
-            Rect::new(r.right() - 18.0 - 90.0 - 8.0 - ew, by, ew, 34.0),
-            "Export…",
-            Kind::Primary,
-            n > 0,
-        ) {
-            ask = true;
+            Some(0) => acts.push(CLOSE.into()),
+            Some(_) if n > 0 => ask = true,
+            _ => {}
         }
     });
+    if closed {
+        acts.push(CLOSE.into());
+    }
     if ask && ASKED.with(|x| x.borrow().is_none()) {
         let a = dialog::ask_folder("Where the webtoon strips go");
         ASKED.with(|x| *x.borrow_mut() = Some(a));
