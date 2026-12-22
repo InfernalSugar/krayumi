@@ -72,7 +72,7 @@ pub enum In {
     Ask(port::Ask),
     Shared(SharedView),
     /// the project as [`Cmd::Keep`] asked for it
-    Kept(Box<super::keep::Kept>),
+    Kept(u64, Box<super::keep::Kept>),
     Note(String),
     /// someone's tiles came (their live preview can go)
     TilesCame(String),
@@ -138,8 +138,9 @@ pub enum Cmd {
     Resync,
     /// checks: this app's copy of a layer lost, as if its tiles never came
     LoseLayer(String),
-    /// a room's keeper: the whole project, to put on disk ([`In::Kept`])
-    Keep,
+    /// a room's keeper: the whole project, to put on disk ([`In::Kept`], with this number:
+    /// a later ask is never answered with an earlier copy)
+    Keep(u64),
     Leave,
 }
 
@@ -670,7 +671,7 @@ async fn run(
     let mut snap_frame: Option<u32> = None;
     let mut why: Option<String> = None;
     // a room's copy for the disk is wanted
-    let mut keep = false;
+    let mut keep: Option<u64> = None;
     // what couldn't go into a busy canvas is tried again (a stroke ended, …)
     let mut again = tokio::time::interval(Duration::from_millis(30));
     again.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -692,14 +693,14 @@ async fn run(
                     });
                 }
                 // (a room's copy for the disk: asked for until it's whole)
-                if keep {
+                if let Some(n) = keep {
                     let k = tokio::task::block_in_place(|| {
                         pump.flush(&mut t, &s, &port);
                         super::keep::take_all(&mut t, &mut port, &s, &everyone)
                     });
                     if let Some(k) = k {
-                        keep = false;
-                        out.send(In::Kept(Box::new(k)));
+                        keep = None;
+                        out.send(In::Kept(n, Box::new(k)));
                     }
                 }
             }
@@ -754,7 +755,7 @@ async fn run(
                             Cmd::Check => t.check(&mut port),
                             Cmd::Resync => t.resync(),
                             Cmd::LoseLayer(lid) => t.lose_layer_for_checks(&mut port, &lid),
-                            Cmd::Keep => keep = true,
+                            Cmd::Keep(n) => keep = Some(n),
                             _ => {}
                         }
                         if !pump.flush(&mut t, &s, &port) {

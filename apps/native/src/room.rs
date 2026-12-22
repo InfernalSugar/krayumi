@@ -9,6 +9,7 @@
 //! - `key`: the room's own key (its member id, the same each time it's opened).
 //! - `project.zip`: the project as it was last kept ([`Kept`]), written every half a minute
 //!   while it changes and when the last person leaves.
+//! - `here.json`: how to reach who's in it now.
 //! - `before.zip`: the same, as it was when the room was last opened.
 //! - `recordings/<when>/`: a time-lapse of each session: small pictures (`000001.jpg`, …) a
 //!   couple of seconds apart while people draw, and `recording.json` ([`Recording`]).
@@ -242,6 +243,8 @@ pub struct Room {
     shot_at: u64,
     /// a copy asked for: what had been received then
     keeping: Option<u64>,
+    /// the last copy asked for
+    asks: u64,
     empty_since: Instant,
 }
 
@@ -250,11 +253,18 @@ impl Room {
         let ask: Ask = std::fs::read(dir.join("room.json"))
             .map_err(|e| format!("room.json: {e}"))
             .and_then(|b| serde_json::from_slice(&b).map_err(|e| format!("room.json: {e}")))?;
-        let kept = read_kept(dir).map_err(|e| format!("The room's project can't be read: {e}"))?;
+        let mut kept =
+            read_kept(dir).map_err(|e| format!("The room's project can't be read: {e}"))?;
         if kept.is_none() && ask.adopt.is_none() {
             return Err("A new room needs a session to take in.".into());
         }
-        if kept.is_some() {
+        if let Some(k) = &mut kept {
+            if let Some(here) = std::fs::read(dir.join("here.json"))
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+            {
+                k.here = here;
+            }
             // (how it was before this session, kept beside it)
             let _ = std::fs::copy(dir.join("project.zip"), dir.join("before.zip"));
         }
@@ -287,6 +297,7 @@ impl Room {
             kept_at: (0, Instant::now()),
             shot_at: 0,
             keeping: None,
+            asks: 0,
             empty_since: Instant::now(),
         })
     }
@@ -302,7 +313,7 @@ impl Room {
         if !self.s.together.error.is_empty() {
             return Err(std::mem::take(&mut self.s.together.error));
         }
-        if let Some(k) = self.e.together.kept.take() {
+        if let Some((_, k)) = self.e.together.kept.take() {
             self.write(&k)?;
         }
         let Some(info) = self.s.together.info.clone() else {
@@ -326,6 +337,19 @@ impl Room {
             .collect();
         if here != self.here {
             say(json!({"here": here}));
+            // (who's here and how to reach them, at once: if the room is cut short they may
+            // carry on without it, and it goes back to them)
+            let at: Vec<_> = info
+                .members
+                .iter()
+                .filter(|m| m.id != info.me.id)
+                .map(|m| &m.addr)
+                .collect();
+            if let Ok(b) = serde_json::to_vec(&at)
+                && let Err(e) = write_whole(&self.dir.join("here.json"), &b)
+            {
+                eprintln!("krayumi: here.json: {e}");
+            }
             if here.is_empty() {
                 self.last_left()?;
             } else if self.here.is_empty() {
@@ -357,7 +381,8 @@ impl Room {
         if self.keeping.is_none() && got != self.kept_at.0 && self.kept_at.1.elapsed() >= KEEP_EVERY
         {
             self.keeping = Some(got);
-            self.e.together.send(net::Cmd::Keep);
+            self.asks += 1;
+            self.e.together.send(net::Cmd::Keep(self.asks));
         }
         Ok(true)
     }
@@ -390,12 +415,15 @@ impl Room {
     /// The project on disk, waited for.
     pub fn keep_now(&mut self) -> Result<(), String> {
         self.keeping = Some(self.received());
-        self.e.together.kept = None;
-        self.e.together.send(net::Cmd::Keep);
+        self.asks += 1;
+        self.e.together.send(net::Cmd::Keep(self.asks));
         let until = Instant::now() + Duration::from_secs(60);
         while Instant::now() < until {
             self.e.tick(&mut self.s, Instant::now());
-            if let Some(k) = self.e.together.kept.take() {
+            // (one asked for before may come first: not everything's in it)
+            if let Some((n, k)) = self.e.together.kept.take()
+                && n == self.asks
+            {
                 return self.write(&k);
             }
             if !self.e.together.live() {

@@ -313,7 +313,7 @@ pub struct Together {
     /// this app keeps a room on a server ([`keep`]): alone is how it waits, not lost
     pub keeper: bool,
     /// the project as last asked for ([`net::Cmd::Keep`])
-    pub kept: Option<Box<keep::Kept>>,
+    pub kept: Option<(u64, Box<keep::Kept>)>,
     /// the session is a room on Krayumi's server (S17-T06): its code
     pub room: Option<String>,
     /// the interface's lists need making again
@@ -468,6 +468,8 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     match name {
         ops::OPEN => {
             s.together.open = !s.together.open;
+            // (the rooms as they are now, or asked for again after no answer)
+            s.together.rooms.list = None;
             s.together.copied = false;
         }
         ops::CLOSE => s.together.open = false,
@@ -1009,8 +1011,8 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             e.together.ui_dirty = true;
             true
         }
-        In::Kept(k) => {
-            e.together.kept = Some(k);
+        In::Kept(n, k) => {
+            e.together.kept = Some((n, k));
             false
         }
         In::Note(text) => {
