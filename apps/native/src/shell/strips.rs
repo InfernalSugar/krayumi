@@ -412,6 +412,12 @@ pub struct StripsState {
     /// the last click on a name (a second one soon after renames it)
     pub rename_here: bool,
     last_name_click: Option<(usize, std::time::Instant)>,
+    /// a layer's row being dragged to a new place: the layer, where the press was, whether
+    /// it has moved enough to be a drag; and the row boundary it would go to
+    layer_drag: Option<(usize, f32, bool)>,
+    layer_slot: Option<usize>,
+    /// solo: the layer shown alone, and every layer's eye before (put back when it ends)
+    pub solo: Option<(usize, Vec<bool>)>,
     /// where the widgets went in the last pass (for the tests)
     #[cfg(test)]
     hits: std::collections::HashMap<String, Rect>,
@@ -456,6 +462,9 @@ impl Default for StripsState {
             scrubbing: false,
             rename_here: false,
             last_name_click: None,
+            layer_drag: None,
+            layer_slot: None,
+            solo: None,
             #[cfg(test)]
             hits: Default::default(),
         }
@@ -857,6 +866,63 @@ pub(crate) fn layer_menu_items(s: &State) -> Vec<String> {
 }
 
 const RENAME_LAYER: &str = "Rename layer…";
+
+/// A dragged layer row let go at row boundary `k` (among the rows shown): it goes there, as
+/// the Layers panel's drag does (joining the group of the layer it's dropped by).
+fn drop_layer(s: &mut State, from: usize, k: usize, shown: &[usize]) {
+    use crate::shell::engine::frames::ops;
+    let n = s.layers.len();
+    // (the boundary among the rows shown, as a place among every layer)
+    let slot = shown
+        .get(k)
+        .copied()
+        .unwrap_or_else(|| shown.last().map_or(0, |&l| l + 1));
+    let at = if slot > from { slot - 1 } else { slot };
+    let Some(id) = s.sheet.tracks.get(from).map(|t| t.layer) else {
+        return;
+    };
+    let by = s
+        .layers
+        .get(slot)
+        .or_else(|| s.layers.get(slot.wrapping_sub(1)));
+    let group = by.map_or(0, |l| l.group);
+    if at != from || group != s.layers[from].group {
+        s.actions.push(Action::Other(format!(
+            "{}{} {} {}",
+            ops::MOVE_LAYER_TO,
+            id,
+            n - 1 - at,
+            group
+        )));
+        // (solo follows the layer it was on)
+        if let Some((l, _)) = &mut s.strips.solo
+            && *l == from
+        {
+            *l = at;
+        }
+    }
+}
+
+/// Solo on layer `li`: only it shows (every eye kept, to come back); again on it, the eyes
+/// as they were. Solo on another layer moves to it.
+fn toggle_solo(s: &mut State, li: usize) {
+    match s.strips.solo.take() {
+        Some((l, was)) if l == li => {
+            for (layer, v) in s.layers.iter_mut().zip(was) {
+                layer.visible = v;
+            }
+        }
+        before => {
+            let was = before
+                .map(|(_, w)| w)
+                .unwrap_or_else(|| s.layers.iter().map(|l| l.visible).collect());
+            for (i, layer) in s.layers.iter_mut().enumerate() {
+                layer.visible = i == li;
+            }
+            s.strips.solo = Some((li, was));
+        }
+    }
+}
 
 /// Renaming layer `li` in the timeline: its name becomes a field there.
 fn start_rename_here(s: &mut State, li: usize) {
@@ -1364,6 +1430,8 @@ fn timeline(f: &mut Frame, r: Rect, s: &mut State) {
 }
 
 const NAMES_W: f32 = 170.0;
+/// Solo: a target (only this one shows).
+const SOLO: &str = "M12 3a9 9 0 1 0 0.01 0Z M12 8a4 4 0 1 0 0.01 0Z M12 11.5a0.5 0.5 0 1 0 0.01 0Z";
 /// Two clicks this close together are a double-click (ms).
 const DOUBLE_CLICK_MS: u128 = 400;
 const EYE: &str = "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z M12 9a3 3 0 1 0 0.01 0Z";
@@ -1563,6 +1631,24 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         s.actions.push(Action::NewLayer);
     }
 
+    // a row being dragged (a press on a name, then a move): where it would go, between rows
+    let dragging_row = s.strips.layer_drag.is_some_and(|d| d.2);
+    if let Some((from, y0, moving)) = s.strips.layer_drag {
+        let moving = moving || (p.y - y0).abs() > 4.0;
+        let k = ((p.y - (g.y + RULER_H) + oy) / rh)
+            .round()
+            .clamp(0.0, shown_rows.len() as f32) as usize;
+        s.strips.layer_drag = Some((from, y0, moving));
+        s.strips.layer_slot = moving.then_some(k);
+        if !p.down {
+            s.strips.layer_drag = None;
+            s.strips.layer_slot = None;
+            if moving && !DRAW.get() {
+                drop_layer(s, from, k, &shown_rows);
+            }
+        }
+    }
+
     // the rows: a layer each, then the sound (moved up by the scroll; clipped to the grid)
     let rows_from = f.here();
     REACH.set(Some(body));
@@ -1576,6 +1662,18 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             let q = Quad::rect(name_r.x, name_r.y, name_r.w, name_r.h, ACTIVE_ROW);
             // the grid's rounded corner, bottom-left, isn't the row's business: clip square
             put(f, q.clip([g.x, g.y, g.right(), g.bottom()]));
+        }
+        // the row being dragged: lit, the whole row
+        if s.strips
+            .layer_drag
+            .is_some_and(|(l, _, moving)| moving && l == li)
+        {
+            put(
+                f,
+                Quad::rect(g.x, name_r.y, g.w, name_r.h, alpha(CORAL, 0.18))
+                    .border(1.5, alpha(CORAL, 0.9))
+                    .clip([g.x, g.y, g.right(), g.bottom()]),
+            );
         }
         // its colour label: a stripe down the row's left edge (S23-T31)
         if let Some(c) =
@@ -1594,7 +1692,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         let lname = format!("strips/layer/{li}");
         hit(s, &lname, name_r);
         let res = act(f, id(&lname), name_r);
-        if res.clicked {
+        if res.clicked && !dragging_row {
             s.active_layer = li;
             // (a second click on the name soon after: it's renamed here; counted once, in the
             // input's pass)
@@ -1634,8 +1732,58 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         );
         if er.clicked {
             s.layers[li].visible = !s.layers[li].visible;
+            // (an eye changed by hand: solo is over, the eyes stay as they are now)
+            s.strips.solo = None;
         }
-        let name_x = eye.right() + 6.0;
+        // solo: this layer alone (a click again puts every eye back as it was)
+        let solo = Rect::new(eye.right() + 2.0, ny - 12.0, 24.0, 24.0);
+        let sname = format!("strips/solo/{li}");
+        hit(s, &sname, solo);
+        let sr = act(f, id(&sname), solo);
+        let soloed = s.strips.solo.as_ref().is_some_and(|(l, _)| *l == li);
+        if sr.hovered || soloed {
+            put(
+                f,
+                Quad::rect(
+                    solo.x,
+                    solo.y,
+                    solo.w,
+                    solo.h,
+                    if soloed { alpha(SUN, 0.22) } else { RAISED },
+                )
+                .radius(6.0),
+            );
+        }
+        f.icon(
+            SOLO,
+            solo.x + 4.0,
+            solo.y + 4.0,
+            16.0,
+            if soloed { SUN } else { RULER },
+        );
+        if sr.hovered {
+            tooltip(
+                f,
+                id(&sname),
+                if soloed {
+                    "Show every layer again"
+                } else {
+                    "Solo: show this layer alone"
+                },
+                solo,
+            );
+        }
+        if sr.clicked && !DRAW.get() {
+            toggle_solo(s, li);
+        }
+        // a press on the name (not its buttons) and a move: the row is dragged to a new place
+        let p = f.pointer();
+        let on_buttons =
+            eye.contains(p.x, p.y) || solo.contains(p.x, p.y) || badge.contains(p.x, p.y);
+        if res.held && p.pressed && !on_buttons && s.strips.layer_drag.is_none() && !DRAW.get() {
+            s.strips.layer_drag = Some((li, p.y, false));
+        }
+        let name_x = solo.right() + 6.0;
         let renaming = s.strips.rename_here
             && s.sheet.tracks.get(li).is_some_and(|t| {
                 s.panel.renaming == Some(crate::shell::panel::Renaming::Layer(t.layer))
@@ -2174,6 +2322,23 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             }
             s.strips.group_hold0.clear();
         }
+    }
+
+    // where a dragged row would go: a line between rows
+    if let Some(k) = s.strips.layer_slot {
+        let ly = g.y + RULER_H + k as f32 * rh - oy;
+        put(
+            f,
+            Quad::rect(g.x + 4.0, ly - 1.5, g.w - 8.0, 3.0, CORAL)
+                .radius(1.5)
+                .clip([g.x, body.y, g.right(), body.bottom()]),
+        );
+        put(
+            f,
+            Quad::rect(g.x + 2.0, ly - 4.0, 8.0, 8.0, CORAL)
+                .radius(4.0)
+                .clip([g.x, body.y, g.right(), body.bottom()]),
+        );
     }
 
     // the sound: a row a clip
@@ -5459,5 +5624,70 @@ mod tests {
         h.pass();
         assert_eq!(h.s.layers[li].name, "Shadows");
         assert!(h.s.panel.renaming.is_none() && !h.s.strips.rename_here);
+    }
+
+    /// Layers dragged into a new order in the timeline (12-21): the row lights, a line shows
+    /// where it goes, and letting go moves it as the Layers panel does.
+    #[test]
+    fn a_layers_row_is_dragged_to_a_new_place() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        for (k, t) in h.s.sheet.tracks.iter_mut().enumerate() {
+            t.layer = k as u32 + 10;
+        }
+        h.pass();
+        h.take();
+        let n = h.s.layers.len();
+        let from = 2;
+        let r = h.at(&format!("strips/layer/{from}"));
+        let top = h.at("strips/layer/0");
+        let (x, y) = (r.x + r.w - 40.0, r.y + r.h / 2.0);
+        h.ui.pointer_moved(x, y);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.ui.pointer_moved(x, top.y + 2.0);
+        h.pass();
+        h.pass();
+        assert!(
+            h.s.strips.layer_slot == Some(0),
+            "the line above the first row"
+        );
+        h.ui.pointer_button(false);
+        h.pass();
+        h.pass();
+        let acts = h.take();
+        use crate::shell::engine::frames::ops;
+        assert_eq!(
+            acts,
+            vec![Action::Other(format!(
+                "{}{} {} 0",
+                ops::MOVE_LAYER_TO,
+                10 + from,
+                n - 1
+            ))],
+            "to the top"
+        );
+        assert!(h.s.strips.layer_drag.is_none());
+    }
+
+    /// Solo (12-21): one layer shown alone; again, every eye as it was.
+    #[test]
+    fn solo_shows_one_layer_alone_and_puts_the_eyes_back() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        h.s.layers[3].visible = false;
+        h.pass();
+        let was: Vec<bool> = h.s.layers.iter().map(|l| l.visible).collect();
+        h.click("strips/solo/1");
+        let now: Vec<bool> = h.s.layers.iter().map(|l| l.visible).collect();
+        assert_eq!(now.iter().filter(|v| **v).count(), 1);
+        assert!(now[1]);
+        h.click("strips/solo/1");
+        let back: Vec<bool> = h.s.layers.iter().map(|l| l.visible).collect();
+        assert_eq!(back, was, "every eye as it was");
+        assert!(h.s.strips.solo.is_none());
     }
 }
