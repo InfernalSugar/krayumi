@@ -3520,6 +3520,77 @@ fn strokes_follow_a_curve_assistant() {
     assert_eq!(&s.tooling.guides.assistants[0].pts[6..], &[350.0, 220.0]);
 }
 
+/// A light source is dragged whatever has the canvas: any tool, the Adjust panel open, a
+/// crop up, and from its place on the edge while it's off the canvas (#1175).
+#[test]
+fn a_light_is_dragged_whatever_the_tool() {
+    let (mut e, mut s) = engine();
+    s.tooling.guides_for = (e.painter.width(), e.painter.height());
+    s.view.zoom = 1.0;
+    let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+    let lighting = &mut s.tooling.guides.lighting;
+    lighting.show = true;
+    lighting.lamps = vec![super::guides::new_lamp(0, w, h)];
+    lighting.lamps[0].at = [60.0, 60.0];
+    let mut from = (60.0, 60.0);
+    let drag = |e: &mut Engine, s: &mut State, from: (f32, f32), to: (f32, f32), what: &str| {
+        e.pointer(s, Phase::Down, at(from.0, from.1));
+        e.pointer(
+            s,
+            Phase::Move,
+            at((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0),
+        );
+        e.pointer(s, Phase::Up, at(to.0, to.1));
+        assert_eq!(
+            s.tooling.guides.lighting.lamps[0].at,
+            [to.0, to.1],
+            "{what}"
+        );
+        assert!(!e.is_stroking(), "{what}: nothing drawn");
+    };
+    for (i, tool) in [
+        Tool::Brush,
+        Tool::Eraser,
+        Tool::Smudge,
+        Tool::Hand,
+        Tool::Transform,
+        Tool::Lines,
+        Tool::Text,
+        Tool::Fill,
+        Tool::Liquify,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        s.tool = tool;
+        let to = (80.0 + 10.0 * i as f32, 90.0);
+        drag(&mut e, &mut s, from, to, &format!("{tool:?}"));
+        from = to;
+    }
+    s.tool = Tool::Brush;
+    // the Adjust panel open: its press-and-drag doesn't get it
+    e.apply(&mut s, &Action::Other("Adjustments".into()));
+    assert!(s.adjust.is_some());
+    drag(&mut e, &mut s, from, (120.0, 120.0), "Adjust open");
+    s.adjust = None;
+    // off the canvas: taken by its handle on the edge
+    s.tooling.guides.lighting.lamps[0].at = [-500.0, h / 2.0];
+    let pin = super::lamp_pin([-500.0, h / 2.0], w, h, 1.0);
+    assert!(pin[0] >= 0.0, "{pin:?}");
+    drag(
+        &mut e,
+        &mut s,
+        (pin[0], pin[1]),
+        (100.0, 100.0),
+        "from the edge",
+    );
+    // hidden, a press there draws
+    s.tooling.guides.lighting.show = false;
+    e.pointer(&mut s, Phase::Down, at(100.0, 100.0));
+    assert!(e.is_stroking(), "hidden: the brush draws");
+    e.pointer(&mut s, Phase::Up, at(130.0, 100.0));
+}
+
 /// The Pen's path made a selection (Photoshop's path to selection): a square clicked
 /// corner by corner selects its inside; the path goes.
 #[test]

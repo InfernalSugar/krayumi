@@ -1260,6 +1260,13 @@ impl Engine {
         // a sketchbook: the card's picture is its view; framing drags a frame; tools that
         // need edges aren't there yet
         let mut p = p;
+        // a light source's handle: before every tool and card (#1175)
+        if self.sketch.is_none()
+            && !self.is_stroking()
+            && tools::lamp_pointer(self, s, phase, (p.x, p.y))
+        {
+            return;
+        }
         // manga panels being cut: drags cut and move them, taps pick one
         if s.panels_ui.open && s.panels_ui.cutting && s.page.is_some() {
             panels::pointer(self, s, phase, (p.x, p.y));

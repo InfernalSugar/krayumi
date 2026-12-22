@@ -556,7 +556,7 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
                     };
                     // (the one that lights the drawing ringed while the card's open)
                     let picked = s.light_guide.is_some() && i == 0;
-                    let p = gd::edge_pin(p, w, h, 12.0).map_or(p, |(at, _)| at);
+                    let p = super::lamp_pin(p, w, h, z);
                     sun(&mut pen, to((p[0], p[1])), lamp, picked);
                     continue;
                 }

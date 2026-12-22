@@ -11,7 +11,6 @@
 //! These are Krayumi's own parts, not plugins: one "is it on" check ([`on`]) serves every
 //! place that shows one.
 
-use krayumi_gpu::Quad;
 use krayumi_ui::a11y::Role;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
@@ -275,7 +274,6 @@ pub fn setup(f: &mut Frame, win: Rect, s: &mut State) {
         620.0,
         214.0 + HERE_ROW + MODE_ROW + FEATURES.len() as f32 * ROW,
     );
-    let inner = kit::modal_content(win, size);
     let st = &mut s.settings;
     let mut done = false;
     kit::modal(
@@ -287,59 +285,36 @@ pub fn setup(f: &mut Frame, win: Rect, s: &mut State) {
         size,
         "Welcome to Krayumi",
         |f| {
-            let t = f.theme();
             let intro = "Krayumi has a few specialist extras. Turn on the ones you want now; the rest stay out of the way until you ask for them (File › Settings… › Features).";
+            let iw = f.remaining().w;
             let l = f.lay_out(
                 intro,
                 &krayumi_ui::text::Style::body(14.0, kit::subtle()),
-                Some(inner.w),
+                Some(iw),
             );
-            // (all of it taken, Done included: a short window scrolls to it)
-            let needed = l.height
-                + 16.0
-                + HERE_ROW
-                + MODE_ROW
-                + FEATURES.len() as f32 * ROW
-                + 8.0
-                + 16.0
-                + 44.0;
-            let top = f.alloc(0.0, inner.h.max(needed));
+            let needed = l.height + 16.0 + HERE_ROW + MODE_ROW + FEATURES.len() as f32 * ROW;
+            let top = f.alloc(0.0, needed);
             let mut y = top.y;
-            f.put_text(&l, inner.x, y);
+            f.put_text(&l, top.x, y);
             y += l.height + 16.0;
-            here_row(f, st, inner.x, y, "setup");
+            here_row(f, st, top.x, y, "setup");
             y += HERE_ROW;
-            mode_row(f, st, inner.x, y, "setup");
+            mode_row(f, st, top.x, y, "setup");
             y += MODE_ROW;
-            rows(f, st, inner.x, y, inner.w, "setup");
-            y += FEATURES.len() as f32 * ROW + 8.0;
-            f.put(Quad::rect(inner.x, y, inner.w, 1.0, t.line));
-            y += 16.0;
-            let mut x = inner.x;
-            for (name, text, kind) in [
-                ("setup/everything", "Turn on everything", Kind::Secondary),
-                ("setup/basics", "Just the basics", Kind::Ghost),
-            ] {
-                let w = kit::pill_width(f, text);
-                if kit::pill(f, name, Rect::new(x, y, w, 44.0), text, kind, true) {
-                    if name == "setup/everything" {
-                        everything(st);
-                    } else {
-                        basics(st);
-                    }
-                }
-                x += w + 10.0;
-            }
-            let w = kit::pill_width(f, "Done");
-            if kit::pill(
+            rows(f, st, top.x, y, iw, "setup");
+            // (always in view: in a short window the extras scroll over them)
+            match kit::footer(
                 f,
-                "setup/done",
-                Rect::new(inner.right() - w, y, w, 44.0),
-                "Done",
-                Kind::Primary,
-                true,
+                &[
+                    ("setup/everything", "Turn on everything", Kind::Secondary),
+                    ("setup/basics", "Just the basics", Kind::Secondary),
+                    ("setup/done", "Done", Kind::Primary),
+                ],
             ) {
-                done = true;
+                Some(0) => everything(st),
+                Some(1) => basics(st),
+                Some(_) => done = true,
+                None => {}
             }
         },
     );

@@ -496,7 +496,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     walk_ui::build(f, room, s);
     fill_check_ui::build(f, room, s);
     light_ui::build(f, room, s);
-    light_guide_ui::build(f, room, s);
+    light_guide_ui::build(f, room, r.canvas, s);
     track_ui::build(f, r.canvas, s);
     shake_ui::build(f, room, s);
     camera_ui::build(f, room, s);
@@ -3988,8 +3988,24 @@ fn run_window_once(
                         }
                         engine::paint3d::press_on(s, x as f32, y as f32)
                     };
+                    // a light source's handle: it's dragged whatever the tool (the Hand and
+                    // Review too, whose presses move the view elsewhere, #1175)
+                    let lamp_here = |x: f64, y: f64, s: &State, ui: &Ui| {
+                        !s.home.shown
+                            && !s.panel.commenting
+                            && !ui.over_overlay(x as f32, y as f32)
+                            && !s.canvas_ui.iter().any(|r| r.contains(x as f32, y as f32))
+                            && cr.contains(x as f32, y as f32)
+                            && engine::tools::over_lamp(
+                                s,
+                                s.view.doc_w as f32,
+                                s.view.doc_h as f32,
+                                s.view.to_doc(cr, x as f32, y as f32),
+                            )
+                    };
                     let engine_here = |x: f64, y: f64, s: &State, ui: &Ui| {
                         model_here(x, y, s, ui).is_some()
+                            || lamp_here(x, y, s, ui)
                             || (engine::Engine::takes_canvas_input(s)
                                 // (the start page over it: its clicks are its own)
                                 && !s.home.shown
@@ -4125,7 +4141,10 @@ fn run_window_once(
                             } else if pressed
                                 && view_here(x, y, &s, &ui)
                                 && !on_canvas_ui(&s, x, y)
-                                && (middle || moves_view(&s, space) || turn_key)
+                                && (middle
+                                    || turn_key
+                                    || (moves_view(&s, space)
+                                        && (space || !lamp_here(x, y, &s, &ui))))
                             {
                                 drag = if (shift && !middle) || (turn_key && !middle) {
                                     rotate_start(&s, cr, (x as f32, y as f32))
@@ -4471,7 +4490,10 @@ fn run_window_once(
                                 drag = Drag::Zoom(x as f32, y as f32, s.view.zoom);
                             } else if down
                                 && view_here(x, y, &s, &ui)
-                                && (moves_view(&s, space) || turn_key || pen_pans)
+                                && (turn_key
+                                    || pen_pans
+                                    || (moves_view(&s, space)
+                                        && (space || !lamp_here(x, y, &s, &ui))))
                                 && !on_canvas_ui(&s, x, y)
                             {
                                 // (the turn key held, or Space and Shift: the view turns)

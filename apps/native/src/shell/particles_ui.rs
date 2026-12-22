@@ -95,8 +95,8 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let h = height(set.from == From::Point);
     // (over the canvas's bottom; on a short canvas, from its top down, over the timeline)
     // (what the card's rows take, as laid out below: all but the old title and buttons)
-    let body_h = h - 74.0;
-    let h = kit::card_h(f, "window/Particles", h + 40.0);
+    let body_h = h - 44.0;
+    let h = kit::card_h(f, "window/Particles", h + 70.0);
     let card_r = Rect::new(
         canvas.x + (canvas.w - w) / 2.0,
         kit::card_y(f, canvas, h, 8.0),
@@ -110,7 +110,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         let body = f.alloc(iw, body_h);
         // (its old frame: its top 16 above the body, its height the old card's, so what it
         // laid out above its old buttons lands inside the body)
-        let r = Rect::new(body.x - 18.0, body.y - 16.0, iw + 36.0, body_h + 74.0);
+        let r = Rect::new(body.x - 18.0, body.y - 16.0, iw + 36.0, body_h + 32.0);
         let mut y = r.y + 16.0;
         let x = r.x + 18.0;
         let col = (r.w - 54.0) / 2.0;
@@ -133,10 +133,10 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             kit::subtle(),
             600,
             x,
-            y + 28.0,
+            y,
             col,
         );
-        y += 52.0;
+        y += 24.0;
         // ---- the left: preset, where from, preview, look, lines ----
         let names: Vec<&str> = PRESETS.iter().map(|p| p.1).collect();
         let mut pi = PRESETS
@@ -174,7 +174,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             x,
             y,
             col,
-            (r.bottom() - 16.0 - 42.0 - 22.0 - 34.0 - 10.0 - y).max(90.0),
+            (body.bottom() - 42.0 - 22.0 - 34.0 - 10.0 - y).max(90.0),
         );
         f.put(Quad::rect(well.x, well.y, well.w, well.h, [0.36, 0.38, 0.42, 1.0]).radius(12.0));
         let (pw, ph) = ui.preview_size;
@@ -362,14 +362,14 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             13.0,
             t.ink,
             700,
-            x2 + 250.0,
+            x2 + col - 60.0 - 80.0,
             y + 8.0,
-            100.0,
+            78.0,
         );
         if kit::switch(
             f,
             "particles/warm",
-            Rect::new(x2 + 340.0, y, 60.0, 32.0),
+            Rect::new(x2 + col - 52.0, y, 52.0, 32.0),
             &mut warm,
         ) {
             acts.push(format!("{PREFIX}warm {}", if warm { "on" } else { "off" }));
@@ -383,7 +383,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 kit::subtle(),
                 600,
                 x2,
-                r.bottom() - 16.0 - 34.0 - 22.0,
+                body.bottom() - 18.0,
                 col,
             );
         }

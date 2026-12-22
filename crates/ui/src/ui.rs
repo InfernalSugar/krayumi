@@ -778,6 +778,8 @@ impl Ui {
             }],
             in_overlay: false,
             hairlines_ok: None,
+            pinned: Vec::new(),
+            inside_unscrolled: None,
             hovered_any: None,
             window_name: None,
         };
@@ -946,6 +948,11 @@ type Picture = (u64, u32, u32, Option<[f32; 4]>);
 pub struct Frame<'a> {
     /// while a card's padding is checked: the card, which hairlines may reach
     hairlines_ok: Option<Rect>,
+    /// what [`Frame::pinned`] drew inside a scrolling area (its quads' ranges in `quads` and
+    /// in `overlay`): not clipped to it
+    pinned: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
+    /// inside a scrolling area: whether the pointer was inside before the area cut it off
+    inside_unscrolled: Option<bool>,
     /// the card being drawn in [`Frame::overlay`], named by its `window/…` area: it slides
     /// in and out
     window_name: Option<String>,
@@ -3121,16 +3128,23 @@ impl Frame<'_> {
         if !rect.contains(p.x, p.y) {
             self.ui.pointer.inside = false;
         }
+        let outer = self.inside_unscrolled;
+        self.inside_unscrolled = Some(outer.unwrap_or(saved.inside));
         self.within(inner, Dir::Column, t.gap, build);
+        self.inside_unscrolled = outer;
         self.ui.pointer.inside = saved.inside;
         let s = self.s();
         let clip = [rect.x * s, rect.y * s, rect.right() * s, rect.bottom() * s];
-        for q in &mut self.quads[q0..] {
-            *q = q.clip(clip);
+        for (i, q) in self.quads.iter_mut().enumerate().skip(q0) {
+            if !self.pinned.iter().any(|(r, _)| r.contains(&i)) {
+                *q = q.clip(clip);
+            }
         }
         // (in a pop-up or a window, it's drawn over everything)
-        for q in &mut self.overlay[o0..] {
-            *q = q.clip(clip);
+        for (i, q) in self.overlay.iter_mut().enumerate().skip(o0) {
+            if !self.pinned.iter().any(|(_, r)| r.contains(&i)) {
+                *q = q.clip(clip);
+            }
         }
         let _ = off;
         self.scroll_bar(
@@ -3141,6 +3155,20 @@ impl Frame<'_> {
             alpha(t.ink, 0.25),
             24.0,
         );
+    }
+
+    /// Laid out in `rect` from inside a scrolling area, but staying put: neither moved nor
+    /// clipped by it (a window's buttons under what scrolls).
+    pub fn pinned(&mut self, rect: Rect, build: impl FnOnce(&mut Self)) {
+        let (q0, o0) = (self.quads.len(), self.overlay.len());
+        let saved = self.ui.pointer.inside;
+        if let Some(inside) = self.inside_unscrolled {
+            self.ui.pointer.inside = inside;
+        }
+        self.within(rect, Dir::Column, 0.0, build);
+        self.ui.pointer.inside = saved;
+        self.pinned
+            .push((q0..self.quads.len(), o0..self.overlay.len()));
     }
 
     // ---- menus and pop-ups ----
