@@ -24,6 +24,7 @@ uses = [
 ]
 notes = [
   "Pressure still changes the size within a stroke on brushes set up for it; this sets the largest size.",
+  "With the canvas-first look, the size and opacity bar can be moved: drag its top grip anywhere and let go near a side of the window to snap it there. Drag its foot to make the sliders longer or shorter, and double-click the grip to put it back.",
 ]
 tips = [
   "Per brush size (Settings) remembers a size for each brush.",
