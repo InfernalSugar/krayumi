@@ -408,6 +408,10 @@ pub struct StripsState {
     group_hold0: Vec<(usize, u32)>,
     /// the ruler being dragged along (scrubbing)
     scrubbing: bool,
+    /// a layer's name being renamed here (its field is the timeline's, not the panel's), and
+    /// the last click on a name (a second one soon after renames it)
+    pub rename_here: bool,
+    last_name_click: Option<(usize, std::time::Instant)>,
     /// where the widgets went in the last pass (for the tests)
     #[cfg(test)]
     hits: std::collections::HashMap<String, Rect>,
@@ -450,6 +454,8 @@ impl Default for StripsState {
             picks: None,
             group_hold0: Vec::new(),
             scrubbing: false,
+            rename_here: false,
+            last_name_click: None,
             #[cfg(test)]
             hits: Default::default(),
         }
@@ -850,12 +856,23 @@ pub(crate) fn layer_menu_items(s: &State) -> Vec<String> {
         .collect()
 }
 
+const RENAME_LAYER: &str = "Rename layer…";
+
+/// Renaming layer `li` in the timeline: its name becomes a field there.
+fn start_rename_here(s: &mut State, li: usize) {
+    if let Some(id) = s.sheet.tracks.get(li).map(|t| t.layer) {
+        crate::shell::panel::start_rename(s, crate::shell::panel::Renaming::Layer(id));
+        s.strips.rename_here = true;
+    }
+}
+
 fn layer_options(s: &State, layer: usize) -> Vec<M> {
     let Some(l) = s.layers.get(layer) else {
         return vec![];
     };
     vec![
         M::Head(l.name.clone()),
+        item(RENAME_LAYER, "F2"),
         item(
             if l.locked {
                 "Unlock layer"
@@ -882,6 +899,7 @@ pub(crate) fn layer_option_picked(s: &mut State, layer: usize, picked: &str) {
         return;
     };
     match picked {
+        RENAME_LAYER => start_rename_here(s, layer),
         "Lock layer" => l.locked = true,
         "Unlock layer" => l.locked = false,
         "Cel layer: a drawing per exposure" => l.kind = 'C',
@@ -1346,6 +1364,8 @@ fn timeline(f: &mut Frame, r: Rect, s: &mut State) {
 }
 
 const NAMES_W: f32 = 170.0;
+/// Two clicks this close together are a double-click (ms).
+const DOUBLE_CLICK_MS: u128 = 400;
 const EYE: &str = "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z M12 9a3 3 0 1 0 0.01 0Z";
 const EYE_OFF: &str = "M3 3l18 18 M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1 M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 4.4-1";
 const RULER_H: f32 = 24.0;
@@ -1576,6 +1596,18 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         let res = act(f, id(&lname), name_r);
         if res.clicked {
             s.active_layer = li;
+            // (a second click on the name soon after: it's renamed here; counted once, in the
+            // input's pass)
+            if !DRAW.get() {
+                let now = std::time::Instant::now();
+                let again = s.strips.last_name_click.is_some_and(|(l, t)| {
+                    l == li && now.duration_since(t).as_millis() < DOUBLE_CLICK_MS
+                });
+                s.strips.last_name_click = if again { None } else { Some((li, now)) };
+                if again {
+                    start_rename_here(s, li);
+                }
+            }
         }
         if res.context {
             s.strips.menu_layer = li;
@@ -1604,17 +1636,34 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             s.layers[li].visible = !s.layers[li].visible;
         }
         let name_x = eye.right() + 6.0;
-        let mut nl = text(
-            f,
-            &layer.name,
-            12.0,
-            600,
-            if layer.visible { ON_DARK } else { RULER },
-        );
-        if nl.width > badge.x - 6.0 - name_x {
-            nl = text(f, &ellipsize(&layer.name, 12), 12.0, 600, ON_DARK);
+        let renaming = s.strips.rename_here
+            && s.sheet.tracks.get(li).is_some_and(|t| {
+                s.panel.renaming == Some(crate::shell::panel::Renaming::Layer(t.layer))
+            });
+        if renaming {
+            let field = Rect::new(name_x, ny - 13.0, badge.x - 4.0 - name_x, 26.0);
+            crate::shell::panel::rename_field(
+                f,
+                s,
+                crate::shell::panel::Renaming::Layer(s.sheet.tracks[li].layer),
+                field,
+            );
+            if s.panel.renaming.is_none() {
+                s.strips.rename_here = false;
+            }
+        } else {
+            let mut nl = text(
+                f,
+                &layer.name,
+                12.0,
+                600,
+                if layer.visible { ON_DARK } else { RULER },
+            );
+            if nl.width > badge.x - 6.0 - name_x {
+                nl = text(f, &ellipsize(&layer.name, 12), 12.0, 600, ON_DARK);
+            }
+            text_at(f, &nl, name_x, ny);
         }
-        text_at(f, &nl, name_x, ny);
         put(
             f,
             Quad::rect(badge.x, badge.y, badge.w, badge.h, RAISED).radius(6.0),
@@ -5087,7 +5136,12 @@ mod tests {
         assert!(h.ui.overlay_open());
         let r = h.at("strips/layer/1");
         let items = layer_options(&h.s, 1);
-        h.pick(&items, r.x + r.w / 2.0, r.y + r.h / 2.0, 1);
+        h.pick(
+            &items,
+            r.x + r.w / 2.0,
+            r.y + r.h / 2.0,
+            at(&items, "Lock layer"),
+        );
         assert!(h.s.layers[1].locked, "Lock layer");
         assert!(h.settles());
     }
@@ -5128,7 +5182,11 @@ mod tests {
         h.right_click("strips/layer");
         assert!(h.ui.overlay_open());
         let items = layer_options(&h.s, 1);
-        h.pick(&items, r.x, r.y, 4); // head, lock, sep, cel, static
+        let static_at = items
+            .iter()
+            .position(|m| matches!(m, M::Item(t, _) if t == "Static: one drawing all cut long"))
+            .unwrap();
+        h.pick(&items, r.x, r.y, static_at);
         assert_eq!(h.s.layers[1].kind, 'S');
         assert!(h.settles());
     }
@@ -5347,5 +5405,59 @@ mod tests {
         run(&mut h, &mut e);
         assert_eq!(h.s.frame, 6);
         assert!(h.settles());
+    }
+
+    /// Renaming a layer in the timeline (12-21): a double-click on its name makes it a
+    /// field, typing and Return keep the new name; one click only picks the layer.
+    #[test]
+    fn a_double_click_on_a_layers_name_renames_it_there() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        // (the painter's ids, as the engine gives them: none here without one)
+        for (k, t) in h.s.sheet.tracks.iter_mut().enumerate() {
+            t.layer = k as u32 + 1;
+        }
+        let li = 1;
+        let name = format!("strips/layer/{li}");
+        h.click(&name);
+        assert!(h.s.panel.renaming.is_none(), "one click only picks it");
+        assert_eq!(h.s.active_layer, li);
+        h.click(&name);
+        assert!(
+            h.s.strips.rename_here,
+            "a second click soon after renames it"
+        );
+        h.pass();
+        // the field has the name, all of it picked: typing replaces it
+        for _ in 0..40 {
+            h.ui.key(krayumi_ui::ui::Key {
+                name: "BackSpace".into(),
+                text: None,
+                ctrl: false,
+                shift: false,
+                alt: false,
+            });
+        }
+        h.pass();
+        h.ui.key(krayumi_ui::ui::Key {
+            name: "x".into(),
+            text: Some("Shadows".into()),
+            ctrl: false,
+            shift: false,
+            alt: false,
+        });
+        h.pass();
+        h.ui.key(krayumi_ui::ui::Key {
+            name: "Return".into(),
+            text: None,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        });
+        h.pass();
+        h.pass();
+        assert_eq!(h.s.layers[li].name, "Shadows");
+        assert!(h.s.panel.renaming.is_none() && !h.s.strips.rename_here);
     }
 }

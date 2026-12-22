@@ -3296,7 +3296,8 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
         badge_x
     };
     let text_w = (text_end - 4.0 - tx).max(0.0);
-    if s.panel.renaming == Some(Renaming::Layer(lid)) {
+    // (renamed in the timeline: the field is there, the panel shows the name)
+    if s.panel.renaming == Some(Renaming::Layer(lid)) && !s.strips.rename_here {
         rename_field(
             f,
             s,
