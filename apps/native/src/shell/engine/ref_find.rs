@@ -367,9 +367,47 @@ pub fn search_url(q: &str, category: &str, page: u32) -> String {
     )
 }
 
+thread_local! {
+    /// checks: thumbnails fetched for real (the network test)
+    static LIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Checks: [`search`] with its thumbnails fetched for real.
+#[cfg(test)]
+fn search_live(q: &str, category: &str) -> Vec<Found> {
+    let body = get_bytes(&search_url(q, category, 1), 8 << 20).unwrap_or_default();
+    let v: Value = serde_json::from_slice(&body).unwrap_or_default();
+    let mut out: Vec<Found> = v["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| check(r, category).ok())
+        .collect();
+    for chunk in out.chunks_mut(THUMBS_AT_ONCE) {
+        std::thread::scope(|sc| {
+            for f in chunk.iter_mut() {
+                sc.spawn(move || {
+                    LIVE.with(|l| l.set(true));
+                    fetch_thumb(f)
+                });
+            }
+        });
+    }
+    out.retain(|f| f.thumb.is_some());
+    out
+}
+
+/// Thumbnails fetched at once, and how long one may take.
+const THUMBS_AT_ONCE: usize = 6;
+const THUMB_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
+
 fn agent() -> ureq::Agent {
+    agent_waiting(std::time::Duration::from_secs(20))
+}
+
+fn agent_waiting(wait: std::time::Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(20)))
+        .timeout_global(Some(wait))
         .user_agent(concat!(
             "Krayumi/",
             env!("CARGO_PKG_VERSION"),
@@ -380,7 +418,11 @@ fn agent() -> ureq::Agent {
 }
 
 fn get_bytes(url: &str, most: u64) -> Result<Vec<u8>, String> {
-    let mut res = agent()
+    get_bytes_with(&agent(), url, most)
+}
+
+fn get_bytes_with(agent: &ureq::Agent, url: &str, most: u64) -> Result<Vec<u8>, String> {
+    let mut res = agent
         .get(url)
         .call()
         .map_err(|e| format!("couldn't reach it ({e})"))?;
@@ -408,8 +450,13 @@ pub fn search(q: &str, category: &str, page: u32) -> Result<Vec<Found>, String> 
         .flatten()
         .filter_map(|r| check(r, category).ok())
         .collect();
-    for f in &mut out {
-        fetch_thumb(f);
+    // (a few at once: one after another, twenty slow ones kept the search going for minutes)
+    for chunk in out.chunks_mut(THUMBS_AT_ONCE) {
+        std::thread::scope(|sc| {
+            for f in chunk.iter_mut() {
+                sc.spawn(move || fetch_thumb(f));
+            }
+        });
     }
     out.retain(|f| f.thumb.is_some());
     remember(&out);
@@ -421,16 +468,25 @@ fn fetch_thumb(f: &mut Found) {
     let file = cache_dir()
         .join("thumbs")
         .join(format!("{}.jpg", safe_id(&f.id)));
-    let bytes = std::fs::read(&file).ok().or_else(|| {
-        if cfg!(test) {
+    let cached = std::fs::read(&file)
+        .ok()
+        .and_then(|b| image::load_from_memory(&b).ok());
+    let img = cached.or_else(|| {
+        if cfg!(test) && !LIVE.with(|l| l.get()) {
             return None;
         }
-        let b = get_bytes(&f.thumb_url, 4 << 20).ok()?;
-        let _ = std::fs::create_dir_all(file.parent()?);
-        let _ = std::fs::write(&file, &b);
-        Some(b)
+        // Openverse's thumbnail; when it fails (it often does for Wikimedia's pictures now:
+        // "Failed to render thumbnail"), the source's own small copy, then the picture itself
+        let a = agent_waiting(THUMB_WAIT);
+        thumb_sources(f).into_iter().find_map(|(url, most)| {
+            let b = get_bytes_with(&a, &url, most).ok()?;
+            let img = image::load_from_memory(&b).ok()?;
+            let _ = std::fs::create_dir_all(file.parent()?);
+            let _ = std::fs::write(&file, &b);
+            Some(img)
+        })
     });
-    let Some(img) = bytes.and_then(|b| image::load_from_memory(&b).ok()) else {
+    let Some(img) = img else {
         return;
     };
     let small = img.thumbnail(200, 200).to_rgba8();
@@ -439,6 +495,30 @@ fn fetch_thumb(f: &mut Found) {
         f.tier = tier_of(&small);
     }
     f.thumb = Some((w, h, Arc::new(small.into_raw())));
+}
+
+/// Where a result's thumbnail can come from, in order, and how big each may be.
+pub fn thumb_sources(f: &Found) -> Vec<(String, u64)> {
+    let mut out = vec![(f.thumb_url.clone(), 4 << 20)];
+    if let Some(small) = commons_width(&f.url, 330) {
+        out.push((small, 4 << 20));
+    }
+    out.push((f.url.clone(), 16 << 20));
+    out
+}
+
+/// A Wikimedia Commons picture at one of the widths it serves (250, 330, 500, 960, 1280…),
+/// from its file or a thumbnail of it.
+pub fn commons_width(url: &str, w: u32) -> Option<String> {
+    const COMMONS: &str = "https://upload.wikimedia.org/wikipedia/commons/";
+    let rest = url.strip_prefix(COMMONS)?;
+    let rest = rest.strip_prefix("thumb/").unwrap_or(rest);
+    let mut parts = rest.splitn(4, '/');
+    let (a, b, file) = (parts.next()?, parts.next()?, parts.next()?);
+    if a.is_empty() || b.is_empty() || file.is_empty() {
+        return None;
+    }
+    Some(format!("{COMMONS}thumb/{a}/{b}/{file}/{w}px-{file}"))
 }
 
 /// The grader's difficulty tier (1–4) of a picture.
@@ -741,5 +821,46 @@ mod tests {
             image::Rgba([v, v, v, 255])
         });
         assert!(tier_of(&flat) <= tier_of(&busy));
+    }
+
+    /// Openverse's thumbnails fail for Wikimedia's pictures now (424, "Failed to render
+    /// thumbnail"): the search found nothing. The source's own 330 px copy is next, then the
+    /// picture itself.
+    #[test]
+    fn a_thumbnail_has_somewhere_else_to_come_from() {
+        let f = Found {
+            id: "x".into(),
+            url: sized("https://upload.wikimedia.org/wikipedia/commons/6/64/Avis_Vintage_Cars.jpg"),
+            thumb_url: "https://api.openverse.org/v1/images/x/thumb/".into(),
+            ..Default::default()
+        };
+        let urls: Vec<String> = thumb_sources(&f).into_iter().map(|(u, _)| u).collect();
+        assert_eq!(
+            urls,
+            [
+                "https://api.openverse.org/v1/images/x/thumb/",
+                "https://upload.wikimedia.org/wikipedia/commons/thumb/6/64/Avis_Vintage_Cars.jpg/330px-Avis_Vintage_Cars.jpg",
+                "https://upload.wikimedia.org/wikipedia/commons/thumb/6/64/Avis_Vintage_Cars.jpg/1280px-Avis_Vintage_Cars.jpg",
+            ]
+        );
+        // (a museum's picture: no Commons copy, the picture itself)
+        let m = Found {
+            url: "https://images.metmuseum.org/a.jpg".into(),
+            thumb_url: "t".into(),
+            ..Default::default()
+        };
+        assert_eq!(thumb_sources(&m).len(), 2);
+    }
+
+    /// The real search, on the network (run by hand: `--ignored`): results come back with
+    /// thumbnails, quickly, even when Openverse's own thumbnails fail.
+    #[test]
+    #[ignore]
+    fn a_real_search_finds_pictures() {
+        let t = std::time::Instant::now();
+        let r = search_live("vintage car", CATEGORIES[0].0);
+        eprintln!("{} results in {:?}", r.len(), t.elapsed());
+        assert!(r.len() >= 5, "{} results", r.len());
+        assert!(t.elapsed() < std::time::Duration::from_secs(30));
     }
 }
