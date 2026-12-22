@@ -354,7 +354,7 @@ where = [
   "settings:Account",
 ]
 about = [
-  "The subscription pays for content and services that live on Krayumi's servers or cost money to make: brush and content packs, cloud saves, AI critique without your own key, hosted drawing together. They arrive one by one. Nothing already in the app is ever locked behind it.",
+  "The subscription pays for content and services that live on Krayumi's servers or cost money to make: brush and content packs, cloud saves, rooms for drawing together that stay online, the monthly challenge. They arrive one by one. (Checking a drawing with AI uses your own ChatGPT, Claude or API key, and is free for everyone.) Nothing already in the app is ever locked behind it.",
   "You subscribe on krayumi.com (krayumi.com/subscribe), monthly or yearly. Polar sells it for Krayumi and handles the payment and taxes: your card never reaches Krayumi.",
   "A linked app asks krayumi.com whether you're subscribed a little after it starts, then twice a day while it's open, and when you press Check my subscription. The website's answer is signed, and the app checks that signature before believing it.",
   "Offline is fine: the app trusts its last answer for up to 14 days, and never past the end of the period you paid for (plus a few days).",

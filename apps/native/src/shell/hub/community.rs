@@ -143,6 +143,8 @@ pub struct CommunityUi {
     pub hub_kind: usize,
     hub: Option<Vec<HubItem>>,
     hub_query: String,
+    /// the monthly challenge (S17-T10)
+    pub challenge: Option<crate::shell::post_ui::ChallengeNow>,
 }
 
 fn feed_key(tab: usize) -> &'static str {
@@ -164,6 +166,10 @@ fn refresh(s: &mut State) {
                 "/api/app/community/feed?tab=featured"
             };
             s.hub.net.get(key, path);
+        }
+    } else if c.tab == CHALLENGE {
+        if c.challenge.is_none() && !s.hub.net.busy("community/challenge") {
+            s.hub.net.get("community/challenge", "/api/app/challenge");
         }
     } else {
         let kind = HUB_FILTERS[c.hub_kind].1;
@@ -189,6 +195,15 @@ fn refresh(s: &mut State) {
             }
         }
     }
+    if let Some(r) = s.hub.net.take("community/challenge") {
+        match r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) {
+            Ok(c) => s.hub.community.challenge = Some(c),
+            Err(e) => {
+                s.hub.community.challenge = Some(Default::default());
+                s.hub.community.note = e;
+            }
+        }
+    }
     if let Some(r) = s.hub.net.take("community/hub") {
         match r.and_then(|v| serde_json::from_value::<HubList>(v).map_err(|e| e.to_string())) {
             Ok(l) => s.hub.community.hub = Some(l.items),
@@ -204,6 +219,9 @@ fn refresh(s: &mut State) {
         }
     }
 }
+
+/// The Challenge tab.
+const CHALLENGE: usize = 3;
 
 /// The Hub's filter chips: (shown word, the website's filter word).
 pub const HUB_FILTERS: [(&str, &str); 7] = [
@@ -242,7 +260,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         crate::shell::hub::post::open(s);
     }
     let mut fd = s.hub.community.finder.clone();
-    if page.w >= 1000.0 {
+    if page.w >= 1000.0 && s.hub.community.tab != CHALLENGE {
         let hint = if s.hub.community.tab == 2 {
             "Search the Hub"
         } else {
@@ -269,7 +287,10 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
     let mut tab = s.hub.community.tab;
     let ty = head.bottom() + 16.0;
     let mut tx = page.x;
-    for (i, name) in ["Featured", "Following", "Hub"].iter().enumerate() {
+    for (i, name) in ["Featured", "Following", "Hub", "Challenge"]
+        .iter()
+        .enumerate()
+    {
         let w = f
             .lay_out(name, &Style::body(13.5, t.ink).weight(600), None)
             .width
@@ -288,8 +309,13 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
     if tab != s.hub.community.tab {
         s.hub.community.tab = tab;
         s.hub.community.at = 0;
-        if tab == 2 {
+        if tab >= 2 {
             s.hub.community.playbook.go(0.0, now);
+        }
+        if tab == CHALLENGE {
+            // (as it is now: a drawing may have been entered since)
+            s.hub.community.challenge = None;
+            crate::shell::tour::did(s, "hub:challenge");
         }
     }
     let body = Rect::new(
@@ -300,6 +326,8 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
     );
     if tab == 2 {
         hub_tab(f, body, s);
+    } else if tab == CHALLENGE {
+        challenge_tab(f, body, s);
     } else {
         feed_tab(f, body, s, narrow);
     }
@@ -1014,6 +1042,226 @@ fn playbook(f: &mut Frame, r: Rect, s: &mut State, p: &Post) {
     }
 }
 
+// ── the monthly challenge (S17-T10) ───────────────────────────────────────────────────
+
+/// "until 31 December", from the month's end (the next one's first moment, UTC).
+fn until(end_ms: u64) -> String {
+    const M: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    // (days since 1970 to a date: Howard Hinnant's civil_from_days)
+    let z = (end_ms.saturating_sub(1) / 86_400_000) as i64 + 719_468;
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 2 } else { mp - 10 };
+    format!("until {d} {}", M[m as usize % 12])
+}
+
+fn challenge_tab(f: &mut Frame, body: Rect, s: &mut State) {
+    let t = f.theme();
+    let failed =
+        s.hub.community.challenge == Some(Default::default()) && !s.hub.community.note.is_empty();
+    if s.hub.community.challenge.is_none() || failed || !s.account.linked {
+        let busy = s.hub.net.busy("community/challenge");
+        let note = s.hub.community.note.clone();
+        if widgets::waiting(
+            f,
+            "hub/community/challenge-wait",
+            body.x,
+            body.y,
+            body.w,
+            s,
+            busy,
+            &note,
+        ) {
+            s.hub.community.note.clear();
+            s.hub.community.challenge = None;
+        }
+        return;
+    }
+    let Some(now) = s.hub.community.challenge.clone() else {
+        return;
+    };
+    let w = body.w.min(860.0);
+    let mut y = body.y;
+    let mut see: Option<String> = None;
+    let mut enter = false;
+    if let Some(c) = &now.challenge {
+        // (measured first: the card is as tall as its words)
+        let head = f.lay_out(
+            &c.title,
+            &Style::display(30.0, t.ink).weight(800),
+            Some(w - 64.0),
+        );
+        let brief = f.lay_out(
+            &c.brief,
+            &Style::body(15.0, t.ink).weight(500),
+            Some((w - 64.0).min(620.0)),
+        );
+        let how = if now.mine.is_some() {
+            "You're in. Another drawing you enter takes its place, until the month ends."
+        } else if let Some(why) = &now.cant_enter {
+            why.as_str()
+        } else {
+            "Draw it, then enter it as you post it: the checks tell you what to look at."
+        };
+        let how = f.lay_out(
+            how,
+            &Style::body(13.5, kit::subtle()).weight(500),
+            Some(w - 64.0),
+        );
+        let bh = if c.brief.is_empty() {
+            0.0
+        } else {
+            brief.height + 14.0
+        };
+        let h = 30.0 + 18.0 + head.height + 12.0 + bh + how.height + 20.0 + 44.0 + 30.0;
+        let r = Rect::new(body.x, y, w, h);
+        super::card(f, r);
+        f.name_rect("hub/community/challenge", r);
+        let x = r.x + 32.0;
+        let mut cy = r.y + 30.0;
+        let n = c.entries;
+        super::eyebrow(
+            f,
+            &format!(
+                "This month · {} · {n} {} so far",
+                until(c.end),
+                if n == 1 { "entry" } else { "entries" }
+            ),
+            x,
+            cy,
+        );
+        cy += 18.0 + 4.0;
+        f.put_text(&head, x, cy);
+        cy += head.height + 8.0;
+        if !c.brief.is_empty() {
+            f.put_text(&brief, x, cy);
+            cy += bh;
+        }
+        f.put_text(&how, x, cy);
+        cy += how.height + 20.0;
+        let mut bx = x;
+        if now.cant_enter.is_none() {
+            let words = if now.mine.is_some() {
+                "Enter another"
+            } else {
+                "Enter a drawing"
+            };
+            let bw = kit::pill_width(f, words) + 12.0;
+            if kit::pill(
+                f,
+                "hub/community/enter",
+                Rect::new(bx, cy, bw, 44.0),
+                words,
+                Kind::Primary,
+                true,
+            ) {
+                enter = true;
+            }
+            bx += bw + 10.0;
+        }
+        let bw = kit::pill_width(f, "See the entries") + 12.0;
+        if kit::pill(
+            f,
+            "hub/community/entries",
+            Rect::new(bx, cy, bw, 44.0),
+            "See the entries",
+            Kind::Secondary,
+            true,
+        ) {
+            see = Some(format!("/challenges/{}", c.month));
+        }
+        y = r.bottom() + 36.0;
+    } else {
+        kit::put_line(
+            f,
+            "No challenge this month. The next theme shows here on the first.",
+            body.x,
+            y,
+            15.0,
+            kit::subtle(),
+            500,
+            Some(w),
+        );
+        y += 48.0;
+    }
+    // last time's featured drawings
+    if let Some(last) = now.last.as_ref().filter(|l| !l.picks.is_empty()) {
+        kit::put_line(
+            f,
+            &format!("Featured last time: {}", last.title),
+            body.x,
+            y,
+            17.0,
+            t.ink,
+            700,
+            Some(w),
+        );
+        y += 34.0;
+        let gap = 18.0;
+        let n = last.picks.len().min(4);
+        let cw = (w - gap * 3.0) / 4.0;
+        for (i, p) in last.picks.iter().take(n).enumerate() {
+            let r = Rect::new(body.x + i as f32 * (cw + gap), y, cw, cw * 0.75);
+            let res = hit(
+                f,
+                &format!("hub/community/pick/{i}"),
+                r,
+                &format!("{} by {}", p.title, p.by),
+                Role::Button,
+            );
+            f.put(Quad::rect(r.x, r.y, r.w, r.h, kit::well()).radius(14.0));
+            if let Some(pic) = s.hub.net.pic(&format!("/community/img/{}", p.id)) {
+                let k = (r.w / pic.0 as f32).min(r.h / pic.1 as f32);
+                let (dw, dh) = (pic.0 as f32 * k, pic.1 as f32 * k);
+                let at = Rect::new(r.x + (r.w - dw) / 2.0, r.y + (r.h - dh) / 2.0, dw, dh);
+                f.picture(
+                    &format!("hub/community/pick-pic/{}", p.id),
+                    pic.0,
+                    pic.1,
+                    &pic.2,
+                    at,
+                );
+            }
+            kit::put_line(
+                f,
+                &format!("{} · {}", p.title, p.by),
+                r.x,
+                r.bottom() + 8.0,
+                12.5,
+                kit::subtle(),
+                500,
+                Some(cw),
+            );
+            if res.clicked {
+                see = Some(format!("/community/p/{}", p.id));
+            }
+        }
+    }
+    if enter {
+        s.post.enter = true;
+        crate::shell::hub::post::open(s);
+    }
+    if let Some(path) = see {
+        crate::shell::account_ui::open_in_browser(&format!("{}{path}", crate::community::site()));
+    }
+}
+
 // ── the Hub ───────────────────────────────────────────────────────────────────────────
 
 fn hub_tab(f: &mut Frame, body: Rect, s: &mut State) {
@@ -1177,5 +1425,23 @@ fn hub_tab(f: &mut Frame, body: Rect, s: &mut State) {
                 id: it.id,
             },
         }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::until;
+
+    #[test]
+    fn a_months_last_day_is_named() {
+        // (each month's end, UTC: the next one's first moment)
+        for (end, said) in [
+            (1_798_761_600_000, "until 31 December"), // 2027-01-01
+            (1_803_859_200_000, "until 28 February"), // 2027-03-01
+            (1_835_481_600_000, "until 29 February"), // 2028-03-01
+            (1_806_537_600_000, "until 31 March"),    // 2027-04-01
+        ] {
+            assert_eq!(until(end), said);
+        }
     }
 }

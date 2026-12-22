@@ -18,6 +18,7 @@ use crate::state::State;
 /// The window's size, and once it's posted.
 const SIZE: (f32, f32) = (620.0, 820.0);
 const DONE_SIZE: (f32, f32) = (560.0, 300.0);
+const ENTERED_SIZE: (f32, f32) = (600.0, 460.0);
 const NAME: &str = "dialog/post";
 /// Brushes listed in the window (each can be unticked); the rest of a long list stay off.
 pub const BRUSHES_SHOWN: usize = 12;
@@ -44,6 +45,13 @@ pub struct PostUi {
     pub post_at: Rect,
     /// an animation: its frames (posted as an animation, not a picture)
     pub moving: Option<cp::Moving>,
+    /// this month's challenge, as the website has it (S17-T10): asked for as the window opens
+    pub challenge: Option<Challenge>,
+    asked_challenge: bool,
+    /// enter the drawing in it
+    pub enter: bool,
+    /// what the maths checks found, worked out beside the window
+    pub findings: Arc<std::sync::OnceLock<Vec<cp::Note>>>,
     /// its frames being written out to be read (the export's settings, put back after)
     pub collecting: Option<Collecting>,
 }
@@ -56,6 +64,68 @@ pub struct Collecting {
     pub saved: Box<crate::shell::engine::export::ExportUi>,
 }
 
+/// This month's challenge (`GET /api/app/challenge`).
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Challenge {
+    pub month: String,
+    pub title: String,
+    pub brief: String,
+    pub end: u64,
+    pub entries: u32,
+}
+
+/// The website's answer about the challenge.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ChallengeNow {
+    pub challenge: Option<Challenge>,
+    /// why this account can't enter (None: it can)
+    pub cant_enter: Option<String>,
+    /// this account's entry
+    pub mine: Option<String>,
+    pub last: Option<LastChallenge>,
+}
+
+/// The last month's featured drawings.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct LastChallenge {
+    pub month: String,
+    pub title: String,
+    pub picks: Vec<Picked>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct Picked {
+    pub id: String,
+    pub title: String,
+    pub by: String,
+}
+
+/// Asks for the challenge once while the window's open; what came back is there to enter.
+fn ask_challenge(f: &mut Frame, s: &mut State) {
+    const KEY: &str = "post/challenge";
+    if !s.post.open {
+        s.post.asked_challenge = false;
+        return;
+    }
+    if !s.post.asked_challenge && s.account.linked {
+        s.post.asked_challenge = true;
+        s.hub.net.get(KEY, "/api/app/challenge");
+    }
+    crate::shell::hub::net::poll(f, s);
+    if let Some(a) = s.hub.net.take(KEY) {
+        // (no challenge, no subscription, offline: nothing to offer, nothing to say)
+        let now: ChallengeNow = a
+            .ok()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
+        s.post.challenge = now.challenge.filter(|_| now.cant_enter.is_none());
+    }
+}
+
 impl PostUi {
     /// Opens the window (a fresh form, titled after the project, after a post went up).
     pub fn show(&mut self, project: &str) {
@@ -63,9 +133,16 @@ impl PostUi {
             self.title = project.chars().take(cp::MAX_TITLE).collect();
             self.words.clear();
             self.downloadable = false;
-            self.outcome = None;
+            if self.outcome.take().is_some() {
+                self.enter = false;
+            }
         }
         self.open = true;
+    }
+
+    /// Entering the month's challenge: asked for, and a picture (an animation can't be).
+    pub fn enters(&self) -> bool {
+        self.enter && self.challenge.is_some() && self.moving.is_none() && self.collecting.is_none()
     }
 
     /// The post as it goes (the picture made into a PNG on the sending thread).
@@ -83,6 +160,9 @@ impl PostUi {
                 .collect(),
             downloadable: self.downloadable,
             png: String::new(),
+            challenge: self.enters(),
+            // (read as it's sent: the checks may still be at it)
+            findings: Vec::new(),
         }
     }
 }
@@ -91,6 +171,7 @@ impl PostUi {
 /// thread: a big picture takes a moment).
 fn send_with_picture(
     pic: Arc<(u32, u32, Vec<u8>)>,
+    findings: Arc<std::sync::OnceLock<Vec<cp::Note>>>,
     how: cp::SendWith,
 ) -> impl FnOnce(&str, &str, &Post) -> Outcome + Send + 'static {
     move |site: &str, token: &str, p: &Post| {
@@ -99,12 +180,21 @@ fn send_with_picture(
         };
         let mut p = p.clone();
         p.png = cp::data_url(&png);
+        if p.challenge {
+            // (the checks take a second or two on a big drawing)
+            let until = Instant::now() + Duration::from_secs(20);
+            while findings.get().is_none() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            p.findings = findings.get().cloned().unwrap_or_default();
+        }
         how(site, token, &p)
     }
 }
 
 /// The window, while it's open (drawn over everything, with the app's other windows).
 pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
+    ask_challenge(f, s);
     if let Some(o) = s.post.sending.as_ref().and_then(Sending::outcome) {
         s.post.sending = None;
         if o == Outcome::Unlinked {
@@ -122,8 +212,10 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     let mut done = false;
     let mut to_account = false;
     let mut see: Option<String> = None;
+    let mut check = false;
+    let entered = p.enters();
     let size = if matches!(p.outcome, Some(Outcome::Posted { .. })) {
-        DONE_SIZE
+        if entered { ENTERED_SIZE } else { DONE_SIZE }
     } else {
         SIZE
     };
@@ -140,6 +232,46 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             let t = f.theme();
             if let Some(Outcome::Posted { url }) = &p.outcome {
                 f.alloc(0.0, 4.0);
+                if entered {
+                    let c = p.challenge.as_ref().map_or("", |c| c.title.as_str());
+                    kit::text(f, &format!("You're in: {c}"), 17.0, t.ink, 700);
+                    let found = p.findings.get().cloned().unwrap_or_default();
+                    kit::text(
+                        f,
+                        if found.is_empty() {
+                            "The checks found nothing to fix. It's in the gallery too, for people to cheer."
+                        } else {
+                            "It's in the gallery too, for people to cheer. What the checks saw (only you see this):"
+                        },
+                        13.0,
+                        subtle(),
+                        500,
+                    );
+                    for n in found.iter().take(4) {
+                        kit::text(f, &format!("{}. {}", n.title, n.text), 13.0, t.ink, 500);
+                    }
+                    f.alloc(0.0, 4.0);
+                    if kit::button(
+                        f,
+                        "dialog/post/check",
+                        "Check drawing, with AI too…",
+                        Kind::Secondary,
+                        true,
+                    ) {
+                        check = true;
+                    }
+                    if kit::button(
+                        f,
+                        "dialog/post/see",
+                        "See the challenge on krayumi.com",
+                        Kind::Primary,
+                        true,
+                    ) {
+                        see = Some(url.clone());
+                    }
+                    done = kit::button(f, "dialog/post/done", "Done", Kind::Secondary, true);
+                    return;
+                }
                 kit::text(f, "Posted! It's in the gallery now.", 17.0, t.ink, 700);
                 kit::text(
                     f,
@@ -228,6 +360,19 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 "Let people download this picture",
                 &mut p.downloadable,
             );
+            if let Some(c) = p.challenge.clone()
+                && p.moving.is_none()
+                && p.collecting.is_none()
+            {
+                f.toggle(
+                    "dialog/post/challenge",
+                    &format!("Enter it in this month's challenge: {}", c.title),
+                    &mut p.enter,
+                );
+                if !c.brief.is_empty() {
+                    kit::text(f, &c.brief, 12.0, subtle(), 500);
+                }
+            }
             kit::text(
                 f,
                 "Posts are public. Only drawings you made yourself: no traced, pasted or AI-made pictures.",
@@ -306,11 +451,26 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         let how = s.post.send_with.unwrap_or(cp::send);
         let post = s.post.post();
         s.post.outcome = None;
-        s.post.sending = Some(start(community::site(), acct.token, post, pic, how));
+        let findings = s.post.findings.clone();
+        s.post.sending = Some(start(
+            community::site(),
+            acct.token,
+            post,
+            pic,
+            findings,
+            how,
+        ));
         f.unfocus();
     }
     if let Some(url) = see {
         crate::shell::account_ui::open_in_browser(&url);
+    }
+    if check {
+        // (Drawing review: its AI part asks with the person's own ChatGPT, Claude or API key)
+        done = true;
+        s.home.shown = false;
+        s.actions
+            .push(crate::state::Action::Other("Check: run".into()));
     }
     if to_account {
         done = true;
@@ -332,9 +492,15 @@ fn start(
     token: String,
     post: Post,
     pic: Arc<(u32, u32, Vec<u8>)>,
+    findings: Arc<std::sync::OnceLock<Vec<cp::Note>>>,
     how: cp::SendWith,
 ) -> Sending {
-    Sending::start_with(site, token, post, Box::new(send_with_picture(pic, how)))
+    Sending::start_with(
+        site,
+        token,
+        post,
+        Box::new(send_with_picture(pic, findings, how)),
+    )
 }
 
 /// `#rrggbb` as the renderer's colour.
@@ -404,7 +570,14 @@ mod tests {
             ),
         ];
         let pic = Arc::new((2, 2, vec![0u8; 16]));
-        let sending = start("s".into(), "t".into(), p.post(), pic, posted);
+        let sending = start(
+            "s".into(),
+            "t".into(),
+            p.post(),
+            pic,
+            Default::default(),
+            posted,
+        );
         let mut out = None;
         for _ in 0..200 {
             out = sending.outcome();
@@ -420,5 +593,41 @@ mod tests {
             })
         );
         assert_eq!(colour("#ff0000"), [1.0, 0.0, 0.0, 1.0]);
+    }
+
+    /// The month's challenge is entered only when asked, open to this account, and with a
+    /// picture; its findings are waited for and go with it.
+    #[test]
+    fn a_picture_is_entered_in_the_challenge_when_asked() {
+        let mut p = PostUi {
+            title: "Rain".into(),
+            ..Default::default()
+        };
+        p.enter = true;
+        assert!(!p.enters(), "no challenge to enter");
+        p.challenge = Some(Challenge {
+            month: "2026-12".into(),
+            title: "Rainy streets".into(),
+            ..Default::default()
+        });
+        assert!(p.enters() && p.post().challenge);
+        p.moving = Some(cp::Moving::default());
+        assert!(!p.enters(), "an animation isn't");
+        p.moving = None;
+        let findings: Arc<std::sync::OnceLock<Vec<cp::Note>>> = Default::default();
+        let late = findings.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            let _ = late.set(vec![cp::Note {
+                title: "Values".into(),
+                text: "Darker darks.".into(),
+            }]);
+        });
+        let sent = send_with_picture(
+            Arc::new((2, 2, vec![255u8; 16])),
+            findings,
+            |_, _, p: &Post| Outcome::Refused(format!("{}: {}", p.challenge, p.findings.len())),
+        )("s", "t", &p.post());
+        assert_eq!(sent, Outcome::Refused("true: 1".into()));
     }
 }

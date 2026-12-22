@@ -663,6 +663,68 @@ pub fn screen_state(name: &str) -> Option<State> {
             s
         }
         // a start page section: hub-practice, hub-library, hub-progress…
+        // (what krayumi.com would answer: a month's challenge, last time's featured)
+        "hub-challenge" => {
+            let mut s = screen_state("hub-community")?;
+            s.account.linked = true;
+            s.hub.community.tab = 3;
+            s.hub.community.challenge = serde_json::from_value(serde_json::json!({
+                "challenge": {"month": "2026-12", "title": "Rainy streets", "end": 1_798_761_600_000u64,
+                    "brief": "Wet stone, neon, umbrellas. Draw a street you know, the way it looks after dark in the rain.",
+                    "entries": 23},
+                "last": {"month": "2026-11", "title": "Small kitchens",
+                    "picks": [{"id": "a", "title": "Sunday", "by": "Mina"}, {"id": "b", "title": "Tea", "by": "Rin"},
+                        {"id": "c", "title": "The stove", "by": "Sam"}]}
+            }))
+            .ok();
+            s
+        }
+        // Live collaboration in a room, and before one (the account's rooms listed)
+        "rooms" | "room-live" => {
+            let mut s = State::demo();
+            s.settings = settings;
+            s.together.open = true;
+            s.together.name = "Mina".into();
+            s.together.rooms.list = Some(
+                [
+                    ("Our short film", vec!["Rin"]),
+                    ("Sunday sketch club", vec![]),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(i, (n, here))| crate::rooms::RoomItem {
+                    id: i.to_string(),
+                    name: n.into(),
+                    code: format!("kr-{}", "abcdefghijklmnopqrstuvwxyz"),
+                    here: here.into_iter().map(String::from).collect(),
+                })
+                .collect(),
+            );
+            if name == "room-live" {
+                let key = |b: u8| krayumi_share::SecretKey::from_bytes(&[b; 32]).public();
+                let member = |b: u8, n: &str| krayumi_share::Member {
+                    id: key(b).to_string(),
+                    name: n.into(),
+                    addr: krayumi_share::EndpointAddr::new(key(b)),
+                    badge: false,
+                };
+                let (room, me, rin) = (
+                    member(1, "Our short film"),
+                    member(2, "Mina"),
+                    member(3, "Rin"),
+                );
+                s.together.room = Some("kr-abcdefghijklmnopqrstuvwxyz".into());
+                s.together.keeper = Some(room.id.clone());
+                s.together.synced = true;
+                s.together.info = Some(engine::together::net::Info {
+                    invite: "pp1-x".into(),
+                    me: me.clone(),
+                    members: vec![room, me, rin],
+                    host: false,
+                });
+            }
+            s
+        }
         n if n.starts_with("hub-") => {
             let page = hub::Page::from_key(&n[4..])?;
             let mut s = State::start(settings);

@@ -5371,3 +5371,44 @@ say Split one, delete one, then Update the page
 act Panels: boxes 12 12 132 104; 156 12 132 104; 12 128 132 160; 156 128 132 260; 12 300 132 88
 wait 1200
 end
+
+demo rooms
+say Host a session, then press Keep it online
+tool Brush
+colour #2E6E8E
+size 9
+stroke 800 30,140 100,90 170,140 240,90 320,140
+wait 500
+say It lives in a room on krayumi.com now: you can all leave
+wait 1000
+say Tomorrow, the code opens it again, just as it was
+colour #E89B5C
+size 24
+line 500 60,60 300,60
+wait 1000
+end
+
+demo challenge
+say A theme each month: this one is Rainy streets
+tool Brush
+colour #3B4F6B
+size 7
+line 300 60,150 60,60
+line 300 60,60 130,60
+line 300 130,60 130,150
+line 300 190,150 190,40
+line 300 190,40 270,40
+line 300 270,40 270,150
+wait 300
+colour #8FB2D0
+size 2
+line 150 90,20 80,60
+line 150 160,20 150,60
+line 150 230,10 220,36
+line 150 300,20 290,60
+wait 300
+say Enter it as you post it: the checks say what to look at
+wait 1000
+say The best are featured on krayumi.com
+wait 900
+end

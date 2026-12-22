@@ -142,6 +142,7 @@ jobs:
       # the release's speed check (S15-T17)
       - run: node --test tools/release/speed.test.mjs
       - run: node --test tools/release/supporters.test.mjs
+      - run: node --test tools/release/early-to-everyone.test.mjs
       - run: pnpm lint
       - run: pnpm check
       - run: pnpm test

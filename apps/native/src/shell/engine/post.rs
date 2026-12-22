@@ -30,6 +30,17 @@ fn open(e: &mut Engine, s: &mut State) {
     e.painter.flush();
     let (w, h) = (e.painter.width(), e.painter.height());
     let (pw, ph, px) = shrink_to(e.painter.rgba(), w, h, cp::LONG_SIDE);
+    // (what the maths checks see, for an entry in the monthly challenge: worked out beside
+    // the window)
+    let findings = Arc::new(std::sync::OnceLock::new());
+    let input = super::check::input(e, s);
+    let into = findings.clone();
+    let _ = std::thread::Builder::new()
+        .name("post-check".into())
+        .spawn(move || {
+            crate::priority::lower_this_thread(10);
+            let _ = into.set(cp::notes_of(&critique::check(&input)));
+        });
     let palette = cp::palette_of(&px);
     // the brushes: the saved file's log, then what was painted since
     let mut ids = e
@@ -67,6 +78,7 @@ fn open(e: &mut Engine, s: &mut State) {
     }
     let p = &mut s.post;
     p.show(&s.project.name);
+    p.findings = findings;
     p.picture = Some(Arc::new((pw, ph, px)));
     p.palette = palette;
     p.brushes = brushes

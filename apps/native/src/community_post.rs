@@ -50,6 +50,38 @@ pub struct Post {
     pub brushes: Vec<Brush>,
     pub downloadable: bool,
     pub png: String,
+    /// entered in this month's challenge (S17-T10), with what the maths checks found
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub challenge: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<Note>,
+}
+
+/// Something the maths checks found, in words (the website keeps the first [`MAX_NOTES`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Note {
+    pub title: String,
+    pub text: String,
+}
+
+/// The most findings sent with an entry (the website's `LIMITS.findings`).
+pub const MAX_NOTES: usize = 8;
+
+/// What the checks found, most important first, then what they liked.
+pub fn notes_of(r: &critique::Report) -> Vec<Note> {
+    let fixes = r.fixes.iter().map(|f| Note {
+        title: f.title.clone(),
+        text: f.tip.clone(),
+    });
+    let praise = r.praise.iter().map(|p| Note {
+        title: "Working well".into(),
+        text: p.clone(),
+    });
+    fixes
+        .take(MAX_NOTES - 2)
+        .chain(praise)
+        .take(MAX_NOTES)
+        .collect()
 }
 
 impl Post {
@@ -589,7 +621,41 @@ mod tests {
             }],
             downloadable: false,
             png: data_url(&[1]),
+            challenge: false,
+            findings: Vec::new(),
         }
+    }
+
+    /// An entry in the monthly challenge says so and carries what the checks found; a plain
+    /// post is sent as it always was.
+    #[test]
+    fn an_entry_carries_its_findings() {
+        let plain = serde_json::to_string(&post()).unwrap();
+        assert!(!plain.contains("challenge") && !plain.contains("findings"));
+        let fix = |n: usize| critique::Finding {
+            check: "values",
+            weight: 1.0,
+            title: format!("Fix {n}"),
+            tip: "Darker darks.".into(),
+            marks: Vec::new(),
+        };
+        let r = critique::Report {
+            fixes: (0..20).map(fix).collect(),
+            praise: vec!["Clean lines.".into(); 5],
+            ms: 0.0,
+        };
+        let n = notes_of(&r);
+        assert_eq!(n.len(), MAX_NOTES);
+        assert_eq!(n[0].title, "Fix 0", "the most important first");
+        assert_eq!(n[MAX_NOTES - 1].text, "Clean lines.", "and what went well");
+        let p = Post {
+            challenge: true,
+            findings: n,
+            ..post()
+        };
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(v["challenge"], true);
+        assert_eq!(v["findings"][0]["text"], "Darker darks.");
     }
 
     #[test]

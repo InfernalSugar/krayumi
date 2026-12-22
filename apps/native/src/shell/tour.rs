@@ -1445,6 +1445,13 @@ fn practice_files() -> Vec<Step> {
             "File › Post to the community….",
         ),
         task(
+            "The monthly challenge",
+            "On the start page, open Community › Challenge.",
+            Wait::Did(&["hub:challenge"]),
+            "start.challenge",
+            "Community is in the start page's side menu; Challenge is its last tab.",
+        ),
+        task(
             "The start page",
             "Open the start page and visit Practice in its side menu.",
             Wait::Did(&["hub:practice"]),
@@ -2968,6 +2975,13 @@ fn practice_review() -> Vec<Step> {
             Wait::Together,
             "together",
             "The Live collaboration button is at the top right of the window.",
+        ),
+        task(
+            "A room that stays online",
+            "Open Live collaboration, where a session you host can be kept online.",
+            Wait::Together,
+            "together.rooms",
+            "Host a session there, then press Keep it online (subscribers).",
         ),
         task(
             "Phone helper",
@@ -4687,6 +4701,7 @@ mod tests {
                                 || [
                                     "pack",
                                     "next post",
+                                    "challenge",
                                     "playbook",
                                     "post your work",
                                     "bell",
