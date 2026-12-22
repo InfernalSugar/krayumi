@@ -5309,7 +5309,12 @@ fn run_window_once(
             Drag::Size(x, y, _) => Some((x, y)),
             _ => cursor_at,
         };
-        let over_ui = cursor_at.is_some_and(|(x, y)| ui.over_overlay(x, y));
+        // (over the interface on the canvas too: the timeline, its cards and buttons show the
+        // system's arrow, never the brush's outline or icon; mid-stroke the outline stays)
+        let over_ui = cursor_at.is_some_and(|(x, y)| {
+            ui.over_overlay(x, y)
+                || (drag != Drag::Engine && s.canvas_ui.iter().any(|r| r.contains(x, y)))
+        });
         let mut outline_quads = canvas::cursor_quads(
             &s,
             canvas_rect,
