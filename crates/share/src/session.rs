@@ -575,7 +575,7 @@ impl Core {
             });
             st.host = Some(addr);
             st.members = members;
-            for o in missed {
+            for o in missed.into_iter().filter(|o| o.edit.verify(&self.project)) {
                 self.apply(&mut st, o);
             }
             st.seq = st.seq.max(seq);
@@ -608,6 +608,9 @@ impl Core {
                 return;
             }
             match frame {
+                // (signed by its author: a host can order edits, not write them in
+                // someone else's name)
+                Ok(Some(Frame::Ordered(o))) if !o.edit.verify(&self.project) => {}
                 Ok(Some(Frame::Ordered(o))) => self.apply(&mut st, o),
                 Ok(Some(Frame::Joined { member })) => {
                     st.members.retain(|x| x.id != member.id);
