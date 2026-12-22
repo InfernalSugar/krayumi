@@ -560,6 +560,67 @@ impl Track {
         (at..at + moving.len()).collect()
     }
 
+    /// Where exposures (`picked`) dragged `by` frames land: past the others' end, on the very
+    /// frame reached, with an empty stretch (`pad` frames) before them; otherwise the place
+    /// among the others nearest ([`Track::drop_place_of`]), no pad. (Let go far along a row,
+    /// a drawing stays there: it used to go back to the row's start, 12-21.)
+    pub fn drop_at(&self, picked: &[usize], by: i64) -> (usize, u32) {
+        let Some(&first) = picked.iter().filter(|&&i| i < self.cels.len()).min() else {
+            return (0, 0);
+        };
+        let target = (self.start_of(first) as i64 + by).max(0) as u32;
+        let (others, end) = self
+            .cels
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !picked.contains(i))
+            .fold((0usize, 0u32), |(n, e), (_, c)| (n + 1, e + c.hold));
+        if target >= end {
+            return (others, target - end);
+        }
+        (self.drop_place_of(picked, by), 0)
+    }
+
+    /// [`Track::move_cels`] to where [`Track::drop_at`] lands them, the empty stretch put
+    /// before them (or added to an empty one there), empties side by side made one. Returns
+    /// their places after.
+    pub fn move_cels_by(&mut self, picked: &[usize], by: i64) -> Vec<usize> {
+        let (to, pad) = self.drop_at(picked, by);
+        let mut now = self.move_cels(picked, to);
+        let Some(&at) = now.first() else {
+            return now;
+        };
+        if pad > 0 {
+            if at > 0 && self.cels[at - 1].drawing == 0 {
+                self.cels[at - 1].hold += pad;
+            } else {
+                self.cels.insert(at, Cel::new(0, pad, Mark::None));
+                for i in &mut now {
+                    *i += 1;
+                }
+            }
+        }
+        // (empties left side by side where the block was: one; none at the end)
+        let mut k = self.cels.len();
+        while k > 1 {
+            k -= 1;
+            if self.cels[k].drawing == 0 && self.cels[k - 1].drawing == 0 {
+                let h = self.cels[k].hold;
+                self.cels[k - 1].hold += h;
+                self.cels.remove(k);
+                for i in &mut now {
+                    if *i > k {
+                        *i -= 1;
+                    }
+                }
+            }
+        }
+        while self.cels.last().is_some_and(|c| c.drawing == 0) {
+            self.cels.pop();
+        }
+        now
+    }
+
     /// Where a block of exposures (`picked`) dragged `by` frames lands: the place among the
     /// others nearest its first one's new start (each other's middle decides).
     pub fn drop_place_of(&self, picked: &[usize], by: i64) -> usize {
@@ -1047,5 +1108,42 @@ mod tests {
         s.layers[1].kind = 'C';
         derive(&mut s);
         assert_eq!(s.sheet.tracks[1].drawing_at(40), 9);
+    }
+
+    /// Let go far along the row, a drawing stays where it was let go (12-21: it went back to
+    /// the row's start); among the others it still takes its place in the order.
+    #[test]
+    fn a_drawing_let_go_past_the_end_stays_there() {
+        let mut t = Track::new(1, 'C');
+        t.cels = vec![Cel::new(1, 11, Mark::Key)];
+        // dragged 18 frames on: an empty stretch of 18, then the drawing, on frame 19
+        assert_eq!(t.drop_at(&[0], 18), (0, 18));
+        assert_eq!(t.move_cels_by(&[0], 18), vec![1]);
+        assert_eq!(
+            t.cels,
+            vec![Cel::new(0, 18, Mark::None), Cel::new(1, 11, Mark::Key)]
+        );
+        assert_eq!(t.start_of(1), 18);
+        // two drawings, the first dragged past the second's end: a gap, then it
+        let mut t = Track::new(1, 'C');
+        t.cels = vec![Cel::new(1, 4, Mark::Key), Cel::new(2, 4, Mark::Key)];
+        let now = t.move_cels_by(&[0], 10);
+        assert_eq!(
+            t.cels,
+            vec![
+                Cel::new(2, 4, Mark::Key),
+                Cel::new(0, 6, Mark::None),
+                Cel::new(1, 4, Mark::Key)
+            ]
+        );
+        assert_eq!(now, vec![2]);
+        assert_eq!(t.start_of(2), 10);
+        // dragged back into the row: its place in the order, no gap
+        let now = t.move_cels_by(&[2], -10);
+        assert_eq!(now, vec![0]);
+        assert_eq!(
+            t.cels,
+            vec![Cel::new(1, 4, Mark::Key), Cel::new(2, 4, Mark::Key)]
+        );
     }
 }

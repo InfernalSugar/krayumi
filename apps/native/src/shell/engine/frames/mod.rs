@@ -80,6 +80,9 @@ pub mod ops {
     pub const SET_HOLDS: &str = "Set holds: ";
     /// (picked cels, dragged) moved together to place `to`: this, then "to i j k…"
     pub const MOVE_CELS: &str = "Move cels: ";
+    /// + frames dragged, then the cels: moved that far, past the end on the very frame
+    /// (`Track::move_cels_by`)
+    pub const MOVE_CELS_BY: &str = "Move cels by: ";
     /// R held: the drawings around this frame roll by; Shift+R: the keys and breakdowns
     pub const FLIP: &str = "Flip";
     pub const FLIP_KEYS: &str = "Flip keys";
@@ -2175,6 +2178,18 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
                 if let Some(c) = t.cels.get_mut(i) {
                     c.hold = h.clamp(1, Track::HOLD_MAX);
                 }
+            }
+        }
+        n if n.starts_with(ops::MOVE_CELS_BY) => {
+            let mut it = n[ops::MOVE_CELS_BY.len()..].split_whitespace();
+            let by = it.next()?.parse::<i64>().ok()?;
+            let picked: Vec<usize> = it.filter_map(|x| x.parse::<usize>().ok()).collect();
+            if t.kind == 'S' || picked.is_empty() {
+                return Some(None);
+            }
+            let now = t.move_cels_by(&picked, by);
+            if let Some(&first) = now.first() {
+                s.frame = t.start_of(first);
             }
         }
         n if n.starts_with(ops::MOVE_CELS) => {

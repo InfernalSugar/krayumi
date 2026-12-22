@@ -1959,8 +1959,9 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         {
             let group: Vec<usize> = s.strips.group_hold0.iter().map(|&(i, _)| i).collect();
             let block = if group.is_empty() { vec![d.cel] } else { group };
-            let to = t.drop_place_of(&block, d.by);
-            // (where the block starts once moved: the others' holds before its place)
+            let (to, pad) = t.drop_at(&block, d.by);
+            // (where the block starts once moved: the others' holds before its place, and the
+            // gap past their end)
             let land: u32 = t
                 .cels
                 .iter()
@@ -1968,7 +1969,8 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
                 .filter(|(i, _)| !block.contains(i))
                 .take(to)
                 .map(|(_, c)| c.hold)
-                .sum();
+                .sum::<u32>()
+                + pad;
             let total: u32 = block
                 .iter()
                 .filter_map(|&i| t.cels.get(i))
@@ -2066,7 +2068,32 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         if !p.down {
             s.strips.cel_drag = None;
             let group: Vec<usize> = s.strips.group_hold0.iter().map(|&(i, _)| i).collect();
+            let block: Vec<usize> = if group.is_empty() {
+                vec![d.cel]
+            } else {
+                group.clone()
+            };
             if !d.hold
+                && d.by != 0
+                && let Some(t) = s.sheet.tracks.get(d.layer)
+                && t.drop_at(&block, d.by).1 > 0
+            {
+                // let go past the row's other drawings: there, on that frame (a gap before)
+                let list: Vec<String> = block.iter().map(|i| i.to_string()).collect();
+                s.active_layer = d.layer;
+                s.actions.push(Action::Other(format!(
+                    "{}{} {}",
+                    ops::MOVE_CELS_BY,
+                    d.by,
+                    list.join(" ")
+                )));
+                if !group.is_empty() {
+                    let mut after = t.clone();
+                    let now = after.move_cels_by(&block, d.by);
+                    s.strips.picks =
+                        Some((d.layer, now, after.cels.iter().map(|c| c.drawing).collect()));
+                }
+            } else if !d.hold
                 && d.by != 0
                 && !group.is_empty()
                 && let Some(t) = s.sheet.tracks.get(d.layer)
@@ -4683,16 +4710,22 @@ mod tests {
         h.pass();
         h.ui.pointer_button(false);
         h.pass();
-        let n = h.s.sheet.tracks[1].cels.len();
         let acts = h.take();
-        assert_eq!(
-            acts.last(),
-            Some(&Action::Other(format!("{}{} 0 2", ops::MOVE_CELS, n - 2))),
-            "{acts:?}"
-        );
+        // (let go past the row's end: on that very frame, a gap before it, 12-21)
+        let Some(Action::Other(a)) = acts.last() else {
+            panic!("{acts:?}");
+        };
+        let by: i64 = a
+            .strip_prefix(ops::MOVE_CELS_BY)
+            .and_then(|r| r.split_whitespace().next())
+            .and_then(|b| b.parse().ok())
+            .unwrap_or_else(|| panic!("{acts:?}"));
+        assert!(a.ends_with(" 0 2"), "{a}");
+        let mut after = h.s.sheet.tracks[1].clone();
+        let now = after.move_cels_by(&[0, 2], by);
         assert_eq!(
             h.s.strips.picks.as_ref().map(|p| p.1.clone()),
-            Some(vec![n - 2, n - 1]),
+            Some(now),
             "still picked, in their new places"
         );
     }
