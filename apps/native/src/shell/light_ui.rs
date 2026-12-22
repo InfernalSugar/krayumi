@@ -11,8 +11,8 @@ use crate::shell::engine::light::{self, ANGLE, APPLY, CLOSE, KEY, PREFIX};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 440.0;
-const H: f32 = 430.0;
+const W: f32 = 460.0;
+const H: f32 = 600.0;
 /// The preview ball's size (px).
 const BALL: u32 = 96;
 
@@ -24,47 +24,30 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let angle = ui.angle_at(frame);
     let shadow_tone = s.tooling.shade_tone;
     let light_tone = s.tooling.light_tone;
-    let h = H.min(canvas.h - 16.0).max(360.0);
-    let r = Rect::new(canvas.x + 16.0, canvas.bottom() - h - 8.0, W, h);
+    let h = kit::card_h(f, "window/Light and shadow", H);
+    let r = Rect::new(canvas.x + 16.0, kit::card_y(f, canvas, h, 8.0), W, h);
     let mut acts: Vec<String> = Vec::new();
-    f.overlay(|f| {
+    let closed = kit::card(f, "window/Light and shadow", r, "Light and shadow", |f| {
         let t = f.theme();
-        f.block(r);
-        f.name_rect("window/Light and shadow", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
-        let x = r.x + 18.0;
-        let iw = r.w - 36.0;
-        let mut y = r.y + 16.0;
+        let iw = f.remaining().w;
         let put = |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16, x: f32, y: f32| {
-            let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
+            let l = f.lay_out(text, &Style::body(size, c).weight(wt), None);
             f.put_text(&l, x, y);
         };
-        put(f, "Light and shadow", 22.0, t.ink, 800, x, y);
-        y += 30.0;
-        put(
+        kit::text(
             f,
             &format!(
                 "Frames {}–{}: a shadow and a highlight on every flat colour.",
                 ui.from + 1,
                 ui.to + 1
             ),
-            12.0,
+            14.0,
             kit::subtle(),
-            600,
-            x,
-            y,
+            500,
         );
-        y += 26.0;
-        // the dial: drag the sun round
+        // the dial (drag the sun round), the ball as it will be shaded, the angle nudged
+        let row = f.alloc(iw, 120.0);
+        let (x, y) = (row.x, row.y);
         let dial = Rect::new(x, y, 120.0, 120.0);
         let (cx, cy) = (dial.x + 60.0, dial.y + 60.0);
         f.put(Quad::rect(dial.x, dial.y, dial.w, dial.h, kit::well()).radius(60.0));
@@ -88,24 +71,23 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         } else {
             ui.dragging = false;
         }
-        // the ball as it will be shaded
         let ball = Rect::new(x + 136.0, y + 12.0, BALL as f32, BALL as f32);
-        let px = light::preview(BALL, angle, ui.depth, ui.highlights, (shadow_tone, light_tone));
-        f.picture(
-            "light/ball",
+        let px = light::preview(
             BALL,
-            BALL,
-            &px,
-            ball,
+            angle,
+            ui.depth,
+            ui.highlights,
+            (shadow_tone, light_tone),
         );
-        // the angle, nudged
+        f.picture("light/ball", BALL, BALL, &px, ball);
         let nx = x + 250.0;
-        put(f, "Light from", 12.0, kit::subtle(), 600, nx, y + 10.0);
-        put(f, &format!("{angle:.0}°"), 20.0, t.ink, 800, nx, y + 28.0);
+        put(f, "Light from", 13.0, kit::subtle(), 600, nx, y + 8.0);
+        put(f, &format!("{angle:.0}°"), 22.0, t.ink, 800, nx, y + 28.0);
+        let bw = ((row.right() - nx - 8.0) / 2.0).max(52.0);
         if kit::pill(
             f,
             "light/left",
-            Rect::new(nx, y + 64.0, 52.0, 30.0),
+            Rect::new(nx, y + 70.0, bw, 40.0),
             "+15°",
             Kind::Secondary,
             true,
@@ -115,26 +97,26 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         if kit::pill(
             f,
             "light/right",
-            Rect::new(nx + 58.0, y + 64.0, 52.0, 30.0),
+            Rect::new(nx + bw + 8.0, y + 70.0, bw, 40.0),
             "−15°",
             Kind::Secondary,
             true,
         ) {
             acts.push(format!("{ANGLE}{}", angle - 15.0));
         }
-        y += 132.0;
         // the keys
-        put(f, "Keys", 13.0, t.ink, 700, x, y + 7.0);
-        let mut kx = x + 52.0;
+        kit::text(f, "Keys", 14.0, kit::subtle(), 600);
+        let kr = f.alloc(iw, 40.0);
+        let mut kx = kr.x;
         if ui.keys.is_empty() {
             put(
                 f,
                 "None: one light for all of it.",
-                12.0,
+                14.0,
                 kit::subtle(),
                 500,
                 kx,
-                y + 8.0,
+                kr.y + 11.0,
             );
         }
         for (i, (kf, ka)) in ui.keys.iter().enumerate().take(4) {
@@ -143,7 +125,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             if kit::pill(
                 f,
                 &format!("light/unkey/{i}"),
-                Rect::new(kx, y, bw, 30.0),
+                Rect::new(kx, kr.y, bw, 40.0),
                 &label,
                 if *kf == frame {
                     Kind::Primary
@@ -154,25 +136,27 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             ) {
                 acts.push(format!("{PREFIX}unkey {kf}"));
             }
-            kx += bw + 4.0;
+            kx += bw + 6.0;
         }
         if ui.keys.len() > 4 {
             put(
                 f,
                 &format!("+{}", ui.keys.len() - 4),
-                12.0,
+                13.0,
                 kit::subtle(),
                 600,
                 kx,
-                y + 8.0,
+                kr.y + 12.0,
             );
         }
-        y += 38.0;
+        let kb = f.alloc(iw, 40.0);
+        let label = format!("Key it on frame {}", frame + 1);
+        let kw = kit::pill_width(f, &label);
         if kit::pill(
             f,
             "light/key",
-            Rect::new(x, y, 170.0, 30.0),
-            &format!("Key it on frame {}", frame + 1),
+            Rect::new(kb.x, kb.y, kw, 40.0),
+            &label,
             Kind::Secondary,
             true,
         ) {
@@ -181,93 +165,85 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         put(
             f,
             "Keys swing the light over the cut.",
-            11.0,
+            13.0,
             kit::subtle(),
             500,
-            x + 180.0,
-            y + 8.0,
+            kb.x + kw + 12.0,
+            kb.y + 12.0,
         );
-        y += 42.0;
-        // how deep, and highlights
-        put(f, "Shadow depth", 13.0, t.ink, 700, x, y + 7.0);
+        // how deep
+        let dr = f.alloc(iw, 40.0);
+        put(
+            f,
+            "Shadow depth",
+            14.0,
+            kit::subtle(),
+            600,
+            dr.x,
+            dr.y + 11.0,
+        );
+        let sx0 = dr.right() - 40.0 - 70.0 - 40.0;
         if kit::pill(
             f,
             "light/shallower",
-            Rect::new(x + 120.0, y, 30.0, 30.0),
+            Rect::new(sx0, dr.y, 40.0, 40.0),
             "−",
             Kind::Secondary,
             ui.depth > 0.06,
         ) {
             acts.push(format!("{PREFIX}depth {}", ui.depth - 0.05));
         }
-        put(
-            f,
+        let dl = f.lay_out(
             &format!("{:.0} %", ui.depth * 100.0),
-            12.0,
-            t.ink,
-            700,
-            x + 158.0,
-            y + 8.0,
+            &Style::body(14.0, t.ink).weight(700),
+            None,
         );
+        f.put_text(&dl, sx0 + 40.0 + (70.0 - dl.width) / 2.0, dr.y + 11.0);
         if kit::pill(
             f,
             "light/deeper",
-            Rect::new(x + 200.0, y, 30.0, 30.0),
+            Rect::new(dr.right() - 40.0, dr.y, 40.0, 40.0),
             "+",
             Kind::Secondary,
             ui.depth < 0.89,
         ) {
             acts.push(format!("{PREFIX}depth {}", ui.depth + 0.05));
         }
-        put(f, "Highlights", 13.0, t.ink, 700, x + 252.0, y + 7.0);
         let mut on = ui.highlights;
-        if kit::switch(
-            f,
-            "light/highlights",
-            Rect::new(x + iw - 52.0, y + 1.0, 52.0, 28.0),
-            &mut on,
-        ) {
+        if f.toggle_hint("light/highlights", "Highlights", "", &mut on)
+            .changed
+        {
             acts.push(format!(
                 "{PREFIX}highlights {}",
                 if on { "on" } else { "off" }
             ));
         }
-        y += 42.0;
-        put(
+        kit::text(
             f,
             if ui.note.is_empty() {
                 "Apply paints them on the Shadow and Highlight layers (made if missing), replacing what's there on these frames. Each can be painted over. One undo step."
             } else {
                 &ui.note
             },
-            11.0,
+            13.0,
             kit::subtle(),
             500,
-            x,
-            y,
         );
-        let by = r.bottom() - 16.0 - 34.0;
-        if kit::pill(
+        match kit::footer(
             f,
-            "light/apply",
-            Rect::new(r.right() - 18.0 - 196.0, by, 100.0, 34.0),
-            "Apply",
-            Kind::Primary,
-            true,
+            &[
+                ("light/close", "Close", Kind::Secondary),
+                ("light/apply", "Apply", Kind::Primary),
+            ],
         ) {
-            acts.push(APPLY.into());
-        }
-        if kit::pill(
-            f,
-            "light/close",
-            Rect::new(r.right() - 18.0 - 90.0, by, 90.0, 34.0),
-            "Close",
-            Kind::Secondary,
-            true,
-        ) {
-            acts.push(CLOSE.into());
+            Some(0) => acts.push(CLOSE.into()),
+            Some(_) => acts.push(APPLY.into()),
+            None => {}
         }
     });
+    if closed {
+        acts.push(CLOSE.into());
+    }
     if f.escape_pressed() {
         acts.push(CLOSE.into());
     }

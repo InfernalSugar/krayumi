@@ -23,7 +23,12 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let t = f.theme();
     // (the canvas-first interface: in the room its corners leave, never over the timeline)
     let room = crate::shell::corners::clear_of(canvas);
-    let card = Rect::new(room.x + 16.0, room.bottom() - H - 16.0, W, H);
+    let card = Rect::new(
+        room.x + 16.0,
+        crate::shell::kit::card_y(f, room, H, 16.0),
+        W,
+        H,
+    );
     f.overlay(|f| {
         f.block(card);
         f.name_rect("window/Shift", card);

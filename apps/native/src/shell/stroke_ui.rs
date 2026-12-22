@@ -7,7 +7,6 @@ use brush::EdgeAt;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use super::kit;
-use super::style_ui::{ROW, slide};
 use crate::shell::engine::sel_stroke::How;
 use crate::state::State;
 
@@ -79,7 +78,8 @@ impl StrokeWin {
     }
 }
 
-const SIZE: (f32, f32) = (500.0, 380.0);
+/// The design's width; as tall as what it shows (#1161).
+const SIZE: (f32, f32) = (520.0, 0.0);
 
 fn px(v: f32) -> String {
     format!("{} px", v.round())
@@ -94,7 +94,6 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     let mut was = s.dialogs.stroke.was;
     let mut done: Option<bool> = None;
     let w = &mut s.dialogs.stroke;
-    let inner = kit::modal_content(win, SIZE);
     kit::modal(
         f,
         "dialog/stroke",
@@ -104,77 +103,45 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         SIZE,
         "Stroke selection",
         |f| {
-            let _ = f.alloc(0.0, inner.h);
-            let top = Rect::new(inner.x, inner.y, inner.w, inner.h - 56.0);
-            let mut y = top.y;
-            slide(
-                f,
-                &mut y,
-                top,
-                "stroke/width",
-                "Width",
-                &mut w.width,
-                1.0,
-                100.0,
-                px,
-            );
-            let t = f.theme();
-            let row = |y: f32| Rect::new(top.x + 130.0, y, top.w - 142.0, ROW);
-            kit::put_line(f, "Where", top.x, y + 12.0, 13.0, t.ink, 600, None);
-            kit::choices(
+            let label = px(w.width);
+            kit::labelled_slider(f, "stroke/width", "Width", &label, &mut w.width, 1.0, 100.0);
+            kit::labelled_choices(
                 f,
                 "stroke/at",
-                row(y),
+                "Where",
                 &["Inside", "Centre", "Outside"],
                 &mut w.at,
             );
-            y += ROW;
-            kit::put_line(f, "Draw with", top.x, y + 12.0, 13.0, t.ink, 600, None);
-            kit::choices(
+            kit::labelled_choices(
                 f,
                 "stroke/kind",
-                row(y),
+                "Draw with",
                 &["Hard line", "Your brush"],
                 &mut w.kind,
             );
-            y += ROW;
             if w.kind == 1 {
-                slide(
+                let label = pct(w.pressure);
+                kit::labelled_slider(
                     f,
-                    &mut y,
-                    top,
                     "stroke/pressure",
                     "Pressure",
+                    &label,
                     &mut w.pressure,
                     0.05,
                     1.0,
-                    pct,
                 );
-                kit::put_line(f, "Taper the ends", top.x, y + 12.0, 13.0, t.ink, 600, None);
-                kit::switch(f, "stroke/taper", row(y), &mut w.taper);
+                f.toggle_hint("stroke/taper", "Taper the ends", "", &mut w.taper);
             }
-            let row = Rect::new(inner.x, inner.bottom() - 44.0, inner.w, 44.0);
-            let dw = kit::pill_width(f, "Done");
-            if kit::pill(
+            match kit::footer(
                 f,
-                "stroke/done",
-                Rect::new(row.right() - dw, row.y, dw, 44.0),
-                "Done",
-                Kind::Primary,
-                true,
+                &[
+                    ("stroke/cancel", "Cancel", Kind::Secondary),
+                    ("stroke/done", "Done", Kind::Primary),
+                ],
             ) {
-                done = Some(true);
-            }
-            let cw = kit::pill_width(f, "Cancel");
-            if kit::pill(
-                f,
-                "stroke/cancel",
-                Rect::new(row.right() - dw - 8.0 - cw, row.y, cw, 44.0),
-                "Cancel",
-                Kind::Ghost,
-                true,
-            ) {
-                done = Some(false);
+                Some(0) => done = Some(false),
+                Some(_) => done = Some(true),
+                None => {}
             }
         },
     );

@@ -5200,7 +5200,7 @@ size 5
 stroke 800 40,60 120,40 200,70 300,50
 stroke 800 40,120 140,100 240,130 320,110
 act Break reminder
-say Taking a break starts the count again; a five-minute pause counts too
+say OK starts the count again; a five-minute pause counts too
 wait 1200
 end
 
@@ -5333,7 +5333,7 @@ end
 
 demo light-sources
 canvas 300 220
-say Light sources: lights you place over your drawing
+say Light sources: shading from one light, put on your flat colours
 tool Brush
 colour #16161A
 size 4
@@ -5343,18 +5343,18 @@ colour #8FB8E8
 click 150,110
 act Light sources…
 act Light sources: move 0 40 30
-wait 700
-say Drag each light round; as many as you like, each its own colour
-act Light sources: add
-act Light sources: colour 1 #ff4fd2
-act Light sources: move 1 280 190
-act Light sources: strength 1 0.8
-wait 700
-say Cel shading: flat light and a hard-edged shadow, as anime is coloured
-act Light sources: style cel
-act Light sources: round 0.4
 wait 900
-say Build paints the light in as Shading and Highlights layers
+say Each area gets a shadow on the side away from the light, sized to it
+act Light sources: move 0 260 40
+wait 900
+say Cel: hard-edged tones, up to four, each its own layer
+act Light sources: style cel
+act Light sources: tone add
+wait 900
+say A preset sets the whole look: here, Evening
+act Light sources: preset Evening
+wait 1100
+say Build paints it in as layers to paint over
 act Light sources: build
 wait 1600
 end

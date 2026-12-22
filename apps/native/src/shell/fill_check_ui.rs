@@ -46,84 +46,49 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         .take(4)
         .map(|l| (l, layer_name(l)))
         .collect();
-    let h = H.min(canvas.h - 16.0).max(300.0);
-    // (the list takes what's left of the card's height)
-    let rows = (((h - 290.0) / 40.0).floor() as usize).clamp(2, MOST_ROWS);
-    let h = (290.0 + rows as f32 * 40.0).min(h.max(370.0));
-    let r = Rect::new(canvas.x + 16.0, canvas.bottom() - h - 8.0, W, h);
+    let h = kit::card_h(f, "window/Check fills", H);
+    // (the list: as many rows as the window leaves room for, up to six)
+    let rows = (((kit::card_room(f) - 420.0) / 44.0).floor() as usize).clamp(2, MOST_ROWS);
+    let r = Rect::new(canvas.x + 16.0, kit::card_y(f, canvas, h, 8.0), W, h);
     let mut acts: Vec<String> = Vec::new();
     let mut go: Option<u32> = None;
-    f.overlay(|f| {
+    let closed = kit::card(f, "window/Check fills", r, "Check fills", |f| {
         let t = f.theme();
-        f.block(r);
-        f.name_rect("window/Check fills", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
-        let x = r.x + 18.0;
-        let iw = r.w - 36.0;
-        let mut y = r.y + 16.0;
-        let put = |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16, x: f32, y: f32| {
-            let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
-            f.put_text(&l, x, y);
-        };
-        put(f, "Check fills", 22.0, t.ink, 800, x, y);
-        y += 30.0;
-        put(
+        let iw = f.remaining().w;
+        let put =
+            |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16, x: f32, y: f32, w: f32| {
+                let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(w));
+                f.put_text(&l, x, y);
+            };
+        kit::text(
             f,
             &format!(
                 "Frames {}–{}: unpainted areas, specks, colours that change.",
                 ui.from + 1,
                 ui.to + 1
             ),
-            12.0,
+            14.0,
             kit::subtle(),
-            600,
-            x,
-            y,
+            500,
         );
-        y += 26.0;
         // which layers
-        for (word, now) in [("lines", ui.lines), ("colour", ui.colour)] {
-            put(
-                f,
-                if word == "lines" { "Lines" } else { "Colour" },
-                13.0,
-                t.ink,
-                700,
-                x,
-                y + 7.0,
-            );
-            let mut bx = x + 64.0;
-            let bw = ((iw - 64.0) / layers.len().max(1) as f32 - 4.0).min(120.0);
-            for (l, name) in &layers {
-                if kit::pill(
-                    f,
-                    &format!("fill-check/{word}/{l}"),
-                    Rect::new(bx, y, bw, 30.0),
-                    name,
-                    if now == *l {
-                        Kind::Primary
-                    } else {
-                        Kind::Secondary
-                    },
-                    true,
-                ) && now != *l
-                {
-                    acts.push(format!("{PREFIX}{word} {l}"));
-                }
-                bx += bw + 4.0;
+        let names: Vec<&str> = layers.iter().map(|(_, n)| n.as_str()).collect();
+        for (word, now, label) in [
+            ("lines", ui.lines, "Lines"),
+            ("colour", ui.colour, "Colour"),
+        ] {
+            let was = layers
+                .iter()
+                .position(|(l, _)| *l == now)
+                .unwrap_or(usize::MAX);
+            let mut k = was;
+            if kit::labelled_choices(f, &format!("fill-check/{word}"), label, &names, &mut k)
+                && k != was
+                && let Some((l, _)) = layers.get(k)
+            {
+                acts.push(format!("{PREFIX}{word} {l}"));
             }
-            y += 36.0;
         }
-        y += 4.0;
         // how it went
         let summary = match ui.running {
             Some((n, all)) => format!("Reading drawing {} of {all}…", (n + 1).min(all.max(1))),
@@ -154,17 +119,16 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             }
         };
         let good = ui.running.is_none() && ui.left() == 0;
-        put(
+        kit::text(
             f,
             &summary,
-            13.0,
+            15.0,
             if good { [0.18, 0.55, 0.32, 1.0] } else { t.ink },
             700,
-            x,
-            y,
         );
         if let Some((n, all)) = ui.running {
-            let bar = Rect::new(x, y + 22.0, iw, 6.0);
+            let bar = f.alloc(iw, 6.0);
+            let bar = Rect::new(bar.x, bar.y, iw, 6.0);
             f.put(Quad::rect(bar.x, bar.y, bar.w, bar.h, kit::well()).radius(3.0));
             f.put(
                 Quad::rect(
@@ -177,51 +141,54 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 .radius(3.0),
             );
         }
-        y += 34.0;
         // the list
-        let list = Rect::new(x, y, iw, rows as f32 * 40.0);
-        f.put(Quad::rect(list.x, list.y, list.w, list.h, kit::well()).radius(12.0));
+        let lr = f.alloc(iw, rows as f32 * 48.0);
+        let list = Rect::new(lr.x, lr.y, iw, rows as f32 * 48.0);
+        f.put(Quad::rect(list.x, list.y, list.w, list.h, kit::well()).radius(16.0));
         let first = ui.row.min(ui.found.len().saturating_sub(rows));
         for (k, item) in ui.found.iter().enumerate().skip(first).take(rows) {
-            let ry = list.y + (k - first) as f32 * 40.0;
+            let ry = list.y + (k - first) as f32 * 48.0;
             if ui.picked == Some(k) {
                 f.put(
                     Quad::rect(
                         list.x + 4.0,
                         ry + 3.0,
                         list.w - 8.0,
-                        34.0,
+                        42.0,
                         alpha(t.coral, 0.12),
                     )
-                    .radius(9.0),
+                    .radius(12.0),
                 );
             }
             f.put(
-                Quad::rect(list.x + 12.0, ry + 15.0, 10.0, 10.0, kind_colour(item.kind))
+                Quad::rect(list.x + 14.0, ry + 19.0, 10.0, 10.0, kind_colour(item.kind))
                     .radius(5.0),
             );
+            let tw = list.w - 30.0 - 130.0;
             put(
                 f,
                 &format!("Frame {} · {}", item.frame + 1, item.kind.label()),
-                12.0,
+                13.0,
                 if item.fixed { kit::subtle() } else { t.ink },
                 700,
-                list.x + 30.0,
-                ry + 5.0,
+                list.x + 34.0,
+                ry + 6.0,
+                tw,
             );
             put(
                 f,
                 &item.said(),
-                11.0,
+                12.0,
                 kit::subtle(),
                 500,
-                list.x + 30.0,
-                ry + 21.0,
+                list.x + 34.0,
+                ry + 25.0,
+                tw,
             );
             if kit::pill(
                 f,
                 &format!("fill-check/go/{k}"),
-                Rect::new(list.right() - 112.0, ry + 6.0, 48.0, 28.0),
+                Rect::new(list.right() - 124.0, ry + 6.0, 54.0, 36.0),
                 "Go",
                 Kind::Secondary,
                 true,
@@ -234,7 +201,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             if kit::pill(
                 f,
                 &format!("fill-check/fix/{k}"),
-                Rect::new(list.right() - 60.0, ry + 6.0, 52.0, 28.0),
+                Rect::new(list.right() - 64.0, ry + 6.0, 58.0, 36.0),
                 if item.fixed { "Fixed" } else { "Fix" },
                 Kind::Secondary,
                 can_fix,
@@ -242,8 +209,8 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 acts.push(format!("{FIX}{k}"));
             }
         }
-        y += list.h + 6.0;
         if ui.found.len() > rows {
+            let pr = f.alloc(iw, 40.0);
             put(
                 f,
                 &format!(
@@ -252,16 +219,17 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                     (first + rows).min(ui.found.len()),
                     ui.found.len()
                 ),
-                11.0,
+                13.0,
                 kit::subtle(),
                 600,
-                x,
-                y + 6.0,
+                pr.x,
+                pr.y + 11.0,
+                iw,
             );
             if kit::pill(
                 f,
                 "fill-check/up",
-                Rect::new(x + iw - 64.0, y, 30.0, 28.0),
+                Rect::new(pr.right() - 88.0, pr.y, 40.0, 40.0),
                 "‹",
                 Kind::Secondary,
                 first > 0,
@@ -271,7 +239,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             if kit::pill(
                 f,
                 "fill-check/down",
-                Rect::new(x + iw - 30.0, y, 30.0, 28.0),
+                Rect::new(pr.right() - 40.0, pr.y, 40.0, 40.0),
                 "›",
                 Kind::Secondary,
                 first + rows < ui.found.len(),
@@ -279,42 +247,36 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 ui.row = first + rows;
             }
         }
-        y += 34.0;
         if !ui.note.is_empty() {
-            put(f, &ui.note, 11.0, kit::subtle(), 500, x, y);
+            kit::text(f, &ui.note, 13.0, kit::subtle(), 500);
         }
-        let by = r.bottom() - 16.0 - 34.0;
-        if kit::pill(
+        let idle = ui.running.is_none();
+        let fixable = idle && ui.left() > 0;
+        match kit::footer(
             f,
-            "fill-check/run",
-            Rect::new(x, by, 120.0, 34.0),
-            "Check again",
-            Kind::Secondary,
-            ui.running.is_none(),
+            &[
+                ("fill-check/close", "Close", Kind::Secondary),
+                ("fill-check/run", "Check again", Kind::Secondary),
+                (
+                    "fill-check/fix-all",
+                    "Fix all",
+                    if fixable {
+                        Kind::Primary
+                    } else {
+                        Kind::Secondary
+                    },
+                ),
+            ],
         ) {
-            acts.push(RUN.into());
-        }
-        if kit::pill(
-            f,
-            "fill-check/fix-all",
-            Rect::new(r.right() - 18.0 - 196.0, by, 100.0, 34.0),
-            "Fix all",
-            Kind::Primary,
-            ui.running.is_none() && ui.left() > 0,
-        ) {
-            acts.push(FIX_ALL.into());
-        }
-        if kit::pill(
-            f,
-            "fill-check/close",
-            Rect::new(r.right() - 18.0 - 90.0, by, 90.0, 34.0),
-            "Close",
-            Kind::Secondary,
-            true,
-        ) {
-            acts.push(CLOSE.into());
+            Some(0) => acts.push(CLOSE.into()),
+            Some(1) if idle => acts.push(RUN.into()),
+            Some(2) if fixable => acts.push(FIX_ALL.into()),
+            _ => {}
         }
     });
+    if closed {
+        acts.push(CLOSE.into());
+    }
     if f.escape_pressed() {
         acts.push(CLOSE.into());
     }

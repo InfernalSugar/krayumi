@@ -47,6 +47,9 @@ pub struct Split {
     grab: Option<(f32, f32)>,
     /// the other view's buttons, where they were drawn (the pointer over them doesn't swap)
     controls: Vec<Rect>,
+    /// its window (#1161: how it shows, whether it follows the frame) is up
+    pub panel: bool,
+    panel_was: bool,
 }
 
 /// Turns the second view on (a copy of this one, fitted) or off (the view worked in stays).
@@ -68,6 +71,8 @@ pub fn toggle(s: &mut State) {
             float: None,
             grab: None,
             controls: Vec::new(),
+            panel: false,
+            panel_was: false,
         }),
     };
 }
@@ -321,58 +326,34 @@ fn pill(
     (res.clicked, r.w)
 }
 
-/// The other view's buttons, right to left from `right` at `y`: Pop out / Back in place,
-/// Keep this frame / Frame n (Follow), and its zoom. Returns what was pressed.
-fn buttons(f: &mut Frame, s: &State, right: f32, y: f32, keep: &mut Vec<Rect>) -> (bool, bool) {
+/// The other view's button, right-aligned at `right`, `y`: its name and zoom ("making the
+/// frame…" while its own frame is being made); pressed, its window opens (#1161).
+fn buttons(f: &mut Frame, s: &mut State, right: f32, y: f32, keep: &mut Vec<Rect>) {
     let Some(sp) = s.split.as_ref() else {
-        return (false, false);
+        return;
     };
-    let pop_text = if sp.float.is_some() {
-        "Back in place"
-    } else {
-        "Pop out"
-    };
-    let frame_text = match sp.other_frame {
-        Some(fr) if fr != s.frame => format!("Frame {} · Follow", fr + 1),
-        Some(fr) => format!("Frame {} kept · Follow", fr + 1),
-        None => "Keep this frame".to_string(),
-    };
-    let w = |f: &mut Frame, t: &str| {
-        f.lay_out(t, &Style::body(13.0, [0.0; 4]).weight(600), None)
-            .width
-            + 24.0
-    };
-    let (pw, fw) = (w(f, pop_text), w(f, &frame_text));
-    let mut x = right - pw;
-    let (pop, _) = pill(f, "views/pop", pop_text, x, y, false, keep);
-    x -= 6.0 + fw;
-    let (frame, _) = pill(
-        f,
-        "views/frame",
-        &frame_text,
-        x,
-        y,
-        sp.other_frame.is_some(),
-        keep,
-    );
-    // its zoom (and "making" while its frame is being made)
     let making = sp.other_frame.is_some_and(|fr| fr != s.frame) && own_picture(s).is_none();
-    let z = format!(
-        "Other view · {:.0} %{}",
+    let text = format!(
+        "View 2 · {:.0} %{}{} ⋯",
         sp.other.zoom * 100.0,
+        match sp.other_frame {
+            Some(fr) => format!(" · frame {}", fr + 1),
+            None => String::new(),
+        },
         if making {
             " · making the frame…"
         } else {
             ""
         }
     );
-    let th = krayumi_ui::theme::current();
-    let l = f.lay_out(&z, &Style::body(13.0, th.label).weight(600), None);
-    let (cw, ch) = (l.width + 28.0, l.height + 14.0);
-    let cx = x - 6.0 - cw;
-    f.put(Quad::rect(cx, y, cw, ch, th.paper).radius(ch / 2.0));
-    f.put_text(&l, cx + 14.0, y + 7.0);
-    (frame, pop)
+    let w = f
+        .lay_out(&text, &Style::body(13.0, [0.0; 4]).weight(600), None)
+        .width
+        + 24.0;
+    let (open, _) = pill(f, "views/settings", &text, right - w, y, false, keep);
+    if open && let Some(sp) = s.split.as_mut() {
+        sp.panel = !sp.panel;
+    }
 }
 
 /// What the other view's buttons asked.
@@ -418,11 +399,10 @@ pub fn other(f: &mut Frame, r: Rect, s: &mut State) {
     f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(24.0));
     picture(f, r, s, v);
     let mut keep = Vec::new();
-    let (frame, pop) = buttons(f, s, r.right() - 16.0, r.y + 14.0, &mut keep);
+    buttons(f, s, r.right() - 16.0, r.y + 14.0, &mut keep);
     if let Some(sp) = s.split.as_mut() {
         sp.controls = keep;
     }
-    carry_out(s, frame, pop, r);
     f.name_rect("canvas/second-view", r);
 }
 
@@ -444,7 +424,6 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
     let p = f.pointer();
     let mut keep = Vec::new();
     let mut size: Option<f32> = None;
-    let mut ask = (false, false);
     let mut grabbed = false;
     let v = sp.other;
     f.overlay(|f| {
@@ -505,9 +484,9 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
             let mut vv = v;
             vv.follow(inner);
             picture(f, r, s, vv);
-            ask = buttons(f, s, fr.right() - 18.0, canvas.y + 12.0, &mut keep);
+            buttons(f, s, fr.right() - 18.0, canvas.y + 12.0, &mut keep);
         } else {
-            ask = buttons(f, s, fr.right() - 16.0, fr.y + 6.0, &mut keep);
+            buttons(f, s, fr.right() - 16.0, fr.y + 6.0, &mut keep);
         }
     });
     let Some(sp) = s.split.as_mut() else {
@@ -531,7 +510,141 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
     if let Some(k) = size {
         sp.float = Some(kept_on(Rect::new(fr.x, fr.y, fr.w * k, fr.h * k), win));
     }
-    carry_out(s, ask.0, ask.1, card);
+    let _ = card;
+}
+
+/// The New view window (#1161): the other view's picture, how it shows (side by side,
+/// popped out, or as facing pages), whether it follows the frame; Remove view 2 turns it
+/// off. `card` is the whole canvas card (a popped-out view starts in its corner).
+pub fn settings(f: &mut Frame, win: Rect, card: Rect, s: &mut State) {
+    let Some(sp) = s.split.as_mut() else {
+        return;
+    };
+    let (mut open, mut was) = (sp.panel, sp.panel_was);
+    if !open && !was {
+        return;
+    }
+    let v = sp.other;
+    let popped = sp.float.is_some();
+    let mut follow = sp.other_frame.is_none();
+    let facing = s.facing;
+    let mut how = if facing {
+        2
+    } else if popped {
+        1
+    } else {
+        0
+    };
+    let was_how = how;
+    let mut remove = false;
+    let mut done = false;
+    let mut flip_follow = false;
+    crate::shell::kit::modal(
+        f,
+        "dialog/new-view",
+        &mut open,
+        &mut was,
+        win,
+        (520.0, 0.0),
+        "New view",
+        |f| {
+            let t = f.theme();
+            // its picture, as it shows now
+            let r = f.alloc(0.0, 200.0);
+            f.put(
+                Quad::rect(r.x, r.y, r.w, r.h, t.paper)
+                    .radius(18.0)
+                    .border(1.0, t.line),
+            );
+            let mut vv = v;
+            vv.follow(r.inset(12.0));
+            picture(f, r, s, vv);
+            let l = f.lay_out(
+                &format!("View 2 · {:.0} %", v.zoom * 100.0),
+                &Style::body(12.0, [1.0; 4]).weight(600),
+                None,
+            );
+            let lr = Rect::new(
+                r.x + 12.0,
+                r.bottom() - 12.0 - l.height - 12.0,
+                l.width + 20.0,
+                l.height + 12.0,
+            );
+            f.put(Quad::rect(lr.x, lr.y, lr.w, lr.h, [0.07, 0.07, 0.08, 0.82]).radius(10.0));
+            f.put_text(&l, lr.x + 10.0, lr.y + 6.0);
+            crate::shell::kit::labelled_choices(
+                f,
+                "new-view/how",
+                "Show it as",
+                &["Side by side", "Pop out", "Facing pages"],
+                &mut how,
+            );
+            if how != 2 {
+                let before = follow;
+                f.toggle_hint(
+                    "new-view/follow",
+                    "Follow the frame",
+                    "Off: keep this frame in the view.",
+                    &mut follow,
+                );
+                flip_follow = follow != before;
+            }
+            match crate::shell::kit::footer(
+                f,
+                &[
+                    (
+                        "new-view/remove",
+                        "Remove view 2",
+                        krayumi_ui::ui::Kind::Secondary,
+                    ),
+                    ("new-view/done", "Done", krayumi_ui::ui::Kind::Primary),
+                ],
+            ) {
+                Some(0) => remove = true,
+                Some(_) => done = true,
+                None => {}
+            }
+        },
+    );
+    if remove {
+        s.facing = false;
+        s.split = None;
+        f.close();
+        return;
+    }
+    if how != was_how {
+        match how {
+            2 => {
+                s.facing = true;
+                if let Some(sp) = s.split.as_mut() {
+                    sp.float = None;
+                }
+                follow_facing(s);
+            }
+            n => {
+                s.facing = false;
+                let pop = (n == 1) != s.split.as_ref().is_some_and(|sp| sp.float.is_some());
+                if facing && let Some(sp) = s.split.as_mut() {
+                    // (out of facing pages: it follows the frame again)
+                    sp.other_frame = None;
+                    sp.pic = None;
+                }
+                carry_out(s, false, pop, card);
+            }
+        }
+    }
+    if flip_follow {
+        carry_out(s, true, false, card);
+    }
+    if done {
+        open = false;
+        was = false;
+        f.close();
+    }
+    if let Some(sp) = s.split.as_mut() {
+        sp.panel = open;
+        sp.panel_was = was;
+    }
 }
 
 #[cfg(test)]

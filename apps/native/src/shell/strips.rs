@@ -408,6 +408,29 @@ pub struct StripsState {
     group_hold0: Vec<(usize, u32)>,
     /// the ruler being dragged along (scrubbing)
     scrubbing: bool,
+    /// a layer's name being renamed here (its field is the timeline's, not the panel's), and
+    /// the last click on a name (a second one soon after renames it)
+    pub rename_here: bool,
+    last_name_click: Option<(usize, std::time::Instant)>,
+    /// a layer's row being dragged to a new place: the layer, where the press was, whether
+    /// it has moved enough to be a drag; and the row boundary it would go to
+    layer_drag: Option<(usize, f32, bool)>,
+    layer_slot: Option<usize>,
+    /// frames boxed on several layers (a drag over the grid's empty space): each layer's
+    /// frames (the frame tools work on each); and the box being drawn (frame and row where it
+    /// began, in the grid's terms)
+    pub boxed: Vec<(usize, frames::FrameRange)>,
+    box_from: Option<(f32, f32)>,
+    /// the onion skin's range handle being dragged: before (true) or after
+    onion_drag: Option<bool>,
+    /// the timeline itself being moved (by its grip) or sized (by its corner): where the
+    /// pointer went down and its rect then; the grip's last click (a double-click puts it
+    /// back along the foot)
+    move_drag: Option<(f32, f32, Rect)>,
+    size_drag: Option<(f32, f32, Rect)>,
+    grip_click: Option<std::time::Instant>,
+    /// solo: the layer shown alone, and every layer's eye before (put back when it ends)
+    pub solo: Option<(usize, Vec<bool>)>,
     /// where the widgets went in the last pass (for the tests)
     #[cfg(test)]
     hits: std::collections::HashMap<String, Rect>,
@@ -450,6 +473,17 @@ impl Default for StripsState {
             picks: None,
             group_hold0: Vec::new(),
             scrubbing: false,
+            rename_here: false,
+            last_name_click: None,
+            layer_drag: None,
+            layer_slot: None,
+            solo: None,
+            boxed: Vec::new(),
+            box_from: None,
+            onion_drag: None,
+            move_drag: None,
+            size_drag: None,
+            grip_click: None,
             #[cfg(test)]
             hits: Default::default(),
         }
@@ -481,6 +515,100 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     DRAW.set(true);
     put(f, Quad::rect(r.x, r.y, r.w, r.h, INK).radius(22.0));
     strip(f, r, s);
+    if s.workspace.has_timeline() && s.settings.corners() {
+        move_and_size(f, r, s);
+    }
+}
+
+/// The timeline moved and sized by hand (12-21): a grip along its top's middle moves it
+/// anywhere over the canvas, its top right corner sizes it (smaller or larger); let go near
+/// a window's edge, it snaps against it and stays there as the window changes size. A
+/// double-click on the grip puts it back along the window's foot.
+fn move_and_size(f: &mut Frame, r: Rect, s: &mut State) {
+    let win = f.window();
+    let p = f.pointer();
+    let grip = Rect::new(r.x + r.w / 2.0 - 30.0, r.y, 60.0, 12.0);
+    // (in the corner's rounding, clear of the trays under it)
+    let corner = Rect::new(r.right() - 32.0, r.y + 1.0, 20.0, 9.0);
+    hit(s, "strips/grip", grip);
+    hit(s, "strips/size", corner);
+    let gres = f.interact(id("strips/grip"), grip);
+    let cres = f.interact(id("strips/size"), corner);
+    // the grip: a short bar, brighter under the pointer
+    let on = gres.hovered || s.strips.move_drag.is_some();
+    f.put(
+        Quad::rect(
+            grip.x + 14.0,
+            grip.y + 4.0,
+            32.0,
+            4.0,
+            alpha(ON_DARK, if on { 0.7 } else { 0.3 }),
+        )
+        .radius(2.0),
+    );
+    // the corner: two short strokes
+    let con = cres.hovered || s.strips.size_drag.is_some();
+    let c = alpha(ON_DARK, if con { 0.8 } else { 0.3 });
+    f.put(Quad::rect(corner.right() - 14.0, corner.y + 4.0, 8.0, 2.0, c).radius(1.0));
+    f.put(Quad::rect(corner.right() - 8.0, corner.y + 4.0, 2.0, 8.0, c).radius(1.0));
+    if gres.hovered {
+        f.tooltip(
+            id("strips/grip"),
+            "Drag to move the timeline (double-click: back to the bottom)",
+            grip,
+        );
+    }
+    if cres.hovered {
+        f.tooltip(
+            id("strips/size"),
+            "Drag to make the timeline smaller or larger",
+            corner,
+        );
+    }
+    if con {
+        f.want_resize_cursor();
+    }
+    if gres.held && p.pressed && s.strips.move_drag.is_none() {
+        let now = std::time::Instant::now();
+        if s.strips
+            .grip_click
+            .is_some_and(|t| now.duration_since(t).as_millis() < DOUBLE_CLICK_MS)
+        {
+            s.settings.layout.strip_at = None;
+            s.settings.layout.strip_snap = [false; 4];
+            s.strips.grip_click = None;
+            return;
+        }
+        s.strips.grip_click = Some(now);
+        s.strips.move_drag = Some((p.x, p.y, r));
+    }
+    if cres.held && p.pressed && s.strips.size_drag.is_none() {
+        s.strips.size_drag = Some((p.x, p.y, r));
+    }
+    let l = &mut s.settings.layout;
+    if let Some((x0, y0, r0)) = s.strips.move_drag {
+        let moved = Rect::new(r0.x + p.x - x0, r0.y + p.y - y0, r0.w, r0.h);
+        l.strip_at = Some([moved.x, moved.y, moved.w, moved.h]);
+        l.strip_snap = [false; 4];
+        if !p.down {
+            s.strips.move_drag = None;
+            l.strip_snap = crate::shell::corners::snaps(win, moved);
+        }
+    }
+    if let Some((x0, y0, r0)) = s.strips.size_drag {
+        // (its bottom left stays: the top right corner follows the pointer)
+        let w = (r0.w + p.x - x0).max(crate::shell::corners::STRIP_MIN_W);
+        let h = (r0.h - (p.y - y0)).max(crate::shell::corners::STRIP_MIN_H);
+        let sized = Rect::new(r0.x, r0.bottom() - h, w, h);
+        let keep = l.strip_snap;
+        l.strip_at = Some([sized.x, sized.y, sized.w, sized.h]);
+        // (sized against its bottom edge: it stays against it; the right one lets go)
+        l.strip_snap = [keep[0], false, false, keep[3]];
+        if !p.down {
+            s.strips.size_drag = None;
+            l.strip_snap = crate::shell::corners::snaps(win, sized);
+        }
+    }
 }
 
 /// The timeline's keys (not while typing): N a new drawing, O onion skin, ← and → a frame,
@@ -850,12 +978,80 @@ pub(crate) fn layer_menu_items(s: &State) -> Vec<String> {
         .collect()
 }
 
+const RENAME_LAYER: &str = "Rename layer…";
+
+/// A dragged layer row let go at row boundary `k` (among the rows shown): it goes there, as
+/// the Layers panel's drag does (joining the group of the layer it's dropped by).
+fn drop_layer(s: &mut State, from: usize, k: usize, shown: &[usize]) {
+    use crate::shell::engine::frames::ops;
+    let n = s.layers.len();
+    // (the boundary among the rows shown, as a place among every layer)
+    let slot = shown
+        .get(k)
+        .copied()
+        .unwrap_or_else(|| shown.last().map_or(0, |&l| l + 1));
+    let at = if slot > from { slot - 1 } else { slot };
+    let Some(id) = s.sheet.tracks.get(from).map(|t| t.layer) else {
+        return;
+    };
+    let by = s
+        .layers
+        .get(slot)
+        .or_else(|| s.layers.get(slot.wrapping_sub(1)));
+    let group = by.map_or(0, |l| l.group);
+    if at != from || group != s.layers[from].group {
+        s.actions.push(Action::Other(format!(
+            "{}{} {} {}",
+            ops::MOVE_LAYER_TO,
+            id,
+            n - 1 - at,
+            group
+        )));
+        // (solo follows the layer it was on)
+        if let Some((l, _)) = &mut s.strips.solo
+            && *l == from
+        {
+            *l = at;
+        }
+    }
+}
+
+/// Solo on layer `li`: only it shows (every eye kept, to come back); again on it, the eyes
+/// as they were. Solo on another layer moves to it.
+fn toggle_solo(s: &mut State, li: usize) {
+    match s.strips.solo.take() {
+        Some((l, was)) if l == li => {
+            for (layer, v) in s.layers.iter_mut().zip(was) {
+                layer.visible = v;
+            }
+        }
+        before => {
+            let was = before
+                .map(|(_, w)| w)
+                .unwrap_or_else(|| s.layers.iter().map(|l| l.visible).collect());
+            for (i, layer) in s.layers.iter_mut().enumerate() {
+                layer.visible = i == li;
+            }
+            s.strips.solo = Some((li, was));
+        }
+    }
+}
+
+/// Renaming layer `li` in the timeline: its name becomes a field there.
+fn start_rename_here(s: &mut State, li: usize) {
+    if let Some(id) = s.sheet.tracks.get(li).map(|t| t.layer) {
+        crate::shell::panel::start_rename(s, crate::shell::panel::Renaming::Layer(id));
+        s.strips.rename_here = true;
+    }
+}
+
 fn layer_options(s: &State, layer: usize) -> Vec<M> {
     let Some(l) = s.layers.get(layer) else {
         return vec![];
     };
     vec![
         M::Head(l.name.clone()),
+        item(RENAME_LAYER, "F2"),
         item(
             if l.locked {
                 "Unlock layer"
@@ -882,6 +1078,7 @@ pub(crate) fn layer_option_picked(s: &mut State, layer: usize, picked: &str) {
         return;
     };
     match picked {
+        RENAME_LAYER => start_rename_here(s, layer),
         "Lock layer" => l.locked = true,
         "Unlock layer" => l.locked = false,
         "Cel layer: a drawing per exposure" => l.kind = 'C',
@@ -1346,6 +1543,10 @@ fn timeline(f: &mut Frame, r: Rect, s: &mut State) {
 }
 
 const NAMES_W: f32 = 170.0;
+/// Solo: a target (only this one shows).
+const SOLO: &str = "M12 3a9 9 0 1 0 0.01 0Z M12 8a4 4 0 1 0 0.01 0Z M12 11.5a0.5 0.5 0 1 0 0.01 0Z";
+/// Two clicks this close together are a double-click (ms).
+const DOUBLE_CLICK_MS: u128 = 400;
 const EYE: &str = "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z M12 9a3 3 0 1 0 0.01 0Z";
 const EYE_OFF: &str = "M3 3l18 18 M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1 M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 4.4-1";
 const RULER_H: f32 = 24.0;
@@ -1416,7 +1617,12 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     });
     let tr_hit = tr_handle.map(|(_, x)| Rect::new(x - 6.0, g.y + RULER_H - 12.0, 12.0, 12.0));
     // (a press on the in or out handle is theirs, not a scrub)
-    let on_handle = s.strips.trans_drag.is_some()
+    let on_onion = s.strips.onion_drag.is_some()
+        || p.y >= g.y + RULER_H - 14.0
+            && onion_ends(s, left, cw)
+                .is_some_and(|(a, b)| (p.x - a).abs() <= 6.0 || (p.x - b).abs() <= 6.0);
+    let on_handle = on_onion
+        || s.strips.trans_drag.is_some()
         || tr_hit.is_some_and(|r| r.contains(p.x, p.y))
         || s.frames >= 2 && (s.sheet.loop_range.is_some() || p.y < g.y + HANDLE_FLAG) && {
             let (a, b) = s.sheet.loop_range.unwrap_or((0, s.frames - 1));
@@ -1452,6 +1658,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         );
     }
     in_out(f, s, g, left, cw, clip);
+    onion_range(f, s, g, left, cw, clip);
     // the frames pinned to the light table: blue, at the ruler's foot
     for &fr in frames::light_table(s) {
         let x = left + fr as f32 * cw;
@@ -1543,6 +1750,85 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         s.actions.push(Action::NewLayer);
     }
 
+    // a box drawn over the grid's empty space (a press where no cel is, then a drag): the
+    // frames it covers, on every layer it covers, are picked (12-21)
+    let bg = Rect::new(fx, body.y, fw, body.h);
+    hit(s, "strips/grid", bg);
+    let bres = act(f, id("strips/grid"), bg);
+    let at_pointer =
+        |p: &krayumi_ui::ui::Pointer| ((p.x - left) / cw, (p.y - (g.y + RULER_H) + oy) / rh);
+    if bres.held && p.pressed && s.strips.cel_drag.is_none() && s.strips.box_from.is_none() {
+        s.strips.box_from = Some(at_pointer(&p));
+    }
+    if let Some((f0, r0)) = s.strips.box_from {
+        let (f1, r1) = at_pointer(&p);
+        let (fa, fb) = (f0.min(f1).max(0.0), f0.max(f1).max(0.0));
+        let (ra, rb) = (r0.min(r1).max(0.0), r0.max(r1).max(0.0));
+        let moved = (f1 - f0).abs() * cw > 4.0 || (r1 - r0).abs() * rh > 4.0;
+        if moved {
+            // the box, as it's drawn
+            let (x0, x1) = (left + fa * cw, left + fb * cw);
+            let (y0, y1) = (g.y + RULER_H + ra * rh - oy, g.y + RULER_H + rb * rh - oy);
+            put(
+                f,
+                Quad::rect(
+                    x0,
+                    y0,
+                    (x1 - x0).max(1.0),
+                    (y1 - y0).max(1.0),
+                    alpha(PICK, 0.12),
+                )
+                .border(1.5, alpha(PICK, 0.9))
+                .clip([fx, body.y, g.right(), body.bottom()]),
+            );
+        }
+        if !p.down {
+            s.strips.box_from = None;
+            if !DRAW.get() {
+                if moved {
+                    let (from, to) = (fa.floor() as u32, fb.floor() as u32);
+                    let last_row = shown_rows.len().saturating_sub(1);
+                    let rows: Vec<usize> = (ra.floor() as usize
+                        ..=(rb.floor() as usize).min(last_row))
+                        .filter_map(|k| shown_rows.get(k).copied())
+                        .collect();
+                    let r = frames::FrameRange {
+                        from,
+                        to: to.min(s.frames.saturating_sub(1)).max(from),
+                    };
+                    s.strips.boxed = rows.iter().map(|&li| (li, r)).collect();
+                    s.strips.range = s.strips.boxed.first().copied();
+                    if let Some(&(li, _)) = s.strips.boxed.first() {
+                        s.active_layer = li;
+                    }
+                    s.strips.picks = None;
+                } else {
+                    // (a click on the empty grid: nothing picked any more)
+                    s.strips.boxed.clear();
+                    s.strips.range = None;
+                }
+            }
+        }
+    }
+
+    // a row being dragged (a press on a name, then a move): where it would go, between rows
+    let dragging_row = s.strips.layer_drag.is_some_and(|d| d.2);
+    if let Some((from, y0, moving)) = s.strips.layer_drag {
+        let moving = moving || (p.y - y0).abs() > 4.0;
+        let k = ((p.y - (g.y + RULER_H) + oy) / rh)
+            .round()
+            .clamp(0.0, shown_rows.len() as f32) as usize;
+        s.strips.layer_drag = Some((from, y0, moving));
+        s.strips.layer_slot = moving.then_some(k);
+        if !p.down {
+            s.strips.layer_drag = None;
+            s.strips.layer_slot = None;
+            if moving && !DRAW.get() {
+                drop_layer(s, from, k, &shown_rows);
+            }
+        }
+    }
+
     // the rows: a layer each, then the sound (moved up by the scroll; clipped to the grid)
     let rows_from = f.here();
     REACH.set(Some(body));
@@ -1556,6 +1842,18 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             let q = Quad::rect(name_r.x, name_r.y, name_r.w, name_r.h, ACTIVE_ROW);
             // the grid's rounded corner, bottom-left, isn't the row's business: clip square
             put(f, q.clip([g.x, g.y, g.right(), g.bottom()]));
+        }
+        // the row being dragged: lit, the whole row
+        if s.strips
+            .layer_drag
+            .is_some_and(|(l, _, moving)| moving && l == li)
+        {
+            put(
+                f,
+                Quad::rect(g.x, name_r.y, g.w, name_r.h, alpha(CORAL, 0.18))
+                    .border(1.5, alpha(CORAL, 0.9))
+                    .clip([g.x, g.y, g.right(), g.bottom()]),
+            );
         }
         // its colour label: a stripe down the row's left edge (S23-T31)
         if let Some(c) =
@@ -1574,8 +1872,20 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         let lname = format!("strips/layer/{li}");
         hit(s, &lname, name_r);
         let res = act(f, id(&lname), name_r);
-        if res.clicked {
+        if res.clicked && !dragging_row {
             s.active_layer = li;
+            // (a second click on the name soon after: it's renamed here; counted once, in the
+            // input's pass)
+            if !DRAW.get() {
+                let now = std::time::Instant::now();
+                let again = s.strips.last_name_click.is_some_and(|(l, t)| {
+                    l == li && now.duration_since(t).as_millis() < DOUBLE_CLICK_MS
+                });
+                s.strips.last_name_click = if again { None } else { Some((li, now)) };
+                if again {
+                    start_rename_here(s, li);
+                }
+            }
         }
         if res.context {
             s.strips.menu_layer = li;
@@ -1602,19 +1912,86 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         );
         if er.clicked {
             s.layers[li].visible = !s.layers[li].visible;
+            // (an eye changed by hand: solo is over, the eyes stay as they are now)
+            s.strips.solo = None;
         }
-        let name_x = eye.right() + 6.0;
-        let mut nl = text(
-            f,
-            &layer.name,
-            12.0,
-            600,
-            if layer.visible { ON_DARK } else { RULER },
+        // solo: this layer alone (a click again puts every eye back as it was)
+        let solo = Rect::new(eye.right() + 2.0, ny - 12.0, 24.0, 24.0);
+        let sname = format!("strips/solo/{li}");
+        hit(s, &sname, solo);
+        let sr = act(f, id(&sname), solo);
+        let soloed = s.strips.solo.as_ref().is_some_and(|(l, _)| *l == li);
+        if sr.hovered || soloed {
+            put(
+                f,
+                Quad::rect(
+                    solo.x,
+                    solo.y,
+                    solo.w,
+                    solo.h,
+                    if soloed { alpha(SUN, 0.22) } else { RAISED },
+                )
+                .radius(6.0),
+            );
+        }
+        f.icon(
+            SOLO,
+            solo.x + 4.0,
+            solo.y + 4.0,
+            16.0,
+            if soloed { SUN } else { RULER },
         );
-        if nl.width > badge.x - 6.0 - name_x {
-            nl = text(f, &ellipsize(&layer.name, 12), 12.0, 600, ON_DARK);
+        if sr.hovered {
+            tooltip(
+                f,
+                id(&sname),
+                if soloed {
+                    "Show every layer again"
+                } else {
+                    "Solo: show this layer alone"
+                },
+                solo,
+            );
         }
-        text_at(f, &nl, name_x, ny);
+        if sr.clicked && !DRAW.get() {
+            toggle_solo(s, li);
+        }
+        // a press on the name (not its buttons) and a move: the row is dragged to a new place
+        let p = f.pointer();
+        let on_buttons =
+            eye.contains(p.x, p.y) || solo.contains(p.x, p.y) || badge.contains(p.x, p.y);
+        if res.held && p.pressed && !on_buttons && s.strips.layer_drag.is_none() && !DRAW.get() {
+            s.strips.layer_drag = Some((li, p.y, false));
+        }
+        let name_x = solo.right() + 6.0;
+        let renaming = s.strips.rename_here
+            && s.sheet.tracks.get(li).is_some_and(|t| {
+                s.panel.renaming == Some(crate::shell::panel::Renaming::Layer(t.layer))
+            });
+        if renaming {
+            let field = Rect::new(name_x, ny - 13.0, badge.x - 4.0 - name_x, 26.0);
+            crate::shell::panel::rename_field(
+                f,
+                s,
+                crate::shell::panel::Renaming::Layer(s.sheet.tracks[li].layer),
+                field,
+            );
+            if s.panel.renaming.is_none() {
+                s.strips.rename_here = false;
+            }
+        } else {
+            let mut nl = text(
+                f,
+                &layer.name,
+                12.0,
+                600,
+                if layer.visible { ON_DARK } else { RULER },
+            );
+            if nl.width > badge.x - 6.0 - name_x {
+                nl = text(f, &ellipsize(&layer.name, 12), 12.0, 600, ON_DARK);
+            }
+            text_at(f, &nl, name_x, ny);
+        }
         put(
             f,
             Quad::rect(badge.x, badge.y, badge.w, badge.h, RAISED).radius(6.0),
@@ -1624,8 +2001,9 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         let bl = text(f, &k.to_string(), 11.0, 700, ON_DARK);
         text_at(f, &bl, badge.x + (20.0 - bl.width) / 2.0, ny);
 
-        // the picked frames (Shift+click), under the cels
-        if let Some((rl, r)) = s.strips.range
+        // the picked frames (Shift+click, or a box over several layers), under the cels
+        let boxed_here = s.strips.boxed.iter().find(|(l, _)| *l == li).copied();
+        if let Some((rl, r)) = boxed_here.or(s.strips.range)
             && rl == li
         {
             let r = r.clean();
@@ -1849,6 +2227,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
                     s.active_layer = li;
                 } else {
                     s.strips.range = None;
+                    s.strips.boxed.clear();
                     s.active_layer = li;
                     go_to(s, start.min(s.frames.saturating_sub(1)));
                 }
@@ -1959,8 +2338,9 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         {
             let group: Vec<usize> = s.strips.group_hold0.iter().map(|&(i, _)| i).collect();
             let block = if group.is_empty() { vec![d.cel] } else { group };
-            let to = t.drop_place_of(&block, d.by);
-            // (where the block starts once moved: the others' holds before its place)
+            let (to, pad) = t.drop_at(&block, d.by);
+            // (where the block starts once moved: the others' holds before its place, and the
+            // gap past their end)
             let land: u32 = t
                 .cels
                 .iter()
@@ -1968,7 +2348,8 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
                 .filter(|(i, _)| !block.contains(i))
                 .take(to)
                 .map(|(_, c)| c.hold)
-                .sum();
+                .sum::<u32>()
+                + pad;
             let total: u32 = block
                 .iter()
                 .filter_map(|&i| t.cels.get(i))
@@ -2066,7 +2447,32 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         if !p.down {
             s.strips.cel_drag = None;
             let group: Vec<usize> = s.strips.group_hold0.iter().map(|&(i, _)| i).collect();
+            let block: Vec<usize> = if group.is_empty() {
+                vec![d.cel]
+            } else {
+                group.clone()
+            };
             if !d.hold
+                && d.by != 0
+                && let Some(t) = s.sheet.tracks.get(d.layer)
+                && t.drop_at(&block, d.by).1 > 0
+            {
+                // let go past the row's other drawings: there, on that frame (a gap before)
+                let list: Vec<String> = block.iter().map(|i| i.to_string()).collect();
+                s.active_layer = d.layer;
+                s.actions.push(Action::Other(format!(
+                    "{}{} {}",
+                    ops::MOVE_CELS_BY,
+                    d.by,
+                    list.join(" ")
+                )));
+                if !group.is_empty() {
+                    let mut after = t.clone();
+                    let now = after.move_cels_by(&block, d.by);
+                    s.strips.picks =
+                        Some((d.layer, now, after.cels.iter().map(|c| c.drawing).collect()));
+                }
+            } else if !d.hold
                 && d.by != 0
                 && !group.is_empty()
                 && let Some(t) = s.sheet.tracks.get(d.layer)
@@ -2098,6 +2504,23 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
             }
             s.strips.group_hold0.clear();
         }
+    }
+
+    // where a dragged row would go: a line between rows
+    if let Some(k) = s.strips.layer_slot {
+        let ly = g.y + RULER_H + k as f32 * rh - oy;
+        put(
+            f,
+            Quad::rect(g.x + 4.0, ly - 1.5, g.w - 8.0, 3.0, CORAL)
+                .radius(1.5)
+                .clip([g.x, body.y, g.right(), body.bottom()]),
+        );
+        put(
+            f,
+            Quad::rect(g.x + 2.0, ly - 4.0, 8.0, 8.0, CORAL)
+                .radius(4.0)
+                .clip([g.x, body.y, g.right(), body.bottom()]),
+        );
     }
 
     // the sound: a row a clip
@@ -3051,7 +3474,10 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
     );
     let counter_w = 8.0 + now.width + rest.width + 8.0;
     let play_w = 30.0 + 40.0 + 30.0 + loop_w + counter_w + fps_w + 5.0 * gap;
-    let zoom_w = 26.0 + 120.0 + 26.0 + 2.0 * gap;
+    // (a timeline made narrow by hand: the zoom gives way first, the wheel still zooms)
+    let zoom_full = 26.0 + 120.0 + 26.0 + 2.0 * gap;
+    let show_zoom = view_w + play_w + zoom_full + 4.0 * gap <= b.w;
+    let zoom_w = if show_zoom { zoom_full } else { 0.0 };
     let (vx, px, zx) = three(b.x, b.right(), gap, view_w, play_w, zoom_w);
 
     // view: onion ▾, Show ▾, the camera ▾ (the light table's pin and Flip come back with
@@ -3215,26 +3641,28 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
         text_at(f, &hint, hx, cy);
     }
 
-    // the zoom: narrower, the slider, wider
-    let mut x = zx;
-    let small = Rect::new(x, cy - 13.0, 26.0, 26.0);
-    hit(s, "strips/zoom-out", small);
-    let res = pad(f, "strips/zoom-out", small, alpha(RAISED, 0.0), 8.0);
-    icon_in(f, MOUNTAIN, small, 12.0, MUTED);
-    if res.clicked {
-        s.frame_width = (s.frame_width - ZOOM_STEP).clamp(ZOOM_MIN, ZOOM_MAX);
-    }
-    x += 26.0 + gap;
-    let slider = Rect::new(x, cy - 13.0, 120.0, 26.0);
-    hit(s, "strips/zoom", slider);
-    zoom_slider(f, slider, &mut s.frame_width);
-    x += 120.0 + gap;
-    let big = Rect::new(x, cy - 13.0, 26.0, 26.0);
-    hit(s, "strips/zoom-in", big);
-    let res = pad(f, "strips/zoom-in", big, alpha(RAISED, 0.0), 8.0);
-    icon_in(f, MOUNTAIN, big, 22.0, MUTED);
-    if res.clicked {
-        s.frame_width = (s.frame_width + ZOOM_STEP).clamp(ZOOM_MIN, ZOOM_MAX);
+    if show_zoom {
+        // the zoom: narrower, the slider, wider
+        let mut x = zx;
+        let small = Rect::new(x, cy - 13.0, 26.0, 26.0);
+        hit(s, "strips/zoom-out", small);
+        let res = pad(f, "strips/zoom-out", small, alpha(RAISED, 0.0), 8.0);
+        icon_in(f, MOUNTAIN, small, 12.0, MUTED);
+        if res.clicked {
+            s.frame_width = (s.frame_width - ZOOM_STEP).clamp(ZOOM_MIN, ZOOM_MAX);
+        }
+        x += 26.0 + gap;
+        let slider = Rect::new(x, cy - 13.0, 120.0, 26.0);
+        hit(s, "strips/zoom", slider);
+        zoom_slider(f, slider, &mut s.frame_width);
+        x += 120.0 + gap;
+        let big = Rect::new(x, cy - 13.0, 26.0, 26.0);
+        hit(s, "strips/zoom-in", big);
+        let res = pad(f, "strips/zoom-in", big, alpha(RAISED, 0.0), 8.0);
+        icon_in(f, MOUNTAIN, big, 22.0, MUTED);
+        if res.clicked {
+            s.frame_width = (s.frame_width + ZOOM_STEP).clamp(ZOOM_MIN, ZOOM_MAX);
+        }
     }
 
     // the menus
@@ -3669,6 +4097,125 @@ fn in_out(f: &mut Frame, s: &mut State, g: Rect, left: f32, cw: f32, clip: [f32;
     }
 }
 
+/// Where the onion skin's range starts and ends on the ruler (x), while it's on.
+fn onion_ends(s: &State, left: f32, cw: f32) -> Option<(f32, f32)> {
+    if !s.onion {
+        return None;
+    }
+    let sp = spans(s, s.active_layer);
+    let k = sp
+        .iter()
+        .position(|c| (c.0..c.0 + c.1).contains(&s.frame))?;
+    let o = &s.settings.onion;
+    let kb = k.saturating_sub(o.before as usize);
+    let ka = (k + o.after as usize).min(sp.len() - 1);
+    Some((
+        left + sp[kb].0 as f32 * cw,
+        left + (sp[ka].0 + sp[ka].1) as f32 * cw,
+    ))
+}
+
+/// The most drawings the onion skin shows each way (the pop-up's sliders).
+const ONION_MOST: u32 = 5;
+
+/// The onion skin's range on the ruler (12-21), while it's on: a band from the first drawing
+/// it shows before this frame to the end of the last one after (its colours), with a handle
+/// at each end: dragged, it shows more or fewer drawings (0–5 each way), as the pop-up's
+/// sliders do. On the active layer's drawings.
+fn onion_range(f: &mut Frame, s: &mut State, g: Rect, left: f32, cw: f32, clip: [f32; 4]) {
+    if !s.onion {
+        s.strips.onion_drag = None;
+        return;
+    }
+    let sp = spans(s, s.active_layer);
+    let Some(k) = sp.iter().position(|c| (c.0..c.0 + c.1).contains(&s.frame)) else {
+        return;
+    };
+    let o = &s.settings.onion;
+    let kb = k.saturating_sub(o.before as usize);
+    let ka = (k + o.after as usize).min(sp.len() - 1);
+    let x_from = left + sp[kb].0 as f32 * cw;
+    let x_now = left + sp[k].0 as f32 * cw;
+    let x_now_end = left + (sp[k].0 + sp[k].1) as f32 * cw;
+    let x_to = left + (sp[ka].0 + sp[ka].1) as f32 * cw;
+    let col = |h: &str, fallback: [f32; 4]| {
+        crate::shell::tools::parse_hex(h).map_or(fallback, |c| [c[0], c[1], c[2], 1.0])
+    };
+    let before_c = col(&o.before_colour, CORAL);
+    let after_c = col(&o.after_colour, hex(0x22A05A));
+    let y = g.y + RULER_H - 9.0;
+    if x_now > x_from {
+        put(
+            f,
+            Quad::rect(x_from, y, x_now - x_from, 3.0, alpha(before_c, 0.75)).clip(clip),
+        );
+    }
+    if x_to > x_now_end {
+        put(
+            f,
+            Quad::rect(x_now_end, y, x_to - x_now_end, 3.0, alpha(after_c, 0.75)).clip(clip),
+        );
+    }
+    let p = f.pointer();
+    for (before, x, c) in [(true, x_from, before_c), (false, x_to, after_c)] {
+        let name = if before {
+            "strips/onion-before"
+        } else {
+            "strips/onion-after"
+        };
+        let r = Rect::new(x - 6.0, y - 5.0, 12.0, 13.0);
+        hit(s, name, r);
+        let res = act(f, id(name), r);
+        if res.held && p.pressed && !drawing() {
+            s.strips.onion_drag = Some(before);
+        }
+        let on = res.hovered || s.strips.onion_drag == Some(before);
+        put(
+            f,
+            Quad::rect(x - 4.0, y - 3.0, 8.0, 9.0, c)
+                .radius(3.0)
+                .border(1.0, alpha(ON_DARK, if on { 0.95 } else { 0.5 }))
+                .clip(clip),
+        );
+        if on {
+            f.want_resize_cursor();
+            f.tooltip(
+                id(name),
+                if before {
+                    "Onion skin: drawings shown before (drag it)"
+                } else {
+                    "Onion skin: drawings shown after (drag it)"
+                },
+                r,
+            );
+        }
+    }
+    if let Some(before) = s.strips.onion_drag {
+        // the drawing under the pointer: how many drawings from this one
+        let at = ((p.x - left) / cw).floor().max(0.0) as u32;
+        let j = sp
+            .iter()
+            .position(|c| (c.0..c.0 + c.1).contains(&at))
+            .unwrap_or(if at < sp[0].0 { 0 } else { sp.len() - 1 });
+        let n = if before {
+            k.saturating_sub(j)
+        } else {
+            j.saturating_sub(k)
+        } as u32;
+        if !drawing() {
+            let o = &mut s.settings.onion;
+            if before {
+                o.before = n.min(ONION_MOST);
+            } else {
+                o.after = n.min(ONION_MOST);
+            }
+        }
+        if !p.down {
+            s.strips.onion_drag = None;
+        }
+    }
+}
+
 /// The drawings strip's right-click item.
 const DELETE_FRAME: &str = "Delete frame";
 
@@ -3682,7 +4229,7 @@ fn delete_drawing(s: &mut State, d: u32) {
         .push(Action::Other(format!("{}{d}", ops::DELETE_DRAWING)));
 }
 
-/// "Are you sure you want to delete frame?", with "Don't ask me again" (Settings › General
+/// "Delete frame?", with "Don't ask again" (Settings › General
 /// › Ask before deleting a frame turns it back on).
 pub fn confirm_delete_frame(f: &mut Frame, win: Rect, s: &mut State) {
     let Some(d) = s.strips.delete_ask else {
@@ -3699,63 +4246,60 @@ pub fn confirm_delete_frame(f: &mut Frame, win: Rect, s: &mut State) {
         &mut open,
         &mut was,
         win,
-        (460.0, 250.0),
+        (480.0, 0.0),
         "Delete frame?",
         |f| {
             let t = f.theme();
             crate::shell::kit::text(
                 f,
-                "Are you sure you want to delete frame?",
-                14.0,
-                t.ink,
+                "This drawing goes from the layer, in every frame it shows in. Undo brings it back.",
+                15.0,
+                crate::shell::kit::subtle(),
                 500,
             );
-            f.alloc(0.0, 4.0);
-            // the tick: a box, ✓ in coral when on
-            let row = f.alloc(0.0, 28.0);
-            let l = f.lay_out(
-                "Don’t ask me again",
-                &krayumi_ui::text::Style::body(13.0, t.ink).weight(600),
+            // "Don't ask again" with its hint, the switch at the right (the design's row)
+            let row = f.alloc(0.0, 44.0);
+            crate::shell::kit::put_line(
+                f,
+                "Don’t ask again",
+                row.x,
+                row.y + 2.0,
+                14.0,
+                t.ink,
+                600,
                 None,
             );
-            let hit_r = Rect::new(row.x, row.y, 30.0 + l.width, row.h);
-            let res = f.interact(id("delete-frame/dont-ask"), hit_r);
-            let b = Rect::new(row.x, row.y + 4.0, 20.0, 20.0);
-            if dont {
-                f.put(Quad::rect(b.x, b.y, b.w, b.h, t.coral).radius(5.0));
-                f.icon_stroked(
-                    "M5 12l5 5 9-10",
-                    b.x + 2.0,
-                    b.y + 2.0,
-                    16.0,
-                    t.on_coral,
-                    2.6,
-                );
-            } else {
-                f.put(
-                    Quad::rect(b.x, b.y, b.w, b.h, alpha(t.coral, 0.0))
-                        .radius(5.0)
-                        .border(2.0, if res.hovered { t.ink } else { t.line }),
-                );
+            crate::shell::kit::put_line(
+                f,
+                "Settings › General turns it back on.",
+                row.x,
+                row.y + 23.0,
+                13.0,
+                crate::shell::kit::subtle(),
+                500,
+                Some(row.w - 64.0),
+            );
+            crate::shell::kit::switch(
+                f,
+                "delete-frame/dont-ask",
+                Rect::new(row.right() - 51.0, row.y, 51.0, row.h),
+                &mut dont,
+            );
+            match crate::shell::kit::footer(
+                f,
+                &[
+                    ("delete-frame/no", "Cancel", krayumi_ui::ui::Kind::Secondary),
+                    (
+                        "delete-frame/yes",
+                        "Delete",
+                        krayumi_ui::ui::Kind::Secondary,
+                    ),
+                ],
+            ) {
+                Some(0) => answer = Some(false),
+                Some(_) => answer = Some(true),
+                None => {}
             }
-            f.put_text(&l, row.x + 30.0, row.y + (row.h - l.height) / 2.0);
-            if res.clicked {
-                dont = !dont;
-            }
-            f.alloc(0.0, 8.0);
-            f.row(44.0, |f| {
-                f.then_right();
-                if f.button("delete-frame/yes", "Delete", krayumi_ui::ui::Kind::Primary)
-                    .clicked
-                {
-                    answer = Some(true);
-                }
-                if f.button("delete-frame/no", "Cancel", krayumi_ui::ui::Kind::Ghost)
-                    .clicked
-                {
-                    answer = Some(false);
-                }
-            });
         },
     );
     s.strips.delete_was = was;
@@ -4211,6 +4755,16 @@ mod tests {
             Some(h)
         }
         fn strip(&self) -> Rect {
+            // (moved by hand: where the canvas-first interface puts it)
+            if self.s.settings.layout.strip_at.is_some() {
+                return crate::shell::corners::regions(
+                    1440.0,
+                    900.0,
+                    self.s.workspace,
+                    &self.s.settings.layout,
+                )
+                .strip;
+            }
             layout::regions(1440.0, 900.0, self.s.workspace).strip
         }
         /// A pass; whether it drew anything.
@@ -4254,19 +4808,33 @@ mod tests {
         }
         /// Click item `index` (counting heads and separators) of a menu opened above
         /// (`x`, `y`) with `items`.
-        fn pick(&mut self, items: &[M], x: f32, y: f32, index: usize) {
-            let strip = self.strip();
-            let x = x.min(strip.right() - 280.0).max(strip.x);
-            let mut iy = y - 6.0 - menu_height(items) + 6.0;
-            for it in &items[..index] {
-                iy += match it {
-                    M::Head(_) => 26.0,
-                    M::Item(..) => 32.0,
-                    M::Sep => 9.0,
-                };
+        /// Item `index` of the open menu `items` clicked, where the menu shows it once it
+        /// has finished growing in.
+        fn pick(&mut self, items: &[M], _x: f32, _y: f32, index: usize) {
+            let M::Item(text, _) = &items[index] else {
+                panic!("an item to pick");
+            };
+            let end = format!("/text/{text}");
+            krayumi_ui::ui::keep_names(true);
+            let find = |h: &mut Self| {
+                h.pass();
+                h.ui.named_rects()
+                    .into_iter()
+                    .find(|(n, _)| n.ends_with(&end))
+                    .map(|(_, r)| r)
+            };
+            let mut at = find(self);
+            for _ in 0..40 {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                let now = find(self);
+                if now == at {
+                    break;
+                }
+                at = now;
             }
-            assert!(matches!(items[index], M::Item(..)), "an item to pick");
-            self.click_at(x + 30.0, iy + 16.0);
+            krayumi_ui::ui::keep_names(false);
+            let r = at.unwrap_or_else(|| panic!("{text} in the open menu"));
+            self.click_at(r.x + 30.0, r.y + r.h / 2.0);
         }
         /// With `PP_SAVE` set (a folder), what's on screen as a PPM there.
         fn save(&mut self, name: &str) {
@@ -4683,16 +5251,22 @@ mod tests {
         h.pass();
         h.ui.pointer_button(false);
         h.pass();
-        let n = h.s.sheet.tracks[1].cels.len();
         let acts = h.take();
-        assert_eq!(
-            acts.last(),
-            Some(&Action::Other(format!("{}{} 0 2", ops::MOVE_CELS, n - 2))),
-            "{acts:?}"
-        );
+        // (let go past the row's end: on that very frame, a gap before it, 12-21)
+        let Some(Action::Other(a)) = acts.last() else {
+            panic!("{acts:?}");
+        };
+        let by: i64 = a
+            .strip_prefix(ops::MOVE_CELS_BY)
+            .and_then(|r| r.split_whitespace().next())
+            .and_then(|b| b.parse().ok())
+            .unwrap_or_else(|| panic!("{acts:?}"));
+        assert!(a.ends_with(" 0 2"), "{a}");
+        let mut after = h.s.sheet.tracks[1].clone();
+        let now = after.move_cels_by(&[0, 2], by);
         assert_eq!(
             h.s.strips.picks.as_ref().map(|p| p.1.clone()),
-            Some(vec![n - 2, n - 1]),
+            Some(now),
             "still picked, in their new places"
         );
     }
@@ -5054,7 +5628,12 @@ mod tests {
         assert!(h.ui.overlay_open());
         let r = h.at("strips/layer/1");
         let items = layer_options(&h.s, 1);
-        h.pick(&items, r.x + r.w / 2.0, r.y + r.h / 2.0, 1);
+        h.pick(
+            &items,
+            r.x + r.w / 2.0,
+            r.y + r.h / 2.0,
+            at(&items, "Lock layer"),
+        );
         assert!(h.s.layers[1].locked, "Lock layer");
         assert!(h.settles());
     }
@@ -5095,7 +5674,11 @@ mod tests {
         h.right_click("strips/layer");
         assert!(h.ui.overlay_open());
         let items = layer_options(&h.s, 1);
-        h.pick(&items, r.x, r.y, 4); // head, lock, sep, cel, static
+        let static_at = items
+            .iter()
+            .position(|m| matches!(m, M::Item(t, _) if t == "Static: one drawing all cut long"))
+            .unwrap();
+        h.pick(&items, r.x, r.y, static_at);
         assert_eq!(h.s.layers[1].kind, 'S');
         assert!(h.settles());
     }
@@ -5314,5 +5897,270 @@ mod tests {
         run(&mut h, &mut e);
         assert_eq!(h.s.frame, 6);
         assert!(h.settles());
+    }
+
+    /// Renaming a layer in the timeline (12-21): a double-click on its name makes it a
+    /// field, typing and Return keep the new name; one click only picks the layer.
+    #[test]
+    fn a_double_click_on_a_layers_name_renames_it_there() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        // (the painter's ids, as the engine gives them: none here without one)
+        for (k, t) in h.s.sheet.tracks.iter_mut().enumerate() {
+            t.layer = k as u32 + 1;
+        }
+        let li = 1;
+        let name = format!("strips/layer/{li}");
+        h.click(&name);
+        assert!(h.s.panel.renaming.is_none(), "one click only picks it");
+        assert_eq!(h.s.active_layer, li);
+        h.click(&name);
+        assert!(
+            h.s.strips.rename_here,
+            "a second click soon after renames it"
+        );
+        h.pass();
+        // the field has the name, all of it picked: typing replaces it
+        for _ in 0..40 {
+            h.ui.key(krayumi_ui::ui::Key {
+                name: "BackSpace".into(),
+                text: None,
+                ctrl: false,
+                shift: false,
+                alt: false,
+            });
+        }
+        h.pass();
+        h.ui.key(krayumi_ui::ui::Key {
+            name: "x".into(),
+            text: Some("Shadows".into()),
+            ctrl: false,
+            shift: false,
+            alt: false,
+        });
+        h.pass();
+        h.ui.key(krayumi_ui::ui::Key {
+            name: "Return".into(),
+            text: None,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        });
+        h.pass();
+        h.pass();
+        assert_eq!(h.s.layers[li].name, "Shadows");
+        assert!(h.s.panel.renaming.is_none() && !h.s.strips.rename_here);
+    }
+
+    /// Layers dragged into a new order in the timeline (12-21): the row lights, a line shows
+    /// where it goes, and letting go moves it as the Layers panel does.
+    #[test]
+    fn a_layers_row_is_dragged_to_a_new_place() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        for (k, t) in h.s.sheet.tracks.iter_mut().enumerate() {
+            t.layer = k as u32 + 10;
+        }
+        h.pass();
+        h.take();
+        let n = h.s.layers.len();
+        let from = 2;
+        let r = h.at(&format!("strips/layer/{from}"));
+        let top = h.at("strips/layer/0");
+        let (x, y) = (r.x + r.w - 40.0, r.y + r.h / 2.0);
+        h.ui.pointer_moved(x, y);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.ui.pointer_moved(x, top.y + 2.0);
+        h.pass();
+        h.pass();
+        assert!(
+            h.s.strips.layer_slot == Some(0),
+            "the line above the first row"
+        );
+        h.ui.pointer_button(false);
+        h.pass();
+        h.pass();
+        let acts = h.take();
+        use crate::shell::engine::frames::ops;
+        assert_eq!(
+            acts,
+            vec![Action::Other(format!(
+                "{}{} {} 0",
+                ops::MOVE_LAYER_TO,
+                10 + from,
+                n - 1
+            ))],
+            "to the top"
+        );
+        assert!(h.s.strips.layer_drag.is_none());
+    }
+
+    /// Solo (12-21): one layer shown alone; again, every eye as it was.
+    #[test]
+    fn solo_shows_one_layer_alone_and_puts_the_eyes_back() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        h.s.layers[3].visible = false;
+        h.pass();
+        let was: Vec<bool> = h.s.layers.iter().map(|l| l.visible).collect();
+        h.click("strips/solo/1");
+        let now: Vec<bool> = h.s.layers.iter().map(|l| l.visible).collect();
+        assert_eq!(now.iter().filter(|v| **v).count(), 1);
+        assert!(now[1]);
+        h.click("strips/solo/1");
+        let back: Vec<bool> = h.s.layers.iter().map(|l| l.visible).collect();
+        assert_eq!(back, was, "every eye as it was");
+        assert!(h.s.strips.solo.is_none());
+    }
+
+    /// A box drawn over the grid's empty space (12-21): the frames it covers, on every layer
+    /// it covers, are picked; a frame tool then works on each layer.
+    #[test]
+    fn a_box_over_the_grid_picks_frames_on_several_layers() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        // room past the cels' end: the grid scrolled to the right of them
+        let g = h.at("strips/grid");
+        let cw = h.s.frame_width.clamp(ZOOM_MIN, ZOOM_MAX);
+        let end = h.s.sheet.tracks.iter().map(|t| t.end()).max().unwrap_or(0);
+        let x_end = g.x - h.s.strips.scroll_x + end as f32 * cw;
+        assert!(x_end + 3.0 * cw < g.right(), "empty grid past the cels");
+        let r0 = h.at("strips/layer/0");
+        let r1 = h.at("strips/layer/1");
+        let (x0, y0) = (x_end + 0.5 * cw, r0.y + 3.0);
+        let (x1, y1) = (x_end + 2.5 * cw, r1.y + r1.h - 3.0);
+        h.ui.pointer_moved(x0, y0);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.ui.pointer_moved(x1, y1);
+        h.pass();
+        h.ui.pointer_button(false);
+        h.pass();
+        h.pass();
+        let layers: Vec<usize> = h.s.strips.boxed.iter().map(|b| b.0).collect();
+        assert_eq!(layers, vec![0, 1], "both layers it covers");
+        let r = h.s.strips.boxed[0].1;
+        assert_eq!(
+            (r.from, r.to.min(end + 2)),
+            (end, (end + 2).min(h.s.frames.saturating_sub(1)).max(end))
+        );
+        // a click on the empty grid: nothing picked any more
+        h.click_at(x0, y0);
+        assert!(h.s.strips.boxed.is_empty() && h.s.strips.range.is_none());
+    }
+
+    /// The onion skin's range on the ruler (12-21): its after handle dragged two drawings on
+    /// shows two more drawings after; the playhead stays.
+    #[test]
+    fn the_onion_skins_range_is_dragged_on_the_ruler() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        h.s.onion = true;
+        h.s.settings.onion.before = 1;
+        h.s.settings.onion.after = 1;
+        h.s.active_layer = 0;
+        h.s.frame = 0;
+        h.pass();
+        assert!(
+            h.has("strips/onion-after"),
+            "the handles show while it's on"
+        );
+        let frame = h.s.frame;
+        let sp = spans(&h.s, 0);
+        let cw = h.s.frame_width.clamp(ZOOM_MIN, ZOOM_MAX);
+        let r = h.at("strips/onion-after");
+        let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        // two drawings further on: the middle of the drawing two after the last one shown
+        let target = sp[3].0 as f32 + sp[3].1 as f32 / 2.0;
+        let dx = (target - (sp[1].0 + sp[1].1) as f32) * cw;
+        h.ui.pointer_moved(x, y);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.ui.pointer_moved(x + dx, y);
+        h.pass();
+        h.ui.pointer_button(false);
+        h.pass();
+        assert_eq!(h.s.settings.onion.after, 3);
+        assert_eq!(h.s.settings.onion.before, 1);
+        assert_eq!(h.s.frame, frame, "the playhead stays");
+        h.pass();
+        h.save("onion-range");
+        h.s.onion = false;
+        h.pass();
+        assert!(!h.has("strips/onion-after"), "gone while it's off");
+    }
+
+    /// The timeline moved and sized by hand (12-21): its grip drags it, let go near the
+    /// window's left edge it snaps there; its corner makes it smaller; a double-click on the
+    /// grip puts it back along the foot.
+    #[test]
+    fn the_timeline_moves_snaps_and_sizes() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        // (the canvas-first interface: the timeline floats over the canvas there)
+        h.s.settings.interface = crate::settings::CORNERS.into();
+        assert!(h.s.settings.corners());
+        h.pass();
+        let r0 = h.strip();
+        let g = h.at("strips/grip");
+        let (x, y) = (g.x + g.w / 2.0, g.y + g.h / 2.0);
+        h.ui.pointer_moved(x, y);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        // up 300 and to the left, near the window's left edge
+        h.ui.pointer_moved(x - (r0.x - 20.0), y - 300.0);
+        h.pass();
+        h.ui.pointer_button(false);
+        h.pass();
+        let l = h.s.settings.layout;
+        assert!(l.strip_at.is_some(), "moved");
+        assert!(
+            l.strip_snap[0] && !l.strip_snap[3],
+            "snapped left, off the foot: {:?}",
+            l.strip_snap
+        );
+        let r = crate::shell::corners::regions(1440.0, 900.0, Workspace::Animate, &l).strip;
+        assert!(r.x <= 24.0, "against the left edge: {}", r.x);
+        assert!(
+            (r.y - (r0.y - 300.0)).abs() < 1.0,
+            "where it was let go: {} vs {}",
+            r.y,
+            r0.y - 300.0
+        );
+        // the corner: smaller
+        let c = h.at("strips/size");
+        let (cx, cy) = (c.x + c.w / 2.0, c.y + c.h / 2.0);
+        h.ui.pointer_moved(cx, cy);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.ui.pointer_moved(cx - 300.0, cy + 60.0);
+        h.pass();
+        h.ui.pointer_button(false);
+        h.pass();
+        let a = h.s.settings.layout.strip_at.unwrap();
+        assert!(
+            a[2] < r.w - 200.0 && a[3] < r.h - 40.0,
+            "smaller: {a:?} from {r:?}"
+        );
+        // a double-click on the grip: back along the foot
+        let g = h.at("strips/grip");
+        h.click_at(g.x + g.w / 2.0, g.y + g.h / 2.0);
+        h.click_at(g.x + g.w / 2.0, g.y + g.h / 2.0);
+        assert!(
+            h.s.settings.layout.strip_at.is_none(),
+            "back along the foot"
+        );
     }
 }

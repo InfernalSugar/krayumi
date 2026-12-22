@@ -91,6 +91,9 @@ pub const ADJUST_AT_Y: &str = "corners/adjust-at-y";
 const EDGE_W: f32 = 52.0;
 const TOP_H: f32 = B + PAD * 2.0;
 const EDGE_TOP: f32 = M + TOP_H + 16.0;
+/// How far down the window a card over the canvas starts at the most: clear of the top
+/// clusters.
+pub const TOP_CLEAR: f32 = M + TOP_H + 8.0;
 const SLIDER_H: f32 = 150.0;
 /// The shortest the left edge's sliders get in a short window.
 const SLIDER_MIN: f32 = 56.0;
@@ -124,10 +127,122 @@ pub fn top_clear() -> f32 {
     M + TOP_H + 8.0
 }
 
+/// (sizing?, pointer x, y, the bar's rect, sliders' length) when the drag began
+type BarDrag = (bool, f32, f32, Rect, f32);
+
+thread_local! {
+    /// the brush bar being moved (its grip) or sized (its foot): where the pointer went down,
+    /// its rect and sliders' length then; the grip's last click
+    static BAR_DRAG: std::cell::Cell<Option<BarDrag>> = const { std::cell::Cell::new(None) };
+    static BAR_CLICK: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// The brush bar moved and sized by hand (12-21): a grip across its top moves it anywhere
+/// (let go near a window's edge, it snaps against it), one across its foot makes its
+/// sliders shorter or longer; a double-click on the top grip puts it back down the left edge.
+fn bar_move_and_size(f: &mut Frame, win: Rect, er: Rect, slider_h: f32, s: &mut State) {
+    let t = f.theme();
+    let p = f.pointer();
+    let top = Rect::new(er.x + 10.0, er.y, er.w - 20.0, 10.0);
+    let foot = Rect::new(er.x + 10.0, er.bottom() - 9.0, er.w - 20.0, 9.0);
+    let tres = f.interact(id("corners/bar-grip"), top);
+    let fres = f.interact(id("corners/bar-size"), foot);
+    let drag = BAR_DRAG.get();
+    for (r, res, moving) in [(top, tres, true), (foot, fres, false)] {
+        let on = res.hovered || drag.is_some_and(|d| d.0 == moving);
+        f.put(
+            Quad::rect(
+                r.x + r.w / 2.0 - 10.0,
+                r.y + r.h / 2.0 - 1.5,
+                20.0,
+                3.0,
+                alpha(t.ink, if on { 0.55 } else { 0.18 }),
+            )
+            .radius(1.5),
+        );
+    }
+    if tres.hovered {
+        f.tooltip(
+            id("corners/bar-grip"),
+            "Drag to move this bar (double-click: back to the left edge)",
+            top,
+        );
+    }
+    if fres.hovered {
+        f.tooltip(
+            id("corners/bar-size"),
+            "Drag to make the sliders shorter or longer",
+            foot,
+        );
+        f.want_resize_cursor();
+    }
+    if tres.held && p.pressed && drag.is_none() {
+        let now = std::time::Instant::now();
+        if BAR_CLICK
+            .get()
+            .is_some_and(|c| now.duration_since(c).as_millis() < 400)
+        {
+            let l = &mut s.settings.layout;
+            l.edge_at = None;
+            l.edge_snap = [false; 4];
+            BAR_CLICK.set(None);
+            return;
+        }
+        BAR_CLICK.set(Some(now));
+        BAR_DRAG.set(Some((true, p.x, p.y, er, slider_h)));
+    }
+    if fres.held && p.pressed && drag.is_none() {
+        BAR_DRAG.set(Some((false, p.x, p.y, er, slider_h)));
+    }
+    let Some((moving, x0, y0, r0, sh0)) = BAR_DRAG.get() else {
+        return;
+    };
+    let l = &mut s.settings.layout;
+    if moving {
+        let r = Rect::new(r0.x + p.x - x0, r0.y + p.y - y0, r0.w, r0.h);
+        l.edge_at = Some([r.x, r.y]);
+        l.edge_snap = [false; 4];
+        if !p.down {
+            l.edge_snap = snaps(win, r);
+            // (snapped against the left edge at the top: just where it starts, kept as moved)
+            BAR_DRAG.set(None);
+        }
+    } else {
+        // (two sliders: the foot moves twice as far as each)
+        l.edge_slider = Some((sh0 + (p.y - y0) / 2.0).max(SLIDER_MIN));
+        if !p.down {
+            BAR_DRAG.set(None);
+        }
+    }
+}
+
+/// The brush bar's rect in `win` and its sliders' height (none: no room for it): down the
+/// left edge, or where it was moved to (12-21), its sliders as long as was set.
+fn edge_in(win: Rect, strip: Rect, l: &crate::settings::Layout) -> Option<(Rect, f32)> {
+    let Some(at) = l.edge_at else {
+        return edge(win, strip).map(|(r, sh)| {
+            // (sliders set shorter: the bar too, from its top)
+            let sh2 = l.edge_slider.map_or(sh, |v| v.clamp(SLIDER_MIN, sh));
+            (Rect::new(r.x, r.y, r.w, EDGE_FIXED + 2.0 * sh2), sh2)
+        });
+    };
+    let room = win.h - top_clear() - M;
+    let sh = l
+        .edge_slider
+        .unwrap_or(SLIDER_H)
+        .clamp(SLIDER_MIN, ((room - EDGE_FIXED) / 2.0).max(SLIDER_MIN));
+    let h = EDGE_FIXED + 2.0 * sh;
+    if h > room {
+        return None;
+    }
+    let r = placed(win, [at[0], at[1], EDGE_W, h], l.edge_snap, (EDGE_W, h));
+    Some((r, sh))
+}
+
 /// The left edge's rect in `win` and its sliders' height (none: no room for it).
 fn edge(win: Rect, strip: Rect) -> Option<(Rect, f32)> {
     // (above a strip that runs under it; the timeline clears it)
-    let foot = if strip.h > 0.0 && strip.x < M + EDGE_W {
+    let foot = if strip.h > 0.0 && strip.x < M + EDGE_W && strip.y > win.y + EDGE_TOP + SLIDER_MIN {
         strip.y - 12.0
     } else {
         win.bottom() - M
@@ -139,6 +254,50 @@ fn edge(win: Rect, strip: Rect) -> Option<(Rect, f32)> {
     }
     let r = Rect::new(win.x + M, win.y + EDGE_TOP, EDGE_W, EDGE_FIXED + 2.0 * sh);
     Some((r, sh))
+}
+
+/// The smallest a timeline sized by hand gets, and how near a window's edge a moved one (or
+/// the brush bar) is pulled against it.
+pub const STRIP_MIN_W: f32 = 760.0;
+pub const STRIP_MIN_H: f32 = 160.0;
+pub const SNAP: f32 = 40.0;
+
+/// A panel moved by hand (`at`: x, y, w, h) in `win`: against the edges it's snapped to
+/// (left, top, right, bottom), no smaller than `min`, never off the window.
+pub fn placed(win: Rect, at: [f32; 4], snap: [bool; 4], min: (f32, f32)) -> Rect {
+    let w = at[2].max(min.0).min(win.w - 2.0 * M).max(0.0);
+    let h = at[3].max(min.1).min(win.h - top_clear() - M).max(0.0);
+    let mut x = at[0];
+    let mut y = at[1];
+    if snap[0] {
+        x = win.x + M;
+    }
+    if snap[2] {
+        x = win.right() - M - w;
+    }
+    if snap[1] {
+        y = win.y + top_clear();
+    }
+    if snap[3] {
+        y = win.bottom() - M - h;
+    }
+    let x = x.clamp(win.x + M, (win.right() - M - w).max(win.x + M));
+    let y = y.clamp(
+        win.y + top_clear(),
+        (win.bottom() - M - h).max(win.y + top_clear()),
+    );
+    Rect::new(x, y, w, h)
+}
+
+/// Let go at `r`: which of `win`'s edges it's near enough to snap to (left, top, right,
+/// bottom).
+pub fn snaps(win: Rect, r: Rect) -> [bool; 4] {
+    [
+        r.x - (win.x + M) <= SNAP,
+        r.y - (win.y + top_clear()) <= SNAP,
+        (win.right() - M) - r.right() <= SNAP,
+        (win.bottom() - M) - r.bottom() <= SNAP,
+    ]
 }
 
 /// The mode's strip in `win` (none: its height 0).
@@ -154,7 +313,11 @@ fn strip_of(win: Rect, s: &State) -> Rect {
 
 /// Where the zoom and Help row's top is, in `win` (above the mode's strip).
 fn zoom_top(win: Rect, strip: Rect) -> f32 {
-    let foot = if strip.h > 0.0 { strip.y } else { win.bottom() };
+    // (above a strip along the window's foot; one moved up or aside leaves the corner free)
+    let at_foot = strip.h > 0.0
+        && strip.bottom() >= win.bottom() - M - 2.0
+        && strip.right() >= win.right() - 200.0;
+    let foot = if at_foot { strip.y } else { win.bottom() };
     foot - M - ZOOM_H
 }
 
@@ -216,7 +379,10 @@ pub fn clear_of(card: Rect) -> Rect {
 pub fn fit_inset(win: Rect, s: &State) -> [f32; 4] {
     let strip = strip_of(win, s);
     let review = s.workspace == Workspace::Review;
-    let left = if !review && edge(win, strip).is_some() {
+    // (the brush bar down the left edge takes it; moved elsewhere, it floats)
+    let left = if !review
+        && edge_in(win, strip, &s.settings.layout).is_some_and(|(r, _)| r.x <= win.x + M + 1.0)
+    {
         M + EDGE_W + 12.0
     } else {
         M
@@ -258,7 +424,11 @@ pub fn regions(
         M
     };
     let strip = if sh > 0.0 {
-        Rect::new(left, height - M - sh, (width - left - M).max(0.0), sh)
+        match l.strip_at.filter(|_| w.has_timeline()) {
+            // (moved and sized by hand: there, against the edges it's snapped to, 12-21)
+            Some(at) => placed(win, at, l.strip_snap, (STRIP_MIN_W, STRIP_MIN_H)),
+            None => Rect::new(left, height - M - sh, (width - left - M).max(0.0), sh),
+        }
     } else {
         Rect::new(0.0, height, width, 0.0)
     };
@@ -1154,9 +1324,10 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         // ---- left edge: size, eyedropper, opacity, undo, redo ----
         // (shorter sliders in a short window; above a strip that runs under it)
         let strip = strip_of(win, s);
-        if let Some((er, slider_h)) = edge(win, strip) {
+        if let Some((er, slider_h)) = edge_in(win, strip, &s.settings.layout) {
             layer(f, on_top, |f| {
                 cluster(f, er, EDGE_W / 2.0);
+                bar_move_and_size(f, win, er, slider_h, s);
                 let cxe = er.x + EDGE_W / 2.0;
                 let mut y = er.y + 12.0;
                 // size: log2 of the brush's own size
@@ -1295,44 +1466,52 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     );
     let hr = Rect::new(win.right() - M - 36.0, zr.y, 36.0, 36.0);
     let mut open_help = None;
-    layer(f, on_top, |f| {
-        cluster(f, zr, 18.0);
-        let res = f.interact(id("corners/zoom"), zr);
-        f.describe(
-            "corners/zoom",
-            krayumi_ui::a11y::Role::Button,
-            "Zoom: fit the canvas",
-        );
-        f.put_text(&zl, zr.x + 12.0, zr.y + (36.0 - zl.height) / 2.0);
-        if res.hovered {
-            let tip = if s.sketch.on {
-                "Fit all (0)"
-            } else {
-                "Fit the canvas (0)"
-            };
-            f.tooltip(id("corners/zoom"), tip, zr);
-        }
-        if res.clicked {
-            s.header.view_item = Some("Fit to window".into());
-        }
-        cluster(f, hr, 18.0);
-        let res = f.interact(id("corners/help"), hr);
-        f.describe("corners/help", krayumi_ui::a11y::Role::Button, "Help");
-        let ql = f.lay_out("?", &Style::body(15.0, t.ink).weight(700), None);
-        f.put_text(
-            &ql,
-            hr.x + (36.0 - ql.width) / 2.0,
-            hr.y + (36.0 - ql.height) / 2.0,
-        );
-        if res.hovered {
-            f.tooltip(id("corners/help"), "Help (F1)", hr);
-        }
-        if res.clicked {
-            // (the menu opens upwards, its foot over the button)
-            let n = header::HELP_ITEMS.len() as f32;
-            open_help = Some((hr.right() - 260.0, (hr.y - 8.0 - n * 32.0).max(M)));
-        }
-    });
+    // (a card over the canvas there, this pass or the last: the zoom and Help keep out of
+    // its way rather than sit on it, #1161; they come back once it's closed)
+    let both = zr.union(&hr);
+    let under_card = crate::shell::kit::cards_seen_take()
+        .iter()
+        .any(|b| b.overlaps(&both));
+    if !under_card {
+        layer(f, on_top, |f| {
+            cluster(f, zr, 18.0);
+            let res = f.interact(id("corners/zoom"), zr);
+            f.describe(
+                "corners/zoom",
+                krayumi_ui::a11y::Role::Button,
+                "Zoom: fit the canvas",
+            );
+            f.put_text(&zl, zr.x + 12.0, zr.y + (36.0 - zl.height) / 2.0);
+            if res.hovered {
+                let tip = if s.sketch.on {
+                    "Fit all (0)"
+                } else {
+                    "Fit the canvas (0)"
+                };
+                f.tooltip(id("corners/zoom"), tip, zr);
+            }
+            if res.clicked {
+                s.header.view_item = Some("Fit to window".into());
+            }
+            cluster(f, hr, 18.0);
+            let res = f.interact(id("corners/help"), hr);
+            f.describe("corners/help", krayumi_ui::a11y::Role::Button, "Help");
+            let ql = f.lay_out("?", &Style::body(15.0, t.ink).weight(700), None);
+            f.put_text(
+                &ql,
+                hr.x + (36.0 - ql.width) / 2.0,
+                hr.y + (36.0 - ql.height) / 2.0,
+            );
+            if res.hovered {
+                f.tooltip(id("corners/help"), "Help (F1)", hr);
+            }
+            if res.clicked {
+                // (the menu opens upwards, its foot over the button)
+                let n = header::HELP_ITEMS.len() as f32;
+                open_help = Some((hr.right() - 260.0, (hr.y - 8.0 - n * 32.0).max(M)));
+            }
+        });
+    }
     if let Some((x, y)) = open_help {
         f.open(header::HELP_MENU, x, y);
     }
@@ -1798,5 +1977,38 @@ mod tests {
         let back =
             crate::settings::Settings::parse(&crate::settings::Settings::default().to_json());
         assert!(!back.corners(), "classic kept");
+    }
+
+    /// The brush bar moved and sized by hand (12-21): where it was put, against the edges
+    /// it snapped to as the window changes size, never off it; its sliders as long as set.
+    #[test]
+    fn the_brush_bar_goes_where_it_was_put() {
+        let win = Rect::new(0.0, 0.0, 1440.0, 900.0);
+        let strip = Rect::new(0.0, 900.0, 1440.0, 0.0);
+        let mut l = crate::settings::Layout::default();
+        let (down_left, sh) = edge_in(win, strip, &l).unwrap();
+        assert_eq!(down_left.x, M);
+        // moved to the right edge, snapped there: the window wider, it stays against it
+        l.edge_at = Some([1360.0, 200.0]);
+        l.edge_snap = snaps(win, Rect::new(1360.0, 200.0, EDGE_W, down_left.h));
+        assert!(l.edge_snap[2], "near the right edge: snapped");
+        let wide = Rect::new(0.0, 0.0, 1920.0, 900.0);
+        let (r, _) = edge_in(wide, strip, &l).unwrap();
+        assert_eq!(r.right(), wide.right() - M, "still against the right edge");
+        assert_eq!(r.y, 200.0);
+        // shorter sliders: a shorter bar
+        l.edge_slider = Some(SLIDER_MIN);
+        let (short, sh2) = edge_in(win, strip, &l).unwrap();
+        assert!(sh2 < sh && short.h < down_left.h);
+        // let go off the window: kept inside it
+        l.edge_at = Some([-500.0, 5000.0]);
+        l.edge_snap = [false; 4];
+        let (r, _) = edge_in(win, strip, &l).unwrap();
+        assert!(r.x >= win.x && r.bottom() <= win.bottom());
+        // (the left inset is the bar's only while it's down the left edge)
+        let mut s = State::demo();
+        s.settings.layout = l;
+        s.settings.layout.edge_at = Some([700.0, 300.0]);
+        assert_eq!(fit_inset(win, &s)[0], M);
     }
 }

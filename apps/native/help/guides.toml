@@ -813,48 +813,53 @@ keywords = [
 
 [[feature]]
 id = "guides.lights"
-title = "Light sources: see how light falls on your drawing"
+title = "Light sources: shading from one light, put on your flat colours"
 area = "guides"
-summary = "Place lights over your drawing, as many as you like, drag them round the canvas and give each its own colour, strength and height: the drawing shows where the light falls, where the shadow goes and where a highlight shines, to help with shading. Build paints it in as layers, and the pose mannequin is lit by the same lights."
+summary = "Colour your drawing in flat colours, place one light, and Light sources shades it the way an artist would: every colour area gets a shadow on the side away from the light and a highlight on the side towards it, sized to that area. Smooth or Cel (up to four hard-edged tones), ready presets such as Morning, Evening, Night and Backlight, a tint over everything, and Build paints it in as layers to paint over."
 where = [
   "canvas:Guides",
   "window:Light sources",
 ]
 about = [
-  "Each light is a small sun on the canvas, in its own colour: drag it to move it. A Lamp lights what's nearest to it most, so moving it close makes a hot spot; Sunlight is so far away that its light comes from one direction everywhere. Height is how high above the page the light is: low gives long, raking light across the forms, high lights them from the front.",
-  "Krayumi reads your drawing's shapes as rounded forms: every part your line art closes off, and every painted area, is puffed up from its outline like a pillow. The side facing a light gets its colour, the side away from all of them falls into shadow, and with Shine up a glossy highlight shows where a form faces a light. A painted background that fills the canvas is taken as flat, facing you.",
-  "It's a guide: it only shows on screen, never in your drawing or its exports, until you press Build. Build paints the light in for the frame on show as two layers on top: Light: shading (Multiply, the shadows and the light's colour) and Light: highlights (Screen, the brightest light and the shine), plain paint you can paint over, rub out or lower the opacity of. One undo step. The preview hides itself after Build, so the drawing isn't lit twice: switch Show on to change the lights again.",
-  "The pose mannequin is lit by the same lights while they show, in their colours, in the pose room and in the guide or reference you place from it.",
-  "Style picks how the light is painted. Soft fades smoothly from light to shadow round each form. Cel shading paints it as anime is coloured: flat light and a flat shadow with a hard edge between them (Tones: Light and shadow, or And a half-tone for a third band), and a hard-edged shine. Cast shadows paints it as a graphic, inked look: a hard line where light turns to shadow, the shadow fading darker as the form turns away, and every shape throwing a hard-edged shadow onto the shapes behind it and onto the paper, as blocks on a table do. Shadow line moves where light turns to shadow. Roundness says how puffed up the forms are read: lower it for flatter forms that don't look like balloons.",
+  "It works on flat colours: fill each part of your drawing with one colour (skin, hair, a shirt), with or without line art. Each run of one colour is an area, shaded on its own. With Line art › Splits areas on (More tab), your lines split one colour into separate shapes too, so an arm drawn over the body in the same colour is shaded as its own shape; switch it off to go by colour alone. Pure white counts as the paper and is never shaded: colour white clothes a touch off-white to shade them.",
+  "In each area, the shadow runs along the edge away from the light and reaches in as far as its Size says, as a share of that area's thickness. So a ball gets a crescent, an arm a band down its far side, and a small shape a small shadow: everything in proportion. The highlight is the same on the side towards the light, in the light's colour, never inside the shadow.",
+  "The light is a Ball light or the Sun (Light tab). A ball light lights each place from where it is, so places further from it fall into more shadow: drag its handle on the canvas, close to the drawing or off to one side. The sun lights everything from one direction: drag its handle round the drawing to turn it. Strength makes the shadows smaller and the highlight bigger.",
+  "Smooth gives one shadow that fades softly into the light (Softness says how softly). Cel gives hard-edged tones, as anime is coloured: up to four, each inside the last, each with its own Size, Strength and Colour. Shadows are rarely grey: pick a cool violet or blue, or a warm brown under warm light.",
+  "Presets set the whole look at once: Standard, Soft, Cel, Two tones, Morning, Evening, Night, Backlight, Faint backlight, Stage light, Coloured light and High contrast. They leave the light where it is. Change anything and Save this look to keep it as your own preset (My look 1, and so on), there in every project; Delete removes one of yours.",
+  "More tab: a Tint puts one colour over everything, multiplied in, as evening light warms a scene or night cools it (pick a colour and its Amount, or No tint). Reverse puts the shadow on the side towards the light and the highlight away, for light from behind. Preview sets how strongly it shows over the drawing.",
+  "It's a guide: it only shows on screen, never in your drawing or its exports, until you press Build. Build paints it in for the frame on show as layers on top: Light: tint (Multiply), Light: shadow, Light: shadow 2 and so on, one a tone (Multiply, each at its tone's strength as the layer's opacity), and Light: highlight (Screen). Plain paint: paint over them, rub out a bit or change a layer's opacity. One undo step. The preview hides itself after Build, so the drawing isn't shaded twice: switch Show on to change it again.",
+  "The pose mannequin is lit by the same light while it shows, in its colour.",
 ]
 how = [
-  "Right-click the canvas › More › Guides, pick the Light tab, then Light sources… (or switch on Show the lights). The first light appears up and to the left.",
-  "Drag the sun on the canvas to move the light round your drawing, and watch the shading follow.",
-  "On the card, pick a colour for it (or Use the colour picked), and set its Strength and Height. Choose Lamp or Sunlight.",
-  "Click + Add a light for another one (a rim light, a coloured bounce). Each has its own colour and settings: click Light 1, Light 2… to pick one.",
-  "Pick a Style: Soft, Cel shading (then its Tones and Shadow line) or Cast shadows (then its Shadow line). Lower Roundness for flatter forms.",
-  "Set In shadow (how dark the shadow side gets) and Shine (how glossy the forms are), and Preview for how strongly it shows over the drawing.",
-  "Click Build to paint it in as Shading and Highlights layers, or switch Show off to hide the lights.",
+  "Fill the parts of your drawing with flat colours.",
+  "Right-click the canvas › More › Guides, pick the Light tab, then Light sources… (or switch on Show the light and its shading). The light appears up and to the left.",
+  "Drag the light's handle on the canvas and watch the shadows follow.",
+  "On the Light tab, pick a preset, Ball light or Sun, the Strength and the light's colour.",
+  "On the Shadows tab, pick Smooth or Cel; set the shadow's Size, Strength and Colour (Cel: click Tone 1, Tone 2… or + Add a tone) and the Highlight.",
+  "On the More tab, choose whether your lines split areas, add a Tint, or switch on Reverse.",
+  "Click Build to paint it in as layers, or switch Show off to hide it.",
 ]
 uses = [
-  "Working out where the shadow and the highlight go on a character before shading.",
-  "Trying a warm key light and a cool rim light, or a coloured light from a sign or a fire.",
+  "Shading a character's flat colours in one go, then refining the layers by hand.",
+  "Trying the same drawing in morning, evening and night light before you commit.",
+  "Anime cel shading with two tones: a shadow and a darker core shadow.",
   "Lighting a pose mannequin the same way as the scene you're drawing.",
 ]
 notes = [
-  "A flat drawing has no real depth, so the shapes are an estimate: right for simple forms (a head, an arm, a ball, a sleeve), not for small detail such as a nose or the folds of cloth. Close the line art round each part so it's read as its own form.",
-  "In Soft and Cel shading, shapes don't cast shadows on each other: each form is lit on its own. Pick Cast shadows for that.",
-  "Up to 16 lights. They're kept with the project and in guide sets.",
+  "A flat drawing has no real depth, so the shadow is placed from each area's outline: right for most forms, but not the folds of cloth or a nose. Build, then paint over the shadow layer where the form needs it.",
+  "Areas don't cast shadows on each other: each is shaded on its own.",
+  "Gradients and textured paint break into several areas: it works best on flat colours.",
+  "The light and the look are kept with the project and in guide sets; your own presets are kept in the settings.",
 ]
 tips = [
-  "Put one strong warm light up on one side and a weaker cool one low on the other: the classic key and rim.",
-  "Lower Preview to see your own colours through the light while you paint the shading by hand.",
-  "After Build, set the Shading layer to a lower opacity, or paint over it with the Eraser for softer shadows.",
-  "For shapes that throw shadows on each other and on the ground (boxes, buildings, a figure standing on the paper): Cast shadows, with a light low and to one side so the shadows reach out long.",
-  "For anime colouring: Cel shading, Light and shadow, Roundness about 40%, then Build and paint over the shadow layer's edge where it needs a cleaner shape.",
+  "Close your line art round each part (an arm, a sleeve, a strand of hair) so each is shaded as its own shape.",
+  "For a sunset: the Evening preset, the Sun low on one side.",
+  "Backlight with a strong light behind the figure gives a bright rim and a face in shadow, very dramatic.",
+  "Lower Preview to see your own colours through it while you decide.",
+  "After Build, lower a shadow layer's opacity, or paint over its edge with a soft brush for a softer shadow in one place.",
 ]
 demo = "light-sources"
-practice = "Open Guides › Light › Light sources…, add a second light in another colour, drag both round the drawing, then Build."
+practice = "Fill a shape with flat colour, open Guides › Light › Light sources…, drag the light round it, try the Evening preset and Cel, then Build."
 related = [
   "colour.light-shadow",
   "colour.cel-shading",
@@ -870,7 +875,11 @@ keywords = [
   "highlight",
   "rim light",
   "cel shading",
-  "cast shadows",
   "anime shading",
+  "shading assist",
+  "auto shading",
+  "preset",
+  "backlight",
+  "tint",
   "lighting",
 ]

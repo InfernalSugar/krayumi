@@ -19,7 +19,11 @@ how = [
   "Click a frame to go to it, or press , and . to step back and forward.",
   "Draw on the canvas: it goes in the cel under the playhead.",
   "Drag a cel's right edge to hold its drawing longer; drag a cel to move it to other frames.",
-  "Ctrl+click several cels to pick them together, then drag them as a group.",
+  "Ctrl+click several cels to pick them together, then drag them as a group. A cel let go past the last one stays on that frame, with an empty gap before it.",
+  "Drag across empty grid to draw a box over frames on several layers: Reverse, Duplicate frames and Cycle then work on every layer in the box.",
+  "Drag a layer's row up or down in the layers column to move it: the row lights up and a line shows where it will land.",
+  "Double-click a layer's name (or right-click › Rename layer…) to rename it right there.",
+  "Click the solo button beside a layer's eye to show only that layer; click it again and the other eyes come back as they were.",
   "Press Shift+Space, or the play button, to play; again to stop.",
 ]
 uses = [
@@ -29,6 +33,7 @@ uses = [
 notes = [
   "The Draw workspace has a simpler frame strip along the bottom instead of the full timeline.",
   "Each layer has its own drawings and timing: a background can be one long cel while a character changes every two frames.",
+  "With the canvas-first look, drag the grip at the timeline's top to move it anywhere over the canvas; let go near a side of the window and it snaps there. Drag its top-right corner to size it, and double-click the grip to put it back along the bottom.",
 ]
 tips = [
   "Animate the key poses first, then fill in the drawings between them.",
@@ -47,6 +52,10 @@ keywords = [
   "frames",
   "animation",
   "cels",
+  "box select",
+  "solo",
+  "rename layer",
+  "move timeline",
 ]
 
 [[feature]]
@@ -182,6 +191,7 @@ about = [
 how = [
   "Press O (or View › Onion skin) to switch it on or off.",
   "Click the onion chip at the canvas's top right to set how many drawings before and after it shows, and how faint.",
+  "Or drag the red and green handles on the timeline's ruler: the band shows which frames before and after are onion-skinned (up to 5 each way).",
   "Draw the new drawing between the faint ones.",
 ]
 uses = [

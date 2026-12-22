@@ -246,7 +246,13 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     }
     let t = f.theme();
     let w = 640.0f32.min(win.w - 32.0);
-    let h = 720.0f32.min(win.h - 32.0);
+    // (signed out: only the way in, so a short window)
+    let h = if s.profile.profile.is_some() {
+        720.0f32
+    } else {
+        300.0
+    }
+    .min(win.h - 32.0);
     let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + (win.h - h) / 2.0, w, h);
     let p = s.profile.profile.clone();
     let note = s.profile.note.clone();
@@ -261,21 +267,35 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     f.overlay(|f| {
         let _ = f.interact(id("profile/card"), r);
         f.name_rect("window/Profile", r);
+        // the design's window (#1161): 28 px corners, a shadow, the 28 px title
+        f.put(
+            Quad::rect(r.x, r.y + 12.0, r.w, r.h, t.shadow(0.4))
+                .radius(28.0)
+                .shadow(30.0),
+        );
         f.put(
             Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, alpha(t.ink, 0.15)),
+                .radius(28.0)
+                .border(1.0, t.line),
         );
-        let inner = r.inset(22.0);
-        let head = f.lay_out("Your profile", &Style::display(22.0, t.ink).weight(800), None);
-        f.put_text(&head, inner.x, inner.y);
-        let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
+        let inner = Rect::new(r.x + 32.0, r.y + 28.0, r.w - 64.0, r.h - 52.0);
+        let head = f.lay_out("Your profile", &Style::display(28.0, t.ink).weight(800), None);
+        f.put_text(&head, inner.x, inner.y + (36.0 - head.height) / 2.0);
+        let cr = Rect::new(inner.right() - 36.0, inner.y, 36.0, 36.0);
         if kit::close_button(f, "profile/close", cr) || kit::esc(f) {
             close = true;
         }
         f.describe("profile/close", krayumi_ui::a11y::Role::Button, "Close your profile");
-        let body = Rect::new(inner.x, inner.y + 44.0, inner.w, inner.h - 44.0);
-        f.column_in(body, 8.0, |f| {
+        // the footer: Open it on krayumi.com and Save, under a hairline
+        let foot = Rect::new(inner.x, inner.bottom() - 44.0, inner.w, 44.0);
+        let body = Rect::new(inner.x, inner.y + 36.0 + 24.0, inner.w, foot.y - 18.0 - (inner.y + 60.0) - 18.0);
+        // (it scrolls when it's taller than the room: measured last pass)
+        let content = f.value("profile/content", body.h);
+        f.column_in(body, 0.0, |f| {
+        f.scroll_area("profile/scroll", body.h, content, |f| {
+        let r0 = f.remaining();
+        f.column_in(Rect::new(r0.x, r0.y, r0.w - 6.0, 4000.0), 18.0, |f| {
+            let y0 = f.remaining().y;
             let line = |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wgt: u16| {
                 let w = f.remaining().w;
                 let l = f.lay_out(text, &Style::body(size, c).weight(wgt), Some(w));
@@ -283,10 +303,17 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 f.put_text(&l, at.x, at.y);
             };
             if !note.is_empty() {
-                line(f, &note, 12.5, t.coral, 600);
+                line(f, &note, 13.0, t.coral, 600);
             }
             let Some(p) = &p else {
                 // (not signed in: the way to, right here)
+                line(
+                    f,
+                    "Sign in to see your profile: your practice, badges and certificates, and what others see.",
+                    15.0,
+                    kit::subtle(),
+                    500,
+                );
                 if !linked && f.button("profile/sign-in", "Sign in", Kind::Primary).clicked {
                     sign_in = true;
                 }
@@ -299,85 +326,96 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             if let Some(ti) = &p.title {
                 line(f, ti, 13.0, kit::subtle(), 600);
             }
+            // three tiles: skills, badges, certificates
+            let skills = p.stats.as_ref().map_or(0, |st| st.skills.iter().filter(|k| k.drills > 0).count());
+            let badges = p.badges.as_ref().map_or(0, |b| b.len());
+            let certs = p.certificates.as_ref().map_or(0, |c| c.iter().filter(|c| !c.revoked).count());
+            let tiles = [
+                ("Skills", format!("{skills} skill{}", if skills == 1 { "" } else { "s" })),
+                ("Badges", format!("{badges} of {}", p.badges_in_all)),
+                ("Certificates", certs.to_string()),
+            ];
+            let row = f.alloc(0.0, 72.0);
+            let tw = (row.w - 20.0) / 3.0;
+            for (i, (k, v)) in tiles.iter().enumerate() {
+                let tr = Rect::new(row.x + i as f32 * (tw + 10.0), row.y, tw, 72.0);
+                f.put(Quad::rect(tr.x, tr.y, tr.w, tr.h, alpha(t.ink, 0.05)).radius(16.0));
+                let kl = f.lay_out(k, &Style::body(13.0, kit::subtle()).weight(600), None);
+                f.put_text(&kl, tr.x + 16.0, tr.y + 14.0);
+                let vl = f.lay_out(v, &Style::body(18.0, t.ink).weight(700), Some(tw - 32.0));
+                f.put_text(&vl, tr.x + 16.0, tr.y + 14.0 + kl.height + 4.0);
+            }
             if let Some(st) = &p.stats {
                 line(
                     f,
                     &format!(
-                        "Drawing: {} in all, {} this week · {} days in a row (best {}) · {} drills · all three challenges on {} days",
+                        "Drawing: {} in all, {} this week · {} days in a row (best {}) · {} drills",
                         hours(st.minutes),
                         hours(st.week),
                         st.streak,
                         st.best_streak,
                         st.drills,
-                        st.challenge_days
                     ),
                     13.0,
-                    t.ink,
+                    kit::subtle(),
                     500,
                 );
-                let skills: Vec<String> = st
-                    .skills
-                    .iter()
-                    .filter(|k| k.drills > 0)
-                    .map(|k| format!("{} {:.1}", k.name, k.average))
-                    .collect();
-                if !skills.is_empty() {
-                    line(f, &format!("Skills: {}", skills.join(" · ")), 12.5, kit::subtle(), 500);
-                }
-            }
-            if let Some(b) = &p.badges {
-                line(f, &format!("Badges: {} of {}", b.len(), p.badges_in_all), 13.0, t.ink, 600);
-            }
-            if let Some(c) = &p.certificates {
-                let names: Vec<String> = c
-                    .iter()
-                    .map(|c| {
-                        if c.revoked {
-                            format!("{} (withdrawn)", c.course)
-                        } else {
-                            c.course.clone()
-                        }
-                    })
-                    .collect();
-                if !names.is_empty() {
-                    line(f, &format!("Certificates: {}", names.join(", ")), 13.0, t.ink, 600);
-                }
-            }
-            if let Some(cs) = &p.courses {
-                for c in cs {
-                    line(f, &format!("Course: {} ({} of {})", c.name, c.done, c.total), 12.5, t.ink, 500);
-                }
             }
             // a short bio
-            line(f, "A few words about you", 13.0, t.ink, 700);
+            line(f, "About me", 14.0, kit::subtle(), 600);
             let w = f.remaining().w;
             f.row(f.theme().control_height, |f| {
-                f.text_field("profile/bio", &mut bio, "A few words about you", (w - 110.0).max(120.0));
-                f.then_right();
-                if f.button("profile/bio/save", "Save", Kind::Secondary).clicked {
-                    save_bio = true;
-                }
+                f.text_field("profile/bio", &mut bio, "A few words about you", w);
             });
             // what others see
             if let Some(pv) = privacy.as_mut() {
-                line(f, "Others see (your name and picture always)", 13.0, t.ink, 700);
+                f.caption("Others see", "");
                 for (key, label, on) in [
-                    ("private", "Nothing else: a private profile", &mut pv.private),
-                    ("bio", "About me", &mut pv.bio),
                     ("stats", "My practice and skills", &mut pv.stats),
                     ("badges", "All my badges", &mut pv.badges),
                     ("certificates", "My certificates", &mut pv.certificates),
                     ("courses", "Courses in progress", &mut pv.courses),
+                    ("bio", "About me", &mut pv.bio),
+                    ("private", "A private profile (nothing else)", &mut pv.private),
                 ] {
-                    kit::setting(f, label, "", 40.0, |f, rr| {
-                        kit::switch(f, &format!("profile/show/{key}"), rr, on);
-                    });
+                    f.toggle_hint(&format!("profile/show/{key}"), label, "", on);
                 }
+                line(f, "Your name and picture always show.", 13.0, kit::subtle(), 500);
             }
-            if !p.url.is_empty() && f.button("profile/site", "Open it on krayumi.com", Kind::Ghost).clicked {
-                open_site = true;
+            let used = f.remaining().y - y0;
+            if (f.value("profile/content", used) - used).abs() > 0.5 {
+                f.set_value("profile/content", used);
+                f.again_at(std::time::Instant::now());
             }
         });
+        let _ = f.alloc(0.0, content);
+        });
+        });
+        if p.is_some() {
+            f.put(Quad::rect(r.x, foot.y - 18.0, r.w, 1.0, t.line));
+            let bw = (foot.w - 10.0) / 2.0;
+            let has_url = p.as_ref().is_some_and(|p| !p.url.is_empty());
+            if kit::pill(
+                f,
+                "profile/site",
+                Rect::new(foot.x, foot.y, bw, 44.0),
+                "Open it on krayumi.com",
+                Kind::Secondary,
+                has_url,
+            ) {
+                open_site = true;
+            }
+            if kit::pill(
+                f,
+                "profile/bio/save",
+                Rect::new(foot.x + bw + 10.0, foot.y, bw, 44.0),
+                "Save",
+                Kind::Primary,
+                true,
+            ) {
+                save_bio = true;
+            }
+        }
     });
     s.profile.bio = bio.clone();
     if sign_in {

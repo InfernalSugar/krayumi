@@ -17,9 +17,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let h: f32 = if ui.error.is_empty() { 440.0 } else { 220.0 };
     let r = Rect::new(
         card.right() - W - 16.0,
-        card.y + 16.0,
+        crate::shell::kit::card_top(f, card),
         W,
-        h.min(card.h - 32.0),
+        h.min(crate::shell::kit::card_room(f)),
     );
     let was = ui.clone();
     let mut act: Option<&str> = None;

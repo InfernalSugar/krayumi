@@ -1000,29 +1000,27 @@ pub fn confirm_delete(f: &mut Frame, win: Rect, s: &mut State) {
         &mut open,
         &mut was,
         win,
-        (440.0, 230.0),
+        (480.0, 0.0),
         "Delete this brush?",
         |f| {
-            let t = f.theme();
             crate::shell::kit::text(
                 f,
                 &format!("“{name}” goes from My brushes for good."),
-                14.0,
-                t.ink,
+                15.0,
+                crate::shell::kit::subtle(),
                 500,
             );
-            f.alloc(0.0, 12.0);
-            f.row(44.0, |f| {
-                f.then_right();
-                if f.button("delete-brush/yes", "Delete", Kind::Primary)
-                    .clicked
-                {
-                    answer = Some(true);
-                }
-                if f.button("delete-brush/no", "Keep it", Kind::Ghost).clicked {
-                    answer = Some(false);
-                }
-            });
+            match crate::shell::kit::footer(
+                f,
+                &[
+                    ("delete-brush/no", "Cancel", Kind::Secondary),
+                    ("delete-brush/yes", "Delete", Kind::Secondary),
+                ],
+            ) {
+                Some(0) => answer = Some(false),
+                Some(_) => answer = Some(true),
+                None => {}
+            }
         },
     );
     s.panel.picker.confirm_was = was;

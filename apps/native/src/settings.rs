@@ -382,6 +382,8 @@ pub struct Settings {
     pub brush_pill: bool,
     /// a faint grid of dots on the desk round the canvas (#1123); off: the plain colour
     pub desk_grid: bool,
+    /// the painter's own looks for Light sources (Save on its card)
+    pub light_presets: Vec<crate::shell::engine::tools::guides::LightPreset>,
     /// holding the pen still at the end of a stroke snaps it to the shape it was trying to
     /// be (a line, a circle, a rectangle…: the current app's Snap shapes)
     pub quick_shape: bool,
@@ -691,6 +693,7 @@ impl Default for Settings {
             hold_to_pick: true,
             brush_pill: true,
             desk_grid: true,
+            light_presets: Vec::new(),
             quick_shape: true,
             shape_hold_ms: 550,
             shape_curve: false,
@@ -821,6 +824,16 @@ pub struct Layout {
     pub rail: bool,
     pub bottom_height: u32,
     pub dock_width: u32,
+    /// The timeline moved and sized by hand (logical px: x, y, w, h; none: along the
+    /// window's foot), and the window's edges it's snapped to (left, top, right, bottom: it
+    /// stays against them as the window changes size), 12-21
+    pub strip_at: Option<[f32; 4]>,
+    pub strip_snap: [bool; 4],
+    /// The brush's size and opacity bar moved by hand (its top left; none: down the left
+    /// edge), the edges it's snapped to, and its sliders' length (none: as tall as fits)
+    pub edge_at: Option<[f32; 2]>,
+    pub edge_snap: [bool; 4],
+    pub edge_slider: Option<f32>,
 }
 
 /// A side panel tab torn off into a card over the canvas: which tab (its name), where its
@@ -998,6 +1011,11 @@ impl Default for Layout {
             bottom_height: 0,
             // (this app's panel, as its design has it)
             dock_width: 312,
+            strip_at: None,
+            strip_snap: [false; 4],
+            edge_at: None,
+            edge_snap: [false; 4],
+            edge_slider: None,
         }
     }
 }

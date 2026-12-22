@@ -447,6 +447,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     mixer_ui::build(f, room, s);
     devices_ui::card(f, r.canvas, s);
     views_ui::window(f, whole_card, s);
+    views_ui::settings(f, win, whole_card, s);
     // (the canvas-first interface: the board in the room the corners leave, its bar never
     // over their controls)
     moodboard_ui::build(f, if corners_ui { room } else { r.canvas }, s);
@@ -532,8 +533,6 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         },
         s,
     );
-    // the break reminder (S15-T18), in the canvas's corner
-    break_ui::build(f, r.canvas, s);
     phone_ui::build(
         f,
         if corners_ui {
@@ -599,6 +598,9 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         edges(f, &r, s);
     }
     refs::float_window(f, win, s);
+    // the break reminder (S15-T18), in the canvas's corner: over the corner cards and the
+    // rail (it's taller than the rail's foot since the redesign)
+    break_ui::build(f, r.canvas, s);
     export_ui::build(f, s);
     lipsync_ui::build(f, win, s);
     game_ui::build(f, win, s);
@@ -666,6 +668,26 @@ pub fn screen_state(name: &str) -> Option<State> {
             let mut s = State::start(settings);
             s.hub.page = page;
             s.hub.enter = hub::Ease::at_rest(1.0);
+            s
+        }
+        // the timeline and the brush bar moved by hand (12-21): the timeline smaller, snapped
+        // to the top right; the bar snapped against the right edge
+        "animate-moved" => {
+            let mut s = State::demo();
+            s.settings = settings;
+            s.settings.interface = crate::settings::CORNERS.into();
+            s.workspace = crate::state::Workspace::Animate;
+            let l = &mut s.settings.layout;
+            l.strip_at = Some([700.0, 80.0, 700.0, 260.0]);
+            l.strip_snap = [false, true, true, false];
+            l.edge_at = Some([1370.0, 420.0]);
+            l.edge_snap = [false, false, true, false];
+            l.edge_slider = Some(90.0);
+            // (each workspace keeps its own: Animate's too)
+            let moved = s.settings.layout;
+            for w in &mut s.settings.workspaces {
+                w.layout = moved;
+            }
             s
         }
         // a sketchbook with sketches far apart (made on the engine in `render_png`)
@@ -745,6 +767,19 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "frame-rate"
         | "burn-in"
         | "hand-off"
+        | "confirm-close"
+        | "delete-frame"
+        | "delete-brush"
+        | "break"
+        | "stroke"
+        | "refine"
+        | "timelapse"
+        | "pen-test"
+        | "badges"
+        | "profile"
+        | "profile-signed"
+        | "new-view"
+        | "gamut-use"
         | "find-references"
         | "find-references-empty" => {
             let mut s = State::demo();
@@ -1010,6 +1045,75 @@ pub fn screen_state(name: &str) -> Option<State> {
                 had: false,
                 text: "THE END".into(),
             });
+        }
+        // the small asks, as the design's windows (#1161)
+        "confirm-close" => {
+            s.tabs.names = vec![
+                crate::shell::tabs_ui::TabName {
+                    name: "Chapter 1".into(),
+                    unsaved: true,
+                },
+                crate::shell::tabs_ui::TabName {
+                    name: "Sketches".into(),
+                    unsaved: false,
+                },
+            ];
+            s.tabs.confirm = Some(0);
+        }
+        "delete-frame" => s.strips.delete_ask = Some(1),
+        "stroke" => {
+            s.actions
+                .push(crate::state::Action::Other("Select all".into()));
+            s.dialogs.stroke.show();
+            s.dialogs.stroke.kind = 1;
+        }
+        "pen-test" => s.pen_test = Some(crate::shell::pentest_ui::PenTest::new()),
+        "badges" => s.xp.badges_open = true,
+        "profile" => s.profile.open = true,
+        "gamut-use" => {
+            crate::shell::gamut_ui::picked(&mut s, "Triad");
+            s.dialogs.gamut.show(None);
+            s.dialogs.gamut.tab = 0;
+        }
+        "new-view" => {
+            crate::shell::header::view_item(&mut s, crate::shell::views_ui::ITEM);
+        }
+        "profile-signed" => {
+            use crate::shell::profile_ui as pu;
+            s.profile.open = true;
+            s.profile.profile = Some(pu::Profile {
+                name: "Ember".into(),
+                url: "https://krayumi.com/u/ember".into(),
+                privacy: Some(Default::default()),
+                level: Some(pu::Level {
+                    level: 3,
+                    total: 1140,
+                    ..Default::default()
+                }),
+                title: Some("Brush Maker".into()),
+                stats: Some(pu::Stats {
+                    minutes: 840,
+                    week: 95,
+                    streak: 4,
+                    best_streak: 9,
+                    drills: 31,
+                    ..Default::default()
+                }),
+                badges_in_all: 40,
+                badges: Some(Vec::new()),
+                ..Default::default()
+            });
+        }
+        "refine" => {
+            s.actions
+                .push(crate::state::Action::Other("Select all".into()));
+            s.dialogs.refine.show();
+        }
+        "timelapse" => s.player = Some(crate::shell::player_ui::PlayerUi::new(240)),
+        "delete-brush" => s.panel.picker.confirm_delete = Some("pencilpilot-clean-up-pen".into()),
+        "break" => {
+            s.breaks.drawn = 3600.0;
+            s.breaks.showing = true;
         }
         // the report after 24 → 30 fps keeping the timing (S23-T24)
         "frame-rate" => {
@@ -5309,7 +5413,12 @@ fn run_window_once(
             Drag::Size(x, y, _) => Some((x, y)),
             _ => cursor_at,
         };
-        let over_ui = cursor_at.is_some_and(|(x, y)| ui.over_overlay(x, y));
+        // (over the interface on the canvas too: the timeline, its cards and buttons show the
+        // system's arrow, never the brush's outline or icon; mid-stroke the outline stays)
+        let over_ui = cursor_at.is_some_and(|(x, y)| {
+            ui.over_overlay(x, y)
+                || (drag != Drag::Engine && s.canvas_ui.iter().any(|r| r.contains(x, y)))
+        });
         let mut outline_quads = canvas::cursor_quads(
             &s,
             canvas_rect,

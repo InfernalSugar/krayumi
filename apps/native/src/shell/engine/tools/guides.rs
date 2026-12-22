@@ -171,45 +171,119 @@ pub struct Lamp {
     pub off: bool,
 }
 
-/// The light sources and how they show.
+/// One shadow tone (Light sources, Cel: up to [`MOST_TONES`]; Smooth uses the first): how
+/// far it reaches into each shape from the side away from the light (0–1 of the shape's
+/// own thickness), its colour (multiplied in) and how strongly.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Tone {
+    pub size: f32,
+    pub colour: String,
+    pub opacity: f32,
+}
+
+/// The most shadow tones (Cel).
+pub const MOST_TONES: usize = 4;
+
+pub fn tone(size: f32, colour: &str, opacity: f32) -> Tone {
+    Tone {
+        size,
+        colour: colour.into(),
+        opacity,
+    }
+}
+
+/// A look of the painter's own (Light sources › Save), kept in the settings: its name,
+/// the look ([`Lighting::look`]) and the light's colour.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LightPreset {
+    pub name: String,
+    pub look: Lighting,
+    pub light: String,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum TonesOrOld {
+    Tones(Vec<Tone>),
+    Old(#[allow(dead_code)] u8),
+}
+
+fn tones_or_old<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Tone>, D::Error> {
+    Ok(match TonesOrOld::deserialize(d)? {
+        TonesOrOld::Tones(v) if !v.is_empty() => v,
+        _ => first_tones(),
+    })
+}
+
+fn first_tones() -> Vec<Tone> {
+    vec![tone(0.38, "#6a5a8c", 0.55)]
+}
+
+/// How the drawing is shaded (Guides › Light sources…): the drawing's flat colour areas
+/// (split by the line art, if asked) each get a shadow on the side away from the light and
+/// a highlight on the side towards it, sized to each area. Shown over the drawing on
+/// screen only, until Build paints it in as layers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Lighting {
-    /// the preview over the drawing and the lights' handles shown
+    /// the preview over the drawing and the light's handle shown
     pub show: bool,
+    /// the light (the first that's on lights the drawing; the pose mannequin takes all)
     pub lamps: Vec<Lamp>,
-    /// the light everywhere, even in shadow (0–1)
+    /// the pose mannequin's light everywhere, even in shadow (0–1)
     pub ambient: f32,
-    /// how shiny the shapes are (0: matt, no highlight; 1: glossy)
-    pub gloss: f32,
     /// how strongly the preview shows over the drawing (0–1)
     #[serde(default = "one")]
     pub preview: f32,
-    /// cel shading: hard-edged bands of light and shadow, as anime is painted (off: soft
-    /// and round)
+    /// Cel: hard-edged tones, each its own layer; off: Smooth, one soft shadow
     #[serde(default)]
     pub cel: bool,
-    /// cast shadows: a hard line where light turns to shadow, the shadow fading darker
-    /// the further it turns away, and the shapes casting hard shadows on each other and
-    /// on the paper (off: as `cel` says)
-    #[serde(default)]
-    pub cast: bool,
-    /// cel shading's tones: 2 (light and shadow) or 3 (and a half-light band)
-    #[serde(default = "two")]
-    pub tones: u8,
-    /// where light turns to shadow (0: almost all lit; 1: almost all in shadow)
+    /// the shadow tones (Smooth: the first; files from before, a count of bands, read as
+    /// the first tone alone)
+    #[serde(default = "first_tones", deserialize_with = "tones_or_old")]
+    pub tones: Vec<Tone>,
+    /// Smooth: how soft the shadow's edge (0–1)
+    #[serde(default = "a_quarter")]
+    pub blur: f32,
+    /// the highlight: how far it reaches in from the side towards the light (0–1; 0: none)
+    /// and how strongly; its colour is the light's
+    #[serde(default = "highlight_size")]
+    pub highlight: f32,
     #[serde(default = "half")]
-    pub edge: f32,
-    /// how round the shapes are read (0: flat, facing you; 1: puffed up like a pillow)
-    #[serde(default = "one")]
-    pub round: f32,
-}
-
-fn two() -> u8 {
-    2
+    pub highlight_opacity: f32,
+    /// a colour over every shape, multiplied in ("" or 0: none), as evening or night
+    /// light tints everything
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tint: String,
+    #[serde(default)]
+    pub tint_amount: f32,
+    /// the line art splits areas of one colour into shapes of their own
+    #[serde(default = "yes")]
+    pub lines: bool,
+    /// how much counts as line art (0: only black lines; 1: any darkish line)
+    #[serde(default = "half")]
+    pub line_strength: f32,
+    /// shadow on the side towards the light, highlight away (backlight looks)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reverse: bool,
+    /// the preset last picked (shown on the card)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub preset: String,
 }
 
 fn half() -> f32 {
     0.5
+}
+
+fn a_quarter() -> f32 {
+    0.25
+}
+
+fn highlight_size() -> f32 {
+    0.12
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for Lighting {
@@ -218,28 +292,50 @@ impl Default for Lighting {
             show: false,
             lamps: Vec::new(),
             ambient: 0.35,
-            gloss: 0.35,
             preview: 1.0,
             cel: false,
-            cast: false,
-            tones: 2,
-            edge: 0.5,
-            round: 1.0,
+            tones: first_tones(),
+            blur: a_quarter(),
+            highlight: highlight_size(),
+            highlight_opacity: half(),
+            tint: String::new(),
+            tint_amount: 0.0,
+            lines: true,
+            line_strength: half(),
+            reverse: false,
+            preset: String::new(),
         }
     }
 }
 
 impl Lighting {
-    /// Nothing to keep in a file (no lights, nothing shown).
+    /// Nothing to keep in a file (no lights, nothing shown, the look as it starts).
     pub fn unused(&self) -> bool {
-        // (a style set, cel shading or roundness, is kept even with no lights yet)
         let d = Lighting::default();
-        !self.show
-            && self.lamps.is_empty()
-            && self.cel == d.cel
-            && self.tones == d.tones
-            && self.edge == d.edge
-            && self.round == d.round
+        !self.show && self.lamps.is_empty() && self.look() == d.look()
+    }
+
+    /// The look alone (what a preset holds): everything but the lights and the preview.
+    pub fn look(&self) -> Lighting {
+        Lighting {
+            show: false,
+            lamps: Vec::new(),
+            preview: 1.0,
+            preset: String::new(),
+            ..self.clone()
+        }
+    }
+
+    /// The look `p` put on, keeping the lights, the preview and whether it shows.
+    pub fn put_look(&mut self, p: &Lighting) {
+        let keep = (
+            self.show,
+            std::mem::take(&mut self.lamps),
+            self.preview,
+            self.ambient,
+        );
+        *self = p.look();
+        (self.show, self.lamps, self.preview, self.ambient) = keep;
     }
 
     /// The lights that light (shown and switched on).

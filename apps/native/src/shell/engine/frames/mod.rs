@@ -80,6 +80,8 @@ pub mod ops {
     pub const SET_HOLDS: &str = "Set holds: ";
     /// (picked cels, dragged) moved together to place `to`: this, then "to i j k…"
     pub const MOVE_CELS: &str = "Move cels: ";
+    /// + frames dragged, then the cels: moved that far, past the end on the very frame (`Track::move_cels_by`)
+    pub const MOVE_CELS_BY: &str = "Move cels by: ";
     /// R held: the drawings around this frame roll by; Shift+R: the keys and breakdowns
     pub const FLIP: &str = "Flip";
     pub const FLIP_KEYS: &str = "Flip keys";
@@ -1871,7 +1873,35 @@ fn drawings_of(s: &State, id: u32) -> Vec<u32> {
 
 /// The named actions. None: not one of them; Some(layer): done, and that layer is to be
 /// made active (if any).
+/// The frame tools that work on the picked frames, layer by layer: with frames boxed on
+/// several layers (the timeline's box, 12-21), each of them gets it.
+const ON_EACH_BOXED: &[&str] = &[
+    ops::REVERSE,
+    ops::DUPLICATE_FRAMES,
+    ops::CYCLE[0],
+    ops::CYCLE[1],
+    ops::CYCLE[2],
+    ops::CYCLE_BACK,
+];
+
 fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u32>> {
+    if s.strips.boxed.len() > 1 && ON_EACH_BOXED.contains(&name) {
+        let boxed = std::mem::take(&mut s.strips.boxed);
+        let active = s.active_layer;
+        let mut out = Some(None);
+        for &(li, r) in &boxed {
+            let Some(lid) = s.sheet.tracks.get(li).map(|t| t.layer) else {
+                continue;
+            };
+            s.active_layer = li;
+            s.strips.range = Some((li, r));
+            out = other(e, s, name, lid).or(out);
+        }
+        s.active_layer = active;
+        s.strips.range = boxed.first().copied();
+        s.strips.boxed = boxed;
+        return out;
+    }
     if let Some(st) = name.strip_prefix(ops::TRACE) {
         return Some(trace_layer(e, s, id, st));
     }
@@ -2175,6 +2205,18 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
                 if let Some(c) = t.cels.get_mut(i) {
                     c.hold = h.clamp(1, Track::HOLD_MAX);
                 }
+            }
+        }
+        n if n.starts_with(ops::MOVE_CELS_BY) => {
+            let mut it = n[ops::MOVE_CELS_BY.len()..].split_whitespace();
+            let by = it.next()?.parse::<i64>().ok()?;
+            let picked: Vec<usize> = it.filter_map(|x| x.parse::<usize>().ok()).collect();
+            if t.kind == 'S' || picked.is_empty() {
+                return Some(None);
+            }
+            let now = t.move_cels_by(&picked, by);
+            if let Some(&first) = now.first() {
+                s.frame = t.start_of(first);
             }
         }
         n if n.starts_with(ops::MOVE_CELS) => {

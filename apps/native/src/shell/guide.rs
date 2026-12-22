@@ -88,6 +88,12 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         if let Some(e) = covering(&format!("{kind}:{item}")) {
             return Some(e);
         }
+        // (one of a menu's chips, "Rotate view › 90° left": its group's entry)
+        if let Some((group, _)) = item.split_once(" › ")
+            && let Some(e) = covering(&format!("{kind}:{group}"))
+        {
+            return Some(e);
+        }
         // (a blend mode's name: blend modes; a stage's: stages)
         return match menu {
             "panel/blend-menu" | "panel/paint-blend-menu" => Some("layers.blend".into()),
@@ -138,6 +144,8 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("header/undo", "start.undo"),
         ("header/redo", "start.undo"),
         ("header/together", "together"),
+        ("header/mode/", "settings.simple-mode"),
+        ("header/xp", "start.xp"),
         ("panel/brush-edit", "brush.creator"),
         ("panel/brush-new", "brush.creator"),
         ("panel/brush-import", "brush.creator"),
@@ -177,6 +185,11 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("strips/new-drawing", "anim.keys"),
         ("strips/new-layer", "layers.basics"),
         ("strips/eye/", "layers.basics"),
+        ("strips/solo/", "anim.timeline"),
+        ("strips/grid", "anim.timeline"),
+        ("strips/grip", "anim.timeline"),
+        ("strips/size", "anim.timeline"),
+        ("strips/onion-", "anim.onion"),
         ("strips/next-note", "review.notes"),
         ("strips/previous-note", "review.notes"),
         ("strips/approve", "review.workspace"),

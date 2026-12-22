@@ -3503,7 +3503,8 @@ fn a_clone_stroke_in_a_soft_selection_paints_on_the_gpu() {
 
 /// Brush engines that read the paint as they go, painted on the GPU in its one-dab-at-a-time
 /// pass: bristle smear (each hair dab's colour leans to the paint under it) and Deform (the
-/// paint pushed, grown, shrunk or swirled). As the painter paints them, pixel for pixel.
+/// paint pushed, grown, shrunk, swirled or smeared). As the painter paints them, pixel for
+/// pixel.
 #[test]
 fn smear_and_deform_strokes_paint_on_the_gpu() {
     let Some(g) = gpu() else { return };
@@ -3515,6 +3516,7 @@ fn smear_and_deform_strokes_paint_on_the_gpu() {
         "deform mode=grow strength=0.6",
         "deform mode=shrink strength=0.6",
         "deform mode=swirl strength=0.7",
+        "deform mode=smear strength=0.6",
     ]
     .into_iter()
     .map(|s| (s, false))
@@ -5339,4 +5341,111 @@ fn undoing_a_snap_gives_the_stroke_back_without_the_shape() {
     assert_eq!(drawn, 10, "the stroke as drawn, back");
     assert_eq!(shape, 0, "none of the shape left in the painter");
     assert_eq!(screen, 0, "nor on the GPU's picture");
+}
+
+/// (By hand, #1122: Smudge across colour stripes at small and large sizes, CPU and GPU,
+/// timed, the results saved: SMUDGE_OUT=folder cargo test … -- --ignored smudge_sizes.)
+#[test]
+#[ignore]
+fn smudge_sizes() {
+    let Ok(out) = std::env::var("SMUDGE_OUT") else {
+        return;
+    };
+    let g = gpu();
+    let push = std::env::var("SMUDGE_PUSH").ok();
+    for (way, gpu) in [("cpu", None), ("gpu", g.as_ref())] {
+        if way == "gpu" && gpu.is_none() {
+            continue;
+        }
+        let way = if push.is_some() {
+            format!("{way}-push")
+        } else {
+            way.to_string()
+        };
+        for size in [30.0f32, 200.0, 600.0] {
+            let (mut e, mut s) = engine(gpu);
+            let (w, h) = (W as usize, H as usize);
+            let mut px = vec![0u8; w * h * 4];
+            let cols = [
+                [230, 60, 50],
+                [250, 200, 40],
+                [60, 160, 90],
+                [50, 90, 220],
+                [150, 60, 170],
+            ];
+            for y in 0..h {
+                for x in 0..w {
+                    let c = cols[(x / 60) % cols.len()];
+                    px[(y * w + x) * 4..(y * w + x) * 4 + 4]
+                        .copy_from_slice(&[c[0], c[1], c[2], 255]);
+                }
+            }
+            frames::take_layer(&mut e, &mut s, "Stripes", &px);
+            frame(&mut e, &s);
+            s.tool = Tool::Smudge;
+            if let Some(p) = &push {
+                s.tool = Tool::Brush;
+                s.tooling.engine_try = Some(p.clone());
+            }
+            s.set_brush_px(size);
+            let y = 300.0;
+            let t0 = Instant::now();
+            let mut worst = 0.0f64;
+            e.pointer(
+                &mut s,
+                Phase::Down,
+                Sample {
+                    x: 100.0,
+                    y,
+                    pressure: 0.8,
+                    tilt: (0.0, 0.0),
+                    ms: 0,
+                },
+            );
+            let mut x = 100.0;
+            let mut ms = 0;
+            while x < 900.0 {
+                x += 6.0;
+                ms += 8;
+                let t = Instant::now();
+                e.pointer(
+                    &mut s,
+                    Phase::Move,
+                    Sample {
+                        x,
+                        y,
+                        pressure: 0.8,
+                        tilt: (0.0, 0.0),
+                        ms,
+                    },
+                );
+                frame(&mut e, &s);
+                worst = worst.max(t.elapsed().as_secs_f64() * 1000.0);
+            }
+            e.pointer(
+                &mut s,
+                Phase::Up,
+                Sample {
+                    x,
+                    y,
+                    pressure: 0.8,
+                    tilt: (0.0, 0.0),
+                    ms,
+                },
+            );
+            frame(&mut e, &s);
+            let total = t0.elapsed().as_secs_f64() * 1000.0;
+            e.painter.flush();
+            let img = e.painter.layer_rgba(e.painter.active_layer());
+            image::save_buffer(
+                format!("{out}/smudge-{way}-{size}.png"),
+                &img,
+                W,
+                H,
+                image::ColorType::Rgba8,
+            )
+            .unwrap();
+            eprintln!("{way} {size}px: {total:.0} ms in all, worst move {worst:.1} ms");
+        }
+    }
 }

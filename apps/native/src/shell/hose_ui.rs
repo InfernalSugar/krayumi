@@ -218,7 +218,8 @@ fn preview(h: &Hose, colour: [f32; 3]) -> (u32, u32, Vec<u8>) {
     (w, hh, px)
 }
 
-const SIZE: (f32, f32) = (760.0, 640.0);
+/// The design's width; as tall as the tab needs (#1161).
+const SIZE: (f32, f32) = (600.0, 0.0);
 /// The tabs: its pictures, and how it paints.
 const HOSE_TABS: [(&str, &str); 2] = [
     ("M4 4h16v16H4z M4 15l5-5 5 5 3-3 3 3", "Pictures"),
@@ -231,7 +232,6 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     }
     let mut open = true;
     let mut was = s.dialogs.hose.was;
-    let inner = kit::modal_content(win, SIZE);
     let mut act: Option<&'static str> = None;
     let editing_own = s.dialogs.hose.editing.is_some();
     let colour = [s.colour[0], s.colour[1], s.colour[2]];
@@ -244,343 +244,242 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         SIZE,
         "Image hose",
         |f| {
-            let _ = f.alloc(0.0, inner.h);
             let t = f.theme();
             let w = &mut s.dialogs.hose;
-            let mut y = inner.y;
             // its name
-            kit::put_line(f, "Name", inner.x, y + 12.0, 13.0, t.ink, 600, None);
-            f.row_in(Rect::new(inner.x + 120.0, y, 300.0, 40.0), 0.0, |f| {
-                f.text_field("hose/name", &mut w.name, "Name", 300.0);
+            let fw = f.remaining().w;
+            f.row(44.0, |f| {
+                f.text_field("hose/name", &mut w.name, "Name", fw);
             });
-            y += 52.0;
             // one part at a time: its pictures, or how it paints
             let mut htab = f.value("hose/tab", 0.0) as usize;
-            if kit::icon_choices(
-                f,
-                "hose/tabs",
-                Rect::new(inner.x, y, inner.w, 74.0),
-                &HOSE_TABS,
-                &mut htab,
-            ) {
+            let tr = f.alloc(0.0, 74.0);
+            if kit::icon_choices(f, "hose/tabs", tr, &HOSE_TABS, &mut htab) {
                 f.set_value("hose/tab", htab as f32);
             }
-            y += 84.0;
             if htab == 0 {
-                // its pictures
-                kit::put_line(
-                    f,
-                    &format!("Pictures ({})", w.tips.len()),
-                    inner.x,
-                    y + 12.0,
-                    13.0,
-                    t.ink,
-                    600,
-                    None,
-                );
-                let mut tx = inner.x + 120.0;
+                // its pictures: tiles, a click takes one out
+                let n = w.tips.len();
+                let per = 6usize;
+                let gap = 10.0;
+                let room = f.remaining().w;
+                let side = (room - gap * (per as f32 - 1.0)) / per as f32;
+                let rows = n.div_ceil(per).max(1);
+                let grid = f.alloc(0.0, rows as f32 * (side + 22.0 + gap) - gap);
                 let mut remove = None;
                 for (i, tip) in w.tips.iter().enumerate() {
-                    if tx + 44.0 > inner.right() {
-                        break;
-                    }
-                    let r = Rect::new(tx, y, 40.0, 40.0);
-                    f.put(Quad::rect(r.x, r.y, r.w, r.h, kit::well()).radius(8.0));
-                    let k = 34.0 / tip.w.max(tip.h) as f32;
+                    let r = Rect::new(
+                        grid.x + (i % per) as f32 * (side + gap),
+                        grid.y + (i / per) as f32 * (side + 22.0 + gap),
+                        side,
+                        side,
+                    );
+                    let res = f.interact(id(&format!("hose/tip/{i}")), r);
+                    f.put(
+                        Quad::rect(r.x, r.y, r.w, r.h, kit::well())
+                            .radius(14.0)
+                            .border(1.0, if res.hovered { t.coral } else { t.line }),
+                    );
+                    let k = (side - 16.0) / tip.w.max(tip.h) as f32;
                     let (pw, ph) = (tip.w as f32 * k, tip.h as f32 * k);
                     f.picture(
                         &format!("hose/tip/{i}/{:p}", Arc::as_ptr(&tip.rgba)),
                         tip.w,
                         tip.h,
                         &tip.rgba,
-                        Rect::new(r.x + (40.0 - pw) / 2.0, r.y + (40.0 - ph) / 2.0, pw, ph),
+                        Rect::new(r.x + (side - pw) / 2.0, r.y + (side - ph) / 2.0, pw, ph),
                     );
-                    let res = f.interact(id(&format!("hose/tip/{i}")), r);
+                    let l = f.lay_out(
+                        &format!("Picture {}", i + 1),
+                        &Style::body(12.0, kit::subtle()).weight(600),
+                        None,
+                    );
+                    f.put_text(&l, r.x + (side - l.width) / 2.0, r.bottom() + 5.0);
                     if res.hovered {
-                        f.put(Quad::rect(r.right() - 14.0, r.y, 14.0, 14.0, t.coral).radius(7.0));
                         f.tooltip(id(&format!("hose/tip/{i}")), "Click to take it out", r);
                     }
                     if res.clicked {
                         remove = Some(i);
                     }
-                    tx += 44.0;
+                }
+                if n == 0 {
+                    let l = f.lay_out(
+                        "No pictures yet: add one, a sheet of them, or a .gih.",
+                        &Style::body(14.0, kit::subtle()).weight(500),
+                        Some(grid.w),
+                    );
+                    f.put_text(&l, grid.x, grid.y + 8.0);
                 }
                 if let Some(i) = remove {
                     w.tips.remove(i);
                 }
-                y += 50.0;
-                let mut bx = inner.x + 120.0;
-                for (name, text, a) in [
+                let r = f.alloc(0.0, 44.0);
+                let bw = (r.w - 20.0) / 3.0;
+                for (i, (name, text, a)) in [
                     ("hose/add-picture", "Add a picture…", ADD_PICTURE),
                     ("hose/add-sheet", "Add a sheet…", ADD_SHEET),
                     ("hose/add-gih", "Import a .gih…", ADD_GIH),
-                ] {
-                    let bw = kit::pill_width(f, text);
+                ]
+                .into_iter()
+                .enumerate()
+                {
                     if kit::pill(
                         f,
                         name,
-                        Rect::new(bx, y, bw, 40.0),
+                        Rect::new(r.x + i as f32 * (bw + 10.0), r.y, bw, 44.0),
                         text,
                         Kind::Secondary,
                         w.tips.len() < hose::MAX_TIPS,
                     ) {
                         act = Some(a);
                     }
-                    bx += bw + 8.0;
                 }
-                // the sheet's cells
+                // a sheet's cells: rows × columns
+                let r = f.alloc(0.0, 44.0);
                 kit::put_line(
                     f,
-                    "Sheet",
-                    bx + 6.0,
-                    y + 12.0,
-                    12.0,
+                    "A sheet's pictures",
+                    r.x,
+                    r.y + 13.0,
+                    14.0,
                     kit::subtle(),
                     600,
                     None,
                 );
-                f.row_in(Rect::new(bx + 50.0, y, 44.0, 40.0), 0.0, |f| {
-                    if f.text_field("hose/rows", &mut w.rows_text, "", 44.0)
+                let fx = r.right() - 2.0 * 64.0 - 24.0;
+                f.row_in(Rect::new(fx, r.y, 64.0, 44.0), 0.0, |f| {
+                    if f.text_field("hose/rows", &mut w.rows_text, "", 64.0)
                         .changed
                         && let Ok(v) = w.rows_text.trim().parse::<u32>()
                     {
                         w.rows = v.clamp(1, 16);
                     }
                 });
-                kit::put_line(f, "×", bx + 100.0, y + 12.0, 12.0, kit::subtle(), 600, None);
-                f.row_in(Rect::new(bx + 114.0, y, 44.0, 40.0), 0.0, |f| {
-                    if f.text_field("hose/cols", &mut w.cols_text, "", 44.0)
+                kit::put_line(
+                    f,
+                    "×",
+                    fx + 70.0,
+                    r.y + 13.0,
+                    14.0,
+                    kit::subtle(),
+                    600,
+                    None,
+                );
+                f.row_in(Rect::new(r.right() - 64.0, r.y, 64.0, 44.0), 0.0, |f| {
+                    if f.text_field("hose/cols", &mut w.cols_text, "", 64.0)
                         .changed
                         && let Ok(v) = w.cols_text.trim().parse::<u32>()
                     {
                         w.cols = v.clamp(1, 16);
                     }
                 });
-                y += 54.0;
-            }
-            if htab == 1 {
+            } else {
                 // how a step's picture is chosen
-                kit::put_line(f, "Each step", inner.x, y + 12.0, 13.0, t.ink, 600, None);
                 let labels: Vec<&str> = Pick::ALL.iter().map(|p| p.label()).collect();
                 let mut k = Pick::ALL.iter().position(|p| *p == w.set.pick).unwrap_or(0);
-                if kit::choices(
-                    f,
-                    "hose/pick",
-                    Rect::new(inner.x + 120.0, y, inner.w - 120.0, 40.0),
-                    &labels,
-                    &mut k,
-                ) {
+                if kit::labelled_choices(f, "hose/pick", "Each step", &labels, &mut k) {
                     w.set.pick = Pick::ALL[k];
                 }
-                y += 50.0;
-                let slide = |f: &mut Frame,
-                             y: &mut f32,
-                             name: &str,
-                             label: &str,
-                             v: &mut f32,
-                             lo: f32,
-                             hi: f32,
-                             shown: String| {
-                    kit::put_line(f, label, inner.x, *y + 6.0, 13.0, t.ink, 600, None);
-                    let r = Rect::new(inner.x + 120.0, *y, inner.w - 120.0 - 70.0, 28.0);
-                    f.row_in(r, 0.0, |f| {
-                        f.slider(name, v, lo, hi, r.w);
-                    });
-                    kit::put_line(
-                        f,
-                        &shown,
-                        r.right() + 12.0,
-                        *y + 6.0,
-                        12.0,
-                        kit::subtle(),
-                        600,
-                        None,
-                    );
-                    *y += 36.0;
-                };
-                let sp = format!("{:.0} %", w.set.spacing * 100.0);
-                slide(
+                let v = format!("{:.0} %", w.set.spacing * 100.0);
+                kit::labelled_slider(
                     f,
-                    &mut y,
                     "hose/spacing",
                     "Spacing",
+                    &v,
                     &mut w.set.spacing,
                     0.05,
                     3.0,
-                    sp,
                 );
-                let sc = format!("{:.0} %", w.set.scatter * 100.0);
-                slide(
+                let v = format!("{:.0} %", w.set.scatter * 100.0);
+                kit::labelled_slider(
                     f,
-                    &mut y,
                     "hose/scatter",
                     "Scatter",
+                    &v,
                     &mut w.set.scatter,
                     0.0,
                     3.0,
-                    sc,
                 );
-                let sj = format!("{:.0} %", w.set.size_jitter * 100.0);
-                slide(
+                let v = format!("{:.0} %", w.set.size_jitter * 100.0);
+                kit::labelled_slider(
                     f,
-                    &mut y,
                     "hose/size-jitter",
                     "Size variety",
+                    &v,
                     &mut w.set.size_jitter,
                     0.0,
                     0.95,
-                    sj,
                 );
-                let tj = format!("{:.0}°", w.set.turn_jitter);
-                slide(
+                let v = format!("{:.0}°", w.set.turn_jitter);
+                kit::labelled_slider(
                     f,
-                    &mut y,
                     "hose/turn-jitter",
                     "Turn variety",
+                    &v,
                     &mut w.set.turn_jitter,
                     0.0,
                     180.0,
-                    tj,
                 );
-                kit::put_line(
-                    f,
-                    "Follow the stroke",
-                    inner.x,
-                    y + 8.0,
-                    13.0,
-                    t.ink,
-                    600,
-                    None,
-                );
-                kit::switch(
-                    f,
-                    "hose/follow",
-                    Rect::new(inner.x + 160.0, y, 60.0, 32.0),
-                    &mut w.set.follow,
-                );
-                kit::put_line(
-                    f,
-                    "Your colour",
-                    inner.x + 260.0,
-                    y + 8.0,
-                    13.0,
-                    t.ink,
-                    600,
-                    None,
-                );
-                kit::switch(
-                    f,
+                f.toggle_hint("hose/follow", "Follow the stroke", "", &mut w.set.follow);
+                f.toggle_hint(
                     "hose/tinted",
-                    Rect::new(inner.x + 370.0, y, 60.0, 32.0),
+                    "Your colour",
+                    "On: tinted with the colour you paint with. Off: as drawn.",
                     &mut w.set.tinted,
                 );
-                kit::put_line(
-                    f,
-                    if w.set.tinted { "tinted" } else { "as drawn" },
-                    inner.x + 430.0,
-                    y + 8.0,
-                    12.0,
-                    kit::subtle(),
-                    600,
-                    None,
+                // an animated brush (S23-T21): the pictures are frames, laid over the frames
+                // after the stroke, once or looped
+                f.toggle_hint(
+                    "hose/animated",
+                    "Animated",
+                    "Each frame shows the next picture.",
+                    &mut w.set.animated,
                 );
-                y += 44.0;
+                if w.set.animated {
+                    f.toggle_hint(
+                        "hose/looped",
+                        "Loop",
+                        "On: to the cut's end. Off: it plays once.",
+                        &mut w.set.looped,
+                    );
+                }
                 // a stroke to see it
-                let pr = Rect::new(inner.x, y, 420.0, 110.0);
+                let r = f.alloc(0.0, 110.0);
                 f.put(
-                    Quad::rect(pr.x, pr.y, pr.w, pr.h, [1.0; 4])
-                        .radius(10.0)
+                    Quad::rect(r.x, r.y, r.w, r.h, [1.0; 4])
+                        .radius(16.0)
                         .border(1.0, t.line),
                 );
                 if !w.tips.is_empty() {
                     let (pw, ph, px) = preview(&w.hose(), colour);
-                    f.picture("hose/preview", pw, ph, &px, pr);
-                }
-                // an animated brush (S23-T21): the pictures are frames, laid over the frames
-                // after the stroke, once or looped
-                let ax = pr.right() + 16.0;
-                kit::put_line(f, "Animated", ax, y + 8.0, 13.0, t.ink, 600, None);
-                kit::switch(
-                    f,
-                    "hose/animated",
-                    Rect::new(ax + 100.0, y, 60.0, 32.0),
-                    &mut w.set.animated,
-                );
-                if w.set.animated {
-                    kit::put_line(f, "Loop", ax, y + 48.0, 13.0, t.ink, 600, None);
-                    kit::switch(
-                        f,
-                        "hose/looped",
-                        Rect::new(ax + 100.0, y + 40.0, 60.0, 32.0),
-                        &mut w.set.looped,
-                    );
-                    kit::put_line(
-                        f,
-                        if w.set.looped {
-                            "to the cut's end"
-                        } else {
-                            "plays once"
-                        },
-                        ax + 170.0,
-                        y + 48.0,
-                        12.0,
-                        kit::subtle(),
-                        600,
-                        None,
-                    );
-                }
-                if !w.note.is_empty() {
-                    kit::put_line(
-                        f,
-                        &w.note,
-                        pr.right() + 16.0,
-                        y + 86.0,
-                        12.0,
-                        t.coral,
-                        600,
-                        Some(inner.right() - pr.right() - 16.0),
-                    );
+                    let at = Rect::new(r.x + (r.w - pw as f32) / 2.0, r.y, pw as f32, ph as f32);
+                    f.picture("hose/preview", pw, ph, &px, at);
                 }
             }
-            // Save, Cancel, Delete
-            let row = Rect::new(inner.x, inner.bottom() - 44.0, inner.w, 44.0);
-            let sw = kit::pill_width(f, "Save and paint");
-            if kit::pill(
-                f,
-                "hose/save",
-                Rect::new(row.right() - sw, row.y, sw, 44.0),
-                "Save and paint",
-                Kind::Primary,
-                !w.tips.is_empty(),
-            ) {
-                act = Some("save");
+            if !w.note.is_empty() {
+                kit::text(f, &w.note, 13.0, t.coral, 600);
             }
-            let cw = kit::pill_width(f, "Cancel");
-            if kit::pill(
-                f,
-                "hose/cancel",
-                Rect::new(row.right() - sw - 8.0 - cw, row.y, cw, 44.0),
-                "Cancel",
-                Kind::Ghost,
-                true,
-            ) {
-                act = Some("cancel");
-            }
+            // Delete (your own), Cancel, Save and paint
+            let mut items = Vec::new();
             if editing_own {
-                let dw = kit::pill_width(f, "Delete");
-                if kit::pill(
-                    f,
-                    "hose/delete",
-                    Rect::new(row.x, row.y, dw, 44.0),
-                    "Delete",
-                    Kind::Ghost,
-                    true,
-                ) {
-                    act = Some("delete");
-                }
+                items.push(("hose/delete", "Delete", Kind::Secondary));
+            }
+            items.push(("hose/cancel", "Cancel", Kind::Secondary));
+            items.push(("hose/save", "Save and paint", Kind::Primary));
+            if let Some(i) = kit::footer(f, &items) {
+                act = Some(match items[i].0 {
+                    "hose/delete" => "delete",
+                    "hose/cancel" => "cancel",
+                    _ if w.tips.is_empty() => "empty",
+                    _ => "save",
+                });
             }
         },
     );
+    if act == Some("empty") {
+        s.dialogs.hose.note = "Add a picture first.".into();
+        act = None;
+    }
     match act {
         Some("save") => match save(s) {
             Ok(()) => {
