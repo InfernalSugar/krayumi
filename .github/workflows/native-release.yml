@@ -57,6 +57,12 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      # (what was typed when starting the run, as plain values: never pasted into a script,
+      # where a quote or a `$(…)` in one would run as part of it)
+      IN_RUN_ID: ${{ inputs.run_id }}
+      IN_TAG: ${{ inputs.tag }}
+      IN_WHATS_NEW: ${{ inputs.whats_new }}
+      IN_EARLY: ${{ inputs.early }}
       CHANNEL: native-beta-channel
     steps:
       - uses: actions/setup-node@v4
@@ -64,7 +70,7 @@ jobs:
           node-version: 22
       - name: Fetch the packages
         run: |
-          run="${{ inputs.run_id }}"
+          run="$IN_RUN_ID"
           if [ -z "$run" ]; then
             run=$(gh run list --workflow native.yml --branch dev --status success --limit 1 --json databaseId --jq '.[0].databaseId')
             [ -n "$run" ] || { echo "::error::No successful Native app run on dev"; exit 1; }
@@ -80,7 +86,7 @@ jobs:
           # the version the app says; the tag must be native-v<it>
           version=$(gh api "repos/$GH_REPO/contents/apps/native/Cargo.toml?ref=$sha" --jq .content | base64 -d \
             | sed -n 's/^version = "\(.*\)"$/\1/p' | head -1)
-          tag="${{ inputs.tag }}"
+          tag="$IN_TAG"
           [ -n "$tag" ] || tag="native-v$version"
           if [ "$tag" != "native-v$version" ]; then
             echo "::error::The native app at that build is $version, so the tag must be native-v$version"
@@ -93,8 +99,8 @@ jobs:
           if gh api "repos/$GH_REPO/contents/docs/releases/native-$version.md?ref=$sha" --jq .content \
               2>/dev/null | base64 -d > whats_new.md && [ -s whats_new.md ]; then
             echo "What's new from docs/releases/native-$version.md"
-          elif [ -n "${{ inputs.whats_new }}" ]; then
-            printf '%s\n' "${{ inputs.whats_new }}" > whats_new.md
+          elif [ -n "$IN_WHATS_NEW" ]; then
+            printf '%s\n' "$IN_WHATS_NEW" > whats_new.md
             echo "::warning::No docs/releases/native-$version.md: the typed text is shown"
           else
             echo "::error::Write docs/releases/native-$version.md (what's new, in full) first"
@@ -176,7 +182,7 @@ jobs:
           # the channel: a release of its own whose latest.json the apps read (subscribers'
           # apps read the early one too)
           offer_to="$CHANNEL"
-          if [ "${{ inputs.early }}" = "true" ]; then offer_to=native-early-channel; fi
+          if [ "$IN_EARLY" = "true" ]; then offer_to=native-early-channel; fi
           if ! gh release view "$offer_to" >/dev/null 2>&1; then
             gh release create "$offer_to" --target "$SHA" --prerelease \
               --title "Update channel (read by the app)" \
