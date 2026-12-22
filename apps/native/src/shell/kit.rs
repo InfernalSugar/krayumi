@@ -432,7 +432,8 @@ pub fn modal(
         // (what a footer takes laid out in the column: its rows and the gaps round them)
         let foot_used = 46.0 + 2.0 * gap;
         footer_take();
-        if content > room.h + 0.5 {
+        let scrolls = content > room.h + 0.5;
+        if scrolls {
             // taller than the window: it scrolls, clipped to the card, its buttons staying
             // at the bottom
             let (h, tall) = if foot {
@@ -467,7 +468,8 @@ pub fn modal(
         if has_foot != foot {
             f.set_value(&foot_key, f32::from(u8::from(has_foot)));
             f.again_at(std::time::Instant::now());
-        } else if (f.value(&content_key, used) - used).abs() > 0.5 {
+        }
+        if (has_foot == foot || !scrolls) && (f.value(&content_key, used) - used).abs() > 0.5 {
             f.set_value(&content_key, used);
             f.again_at(std::time::Instant::now());
         }
@@ -746,7 +748,8 @@ pub fn card(
         let foot = f.value_of(&foot_key).unwrap_or(0.0) > 0.5;
         let mut used = 0.0;
         footer_take();
-        if content > room + 0.5 {
+        let scrolls = content > room + 0.5;
+        if scrolls {
             // taller than the window lets it be: its content scrolls, inside the card, its
             // buttons staying at the bottom
             let (room, content) = if foot {
@@ -781,8 +784,9 @@ pub fn card(
             f.set_value(&foot_key, f32::from(u8::from(has_foot)));
             f.again_at(std::time::Instant::now());
         }
-        // (its last pass's footer wasn't pinned as this one's will be: measured again then)
-        if has_foot == foot && (content - used).abs() > 0.5 {
+        // (scrolling, and its last pass's footer wasn't pinned as this one's will be: measured
+        // again then)
+        if (has_foot == foot || !scrolls) && (content - used).abs() > 0.5 {
             f.set_value(&content_key, used);
             f.again_at(std::time::Instant::now());
         }

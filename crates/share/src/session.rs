@@ -129,6 +129,8 @@ struct St {
     /// this app's edits not yet seen numbered
     unacked: Vec<Signed>,
     closed: bool,
+    /// how many others may be in it (None: any number)
+    guests: Option<usize>,
 }
 
 struct Peer {
@@ -207,6 +209,12 @@ impl Session {
 
     pub fn me(&self) -> &Member {
         &self.core.me
+    }
+
+    /// At most `n` others at once while this app hosts (someone coming back over a new
+    /// connection isn't one more).
+    pub fn limit_guests(&self, n: usize) {
+        self.core.st.lock().unwrap().guests = Some(n);
     }
 
     pub fn is_host(&self) -> bool {
@@ -511,6 +519,12 @@ impl Core {
                 self.apply(&mut st, o);
             }
             st.seq = st.seq.max(seq);
+            // (back in a session that went on without this app: its edits number on from
+            // the last the host has of its, or they'd be taken for ones already in)
+            if st.unacked.is_empty() {
+                let had = host_seen.get(&self.me.id).copied().unwrap_or(0);
+                st.my_n = st.my_n.max(had);
+            }
             // what the host hasn't seen: this app's edits it never numbered, and others'
             // edits this app has but the host doesn't (signed by their authors)
             let unseen = |e: &Signed| host_seen.get(&e.from).is_none_or(|&h| e.n > h);
@@ -764,6 +778,11 @@ async fn serve(conn: Connection, core: Arc<Core>) -> Result<()> {
             Some(refuse("This session has ended."))
         } else if !st.hosting {
             st.host.clone().map(|host| Frame::Redirect { host })
+        } else if st
+            .guests
+            .is_some_and(|n| !st.peers.contains_key(&remote) && st.peers.len() >= n)
+        {
+            Some(refuse("This room is full right now. Try again in a little while."))
         } else {
             None
         }
@@ -1187,6 +1206,44 @@ mod tests {
         assert!(e.0.contains("isn't valid"), "{e}");
         assert_eq!(host.members().len(), 1);
         host.close().await;
+    }
+
+    /// Someone who leaves and comes back while the session goes on: what they do then
+    /// counts (their edits number on from what the host has of theirs).
+    #[tokio::test]
+    async fn coming_back_to_a_running_session_the_edits_still_count() {
+        let mut h = Session::host(&Identity::generate(), "Host", Relays::Off)
+            .await
+            .unwrap();
+        let invite = h.invite();
+        let id = Identity::generate();
+        for round in 0..2 {
+            let a = Session::join(&id, &invite, "Ana", Relays::Off).await.unwrap();
+            for k in 0..3 {
+                a.edit(json!({"round": round, "k": k})).unwrap();
+            }
+            for k in 0..3 {
+                let (_, _, body) = next_edit(&mut h).await;
+                assert_eq!(body, json!({"round": round, "k": k}));
+            }
+            a.close().await;
+        }
+    }
+
+    /// A room with a limit takes that many and refuses the next.
+    #[tokio::test]
+    async fn a_full_session_refuses_the_next() {
+        let h = Session::host(&Identity::generate(), "Room", Relays::Off)
+            .await
+            .unwrap();
+        h.limit_guests(1);
+        let invite = h.invite();
+        let a = Session::join(&Identity::generate(), &invite, "Ana", Relays::Off)
+            .await
+            .unwrap();
+        let full = Session::join(&Identity::generate(), &invite, "Bo", Relays::Off).await;
+        assert!(full.err().unwrap().to_string().contains("full"));
+        a.close().await;
     }
 }
 
