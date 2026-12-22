@@ -416,6 +416,11 @@ pub struct StripsState {
     /// it has moved enough to be a drag; and the row boundary it would go to
     layer_drag: Option<(usize, f32, bool)>,
     layer_slot: Option<usize>,
+    /// frames boxed on several layers (a drag over the grid's empty space): each layer's
+    /// frames (the frame tools work on each); and the box being drawn (frame and row where it
+    /// began, in the grid's terms)
+    pub boxed: Vec<(usize, frames::FrameRange)>,
+    box_from: Option<(f32, f32)>,
     /// solo: the layer shown alone, and every layer's eye before (put back when it ends)
     pub solo: Option<(usize, Vec<bool>)>,
     /// where the widgets went in the last pass (for the tests)
@@ -465,6 +470,8 @@ impl Default for StripsState {
             layer_drag: None,
             layer_slot: None,
             solo: None,
+            boxed: Vec::new(),
+            box_from: None,
             #[cfg(test)]
             hits: Default::default(),
         }
@@ -1631,6 +1638,67 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         s.actions.push(Action::NewLayer);
     }
 
+    // a box drawn over the grid's empty space (a press where no cel is, then a drag): the
+    // frames it covers, on every layer it covers, are picked (12-21)
+    let bg = Rect::new(fx, body.y, fw, body.h);
+    hit(s, "strips/grid", bg);
+    let bres = act(f, id("strips/grid"), bg);
+    let at_pointer =
+        |p: &krayumi_ui::ui::Pointer| ((p.x - left) / cw, (p.y - (g.y + RULER_H) + oy) / rh);
+    if bres.held && p.pressed && s.strips.cel_drag.is_none() && s.strips.box_from.is_none() {
+        s.strips.box_from = Some(at_pointer(&p));
+    }
+    if let Some((f0, r0)) = s.strips.box_from {
+        let (f1, r1) = at_pointer(&p);
+        let (fa, fb) = (f0.min(f1).max(0.0), f0.max(f1).max(0.0));
+        let (ra, rb) = (r0.min(r1).max(0.0), r0.max(r1).max(0.0));
+        let moved = (f1 - f0).abs() * cw > 4.0 || (r1 - r0).abs() * rh > 4.0;
+        if moved {
+            // the box, as it's drawn
+            let (x0, x1) = (left + fa * cw, left + fb * cw);
+            let (y0, y1) = (g.y + RULER_H + ra * rh - oy, g.y + RULER_H + rb * rh - oy);
+            put(
+                f,
+                Quad::rect(
+                    x0,
+                    y0,
+                    (x1 - x0).max(1.0),
+                    (y1 - y0).max(1.0),
+                    alpha(PICK, 0.12),
+                )
+                .border(1.5, alpha(PICK, 0.9))
+                .clip([fx, body.y, g.right(), body.bottom()]),
+            );
+        }
+        if !p.down {
+            s.strips.box_from = None;
+            if !DRAW.get() {
+                if moved {
+                    let (from, to) = (fa.floor() as u32, fb.floor() as u32);
+                    let last_row = shown_rows.len().saturating_sub(1);
+                    let rows: Vec<usize> = (ra.floor() as usize
+                        ..=(rb.floor() as usize).min(last_row))
+                        .filter_map(|k| shown_rows.get(k).copied())
+                        .collect();
+                    let r = frames::FrameRange {
+                        from,
+                        to: to.min(s.frames.saturating_sub(1)).max(from),
+                    };
+                    s.strips.boxed = rows.iter().map(|&li| (li, r)).collect();
+                    s.strips.range = s.strips.boxed.first().copied();
+                    if let Some(&(li, _)) = s.strips.boxed.first() {
+                        s.active_layer = li;
+                    }
+                    s.strips.picks = None;
+                } else {
+                    // (a click on the empty grid: nothing picked any more)
+                    s.strips.boxed.clear();
+                    s.strips.range = None;
+                }
+            }
+        }
+    }
+
     // a row being dragged (a press on a name, then a move): where it would go, between rows
     let dragging_row = s.strips.layer_drag.is_some_and(|d| d.2);
     if let Some((from, y0, moving)) = s.strips.layer_drag {
@@ -1821,8 +1889,9 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         let bl = text(f, &k.to_string(), 11.0, 700, ON_DARK);
         text_at(f, &bl, badge.x + (20.0 - bl.width) / 2.0, ny);
 
-        // the picked frames (Shift+click), under the cels
-        if let Some((rl, r)) = s.strips.range
+        // the picked frames (Shift+click, or a box over several layers), under the cels
+        let boxed_here = s.strips.boxed.iter().find(|(l, _)| *l == li).copied();
+        if let Some((rl, r)) = boxed_here.or(s.strips.range)
             && rl == li
         {
             let r = r.clean();
@@ -2046,6 +2115,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
                     s.active_layer = li;
                 } else {
                     s.strips.range = None;
+                    s.strips.boxed.clear();
                     s.active_layer = li;
                     go_to(s, start.min(s.frames.saturating_sub(1)));
                 }
@@ -5689,5 +5759,43 @@ mod tests {
         let back: Vec<bool> = h.s.layers.iter().map(|l| l.visible).collect();
         assert_eq!(back, was, "every eye as it was");
         assert!(h.s.strips.solo.is_none());
+    }
+
+    /// A box drawn over the grid's empty space (12-21): the frames it covers, on every layer
+    /// it covers, are picked; a frame tool then works on each layer.
+    #[test]
+    fn a_box_over_the_grid_picks_frames_on_several_layers() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        // room past the cels' end: the grid scrolled to the right of them
+        let g = h.at("strips/grid");
+        let cw = h.s.frame_width.clamp(ZOOM_MIN, ZOOM_MAX);
+        let end = h.s.sheet.tracks.iter().map(|t| t.end()).max().unwrap_or(0);
+        let x_end = g.x - h.s.strips.scroll_x + end as f32 * cw;
+        assert!(x_end + 3.0 * cw < g.right(), "empty grid past the cels");
+        let r0 = h.at("strips/layer/0");
+        let r1 = h.at("strips/layer/1");
+        let (x0, y0) = (x_end + 0.5 * cw, r0.y + 3.0);
+        let (x1, y1) = (x_end + 2.5 * cw, r1.y + r1.h - 3.0);
+        h.ui.pointer_moved(x0, y0);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.ui.pointer_moved(x1, y1);
+        h.pass();
+        h.ui.pointer_button(false);
+        h.pass();
+        h.pass();
+        let layers: Vec<usize> = h.s.strips.boxed.iter().map(|b| b.0).collect();
+        assert_eq!(layers, vec![0, 1], "both layers it covers");
+        let r = h.s.strips.boxed[0].1;
+        assert_eq!(
+            (r.from, r.to.min(end + 2)),
+            (end, (end + 2).min(h.s.frames.saturating_sub(1)).max(end))
+        );
+        // a click on the empty grid: nothing picked any more
+        h.click_at(x0, y0);
+        assert!(h.s.strips.boxed.is_empty() && h.s.strips.range.is_none());
     }
 }
