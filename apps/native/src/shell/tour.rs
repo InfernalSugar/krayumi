@@ -2637,10 +2637,10 @@ fn practice_symmetry() -> Vec<Step> {
         ),
         task(
             "Light it up",
-            "Open Guides › Light sources…, add a second light in another colour, drag both round the drawing, then Build.",
+            "Fill a shape with flat colour, open Guides › Light sources…, drag the light round it, try the Evening preset and Cel, then Build.",
             Wait::Did(&["act:Light sources: build"]),
             "guides.lights",
-            "Right-click the canvas › More › Guides › Light sources…; drag the suns on the canvas.",
+            "Right-click the canvas › More › Guides › Light sources…; drag the light's handle on the canvas.",
         ),
         task(
             "Measure",

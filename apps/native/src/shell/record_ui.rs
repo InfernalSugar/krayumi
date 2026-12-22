@@ -37,7 +37,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let h = height(ui.inputs.len());
     let r = Rect::new(
         canvas.x + 16.0,
-        (canvas.bottom() - h - 16.0).max(canvas.y + 8.0),
+        crate::shell::kit::card_y(f, canvas, h, 16.0),
         W.min(canvas.w - 32.0),
         h,
     );
@@ -47,14 +47,15 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/Record sound", r);
+        crate::shell::kit::card_seen(r);
         f.put(
             Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
+                .radius(28.0)
                 .shadow(18.0),
         );
         f.put(
             Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
+                .radius(28.0)
                 .border(1.0, t.line),
         );
         let x = r.x + 18.0;
@@ -64,7 +65,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
             f.put_text(&l, x, y);
         };
-        put(f, "Record sound", 22.0, t.ink, 800, x, y);
+        kit::card_title(f, "Record sound", x, y);
         y += 28.0;
         put(
             f,

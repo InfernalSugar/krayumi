@@ -70,13 +70,10 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
     let (done, counts, share) = shots::progress(&all);
     let fps = s.fps.max(1);
     let w = (area.w - 32.0).min(1120.0);
-    let h = (area.h - 32.0).min(800.0);
-    let r = Rect::new(
-        area.x + (area.w - w) / 2.0,
-        area.y + (area.h - h) / 2.0,
-        w,
-        h,
-    );
+    // (the window's height below the top clusters: never cut short, #1161)
+    let top = kit::card_top(f, area);
+    let h = (f.window().bottom() - 8.0 - top).min(800.0);
+    let r = Rect::new(area.x + (area.w - w) / 2.0, top, w, h);
     let mut ui = s.shots.clone();
     let picked = ui
         .picked
@@ -131,14 +128,15 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/Shot board", r);
+        crate::shell::kit::card_seen(r);
         f.put(
             Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
+                .radius(28.0)
                 .shadow(18.0),
         );
         f.put(
             Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
+                .radius(28.0)
                 .border(1.0, t.line),
         );
         let inner = r.inset(18.0);

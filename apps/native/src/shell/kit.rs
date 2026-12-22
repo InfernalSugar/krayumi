@@ -455,6 +455,328 @@ pub fn modal(
     }
 }
 
+/// The design's label row over a control (#1161): `label` on the left, `value` (if any) on
+/// the right, 14 px semibold.
+fn label_row(f: &mut Frame, label: &str, value: &str) {
+    let t = f.theme();
+    let l = f.lay_out(
+        label,
+        &Style::body(14.0, mix(t.ink, subtle(), 0.35)).weight(600),
+        None,
+    );
+    let v = (!value.is_empty())
+        .then(|| f.lay_out(value, &Style::body(14.0, subtle()).weight(600), None));
+    // (room above it: the design's 22 px between a window's rows)
+    f.alloc(0.0, 6.0);
+    let r = f.alloc(0.0, l.height);
+    f.put_text(&l, r.x, r.y);
+    if let Some(v) = &v {
+        f.put_text(v, r.right() - v.width, r.y);
+    }
+}
+
+/// A slider the window's width, its label and value over it (the design's, #1161): true
+/// when it moved.
+#[allow(clippy::too_many_arguments)]
+pub fn labelled_slider(
+    f: &mut Frame,
+    name: &str,
+    label: &str,
+    value: &str,
+    v: &mut f32,
+    min: f32,
+    max: f32,
+) -> bool {
+    label_row(f, label, value);
+    let w = f.remaining().w;
+    f.slider(name, v, min, max, w).changed
+}
+
+/// Choices the window's width, their label over them (the design's, #1161): true when one
+/// was picked.
+pub fn labelled_choices(
+    f: &mut Frame,
+    name: &str,
+    label: &str,
+    items: &[&str],
+    picked: &mut usize,
+) -> bool {
+    label_row(f, label, "");
+    let w = f.remaining().w;
+    let h = f.theme().control_height;
+    let r = f.alloc(0.0, h);
+    choices(f, name, Rect::new(r.x, r.y, w, h), items, picked)
+}
+
+/// A pop-up button (the design's, for more than five choices, #1161): the choice now and a
+/// ▾ in a quiet well at `r`; pressed, its choices in a popover under it. Returns the index
+/// of the one picked.
+pub fn popup_button(
+    f: &mut Frame,
+    name: &str,
+    r: Rect,
+    now: &str,
+    items: &[&str],
+) -> Option<usize> {
+    let t = f.theme();
+    let res = f.interact(id(name), r);
+    f.describe(name, krayumi_ui::a11y::Role::Button, now);
+    let fill = if res.hovered || res.held {
+        alpha(t.ink, 0.09)
+    } else {
+        alpha(t.ink, 0.05)
+    };
+    f.put(
+        Quad::rect(r.x, r.y, r.w, r.h, fill)
+            .radius(12.0)
+            .border(1.0, t.line),
+    );
+    let l = crate::shell::header::fit(
+        f,
+        now,
+        &Style::body(14.0, t.ink).weight(600),
+        (r.w - 52.0).max(8.0),
+    );
+    f.put_text(&l, r.x + 16.0, r.y + (r.h - l.height) / 2.0);
+    f.icon_stroked(
+        "M6 9l6 6 6-6",
+        r.right() - 30.0,
+        r.y + (r.h - 16.0) / 2.0,
+        16.0,
+        subtle(),
+        2.0,
+    );
+    let list = format!("{name}/list");
+    if res.clicked {
+        f.toggle_popover(&list, r);
+    }
+    let row_h = 40.0;
+    let all = items.len() as f32 * row_h;
+    // (a long list scrolls in at most this much: the popover never runs off the window)
+    let h = 2.0 * krayumi_ui::ui::POPOVER_PAD + all.min(360.0);
+    let mut picked = None;
+    f.popover_at(&list, r, r.w.max(220.0), h, |f| {
+        let room = f.remaining();
+        f.scroll_area(&format!("{list}/scroll"), room.h, all, |f| {
+            let p = f.alloc(0.0, all);
+            for (i, it) in items.iter().enumerate() {
+                let rr = Rect::new(p.x, p.y + i as f32 * row_h, p.w, row_h);
+                let rn = format!("{list}/{i}");
+                let res = f.interact(id(&rn), rr);
+                f.describe(&rn, krayumi_ui::a11y::Role::Button, it);
+                if res.hovered {
+                    f.put(
+                        Quad::rect(rr.x + 6.0, rr.y, rr.w - 12.0, rr.h, alpha(t.ink, 0.06))
+                            .radius(10.0),
+                    );
+                }
+                let on = *it == now;
+                let l = f.lay_out(
+                    it,
+                    &Style::body(14.0, if on { t.coral } else { t.ink }).weight(600),
+                    Some(rr.w - 40.0),
+                );
+                f.put_text(&l, rr.x + 18.0, rr.y + (rr.h - l.height) / 2.0);
+                if res.clicked {
+                    picked = Some(i);
+                }
+            }
+        });
+    });
+    if picked.is_some() {
+        f.close();
+    }
+    picked
+}
+
+/// Where a card over the canvas goes down the window (its top), `h` tall: over the bottom
+/// of `room` (`gap` above it) when there's room, never up under the top clusters or out
+/// of the window; a card too tall for the room comes down over what's below it instead.
+pub fn card_y(f: &Frame, room: Rect, h: f32, gap: f32) -> f32 {
+    let win = f.window();
+    let top = if crate::shell::corners::active() {
+        (win.y + crate::shell::corners::TOP_CLEAR).max(room.y + 8.0)
+    } else {
+        room.y + 8.0
+    };
+    (room.bottom() - h - gap)
+        .max(top)
+        .min(win.bottom() - 8.0 - h)
+        .max(win.y + 8.0)
+}
+
+/// How tall a card over the canvas may be: the window below the top clusters (it may come
+/// down over the timeline: never cut short with its rows spilling out, #1161).
+pub fn card_room(f: &Frame) -> f32 {
+    let win = f.window();
+    let top = if crate::shell::corners::active() {
+        crate::shell::corners::TOP_CLEAR
+    } else {
+        8.0
+    };
+    (win.h - top - 8.0).max(120.0)
+}
+
+/// Where a card centred in `win` (`h` tall) starts: in the middle, clear of the top
+/// clusters.
+pub fn card_centre_y(_f: &Frame, win: Rect, h: f32) -> f32 {
+    let top = if crate::shell::corners::active() {
+        win.y + crate::shell::corners::TOP_CLEAR
+    } else {
+        win.y + 16.0
+    };
+    (win.y + (win.h - h) / 2.0).max(top)
+}
+
+/// Where a card pinned to the top of `room` starts: 16 px in, clear of the top clusters.
+pub fn card_top(f: &Frame, room: Rect) -> f32 {
+    let win = f.window();
+    if crate::shell::corners::active() {
+        (room.y + 16.0).max(win.y + crate::shell::corners::TOP_CLEAR)
+    } else {
+        room.y + 16.0
+    }
+}
+
+thread_local! {
+    /// Where cards over the canvas were drawn since the corners last looked (#1161).
+    static CARDS_SEEN: std::cell::RefCell<Vec<Rect>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A card over the canvas was drawn at `r` (the zoom and Help keep out from under it).
+pub fn card_seen(r: Rect) {
+    CARDS_SEEN.with(|c| c.borrow_mut().push(r));
+}
+
+/// The cards drawn since the last call (a whole pass's worth: the corners ask once a pass).
+pub fn cards_seen_take() -> Vec<Rect> {
+    CARDS_SEEN.with(|c| std::mem::take(&mut *c.borrow_mut()))
+}
+
+/// A hand-laid card's title at (`x`, `y`): the design's display face (#1161).
+pub fn card_title(f: &mut Frame, text: &str, x: f32, y: f32) {
+    let t = f.theme();
+    let l = f.lay_out(text, &Style::display(24.0, t.ink).weight(800), None);
+    f.put_text(&l, x, y - 2.0);
+}
+
+/// How tall the card `name` drawn with [`card`] needs to be (its content measured last
+/// pass; `guess` before it has been drawn), at most the window's room ([`card_room`]).
+pub fn card_h(f: &Frame, name: &str, guess: f32) -> f32 {
+    // (never taller than the window lets it be: what doesn't fit scrolls inside it)
+    f.value_of(&format!("{name}/h"))
+        .unwrap_or(guess)
+        .min(card_room(f))
+}
+
+/// A card over the canvas in the design's look (#1161): the 28 px card with its shadow,
+/// its title in the display face with a × on the right, and `build`'s content in a column
+/// under it (end it with [`footer`]). Measures what it drew so [`card_h`] fits it next
+/// pass. True when the × was pressed. `name` is its `window/…` name.
+pub fn card(
+    f: &mut Frame,
+    name: &str,
+    r: Rect,
+    title: &str,
+    build: impl FnOnce(&mut Frame),
+) -> bool {
+    let mut close = false;
+    f.overlay(|f| {
+        let t = f.theme();
+        f.block(r);
+        f.name_rect(name, r);
+        card_seen(r);
+        f.put(
+            Quad::rect(r.x, r.y + 10.0, r.w, r.h, t.shadow(0.3))
+                .radius(28.0)
+                .shadow(26.0),
+        );
+        f.put(
+            Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                .radius(28.0)
+                .border(1.0, t.line),
+        );
+        let inner = Rect::new(r.x + 28.0, r.y + 24.0, r.w - 56.0, r.h - 48.0);
+        let l = f.lay_out(
+            title,
+            &Style::display(24.0, t.ink).weight(800),
+            Some(inner.w - 48.0),
+        );
+        f.put_text(&l, inner.x, inner.y + (36.0 - l.height).max(0.0) / 2.0);
+        let title_h = l.height.max(36.0);
+        close = close_button(
+            f,
+            &format!("{name}/close"),
+            Rect::new(inner.right() - 36.0, inner.y, 36.0, 36.0),
+        );
+        let top = inner.y + title_h + 16.0;
+        let room = (r.bottom() - 24.0 - top).max(40.0);
+        let content_key = format!("{name}/content");
+        let content = f.value_of(&content_key).unwrap_or(0.0);
+        let mut used = 0.0;
+        if content > room + 0.5 {
+            // taller than the window lets it be: its content scrolls, inside the card
+            f.column_in(Rect::new(inner.x, top, inner.w, room), 0.0, |f| {
+                f.scroll_area(&format!("{name}/scroll"), room, content, |f| {
+                    let rr = f.remaining();
+                    f.column_in(Rect::new(rr.x, rr.y, rr.w - 6.0, 4000.0), 14.0, |f| {
+                        let y0 = f.remaining().y;
+                        build(f);
+                        used = (f.remaining().y - y0 - 14.0).max(0.0);
+                    });
+                    let _ = f.alloc(0.0, content);
+                });
+            });
+        } else {
+            f.column_in(Rect::new(inner.x, top, inner.w, 4000.0), 14.0, |f| {
+                let y0 = f.remaining().y;
+                build(f);
+                used = (f.remaining().y - y0 - 14.0).max(0.0);
+            });
+        }
+        if (content - used).abs() > 0.5 {
+            f.set_value(&content_key, used);
+            f.again_at(std::time::Instant::now());
+        }
+        let need = 24.0 + title_h + 16.0 + used + 24.0;
+        let key = format!("{name}/h");
+        if f.value_of(&key).is_none_or(|v| (v - need).abs() > 0.5) {
+            f.set_value(&key, need);
+            f.again_at(std::time::Instant::now());
+        }
+    });
+    close
+}
+
+/// A window's footer, as the design's (#1161): a hairline across the whole card, then the
+/// buttons in one row of equal widths, 44 tall. Call it last inside [`modal`]'s build.
+/// `items` are (name, words, kind); a button that takes something away is outlined in red
+/// on its own. Returns the index of the one pressed.
+pub fn footer(f: &mut Frame, items: &[(&str, &str, Kind)]) -> Option<usize> {
+    let t = f.theme();
+    // (the line runs out through the card's 28 px padding to both its edges)
+    let gap_above = f.alloc(0.0, 2.0);
+    f.put(Quad::rect(
+        gap_above.x - 28.0,
+        gap_above.y,
+        gap_above.w + 56.0,
+        1.0,
+        t.line,
+    ));
+    let row = f.alloc(0.0, 44.0);
+    let n = items.len().max(1) as f32;
+    let gap = 10.0;
+    let w = (row.w - gap * (n - 1.0)) / n;
+    let mut picked = None;
+    for (i, (name, words, kind)) in items.iter().enumerate() {
+        let r = Rect::new(row.x + i as f32 * (w + gap), row.y, w, 44.0);
+        if pill(f, name, r, words, *kind, true) {
+            picked = Some(i);
+        }
+    }
+    picked
+}
+
 /// Where a modal's content goes (inside its padding, under its title row), for laying
 /// things out by hand: the card at `size` in `win`.
 pub fn modal_content(win: Rect, size: (f32, f32)) -> Rect {

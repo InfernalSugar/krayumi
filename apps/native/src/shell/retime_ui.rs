@@ -12,7 +12,7 @@ use crate::shell::engine::frames::retime::{CLOSE, MOST, retime_cels};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 380.0;
+const W: f32 = 420.0;
 
 /// Each drawing's first frame in the range (and its mark) before and after, and the two
 /// lengths.
@@ -51,85 +51,83 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let Some(mut ui) = s.retime.clone() else {
         return;
     };
-    let r = Rect::new(canvas.x + 16.0, canvas.bottom() - H - 16.0, W, H);
+    let h = kit::card_h(f, "window/Re-time", H);
+    let r = Rect::new(canvas.x + 16.0, kit::card_y(f, canvas, h, 16.0), W, h);
     let mut act: Option<String> = None;
     let pv = preview(s);
-    f.overlay(|f| {
+    let closed = kit::card(f, "window/Re-time", r, "Re-time frames", |f| {
         let t = f.theme();
-        f.block(r);
-        f.name_rect("window/Re-time", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
+        kit::text(
+            f,
+            &format!(
+                "Frames {}–{}: {} frame{} now.",
+                ui.from + 1,
+                ui.to + 1,
+                ui.old_len(),
+                if ui.old_len() == 1 { "" } else { "s" }
+            ),
+            14.0,
+            kit::subtle(),
+            500,
         );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
+        kit::text(f, "New length (frames)", 14.0, kit::subtle(), 600);
+        f.row(44.0, |f| {
+            let n = ui.new_len().unwrap_or(ui.old_len());
+            if f.button("retime/less", "−", Kind::Secondary).clicked && n > 1 {
+                ui.len = (n - 1).to_string();
+            }
+            f.text_field("retime/len", &mut ui.len, "frames", 80.0);
+            if f.button("retime/more", "+", Kind::Secondary).clicked && n < MOST {
+                ui.len = (n + 1).to_string();
+            }
+        });
+        let mut scope = ui.all as usize;
+        if kit::labelled_choices(
+            f,
+            "retime/scope",
+            "Which layers",
+            &["This layer", "Every layer"],
+            &mut scope,
+        ) {
+            ui.all = scope == 1;
+        }
+        f.toggle_hint(
+            "retime/keep",
+            "Keep keys on their frames",
+            "",
+            &mut ui.keep_keys,
         );
-        f.column_in(r.inset(18.0), 10.0, |f| {
-            f.heading("Re-time frames");
+        // the preview: where each drawing starts, before and after
+        let w = f.remaining().w;
+        let area = f.alloc(w, 92.0);
+        draw_preview(f, area, pv.as_ref());
+        if !ui.error.is_empty() {
+            kit::text(f, &ui.error, 13.0, t.coral, 600);
+        }
+        if ui.new_len().is_none() {
             kit::text(
                 f,
-                &format!(
-                    "Frames {}–{}: {} frame{} now.",
-                    ui.from + 1,
-                    ui.to + 1,
-                    ui.old_len(),
-                    if ui.old_len() == 1 { "" } else { "s" }
-                ),
-                12.0,
-                kit::subtle(),
-                500,
+                &format!("Type a length from 1 to {MOST} frames."),
+                13.0,
+                t.coral,
+                600,
             );
-            kit::text(f, "New length (frames)", 13.0, t.ink, 700);
-            f.row(36.0, |f| {
-                let n = ui.new_len().unwrap_or(ui.old_len());
-                if f.button("retime/less", "−", Kind::Secondary).clicked && n > 1 {
-                    ui.len = (n - 1).to_string();
-                }
-                f.text_field("retime/len", &mut ui.len, "frames", 80.0);
-                if f.button("retime/more", "+", Kind::Secondary).clicked && n < MOST {
-                    ui.len = (n + 1).to_string();
-                }
-            });
-            let mut scope = ui.all as usize;
-            if f.tabs("retime/scope", &["This layer", "Every layer"], &mut scope)
-                .changed
-            {
-                ui.all = scope == 1;
-            }
-            f.toggle(
-                "retime/keep",
-                "Keep keys on their frames",
-                &mut ui.keep_keys,
-            );
-            // the preview: where each drawing starts, before and after
-            let area = f.alloc(W - 36.0, 92.0);
-            draw_preview(f, area, pv.as_ref());
-            if !ui.error.is_empty() {
-                kit::text(f, &ui.error, 12.0, t.coral, 600);
-            }
-            if ui.new_len().is_none() {
-                kit::text(
-                    f,
-                    &format!("Type a length from 1 to {MOST} frames."),
-                    12.0,
-                    t.coral,
-                    600,
-                );
-            }
-            f.row(36.0, |f| {
-                if f.button("retime/apply", "Re-time", Kind::Primary).clicked {
-                    act = ui.action();
-                }
-                if f.button("retime/cancel", "Cancel", Kind::Secondary).clicked {
-                    act = Some(CLOSE.into());
-                }
-            });
-        });
+        }
+        match kit::footer(
+            f,
+            &[
+                ("retime/cancel", "Cancel", Kind::Secondary),
+                ("retime/apply", "Re-time", Kind::Primary),
+            ],
+        ) {
+            Some(0) => act = Some(CLOSE.into()),
+            Some(_) => act = ui.action(),
+            None => {}
+        }
     });
+    if closed {
+        act = Some(CLOSE.into());
+    }
     if f.escape_pressed() {
         act = Some(CLOSE.into());
     }

@@ -5,7 +5,6 @@
 
 use std::cell::RefCell;
 
-use krayumi_gpu::Quad;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::dialog::{self, Ask, Asked};
@@ -91,9 +90,9 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     }
     let r = Rect::new(
         canvas.right() - W - 16.0,
-        canvas.y + 16.0,
+        crate::shell::kit::card_top(f, canvas),
         W,
-        H.min(canvas.h - 32.0),
+        kit::card_h(f, "window/Timesheets", H).min(crate::shell::kit::card_room(f)),
     );
     let mut act: Option<&'static str> = None;
     let mut close = false;
@@ -105,51 +104,45 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         s.frames,
         s.sheet.tracks.iter().filter(|t| t.layer != 0).count()
     );
-    f.overlay(|f| {
+    let card_closed = kit::card(f, "window/Timesheets", r, "Timesheets", |f| {
         let t = f.theme();
-        f.block(r);
-        f.name_rect("window/Timesheets", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
+        kit::text(f, &what, 12.0, kit::subtle(), 500);
+        kit::text(
+            f,
+            "XDTS opens in Clip Studio Paint, OpenToonz and TVPaint. Importing sets the timing of layers named as the sheet's tracks.",
+            12.0,
+            kit::subtle(),
+            500,
         );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
-        f.column_in(r.inset(18.0), 10.0, |f| {
-            f.heading("Timesheets");
-            kit::text(f, &what, 12.0, kit::subtle(), 500);
-            kit::text(
-                f,
-                "XDTS opens in Clip Studio Paint, OpenToonz and TVPaint. Importing sets the timing of layers named as the sheet's tracks.",
-                12.0,
-                kit::subtle(),
-                500,
-            );
-            if f.button("timesheet/xdts", "Export XDTS…", Kind::Primary).clicked {
-                act = Some("xdts");
-            }
-            if f.button("timesheet/pdf", "Export a printable PDF…", Kind::Secondary)
-                .clicked
-            {
-                act = Some("pdf");
-            }
-            if f.button("timesheet/import", "Import timing from XDTS…", Kind::Secondary)
-                .clicked
-            {
-                act = Some("import");
-            }
-            if !note.is_empty() {
-                kit::text(f, &note, 12.0, t.ink, 600);
-            }
-            if f.button("timesheet/close", "Close", Kind::Ghost).clicked {
-                close = true;
-            }
-        });
+        if f.button("timesheet/xdts", "Export XDTS…", Kind::Primary)
+            .clicked
+        {
+            act = Some("xdts");
+        }
+        if f.button("timesheet/pdf", "Export a printable PDF…", Kind::Secondary)
+            .clicked
+        {
+            act = Some("pdf");
+        }
+        if f.button(
+            "timesheet/import",
+            "Import timing from XDTS…",
+            Kind::Secondary,
+        )
+        .clicked
+        {
+            act = Some("import");
+        }
+        if !note.is_empty() {
+            kit::text(f, &note, 12.0, t.ink, 600);
+        }
+        if kit::footer(f, &[("timesheet/close", "Close", Kind::Secondary)]).is_some() {
+            close = true;
+        }
     });
+    if card_closed {
+        close = true;
+    }
     // (one file dialog at a time)
     if let Some(what) = act
         && ASKED.with(|x| x.borrow().is_none())

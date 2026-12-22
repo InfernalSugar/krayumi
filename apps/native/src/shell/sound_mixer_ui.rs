@@ -10,7 +10,7 @@ use crate::shell::engine::sound::mixer::{CLOSE, PREFIX, db};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 440.0;
+const W: f32 = 460.0;
 /// The most sounds shown as rows.
 const ROWS: usize = 6;
 
@@ -21,35 +21,19 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let clips = s.sound.clips.clone();
     let n = clips.len().min(ROWS);
     let picked = clips.get(ui.pick).cloned();
-    let h = 150.0 + n.max(1) as f32 * 40.0 + if picked.is_some() { 214.0 } else { 0.0 };
-    let r = Rect::new(canvas.x + 16.0, canvas.bottom() - h - 16.0, W, h);
+    // (what the card's rows take, as laid out below)
+    let body_h = 150.0 + n.max(1) as f32 * 40.0 + if picked.is_some() { 214.0 } else { 0.0 } - 98.0;
+    let h = kit::card_h(f, "window/Sound mixer", body_h + 200.0);
+    let r = Rect::new(canvas.x + 16.0, kit::card_y(f, canvas, h, 16.0), W, h);
     let mut acts: Vec<String> = Vec::new();
     let playhead = s.sound.cut_start + s.frame as i64;
     let mut held = false;
-    f.overlay(|f| {
+    let card_closed = kit::card(f, "window/Sound mixer", r, "Sound mixer", |f| {
         let t = f.theme();
-        f.block(r);
-        f.name_rect("window/Sound mixer", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
-        let x = r.x + 18.0;
-        let iw = r.w - 36.0;
-        let mut y = r.y + 16.0;
-        let head = f.lay_out(
-            "Sound mixer",
-            &krayumi_ui::text::Style::body(18.0, t.ink).weight(800),
-            None,
-        );
-        f.put_text(&head, x, y);
-        y += 32.0;
+        let iw = f.remaining().w;
+        let body = f.alloc(iw, body_h);
+        let x = body.x;
+        let mut y = body.y;
         // the master meter: what's played, its peak held
         let mr = Rect::new(x + 60.0, y + 4.0, iw - 60.0 - 70.0, 12.0);
         let ml = f.lay_out(
@@ -338,22 +322,13 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             y += 38.0;
             let _ = y;
         }
-        if kit::pill(
-            f,
-            "sound-mixer/close",
-            Rect::new(
-                r.right() - 18.0 - 90.0,
-                r.bottom() - 16.0 - 34.0,
-                90.0,
-                34.0,
-            ),
-            "Close",
-            Kind::Secondary,
-            true,
-        ) {
+        if kit::footer(f, &[("sound-mixer/close", "Close", Kind::Secondary)]).is_some() {
             acts.push(CLOSE.into());
         }
     });
+    if card_closed {
+        acts.push(CLOSE.into());
+    }
     if f.escape_pressed() {
         acts.push(CLOSE.into());
     }

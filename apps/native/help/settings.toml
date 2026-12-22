@@ -1146,13 +1146,13 @@ where = [
 demo = "breaks"
 about = [
   "Long sessions without a pause strain the hand, the wrist and the eyes. Choose 20, 30 or 45 minutes, an hour or an hour and a half, and Krayumi counts the time you actually draw: each stroke and the short pauses between strokes, not time away from the pen or a window left open.",
-  "When the time's up, a small card shows in the canvas's corner the moment you lift the pen, never in the middle of a stroke. Taking a break starts the count again; Remind me later asks again after ten more minutes of drawing. Stepping away for five minutes counts as a break by itself.",
+  "When the time's up, a small card shows in the canvas's corner the moment you lift the pen, never in the middle of a stroke. OK starts the count again; Remind me later asks again after ten more minutes of drawing. Stepping away for five minutes counts as a break by itself.",
   "Off unless you choose a time. It works whether or not drawing time is kept for the start page.",
 ]
 how = [
   "Open File › Settings… › General.",
   "Under Remind me to take a break, pick how long you'd like to draw before a reminder.",
-  "When the card shows, press Taking a break, or Remind me later.",
+  "When the card shows, take your break and press OK, or press Remind me later.",
 ]
 uses = [
   "Avoiding repetitive strain in long sessions.",

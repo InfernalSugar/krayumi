@@ -361,6 +361,7 @@ where = [
 about = [
   "The Smudge doesn't add colour of its own: it picks up the paint under it and carries it along the stroke, mixing it with the paint it passes over. Short strokes blend two colours softly into each other; long strokes drag paint into streaks and wisps.",
   "Strength sets how far the paint is carried. Low makes a short, soft blend that stays close to where it started; high drags the paint a long way. The brush you pick in the Brushes tab shapes the smudge, so a textured brush smudges with texture.",
+  "From 60 px across, the Smudge smears: it drags the paint itself along under the brush, every colour in it, the way a finger drags wet paint, so a big soft blend keeps its colours and stays smooth however big the brush. (Smaller, it smudges with the brush's own tip and texture; a smear at a big size follows the brush's round shape, not its texture.)",
   "The Smudge has its own brush and size, as the Eraser does: picking a brush for it doesn't change the one you paint with, and each comes back when you switch tools, even after a restart.",
   "It works on the layer you're on, mixing only the paint on that layer.",
 ]
@@ -381,6 +382,7 @@ notes = [
 tips = [
   "Lay the colours down first with the Brush, then smudge where they meet.",
   "Low strength with many short strokes gives the smoothest blends.",
+  "For a wide, smooth blend across a big area (a sky, a background), make the Smudge big: from 60 px it smears the colours together without painting flat patches.",
 ]
 demo = "smudge"
 practice = "Pick Smudge and push the edge of a stroke."

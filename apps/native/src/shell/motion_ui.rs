@@ -57,8 +57,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         .rposition(|k| k.frame <= frame)
         .filter(|i| i + 1 < keys.len())
         .or_else(|| (keys.len() >= 2 && frame < keys[0].frame).then_some(0));
-    let win = f.window();
-    let y = (card.bottom() - H - 16.0).max(win.y + 8.0);
+    let y = crate::shell::kit::card_y(f, card, H, 16.0);
     let rect = Rect::new(card.x + 16.0, y, W, H);
     let mut tab = s.motion_tab.min(2);
     let mut acts: Vec<String> = Vec::new();
@@ -78,6 +77,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let t = f.theme();
         f.block(rect);
         f.name_rect("window/Motion", rect);
+        crate::shell::kit::card_seen(rect);
         f.put(
             Quad::rect(
                 rect.x + 2.0,
@@ -95,9 +95,12 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 .border(1.0, t.line),
         );
         let left = rect.inset(PAD);
+        // (where the heading and the tabs end: the other tabs start there)
+        let mut below = left.y + 84.0;
         f.column_in(left, 8.0, |f| {
             f.heading(&format!("Motion: {name}"));
             f.icon_tabs("motion/tab", &MOTION_TABS, &mut tab, &[]);
+            below = f.alloc(0.0, 0.0).y;
             if tab != 0 {
                 return;
             }
@@ -236,7 +239,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         });
         // ---- the parent and the pivot (S23-T08) ----
         if tab == 2 {
-            let right = Rect::new(left.x, left.y + 84.0, left.w, left.h - 84.0);
+            let right = Rect::new(left.x, below, left.w, left.bottom() - below);
             f.column_in(right, 8.0, |f| {
                 parent_part(f, s, layer, &mut acts, &mut pick_pivot);
             });
@@ -247,7 +250,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             return;
         }
         // (under the heading and the tabs)
-        let right = Rect::new(left.x, left.y + 84.0, left.w, left.h - 84.0);
+        let right = Rect::new(left.x, below, left.w, left.bottom() - below);
         f.column_in(right, 8.0, |f| {
             let Some(si) = seg else {
                 let l = f.lay_out(

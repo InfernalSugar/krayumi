@@ -432,6 +432,8 @@ pub struct GamutWin {
     circle_from: Option<[f32; 2]>,
     /// the own mask being changed (its name), if it's one of yours
     pub editing: Option<String>,
+    /// the window's tab (#1161): 0 Use, 1 Make your own, 2 Files
+    pub tab: usize,
 }
 
 impl GamutWin {
@@ -439,6 +441,7 @@ impl GamutWin {
     pub fn show(&mut self, mask: Option<Mask>) {
         *self = GamutWin {
             open: true,
+            tab: 1,
             ..Default::default()
         };
         match mask {
@@ -523,7 +526,14 @@ pub fn save(s: &mut State) -> Result<(), String> {
     Ok(())
 }
 
-const SIZE: (f32, f32) = (620.0, 470.0);
+/// The design's width; as tall as the tab needs (#1161).
+const SIZE: (f32, f32) = (560.0, 0.0);
+/// The window's tabs: an icon over each name.
+const TABS: [(&str, &str); 3] = [
+    ("Use", "M12 3a9 9 0 100 18 9 9 0 000-18z"),
+    ("Make your own", "M4 19l8-15 8 15z"),
+    ("Files", "M6 3h8l4 4v14H6z"),
+];
 
 pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     if !s.dialogs.gamut.open {
@@ -531,8 +541,9 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     }
     let mut open = s.dialogs.gamut.open;
     let mut was = s.dialogs.gamut.was;
-    let inner = kit::modal_content(win, SIZE);
     let mut act: Option<&str> = None;
+    let mut pick: Option<String> = None;
+    let mut turn_to: Option<f32> = None;
     let editing_own = s
         .dialogs
         .gamut
@@ -540,6 +551,19 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         .as_ref()
         .is_some_and(|n| s.settings.gamut_masks.iter().any(|m| m.name == *n));
     let value = rgb_to_hsv(s.colour)[2].max(0.6);
+    // the masks to pick from (the menu's, without its separators and windows)
+    let masks: Vec<String> = menu_items(s)
+        .into_iter()
+        .map(|(t, _)| t)
+        .filter(|t| t != "-" && ![MAKE, EDIT, IMPORT, EXPORT].contains(&t.as_str()))
+        .collect();
+    let in_use = s.gamut.clone();
+    let mut show_on = if s.settings.colour_values {
+        2
+    } else {
+        usize::from(s.settings.colour_wheel)
+    };
+    let show_was = show_on;
     kit::modal(
         f,
         "dialog/gamut",
@@ -549,164 +573,213 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         SIZE,
         "Gamut mask",
         |f| {
-            let _ = f.alloc(0.0, inner.h);
             let t = f.theme();
             let w = &mut s.dialogs.gamut;
-            // the wheel, left: clicks add points; a drag makes a circle
-            let d = (inner.h - 56.0).min(360.0);
-            let wr = Rect::new(inner.x, inner.y, d, d);
-            let res = f.interact(id("gamut/wheel"), wr);
-            let p = f.pointer();
-            let q = clamp_disc(to_wheel(wr, (p.x, p.y)));
-            if w.tool == 1 {
-                if res.held && w.circle_from.is_none() {
-                    w.circle_from = Some(q);
+            let tr = f.alloc(0.0, 74.0);
+            let items: Vec<(&str, &str)> = TABS.iter().map(|(n, i)| (*i, *n)).collect();
+            if kit::icon_choices(f, "gamut/tabs", tr, &items, &mut w.tab) {
+                w.finish();
+            }
+            // the wheel, with the mask being made (or the one in use)
+            let d = 240.0f32;
+            let row = f.alloc(0.0, d);
+            let wr = Rect::new(row.x + (row.w - d) / 2.0, row.y, d, d);
+            let making = w.tab == 1;
+            if making {
+                let res = f.interact(id("gamut/wheel"), wr);
+                let p = f.pointer();
+                let q = clamp_disc(to_wheel(wr, (p.x, p.y)));
+                if w.tool == 1 {
+                    if res.held && w.circle_from.is_none() {
+                        w.circle_from = Some(q);
+                    }
+                    if !res.held
+                        && let Some(c) = w.circle_from.take()
+                    {
+                        let r = ((q[0] - c[0]).powi(2) + (q[1] - c[1]).powi(2)).sqrt();
+                        if r > 0.02 && w.shapes.len() < gamut::MAX_SHAPES {
+                            w.shapes.push(Shape::Circle { c, r });
+                        }
+                    }
+                } else if res.clicked {
+                    w.click(q);
                 }
-                if !res.held
-                    && let Some(c) = w.circle_from.take()
-                {
-                    let r = ((q[0] - c[0]).powi(2) + (q[1] - c[1]).powi(2)).sqrt();
-                    if r > 0.02 && w.shapes.len() < gamut::MAX_SHAPES {
-                        w.shapes.push(Shape::Circle { c, r });
+                let shown = w.mask();
+                draw_wheel(
+                    f,
+                    "gamut/wheel",
+                    wr,
+                    value,
+                    (!shown.shapes.is_empty()).then_some(&shown),
+                );
+                // the shape being made: its points and edges so far
+                for (i, pt) in w.points.iter().enumerate() {
+                    let a = to_screen(wr, *pt);
+                    if i > 0 {
+                        f.put(Quad::segment(to_screen(wr, w.points[i - 1]), a, 2.0, t.ink));
+                    }
+                    f.put(Quad::rect(a.0 - 4.0, a.1 - 4.0, 8.0, 8.0, t.coral).radius(4.0));
+                }
+                if let (Some(c), true) = (w.circle_from, res.held) {
+                    let a = to_screen(wr, c);
+                    let (_, rad) = disc(wr);
+                    let r = ((q[0] - c[0]).powi(2) + (q[1] - c[1]).powi(2)).sqrt() * rad;
+                    f.put(
+                        Quad::rect(a.0 - r, a.1 - r, r * 2.0, r * 2.0, [0.0; 4])
+                            .radius(r)
+                            .border(2.0, t.ink),
+                    );
+                }
+            } else {
+                draw_wheel(f, "gamut/wheel", wr, value, in_use.as_ref());
+            }
+            match w.tab {
+                0 => {
+                    kit::labelled_choices(
+                        f,
+                        "gamut/show-on",
+                        "Show on",
+                        &["Square", "Wheel", "Values"],
+                        &mut show_on,
+                    );
+                    let r = f.alloc(0.0, 44.0);
+                    kit::put_line(f, "Mask", r.x, r.y + 13.0, 14.0, kit::subtle(), 600, None);
+                    let now = in_use.as_ref().map_or(NO_MASK, |m| m.name.as_str());
+                    let refs: Vec<&str> = masks.iter().map(String::as_str).collect();
+                    let br = Rect::new(r.right() - 280.0, r.y, 280.0, 44.0);
+                    if let Some(i) = kit::popup_button(f, "gamut/mask", br, now, &refs) {
+                        pick = Some(masks[i].clone());
+                    }
+                    if let Some(m) = &in_use {
+                        let mut deg = m.turn;
+                        let label = format!("{:.0}°", deg);
+                        if kit::labelled_slider(
+                            f,
+                            "gamut/turn",
+                            "Turn",
+                            &label,
+                            &mut deg,
+                            0.0,
+                            359.0,
+                        ) {
+                            turn_to = Some(deg);
+                        }
                     }
                 }
-            } else if res.clicked {
-                w.click(q);
-            }
-            let shown = w.mask();
-            draw_wheel(
-                f,
-                "gamut/wheel",
-                wr,
-                value,
-                (!shown.shapes.is_empty()).then_some(&shown),
-            );
-            // the shape being made: its points and edges so far
-            for (i, pt) in w.points.iter().enumerate() {
-                let a = to_screen(wr, *pt);
-                if i > 0 {
-                    f.put(Quad::segment(to_screen(wr, w.points[i - 1]), a, 2.0, t.ink));
+                1 => {
+                    let fw = f.remaining().w;
+                    f.row(44.0, |f| {
+                        f.text_field("gamut/name", &mut w.name, "Name", fw);
+                    });
+                    if kit::labelled_choices(
+                        f,
+                        "gamut/tool",
+                        "Make a shape with",
+                        &["Points", "Circle"],
+                        &mut w.tool,
+                    ) {
+                        w.finish();
+                    }
+                    let hint = if w.tool == 0 {
+                        "Click round the colours to keep. Finish shape closes it; start another for a second shape."
+                    } else {
+                        "Drag from a circle\u{2019}s middle out to its size."
+                    };
+                    kit::text(f, hint, 13.0, kit::subtle(), 500);
+                    let n = w.shapes.len() + usize::from(w.points.len() >= 3);
+                    let any = !w.points.is_empty() || !w.shapes.is_empty();
+                    let r = f.alloc(0.0, 44.0);
+                    let k = if editing_own { 4.0 } else { 3.0 };
+                    let bw = (r.w - 10.0 * (k - 1.0)) / k;
+                    let at = |i: f32| Rect::new(r.x + i * (bw + 10.0), r.y, bw, 44.0);
+                    if kit::pill(
+                        f,
+                        "gamut/finish",
+                        at(0.0),
+                        "Finish shape",
+                        Kind::Secondary,
+                        w.points.len() >= 3,
+                    ) {
+                        w.finish();
+                    }
+                    if kit::pill(f, "gamut/undo", at(1.0), "Undo", Kind::Secondary, any) {
+                        w.undo();
+                    }
+                    if kit::pill(f, "gamut/clear", at(2.0), "Clear", Kind::Secondary, any) {
+                        w.points.clear();
+                        w.shapes.clear();
+                    }
+                    if editing_own
+                        && kit::pill(f, "gamut/delete", at(3.0), "Delete", Kind::Secondary, true)
+                    {
+                        act = Some("delete");
+                    }
+                    let count = match n {
+                        0 => "No shapes yet".to_string(),
+                        1 => "1 shape".to_string(),
+                        n => format!("{n} shapes"),
+                    };
+                    kit::text(f, &count, 13.0, kit::subtle(), 600);
                 }
-                f.put(Quad::rect(a.0 - 4.0, a.1 - 4.0, 8.0, 8.0, t.coral).radius(4.0));
+                _ => {
+                    let r = f.alloc(0.0, 44.0);
+                    let bw = (r.w - 10.0) / 2.0;
+                    if kit::pill(
+                        f,
+                        "gamut/import",
+                        Rect::new(r.x, r.y, bw, 44.0),
+                        IMPORT,
+                        Kind::Secondary,
+                        true,
+                    ) {
+                        pick = Some(IMPORT.into());
+                    }
+                    if kit::pill(
+                        f,
+                        "gamut/export",
+                        Rect::new(r.x + bw + 10.0, r.y, bw, 44.0),
+                        EXPORT,
+                        Kind::Secondary,
+                        in_use.is_some(),
+                    ) {
+                        pick = Some(EXPORT.into());
+                    }
+                    kit::text(
+                        f,
+                        "A mask is a small file: share it, or bring in one someone made.",
+                        13.0,
+                        kit::subtle(),
+                        500,
+                    );
+                }
             }
-            if let (Some(c), true) = (w.circle_from, res.held) {
-                let a = to_screen(wr, c);
-                let (_, rad) = disc(wr);
-                let r = ((q[0] - c[0]).powi(2) + (q[1] - c[1]).powi(2)).sqrt() * rad;
-                f.put(
-                    Quad::rect(a.0 - r, a.1 - r, r * 2.0, r * 2.0, [0.0; 4])
-                        .radius(r)
-                        .border(2.0, t.ink),
-                );
-            }
-            // the right: its name, how shapes are made, the buttons
-            let rx = wr.right() + 20.0;
-            let rw = inner.right() - rx;
-            let mut y = inner.y;
-            kit::put_line(f, "Name", rx, y, 13.0, t.ink, 600, None);
-            y += 20.0;
-            f.row_in(Rect::new(rx, y, rw, 40.0), 0.0, |f| {
-                f.text_field("gamut/name", &mut w.name, "Name", rw);
-            });
-            y += 52.0;
-            kit::put_line(f, "Make a shape with", rx, y, 13.0, t.ink, 600, None);
-            y += 20.0;
-            if kit::choices(
+            let last = if w.tab == 1 { "Save and use" } else { "Done" };
+            match kit::footer(
                 f,
-                "gamut/tool",
-                Rect::new(rx, y, rw, 36.0),
-                &["Points", "Circle"],
-                &mut w.tool,
+                &[
+                    ("gamut/none", NO_MASK, Kind::Secondary),
+                    ("gamut/save", last, Kind::Primary),
+                ],
             ) {
-                w.finish();
-            }
-            y += 46.0;
-            let hint = if w.tool == 0 {
-                "Click round the colours to keep. Finish shape closes it; start another for a second shape."
-            } else {
-                "Drag from a circle's middle out to its size."
-            };
-            let hh = kit::text_height(f, hint, 12.0, 400, rw);
-            kit::put_line(f, hint, rx, y, 12.0, kit::subtle(), 400, Some(rw));
-            y += hh + 12.0;
-            let half = (rw - 8.0) / 2.0;
-            if kit::pill(
-                f,
-                "gamut/finish",
-                Rect::new(rx, y, half, 36.0),
-                "Finish shape",
-                Kind::Secondary,
-                w.points.len() >= 3,
-            ) {
-                w.finish();
-            }
-            if kit::pill(
-                f,
-                "gamut/undo",
-                Rect::new(rx + half + 8.0, y, half, 36.0),
-                "Undo",
-                Kind::Ghost,
-                !w.points.is_empty() || !w.shapes.is_empty(),
-            ) {
-                w.undo();
-            }
-            y += 44.0;
-            if kit::pill(
-                f,
-                "gamut/clear",
-                Rect::new(rx, y, half, 36.0),
-                "Clear",
-                Kind::Ghost,
-                !w.points.is_empty() || !w.shapes.is_empty(),
-            ) {
-                w.points.clear();
-                w.shapes.clear();
-            }
-            if editing_own
-                && kit::pill(
-                    f,
-                    "gamut/delete",
-                    Rect::new(rx + half + 8.0, y, half, 36.0),
-                    "Delete",
-                    Kind::Ghost,
-                    true,
-                )
-            {
-                act = Some("delete");
-            }
-            let n = w.shapes.len() + usize::from(w.points.len() >= 3);
-            let count = match n {
-                0 => "No shapes yet".to_string(),
-                1 => "1 shape".to_string(),
-                n => format!("{n} shapes"),
-            };
-            kit::put_line(f, &count, rx, y + 52.0, 12.0, kit::subtle(), 600, None);
-            // Save / Cancel
-            let row = Rect::new(inner.x, inner.bottom() - 44.0, inner.w, 44.0);
-            let sw = kit::pill_width(f, "Save and use");
-            if kit::pill(
-                f,
-                "gamut/save",
-                Rect::new(row.right() - sw, row.y, sw, 44.0),
-                "Save and use",
-                Kind::Primary,
-                n > 0,
-            ) {
-                act = Some("save");
-            }
-            let cw = kit::pill_width(f, "Cancel");
-            if kit::pill(
-                f,
-                "gamut/cancel",
-                Rect::new(row.right() - sw - 8.0 - cw, row.y, cw, 44.0),
-                "Cancel",
-                Kind::Ghost,
-                true,
-            ) {
-                act = Some("cancel");
+                Some(0) => act = Some("none"),
+                Some(_) if w.tab == 1 => act = Some("save"),
+                Some(_) => act = Some("done"),
+                None => {}
             }
         },
     );
+    if show_on != show_was {
+        s.settings.colour_values = show_on == 2;
+        if show_on < 2 {
+            s.settings.colour_wheel = show_on == 1;
+        }
+    }
+    if let Some(d) = turn_to {
+        turn(s, d);
+    }
+    if let Some(item) = pick {
+        picked(s, &item);
+    }
     match act {
         Some("save") => match save(s) {
             Ok(()) => {
@@ -715,6 +788,11 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             }
             Err(e) => s.project.note = e,
         },
+        Some("none") => {
+            set(s, None);
+            open = false;
+            f.close();
+        }
         Some("delete") => {
             if let Some(n) = s.dialogs.gamut.editing.clone() {
                 s.settings.gamut_masks.retain(|m| m.name != n);

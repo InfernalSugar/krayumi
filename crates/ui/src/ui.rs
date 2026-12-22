@@ -777,6 +777,7 @@ impl Ui {
                 from_end: false,
             }],
             in_overlay: false,
+            hairlines_ok: None,
             hovered_any: None,
             window_name: None,
         };
@@ -943,6 +944,8 @@ type Picture = (u64, u32, u32, Option<[f32; 4]>);
 
 /// One pass: widgets are placed and drawn into it.
 pub struct Frame<'a> {
+    /// while a card's padding is checked: the card, which hairlines may reach
+    hairlines_ok: Option<Rect>,
     /// the card being drawn in [`Frame::overlay`], named by its `window/…` area: it slides
     /// in and out
     window_name: Option<String>,
@@ -2389,11 +2392,17 @@ impl Frame<'_> {
                 Some(s)
             })
             .collect();
-        let at = self.eased(&format!("{name}/pill"), *picked as f32, 0.12 * n);
+        // (none picked, as when no preset matches: no pill, and nothing to slide from)
+        let shown = *picked < widths.len();
+        let at = if shown {
+            self.eased(&format!("{name}/pill"), *picked as f32, 0.12 * n)
+        } else {
+            0.0
+        };
         let (i0, f0) = (at.floor() as usize, at.fract());
         let i1 = (i0 + 1).min(widths.len().saturating_sub(1));
         let i0 = i0.min(widths.len().saturating_sub(1));
-        if !widths.is_empty() {
+        if shown {
             let px = starts[i0] + (starts[i1] - starts[i0]) * f0;
             let pw = widths[i0] + (widths[i1] - widths[i0]) * f0;
             self.put(
@@ -3818,7 +3827,11 @@ impl Frame<'_> {
         self.check_spill(name, rect, from, blocks_from);
         if pad >= 12.0 {
             let mark = self.ui.spills.len();
+            // (a hairline between a window's sections, its footer's, may run out through the
+            // padding to the card's edges, #1161: still never past the card)
+            self.hairlines_ok = Some(rect);
             self.check_spill(name, rect.inset(pad * 0.5), from, blocks_from);
+            self.hairlines_ok = None;
             for m in &mut self.ui.spills[mark..] {
                 m.insert_str(0, "(padding) ");
             }
@@ -3843,6 +3856,12 @@ impl Frame<'_> {
         for q in &self.overlay[from..] {
             let Some(b) = q.shown_bounds() else { continue };
             let b = [b[0] / sc, b[1] / sc, b[2] / sc, b[3] / sc];
+            if self
+                .hairlines_ok
+                .is_some_and(|card| b[3] - b[1] <= 1.5 && holds(card, b))
+            {
+                continue;
+            }
             if !holds(rect, b) && !nested.iter().any(|r| holds(*r, b)) {
                 out.push(format!("{name} {rect:?} draws outside it: {b:?}"));
             }
@@ -3889,6 +3908,10 @@ impl Frame<'_> {
     }
     pub fn set_value(&mut self, name: &str, v: f32) {
         self.ui.values.insert(id(name), v);
+    }
+    /// A value kept between passes, if one was set.
+    pub fn value_of(&self, name: &str) -> Option<f32> {
+        self.ui.values.get(&id(name)).copied()
     }
 }
 

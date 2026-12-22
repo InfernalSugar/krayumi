@@ -3834,9 +3834,6 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
                     if let Some(l) = g.lighting.lamps.get_mut(i) {
                         l.at = to;
                     }
-                    if let Some(u) = s.light_guide.as_mut() {
-                        u.picked = i;
-                    }
                 }
                 GuideHandle::Assistant(i, part) => {
                     if let Some(a) = g.assistants.get_mut(i) {

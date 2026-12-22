@@ -21,7 +21,12 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let Some(mut ui) = s.chart.clone() else {
         return;
     };
-    let r = Rect::new(canvas.x + 16.0, canvas.bottom() - H - 16.0, W, H);
+    let r = Rect::new(
+        canvas.x + 16.0,
+        crate::shell::kit::card_y(f, canvas, H, 16.0),
+        W,
+        H,
+    );
     let mut act: Option<String> = None;
     f.overlay(|f| {
         let t = f.theme();

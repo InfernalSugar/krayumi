@@ -47,6 +47,8 @@ impl App {
         let mut ui = Ui::new(1.0);
         ui.text.wait_for_fonts();
         let mut s = s;
+        // (no motion: what's on screen is where it ends up, whatever the time between passes)
+        s.settings.reduce_motion = true;
         let mut e = Engine::new(s.view.doc_w, s.view.doc_h);
         e.tick(&mut s, Instant::now());
         s.home.wait();
@@ -100,6 +102,54 @@ impl App {
         self.ui.pointer_button(false);
         self.pass();
         self.pass();
+    }
+
+    /// Scrolls the list under widget `name` (the wheel over it) until its middle is inside
+    /// `list`'s visible part (`list`: the list's scroll bar, as tall as what shows). Where
+    /// it is then.
+    fn reveal(&mut self, name: &str, list: &str) -> Rect {
+        let name = name.to_string();
+        self.reveal_by(move |a| a.ui.rect_of(&name).expect("never drawn"), list)
+    }
+
+    /// [`App::reveal`] for what `find` says is where (a start page tile, say).
+    fn reveal_by(&mut self, find: impl Fn(&App) -> Rect, list: &str) -> Rect {
+        krayumi_ui::ui::keep_names(true);
+        self.pass();
+        for _ in 0..40 {
+            let r = self.settled(&find);
+            let v = self.ui.rect_of(list).expect(list);
+            let mid = r.y + r.h / 2.0;
+            if mid > v.y + 4.0 && mid < v.bottom() - 4.0 {
+                krayumi_ui::ui::keep_names(false);
+                return r;
+            }
+            // (the wheel over the list, well inside it)
+            self.ui.pointer_moved(v.x - 200.0, v.y + v.h / 2.0);
+            self.pass();
+            self.ui.scrolled(if mid >= v.bottom() - 4.0 {
+                160.0
+            } else {
+                -160.0
+            });
+            self.pass();
+        }
+        panic!("never came into view in {list}");
+    }
+
+    /// Where `find` says, once it stops moving (a scroll glides there over a few passes).
+    fn settled(&mut self, find: &impl Fn(&App) -> Rect) -> Rect {
+        let mut last = find(self);
+        for _ in 0..60 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            self.pass();
+            let now = find(self);
+            if now == last {
+                return now;
+            }
+            last = now;
+        }
+        last
     }
 
     /// A key as the window hands it over: through Settings and the keymap first.
@@ -215,7 +265,8 @@ fn settings_change_the_app_and_are_kept() {
     assert!(a.s.dialogs.settings.open, "Ctrl+, opens Settings");
     // Left-handed's switch (its place: the rows above it are as tall as their words)
     let before = a.s.header.layout;
-    let r = a.ui.rect_of("settings/left").expect("Left-handed's switch");
+    // (scrolled into view: the General page is longer than the window)
+    let r = a.reveal("settings/left", "settings/section/scroll/bar");
     a.click(r.x + r.w / 2.0, r.y + r.h / 2.0);
     assert!(a.s.settings.left_handed);
     assert_eq!(a.s.settings.ui_scale, 1.0, "nothing else changed");
@@ -282,9 +333,11 @@ fn recent_projects_open_and_leave_the_list_from_the_start_page() {
     assert_eq!(data.recent.len(), 1);
     assert!(data.recent[0].thumb.is_some(), "with its thumbnail");
     assert_eq!(data.recent[0].size, Some((1920, 1080)));
-    let (path, tile) = a.s.home.tiles[0].clone();
+    let path = a.s.home.tiles[0].0.clone();
     assert_eq!(path, std::fs::canonicalize(&p).unwrap());
     // × takes it off the list (the file stays)
+    // (scrolled into view: the start page's rows above it push it below the window)
+    let tile = a.reveal_by(|a| a.s.home.tiles[0].1, "home/scroll/bar");
     a.ui.pointer_moved(tile.x + 20.0, tile.y + 20.0);
     a.pass();
     a.click(tile.right() - 26.0, tile.y + 30.0);
@@ -295,7 +348,7 @@ fn recent_projects_open_and_leave_the_list_from_the_start_page() {
     a.s.home.reload();
     a.pass();
     a.pass();
-    let (_, tile) = a.s.home.tiles[0];
+    let tile = a.reveal_by(|a| a.s.home.tiles[0].1, "home/scroll/bar");
     a.click(tile.x + 60.0, tile.y + 60.0);
     assert!(!a.s.home.shown);
     assert_eq!(a.s.project.name, "Kept");
@@ -608,6 +661,12 @@ fn the_gallery_shows_the_projects_folder_and_works_on_several() {
     // Select: two picked, duplicated
     a.s.gallery.selecting = true;
     a.pass();
+    // (scrolled into view: the start page's rows above push the gallery below the window)
+    let rect = |a: &App, name: &str| {
+        let (x, y) = tile(a, name);
+        Rect::new(x - 1.0, y - 1.0, 2.0, 2.0)
+    };
+    a.reveal_by(|a| rect(a, "Owl"), "home/scroll/bar");
     let (x, y) = tile(&a, "Fox");
     a.click(x, y);
     let (x, y) = tile(&a, "Owl");
@@ -743,6 +802,7 @@ fn the_drawing_just_made_shows_in_recent() {
     assert!(a.s.home.shown && a.s.home.from_studio);
     a.projects();
     assert!(a.s.home.current.is_some(), "its picture was made");
+    a.reveal("home/recent/this", "home/scroll/bar");
     let (x, y) = a.at("home/recent/this");
     a.click(x, y);
     assert!(!a.s.home.shown, "the tile goes back to the drawing");

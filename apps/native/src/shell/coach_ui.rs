@@ -124,20 +124,21 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
         let t = f.theme();
         f.block(rect);
         f.name_rect("window/Animation coach", rect);
+        crate::shell::kit::card_seen(rect);
         f.put(
             Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, t.shadow(0.14))
-                .radius(22.0)
+                .radius(28.0)
                 .shadow(18.0),
         );
         f.put(
             Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(22.0)
+                .radius(28.0)
                 .border(1.0, t.line),
         );
         let inner = rect.inset(18.0);
         let l = f.lay_out(
             "Animation coach",
-            &Style::display(18.0, t.ink).weight(800),
+            &Style::display(24.0, t.ink).weight(800),
             None,
         );
         f.put_text(&l, inner.x, inner.y + 4.0);

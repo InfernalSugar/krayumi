@@ -554,7 +554,8 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
                     let Some(lamp) = g.lighting.lamps.get(i) else {
                         continue;
                     };
-                    let picked = s.light_guide.as_ref().is_some_and(|u| u.picked == i);
+                    // (the one that lights the drawing ringed while the card's open)
+                    let picked = s.light_guide.is_some() && i == 0;
                     let p = gd::edge_pin(p, w, h, 12.0).map_or(p, |(at, _)| at);
                     sun(&mut pen, to((p[0], p[1])), lamp, picked);
                     continue;
@@ -1604,367 +1605,373 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     let win = f.window();
     let h = (f.value(&key, h - 32.0) + 32.0).min(win.bottom() - y - 8.0);
     let w = 420.0f32.min(win.w - 16.0);
+    // (taller than the room the window leaves, as on a small screen: it scrolls)
+    let content = f.value(&key, h - 32.0);
     f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
-        let top = f.alloc(0.0, 0.0).y;
-        let measure = |f: &mut Frame| {
-            let used = (f.alloc(0.0, 0.0).y - top).max(60.0);
-            if (f.value(&key, used) - used).abs() > 0.5 {
-                // (its height follows in the next frame, without waiting for input)
-                f.again_at(std::time::Instant::now());
+        let room = f.remaining().h;
+        f.scroll_area("canvas/settings", room, content, |f| {
+            let top = f.alloc(0.0, 0.0).y;
+            let measure = |f: &mut Frame| {
+                let used = (f.alloc(0.0, 0.0).y - top).max(60.0);
+                if (f.value(&key, used) - used).abs() > 0.5 {
+                    // (its height follows in the next frame, without waiting for input)
+                    f.again_at(std::time::Instant::now());
+                }
+                f.set_value(&key, used);
+            };
+            let t = f.theme();
+            let label = |f: &mut Frame, text: &str, value: &str| {
+                let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
+                let vl = f.lay_out(value, &Style::body(13.0, subtle()).weight(600), None);
+                let r = f.alloc(0.0, l.height);
+                f.put_text(&l, r.x, r.y);
+                f.put_text(&vl, r.right() - vl.width, r.y);
+            };
+            let iw = w - 32.0;
+            f.heading(if fill {
+                "Fill settings"
+            } else {
+                "Brush settings"
+            });
+            use super::super::brushes as br;
+            if !fill {
+                label(f, "Size", &br::size_text(s.brush_px()));
+                let mut v = br::slider_of(s);
+                let top = s.settings.max_brush_size.log2();
+                if f.slider("canvas/settings/size", &mut v, br::SIZE_MIN.log2(), top, iw)
+                    .changed
+                {
+                    br::set_from_slider(s, v);
+                }
             }
-            f.set_value(&key, used);
-        };
-        let t = f.theme();
-        let label = |f: &mut Frame, text: &str, value: &str| {
-            let l = f.lay_out(text, &Style::body(13.0, t.ink).weight(600), None);
-            let vl = f.lay_out(value, &Style::body(13.0, subtle()).weight(600), None);
-            let r = f.alloc(0.0, l.height);
-            f.put_text(&l, r.x, r.y);
-            f.put_text(&vl, r.right() - vl.width, r.y);
-        };
-        let iw = w - 32.0;
-        f.heading(if fill {
-            "Fill settings"
-        } else {
-            "Brush settings"
-        });
-        use super::super::brushes as br;
-        if !fill {
-            label(f, "Size", &br::size_text(s.brush_px()));
-            let mut v = br::slider_of(s);
-            let top = s.settings.max_brush_size.log2();
-            if f.slider("canvas/settings/size", &mut v, br::SIZE_MIN.log2(), top, iw)
-                .changed
+            label(f, "Opacity", &format!("{}%", s.panel.opacity.round()));
+            let mut op = s.panel.opacity;
+            if f.slider(
+                "canvas/settings/opacity",
+                &mut op,
+                br::OPACITY_MIN * 100.0,
+                100.0,
+                iw,
+            )
+            .changed
             {
-                br::set_from_slider(s, v);
+                s.panel.opacity = op.round();
             }
-        }
-        label(f, "Opacity", &format!("{}%", s.panel.opacity.round()));
-        let mut op = s.panel.opacity;
-        if f.slider(
-            "canvas/settings/opacity",
-            &mut op,
-            br::OPACITY_MIN * 100.0,
-            100.0,
-            iw,
-        )
-        .changed
-        {
-            s.panel.opacity = op.round();
-        }
-        if fill {
-            // two tabs: the fill itself, and colouring the flats at once
-            let mut ftab = f.value(FILL_TAB, 0.0) as usize;
-            if f.icon_tabs("canvas/settings/fill-tabs", &FILL_TABS, &mut ftab, &[])
-                .changed
-            {
-                f.set_value(FILL_TAB, ftab as f32);
-            }
-            if ftab == 0 {
-                gap_choice(f, s, iw);
-                let mut under = s.panel.fill_under;
-                f.toggle_hint(
-                    "canvas/settings/under",
-                    "Fill under the lines",
-                    "The colour slips under the line edges, no gaps.",
-                    &mut under,
-                );
-                s.panel.fill_under = under;
-                let tl = &mut s.tooling;
-                label(
-                    f,
-                    "Tolerance",
-                    &format!("{}%", (tl.fill_tolerance * 100.0).round()),
-                );
-                let mut v = tl.fill_tolerance;
-                if f.slider("canvas/settings/fill-tolerance", &mut v, 0.0, 0.6, iw)
+            if fill {
+                // two tabs: the fill itself, and colouring the flats at once
+                let mut ftab = f.value(FILL_TAB, 0.0) as usize;
+                if f.icon_tabs("canvas/settings/fill-tabs", &FILL_TABS, &mut ftab, &[])
                     .changed
                 {
-                    tl.fill_tolerance = (v / 0.02).round() * 0.02;
+                    f.set_value(FILL_TAB, ftab as f32);
                 }
-                let mut all = tl.fill_all_layers;
-                if f.toggle("canvas/settings/fill-all", "Sample all layers", &mut all)
-                    .changed
-                {
-                    tl.fill_all_layers = all;
-                }
-                // lines from: what you see (this layer), or a line-art layer's lines (a click:
-                // the next one, top layer first)
-                let first = if tl.fill_all_layers {
-                    "What you see"
-                } else {
-                    "This layer"
-                };
-                let choices: Vec<(u32, String)> = std::iter::once((0, first.to_string()))
-                    .chain(
-                        s.layers
-                            .iter()
-                            .zip(&s.sheet.tracks)
-                            .map(|(l, t)| (t.layer, format!("Reference: {}", l.name))),
-                    )
-                    .collect();
-                let at = choices.iter().position(|c| c.0 == tl.fill_ref).unwrap_or(0);
-                label(f, "Lines from", "");
-                if f.button(
-                    "canvas/settings/fill-ref",
-                    &format!("{} ›", choices[at].1),
-                    if at == 0 {
-                        Kind::Secondary
-                    } else {
-                        Kind::Primary
-                    },
-                )
-                .clicked
-                {
-                    tl.fill_ref = choices[(at + 1) % choices.len()].0;
-                    if tl.fill_ref == 0 {
-                        tl.fill_across = false;
-                    }
-                }
-                if tl.fill_ref != 0 {
-                    let mut across = tl.fill_across;
-                    if f.toggle(
-                        "canvas/settings/fill-across",
-                        "Carry to next frames",
-                        &mut across,
-                    )
-                    .changed
+                if ftab == 0 {
+                    gap_choice(f, s, iw);
+                    let mut under = s.panel.fill_under;
+                    f.toggle_hint(
+                        "canvas/settings/under",
+                        "Fill under the lines",
+                        "The colour slips under the line edges, no gaps.",
+                        &mut under,
+                    );
+                    s.panel.fill_under = under;
+                    let tl = &mut s.tooling;
+                    label(
+                        f,
+                        "Tolerance",
+                        &format!("{}%", (tl.fill_tolerance * 100.0).round()),
+                    );
+                    let mut v = tl.fill_tolerance;
+                    if f.slider("canvas/settings/fill-tolerance", &mut v, 0.0, 0.6, iw)
+                        .changed
                     {
-                        tl.fill_across = across;
+                        tl.fill_tolerance = (v / 0.02).round() * 0.02;
                     }
-                    // (fill once, colour the cut: every shape coloured here, carried on, S9-T01)
+                    let mut all = tl.fill_all_layers;
+                    if f.toggle("canvas/settings/fill-all", "Sample all layers", &mut all)
+                        .changed
+                    {
+                        tl.fill_all_layers = all;
+                    }
+                    // lines from: what you see (this layer), or a line-art layer's lines (a click:
+                    // the next one, top layer first)
+                    let first = if tl.fill_all_layers {
+                        "What you see"
+                    } else {
+                        "This layer"
+                    };
+                    let choices: Vec<(u32, String)> = std::iter::once((0, first.to_string()))
+                        .chain(
+                            s.layers
+                                .iter()
+                                .zip(&s.sheet.tracks)
+                                .map(|(l, t)| (t.layer, format!("Reference: {}", l.name))),
+                        )
+                        .collect();
+                    let at = choices.iter().position(|c| c.0 == tl.fill_ref).unwrap_or(0);
+                    label(f, "Lines from", "");
                     if f.button(
-                        "canvas/settings/colour-cut",
-                        crate::shell::engine::tools::colour::COLOUR_CUT,
+                        "canvas/settings/fill-ref",
+                        &format!("{} ›", choices[at].1),
+                        if at == 0 {
+                            Kind::Secondary
+                        } else {
+                            Kind::Primary
+                        },
+                    )
+                    .clicked
+                    {
+                        tl.fill_ref = choices[(at + 1) % choices.len()].0;
+                        if tl.fill_ref == 0 {
+                            tl.fill_across = false;
+                        }
+                    }
+                    if tl.fill_ref != 0 {
+                        let mut across = tl.fill_across;
+                        if f.toggle(
+                            "canvas/settings/fill-across",
+                            "Carry to next frames",
+                            &mut across,
+                        )
+                        .changed
+                        {
+                            tl.fill_across = across;
+                        }
+                        // (fill once, colour the cut: every shape coloured here, carried on, S9-T01)
+                        if f.button(
+                            "canvas/settings/colour-cut",
+                            crate::shell::engine::tools::colour::COLOUR_CUT,
+                            Kind::Secondary,
+                        )
+                        .clicked
+                        {
+                            s.actions.push(Action::Other(
+                                crate::shell::engine::tools::colour::COLOUR_CUT.into(),
+                            ));
+                        }
+                    }
+                }
+                if ftab == 1 {
+                    kit_note(
+                        f,
+                        "Colour every closed area at once, then tidy the lines to match.",
+                        iw,
+                    );
+                    if f.button(
+                        "canvas/settings/fill-all-regions",
+                        "Fill all regions",
+                        Kind::Primary,
+                    )
+                    .clicked
+                    {
+                        s.actions.push(Action::Other("Fill all regions".into()));
+                    }
+                    // the lines take a darker version of the flat colour they border
+                    let k = s.tooling.line_colour_strength;
+                    label(
+                        f,
+                        "Line colour strength",
+                        &format!("{}%", (k * 100.0).round()),
+                    );
+                    let mut v = k * 100.0;
+                    if f.slider("canvas/settings/line-colour", &mut v, 0.0, 100.0, iw)
+                        .changed
+                    {
+                        s.tooling.line_colour_strength = (v.round() / 100.0).clamp(0.0, 1.0);
+                    }
+                    if f.button(
+                        "canvas/settings/line-colour-go",
+                        "Colour lines from flats",
                         Kind::Secondary,
                     )
                     .clicked
                     {
-                        s.actions.push(Action::Other(
-                            crate::shell::engine::tools::colour::COLOUR_CUT.into(),
-                        ));
+                        s.actions
+                            .push(Action::Other(crate::shell::engine::line_colour::OP.into()));
+                    }
+                    // the tones Set up colour layers gives Shadow and Highlight
+                    tone_choice(f, s, false);
+                    tone_choice(f, s, true);
+                    if f.button(
+                        "canvas/settings/setup-colour",
+                        "Set up colour layers",
+                        Kind::Secondary,
+                    )
+                    .clicked
+                    {
+                        s.actions.push(Action::Other("Set up colour layers".into()));
+                    }
+                    if f.button(
+                        "canvas/settings/colorize",
+                        "Colorize mask (flats from hints)",
+                        Kind::Secondary,
+                    )
+                    .clicked
+                    {
+                        s.actions
+                            .push(Action::Other(crate::shell::engine::colorize::MAKE.into()));
                     }
                 }
+                measure(f);
+                return;
             }
-            if ftab == 1 {
-                kit_note(
-                    f,
-                    "Colour every closed area at once, then tidy the lines to match.",
-                    iw,
-                );
-                if f.button(
-                    "canvas/settings/fill-all-regions",
-                    "Fill all regions",
-                    Kind::Primary,
-                )
-                .clicked
-                {
-                    s.actions.push(Action::Other("Fill all regions".into()));
-                }
-                // the lines take a darker version of the flat colour they border
-                let k = s.tooling.line_colour_strength;
-                label(
-                    f,
-                    "Line colour strength",
-                    &format!("{}%", (k * 100.0).round()),
-                );
-                let mut v = k * 100.0;
-                if f.slider("canvas/settings/line-colour", &mut v, 0.0, 100.0, iw)
+            if on_lines {
+                // on a vector layer: an erase mark over the strokes, a cut through them, or
+                // whole lines taken out
+                use super::lines_tool::LineErase;
+                let names: Vec<&str> = LineErase::ALL.iter().map(|m| m.name()).collect();
+                let mut k = LineErase::ALL
+                    .iter()
+                    .position(|m| *m == s.tooling.line_erase)
+                    .unwrap_or(0);
+                if f.tabs("canvas/settings/line-eraser", &names, &mut k)
                     .changed
                 {
-                    s.tooling.line_colour_strength = (v.round() / 100.0).clamp(0.0, 1.0);
-                }
-                if f.button(
-                    "canvas/settings/line-colour-go",
-                    "Colour lines from flats",
-                    Kind::Secondary,
-                )
-                .clicked
-                {
-                    s.actions
-                        .push(Action::Other(crate::shell::engine::line_colour::OP.into()));
-                }
-                // the tones Set up colour layers gives Shadow and Highlight
-                tone_choice(f, s, false);
-                tone_choice(f, s, true);
-                if f.button(
-                    "canvas/settings/setup-colour",
-                    "Set up colour layers",
-                    Kind::Secondary,
-                )
-                .clicked
-                {
-                    s.actions.push(Action::Other("Set up colour layers".into()));
-                }
-                if f.button(
-                    "canvas/settings/colorize",
-                    "Colorize mask (flats from hints)",
-                    Kind::Secondary,
-                )
-                .clicked
-                {
-                    s.actions
-                        .push(Action::Other(crate::shell::engine::colorize::MAKE.into()));
+                    s.tooling.line_erase = LineErase::ALL[k];
                 }
             }
-            measure(f);
-            return;
-        }
-        if on_lines {
-            // on a vector layer: an erase mark over the strokes, a cut through them, or
-            // whole lines taken out
-            use super::lines_tool::LineErase;
-            let names: Vec<&str> = LineErase::ALL.iter().map(|m| m.name()).collect();
-            let mut k = LineErase::ALL
-                .iter()
-                .position(|m| *m == s.tooling.line_erase)
-                .unwrap_or(0);
-            if f.tabs("canvas/settings/line-eraser", &names, &mut k)
-                .changed
-            {
-                s.tooling.line_erase = LineErase::ALL[k];
-            }
-        }
-        // (then the steady lines, in their own section)
-        f.rule();
-        f.caption("Smoothing", "");
-        // the Brush's steady-lines presets: one click sets Smoothing, the motion
-        // filter, Snap to ink and the taper; the brush keeps the one picked
-        if s.tool == Tool::Brush {
-            use crate::shell::engine::brushes::steady;
-            let now = steady::matching(s);
-            label(
-                f,
-                "Steady preset",
-                now.as_deref().unwrap_or("Your own settings"),
-            );
-            let own = steady::built_in();
-            let names: Vec<&str> = own.iter().map(|p| p.name.as_str()).collect();
-            let mut k = names
-                .iter()
-                .position(|n| Some(*n) == now.as_deref())
-                .unwrap_or(usize::MAX);
-            if f.tabs("canvas/settings/steady-preset", &names, &mut k)
-                .changed
-                && let Some(n) = names.get(k)
-            {
-                s.actions
-                    .push(Action::Other(format!("{}{n}", steady::PICK_OP)));
-            }
-            let mine: Vec<String> = s
-                .settings
-                .steady_presets
-                .iter()
-                .map(|p| p.name.clone())
-                .collect();
-            if !mine.is_empty() {
-                // yours: a click, the next one
-                let at = mine.iter().position(|n| Some(n) == now.as_ref());
-                let next = at.map_or(0, |i| (i + 1) % mine.len());
-                let shown = at.map_or("Yours ›".to_string(), |i| format!("Yours: {} ›", mine[i]));
-                if f.button(
-                    "canvas/settings/steady-mine",
-                    &shown,
-                    if at.is_some() {
-                        Kind::Primary
-                    } else {
-                        Kind::Secondary
-                    },
-                )
-                .clicked
+            // (then the steady lines, in their own section)
+            f.rule();
+            f.caption("Smoothing", "");
+            // the Brush's steady-lines presets: one click sets Smoothing, the motion
+            // filter, Snap to ink and the taper; the brush keeps the one picked
+            if s.tool == Tool::Brush {
+                use crate::shell::engine::brushes::steady;
+                let now = steady::matching(s);
+                label(
+                    f,
+                    "Steady preset",
+                    now.as_deref().unwrap_or("Your own settings"),
+                );
+                let own = steady::built_in();
+                let names: Vec<&str> = own.iter().map(|p| p.name.as_str()).collect();
+                let mut k = names
+                    .iter()
+                    .position(|n| Some(*n) == now.as_deref())
+                    .unwrap_or(usize::MAX);
+                if f.tabs("canvas/settings/steady-preset", &names, &mut k)
+                    .changed
+                    && let Some(n) = names.get(k)
                 {
                     s.actions
-                        .push(Action::Other(format!("{}{}", steady::PICK_OP, mine[next])));
+                        .push(Action::Other(format!("{}{n}", steady::PICK_OP)));
                 }
-                if let Some(i) = at
+                let mine: Vec<String> = s
+                    .settings
+                    .steady_presets
+                    .iter()
+                    .map(|p| p.name.clone())
+                    .collect();
+                if !mine.is_empty() {
+                    // yours: a click, the next one
+                    let at = mine.iter().position(|n| Some(n) == now.as_ref());
+                    let next = at.map_or(0, |i| (i + 1) % mine.len());
+                    let shown =
+                        at.map_or("Yours ›".to_string(), |i| format!("Yours: {} ›", mine[i]));
+                    if f.button(
+                        "canvas/settings/steady-mine",
+                        &shown,
+                        if at.is_some() {
+                            Kind::Primary
+                        } else {
+                            Kind::Secondary
+                        },
+                    )
+                    .clicked
+                    {
+                        s.actions
+                            .push(Action::Other(format!("{}{}", steady::PICK_OP, mine[next])));
+                    }
+                    if let Some(i) = at
+                        && f.button(
+                            "canvas/settings/steady-forget",
+                            &format!("Forget {}", mine[i]),
+                            Kind::Ghost,
+                        )
+                        .clicked
+                    {
+                        s.actions
+                            .push(Action::Other(format!("{}{}", steady::FORGET_OP, mine[i])));
+                    }
+                }
+                if now.is_none()
                     && f.button(
-                        "canvas/settings/steady-forget",
-                        &format!("Forget {}", mine[i]),
-                        Kind::Ghost,
+                        "canvas/settings/steady-save",
+                        "Save as a steady preset",
+                        Kind::Secondary,
                     )
                     .clicked
                 {
-                    s.actions
-                        .push(Action::Other(format!("{}{}", steady::FORGET_OP, mine[i])));
+                    s.actions.push(Action::Other(steady::SAVE_OP.into()));
                 }
             }
-            if now.is_none()
-                && f.button(
-                    "canvas/settings/steady-save",
-                    "Save as a steady preset",
-                    Kind::Secondary,
+            let st = br::smoothing_of(s);
+            label(f, "Smoothing", &format!("{}%", (st * 100.0).round()));
+            let mut st = st * 100.0;
+            if f.slider("canvas/settings/steady", &mut st, 0.0, 100.0, iw)
+                .changed
+            {
+                br::set_smoothing(s, st / 100.0);
+            }
+            // (then the pen and ink, in their own section)
+            f.rule();
+            f.caption("Pen and ink", "");
+            let flip = |list: &mut Vec<Tool>, on: bool| {
+                list.retain(|t| *t != pressure_tool);
+                if on {
+                    list.push(pressure_tool);
+                }
+            };
+            let mut ps = s.tools.pressure_size.contains(&pressure_tool);
+            if f.toggle_hint(
+                "canvas/settings/psize",
+                "Pressure changes size",
+                "Press harder for thicker lines.",
+                &mut ps,
+            )
+            .changed
+            {
+                flip(&mut s.tools.pressure_size, ps);
+            }
+            let mut po = s.tools.pressure_opacity.contains(&pressure_tool);
+            if f.toggle_hint(
+                "canvas/settings/popacity",
+                "Pressure changes opacity",
+                "Press harder for stronger colour.",
+                &mut po,
+            )
+            .changed
+            {
+                flip(&mut s.tools.pressure_opacity, po);
+            }
+            // the Brush's: a stroke that ends where it began fills inside; strokes start and
+            // end on lines close by
+            if s.tool == Tool::Brush {
+                let mut close = s.settings.close_fill;
+                if f.toggle_hint(
+                    "canvas/settings/close-fill",
+                    "Close & fill",
+                    "A loop you draw is filled in.",
+                    &mut close,
                 )
-                .clicked
-            {
-                s.actions.push(Action::Other(steady::SAVE_OP.into()));
+                .changed
+                {
+                    s.settings.close_fill = close;
+                }
+                let mut ink = s.settings.ink_snap;
+                if f.toggle_hint(
+                    "canvas/settings/ink-snap",
+                    "Snap to ink",
+                    "Lines join up with the ink near them.",
+                    &mut ink,
+                )
+                .changed
+                {
+                    s.settings.ink_snap = ink;
+                }
             }
-        }
-        let st = br::smoothing_of(s);
-        label(f, "Smoothing", &format!("{}%", (st * 100.0).round()));
-        let mut st = st * 100.0;
-        if f.slider("canvas/settings/steady", &mut st, 0.0, 100.0, iw)
-            .changed
-        {
-            br::set_smoothing(s, st / 100.0);
-        }
-        // (then the pen and ink, in their own section)
-        f.rule();
-        f.caption("Pen and ink", "");
-        let flip = |list: &mut Vec<Tool>, on: bool| {
-            list.retain(|t| *t != pressure_tool);
-            if on {
-                list.push(pressure_tool);
-            }
-        };
-        let mut ps = s.tools.pressure_size.contains(&pressure_tool);
-        if f.toggle_hint(
-            "canvas/settings/psize",
-            "Pressure changes size",
-            "Press harder for thicker lines.",
-            &mut ps,
-        )
-        .changed
-        {
-            flip(&mut s.tools.pressure_size, ps);
-        }
-        let mut po = s.tools.pressure_opacity.contains(&pressure_tool);
-        if f.toggle_hint(
-            "canvas/settings/popacity",
-            "Pressure changes opacity",
-            "Press harder for stronger colour.",
-            &mut po,
-        )
-        .changed
-        {
-            flip(&mut s.tools.pressure_opacity, po);
-        }
-        // the Brush's: a stroke that ends where it began fills inside; strokes start and
-        // end on lines close by
-        if s.tool == Tool::Brush {
-            let mut close = s.settings.close_fill;
-            if f.toggle_hint(
-                "canvas/settings/close-fill",
-                "Close & fill",
-                "A loop you draw is filled in.",
-                &mut close,
-            )
-            .changed
-            {
-                s.settings.close_fill = close;
-            }
-            let mut ink = s.settings.ink_snap;
-            if f.toggle_hint(
-                "canvas/settings/ink-snap",
-                "Snap to ink",
-                "Lines join up with the ink near them.",
-                &mut ink,
-            )
-            .changed
-            {
-                s.settings.ink_snap = ink;
-            }
-        }
-        measure(f);
+            measure(f);
+        });
     });
     s.tooling.memo.settings_was_open = f.is_open(SETTINGS);
 }
@@ -3044,20 +3051,24 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             }
             if tab == 5 {
                 let tl = &mut s.tooling;
-                // light sources: shown or not, and their card (as many lights as wanted)
+                // light sources: shown or not, and their card (the preset in use, if one)
                 label(f, "Light sources", &{
-                    let n = tl.guides.lighting.lamps.len();
-                    if n == 0 {
+                    let l = &tl.guides.lighting;
+                    if l.lamps.is_empty() {
                         "none".to_string()
+                    } else if !l.preset.is_empty() {
+                        l.preset.clone()
+                    } else if l.cel {
+                        "Cel".to_string()
                     } else {
-                        format!("{n} light{}", if n == 1 { "" } else { "s" })
+                        "Smooth".to_string()
                     }
                 });
                 let mut lit = tl.guides.lighting.show;
                 let mut open_lights = false;
                 if f.toggle(
                     "canvas/guides/lights",
-                    "Show the lights and how they fall",
+                    "Show the light and its shading",
                     &mut lit,
                 )
                 .changed

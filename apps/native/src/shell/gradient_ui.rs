@@ -650,8 +650,8 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     let mut edit = s.dialogs.gradient.edit.clone();
     let mut saved = s.settings.gradient_presets.clone();
     let mut done: Option<bool> = None;
-    let size = (640.0, EDITOR_H + 2.0 * ROW + 56.0 + 120.0);
-    let inner = kit::modal_content(win, size);
+    // (the design's width, as tall as it needs, #1161)
+    let size = (640.0, 0.0);
     kit::modal(
         f,
         TOOL_WINDOW,
@@ -661,8 +661,8 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         size,
         "Gradient",
         |f| {
-            let _ = f.alloc(0.0, inner.h);
-            let er = Rect::new(inner.x - 10.0, inner.y, inner.w + 10.0, EDITOR_H);
+            let r = f.alloc(0.0, EDITOR_H);
+            let er = Rect::new(r.x - 10.0, r.y, r.w + 10.0, EDITOR_H);
             editor(
                 f,
                 "gradient",
@@ -675,57 +675,27 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 &palette,
                 true,
             );
-            let mut y = er.bottom() + 8.0;
-            let t = f.theme();
-            kit::put_line(f, "Shape", inner.x, y + 12.0, 13.0, t.ink, 600, None);
             let names: Vec<&str> = Shape::ALL.iter().map(|s| s.name()).collect();
             let mut k = Shape::ALL.iter().position(|x| *x == shape).unwrap_or(0);
-            if kit::choices(
-                f,
-                "gradient/shape",
-                Rect::new(inner.x + 130.0, y, inner.w - 130.0, ROW - 4.0),
-                &names,
-                &mut k,
-            ) {
+            if kit::labelled_choices(f, "gradient/shape", "Shape", &names, &mut k) {
                 shape = Shape::ALL[k];
             }
-            y += ROW;
-            kit::put_line(
-                f,
-                "Dither (no banding in soft gradients)",
-                inner.x,
-                y + 12.0,
-                13.0,
-                t.ink,
-                600,
-                None,
-            );
-            kit::switch(
-                f,
+            f.toggle_hint(
                 "gradient/dither",
-                Rect::new(inner.right() - 48.0, y, 48.0, ROW - 4.0),
+                "Dither",
+                "No banding in soft gradients.",
                 &mut dither,
             );
-            let by = inner.bottom() - 44.0;
-            if kit::pill(
+            match kit::footer(
                 f,
-                "gradient/cancel",
-                Rect::new(inner.right() - 220.0, by, 100.0, 40.0),
-                "Cancel",
-                Kind::Secondary,
-                true,
+                &[
+                    ("gradient/cancel", "Cancel", Kind::Secondary),
+                    ("gradient/ok", "OK", Kind::Primary),
+                ],
             ) {
-                done = Some(false);
-            }
-            if kit::pill(
-                f,
-                "gradient/ok",
-                Rect::new(inner.right() - 110.0, by, 110.0, 40.0),
-                "OK",
-                Kind::Primary,
-                true,
-            ) {
-                done = Some(true);
+                Some(0) => done = Some(false),
+                Some(_) => done = Some(true),
+                None => {}
             }
         },
     );

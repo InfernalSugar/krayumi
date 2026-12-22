@@ -121,6 +121,50 @@ impl Shell {
         }
     }
 
+    /// Where `name` is drawn once it has stopped moving (a pop-up grows in over a few
+    /// passes: a press read from a pass mid-way can miss it).
+    fn settled(&mut self, name: &str) -> Rect {
+        let mut last = self.ui.rect_of(name);
+        for _ in 0..60 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            self.pass();
+            let now = self.ui.rect_of(name);
+            if now.is_some() && now == last {
+                break;
+            }
+            last = now;
+        }
+        last.unwrap_or_else(|| panic!("{name} never drawn"))
+    }
+
+    /// Scrolls the list (`list`: its scroll bar, as tall as what shows) until `name` is
+    /// drawn inside its visible part, once it has stopped gliding. Where it is then.
+    fn reveal(&mut self, name: &str, list: &str) -> Rect {
+        for _ in 0..60 {
+            self.pass();
+            let v = self.ui.rect_of(list).expect(list);
+            let r = self.ui.rect_of(name);
+            match r {
+                Some(r) if r.y + r.h / 2.0 > v.y + 4.0 && r.y + r.h / 2.0 < v.bottom() - 4.0 => {
+                    // (still gliding? wait for it to stop)
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                    self.pass();
+                    if self.ui.rect_of(name) == Some(r) {
+                        return r;
+                    }
+                }
+                _ => {
+                    let up = r.is_some_and(|r| r.y < v.y);
+                    self.ui.pointer_moved(v.x - 60.0, v.y + v.h / 2.0);
+                    self.pass();
+                    self.ui.scrolled(if up { -96.0 } else { 96.0 });
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                }
+            }
+        }
+        panic!("{name} never came into view in {list}");
+    }
+
     fn click(&mut self, p: (f32, f32)) {
         self.ui.pointer_moved(p.0, p.1);
         self.pass();
@@ -1204,8 +1248,9 @@ fn the_quick_rings_brush_type_picks_a_brush() {
     sh.click((px + 140.0, top + 14.0 + 16.0));
     assert!(sh.s.panel.ring_kinds_open, "the kinds listed");
     sh.save("tools-quick-ring-kinds");
-    // (Favourites, Recent, My brushes, then the library's: its first, the fourth row)
-    sh.click((px + 140.0, top + 14.0 + 32.0 + 8.0 + 3.0 * 32.0 + 16.0));
+    // (Favourites, Recent, My brushes, Sketching, then the library's: its first, the
+    // fifth row)
+    sh.click((px + 140.0, top + 14.0 + 32.0 + 8.0 + 4.0 * 32.0 + 16.0));
     assert!(!sh.s.panel.ring_kinds_open, "back to the brushes");
     assert_eq!(
         sh.s.panel.ring_kind,
@@ -3180,10 +3225,8 @@ fn practice_notes_menus_items_windows_and_keys() {
         "{:?}",
         sh.s.did
     );
-    let it = sh
-        .ui
-        .rect_of("header/file/text/Canvas size…")
-        .expect("Canvas size… in the File menu");
+    // (the File menu is longer than the window: scrolled to it)
+    let it = sh.reveal("header/file/text/Canvas size…", "header/file/scroll/bar");
     sh.click((it.x + it.w / 2.0, it.y + it.h / 2.0));
     for _ in 0..3 {
         sh.pass();
@@ -3445,10 +3488,7 @@ fn the_quick_find_keyboard_types_taps_and_swiped_words() {
     assert!(sh.s.command_palette.open);
     sh.pass();
     let centre = |r: krayumi_ui::ui::Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
-    let b = sh
-        .ui
-        .rect_of(crate::shell::palette::KEYBOARD_BUTTON)
-        .expect("the keyboard button");
+    let b = sh.settled(crate::shell::palette::KEYBOARD_BUTTON);
     sh.click(centre(b));
     sh.pass();
     assert!(sh.s.command_palette.keyboard, "the keyboard is up");
@@ -3457,6 +3497,8 @@ fn the_quick_find_keyboard_types_taps_and_swiped_words() {
             .rect_of(&format!("palette/key/{k}"))
             .unwrap_or_else(|| panic!("the {k} key"))
     };
+    // (the keyboard in place before a key's looked for)
+    sh.settled("palette/key/g");
     // a tap: the letter
     let g = key(&sh, "g");
     sh.click(centre(g));
@@ -3546,7 +3588,8 @@ fn the_command_palette_runs_what_it_finds() {
     assert_eq!(sh.s.layers.len(), n + 1, "the layer was duplicated");
     assert!(!sh.ui.overlay_open(), "no menu left open");
     run(&mut sh, "view panel");
-    // Escape closes it, running nothing
+    // Escape closes it, running nothing (no layer added)
+    let n = sh.s.layers.len();
     sh.key("space", None, true, false);
     sh.typed("new lay");
     sh.key("Escape", None, false, false);
@@ -4005,8 +4048,9 @@ fn colour_schemes_shots() {
 }
 
 /// Light sources (Guides › Light sources…): the card opens with a light, the drawing shows
-/// lit from its side on screen (the drawing itself unchanged), a second light in another
-/// colour adds to it, Build makes the two layers (one undo step), and the canvas menu has it.
+/// shaded from its side on screen (the drawing itself unchanged), a preset changes the
+/// look, Cel takes more tones, each tab shows its controls, Build makes a shadow and a
+/// highlight layer (one undo step), and the mannequin takes the light.
 #[test]
 fn light_sources_light_the_drawing_on_screen_and_build_layers() {
     use crate::shell::engine::light_guide;
@@ -4042,7 +4086,7 @@ fn light_sources_light_the_drawing_on_screen_and_build_layers() {
     assert!(sh.s.light_guide.is_some(), "the card's open");
     assert_eq!(sh.s.tooling.guides.lighting.lamps.len(), 1, "with a light");
     act(&mut sh, "Light sources: move 0 300 500");
-    act(&mut sh, "Light sources: height 0 0.15");
+    act(&mut sh, "Light sources: light sun");
     let wait_map = |sh: &mut Shell| {
         for _ in 0..400 {
             light_guide::tick(&mut sh.e, &mut sh.s);
@@ -4075,22 +4119,39 @@ fn light_sources_light_the_drawing_on_screen_and_build_layers() {
     );
     sh.e.painter.flush();
     assert_eq!(sh.e.painter.rgba(), &before_doc[..], "only on screen");
-    // a second light, pink, on the right
-    act(&mut sh, light_guide::ADD);
-    assert_eq!(sh.s.tooling.guides.lighting.lamps.len(), 2);
-    act(&mut sh, "Light sources: colour 1 #ff4fd2");
-    act(&mut sh, "Light sources: move 1 1100 500");
+    // a preset: Night tints everything bluer and darker
+    act(&mut sh, "Light sources: preset Night");
+    assert_eq!(sh.s.tooling.guides.lighting.preset, "Night");
     wait_map(&mut sh);
-    let two = sh.drawn();
-    sh.save("light-sources-two");
+    let night = sh.drawn();
+    sh.save("light-sources-night");
     let i = {
-        let (x, y) = sh.screen(right);
+        let (x, y) = sh.screen(left);
         (y as usize * W as usize + x as usize) * 4
     };
     assert!(
-        two[i] as i32 > lit[i] as i32 + 20 && two[i] as i32 > two[i + 1] as i32,
-        "the right side pink now"
+        (night[i] as i32) < lit[i] as i32,
+        "night: darker red where it was lit"
     );
+    // Cel with two tones: the tones nest, the look's own now (no preset named)
+    act(&mut sh, "Light sources: style cel");
+    act(&mut sh, "Light sources: tone add");
+    assert_eq!(sh.s.tooling.guides.lighting.tones.len(), 2);
+    assert!(sh.s.tooling.guides.lighting.preset.is_empty());
+    // the tabs show their own controls
+    for (tab, key) in [
+        (1, "lights/style/1"),
+        (2, "lights/tint-none"),
+        (0, "lights/kind/1"),
+    ] {
+        act(&mut sh, &format!("Light sources: tab {tab}"));
+        sh.pass();
+        assert!(sh.ui.rect_of(key).is_some(), "tab {tab}: {key}");
+        sh.save(&format!("light-sources-tab-{tab}"));
+    }
+    // back to the plain look for Build
+    act(&mut sh, "Light sources: preset Standard");
+    wait_map(&mut sh);
     // its handles: a press on a sun drags it
     let sun = sh.s.tooling.guides.lighting.lamps[0].at;
     sh.canvas_drag(&[(sun[0], sun[1]), (320.0, 420.0), (340.0, 400.0)]);
@@ -4119,7 +4180,7 @@ fn light_sources_light_the_drawing_on_screen_and_build_layers() {
     assert_eq!(sh.e.painter.layers().len(), n + 2, "{painter_names:?}");
     assert_eq!(
         painter_names[painter_names.len() - 2..],
-        [light_guide::SHADING_LAYER, light_guide::HIGHLIGHT_LAYER],
+        [light_guide::SHADOW_LAYER, light_guide::HIGHLIGHT_LAYER],
         "on top"
     );
     assert!(
@@ -4136,8 +4197,8 @@ fn light_sources_light_the_drawing_on_screen_and_build_layers() {
     crate::shell::engine::mannequin::tick(&mut sh.e, &mut sh.s, std::time::Instant::now());
     assert_eq!(
         sh.s.mannequin.lamps.as_ref().map(|l| l.list.len()),
-        Some(2),
-        "both lights on the mannequin"
+        Some(1),
+        "the light on the mannequin"
     );
     sh.pass();
     sh.pass();

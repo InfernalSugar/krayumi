@@ -842,7 +842,7 @@ fn settings(f: &mut Frame, r: Rect, c: &mut Creator) {
     if matches!(rows.first(), Some(Row::Textures)) {
         let mut tex = c.tex.clone();
         let mut note = std::mem::take(&mut c.note);
-        if texture_picker(f, area, "creator", &mut tex, &mut c.asked, &mut note) {
+        if texture_picker(f, area, "creator", &mut tex, &mut c.asked, &mut note, None) {
             c.tex = tex;
         }
         c.note = note;
@@ -1121,7 +1121,7 @@ fn group_rows(f: &mut Frame, y: &mut f32, area: Rect, rows: &[Row], c: &mut Crea
                             f,
                             "creator/engine-deform",
                             Rect::new(area.x, *y, area.w, 28.0),
-                            &["Push", "Grow", "Shrink", "Swirl"],
+                            &Deform::ALL.map(|d| d.name()),
                             &mut m,
                         ) {
                             e = Engine::Deform {
@@ -1905,7 +1905,11 @@ pub fn texture_picker(
     tex: &mut Texture,
     asked: &mut Option<AskedPic>,
     note: &mut String,
+    part: Option<usize>,
 ) -> bool {
+    // (one part at a time, on the window's tabs: 0 the tip, 1 the grain, 2 the dual brush;
+    // None, all three)
+    let shown = |k: usize| part.is_none_or(|p| p == k);
     let t = f.theme();
     let mut changed = false;
     // a picture chosen in the file dialog: kept as a tip or a grain, and chosen
@@ -1974,136 +1978,150 @@ pub fn texture_picker(
     // little each: the sliders show for a grain or a dual brush picked)
     // (a grain's: its strength and scale)
     let grain_rows = 2.0;
-    let sliders = if tex.grain.is_some() {
+    let sliders = if tex.grain.is_some() && shown(1) {
         34.0 * grain_rows
     } else {
         0.0
-    } + if tex.dual.is_some() { 102.0 } else { 0.0 };
-    let box_h = ((area.h - 120.0 - sliders) / 3.0).clamp(60.0, 420.0);
+    } + if tex.dual.is_some() && shown(2) {
+        102.0
+    } else {
+        0.0
+    };
+    let parts = if part.is_some() { 1.0 } else { 3.0 };
+    let box_h = ((area.h - 40.0 * parts - sliders) / parts).clamp(60.0, 420.0);
     let mut y = area.y;
-    head(f, &mut y, "Tip", "(the brush's shape)");
-    let (p, add_tip, bh) = pics(
-        f,
-        &format!("{name}/tips"),
-        area,
-        y,
-        box_h,
-        &tips,
-        tex.tip.as_deref(),
-        "Round",
-        true,
-    );
-    y += bh + 12.0;
-    if let Some(p) = p {
-        tex.tip = p;
-        changed = true;
-    }
-    head(
-        f,
-        &mut y,
-        "Grain",
-        "(paper texture: paint skips its low spots)",
-    );
-    let (p, add_grain, bh) = pics(
-        f,
-        &format!("{name}/grains"),
-        area,
-        y,
-        box_h,
-        &grains,
-        tex.grain.as_deref(),
-        "None",
-        true,
-    );
-    y += bh + 12.0;
-    if let Some(p) = p {
-        tex.grain = p;
-        changed = true;
-    }
-    if tex.grain.is_some() {
-        if let Some(v) = small(
+    let (mut add_tip, mut add_grain) = (false, false);
+    if shown(0) {
+        head(f, &mut y, "Tip", "(the brush's shape)");
+        let (p, a, bh) = pics(
             f,
-            &mut y,
-            "Strength",
-            tex.grain_strength,
-            0.0,
-            1.0,
-            pct(tex.grain_strength),
-        ) {
-            tex.grain_strength = (v * 20.0).round() / 20.0;
-            changed = true;
-        }
-        if let Some(v) = small(
-            f,
-            &mut y,
-            "Scale",
-            tex.grain_scale,
-            0.3,
-            4.0,
-            format!("{:.1}×", tex.grain_scale),
-        ) {
-            tex.grain_scale = (v * 10.0).round() / 10.0;
+            &format!("{name}/tips"),
+            area,
+            y,
+            box_h,
+            &tips,
+            tex.tip.as_deref(),
+            "Round",
+            true,
+        );
+        add_tip = a;
+        y += bh + 12.0;
+        if let Some(p) = p {
+            tex.tip = p;
             changed = true;
         }
     }
-    head(
-        f,
-        &mut y,
-        "Dual brush",
-        "(a second shape: paint only where both meet)",
-    );
-    let (p, _, bh) = pics(
-        f,
-        &format!("{name}/dual"),
-        area,
-        y,
-        box_h,
-        &tips,
-        tex.dual.as_deref(),
-        "None",
-        false,
-    );
-    y += bh + 12.0;
-    if let Some(p) = p {
-        tex.dual = p;
-        changed = true;
+    if shown(1) {
+        head(
+            f,
+            &mut y,
+            "Grain",
+            "(paper texture: paint skips its low spots)",
+        );
+        let (p, a, bh) = pics(
+            f,
+            &format!("{name}/grains"),
+            area,
+            y,
+            box_h,
+            &grains,
+            tex.grain.as_deref(),
+            "None",
+            true,
+        );
+        add_grain = a;
+        y += bh + 12.0;
+        if let Some(p) = p {
+            tex.grain = p;
+            changed = true;
+        }
+        if tex.grain.is_some() {
+            if let Some(v) = small(
+                f,
+                &mut y,
+                "Strength",
+                tex.grain_strength,
+                0.0,
+                1.0,
+                pct(tex.grain_strength),
+            ) {
+                tex.grain_strength = (v * 20.0).round() / 20.0;
+                changed = true;
+            }
+            if let Some(v) = small(
+                f,
+                &mut y,
+                "Scale",
+                tex.grain_scale,
+                0.3,
+                4.0,
+                format!("{:.1}×", tex.grain_scale),
+            ) {
+                tex.grain_scale = (v * 10.0).round() / 10.0;
+                changed = true;
+            }
+        }
     }
-    if tex.dual.is_some() {
-        if let Some(v) = small(
+    if shown(2) {
+        head(
             f,
             &mut y,
-            "Size",
-            tex.dual_size,
-            0.1,
-            1.5,
-            pct(tex.dual_size),
-        ) {
-            tex.dual_size = (v * 20.0).round() / 20.0;
+            "Dual brush",
+            "(a second shape: paint only where both meet)",
+        );
+        let (p, _, bh) = pics(
+            f,
+            &format!("{name}/dual"),
+            area,
+            y,
+            box_h,
+            &tips,
+            tex.dual.as_deref(),
+            "None",
+            false,
+        );
+        y += bh + 12.0;
+        if let Some(p) = p {
+            tex.dual = p;
             changed = true;
         }
-        if let Some(v) = small(
-            f,
-            &mut y,
-            "Scatter",
-            tex.dual_scatter,
-            0.0,
-            1.5,
-            pct(tex.dual_scatter),
-        ) {
-            tex.dual_scatter = (v * 20.0).round() / 20.0;
-            changed = true;
-        }
-        if let Some(v) = small(
-            f,
-            &mut y,
-            "Count",
-            tex.dual_count as f32,
-            1.0,
-            8.0,
-            format!("{}", tex.dual_count),
-        ) {
-            tex.dual_count = v.round() as u32;
-            changed = true;
+        if tex.dual.is_some() {
+            if let Some(v) = small(
+                f,
+                &mut y,
+                "Size",
+                tex.dual_size,
+                0.1,
+                1.5,
+                pct(tex.dual_size),
+            ) {
+                tex.dual_size = (v * 20.0).round() / 20.0;
+                changed = true;
+            }
+            if let Some(v) = small(
+                f,
+                &mut y,
+                "Scatter",
+                tex.dual_scatter,
+                0.0,
+                1.5,
+                pct(tex.dual_scatter),
+            ) {
+                tex.dual_scatter = (v * 20.0).round() / 20.0;
+                changed = true;
+            }
+            if let Some(v) = small(
+                f,
+                &mut y,
+                "Count",
+                tex.dual_count as f32,
+                1.0,
+                8.0,
+                format!("{}", tex.dual_count),
+            ) {
+                tex.dual_count = v.round() as u32;
+                changed = true;
+            }
         }
     }
     if !note.is_empty() {
@@ -2161,6 +2179,8 @@ pub struct TextureWin {
     was: bool,
     asked: Option<AskedPic>,
     note: String,
+    /// the brush's texture when the window opened (Cancel puts it back)
+    before: Option<Texture>,
 }
 
 impl std::fmt::Debug for TextureWin {
@@ -2171,20 +2191,42 @@ impl std::fmt::Debug for TextureWin {
     }
 }
 
-const TEX_SIZE: (f32, f32) = (920.0, 860.0);
+/// The design's width (#1161); tall enough for a part's pictures.
+const TEX_SIZE: (f32, f32) = (760.0, 0.0);
+/// A part's room (its heading, its pictures, its sliders).
+const TEX_PART_H: f32 = 420.0;
+/// The window's tabs: one part at a time.
+const TEX_TABS: [(&str, &str); 3] = [
+    ("M12 3a9 9 0 100 18 9 9 0 000-18z", "Tip"),
+    (
+        "M4 4h16v16H4z M8 8h.01 M12 12h.01 M16 8h.01 M8 16h.01 M16 16h.01",
+        "Grain",
+    ),
+    (
+        "M9 4a6 6 0 100 12 6 6 0 000-12z M15 8a6 6 0 100 12 6 6 0 000-12z",
+        "Dual brush",
+    ),
+];
 
-/// The brush in use's texture (the current app's `BrushTexturePanel`), changed at once.
+/// The brush in use's texture (the current app's `BrushTexturePanel`), changed at once;
+/// Cancel puts back what it was when the window opened.
 pub fn texture_window(f: &mut Frame, win: Rect, s: &mut State) {
     let mut w = std::mem::take(&mut s.panel.picker.texture);
     if !w.open {
+        w.before = None;
         s.panel.picker.texture = w;
         return;
     }
     let bid = s.paint_brush().to_string();
     let mut tex = br::texture(&bid);
-    let inner = kit::modal_content(win, TEX_SIZE);
+    if w.before.is_none() {
+        w.before = Some(tex.clone());
+    }
     let (mut open, mut was) = (w.open, w.was);
     let mut changed = false;
+    let mut done: Option<bool> = None;
+    let mut tab = f.value("texture/tab", 0.0) as usize;
+    let room = (win.h - 2.0 * 28.0 - 36.0 - 74.0 - 140.0 - 64.0).clamp(160.0, TEX_PART_H);
     kit::modal(
         f,
         "dialog/brush-texture",
@@ -2194,12 +2236,53 @@ pub fn texture_window(f: &mut Frame, win: Rect, s: &mut State) {
         TEX_SIZE,
         &format!("Texture & shape: {}", br::name(&bid)),
         |f| {
-            let _ = f.alloc(0.0, inner.h);
-            changed = texture_picker(f, inner, "texture", &mut tex, &mut w.asked, &mut w.note);
+            let tr = f.alloc(0.0, 74.0);
+            if kit::icon_choices(f, "texture/tabs", tr, &TEX_TABS, &mut tab) {
+                f.set_value("texture/tab", tab as f32);
+            }
+            let r = f.alloc(0.0, room);
+            changed = texture_picker(
+                f,
+                r,
+                "texture",
+                &mut tex,
+                &mut w.asked,
+                &mut w.note,
+                Some(tab),
+            );
+            match kit::footer(
+                f,
+                &[
+                    ("texture/cancel", "Cancel", Kind::Secondary),
+                    ("texture/done", "Done", Kind::Primary),
+                ],
+            ) {
+                Some(0) => done = Some(false),
+                Some(_) => done = Some(true),
+                None => {}
+            }
         },
     );
     if changed {
         mine::set_texture_of(&bid, Some(tex));
+    }
+    // (closed with the × or Escape: as Cancel)
+    if done.is_none() && w.open && !open {
+        done = Some(false);
+    }
+    if let Some(keep) = done {
+        if !keep && let Some(b) = w.before.take() {
+            mine::set_texture_of(&bid, Some(b));
+        }
+        // (the × or Escape already put it away)
+        if open {
+            f.close();
+        }
+        open = false;
+        was = false;
+    }
+    if !open {
+        w.before = None;
     }
     w.open = open;
     w.was = was;

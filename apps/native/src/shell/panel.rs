@@ -4977,7 +4977,10 @@ mod tests {
         let r = Renderer2d::new(&gpu).unwrap();
         let mut ui = Ui::new(1.0);
         ui.text.wait_for_fonts();
+        // (no motion: a card is where it ends up at once, whatever the time between passes)
+        ui.reduce_motion = true;
         let mut s = State::demo();
+        s.settings.reduce_motion = true;
         s.workspace = w;
         let mut h = Harness {
             r,
@@ -5615,6 +5618,57 @@ mod tests {
             h.ui.rect_of("stroke/taper").is_some(),
             "the brush's settings show"
         );
+        // Refine edge, in the design's window: its sliders and footer
+        h.s.dialogs.stroke = Default::default();
+        h.s.dialogs.refine.show();
+        pass(&mut h);
+        pass(&mut h);
+        h.save("refine-window");
+        assert!(h.s.dialogs.refine.open);
+        assert!(h.ui.rect_of("refine/done").is_some(), "its Done");
+    }
+
+    /// View › New view opens its window (#1161): Follow the frame off keeps this frame,
+    /// Remove view 2 goes back to one view.
+    #[test]
+    fn the_new_view_window_sets_the_second_view() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let win = Rect::new(0.0, 0.0, W, H);
+        let pass = |h: &mut Harness| {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| {
+                crate::shell::views_ui::settings(f, win, win, s)
+            });
+        };
+        let click = |h: &mut Harness, name: &str| {
+            let b = h.ui.rect_of(name).unwrap_or_else(|| panic!("{name} shows"));
+            h.ui.pointer_moved(b.x + b.w / 2.0, b.y + b.h / 2.0);
+            pass(h);
+            h.ui.pointer_button(true);
+            pass(h);
+            h.ui.pointer_button(false);
+            pass(h);
+        };
+        crate::shell::header::view_item(&mut h.s, crate::shell::views_ui::ITEM);
+        assert!(h.s.split.as_ref().is_some_and(|sp| sp.panel), "it opens");
+        pass(&mut h);
+        pass(&mut h);
+        h.save("new-view-window");
+        assert_eq!(
+            h.s.split.as_ref().unwrap().other_frame,
+            None,
+            "it follows at first"
+        );
+        click(&mut h, "new-view/follow");
+        assert_eq!(
+            h.s.split.as_ref().unwrap().other_frame,
+            Some(h.s.frame),
+            "this frame kept"
+        );
+        click(&mut h, "new-view/remove");
+        assert!(h.s.split.is_none(), "one view again");
     }
 
     /// The Gamut mask window draws; clicks on its wheel add a shape's points, Finish shape
@@ -5694,10 +5748,33 @@ mod tests {
             h.s.settings.device_maps.is_empty(),
             "the usual layout, not saved"
         );
+        // (scrolled into view: the page's rows above put the device's below the fold)
+        let reveal = |h: &mut Harness, name: &str| {
+            for _ in 0..40 {
+                let r = h.ui.rect_of(name).expect(name);
+                let v =
+                    h.ui.rect_of("settings/section/scroll/bar")
+                        .expect("the page's scroll bar");
+                let mid = r.y + r.h / 2.0;
+                if mid > v.y + 4.0 && mid < v.bottom() - 4.0 {
+                    return r;
+                }
+                h.ui.pointer_moved(v.x - 200.0, v.y + v.h / 2.0);
+                pass(h);
+                h.ui.scrolled(if mid >= v.bottom() - 4.0 {
+                    160.0
+                } else {
+                    -160.0
+                });
+                for _ in 0..30 {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    pass(h);
+                }
+            }
+            panic!("{name} never came into view");
+        };
         // A (the first row) → Eyedropper
-        let b =
-            h.ui.rect_of("dialog/settings/device-map/0")
-                .expect("A's action");
+        let b = reveal(&mut h, "dialog/settings/device-map/0");
         click(&mut h, b);
         let item =
             h.ui.rect_of("dialog/settings/device-action/picker")

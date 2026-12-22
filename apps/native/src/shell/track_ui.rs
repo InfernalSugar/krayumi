@@ -38,54 +38,37 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let frame = s.frame;
     // (the canvas-first interface: in the room its corners leave, never over the timeline)
     let canvas = crate::shell::corners::clear_of(canvas);
-    let h = H.min(canvas.h - 16.0).max(400.0);
-    let r = Rect::new(canvas.x + 16.0, canvas.bottom() - h - 8.0, W, h);
+    let h = kit::card_h(f, "window/Track a point", H);
+    let r = Rect::new(canvas.x + 16.0, kit::card_y(f, canvas, h, 8.0), W, h);
     let mut acts: Vec<String> = Vec::new();
-    f.overlay(|f| {
+    let closed = kit::card(f, "window/Track a point", r, "Track a point", |f| {
         let t = f.theme();
-        f.block(r);
-        f.name_rect("window/Track a point", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
-        let x = r.x + 18.0;
-        let iw = r.w - 36.0;
-        let mut y = r.y + 16.0;
-        let put = |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16, x: f32, y: f32| {
-            let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
-            f.put_text(&l, x, y);
-        };
-        put(f, "Track a point", 22.0, t.ink, 800, x, y);
-        y += 30.0;
-        put(
+        let iw = f.remaining().w;
+        kit::text(
             f,
             &format!(
                 "Click the spot to follow on frame {}; it's tracked to frame {}.",
                 frame + 1,
                 ui.to + 1
             ),
-            12.0,
+            14.0,
             kit::subtle(),
-            600,
-            x,
-            y,
+            500,
         );
-        y += 24.0;
         // the picture: click to pick the spot
-        let ph = 190.0;
-        let well = Rect::new(x, y, iw, ph);
-        f.put(Quad::rect(well.x, well.y, well.w, well.h, kit::well()).radius(10.0));
+        let ph = 200.0;
+        let wr = f.alloc(iw, ph);
+        let well = Rect::new(wr.x, wr.y, iw, ph);
+        f.put(Quad::rect(well.x, well.y, well.w, well.h, kit::well()).radius(16.0));
         if let Some((_, vw, vh, px, place)) = &ui.view {
             let k = (well.w / *vw as f32).min(well.h / *vh as f32);
             let (pw, phh) = (*vw as f32 * k, *vh as f32 * k);
-            let pic = Rect::new(well.x + (well.w - pw) / 2.0, well.y + (well.h - phh) / 2.0, pw, phh);
+            let pic = Rect::new(
+                well.x + (well.w - pw) / 2.0,
+                well.y + (well.h - phh) / 2.0,
+                pw,
+                phh,
+            );
             f.picture("track/view", *vw, *vh, px, pic);
             // canvas px ↔ the picture on the card
             let [cx, cy, cw, ch] = *place;
@@ -126,107 +109,83 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 acts.push(format!("{POINT}{qx:.1} {qy:.1}"));
             }
         } else {
-            put(
-                f,
+            let l = f.lay_out(
                 match ui.source {
                     Source::Video => "No video on this frame: go to a frame the video shows.",
                     Source::Layer(_) => "Nothing on this layer on this frame.",
                 },
-                12.0,
-                kit::subtle(),
-                600,
-                x + 12.0,
-                y + 12.0,
+                &Style::body(14.0, kit::subtle()).weight(600),
+                Some(iw - 24.0),
             );
+            f.put_text(&l, well.x + 12.0, well.y + 12.0);
         }
-        y += ph + 10.0;
-        // follow what
-        put(f, "Follow", 13.0, t.ink, 700, x, y + 7.0);
-        let mut bx = x + 66.0;
-        let n = layers.len() + usize::from(has_video);
-        let bw = ((iw - 66.0) / n.max(1) as f32 - 4.0).min(110.0);
+        // follow what: the video (if any) or a layer
+        let mut names: Vec<&str> = Vec::new();
         if has_video {
-            if kit::pill(
-                f,
-                "track/source/video",
-                Rect::new(bx, y, bw, 30.0),
-                "Video",
-                if ui.source == Source::Video {
-                    Kind::Primary
-                } else {
-                    Kind::Secondary
-                },
-                true,
-            ) {
-                acts.push(format!("{PREFIX}source video"));
-            }
-            bx += bw + 4.0;
+            names.push("Video");
         }
-        for (l, name) in &layers {
-            if kit::pill(
-                f,
-                &format!("track/source/{l}"),
-                Rect::new(bx, y, bw, 30.0),
-                name,
-                if ui.source == Source::Layer(*l) {
-                    Kind::Primary
-                } else {
-                    Kind::Secondary
-                },
-                true,
-            ) {
+        names.extend(layers.iter().map(|(_, n)| n.as_str()));
+        let now = match ui.source {
+            Source::Video if has_video => 0,
+            Source::Video => usize::MAX,
+            Source::Layer(l) => layers
+                .iter()
+                .position(|(x, _)| *x == l)
+                .map_or(usize::MAX, |i| i + usize::from(has_video)),
+        };
+        let mut k = now;
+        if kit::labelled_choices(f, "track/source", "Follow", &names, &mut k) && k != now {
+            if has_video && k == 0 {
+                acts.push(format!("{PREFIX}source video"));
+            } else if let Some((l, _)) = layers.get(k - usize::from(has_video)) {
                 acts.push(format!("{PREFIX}source {l}"));
             }
-            bx += bw + 4.0;
         }
-        y += 38.0;
         // the layer that follows
-        put(f, "Moves", 13.0, t.ink, 700, x, y + 7.0);
-        let mut bx = x + 66.0;
-        let bw = ((iw - 66.0) / layers.len().max(1) as f32 - 4.0).min(110.0);
-        for (l, name) in &layers {
-            if kit::pill(
-                f,
-                &format!("track/target/{l}"),
-                Rect::new(bx, y, bw, 30.0),
-                name,
-                if ui.target == Some(*l) {
-                    Kind::Primary
-                } else {
-                    Kind::Secondary
-                },
-                true,
-            ) {
-                acts.push(format!("{PREFIX}target {l}"));
-            }
-            bx += bw + 4.0;
+        let lnames: Vec<&str> = layers.iter().map(|(_, n)| n.as_str()).collect();
+        let now = ui
+            .target
+            .and_then(|t| layers.iter().position(|(x, _)| *x == t))
+            .unwrap_or(usize::MAX);
+        let mut k = now;
+        if kit::labelled_choices(f, "track/target", "Moves", &lnames, &mut k)
+            && k != now
+            && let Some((l, _)) = layers.get(k)
+        {
+            acts.push(format!("{PREFIX}target {l}"));
         }
-        y += 38.0;
-        // the patch's size
-        put(f, "Patch", 13.0, t.ink, 700, x, y + 7.0);
+        // the patch's size, and Track
+        let pr = f.alloc(iw, 44.0);
+        kit::put_line(
+            f,
+            "Patch",
+            pr.x,
+            pr.y + 13.0,
+            14.0,
+            kit::subtle(),
+            600,
+            None,
+        );
         if kit::pill(
             f,
             "track/smaller",
-            Rect::new(x + 66.0, y, 30.0, 30.0),
+            Rect::new(pr.x + 70.0, pr.y, 44.0, 44.0),
             "−",
             Kind::Secondary,
             ui.half > 4,
         ) {
             acts.push(format!("{PREFIX}size {}", ui.half.saturating_sub(2)));
         }
-        put(
-            f,
+        let sl = f.lay_out(
             &format!("{} px", ui.half * 2 + 1),
-            12.0,
-            t.ink,
-            700,
-            x + 104.0,
-            y + 8.0,
+            &Style::body(14.0, t.ink).weight(700),
+            None,
         );
+        f.put_text(&sl, pr.x + 114.0 + (70.0 - sl.width) / 2.0, pr.y + 13.0);
         if kit::pill(
             f,
             "track/bigger",
-            Rect::new(x + 150.0, y, 30.0, 30.0),
+            Rect::new(pr.x + 184.0, pr.y, 44.0, 44.0),
             "+",
             Kind::Secondary,
             ui.half < 40,
@@ -236,24 +195,23 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         if kit::pill(
             f,
             "track/run",
-            Rect::new(x + iw - 120.0, y, 120.0, 30.0),
+            Rect::new(pr.right() - 130.0, pr.y, 130.0, 44.0),
             "Track",
             Kind::Secondary,
             ui.point.is_some(),
         ) {
             acts.push(RUN.into());
         }
-        y += 40.0;
         let said = if ui.note.is_empty() {
             "Pick a spot with detail (a corner, a mark), not a plain patch. Apply gives the layer a key on every tracked frame; parent other layers to it to carry them too."
         } else {
             &ui.note
         };
         let good = ui.lost.is_none() && !ui.path.is_empty();
-        put(
+        kit::text(
             f,
             said,
-            11.0,
+            13.0,
             if ui.lost.is_some() {
                 t.coral
             } else if good {
@@ -262,31 +220,27 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 kit::subtle()
             },
             600,
-            x,
-            y,
         );
-        let by = r.bottom() - 16.0 - 34.0;
-        if kit::pill(
+        let can = !ui.path.is_empty() && ui.target.is_some();
+        match kit::footer(
             f,
-            "track/apply",
-            Rect::new(r.right() - 18.0 - 196.0, by, 100.0, 34.0),
-            "Apply",
-            Kind::Primary,
-            !ui.path.is_empty() && ui.target.is_some(),
+            &[
+                ("track/close", "Close", Kind::Secondary),
+                (
+                    "track/apply",
+                    "Apply",
+                    if can { Kind::Primary } else { Kind::Secondary },
+                ),
+            ],
         ) {
-            acts.push(APPLY.into());
-        }
-        if kit::pill(
-            f,
-            "track/close",
-            Rect::new(r.right() - 18.0 - 90.0, by, 90.0, 34.0),
-            "Close",
-            Kind::Secondary,
-            true,
-        ) {
-            acts.push(CLOSE.into());
+            Some(0) => acts.push(CLOSE.into()),
+            Some(_) if can => acts.push(APPLY.into()),
+            _ => {}
         }
     });
+    if closed {
+        acts.push(CLOSE.into());
+    }
     if f.escape_pressed() {
         acts.push(CLOSE.into());
     }
