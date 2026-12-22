@@ -532,30 +532,22 @@ impl Together {
     /// when the drawing sits on another layer they can't draw on. (An edit names its layer
     /// and its drawing separately; the layer is what's checked for permission, so without
     /// this a writer of their own layer could name a drawing of someone else's.)
-    fn drawing_open_to(
-        &mut self,
-        c: &mut dyn CanvasPort,
-        from: &str,
-        lid: &str,
-        did: &str,
-    ) -> bool {
+    fn drawing_open_to(&self, c: &dyn CanvasPort, from: &str, lid: &str, did: &str) -> bool {
         if did == "mask" {
             return true;
         }
-        // (a drawing this app hasn't met yet is nobody's)
+        // (a drawing this app hasn't met yet, or one on no layer, is nobody's)
         let Some(d) = self.dids.get(did).copied().filter(|d| *d != 0) else {
             return true;
         };
-        let others: Vec<(String, u32)> = self
-            .ids
-            .iter()
-            .filter(|(other, _)| other.as_str() != lid)
-            .map(|(other, id)| (other.clone(), *id))
-            .collect();
-        others.into_iter().all(|(other, id)| {
-            let has = c.drawing_of(id) == d || c.drawings_of_layer(id).contains(&d);
-            !has || self.shared.can_draw(&other, from)
-        })
+        let Some(layer) = c.layer_of_drawing(d) else {
+            return true;
+        };
+        match self.lid_of(layer) {
+            Some(other) => other == lid || self.shared.can_draw(&other, from),
+            // (one of this app's own layers that isn't shared: never theirs to change)
+            None => !self.local.contains(&layer),
+        }
     }
 
     /// The shared layer a canvas layer is, if any.
