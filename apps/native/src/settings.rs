@@ -821,6 +821,16 @@ pub struct Layout {
     pub rail: bool,
     pub bottom_height: u32,
     pub dock_width: u32,
+    /// The timeline moved and sized by hand (logical px: x, y, w, h; none: along the
+    /// window's foot), and the window's edges it's snapped to (left, top, right, bottom: it
+    /// stays against them as the window changes size), 12-21
+    pub strip_at: Option<[f32; 4]>,
+    pub strip_snap: [bool; 4],
+    /// The brush's size and opacity bar moved by hand (its top left; none: down the left
+    /// edge), the edges it's snapped to, and its sliders' length (none: as tall as fits)
+    pub edge_at: Option<[f32; 2]>,
+    pub edge_snap: [bool; 4],
+    pub edge_slider: Option<f32>,
 }
 
 /// A side panel tab torn off into a card over the canvas: which tab (its name), where its
@@ -998,6 +1008,11 @@ impl Default for Layout {
             bottom_height: 0,
             // (this app's panel, as its design has it)
             dock_width: 312,
+            strip_at: None,
+            strip_snap: [false; 4],
+            edge_at: None,
+            edge_snap: [false; 4],
+            edge_slider: None,
         }
     }
 }

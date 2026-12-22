@@ -668,6 +668,26 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.hub.enter = hub::Ease::at_rest(1.0);
             s
         }
+        // the timeline and the brush bar moved by hand (12-21): the timeline smaller, snapped
+        // to the top right; the bar snapped against the right edge
+        "animate-moved" => {
+            let mut s = State::demo();
+            s.settings = settings;
+            s.settings.interface = crate::settings::CORNERS.into();
+            s.workspace = crate::state::Workspace::Animate;
+            let l = &mut s.settings.layout;
+            l.strip_at = Some([700.0, 80.0, 700.0, 260.0]);
+            l.strip_snap = [false, true, true, false];
+            l.edge_at = Some([1370.0, 420.0]);
+            l.edge_snap = [false, false, true, false];
+            l.edge_slider = Some(90.0);
+            // (each workspace keeps its own: Animate's too)
+            let moved = s.settings.layout;
+            for w in &mut s.settings.workspaces {
+                w.layout = moved;
+            }
+            s
+        }
         // a sketchbook with sketches far apart (made on the engine in `render_png`)
         "sketchbook" | "sketchbook-frame" => {
             let mut s = State::demo();

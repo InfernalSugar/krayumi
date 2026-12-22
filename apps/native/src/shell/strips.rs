@@ -423,6 +423,12 @@ pub struct StripsState {
     box_from: Option<(f32, f32)>,
     /// the onion skin's range handle being dragged: before (true) or after
     onion_drag: Option<bool>,
+    /// the timeline itself being moved (by its grip) or sized (by its corner): where the
+    /// pointer went down and its rect then; the grip's last click (a double-click puts it
+    /// back along the foot)
+    move_drag: Option<(f32, f32, Rect)>,
+    size_drag: Option<(f32, f32, Rect)>,
+    grip_click: Option<std::time::Instant>,
     /// solo: the layer shown alone, and every layer's eye before (put back when it ends)
     pub solo: Option<(usize, Vec<bool>)>,
     /// where the widgets went in the last pass (for the tests)
@@ -475,6 +481,9 @@ impl Default for StripsState {
             boxed: Vec::new(),
             box_from: None,
             onion_drag: None,
+            move_drag: None,
+            size_drag: None,
+            grip_click: None,
             #[cfg(test)]
             hits: Default::default(),
         }
@@ -506,6 +515,100 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     DRAW.set(true);
     put(f, Quad::rect(r.x, r.y, r.w, r.h, INK).radius(22.0));
     strip(f, r, s);
+    if s.workspace.has_timeline() && s.settings.corners() {
+        move_and_size(f, r, s);
+    }
+}
+
+/// The timeline moved and sized by hand (12-21): a grip along its top's middle moves it
+/// anywhere over the canvas, its top right corner sizes it (smaller or larger); let go near
+/// a window's edge, it snaps against it and stays there as the window changes size. A
+/// double-click on the grip puts it back along the window's foot.
+fn move_and_size(f: &mut Frame, r: Rect, s: &mut State) {
+    let win = f.window();
+    let p = f.pointer();
+    let grip = Rect::new(r.x + r.w / 2.0 - 30.0, r.y, 60.0, 12.0);
+    // (in the corner's rounding, clear of the trays under it)
+    let corner = Rect::new(r.right() - 32.0, r.y + 1.0, 20.0, 9.0);
+    hit(s, "strips/grip", grip);
+    hit(s, "strips/size", corner);
+    let gres = f.interact(id("strips/grip"), grip);
+    let cres = f.interact(id("strips/size"), corner);
+    // the grip: a short bar, brighter under the pointer
+    let on = gres.hovered || s.strips.move_drag.is_some();
+    f.put(
+        Quad::rect(
+            grip.x + 14.0,
+            grip.y + 4.0,
+            32.0,
+            4.0,
+            alpha(ON_DARK, if on { 0.7 } else { 0.3 }),
+        )
+        .radius(2.0),
+    );
+    // the corner: two short strokes
+    let con = cres.hovered || s.strips.size_drag.is_some();
+    let c = alpha(ON_DARK, if con { 0.8 } else { 0.3 });
+    f.put(Quad::rect(corner.right() - 14.0, corner.y + 4.0, 8.0, 2.0, c).radius(1.0));
+    f.put(Quad::rect(corner.right() - 8.0, corner.y + 4.0, 2.0, 8.0, c).radius(1.0));
+    if gres.hovered {
+        f.tooltip(
+            id("strips/grip"),
+            "Drag to move the timeline (double-click: back to the bottom)",
+            grip,
+        );
+    }
+    if cres.hovered {
+        f.tooltip(
+            id("strips/size"),
+            "Drag to make the timeline smaller or larger",
+            corner,
+        );
+    }
+    if con {
+        f.want_resize_cursor();
+    }
+    if gres.held && p.pressed && s.strips.move_drag.is_none() {
+        let now = std::time::Instant::now();
+        if s.strips
+            .grip_click
+            .is_some_and(|t| now.duration_since(t).as_millis() < DOUBLE_CLICK_MS)
+        {
+            s.settings.layout.strip_at = None;
+            s.settings.layout.strip_snap = [false; 4];
+            s.strips.grip_click = None;
+            return;
+        }
+        s.strips.grip_click = Some(now);
+        s.strips.move_drag = Some((p.x, p.y, r));
+    }
+    if cres.held && p.pressed && s.strips.size_drag.is_none() {
+        s.strips.size_drag = Some((p.x, p.y, r));
+    }
+    let l = &mut s.settings.layout;
+    if let Some((x0, y0, r0)) = s.strips.move_drag {
+        let moved = Rect::new(r0.x + p.x - x0, r0.y + p.y - y0, r0.w, r0.h);
+        l.strip_at = Some([moved.x, moved.y, moved.w, moved.h]);
+        l.strip_snap = [false; 4];
+        if !p.down {
+            s.strips.move_drag = None;
+            l.strip_snap = crate::shell::corners::snaps(win, moved);
+        }
+    }
+    if let Some((x0, y0, r0)) = s.strips.size_drag {
+        // (its bottom left stays: the top right corner follows the pointer)
+        let w = (r0.w + p.x - x0).max(crate::shell::corners::STRIP_MIN_W);
+        let h = (r0.h - (p.y - y0)).max(crate::shell::corners::STRIP_MIN_H);
+        let sized = Rect::new(r0.x, r0.bottom() - h, w, h);
+        let keep = l.strip_snap;
+        l.strip_at = Some([sized.x, sized.y, sized.w, sized.h]);
+        // (sized against its bottom edge: it stays against it; the right one lets go)
+        l.strip_snap = [keep[0], false, false, keep[3]];
+        if !p.down {
+            s.strips.size_drag = None;
+            l.strip_snap = crate::shell::corners::snaps(win, sized);
+        }
+    }
 }
 
 /// The timeline's keys (not while typing): N a new drawing, O onion skin, ← and → a frame,
@@ -3371,7 +3474,10 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
     );
     let counter_w = 8.0 + now.width + rest.width + 8.0;
     let play_w = 30.0 + 40.0 + 30.0 + loop_w + counter_w + fps_w + 5.0 * gap;
-    let zoom_w = 26.0 + 120.0 + 26.0 + 2.0 * gap;
+    // (a timeline made narrow by hand: the zoom gives way first, the wheel still zooms)
+    let zoom_full = 26.0 + 120.0 + 26.0 + 2.0 * gap;
+    let show_zoom = view_w + play_w + zoom_full + 4.0 * gap <= b.w;
+    let zoom_w = if show_zoom { zoom_full } else { 0.0 };
     let (vx, px, zx) = three(b.x, b.right(), gap, view_w, play_w, zoom_w);
 
     // view: onion ▾, Show ▾, the camera ▾ (the light table's pin and Flip come back with
@@ -3535,26 +3641,28 @@ fn playback_bar(f: &mut Frame, b: Rect, strip: Rect, s: &mut State) {
         text_at(f, &hint, hx, cy);
     }
 
-    // the zoom: narrower, the slider, wider
-    let mut x = zx;
-    let small = Rect::new(x, cy - 13.0, 26.0, 26.0);
-    hit(s, "strips/zoom-out", small);
-    let res = pad(f, "strips/zoom-out", small, alpha(RAISED, 0.0), 8.0);
-    icon_in(f, MOUNTAIN, small, 12.0, MUTED);
-    if res.clicked {
-        s.frame_width = (s.frame_width - ZOOM_STEP).clamp(ZOOM_MIN, ZOOM_MAX);
-    }
-    x += 26.0 + gap;
-    let slider = Rect::new(x, cy - 13.0, 120.0, 26.0);
-    hit(s, "strips/zoom", slider);
-    zoom_slider(f, slider, &mut s.frame_width);
-    x += 120.0 + gap;
-    let big = Rect::new(x, cy - 13.0, 26.0, 26.0);
-    hit(s, "strips/zoom-in", big);
-    let res = pad(f, "strips/zoom-in", big, alpha(RAISED, 0.0), 8.0);
-    icon_in(f, MOUNTAIN, big, 22.0, MUTED);
-    if res.clicked {
-        s.frame_width = (s.frame_width + ZOOM_STEP).clamp(ZOOM_MIN, ZOOM_MAX);
+    if show_zoom {
+        // the zoom: narrower, the slider, wider
+        let mut x = zx;
+        let small = Rect::new(x, cy - 13.0, 26.0, 26.0);
+        hit(s, "strips/zoom-out", small);
+        let res = pad(f, "strips/zoom-out", small, alpha(RAISED, 0.0), 8.0);
+        icon_in(f, MOUNTAIN, small, 12.0, MUTED);
+        if res.clicked {
+            s.frame_width = (s.frame_width - ZOOM_STEP).clamp(ZOOM_MIN, ZOOM_MAX);
+        }
+        x += 26.0 + gap;
+        let slider = Rect::new(x, cy - 13.0, 120.0, 26.0);
+        hit(s, "strips/zoom", slider);
+        zoom_slider(f, slider, &mut s.frame_width);
+        x += 120.0 + gap;
+        let big = Rect::new(x, cy - 13.0, 26.0, 26.0);
+        hit(s, "strips/zoom-in", big);
+        let res = pad(f, "strips/zoom-in", big, alpha(RAISED, 0.0), 8.0);
+        icon_in(f, MOUNTAIN, big, 22.0, MUTED);
+        if res.clicked {
+            s.frame_width = (s.frame_width + ZOOM_STEP).clamp(ZOOM_MIN, ZOOM_MAX);
+        }
     }
 
     // the menus
@@ -4650,6 +4758,16 @@ mod tests {
             Some(h)
         }
         fn strip(&self) -> Rect {
+            // (moved by hand: where the canvas-first interface puts it)
+            if self.s.settings.layout.strip_at.is_some() {
+                return crate::shell::corners::regions(
+                    1440.0,
+                    900.0,
+                    self.s.workspace,
+                    &self.s.settings.layout,
+                )
+                .strip;
+            }
             layout::regions(1440.0, 900.0, self.s.workspace).strip
         }
         /// A pass; whether it drew anything.
@@ -5968,5 +6086,70 @@ mod tests {
         h.s.onion = false;
         h.pass();
         assert!(!h.has("strips/onion-after"), "gone while it's off");
+    }
+
+    /// The timeline moved and sized by hand (12-21): its grip drags it, let go near the
+    /// window's left edge it snaps there; its corner makes it smaller; a double-click on the
+    /// grip puts it back along the foot.
+    #[test]
+    fn the_timeline_moves_snaps_and_sizes() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        // (the canvas-first interface: the timeline floats over the canvas there)
+        h.s.settings.interface = crate::settings::CORNERS.into();
+        assert!(h.s.settings.corners());
+        h.pass();
+        let r0 = h.strip();
+        let g = h.at("strips/grip");
+        let (x, y) = (g.x + g.w / 2.0, g.y + g.h / 2.0);
+        h.ui.pointer_moved(x, y);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        // up 300 and to the left, near the window's left edge
+        h.ui.pointer_moved(x - (r0.x - 20.0), y - 300.0);
+        h.pass();
+        h.ui.pointer_button(false);
+        h.pass();
+        let l = h.s.settings.layout;
+        assert!(l.strip_at.is_some(), "moved");
+        assert!(
+            l.strip_snap[0] && !l.strip_snap[3],
+            "snapped left, off the foot: {:?}",
+            l.strip_snap
+        );
+        let r = crate::shell::corners::regions(1440.0, 900.0, Workspace::Animate, &l).strip;
+        assert!(r.x <= 24.0, "against the left edge: {}", r.x);
+        assert!(
+            (r.y - (r0.y - 300.0)).abs() < 1.0,
+            "where it was let go: {} vs {}",
+            r.y,
+            r0.y - 300.0
+        );
+        // the corner: smaller
+        let c = h.at("strips/size");
+        let (cx, cy) = (c.x + c.w / 2.0, c.y + c.h / 2.0);
+        h.ui.pointer_moved(cx, cy);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.ui.pointer_moved(cx - 300.0, cy + 60.0);
+        h.pass();
+        h.ui.pointer_button(false);
+        h.pass();
+        let a = h.s.settings.layout.strip_at.unwrap();
+        assert!(
+            a[2] < r.w - 200.0 && a[3] < r.h - 40.0,
+            "smaller: {a:?} from {r:?}"
+        );
+        // a double-click on the grip: back along the foot
+        let g = h.at("strips/grip");
+        h.click_at(g.x + g.w / 2.0, g.y + g.h / 2.0);
+        h.click_at(g.x + g.w / 2.0, g.y + g.h / 2.0);
+        assert!(
+            h.s.settings.layout.strip_at.is_none(),
+            "back along the foot"
+        );
     }
 }

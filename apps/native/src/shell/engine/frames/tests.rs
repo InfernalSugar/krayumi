@@ -1735,10 +1735,10 @@ fn a_frame_tool_works_on_every_boxed_layer() {
     s.strips.range = Some((0, r));
     e.apply(&mut s, &Action::Other(ops::REVERSE.into()));
     e.tick(&mut s, Instant::now());
-    for li in 0..2 {
+    for (li, was) in before.iter().enumerate().take(2) {
         let now = spelled(&s, li);
-        assert_ne!(now[..12], before[li][..12], "layer {li} reversed");
-        let mut want = before[li].clone();
+        assert_ne!(now[..12], was[..12], "layer {li} reversed");
+        let mut want = was.clone();
         want[4..8].reverse();
         assert_eq!(now[..12], want[..12], "layer {li}");
     }

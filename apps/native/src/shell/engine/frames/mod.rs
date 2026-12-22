@@ -80,8 +80,7 @@ pub mod ops {
     pub const SET_HOLDS: &str = "Set holds: ";
     /// (picked cels, dragged) moved together to place `to`: this, then "to i j k…"
     pub const MOVE_CELS: &str = "Move cels: ";
-    /// + frames dragged, then the cels: moved that far, past the end on the very frame
-    /// (`Track::move_cels_by`)
+    /// + frames dragged, then the cels: moved that far, past the end on the very frame (`Track::move_cels_by`)
     pub const MOVE_CELS_BY: &str = "Move cels by: ";
     /// R held: the drawings around this frame roll by; Shift+R: the keys and breakdowns
     pub const FLIP: &str = "Flip";
