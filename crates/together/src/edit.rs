@@ -933,6 +933,10 @@ pub fn parse_edit(body: &Value) -> Option<Edit> {
             return None;
         }
         let data = b.get("data")?.as_str()?;
+        // (a piece is at most one chunk, as base64: anything longer isn't a piece of a sound)
+        if data.len() > SOUND_CHUNK.div_ceil(3) * 4 + 4 {
+            return None;
+        }
         let name = js::string(Some(
             js::or(b.get("name")).unwrap_or(&Value::String(file.into())),
         ));

@@ -11,6 +11,7 @@
 //!   carries on, numbering from where it was.
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -29,6 +30,10 @@ use crate::{ALPN, Error, Identity, Result, err};
 const HANDSHAKE: Duration = Duration::from_secs(15);
 /// How long to keep trying to reach a member who should take over as host.
 const TAKEOVER: Duration = Duration::from_secs(12);
+/// The most that may wait to be sent to one member before they're dropped (see [`Out`]).
+const OUT_MAX: usize = 2 << 30;
+/// How long one try to reach a member waits while the session is changing hands.
+const HANDOVER_DIAL: Duration = Duration::from_secs(4);
 /// Recent numbered edits kept, to catch up members after a hand-over: at most this many,
 /// and at most this many bytes (edits can carry pictures).
 const LOG: usize = 1024;
@@ -134,14 +139,70 @@ struct St {
 struct Peer {
     n: u64,
     conn: Connection,
-    out: UnboundedSender<Frame>,
+    out: Out,
 }
 
 struct Link {
     n: u64,
     host: EndpointId,
     conn: Connection,
-    out: UnboundedSender<Frame>,
+    out: Out,
+}
+
+/// What's waiting to go to one member (or to the host), in order.
+///
+/// It has a size: a member who stops reading (or whose connection can't keep up for a very
+/// long time) is dropped once this much is waiting for them, so their backlog can't fill
+/// this computer's memory. The limit is far above any project sent to someone joining.
+#[derive(Clone)]
+struct Out {
+    tx: UnboundedSender<(Frame, usize)>,
+    waiting: Arc<AtomicUsize>,
+    conn: Connection,
+}
+
+impl Out {
+    fn new(conn: &Connection) -> (Self, UnboundedReceiver<(Frame, usize)>) {
+        let (tx, rx) = unbounded_channel();
+        let out = Self {
+            tx,
+            waiting: Arc::new(AtomicUsize::new(0)),
+            conn: conn.clone(),
+        };
+        (out, rx)
+    }
+
+    /// Queue a frame; false when it couldn't be (they're gone, or too far behind).
+    fn send(&self, f: Frame) -> bool {
+        let n = weight(&f);
+        if self
+            .waiting
+            .fetch_add(n, Ordering::Relaxed)
+            .saturating_add(n)
+            > OUT_MAX
+        {
+            self.waiting.fetch_sub(n, Ordering::Relaxed);
+            self.conn.close(2u32.into(), b"too far behind");
+            return false;
+        }
+        if self.tx.send((f, n)).is_err() {
+            self.waiting.fetch_sub(n, Ordering::Relaxed);
+            return false;
+        }
+        true
+    }
+}
+
+/// About how much memory a waiting frame holds.
+fn weight(f: &Frame) -> usize {
+    let edit = |e: &Signed| e.body.len() + e.sig.len() + e.from.len();
+    256 + match f {
+        Frame::Edit { edit: e } => edit(e),
+        Frame::Ordered(o) => edit(&o.edit),
+        Frame::Direct { body, .. } => body.len(),
+        Frame::Welcome { missed, .. } => missed.iter().map(|o| edit(&o.edit)).sum(),
+        _ => 0,
+    }
 }
 
 enum Answer {
@@ -463,7 +524,14 @@ impl Core {
 
     async fn dial(self: Arc<Self>, addr: EndpointAddr, resume: Option<Resume>) -> Result<Answer> {
         let target = addr.id;
-        let conn = tokio::time::timeout(HANDSHAKE, self.endpoint.connect(addr.clone(), ALPN))
+        // (while the session changes hands a member may pass this app back to the host that
+        // went: that try gives up soon, so the next comes while there's still time)
+        let wait = if resume.is_some() {
+            HANDOVER_DIAL
+        } else {
+            HANDSHAKE
+        };
+        let conn = tokio::time::timeout(wait, self.endpoint.connect(addr.clone(), ALPN))
             .await
             .map_err(|_| Error("Couldn't reach the session: is someone in it online?".into()))?
             .map_err(|e| err(format!("Couldn't reach the session: {e}")))?;
@@ -491,7 +559,7 @@ impl Core {
             Some(Frame::Refused { reason }) => return Ok(Answer::Refused(reason)),
             _ => return Err(Error("The session answered something unexpected.".into())),
         };
-        let (out, out_rx) = unbounded_channel();
+        let (out, out_rx) = Out::new(&conn);
         let n = {
             let mut st = self.st.lock().unwrap();
             if st.closed {
@@ -524,7 +592,7 @@ impl Core {
             }
             n
         };
-        tokio::spawn(writer(send, out_rx));
+        tokio::spawn(writer(send, out_rx, out.waiting.clone()));
         let reader: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> =
             Box::pin(self.clone().guest_reader(recv, n));
         tokio::spawn(reader);
@@ -694,9 +762,15 @@ fn send_datagram(conn: &Connection, p: &Presence) {
     }
 }
 
-async fn writer(mut send: iroh::endpoint::SendStream, mut rx: UnboundedReceiver<Frame>) {
-    while let Some(f) = rx.recv().await {
-        if wire::write(&mut send, &f).await.is_err() {
+async fn writer(
+    mut send: iroh::endpoint::SendStream,
+    mut rx: UnboundedReceiver<(Frame, usize)>,
+    waiting: Arc<AtomicUsize>,
+) {
+    while let Some((f, n)) = rx.recv().await {
+        let sent = wire::write(&mut send, &f).await;
+        waiting.fetch_sub(n, Ordering::Relaxed);
+        if sent.is_err() {
             break;
         }
     }
@@ -746,10 +820,14 @@ async fn serve(conn: Connection, core: Arc<Core>) -> Result<()> {
             "This invite isn't valid any more: ask for a new one.",
         ))
     } else {
-        // asked to take over by someone whose host left: if it was this app's host too
+        // asked to take over by someone whose host left: if it was this app's host too, and
+        // this app's own link to that host is down as well. (A member's word alone isn't
+        // enough: with the host still here, taking over would split the session in two. Until
+        // this app notices for itself, the asker is passed to the host and tries again.)
         let host_gone = {
             let st = core.st.lock().unwrap();
             !st.hosting
+                && st.link.is_none()
                 && resume.as_ref().is_some_and(|r| {
                     st.host
                         .as_ref()
@@ -782,7 +860,8 @@ async fn serve(conn: Connection, core: Arc<Core>) -> Result<()> {
         addr: EndpointAddr::from_parts(remote, addr.addrs),
         badge,
     };
-    let (out, out_rx) = unbounded_channel();
+    let (out, out_rx) = Out::new(&conn);
+    let waiting = out.waiting.clone();
     let n = {
         let mut st = core.st.lock().unwrap();
         st.next_conn += 1;
@@ -826,7 +905,7 @@ async fn serve(conn: Connection, core: Arc<Core>) -> Result<()> {
         n
     };
     core.emit(Event::Joined(member.clone()));
-    tokio::spawn(writer(send, out_rx));
+    tokio::spawn(writer(send, out_rx, waiting));
     tokio::spawn(host_datagrams(conn.clone(), core.clone(), remote));
 
     // their edits (and, after a hand-over, others' this app missed), until they leave
