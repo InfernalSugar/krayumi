@@ -1595,3 +1595,184 @@ fn stress_two_apps_on_the_gpu_end_the_same() {
         );
     }
 }
+
+/// A room on a server (S17-T06): a session moved into it goes on when whoever started it
+/// leaves; empty, it's kept on disk; opened again another day, the project's all there and
+/// can be drawn on; what was drawn is recorded.
+#[test]
+fn a_room_keeps_the_project_between_sessions() {
+    use crate::room::{Room, read_kept};
+    let _one = one_at_a_time();
+    let dir = crate::paths::test_root().join("room-between-sessions");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ask = |adopt: Option<String>| {
+        let a = crate::room::Ask {
+            name: "Studio".into(),
+            limit: 12,
+            adopt,
+            idle: 600,
+            offline: true,
+        };
+        std::fs::write(dir.join("room.json"), serde_json::to_string(&a).unwrap()).unwrap();
+    };
+    // (the room beside the apps, turn by turn)
+    fn with(
+        room: &mut Room,
+        apps: &mut [&mut App],
+        secs: u64,
+        what: &str,
+        done: impl Fn(&Room, &[&mut App]) -> bool,
+    ) {
+        let t = Instant::now();
+        while !done(room, apps) {
+            assert!(
+                t.elapsed() < Duration::from_secs(secs * SLOW),
+                "timed out: {what}{}",
+                state_of(&apps.iter().map(|a| &**a).collect::<Vec<_>>())
+            );
+            assert!(room.turn().unwrap(), "{what}: the room stays");
+            for a in apps.iter_mut() {
+                a.tick();
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    let people = |r: &Room| r.s.together.info.as_ref().map_or(0, |i| i.members.len());
+
+    let mut ana = App::new("Ana");
+    ana.e.together.auto = Some(Start::Host);
+    until(&mut [&mut ana], 20, "hosting", |a| a[0].e.together.synced());
+    ana.stroke(500.0);
+    settle(&mut [&mut ana], 200);
+    let drawn = ana.picture();
+    let shared = ana.shared();
+
+    // the room takes it in; Ana comes back to it as a guest
+    ask(Some(ana.s.together.info.as_ref().unwrap().invite.clone()));
+    let mut room = Room::open(&dir).unwrap();
+    with(&mut room, &mut [&mut ana], 30, "the room has it", |r, _| {
+        r.e.together.synced()
+    });
+    with(&mut room, &mut [&mut ana], 30, "kept on disk", |_, _| {
+        read_kept(&dir).unwrap().is_some()
+    });
+    let invite = room.s.together.info.as_ref().unwrap().invite.clone();
+    super::move_to_room(&mut ana.e, &mut ana.s, "kr-test", &invite);
+    with(
+        &mut room,
+        &mut [&mut ana],
+        40,
+        "Ana's back in the room",
+        |r, a| {
+            a[0].e.together.synced()
+                && r.s.together.info.as_ref().is_some_and(|i| i.host)
+                && !a[0].s.together.info.as_ref().unwrap().host
+        },
+    );
+    assert_eq!(ana.shared(), shared, "the room adds no layer of its own");
+    let w = ana.e.painter.width() as usize;
+    assert_eq!(
+        differ(&ana.picture(), &drawn, w).0,
+        0,
+        "nothing lost on the way"
+    );
+
+    // her layers are still hers: what she draws now reaches the room
+    let before = room.e.together.received();
+    ana.stroke(650.0);
+    with(&mut room, &mut [&mut ana], 20, "her stroke", |r, _| {
+        r.e.together.received() > before
+    });
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_millis(5200) {
+        assert!(room.turn().unwrap());
+        ana.tick();
+        if t.elapsed().as_millis() % 900 < 10 {
+            ana.stroke(700.0 + t.elapsed().as_millis() as f32 / 60.0);
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let last = ana.picture();
+
+    // everyone goes; the room is kept, and shuts
+    super::leave(&mut ana.e, &mut ana.s, None);
+    let t = Instant::now();
+    while people(&room) > 1 {
+        assert!(t.elapsed() < Duration::from_secs(30 * SLOW), "she's gone");
+        assert!(room.turn().unwrap());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    room.turn().unwrap();
+    room.close().unwrap();
+    let rec = std::fs::read_dir(dir.join("recordings"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let r: crate::room::Recording =
+        serde_json::from_slice(&std::fs::read(rec.join("recording.json")).unwrap()).unwrap();
+    assert!(r.frames >= 3 && r.people == ["Ana"], "{r:?}");
+    assert!(rec.join(format!("{:06}.jpg", r.frames)).exists());
+
+    // another day: the room opens from the disk, and someone else finds it all there
+    ask(None);
+    let mut room = Room::open(&dir).unwrap();
+    let t = Instant::now();
+    while !room.e.together.synced() {
+        assert!(t.elapsed() < Duration::from_secs(30 * SLOW), "it opens");
+        assert!(room.turn().unwrap());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    // (its address changed with the restart: the website gives the invite as it is now)
+    let invite = room.s.together.info.as_ref().unwrap().invite.clone();
+    let mut ben = App::new("Ben");
+    super::enter_room(&mut ben.e, &mut ben.s, "kr-test", &invite);
+    with(&mut room, &mut [&mut ben], 40, "Ben's in", |_, a| {
+        a[0].e.together.synced() && a[0].shared() == shared + 1
+    });
+    ben.s.frame = ana.s.frame;
+    let t = Instant::now();
+    while differ(&ben.picture(), &last, w).0 > 0 {
+        assert!(
+            t.elapsed() < Duration::from_secs(SAME_WITHIN),
+            "the project as it was left: {:?}",
+            differ(&ben.picture(), &last, w)
+        );
+        room.turn().unwrap();
+        ben.tick();
+    }
+    // Ana comes back too, to her own layers, and what she draws then counts
+    if let Some(saved) = ana.e.together.saved.clone() {
+        assert!(saved.room, "it's the room she comes back to");
+    }
+    super::back_to_room(&mut ana.e, &mut ana.s, "kr-test", &invite);
+    with(
+        &mut room,
+        &mut [&mut ben, &mut ana],
+        40,
+        "Ana's in",
+        |_, a| a[1].e.together.synced(),
+    );
+    ana.s.frame = ben.s.frame;
+    ana.stroke(300.0);
+    let t = Instant::now();
+    loop {
+        let (a, b) = (ana.picture(), ben.picture());
+        if differ(&a, &b, w).0 == 0 && differ(&a, &last, w).0 > 0 {
+            break;
+        }
+        assert!(
+            t.elapsed() < Duration::from_secs(SAME_WITHIN),
+            "her new stroke reaches Ben"
+        );
+        room.turn().unwrap();
+        ana.tick();
+        ben.tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    super::leave(&mut ana.e, &mut ana.s, None);
+    super::leave(&mut ben.e, &mut ben.s, None);
+    room.close().unwrap();
+}

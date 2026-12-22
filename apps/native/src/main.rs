@@ -37,6 +37,7 @@ use krayumi_native::{shell, state};
 /// Options that take a value, and those that don't.
 const WITH_VALUE: &[&str] = &[
     "--render",
+    "--room",
     "--format",
     "--stage",
     "--out-dir",
@@ -195,6 +196,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             dir.as_deref(),
         )
         .map_err(Into::into);
+    }
+    // a room on Krayumi's server (S17-T06): no window
+    if let Some(dir) = val("--room") {
+        return krayumi_native::room::run(std::path::Path::new(&dir)).map_err(Into::into);
     }
     if let Some(ws) = val("--render") {
         let mut s = match shell::screen_state(&ws) {

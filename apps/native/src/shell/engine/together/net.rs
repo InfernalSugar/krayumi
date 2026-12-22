@@ -29,12 +29,17 @@ pub enum Start {
     /// back to a session after a break: join whoever of its members is online, or host it
     /// again (the current app's `rejoin`)
     Rejoin(Box<Saved>),
+    /// keep a room for the others, on a server ([`super::keep`])
+    Keep(Box<super::keep::Opening>),
 }
 
 /// A session kept to come back to (as the current app keeps it in the project file).
 #[derive(Debug, Clone)]
 pub struct Saved {
     pub share: SavedShare,
+    /// a room kept on Krayumi's server (S17-T06): come back to it there, never by hosting
+    /// it from here (that would make a second copy beside the room's)
+    pub room: bool,
 }
 
 /// The session as the window knows it.
@@ -66,6 +71,8 @@ pub enum In {
     /// the canvas asked (answer it between frames)
     Ask(port::Ask),
     Shared(SharedView),
+    /// the project as [`Cmd::Keep`] asked for it
+    Kept(Box<super::keep::Kept>),
     Note(String),
     /// someone's tiles came (their live preview can go)
     TilesCame(String),
@@ -131,6 +138,8 @@ pub enum Cmd {
     Resync,
     /// checks: this app's copy of a layer lost, as if its tiles never came
     LoseLayer(String),
+    /// a room's keeper: the whole project, to put on disk ([`In::Kept`])
+    Keep,
     Leave,
 }
 
@@ -421,6 +430,9 @@ async fn rejoin(
         }
     }
     invite.addrs.retain(|a| a.id.to_string() != id.id());
+    if saved.room {
+        return super::keep::back_to_room(id, &invite, name, relays).await;
+    }
     if !invite.addrs.is_empty()
         && let Ok(Ok(s)) = tokio::time::timeout(
             Duration::from_secs(12),
@@ -564,6 +576,7 @@ fn saved_of(t: &Together, s: &Session, everyone: &[Member]) -> Box<Saved> {
         .collect();
     Box::new(Saved {
         share: t.save(&s.invite().encode(), &members),
+        room: false,
     })
 }
 
@@ -582,7 +595,9 @@ async fn run(
         Start::Host => (false, None),
         Start::Join(_) => (true, None),
         Start::Rejoin(saved) => (false, Some(saved.clone())),
+        Start::Keep(_) => (true, None),
     };
+    let mut kept = None;
     let s = match &start {
         Start::Host => Session::host(&id, &name, relays).await,
         Start::Join(code) => match Invite::decode(code) {
@@ -590,6 +605,12 @@ async fn run(
             Err(e) => Err(e),
         },
         Start::Rejoin(saved) => rejoin(&id, saved, &name, relays).await,
+        Start::Keep(o) => super::keep::enter(&id, o, &name, relays)
+            .await
+            .map(|(s, k)| {
+                kept = k;
+                s
+            }),
     };
     let mut s = match s {
         Ok(s) => s,
@@ -608,6 +629,9 @@ async fn run(
     let mut port = RemotePort::new(move |a| asker.send(In::Ask(a)));
     port.bytes = Some(bytes.clone());
     let mut t = Together::new(&info.me.id, &info.me.name);
+    if matches!(start, Start::Keep(_)) {
+        t.keep_only();
+    }
     let mut pump = Pump {
         out: out.clone(),
         bytes: bytes.clone(),
@@ -624,6 +648,8 @@ async fn run(
                 Some(h) if !info.host => t.rejoin(h),
                 _ => t.resume_host(&mut port),
             }
+        } else if let Some(k) = kept.take() {
+            super::keep::put_back(&mut t, &mut port, k);
         } else if joining {
             // (the project here stays, put aside: hidden and locked, as the current app
             // keeps its own when joining)
@@ -643,6 +669,8 @@ async fn run(
     let size = |v: &Value| v.to_string().len() as u64;
     let mut snap_frame: Option<u32> = None;
     let mut why: Option<String> = None;
+    // a room's copy for the disk is wanted
+    let mut keep = false;
     // what couldn't go into a busy canvas is tried again (a stroke ended, …)
     let mut again = tokio::time::interval(Duration::from_millis(30));
     again.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -662,6 +690,17 @@ async fn run(
                         t.retry(&mut port);
                         pump.flush(&mut t, &s, &port);
                     });
+                }
+                // (a room's copy for the disk: asked for until it's whole)
+                if keep {
+                    let k = tokio::task::block_in_place(|| {
+                        pump.flush(&mut t, &s, &port);
+                        super::keep::take_all(&mut t, &mut port, &s, &everyone)
+                    });
+                    if let Some(k) = k {
+                        keep = false;
+                        out.send(In::Kept(Box::new(k)));
+                    }
                 }
             }
             cmd = rx.recv() => {
@@ -715,6 +754,7 @@ async fn run(
                             Cmd::Check => t.check(&mut port),
                             Cmd::Resync => t.resync(),
                             Cmd::LoseLayer(lid) => t.lose_layer_for_checks(&mut port, &lid),
+                            Cmd::Keep => keep = true,
                             _ => {}
                         }
                         if !pump.flush(&mut t, &s, &port) {

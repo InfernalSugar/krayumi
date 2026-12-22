@@ -782,7 +782,9 @@ async fn serve(conn: Connection, core: Arc<Core>) -> Result<()> {
             .guests
             .is_some_and(|n| !st.peers.contains_key(&remote) && st.peers.len() >= n)
         {
-            Some(refuse("This room is full right now. Try again in a little while."))
+            Some(refuse(
+                "This room is full right now. Try again in a little while.",
+            ))
         } else {
             None
         }
@@ -1218,7 +1220,9 @@ mod tests {
         let invite = h.invite();
         let id = Identity::generate();
         for round in 0..2 {
-            let a = Session::join(&id, &invite, "Ana", Relays::Off).await.unwrap();
+            let a = Session::join(&id, &invite, "Ana", Relays::Off)
+                .await
+                .unwrap();
             for k in 0..3 {
                 a.edit(json!({"round": round, "k": k})).unwrap();
             }

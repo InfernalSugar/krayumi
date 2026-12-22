@@ -305,6 +305,12 @@ fn shrink(src: &[u8], w: u32, h: u32, side: u32) -> (u32, u32, Vec<u8>) {
     (ow, oh, out)
 }
 
+/// A picture made at most `side` on its long side, over white.
+pub(crate) fn small_over_white(rgba: &[u8], w: u32, h: u32, side: u32) -> (u32, u32, Vec<u8>) {
+    let (pw, ph, px) = shrink(rgba, w, h, side.min(w.max(h)).max(1));
+    (pw, ph, over_white(&px))
+}
+
 /// Straight RGBA laid over white, opaque.
 fn over_white(px: &[u8]) -> Vec<u8> {
     px.as_chunks::<4>()
