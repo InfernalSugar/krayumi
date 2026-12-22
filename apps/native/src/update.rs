@@ -198,6 +198,28 @@ pub fn verify(bytes: &[u8], signature: &str, public_key: &str) -> Result<(), Str
         .map_err(|_| "the download isn't signed by the release key".to_string())
 }
 
+/// Whether a (verified) signature was made for the package of `version`. The signature's
+/// signed note names the file it was made for (`file:Krayumi-beta_<version>_…`), and the
+/// version offered comes from the update list, which isn't signed: without this, whoever
+/// could change that list could offer an old, genuinely signed build as the newest one.
+pub fn signed_for(signature: &str, version: &str) -> Result<(), String> {
+    use data_encoding::BASE64;
+    let wrong = || "the download isn't the version the update offered".to_string();
+    let raw = BASE64
+        .decode(signature.trim().as_bytes())
+        .map_err(|_| wrong())?;
+    let text = String::from_utf8(raw).map_err(|_| wrong())?;
+    let sig = minisign_verify::Signature::decode(&text).map_err(|_| wrong())?;
+    let file = sig
+        .trusted_comment()
+        .split('\t')
+        .find_map(|part| part.trim().strip_prefix("file:"))
+        .ok_or_else(wrong)?;
+    (!version.is_empty() && file.contains(&format!("_{version}_")))
+        .then_some(())
+        .ok_or_else(wrong)
+}
+
 /// The AppImage this app runs from (it can replace itself), if it runs from one.
 pub fn appimage() -> Option<PathBuf> {
     let p = PathBuf::from(std::env::var_os("APPIMAGE")?);
@@ -260,8 +282,27 @@ pub fn install(
         .ok_or("the AppImage has no name")?
         .to_string_lossy()
         .to_string();
-    let next = dir.join(format!(".{name}.update"));
-    std::fs::write(&next, bytes).map_err(|e| format!("couldn't write the update: {e}"))?;
+    // (a new file of this app's own, under a name nobody could have put there first: in a
+    // folder others can write to, a file waiting under a known name could be swapped for
+    // another between the check and the rename)
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let next = dir.join(format!(".{name}.update-{}-{stamp:x}", std::process::id()));
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        open.mode(0o755);
+    }
+    let written = open
+        .open(&next)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, bytes).and_then(|()| f.sync_all()));
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&next);
+        return Err(format!("couldn't write the update: {e}"));
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -534,11 +575,17 @@ fn install_offer(
         Ok(b) => b,
         Err(e) => return Heard::Failed(e),
     };
-    let done = if cfg!(windows) {
-        keep_setup(&bytes, &p.signature, key).map(|_| ())
-    } else {
-        install(&target, &bytes, &p.signature, key)
-    };
+    // (checked against the release key, and that it's the version offered, before anything
+    // is kept or put in place)
+    let checked =
+        verify(&bytes, &p.signature, key).and_then(|()| signed_for(&p.signature, &offer.version));
+    let done = checked.and_then(|()| {
+        if cfg!(windows) {
+            keep_setup(&bytes, &p.signature, key).map(|_| ())
+        } else {
+            install(&target, &bytes, &p.signature, key)
+        }
+    });
     match done {
         Ok(()) => Heard::Installed,
         Err(e) => Heard::Failed(e),
