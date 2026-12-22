@@ -433,6 +433,10 @@ pub fn unzip(b: &[u8], e: &ZipEntry) -> R<Vec<u8>> {
     }
 }
 
+/// The most a Krita bundle may unpack to, and the most entries read from one.
+const BUNDLE_UNPACKED_MOST: usize = 1 << 30;
+const BUNDLE_ENTRIES_MOST: usize = 20_000;
+
 /// `.brush` / `.brushset` files: each brush's shape and grain pictures.
 pub fn parse_zip_brushes(bytes: &[u8], name: &str) -> R<Vec<Imported>> {
     let entries: Vec<ZipEntry> = zip_entries(bytes)?
@@ -588,10 +592,20 @@ pub fn read_file(file_name: &str, bytes: &[u8], max: usize) -> R<Vec<Imported>> 
             crate::gimp_krita::kpp(bytes, &base, &|_| None).ok_or("not a Krita preset (.kpp)")?,
         ]),
         "bundle" => {
-            let entries: Vec<(String, Vec<u8>)> = zip_entries(bytes)?
-                .iter()
-                .filter_map(|e| Some((e.name.clone(), unzip(bytes, e).ok()?)))
-                .collect();
+            // (unpacked up to a total: a small bundle of tightly packed entries can't make
+            // this hold more than a real bundle would)
+            let mut room = BUNDLE_UNPACKED_MOST;
+            let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+            for e in zip_entries(bytes)?.iter().take(BUNDLE_ENTRIES_MOST) {
+                let Ok(data) = unzip(bytes, e) else {
+                    continue;
+                };
+                if data.len() > room {
+                    return Err("a bundle too big to open".into());
+                }
+                room -= data.len();
+                entries.push((e.name.clone(), data));
+            }
             let mut list = crate::gimp_krita::bundle(&entries);
             if list.is_empty() {
                 return Err("no brush presets inside".into());
