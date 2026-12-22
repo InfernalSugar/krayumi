@@ -421,6 +421,8 @@ pub struct StripsState {
     /// began, in the grid's terms)
     pub boxed: Vec<(usize, frames::FrameRange)>,
     box_from: Option<(f32, f32)>,
+    /// the onion skin's range handle being dragged: before (true) or after
+    onion_drag: Option<bool>,
     /// solo: the layer shown alone, and every layer's eye before (put back when it ends)
     pub solo: Option<(usize, Vec<bool>)>,
     /// where the widgets went in the last pass (for the tests)
@@ -472,6 +474,7 @@ impl Default for StripsState {
             solo: None,
             boxed: Vec::new(),
             box_from: None,
+            onion_drag: None,
             #[cfg(test)]
             hits: Default::default(),
         }
@@ -1511,7 +1514,12 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     });
     let tr_hit = tr_handle.map(|(_, x)| Rect::new(x - 6.0, g.y + RULER_H - 12.0, 12.0, 12.0));
     // (a press on the in or out handle is theirs, not a scrub)
-    let on_handle = s.strips.trans_drag.is_some()
+    let on_onion = s.strips.onion_drag.is_some()
+        || p.y >= g.y + RULER_H - 14.0
+            && onion_ends(s, left, cw)
+                .is_some_and(|(a, b)| (p.x - a).abs() <= 6.0 || (p.x - b).abs() <= 6.0);
+    let on_handle = on_onion
+        || s.strips.trans_drag.is_some()
         || tr_hit.is_some_and(|r| r.contains(p.x, p.y))
         || s.frames >= 2 && (s.sheet.loop_range.is_some() || p.y < g.y + HANDLE_FLAG) && {
             let (a, b) = s.sheet.loop_range.unwrap_or((0, s.frames - 1));
@@ -1547,6 +1555,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         );
     }
     in_out(f, s, g, left, cw, clip);
+    onion_range(f, s, g, left, cw, clip);
     // the frames pinned to the light table: blue, at the ruler's foot
     for &fr in frames::light_table(s) {
         let x = left + fr as f32 * cw;
@@ -3980,6 +3989,125 @@ fn in_out(f: &mut Frame, s: &mut State, g: Rect, left: f32, cw: f32, clip: [f32;
     }
 }
 
+/// Where the onion skin's range starts and ends on the ruler (x), while it's on.
+fn onion_ends(s: &State, left: f32, cw: f32) -> Option<(f32, f32)> {
+    if !s.onion {
+        return None;
+    }
+    let sp = spans(s, s.active_layer);
+    let k = sp
+        .iter()
+        .position(|c| (c.0..c.0 + c.1).contains(&s.frame))?;
+    let o = &s.settings.onion;
+    let kb = k.saturating_sub(o.before as usize);
+    let ka = (k + o.after as usize).min(sp.len() - 1);
+    Some((
+        left + sp[kb].0 as f32 * cw,
+        left + (sp[ka].0 + sp[ka].1) as f32 * cw,
+    ))
+}
+
+/// The most drawings the onion skin shows each way (the pop-up's sliders).
+const ONION_MOST: u32 = 5;
+
+/// The onion skin's range on the ruler (12-21), while it's on: a band from the first drawing
+/// it shows before this frame to the end of the last one after (its colours), with a handle
+/// at each end: dragged, it shows more or fewer drawings (0–5 each way), as the pop-up's
+/// sliders do. On the active layer's drawings.
+fn onion_range(f: &mut Frame, s: &mut State, g: Rect, left: f32, cw: f32, clip: [f32; 4]) {
+    if !s.onion {
+        s.strips.onion_drag = None;
+        return;
+    }
+    let sp = spans(s, s.active_layer);
+    let Some(k) = sp.iter().position(|c| (c.0..c.0 + c.1).contains(&s.frame)) else {
+        return;
+    };
+    let o = &s.settings.onion;
+    let kb = k.saturating_sub(o.before as usize);
+    let ka = (k + o.after as usize).min(sp.len() - 1);
+    let x_from = left + sp[kb].0 as f32 * cw;
+    let x_now = left + sp[k].0 as f32 * cw;
+    let x_now_end = left + (sp[k].0 + sp[k].1) as f32 * cw;
+    let x_to = left + (sp[ka].0 + sp[ka].1) as f32 * cw;
+    let col = |h: &str, fallback: [f32; 4]| {
+        crate::shell::tools::parse_hex(h).map_or(fallback, |c| [c[0], c[1], c[2], 1.0])
+    };
+    let before_c = col(&o.before_colour, CORAL);
+    let after_c = col(&o.after_colour, hex(0x22A05A));
+    let y = g.y + RULER_H - 9.0;
+    if x_now > x_from {
+        put(
+            f,
+            Quad::rect(x_from, y, x_now - x_from, 3.0, alpha(before_c, 0.75)).clip(clip),
+        );
+    }
+    if x_to > x_now_end {
+        put(
+            f,
+            Quad::rect(x_now_end, y, x_to - x_now_end, 3.0, alpha(after_c, 0.75)).clip(clip),
+        );
+    }
+    let p = f.pointer();
+    for (before, x, c) in [(true, x_from, before_c), (false, x_to, after_c)] {
+        let name = if before {
+            "strips/onion-before"
+        } else {
+            "strips/onion-after"
+        };
+        let r = Rect::new(x - 6.0, y - 5.0, 12.0, 13.0);
+        hit(s, name, r);
+        let res = act(f, id(name), r);
+        if res.held && p.pressed && !drawing() {
+            s.strips.onion_drag = Some(before);
+        }
+        let on = res.hovered || s.strips.onion_drag == Some(before);
+        put(
+            f,
+            Quad::rect(x - 4.0, y - 3.0, 8.0, 9.0, c)
+                .radius(3.0)
+                .border(1.0, alpha(ON_DARK, if on { 0.95 } else { 0.5 }))
+                .clip(clip),
+        );
+        if on {
+            f.want_resize_cursor();
+            f.tooltip(
+                id(name),
+                if before {
+                    "Onion skin: drawings shown before (drag it)"
+                } else {
+                    "Onion skin: drawings shown after (drag it)"
+                },
+                r,
+            );
+        }
+    }
+    if let Some(before) = s.strips.onion_drag {
+        // the drawing under the pointer: how many drawings from this one
+        let at = ((p.x - left) / cw).floor().max(0.0) as u32;
+        let j = sp
+            .iter()
+            .position(|c| (c.0..c.0 + c.1).contains(&at))
+            .unwrap_or(if at < sp[0].0 { 0 } else { sp.len() - 1 });
+        let n = if before {
+            k.saturating_sub(j)
+        } else {
+            j.saturating_sub(k)
+        } as u32;
+        if !drawing() {
+            let o = &mut s.settings.onion;
+            if before {
+                o.before = n.min(ONION_MOST);
+            } else {
+                o.after = n.min(ONION_MOST);
+            }
+        }
+        if !p.down {
+            s.strips.onion_drag = None;
+        }
+    }
+}
+
 /// The drawings strip's right-click item.
 const DELETE_FRAME: &str = "Delete frame";
 
@@ -5797,5 +5925,48 @@ mod tests {
         // a click on the empty grid: nothing picked any more
         h.click_at(x0, y0);
         assert!(h.s.strips.boxed.is_empty() && h.s.strips.range.is_none());
+    }
+
+    /// The onion skin's range on the ruler (12-21): its after handle dragged two drawings on
+    /// shows two more drawings after; the playhead stays.
+    #[test]
+    fn the_onion_skins_range_is_dragged_on_the_ruler() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        h.s.onion = true;
+        h.s.settings.onion.before = 1;
+        h.s.settings.onion.after = 1;
+        h.s.active_layer = 0;
+        h.s.frame = 0;
+        h.pass();
+        assert!(
+            h.has("strips/onion-after"),
+            "the handles show while it's on"
+        );
+        let frame = h.s.frame;
+        let sp = spans(&h.s, 0);
+        let cw = h.s.frame_width.clamp(ZOOM_MIN, ZOOM_MAX);
+        let r = h.at("strips/onion-after");
+        let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        // two drawings further on: the middle of the drawing two after the last one shown
+        let target = sp[3].0 as f32 + sp[3].1 as f32 / 2.0;
+        let dx = (target - (sp[1].0 + sp[1].1) as f32) * cw;
+        h.ui.pointer_moved(x, y);
+        h.pass();
+        h.ui.pointer_button(true);
+        h.pass();
+        h.ui.pointer_moved(x + dx, y);
+        h.pass();
+        h.ui.pointer_button(false);
+        h.pass();
+        assert_eq!(h.s.settings.onion.after, 3);
+        assert_eq!(h.s.settings.onion.before, 1);
+        assert_eq!(h.s.frame, frame, "the playhead stays");
+        h.pass();
+        h.save("onion-range");
+        h.s.onion = false;
+        h.pass();
+        assert!(!h.has("strips/onion-after"), "gone while it's off");
     }
 }
