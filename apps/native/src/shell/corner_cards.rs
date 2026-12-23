@@ -214,6 +214,7 @@ struct Pick {
     at: Rect,
     card: Rect,
     colour: [f32; 4],
+    before: [f32; 4],
     hue: f32,
     /// not told to its owner yet
     changed: bool,
@@ -306,6 +307,7 @@ pub fn any_colour(
                 at,
                 card,
                 colour,
+                before: colour,
                 hue: rgb_to_hsv(colour)[0],
                 changed: false,
                 seen: true,
@@ -328,6 +330,7 @@ pub fn pick_for(key: &str) {
             at: Rect::default(),
             card: Rect::default(),
             colour,
+            before: colour,
             hue: rgb_to_hsv(colour)[0],
             changed: false,
             seen: true,
@@ -359,7 +362,10 @@ pub fn pick_window(f: &mut Frame, win: Rect, s: &mut State) {
     let y = (y - 60.0).min(win.bottom() - 16.0 - h).max(win.y + 16.0);
     let r = Rect::new(x, y, w, h);
     // the card's page works on the colour painted with: lent this one meanwhile
+    // (its "previous colour" is the one it had when the page opened)
     let mine = (s.colour, s.colour_name.clone(), s.panel.hue);
+    let was = (s.colour_before, s.colour_settled);
+    (s.colour_before, s.colour_settled) = (p.before, p.colour);
     (s.colour, s.panel.hue) = (p.colour, p.hue);
     s.colour_name = hex_name(p.colour);
     let mut close = false;
@@ -387,7 +393,9 @@ pub fn pick_window(f: &mut Frame, win: Rect, s: &mut State) {
         f.again_at(std::time::Instant::now());
     }
     p.hue = s.panel.hue;
+    p.before = s.colour_before;
     (s.colour, s.colour_name, s.panel.hue) = mine;
+    (s.colour_before, s.colour_settled) = was;
     // (its last change is told before it goes)
     if !close || p.changed {
         PICK.with(|x| *x.borrow_mut() = Some(p));

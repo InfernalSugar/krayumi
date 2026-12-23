@@ -774,7 +774,7 @@ pub fn card(
             // buttons staying at the bottom
             let (room, content) = if foot {
                 pin_footer(Rect::new(inner.x, top + room - FOOTER_H, inner.w, FOOTER_H));
-                (room - FOOTER_H - 6.0, content - FOOTER_H - 14.0)
+                ((room - FOOTER_H - 6.0).max(24.0), content - FOOTER_H - 14.0)
             } else {
                 (room, content)
             };
@@ -818,7 +818,8 @@ pub fn card(
         }
     });
     // (Escape too, as its × says: a menu open or a field typed in has it first)
-    close || f.escape_pressed()
+    let esc = f.escape_pressed();
+    close || esc
 }
 
 /// A window's footer, as the design's (#1161): a hairline across the whole card, then the
@@ -908,5 +909,5 @@ pub fn modal_content(win: Rect, size: (f32, f32)) -> Rect {
 /// Escape pressed for the window being drawn (a menu open or a text field being typed in
 /// had it first), or the windows being put away for one picked from a menu.
 pub fn esc(f: &mut Frame) -> bool {
-    f.take_key("Escape", false) || f.escape_pressed()
+    f.escape_pressed()
 }

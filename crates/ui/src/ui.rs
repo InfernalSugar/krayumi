@@ -267,6 +267,12 @@ pub struct Ui {
     /// Escape pressed this pass and not used by a menu (one put away) or a text field
     /// (left): what puts the window it's pressed over away
     esc_now: bool,
+    /// (for all of them: the windows put away together)
+    esc_all: bool,
+    /// how many asked after Escape this pass so far, and in the last one: the last to ask
+    /// is on top, and it's that one's
+    esc_asked: usize,
+    esc_askers: usize,
     editing: Editing,
     values: HashMap<Id, f32>,
     /// where the open menu's submenu was drawn (logical), for checks
@@ -408,6 +414,9 @@ impl Ui {
             focus: None,
             escaped: false,
             esc_now: false,
+            esc_all: false,
+            esc_asked: 0,
+            esc_askers: 0,
             editing: Editing::default(),
             values: HashMap::new(),
             sub_shown: None,
@@ -745,6 +754,8 @@ impl Ui {
         // Escape closes what's open
         self.escaped = false;
         self.esc_now = false;
+        self.esc_all = false;
+        self.esc_askers = std::mem::take(&mut self.esc_asked);
         if self.keys.iter().any(|k| k.name == "Escape") {
             if self.open.take().is_some() {
                 self.keys.retain(|k| k.name != "Escape");
@@ -2480,14 +2491,25 @@ impl Frame<'_> {
 
     /// Whether Escape was pressed this pass for what's open (a window or card made by the
     /// app, not a menu: Escape put that away first). Left with it a text field counts too.
-    pub fn escape_pressed(&self) -> bool {
-        self.ui.esc_now
+    /// With several open it's the top one's alone (the last drawn): one press puts away one.
+    /// Ask every pass, open or not pressed, so it's known which is on top.
+    pub fn escape_pressed(&mut self) -> bool {
+        self.ui.esc_asked += 1;
+        if self.ui.esc_all {
+            return true;
+        }
+        if !self.ui.esc_now || self.ui.esc_asked < self.ui.esc_askers {
+            return false;
+        }
+        self.ui.esc_now = false;
+        self.ui.keys.retain(|k| k.name != "Escape");
+        true
     }
 
     /// This pass, as if Escape were pressed for what's open: the windows put away (one
     /// opened from a menu puts the others away first).
     pub fn force_escape(&mut self) {
-        self.ui.esc_now = true;
+        self.ui.esc_all = true;
     }
 
     /// A one-line text field, `w` wide. Clicking it focuses it; typing edits `value`

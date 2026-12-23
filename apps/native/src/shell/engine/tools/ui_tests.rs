@@ -1986,6 +1986,7 @@ fn the_rainbow_circle_picks_any_colour_for_the_light() {
     sh.s.settings.colour_values = false;
     let mid = |r: Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
     let paint = sh.s.colour;
+    let before = sh.s.colour_before;
     let any = sh.settled("lights/colour/any");
     let light = |sh: &Shell| sh.s.tooling.guides.lighting.lamps[0].colour.clone();
     let was = light(&sh);
@@ -2019,6 +2020,7 @@ fn the_rainbow_circle_picks_any_colour_for_the_light() {
     }
     assert_ne!(light(&sh), one, "and goes on following");
     assert_eq!(sh.s.colour, paint, "the colour painted with stays");
+    assert_eq!(sh.s.colour_before, before, "and the one before it");
     assert!(sh.ui.rect_of(page).is_some(), "still open");
     // its own circle puts it away
     sh.click(mid(any));
@@ -2115,6 +2117,29 @@ fn escape_closes_every_window_with_a_close_button() {
     }
     assert!(seen > 25, "only {seen} looked at");
     assert!(left.is_empty(), "Escape left open: {left:#?}");
+}
+
+/// Two windows open: Escape puts away the top one, and a second press the other.
+#[test]
+fn escape_closes_one_window_at_a_time() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.actions.push(Action::Other(
+        crate::shell::engine::light_guide::OPEN.into(),
+    ));
+    sh.s.xp.badges_open = true;
+    for _ in 0..3 {
+        sh.pass();
+    }
+    assert!(sh.s.light_guide.is_some() && sh.s.xp.badges_open);
+    let open =
+        |sh: &Shell| usize::from(sh.s.light_guide.is_some()) + usize::from(sh.s.xp.badges_open);
+    for left in [1, 0] {
+        sh.key("Escape", None, false, false);
+        sh.pass();
+        assert_eq!(open(&sh), left);
+    }
 }
 
 /// Every pop-up is the same frosted glass (`kit::glass`, docs/design/GUIDELINES.md section
