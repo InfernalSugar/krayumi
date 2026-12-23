@@ -205,7 +205,7 @@ fn fill_leaves_no_white_in_the_corners_of_a_box_in_perspective() {
     for (a, b) in lines {
         let (a, b) = (p[a], p[b]);
         s.tool = Tool::Brush;
-        e.down(&mut s, a.0, a.1, 1.0, (0.0, 0.0), 0);
+        e.down(&s, a.0, a.1, 1.0, (0.0, 0.0), 0);
         for i in 1..=60 {
             let t = i as f32 / 60.0;
             let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
