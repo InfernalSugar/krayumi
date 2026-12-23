@@ -168,15 +168,24 @@ pub fn card(f: &mut Frame, win: Rect, s: &mut State) {
     f.put(Quad::rect(win.x, win.y, win.w, win.h, alpha(t.ink, 0.40)));
     let _ = f.interact(krayumi_ui::ui::id("update/card"), r);
     kit::glass(f, r, kit::WINDOW_RADIUS);
-    let inner = r.inset(PAD);
+    let inner = Rect::new(r.x + PAD, r.y + 24.0, r.w - 2.0 * PAD, r.h - 48.0);
     let (x, mut y) = (inner.x, inner.y);
     let tl = f.lay_out(
         &title,
-        &krayumi_ui::text::Style::display(26.0, t.ink).weight(800),
-        Some(inner.w),
+        &krayumi_ui::text::Style::display(24.0, t.ink).weight(800),
+        Some(inner.w - 48.0),
     );
-    f.put_text(&tl, x, y);
-    y += tl.height + 8.0;
+    f.put_text(&tl, x, y + (36.0 - tl.height).max(0.0) / 2.0);
+    // (the ×: Later, or on with the work while it downloads)
+    let xr = Rect::new(inner.right() - 36.0, y, 36.0, 36.0);
+    if (kit::close_button(f, "update/x", xr) || kit::esc(f)) && !s.update.restarting {
+        if matches!(s.update.now, Stage::Downloading { .. }) {
+            s.update.hidden = true;
+        } else {
+            s.update.asks.push(UpdateAsk::Later);
+        }
+    }
+    y += tl.height.max(36.0) + 8.0;
     let l = f.lay_out(
         &line,
         &krayumi_ui::text::Style::body(14.0, kit::subtle()).weight(500),

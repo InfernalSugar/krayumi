@@ -32,16 +32,9 @@ fn para(
     l.height
 }
 
-/// A card's title at (`x`, `y`), in the display face. Its height.
-fn title_line(f: &mut Frame, x: f32, y: f32, w: f32, text: &str) -> f32 {
-    let t = f.theme();
-    let l = f.lay_out(text, &Style::display(22.0, t.ink).weight(800), Some(w));
-    f.put_text(&l, x, y);
-    l.height
-}
-
 fn card(f: &mut Frame, r: Rect) {
     f.block(r);
+    kit::card_seen(r);
     kit::glass(f, r, kit::WINDOW_RADIUS);
 }
 
@@ -105,8 +98,13 @@ fn setup(f: &mut Frame, win: Rect, s: &mut State) {
         .rev()
         .collect();
     let w = (win.w - 64.0).clamp(420.0, 620.0);
-    let h = (win.h - 96.0).clamp(360.0, 640.0);
-    let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + (win.h - h) / 2.0, w, h);
+    let h = (win.h - 96.0).clamp(360.0, 640.0).min(kit::card_room(f));
+    let r = Rect::new(
+        win.x + (win.w - w) / 2.0,
+        kit::card_centre_y(f, win, h),
+        w,
+        h,
+    );
     let (show, hints, order) = (
         s.settings.coach_show as usize,
         s.settings.coach_hints,
@@ -118,12 +116,10 @@ fn setup(f: &mut Frame, win: Rect, s: &mut State) {
         let t = f.theme();
         card(f, r);
         f.name_rect("window/Coach me", r);
-        let inner = r.inset(24.0);
+        let (inner, shut) = crate::shell::panel::window_head(f, r, "Coach me through a drawing", "guided/close");
         let (x, rw) = (inner.x, inner.w);
         let mut y = inner.y;
-        y += title_line(f, x, y, rw - 40.0, "Coach me through a drawing") + 6.0;
-        let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::close_button(f, "guided/close", cr) || crate::shell::kit::esc(f) {
+        if shut || kit::esc(f) {
             acts.push(Action::Other(CLOSE.into()));
         }
         f.describe("guided/close", Role::Button, "Close");
@@ -163,26 +159,32 @@ fn setup(f: &mut Frame, win: Rect, s: &mut State) {
             y += para(f, x, y, rw, &error, 13.0, t.coral, 700) + 8.0;
         }
         y += para(f, x, y, rw, "Coach me through", 14.0, t.ink, 700) + 6.0;
-        for (id, name) in &layers {
-            let bw = kit::pill_width(f, "Start");
-            let h1 = para(f, x, y + 8.0, rw - bw - 12.0, name, 14.0, t.ink, 600);
-            let pid = format!("guided/start/{id}");
-            if kit::pill(
-                f,
-                &pid,
-                Rect::new(x + rw - bw, y, bw, 34.0),
-                "Start",
-                Kind::Secondary,
-                true,
-            ) {
-                acts.push(Action::Other(format!("{START}{id}")));
-            }
-            f.describe(&pid, Role::Button, &format!("Coach me through {name}"));
-            y += h1.max(34.0) + 8.0;
-            if y > r.bottom() - 40.0 {
-                break;
-            }
-        }
+        // the layers scroll in the room left
+        let list = Rect::new(x, y, rw, (inner.bottom() - y).max(44.0));
+        let content = layers.len() as f32 * 48.0;
+        f.column_in(list, 0.0, |f| {
+            f.scroll_area("guided/layers", list.h, content.max(list.h), |f| {
+                let rw = if content > list.h { rw - 12.0 } else { rw };
+                for (id, name) in &layers {
+                    let row = f.alloc(0.0, 48.0);
+                    let bw = kit::pill_width(f, "Start");
+                    let l = f.lay_out(name, &Style::body(14.0, t.ink).weight(600), None);
+                    f.put_text(&l, x, row.y + (44.0 - l.height) / 2.0);
+                    let pid = format!("guided/start/{id}");
+                    if kit::pill(
+                        f,
+                        &pid,
+                        Rect::new(x + rw - bw, row.y, bw, 44.0),
+                        "Start",
+                        Kind::Secondary,
+                        true,
+                    ) {
+                        acts.push(Action::Other(format!("{START}{id}")));
+                    }
+                    f.describe(&pid, Role::Button, &format!("Coach me through {name}"));
+                }
+            });
+        });
     });
     s.actions.extend(acts);
 }
@@ -261,14 +263,14 @@ fn coach_card(f: &mut Frame, canvas: Rect, s: &mut State) {
     let Some(r) = s.guided.run.clone() else {
         return;
     };
-    let w = 352.0;
+    let w = 360.0;
     // (the canvas-first interface: in the room its corners leave)
     let free = crate::shell::corners::clear_of(canvas);
     let rect = Rect::new(
         free.right() - w - 16.0,
         free.y + 16.0,
         w,
-        (free.h - 32.0).min(520.0),
+        (f.window().bottom() - free.y - 24.0).min(520.0),
     );
     let rect = crate::shell::corners::clear_of_cards(rect, s);
     // the canvas fitted in the room left of the card, so no ghost is under it
@@ -293,12 +295,10 @@ fn coach_card(f: &mut Frame, canvas: Rect, s: &mut State) {
         let t = f.theme();
         card(f, rect);
         f.name_rect("window/Coach", rect);
-        let inner = rect.inset(24.0);
+        let (inner, shut) = crate::shell::panel::window_head(f, rect, "Coach", "guided/stop");
         let (x, iw) = (inner.x, inner.w);
         let mut y = inner.y;
-        y += title_line(f, x, y, iw - 40.0, "Coach") + 2.0;
-        let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::close_button(f, "guided/stop", cr) {
+        if shut {
             acts.push(Action::Other(STOP.into()));
         }
         f.describe("guided/stop", Role::Button, "Stop coaching");

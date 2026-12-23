@@ -13,8 +13,7 @@ use crate::state::{Action, State};
 
 /// The canvas menu's item.
 pub const ITEM: &str = "Artboards…";
-const W: f32 = 476.0;
-const PAD: f32 = 24.0;
+const W: f32 = 484.0;
 const EDGE: [f32; 4] = hex(0x16161A);
 
 /// Each artboard's outline and name over the canvas.
@@ -63,117 +62,91 @@ fn note_text(empty: bool) -> &'static str {
     }
 }
 
+const NAME: &str = "window/Artboards";
+
 pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     if !s.artboards_ui {
         return;
     }
-    // (its height worked out from what's in it: the heading, the note, a row a board,
-    // the two rows of buttons, each a control high)
-    let th = f.theme();
-    let ch = th.control_height;
-    let note = note_text(s.artboards.is_empty());
-    let note_h = f
-        .lay_out(note, &Style::body(13.0, kit::subtle()), Some(W - 2.0 * PAD))
-        .height;
-    let head_h = f
-        .lay_out("Artboards", &Style::display(th.heading, th.ink), None)
-        .height;
-    let rows = s.artboards.len() as f32;
-    let h = (PAD * 2.0 + head_h + 8.0 + note_h + 8.0 + rows * (ch + 8.0) + 2.0 * ch + 8.0)
-        .min(f.window().h - 16.0);
-    let win = f.window();
-    let y = (card.bottom() - h - 16.0).max(win.y + 8.0);
-    let rect = Rect::new(card.x + 16.0, y, W, h);
+    let ch = f.theme().control_height;
+    let h = kit::card_h(f, NAME, 280.0 + s.artboards.len() as f32 * (ch + 14.0));
+    // (clear of the left edge, over the timeline where the canvas is short)
+    let room = crate::shell::corners::clear_of(card);
+    let y = kit::card_y(f, room, h, 16.0);
+    let rect = Rect::new(room.x + 16.0, y, W, h);
     let mut acts: Vec<String> = Vec::new();
     let mut show: Option<usize> = None;
     let mut close = false;
     let boards = &mut s.artboards;
     let mut renamed = false;
-    f.overlay(|f| {
-        f.block(rect);
-        f.name_rect("window/Artboards", rect);
-        kit::glass(f, rect, kit::WINDOW_RADIUS);
-        f.column_in(rect.inset(PAD), 8.0, |f| {
-            f.heading("Artboards");
-            let note = note_text(boards.is_empty());
-            let l = f.lay_out(note, &Style::body(13.0, kit::subtle()), Some(W - 2.0 * PAD));
-            let r = f.alloc(0.0, l.height);
-            f.put_text(&l, r.x, r.y);
-            let iw = W - 2.0 * PAD;
-            for (i, a) in boards.iter_mut().enumerate() {
-                f.row(ch, |f| {
-                    let before = a.name.clone();
-                    f.text_field(
-                        &format!("artboards/name-{i}"),
-                        &mut a.name,
-                        "Name",
-                        iw - 210.0,
-                    );
-                    renamed |= a.name != before;
-                    let size = f.lay_out(
-                        &format!("{} × {}", a.w, a.h),
-                        &Style::body(12.0, kit::subtle()).weight(600),
-                        None,
-                    );
-                    let r = f.alloc(76.0, ch);
-                    f.put_text(&size, r.x, r.y + (ch - size.height) / 2.0);
-                    if f.button(&format!("artboards/show-{i}"), "Show", Kind::Secondary)
-                        .clicked
-                    {
-                        show = Some(i);
-                    }
-                    if f.button(&format!("artboards/delete-{i}"), "✕", Kind::Ghost)
-                        .clicked
-                    {
-                        acts.push(format!("{DELETE}{i}"));
-                    }
-                });
-            }
+    let shut = kit::card(f, NAME, rect, "Artboards", |f| {
+        let iw = f.remaining().w;
+        let note = note_text(boards.is_empty());
+        let l = f.lay_out(note, &Style::body(13.0, kit::subtle()), Some(iw));
+        let r = f.alloc(0.0, l.height);
+        f.put_text(&l, r.x, r.y);
+
+        for (i, a) in boards.iter_mut().enumerate() {
             f.row(ch, |f| {
-                if f.button("artboards/add", "New artboard", Kind::Secondary)
+                let before = a.name.clone();
+                f.text_field(
+                    &format!("artboards/name-{i}"),
+                    &mut a.name,
+                    "Name",
+                    iw - 210.0,
+                );
+                renamed |= a.name != before;
+                let size = f.lay_out(
+                    &format!("{} × {}", a.w, a.h),
+                    &Style::body(12.0, kit::subtle()).weight(600),
+                    None,
+                );
+                let r = f.alloc(76.0, ch);
+                f.put_text(&size, r.x, r.y + (ch - size.height) / 2.0);
+                if f.button(&format!("artboards/show-{i}"), "Show", Kind::Secondary)
                     .clicked
                 {
-                    acts.push(ADD.into());
+                    show = Some(i);
                 }
-                if f.button(
-                    "artboards/from-selection",
-                    "From the selection",
-                    Kind::Ghost,
-                )
-                .clicked
+                if f.button(&format!("artboards/delete-{i}"), "✕", Kind::Ghost)
+                    .clicked
                 {
-                    acts.push(FROM_SELECTION.into());
+                    acts.push(format!("{DELETE}{i}"));
                 }
             });
-            // Export on the left, Done on the right
-            let row = f.alloc(0.0, ch);
-            if !boards.is_empty() {
-                let ew = kit::pill_width(f, "Export each as PNG…");
-                if kit::pill(
-                    f,
-                    "artboards/export",
-                    Rect::new(row.x, row.y, ew, ch),
-                    "Export each as PNG…",
-                    Kind::Ghost,
-                    true,
-                ) {
-                    acts.push(crate::shell::engine::files::ARTBOARDS.into());
-                }
+        }
+        f.row(ch, |f| {
+            if f.button("artboards/add", "New artboard", Kind::Secondary)
+                .clicked
+            {
+                acts.push(ADD.into());
             }
-            let dw = kit::pill_width(f, "Done");
-            let right = rect.right() - PAD;
-            if kit::pill(
-                f,
-                "artboards/close",
-                Rect::new(right - dw, row.y, dw, ch),
-                "Done",
-                Kind::Primary,
-                true,
-            ) {
-                close = true;
+            if f.button(
+                "artboards/from-selection",
+                "From the selection",
+                Kind::Ghost,
+            )
+            .clicked
+            {
+                acts.push(FROM_SELECTION.into());
             }
         });
+        let mut items = vec![("artboards/close", "Done", Kind::Primary)];
+        if !boards.is_empty() {
+            items.insert(
+                0,
+                ("artboards/export", "Export each as PNG…", Kind::Secondary),
+            );
+        }
+        match kit::footer(f, &items).map(|i| items[i].0) {
+            Some("artboards/export") => {
+                acts.push(crate::shell::engine::files::ARTBOARDS.into());
+            }
+            Some(_) => close = true,
+            None => {}
+        }
     });
+    close |= shut;
     for a in &mut s.artboards {
         a.name = a.name.chars().take(60).collect();
     }

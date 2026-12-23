@@ -17,6 +17,7 @@ use krayumi_ui::ui::{Frame, Kind, Rect, id};
 use serde_json::{Value, json};
 
 use crate::shell::kit;
+use crate::shell::panel::{HEAD_H, window_head};
 use crate::state::{Action, Note, Reply, State};
 
 /// View's items: the Notes window, and the pins on the canvas (✓ while they show).
@@ -29,7 +30,7 @@ pub const ADD: &str = "Add a note";
 pub const MAX_NOTES: usize = 500;
 pub const MAX_REPLIES: usize = 100;
 pub const MAX_TEXT: usize = 2000;
-const W: f32 = 420.0;
+const W: f32 = 440.0;
 
 /// The Notes window's state.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -353,8 +354,13 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
         return;
     }
     let ui = crate::shell::corners::clear_of(card);
-    let h = (ui.h - 32.0).min(640.0);
-    let rect = Rect::new(ui.right() - W - 16.0, ui.y + 16.0, W, h);
+    let key = "notes/body/height";
+    let content = f.value(key, 400.0);
+    let h = (content + 48.0 + HEAD_H)
+        .min(kit::card_room(f))
+        .clamp(200.0, 640.0);
+    let y = kit::card_top(f, ui).min(f.window().bottom() - 8.0 - h);
+    let rect = Rect::new(ui.right() - W - 16.0, y, W, h);
     let rect = crate::shell::corners::clear_of_cards(rect, s);
     let mut close = false;
     let mut acts: Vec<(usize, &'static str)> = Vec::new();
@@ -371,11 +377,13 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
         f.block(rect);
         f.name_rect("window/Notes", rect);
         f.name_rect("notes-window", rect);
+        kit::card_seen(rect);
         kit::glass(f, rect, kit::WINDOW_RADIUS);
-        let inner = rect.inset(16.0);
+        let (inner, shut) = window_head(f, rect, "Notes", "notes/close");
+        close |= shut || kit::esc(f);
+        let line = rect.y + 24.0;
         let open = notes.iter().filter(|n| !n.resolved).count();
-        let head = f.lay_out("Notes", &Style::display(22.0, t.ink).weight(800), None);
-        f.put_text(&head, inner.x, inner.y);
+        let head = f.lay_out("Notes", &Style::display(24.0, t.ink).weight(800), None);
         let sub = f.lay_out(
             &format!("{open} open · {} in all", notes.len()),
             &Style::body(12.0, kit::subtle()).weight(600),
@@ -384,172 +392,165 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
         f.put_text(
             &sub,
             inner.x + head.width + 10.0,
-            inner.y + (head.height - sub.height) / 2.0,
+            line + (36.0 - sub.height) / 2.0,
         );
-        f.row_in(
-            Rect::new(inner.right() - 170.0, inner.y - 4.0, 170.0, 32.0),
-            4.0,
-            |f| {
-                let k = if show_done {
-                    Kind::Secondary
-                } else {
-                    Kind::Ghost
-                };
-                if f.button("notes/done-too", "Done too", k).clicked {
-                    toggle_done = true;
-                }
-                if f.button("notes/close", "Close", Kind::Ghost).clicked {
-                    close = true;
-                }
-            },
-        );
-        let mut y = inner.y + head.height + 12.0;
-        if notes.is_empty() {
-            let l = f.lay_out(
-                "No notes yet. View › Add a note, then click where it goes on the canvas.",
-                &Style::body(13.0, kit::subtle()),
-                Some(inner.w),
-            );
-            f.put_text(&l, inner.x, y);
-        }
-        let mark = f.here();
-        for (i, n) in notes.iter().enumerate() {
-            if n.resolved && !show_done {
-                continue;
-            }
-            if y > inner.bottom() {
-                break;
-            }
-            let place = if n.whole {
-                "whole project".to_string()
-            } else {
-                format!("frame {}", n.frame + 1)
-            };
-            let who = f.lay_out(
-                &match ago(n.time) {
-                    t if t.is_empty() => format!("{} · {}", n.author, place),
-                    t => format!("{} · {} · {}", n.author, place, t),
-                },
-                &Style::body(12.0, kit::subtle()).weight(600),
-                Some(inner.w - 44.0),
-            );
-            let fg = if n.resolved { kit::subtle() } else { t.ink };
-            let text = f.lay_out(&n.text, &Style::body(13.0, fg), Some(inner.w - 44.0));
-            let replies: Vec<_> = n
-                .replies
-                .iter()
-                .map(|r| {
-                    f.lay_out(
-                        &format!("{}: {}", r.author, r.text),
-                        &Style::body(12.0, t.ink),
-                        Some(inner.w - 60.0),
-                    )
-                })
-                .collect();
-            let rh: f32 = replies.iter().map(|l| l.height + 4.0).sum();
-            let replying = reply_to == Some(i);
-            let bh = 10.0
-                + who.height
-                + 4.0
-                + text.height
-                + 6.0
-                + rh
-                + 34.0
-                + if replying { 40.0 } else { 0.0 }
-                + 8.0;
-            let r = Rect::new(inner.x, y, inner.w, bh);
-            let res = f.interact(id(&format!("notes/item/{i}")), r);
-            let here = shows_on(n, frame);
-            let bg = if picked == Some(i) {
-                kit::well()
-            } else if res.hovered {
-                alpha(kit::well(), 0.6)
-            } else {
-                [0.0; 4]
-            };
-            f.put(Quad::rect(r.x, r.y, r.w, r.h, bg).radius(14.0));
-            let c = if n.resolved {
-                alpha(n.colour, 0.35)
-            } else {
-                n.colour
-            };
-            f.put(Quad::rect(r.x + 8.0, r.y + 10.0, 26.0, 26.0, c).radius(13.0));
-            let num = f.lay_out(
-                &(i + 1).to_string(),
-                &Style::body(12.0, t.card).weight(700),
-                None,
-            );
-            f.put_text(
-                &num,
-                r.x + 8.0 + (26.0 - num.width) / 2.0,
-                r.y + 10.0 + (26.0 - num.height) / 2.0,
-            );
-            let tx = r.x + 44.0;
-            let mut ty = r.y + 10.0;
-            f.put_text(&who, tx, ty);
-            ty += who.height + 4.0;
-            f.put_text(&text, tx, ty);
-            ty += text.height + 6.0;
-            for l in &replies {
-                f.put(Quad::rect(tx, ty, 2.0, l.height, t.line));
-                f.put_text(l, tx + 10.0, ty);
-                ty += l.height + 4.0;
-            }
-            if res.clicked {
-                acts.push((i, "jump"));
-            }
-            f.row_in(Rect::new(tx - 6.0, ty, r.right() - tx, 30.0), 2.0, |f| {
-                if (!here || n.at.is_some())
-                    && f.button(&format!("notes/go/{i}"), "Show", Kind::Ghost)
-                        .clicked
-                {
-                    acts.push((i, "jump"));
-                }
-                if f.button(&format!("notes/reply/{i}"), "Reply", Kind::Ghost)
-                    .clicked
-                {
-                    acts.push((i, "reply"));
-                }
-                let done = if n.resolved { "Open again" } else { "Done" };
-                if f.button(&format!("notes/done/{i}"), done, Kind::Ghost)
-                    .clicked
-                {
-                    acts.push((i, "resolve"));
-                }
-                if f.button(&format!("notes/delete/{i}"), "Delete", Kind::Ghost)
-                    .clicked
-                {
-                    acts.push((i, "delete"));
-                }
-            });
-            ty += 34.0;
-            if replying {
-                f.row_in(Rect::new(tx, ty, r.right() - tx - 8.0, 34.0), 6.0, |f| {
-                    f.text_field(
-                        "notes/reply-text",
-                        &mut draft,
-                        "Write a reply",
-                        r.right() - tx - 90.0,
+        let k = if show_done {
+            Kind::Secondary
+        } else {
+            Kind::Ghost
+        };
+        let dw = kit::pill_width(f, "Done too");
+        let dr = Rect::new(inner.right() - 44.0 - dw, line, dw, 36.0);
+        toggle_done = kit::pill(f, "notes/done-too", dr, "Done too", k, true);
+        let mut measured = content;
+        f.column_in(inner, 0.0, |f| {
+            f.scroll_area("notes/body", inner.h, content, |f| {
+                let top = f.alloc(0.0, 0.0).y;
+                let mut y = top;
+                // (room for the scroll bar)
+                let inner = Rect::new(inner.x, inner.y, inner.w - 10.0, inner.h);
+                if notes.is_empty() {
+                    let l = f.lay_out(
+                        "No notes yet. View › Add a note, then click where it goes on the canvas.",
+                        &Style::body(13.0, kit::subtle()),
+                        Some(inner.w),
                     );
-                    if f.button("notes/post", "Post", Kind::Primary).clicked {
-                        post = Some((i, draft.clone()));
-                    }
-                });
-                if f.has_focus("notes/reply-text") && f.take_key("Return", false) {
-                    post = Some((i, draft.clone()));
+                    f.put_text(&l, inner.x, y);
+                    y += l.height;
                 }
-            }
-            y += bh + 6.0;
+                for (i, n) in notes.iter().enumerate() {
+                    if n.resolved && !show_done {
+                        continue;
+                    }
+                    let place = if n.whole {
+                        "whole project".to_string()
+                    } else {
+                        format!("frame {}", n.frame + 1)
+                    };
+                    let who = f.lay_out(
+                        &match ago(n.time) {
+                            t if t.is_empty() => format!("{} · {}", n.author, place),
+                            t => format!("{} · {} · {}", n.author, place, t),
+                        },
+                        &Style::body(12.0, kit::subtle()).weight(600),
+                        Some(inner.w - 44.0),
+                    );
+                    let fg = if n.resolved { kit::subtle() } else { t.ink };
+                    let text = f.lay_out(&n.text, &Style::body(13.0, fg), Some(inner.w - 44.0));
+                    let replies: Vec<_> = n
+                        .replies
+                        .iter()
+                        .map(|r| {
+                            f.lay_out(
+                                &format!("{}: {}", r.author, r.text),
+                                &Style::body(12.0, t.ink),
+                                Some(inner.w - 60.0),
+                            )
+                        })
+                        .collect();
+                    let rh: f32 = replies.iter().map(|l| l.height + 4.0).sum();
+                    let replying = reply_to == Some(i);
+                    let bh = 10.0
+                        + who.height
+                        + 4.0
+                        + text.height
+                        + 6.0
+                        + rh
+                        + 34.0
+                        + if replying { 40.0 } else { 0.0 }
+                        + 8.0;
+                    let r = Rect::new(inner.x, y, inner.w, bh);
+                    let res = f.interact(id(&format!("notes/item/{i}")), r);
+                    let here = shows_on(n, frame);
+                    let bg = if picked == Some(i) {
+                        kit::well()
+                    } else if res.hovered {
+                        alpha(kit::well(), 0.6)
+                    } else {
+                        [0.0; 4]
+                    };
+                    f.put(Quad::rect(r.x, r.y, r.w, r.h, bg).radius(14.0));
+                    let c = if n.resolved {
+                        alpha(n.colour, 0.35)
+                    } else {
+                        n.colour
+                    };
+                    f.put(Quad::rect(r.x + 8.0, r.y + 10.0, 26.0, 26.0, c).radius(13.0));
+                    let num = f.lay_out(
+                        &(i + 1).to_string(),
+                        &Style::body(12.0, t.card).weight(700),
+                        None,
+                    );
+                    f.put_text(
+                        &num,
+                        r.x + 8.0 + (26.0 - num.width) / 2.0,
+                        r.y + 10.0 + (26.0 - num.height) / 2.0,
+                    );
+                    let tx = r.x + 44.0;
+                    let mut ty = r.y + 10.0;
+                    f.put_text(&who, tx, ty);
+                    ty += who.height + 4.0;
+                    f.put_text(&text, tx, ty);
+                    ty += text.height + 6.0;
+                    for l in &replies {
+                        f.put(Quad::rect(tx, ty, 2.0, l.height, t.line));
+                        f.put_text(l, tx + 10.0, ty);
+                        ty += l.height + 4.0;
+                    }
+                    if res.clicked {
+                        acts.push((i, "jump"));
+                    }
+                    f.row_in(Rect::new(tx - 6.0, ty, r.right() - tx, 30.0), 2.0, |f| {
+                        if (!here || n.at.is_some())
+                            && f.button(&format!("notes/go/{i}"), "Show", Kind::Ghost)
+                                .clicked
+                        {
+                            acts.push((i, "jump"));
+                        }
+                        if f.button(&format!("notes/reply/{i}"), "Reply", Kind::Ghost)
+                            .clicked
+                        {
+                            acts.push((i, "reply"));
+                        }
+                        let done = if n.resolved { "Open again" } else { "Done" };
+                        if f.button(&format!("notes/done/{i}"), done, Kind::Ghost)
+                            .clicked
+                        {
+                            acts.push((i, "resolve"));
+                        }
+                        if f.button(&format!("notes/delete/{i}"), "Delete", Kind::Ghost)
+                            .clicked
+                        {
+                            acts.push((i, "delete"));
+                        }
+                    });
+                    ty += 34.0;
+                    if replying {
+                        f.row_in(Rect::new(tx, ty, r.right() - tx - 8.0, 34.0), 6.0, |f| {
+                            f.text_field(
+                                "notes/reply-text",
+                                &mut draft,
+                                "Write a reply",
+                                r.right() - tx - 90.0,
+                            );
+                            if f.button("notes/post", "Post", Kind::Primary).clicked {
+                                post = Some((i, draft.clone()));
+                            }
+                        });
+                        if f.has_focus("notes/reply-text") && f.take_key("Return", false) {
+                            post = Some((i, draft.clone()));
+                        }
+                    }
+                    y += bh + 6.0;
+                }
+                let _ = f.alloc(0.0, y - top);
+                measured = y - top;
+            });
+        });
+        if (measured - content).abs() > 0.5 {
+            f.set_value(key, measured);
+            f.again_at(std::time::Instant::now());
         }
-        f.clip_from(
-            mark,
-            Rect::new(
-                rect.x,
-                inner.y + head.height + 8.0,
-                rect.w,
-                rect.bottom() - inner.y - head.height - 16.0,
-            ),
-        );
     });
     s.notes_ui.draft = draft;
     if toggle_done {

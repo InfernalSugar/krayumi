@@ -262,7 +262,9 @@ const MODE_HINTS: [&str; 3] = [
     "Click the pad to take its colour. Hold Alt to pick in any mode.",
 ];
 /// The parts above and below the pad: title, tabs, hint, size, the saved mixes, the foot.
-const ABOVE_PAD: f32 = PADDING + 44.0 + 20.0 + 74.0 + 20.0;
+const ABOVE_PAD: f32 = TOP + 74.0 + 20.0;
+/// Its padding, title line and the gap under it (as every window's).
+const TOP: f32 = 24.0 + crate::shell::panel::HEAD_H;
 const BELOW_PAD: f32 = 10.0
     + 20.0
     + 22.0
@@ -329,7 +331,6 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let mut picked: Option<[f32; 3]> = None;
     let mut close = false;
     f.overlay(|f| {
-        let t = f.theme();
         let m = &mut s.mixer;
         f.block(rect);
         kit::glass(f, rect, kit::WINDOW_RADIUS);
@@ -338,10 +339,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let x = rect.x + PADDING;
         let iw = rect.w - 2.0 * PADDING;
         // the title and Close
-        let head = f.lay_out(ITEM, &Style::display(26.0, t.ink).weight(800), None);
-        f.put_text(&head, x, rect.y + PADDING + (44.0 - head.height) / 2.0);
-        let xr = Rect::new(rect.right() - PADDING - 44.0, rect.y + PADDING, 44.0, 44.0);
-        if kit::close_button(f, "mixer/close", xr) {
+        if crate::shell::panel::window_head(f, rect, ITEM, "mixer/close").1
+            || crate::shell::kit::esc(f)
+        {
             close = true;
         }
         let short = compact(card);
@@ -351,7 +351,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             m,
             x,
             iw,
-            rect.y + PADDING + 44.0 + 20.0,
+            rect.y + TOP,
             pad,
             short,
             foot,

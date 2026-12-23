@@ -231,47 +231,42 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         return;
     }
     let ui = s.phone.clone();
-    let (w, h) = (460.0f32.min(area.w - 32.0), 660.0f32.min(area.h - 32.0));
+    let w = 460.0f32.min(area.w - 32.0);
+    let h = kit::card_h(f, "window/Phone helper", 640.0);
     let r = Rect::new(
         area.x + (area.w - w) / 2.0,
-        area.y + (area.h - h) / 2.0,
+        kit::card_centre_y(f, area, h),
         w,
         h,
     );
     let mut acts: Vec<String> = Vec::new();
-    f.overlay(|f| {
+    let closed = kit::card(f, "window/Phone helper", r, "Phone helper", |f| {
         let t = f.theme();
-        f.block(r);
-        f.name_rect("window/Phone helper", r);
-        kit::glass(f, r, kit::WINDOW_RADIUS);
-        let x = r.x + 20.0;
-        let iw = r.w - 40.0;
-        let mut y = r.y + 18.0;
-        let put = |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16, y: &mut f32| {
+        let iw = f.remaining().w;
+        let put = |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16| {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
-            f.put_text(&l, x, *y);
-            *y += l.height + 8.0;
+            let at = f.alloc(iw, l.height);
+            f.put_text(&l, at.x, at.y);
+            at
         };
-        kit::card_title(f, "Phone helper", x, y);
-        y += 36.0;
         put(
             f,
             "Scan the code with your phone's camera (on the same Wi-Fi): it becomes a shortcut pad, a colour picker, a reference screen and a player for the cut. Nothing to install.",
             12.0,
             kit::subtle(),
             600,
-            &mut y,
         );
         if !ui.url.is_empty() {
             // the code, on white
-            let side = (iw * 0.5).min(r.bottom() - y - 290.0).max(120.0);
-            let q = Rect::new(x + (iw - side) / 2.0, y, side, side);
+            // (a little smaller in a short window, so it all shows)
+            let side = (kit::card_room(f) - 440.0).clamp(140.0, iw * 0.5);
+            let row = f.alloc(iw, side);
+            let q = Rect::new(row.x + (iw - side) / 2.0, row.y, side, side);
             f.put(Quad::rect(q.x, q.y, q.w, q.h, [1.0; 4]).radius(10.0));
             for c in crate::shell::together_ui::qr_cells(&ui.url, q) {
                 f.put(Quad::rect(c.x, c.y, c.w, c.h, [0.0, 0.0, 0.0, 1.0]));
             }
             f.name_rect("phone/code", q);
-            y += side + 10.0;
             // no camera that reads codes: the short address, then the code to type
             put(
                 f,
@@ -279,15 +274,14 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                 12.0,
                 t.ink,
                 600,
-                &mut y,
             );
             let spaced = if ui.pin.len() == 6 {
                 format!("{} {}", &ui.pin[..3], &ui.pin[3..])
             } else {
                 ui.pin.clone()
             };
-            put(f, &spaced, 28.0, t.ink, 800, &mut y);
-            f.name_rect("phone/pin", Rect::new(x, y - 44.0, iw, 40.0));
+            let pin = put(f, &spaced, 28.0, t.ink, 800);
+            f.name_rect("phone/pin", pin);
             if ui.paired {
                 put(
                     f,
@@ -299,7 +293,6 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                     12.0,
                     t.ink,
                     700,
-                    &mut y,
                 );
             } else {
                 put(
@@ -308,7 +301,6 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                     12.0,
                     kit::subtle(),
                     600,
-                    &mut y,
                 );
             }
         } else {
@@ -322,43 +314,26 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                 13.0,
                 t.ink,
                 700,
-                &mut y,
             );
         }
-        let fy = r.bottom() - 18.0 - 34.0;
-        if ui.url.is_empty() {
-            if kit::pill(
-                f,
-                "phone/start",
-                Rect::new(x, fy, 150.0, 34.0),
-                "Turn on",
-                Kind::Primary,
-                true,
-            ) {
-                acts.push(OPEN.into());
-            }
-        } else if kit::pill(
+        let (name, words, kind, act) = if ui.url.is_empty() {
+            ("phone/start", "Turn on", Kind::Primary, OPEN)
+        } else {
+            ("phone/stop", "Turn off", Kind::Secondary, STOP)
+        };
+        match kit::footer(
             f,
-            "phone/stop",
-            Rect::new(x, fy, 150.0, 34.0),
-            "Turn off",
-            Kind::Secondary,
-            true,
+            &[
+                (name, words, kind),
+                ("phone/close", "Close", Kind::Secondary),
+            ],
         ) {
-            acts.push(STOP.into());
-        }
-        if kit::pill(
-            f,
-            "phone/close",
-            Rect::new(r.right() - 20.0 - 100.0, fy, 100.0, 34.0),
-            "Close",
-            Kind::Secondary,
-            true,
-        ) {
-            acts.push(CLOSE.into());
+            Some(0) => acts.push(act.into()),
+            Some(_) => acts.push(CLOSE.into()),
+            None => {}
         }
     });
-    if f.escape_pressed() {
+    if closed || f.escape_pressed() {
         acts.push(CLOSE.into());
     }
     for a in acts {

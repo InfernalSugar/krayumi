@@ -1423,6 +1423,11 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     let Action::Other(name) = a else {
         return false;
     };
+    // (the interface's own, asked for after it had looked this pass: it opens in the next)
+    if overlay::opens_settings(name) {
+        s.tooling.memo.settings_late = Some(name.clone());
+        return true;
+    }
     let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
     match name.as_str() {
         "Select all" => {

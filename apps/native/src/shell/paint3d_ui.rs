@@ -16,18 +16,18 @@ use crate::state::{Action, State};
 
 /// The canvas menu's item.
 pub const ITEM: &str = "3D model…";
-const PAD: f32 = 16.0;
 
 pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     s.paint3d.area = None;
     if !s.paint3d.open || s.home.shown {
         return;
     }
-    let w = (card.w * 0.46).clamp(300.0, 640.0);
-    let view_h = (w * 0.8).min(card.h - 220.0).max(160.0);
-    let h = PAD * 2.0 + 36.0 + 8.0 + view_h + 8.0 + 36.0 + 8.0 + 36.0;
+    let w = (card.w * 0.46).clamp(480.0, 640.0);
+    let view_h = (w * 0.8).min(kit::card_room(f) - 330.0).max(160.0);
+    let h = kit::card_h(f, "window/3D model", view_h + 250.0);
     let ui = crate::shell::corners::clear_of(card);
-    let rect = Rect::new(ui.right() - w - 16.0, ui.y + 70.0, w, h);
+    let y = kit::card_top(f, ui).min(f.window().bottom() - 8.0 - h);
+    let rect = Rect::new(ui.right() - w - 16.0, y, w, h);
     let rect = crate::shell::corners::clear_of_cards(rect, s);
     let has = s.paint3d.source.is_some();
     let name = s
@@ -42,22 +42,15 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let mut turn = s.paint3d.turn;
     let shown = s.paint3d.shown.clone();
     let mut view = Rect::default();
-    f.overlay(|f| {
+    let title = if has { "3D model" } else { "Paint a 3D model" };
+    let closed = kit::card(f, "window/3D model", rect, title, |f| {
         let t = f.theme();
-        f.block(rect);
-        f.name_rect("window/3D model", rect);
-        kit::glass(f, rect, kit::WINDOW_RADIUS);
-        let inner = rect.inset(PAD);
-        f.column_in(inner, 8.0, |f| {
-            f.row(36.0, |f| {
-                f.heading(if has { "3D model" } else { "Paint a 3D model" });
-                if has {
-                    let l = f.lay_out(&name, &Style::body(13.0, kit::subtle()).weight(600), None);
-                    let r = f.alloc(l.width.min(inner.w - 220.0).max(0.0), 36.0);
-                    f.put_text(&l, r.x, r.y + (36.0 - l.height) / 2.0);
-                }
-            });
-            view = f.alloc(inner.w, view_h);
+        let iw = f.remaining().w;
+        crate::shell::panel::column(f, 8.0, |f| {
+            if has {
+                kit::text(f, &name, 13.0, kit::subtle(), 600);
+            }
+            view = f.alloc(iw, view_h);
             f.put(Quad::rect(view.x, view.y, view.w, view.h, t.line).radius(14.0));
             match &shown {
                 Some(sh) if has => {
@@ -86,7 +79,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     let r = f.alloc(l.width + 4.0, 36.0);
                     f.put_text(&l, r.x, r.y + (36.0 - l.height) / 2.0);
                     let mut light = cam.light;
-                    if f.slider("paint3d/light", &mut light, -3.1, 3.1, 140.0).changed {
+                    if f.slider("paint3d/light", &mut light, -3.1, 3.1, 140.0)
+                        .changed
+                    {
                         cam.light = light;
                     }
                     if f.button("paint3d/reset", "Reset view", Kind::Ghost).clicked {
@@ -97,7 +92,11 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             f.row(36.0, |f| {
                 if f.button(
                     "paint3d/open",
-                    if has { "Another model…" } else { "Open a model…" },
+                    if has {
+                        "Another model…"
+                    } else {
+                        "Open a model…"
+                    },
                     Kind::Secondary,
                 )
                 .clicked
@@ -105,19 +104,22 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     acts.push(OPEN.into());
                 }
                 if has {
-                    if f.button("paint3d/export", "Export the model…", Kind::Ghost).clicked {
+                    if f.button("paint3d/export", "Export the model…", Kind::Ghost)
+                        .clicked
+                    {
                         acts.push(EXPORT.into());
                     }
                     if f.button("paint3d/remove", "Remove", Kind::Ghost).clicked {
                         acts.push(REMOVE.into());
                     }
                 }
-                if f.button("paint3d/close", "Done", Kind::Primary).clicked {
-                    close = true;
-                }
             });
         });
+        if kit::footer(f, &[("paint3d/close", "Done", Kind::Primary)]).is_some() {
+            close = true;
+        }
     });
+    close |= closed;
     // turning: a drag on the view the engine didn't take (off the model, or Turn on)
     let p = f.pointer();
     let pd = &mut s.paint3d;

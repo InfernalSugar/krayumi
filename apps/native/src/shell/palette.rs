@@ -151,13 +151,16 @@ pub fn commands(s: &State) -> Vec<Command> {
             continue;
         }
         let k = shortcuts::key_of(&s.settings.keys, a.id);
-        out.push(cmd(
-            format!("key:{}", a.id),
-            a.label,
-            a.group,
-            k,
-            Run::Key(a.id),
-        ));
+        let mut c = cmd(format!("key:{}", a.id), a.label, a.group, k, Run::Key(a.id));
+        // (its keys are the timeline's: Draw shows none)
+        c.off = if a.group == "Animation" && s.workspace == crate::state::Workspace::Draw {
+            Some("Needs a timeline (the Animate workspace)")
+        } else if a.id == "close-tab" && s.tabs.count() < 2 {
+            Some("Only one tab is open")
+        } else {
+            None
+        };
+        out.push(c);
     }
     for t in tools::ALL_TOOLS {
         let (name, key, _) = tools::tool_info(t);
@@ -187,6 +190,13 @@ pub fn commands(s: &State) -> Vec<Command> {
         header::FILE_MENU,
         header::FILE_ITEMS,
     );
+    if s.project.path.is_none()
+        && let Some(c) = out
+            .iter_mut()
+            .find(|c| c.id == format!("file:{}", crate::shell::engine::files::VERSIONS))
+    {
+        c.off = Some("Save the project first");
+    }
     menu(
         &mut out,
         "view",

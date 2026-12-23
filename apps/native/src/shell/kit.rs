@@ -24,8 +24,19 @@ pub fn well() -> [f32; 4] {
 /// The close button (#1158), the same on every window, card and pop-up: a drawn ×
 /// (the icons' stroke, not the text character) in a 32 px round button, centred in `r`,
 /// softly filled at rest and stronger hovered or pressed; at least 44 × 44 px to hit;
-/// *Close (Esc)* as its tooltip. True when pressed.
+/// *Close (Esc)* as its tooltip (the window answers Escape too, as [`card`] does). True
+/// when pressed.
 pub fn close_button(f: &mut Frame, name: &str, r: Rect) -> bool {
+    close_with(f, name, r, "Close (Esc)")
+}
+
+/// [`close_button`] for what stays open beside the drawing (a reference, the Navigator):
+/// Escape leaves it be, so its tooltip doesn't name it.
+pub fn close_button_only(f: &mut Frame, name: &str, r: Rect) -> bool {
+    close_with(f, name, r, "Close")
+}
+
+fn close_with(f: &mut Frame, name: &str, r: Rect, tip: &str) -> bool {
     let t = f.theme();
     let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
     let hit = Rect::new(
@@ -48,7 +59,7 @@ pub fn close_button(f: &mut Frame, name: &str, r: Rect) -> bool {
     let k = 16.0;
     f.icon(CLOSE_ICON, cx - k / 2.0, cy - k / 2.0, k, t.ink);
     if res.hovered {
-        f.tooltip(id(name), "Close (Esc)", hit);
+        f.tooltip(id(name), tip, hit);
     }
     res.clicked
 }
@@ -806,7 +817,8 @@ pub fn card(
             f.again_at(std::time::Instant::now());
         }
     });
-    close
+    // (Escape too, as its × says: a menu open or a field typed in has it first)
+    close || f.escape_pressed()
 }
 
 /// A window's footer, as the design's (#1161): a hairline across the whole card, then the

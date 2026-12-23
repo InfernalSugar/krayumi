@@ -10,7 +10,9 @@ use crate::shell::engine::video_ref::{CLOSE, HERE, OFFSET, OPACITY, PREFIX, TINT
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 420.0;
+const W: f32 = 440.0;
+/// Its rows under what it says of the video.
+const ROWS_H: f32 = 38.0 + 38.0 + 36.0 + 26.0 + 44.0 + 24.0 + 36.0 + 36.0;
 const H: f32 = 420.0;
 
 /// What the card says about the video: being read, read, or why it can't show.
@@ -43,30 +45,25 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         s.video_card = None;
         return;
     };
-    let r = Rect::new(
-        canvas.x + 16.0,
-        crate::shell::kit::card_y(f, canvas, H, 16.0),
-        W,
-        H,
-    );
+    let h = kit::card_h(f, "window/Reference video", H);
+    let r = Rect::new(canvas.x + 16.0, kit::card_y(f, canvas, h, 16.0), W, h);
     let mut acts: Vec<String> = Vec::new();
     let said = status(s);
     let failed = s.video_status.error.is_some();
-    f.overlay(|f| {
+    let closed = kit::card(f, "window/Reference video", r, "Reference video", |f| {
         let t = f.theme();
-        f.block(r);
-        f.name_rect("window/Reference video", r);
-        kit::glass(f, r, kit::WINDOW_RADIUS);
-        let x = r.x + 18.0;
-        let iw = r.w - 36.0;
-        let mut y = r.y + 16.0;
+        let iw = f.remaining().w;
+        let sh = f
+            .lay_out(&said, &Style::body(12.0, t.ink).weight(500), Some(iw))
+            .height;
+        let body = f.alloc(iw, 20.0 + sh.max(16.0) + 10.0 + ROWS_H);
+        let x = body.x;
+        let mut y = body.y;
         let put = |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16, x: f32, y: f32| {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
             f.put_text(&l, x, y);
             l.height
         };
-        kit::card_title(f, "Reference video", x, y);
-        y += 30.0;
         put(f, &v.name(), 13.0, t.ink, 700, x, y);
         y += 20.0;
         let h = put(
@@ -84,17 +81,16 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         let tr = Rect::new(x + iw - 52.0, y - 2.0, 52.0, 28.0);
         put(f, "Show it", 13.0, t.ink, 600, x, y + 4.0);
         if kit::switch(f, "video-ref/show", tr, &mut shown) {
-            acts.push(format!(
-                "{PREFIX}show {}",
-                if shown { "on" } else { "off" }
-            ));
+            acts.push(format!("{PREFIX}show {}", if shown { "on" } else { "off" }));
         }
         y += 38.0;
         // opacity
         put(f, "Opacity", 13.0, t.ink, 600, x, y + 6.0);
         f.row_in(Rect::new(x + 90.0, y, iw - 90.0 - 50.0, 28.0), 0.0, |f| {
             let mut o = v.opacity;
-            if f.slider("video-ref/opacity", &mut o, 0.0, 1.0, iw - 140.0).changed {
+            if f.slider("video-ref/opacity", &mut o, 0.0, 1.0, iw - 140.0)
+                .changed
+            {
                 acts.push(format!("{OPACITY}{o:.3}"));
             }
         });
@@ -195,10 +191,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             Rect::new(x + iw - 52.0, y - 2.0, 52.0, 28.0),
             &mut ex,
         ) {
-            acts.push(format!(
-                "{PREFIX}export {}",
-                if ex { "on" } else { "off" }
-            ));
+            acts.push(format!("{PREFIX}export {}", if ex { "on" } else { "off" }));
         }
         y += 24.0;
         put(
@@ -210,13 +203,13 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             x,
             y,
         );
-        y += 34.0;
+        y += 36.0;
         // the rest
         let bw = (iw - 12.0) / 3.0;
         if kit::pill(
             f,
             "video-ref/sound",
-            Rect::new(x, y, bw, 34.0),
+            Rect::new(x, y, bw, 36.0),
             "Use its sound",
             Kind::Secondary,
             !failed,
@@ -226,7 +219,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         if kit::pill(
             f,
             "video-ref/another",
-            Rect::new(x + bw + 6.0, y, bw, 34.0),
+            Rect::new(x + bw + 6.0, y, bw, 36.0),
             "Another video…",
             Kind::Secondary,
             true,
@@ -236,7 +229,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         if kit::pill(
             f,
             "video-ref/remove",
-            Rect::new(x + 2.0 * (bw + 6.0), y, bw, 34.0),
+            Rect::new(x + 2.0 * (bw + 6.0), y, bw, 36.0),
             "Take it out",
             Kind::Secondary,
             true,
@@ -244,18 +237,11 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             acts.push(format!("{PREFIX}remove"));
             acts.push(CLOSE.into());
         }
-        if kit::pill(
-            f,
-            "video-ref/close",
-            Rect::new(r.right() - 18.0 - 90.0, r.bottom() - 16.0 - 34.0, 90.0, 34.0),
-            "Close",
-            Kind::Primary,
-            true,
-        ) {
+        if kit::footer(f, &[("video-ref/close", "Close", Kind::Primary)]).is_some() {
             acts.push(CLOSE.into());
         }
     });
-    if f.escape_pressed() {
+    if closed || f.escape_pressed() {
         acts.push(CLOSE.into());
     }
     if s.video_card.is_some() {

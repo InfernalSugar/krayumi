@@ -174,7 +174,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             rect.y + PAD + (26.0 - pct.height) / 2.0,
         );
         let xr = Rect::new(rect.right() - PAD - 26.0, rect.y + PAD, 26.0, 26.0);
-        if kit::close_button(f, "navigator/close", xr) {
+        if kit::close_button_only(f, "navigator/close", xr) {
             close = true;
         }
         // the picture: the desk round it, the canvas's own picture small

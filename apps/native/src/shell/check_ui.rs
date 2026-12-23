@@ -301,14 +301,16 @@ fn para(
 
 fn panel(f: &mut Frame, card: Rect, s: &mut State) {
     let ui = crate::shell::corners::clear_of(card);
-    let w = (ui.w * 0.34).clamp(340.0, 440.0);
+    let w = (ui.w * 0.34).clamp(356.0, 456.0);
     // (short while there's nothing to show but where to turn checks on)
     let nothing =
         s.check.maths.is_none() && s.check.ai.is_none() && !s.check.ai_busy && !s.check.maths_busy;
+    // (down over the timeline where the canvas is short)
+    let room = f.window().bottom() - ui.y - 24.0;
     let h = if nothing {
-        560.0f32.min(ui.h - 32.0)
+        580.0f32.min(room)
     } else {
-        (ui.h - 32.0).clamp(320.0, 820.0)
+        (ui.h - 32.0).max(480.0).min(room).min(820.0)
     };
     let rect = Rect::new(ui.right() - w - 16.0, ui.y + 16.0, w, h);
     let rect = crate::shell::corners::clear_of_cards(rect, s);
@@ -318,18 +320,15 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);
+        kit::card_seen(rect);
         kit::glass(f, rect, kit::WINDOW_RADIUS);
         f.name_rect("window/Drawing review", rect);
-        let inner = rect.inset(24.0);
-        let l = f.lay_out(ITEM, &Style::display(24.0, t.ink).weight(800), None);
-        f.put_text(&l, inner.x, inner.y);
-        // close
-        let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::close_button(f, "check/close", cr) || crate::shell::kit::esc(f) {
+        let (inner, shut) = crate::shell::panel::window_head(f, rect, ITEM, "check/close");
+        if shut || kit::esc(f) {
             acts.push(Action::Other("Check: close".into()));
         }
         f.describe("check/close", krayumi_ui::a11y::Role::Button, "Close the check");
-        let mut y = inner.y + 44.0;
+        let mut y = inner.y;
         // nothing switched on: where to turn it on
         if c.maths.is_none() && c.ai.is_none() && !c.ai_busy && !c.maths_busy {
             y += para(

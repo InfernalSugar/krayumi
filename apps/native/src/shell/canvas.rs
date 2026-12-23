@@ -814,7 +814,8 @@ fn pill(s: &State) -> (String, String, &'static str) {
         Workspace::Review => (
             format!("{} · take 3", s.cut_name),
             "sent for review today".into(),
-            "Review settings",
+            // (Review has no settings of its own: no button)
+            "",
         ),
         _ => {
             let brush = crate::shell::engine::brushes::name(s.paint_brush());
@@ -2595,36 +2596,36 @@ fn rasterize_card(f: &mut Frame, card: Rect, s: &mut State) {
         .and_then(|i| s.layers.get(i))
         .is_some_and(|l| l.lines);
     let t = f.theme();
-    let (w, h) = (440.0, 164.0);
+    let w = 440.0;
+    let h = kit::card_h(f, "window/Rasterize", 220.0);
     let r = Rect::new(card.x + (card.w - w) / 2.0, card.y + 80.0, w, h);
     let text = if lines {
         "This is a vector layer. Painting on it with this tool turns it into pixels: its lines can't be picked and changed any more."
     } else {
         "This is a text layer. Painting on it turns it into pixels: its text can't be changed any more."
     };
+    let yes = if lines {
+        "Convert to pixels"
+    } else {
+        "Rasterize"
+    };
     let mut act = None;
-    f.overlay(|f| {
-        f.block(r);
-        kit::glass(f, r, kit::WINDOW_RADIUS);
-        f.column_in(r.inset(24.0), 10.0, |f| {
-            crate::shell::kit::text(f, text, 13.0, t.ink, 500);
-            f.row(44.0, |f| {
-                let yes = if lines {
-                    "Convert to pixels"
-                } else {
-                    "Rasterize"
-                };
-                if f.button("canvas/rasterize-yes", yes, Kind::Primary).clicked {
-                    act = Some("Rasterize: yes");
-                }
-                if f.button("canvas/rasterize-no", "Cancel", Kind::Secondary)
-                    .clicked
-                {
-                    act = Some("Rasterize: no");
-                }
-            });
-        });
-    });
+    if kit::card(f, "window/Rasterize", r, yes, |f| {
+        kit::text(f, text, 13.0, t.ink, 500);
+        match kit::footer(
+            f,
+            &[
+                ("canvas/rasterize-no", "Cancel", Kind::Secondary),
+                ("canvas/rasterize-yes", yes, Kind::Primary),
+            ],
+        ) {
+            Some(0) => act = Some("Rasterize: no"),
+            Some(_) => act = Some("Rasterize: yes"),
+            None => {}
+        }
+    }) {
+        act = Some("Rasterize: no");
+    }
     if let Some(a) = act {
         s.actions.push(Action::Other(a.into()));
     }

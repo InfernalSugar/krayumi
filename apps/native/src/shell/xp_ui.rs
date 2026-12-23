@@ -422,6 +422,8 @@ pub fn bar(f: &mut Frame, r: Rect, s: &mut State) {
     let v = l.level();
     let tip = summary(l, &day, state);
     let name = "header/xp";
+    // (where its card opens from: every interface draws the bar in a place of its own)
+    s.header.layout.xp = r;
     let res = f.interact(id(name), r);
     f.describe(name, krayumi_ui::a11y::Role::Generic, &tip);
     let fill = if res.hovered {

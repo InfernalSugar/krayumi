@@ -173,7 +173,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         + 52.0
         + if page.is_some() { 20.0 + 52.0 } else { 0.0 }
         + if cut_page { 20.0 + 28.0 } else { 0.0 };
-    let base = PAD + 44.0 + 20.0 + 44.0 + 20.0 /* page */ + 20.0 + 44.0 + 12.0 + 40.0
+    let base = 24.0 + crate::shell::panel::HEAD_H + 44.0 + 20.0 /* page */ + 20.0 + 44.0 + 12.0 + 40.0
         + 24.0 + 1.0 + 18.0 + 44.0 + 24.0;
     // (over the timeline when it must: its buttons never spill out of the card)
     let tall = kit::card_room(f);
@@ -202,15 +202,12 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         kit::card_seen(r);
         kit::glass(f, r, kit::WINDOW_RADIUS);
         let x = r.x + PAD;
-        let mut y = r.y + PAD;
         // the title and Close
-        let head = f.lay_out("Manga panels", &Style::display(26.0, t.ink).weight(800), None);
-        f.put_text(&head, x, y + (44.0 - head.height) / 2.0);
-        let xr = Rect::new(r.right() - PAD - 44.0, y, 44.0, 44.0);
-        if kit::close_button(f, "panels/x", xr) {
+        let (inner, shut) = crate::shell::panel::window_head(f, r, "Manga panels", "panels/x");
+        if shut {
             acts.push(CLOSE.into());
         }
-        y += 44.0 + 20.0;
+        let mut y = inner.y;
         // Snap or Free hand
         let mut k = if ui.snap { 0 } else { 1 };
         f.column_in(Rect::new(x, y, iw, 44.0), 0.0, |f| {

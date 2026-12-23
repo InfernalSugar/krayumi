@@ -42,7 +42,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         f.put_text(&l, inner.x, inner.y - 4.0);
         // close
         let x = Rect::new(inner.right() - 28.0, inner.y - 4.0, 28.0, 28.0);
-        if kit::close_button(f, "shift/close", x) {
+        if kit::close_button_only(f, "shift/close", x) {
             s.shift.open = false;
         }
         // which side moves

@@ -2043,19 +2043,8 @@ fn the_rainbow_circle_picks_any_colour_for_the_light() {
     assert!(sh.s.light_guide.is_some(), "the light card stays");
 }
 
-/// Every pop-up is the same frosted glass (`kit::glass`, docs/design/GUIDELINES.md section
-/// 6): on every screen `--render` knows, in both themes, each floating `window/…` has glass
-/// for its back and nothing solid laid over most of it.
-#[test]
-fn every_pop_up_is_glass() {
-    let Some(mut sh) = Shell::new(Workspace::Draw) else {
-        return;
-    };
-    sh.ui.tooltips = false;
-    sh.ui.smooth_scroll = false;
-    sh.ui.spill_check = true;
-    sh.ui.frosted = true;
-    // the names of `screen_state`'s arms
+/// The names of `screen_state`'s arms: every screen `--render` knows.
+fn screen_names() -> Vec<&'static str> {
     let src = include_str!("../../mod.rs");
     let from = src.find("pub fn screen_state(").unwrap();
     let to = from + src[from..].find("pub fn render_png(").unwrap();
@@ -2077,6 +2066,70 @@ fn every_pop_up_is_glass() {
     ]);
     names.sort_unstable();
     names.dedup();
+    names
+}
+
+/// Escape puts away every window whose × says "Close (Esc)", on every screen.
+#[test]
+fn escape_closes_every_window_with_a_close_button() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.ui.tooltips = false;
+    sh.ui.smooth_scroll = false;
+    sh.ui.spill_check = true;
+    let (mut left, mut seen) = (Vec::new(), 0);
+    // (a film being saved: its window stays till it's done or cancelled)
+    for name in screen_names().into_iter().filter(|n| *n != "film") {
+        crate::shell::corner_cards::close();
+        let Some(s) = crate::shell::screen_state(name) else {
+            continue;
+        };
+        sh.s = s;
+        for _ in 0..3 {
+            sh.pass();
+        }
+        sh.ui.floating.clear();
+        sh.pass();
+        let shown: Vec<String> = std::mem::take(&mut sh.ui.floating)
+            .into_iter()
+            .map(|w| w.0)
+            .filter(|w| sh.ui.rect_of(&format!("{w}/close")).is_some())
+            .collect();
+        if shown.is_empty() {
+            continue;
+        }
+        seen += 1;
+        // (a menu or a field open in it has the first)
+        for _ in 0..2 {
+            sh.key("Escape", None, false, false);
+            sh.pass();
+        }
+        sh.ui.floating.clear();
+        sh.pass();
+        for (w, _) in std::mem::take(&mut sh.ui.floating) {
+            if shown.contains(&w) {
+                left.push(format!("{name}: {w}"));
+            }
+        }
+    }
+    assert!(seen > 25, "only {seen} looked at");
+    assert!(left.is_empty(), "Escape left open: {left:#?}");
+}
+
+/// Every pop-up is the same frosted glass (`kit::glass`, docs/design/GUIDELINES.md section
+/// 6): on every screen `--render` knows, in both themes, each floating `window/…` has glass
+/// for its back and nothing solid laid over most of it.
+#[test]
+fn every_pop_up_is_glass() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.ui.tooltips = false;
+    sh.ui.smooth_scroll = false;
+    sh.ui.spill_check = true;
+    sh.ui.frosted = true;
+    let names = screen_names();
     let (mut bad, mut seen) = (Vec::new(), std::collections::BTreeSet::new());
     let mut screens = 0;
     for name in names {

@@ -189,6 +189,30 @@ pub struct Memo {
     /// the layer picked as of the last pass (another picked: its tone, if it has one, is
     /// painted with; `colour::tone_follow`)
     pub tone_layer: u32,
+    /// the settings pop-up asked for after this pass had looked (a menu item run from Quick
+    /// find): opened in the next
+    pub settings_late: Option<String>,
+}
+
+/// The actions the settings pop-up opens for ([`settings`]).
+pub fn opens_settings(n: &str) -> bool {
+    [
+        "Selection settings",
+        "Guides settings",
+        "Transform settings",
+        "Smudge settings",
+        "Clone settings",
+        "Gradient settings",
+        "Pen tool settings",
+        "Lasso fill settings",
+        "Vector select settings",
+        "Text settings",
+        "Liquify settings",
+        "Brush settings",
+        "Fill settings",
+    ]
+    .contains(&n)
+        || n.ends_with(": Tool settings…")
 }
 
 /// Lines and dots in screen space, kept inside the card.
@@ -1466,6 +1490,9 @@ const fn box_w_h() -> f32 {
 fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     let was_open = s.tooling.memo.settings_was_open;
     let mut asked = None;
+    if let Some(n) = s.tooling.memo.settings_late.take() {
+        s.actions.push(Action::Other(n));
+    }
     s.actions.retain(|a| match a {
         Action::Other(n) if n == "Selection settings" => {
             asked = Some(false);

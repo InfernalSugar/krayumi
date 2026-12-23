@@ -92,10 +92,11 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         }
     }
     let w = (area.w - 32.0).min(1120.0);
-    let h = (area.h - 32.0).min(760.0);
+    // (down over the timeline where the canvas is short)
+    let h = kit::card_room(f).min(760.0);
     let r = Rect::new(
         area.x + (area.w - w) / 2.0,
-        area.y + (area.h - h) / 2.0,
+        kit::card_centre_y(f, area, h),
         w,
         h,
     );
@@ -106,28 +107,35 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/Colour script", r);
+        kit::card_seen(r);
         kit::glass(f, r, kit::WINDOW_RADIUS);
-        let inner = r.inset(24.0);
-        f.row_in(Rect::new(inner.x, inner.y, inner.w, 40.0), 12.0, |f| {
-            f.heading("Colour script");
-            f.label(&format!(
+        let (inner, shut) =
+            crate::shell::panel::window_head(f, r, "Colour script", "colour-script/x");
+        if shut {
+            acts.push(CLOSE.into());
+        }
+        let l = f.lay_out(
+            &format!(
                 "{cut_count} cut{} · the whole film's colour, in order",
                 if cut_count == 1 { "" } else { "s" }
-            ));
-        });
+            ),
+            &Style::body(13.0, kit::subtle()).weight(600),
+            Some((inner.w - 380.0).max(100.0)),
+        );
+        f.put_text(&l, inner.x, inner.y + (36.0 - l.height) / 2.0);
         // pictures a cut
         let mut per = (ui.per.clamp(1, colour_script::MOST_PER) - 1) as usize;
         if kit::choices(
             f,
             "colour-script/per",
-            Rect::new(inner.right() - 360.0, inner.y + 2.0, 360.0, 34.0),
+            Rect::new(inner.right() - 360.0, inner.y, 360.0, 36.0),
             &["1 a cut", "2 a cut", "3 a cut", "4 a cut"],
             &mut per,
         ) {
             acts.push(format!("{PER}{}", per + 1));
         }
         // the film's band
-        let bar = Rect::new(inner.x, inner.y + 50.0, inner.w, 34.0);
+        let bar = Rect::new(inner.x, inner.y + 52.0, inner.w, 34.0);
         f.put(Quad::rect(bar.x, bar.y, bar.w, bar.h, kit::well()).radius(8.0));
         let mut bx = bar.x;
         for (c, share) in &band {
@@ -149,7 +157,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         let l = f.lay_out("End", &Style::body(11.0, kit::subtle()).weight(600), None);
         f.put_text(&l, bar.right() - l.width, bar.bottom() + 4.0);
         // the pictures
-        let foot = 52.0;
+        let foot = 44.0 + 18.0 + 12.0;
         let grid = Rect::new(
             inner.x,
             bar.bottom() + 24.0,
@@ -235,12 +243,13 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             }
         }
         // the foot: rows, export, close
-        let fy = inner.bottom() - 38.0;
+        let fy = inner.bottom() - 44.0;
+        f.put(Quad::rect(r.x, fy - 18.0, r.w, 1.0, t.line));
         if rows.len() > rows_fit {
             if kit::pill(
                 f,
                 "colour-script/up",
-                Rect::new(inner.x, fy, 36.0, 34.0),
+                Rect::new(inner.x, fy, 44.0, 44.0),
                 "‹",
                 Kind::Secondary,
                 ui.row > 0,
@@ -250,7 +259,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             if kit::pill(
                 f,
                 "colour-script/down",
-                Rect::new(inner.x + 42.0, fy, 36.0, 34.0),
+                Rect::new(inner.x + 52.0, fy, 44.0, 44.0),
                 "›",
                 Kind::Secondary,
                 ui.row + rows_fit < rows.len(),
@@ -267,7 +276,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                 &Style::body(12.0, kit::subtle()).weight(600),
                 None,
             );
-            f.put_text(&l, inner.x + 88.0, fy + 9.0);
+            f.put_text(&l, inner.x + 108.0, fy + 14.0);
         }
         if !ui.note.is_empty() {
             let l = f.lay_out(
@@ -275,12 +284,12 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                 &Style::body(12.0, kit::subtle()).weight(500),
                 Some(inner.w - 520.0),
             );
-            f.put_text(&l, inner.x + 250.0, fy + 9.0);
+            f.put_text(&l, inner.x + 250.0, fy + 14.0);
         }
         if kit::pill(
             f,
             "colour-script/export",
-            Rect::new(inner.right() - 270.0, fy, 170.0, 34.0),
+            Rect::new(inner.right() - 270.0, fy, 170.0, 44.0),
             "Export picture…",
             Kind::Primary,
             true,
@@ -290,7 +299,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         if kit::pill(
             f,
             "colour-script/close",
-            Rect::new(inner.right() - 92.0, fy, 92.0, 34.0),
+            Rect::new(inner.right() - 92.0, fy, 92.0, 44.0),
             "Close",
             Kind::Secondary,
             true,

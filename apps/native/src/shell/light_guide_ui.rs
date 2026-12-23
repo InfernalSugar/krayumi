@@ -19,7 +19,7 @@ use crate::shell::engine::tools::{LAMP_REACH, lamp_pin};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 480.0;
+const W: f32 = 492.0;
 const H: f32 = 700.0;
 const ROW: f32 = 40.0;
 /// Room for a row's name on its left.
@@ -91,20 +91,16 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
     let mut acts: Vec<String> = Vec::new();
     let act = |acts: &mut Vec<String>, a: String| acts.push(a);
     f.overlay(|f| {
-        let t = f.theme();
         f.block(r);
         f.name_rect("window/Light sources", r);
         kit::glass(f, r, kit::WINDOW_RADIUS);
         kit::card_seen(r);
-        let x = r.x + 22.0;
-        let iw = r.w - 44.0;
-        let mut y = r.y + 20.0;
-        let title = f.lay_out(
-            "Light sources",
-            &Style::display(22.0, t.ink).weight(800),
-            None,
-        );
-        f.put_text(&title, x, y);
+        let (under, shut) = crate::shell::panel::window_head(f, r, "Light sources", "lights/x");
+        if shut {
+            act(&mut acts, CLOSE.into());
+        }
+        let (x, iw) = (under.x, under.w);
+        let mut y = r.y + 24.0;
         // the preview on or off
         let mut show = l.show;
         put(
@@ -113,19 +109,19 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
             12.0,
             kit::subtle(),
             700,
-            x + iw - 100.0,
-            y + 6.0,
+            x + iw - 152.0,
+            y + 10.0,
             60.0,
         );
         if kit::switch(
             f,
             "lights/show",
-            Rect::new(x + iw - 52.0, y, 52.0, 28.0),
+            Rect::new(x + iw - 104.0, y + 4.0, 52.0, 28.0),
             &mut show,
         ) {
             act(&mut acts, format!("{PREFIX}show {}", on_off(show)));
         }
-        y += 44.0;
+        y = under.y;
         let mut tab = ui.tab.min(2);
         if kit::choices(
             f,
@@ -137,7 +133,7 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
             act(&mut acts, format!("{PREFIX}tab {tab}"));
         }
         y += 36.0 + 18.0;
-        let by = r.bottom() - 20.0 - 36.0;
+        let by = r.bottom() - 24.0 - 36.0;
         // what the tab holds, between the tabs and the buttons
         let area = Rect::new(x, y, iw, (by - 12.0 - y).max(0.0));
         let tall = f.value("lights/body", H - 200.0);
@@ -163,7 +159,7 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
             },
         );
         // (what it needs: the rows, the note and the buttons)
-        f.set_value("lights/need", (y - r.y) + used + 12.0 + 36.0 + 20.0);
+        f.set_value("lights/need", (y - r.y) + used + 12.0 + 36.0 + 24.0);
         if (used - tall).abs() > 0.5 {
             f.set_value("lights/body", used);
             f.again_at(std::time::Instant::now());
@@ -171,7 +167,7 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
         if kit::pill(
             f,
             "lights/build",
-            Rect::new(r.right() - 22.0 - 206.0, by, 110.0, 36.0),
+            Rect::new(r.right() - 28.0 - 206.0, by, 110.0, 36.0),
             "Build",
             Kind::Primary,
             l.lit().next().is_some(),
@@ -181,7 +177,7 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
         if kit::pill(
             f,
             "lights/close",
-            Rect::new(r.right() - 22.0 - 90.0, by, 90.0, 36.0),
+            Rect::new(r.right() - 28.0 - 90.0, by, 90.0, 36.0),
             "Close",
             Kind::Secondary,
             true,

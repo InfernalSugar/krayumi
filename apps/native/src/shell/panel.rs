@@ -891,6 +891,39 @@ fn footer(f: &mut Frame, body: Rect, text: &str) -> f32 {
     y
 }
 
+/// A hand-laid window's header, as [`kit::card`]'s: `title` in the display face and the ×
+/// named `close`, on one line inside the same padding. Returns the room under it, and
+/// whether the × was pressed.
+///
+/// [`kit::card`]: crate::shell::kit::card
+pub(crate) fn window_head(f: &mut Frame, r: Rect, title: &str, close: &str) -> (Rect, bool) {
+    let t = f.theme();
+    let (x, y, w) = (r.x + 28.0, r.y + 24.0, r.w - 56.0);
+    let l = f.lay_out(
+        title,
+        &Style::display(24.0, t.ink).weight(800),
+        Some(w - 48.0),
+    );
+    f.put_text(&l, x, y + (36.0 - l.height).max(0.0) / 2.0);
+    let shut = crate::shell::kit::close_button(f, close, Rect::new(x + w - 36.0, y, 36.0, 36.0));
+    (Rect::new(x, y + HEAD_H, w, r.h - 48.0 - HEAD_H), shut)
+}
+
+/// A window's title line and the gap under it.
+pub(crate) const HEAD_H: f32 = 36.0 + 16.0;
+
+/// What `build` lays out in a column with a gap of its own (`gap`), as one piece of the
+/// column it's in.
+pub(crate) fn column(f: &mut Frame, gap: f32, build: impl FnOnce(&mut Frame)) {
+    let r = f.remaining();
+    let mut h = 0.0;
+    f.column_in(Rect::new(r.x, r.y, r.w, 4000.0), gap, |f| {
+        build(f);
+        h = (f.remaining().y - r.y - gap).max(0.0);
+    });
+    let _ = f.alloc(0.0, h);
+}
+
 /// A list in `area`, `content_h(width)` tall: drawn as is when it fits, in a scroll area
 /// when not. `draw` gets the list's rectangle (moved by the scroll).
 pub(crate) fn list(

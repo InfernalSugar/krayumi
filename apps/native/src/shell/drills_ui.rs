@@ -41,16 +41,9 @@ pub fn lesson_title(id: &str) -> String {
         .map_or(t.clone(), |f| f.to_uppercase().chain(c).collect())
 }
 
-/// A card's title at (`x`, `y`), in the display face. Its height.
-fn title_line(f: &mut Frame, x: f32, y: f32, w: f32, text: &str) -> f32 {
-    let t = f.theme();
-    let l = f.lay_out(text, &Style::display(22.0, t.ink).weight(800), Some(w));
-    f.put_text(&l, x, y);
-    l.height
-}
-
 fn card(f: &mut Frame, r: Rect) {
     f.block(r);
+    kit::card_seen(r);
     kit::glass(f, r, kit::WINDOW_RADIUS);
 }
 
@@ -185,8 +178,13 @@ fn result_name(id: &str) -> String {
 
 fn list(f: &mut Frame, win: Rect, s: &mut State) {
     let w = (win.w - 64.0).clamp(420.0, 780.0);
-    let h = (win.h - 96.0).clamp(360.0, 860.0);
-    let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + (win.h - h) / 2.0, w, h);
+    let h = (win.h - 96.0).clamp(360.0, 860.0).min(kit::card_room(f));
+    let r = Rect::new(
+        win.x + (win.w - w) / 2.0,
+        kit::card_centre_y(f, win, h),
+        w,
+        h,
+    );
     let mut acts: Vec<Action> = Vec::new();
     let tab = s.drills.tab.min(dr::TABS - 1);
     let reading = (tab == 1)
@@ -245,16 +243,13 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
         let t = f.theme();
         card(f, r);
         f.name_rect("window/Drills", r);
-        let inner = r.inset(24.0);
-        let l = f.lay_out("Drills and lessons", &Style::display(22.0, t.ink).weight(800), None);
-        f.put_text(&l, inner.x, inner.y);
-        let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::close_button(f, "drills/close", cr) || crate::shell::kit::esc(f) {
+        let (inner, shut) = crate::shell::panel::window_head(f, r, "Drills and lessons", "drills/close");
+        if shut || kit::esc(f) {
             acts.push(Action::Other(CLOSE.into()));
         }
         f.describe("drills/close", krayumi_ui::a11y::Role::Button, "Close the drills");
         // the tabs: icon tiles in a well (the approved pop-up design)
-        let ty = inner.y + 48.0;
+        let ty = inner.y;
         let well = Rect::new(inner.x, ty, inner.w, 74.0);
         f.put(
             Quad::rect(well.x, well.y, well.w, well.h, kit::well()).radius(16.0),
@@ -915,7 +910,7 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
     } else {
         0
     };
-    let w = 372.0;
+    let w = 380.0;
     // (the canvas-first interface: in the room its corners leave, never under their
     // controls or over the timeline)
     let free = crate::shell::corners::clear_of(area);
@@ -923,7 +918,7 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
         free.right() - w - 16.0,
         free.y + 16.0,
         w,
-        (free.h - 32.0).min(820.0),
+        (f.window().bottom() - free.y - 24.0).min(820.0),
     );
     let r = crate::shell::corners::clear_of_cards(r, s);
     // the canvas fitted in the room left of the card, so nothing of it is under the card
@@ -948,18 +943,13 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
         let t = f.theme();
         card(f, r);
         f.name_rect("window/Drill", r);
-        let inner = r.inset(24.0);
-        let x = inner.x;
-        let iw = inner.w;
-        let mut y = inner.y;
         let title = if ss.warmup.is_some() {
             format!("Warm-up: {name}")
         } else {
             name.clone()
         };
-        y += title_line(f, x, y, iw - 40.0, &title) + 2.0;
-        let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::close_button(f, "drill/stop", cr) {
+        let (inner, shut) = crate::shell::panel::window_head(f, r, &title, "drill/stop");
+        if shut {
             acts.push(Action::Other(STOP.into()));
         }
         f.describe(
@@ -967,6 +957,15 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
             krayumi_ui::a11y::Role::Button,
             "Stop the drill",
         );
+        // (a short window: the rest scrolls)
+        let content = f.value("drill/body/height", 0.0);
+        let mut measured = 0.0;
+        f.column_in(inner, 0.0, |f| {
+        f.scroll_area("drill/body", inner.h, content.max(inner.h), |f| {
+        let top = f.alloc(0.0, 0.0).y;
+        let x = inner.x;
+        let iw = if content > inner.h { inner.w - 12.0 } else { inner.w };
+        let mut y = top;
         let total = ss.total();
         let status = match ss.phase {
             Phase::Done if total == 1 => "Done".to_string(),
@@ -1003,6 +1002,7 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
                 }
                 f.describe("drill/close-pictures", krayumi_ui::a11y::Role::Button, "Close, nothing kept");
             }
+            measured = y + 44.0 - top;
             return;
         }
         if ss.phase != Phase::Done {
@@ -1239,6 +1239,13 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
                     acts.push(Action::Other(dr::OPEN.into()));
                 }
             }
+        }
+        measured = y + 44.0 - top;
+        });
+        });
+        if (measured - content).abs() > 0.5 {
+            f.set_value("drill/body/height", measured);
+            f.again_at(std::time::Instant::now());
         }
     });
     s.actions.extend(acts);

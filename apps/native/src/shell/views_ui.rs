@@ -425,6 +425,7 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
     let mut keep = Vec::new();
     let mut size: Option<f32> = None;
     let mut grabbed = false;
+    let mut close = false;
     let v = sp.other;
     f.overlay(|f| {
         let t = f.theme();
@@ -473,9 +474,17 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
             picture(f, r, s, vv);
             buttons(f, s, fr.right() - 18.0, canvas.y + 12.0, &mut keep);
         } else {
-            buttons(f, s, fr.right() - 16.0, fr.y + 6.0, &mut keep);
+            buttons(f, s, fr.right() - 48.0, fr.y + 6.0, &mut keep);
         }
+        let xr = Rect::new(fr.right() - 44.0, fr.y + (TITLE_H - 32.0) / 2.0, 32.0, 32.0);
+        close = crate::shell::kit::close_button_only(f, "views/close", xr);
+        keep.push(xr);
     });
+    // (as its settings' Remove view 2)
+    if close {
+        s.split = None;
+        return;
+    }
     let Some(sp) = s.split.as_mut() else {
         return;
     };

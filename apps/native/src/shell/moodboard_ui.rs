@@ -29,7 +29,7 @@ pub const MAX_ITEMS: usize = 300;
 const NEW_PIC: f32 = 280.0;
 /// The pictures as the board draws them: at most this many pixels a side.
 const SHOWN: u32 = 360;
-const BAR_H: f32 = 56.0;
+const BAR_H: f32 = 24.0 + 36.0 + 12.0;
 const HANDLE: f32 = 16.0;
 const NOTE_BG: [f32; 4] = hex(0xFFE98A);
 const ACCENT: [f32; 4] = hex(0xE8492F);
@@ -575,7 +575,13 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         s.project.unsaved = true;
     }
     let rect = card;
-    let area = Rect::new(rect.x, rect.y + BAR_H, rect.w, rect.h - BAR_H);
+    // (the board draws 8 px inside it: 28 px in from the window's sides, 24 from its foot)
+    let area = Rect::new(
+        rect.x + 20.0,
+        rect.y + BAR_H,
+        rect.w - 40.0,
+        rect.h - BAR_H - 16.0,
+    );
     let pics: HashMap<String, crate::shell::refs::RefPic> = s
         .tooling
         .refs
@@ -617,11 +623,11 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         f.put(Quad::rect(area.x + 8.0, area.y, area.w - 16.0, area.h - 8.0, alpha(t.ink, 0.05)).radius(18.0));
         // the top bar
         f.row_in(
-            Rect::new(rect.x + 16.0, rect.y + 8.0, rect.w - 32.0, BAR_H - 12.0),
+            Rect::new(rect.x + 28.0, rect.y + 24.0, rect.w - 56.0 - 44.0, 36.0),
             8.0,
             |f| {
-                let h = f.lay_out(ITEM, &Style::display(22.0, t.ink).weight(800), None);
-                let r = f.alloc(h.width + 8.0, BAR_H - 12.0);
+                let h = f.lay_out(ITEM, &Style::display(24.0, t.ink).weight(800), None);
+                let r = f.alloc(h.width + 8.0, 36.0);
                 f.put_text(&h, r.x, r.y + (r.h - h.height) / 2.0);
                 if f.button("board/add", "Add pictures…", Kind::Secondary).clicked {
                     add = true;
@@ -645,11 +651,10 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 if f.button("board/pick", "Pick colours", pk).clicked {
                     b.pick = !b.pick;
                 }
-                if f.button("board/close", "Done", Kind::Primary).clicked {
-                    close = true;
-                }
             },
         );
+        let xr = Rect::new(rect.right() - 28.0 - 36.0, rect.y + 24.0, 36.0, 36.0);
+        close |= kit::close_button(f, "board/close", xr);
         let clip = [area.x + 8.0, area.y, area.right() - 8.0, area.bottom() - 8.0];
         let mark = f.here();
         let picked_now = chosen(b);

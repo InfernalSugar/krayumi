@@ -566,7 +566,7 @@ pub fn side(f: &mut Frame, r: Rect, canvas_area: Rect, s: &mut State) {
 }
 
 /// The smallest the reference's own window goes (its buttons, a picture and its tools fit).
-const FLOAT_MIN: (f32, f32) = (280.0, 380.0);
+const FLOAT_MIN: (f32, f32) = (320.0, 410.0);
 
 /// The reference in a window of its own over everything: its title bar moves it, its corner
 /// sizes it.
@@ -589,9 +589,9 @@ pub fn float_window(f: &mut Frame, win: Rect, s: &mut State) {
         f.block(r);
         crate::shell::kit::glass(f, r, crate::shell::kit::WINDOW_RADIUS);
         // the title bar: moves it
-        let bar = Rect::new(r.x, r.y, r.w, 36.0);
-        let l = f.lay_out("Reference", &Style::display(22.0, t.ink).weight(800), None);
-        f.put_text(&l, r.x + 16.0, r.y + 10.0);
+        let bar = Rect::new(r.x, r.y, r.w - 72.0, 64.0);
+        let l = f.lay_out("Reference", &Style::display(24.0, t.ink).weight(800), None);
+        f.put_text(&l, r.x + 28.0, r.y + 24.0 + (36.0 - l.height) / 2.0);
         let res = f.interact(krayumi_ui::ui::id("refs/float-bar"), bar);
         let ptr = f.pointer();
         if res.held {
@@ -607,7 +607,7 @@ pub fn float_window(f: &mut Frame, win: Rect, s: &mut State) {
         }
         viewer(
             f,
-            Rect::new(r.x + 16.0, r.y + 44.0, r.w - 32.0, r.h - 60.0),
+            Rect::new(r.x + 28.0, r.y + 72.0, r.w - 56.0, r.h - 96.0),
             s,
             "float",
         );
@@ -655,10 +655,17 @@ fn viewer(f: &mut Frame, body: Rect, s: &mut State, at: &str) {
         .iter()
         .position(|p| p.0 == s.settings.reference.place)
         .unwrap_or(0);
+    // (in a window of its own the × is at its top right, as every window's)
+    let own = at == "float";
     let hide_w = 36.0;
     let mut hide = false;
     f.row_in(
-        Rect::new(body.x, body.y, (body.w - hide_w - 8.0).max(0.0), 32.0),
+        Rect::new(
+            body.x,
+            body.y,
+            (body.w - if own { 0.0 } else { hide_w + 8.0 }).max(0.0),
+            32.0,
+        ),
         0.0,
         |f| {
             if f.tabs(&id("place"), &names, &mut pi).changed {
@@ -669,10 +676,14 @@ fn viewer(f: &mut Frame, body: Rect, s: &mut State, at: &str) {
             }
         },
     );
-    let hide_r = Rect::new(body.right() - hide_w, body.y, hide_w, 32.0);
+    let hide_r = if own {
+        Rect::new(body.right() - hide_w, body.y - 48.0, hide_w, 36.0)
+    } else {
+        Rect::new(body.right() - hide_w, body.y, hide_w, 32.0)
+    };
     #[cfg(test)]
     s.panel.hits.push((id("hide"), hide_r));
-    if kit::close_button(f, &id("hide"), hide_r) {
+    if kit::close_button_only(f, &id("hide"), hide_r) {
         hide = true;
     }
     if hide {

@@ -116,8 +116,13 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         }
         + 32.0;
     let foot_h = 18.0 + 44.0 + 24.0;
-    let h = (top_h + body_h + foot_h).min(win.h - 32.0);
-    let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + (win.h - h) / 2.0, w, h);
+    let h = (top_h + body_h + foot_h).min(kit::card_room(f));
+    let r = Rect::new(
+        win.x + (win.w - w) / 2.0,
+        kit::card_centre_y(f, win, h),
+        w,
+        h,
+    );
     let mut close = false;
     let mut toggle_pin: Option<&'static str> = None;
     let mut toggle_icon: Option<&'static str> = None;
@@ -168,8 +173,8 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         f.name_rect("window/Badges", r);
         // the design's window (#1161)
         kit::glass(f, r, kit::WINDOW_RADIUS);
-        let inner = Rect::new(r.x + 32.0, r.y + 28.0, r.w - 64.0, r.h - 52.0);
-        let head = f.lay_out("Badges", &Style::display(28.0, t.ink).weight(800), None);
+        let inner = Rect::new(r.x + 28.0, r.y + 24.0, r.w - 56.0, r.h - 48.0);
+        let head = f.lay_out("Badges", &Style::display(24.0, t.ink).weight(800), None);
         f.put_text(&head, inner.x, inner.y + (36.0 - head.height) / 2.0);
         let cr = Rect::new(inner.right() - 36.0, inner.y, 36.0, 36.0);
         if kit::close_button(f, "badges/close", cr) || kit::esc(f) {

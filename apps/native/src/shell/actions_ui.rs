@@ -58,8 +58,7 @@ fn poll(f: &mut Frame, s: &mut State) {
     }
 }
 
-const W: f32 = 376.0;
-const PAD: f32 = 24.0;
+const W: f32 = 392.0;
 
 /// The key pressed for the action waiting for one: given it, or why not (Esc stops).
 fn take_key(s: &mut State) {
@@ -98,7 +97,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         s.actions_key = None;
     }
     let n = s.settings.actions.len();
-    let h = 166.0 + n as f32 * 168.0;
+    let h = kit::card_h(f, "window/Actions", 190.0 + n as f32 * 190.0);
     let waiting = s.actions_key;
     let mut key_for: Option<usize> = None;
     let mut unkey: Option<usize> = None;
@@ -115,109 +114,100 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         .iter()
         .map(|a| (a.name.clone(), a.steps.len(), a.key.clone()))
         .collect();
-    f.overlay(|f| {
+    let shut = kit::card(f, "window/Actions", rect, "Actions", |f| {
         let t = f.theme();
-        f.block(rect);
-        f.name_rect("window/Actions", rect);
-        kit::glass(f, rect, kit::WINDOW_RADIUS);
-        f.column_in(rect.inset(PAD), 8.0, |f| {
-            f.heading("Actions");
-            let note = match recording {
-                Some(k) => format!(
-                    "Recording: {k} step{} so far",
-                    if k == 1 { "" } else { "s" }
-                ),
-                None => "Record the filters and adjustments you apply, then play them back.".into(),
-            };
+        let note = match recording {
+            Some(k) => format!(
+                "Recording: {k} step{} so far",
+                if k == 1 { "" } else { "s" }
+            ),
+            None => "Record the filters and adjustments you apply, then play them back.".into(),
+        };
+        let l = f.lay_out(
+            &note,
+            &Style::body(13.0, kit::subtle()),
+            Some(f.remaining().w),
+        );
+        let r = f.alloc(0.0, l.height);
+        f.put_text(&l, r.x, r.y);
+        for (i, (name, steps, key)) in names.iter().enumerate() {
             let l = f.lay_out(
-                &note,
-                &Style::body(13.0, kit::subtle()),
-                Some(W - 2.0 * PAD),
+                &format!(
+                    "{name} · {steps} step{}",
+                    if *steps == 1 { "" } else { "s" }
+                ),
+                &Style::body(13.0, t.ink).weight(700),
+                None,
             );
             let r = f.alloc(0.0, l.height);
             f.put_text(&l, r.x, r.y);
-            f.row(36.0, |f| {
-                if recording.is_some() {
-                    if f.button("actions/stop", "Stop and keep", Kind::Primary)
-                        .clicked
-                    {
-                        push.push(STOP.into());
-                    }
-                } else if f.button("actions/record", "Record", Kind::Primary).clicked {
-                    push.push(RECORD.into());
-                }
-                if f.button("actions/close", "Close", Kind::Secondary).clicked
-                    || crate::shell::kit::esc(f)
-                {
-                    close = true;
-                }
-            });
-            for (i, (name, steps, key)) in names.iter().enumerate() {
-                let l = f.lay_out(
-                    &format!(
-                        "{name} · {steps} step{}",
-                        if *steps == 1 { "" } else { "s" }
-                    ),
-                    &Style::body(13.0, t.ink).weight(700),
-                    None,
-                );
-                let r = f.alloc(0.0, l.height);
-                f.put_text(&l, r.x, r.y);
-                f.row(34.0, |f| {
-                    if f.button(&format!("actions/play-{i}"), "Play", Kind::Secondary)
-                        .clicked
-                    {
-                        push.push(format!("{PLAY}{i}"));
-                    }
-                    if f.button(
-                        &format!("actions/each-{i}"),
-                        "On every drawing",
-                        Kind::Secondary,
-                    )
+            f.row(44.0, |f| {
+                if f.button(&format!("actions/play-{i}"), "Play", Kind::Secondary)
                     .clicked
-                    {
-                        push.push(format!("{PLAY_EACH}{i}"));
-                    }
-                    if f.button(&format!("actions/delete-{i}"), "Delete", Kind::Ghost)
-                        .clicked
-                    {
-                        push.push(format!("{DELETE}{i}"));
-                    }
-                });
-                // every picture in a folder, saved in a folder of their own inside it
+                {
+                    push.push(format!("{PLAY}{i}"));
+                }
                 if f.button(
-                    &format!("actions/folder-{i}"),
-                    "On a folder of pictures…",
+                    &format!("actions/each-{i}"),
+                    "On every drawing",
                     Kind::Secondary,
                 )
                 .clicked
                 {
-                    folder_for = Some(i);
+                    push.push(format!("{PLAY_EACH}{i}"));
                 }
-                // a key that plays it on the layer
-                f.row(34.0, |f| {
-                    let label = if waiting == Some(i) {
-                        "Press a key… (Esc stops)".to_string()
-                    } else if key.is_empty() {
-                        "Give it a key…".to_string()
-                    } else {
-                        format!("Key: {key}")
-                    };
-                    if f.button(&format!("actions/key-{i}"), &label, Kind::Secondary)
-                        .clicked
-                    {
-                        key_for = Some(i);
-                    }
-                    if !key.is_empty()
-                        && f.button(&format!("actions/unkey-{i}"), "No key", Kind::Ghost)
-                            .clicked
-                    {
-                        unkey = Some(i);
-                    }
-                });
+                if f.button(&format!("actions/delete-{i}"), "Delete", Kind::Ghost)
+                    .clicked
+                {
+                    push.push(format!("{DELETE}{i}"));
+                }
+            });
+            // every picture in a folder, saved in a folder of their own inside it
+            if f.button(
+                &format!("actions/folder-{i}"),
+                "On a folder of pictures…",
+                Kind::Secondary,
+            )
+            .clicked
+            {
+                folder_for = Some(i);
             }
-        });
+            // a key that plays it on the layer
+            f.row(44.0, |f| {
+                let label = if waiting == Some(i) {
+                    "Press a key… (Esc stops)".to_string()
+                } else if key.is_empty() {
+                    "Give it a key…".to_string()
+                } else {
+                    format!("Key: {key}")
+                };
+                if f.button(&format!("actions/key-{i}"), &label, Kind::Secondary)
+                    .clicked
+                {
+                    key_for = Some(i);
+                }
+                if !key.is_empty()
+                    && f.button(&format!("actions/unkey-{i}"), "No key", Kind::Ghost)
+                        .clicked
+                {
+                    unkey = Some(i);
+                }
+            });
+        }
+        let first = if recording.is_some() {
+            ("actions/stop", "Stop and keep", Kind::Primary)
+        } else {
+            ("actions/record", "Record", Kind::Primary)
+        };
+        match kit::footer(f, &[first, ("actions/close", "Close", Kind::Secondary)]) {
+            Some(0) if recording.is_some() => push.push(STOP.into()),
+            Some(0) => push.push(RECORD.into()),
+            Some(_) => close = true,
+            None => {}
+        }
+        close |= kit::esc(f);
     });
+    close |= shut;
     s.actions.extend(push.into_iter().map(Action::Other));
     if let Some(i) = key_for {
         s.actions_key = if waiting == Some(i) { None } else { Some(i) };

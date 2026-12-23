@@ -113,8 +113,10 @@ fn para(
 
 fn panel(f: &mut Frame, card: Rect, s: &mut State) {
     let ui = crate::shell::corners::clear_of(card);
-    let w = (ui.w * 0.34).clamp(352.0, 452.0);
-    let h = (ui.h - 32.0).clamp(320.0, 820.0);
+    let w = (ui.w * 0.34).clamp(356.0, 456.0);
+    // (down over the timeline where the canvas is short)
+    let room = f.window().bottom() - ui.y - 24.0;
+    let h = (ui.h - 32.0).max(480.0).min(room).min(820.0);
     let rect = Rect::new(ui.right() - w - 16.0, ui.y + 16.0, w, h);
     let rect = crate::shell::corners::clear_of_cards(rect, s);
     let c = s.coach.clone();
@@ -126,19 +128,13 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
         f.name_rect("window/Animation coach", rect);
         crate::shell::kit::card_seen(rect);
         kit::glass(f, rect, kit::WINDOW_RADIUS);
-        let inner = rect.inset(24.0);
-        let l = f.lay_out(
-            "Animation coach",
-            &Style::display(24.0, t.ink).weight(800),
-            None,
-        );
-        f.put_text(&l, inner.x, inner.y + 4.0);
-        let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::close_button(f, "coach/close", cr) || crate::shell::kit::esc(f) {
+        let (inner, shut) =
+            crate::shell::panel::window_head(f, rect, "Animation coach", "coach/close");
+        if shut || kit::esc(f) {
             acts.push(Action::Other(CLOSE.into()));
         }
         f.describe("coach/close", Role::Button, "Close the animation coach");
-        let mut y = inner.y + 40.0;
+        let mut y = inner.y;
         y += para(
             f,
             inner.x,

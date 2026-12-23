@@ -14,7 +14,7 @@ use crate::shell::engine::paper::{CLOSE, DROPS, PREFIX, PREVIEW};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 720.0;
+const W: f32 = 740.0;
 const H: f32 = 560.0;
 
 thread_local! {
@@ -63,27 +63,25 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
     if !s.paper.open {
         return;
     }
+    let h = kit::card_h(f, "window/Paper animation", H);
     let r = Rect::new(
         area.x + (area.w - W) / 2.0,
-        area.y + (area.h - H.min(area.h - 32.0)) / 2.0,
+        kit::card_centre_y(f, area, h),
         W,
-        H.min(area.h - 32.0),
+        h,
     );
     let mut ui = s.paper.clone();
     let mut acts: Vec<String> = Vec::new();
     let mut choose = false;
     let preview = ui.preview.as_ref().map(|(a, b)| both(a, b));
     let waiting = !ui.files.is_empty() && ui.preview_of != Some(ui.opts);
-    f.overlay(|f| {
+    let closed = kit::card(f, "window/Paper animation", r, "Paper animation", |f| {
         let t = f.theme();
-        f.block(r);
-        f.name_rect("window/Paper animation", r);
-        kit::glass(f, r, kit::WINDOW_RADIUS);
-        let inner = r.inset(18.0);
+        let inner = f.remaining();
         // left: the settings; right: the preview
-        let left = Rect::new(inner.x, inner.y, 330.0, inner.h);
+        let left = Rect::new(inner.x, inner.y, 330.0, 4000.0);
+        let mut bottom = inner.y;
         f.column_in(left, 8.0, |f| {
-            f.heading("Paper animation");
             let folder = ui
                 .folder
                 .as_ref()
@@ -146,20 +144,11 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             if !ui.note.is_empty() {
                 kit::text(f, &ui.note, 12.0, t.ink, 600);
             }
-            f.row(40.0, |f| {
-                if f.button("paper/import", "Import as frames", Kind::Primary)
-                    .clicked
-                {
-                    acts.push(format!("{PREFIX}import"));
-                }
-                if f.button("paper/close", "Cancel", Kind::Ghost).clicked {
-                    acts.push(CLOSE.into());
-                }
-            });
+            bottom = f.remaining().y - 8.0;
         });
         let pv = Rect::new(
             left.right() + 16.0,
-            inner.y + 44.0,
+            inner.y,
             inner.right() - left.right() - 16.0,
             0.0,
         );
@@ -182,6 +171,18 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             Some(pv.w),
         );
         f.put_text(&l, pv.x, pv.bottom() + 8.0);
+        let _ = f.alloc(0.0, bottom.max(pv.bottom() + 8.0 + l.height) - inner.y);
+        match kit::footer(
+            f,
+            &[
+                ("paper/import", "Import as frames", Kind::Primary),
+                ("paper/close", "Cancel", Kind::Secondary),
+            ],
+        ) {
+            Some(0) => acts.push(format!("{PREFIX}import")),
+            Some(_) => acts.push(CLOSE.into()),
+            None => {}
+        }
     });
     if choose {
         let a = dialog::ask_folder("A folder of scans or photos, one picture a drawing");
@@ -190,7 +191,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
     if waiting {
         f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(100));
     }
-    if f.escape_pressed() {
+    if closed || f.escape_pressed() {
         acts.push(CLOSE.into());
     }
     s.paper.opts = ui.opts;

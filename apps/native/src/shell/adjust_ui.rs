@@ -15,9 +15,9 @@ use crate::shell::engine::adjust::{
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 592.0;
+const W: f32 = 600.0;
 /// One adjustment alone, opened from the Adjustments list (#1149).
-const SINGLE_W: f32 = 432.0;
+const SINGLE_W: f32 = 440.0;
 /// The kinds' icons (as [`KINDS`] names them).
 const KIND_ICONS: [&str; 6] = [
     "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
@@ -29,6 +29,8 @@ const KIND_ICONS: [&str; 6] = [
 ];
 const PAD: f32 = 24.0;
 const CURVE: f32 = 220.0;
+
+const NAME: &str = "window/Adjust";
 
 /// Ctrl+U opens or closes it; while it's open Enter keeps it, Escape puts it back.
 pub fn keys(f: &mut Frame, s: &mut State) {
@@ -55,8 +57,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     };
     // (as tall as what it holds, as the last pass measured it: Apply / Cancel never peek
     // out at its foot; up from its place where the window's foot is nearer)
-    let key = format!("adjust/content/{}", ui.kind);
-    let h = f.value(&key, height(&ui) - 2.0 * PAD) + 2.0 * PAD;
+    let h = kit::card_h(f, NAME, height(&ui));
     let win = f.window();
     // (in the canvas-first interface: clear of the corners' controls)
     let room = crate::shell::corners::clear_of(card);
@@ -95,28 +96,25 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         ui.plugin = None;
         ui.fa = filter_info(FILTERS[ui.filter.min(FILTERS.len() - 1)].0).1;
     }
-    f.overlay(|f| {
-        f.block(rect);
-        f.name_rect("window/Adjust", rect);
-        kit::glass(f, rect, kit::WINDOW_RADIUS);
-        f.column_in(rect.inset(PAD), 10.0, |f| {
-            let y0 = f.remaining().y;
-            body(
-                f,
-                &mut ui,
-                colour,
-                &mut actions,
-                &mut saved,
-                &palette,
-                &plugins,
-            );
-            let used = (f.remaining().y - y0 - 10.0).max(40.0);
-            if (f.value(&key, used) - used).abs() > 0.5 {
-                f.set_value(&key, used);
-                f.again_at(std::time::Instant::now());
-            }
-        });
-    });
+    // (one adjustment alone: its own name)
+    let title = match &ui.single {
+        Some(name) => name.clone(),
+        None if ui.layer.is_some() => "Adjustment layer".to_string(),
+        None => "Adjustments".to_string(),
+    };
+    if kit::card(f, NAME, rect, &title, |f| {
+        body(
+            f,
+            &mut ui,
+            colour,
+            &mut actions,
+            &mut saved,
+            &palette,
+            &plugins,
+        );
+    }) {
+        actions.push(Action::Other(CANCEL.into()));
+    }
     s.adjust = Some(ui);
     s.actions.extend(actions);
     s.settings.gradient_presets = saved;
@@ -170,7 +168,7 @@ fn slider(
     scale: f32,
     unit: &str,
 ) {
-    let iw = W - 2.0 * PAD;
+    let iw = f.remaining().w;
     label(f, text, &format!("{}{unit}", (*v * scale).round()));
     let mut x = *v;
     if f.slider(&format!("adjust/{name}"), &mut x, min, max, iw)
@@ -193,20 +191,12 @@ fn body(
     // (opened on one from the Adjustments list, #1149: its name, a way back to the list,
     // and only its own controls)
     let single = ui.single.clone();
-    if let Some(name) = &single {
-        if f.button("adjust/back", "‹ Adjustments", Kind::Secondary)
+    if single.is_some()
+        && f.button("adjust/back", "‹ Adjustments", Kind::Secondary)
             .clicked
-        {
-            actions.push(Action::Other(CANCEL.into()));
-            crate::shell::adjust_list::reopen(f);
-        }
-        f.heading(name);
-    } else {
-        f.heading(if on_layer {
-            "Adjustment layer"
-        } else {
-            "Adjustments"
-        });
+    {
+        actions.push(Action::Other(CANCEL.into()));
+        crate::shell::adjust_list::reopen(f);
     }
     let mut k = ui.kind;
     // (an adjustment layer: no filters, they change the pixels)
@@ -537,29 +527,16 @@ fn body(
             );
         }
     }
-    f.alloc(0.0, 6.0);
-    let row = f.alloc(0.0, 44.0);
-    let wa = kit::pill_width(f, "Apply");
-    if kit::pill(
+    match kit::footer(
         f,
-        "adjust/apply",
-        Rect::new(row.x, row.y, wa, 44.0),
-        "Apply",
-        Kind::Primary,
-        true,
+        &[
+            ("adjust/cancel", "Cancel", Kind::Secondary),
+            ("adjust/apply", "Apply", Kind::Primary),
+        ],
     ) {
-        actions.push(Action::Other(APPLY.into()));
-    }
-    let wc = kit::pill_width(f, "Cancel");
-    if kit::pill(
-        f,
-        "adjust/cancel",
-        Rect::new(row.x + wa + 10.0, row.y, wc, 44.0),
-        "Cancel",
-        Kind::Secondary,
-        true,
-    ) {
-        actions.push(Action::Other(CANCEL.into()));
+        Some(0) => actions.push(Action::Other(CANCEL.into())),
+        Some(_) => actions.push(Action::Other(APPLY.into())),
+        None => {}
     }
 }
 

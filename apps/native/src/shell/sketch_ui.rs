@@ -46,13 +46,15 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     }
     // (no bar over the page: the view's own controls work it, the corner shows its zoom,
     // and Frame is in the canvas menu; the user found the bar always there too much)
-    let bar = Rect::new(card.x + 12.0, card.y + 12.0, 0.0, 0.0);
+    let ui = crate::shell::corners::clear_of(card);
+    let mid = |w: f32| (ui.x + (ui.w - w) / 2.0).max(ui.x + 12.0);
+    let top = ui.y + 14.0;
     // (the frame bar's buttons: as tall as the other bars')
     let h = 40.0;
-    // the frame's card: under the bar
+    // the frame's card: at the top, in the middle, clear of the corners
     if s.sketch.framing && s.sketch.frame.is_none() {
         let note = "Drag over the page to frame a part of it.";
-        let r = Rect::new(bar.x, bar.bottom() + 8.0, 300.0, 40.0);
+        let r = Rect::new(mid(300.0), top, 300.0, 40.0);
         f.overlay(|f| {
             kit::glass(f, r, kit::POPOVER_RADIUS);
             kit::put_line(
@@ -87,7 +89,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             .lay_out(&size, &Style::body(13.0, t.ink).weight(700), None)
             .width;
         let cw = 16.0 + sw + 12.0 + bw.iter().sum::<f32>() + 6.0 * buttons.len() as f32 + 8.0;
-        let r = Rect::new(bar.x, bar.bottom() + 8.0, cw, h + 8.0);
+        let r = Rect::new(mid(cw), top, cw, h + 8.0);
         f.overlay(|f| {
             f.block(r);
             crate::shell::kit::glass(f, r, crate::shell::kit::POPOVER_RADIUS);
@@ -144,12 +146,10 @@ fn put_back_bar(f: &mut Frame, card: Rect, s: &mut State, name: &str) {
         .lay_out(&label, &Style::body(13.0, t.ink).weight(700), None)
         .width;
     let bw = kit::pill_width(f, button);
-    let bar = Rect::new(
-        card.x + 12.0,
-        card.y + 12.0,
-        16.0 + lw + 12.0 + bw + 8.0,
-        48.0,
-    );
+    let ui = crate::shell::corners::clear_of(card);
+    let w = 16.0 + lw + 12.0 + bw + 8.0;
+    let x = (ui.x + (ui.w - w) / 2.0).max(ui.x + 12.0);
+    let bar = Rect::new(x, ui.y + 14.0, w, 48.0);
     let mut go = false;
     f.overlay(|f| {
         f.block(bar);
