@@ -5952,16 +5952,21 @@ mod tab_tests {
         e.painter.rgba().chunks(4).filter(|p| p[0] < 200).count()
     }
 
-    #[test]
-    fn two_projects_keep_their_own_drawing_and_undo() {
-        // (two whole engines and their tabs moved about: more than a test thread's usual
-        // 2 MB of stack in a debug build, where every frame keeps room for all its locals)
+    /// Runs `test` with room for two whole engines and their tabs moved about: more than a
+    /// test thread's usual 2 MB of stack in a debug build, where every frame keeps room for
+    /// all its locals.
+    fn roomy(test: fn()) {
         std::thread::Builder::new()
             .stack_size(16 << 20)
-            .spawn(two_projects_keep_their_own_drawing_and_undo_body)
+            .spawn(test)
             .unwrap()
             .join()
             .unwrap();
+    }
+
+    #[test]
+    fn two_projects_keep_their_own_drawing_and_undo() {
+        roomy(two_projects_keep_their_own_drawing_and_undo_body);
     }
 
     fn two_projects_keep_their_own_drawing_and_undo_body() {
@@ -6039,6 +6044,10 @@ mod tab_tests {
     /// shows.
     #[test]
     fn a_frame_goes_to_a_tab_and_back_into_its_sketchbook() {
+        roomy(a_frame_goes_to_a_tab_and_back_into_its_sketchbook_body);
+    }
+
+    fn a_frame_goes_to_a_tab_and_back_into_its_sketchbook_body() {
         let mut s = State::blank(Default::default());
         s.workspace = crate::state::Workspace::Draw;
         let mut e = engine::Engine::new(400, 300);
@@ -6112,6 +6121,10 @@ mod tab_tests {
 
     #[test]
     fn a_layer_dropped_on_another_tab_is_copied_there() {
+        roomy(a_layer_dropped_on_another_tab_is_copied_there_body);
+    }
+
+    fn a_layer_dropped_on_another_tab_is_copied_there_body() {
         let mut s = State::blank(Default::default());
         s.workspace = crate::state::Workspace::Draw;
         let mut e = engine::Engine::new(400, 300);
