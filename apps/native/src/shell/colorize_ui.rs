@@ -3,7 +3,6 @@
 //! hints or stop, a background hint, the gap width, make the flats now, carry the hints
 //! to the next drawing, take the mask away).
 
-use krayumi_gpu::Quad;
 use krayumi_ui::text::Style;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
@@ -11,9 +10,11 @@ use crate::shell::engine::colorize::{BACKGROUND, CARRY, CARRY_ALL, DONE, EDIT, R
 use crate::shell::kit;
 use crate::state::{Action, ColorizeMask, State};
 
-const W: f32 = 300.0;
-const PAD: f32 = 16.0;
-const H: f32 = 392.0;
+const W: f32 = 324.0;
+const NAME: &str = "window/Colorize mask";
+/// The layer whose card × put away (its id and 1), until its hints are edited or another
+/// layer is picked.
+const AWAY: &str = "colorize/away";
 
 /// The mask the picked layer belongs to (its hints layer and the mask), and whether its
 /// hints are showing.
@@ -41,88 +42,93 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let Some((_, mask, shown)) = picked(s) else {
         return;
     };
-    let y = crate::shell::kit::card_y(f, card, H, 16.0);
-    let rect = Rect::new(card.right() - W - 16.0, y, W, H);
+    let layer = s
+        .sheet
+        .tracks
+        .get(s.active_layer)
+        .map_or(0.0, |t| t.layer as f32 + 1.0);
+    let away = f.value_of(AWAY).unwrap_or(0.0);
+    if away > 0.0 {
+        if !shown && away == layer {
+            return;
+        }
+        f.set_value(AWAY, 0.0);
+    }
+    let h = kit::card_h(f, NAME, 520.0);
+    let y = kit::card_y(f, card, h, 16.0);
+    let rect = Rect::new(card.right() - W - 16.0, y, W, h);
     let mut actions: Vec<Action> = Vec::new();
-    f.overlay(|f| {
+    // (× as Done; with the hints put away already, it puts the card away)
+    let shut = kit::card(f, NAME, rect, "Colorize mask", |f| {
         let t = f.theme();
-        f.block(rect);
-        f.name_rect("window/Colorize mask", rect);
-        f.put(
-            Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
-        f.column_in(rect.inset(PAD), 10.0, |f| {
-            f.heading("Colorize mask");
-            let note = if shown {
-                "Scribble colour in each part; the flats follow."
-            } else {
-                "The flats are made from the hints."
-            };
-            let l = f.lay_out(note, &Style::body(13.0, kit::subtle()), Some(W - 2.0 * PAD));
-            let r = f.alloc(0.0, l.height);
-            f.put_text(&l, r.x, r.y);
-            let mut push = |a: &str| actions.push(Action::Other(a.into()));
-            if shown {
-                if f.button("colorize/done", "Done", Kind::Primary).clicked {
-                    push(DONE);
-                }
-                if f.button("colorize/background", "Background hint", Kind::Secondary)
-                    .clicked
-                {
-                    push(BACKGROUND);
-                }
-            } else if f
-                .button("colorize/edit", "Edit hints", Kind::Primary)
+        let iw = f.remaining().w;
+        let note = if shown {
+            "Scribble colour in each part; the flats follow."
+        } else {
+            "The flats are made from the hints."
+        };
+        let l = f.lay_out(note, &Style::body(13.0, kit::subtle()), Some(iw));
+        let r = f.alloc(0.0, l.height);
+        f.put_text(&l, r.x, r.y);
+        let mut push = |a: &str| actions.push(Action::Other(a.into()));
+        if shown {
+            if f.button("colorize/done", "Done", Kind::Primary).clicked {
+                push(DONE);
+            }
+            if f.button("colorize/background", "Background hint", Kind::Secondary)
                 .clicked
             {
-                push(EDIT);
+                push(BACKGROUND);
             }
-            let l = f.lay_out(
-                &format!("Close gaps up to {} px", mask.gap.round()),
-                &Style::body(13.0, t.ink).weight(600),
-                None,
-            );
-            let r = f.alloc(0.0, l.height);
-            f.put_text(&l, r.x, r.y);
-            let mut g = mask.gap;
-            if f.slider("colorize/gap", &mut g, 0.0, 32.0, W - 2.0 * PAD)
-                .changed
-                && g.round() != mask.gap.round()
-            {
-                push(&format!("Colorize: gap {}", g.round()));
-            }
-            if f.button("colorize/update", "Update", Kind::Secondary)
-                .clicked
-            {
-                push(UPDATE);
-            }
-            if f.button("colorize/carry", "Carry to next drawing", Kind::Secondary)
-                .clicked
-            {
-                push(CARRY);
-            }
-            if f.button(
-                "colorize/carry-all",
-                "Colour the whole cut",
-                Kind::Secondary,
-            )
+        } else if f
+            .button("colorize/edit", "Edit hints", Kind::Primary)
             .clicked
-            {
-                push(CARRY_ALL);
-            }
-            if f.button("colorize/remove", "Remove mask", Kind::Secondary)
-                .clicked
-            {
-                push(REMOVE);
-            }
-        });
+        {
+            push(EDIT);
+        }
+        let l = f.lay_out(
+            &format!("Close gaps up to {} px", mask.gap.round()),
+            &Style::body(13.0, t.ink).weight(600),
+            None,
+        );
+        let r = f.alloc(0.0, l.height);
+        f.put_text(&l, r.x, r.y);
+        let mut g = mask.gap;
+        if f.slider("colorize/gap", &mut g, 0.0, 32.0, iw).changed && g.round() != mask.gap.round()
+        {
+            push(&format!("Colorize: gap {}", g.round()));
+        }
+        if f.button("colorize/update", "Update", Kind::Secondary)
+            .clicked
+        {
+            push(UPDATE);
+        }
+        if f.button("colorize/carry", "Carry to next drawing", Kind::Secondary)
+            .clicked
+        {
+            push(CARRY);
+        }
+        if f.button(
+            "colorize/carry-all",
+            "Colour the whole cut",
+            Kind::Secondary,
+        )
+        .clicked
+        {
+            push(CARRY_ALL);
+        }
+        if f.button("colorize/remove", "Remove mask", Kind::Secondary)
+            .clicked
+        {
+            push(REMOVE);
+        }
     });
+    if shut {
+        if shown {
+            actions.push(Action::Other(DONE.into()));
+        } else {
+            f.set_value(AWAY, layer);
+        }
+    }
     s.actions.extend(actions);
 }

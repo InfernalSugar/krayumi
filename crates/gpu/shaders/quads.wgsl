@@ -532,11 +532,16 @@ fn shade(i: Out) -> vec4<f32> {
                 i.map.x * i.px.x + i.map.y * i.px.y + i.map_t.x,
                 i.map.z * i.px.x + i.map.w * i.px.y + i.map_t.y,
             );
-            if (c.x >= 0.0 && c.y >= 0.0 && c.x < size.x && c.y < size.y) {
-                // (frame pixels to canvas pixels: the map's scale)
-                let k = length(vec2<f32>(i.map.x, i.map.z));
-                let t = squinted(canvas, c, size, max(i.params.y, 1.0) * k, 0u);
-                under = vec4<f32>(t.rgb * t.a, t.a);
+            // (frame pixels to canvas pixels: the map's scale)
+            let k = length(vec2<f32>(i.map.x, i.map.z));
+            let reach = max(i.params.y, 1.0) * k;
+            // the canvas's own edge is blurred as the drawing is: it fades out across it
+            let side = smoothstep(vec2<f32>(-reach), vec2<f32>(reach), min(c, size - c));
+            let shows = side.x * side.y;
+            if (shows > 0.0) {
+                let at = clamp(c, vec2<f32>(0.5), size - vec2<f32>(0.5));
+                let t = squinted(canvas, at, size, reach, 0u);
+                under = vec4<f32>(t.rgb * t.a, t.a) * shows;
             }
         }
         // (params.z: how much of the panel shows, its fade; the tint is faded already. On
@@ -548,7 +553,9 @@ fn shade(i: Out) -> vec4<f32> {
         // (#1167: what shows through is mostly the panel's own colour, the drawing a hint
         // in it: over white paper a dark menu stays dark and readable)
         let own = tint.rgb / max(tint.a, 0.0001);
-        let seen = vec4<f32>(mix(own * under.a, under.rgb, FROST_SHOW), under.a);
+        // (where there's no drawing under it, round the canvas, it's its own colour: what
+        // else is there, a slider or a label, never shows through its words)
+        let seen = vec4<f32>(own * (1.0 - FROST_SHOW * under.a) + under.rgb * FROST_SHOW, 1.0);
         return (tint + seen * max(i.params.z - i.fill.a, 0.0)) * cover;
     }
     if (kind == 9.0) {

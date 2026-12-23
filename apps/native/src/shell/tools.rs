@@ -639,14 +639,6 @@ fn popup(f: &mut Frame, rail: Rect, sw: Rect, s: &mut State) -> PopupLayout {
     };
     let anchor = Rect::new(x, y - 8.0, 0.0, 0.0);
     f.popup(POPUP, anchor, POPUP_W, h, |f| {
-        // the design's pop-up: 22 px corners and a hairline (over the toolkit's card)
-        // (frosted, as every floating panel, #1151)
-        f.panel(
-            Rect::new(x, y, POPUP_W, h),
-            22.0,
-            t.card,
-            Some((1.0, pressed())),
-        );
         let ix = x + 16.0;
         let iw = POPUP_W - 32.0;
         let mut cy = y + 16.0;
@@ -864,10 +856,12 @@ fn sv_square(f: &mut Frame, r: Rect, hue: f32) {
     );
 }
 
-/// The hue slider's rainbow (six gradients, red round to red), with round ends.
+/// The hue slider's rainbow (six gradients, red round to red), with round ends: a red pill
+/// (both ends are red) with the rainbow between its ends, so nothing square shows on glass.
 fn hue_bar(f: &mut Frame, r: Rect) {
-    let t = f.theme();
-    let seg = r.w / 6.0;
+    let end = r.h / 2.0;
+    f.put(Quad::rect(r.x, r.y, r.w, r.h, hsv_to_rgb(0.0, 1.0, 1.0)).radius(end));
+    let seg = (r.w - 2.0 * end) / 6.0;
     for k in 0..6 {
         let (a, b) = (
             hsv_to_rgb(k as f32 * 60.0, 1.0, 1.0),
@@ -875,7 +869,7 @@ fn hue_bar(f: &mut Frame, r: Rect) {
         );
         // (a hair of overlap, so no seam shows between them)
         f.put(Quad::gradient(
-            r.x + k as f32 * seg,
+            r.x + end + k as f32 * seg,
             r.y,
             seg + 0.5,
             r.h,
@@ -884,23 +878,6 @@ fn hue_bar(f: &mut Frame, r: Rect) {
             (1.0, 0.0),
         ));
     }
-    round_corners(f, r, r.h / 2.0, t.card);
-}
-
-/// Rounds a square-cornered picture's corners: a ring in the background colour (`bg`)
-/// around `r`, its inner edge `r` with corners of `radius`.
-fn round_corners(f: &mut Frame, r: Rect, radius: f32, bg: [f32; 4]) {
-    f.put(
-        Quad::rect(
-            r.x - radius,
-            r.y - radius,
-            r.w + 2.0 * radius,
-            r.h + 2.0 * radius,
-            [0.0; 4],
-        )
-        .radius(2.0 * radius)
-        .border(radius + 0.5, bg),
-    );
 }
 
 // ---- colours ----

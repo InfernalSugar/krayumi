@@ -32,27 +32,17 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     f.overlay(|f| {
         f.block(card);
         f.name_rect("window/Shift", card);
-        f.put(
-            Quad::rect(card.x, card.y + 4.0, card.w, card.h, t.shadow(0.16))
-                .radius(18.0)
-                .shadow(14.0),
-        );
-        f.put(Quad::rect(card.x, card.y, card.w, card.h, t.card).radius(18.0));
-        let inner = card.inset(14.0);
+        crate::shell::kit::glass(f, card, crate::shell::kit::POPOVER_RADIUS);
+        let inner = card.inset(16.0);
         let l = f.lay_out(
             "Shift & trace",
-            &Style::display(16.0, t.ink).weight(800),
+            &Style::display(22.0, t.ink).weight(800),
             None,
         );
-        f.put_text(&l, inner.x, inner.y);
+        f.put_text(&l, inner.x, inner.y - 4.0);
         // close
         let x = Rect::new(inner.right() - 28.0, inner.y - 4.0, 28.0, 28.0);
-        let res = f.interact(id("shift/close"), x);
-        if res.hovered {
-            f.put(Quad::rect(x.x, x.y, x.w, x.h, t.line).radius(14.0));
-        }
-        f.icon("M6 6l12 12M18 6 6 18", x.x + 6.0, x.y + 6.0, 16.0, t.ink);
-        if res.clicked {
+        if kit::close_button_only(f, "shift/close", x) {
             s.shift.open = false;
         }
         // which side moves

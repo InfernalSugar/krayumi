@@ -1,7 +1,6 @@
 //! Export for screens (#403): what's exported, the sizes, the size the canvas is drawn at,
 //! the format, Export…, and what the last export did.
 
-use krayumi_gpu::Quad;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::engine::screens::{CLOSE, DO, FORMATS, SCALES, WHAT};
@@ -13,19 +12,23 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         return;
     }
     let w = 520.0;
-    let h = 400.0 + if s.screens.note.is_empty() { 0.0 } else { 40.0 };
-    let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + (win.h - h) / 2.0, w, h);
+    let h = kit::card_h(f, "window/Export for screens", 460.0);
+    let r = Rect::new(
+        win.x + (win.w - w) / 2.0,
+        kit::card_centre_y(f, win, h),
+        w,
+        h,
+    );
     let mut g = s.screens.clone();
     let boards = !s.artboards.is_empty();
     let mut act: Option<String> = None;
-    f.overlay(|f| {
-        let t = f.theme();
-        f.block(r);
-        f.name_rect("window/Export for screens", r);
-        f.put(Quad::rect(r.x, r.y + 8.0, r.w, r.h, t.shadow(0.14)).radius(22.0).shadow(18.0));
-        f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(22.0).border(1.0, t.line));
-        f.column_in(r.inset(20.0), 10.0, |f| {
-            f.heading("Export for screens");
+    let closed = kit::card(
+        f,
+        "window/Export for screens",
+        r,
+        "Export for screens",
+        |f| {
+            let t = f.theme();
             kit::text(
                 f,
                 "The picture at several sizes in one go, for apps and web pages: name.png, name@2x.png, name@3x.png.",
@@ -34,15 +37,35 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
                 500,
             );
             // what: artboards only when there are some
-            let names: Vec<&str> = if boards { WHAT.to_vec() } else { vec![WHAT[0], WHAT[2]] };
-            let mut at = if boards { g.what } else if g.what == 2 { 1 } else { 0 };
+            let names: Vec<&str> = if boards {
+                WHAT.to_vec()
+            } else {
+                vec![WHAT[0], WHAT[2]]
+            };
+            let mut at = if boards {
+                g.what
+            } else if g.what == 2 {
+                1
+            } else {
+                0
+            };
             if f.tabs("screens/what", &names, &mut at).changed {
-                g.what = if boards { at } else if at == 1 { 2 } else { 0 };
+                g.what = if boards {
+                    at
+                } else if at == 1 {
+                    2
+                } else {
+                    0
+                };
             }
             kit::text(f, "Sizes", 13.0, t.ink, 600);
-            f.row(8.0, |f| {
+            f.row(32.0, |f| {
                 for (i, k) in SCALES.iter().enumerate() {
-                    f.toggle(&format!("screens/size-{k}"), &format!("{k}×"), &mut g.scales[i]);
+                    f.toggle(
+                        &format!("screens/size-{k}"),
+                        &format!("{k}×"),
+                        &mut g.scales[i],
+                    );
                 }
             });
             kit::text(f, "The canvas is drawn at", 13.0, t.ink, 600);
@@ -60,16 +83,22 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             if !g.note.is_empty() {
                 kit::text(f, &g.note, 12.0, kit::subtle(), 600);
             }
-            f.row(36.0, |f| {
-                if f.button("screens/export", "Export…", Kind::Primary).clicked {
-                    act = Some(DO.into());
-                }
-                if f.button("screens/close", "Close", Kind::Secondary).clicked || kit::esc(f) {
-                    act = Some(CLOSE.into());
-                }
-            });
-        });
-    });
+            match kit::footer(
+                f,
+                &[
+                    ("screens/export", "Export…", Kind::Primary),
+                    ("screens/close", "Close", Kind::Secondary),
+                ],
+            ) {
+                Some(0) => act = Some(DO.into()),
+                Some(_) => act = Some(CLOSE.into()),
+                None => {}
+            }
+        },
+    );
+    if closed || kit::esc(f) {
+        act = Some(CLOSE.into());
+    }
     s.screens = g;
     if let Some(a) = act {
         s.actions.push(Action::Other(a));

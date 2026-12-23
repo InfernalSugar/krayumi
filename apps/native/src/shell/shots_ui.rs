@@ -10,6 +10,7 @@
 use std::cell::RefCell;
 
 use krayumi_gpu::Quad;
+use krayumi_ui::text::Style;
 use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
@@ -129,31 +130,31 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         f.block(r);
         f.name_rect("window/Shot board", r);
         crate::shell::kit::card_seen(r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(28.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(28.0)
-                .border(1.0, t.line),
-        );
-        let inner = r.inset(18.0);
+        kit::glass(f, r, kit::WINDOW_RADIUS);
         // the header: title, progress, close
-        f.row_in(Rect::new(inner.x, inner.y, inner.w, 40.0), 12.0, |f| {
-            f.heading("Shot board");
-            f.label(&format!(
+        let (inner, shut) = crate::shell::panel::window_head(f, r, "Shot board", "shots/close");
+        if shut {
+            acts.push(CLOSE.into());
+        }
+        let tw = f
+            .lay_out("Shot board", &Style::display(24.0, t.ink).weight(800), None)
+            .width;
+        let l = f.lay_out(
+            &format!(
                 "{done} of {} cuts done · {:.0} % of the way",
                 all.len(),
                 share * 100.0
-            ));
-            if f.button("shots/close", "Close", Kind::Ghost).clicked {
-                acts.push(CLOSE.into());
-            }
-        });
+            ),
+            &Style::body(14.0, t.ink).weight(600),
+            None,
+        );
+        f.put_text(
+            &l,
+            inner.x + tw + 16.0,
+            r.y + 24.0 + (36.0 - l.height) / 2.0,
+        );
         // the bar: each status's share of the cuts
-        let bar = Rect::new(inner.x, inner.y + 46.0, inner.w, 12.0);
+        let bar = Rect::new(inner.x, inner.y, inner.w, 12.0);
         f.put(Quad::rect(bar.x, bar.y, bar.w, bar.h, kit::well()).radius(6.0));
         let n = all.len().max(1) as f32;
         let mut bx = bar.x;
@@ -167,7 +168,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         }
         f.name_rect("shots/progress", bar);
         // production: board or list, my shots, the week's report, the CSV
-        let ctl = Rect::new(inner.x, inner.y + 66.0, inner.w, 36.0);
+        let ctl = Rect::new(inner.x, inner.y + 20.0, inner.w, 36.0);
         let mut view = usize::from(ui.list);
         if kit::choices(
             f,
@@ -196,7 +197,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         };
         let rl = f.lay_out(
             &said,
-            &krayumi_ui::text::Style::body(
+            &Style::body(
                 12.0,
                 if late > 0 && ui.said.is_empty() {
                     t.coral
@@ -230,7 +231,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         if kit::choices(
             f,
             "shots/filter",
-            Rect::new(inner.x, inner.y + 108.0, inner.w, 36.0),
+            Rect::new(inner.x, inner.y + 62.0, inner.w, 36.0),
             &refs,
             &mut fi,
         ) {
@@ -247,9 +248,9 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         let detail_h = 196.0;
         let grid = Rect::new(
             inner.x,
-            inner.y + 152.0,
+            inner.y + 106.0,
             inner.w,
-            inner.h - 152.0 - detail_h - 8.0,
+            inner.h - 106.0 - detail_h - 8.0,
         );
         let gap = 10.0;
         let cw = (grid.w - gap * (COLS as f32 - 1.0)) / COLS as f32;
@@ -271,7 +272,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         if shown.is_empty() {
             let l = f.lay_out(
                 "No cuts with this status.",
-                &krayumi_ui::text::Style::body(13.0, kit::subtle()),
+                &Style::body(13.0, kit::subtle()),
                 None,
             );
             f.put_text(&l, grid.x, grid.y + 8.0);
@@ -314,11 +315,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             }
             let ty = pic.bottom() + 6.0;
             let line = |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16, y: f32| {
-                let l = f.lay_out(
-                    text,
-                    &krayumi_ui::text::Style::body(size, c).weight(wt),
-                    Some(cw - 16.0),
-                );
+                let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(cw - 16.0));
                 f.put_text(&l, cell.x + 8.0, y);
             };
             line(
@@ -358,11 +355,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             );
             // its status
             let label = LABELS[sh.status];
-            let tl = f.lay_out(
-                label,
-                &krayumi_ui::text::Style::body(10.0, [1.0; 4]).weight(800),
-                None,
-            );
+            let tl = f.lay_out(label, &Style::body(10.0, [1.0; 4]).weight(800), None);
             let pr = Rect::new(
                 cell.x + 8.0,
                 ty + 34.0,
@@ -394,7 +387,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                 let l = crate::shell::header::fit(
                     f,
                     head,
-                    &krayumi_ui::text::Style::body(11.0, kit::subtle()).weight(800),
+                    &Style::body(11.0, kit::subtle()).weight(800),
                     wide(i),
                 );
                 f.put_text(&l, at(i), grid.y + (LIST_ROW - l.height) / 2.0);
@@ -430,7 +423,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                     let l = crate::shell::header::fit(
                         f,
                         text,
-                        &krayumi_ui::text::Style::body(12.0, *c).weight(*wt),
+                        &Style::body(12.0, *c).weight(*wt),
                         wide(i),
                     );
                     f.put_text(&l, at(i), row.y + (row.h - l.height) / 2.0);
@@ -480,7 +473,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
                 p.name,
                 board::length_words(p.frames, fps)
             ),
-            &krayumi_ui::text::Style::body(14.0, t.ink).weight(800),
+            &Style::body(14.0, t.ink).weight(800),
             Some(d.w - 200.0),
         );
         f.put_text(&head, d.x + 14.0, d.y + 18.0);

@@ -19,7 +19,7 @@ use crate::shell::engine::tools::{LAMP_REACH, lamp_pin};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 480.0;
+const W: f32 = 492.0;
 const H: f32 = 700.0;
 const ROW: f32 = 40.0;
 /// Room for a row's name on its left.
@@ -43,16 +43,17 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
         return;
     };
     let l = s.tooling.guides.lighting.clone();
-    let picked_colour = lg::hex([s.colour[0], s.colour[1], s.colour[2]]);
     let mine: Vec<String> = s
         .settings
         .light_presets
         .iter()
         .map(|p| p.name.clone())
         .collect();
-    // (as tall as what it holds, as the last pass measured it, within the canvas)
+    // (as tall as what it holds, as the last pass measured it; down over the timeline when
+    // the canvas is short, and scrolling inside when the window is too)
     let need = f.value("lights/need", H);
-    let h = need.min(canvas.h - 16.0).max(420.0f32.min(canvas.h - 16.0));
+    let top = kit::card_top(f, canvas);
+    let h = need.min(f.window().bottom() - 8.0 - top);
     // (on the canvas's right, so the drawing and the light's handle stay in view; on its
     // left while the pose mannequin's card is open there)
     let w = W.min(canvas.w - 32.0);
@@ -66,7 +67,7 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
         } else {
             canvas.right() - w - 16.0
         };
-        Rect::new(x, canvas.y + 16.0, w, h)
+        Rect::new(x, top, w, h)
     };
     let covers = |left: bool| {
         l.lamps.first().is_some_and(|lamp| {
@@ -90,23 +91,16 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
     let mut acts: Vec<String> = Vec::new();
     let act = |acts: &mut Vec<String>, a: String| acts.push(a);
     f.overlay(|f| {
-        let t = f.theme();
         f.block(r);
         f.name_rect("window/Light sources", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
-        let x = r.x + 22.0;
-        let iw = r.w - 44.0;
-        let mut y = r.y + 20.0;
-        put(f, "Light sources", 22.0, t.ink, 800, x, y, iw);
+        kit::glass(f, r, kit::WINDOW_RADIUS);
+        kit::card_seen(r);
+        let (under, shut) = crate::shell::panel::window_head(f, r, "Light sources", "lights/x");
+        if shut {
+            act(&mut acts, CLOSE.into());
+        }
+        let (x, iw) = (under.x, under.w);
+        let mut y = r.y + 24.0;
         // the preview on or off
         let mut show = l.show;
         put(
@@ -115,19 +109,19 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
             12.0,
             kit::subtle(),
             700,
-            x + iw - 100.0,
-            y + 6.0,
+            x + iw - 152.0,
+            y + 10.0,
             60.0,
         );
         if kit::switch(
             f,
             "lights/show",
-            Rect::new(x + iw - 52.0, y, 52.0, 28.0),
+            Rect::new(x + iw - 104.0, y + 4.0, 52.0, 28.0),
             &mut show,
         ) {
             act(&mut acts, format!("{PREFIX}show {}", on_off(show)));
         }
-        y += 44.0;
+        y = under.y;
         let mut tab = ui.tab.min(2);
         if kit::choices(
             f,
@@ -139,27 +133,41 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
             act(&mut acts, format!("{PREFIX}tab {tab}"));
         }
         y += 36.0 + 18.0;
-        match tab {
-            0 => y = light_tab(f, &l, &ui, &mine, &picked_colour, x, y, iw, &mut acts),
-            1 => y = shadows_tab(f, &l, &ui, &picked_colour, x, y, iw, &mut acts),
-            _ => y = more_tab(f, &l, x, y, iw, &mut acts),
-        }
-        y += 8.0;
-        let note = if ui.note.is_empty() {
-            "A guide: only on screen until you Build it into layers to paint over."
-        } else {
-            &ui.note
-        };
-        let by = r.bottom() - 20.0 - 36.0;
+        let by = r.bottom() - 24.0 - 36.0;
+        // what the tab holds, between the tabs and the buttons
+        let area = Rect::new(x, y, iw, (by - 12.0 - y).max(0.0));
+        let tall = f.value("lights/body", H - 200.0);
+        let mut used = tall;
+        crate::shell::panel::list(
+            f,
+            "lights/list",
+            area,
+            |_, _| tall,
+            |f, lr| {
+                let (x, iw) = (lr.x, lr.w);
+                let end = match tab {
+                    0 => light_tab(f, &l, &ui, &mine, x, lr.y, iw, &mut acts),
+                    1 => shadows_tab(f, &l, &ui, x, lr.y, iw, &mut acts),
+                    _ => more_tab(f, &l, x, lr.y, iw, &mut acts),
+                } + 8.0;
+                let note = if ui.note.is_empty() {
+                    "A guide: only on screen until you Build it into layers to paint over."
+                } else {
+                    &ui.note
+                };
+                used = end + put(f, note, 11.5, kit::subtle(), 500, x, end, iw) - lr.y;
+            },
+        );
         // (what it needs: the rows, the note and the buttons)
-        f.set_value("lights/need", (y - r.y) + 44.0 + 36.0 + 24.0);
-        if y + 30.0 < by - 6.0 {
-            put(f, note, 11.5, kit::subtle(), 500, x, y, iw);
+        f.set_value("lights/need", (y - r.y) + used + 12.0 + 36.0 + 24.0);
+        if (used - tall).abs() > 0.5 {
+            f.set_value("lights/body", used);
+            f.again_at(std::time::Instant::now());
         }
         if kit::pill(
             f,
             "lights/build",
-            Rect::new(r.right() - 22.0 - 206.0, by, 110.0, 36.0),
+            Rect::new(r.right() - 28.0 - 206.0, by, 110.0, 36.0),
             "Build",
             Kind::Primary,
             l.lit().next().is_some(),
@@ -169,7 +177,7 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
         if kit::pill(
             f,
             "lights/close",
-            Rect::new(r.right() - 22.0 - 90.0, by, 90.0, 36.0),
+            Rect::new(r.right() - 28.0 - 90.0, by, 90.0, 36.0),
             "Close",
             Kind::Secondary,
             true,
@@ -177,7 +185,8 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
             act(&mut acts, CLOSE.into());
         }
     });
-    if f.escape_pressed() {
+    // (Escape puts the colour page beside it away first)
+    if f.escape_pressed() && !crate::shell::corner_cards::picking() {
         acts.push(CLOSE.into());
     }
     for a in acts {
@@ -250,7 +259,8 @@ fn pills(
     (hit, y + 38.0)
 }
 
-/// A row of colour dots (`chosen` ringed): the colour pressed, if one was.
+/// A row of colour dots (`chosen` ringed), any other colour at its end: the one picked, if
+/// one was.
 fn swatches(
     f: &mut Frame,
     key: &str,
@@ -261,8 +271,9 @@ fn swatches(
 ) -> Option<String> {
     let t = f.theme();
     let mut hit = None;
+    let spot = |i: usize| Rect::new(x + i as f32 * 34.0, y + 4.0, 26.0, 26.0);
     for (i, (name, c)) in colours.iter().enumerate() {
-        let cr = Rect::new(x + i as f32 * 34.0, y + 4.0, 26.0, 26.0);
+        let cr = spot(i);
         let v = lg::rgb(c);
         let on = chosen.eq_ignore_ascii_case(c);
         f.put(
@@ -279,7 +290,18 @@ fn swatches(
             hit = Some((*c).to_string());
         }
     }
-    hit
+    // any other colour, from the Colour card's own page
+    let own = chosen.is_empty() || colours.iter().any(|(_, c)| chosen.eq_ignore_ascii_case(c));
+    let card = f.rect_of("window/Light sources").unwrap_or(spot(0));
+    let any = crate::shell::corner_cards::any_colour(
+        f,
+        &format!("{key}/any"),
+        spot(colours.len()),
+        card,
+        chosen,
+        own,
+    );
+    hit.or(any)
 }
 
 /// The Light tab: presets, the light's kind, strength and colour. The y under it.
@@ -289,7 +311,6 @@ fn light_tab(
     l: &crate::shell::engine::tools::guides::Lighting,
     _ui: &lg::LightGuideUi,
     mine: &[String],
-    picked_colour: &str,
     x: f32,
     mut y: f32,
     iw: f32,
@@ -413,19 +434,7 @@ fn light_tab(
         acts.push(format!("{PREFIX}colour 0 {c}"));
     }
     y += ROW;
-    let text = "Use the colour picked";
-    let bw = kit::pill_width(f, text);
-    if kit::pill(
-        f,
-        "lights/colour-picked",
-        Rect::new(x + NAME_W, y, bw, 32.0),
-        text,
-        Kind::Secondary,
-        !lamp.colour.eq_ignore_ascii_case(picked_colour),
-    ) {
-        acts.push(format!("{PREFIX}colour 0 {picked_colour}"));
-    }
-    y + 32.0 + 12.0
+    y + 4.0
 }
 
 /// The Shadows tab: Smooth or Cel, the tones, the highlight. The y under it.
@@ -434,7 +443,6 @@ fn shadows_tab(
     f: &mut Frame,
     l: &crate::shell::engine::tools::guides::Lighting,
     ui: &lg::LightGuideUi,
-    picked_colour: &str,
     x: f32,
     mut y: f32,
     iw: f32,
@@ -558,33 +566,22 @@ fn shadows_tab(
             acts.push(format!("{PREFIX}tone {k} colour {c}"));
         }
         y += ROW;
-        let text = "Use the colour picked";
-        let bw = kit::pill_width(f, text);
-        if kit::pill(
-            f,
-            "lights/tone-picked",
-            Rect::new(x + NAME_W, y, bw, 32.0),
-            text,
-            Kind::Secondary,
-            !t.colour.eq_ignore_ascii_case(picked_colour),
-        ) {
-            acts.push(format!("{PREFIX}tone {k} colour {picked_colour}"));
-        }
         if l.cel && l.tones.len() > 1 {
             let text = "Remove";
             let rw = kit::pill_width(f, text);
             if kit::pill(
                 f,
                 "lights/tone-remove",
-                Rect::new(x + NAME_W + bw + 8.0, y, rw, 32.0),
+                Rect::new(x + NAME_W, y, rw, 32.0),
                 text,
                 Kind::Ghost,
                 true,
             ) {
                 acts.push(format!("{PREFIX}tone remove {k}"));
             }
+            y += 32.0;
         }
-        y += 32.0 + 22.0;
+        y += 22.0;
     }
     y += heading(f, "HIGHLIGHT", x, y);
     let mut v = l.highlight * 100.0;

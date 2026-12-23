@@ -9,9 +9,7 @@
 
 use std::time::Instant;
 
-use krayumi_gpu::Quad;
 use krayumi_ui::text::Style;
-use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::prompts::{self, Done, History, Prompt};
@@ -285,11 +283,7 @@ pub fn card(f: &mut Frame, win: Rect, s: &mut State) {
         krayumi_ui::a11y::Role::Generic,
         "Drawing prompt",
     );
-    f.put(
-        Quad::rect(r.x, r.y, r.w, r.h, t.card)
-            .radius(18.0)
-            .border(1.0, alpha(t.ink, 0.15)),
-    );
+    kit::glass(f, r, kit::POPOVER_RADIUS);
     let inner = r.inset(16.0);
     let fit = crate::shell::header::fit;
     let head = if run.course.is_some() {

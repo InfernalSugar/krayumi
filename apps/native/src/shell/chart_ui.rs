@@ -14,124 +14,108 @@ use crate::shell::engine::spacing::{self, CLOSE, PRESETS};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 420.0;
-const H: f32 = 430.0;
+const W: f32 = 448.0;
 
 pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let Some(mut ui) = s.chart.clone() else {
         return;
     };
-    let r = Rect::new(
-        canvas.x + 16.0,
-        crate::shell::kit::card_y(f, canvas, H, 16.0),
-        W,
-        H,
-    );
+    let h = kit::card_h(f, "window/Timing chart", 500.0);
+    let r = Rect::new(canvas.x + 16.0, kit::card_y(f, canvas, h, 16.0), W, h);
     let mut act: Option<String> = None;
-    f.overlay(|f| {
+    let shut = kit::card(f, "window/Timing chart", r, "Timing chart", |f| {
         let t = f.theme();
-        f.block(r);
-        f.name_rect("window/Timing chart", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
-        f.column_in(r.inset(18.0), 10.0, |f| {
-            f.heading("Timing chart");
-            if !ui.error.is_empty() && ui.ticks.is_empty() && ui.to <= ui.from + 1 {
-                kit::text(f, &ui.error, 13.0, t.ink, 500);
-                if f.button("chart/close", "Close", Kind::Secondary).clicked {
-                    act = Some(CLOSE.into());
-                }
-                return;
+        let iw = f.remaining().w;
+        if !ui.error.is_empty() && ui.ticks.is_empty() && ui.to <= ui.from + 1 {
+            kit::text(f, &ui.error, 13.0, t.ink, 500);
+            if kit::footer(f, &[("chart/close", "Close", Kind::Secondary)]).is_some() {
+                act = Some(CLOSE.into());
             }
-            let n = ui.to - ui.from;
+            return;
+        }
+        let n = ui.to - ui.from;
+        kit::text(
+            f,
+            &format!(
+                "Frames {}–{}: {} in-between{} from this key to the next.",
+                ui.from + 1,
+                ui.to + 1,
+                n - 1,
+                if n == 2 { "" } else { "s" }
+            ),
+            12.0,
+            kit::subtle(),
+            500,
+        );
+        // the ready-made charts, two rows of three
+        let picked = spacing::preset_of(&ui.ticks);
+        let area = f.alloc(iw, 92.0);
+        let pw = (area.w - 16.0) / 3.0;
+        for (i, (pid, name)) in PRESETS.iter().enumerate() {
+            let pr = Rect::new(
+                area.x + (i % 3) as f32 * (pw + 8.0),
+                area.y + (i / 3) as f32 * 48.0,
+                pw,
+                40.0,
+            );
+            let kind = if picked == Some(*pid) {
+                Kind::Primary
+            } else {
+                Kind::Secondary
+            };
+            if kit::pill(f, &format!("chart/preset/{pid}"), pr, name, kind, true) {
+                ui.ticks = spacing::preset(pid, n);
+            }
+        }
+        // the chart itself: drag a tick to make it your own
+        let area = f.alloc(iw, 104.0);
+        chart(f, area, &mut ui);
+        kit::text(
+            f,
+            if picked.is_some() {
+                "Drag a tick to make your own chart."
+            } else {
+                "Your own chart. Pick a ready-made one to start again."
+            },
+            12.0,
+            kit::subtle(),
+            500,
+        );
+        let mut drives: Vec<&str> = Vec::new();
+        if ui.drawing {
+            drives.push("the key drawing (a guide on the canvas for the in-betweens)");
+        }
+        if ui.motion {
+            drives.push("the motion key");
+        }
+        if ui.pose {
+            drives.push("the bone pose");
+        }
+        if !drives.is_empty() {
             kit::text(
                 f,
-                &format!(
-                    "Frames {}–{}: {} in-between{} from this key to the next.",
-                    ui.from + 1,
-                    ui.to + 1,
-                    n - 1,
-                    if n == 2 { "" } else { "s" }
-                ),
+                &format!("Sets the timing of {}.", drives.join(", ")),
                 12.0,
-                kit::subtle(),
-                500,
+                t.ink,
+                600,
             );
-            // the ready-made charts, two rows of three
-            let picked = spacing::preset_of(&ui.ticks);
-            let area = f.alloc(W - 36.0, 92.0);
-            let pw = (area.w - 16.0) / 3.0;
-            for (i, (pid, name)) in PRESETS.iter().enumerate() {
-                let pr = Rect::new(
-                    area.x + (i % 3) as f32 * (pw + 8.0),
-                    area.y + (i / 3) as f32 * 48.0,
-                    pw,
-                    40.0,
-                );
-                let kind = if picked == Some(*pid) {
-                    Kind::Primary
-                } else {
-                    Kind::Secondary
-                };
-                if kit::pill(f, &format!("chart/preset/{pid}"), pr, name, kind, true) {
-                    ui.ticks = spacing::preset(pid, n);
-                }
-            }
-            // the chart itself: drag a tick to make it your own
-            let area = f.alloc(W - 36.0, 104.0);
-            chart(f, area, &mut ui);
-            kit::text(
-                f,
-                if picked.is_some() {
-                    "Drag a tick to make your own chart."
-                } else {
-                    "Your own chart. Pick a ready-made one to start again."
-                },
-                12.0,
-                kit::subtle(),
-                500,
-            );
-            let mut drives: Vec<&str> = Vec::new();
-            if ui.drawing {
-                drives.push("the key drawing (a guide on the canvas for the in-betweens)");
-            }
-            if ui.motion {
-                drives.push("the motion key");
-            }
-            if ui.pose {
-                drives.push("the bone pose");
-            }
-            if !drives.is_empty() {
-                kit::text(
-                    f,
-                    &format!("Sets the timing of {}.", drives.join(", ")),
-                    12.0,
-                    t.ink,
-                    600,
-                );
-            }
-            if !ui.error.is_empty() {
-                kit::text(f, &ui.error, 12.0, t.coral, 600);
-            }
-            f.row(36.0, |f| {
-                if f.button("chart/apply", "Set chart", Kind::Primary).clicked {
-                    act = Some(ui.action());
-                }
-                if f.button("chart/cancel", "Cancel", Kind::Secondary).clicked {
-                    act = Some(CLOSE.into());
-                }
-            });
-        });
+        }
+        if !ui.error.is_empty() {
+            kit::text(f, &ui.error, 12.0, t.coral, 600);
+        }
+        match kit::footer(
+            f,
+            &[
+                ("chart/cancel", "Cancel", Kind::Secondary),
+                ("chart/apply", "Set chart", Kind::Primary),
+            ],
+        ) {
+            Some(0) => act = Some(CLOSE.into()),
+            Some(_) => act = Some(ui.action()),
+            None => {}
+        }
     });
-    if f.escape_pressed() {
+    if shut || f.escape_pressed() {
         act = Some(CLOSE.into());
     }
     if s.chart.is_some() {
@@ -209,11 +193,7 @@ pub fn guide(f: &mut Frame, canvas: Rect, s: &State) {
     f.overlay(|f| {
         let t = f.theme();
         f.name_rect("canvas/timing-chart", r);
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, alpha(t.card, 0.94))
-                .radius(14.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, r, kit::POPOVER_RADIUS);
         let l = f.lay_out(
             &format!(
                 "In-between {i} of {n}: {}% of the way to the next key",

@@ -201,7 +201,11 @@ pub fn draw(f: &mut Frame, s: &mut State) {
         f.name_rect("window/Adjustments", r);
         let x0 = r.x + PAD;
         let y0 = r.y + PAD;
-        let l = f.lay_out("Adjustments", &Style::body(22.0, t.ink).weight(800), None);
+        let l = f.lay_out(
+            "Adjustments",
+            &Style::display(22.0, t.ink).weight(800),
+            None,
+        );
         f.put_text(&l, x0 + 2.0, y0 + (TITLE_H - l.height) / 2.0);
         let cw = (r.w - PAD * 2.0 - COL_GAP * 2.0) / 3.0;
         let top = y0 + TITLE_H + 12.0;

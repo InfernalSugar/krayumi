@@ -12,10 +12,12 @@ use crate::shell::engine::scene3d::{
     ADD_FILE, CLOSE, LAY_DOWN, LENSES, MATCH, PREFIX, REMOVE, STYLES, props::BUILTIN,
 };
 use crate::shell::kit;
+use crate::shell::panel::{self, HEAD_H, window_head};
 use crate::state::{Action, State};
 
-pub const W: f32 = 470.0;
-pub const H: f32 = 690.0;
+pub const W: f32 = 490.0;
+/// The button under the rest, and the gap over it.
+const FOOT_H: f32 = 16.0 + 44.0;
 /// The preview's size.
 pub const PREVIEW: (u32, u32) = (434, 200);
 
@@ -32,12 +34,12 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     if !s.scene3d.open {
         return;
     }
-    let r = Rect::new(
-        canvas.right() - W - 16.0,
-        canvas.y + 8.0,
-        W,
-        H.min(canvas.h - 16.0).max(300.0),
-    );
+    let key = "scene3d/body/height";
+    let content = f.value(key, 520.0);
+    let h = (content + 48.0 + HEAD_H + FOOT_H).min(kit::card_room(f));
+    let ui = crate::shell::corners::clear_of(canvas);
+    let y = kit::card_top(f, ui).min(f.window().bottom() - 8.0 - h);
+    let r = Rect::new(canvas.right() - W - 16.0, y, W, h);
     let r = crate::shell::corners::clear_of_cards(r, s);
     let sc = s.scene3d.clone();
     let mut acts: Vec<String> = Vec::new();
@@ -45,38 +47,38 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/3D scene", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(22.0).border(1.0, t.line));
-        let x = r.x + 18.0;
-        let iw = r.w - 36.0;
-        let mut y = r.y + 14.0;
+        kit::glass(f, r, kit::WINDOW_RADIUS);
+        crate::shell::kit::card_seen(r);
+        let (inner, shut) = window_head(f, r, "3D scene", "scene3d/close");
+        if shut || kit::esc(f) {
+            acts.push(CLOSE.into());
+        }
+        // (it scrolls in a short window, the button under it staying)
+        let area = Rect::new(inner.x, inner.y, inner.w, inner.h - FOOT_H);
+        let mut measured = content;
+        panel::list(f, "scene3d/body", area, |_, _| content, |f, at| {
+        let x = at.x;
+        let iw = at.w;
+        let mut y = at.y;
         let put = |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16, x: f32, y: f32| {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
             f.put_text(&l, x, y);
             l.height
         };
-        put(f, "3D scene", 18.0, t.ink, 800, x, y);
-        if kit::pill(f, "scene3d/close", Rect::new(r.right() - 92.0, y - 2.0, 74.0, 30.0), "Close", Kind::Ghost, true) || crate::shell::kit::esc(f) {
-            acts.push(CLOSE.into());
-        }
-        y += 34.0;
         // the scene through its camera
         let (pw, ph) = PREVIEW;
-        let view = Rect::new(x, y, pw as f32, ph as f32);
+        let k = iw / pw as f32;
+        let view = Rect::new(x, y, iw, ph as f32 * k);
         f.put(Quad::rect(view.x, view.y, view.w, view.h, alpha(t.ink, 0.05)).radius(12.0));
         match &sc.preview {
             Some((_, w, h, px)) if !sc.scene.props.is_empty() => {
-                f.picture("scene3d/view", *w, *h, px, Rect::new(view.x, view.y, *w as f32, *h as f32));
+                f.picture("scene3d/view", *w, *h, px, Rect::new(view.x, view.y, *w as f32 * k, *h as f32 * k));
             }
             _ => {
-                put(f, "Add a prop, a room or a street block below.", 13.0, kit::subtle(), 600, x + 16.0, y + ph as f32 / 2.0 - 8.0);
+                put(f, "Add a prop, a room or a street block below.", 13.0, kit::subtle(), 600, x + 16.0, y + view.h / 2.0 - 8.0);
             }
         }
-        y += ph as f32 + 10.0;
+        y += view.h + 10.0;
         let mut tab = f.value("scene3d/tab", 0.0) as usize;
         if kit::icon_choices(f, "scene3d/tabs", Rect::new(x, y, iw, 74.0), &TABS, &mut tab) {
             f.set_value("scene3d/tab", tab as f32);
@@ -193,11 +195,18 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             }
         }
         // the note, and laying it down
-        let foot = r.bottom() - 52.0;
         if !sc.note.is_empty() {
-            put(f, &sc.note, 11.0, kit::subtle(), 600, x, (y + 2.0).min(foot - 32.0));
+            y += put(f, &sc.note, 11.0, kit::subtle(), 600, x, y + 2.0) + 8.0;
         }
-        if kit::pill(f, "scene3d/lay-down", Rect::new(x, foot, iw, 36.0), "Lay down as a guide", Kind::Primary, !sc.scene.props.is_empty()) {
+        measured = y - at.y;
+        });
+        if (measured - content).abs() > 0.5 {
+            f.set_value(key, measured);
+            f.again_at(std::time::Instant::now());
+        }
+        let foot = inner.bottom() - 44.0;
+        let (x, iw) = (inner.x, inner.w);
+        if kit::pill(f, "scene3d/lay-down", Rect::new(x, foot, iw, 44.0), "Lay down as a guide", Kind::Primary, !sc.scene.props.is_empty()) {
             acts.push(LAY_DOWN.into());
         }
     });

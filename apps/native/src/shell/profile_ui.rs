@@ -252,8 +252,14 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     } else {
         300.0
     }
-    .min(win.h - 32.0);
-    let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + (win.h - h) / 2.0, w, h);
+    .min(win.h - 32.0)
+    .min(kit::card_room(f));
+    let r = Rect::new(
+        win.x + (win.w - w) / 2.0,
+        kit::card_centre_y(f, win, h),
+        w,
+        h,
+    );
     let p = s.profile.profile.clone();
     let note = s.profile.note.clone();
     let mut bio = s.profile.bio.clone();
@@ -268,27 +274,16 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         let _ = f.interact(id("profile/card"), r);
         f.name_rect("window/Profile", r);
         // the design's window (#1161): 28 px corners, a shadow, the 28 px title
-        f.put(
-            Quad::rect(r.x, r.y + 12.0, r.w, r.h, t.shadow(0.4))
-                .radius(28.0)
-                .shadow(30.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(28.0)
-                .border(1.0, t.line),
-        );
-        let inner = Rect::new(r.x + 32.0, r.y + 28.0, r.w - 64.0, r.h - 52.0);
-        let head = f.lay_out("Your profile", &Style::display(28.0, t.ink).weight(800), None);
-        f.put_text(&head, inner.x, inner.y + (36.0 - head.height) / 2.0);
-        let cr = Rect::new(inner.right() - 36.0, inner.y, 36.0, 36.0);
-        if kit::close_button(f, "profile/close", cr) || kit::esc(f) {
+        kit::glass(f, r, kit::WINDOW_RADIUS);
+        let (inner, shut) =
+            crate::shell::panel::window_head(f, r, "Your profile", "profile/close");
+        if shut || kit::esc(f) {
             close = true;
         }
         f.describe("profile/close", krayumi_ui::a11y::Role::Button, "Close your profile");
         // the footer: Open it on krayumi.com and Save, under a hairline
         let foot = Rect::new(inner.x, inner.bottom() - 44.0, inner.w, 44.0);
-        let body = Rect::new(inner.x, inner.y + 36.0 + 24.0, inner.w, foot.y - 18.0 - (inner.y + 60.0) - 18.0);
+        let body = Rect::new(inner.x, inner.y, inner.w, foot.y - 36.0 - inner.y);
         // (it scrolls when it's taller than the room: measured last pass)
         let content = f.value("profile/content", body.h);
         f.column_in(body, 0.0, |f| {

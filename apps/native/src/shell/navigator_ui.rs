@@ -21,7 +21,7 @@ use crate::state::State;
 pub const ITEM: &str = "Navigator";
 /// The card's width.
 pub const W: f32 = 268.0;
-const PAD: f32 = 12.0;
+const PAD: f32 = 16.0;
 /// The picture's tallest (a tall canvas is narrower instead).
 const PIC_MAX_H: f32 = 190.0;
 const ACCENT: [f32; 4] = hex(0xE8492F);
@@ -154,19 +154,10 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let t = f.theme();
         f.block(rect);
         f.name_rect("window/Navigator", rect);
-        f.put(
-            Quad::rect(rect.x + 2.0, rect.y + 6.0, rect.w, rect.h, t.shadow(0.12))
-                .radius(20.0)
-                .shadow(14.0),
-        );
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(20.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, rect, kit::POPOVER_RADIUS);
         f.name_rect("navigator", rect);
-        // the heading, the zoom and ✕
-        let head = f.lay_out(ITEM, &Style::body(14.0, t.ink).weight(700), None);
+        // the heading, the zoom and ×
+        let head = f.lay_out(ITEM, &Style::display(22.0, t.ink).weight(800), None);
         f.put_text(
             &head,
             rect.x + PAD + 2.0,
@@ -183,17 +174,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             rect.y + PAD + (26.0 - pct.height) / 2.0,
         );
         let xr = Rect::new(rect.right() - PAD - 26.0, rect.y + PAD, 26.0, 26.0);
-        let xres = f.interact(id("navigator/close"), xr);
-        if xres.hovered {
-            f.put(Quad::rect(xr.x, xr.y, xr.w, xr.h, kit::well()).radius(13.0));
-        }
-        let xl = f.lay_out("✕", &Style::body(13.0, t.ink).weight(600), None);
-        f.put_text(
-            &xl,
-            xr.x + (26.0 - xl.width) / 2.0,
-            xr.y + (26.0 - xl.height) / 2.0,
-        );
-        if xres.clicked {
+        if kit::close_button_only(f, "navigator/close", xr) {
             close = true;
         }
         // the picture: the desk round it, the canvas's own picture small

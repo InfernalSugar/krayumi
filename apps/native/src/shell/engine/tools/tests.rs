@@ -171,6 +171,91 @@ fn fill_closes_small_gaps() {
     assert!(painted(&e, [110, 100, 210, 190]) > 8500);
 }
 
+/// A box in perspective, its lines drawn with a real brush and its sides filled with the
+/// settings the app starts with: no white is left in the sharp corners, and nothing leaks.
+#[test]
+fn fill_leaves_no_white_in_the_corners_of_a_box_in_perspective() {
+    let mut s = State::demo();
+    s.workspace = crate::state::Workspace::Draw;
+    s.settings = crate::settings::Settings::default();
+    let (w, h) = (1000u32, 700u32);
+    let mut e = Engine::new(w, h);
+    let p: [(f32, f32); 7] = [
+        (500.0, 90.0),
+        (900.0, 200.0),
+        (520.0, 330.0),
+        (90.0, 190.0),
+        (170.0, 470.0),
+        (525.0, 640.0),
+        (840.0, 480.0),
+    ];
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(5.0);
+    let lines = [
+        (0, 1),
+        (1, 2),
+        (2, 3),
+        (3, 0),
+        (3, 4),
+        (4, 5),
+        (5, 6),
+        (6, 1),
+        (2, 5),
+    ];
+    for (a, b) in lines {
+        let (a, b) = (p[a], p[b]);
+        s.tool = Tool::Brush;
+        e.down(&s, a.0, a.1, 1.0, (0.0, 0.0), 0);
+        for i in 1..=60 {
+            let t = i as f32 / 60.0;
+            let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+            e.moved(x, y, 1.0, (0.0, 0.0), i * 8);
+        }
+        e.up();
+    }
+    s.tool = Tool::Fill;
+    s.colour = krayumi_ui::theme::hex(0x3D6BFF);
+    let faces = [[0, 1, 2, 3], [3, 2, 5, 4], [2, 1, 6, 5]];
+    for f in faces {
+        let c = f
+            .iter()
+            .fold((0.0, 0.0), |c, &i| (c.0 + p[i].0 / 4.0, c.1 + p[i].1 / 4.0));
+        click(&mut e, &mut s, c);
+    }
+    e.painter.flush();
+    let px = e.painter.rgba().to_vec();
+    if let Ok(to) = std::env::var("KRAYUMI_FILL_PNG") {
+        std::fs::write(to, crate::shell::png_bytes(&px, w, h).unwrap()).unwrap();
+    }
+    let white = |x: f32, y: f32| {
+        let i = ((y as u32 * w + x as u32) * 4) as usize;
+        px[i..i + 3].iter().all(|v| *v > 200)
+    };
+    // white inside a side (right of each of its edges, going round it)
+    let mut left = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let q = (x as f32 + 0.5, y as f32 + 0.5);
+            let inside = |f: &[usize; 4]| {
+                (0..4).all(|k| {
+                    let (a, b) = (p[f[k]], p[f[(k + 1) % 4]]);
+                    (b.0 - a.0) * (q.1 - a.1) - (b.1 - a.1) * (q.0 - a.0) > 0.0
+                })
+            };
+            if faces.iter().any(inside) && white(q.0, q.1) {
+                left.push((x, y));
+            }
+        }
+    }
+    assert!(
+        left.is_empty(),
+        "{} px left white: {:?}",
+        left.len(),
+        &left[..left.len().min(12)]
+    );
+    assert!(white(20.0, 20.0) && white(980.0, 680.0), "nothing outside");
+}
+
 #[test]
 fn the_eyedropper_picks_the_painted_colour() {
     let (mut e, mut s) = engine();

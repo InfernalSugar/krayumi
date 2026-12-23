@@ -29,29 +29,34 @@ pub fn build(f: &mut Frame, win: Rect, canvas: Rect, s: &mut State) {
         return;
     }
     let w = (win.w * 0.86).min(1500.0);
-    let h = (win.h * 0.86).min(1000.0);
-    let rect = Rect::new(win.x + (win.w - w) / 2.0, win.y + (win.h - h) / 2.0, w, h);
+    let h = (win.h * 0.86).min(1000.0).min(kit::card_room(f));
+    let rect = Rect::new(
+        win.x + (win.w - w) / 2.0,
+        kit::card_centre_y(f, win, h),
+        w,
+        h,
+    );
     let mut acts: Vec<String> = Vec::new();
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);
         f.name_rect("window/Replay", rect);
         crate::shell::kit::card_seen(rect);
-        f.put(Quad::rect(rect.x, rect.y + 8.0, rect.w, rect.h, t.shadow(0.16)).radius(28.0).shadow(18.0));
-        f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(28.0).border(1.0, t.line));
-        let inner = rect.inset(20.0);
+        kit::glass(f, rect, kit::WINDOW_RADIUS);
+        let inner = Rect::new(rect.x + 28.0, rect.y + 24.0, rect.w - 56.0, rect.h - 48.0);
         let side = 300.0;
-        let title = f.lay_out(&format!("Replay · {}", r.title), &Style::display(20.0, t.ink).weight(800), Some(inner.w - side));
-        f.put_text(&title, inner.x, inner.y);
+        let title = f.lay_out(&format!("Replay · {}", r.title), &Style::display(24.0, t.ink).weight(800), Some(inner.w - side));
+        let line = title.height.max(36.0);
+        f.put_text(&title, inner.x, inner.y + (line - title.height) / 2.0);
         let by = f.lay_out(&format!("By {}", r.creator), &Style::body(13.0, kit::subtle()).weight(600), None);
-        f.put_text(&by, inner.x, inner.y + title.height + 4.0);
-        let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
+        f.put_text(&by, inner.x, inner.y + line + 2.0);
+        let cr = Rect::new(inner.right() - 36.0, inner.y, 36.0, 36.0);
         if kit::close_button(f, "replay/close", cr) || crate::shell::kit::esc(f) {
             acts.push(CLOSE.into());
         }
         f.describe("replay/close", Role::Button, "Close the replay");
         // the picture
-        let top = inner.y + title.height + by.height + 16.0;
+        let top = inner.y + line + by.height + 14.0;
         let pic = Rect::new(inner.x, top, inner.w - side - 20.0, inner.bottom() - top - 70.0);
         f.put(Quad::rect(pic.x, pic.y, pic.w, pic.h, alpha(t.ink, 0.06)).radius(12.0));
         if let Some((pw, ph, px, v)) = &r.picture {
@@ -130,41 +135,47 @@ pub fn build(f: &mut Frame, win: Rect, canvas: Rect, s: &mut State) {
 /// Nothing open yet: share this frame's replay, or open one.
 fn start(f: &mut Frame, win: Rect, s: &mut State) {
     use crate::shell::engine::replay::{OPEN, SHARE};
-    let (w, h) = (460.0, 250.0);
-    let rect = Rect::new(win.x + (win.w - w) / 2.0, win.y + (win.h - h) / 2.0, w, h);
+    let w = 460.0;
+    let h = kit::card_h(f, "window/Replay", 270.0);
+    let rect = Rect::new(
+        win.x + (win.w - w) / 2.0,
+        kit::card_centre_y(f, win, h),
+        w,
+        h,
+    );
     let mut act: Option<&str> = None;
-    f.overlay(|f| {
+    let noted = !s.project.note.is_empty() && s.project.note.contains("replay");
+    let closed = kit::card(f, "window/Replay", rect, "Replays", |f| {
         let t = f.theme();
-        f.block(rect);
-        f.name_rect("window/Replay", rect);
-        crate::shell::kit::card_seen(rect);
-        f.put(Quad::rect(rect.x, rect.y + 4.0, rect.w, rect.h, t.shadow(0.16)).radius(28.0).shadow(18.0));
-        f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(28.0).border(1.0, t.line));
-        f.column_in(rect.inset(20.0), 10.0, |f| {
-            f.heading("Replays");
-            kit::text(
-                f,
-                "Share how this frame was drawn, stroke by stroke, or open someone's replay to explore it and draw along.",
-                13.0,
-                kit::subtle(),
-                500,
-            );
-            f.row(36.0, |f| {
-                if f.button("replay/share", "Share this frame…", Kind::Primary).clicked {
-                    act = Some(SHARE);
-                }
-                if f.button("replay/open", "Open a replay…", Kind::Secondary).clicked {
-                    act = Some(OPEN);
-                }
-            });
-            if !s.project.note.is_empty() && s.project.note.contains("replay") {
-                kit::text(f, &s.project.note, 12.0, t.coral, 600);
+        kit::text(
+            f,
+            "Share how this frame was drawn, stroke by stroke, or open someone's replay to explore it and draw along.",
+            13.0,
+            kit::subtle(),
+            500,
+        );
+        f.row(44.0, |f| {
+            if f.button("replay/share", "Share this frame…", Kind::Primary)
+                .clicked
+            {
+                act = Some(SHARE);
             }
-            if f.button("replay/cancel", "Close", Kind::Ghost).clicked || crate::shell::kit::esc(f) {
-                act = Some(CLOSE);
+            if f.button("replay/open", "Open a replay…", Kind::Secondary)
+                .clicked
+            {
+                act = Some(OPEN);
             }
         });
+        if noted {
+            kit::text(f, &s.project.note, 12.0, t.coral, 600);
+        }
+        if kit::footer(f, &[("replay/cancel", "Close", Kind::Secondary)]).is_some() {
+            act = Some(CLOSE);
+        }
     });
+    if closed || kit::esc(f) {
+        act = Some(CLOSE);
+    }
     if let Some(a) = act {
         s.actions.push(Action::Other(a.into()));
     }
@@ -191,24 +202,16 @@ fn along(f: &mut Frame, canvas: Rect, s: &mut State, r: &crate::shell::engine::r
         f.block(rect);
         f.name_rect("window/Replay", rect);
         crate::shell::kit::card_seen(rect);
-        f.put(
-            Quad::rect(rect.x, rect.y + 4.0, rect.w, rect.h, t.shadow(0.16))
-                .radius(18.0)
-                .shadow(14.0),
-        );
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(18.0)
-                .border(1.0, t.line),
-        );
-        f.column_in(rect.inset(14.0), 8.0, |f| {
-            kit::text(
+        kit::glass(f, rect, kit::POPOVER_RADIUS);
+        f.column_in(rect.inset(16.0), 8.0, |f| {
+            let head = crate::shell::header::fit(
                 f,
                 &format!("Draw along · {} by {}", r.title, r.creator),
-                13.0,
-                t.ink,
-                800,
+                &Style::display(17.0, t.ink).weight(800),
+                w - 32.0,
             );
+            let at = f.alloc(0.0, head.height);
+            f.put_text(&head, at.x, at.y);
             let msg = if r.ghost.is_empty() {
                 "That's every stroke. Well done!".to_string()
             } else {

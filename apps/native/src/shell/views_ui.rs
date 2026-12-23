@@ -425,6 +425,7 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
     let mut keep = Vec::new();
     let mut size: Option<f32> = None;
     let mut grabbed = false;
+    let mut close = false;
     let v = sp.other;
     f.overlay(|f| {
         let t = f.theme();
@@ -432,26 +433,13 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
         f.name_rect("window/New view", title);
         if worked_in {
             // (its canvas is the one worked in, drawn under this: only the bar over it)
-            f.put(
-                Quad::rect(title.x, title.y, title.w, title.h, t.card)
-                    .radius(14.0)
-                    .border(1.0, t.line),
-            );
+            crate::shell::kit::glass(f, title, crate::shell::kit::POPOVER_RADIUS);
         } else {
-            f.put(
-                Quad::rect(fr.x + 2.0, fr.y + 8.0, fr.w, fr.h, t.shadow(0.16))
-                    .radius(22.0)
-                    .shadow(18.0),
-            );
-            f.put(
-                Quad::rect(fr.x, fr.y, fr.w, fr.h, t.card)
-                    .radius(22.0)
-                    .border(1.0, t.line),
-            );
+            crate::shell::kit::glass(f, fr, crate::shell::kit::WINDOW_RADIUS);
         }
         let res = f.interact(id("views/title"), title);
         grabbed = res.held;
-        let l = f.lay_out("View 2", &Style::body(14.0, t.ink).weight(700), None);
+        let l = f.lay_out("View 2", &Style::display(22.0, t.ink).weight(800), None);
         f.put_text(&l, fr.x + 16.0, fr.y + (TITLE_H - l.height) / 2.0);
         let (minus, w1) = pill(
             f,
@@ -486,9 +474,17 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
             picture(f, r, s, vv);
             buttons(f, s, fr.right() - 18.0, canvas.y + 12.0, &mut keep);
         } else {
-            buttons(f, s, fr.right() - 16.0, fr.y + 6.0, &mut keep);
+            buttons(f, s, fr.right() - 48.0, fr.y + 6.0, &mut keep);
         }
+        let xr = Rect::new(fr.right() - 44.0, fr.y + (TITLE_H - 32.0) / 2.0, 32.0, 32.0);
+        close = crate::shell::kit::close_button_only(f, "views/close", xr);
+        keep.push(xr);
     });
+    // (as its settings' Remove view 2)
+    if close {
+        s.split = None;
+        return;
+    }
     let Some(sp) = s.split.as_mut() else {
         return;
     };

@@ -5119,15 +5119,34 @@ impl Painter {
         if fills.len() == 1 {
             return 0;
         }
+        // (specks aren't areas: whichever area they're in the corner of takes them)
+        if gap > 0 {
+            for l in &mut labels {
+                if !outside[*l as usize] && sizes[*l as usize] < min {
+                    *l = 0;
+                }
+            }
+        }
         // 3. each area grown back to its lines (by the gap) and under them (by `grow`), the
         // nearest area taking each pixel (as far as squares go, as `grow_mask`); `reach` is
         // how far it grew (0 inside)
-        let reach = grow_labels(
-            &mut labels,
-            w,
-            h,
-            (gap + grow).min(u16::MAX as u32 - 1) as u16,
-        );
+        // (first back to their lines, into the sharp corners too, then under the lines)
+        let gap16 = gap.min(u16::MAX as u32 / 2) as u16;
+        let mut reach = grow_labels(&mut labels, w, h, gap16);
+        if gap > 0 {
+            into_corners(&mut labels, &line, w, h, gap as usize);
+            for (r, &l) in reach.iter_mut().zip(&labels) {
+                if l != 0 {
+                    *r = (*r).min(gap16);
+                }
+            }
+        }
+        let under = grow_labels(&mut labels, w, h, grow.min(u16::MAX as u32 / 2) as u16);
+        for (r, u) in reach.iter_mut().zip(under) {
+            if u > 0 {
+                *r = gap16.saturating_add(u);
+            }
+        }
         let soft = self.selection.clone();
         let alpha_lock = self.layers[li].props.alpha_lock;
         let ts = TILE_SIZE;
@@ -11439,8 +11458,8 @@ fn flood_closed(
     }
     let seed = src[y * w + x];
     let near = |p: [u8; 4]| (0..4).all(|k| (p[k] as i32 - seed[k] as i32).abs() <= tol);
-    let wall: Vec<bool> = src.iter().map(|&p| !near(p)).collect();
-    let wall = grow_mask(&wall, w, h, gap);
+    let line: Vec<bool> = src.iter().map(|&p| !near(p)).collect();
+    let wall = grow_mask(&line, w, h, gap);
     if wall[y * w + x] {
         // clicked right by a line
         return flood(src, x, y, tol);
@@ -11449,7 +11468,124 @@ fn flood_closed(
         .iter()
         .map(|&b| if b { [0, 0, 0, 0] } else { [255; 4] })
         .collect();
-    grow_mask(&flood(&open, x, y, 0), w, h, gap)
+    let ours = flood(&open, x, y, 0);
+    let mut others: Vec<bool> = wall.iter().zip(&ours).map(|(&w, &o)| !w && !o).collect();
+    // (pockets hardly wider than the gap aren't areas of their own: a thin tip breaks up into
+    // them. Only one with room for more, once its rim's gone, keeps what's its own)
+    let room: Vec<bool> = others.iter().map(|&o| !o).collect();
+    let core = grow_mask(&room, w, h, 1);
+    let (labels, sizes) = label_areas(&room, w);
+    let mut roomy = vec![false; sizes.len()];
+    for (&l, &c) in labels.iter().zip(&core) {
+        if !c {
+            roomy[l as usize] = true;
+        }
+    }
+    for (o, &l) in others.iter_mut().zip(&labels) {
+        *o &= roomy[l as usize];
+    }
+    // (1: the area; 2: the others, which keep what's theirs)
+    let mut areas: Vec<u32> = grow_mask(&others, w, h, gap)
+        .into_iter()
+        .map(|o| if o { 2 } else { 0 })
+        .collect();
+    for (a, o) in areas.iter_mut().zip(grow_mask(&ours, w, h, gap)) {
+        if o {
+            *a = 1;
+        }
+    }
+    into_corners(&mut areas, &line, w, h, gap);
+    areas.into_iter().map(|a| a == 1).collect()
+}
+
+/// An area found with its lines thickened by `gap` stops short of its sharp corners: the
+/// lines there meet before their corner does, and growing back by `gap` doesn't reach it.
+/// Each of `areas` (a number a pixel, 0: nobody's yet) goes on into them, as far as the lines
+/// go.
+///
+/// A corner only narrows on the way in; a gap in a line narrows, then opens out into what's
+/// beyond, which is another area's, or wider. So an area spreads over what's nobody's and
+/// isn't `line`, by the widest way first, to places no further from the lines than the
+/// narrowest it came through (a pixel's slack for lines at an angle): never through a gap.
+fn into_corners(areas: &mut [u32], line: &[bool], w: usize, h: usize, gap: usize) {
+    // how far each pixel is from a line (in squares, as `grow_mask`), up to just past `gap`
+    let far = (gap + 2).min(u16::MAX as usize) as u16;
+    let mut dist: Vec<u16> = line.iter().map(|&l| if l { 0 } else { far }).collect();
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            let mut d = dist[i];
+            if x > 0 {
+                d = d.min(dist[i - 1] + 1);
+            }
+            if y > 0 {
+                d = d.min(dist[i - w] + 1);
+                if x > 0 {
+                    d = d.min(dist[i - w - 1] + 1);
+                }
+                if x + 1 < w {
+                    d = d.min(dist[i - w + 1] + 1);
+                }
+            }
+            dist[i] = d;
+        }
+    }
+    for y in (0..h).rev() {
+        for x in (0..w).rev() {
+            let i = y * w + x;
+            let mut d = dist[i];
+            if x + 1 < w {
+                d = d.min(dist[i + 1] + 1);
+            }
+            if y + 1 < h {
+                d = d.min(dist[i + w] + 1);
+                if x > 0 {
+                    d = d.min(dist[i + w - 1] + 1);
+                }
+                if x + 1 < w {
+                    d = d.min(dist[i + w + 1] + 1);
+                }
+            }
+            dist[i] = d;
+        }
+    }
+    // the widest way first: a queue for each width (the narrowest point so far)
+    let mut by_width: Vec<Vec<usize>> = vec![Vec::new(); far as usize + 1];
+    for i in 0..w * h {
+        if areas[i] != 0 && !line[i] {
+            by_width[dist[i].min(gap as u16 + 1) as usize].push(i);
+        }
+    }
+    let mut width = far as usize;
+    loop {
+        let Some(i) = by_width[width].pop() else {
+            if width == 0 {
+                return;
+            }
+            width -= 1;
+            continue;
+        };
+        let (x, y) = (i % w, i / w);
+        let area = areas[i];
+        let mut go = |j: usize| {
+            if areas[j] == 0 && !line[j] && dist[j] as usize <= width + 1 {
+                areas[j] = area;
+                by_width[(dist[j] as usize).min(width)].push(j);
+            }
+        };
+        if x > 0 {
+            go(i - 1);
+        }
+        if x + 1 < w {
+            go(i + 1);
+        }
+        if y > 0 {
+            go(i - w);
+        }
+        if y + 1 < h {
+            go(i + w);
+        }
+    }
 }
 
 /// The areas between the walls (4-connected): each pixel's area (0: a wall), numbered in
@@ -14042,6 +14178,75 @@ mod tests {
             "inside stays white"
         );
         assert!(px(&p, 200, 60)[0] < 40);
+    }
+
+    /// A picture of black lines (a pixel or two thick) on nothing: for the fill's own tests.
+    fn drawn(w: usize, h: usize, lines: &[[f32; 4]]) -> Vec<[u8; 4]> {
+        let mut px = vec![[0u8; 4]; w * h];
+        for [x0, y0, x1, y1] in lines {
+            let n = ((x1 - x0).hypot(y1 - y0) * 3.0) as usize + 1;
+            for k in 0..=n {
+                let t = k as f32 / n as f32;
+                let (x, y) = (x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+                for (dx, dy) in [(0.0, 0.0), (0.6, 0.0), (0.0, 0.6)] {
+                    let (cx, cy) = ((x + dx) as usize, (y + dy) as usize);
+                    if cx < w && cy < h {
+                        px[cy * w + cx] = [0, 0, 0, 255];
+                    }
+                }
+            }
+        }
+        px
+    }
+
+    /// With gaps closed, a fill still reaches right into sharp corners (it used to leave
+    /// them white: a box in perspective had a white triangle in each), and still never
+    /// leaves by a gap: not a pixel outside, along the line either.
+    #[test]
+    fn a_fill_reaches_into_sharp_corners_and_not_out_of_gaps() {
+        let (w, h) = (300usize, 200usize);
+        // a slanted box side, sharp at two corners, and a thin wedge
+        let quad = [[20.0, 90.0], [150.0, 20.0], [280.0, 80.0], [165.0, 170.0]];
+        let wedge = [[10.0, 20.0], [290.0, 60.0], [290.0, 100.0]];
+        for (what, pts) in [("box", quad.to_vec()), ("wedge", wedge.to_vec())] {
+            let n = pts.len();
+            let sides: Vec<[f32; 4]> = (0..n)
+                .map(|i| {
+                    let (a, b) = (pts[i], pts[(i + 1) % n]);
+                    [a[0], a[1], b[0], b[1]]
+                })
+                .collect();
+            let px = drawn(w, h, &sides);
+            let c = (
+                pts.iter().map(|p| p[0]).sum::<f32>() / n as f32,
+                pts.iter().map(|p| p[1]).sum::<f32>() / n as f32,
+            );
+            let (cx, cy) = (c.0 as usize, c.1 as usize);
+            // (what a fill with no gap closing takes is the whole of it)
+            let whole = flood_closed(&px, w, h, cx, cy, 10, 0, false);
+            assert!(!whole[0], "{what}: closed");
+            for gap in [1, 3, 5, 10] {
+                let got = flood_closed(&px, w, h, cx, cy, 10, gap, false);
+                let missed = whole.iter().zip(&got).filter(|(a, b)| **a && !**b).count();
+                let out = whole.iter().zip(&got).filter(|(a, b)| !**a && **b).count();
+                assert_eq!((missed, out), (0, 0), "{what}, gap {gap}");
+            }
+            // a gap in the middle of a side: held, and the corners are still reached
+            let [x0, y0, x1, y1] = sides[1];
+            let l = (x1 - x0).hypot(y1 - y0);
+            let cut = |t: f32| [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t];
+            let (p, q) = (cut(0.5 - 2.0 / l), cut(0.5 + 2.0 / l));
+            let mut open = sides.clone();
+            open[1] = [x0, y0, p[0], p[1]];
+            open.push([q[0], q[1], x1, y1]);
+            let px = drawn(w, h, &open);
+            assert!(flood_closed(&px, w, h, cx, cy, 10, 0, false)[0], "it leaks");
+            let got = flood_closed(&px, w, h, cx, cy, 10, 4, false);
+            let missed = whole.iter().zip(&got).filter(|(a, b)| **a && !**b).count();
+            let out = whole.iter().zip(&got).filter(|(a, b)| !**a && **b).count();
+            assert!(missed < 6 && out < 30, "{what}: {missed} missed, {out} out");
+            assert!(!got[0]);
+        }
     }
 
     #[test]

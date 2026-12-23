@@ -256,10 +256,22 @@ pub(crate) fn web_address(url: &str) -> Option<&str> {
     (!rest.is_empty() && url.len() <= 2048 && url.chars().all(plain)).then_some(url)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// (checks: how many pages were asked for)
+    pub(crate) static BROWSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub(crate) fn open_in_browser(url: &str) {
     let Some(url) = web_address(url) else {
         return;
     };
+    #[cfg(test)]
+    BROWSED.with(|b| b.set(b.get() + 1));
+    // (only the app run by its owner opens a browser: never a check or a test)
+    if !crate::shell::dialog::system_windows_allowed() {
+        return;
+    }
     // (no command shell on the way: `cmd /C start` would read `&`, `|` and the like in an
     // address as commands of its own)
     #[cfg(target_os = "windows")]

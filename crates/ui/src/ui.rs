@@ -267,6 +267,12 @@ pub struct Ui {
     /// Escape pressed this pass and not used by a menu (one put away) or a text field
     /// (left): what puts the window it's pressed over away
     esc_now: bool,
+    /// (for all of them: the windows put away together)
+    esc_all: bool,
+    /// how many asked after Escape this pass so far, and in the last one: the last to ask
+    /// is on top, and it's that one's
+    esc_asked: usize,
+    esc_askers: usize,
     editing: Editing,
     values: HashMap<Id, f32>,
     /// where the open menu's submenu was drawn (logical), for checks
@@ -342,6 +348,8 @@ pub struct Ui {
     /// `spills`)
     pub spill_check: bool,
     pub spills: Vec<String>,
+    /// (with `spill_check`) the cards floating this pass, `window/…`, and where they are
+    pub floating: Vec<(String, Rect)>,
     /// the accessibility tree: last pass's nodes, and this pass's so far; the text drawn
     /// this pass, where (to name widgets that have no name of their own)
     nodes: Vec<Node>,
@@ -406,6 +414,9 @@ impl Ui {
             focus: None,
             escaped: false,
             esc_now: false,
+            esc_all: false,
+            esc_asked: 0,
+            esc_askers: 0,
             editing: Editing::default(),
             values: HashMap::new(),
             sub_shown: None,
@@ -440,6 +451,7 @@ impl Ui {
             no_keys: false,
             frosted: false,
             spill_check: false,
+            floating: Vec::new(),
             spills: Vec::new(),
             nodes: Vec::new(),
             nodes_now: Vec::new(),
@@ -742,6 +754,8 @@ impl Ui {
         // Escape closes what's open
         self.escaped = false;
         self.esc_now = false;
+        self.esc_all = false;
+        self.esc_askers = std::mem::take(&mut self.esc_asked);
         if self.keys.iter().any(|k| k.name == "Escape") {
             if self.open.take().is_some() {
                 self.keys.retain(|k| k.name != "Escape");
@@ -1580,7 +1594,7 @@ impl Frame<'_> {
 
     pub fn heading(&mut self, text: &str) {
         let t = self.ui.theme;
-        let laid = self.lay_out(text, &Style::display(t.heading, t.ink), None);
+        let laid = self.lay_out(text, &Style::display(t.heading, t.ink).weight(800), None);
         let r = self.alloc(laid.width, laid.height);
         self.put_text(&laid, r.x, r.y);
         self.describe_area(&format!("heading/{text}"), Role::Heading, text, r);
@@ -2477,14 +2491,25 @@ impl Frame<'_> {
 
     /// Whether Escape was pressed this pass for what's open (a window or card made by the
     /// app, not a menu: Escape put that away first). Left with it a text field counts too.
-    pub fn escape_pressed(&self) -> bool {
-        self.ui.esc_now
+    /// With several open it's the top one's alone (the last drawn): one press puts away one.
+    /// Ask every pass, open or not pressed, so it's known which is on top.
+    pub fn escape_pressed(&mut self) -> bool {
+        self.ui.esc_asked += 1;
+        if self.ui.esc_all {
+            return true;
+        }
+        if !self.ui.esc_now || self.ui.esc_asked < self.ui.esc_askers {
+            return false;
+        }
+        self.ui.esc_now = false;
+        self.ui.keys.retain(|k| k.name != "Escape");
+        true
     }
 
     /// This pass, as if Escape were pressed for what's open: the windows put away (one
     /// opened from a menu puts the others away first).
     pub fn force_escape(&mut self) {
-        self.ui.esc_now = true;
+        self.ui.esc_all = true;
     }
 
     /// A one-line text field, `w` wide. Clicking it focuses it; typing edits `value`
@@ -3204,6 +3229,9 @@ impl Frame<'_> {
     /// Names an area (a region of the window) so [`Frame::rect_of`] finds it.
     pub fn name_rect(&mut self, name: &str, rect: Rect) {
         self.ui.rects_now.insert(id(name), rect);
+        if self.ui.spill_check && self.in_overlay && name.starts_with("window/") {
+            self.ui.floating.push((name.to_string(), rect));
+        }
         if self.in_overlay && self.window_name.is_none() && name.starts_with("window/") {
             self.window_name = Some(name.to_string());
         }
@@ -3591,11 +3619,7 @@ impl Frame<'_> {
                     .radius(16.0)
                     .shadow(18.0),
             );
-            self.put(
-                Quad::rect(sr.x, sr.y, sw, sh, mp.bg)
-                    .radius(16.0)
-                    .border(1.0, mp.line),
-            );
+            self.panel(sr, 16.0, mp.bg, Some((1.0, mp.line)));
             for (k, ((c, _), (l, h))) in choices.iter().zip(&cl).enumerate() {
                 let r = Rect::new(
                     sr.x + pad,
@@ -3917,10 +3941,11 @@ impl Frame<'_> {
         self.blocking.push(rect);
         self.put(
             Quad::rect(rect.x + 2.0, rect.y + 8.0, w, h, t.shadow(0.14))
-                .radius(t.card_radius)
+                .radius(20.0)
                 .shadow(18.0),
         );
-        self.put(Quad::rect(rect.x, rect.y, w, h, t.card).radius(t.card_radius));
+        // (a popover's 20 px corners, as the others)
+        self.panel(rect, 20.0, t.card, Some((1.0, t.line)));
         let inner = rect.inset(t.pad);
         let (from, blocks_from) = (self.overlay.len(), self.blocking.len());
         self.within(inner, Dir::Column, t.gap * 1.5, build);
@@ -4303,7 +4328,7 @@ pub const ARROW_H: f32 = 8.0;
 /// The room between a popover's arrow tip and its button.
 pub const POPOVER_GAP: f32 = 4.0;
 /// A popover's corners and inside padding, as the guidelines' (#1126).
-pub const POPOVER_RADIUS: f32 = 18.0;
+pub const POPOVER_RADIUS: f32 = 20.0;
 pub const POPOVER_PAD: f32 = 14.0;
 /// How far a popover keeps from the window's edges.
 const POPOVER_EDGE: f32 = 8.0;

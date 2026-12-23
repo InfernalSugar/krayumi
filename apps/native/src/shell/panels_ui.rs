@@ -173,9 +173,11 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         + 52.0
         + if page.is_some() { 20.0 + 52.0 } else { 0.0 }
         + if cut_page { 20.0 + 28.0 } else { 0.0 };
-    let base = PAD + 44.0 + 20.0 + 44.0 + 20.0 /* page */ + 20.0 + 44.0 + 12.0 + 40.0
+    let base = 24.0 + crate::shell::panel::HEAD_H + 44.0 + 20.0 /* page */ + 20.0 + 44.0 + 12.0 + 40.0
         + 24.0 + 1.0 + 18.0 + 44.0 + 24.0;
-    let compact = card.h - 32.0 < base + sliders + 200.0;
+    // (over the timeline when it must: its buttons never spill out of the card)
+    let tall = kit::card_room(f);
+    let compact = tall < base + sliders + 200.0;
     // (compact: the margin and the gutter side by side, nothing else)
     let fixed = base
         + if compact {
@@ -183,11 +185,12 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         } else {
             sliders
         };
-    let room = (card.h - 32.0 - fixed).max(80.0);
+    let room = (tall - fixed).max(80.0);
     let ph = (iw * aspect).min(440.0).min(room);
     let pw = (ph / aspect).min(iw);
-    let h = (fixed + ph).min(card.h - 32.0);
-    let r = Rect::new(card.right() - w - 16.0, card.y + 16.0, w, h);
+    let h = (fixed + ph).min(tall);
+    let y = kit::card_top(f, card).min(f.window().bottom() - 8.0 - h);
+    let r = Rect::new(card.right() - w - 16.0, y, w, h);
     let mut acts: Vec<String> = Vec::new();
     // (margins and gutters as fractions of the page, for snapping and splitting)
     let m = (ui.margin / dw, ui.margin / dh);
@@ -196,26 +199,15 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/Manga panels", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(28.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(28.0)
-                .border(1.0, t.line),
-        );
+        kit::card_seen(r);
+        kit::glass(f, r, kit::WINDOW_RADIUS);
         let x = r.x + PAD;
-        let mut y = r.y + PAD;
         // the title and Close
-        let head = f.lay_out("Manga panels", &Style::display(26.0, t.ink).weight(800), None);
-        f.put_text(&head, x, y + (44.0 - head.height) / 2.0);
-        let xr = Rect::new(r.right() - PAD - 44.0, y, 44.0, 44.0);
-        if kit::close_button(f, "panels/x", xr) {
+        let (inner, shut) = crate::shell::panel::window_head(f, r, "Manga panels", "panels/x");
+        if shut {
             acts.push(CLOSE.into());
         }
-        y += 44.0 + 20.0;
+        let mut y = inner.y;
         // Snap or Free hand
         let mut k = if ui.snap { 0 } else { 1 };
         f.column_in(Rect::new(x, y, iw, 44.0), 0.0, |f| {

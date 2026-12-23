@@ -986,7 +986,7 @@ pub fn brushes(f: &mut Frame, s: &mut State) {
     f.popup_at(
         BRUSHES,
         Rect::new(x, y, BRUSHES_W, h),
-        22.0,
+        crate::shell::kit::POPOVER_RADIUS,
         14.0,
         1.0,
         |f| {

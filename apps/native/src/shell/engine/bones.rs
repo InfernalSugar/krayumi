@@ -1945,7 +1945,7 @@ pub fn bake(s: &mut State) {
         s.project.note = "No springy bones to bake: make a bone springy first.".into();
         return;
     }
-    let Some((a, _)) = r.drive().span() else {
+    let Some((a, _)) = r.drive().span().filter(|(a, b)| b > a) else {
         s.project.note = "Pose the bones on two frames or more first (a key on each).".into();
         return;
     };

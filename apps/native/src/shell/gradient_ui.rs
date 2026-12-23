@@ -246,9 +246,16 @@ pub fn editor(
         );
     }
     // a press on an empty place in a strip: a new stop there, as the gradient is there
-    let ro = f.interact(id(&format!("{name}/over")), over);
+    // (no opacity stops here, a gradient map's: nothing over the bar to press)
+    let ro = if opacity {
+        f.interact(id(&format!("{name}/over")), over)
+    } else {
+        Default::default()
+    };
     let ru = f.interact(id(&format!("{name}/under")), under);
-    f.describe(&format!("{name}/over"), Role::Button, "Add an opacity stop");
+    if opacity {
+        f.describe(&format!("{name}/over"), Role::Button, "Add an opacity stop");
+    }
     f.describe(&format!("{name}/under"), Role::Button, "Add a colour stop");
     if !pressed_stop && p.pressed {
         let at = at_of(p.x);

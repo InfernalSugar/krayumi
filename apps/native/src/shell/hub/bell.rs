@@ -297,14 +297,13 @@ pub fn panel(f: &mut Frame, win: Rect, s: &mut State) {
     let linked = s.account.linked;
     f.overlay(|f| {
         // the shade: a click on it closes the panel
-        f.put(Quad::rect(win.x, win.y, win.w, win.h, alpha(t.ink, 0.18 * k)));
+        f.put(Quad::rect(win.x, win.y, win.w, win.h, [0.0, 0.0, 0.0, 0.18 * k]));
         if hit(f, "hub/bell/shade", Rect::new(win.x, win.y, x - win.x, win.h), "Close notifications", Role::Button).clicked {
             close = true;
         }
         f.block(r);
-        f.put(Quad::rect(r.x - 30.0, r.y, 30.0, r.h, t.shadow(0.05 * k)).shadow(30.0));
-        f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card));
-        f.put(Quad::rect(r.x, r.y, 1.0, r.h, t.line));
+        // (a sheet against the window's edge: no round corners)
+        kit::glass(f, r, 0.0);
         let px = r.x + 24.0;
         let pw = r.w - 48.0;
         let l = f.lay_out("Notifications", &Style::display(22.0, t.ink).weight(800), None);

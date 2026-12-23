@@ -109,21 +109,12 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         f.block(r);
         f.name_rect("window/Storyboard", r);
         crate::shell::kit::card_seen(r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
-        let inner = Rect::new(r.x + 32.0, r.y + 28.0, r.w - 64.0, r.h - 52.0);
+        kit::glass(f, r, kit::WINDOW_RADIUS);
+        let inner = Rect::new(r.x + 28.0, r.y + 24.0, r.w - 56.0, r.h - 48.0);
         // the header (#1161): the title and ×; the PDF's page
         let l = f.lay_out(
             &format!("Storyboard · {}", s.cuts.open_scene().name),
-            &Style::display(28.0, t.ink).weight(800),
+            &Style::display(24.0, t.ink).weight(800),
             Some(inner.w - 50.0),
         );
         f.put_text(&l, inner.x, inner.y + (36.0 - l.height) / 2.0);

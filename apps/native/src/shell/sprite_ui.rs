@@ -15,8 +15,7 @@ use crate::shell::engine::sprite::{
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 520.0;
-const PAD: f32 = 16.0;
+const W: f32 = 544.0;
 const SLICE: [f32; 4] = hex(0x3D6BFF);
 const GRID: [f32; 4] = hex(0x16161A);
 
@@ -89,17 +88,11 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     }
     let th = f.theme();
     let ch = th.control_height;
-    let win = f.window();
-    let h = (600.0f32).min(win.h - 16.0);
     // (the canvas-first interface: in the room its corners leave)
     let card = crate::shell::corners::clear_of(card);
-    let h = h.min(card.h - 16.0).max(300.0);
-    let rect = Rect::new(
-        card.right() - W - 16.0,
-        (card.y + 16.0).max(win.y + 8.0),
-        W,
-        h,
-    );
+    let h = kit::card_h(f, "window/Game sprite", 500.0);
+    let y = kit::card_top(f, card).min(f.window().bottom() - 8.0 - h);
+    let rect = Rect::new(card.right() - W - 16.0, y, W, h);
     let rect = crate::shell::corners::clear_of_cards(rect, s);
     let mut acts: Vec<String> = Vec::new();
     let mut renamed = false;
@@ -109,23 +102,10 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let range = s.sheet.loop_range.unwrap_or((s.frame, s.frame));
     let has_sel = s.tooling.selection.is_some();
     let sp = &mut s.sprite;
-    f.overlay(|f| {
+    let closed = kit::card(f, "window/Game sprite", rect, "Game sprite", |f| {
         let t = f.theme();
-        f.block(rect);
-        f.name_rect("window/Game sprite", rect);
-        f.put(
-            Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
-        let iw = W - 2.0 * PAD;
-        f.column_in(rect.inset(PAD), 8.0, |f| {
-            f.heading("Game sprite");
+        let iw = f.remaining().w;
+        crate::shell::panel::column(f, 8.0, |f| {
             let r = f.alloc(0.0, 74.0);
             let mut tab = sp.tab.min(2);
             if kit::icon_choices(
@@ -135,7 +115,10 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                 &[
                     ("M4 4h8l6 6-8 8-6-6z", "Tags"),
                     ("M4 4h16v16H4z M12 4v16 M4 12h16", "Slices"),
-                    ("M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z", "Tiles"),
+                    (
+                        "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z",
+                        "Tiles",
+                    ),
                 ],
                 &mut tab,
             ) {
@@ -155,7 +138,12 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     for (i, tag) in sp.tags.iter_mut().enumerate() {
                         f.row(ch, |f| {
                             let before = tag.name.clone();
-                            f.text_field(&format!("sprite/tag-name-{i}"), &mut tag.name, "Name", 150.0);
+                            f.text_field(
+                                &format!("sprite/tag-name-{i}"),
+                                &mut tag.name,
+                                "Name",
+                                150.0,
+                            );
                             renamed |= tag.name != before;
                             let l = f.lay_out(
                                 &format!("{}–{}", tag.from + 1, tag.to + 1),
@@ -175,7 +163,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                             ) {
                                 acts.push(format!("{PREFIX}tag-dir {i} {d}"));
                             }
-                            if f.button(&format!("sprite/tag-del-{i}"), "✕", Kind::Ghost).clicked {
+                            if f.button(&format!("sprite/tag-del-{i}"), "✕", Kind::Ghost)
+                                .clicked
+                            {
                                 acts.push(format!("{PREFIX}tag-del {i}"));
                             }
                         });
@@ -192,7 +182,10 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                             range.1.min(frames - 1)
                         ));
                     }
-                    note(f, "Set the timeline's in and out points first to tag a range.");
+                    note(
+                        f,
+                        "Set the timeline's in and out points first to tag a range.",
+                    );
                 }
                 1 => {
                     note(
@@ -202,7 +195,12 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                     for (i, sl) in sp.slices.iter_mut().enumerate() {
                         f.row(ch, |f| {
                             let before = sl.name.clone();
-                            f.text_field(&format!("sprite/slice-name-{i}"), &mut sl.name, "Name", 150.0);
+                            f.text_field(
+                                &format!("sprite/slice-name-{i}"),
+                                &mut sl.name,
+                                "Name",
+                                150.0,
+                            );
                             renamed |= sl.name != before;
                             let [x, y, w, h] = sl.rect;
                             let l = f.lay_out(
@@ -214,7 +212,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                             f.put_text(&l, r.x, r.y + (ch - l.height) / 2.0);
                             let mut nine = sl.nine.is_some();
                             let r = f.alloc(110.0, ch);
-                            let lb = f.lay_out("9-slice", &Style::body(12.0, t.ink).weight(600), None);
+                            let lb =
+                                f.lay_out("9-slice", &Style::body(12.0, t.ink).weight(600), None);
                             f.put_text(&lb, r.x, r.y + (ch - lb.height) / 2.0);
                             if kit::switch(
                                 f,
@@ -230,7 +229,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                                     format!("{PREFIX}nine {i} 0 0 0 0")
                                 });
                             }
-                            if f.button(&format!("sprite/slice-del-{i}"), "✕", Kind::Ghost).clicked {
+                            if f.button(&format!("sprite/slice-del-{i}"), "✕", Kind::Ghost)
+                                .clicked
+                            {
                                 acts.push(format!("{PREFIX}slice-del {i}"));
                             }
                         });
@@ -299,53 +300,75 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
                             f.picture(&format!("sprite/tile/{k}"), m.tw, m.th, tile, r);
                             let name = format!("sprite/tile-{k}");
                             let res = f.interact(krayumi_ui::ui::id(&name), r);
-                            f.describe(&name, krayumi_ui::a11y::Role::Button, &format!("Tile {}", k + 1));
+                            f.describe(
+                                &name,
+                                krayumi_ui::a11y::Role::Button,
+                                &format!("Tile {}", k + 1),
+                            );
                             if res.clicked {
                                 acts.push(format!("{PREFIX}tile {k}"));
                             }
                             if k as u32 == picked {
-                                f.put(Quad::rect(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0, [0.0; 4])
+                                f.put(
+                                    Quad::rect(
+                                        r.x - 2.0,
+                                        r.y - 2.0,
+                                        r.w + 4.0,
+                                        r.h + 4.0,
+                                        [0.0; 4],
+                                    )
                                     .radius(8.0)
-                                    .border(2.0, t.coral));
+                                    .border(2.0, t.coral),
+                                );
                             }
                         }
                         f.row(ch, |f| {
-                            let lb = f.lay_out("Place tiles", &Style::body(13.0, t.ink).weight(700), None);
+                            let lb = f.lay_out(
+                                "Place tiles",
+                                &Style::body(13.0, t.ink).weight(700),
+                                None,
+                            );
                             let r = f.alloc(lb.width + 8.0, ch);
                             f.put_text(&lb, r.x, r.y + (ch - lb.height) / 2.0);
                             let r = f.alloc(56.0, ch);
                             let mut on = sp.placing;
-                            if kit::switch(f, "sprite/place", Rect::new(r.x, r.y + (ch - 32.0) / 2.0, 52.0, 32.0), &mut on) {
+                            if kit::switch(
+                                f,
+                                "sprite/place",
+                                Rect::new(r.x, r.y + (ch - 32.0) / 2.0, 52.0, 32.0),
+                                &mut on,
+                            ) {
                                 acts.push(if on { PLACE_ON } else { PLACE_OFF }.to_string());
                             }
-                            let fx = if sp.flags & FLIP_X != 0 { Kind::Primary } else { Kind::Secondary };
+                            let fx = if sp.flags & FLIP_X != 0 {
+                                Kind::Primary
+                            } else {
+                                Kind::Secondary
+                            };
                             if f.button("sprite/flip-x", "Flip ↔", fx).clicked {
                                 acts.push(format!("{PREFIX}flip x"));
                             }
-                            let fy = if sp.flags & FLIP_Y != 0 { Kind::Primary } else { Kind::Secondary };
+                            let fy = if sp.flags & FLIP_Y != 0 {
+                                Kind::Primary
+                            } else {
+                                Kind::Secondary
+                            };
                             if f.button("sprite/flip-y", "Flip ↕", fy).clicked {
                                 acts.push(format!("{PREFIX}flip y"));
                             }
-                            if m.tw == m.th && f.button("sprite/turn", "Turn ↻", Kind::Secondary).clicked {
+                            if m.tw == m.th
+                                && f.button("sprite/turn", "Turn ↻", Kind::Secondary).clicked
+                            {
                                 acts.push(format!("{PREFIX}flip turn"));
                             }
                         });
                     }
                 },
             }
-            let row = f.alloc(0.0, ch);
-            let dw = kit::pill_width(f, "Done");
-            if kit::pill(
-                f,
-                "sprite/close",
-                Rect::new(rect.right() - PAD - dw, row.y, dw, ch),
-                "Done",
-                Kind::Primary,
-                true,
-            ) {
-                acts.push(CLOSE.into());
-            }
         });
+        if kit::footer(f, &[("sprite/close", "Done", Kind::Primary)]).is_some() {
+            acts.push(CLOSE.into());
+        }
     });
     for t in &mut s.sprite.tags {
         t.name = t.name.chars().take(60).collect();
@@ -356,7 +379,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     if renamed {
         s.project.unsaved = true;
     }
-    if f.escape_pressed() && acts.is_empty() {
+    if closed || (f.escape_pressed() && acts.is_empty()) {
         acts.push(CLOSE.into());
     }
     s.actions.extend(acts.into_iter().map(Action::Other));

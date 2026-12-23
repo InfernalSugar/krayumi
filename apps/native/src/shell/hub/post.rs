@@ -54,46 +54,28 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
     let note = s.hub.share_note.clone();
     let sharing = s.hub.net.busy("hub/publish");
     f.overlay(|f| {
-        f.put(Quad::rect(win.x, win.y, win.w, win.h, alpha(t.ink, 0.28)));
+        f.put(Quad::rect(win.x, win.y, win.w, win.h, [0.0, 0.0, 0.0, 0.28]));
         f.block(win);
-        f.put(
-            Quad::rect(r.x, r.y + 10.0, r.w, r.h, t.shadow(0.2))
-                .radius(26.0)
-                .shadow(30.0),
-        );
-        f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(26.0));
-        let x = r.x + 32.0;
+        kit::glass(f, r, kit::WINDOW_RADIUS);
+        let x = r.x + 28.0;
         let l = f.lay_out(
             "Post your work",
-            &Style::display(26.0, t.ink).weight(800),
+            &Style::display(24.0, t.ink).weight(800),
             None,
         );
-        f.put_text(&l, x, r.y + 28.0);
+        f.put_text(&l, x, r.y + 24.0 + (36.0 - l.height) / 2.0);
         kit::put_line(
             f,
             "Pick something you made in Krayumi. Only work made in Krayumi can be posted.",
             x,
-            r.y + 28.0 + l.height + 6.0,
+            r.y + 62.0,
             13.5,
             kit::subtle(),
             500,
-            Some(r.w - 64.0),
+            Some(r.w - 56.0),
         );
-        let cb = Rect::new(r.right() - 32.0 - 40.0, r.y + 24.0, 40.0, 40.0);
-        if hit(f, "hub/post/close", cb, "Close", Role::Button).clicked {
-            close = true;
-        }
-        f.put(
-            Quad::rect(
-                cb.x,
-                cb.y,
-                cb.w,
-                cb.h,
-                crate::shell::header::mix(t.card, t.ink, 0.05),
-            )
-            .radius(12.0),
-        );
-        f.icon(super::icons::CLOSE, cb.x + 11.0, cb.y + 11.0, 18.0, t.ink);
+        let cb = Rect::new(r.right() - 28.0 - 36.0, r.y + 24.0, 36.0, 36.0);
+        close |= kit::close_button(f, "hub/post/close", cb);
         // your projects, or your packs (palettes, masks, templates…: shared in the Hub)
         let mut tx = x;
         for (i, name) in ["Your projects", "Your packs"].iter().enumerate() {
@@ -105,7 +87,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         }
         let cols = if r.w > 600.0 { 3 } else { 2 };
         let gap = 14.0;
-        let cw = (r.w - 64.0 - (cols - 1) as f32 * gap) / cols as f32;
+        let cw = (r.w - 56.0 - (cols - 1) as f32 * gap) / cols as f32;
         let y0 = r.y + 150.0;
         if tab == 1 {
             let line = if own.is_empty() {
@@ -113,10 +95,10 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             } else {
                 "Share one in the Hub: anyone can Get it, credited to you. Every picture in it is checked first."
             };
-            kit::put_line(f, line, x, y0, 13.0, kit::subtle(), 500, Some(r.w - 64.0));
+            kit::put_line(f, line, x, y0, 13.0, kit::subtle(), 500, Some(r.w - 56.0));
             for (i, p) in own.iter().enumerate() {
-                let rr = Rect::new(x, y0 + 34.0 + i as f32 * 58.0, r.w - 64.0, 50.0);
-                f.put(Quad::rect(rr.x, rr.y, rr.w, rr.h, t.card).radius(12.0).border(1.0, t.line));
+                let rr = Rect::new(x, y0 + 34.0 + i as f32 * 58.0, r.w - 56.0, 50.0);
+                f.put(Quad::rect(rr.x, rr.y, rr.w, rr.h, alpha(t.ink, 0.04)).radius(12.0).border(1.0, t.line));
                 kit::put_line(f, &p.name, rr.x + 16.0, rr.y + 8.0, 14.0, t.ink, 600, Some(rr.w - 160.0));
                 let what = format!("{} · {} items", super::widgets::kind_word(p.kind.id()), p.items.len());
                 kit::put_line(f, &what, rr.x + 16.0, rr.y + 28.0, 12.0, kit::subtle(), 500, None);
@@ -193,7 +175,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         if kit::pill(
             f,
             "hub/post/cancel",
-            Rect::new(r.right() - 32.0 - cw2, r.bottom() - 28.0 - 40.0, cw2, 40.0),
+            Rect::new(r.right() - 28.0 - cw2, r.bottom() - 28.0 - 40.0, cw2, 40.0),
             "Cancel",
             Kind::Secondary,
             true,

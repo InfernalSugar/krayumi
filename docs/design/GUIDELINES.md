@@ -28,6 +28,11 @@ screens built from them). A new or changed screen is checked against this page.
 ## 5. Spacing, shape, size
 - 8-point grid: gaps of 8, 16, 24, 32.
 - Corners: windows 28, popovers 20, controls 12, chips 8.
+- Windows and cards: 24 px inside on every side, the title at the top left and the round ×
+  (`kit::close_button`) level with it at the top right; the main action in the footer, always
+  in view. Popovers have no ×: their own button, a tap outside or Escape closes them.
+- A card is as tall as what it holds. When the window is too short it goes down over the
+  timeline, then scrolls inside: nothing is cut off or drawn outside it.
 - Anything pressed is at least 44 × 44 px (a pen display's tip is never exact).
 
 ## 6. Colour: surfaces in steps
@@ -37,6 +42,10 @@ screens built from them). A new or changed screen is checked against this page.
   in brightness); the light theme is the mirror (the top level white, greyer below).
 - Grouped rows inside a surface are one step lighter than that surface.
 - Every level has a hairline border and a real dark shadow (never a glow, #1152).
+- **Everything that floats is frosted glass**, painted by `kit::glass` (windows and cards 28 px
+  corners, popovers and small cards 20) or by the shared popover, menu and window in
+  `crates/ui`. Never a solid rectangle of your own. The drawing shows through it, blurred; the
+  interface under it never does. Settings' Reduce transparency makes all of it solid at once.
 - One accent: coral, for what's picked and the main action. Red only for what destroys.
 
 ## 7. Motion

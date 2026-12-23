@@ -358,6 +358,35 @@ fn a_frosted_panel_blurs_and_tints_what_is_behind() {
     near(s2.at(30, 30), [51, 102, 204], 2, "solid tint");
 }
 
+/// The canvas's edge under a frosted panel is blurred as the drawing is: a soft fade, no
+/// hard line across the panel.
+#[test]
+fn the_canvas_edge_is_soft_under_a_frosted_panel() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer2d::new(&gpu).unwrap();
+    let (cw, ch) = (W / 2, H);
+    let mut canvas = Canvas::new(&gpu, cw, ch).unwrap();
+    canvas.upload_all(&vec![255u8; (cw * ch * 4) as usize]);
+    let frame = FrameImage::offscreen(&gpu, W, H).unwrap();
+    // the canvas fills the frame's left half; a dark panel lies across its right edge
+    let sheet = Quad::canvas(
+        [0.0, 0.0, W as f32, H as f32],
+        [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        [cw as f32, ch as f32],
+        PAPER,
+        false,
+    );
+    let e = cw as f32;
+    let panel = Quad::frosted(e - 50.0, 20.0, 100.0, 60.0, [0.1, 0.1, 0.12, 0.8], 12.0);
+    r.draw_layered(&gpu, &frame, PAPER, &[sheet, panel], Some(&mut canvas))
+        .unwrap();
+    let s = Shot(gpu.read_back(&frame).unwrap(), W);
+    let row: Vec<i32> = (cw - 40..cw + 40).map(|x| s.at(x, 50)[0] as i32).collect();
+    assert!(row[0] > row[79] + 8, "the paper shows through: {row:?}");
+    let step = row.windows(2).map(|p| (p[0] - p[1]).abs()).max().unwrap();
+    assert!(step <= 3, "no hard line: {step} in {row:?}");
+}
+
 /// #1167: a dark menu frosted over white paper stays dark (its words, light grey, stay
 /// readable): the drawing is a hint in what shows through, not the paper at full strength;
 /// and drawn for a screen at twice the scale it's the same (its fade isn't a length).

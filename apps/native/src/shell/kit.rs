@@ -24,8 +24,19 @@ pub fn well() -> [f32; 4] {
 /// The close button (#1158), the same on every window, card and pop-up: a drawn ×
 /// (the icons' stroke, not the text character) in a 32 px round button, centred in `r`,
 /// softly filled at rest and stronger hovered or pressed; at least 44 × 44 px to hit;
-/// *Close (Esc)* as its tooltip. True when pressed.
+/// *Close (Esc)* as its tooltip (the window answers Escape too, as [`card`] does). True
+/// when pressed.
 pub fn close_button(f: &mut Frame, name: &str, r: Rect) -> bool {
+    close_with(f, name, r, "Close (Esc)")
+}
+
+/// [`close_button`] for what stays open beside the drawing (a reference, the Navigator):
+/// Escape leaves it be, so its tooltip doesn't name it.
+pub fn close_button_only(f: &mut Frame, name: &str, r: Rect) -> bool {
+    close_with(f, name, r, "Close")
+}
+
+fn close_with(f: &mut Frame, name: &str, r: Rect, tip: &str) -> bool {
     let t = f.theme();
     let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
     let hit = Rect::new(
@@ -48,7 +59,7 @@ pub fn close_button(f: &mut Frame, name: &str, r: Rect) -> bool {
     let k = 16.0;
     f.icon(CLOSE_ICON, cx - k / 2.0, cy - k / 2.0, k, t.ink);
     if res.hovered {
-        f.tooltip(id(name), "Close (Esc)", hit);
+        f.tooltip(id(name), tip, hit);
     }
     res.clicked
 }
@@ -684,6 +695,24 @@ pub fn cards_seen_take() -> Vec<Rect> {
     CARDS_SEEN.with(|c| std::mem::take(&mut *c.borrow_mut()))
 }
 
+/// Corners of windows and cards, and of popovers and small floating cards (the guidelines,
+/// section 5).
+pub const WINDOW_RADIUS: f32 = 28.0;
+pub const POPOVER_RADIUS: f32 = 20.0;
+
+/// The back of everything that floats: its shadow, the frosted glass (solid with Reduce
+/// transparency) and its hairline. The only way a pop-up, card, menu or bar is painted
+/// (docs/design/GUIDELINES.md, section 6): `every_pop_up_is_glass` checks they are.
+pub fn glass(f: &mut Frame, r: Rect, radius: f32) {
+    let t = f.theme();
+    f.put(
+        Quad::rect(r.x, r.y + 10.0, r.w, r.h, t.shadow(0.3))
+            .radius(radius)
+            .shadow(26.0),
+    );
+    f.panel(r, radius, t.card, Some((1.0, t.line)));
+}
+
 /// A hand-laid card's title at (`x`, `y`): the design's display face (#1161).
 pub fn card_title(f: &mut Frame, text: &str, x: f32, y: f32) {
     let t = f.theme();
@@ -717,16 +746,7 @@ pub fn card(
         f.block(r);
         f.name_rect(name, r);
         card_seen(r);
-        f.put(
-            Quad::rect(r.x, r.y + 10.0, r.w, r.h, t.shadow(0.3))
-                .radius(28.0)
-                .shadow(26.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(28.0)
-                .border(1.0, t.line),
-        );
+        glass(f, r, WINDOW_RADIUS);
         let inner = Rect::new(r.x + 28.0, r.y + 24.0, r.w - 56.0, r.h - 48.0);
         let l = f.lay_out(
             title,
@@ -754,7 +774,7 @@ pub fn card(
             // buttons staying at the bottom
             let (room, content) = if foot {
                 pin_footer(Rect::new(inner.x, top + room - FOOTER_H, inner.w, FOOTER_H));
-                (room - FOOTER_H - 6.0, content - FOOTER_H - 14.0)
+                ((room - FOOTER_H - 6.0).max(24.0), content - FOOTER_H - 14.0)
             } else {
                 (room, content)
             };
@@ -797,7 +817,9 @@ pub fn card(
             f.again_at(std::time::Instant::now());
         }
     });
-    close
+    // (Escape too, as its × says: a menu open or a field typed in has it first)
+    let esc = f.escape_pressed();
+    close || esc
 }
 
 /// A window's footer, as the design's (#1161): a hairline across the whole card, then the
@@ -887,5 +909,5 @@ pub fn modal_content(win: Rect, size: (f32, f32)) -> Rect {
 /// Escape pressed for the window being drawn (a menu open or a text field being typed in
 /// had it first), or the windows being put away for one picked from a menu.
 pub fn esc(f: &mut Frame) -> bool {
-    f.take_key("Escape", false) || f.escape_pressed()
+    f.escape_pressed()
 }

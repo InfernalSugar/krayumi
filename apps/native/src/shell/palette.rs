@@ -151,13 +151,16 @@ pub fn commands(s: &State) -> Vec<Command> {
             continue;
         }
         let k = shortcuts::key_of(&s.settings.keys, a.id);
-        out.push(cmd(
-            format!("key:{}", a.id),
-            a.label,
-            a.group,
-            k,
-            Run::Key(a.id),
-        ));
+        let mut c = cmd(format!("key:{}", a.id), a.label, a.group, k, Run::Key(a.id));
+        // (its keys are the timeline's: Draw shows none)
+        c.off = if a.group == "Animation" && s.workspace == crate::state::Workspace::Draw {
+            Some("Needs a timeline (the Animate workspace)")
+        } else if a.id == "close-tab" && s.tabs.count() < 2 {
+            Some("Only one tab is open")
+        } else {
+            None
+        };
+        out.push(c);
     }
     for t in tools::ALL_TOOLS {
         let (name, key, _) = tools::tool_info(t);
@@ -187,6 +190,13 @@ pub fn commands(s: &State) -> Vec<Command> {
         header::FILE_MENU,
         header::FILE_ITEMS,
     );
+    if s.project.path.is_none()
+        && let Some(c) = out
+            .iter_mut()
+            .find(|c| c.id == format!("file:{}", crate::shell::engine::files::VERSIONS))
+    {
+        c.off = Some("Save the project first");
+    }
     menu(
         &mut out,
         "view",
@@ -965,22 +975,7 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             return;
         }
         // the list under it
-        f.put(
-            Quad::rect(
-                lr.x,
-                lr.y + 8.0,
-                lr.w,
-                lr.h,
-                alpha([0.0, 0.0, 0.0, 1.0], 0.35),
-            )
-            .radius(22.0)
-            .shadow(26.0),
-        );
-        f.put(
-            Quad::rect(lr.x, lr.y, lr.w, lr.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
+        crate::shell::kit::glass(f, lr, crate::shell::kit::POPOVER_RADIUS);
         let body = f.here();
         if list.is_empty() {
             crate::shell::kit::put_line(
@@ -1213,22 +1208,7 @@ fn keyboard(f: &mut Frame, s: &mut State, kb: Rect, query: &str) -> Option<(Stri
     f.overlay(|f| {
         f.block(kb);
         f.name_rect("window/Quick find keyboard", kb);
-        f.put(
-            Quad::rect(
-                kb.x,
-                kb.y + 8.0,
-                kb.w,
-                kb.h,
-                alpha([0.0, 0.0, 0.0, 1.0], 0.3),
-            )
-            .radius(24.0)
-            .shadow(26.0),
-        );
-        f.put(
-            Quad::rect(kb.x, kb.y, kb.w, kb.h, t.card)
-                .radius(24.0)
-                .border(1.0, t.line),
-        );
+        crate::shell::kit::glass(f, kb, crate::shell::kit::POPOVER_RADIUS);
         crate::shell::kit::put_line(
             f,
             "Tap the letters, or draw across a word's letters in one stroke",
@@ -1316,17 +1296,7 @@ fn grow_now(g: (f32, f32, Option<Instant>), now: Instant, still: bool) -> f32 {
 
 /// The pill's look: dark, round, a soft shadow.
 fn pill_back(f: &mut Frame, r: Rect) {
-    let t = f.theme();
-    f.put(
-        Quad::rect(r.x, r.y + 8.0, r.w, r.h, alpha([0.0, 0.0, 0.0, 1.0], 0.35))
-            .radius(r.h / 2.0)
-            .shadow(22.0),
-    );
-    f.put(
-        Quad::rect(r.x, r.y, r.w, r.h, t.card)
-            .radius(r.h / 2.0)
-            .border(1.0, t.line),
-    );
+    crate::shell::kit::glass(f, r, r.h / 2.0);
 }
 
 #[cfg(test)]

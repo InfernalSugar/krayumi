@@ -589,16 +589,7 @@ fn note_pill(f: &mut Frame, win: Rect, s: &State) {
     let mut close = false;
     f.overlay(|f| {
         own(f, r);
-        f.put(
-            Quad::rect(r.x, r.y + 2.0, r.w, r.h, t.shadow(0.12))
-                .radius(14.0)
-                .shadow(8.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(14.0)
-                .border(1.0, t.line),
-        );
+        crate::shell::kit::glass(f, r, 14.0);
         f.put_text(&l, r.x + 14.0, r.y + 8.0);
         let x = Rect::new(r.right() - 26.0, r.y + (h - 20.0) / 2.0, 20.0, 20.0);
         let res = f.interact(id("corners/note/close"), x);
@@ -1561,16 +1552,7 @@ fn tools_card(f: &mut Frame, at: Rect, s: &mut State) {
         f.name_rect("window/Tools", r);
         // (it slides its own way)
         f.own_motion();
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(18.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(18.0)
-                .border(1.0, t.line),
-        );
+        crate::shell::kit::glass(f, r, crate::shell::kit::POPOVER_RADIUS);
         let hl = f.lay_out("Tools", &Style::body(15.0, t.ink).weight(700), None);
         f.put_text(&hl, r.x + 14.0, r.y + 14.0);
         let sub = f.lay_out(

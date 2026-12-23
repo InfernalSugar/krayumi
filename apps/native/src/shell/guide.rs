@@ -365,10 +365,13 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         );
         f.put(Quad::rect(r.x, r.y, r.w, r.h, t.coral).radius(20.0));
         f.put_text(&l, r.x + 14.0, r.y + (h - l.height) / 2.0);
+        // (its own back: "Leave" is drawn in coral, unreadable straight on the coral pill)
+        let b = Rect::new(r.right() - 66.0, r.y + 4.0, 62.0, 32.0);
+        f.put(Quad::rect(b.x, b.y, b.w, b.h, t.card).radius(16.0));
         if crate::shell::kit::pill(
             f,
             "guide/leave",
-            Rect::new(r.right() - 66.0, r.y + 4.0, 62.0, 32.0),
+            b,
             "Leave",
             krayumi_ui::ui::Kind::Secondary,
             true,

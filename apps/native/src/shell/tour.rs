@@ -4013,14 +4013,10 @@ fn practice_card(
         let h = 16.0 + 20.0 + 8.0 + 24.0 + 6.0 + body.height + 12.0 + 40.0 + 16.0;
         let card = Rect::new(win.x + 100.0, win.bottom() - h - 96.0, w, h);
         f.block(card);
+        crate::shell::kit::glass(f, card, crate::shell::kit::POPOVER_RADIUS);
         f.put(
-            Quad::rect(card.x + 2.0, card.y + 6.0, card.w, card.h, t.shadow(0.18))
-                .radius(18.0)
-                .shadow(14.0),
-        );
-        f.put(
-            Quad::rect(card.x, card.y, card.w, card.h, t.card)
-                .radius(18.0)
+            Quad::rect(card.x, card.y, card.w, card.h, [0.0; 4])
+                .radius(crate::shell::kit::POPOVER_RADIUS)
                 .border(2.0, t.coral),
         );
         let head = format!(

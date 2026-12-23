@@ -61,7 +61,18 @@ pub fn get_wide(id: &str) -> Option<Arc<Vec<u8>>> {
     get_sized(id, WIDE_W, WIDE_H, "wide:")
 }
 
+#[cfg(test)]
+thread_local! {
+    /// (checks that don't look at the pictures: none is drawn for this thread, they'd keep
+    /// every core busy)
+    pub(crate) static OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 fn get_sized(id: &str, w: u32, h: u32, prefix: &str) -> Option<Arc<Vec<u8>>> {
+    #[cfg(test)]
+    if OFF.with(|o| o.get()) {
+        return None;
+    }
     let key = format!("{prefix}{}", key_of(id));
     let mut p = previews().lock().ok()?;
     if let Some(px) = p.done.get(&key) {

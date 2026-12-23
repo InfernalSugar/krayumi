@@ -14,6 +14,7 @@ use crate::shell::engine::export::{
     FPS_CHOICES, Files, Format, SIZES, Status, format_name, is_video, ops, out_size, range,
 };
 use crate::shell::engine::frames::cuts;
+use crate::shell::kit;
 use crate::state::{Action, State};
 
 // (the theme's colours: light or dark, as Settings says)
@@ -40,10 +41,10 @@ thread_local! {
     /// the room left in the card under its last row, in the last pass (checks)
     static LEFT: std::cell::Cell<f32> = const { std::cell::Cell::new(f32::NAN) };
 }
-const WIDTH: f32 = 440.0;
+const WIDTH: f32 = 452.0;
 /// the card while exporting and once done
-const CARD_WIDTH: f32 = 320.0;
-const PAD: f32 = 18.0;
+const CARD_WIDTH: f32 = 332.0;
+const PAD: f32 = 24.0;
 const GAP: f32 = 12.0;
 
 /// The dialog, when it's up (and Ctrl+E). Drawn last, above everything.
@@ -84,25 +85,43 @@ pub fn build(f: &mut Frame, s: &mut State) {
         return;
     }
     let anchor = s.header.layout.export;
-    let h = height(f, s);
-    let rect = Rect::new(
-        (anchor.right() - WIDTH).max(8.0),
-        anchor.bottom() + 10.0,
-        WIDTH,
-        h,
-    );
+    let want = height(f, s);
+    // (never past the window's foot: the settings scroll then, the buttons staying)
+    let top = anchor.bottom() + 10.0;
+    let h = want.min(f.window().bottom() - 8.0 - top);
+    let rect = Rect::new((anchor.right() - WIDTH).max(8.0), top, WIDTH, h);
     let mut actions = Vec::new();
     // (the card lays its content out in a column, GAP apart)
-    f.popup_at(NAME, rect, 22.0, PAD, 1.0, |f| {
+    f.popup_at(NAME, rect, kit::POPOVER_RADIUS, PAD, 1.0, |f| {
         let inner = f.remaining();
+        // (what scrolls out of sight)
+        let mut unseen = 0.0;
         let asking = matches!(s.export.status, Status::Idle | Status::Asking);
         match s.export.status.clone() {
             Status::Running { done, total } => running(f, done, total, &mut actions),
             Status::Done(p) => done(f, &p, &mut actions),
             Status::Failed(m) => failed(f, &m, &mut actions),
-            Status::Idle | Status::Asking => settings(f, s, &mut actions),
+            Status::Idle | Status::Asking => {
+                title(f, "Export");
+                if h < want {
+                    let content = want - 2.0 * PAD - 2.0 - 28.0 - 44.0 - 2.0 * GAP;
+                    let room = f.remaining().h - 44.0 - GAP;
+                    f.scroll_area("export/body", room, content, |f| {
+                        let r = f.remaining();
+                        f.column_in(Rect::new(r.x, r.y, r.w - 10.0, content), GAP, |f| {
+                            settings(f, s);
+                            let used = f.alloc(0.0, 0.0).y - r.y - GAP;
+                            unseen = used - room;
+                        });
+                        let _ = f.alloc(0.0, content);
+                    });
+                } else {
+                    settings(f, s);
+                }
+                buttons(f, s, &mut actions);
+            }
         }
-        let below = f.alloc(0.0, 0.0).y;
+        let below = f.alloc(0.0, 0.0).y + unseen;
         // (the settings' height as drawn, for the next pass: rows change height with the
         // design, the fonts and the format, and a sum kept by hand falls behind)
         if asking {
@@ -115,7 +134,7 @@ pub fn build(f: &mut Frame, s: &mut State) {
         }
         // (for checks: the room the card has left under what it drew; negative: too short)
         #[cfg(test)]
-        LEFT.set(inner.bottom() - below);
+        LEFT.set(inner.bottom() + (want - h) - below);
     });
     s.actions.extend(actions);
 }
@@ -130,18 +149,8 @@ fn card(f: &mut Frame, s: &mut State) {
     let mut actions = Vec::new();
     let status = s.export.status.clone();
     f.overlay(|f| {
-        let t = f.theme();
         f.block(rect);
-        f.put(
-            Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, rect, kit::POPOVER_RADIUS);
         f.column_in(rect.inset(PAD), GAP, |f| match status {
             Status::Running { done: d, total } => running(f, d, total, &mut actions),
             Status::Done(p) => done(f, &p, &mut actions),
@@ -269,7 +278,7 @@ fn note(x: &crate::shell::engine::export::ExportUi) -> Option<&'static str> {
 
 fn title(f: &mut Frame, text: &str) {
     let t = f.theme();
-    let l = f.lay_out(text, &Style::display(20.0, t.ink).weight(800), None);
+    let l = f.lay_out(text, &Style::display(24.0, t.ink).weight(800), None);
     let r = f.alloc(0.0, 28.0);
     f.put_text(&l, r.x, r.y + (r.h - l.height) / 2.0);
 }
@@ -288,9 +297,8 @@ fn small(f: &mut Frame, text: &str, color: [f32; 4], h: f32) {
     f.put_text(&l, r.x, r.y);
 }
 
-fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
+fn settings(f: &mut Frame, s: &mut State) {
     let t = f.theme();
-    title(f, "Export");
     // the format: a kind (video, GIF, APNG, PNG, PSD), then which of it
     small(f, "Format", subtle(), 16.0);
     let mut group = GROUPS
@@ -346,7 +354,6 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         if let Some(n) = note(&s.export) {
             small(f, n, subtle(), 16.0);
         }
-        buttons(f, s, actions);
         return;
     }
     // the frames: the cut, the loop range, the scene, every scene
@@ -641,7 +648,6 @@ fn settings(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     if let Some(n) = note(&s.export) {
         small(f, n, subtle(), 16.0);
     }
-    buttons(f, s, actions);
 }
 
 /// Whether this export can have review burn-in (S23-T29): a video, an animation or a

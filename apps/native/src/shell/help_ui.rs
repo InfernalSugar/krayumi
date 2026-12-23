@@ -340,7 +340,8 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         s.help.player.restart();
     }
     // (a preview playing: the next frame soon)
-    if s.help.open && (preview.is_some() || way.is_some()) && !still {
+    let asked = replay || preview.as_ref().is_some_and(|p| !p.ended);
+    if s.help.open && (preview.is_some() || way.is_some()) && (!still || asked) {
         f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(33));
     }
     if practise && let Some((set, at)) = practice {

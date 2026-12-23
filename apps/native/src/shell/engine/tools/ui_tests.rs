@@ -1970,6 +1970,244 @@ fn a_flick_with_the_pens_side_button_picks_from_the_quick_ring() {
     assert!(!sh.ui.overlay_open());
 }
 
+/// The rainbow circle beside the light's colours: its page opens beside the card, dragging
+/// in it changes the light and never the colour painted with, and it goes away by its own
+/// circle, by a press outside and by Escape.
+#[test]
+fn the_rainbow_circle_picks_any_colour_for_the_light() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.actions.push(Action::Other(
+        crate::shell::engine::light_guide::OPEN.into(),
+    ));
+    sh.pass();
+    sh.s.settings.colour_wheel = false;
+    sh.s.settings.colour_values = false;
+    let mid = |r: Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let paint = sh.s.colour;
+    let before = sh.s.colour_before;
+    let any = sh.settled("lights/colour/any");
+    let light = |sh: &Shell| sh.s.tooling.guides.lighting.lamps[0].colour.clone();
+    let was = light(&sh);
+    let page = "window/Any colour";
+    sh.click(mid(any));
+    let r = sh.settled(page);
+    let card = sh.ui.rect_of("window/Light sources").unwrap();
+    assert!(
+        r.right() <= card.x || r.x >= card.right(),
+        "beside its card: {r:?} and {card:?}"
+    );
+    // a drag across the square: the light follows, the painting colour doesn't
+    let field = sh.ui.rect_of("panel/field").expect("the square");
+    sh.ui
+        .pointer_moved(field.x + field.w * 0.9, field.y + field.h * 0.2);
+    sh.pass();
+    sh.ui.pointer_button(true);
+    for _ in 0..3 {
+        sh.pass();
+    }
+    let one = light(&sh);
+    assert_ne!(one, was, "the light takes the colour while it's dragged");
+    sh.ui
+        .pointer_moved(field.x + field.w * 0.3, field.y + field.h * 0.6);
+    for _ in 0..3 {
+        sh.pass();
+    }
+    sh.ui.pointer_button(false);
+    for _ in 0..3 {
+        sh.pass();
+    }
+    assert_ne!(light(&sh), one, "and goes on following");
+    assert_eq!(sh.s.colour, paint, "the colour painted with stays");
+    assert_eq!(sh.s.colour_before, before, "and the one before it");
+    assert!(sh.ui.rect_of(page).is_some(), "still open");
+    // its own circle puts it away
+    sh.click(mid(any));
+    sh.pass();
+    assert!(sh.ui.rect_of(page).is_none(), "the circle closes it");
+    // a press outside, and Escape (which leaves the light card itself open)
+    sh.click(mid(any));
+    sh.settled(page);
+    let c = sh.canvas;
+    let out = (c.x + 60.0, c.y + c.h * 0.3);
+    let r = sh.ui.rect_of(page).unwrap();
+    assert!(!r.contains(out.0, out.1), "{r:?} {out:?} {c:?}");
+    sh.click(out);
+    sh.pass();
+    assert!(sh.ui.rect_of(page).is_none(), "a press outside closes it");
+    sh.click(mid(any));
+    sh.settled(page);
+    // (the pointer still on the circle, as it is just after opening it)
+    sh.key("Escape", None, false, false);
+    sh.pass();
+    assert!(sh.ui.rect_of(page).is_none(), "Escape closes it");
+    assert!(sh.s.light_guide.is_some(), "the light card stays");
+}
+
+/// The names of `screen_state`'s arms: every screen `--render` knows.
+fn screen_names() -> Vec<&'static str> {
+    let src = include_str!("../../mod.rs");
+    let from = src.find("pub fn screen_state(").unwrap();
+    let to = from + src[from..].find("pub fn render_png(").unwrap();
+    let mut names: Vec<&str> = Vec::new();
+    for l in src[from..to].lines() {
+        let l = l.trim();
+        if (l.starts_with('"') || l.starts_with("| \""))
+            && (l.contains("=>") || l.starts_with('|') || l.ends_with('"'))
+        {
+            let arm = l.split("=>").next().unwrap();
+            names.extend(arm.split('"').skip(1).step_by(2));
+        }
+    }
+    names.extend([
+        "hub-practice",
+        "hub-library",
+        "hub-progress",
+        "hub-community",
+    ]);
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
+/// Escape puts away every window whose × says "Close (Esc)", on every screen.
+#[test]
+fn escape_closes_every_window_with_a_close_button() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.ui.tooltips = false;
+    sh.ui.smooth_scroll = false;
+    sh.ui.spill_check = true;
+    let (mut left, mut seen) = (Vec::new(), 0);
+    // (a film being saved: its window stays till it's done or cancelled)
+    for name in screen_names().into_iter().filter(|n| *n != "film") {
+        crate::shell::corner_cards::close();
+        let Some(s) = crate::shell::screen_state(name) else {
+            continue;
+        };
+        sh.s = s;
+        for _ in 0..3 {
+            sh.pass();
+        }
+        sh.ui.floating.clear();
+        sh.pass();
+        let shown: Vec<String> = std::mem::take(&mut sh.ui.floating)
+            .into_iter()
+            .map(|w| w.0)
+            .filter(|w| sh.ui.rect_of(&format!("{w}/close")).is_some())
+            .collect();
+        if shown.is_empty() {
+            continue;
+        }
+        seen += 1;
+        // (a menu or a field open in it has the first)
+        for _ in 0..2 {
+            sh.key("Escape", None, false, false);
+            sh.pass();
+        }
+        sh.ui.floating.clear();
+        sh.pass();
+        for (w, _) in std::mem::take(&mut sh.ui.floating) {
+            if shown.contains(&w) {
+                left.push(format!("{name}: {w}"));
+            }
+        }
+    }
+    assert!(seen > 25, "only {seen} looked at");
+    assert!(left.is_empty(), "Escape left open: {left:#?}");
+}
+
+/// Two windows open: Escape puts away the top one, and a second press the other.
+#[test]
+fn escape_closes_one_window_at_a_time() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.actions.push(Action::Other(
+        crate::shell::engine::light_guide::OPEN.into(),
+    ));
+    sh.s.xp.badges_open = true;
+    for _ in 0..3 {
+        sh.pass();
+    }
+    assert!(sh.s.light_guide.is_some() && sh.s.xp.badges_open);
+    let open =
+        |sh: &Shell| usize::from(sh.s.light_guide.is_some()) + usize::from(sh.s.xp.badges_open);
+    for left in [1, 0] {
+        sh.key("Escape", None, false, false);
+        sh.pass();
+        assert_eq!(open(&sh), left);
+    }
+}
+
+/// Every pop-up is the same frosted glass (`kit::glass`, docs/design/GUIDELINES.md section
+/// 6): on every screen `--render` knows, in both themes, each floating `window/…` has glass
+/// for its back and nothing solid laid over most of it.
+#[test]
+fn every_pop_up_is_glass() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.ui.tooltips = false;
+    sh.ui.smooth_scroll = false;
+    sh.ui.spill_check = true;
+    sh.ui.frosted = true;
+    let names = screen_names();
+    let (mut bad, mut seen) = (Vec::new(), std::collections::BTreeSet::new());
+    let mut screens = 0;
+    for name in names {
+        crate::shell::corner_cards::close();
+        let Some(s) = crate::shell::screen_state(name) else {
+            continue;
+        };
+        screens += 1;
+        for _ in 0..3 {
+            if sh.ui.overlay_open() {
+                sh.key("Escape", None, false, false);
+            }
+        }
+        sh.s = s;
+        for _ in 0..3 {
+            sh.pass();
+        }
+        sh.ui.floating.clear();
+        sh.pass();
+        let k = sh.ui.scale;
+        let quads: Vec<_> = sh.ui.shown().to_vec();
+        for (w, r) in std::mem::take(&mut sh.ui.floating) {
+            seen.insert(w.clone());
+            let near = |q: &krayumi_gpu::Quad| {
+                let b = q.rect_xywh().map(|v| v / k);
+                (b[0] - r.x).abs() < 2.0
+                    && (b[1] - r.y).abs() < 2.0
+                    && (b[2] - r.w).abs() < 3.0
+                    && (b[3] - r.h).abs() < 3.0
+            };
+            let Some(at) = quads.iter().position(|q| q.is_frosted() && near(q)) else {
+                bad.push(format!("{name}: {w} has no glass back"));
+                continue;
+            };
+            let covers = |q: &krayumi_gpu::Quad| {
+                let b = q.rect_xywh().map(|v| v / k);
+                let x = (b[0] + b[2]).min(r.right()) - b[0].max(r.x);
+                let y = (b[1] + b[3]).min(r.bottom()) - b[1].max(r.y);
+                q.is_solid() && x.max(0.0) * y.max(0.0) > 0.6 * r.w * r.h
+            };
+            // (the backs under this one don't count, only what's laid on it)
+            if quads[at + 1..].iter().any(covers) {
+                bad.push(format!("{name}: {w} has a solid sheet over its glass"));
+            }
+        }
+    }
+    bad.sort();
+    bad.dedup();
+    eprintln!("{screens} screens, {} pop-ups: {seen:?}", seen.len());
+    assert!(screens > 80 && seen.len() > 30, "too few looked at");
+    assert!(bad.is_empty(), "not glass:\n{}", bad.join("\n"));
+}
+
 /// Every window, every tool's settings and the menus of the header and the canvas, at a
 /// small and a common window size: nothing they hold is drawn outside their card (the
 /// toolkit notes what is, with `spill_check`).

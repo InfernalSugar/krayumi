@@ -1362,9 +1362,13 @@ fn preview_line(out: &mut [u8], (w, h): (u32, u32), a: (f32, f32), b: (f32, f32)
     }
 }
 
-/// A demo playing in the Help card (shared, as the window's state is cloned).
+/// A demo playing in the Help card (shared, as the window's state is cloned), and whether
+/// it was asked for (reduce motion's ▶: it plays, once).
 #[derive(Clone, Default)]
-pub struct Player(pub Option<std::rc::Rc<std::cell::RefCell<(Run, Instant)>>>);
+pub struct Player(
+    pub Option<std::rc::Rc<std::cell::RefCell<(Run, Instant)>>>,
+    bool,
+);
 
 impl std::fmt::Debug for Player {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1389,13 +1393,20 @@ impl Player {
         let demo = demos().get(id)?;
         let fresh = self.0.as_ref().is_none_or(|p| p.borrow().0.id != id);
         if fresh {
+            // (another card's: still again)
+            self.1 &= self.0.is_none();
             self.0 = Some(std::rc::Rc::new(std::cell::RefCell::new((
                 Run::new(id, demo),
                 Instant::now(),
             ))));
         }
         let mut g = self.0.as_ref()?.borrow_mut();
-        if still {
+        if still && self.1 {
+            if !g.0.ended {
+                let t = g.1.elapsed().as_millis() as u32;
+                g.0.advance_to(t, true);
+            }
+        } else if still {
             if !g.0.ended {
                 g.0.advance_to(u32::MAX / 2, true);
             }
@@ -1417,6 +1428,7 @@ impl Player {
     /// Plays it once more from the start (reduce motion's ▶).
     pub fn restart(&mut self) {
         self.0 = None;
+        self.1 = true;
     }
 }
 
@@ -1482,6 +1494,21 @@ mod tests {
         assert!((x - 100.0).abs() < 1e-3 && (y - 50.0).abs() < 1e-3);
         let (x, _, p) = along(&pts, false, 1.0);
         assert!((x - 200.0).abs() < 0.1 && p > 0.8);
+    }
+
+    /// Reduce motion: a demo shows its end at once; its ▶ plays it, from the start.
+    #[test]
+    fn a_still_demo_plays_when_asked() {
+        let (id, _) = demos().iter().find(|(_, d)| !d.still).unwrap();
+        let mut p = Player::default();
+        assert!(p.play(id, true).unwrap().0.ended);
+        p.restart();
+        assert!(!p.play(id, true).unwrap().0.ended, "it plays");
+        let other = demos().keys().find(|k| *k != id).unwrap();
+        assert!(
+            p.play(other, true).unwrap().0.ended,
+            "another card's is still"
+        );
     }
 
     /// Every built-in demo plays to its end and changes its picture (but those marked

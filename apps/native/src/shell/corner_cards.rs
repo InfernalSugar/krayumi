@@ -129,8 +129,9 @@ pub fn closing() -> Option<(Card, std::time::Instant)> {
     CLOSING.with(|c| c.get())
 }
 
-/// Puts the card away (it slides out).
+/// Puts the card away (it slides out), and a colour being picked for something else.
 pub fn close() {
+    PICK.with(|p| p.borrow_mut().take());
     if let Some(c) = open() {
         CLOSING.with(|x| x.set(Some((c, std::time::Instant::now()))));
     }
@@ -197,21 +198,208 @@ fn card_arrow(f: &mut Frame, r: Rect, button: &str) -> Option<Rect> {
     Some(ar)
 }
 
+/// The corner cards' back: the same glass as every other pop-up (#1151).
 fn card_back(f: &mut Frame, r: Rect) {
+    crate::shell::kit::glass(f, r, crate::shell::kit::POPOVER_RADIUS);
+}
+
+// ---- any colour, for something else than painting ----
+
+/// A colour being picked with the Colour card's own page, for a light, a shadow… (the
+/// colour painted with stays as it is).
+struct Pick {
+    /// whose colour: the circle's widget
+    key: String,
+    /// where the circle is, and the card it's on
+    at: Rect,
+    card: Rect,
+    colour: [f32; 4],
+    before: [f32; 4],
+    hue: f32,
+    /// not told to its owner yet
+    changed: bool,
+    /// its circle was drawn this pass (it goes with its card)
+    seen: bool,
+}
+
+thread_local! {
+    static PICK: std::cell::RefCell<Option<Pick>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The rainbow circle's picture: every hue round it, white in the middle.
+fn rainbow_picture() -> &'static [u8] {
+    static PX: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    PX.get_or_init(|| {
+        let n = RAINBOW_PX as i32;
+        let c = n as f32 / 2.0;
+        (0..n * n)
+            .flat_map(|i| {
+                let (x, y) = ((i % n) as f32 + 0.5 - c, (i / n) as f32 + 0.5 - c);
+                let d = x.hypot(y) / c;
+                let hue = x.atan2(-y).to_degrees().rem_euclid(360.0);
+                let rgb = hsv_to_rgb(hue, (d * 1.35).min(1.0), 1.0);
+                let cover = ((1.0 - d) * c + 0.5).clamp(0.0, 1.0);
+                [rgb[0], rgb[1], rgb[2], cover].map(|v| (v * 255.0).round() as u8)
+            })
+            .collect()
+    })
+}
+const RAINBOW_PX: u32 = 78;
+
+/// The rainbow circle at the end of a row of colours: any other colour. Pressed, the Colour
+/// card's page opens beside `card`; what's picked there comes back as "#rrggbb", as it
+/// changes. Ringed (and showing its colour) while `value` isn't one of the row's own
+/// (`own`).
+pub fn any_colour(
+    f: &mut Frame,
+    key: &str,
+    at: Rect,
+    card: Rect,
+    value: &str,
+    own: bool,
+) -> Option<String> {
     let t = f.theme();
-    f.put(
-        Quad::rect(
-            r.x,
-            r.y + 8.0,
-            r.w,
-            r.h,
-            alpha([0.086, 0.086, 0.1, 1.0], 0.22),
-        )
-        .radius(14.0)
-        .shadow(22.0),
+    let res = f.interact(id(key), at);
+    f.name_rect(key, at);
+    f.describe(key, krayumi_ui::a11y::Role::Button, "Any colour");
+    if res.hovered {
+        f.tooltip(id(key), "Any colour…", at);
+    }
+    f.picture_kept(
+        "colours/rainbow",
+        RAINBOW_PX,
+        RAINBOW_PX,
+        rainbow_picture(),
+        at,
     );
-    // (frosted where it floats over the drawing, #1151)
-    f.panel(r, 14.0, t.card, Some((1.0, alpha(t.ink, 0.08))));
+    let now = crate::settings::parse_hex(value);
+    let r = at.w / 2.0;
+    f.put(
+        Quad::rect(at.x, at.y, at.w, at.h, [0.0; 4])
+            .radius(r)
+            .border(
+                if own { 1.0 } else { 3.0 },
+                if own { alpha(t.ink, 0.3) } else { t.ink },
+            ),
+    );
+    if let (false, Some(c)) = (own, now) {
+        let m = at.inset(at.w * 0.24);
+        f.put(
+            Quad::rect(m.x, m.y, m.w, m.h, [c[0], c[1], c[2], 1.0])
+                .radius(m.w / 2.0)
+                .border(1.5, [1.0; 4]),
+        );
+    }
+    PICK.with(|p| {
+        let mut p = p.borrow_mut();
+        let mine = p.as_ref().is_some_and(|p| p.key == key);
+        if res.clicked {
+            if mine {
+                *p = None;
+                return None;
+            }
+            // (one colour page at a time)
+            OPEN.with(|o| o.set(None));
+            let c = now.unwrap_or([1.0; 3]);
+            let colour = [c[0], c[1], c[2], 1.0];
+            *p = Some(Pick {
+                key: key.to_string(),
+                at,
+                card,
+                colour,
+                before: colour,
+                hue: rgb_to_hsv(colour)[0],
+                changed: false,
+                seen: true,
+            });
+            f.again_at(std::time::Instant::now());
+            return None;
+        }
+        let p = p.as_mut().filter(|_| mine)?;
+        (p.at, p.card, p.seen) = (at, card, true);
+        std::mem::take(&mut p.changed).then(|| hex_name(p.colour).to_lowercase())
+    })
+}
+
+/// Opens the colour page of the circle called `key` (for a screenshot: as if pressed).
+pub fn pick_for(key: &str) {
+    let colour = [1.0, 0.72, 0.42, 1.0];
+    PICK.with(|p| {
+        *p.borrow_mut() = Some(Pick {
+            key: key.to_string(),
+            at: Rect::default(),
+            card: Rect::default(),
+            colour,
+            before: colour,
+            hue: rgb_to_hsv(colour)[0],
+            changed: false,
+            seen: true,
+        });
+    });
+}
+
+/// Whether a colour page is open beside a card (its Escape and its presses come first).
+pub fn picking() -> bool {
+    PICK.with(|p| p.borrow().is_some())
+}
+
+/// The page itself, while a colour's being picked (drawn after the cards it's opened from).
+pub fn pick_window(f: &mut Frame, win: Rect, s: &mut State) {
+    let Some(mut p) = PICK.with(|p| p.borrow_mut().take()) else {
+        return;
+    };
+    if !std::mem::take(&mut p.seen) {
+        return;
+    }
+    thread_local! {
+        static H: Cell<f32> = const { Cell::new(520.0) };
+    }
+    let w = COLOUR_W.min(win.w - 32.0);
+    let whole = H.with(|c| c.get());
+    let h = whole.min(win.h - 32.0);
+    let (x, y) = beside(p.card, p.at, w, win);
+    // (level with its circle, kept in the window)
+    let y = (y - 60.0).min(win.bottom() - 16.0 - h).max(win.y + 16.0);
+    let r = Rect::new(x, y, w, h);
+    // the card's page works on the colour painted with: lent this one meanwhile
+    // (its "previous colour" is the one it had when the page opened)
+    let mine = (s.colour, s.colour_name.clone(), s.panel.hue);
+    let was = (s.colour_before, s.colour_settled);
+    (s.colour_before, s.colour_settled) = (p.before, p.colour);
+    (s.colour, s.panel.hue) = (p.colour, p.hue);
+    s.colour_name = hex_name(p.colour);
+    let mut close = false;
+    let mut used = h;
+    f.overlay(|f| {
+        f.block(r);
+        f.name_rect("window/Any colour", r);
+        crate::shell::kit::glass(f, r, crate::shell::kit::POPOVER_RADIUS);
+        used = colour_sheet(f, r, whole, s);
+        let at = f.pointer();
+        // (a press on its own circle is the circle's, which puts it away)
+        let own = at.pressed && p.at.contains(at.x, at.y);
+        close = !own && put_away(f, r);
+    });
+    panel::menus(f, s);
+    H.with(|c| {
+        if (c.get() - used).abs() > 0.5 {
+            c.set(used);
+            f.again_at(std::time::Instant::now());
+        }
+    });
+    if s.colour != p.colour {
+        p.colour = s.colour;
+        p.changed = true;
+        f.again_at(std::time::Instant::now());
+    }
+    p.hue = s.panel.hue;
+    p.before = s.colour_before;
+    (s.colour, s.colour_name, s.panel.hue) = mine;
+    (s.colour_before, s.colour_settled) = was;
+    // (its last change is told before it goes)
+    if !close || p.changed {
+        PICK.with(|x| *x.borrow_mut() = Some(p));
+    }
 }
 
 /// Whether the card at `r` goes away this pass: a press outside it (none of its menus
@@ -1037,12 +1225,14 @@ const COLOUR_TAB_ICONS: [&str; 5] = [
 
 fn colour(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut State) {
     let w = COLOUR_W.min(win.w - 32.0);
-    let room = (bottom - top).max(300.0);
+    // (down over the timeline when the canvas is short: never cut with its rows spilling out)
+    let room = (win.bottom() - 8.0 - top).max(bottom - top).max(300.0);
     // (its height: measured as it's drawn, kept for the next pass)
     thread_local! {
         static H: Cell<f32> = const { Cell::new(560.0) };
     }
-    let h = H.with(|c| c.get()).min(room);
+    let whole = H.with(|c| c.get());
+    let h = whole.min(room);
     let r = Rect::new((right - w).max(win.x + 16.0), top, w, h);
     let mut close = false;
     let mut used = h;
@@ -1055,45 +1245,64 @@ fn colour(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
         // (it slides its own way)
         f.own_motion();
         card_back(f, r);
-        let x = r.x + PAD;
-        let cw = r.w - 2.0 * PAD;
-        let mut y = r.y + PAD;
-        if s.grey.on {
-            // a greyscale project: the value strip and scale
-            y += crate::shell::colour_values::grey_view(f, x, y, cw, s) + GAP;
-        } else {
-            y += tabs(f, x, y, cw, s) + GAP;
-            // the mixer, in the card (no window of its own, far away)
-            if MIXER.with(|m| m.get()) {
-                y += crate::shell::mixer_ui::page(f, x, y, cw, s);
-                used = y + PAD - r.y;
-                close = put_away(f, r);
-                return;
-            }
-            if PALETTES.with(|p| p.get()) {
-                all_palettes(f, Rect::new(x, y, cw, (r.bottom() - PAD - y).max(0.0)), s);
-                used = h.max(420.0);
-                close = put_away(f, r);
-                return;
-            }
-            y += picker(f, x, y, cw, s) + GAP;
-        }
-        y += colour_row(f, x, y, cw, s) + GAP;
-        y += recent(f, x, y, cw, s);
-        y += palette(f, x, y, cw, s) + GAP;
-        y += buttons(f, x, y, cw, s);
-        if HARMONY.with(|c| c.get()) && !s.grey.on {
-            y += GAP;
-            y += panel::harmony_row(f, x, y, cw, s) + 8.0;
-            y += panel::shading_row(f, x, y, cw, s);
-        }
-        used = y + PAD - r.y;
+        // (the zoom and Help keep out from under it)
+        crate::shell::kit::card_seen(r);
+        used = colour_sheet(f, r, whole, s);
         close = put_away(f, r);
     });
     H.with(|c| c.set(used));
     if close {
         OPEN.with(|o| o.set(None));
     }
+}
+
+/// The Colour card's page in the card `r`, `whole` tall as last measured: scrolling inside
+/// when the window is too short for it. How tall it is.
+fn colour_sheet(f: &mut Frame, r: Rect, whole: f32, s: &mut State) -> f32 {
+    if whole <= r.h + 0.5 {
+        return colour_page(f, r, r.h, s);
+    }
+    let mut used = whole;
+    f.column_in(r, 0.0, |f| {
+        f.scroll_area("corners/colour-page", r.h, whole, |f| {
+            let l = f.alloc(0.0, whole);
+            used = colour_page(f, Rect::new(l.x, l.y, r.w, whole), whole, s);
+        })
+    });
+    used
+}
+
+/// What the Colour card holds, in `r` (`h` tall now): how tall it needs to be.
+fn colour_page(f: &mut Frame, r: Rect, h: f32, s: &mut State) -> f32 {
+    let x = r.x + PAD;
+    let cw = r.w - 2.0 * PAD;
+    let mut y = r.y + PAD;
+    if s.grey.on {
+        // a greyscale project: the value strip and scale
+        y += crate::shell::colour_values::grey_view(f, x, y, cw, s) + GAP;
+    } else {
+        y += tabs(f, x, y, cw, s) + GAP;
+        // the mixer, in the card (no window of its own, far away)
+        if MIXER.with(|m| m.get()) {
+            y += crate::shell::mixer_ui::page(f, x, y, cw, s);
+            return y + PAD - r.y;
+        }
+        if PALETTES.with(|p| p.get()) {
+            all_palettes(f, Rect::new(x, y, cw, (r.bottom() - PAD - y).max(0.0)), s);
+            return h.max(420.0);
+        }
+        y += picker(f, x, y, cw, s) + GAP;
+    }
+    y += colour_row(f, x, y, cw, s) + GAP;
+    y += recent(f, x, y, cw, s);
+    y += palette(f, x, y, cw, s) + GAP;
+    y += buttons(f, x, y, cw, s);
+    if HARMONY.with(|c| c.get()) && !s.grey.on {
+        y += GAP;
+        y += panel::harmony_row(f, x, y, cw, s) + 8.0;
+        y += panel::shading_row(f, x, y, cw, s);
+    }
+    y + PAD - r.y
 }
 
 /// Square | Wheel | Sliders | Mixer | Palettes. Returns its height.

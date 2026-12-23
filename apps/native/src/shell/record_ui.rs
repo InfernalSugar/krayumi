@@ -11,62 +11,47 @@ use crate::shell::engine::recording::{CLOSE, PREFIX, Phase, counting};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 440.0;
+const W: f32 = 460.0;
 /// Inputs listed (more: the first ones).
 const MOST_INPUTS: usize = 5;
 
-fn height(inputs: usize) -> f32 {
-    16.0 + 28.0
-        + 22.0
-        + 20.0
+/// What it holds between its title and its footer.
+fn body_h(inputs: usize, noted: bool) -> f32 {
+    22.0 + 20.0
         + (inputs.min(MOST_INPUTS) + 1) as f32 * 34.0
         + 12.0
         + 18.0
         + 16.0
-        + 2.0 * 40.0
-        + 12.0
-        + 64.0
-        + 22.0
-        + 16.0
+        + 40.0
+        + 52.0
+        + 44.0
+        + if noted { 30.0 } else { 0.0 }
 }
 
 pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let Some(ui) = s.recording.clone() else {
         return;
     };
-    let h = height(ui.inputs.len());
+    let body_h = body_h(ui.inputs.len(), !ui.note.is_empty());
+    let h = kit::card_h(f, "window/Record sound", body_h + 174.0);
     let r = Rect::new(
         canvas.x + 16.0,
-        crate::shell::kit::card_y(f, canvas, h, 16.0),
+        kit::card_y(f, canvas, h, 16.0),
         W.min(canvas.w - 32.0),
         h,
     );
     let ready = ui.phase == Phase::Ready;
     let mut acts: Vec<String> = Vec::new();
-    f.overlay(|f| {
+    let closed = kit::card(f, "window/Record sound", r, "Record sound", |f| {
         let t = f.theme();
-        f.block(r);
-        f.name_rect("window/Record sound", r);
-        crate::shell::kit::card_seen(r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(28.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(28.0)
-                .border(1.0, t.line),
-        );
-        let x = r.x + 18.0;
-        let iw = r.w - 36.0;
-        let mut y = r.y + 16.0;
+        let iw = f.remaining().w;
+        let body = f.alloc(iw, body_h);
+        let x = body.x;
+        let mut y = body.y;
         let put = |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16, x: f32, y: f32| {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
             f.put_text(&l, x, y);
         };
-        kit::card_title(f, "Record sound", x, y);
-        y += 28.0;
         put(
             f,
             &format!(
@@ -205,19 +190,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         if !ui.note.is_empty() {
             put(f, &ui.note, 12.0, kit::subtle(), 600, x, y);
         }
-        if kit::pill(
-            f,
-            "record/close",
-            Rect::new(
-                r.right() - 18.0 - 90.0,
-                r.bottom() - 16.0 - 34.0,
-                90.0,
-                34.0,
-            ),
-            "Close",
-            Kind::Secondary,
-            true,
-        ) {
+        if kit::footer(f, &[("record/close", "Close", Kind::Secondary)]).is_some() {
             acts.push(CLOSE.into());
         }
     });
@@ -230,7 +203,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             acts.push(format!("{PREFIX}stop"));
         }
     }
-    if f.escape_pressed() {
+    if closed || f.escape_pressed() {
         acts.push(CLOSE.into());
     }
     // (the meter and the count-in move: frames keep coming)

@@ -126,7 +126,7 @@ pub fn finder(
         popover(
             f,
             name,
-            Rect::new(fr.right() - 300.0, fr.bottom() + 8.0, 300.0, 0.0),
+            Rect::new(fr.right() - 344.0, fr.bottom() + 8.0, 344.0, 0.0),
             fd,
             when_word,
             hide_word,
@@ -148,16 +148,7 @@ fn popover(
     let r = Rect::new(at.x, at.y, at.w, h);
     f.overlay(|f| {
         f.block(r);
-        f.put(
-            Quad::rect(r.x, r.y + 8.0, r.w, r.h, t.shadow(0.16))
-                .radius(16.0)
-                .shadow(20.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(16.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, r, kit::POPOVER_RADIUS);
         let x = r.x + 16.0;
         let mut y = r.y + 16.0;
         y += super::eyebrow(f, "Sort by", x, y) + 8.0;

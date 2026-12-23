@@ -169,6 +169,8 @@ pub mod vkeys;
 pub mod voice_ui;
 pub mod walk_ui;
 pub mod webtoon_ui;
+#[cfg(test)]
+mod wired_tests;
 pub mod workspaces;
 pub mod xp_ui;
 
@@ -597,6 +599,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     } else {
         edges(f, &r, s);
     }
+    // (a colour for something else: over the card it's for)
+    corner_cards::pick_window(f, win, s);
     refs::float_window(f, win, s);
     // the break reminder (S15-T18), in the canvas's corner: over the corner cards and the
     // rail (it's taller than the rail's foot since the redesign)
@@ -750,6 +754,29 @@ pub fn screen_state(name: &str) -> Option<State> {
             for w in &mut s.settings.workspaces {
                 w.layout = moved;
             }
+            s
+        }
+        // the light sources' card, and the colour page of its rainbow circle
+        "light-sources" | "any-colour" => {
+            let mut s = State::demo();
+            s.settings = settings;
+            engine::light_guide::open(&mut s);
+            if name == "any-colour" {
+                corner_cards::pick_for("lights/colour/any");
+            }
+            s
+        }
+        // the corner cards
+        "card-tools" | "card-brushes" | "card-colour" | "card-layers" => {
+            let mut s = State::demo();
+            s.settings = settings;
+            s.settings.interface = crate::settings::CORNERS.into();
+            corner_cards::show(match name {
+                "card-tools" => corner_cards::Card::Tools,
+                "card-brushes" => corner_cards::Card::Brushes,
+                "card-colour" => corner_cards::Card::Colour,
+                _ => corner_cards::Card::Layers,
+            });
             s
         }
         // a sketchbook with sketches far apart (made on the engine in `render_png`)
@@ -2172,6 +2199,8 @@ pub fn render_png(
     let gpu = Gpu::new()?;
     let mut r = Renderer2d::new(&gpu)?;
     let mut ui = Ui::new(scale);
+    // (glass, as in the window)
+    ui.frosted = !s.settings.reduce_transparency && !s.settings.high_contrast;
     let dark = dark_theme(&s.settings, None);
     krayumi_ui::theme::set_dark(dark);
     krayumi_ui::theme::set_high_contrast(s.settings.high_contrast);
@@ -5923,16 +5952,21 @@ mod tab_tests {
         e.painter.rgba().chunks(4).filter(|p| p[0] < 200).count()
     }
 
-    #[test]
-    fn two_projects_keep_their_own_drawing_and_undo() {
-        // (two whole engines and their tabs moved about: more than a test thread's usual
-        // 2 MB of stack in a debug build, where every frame keeps room for all its locals)
+    /// Runs `test` with room for two whole engines and their tabs moved about: more than a
+    /// test thread's usual 2 MB of stack in a debug build, where every frame keeps room for
+    /// all its locals.
+    fn roomy(test: fn()) {
         std::thread::Builder::new()
             .stack_size(16 << 20)
-            .spawn(two_projects_keep_their_own_drawing_and_undo_body)
+            .spawn(test)
             .unwrap()
             .join()
             .unwrap();
+    }
+
+    #[test]
+    fn two_projects_keep_their_own_drawing_and_undo() {
+        roomy(two_projects_keep_their_own_drawing_and_undo_body);
     }
 
     fn two_projects_keep_their_own_drawing_and_undo_body() {
@@ -6010,6 +6044,10 @@ mod tab_tests {
     /// shows.
     #[test]
     fn a_frame_goes_to_a_tab_and_back_into_its_sketchbook() {
+        roomy(a_frame_goes_to_a_tab_and_back_into_its_sketchbook_body);
+    }
+
+    fn a_frame_goes_to_a_tab_and_back_into_its_sketchbook_body() {
         let mut s = State::blank(Default::default());
         s.workspace = crate::state::Workspace::Draw;
         let mut e = engine::Engine::new(400, 300);
@@ -6083,6 +6121,10 @@ mod tab_tests {
 
     #[test]
     fn a_layer_dropped_on_another_tab_is_copied_there() {
+        roomy(a_layer_dropped_on_another_tab_is_copied_there_body);
+    }
+
+    fn a_layer_dropped_on_another_tab_is_copied_there_body() {
         let mut s = State::blank(Default::default());
         s.workspace = crate::state::Workspace::Draw;
         let mut e = engine::Engine::new(400, 300);

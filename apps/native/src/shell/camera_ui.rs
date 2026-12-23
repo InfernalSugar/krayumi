@@ -13,8 +13,9 @@ use crate::shell::engine::motion::depth_of;
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 500.0;
-const H: f32 = 660.0;
+const W: f32 = 524.0;
+/// The window's height before it has been drawn.
+const H: f32 = 720.0;
 /// The eases, as the card names them.
 const EASES: [(&str, &str); 5] = [
     ("linear", "Even"),
@@ -44,40 +45,24 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let board = board_preset(s, cut);
     let frames = s.frames.max(1);
     // (bottom left of the canvas; on a short canvas, from its top down, over the timeline)
-    let r = Rect::new(
-        canvas.x + 16.0,
-        crate::shell::kit::card_y(f, canvas, H, 16.0),
-        W,
-        H,
-    );
+    let h = kit::card_h(f, "window/Camera moves", H);
+    let r = Rect::new(canvas.x + 16.0, kit::card_y(f, canvas, h, 16.0), W, h);
     let mut acts: Vec<String> = Vec::new();
     let picked = ui
         .key
         .filter(|i| *i < keys.len())
         .or_else(|| keys.iter().position(|k| k.frame == s.frame));
-    f.overlay(|f| {
+    let shut = kit::card(f, "window/Camera moves", r, "Camera moves", |f| {
         let t = f.theme();
-        f.block(r);
-        f.name_rect("window/Camera moves", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
-        let x = r.x + 18.0;
-        let iw = r.w - 36.0;
-        let mut y = r.y + 16.0;
+        let iw = f.remaining().w;
+        let tall = f.value("camera/body", 480.0);
+        let body = f.alloc(iw, tall);
+        let x = body.x;
+        let mut y = body.y;
         let put = |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16, x: f32, y: f32| {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
             f.put_text(&l, x, y);
         };
-        put(f, "Camera moves", 22.0, t.ink, 800, x, y);
-        y += 28.0;
         put(
             f,
             &format!("{cut_name}: the camera moves between keys; Play to see it."),
@@ -280,7 +265,8 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             .map(|(tr, l)| (tr.layer, l.name.clone()))
             .rev()
             .collect();
-        let room = ((r.bottom() - 84.0 - y) / 36.0).max(1.0) as usize;
+        // (four at a time)
+        let room = 4;
         let first = ui.scroll.min(rows.len().saturating_sub(room));
         for (lid, name) in rows.iter().skip(first).take(room) {
             let d = depth_of(s, *lid);
@@ -346,39 +332,24 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 x,
                 y + 2.0,
             );
+            y += 20.0;
         }
-        if kit::pill(
-            f,
-            "camera/clear",
-            Rect::new(
-                r.right() - 18.0 - 210.0,
-                r.bottom() - 16.0 - 34.0,
-                110.0,
-                34.0,
-            ),
-            "Clear moves",
-            Kind::Ghost,
-            !keys.is_empty(),
-        ) {
-            acts.push(format!("{PREFIX}clear"));
+        let used = y - body.y;
+        if (tall - used).abs() > 0.5 {
+            f.set_value("camera/body", used);
+            f.again_at(std::time::Instant::now());
         }
-        if kit::pill(
-            f,
-            "camera/close",
-            Rect::new(
-                r.right() - 18.0 - 90.0,
-                r.bottom() - 16.0 - 34.0,
-                90.0,
-                34.0,
-            ),
-            "Close",
-            Kind::Secondary,
-            true,
-        ) {
-            acts.push(CLOSE.into());
+        let mut items = vec![("camera/close", "Close", Kind::Secondary)];
+        if !keys.is_empty() {
+            items.push(("camera/clear", "Clear moves", Kind::Ghost));
+        }
+        match kit::footer(f, &items) {
+            Some(0) => acts.push(CLOSE.into()),
+            Some(_) => acts.push(format!("{PREFIX}clear")),
+            None => {}
         }
     });
-    if f.escape_pressed() {
+    if shut || f.escape_pressed() {
         acts.push(CLOSE.into());
     }
     for a in acts {
